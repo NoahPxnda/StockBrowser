@@ -1,0 +1,107 @@
+// Updates: the panel looks at a small feed (latest.json, made by installer/build.ps1 and put next to
+// the release) at most once a day:
+//   { "version": "1.2.0", "zip": "https://.../StockBrowser-1.2.0.zip", "sha256": "...", "notes": "..." }
+// "Update" downloads the zip, checks its sha256, unpacks it and copies it over the installed panel.
+// The new version runs the next time the panel opens. WorkflowIntegration.node (Resolve's own file,
+// locked while the panel is open) is never touched, and a development copy is never overwritten.
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { extractAll } = require('./unzip');
+
+const DAY = 24 * 3600 * 1000;
+const KEEP = new Set(['workflowintegration.node']);
+
+// "1.10.0" > "1.9.2"
+function newer(a, b) {
+    const pa = String(a || '').split('.').map(Number);
+    const pb = String(b || '').split('.').map(Number);
+    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+        const x = pa[i] || 0, y = pb[i] || 0;
+        if (x !== y) return x > y;
+    }
+    return false;
+}
+
+class Updater {
+    // opts: { current (version), pluginDir, feed (URL or ''), workDir (for downloads), fetchFn }
+    constructor(settings, opts) {
+        this.settings = settings;
+        Object.assign(this, { fetchFn: fetch, ...opts });
+    }
+
+    // Only a copy installed into Resolve's plugin folder updates itself (not a linked source folder).
+    canInstall() {
+        try {
+            const real = fs.realpathSync(this.pluginDir);
+            return path.resolve(real).toLowerCase() === path.resolve(this.pluginDir).toLowerCase()
+                && /workflow integration plugins/i.test(this.pluginDir);
+        } catch { return false; }
+    }
+
+    // -> { available, version, notes, current } ; quiet checks run at most once a day.
+    async check({ force = false } = {}) {
+        const current = this.current;
+        if (!this.feed) return { available: false, current, reason: 'This copy has no update address (it was not made by the installer).' };
+        if (!force && this.settings.get('updateChecks') === false) return { available: false, current };
+        const last = this.settings.get('updateCheckedAt') || 0;
+        if (!force && Date.now() - last < DAY && this.latest === undefined) {
+            const known = this.settings.get('updateLatest');
+            return known && newer(known.version, current) ? { available: true, current, ...known } : { available: false, current };
+        }
+        const res = await this.fetchFn(this.feed, { signal: AbortSignal.timeout(15000), headers: { 'Cache-Control': 'no-cache' } });
+        if (!res.ok) throw new Error(`Couldn't check for updates (HTTP ${res.status}).`);
+        const feed = await res.json();
+        if (!feed || !feed.version || !/^https:\/\//.test(feed.zip || '')) throw new Error('The update feed is broken.');
+        const latest = { version: String(feed.version), zip: feed.zip, sha256: feed.sha256 || '', notes: feed.notes || '' };
+        this.latest = latest;
+        this.settings.update({ updateCheckedAt: Date.now(), updateLatest: latest });
+        return newer(latest.version, current) ? { available: true, current, ...latest } : { available: false, current, version: latest.version };
+    }
+
+    async install(onProgress = () => {}) {
+        if (!this.canInstall()) throw new Error('This copy is linked to its source folder (development); update it there instead.');
+        const info = await this.check({ force: true });
+        if (!info.available) return { updated: false, version: info.current };
+        fs.mkdirSync(this.workDir, { recursive: true });
+        const zip = path.join(this.workDir, `StockBrowser-${info.version}.zip`);
+        const res = await this.fetchFn(info.zip, { redirect: 'follow' });
+        if (!res.ok) throw new Error(`Downloading the update failed (HTTP ${res.status}).`);
+        const total = Number(res.headers.get('content-length')) || 0;
+        const chunks = [];
+        let got = 0;
+        const reader = res.body.getReader();
+        for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            chunks.push(Buffer.from(value));
+            got += value.length;
+            if (total) onProgress(got / total);
+        }
+        const buf = Buffer.concat(chunks);
+        if (info.sha256 && crypto.createHash('sha256').update(buf).digest('hex').toLowerCase() !== info.sha256.toLowerCase()) {
+            throw new Error('The update download is damaged (checksum mismatch). Nothing was changed.');
+        }
+        fs.writeFileSync(zip, buf);
+        // Unpacked next to the panel first, then copied over, so a broken archive changes nothing.
+        const staging = path.join(this.workDir, `staging-${info.version}`);
+        fs.rmSync(staging, { recursive: true, force: true });
+        const files = extractAll(zip, staging);
+        if (!files.some(f => /[\\/]main\.js$/i.test(f)) || !files.some(f => /[\\/]manifest\.xml$/i.test(f))) {
+            throw new Error('The update download doesn\'t look like Stock Browser. Nothing was changed.');
+        }
+        for (const f of files) {
+            const rel = path.relative(staging, f);
+            if (KEEP.has(path.basename(rel).toLowerCase())) continue;
+            const dest = path.join(this.pluginDir, rel);
+            fs.mkdirSync(path.dirname(dest), { recursive: true });
+            fs.copyFileSync(f, dest);
+        }
+        fs.rmSync(staging, { recursive: true, force: true });
+        fs.rmSync(zip, { force: true });
+        this.settings.update({ updateLatest: null });
+        return { updated: true, version: info.version };
+    }
+}
+
+module.exports = { Updater, newer };

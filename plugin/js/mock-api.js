@@ -1,0 +1,205 @@
+// Fake stockAPI for working on the UI in a normal browser (no Electron, no keys, no Resolve).
+// Never loaded inside the plugin: boot.js only pulls it in when the real bridge is missing.
+(() => {
+    const COLORS = ['#3b6e9e', '#8a5a3c', '#4f7d4a', '#6b4f8a', '#9e3b55', '#3c8a85'];
+    const SOURCES = [
+        { name: 'pexels', label: 'Pexels', kinds: ['video', 'image'], keyUrl: '', needsKey: true, keySetting: 'pexelsKey' },
+        { name: 'pixabay', label: 'Pixabay', kinds: ['video', 'image'], keyUrl: '', needsKey: true, keySetting: 'pixabayKey' },
+        { name: 'unsplash', label: 'Unsplash', kinds: ['image'], keyUrl: '', needsKey: true, keySetting: 'unsplashKey' },
+        { name: 'giphy', label: 'GIPHY', kinds: ['gif'], keyUrl: '', needsKey: true, keySetting: 'giphyKey' },
+        { name: 'klipy', label: 'KLIPY', kinds: ['gif'], keyUrl: 'https://partner.klipy.com/', needsKey: true, keySetting: 'klipyKey' },
+        { name: 'jamendo', label: 'Jamendo', kinds: ['music'], keyUrl: '', needsKey: true, keySetting: 'jamendoKey' },
+        { name: 'freesound', label: 'Freesound', kinds: ['audio'], keyUrl: '', needsKey: true, keySetting: 'freesoundKey' },
+        { name: 'youtube', label: 'YouTube', kinds: ['video', 'audio', 'music'], keyUrl: '', needsKey: true, keySetting: 'youtubeKey' },
+        { name: 'nasa', label: 'NASA', kinds: ['video', 'image'], keyUrl: '' },
+        { name: 'archive', label: 'Internet Archive', kinds: ['video', 'audio', 'music'], keyUrl: '' },
+        { name: 'openverse', label: 'Openverse', kinds: ['image', 'audio', 'music'], keyUrl: '' },
+        { name: 'polyhaven', label: 'Poly Haven', kinds: ['texture'], keyUrl: '' },
+        { name: 'ambientcg', label: 'ambientCG', kinds: ['texture'], keyUrl: '' },
+        { name: 'wikimedia', label: 'Wikimedia Commons', kinds: ['video', 'image', 'audio'], keyUrl: '' },
+        { name: 'met', label: 'The Met', kinds: ['image'], keyUrl: '' },
+        { name: 'folders', label: 'Your folders', kinds: ['video', 'image', 'audio', 'music', 'texture'], keyUrl: '' },
+    ];
+    const settings = {
+        pexelsKey: '', pixabayKey: 'x', freesoundKey: 'x', freesoundClientId: '', freesoundToken: null,
+        libraryDir: 'C:\\Users\\you\\Videos\\Stock Library', saveDirs: { video: '', sfx: 'D:\\SFX', music: '', image: '' },
+        unsplashKey: '', youtubeKey: 'x', jamendoKey: 'x', giphyKey: 'x', youtubePlaylists: true, embedCovers: true, keyReminder: true, poolBins: { video: '', sfx: 'SFX', music: '', image: '', gif: '' }, poolBinsCurrent: false, projectBins: {}, notInAll: ['folders'], youtubeMode: 'av', youtubeAudioFormat: 'mp3', youtubeFolders: ['C:/Users/you/Videos/yt-dlp'], ytdlpPath: '', videoQuality: '1080p', imageQuality: 'large',
+        soundQuality: 'hq-mp3', reuseAnyQuality: true, movePlayhead: true, hoverVolume: 0.5, lastSite: 'all', lastKind: 'video',
+        disabledSources: ['unsplash', 'wikimedia', 'met'], knownSources: [], levelPreviews: true, normalizeSounds: 'off', ffmpegPath: '', textureQuality: '2k', localFolders: ['C:/Textures/Texturelabs'], filters: { hideAi: true, minQuality: '', maxLength: 0, sort: 'popular', exclude: '' },
+    };
+    const library = new Map(); // key -> quality
+    const inProject = new Set();
+    let progressFn = () => {};
+
+    function thumb(label, i, kind) {
+        const c = COLORS[i % COLORS.length];
+        const svg = kind === 'audio'
+            ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 100" preserveAspectRatio="none"><rect width="400" height="100" fill="#000"/>${Array.from({ length: 80 }, (_, j) => {
+                const hgt = 8 + Math.abs(Math.sin(j * 0.37 + i) * 70) * Math.exp(-j / (30 + i * 5));
+                return `<rect x="${j * 5}" y="${50 - hgt / 2}" width="3" height="${hgt}" fill="#555"/>`;
+            }).join('')}</svg>`
+            : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c}"/><stop offset="1" stop-color="#111"/></linearGradient></defs><rect width="320" height="180" fill="url(#g)"/><text x="16" y="164" font-family="Segoe UI" font-size="18" fill="rgba(255,255,255,.55)">${label}</text></svg>`;
+        return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
+    }
+
+    function fake(site, asKind, query, page, n) {
+        const texture = asKind === 'texture';
+        const gif = asKind === 'gif';
+        const music = asKind === 'music';
+        const kind = texture ? 'image' : gif ? 'video' : music ? 'audio' : asKind;
+        const q = query || 'popular';
+        return Array.from({ length: n }, (_, j) => {
+            const i = (page - 1) * n + j;
+            const id = `${q.length}${i}${site.length}`;
+            const key = `${site}:${kind}:${id}`;
+            const vertical = kind !== 'audio' && i % 5 === 3;
+            return {
+                key, source: site, id, kind,
+                title: kind === 'audio' ? `${q} ${['whoosh', 'hit', 'ambience', 'click', 'rise'][i % 5]} ${i + 1}` : `${q} ${['timelapse', 'clouds', 'drone shot', 'sunset', 'close up'][i % 5]}`,
+                tags: q, author: ['Ana Lee', 'Jonas K', 'Pixel Studio', 'sound_ninja', 'Marta'][i % 5], authorUrl: 'https://example.com/',
+                pageUrl: 'https://example.com/', thumb: thumb(`${site} ${kind} ${i + 1}`, i + site.length, kind), preview: kind === 'audio' ? TONE : '', previewLarge: '',
+                duration: kind === 'video' ? 8 + (i * 7) % 40 : kind === 'audio' ? 0.4 + (i * 1.7) % 12 : 0,
+                width: kind === 'audio' ? 0 : vertical ? 1080 : 3840, height: kind === 'audio' ? 0 : vertical ? 1920 : 2160,
+                license: site === 'freesound' ? (i % 3 ? 'CC0' : 'CC BY') : `${site === 'pexels' ? 'Pexels' : 'Pixabay Content'} License`,
+                credit: site === 'freesound' && i % 3 === 0,
+                texture, ...(site === 'folders' ? { localFile: 'C:/Textures/x.jpg' } : {}),
+                ...(site === 'youtube' ? { embed: 'https://www.youtube-nocookie.com/embed/jNQXAC9IVRw', thumbIsArt: kind === 'audio', preview: '' } : {}),
+                ...(site === 'archive' && kind === 'audio' ? { thumbIsArt: true, thumb: thumb('cover', i, 'video') } : {}),
+                ...(kind === 'audio' ? { category: music ? 'music' : 'sfx' } : {}),
+                ...(site === 'youtube' ? { ytdlp: true } : {}),
+                ...(site === 'jamendo' ? { thumbIsArt: true, thumb: thumb('album', i, 'video'), nc: i % 2 === 0, credit: true, license: 'CC BY-NC-SA', peaks: Array.from({ length: 160 }, (_, b) => Math.round(120 + 120 * Math.sin(b / 7 + i))) } : {}),
+                ...(gif ? { gif: true, sticker: i % 4 === 3, rightsUnknown: true, credit: true, license: 'GIPHY: check the rights yourself', duration: 0, ...(i % 4 === 3 ? { stillPreview: thumb('sticker', i, 'video'), hoverImage: thumb('sticker!', i, 'video') } : {}) } : {}),
+                downloaded: site === 'folders' ? 'on disk' : library.get(key) || null, ready: library.has(key), inProject: inProject.has(key),
+            };
+        });
+    }
+
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+
+    // A 3 s test tone as a playable preview URL (sites' previews are plain URLs too).
+    const TONE = (() => {
+        const sr = 8000, len = sr * 3;
+        const v = new DataView(new ArrayBuffer(44 + len * 2));
+        const str = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+        str(0, 'RIFF'); v.setUint32(4, 36 + len * 2, true); str(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+        v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, len * 2, true);
+        for (let i = 0; i < len; i++) v.setInt16(44 + i * 2, Math.round(8000 * Math.sin(2 * Math.PI * 440 * i / sr) * Math.exp(-i / len)), true);
+        return URL.createObjectURL(new Blob([v.buffer], { type: 'audio/wav' }));
+    })();
+    let all = new Map();
+
+    async function fakeDownload(key) {
+        if (library.has(key)) return { quality: library.get(key), reused: true };
+        for (let f = 0; f <= 1; f += 0.1) { progressFn({ key, fraction: f }); await wait(90); }
+        const q = key.includes(':audio:') ? 'hq-mp3' : key.includes(':image:') ? 'large' : '1080p';
+        library.set(key, q);
+        progressFn({ key, fraction: 1, done: true, quality: q });
+        return { quality: q, reused: false };
+    }
+
+    window.stockAPI = {
+        state: async () => ({ settings: { ...settings }, sources: SOURCES, resolve: { connected: true, project: 'Mock Project', projectId: 'P1', timeline: 'Timeline 1' }, inResolve: true, version: '1.1.0' }),
+        resolveStatus: async () => ({ connected: true, project: 'Mock Project', projectId: 'P1', timeline: 'Timeline 1' }),
+        search: async ({ query, site, kind, page, skip = [], filters }) => {
+            window.__mockFilters = filters;
+            await wait(site === 'openverse' ? 1800 : 350);
+            const names = (site === 'all' ? SOURCES.map(s => s.name) : [site]).filter(n => SOURCES.find(s => s.name === n).kinds.includes(kind));
+            if (!names.length) return { items: [], errors: [], hasMore: false, exhausted: [], unsupported: `${site} offers no ${kind}.` };
+            const lists = names.filter(n => !skip.includes(n)).map(n => fake(n, kind, query, page, site === 'all' ? 12 : 24));
+            // YouTube's own tab, page 1: two playlists first.
+            if (site === 'youtube' && page === 1) lists[0].unshift(...[0, 1].map(j => ({
+                key: `youtube:playlist:PL${j}`, source: 'youtube', id: `PL${j}`, kind: kind === 'video' ? 'video' : 'audio', playlist: { id: `PL${j}`, count: 38 - j * 20 },
+                title: j ? 'Ape Escape 3' : 'Ape Escape Soundtrack (HQ)', author: 'chaffXgrenade', pageUrl: 'https://example.com/', thumb: thumb('playlist', j, 'video'), thumbIsArt: true,
+                embed: 'https://www.youtube-nocookie.com/embed/videoseries?list=PL06360565CFC0FAC0', category: kind === 'music' ? 'music' : 'sfx', ytdlp: true,
+                license: 'Standard YouTube license (not free to reuse)', credit: true, nc: true, duration: 0, width: 0, height: 0,
+            })));
+            const items = [];
+            for (let i = 0; i < 24; i++) for (const l of lists) if (l[i]) items.push(l[i]);
+            for (const it of items) all.set(it.key, it);
+            // Every 7th result pretends to be tagged AI-generated, to see the filter work.
+            const shown = items.filter((it, i) => !(window.__mockFilters?.hideAi !== false && i % 7 === 6));
+            return { items: shown, hidden: items.length - shown.length, errors: [], hasMore: page < 3, exhausted: page >= 3 ? names : [], totals: Object.fromEntries(names.map(n => [n, 1234])) };
+        },
+        library: async ({ kind, query }) => ({
+            items: [...all.values()].filter(i => library.has(i.key) && (kind === 'music' ? i.kind === 'audio' && i.category === 'music' : kind === 'audio' ? i.kind === 'audio' && i.category !== 'music' : kind === 'gif' ? i.gif : i.kind === kind && !i.gif) && (!query || i.title.includes(query)))
+                .map(i => ({ ...i, downloaded: library.get(i.key), ready: true, inProject: inProject.has(i.key) })),
+            errors: [], hasMore: false, exhausted: [],
+        }),
+        refreshFlags: async keys => keys.map(k => ({ key: k, downloaded: library.get(k) || null, ready: library.has(k), inProject: inProject.has(k) })),
+        saveSettings: async patch => Object.assign(settings, patch) && { ...settings },
+        download: fakeDownload,
+        addToTimeline: async key => {
+            const r = await fakeDownload(key);
+            const imported = !inProject.has(key);
+            inProject.add(key);
+            return { ...r, imported, track: 1 + (inProject.size % 2), trackType: key.includes(':audio:') ? 'audio' : 'video', timeline: 'Timeline 1' };
+        },
+        importToPool: async key => {
+            const r = await fakeDownload(key);
+            const imported = !inProject.has(key);
+            inProject.add(key);
+            return { ...r, imported };
+        },
+        showInFolder: async () => {},
+        openExternal: async url => console.log('openExternal', url),
+        chooseLibraryDir: async () => ({ ...settings }),
+        addLocalFolder: async () => { settings.localFolders = [...settings.localFolders, 'C:/Packs/Overlays']; return { ...settings }; },
+        rescanFolders: async () => {},
+        openLibraryFolder: async () => {},
+        // Test tones at very different volumes, so playback levelling can be checked in a browser.
+        previewBytes: async key => {
+            if (!key.includes(':audio:')) return null;
+            const n = Number(String(key).replace(/\D/g, '').slice(-2)) || 0;
+            const amp = [0.01, 0.05, 0.3, 0.9][n % 4];
+            const sr = 22050, len = sr;
+            const data = new DataView(new ArrayBuffer(44 + len * 2));
+            const str = (o, t) => [...t].forEach((c, i) => data.setUint8(o + i, c.charCodeAt(0)));
+            str(0, 'RIFF'); data.setUint32(4, 36 + len * 2, true); str(8, 'WAVEfmt ');
+            data.setUint32(16, 16, true); data.setUint16(20, 1, true); data.setUint16(22, 1, true);
+            data.setUint32(24, sr, true); data.setUint32(28, sr * 2, true); data.setUint16(32, 2, true); data.setUint16(34, 16, true);
+            str(36, 'data'); data.setUint32(40, len * 2, true);
+            for (let i = 0; i < len; i++) data.setInt16(44 + i * 2, Math.round(amp * 32767 * Math.exp(-3 * i / len) * (0.6 + 0.4 * Math.sin(i / (300 + n * 40))) * Math.sin(2 * Math.PI * 440 * i / sr)), true);
+            return new Uint8Array(data.buffer);
+        },
+        testKey: async (site, key) => (key && key.length > 3 ? { ok: true, message: 'Works' } : { ok: false, message: key ? 'Key not accepted. Check that you copied all of it (no spaces).' : 'Paste a key first.' }),
+        toolStatus: async () => ({ ffmpeg: { ok: true, message: 'ffmpeg found' }, ytdlp: { ok: true, message: 'yt-dlp found (version 2026.08.19)' } }),
+        updateYtdlp: async () => ({ ok: false, message: 'yt-dlp was installed with winget. Update it with: winget upgrade yt-dlp' }),
+        timelineCredits: async () => ({ timeline: 'Timeline 1', otherClips: 3, list: [
+            { title: 'Thunder 01', author: 'Jo', site: 'Wikimedia Commons', license: 'CC BY-SA 4.0', link: 'https://commons.wikimedia.org/', credit: true },
+            { title: 'Popular Timelapse', author: 'Ana Lee', site: 'Pexels', license: 'Pexels License', link: 'https://example.com/', credit: false },
+        ] }),
+        copyText: async () => {},
+        checkUpdate: async force => (force ? { available: false, current: '1.1.0', reason: 'This copy has no update address (it was not made by the installer).' } : { available: true, current: '1.1.0', version: '1.2.0', notes: '' }),
+        installUpdate: async () => { await wait(800); return { updated: true, version: '1.2.0' }; },
+        localWave: async () => null,
+        localThumb: async () => null,
+        previewWave: async () => null,
+        previewLevel: async () => null,
+        previewStream: async () => { await wait(300); return null; },
+        resolveLink: async (text, kind) => {
+            await wait(600);
+            if (/nothing/.test(text)) throw new Error('Nothing that can be downloaded was found at this link.');
+            const yt = /youtu/.test(text);
+            const items = fake(yt ? 'youtube' : 'link', kind, 'pasted', 1, 1).map(i => ({ ...i, fromLink: true, rightsUnknown: !yt, ...(yt ? {} : { site: 'Vimeo', ytdlp: true, hasVideo: true, preview: '' }) }));
+            if (/list=/.test(text)) items.push({ ...items[0], key: 'youtube:playlist:PLx', playlist: { id: 'PLx', count: 12 }, title: 'Pasted playlist', id: 'PLx' });
+            for (const it of items) all.set(it.key, it);
+            return { items };
+        },
+        setCategory: async (key, category) => {
+            const i = all.get(key);
+            if (i) i.category = category;
+            return { downloaded: library.has(key), moved: library.has(key) && !inProject.has(key), inUse: inProject.has(key) };
+        },
+        downloadPlaylist: async key => {
+            for (let f = 0; f <= 1; f += 0.05) { progressFn({ key, fraction: f }); await wait(60); }
+            progressFn({ key, fraction: 1, done: true });
+            return { folder: 'C:\Users\you\Videos\Stock Library\Music\Ape Escape', total: 38, downloaded: 35, already: 2, failed: [{ title: 'Track 17', reason: 'This video is private or no longer available.' }] };
+        },
+        openPlaylistFolder: async () => {},
+        chooseSaveDir: async (g, reset) => { settings.saveDirs = { ...settings.saveDirs, [g]: reset ? '' : 'E:\\Stock' }; return { ...settings }; },
+        freesoundLogin: async () => ({ ...settings }),
+        freesoundLogout: async () => ({ ...settings }),
+        startDrag: key => console.log('startDrag', key),
+        onProgress: fn => { progressFn = fn; },
+    };
+})();

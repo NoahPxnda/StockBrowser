@@ -1,0 +1,121 @@
+// Preview sound: evens out how loud previews play (hover and the big player), follows the
+// top-bar volume, and measures each sound's waveform. Nothing is written to disk.
+//
+// Web Audio can only measure and boost audio the page itself holds: a remote <audio src>
+// from another site plays silently once routed through Web Audio. So the main process
+// fetches the preview file, we turn it into a blob: URL (same origin), measure it once
+// with Loudness, and play it through gain -> limiter.
+(function () {
+    const MAX_CACHED = 40;
+    const WAVE_BARS = 160;
+    const cache = new Map(); // key|which -> Promise<{ url, gainDb, peaks } | null>
+    const live = new Set();  // { gain, base } of sounds playing right now
+    let volume = 1;
+    let ctx = null;
+
+    function context() {
+        if (!ctx) ctx = new AudioContext();
+        if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+        return ctx;
+    }
+
+    // Loudest sample in each of WAVE_BARS slices, 0..255.
+    function peaksOf(buf) {
+        const n = buf.length;
+        const step = Math.max(1, Math.floor(n / WAVE_BARS));
+        const chans = Array.from({ length: buf.numberOfChannels }, (_, i) => buf.getChannelData(i));
+        const out = new Uint8Array(WAVE_BARS);
+        let max = 0;
+        for (let b = 0; b < WAVE_BARS; b++) {
+            let peak = 0;
+            const end = Math.min(n, (b + 1) * step);
+            // Every 4th sample is plenty for a picture.
+            for (let i = b * step; i < end; i += 4) {
+                for (const c of chans) { const v = c[i] < 0 ? -c[i] : c[i]; if (v > peak) peak = v; }
+            }
+            out[b] = Math.min(255, Math.round(peak * 255));
+            if (out[b] > max) max = out[b];
+        }
+        // Scale so quiet sounds still get a readable picture.
+        if (max > 0) for (let b = 0; b < WAVE_BARS; b++) out[b] = Math.round((out[b] / max) * 255);
+        return Array.from(out);
+    }
+
+    // which: 'preview' | 'previewLarge' | 'local'. Resolves to null when the file can't be had
+    // (too big, fetch failed); the caller then plays the plain URL.
+    function prepare(key, which) {
+        const id = `${key}|${which}`;
+        if (cache.has(id)) {
+            const p = cache.get(id);
+            cache.delete(id); cache.set(id, p); // most recently used last
+            return p;
+        }
+        const p = (async () => {
+            const bytes = await window.stockAPI.previewBytes(key, which);
+            if (!bytes) return null;
+            const url = URL.createObjectURL(new Blob([bytes]));
+            try {
+                const copy = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+                const buf = await context().decodeAudioData(copy);
+                const channels = Array.from({ length: buf.numberOfChannels }, (_, i) => buf.getChannelData(i));
+                const m = window.Loudness.measure(channels, buf.sampleRate);
+                return { url, gainDb: window.Loudness.gainFor(m), peaks: peaksOf(buf) };
+            } catch {
+                return { url, gainDb: 0, peaks: null }; // couldn't decode: play as is
+            }
+        })().catch(() => null);
+        cache.set(id, p);
+        while (cache.size > MAX_CACHED) {
+            const [oldId, oldP] = cache.entries().next().value;
+            cache.delete(oldId);
+            oldP.then(r => r && URL.revokeObjectURL(r.url));
+        }
+        return p;
+    }
+
+    // Files on disk: the loudness was already measured in the background (main process),
+    // so only the bytes are fetched here; no decoding in the panel.
+    function prepareGiven(key, which, gainDb) {
+        const id = `${key}|${which}|given`;
+        if (cache.has(id)) return cache.get(id);
+        const p = window.stockAPI.previewBytes(key, which)
+            .then(bytes => (bytes ? { url: URL.createObjectURL(new Blob([bytes])), gainDb, peaks: null } : null))
+            .catch(() => null);
+        cache.set(id, p);
+        while (cache.size > MAX_CACHED) {
+            const [oldId, oldP] = cache.entries().next().value;
+            cache.delete(oldId);
+            oldP.then(r => r && URL.revokeObjectURL(r.url));
+        }
+        return p;
+    }
+
+    // Routes an <audio>/<video> element through gain + limiter at the current volume.
+    // gainDb: the levelling gain (0 when Normalize is off).
+    function attach(el, gainDb) {
+        const c = context();
+        const src = c.createMediaElementSource(el);
+        const gain = c.createGain();
+        const entry = { gain, base: Math.pow(10, gainDb / 20) };
+        gain.gain.value = entry.base * volume;
+        // Brick-wall-ish limiter so boosted sounds never clip.
+        const lim = c.createDynamicsCompressor();
+        lim.threshold.value = -2;
+        lim.knee.value = 0;
+        lim.ratio.value = 20;
+        lim.attack.value = 0.002;
+        lim.release.value = 0.15;
+        src.connect(gain).connect(lim).connect(c.destination);
+        live.add(entry);
+        el.addEventListener('emptied', () => live.delete(entry), { once: true });
+        return entry;
+    }
+
+    // Top-bar volume (0..1). Changes sounds that are already playing too.
+    function setVolume(v) {
+        volume = v;
+        for (const e of live) e.gain.gain.value = e.base * volume;
+    }
+
+    window.PreviewLevel = { prepare, prepareGiven, attach, setVolume, WAVE_BARS };
+})();

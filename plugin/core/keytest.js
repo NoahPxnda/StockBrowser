@@ -1,0 +1,40 @@
+// "Test" buttons in Settings: one tiny request per key, answered in plain words.
+const CHECKS = {
+    pexels: key => ({ url: 'https://api.pexels.com/v1/curated?per_page=1', headers: { Authorization: key } }),
+    pixabay: key => ({ url: `https://pixabay.com/api/?key=${encodeURIComponent(key)}&per_page=3` }),
+    freesound: key => ({ url: `https://freesound.org/apiv2/search/text/?query=test&page_size=1&token=${encodeURIComponent(key)}` }),
+    unsplash: key => ({ url: 'https://api.unsplash.com/photos?per_page=1', headers: { Authorization: `Client-ID ${key}` } }),
+    // videos.list costs 1 unit (a search would cost 100).
+    youtube: key => ({ url: `https://www.googleapis.com/youtube/v3/videos?part=id&id=dQw4w9WgXcQ&key=${encodeURIComponent(key)}` }),
+    // Jamendo answers a wrong client ID with HTTP 200 and an error in the body (see below).
+    jamendo: key => ({ url: `https://api.jamendo.com/v3.0/tracks/?client_id=${encodeURIComponent(key)}&format=json&limit=1` }),
+    giphy: key => ({ url: `https://api.giphy.com/v1/gifs/trending?limit=1&api_key=${encodeURIComponent(key)}` }),
+    // KLIPY: the key is part of the address; a wrong one is "not found".
+    klipy: key => ({ url: `https://api.klipy.com/api/v1/${encodeURIComponent(key)}/gifs/trending?per_page=8` }),
+};
+
+async function testKey(site, key, fetchFn = fetch) {
+    if (!CHECKS[site]) return { ok: false, message: 'Nothing to test for this site.' };
+    if (!key || !key.trim()) return { ok: false, message: 'Paste a key first.' };
+    const { url, headers } = CHECKS[site](key.trim());
+    let res;
+    try {
+        res = await fetchFn(url, { headers: headers || {}, signal: AbortSignal.timeout(15000) });
+    } catch (e) {
+        return { ok: false, message: e.name === 'TimeoutError' ? 'No answer from the site. Check your internet connection.' : 'Can\'t reach the site. Check your internet connection.' };
+    }
+    if (res.ok && site === 'jamendo') {
+        const head = ((await res.json().catch(() => ({}))) || {}).headers || {};
+        return head.status === 'success' ? { ok: true, message: 'Works' } : { ok: false, message: 'Client ID not accepted. Check that you copied all of it (no spaces).' };
+    }
+    if (res.ok) return { ok: true, message: 'Works' };
+    const body = await res.text().catch(() => '');
+    if (res.status === 429 || /quota|rateLimit/i.test(body)) return { ok: false, message: 'The key works, but today\'s limit is used up. Try again later.' };
+    if (site === 'youtube' && /accessNotConfigured|has not been used|disabled/i.test(body)) {
+        return { ok: false, message: 'Key found, but the "YouTube Data API v3" isn\'t switched on for it in Google Cloud.' };
+    }
+    if (res.status === 400 || res.status === 401 || res.status === 403 || (site === 'klipy' && res.status === 404)) return { ok: false, message: 'Key not accepted. Check that you copied all of it (no spaces).' };
+    return { ok: false, message: `The site answered with an error (HTTP ${res.status}). Try again later.` };
+}
+
+module.exports = { testKey, TESTABLE: Object.keys(CHECKS) };

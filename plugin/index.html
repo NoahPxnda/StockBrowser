@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Security-Policy"
+          content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: file: data:; media-src 'self' https: file: data: blob:; connect-src 'none'; frame-src https://www.youtube-nocookie.com; object-src 'none'">
+    <title>Stock Browser</title>
+    <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+        <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 20l-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+        <symbol id="i-gear" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+        <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+        <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19.5h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+        <symbol id="i-expand" viewBox="0 0 24 24"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+        <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+        <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+        <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+        <symbol id="i-link" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+        <symbol id="i-pool" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3 9h18M8 4v5" stroke="currentColor" stroke-width="1.8"/></symbol>
+        <symbol id="i-grip" viewBox="0 0 24 24"><g fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></g></symbol>
+        <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+        <symbol id="i-volume" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+        <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+        <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    </svg>
+
+    <header class="top">
+        <form class="searchbar" id="searchForm" autocomplete="off">
+            <label class="search">
+                <svg class="ico"><use href="#i-search"/></svg>
+                <input id="q" type="search" placeholder="Search, e.g. sky, rain, whoosh, or paste a link" spellcheck="false">
+            </label>
+            <button class="btn primary" type="submit">Search</button>
+            <button class="btn icon" type="button" id="settingsBtn" title="Settings" aria-label="Settings"><svg class="ico"><use href="#i-gear"/></svg></button>
+        </form>
+        <div class="controls">
+            <div class="chips" id="kindChips" role="radiogroup" aria-label="Type">
+                <button role="radio" data-kind="video">Video</button>
+                <button role="radio" data-kind="image">Image</button>
+                <button role="radio" data-kind="texture">Texture</button>
+                <button role="radio" data-kind="gif">GIF</button>
+                <button role="radio" data-kind="audio">Sound</button>
+                <button role="radio" data-kind="music">Music</button>
+            </div>
+            <nav class="tabs" id="siteTabs" role="tablist" aria-label="Site"></nav>
+            <div class="sound-controls" role="group" aria-label="Preview sound">
+                <button class="btn icon ghost" type="button" id="muteBtn" title="Mute previews" aria-label="Mute previews" aria-pressed="false"><svg class="ico"><use href="#i-volume"/></svg></button>
+                <input type="range" id="volume" min="0" max="1" step="0.02" aria-label="Preview volume" title="Preview volume">
+                <button class="btn toggle" type="button" id="normBtn" aria-pressed="true" title="Normalize: every sound you hover or play comes out at the same loudness (only what you hear here; files stay unchanged)">Normalize</button>
+            </div>
+            <div class="filters">
+                <button class="btn" type="button" id="filtersBtn" aria-expanded="false" aria-controls="filtersPanel">
+                    <svg class="ico"><use href="#i-filter"/></svg>Filters<span class="count" id="filterCount" hidden></span>
+                </button>
+                <div class="filters-panel" id="filtersPanel" hidden>
+                    <label class="check" title="Hides results tagged or titled as AI-generated. The sites don't mark AI content themselves, so untagged AI clips can still show up.">
+                        <input type="checkbox" data-f="hideAi"> Hide AI-generated
+                    </label>
+                    <label class="check" title="Hides results whose license forbids commercial use (CC ...-NC), e.g. for monetized videos">
+                        <input type="checkbox" data-f="commercialOnly"> Commercial use allowed only
+                    </label>
+                    <label class="check" data-for="shortform" title="Hides vertical clips from every site, and YouTube Shorts">
+                        <input type="checkbox" data-f="hideShortForm"> Hide short-form (vertical) videos
+                    </label>
+                    <label data-for="visual">Shape
+                        <select data-f="orientation">
+                            <option value="">Any</option><option value="landscape">Landscape</option>
+                            <option value="portrait">Vertical</option><option value="square">Square</option>
+                        </select></label>
+                    <label data-for="visual">Minimum quality
+                        <select data-f="minQuality">
+                            <option value="">Any</option><option value="720p">HD (720p)</option>
+                            <option value="1080p">Full HD (1080p)</option><option value="4k">4K</option>
+                        </select></label>
+                    <label data-for="timed">Length
+                        <select data-f="maxLength">
+                            <option value="0">Any</option><option value="3">Up to 3 s</option><option value="10">Up to 10 s</option>
+                            <option value="30">Up to 30 s</option><option value="60">Up to 1 min</option><option value="120">Up to 2 min</option>
+                        </select></label>
+                    <label data-for="search">Sort
+                        <select data-f="sort"><option value="popular">Most popular</option><option value="latest">Newest</option></select></label>
+                    <label data-for="gif">GIF type
+                        <select data-f="gifType"><option value="gifs">GIFs</option><option value="stickers">Stickers (transparent background)</option></select></label>
+                    <label class="check" data-for="audio" title="Only CC0 sounds, which need no credit">
+                        <input type="checkbox" data-f="cc0Only"> No credit needed
+                    </label>
+                    <label>Hide results with these words
+                        <input type="text" data-f="exclude" placeholder="e.g. cartoon, 3d, render" spellcheck="false"></label>
+                    <div class="row"><button class="btn ghost" type="button" id="filtersReset">Reset</button><button class="btn primary" type="button" id="filtersDone">Done</button></div>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <div class="statusbar">
+        <span id="resolveStatus" class="resolve-status"><span class="dot"></span><span class="txt">Checking Resolve…</span></span>
+        <span class="status-right"><span id="resultInfo" class="result-info"></span><span id="giphyMark" class="giphy-mark" hidden>Powered by GIPHY</span><button class="link" type="button" id="creditsBtn" hidden>Credits for this timeline</button></span>
+    </div>
+
+    <div id="updateNotice" class="notices"></div>
+    <div id="keyReminder" class="notices"></div>
+    <div id="notices" class="notices"></div>
+
+    <main id="scroller">
+        <div id="grid" class="grid" aria-live="polite"></div>
+        <div id="empty" class="empty" hidden></div>
+        <div id="sentinel" class="sentinel"><button class="btn" id="moreBtn" hidden>Load more</button></div>
+    </main>
+
+    <div id="player" class="player" hidden role="dialog" aria-modal="true" aria-labelledby="pTitle">
+        <div class="player-card">
+            <button class="btn icon close" id="pClose" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button>
+            <div class="stage" id="pStage"></div>
+            <div class="pinfo">
+                <div class="pmeta">
+                    <h2 id="pTitle"></h2>
+                    <p id="pByline" class="muted"></p>
+                    <dl id="pFacts" class="facts"></dl>
+                </div>
+                <div class="pactions">
+                    <div class="drag-handle" id="pDrag" title="Drag into Resolve's Media Pool or timeline">
+                        <svg class="ico"><use href="#i-grip"/></svg><span>Drag into Resolve</span>
+                    </div>
+                    <div class="yt-options" id="pYt" hidden>
+                        <label>Download <select id="pYtMode"><option value="av">Video with audio</option><option value="video">Video only</option><option value="audio">Audio only</option></select></label>
+                    </div>
+                    <div class="part-options" id="pPart" hidden>
+                        <label for="pPartStart">Only a part on the timeline <span class="muted small">(optional)</span></label>
+                        <span class="row"><input id="pPartStart" placeholder="from 0:00" spellcheck="false" aria-label="Part starts at"><input id="pPartEnd" placeholder="to 0:30" spellcheck="false" aria-label="Part ends at"></span>
+                        <span class="row part-btns" id="pPartBtns">
+                            <button class="btn ghost small" type="button" id="pPartIn" title="Start the part where the preview is now">Start here</button>
+                            <button class="btn ghost small" type="button" id="pPartOut" title="End the part where the preview is now">End here</button>
+                            <button class="btn ghost small" type="button" id="pPartClear">Clear</button>
+                        </span>
+                        <span class="muted small" id="pPartHint">The whole file is downloaded once; only this part goes on the timeline. Drag across the waveform to pick it.</span>
+                    </div>
+                    <label class="save-as" id="pSaveAsRow" hidden>Save as
+                        <select id="pSaveAs"><option value="sfx">Sound effect</option><option value="music">Music</option></select></label>
+                    <div class="list-info" id="pListInfo" hidden></div>
+                    <button class="btn primary" id="pDownloadAll" hidden><svg class="ico"><use href="#i-down"/></svg>Download all</button>
+                    <button class="btn primary" id="pAdd"><svg class="ico"><use href="#i-plus"/></svg>Add to timeline</button>
+                    <button class="btn" id="pImport"><svg class="ico"><use href="#i-pool"/></svg>Media Pool only</button>
+                    <button class="btn" id="pDownload"><svg class="ico"><use href="#i-down"/></svg>Download</button>
+                    <button class="btn" id="pFolder"><svg class="ico"><use href="#i-folder"/></svg>Show file</button>
+                    <button class="btn ghost" id="pPage"><svg class="ico"><use href="#i-link"/></svg>Open on site</button>
+                    <div class="pprogress" id="pProgress" hidden><span></span></div>
+                </div>
+            </div>
+            <div class="pnav">
+                <button class="btn ghost" id="pPrev" aria-label="Previous">‹ Prev</button>
+                <span class="muted small">← → to browse · Space to play · Esc to close</span>
+                <button class="btn ghost" id="pNext" aria-label="Next">Next ›</button>
+            </div>
+        </div>
+    </div>
+
+    <dialog id="settings" class="settings">
+        <form method="dialog" id="settingsForm">
+            <header><h2>Settings <span id="settingsSaved" class="status ok small" hidden>✓ Saved</span></h2><button class="btn icon" value="done" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
+
+            <nav class="set-tabs" id="setTabs" role="tablist" aria-label="Settings pages">
+                <button type="button" role="tab" data-tab="sites">Sites &amp; keys</button>
+                <button type="button" role="tab" data-tab="files">Where files go</button>
+                <button type="button" role="tab" data-tab="downloads">Downloads</button>
+                <button type="button" role="tab" data-tab="youtube">YouTube</button>
+                <button type="button" role="tab" data-tab="folders">Your folders</button>
+                <button type="button" role="tab" data-tab="sound">Sound</button>
+            </nav>
+
+            <div class="set-page" data-page="sites" role="tabpanel">
+                <section>
+                    <h3>Sites</h3>
+                    <p class="muted small"><b>On</b>: the site gets a tab. <b>In All</b>: it's also searched on the “All” tab.</p>
+                    <div class="site-table" id="siteToggles"></div>
+                </section>
+
+                <section>
+                    <h3>API keys <span class="muted small">free, one-time sign-up on each site; a key is checked as soon as you paste it</span></h3>
+                    <div id="keyRows" class="key-rows"></div>
+                    <label class="check"><input type="checkbox" name="keyReminder"> Remind me when sites are waiting for a key</label>
+                    <details>
+                        <summary>Original-quality sounds (WAV/FLAC) from Freesound</summary>
+                        <p class="muted small">Freesound only gives out original files after you log in once. Paste the client ID shown next to your API key, then log in. Without this you get high-quality MP3s.</p>
+                        <label>Freesound client ID <input name="freesoundClientId" autocomplete="off" spellcheck="false"></label>
+                        <div class="row"><button class="btn" type="button" id="fsLogin">Log in to Freesound</button><span id="fsState" class="status"></span></div>
+                    </details>
+                </section>
+            </div>
+
+            <div class="set-page" data-page="files" role="tabpanel" hidden>
+                <section>
+                    <h3>Where files go <span class="muted small">shared by every Resolve project, nothing is downloaded twice</span></h3>
+                    <div class="dir-table" id="saveDirs"></div>
+                    <p class="muted small">Changing a folder only affects new downloads. Files you already have stay where they are and keep working.</p>
+                    <p class="muted small">Sounds go to <b>Music</b> only when they're marked as music; everything else goes to <b>Sound effects</b>. You can correct it in a sound's preview (or right-click its card).</p>
+                </section>
+                <section>
+                    <h3>Media Pool bins <span class="muted small">where clips go in your Resolve project; a path like “Stock/SFX” makes the bins it needs</span></h3>
+                    <label class="check"><input type="checkbox" id="binsProject"> <span id="binsProjectText">Only for this project</span></label>
+                    <label class="check"><input type="checkbox" id="binsCurrent"> Put everything into the bin that's open in the Media Pool</label>
+                    <div class="dir-table" id="poolBins"></div>
+                    <p class="muted small">A clip that's already in the project is used from wherever it is; it's never imported twice.</p>
+                </section>
+            </div>
+
+            <div class="set-page" data-page="downloads" role="tabpanel" hidden>
+                <section class="grid2">
+                    <label>Video quality
+                        <select name="videoQuality">
+                            <option value="720p">720p</option><option value="1080p">1080p</option>
+                            <option value="1440p">1440p</option><option value="4k">4K</option><option value="best">Best available</option>
+                        </select></label>
+                    <label>Image size
+                        <select name="imageQuality"><option value="large">Large (fast)</option><option value="original">Original</option></select></label>
+                    <label>Texture size
+                        <select name="textureQuality"><option value="1k">1K</option><option value="2k">2K</option><option value="4k">4K</option><option value="8k">8K</option></select></label>
+                    <label>Sound quality
+                        <select name="soundQuality"><option value="hq-mp3">High-quality MP3</option><option value="original">Original (needs Freesound login)</option></select></label>
+                </section>
+                <section>
+                    <label class="check"><input type="checkbox" name="reuseAnyQuality"> If I already have a clip in another quality, use that instead of downloading again</label>
+                    <label class="check"><input type="checkbox" name="embedCovers"> Put the thumbnail or album cover into downloaded MP3s and MP4s <span class="muted small">(shows in Explorer and music players; WAVs can't hold one)</span></label>
+                    <label class="check"><input type="checkbox" name="movePlayhead"> After “Add to timeline”, move the playhead to the end of the new clip</label>
+                </section>
+            </div>
+
+            <div class="set-page" data-page="youtube" role="tabpanel" hidden>
+                <section id="ytSection">
+                    <h3>YouTube <span class="muted small">switch it on under Sites &amp; keys; downloads use yt-dlp</span></h3>
+                    <div class="grid2">
+                        <label>Download
+                            <select name="youtubeMode"><option value="av">Video with audio</option><option value="video">Video only</option><option value="audio">Audio only</option></select></label>
+                        <label>Audio as
+                            <select name="youtubeAudioFormat"><option value="mp3">MP3</option><option value="wav">WAV</option></select></label>
+                    </div>
+                    <p class="muted small">Results under “Sound” and “Music” always download as audio. In the player you can pick a different version, or just a part (e.g. 1:20 to 1:45).</p>
+                    <label class="check"><input type="checkbox" name="youtubePlaylists"> Show playlists on the YouTube tab <span class="muted small">(the first page of a search then uses 200 instead of 100 of the key's 10,000 daily units)</span></label>
+                    <p class="muted small">Playlists download into a folder named after them, e.g. Music\Ape Escape\. Pasting a playlist link into the search box works too.</p>
+                    <p class="muted small">Already downloaded with yt-dlp? Add that folder under <b>Your folders</b>: files named like “Title [video ID].mp4” are recognised and used instead of downloading again.</p>
+                    <div class="row"><span id="ytdlpState" class="status"></span><button class="btn" type="button" id="ytdlpUpdate" hidden>Update yt-dlp</button></div>
+                    <label>yt-dlp path <span class="muted small">leave empty to find it automatically</span>
+                        <input name="ytdlpPath" autocomplete="off" spellcheck="false" placeholder="C:\tools\yt-dlp.exe"></label>
+                </section>
+            </div>
+
+            <div class="set-page" data-page="folders" role="tabpanel" hidden>
+                <section>
+                    <h3>Your folders <span class="muted small">searchable in “Folders”; files are used where they are; yt-dlp downloads in them are recognised by the video ID in the name</span></h3>
+                    <div id="folderList" class="folder-list"></div>
+                    <div class="row">
+                        <button class="btn" type="button" id="folderAdd">Add folder…</button>
+                        <button class="btn" type="button" id="folderRescan">Scan again</button>
+                    </div>
+                </section>
+            </div>
+
+            <div class="set-page" data-page="sound" role="tabpanel" hidden>
+                <section>
+                    <h3>Normalize the file <span class="muted small">optional: changes the sound file Resolve gets (the top bar's Normalize only changes what you hear)</span></h3>
+                    <label>When a sound is downloaded or added
+                        <select name="normalizeSounds">
+                            <option value="off">Leave as is</option>
+                            <option value="peak">Peak to −1 dB (best for short hits, clicks, whooshes)</option>
+                            <option value="loudness">Loudness to −16 LUFS (best for longer sounds and ambiences)</option>
+                        </select></label>
+                    <div class="row"><span id="ffmpegState" class="status"></span></div>
+                    <label>ffmpeg path <span class="muted small">leave empty to find it automatically; also used for covers, converting and stickers</span>
+                        <input name="ffmpegPath" autocomplete="off" spellcheck="false" placeholder="C:\ffmpeg\bin\ffmpeg.exe"></label>
+                </section>
+            </div>
+
+            <footer>
+                <span class="muted small">Changes are saved and applied right away. <span id="versionText"></span>
+                    <button class="link" type="button" id="updateCheck">Check for updates</button> <span id="updateState" class="status"></span></span>
+                <button class="btn primary" value="done" id="settingsDone">Done</button>
+            </footer>
+        </form>
+    </dialog>
+
+    <dialog id="creditsDlg" class="settings credits">
+        <form method="dialog">
+            <header><h2 id="creditsTitle">Credits for this timeline</h2><button class="btn icon" value="close" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
+            <section id="creditsBody"></section>
+            <footer>
+                <span id="creditsNote" class="muted small"></span>
+                <button class="btn" type="button" id="creditsCopyAll">Copy all</button>
+                <button class="btn primary" type="button" id="creditsCopy">Copy credits needed</button>
+            </footer>
+        </form>
+    </dialog>
+
+    <div id="cardMenu" class="card-menu" role="menu" hidden></div>
+
+    <div id="toasts" class="toasts" aria-live="polite"></div>
+
+    <script src="js/boot.js"></script>
+    <script src="js/loudness.js"></script>
+    <script src="js/playback.js"></script>
+    <script src="js/app.js"></script>
+</body>
+</html>

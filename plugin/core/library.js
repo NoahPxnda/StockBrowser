@@ -1,0 +1,431 @@
+// The shared download library. One library for every Resolve project:
+//
+//   <libraryDir>/library.json              index of everything downloaded
+//   <libraryDir>/Videos/pexels/...         the files (each type can go to its own folder, see saveDirs)
+//   <libraryDir>/.thumbs/...               small thumbnails (library tab, drag icon)
+//
+// An asset is looked up by its key (source:kind:id), never by URL, so the same
+// clip found through a different search is still recognised. Files inside the library
+// folder are stored relative to it (the folder can be moved); files in a save folder
+// elsewhere are stored with their full path.
+const fs = require('fs');
+const path = require('path');
+const { pickVideoVariant, QUALITY_ORDER, isMusic } = require('./sources/common');
+const { extractMatching } = require('./unzip');
+
+const INDEX = 'library.json';
+// Save folders the user can change (Settings → Where files go). Empty = this subfolder of the library.
+const SAVE_DIRS = { video: 'Videos', sfx: 'Sound Effects', music: 'Music', image: 'Images' };
+
+// Which save folder an asset goes to. Sounds (and audio-only downloads of videos) go to Music
+// only when they're marked as music; everything else is a sound effect.
+function saveGroup(a) {
+    if (a.kind === 'video' && !a.audioOnly) return 'video';
+    if (a.kind === 'image') return 'image';
+    return isMusic(a) ? 'music' : 'sfx';
+}
+
+// Moves a file, also across drives. Leaves it where it is if the target is taken.
+function moveFile(from, to) {
+    if (path.resolve(from).toLowerCase() === path.resolve(to).toLowerCase()) return from;
+    if (fs.existsSync(to)) return from;
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    try {
+        fs.renameSync(from, to);
+    } catch (e) {
+        if (e.code !== 'EXDEV') throw e;
+        fs.copyFileSync(from, to);
+        fs.rmSync(from, { force: true });
+    }
+    return to;
+}
+
+function slug(s) {
+    return (s || '').normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_]+/g, '-').slice(0, 40).replace(/-+$/, '') || 'clip';
+}
+
+class Library {
+    constructor(settings, fetchFn = fetch) {
+        this.settings = settings;
+        this.fetchFn = fetchFn;
+        this.inflight = new Map(); // key -> Promise, so double clicks share one download
+    }
+
+    get root() { return this.settings.get('libraryDir'); }
+
+    // Index paths are relative to the library folder, or absolute for files saved elsewhere.
+    abs(ref) { return path.isAbsolute(ref) ? ref : path.join(this.root, ref); }
+
+    ref(absPath) {
+        const rel = path.relative(this.root, absPath);
+        return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel : absPath;
+    }
+
+    saveDir(asset) {
+        const group = saveGroup(asset);
+        const custom = (this.settings.get('saveDirs') || {})[group];
+        const dir = custom || path.join(this.root, SAVE_DIRS[group]);
+        return asset.texture ? path.join(dir, 'Textures') : dir;
+    }
+
+    readIndex() {
+        try {
+            const data = JSON.parse(fs.readFileSync(this.abs(INDEX), 'utf8'));
+            return data && data.items ? data : { version: 1, items: {} };
+        } catch {
+            return { version: 1, items: {} };
+        }
+    }
+
+    // Read-modify-write so a second running copy (standalone app + Resolve panel) doesn't get overwritten.
+    mutate(fn) {
+        fs.mkdirSync(this.root, { recursive: true });
+        const idx = this.readIndex();
+        const out = fn(idx);
+        const tmp = this.abs(INDEX + '.tmp');
+        fs.writeFileSync(tmp, JSON.stringify(idx, null, 1));
+        fs.renameSync(tmp, this.abs(INDEX));
+        return out;
+    }
+
+    exists(rel) {
+        try { return fs.statSync(this.abs(rel)).size > 0; } catch { return false; }
+    }
+
+    // Files of this entry that are still on disk, best quality first.
+    presentFiles(entry) {
+        if (!entry) return [];
+        return Object.entries(entry.files || {})
+            .filter(([, f]) => this.exists(f.file))
+            .map(([quality, f]) => ({ quality, ...f, path: this.abs(f.file) }))
+            .sort((a, b) => rank(b.quality) - rank(a.quality));
+    }
+
+    wantedQuality(asset) {
+        if (asset.texture) return this.settings.get('textureQuality');
+        return { video: this.settings.get('videoQuality'), image: this.settings.get('imageQuality'), audio: this.settings.get('soundQuality') }[asset.kind];
+    }
+
+    chooseVariant(asset, { hasFreesoundLogin = false } = {}) {
+        const usable = asset.variants.filter(v => !v.auth || (v.auth === 'freesound-oauth' && hasFreesoundLogin));
+        if (usable.length === 1 && usable[0].downloader) return usable[0]; // YouTube: already the chosen version
+        const wanted = this.wantedQuality(asset);
+        // Textures: the wanted size, else the nearest smaller one, else the smallest.
+        if (asset.texture) {
+            const px = q => parseInt(q, 10) || 0;
+            const fit = usable.filter(v => px(v.quality) <= px(wanted)).sort((a, b) => px(b.quality) - px(a.quality));
+            return fit[0] || [...usable].sort((a, b) => px(a.quality) - px(b.quality))[0] || null;
+        }
+        if (asset.kind === 'video') return pickVideoVariant(usable, wanted || '1080p');
+        return usable.find(v => v.quality === wanted) || usable[0] || null;
+    }
+
+    // What the panel shows as badges. Returns { key: { quality, path, usePath } } for downloaded keys.
+    // `usePath` is the file that goes into Resolve: the normalized copy for sounds when
+    // normalizing is on (null until it has been made), otherwise the download itself.
+    status(keys, { normalize = 'off' } = {}) {
+        const idx = this.readIndex();
+        const out = {};
+        for (const k of keys) {
+            const e = idx.items[k];
+            const f = this.presentFiles(e)[0];
+            if (!f) continue;
+            const compat = (e.derived || {})[`${f.quality}:compat`];
+            let usePath = compat && this.exists(compat.file) ? this.abs(compat.file) : f.path;
+            if (normalize !== 'off' && e.asset && e.asset.kind === 'audio') {
+                const d = (e.derived || {})[`${f.quality}:${normalize}`];
+                usePath = d && this.exists(d.file) ? this.abs(d.file) : null;
+            }
+            out[k] = { quality: f.quality, path: f.path, usePath };
+        }
+        return out;
+    }
+
+    // A file made from a download: the normalized WAV of a sound, or a copy Resolve can open
+    // ("compat", e.g. WebM -> MP4). Made once, then reused. makeFn(input, output) may return
+    // { gainDb } and may change the output's extension by returning { path }.
+    ensureDerived(key, base, mode, makeFn) {
+        const job = `${key}|${base.quality}|${mode}`;
+        if (this.inflight.has(job)) return this.inflight.get(job);
+        const p = this._ensureDerived(key, base, mode, makeFn).finally(() => this.inflight.delete(job));
+        this.inflight.set(job, p);
+        return p;
+    }
+
+    async _ensureDerived(key, base, mode, makeFn) {
+        const slot = `${base.quality}:${mode}`;
+        const known = ((this.readIndex().items[key] || {}).derived || {})[slot];
+        if (known && this.exists(known.file)) return { path: this.abs(known.file), reused: true };
+        const stem = base.path.replace(/\.[^.\\/]+$/, '');
+        const target = mode === 'compat' ? `${stem}_resolve` : `${stem}_norm-${mode}.wav`;
+        const info = (await makeFn(base.path, target)) || {};
+        const made = info.path || target;
+        this.mutate(idx => {
+            const e = idx.items[key];
+            if (!e) return;
+            e.derived = { ...(e.derived || {}), [slot]: { file: this.ref(made), gainDb: info.gainDb != null ? Number(info.gainDb.toFixed(2)) : null } };
+        });
+        return { path: made, reused: false };
+    }
+
+    // The file to use for this asset without downloading, or null.
+    findExisting(asset, variant) {
+        let files = this.presentFiles(this.readIndex().items[asset.key]);
+        // YouTube: only the same kind of file counts (audio-only is no answer to "video + audio").
+        if (variant && variant.reuseGroup) files = files.filter(f => f.quality.startsWith(variant.reuseGroup));
+        if (!files.length) return null;
+        const exact = variant && files.find(f => f.quality === variant.quality);
+        if (exact) return exact;
+        // No variant: the file list wasn't looked up (NASA/Archive) because we already have it.
+        return !variant || this.settings.get('reuseAnyQuality') ? files[0] : null;
+    }
+
+    // Returns { path, quality, reused } — downloads only when nothing usable is on disk.
+    // opts: onProgress, authToken, beforeDownload(asset, variant) (e.g. Unsplash's download ping),
+    // externalDownload(variant, destWithoutExt, onProgress) -> final path (yt-dlp).
+    ensure(asset, opts = {}) {
+        if (this.inflight.has(asset.key)) return this.inflight.get(asset.key);
+        const job = this._ensure(asset, opts).finally(() => this.inflight.delete(asset.key));
+        this.inflight.set(asset.key, job);
+        return job;
+    }
+
+    // stem: where to save, without the extension (playlists: "<folder>/<title> [ID]"); default below.
+    async _ensure(asset, { onProgress, authToken, beforeDownload, externalDownload, stem: wantedStem }) {
+        const variant = this.chooseVariant(asset, { hasFreesoundLogin: !!authToken });
+        const existing = this.findExisting(asset, variant);
+        if (existing) {
+            this.touch(asset.key);
+            return { path: existing.path, quality: existing.quality, reused: true };
+        }
+        if (!variant) throw new Error('No downloadable file for this item.');
+
+        const stem = wantedStem || path.join(this.saveDir(asset), asset.source,
+            `${slug(asset.title)}_${String(asset.id).replace(/[^\w-]/g, '').slice(0, 40)}_${variant.quality.replace(/[^\w-]/g, '-')}`);
+        let dest = `${stem}.${variant.ext || 'bin'}`;
+        const headers = variant.auth === 'freesound-oauth' ? { Authorization: `Bearer ${authToken}` } : {};
+        if (beforeDownload) await beforeDownload(asset, variant).catch(() => {});
+        let bytes;
+        if (variant.downloader) {
+            // yt-dlp picks the final extension itself.
+            if (!externalDownload) throw new Error('This item needs yt-dlp, which isn\'t available here.');
+            fs.mkdirSync(path.dirname(stem), { recursive: true });
+            dest = await externalDownload(variant, stem, onProgress);
+            bytes = fs.statSync(dest).size;
+        } else if (variant.extract) {
+            // ambientCG: the file is a ZIP of all maps; keep only the one we want.
+            const zip = dest + '.zip';
+            try {
+                await this.download(variant.url, zip, headers, onProgress);
+                extractMatching(zip, variant.extract, dest);
+                bytes = fs.statSync(dest).size;
+            } finally {
+                fs.rmSync(zip, { force: true });
+            }
+        } else {
+            bytes = await this.download(variant.url, dest, headers, onProgress);
+        }
+        const thumbRel = await this.saveThumb(asset);
+
+        this.mutate(idx => {
+            const prev = idx.items[asset.key] || { files: {} };
+            const meta = { ...asset };
+            idx.items[asset.key] = {
+                ...prev,
+                asset: meta,
+                thumb: thumbRel || prev.thumb || null,
+                files: { ...prev.files, [variant.quality]: { file: this.ref(dest), bytes, width: variant.width || null, height: variant.height || null, downloadedAt: new Date().toISOString() } },
+                lastUsedAt: new Date().toISOString(),
+            };
+        });
+        return { path: dest, quality: variant.quality, reused: false };
+    }
+
+    async download(url, dest, headers, onProgress) {
+        const res = await this.fetchFn(url, { headers, redirect: 'follow' });
+        if (!res.ok) {
+            if (res.status === 401) throw new Error('Freesound login expired. Log in again in Settings.');
+            throw new Error(`Download failed (HTTP ${res.status})`);
+        }
+        const type = res.headers.get('content-type') || '';
+        if (type.startsWith('text/html')) throw new Error('The site sent a web page instead of the file.');
+        const total = Number(res.headers.get('content-length')) || 0;
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        const part = dest + '.part';
+        const out = fs.createWriteStream(part);
+        let done = 0;
+        try {
+            const reader = res.body.getReader();
+            for (;;) {
+                const { done: end, value } = await reader.read();
+                if (end) break;
+                done += value.length;
+                if (!out.write(Buffer.from(value))) await new Promise(r => out.once('drain', r));
+                if (onProgress) onProgress(total ? done / total : null, done);
+            }
+            await new Promise((r, j) => out.end(e => (e ? j(e) : r())));
+            if (total && done !== total) throw new Error('Download was cut off. Try again.');
+            fs.renameSync(part, dest);
+        } catch (e) {
+            out.destroy();
+            fs.rmSync(part, { force: true });
+            throw e;
+        }
+        return done;
+    }
+
+    async saveThumb(asset) {
+        const url = asset.thumbLarge || asset.thumb;
+        if (!url) return null;
+        const ext = /\.png(\?|$)/i.test(url) ? 'png' : 'jpg';
+        const rel = path.join('.thumbs', asset.source, `${asset.kind}_${asset.id}.${ext}`);
+        if (this.exists(rel)) return rel;
+        try {
+            await this.download(url, this.abs(rel), {});
+            return rel;
+        } catch {
+            return null; // a missing thumbnail is not worth failing the download for
+        }
+    }
+
+    touch(key) {
+        this.mutate(idx => { if (idx.items[key]) idx.items[key].lastUsedAt = new Date().toISOString(); });
+    }
+
+    // Put into a Resolve project (added, imported or dragged): from now on its file is never moved,
+    // because Resolve projects point at it.
+    markUsed(key) {
+        this.mutate(idx => { if (idx.items[key]) idx.items[key].used = true; });
+    }
+
+    // The user's music / sound effect corrections, by key. They win over what a site says.
+    categoryOverrides() {
+        return this.readIndex().overrides || {};
+    }
+
+    // Corrects a sound's category. A downloaded file moves to the right folder (and the index with
+    // it), unless it's been put into a Resolve project: then it stays where it is so no project loses
+    // it (`inUse` also covers the open project). Returns { downloaded, moved, inUse, path }.
+    setCategory(key, category, { inUse = false } = {}) {
+        const before = this.readIndex().items[key];
+        this.mutate(idx => {
+            idx.overrides = { ...(idx.overrides || {}), [key]: category };
+            const e = idx.items[key];
+            if (e && e.asset) e.asset = { ...e.asset, category };
+        });
+        const files = this.presentFiles(before);
+        if (!before || !before.asset || !files.length) return { downloaded: false, moved: false, inUse: false };
+        const oldAsset = before.asset;
+        const newAsset = { ...oldAsset, category };
+        if (saveGroup(oldAsset) === saveGroup(newAsset)) return { downloaded: true, moved: false, inUse: false, path: files[0].path };
+        if (inUse || before.used) return { downloaded: true, moved: false, inUse: true, path: files[0].path };
+        const oldDir = this.saveDir(oldAsset);
+        const newDir = this.saveDir(newAsset);
+        const target = file => {
+            const rel = path.relative(oldDir, file);
+            return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? path.join(newDir, rel) : path.join(newDir, oldAsset.source, path.basename(file));
+        };
+        const moved = new Map(); // old ref -> new ref
+        for (const f of [...Object.values(before.files || {}), ...Object.values(before.derived || {})]) {
+            if (!this.exists(f.file) || moved.has(f.file)) continue;
+            const from = this.abs(f.file);
+            const to = moveFile(from, target(from));
+            if (to !== from) moved.set(f.file, this.ref(to));
+        }
+        this.mutate(idx => {
+            const e = idx.items[key];
+            if (!e) return;
+            for (const f of [...Object.values(e.files || {}), ...Object.values(e.derived || {})]) if (moved.has(f.file)) f.file = moved.get(f.file);
+        });
+        return { downloaded: true, moved: moved.size > 0, inUse: false, path: this.presentFiles(this.readIndex().items[key])[0]?.path };
+    }
+
+    // The Library tab: downloaded assets, newest use first, as search-result shaped objects.
+    list({ query = '', kind } = {}) {
+        const idx = this.readIndex();
+        const overrides = idx.overrides || {};
+        const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+        return Object.entries(idx.items)
+            .map(([key, e]) => ({ key, e, files: this.presentFiles(e) }))
+            .map(x => (overrides[x.key] && x.e.asset ? { ...x, e: { ...x.e, asset: { ...x.e.asset, category: overrides[x.key] } } } : x))
+            .filter(({ e, files }) => files.length && e.asset && kindMatches(e.asset, kind))
+            .filter(({ e }) => {
+                const hay = `${e.asset.title} ${e.asset.tags} ${e.asset.author}`.toLowerCase();
+                return words.every(w => hay.includes(w));
+            })
+            .sort((a, b) => String(b.e.lastUsedAt).localeCompare(String(a.e.lastUsedAt)))
+            .map(({ e, files }) => ({
+                ...e.asset,
+                localThumb: e.thumb && this.exists(e.thumb) ? this.abs(e.thumb) : null,
+                localFile: files[0].path,
+                localQuality: files[0].quality,
+            }));
+    }
+
+    thumbPath(key) {
+        const e = this.readIndex().items[key];
+        return e && e.thumb && this.exists(e.thumb) ? this.abs(e.thumb) : null;
+    }
+
+    // Library entries whose files (or normalized/compat copies) are at these paths -> assets.
+    assetsForPaths(paths) {
+        const want = new Set(paths.map(p => path.normalize(p).toLowerCase()));
+        const found = new Map();
+        for (const [key, e] of Object.entries(this.readIndex().items)) {
+            if (!e.asset) continue;
+            const refs = [...Object.values(e.files || {}), ...Object.values(e.derived || {})].map(f => f.file);
+            if (refs.some(r => want.has(path.normalize(this.abs(r)).toLowerCase()))) found.set(key, e.asset);
+        }
+        return [...found.values()];
+    }
+
+    // Credits for items that need them (or all, with `all`).
+    credits({ keys, all = false } = {}) {
+        const idx = this.readIndex();
+        const entries = Object.entries(idx.items)
+            .filter(([k, e]) => e.asset && (!keys || keys.includes(k)) && this.presentFiles(e).length)
+            .map(([, e]) => e.asset)
+            .filter(a => all || a.credit);
+        return entries.map(a => `"${a.title}" by ${a.author || 'unknown'} (${a.source}) - ${a.license} - ${a.pageUrl}`).join('\n');
+    }
+}
+
+// Textures are images and GIFs are videos, but the Library keeps them under their own type,
+// like search does. Sounds are under Music when marked as music, else under Sound.
+function kindMatches(a, kind) {
+    if (!kind || kind === 'any') return true;
+    if (kind === 'texture') return !!a.texture;
+    if (kind === 'gif') return !!a.gif;
+    if (kind === 'music') return a.kind === 'audio' && isMusic(a);
+    if (kind === 'audio') return a.kind === 'audio' && !isMusic(a);
+    return a.kind === kind && !a.texture && !a.gif;
+}
+
+function rank(q) {
+    const i = QUALITY_ORDER.indexOf(q);
+    if (i >= 0) return i;
+    if (/^\d+k$/.test(q)) return 20 + parseInt(q, 10); // texture sizes
+    return { original: 10, large: 5, 'hq-mp3': 5 }[q] ?? 0;
+}
+
+// One-time move of the index from the old default (Documents\StockLibrary) to the new one
+// (Videos\Stock Library). Files are NOT moved, Resolve projects may use them; their entries
+// just get full paths. Returns true when it moved something.
+function migrateIndex(oldDir, newDir) {
+    const oldIndex = path.join(oldDir, INDEX);
+    const newIndex = path.join(newDir, INDEX);
+    if (!fs.existsSync(oldIndex) || fs.existsSync(newIndex)) return false;
+    const data = JSON.parse(fs.readFileSync(oldIndex, 'utf8'));
+    const absolute = ref => (ref && !path.isAbsolute(ref) ? path.join(oldDir, ref) : ref);
+    for (const e of Object.values(data.items || {})) {
+        for (const f of Object.values(e.files || {})) f.file = absolute(f.file);
+        for (const d of Object.values(e.derived || {})) d.file = absolute(d.file);
+        if (e.thumb) e.thumb = absolute(e.thumb);
+    }
+    fs.mkdirSync(newDir, { recursive: true });
+    fs.writeFileSync(newIndex, JSON.stringify(data, null, 1));
+    fs.renameSync(oldIndex, oldIndex + '.moved'); // kept as a backup
+    return true;
+}
+
+module.exports = { Library, slug, saveGroup, kindMatches, migrateIndex, moveFile, SAVE_DIRS };

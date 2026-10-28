@@ -1,0 +1,169 @@
+// Openverse, NASA and Internet Archive, plus duplicate merging across sites.
+const test = require('node:test');
+const assert = require('node:assert');
+const openverse = require('../plugin/core/sources/openverse');
+const nasa = require('../plugin/core/sources/nasa');
+const archive = require('../plugin/core/sources/archive');
+const { canonicalKey, licenseInfo, pickVideoVariant } = require('../plugin/core/sources/common');
+const { Searcher, dedupe } = require('../plugin/core/search');
+const { applyFilters } = require('../plugin/core/filters');
+const { Library } = require('../plugin/core/library');
+const { tempSettings, fakeFetch } = require('./helpers');
+
+// Trimmed from real responses.
+const OV_FREESOUND = {
+    id: 'eab8a6e2', title: 'Deep Whoosh #1', foreign_landing_url: 'https://freesound.org/people/Kinoton/sounds/351256',
+    url: 'https://cdn.freesound.org/previews/351/351256_2247456-hq.mp3', creator: 'Kinoton', license: 'cc0',
+    license_url: 'https://creativecommons.org/publicdomain/zero/1.0/', source: 'freesound', filetype: 'mp3', duration: 3155, tags: [{ name: 'whoosh' }],
+};
+const OV_JAMENDO = {
+    id: 'j1', title: 'Calm Piano', foreign_landing_url: 'https://www.jamendo.com/track/1', url: 'https://prod-1.storage.jamendo.com/?trackid=1&format=mp31',
+    creator: 'Someone', license: 'by-nc-sa', license_url: 'https://creativecommons.org/licenses/by-nc-sa/3.0/', source: 'jamendo', filetype: 'mp3',
+    duration: 180000, genres: ['ambient'], thumbnail: 'https://api.openverse.org/v1/audio/j1/thumb/', tags: [],
+};
+
+test('license codes and URLs', () => {
+    assert.deepEqual(licenseInfo('cc0'), { license: 'CC0', credit: false, nc: false });
+    assert.equal(licenseInfo('pdm').license, 'Public domain');
+    assert.equal(licenseInfo('http://creativecommons.org/licenses/publicdomain/').credit, false);
+    assert.equal(licenseInfo('https://creativecommons.org/licenses/by-nc-sa/3.0/').nc, true);
+    assert.equal(licenseInfo('https://creativecommons.org/licenses/by/4.0/').license, 'CC BY');
+    assert.equal(licenseInfo('by-nc-nd').license, 'CC BY-NC-ND (no commercial use)');
+});
+
+test('canonical keys for links into sites we search directly', () => {
+    assert.equal(canonicalKey('https://freesound.org/people/Kinoton/sounds/351256', 'audio'), 'freesound:audio:351256');
+    assert.equal(canonicalKey('https://freesound.org/s/42/', 'audio'), 'freesound:audio:42');
+    assert.equal(canonicalKey('https://images.nasa.gov/details/PIA14417', 'image'), 'nasa:image:PIA14417');
+    assert.equal(canonicalKey('https://archive.org/details/QUOTES14', 'video'), 'archive:video:QUOTES14');
+    assert.equal(canonicalKey('https://www.pexels.com/photo/blue-sky-123/', 'image'), 'pexels:image:123');
+    assert.equal(canonicalKey('https://pixabay.com/photos/sky-clouds-55/', 'image'), 'pixabay:image:55');
+    assert.equal(canonicalKey('https://www.flickr.com/photos/x/1', 'image'), null);
+});
+
+test('openverse: a Freesound sound gets the Freesound key and waveform', () => {
+    const a = openverse.audioAsset(OV_FREESOUND);
+    assert.equal(a.key, 'freesound:audio:351256');
+    assert.equal(a.source, 'openverse');
+    assert.equal(a.duration, 3.155, 'Openverse gives milliseconds');
+    assert.equal(a.thumb, 'https://cdn.freesound.org/displays/351/351256_2247456_wave_M.png');
+    assert.equal(a.variants[0].quality, 'hq-mp3', 'same quality name as Freesound, so the library matches');
+    const m = openverse.audioAsset(OV_JAMENDO);
+    assert.equal(m.key, 'jamendo:audio:1', 'a Jamendo track found through Openverse is the same result as on Jamendo');
+    assert.equal(m.category, 'music');
+    assert.equal(m.nc, true);
+    assert.equal(m.thumbIsArt, true);
+});
+
+test('openverse leaves out Freesound when we search Freesound directly', async () => {
+    const urls = [];
+    const f = async url => { urls.push(url); return { ok: true, status: 200, json: async () => ({ results: [], page_count: 0 }) }; };
+    await new Searcher(tempSettings({ freesoundKey: 'K' }), f).search({ site: 'openverse', kind: 'audio', query: 'boom', page: 1 });
+    assert.match(urls[0], /excluded_source=freesound/);
+    assert.match(urls[0], /page_size=20/);
+    urls.length = 0;
+    await new Searcher(tempSettings({ freesoundKey: '' }), f).search({ site: 'openverse', kind: 'audio', query: 'boom', page: 1 });
+    assert.doesNotMatch(urls[0], /excluded_source/, 'no Freesound key: Openverse is the way to get those sounds');
+});
+
+test('switched-off sites are left out of All', async () => {
+    const asked = [];
+    const f = async url => { asked.push(new URL(url).hostname); return { ok: true, status: 200, json: async () => ({}) }; };
+    const settings = tempSettings({ freesoundKey: 'K', disabledSources: ['archive', 'freesound'] });
+    const s = new Searcher(settings, f);
+    await s.search({ site: 'all', kind: 'audio', query: 'boom', page: 1 });
+    assert.deepEqual(asked, ['api.openverse.org']);
+    assert.deepEqual(s.nativeSources(), [], 'Freesound off -> Openverse may return Freesound sounds');
+});
+
+test('duplicates across sites are merged, the site itself wins', () => {
+    const fs = { key: 'freesound:audio:1', source: 'freesound' };
+    const ov = { key: 'freesound:audio:1', source: 'openverse' };
+    const other = { key: 'openverse:audio:x', source: 'openverse' };
+    const { items, dupes } = dedupe(['freesound', 'openverse'], [[fs], [ov, other]]);
+    assert.deepEqual(items.map(i => i.source), ['freesound', 'openverse']);
+    assert.equal(items[0], fs);
+    assert.equal(dupes, 1);
+});
+
+test('same sound via Openverse and Freesound is one library entry', async () => {
+    const settings = tempSettings();
+    const fetchFn = fakeFetch({ [OV_FREESOUND.url]: Buffer.from('mp3') });
+    const lib = new Library(settings, fetchFn);
+    await lib.ensure(openverse.audioAsset(OV_FREESOUND));
+    const viaFreesound = {
+        key: 'freesound:audio:351256', source: 'freesound', id: '351256', kind: 'audio', title: 'Deep Whoosh #1',
+        variants: [{ quality: 'hq-mp3', url: 'https://other-url.example/x.mp3', ext: 'mp3' }],
+    };
+    const r = await lib.ensure(viaFreesound);
+    assert.equal(r.reused, true);
+    assert.equal(fetchFn.count(OV_FREESOUND.url), 1);
+    assert.equal(fetchFn.count('https://other-url.example/x.mp3'), 0);
+});
+
+test('nasa: search parsing, podcasts dropped, files looked up later', async () => {
+    const search = {
+        collection: {
+            metadata: { total_hits: 2 }, links: [{ rel: 'next' }],
+            items: [{
+                href: 'http://images-assets.nasa.gov/video/A B/collection.json',
+                data: [{ nasa_id: 'A B', title: 'Launch', media_type: 'video', keywords: ['rocket'], center: 'KSC' }],
+                links: [{ href: 'https://images-assets.nasa.gov/video/A B/A B~thumb.jpg', rel: 'preview' }],
+            }],
+        },
+    };
+    const files = ['orig', 'large', 'medium', 'small', 'preview'].map(n => `http://images-assets.nasa.gov/video/A B/A B~${n}.mp4`).concat(['http://images-assets.nasa.gov/video/A B/A B.vtt']);
+    const f = async url => ({ ok: true, status: 200, json: async () => (url.includes('collection.json') ? files : search) });
+    const r = await nasa.search({ query: 'launch', kind: 'video', page: 1, perPage: 30 }, { fetchFn: f });
+    const a = r.items[0];
+    assert.equal(a.key, 'nasa:video:A B');
+    assert.equal(a.lazy, true);
+    assert.equal(a.manifest, 'https://images-assets.nasa.gov/video/A%20B/collection.json');
+    assert.equal(a.thumb, 'https://images-assets.nasa.gov/video/A%20B/A%20B~thumb.jpg');
+    const full = await nasa.resolve(a, f);
+    assert.equal(full.lazy, false);
+    assert.deepEqual(full.variants.map(v => v.quality), ['original', '1080p', '720p', 'sd']);
+    assert.match(full.preview, /~preview\.mp4$/);
+    assert.equal(pickVideoVariant(full.variants, '1080p').quality, '1080p');
+    assert.equal(pickVideoVariant(full.variants, '4k').quality, 'original');
+    assert.ok(!nasa.KINDS.includes('audio'));
+});
+
+test('archive: picks the main file and its renditions', async () => {
+    const meta = {
+        files: [
+            { name: 'clip.jpg', format: 'JPEG' },
+            { name: 'Ohioan.mp4', format: 'h.264', size: '253793222', length: '2442.98', width: '640', height: '480' },
+            { name: 'Ohioan_512kb.mp4', format: '512Kb MPEG4', size: '90000000', length: '2442.9', width: '320', height: '240' },
+            { name: 'short.mp4', format: 'h.264', size: '1000', length: '3', width: '1920', height: '1080' },
+            { name: 'Ohioan.ogv', format: 'Ogg Video', size: '1', length: '2442' },
+        ],
+    };
+    const f = async () => ({ ok: true, status: 200, json: async () => meta });
+    const a = archive.asset({ identifier: 'ohio', title: 'Ohio', licenseurl: 'http://creativecommons.org/publicdomain/zero/1.0/' }, 'video');
+    const full = await archive.resolve(a, f);
+    // Both renditions are "sd", so only the bigger one is offered for download; the short unrelated clip is ignored.
+    assert.deepEqual(full.variants.map(v => v.url.split('/').pop()), ['Ohioan.mp4']);
+    assert.equal(full.duration, 2442.98);
+    assert.match(full.preview, /Ohioan_512kb\.mp4$/, 'hover uses the small file, not the 250 MB one');
+    assert.equal(full.license, 'CC0');
+});
+
+test('archive search only asks for openly licensed items', async () => {
+    const urls = [];
+    const f = async url => { urls.push(decodeURIComponent(url.replace(/\+/g, ' '))); return { ok: true, status: 200, json: async () => ({ response: { docs: [], numFound: 0 } }) }; };
+    await archive.search({ query: 'ocean (waves)', kind: 'video', page: 1, perPage: 30, commercialOnly: true }, { fetchFn: f });
+    assert.match(urls[0], /licenseurl:\(\*publicdomain\*\) OR licenseurl:\(\*creativecommons\.org\*\)/);
+    assert.match(urls[0], /-licenseurl:\(\*-nc\*\)/);
+    assert.match(urls[0], /title:\(ocean  waves\)/, 'query punctuation stripped');
+});
+
+test('commercial-use filter and unknown sizes', () => {
+    const items = [
+        { key: 'a', kind: 'audio', nc: true, title: '', tags: '' },
+        { key: 'b', kind: 'audio', nc: false, title: '', tags: '' },
+        { key: 'c', kind: 'video', lazy: true, width: 0, variants: [], title: '', tags: '' },
+    ];
+    assert.deepEqual(applyFilters(items, { commercialOnly: true }).map(i => i.key), ['b', 'c']);
+    assert.deepEqual(applyFilters(items, { minQuality: '1080p' }).map(i => i.key), ['a', 'b', 'c'], 'size not known yet -> kept');
+});

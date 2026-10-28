@@ -1,0 +1,86 @@
+// Settings live in one JSON file per user. The library folder is NOT stored
+// per project, so every Resolve project shares the same downloads.
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+
+const DEFAULTS = {
+    pexelsKey: '',
+    pixabayKey: '',
+    freesoundKey: '',          // Freesound "client secret / API key"
+    freesoundClientId: '',     // only needed for original-quality sound downloads
+    freesoundToken: null,      // { access_token, refresh_token, expires_at }
+    unsplashKey: '',
+    youtubeKey: '',
+    jamendoKey: '',            // Jamendo "client ID"
+    giphyKey: '',
+    klipyKey: '',
+    klipyCustomer: '',         // anonymous ID for this install, which KLIPY asks for (made on first start)
+    libraryDir: path.join(os.homedir(), 'Videos', 'Stock Library'),
+    saveDirs: { video: '', sfx: '', music: '', image: '' }, // '' = a subfolder of the library folder
+    videoQuality: '1080p',     // sd | 720p | 1080p | 1440p | 4k | best
+    imageQuality: 'large',     // large | original
+    textureQuality: '2k',      // 1k | 2k | 4k | 8k
+    localFolders: [],          // your own folders, searchable as the "Folders" site
+    soundQuality: 'hq-mp3',    // hq-mp3 | original (needs Freesound login)
+    reuseAnyQuality: true,     // already have it in another quality? use that instead of downloading
+    movePlayhead: true,        // after "Add to timeline", jump the playhead to the end of the new clip
+    disabledSources: [],       // sites switched off in Settings: no tab, not searched by "All"
+    notInAll: ['folders'],     // sites that keep their tab but stay out of "All"
+    knownSources: [],          // sites seen before; new sites that start off are added to disabledSources once
+    youtubeMode: 'av',         // av (video + audio) | video | audio
+    youtubeAudioFormat: 'mp3', // mp3 | wav
+    youtubePlaylists: true,    // show playlists on the YouTube tab (page 1 then costs 200 of the 10,000 daily units)
+    embedCovers: true,
+    keyReminder: true,
+    // Media Pool bins per type ('' = the default "Stock Library/..." one), or the bin open in the Media Pool;
+    // projectBins: { <project id>: { bins, current } } for projects that have their own.
+    poolBins: { video: '', sfx: '', music: '', image: '', gif: '' },
+    poolBinsCurrent: false,
+    projectBins: {},         // remind (above the results) while sites wait for a key         // put the thumbnail / album cover into downloaded MP3s and MP4s
+    youtubeFolders: [],        // older setting; earlier yt-dlp downloads are now found in Your folders
+    ytdlpPath: '',             // empty = find it on PATH
+    normalizeSounds: 'off',    // off | peak | loudness (needs ffmpeg)
+    ffmpegPath: '',            // empty = find it on PATH
+    filters: { hideAi: true, minQuality: '', maxLength: 0, sort: 'popular', exclude: '', gifType: 'gifs' },
+    hoverVolume: 0.5,
+    levelPreviews: true,       // even out how loud sound previews play (hover + player)
+    updateChecks: true,        // look for a new version (at most once a day)
+    updateCheckedAt: 0,
+    updateLatest: null,        // { version, zip, sha256, notes } from the last check
+    updateFeed: '',            // overrides the address in update.json (testing)
+    lastSite: 'all',
+    lastKind: 'video',
+};
+
+function defaultSettingsPath() {
+    const base = process.env.APPDATA || path.join(os.homedir(), '.config');
+    return path.join(base, 'StockBrowser', 'settings.json');
+}
+
+class Settings {
+    constructor(file = defaultSettingsPath()) {
+        this.file = file;
+        this.data = { ...DEFAULTS };
+        try {
+            Object.assign(this.data, JSON.parse(fs.readFileSync(file, 'utf8')));
+        } catch { /* first run */ }
+    }
+
+    get(key) { return this.data[key]; }
+
+    all() { return { ...this.data }; }
+
+    update(patch) {
+        for (const [k, v] of Object.entries(patch)) {
+            if (k in DEFAULTS) this.data[k] = v;
+        }
+        fs.mkdirSync(path.dirname(this.file), { recursive: true });
+        const tmp = this.file + '.tmp';
+        fs.writeFileSync(tmp, JSON.stringify(this.data, null, 2));
+        fs.renameSync(tmp, this.file);
+        return this.all();
+    }
+}
+
+module.exports = { Settings, DEFAULTS };

@@ -1,0 +1,171 @@
+// Sound normalizing with ffmpeg. Works on the file already in the library and writes
+// a normalized WAV next to it, so turning the setting on never downloads anything again.
+//
+//   peak      -> loudest sample at -1 dBFS (good for short hits, clicks, whooshes)
+//   loudness  -> -16 LUFS integrated, true peak -1.5 dBTP (two-pass loudnorm, linear)
+const { execFile } = require('child_process');
+const fs = require('fs');
+const path = require('path');
+
+const PEAK_TARGET = -1;
+const LUFS_TARGET = -16;
+const TP_TARGET = -1.5;
+
+function candidates(custom) {
+    const list = [];
+    if (custom) list.push(custom);
+    list.push('ffmpeg');
+    if (process.env.LOCALAPPDATA) list.push(path.join(process.env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links', 'ffmpeg.exe'));
+    list.push('C:\\ffmpeg\\bin\\ffmpeg.exe', 'C:\\Program Files\\ffmpeg\\bin\\ffmpeg.exe');
+    return list;
+}
+
+function run(bin, args) {
+    return new Promise((resolve, reject) => {
+        execFile(bin, args, { windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
+            if (err && err.code === 'ENOENT') return reject(Object.assign(new Error('ffmpeg not found'), { code: 'ENOENT' }));
+            if (err) return reject(new Error(`ffmpeg failed: ${String(stderr).trim().split('\n').pop()}`));
+            resolve({ stdout: String(stdout), stderr: String(stderr) });
+        });
+    });
+}
+
+class Normalizer {
+    constructor(settings, runFn = run) {
+        this.settings = settings;
+        this.run = runFn;
+        this.bin = null;
+    }
+
+    async ffmpeg() {
+        if (this.bin) return this.bin;
+        for (const c of candidates(this.settings.get('ffmpegPath'))) {
+            if (path.isAbsolute(c) && !fs.existsSync(c)) continue;
+            try {
+                await this.run(c, ['-hide_banner', '-version']);
+                this.bin = c;
+                return c;
+            } catch { /* try the next one */ }
+        }
+        throw new Error('Normalizing sounds needs ffmpeg. Install it (winget install ffmpeg) or set its path in Settings.');
+    }
+
+    async status() {
+        try {
+            const p = await this.ffmpeg();
+            return { ok: true, path: p, message: 'ffmpeg found' };
+        } catch {
+            return { ok: false, message: 'ffmpeg not found. Install it with: winget install ffmpeg (then reopen the panel), or set its path below.' };
+        }
+    }
+
+    async maxVolume(bin, input) {
+        const { stderr } = await this.run(bin, ['-hide_banner', '-nostats', '-i', input, '-af', 'volumedetect', '-f', 'null', '-']);
+        const m = /max_volume:\s*(-?[\d.]+|-inf) dB/.exec(stderr);
+        return m && m[1] !== '-inf' ? Number(m[1]) : null;
+    }
+
+    async loudness(bin, input) {
+        const { stderr } = await this.run(bin, ['-hide_banner', '-nostats', '-i', input,
+            '-af', `loudnorm=I=${LUFS_TARGET}:TP=${TP_TARGET}:LRA=11:print_format=json`, '-f', 'null', '-']);
+        const json = stderr.slice(stderr.lastIndexOf('{'), stderr.lastIndexOf('}') + 1);
+        try {
+            const m = JSON.parse(json);
+            if (!Number.isFinite(Number(m.input_i)) || Number(m.input_i) < -70) return null;
+            return m;
+        } catch {
+            return null;
+        }
+    }
+
+    // Writes `output` (WAV). Returns { gainDb } or { gainDb: 0, silent: true } for silent files.
+    async normalize(input, output, mode) {
+        const bin = await this.ffmpeg();
+        let filter;
+        let gainDb = 0;
+        const m = mode === 'loudness' ? await this.loudness(bin, input) : null;
+        if (m) {
+            filter = `loudnorm=I=${LUFS_TARGET}:TP=${TP_TARGET}:LRA=11:measured_I=${m.input_i}:measured_TP=${m.input_tp}`
+                + `:measured_LRA=${m.input_lra}:measured_thresh=${m.input_thresh}:offset=${m.target_offset}:linear=true`;
+            gainDb = LUFS_TARGET - Number(m.input_i);
+        } else {
+            // Peak mode, and the fallback for clips too short or quiet for a loudness measurement.
+            const max = await this.maxVolume(bin, input);
+            if (max == null) return this.copyAsWav(bin, input, output, { silent: true });
+            gainDb = PEAK_TARGET - max;
+            filter = `volume=${gainDb.toFixed(2)}dB`;
+        }
+        const part = output + '.part.wav';
+        try {
+            // loudnorm resamples to 192 kHz internally, so set the rate back explicitly.
+            await this.run(bin, ['-hide_banner', '-y', '-i', input, '-vn', '-af', filter, '-ar', '48000', '-c:a', 'pcm_s24le', part]);
+            fs.renameSync(part, output);
+        } finally {
+            fs.rmSync(part, { force: true });
+        }
+        return { gainDb };
+    }
+
+    // WebM/Ogg (Wikimedia Commons) -> MP4 (H.264 + AAC) or WAV, which Resolve opens.
+    // `stem` is the output path without extension. Returns { path }.
+    async convertForResolve(input, stem, kind) {
+        let bin;
+        try {
+            bin = await this.ffmpeg();
+        } catch {
+            throw new Error('This file is WebM/Ogg, which Resolve can\'t open, and converting it needs ffmpeg. Install it with: winget install ffmpeg');
+        }
+        // GIF stickers keep their transparent background: ProRes 4444 with alpha in a .mov.
+        const alpha = /\.gif$/i.test(input);
+        const ext = alpha ? '.mov' : kind === 'video' ? '.mp4' : '.wav';
+        const out = `${stem}${ext}`;
+        const part = `${stem}.part${ext}`;
+        const args = alpha
+            ? ['-hide_banner', '-y', '-i', input, '-c:v', 'prores_ks', '-profile:v', '4444', '-pix_fmt', 'yuva444p10le', '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2', part]
+            : kind === 'video'
+                ? ['-hide_banner', '-y', '-i', input, '-c:v', 'libx264', '-preset', 'fast', '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', part]
+                : ['-hide_banner', '-y', '-i', input, '-vn', '-ar', '48000', '-c:a', 'pcm_s24le', part];
+        try {
+            await this.run(bin, args);
+            fs.renameSync(part, out);
+        } finally {
+            fs.rmSync(part, { force: true });
+        }
+        return { path: out };
+    }
+
+    // Puts `cover` (a JPEG/PNG) into an MP3 (ID3 picture) or MP4/M4A (stored as metadata, not as an
+    // extra video track) in place. Other formats, or no ffmpeg: left as they are. Returns true if done.
+    async embedCover(file, cover) {
+        const ext = path.extname(file).toLowerCase();
+        if (!cover || !fs.existsSync(cover) || !['.mp3', '.mp4', '.m4a', '.mov'].includes(ext)) return false;
+        let bin;
+        try { bin = await this.ffmpeg(); } catch { return false; }
+        const part = `${file}.cover${ext}`;
+        const args = ['-hide_banner', '-y', '-i', file, '-i', cover];
+        if (ext === '.mp3') {
+            args.push('-map', '0:a', '-map', '1', '-c', 'copy', '-id3v2_version', '3', '-metadata:s:v', 'title=Album cover', '-metadata:s:v', 'comment=Cover (front)');
+        } else {
+            // The real video (0:V leaves out a cover that's already there), the audio, then the new cover.
+            const coverIndex = ext === '.m4a' ? 0 : 1;
+            args.push('-map', '0:V?', '-map', '0:a?', '-map', '1', '-c', 'copy', `-disposition:v:${coverIndex}`, 'attached_pic');
+        }
+        args.push(part);
+        try {
+            await this.run(bin, args);
+            fs.renameSync(part, file);
+            return true;
+        } catch {
+            return false;
+        } finally {
+            fs.rmSync(part, { force: true });
+        }
+    }
+
+    async copyAsWav(bin, input, output, extra) {
+        await this.run(bin, ['-hide_banner', '-y', '-i', input, '-vn', '-ar', '48000', '-c:a', 'pcm_s24le', output]);
+        return { gainDb: 0, ...extra };
+    }
+}
+
+module.exports = { Normalizer, PEAK_TARGET, LUFS_TARGET };

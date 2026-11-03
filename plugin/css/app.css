@@ -415,10 +415,36 @@ button.link:hover { text-decoration: underline; }
     background-size: 16px 16px; background-position: 0 0, 0 8px, 8px -8px, -8px 0;
 }
 .card .media.sticker img { object-fit: contain; }
+/* Playlists: a stack of cards (two edges peeking out above the cover) and a big count badge. */
+.card.is-playlist { overflow: visible; margin-top: 8px; isolation: isolate; }
+.card.is-playlist::before, .card.is-playlist::after {
+    content: ''; position: absolute; left: 10px; right: 10px; top: -5px; height: 10px; z-index: -1;
+    background: #4b4b54; border: 1px solid #62626c; border-bottom: 0; border-radius: var(--radius) var(--radius) 0 0;
+}
+.card.is-playlist::after { left: 20px; right: 20px; top: -10px; background: #3a3a42; border-color: #4e4e57; z-index: -2; }
+.card.is-playlist .media { border-radius: var(--radius) var(--radius) 0 0; }
 .card .media.playlist::after {
     content: ''; position: absolute; inset: 0; pointer-events: none;
-    background: linear-gradient(90deg, transparent 55%, rgba(0,0,0,.55));
+    background: linear-gradient(90deg, transparent 50%, rgba(0,0,0,.7));
 }
+.badge.list-count {
+    top: 50%; right: 0; bottom: auto; transform: translateY(-50%); z-index: 1;
+    flex-direction: column; gap: 4px; width: 34%; padding: 0; background: none; font-size: 12px; text-align: center;
+}
+.badge.list-count .ico { width: 22px; height: 22px; }
+.badge.list-count b { font-size: 18px; font-weight: 700; }
+
+/* An opened playlist: its bar above the grid, "Back" returns to the results. */
+.list-bar {
+    flex: none; display: flex; align-items: center; gap: 12px; padding: 8px 14px;
+    border-bottom: 1px solid var(--line); background: var(--panel);
+}
+.list-bar[hidden] { display: none; }
+.list-bar .list-cover { width: 64px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 4px; background: #0f0f10; flex: none; }
+.list-bar .list-head { min-width: 0; flex: 1; display: grid; gap: 2px; }
+.list-bar .list-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.list-bar .list-sub { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.list-bar .btn .ico { width: 14px; height: 14px; }
 /* Corrected to the other type: it'll show under the other tab from the next search on. */
 .card.moved-away { opacity: .45; }
 .searchbar.is-link .search { border-color: var(--accent); }

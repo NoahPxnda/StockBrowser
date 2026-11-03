@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld('stockAPI', {
     resolveLink: (text, kind) => call('stock:resolveLink', text, kind),
     setCategory: (key, category) => call('stock:setCategory', key, category),
     downloadPlaylist: (key, opts) => call('stock:downloadPlaylist', key, opts),
+    openPlaylist: (key, opts) => call('stock:openPlaylist', key, opts),
     cancelDownload: key => call('stock:cancel', key),
     openPlaylistFolder: key => call('stock:openPlaylistFolder', key),
     library: params => call('stock:library', params),

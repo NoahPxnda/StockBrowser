@@ -227,6 +227,14 @@
             progressFn({ key, fraction: 1, done: true });
             return { folder: 'C:\Users\you\Videos\Stock Library\Music\Ape Escape', total: 38, downloaded: 35, already: 2, failed: [{ title: 'Track 17', reason: 'This video is private or no longer available.' }] };
         },
+        openPlaylist: async key => {
+            await wait(700);
+            const pl = all.get(key);
+            const items = fake('youtube', pl.kind === 'audio' ? (pl.category === 'music' ? 'music' : 'sfx') : 'video', pl.title, 1, Math.min(18, pl.playlist.count || 12))
+                .map((i, n) => ({ ...i, key: `youtube:${pl.kind}:${pl.id}-${n}`, kind: pl.kind, title: `${pl.title} – track ${n + 1}`, inPlaylist: { key, name: pl.title } }));
+            for (const it of items) all.set(it.key, it);
+            return { title: pl.title, items };
+        },
         openPlaylistFolder: async () => {},
         chooseSaveDir: async (g, reset) => { settings.saveDirs = { ...settings.saveDirs, [g]: reset ? '' : 'E:\\Stock' }; return { ...settings }; },
         freesoundLogin: async () => ({ ...settings }),

@@ -294,3 +294,29 @@ test('key tests: Jamendo says "failed" with HTTP 200', async () => {
     assert.equal((await testKey('jamendo', 'abc', bad)).ok, false);
     assert.equal((await testKey('giphy', 'abc', async () => ({ ok: true, status: 200 }))).ok, true);
 });
+
+test('opened playlist: videos as normal cards, 3 picked ones land in the playlist folder', async () => {
+    const { listTracks, trackStem } = require('../plugin/core/playlist');
+    const settings = tempSettings();
+    const lib = new Library(settings, fakeFetch({}));
+    const entries = [1, 2, 3, 4, 5].map(n => ({ id: `vid00000000${n}`, title: `Level ${n}`, duration: 60 + n, url: `https://www.youtube.com/watch?v=vid00000000${n}` }));
+    const ytdlp = {
+        playlist: async url => { assert.match(url, /list=PL9$/); return { title: 'Ape Escape 3', author: 'Fan', thumb: '', entries }; },
+        download: async (url, stem) => { fs.mkdirSync(path.dirname(stem), { recursive: true }); fs.writeFileSync(`${stem}.mp4`, 'mp4'); return `${stem}.mp4`; },
+    };
+    const pl = { key: 'youtube:playlist:PL9', source: 'youtube', id: 'PL9', kind: 'video', playlist: { id: 'PL9', count: 5 }, title: 'Ape Escape 3', license: 'Standard', nc: true };
+    const r = await listTracks(pl, ytdlp);
+    assert.equal(r.title, 'Ape Escape 3');
+    assert.deepEqual(r.tracks.map(t => t.key), entries.map(e => `youtube:video:${e.id}`), 'same keys a search gives');
+    assert.ok(r.tracks.every(t => t.ytdlp && !t.playlist && t.inPlaylist.key === pl.key && t.inPlaylist.name === 'Ape Escape 3'));
+    // What main.js does for a picked track: <Videos>\<playlist>\<title> [ID]
+    const folder = path.join(lib.saveDir(r.tracks[0]), r.tracks[0].inPlaylist.name);
+    const variant = { quality: '1080p', downloader: 'ytdlp', ext: 'mp4', opts: { mode: 'av' }, reuseGroup: 'av-' };
+    for (const t of [r.tracks[0], r.tracks[2], r.tracks[4]]) {
+        await lib.ensure({ ...t, variants: [variant] }, { stem: trackStem(folder, t), externalDownload: (v, stem) => ytdlp.download(t.ytdlpUrl, stem) });
+    }
+    assert.deepEqual(fs.readdirSync(folder).sort(), ['Level 1 [vid000000001].mp4', 'Level 3 [vid000000003].mp4', 'Level 5 [vid000000005].mp4']);
+    // Sound playlists: tracks are sounds with the playlist's "Save as" choice.
+    const music = await listTracks({ ...pl, id: 'PL9', kind: 'audio' }, ytdlp, { category: 'music' });
+    assert.ok(music.tracks.every(t => t.kind === 'audio' && t.category === 'music' && t.thumbIsArt));
+});

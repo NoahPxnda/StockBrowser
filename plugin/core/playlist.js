@@ -11,6 +11,38 @@ function safeName(s) {
     return String(s || '').replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '').slice(0, 120) || 'untitled';
 }
 
+// One video of a playlist as a normal result (the same key a search would give it, so the
+// library knows it either way). inPlaylist: its download goes into the playlist's folder.
+function trackAsset(pl, list, e, kind, category) {
+    const yt = pl.source === 'youtube';
+    const id = yt ? e.id : crypto.createHash('sha1').update(e.url).digest('hex').slice(0, 16);
+    return {
+        key: `${yt ? 'youtube' : 'link'}:${kind}:${id}`, source: yt ? 'youtube' : 'link', id, kind,
+        title: e.title, tags: list.title, author: e.author || list.author || pl.author, authorUrl: '', pageUrl: e.url,
+        thumb: yt ? `https://i.ytimg.com/vi/${e.id}/mqdefault.jpg` : '', thumbIsArt: kind === 'audio',
+        preview: '', previewLarge: '', embed: yt ? `https://www.youtube-nocookie.com/embed/${e.id}?autoplay=1&rel=0` : '',
+        duration: e.duration, width: 0, height: 0, sizeIsShape: true, category, album: list.title,
+        license: pl.license, licenseUrl: pl.licenseUrl, credit: true, nc: pl.nc, rightsUnknown: pl.rightsUnknown,
+        ytdlp: true, ytdlpUrl: e.url, hasVideo: kind === 'video', variants: [],
+        inPlaylist: { key: pl.key, name: safeName(list.title || pl.title), fileId: e.id },
+    };
+}
+
+// Where a track lands inside its playlist's folder: "<title> [ID]" (+ extension).
+function trackStem(folder, track) {
+    return path.join(folder, `${safeName(track.title)} [${track.inPlaylist.fileId}]`);
+}
+
+// The playlist's videos as result cards, without downloading anything (yt-dlp --flat-playlist).
+// Shown as the playlist's own kind (audio or video); category: what a sound download counts as.
+async function listTracks(pl, ytdlp, { category } = {}) {
+    const yt = pl.source === 'youtube';
+    const list = await ytdlp.playlist(yt ? `https://www.youtube.com/playlist?list=${pl.id}` : pl.ytdlpUrl);
+    const kind = pl.kind === 'audio' ? 'audio' : 'video';
+    const cat = category || pl.category || (kind === 'audio' ? 'sfx' : '');
+    return { title: list.title || pl.title, tracks: list.entries.map(e => trackAsset(pl, list, e, kind, cat)) };
+}
+
 // pl: the playlist result; opts: { mode: 'audio' | 'av' | 'video', category: 'music' | 'sfx' }
 // deps: { library, ytdlp, variantFor(track, { mode }), earlierFile(key), remember(assets), progress(fraction|null), defaultMode, signal }
 // -> { folder, total, downloaded, already, failed: [{ title, reason }], updateYtdlp?, cancelled? }
@@ -35,23 +67,14 @@ async function downloadPlaylist(pl, opts, deps) {
     for (let i = 0; i < list.entries.length; i++) {
         if (signal && signal.aborted) { out.cancelled = true; break; }
         const e = list.entries[i];
-        const id = yt ? e.id : crypto.createHash('sha1').update(e.url).digest('hex').slice(0, 16);
-        const track = {
-            key: `${yt ? 'youtube' : 'link'}:${kind}:${id}`, source: yt ? 'youtube' : 'link', id, kind,
-            title: e.title, tags: list.title, author: e.author || list.author || pl.author, authorUrl: '', pageUrl: e.url,
-            thumb: yt ? `https://i.ytimg.com/vi/${e.id}/mqdefault.jpg` : '', thumbIsArt: kind === 'audio',
-            preview: '', previewLarge: '', embed: yt ? `https://www.youtube-nocookie.com/embed/${e.id}?autoplay=1&rel=0` : '',
-            duration: e.duration, width: 0, height: 0, sizeIsShape: true, category, album: list.title,
-            license: pl.license, licenseUrl: pl.licenseUrl, credit: true, nc: pl.nc, rightsUnknown: pl.rightsUnknown,
-            ytdlp: true, ytdlpUrl: e.url, hasVideo: kind === 'video', variants: [],
-        };
+        const track = trackAsset(pl, list, e, kind, category);
         remember([track]);
         const step = f => progress(Math.min(0.999, (i + (f || 0)) / list.entries.length));
         step(0);
         try {
             if (yt && earlierFile(track.key)) { out.already++; continue; }
             const r = await library.ensure({ ...track, variants: [variantFor(track, { mode })] }, {
-                stem: path.join(folder, `${safeName(e.title)} [${e.id}]`),
+                stem: trackStem(folder, track),
                 onProgress: step, signal,
                 externalDownload: (v, stem, onProgress, sig) => ytdlp.download(e.url, stem, v.opts, onProgress, sig),
             });
@@ -70,4 +93,4 @@ async function downloadPlaylist(pl, opts, deps) {
     return out;
 }
 
-module.exports = { downloadPlaylist, safeName };
+module.exports = { downloadPlaylist, listTracks, trackAsset, trackStem, safeName };

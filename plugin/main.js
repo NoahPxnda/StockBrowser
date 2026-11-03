@@ -20,7 +20,7 @@ const { testKey } = require('./core/keytest');
 const { LocalMedia } = require('./core/localmedia');
 const { PreviewCache } = require('./core/previewcache');
 const { isLink, resolveLink } = require('./core/links');
-const { downloadPlaylist: playlistDownload } = require('./core/playlist');
+const { downloadPlaylist: playlistDownload, listTracks, trackStem } = require('./core/playlist');
 const { Updater } = require('./core/updater');
 const VERSION = require('./package.json').version;
 const os = require('os');
@@ -246,7 +246,13 @@ async function ensureFile(key, opts, signal) {
         if (earlier) return { asset, path: earlier, quality: 'your file', reused: true };
         // An audio-only download of a video goes to Music or Sound Effects, not Videos.
         asset = { ...asset, variants: [variant], ...(variant.opts.mode === 'audio' && asset.kind === 'video' ? { audioOnly: true } : {}) };
-        if (asset.source === 'youtube') stem = youtubeStem(path.join(library.saveDir(asset), 'youtube'), asset, variant.opts);
+        if (asset.inPlaylist) {
+            // Picked inside an opened playlist: into the playlist's folder, like "Download all".
+            const folder = path.join(library.saveDir(asset), asset.inPlaylist.name);
+            await playlistFolderReady(asset.inPlaylist.key, folder);
+            const o = variant.opts;
+            stem = o.section || o.mode === 'video' ? youtubeStem(folder, { ...asset, id: asset.inPlaylist.fileId }, o) : trackStem(folder, asset);
+        } else if (asset.source === 'youtube') stem = youtubeStem(path.join(library.saveDir(asset), 'youtube'), asset, variant.opts);
     }
     const needsLogin = asset.kind === 'audio' && settings.get('soundQuality') === 'original';
     const token = needsLogin ? await freesoundToken() : null;
@@ -281,6 +287,34 @@ async function ensureFile(key, opts, signal) {
 }
 
 const playlistFolders = new Map(); // playlist key -> its folder, for "Show folder"
+const playlistTracks = new Map();  // playlist key -> { title, keys } once opened (yt-dlp takes a few seconds)
+
+// The folder exists, with the playlist's cover as folder.jpg (Windows shows it as the folder's picture).
+async function playlistFolderReady(plKey, folder) {
+    fs.mkdirSync(folder, { recursive: true });
+    playlistFolders.set(plKey, folder);
+    const pl = assets.get(plKey);
+    const cover = path.join(folder, 'folder.jpg');
+    const url = pl && (pl.thumbLarge || pl.thumb);
+    if (url && !fs.existsSync(cover)) await library.download(url, cover, {}).catch(() => {});
+}
+
+// A playlist's videos as normal cards. category: the playlist's "Save as" choice for sounds.
+async function openPlaylist(key, { category } = {}) {
+    const pl = withCategory(assetFor(key));
+    if (!pl.playlist) throw new Error('That isn't a playlist.');
+    let known = playlistTracks.get(key);
+    let items = known && known.category === (category || '') ? known.keys.map(k => assets.get(k)).filter(Boolean) : null;
+    if (!items || items.length !== known.keys.length) {
+        const r = await listTracks(pl, ytdlp, { category });
+        if (!r.tracks.length) throw new Error('This playlist is empty, or all of its videos are private.');
+        remember(r.tracks);
+        items = r.tracks;
+        known = { title: r.title, keys: items.map(t => t.key), category: category || '' };
+        playlistTracks.set(key, known);
+    }
+    return { title: known.title, items: await decorate(items) };
+}
 
 // A whole playlist, into a folder named after it (see core/playlist.js).
 async function downloadPlaylist(key, opts = {}) {
@@ -395,6 +429,7 @@ function registerHandlers() {
 
     ipcMain.handle('stock:setCategory', wrap(setCategory));
     ipcMain.handle('stock:downloadPlaylist', wrap(downloadPlaylist));
+    ipcMain.handle('stock:openPlaylist', wrap(openPlaylist));
     ipcMain.handle('stock:openPlaylistFolder', wrap(key => {
         const f = playlistFolders.get(key);
         if (!f) throw new Error('Download the playlist first.');

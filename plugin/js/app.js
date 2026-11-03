@@ -133,7 +133,9 @@
     }
 
     // Picked clips (the basket) can come from earlier searches, so they're found there too.
-    function itemByKey(key) { return state.items.find(i => i.key === key) || basket.items.get(key); }
+    function itemByKey(key) {
+        return state.items.find(i => i.key === key) || basket.items.get(key) || (listView && listView.item.key === key ? listView.item : undefined);
+    }
 
     const SITE_WHAT = {
         pexels: 'videos, images', pixabay: 'videos, images', freesound: 'sound effects',
@@ -401,6 +403,7 @@
     async function runSearch(reset) {
         // A new search (also a tab or type switch) is for what the bar shows now.
         if (reset) state.query = $('#q').value.trim();
+        if (reset) leavePlaylistView();
         if (isLink(state.query)) return runLink(state.query);
         const req = ++state.reqId;
         if (reset) {
@@ -527,6 +530,7 @@
 
     // A pasted link: what's behind it, as one or two cards (a YouTube link with a playlist gives both).
     async function runLink(url) {
+        leavePlaylistView();
         const req = ++state.reqId;
         state.page = 1; state.items = []; state.keys = new Set(); state.exhausted = []; state.hasMore = false;
         state.dupeCount = 0; state.hiddenCount = 0; state.loading = true;
@@ -659,7 +663,7 @@
             media.append(h('img', { alt: '', draggable: 'false', class: 'thumb pending' }));
         }
         if (item.playlist) {
-            // A playlist: its cover, how many videos, and "Download all".
+            // A playlist: its cover, how many videos, and "Open playlist".
             if (thumb) media.append(h('img', { src: thumb, alt: '', loading: 'lazy', draggable: 'false', class: 'thumb' }));
             media.classList.add('playlist');
         } else if (item.kind === 'audio') {
@@ -675,7 +679,8 @@
         }
         if (item.sticker) media.classList.add('sticker'); // see-through background shows as a checkerboard
         media.append(h('span', { class: `badge src ${item.source}`, text: SITE_LABEL[item.source] || item.source }));
-        if (item.playlist) media.append(h('span', { class: 'badge dur', text: item.playlist.count ? `Playlist · ${item.playlist.count}` : 'Playlist' }));
+        if (item.playlist) media.append(h('span', { class: 'badge list-count', title: 'A playlist: click to see its videos' }, icon('stack'), item.playlist.count ? h('b', { text: String(item.playlist.count) }) : null, item.playlist.count === 1 ? 'video' : 'videos'),
+            h('span', { class: 'badge dur', text: 'Playlist' }));
         else if (item.duration) media.append(h('span', { class: 'badge dur', text: fmtDuration(item.duration, item.kind) }));
         if (item.kind === 'video') media.append(h('span', { class: 'badge shape', text: cardShape(item.width, item.height), hidden: !cardShape(item.width, item.height) }));
         media.append(h('div', { class: 'flags' }));
@@ -697,15 +702,16 @@
         else if (item.credit) sub.append(' · ', h('span', { class: 'credit', text: 'credit needed', title: item.license }));
 
         const card = h('div', {
-            class: `card kind-${item.kind}${item.height > item.width * 1.05 ? ' tall' : ''}`, tabindex: '0', 'data-key': item.key,
+            class: `card kind-${item.kind}${item.playlist ? ' is-playlist' : ''}${item.height > item.width * 1.05 ? ' tall' : ''}`, tabindex: '0', 'data-key': item.key,
         },
         media,
         h('div', { class: 'info' }, h('div', { class: 'title', text: item.title }), sub),
         h('div', { class: 'actions' },
             item.playlist
-                ? h('button', { class: 'btn add', 'data-act': 'playlist', title: 'Download every video of this playlist into its own folder' }, icon('down'), 'Download all')
+                ? h('button', { class: 'btn add', 'data-act': 'openlist', title: 'See the videos in this playlist, pick some or download all' }, icon('stack'), 'Open playlist')
                 : h('button', { class: 'btn add', 'data-act': 'add', title: hasSound(item) ? 'Add at the playhead in the current timeline (right-click: only video or only audio)' : 'Add at the playhead in the current timeline' }, icon('plus'), 'Add to timeline'),
-            item.source === 'folders' || item.playlist ? null : h('button', { class: 'btn icon', 'data-act': 'download', title: 'Download to library', 'aria-label': 'Download' }, icon('down')),
+            item.playlist ? h('button', { class: 'btn icon', 'data-act': 'playlist', title: 'Download all: every video into a folder named after the playlist', 'aria-label': 'Download all' }, icon('down'))
+                : item.source === 'folders' ? null : h('button', { class: 'btn icon', 'data-act': 'download', title: 'Download to library', 'aria-label': 'Download' }, icon('down')),
             h('button', { class: 'btn icon', 'data-act': 'open', title: 'Preview', 'aria-label': 'Preview' }, icon('expand'))));
 
         paintFlags(card, item);
@@ -721,7 +727,7 @@
         const addBtn = card.querySelector('.btn.add');
         if (addBtn && hasSound(item)) addBtn.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); openAddMenu(e, item, () => ({})); });
         card.addEventListener('keydown', e => {
-            if (e.key === 'Enter') openPlayer(item.key);
+            if (e.key === 'Enter') return item.playlist ? openPlaylistView(item.key) : openPlayer(item.key);
         });
         return card;
     }
@@ -748,6 +754,7 @@
         const item = itemByKey(key);
         const card = document.querySelector(`.card[data-key="${CSS.escape(key)}"]`);
         if (item && card) paintFlags(card, item);
+        if (listView && listView.item.key === key) paintListBar();
         if (!$('#basketList').hidden && basket.items.has(key)) paintBasketList();
         if (state.playerIndex >= 0 && state.items[state.playerIndex]?.key === key) paintPlayer();
     }
@@ -761,13 +768,15 @@
         if (act === 'add') return doAction('add', key);
         if (act === 'download') return doAction('download', key);
         if (act === 'playlist') return downloadAll(key);
+        if (act === 'openlist') return openPlaylistView(key);
         if (act === 'cancel') return cancelDownload(key);
         if (act === 'star') return openStarMenu(e, itemByKey(key));
         if (act === 'open') return openPlayer(key);
         if (act) return;
         const item = itemByKey(key);
-        // Playlists aren't picked (they're downloaded whole): a click opens them.
-        if (!item || item.playlist) return openPlayer(key);
+        // Playlists aren't picked: a click opens them (their videos can be picked).
+        if (!item) return;
+        if (item.playlist) return openPlaylistView(key);
         const mods = { ctrl: e.ctrlKey || e.metaKey || act === 'pick', shift: e.shiftKey };
         pick(key, mods);
         if (mods.ctrl || mods.shift) return;
@@ -787,7 +796,7 @@
     // Double-click (or Enter, or the expand button) opens the player.
     $('#grid').addEventListener('dblclick', e => {
         const card = e.target.closest('.card');
-        if (card && !e.target.closest('[data-act]')) openPlayer(card.dataset.key);
+        if (card && !e.target.closest('[data-act]')) (itemByKey(card.dataset.key)?.playlist ? openPlaylistView : openPlayer)(card.dataset.key);
     });
     // A click on empty space between the cards clears the basket (with Undo).
     $('#scroller').addEventListener('click', e => {
@@ -1450,6 +1459,7 @@
     document.addEventListener('keydown', e => {
         if (e.key !== 'Escape' || !basket.sel.keys.length || basket.run) return;
         if (!$('#cardMenu').hidden || !$('#player').hidden || document.querySelector('dialog[open]') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+        e.preventDefault(); // handled: an opened playlist stays open
         if (!$('#basketList').hidden) { $('#basketList').hidden = true; paintBasket(); return; }
         clearBasket();
     }, true);
@@ -1479,6 +1489,111 @@
             repaint(key);
         }
     }
+
+    // ---------- an opened playlist ----------
+    // Its videos replace the results as normal cards (hover, player, picking) until "Back", which
+    // brings the results back as they were, scroll position included.
+    let listView = null; // { item, title, count, loading, saved }
+
+    async function openPlaylistView(key) {
+        const item = itemByKey(key);
+        if (!item || !item.playlist) return;
+        if (!$('#player').hidden) closePlayer();
+        const req = ++state.reqId;
+        stopHover();
+        if (!listView) {
+            listView = { saved: {
+                items: state.items, keys: state.keys, hasMore: state.hasMore, page: state.page, exhausted: state.exhausted,
+                dupeCount: state.dupeCount, hiddenCount: state.hiddenCount, scroll: $('#scroller').scrollTop,
+                nodes: [...$('#grid').children], info: [...$('#resultInfo').childNodes], more: !$('#moreBtn').hidden, empty: !$('#empty').hidden,
+                audio: $('#grid').classList.contains('audio'),
+            } };
+        }
+        Object.assign(listView, { item, title: item.title, count: item.playlist.count || 0, loading: true });
+        state.items = []; state.keys = new Set(); state.hasMore = false; state.loading = true;
+        $('#moreBtn').hidden = true;
+        $('#empty').hidden = true;
+        $('#grid').replaceChildren(...Array.from({ length: Math.min(12, listView.count || 12) }, () => h('div', { class: 'skeleton' })));
+        $('#scroller').scrollTop = 0;
+        $('#resultInfo').replaceChildren('Opening the playlist…');
+        paintListBar();
+        try {
+            const r = await api.openPlaylist(key, { category: item.category });
+            if (req !== state.reqId) return;
+            state.items = r.items;
+            for (const i of r.items) state.keys.add(i.key);
+            Object.assign(listView, { title: r.title || item.title, count: r.items.length });
+            $('#grid').replaceChildren(...r.items.map(cardFor));
+            $('#grid').classList.toggle('audio', item.kind === 'audio');
+            fetchAllAhead(r.items, true);
+            $('#resultInfo').replaceChildren(`${plural(r.items.length, item.kind === 'audio' ? 'track' : 'video')} in the playlist`);
+        } catch (e) {
+            if (req !== state.reqId) return;
+            $('#grid').replaceChildren();
+            $('#resultInfo').replaceChildren('');
+            showEmpty('Couldn\'t open the playlist', e.message);
+        } finally {
+            if (req === state.reqId && listView) { state.loading = false; listView.loading = false; paintListBar(); }
+        }
+    }
+
+    // Back to the results the playlist was opened from (restore: false = a new search replaces them).
+    function leavePlaylistView(restore = false) {
+        if (!listView) return;
+        const { saved, item } = listView;
+        listView = null;
+        $('#listBar').hidden = true;
+        if (!restore) return;
+        ++state.reqId;
+        stopHover();
+        Object.assign(state, {
+            items: saved.items, keys: saved.keys, hasMore: saved.hasMore, page: saved.page, exhausted: saved.exhausted,
+            dupeCount: saved.dupeCount, hiddenCount: saved.hiddenCount, loading: false,
+        });
+        $('#grid').replaceChildren(...saved.nodes);
+        $('#grid').classList.toggle('audio', saved.audio);
+        $('#resultInfo').replaceChildren(...saved.info);
+        $('#moreBtn').hidden = !saved.more;
+        $('#empty').hidden = !saved.empty;
+        $('#scroller').scrollTop = saved.scroll;
+        fetchAllAhead(state.items, true);
+        // Videos downloaded inside the playlist may be in these results too.
+        refreshAllFlags();
+        document.querySelector(`.card[data-key="${CSS.escape(item.key)}"]`)?.focus({ preventScroll: true });
+    }
+
+    function paintListBar() {
+        const bar = $('#listBar');
+        if (!listView) { bar.hidden = true; return; }
+        const { item } = listView;
+        const busy = state.busy.has(item.key);
+        const f = state.busy.get(item.key);
+        const what = item.kind === 'audio' ? 'track' : 'video';
+        const sub = [listView.count ? plural(listView.count, what) : 'Playlist', item.author, 'click to pick, Shift-click for a range'].filter(Boolean).join(' · ');
+        bar.replaceChildren(
+            h('button', { class: 'btn', title: 'Back to the results (Esc)', onclick: () => leavePlaylistView(true) }, icon('back'), 'Back'),
+            item.thumb ? h('img', { class: 'list-cover', src: item.thumb, alt: '', draggable: 'false' }) : null,
+            h('div', { class: 'list-head' }, h('div', { class: 'list-title', text: listView.title }), h('div', { class: 'list-sub', text: sub })),
+            h('button', { class: 'btn', disabled: listView.loading || !state.items.length || !!basket.run, title: 'Pick every video shown here', onclick: pickAllShown }, icon('check'), 'Pick all'),
+            busy
+                ? h('button', { class: 'btn', title: 'Stop downloading the playlist (finished videos stay)', onclick: () => cancelDownload(item.key) }, icon('close'), f != null ? `Stop · ${Math.round(f * 100)}%` : 'Stop')
+                : h('button', { class: 'btn primary', title: 'Every video into a folder named after the playlist (ones you have are skipped)', onclick: () => downloadAll(item.key) }, icon('down'), 'Download all'));
+        bar.hidden = false;
+    }
+
+    function pickAllShown() {
+        if (basket.run) return;
+        const shown = state.items.map(i => i.key);
+        let sel = basket.sel;
+        for (const k of shown) if (!sel.keys.includes(k)) sel = Sel.click(sel, k, { ctrl: true }, shown);
+        setBasket(sel);
+    }
+
+    document.addEventListener('keydown', e => {
+        if (e.key !== 'Escape' || !listView || e.defaultPrevented) return;
+        if (!$('#cardMenu').hidden || !$('#player').hidden || document.querySelector('dialog[open]') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+        leavePlaylistView(true);
+    });
 
     function playlistOpts(item) {
         const open = state.items[state.playerIndex] === item && !$('#player').hidden;
@@ -1893,6 +2008,7 @@
         const pl = !!item.playlist;
         for (const id of ['#pAdd', '#pImport', '#pDownload', '#pFolder', '#pDrag']) $(id).hidden = pl;
         $('#pDownloadAll').hidden = !pl;
+        $('#pOpenList').hidden = !pl;
         $('#pDownloadAll').disabled = state.busy.has(item.key);
         $('#pAdd').disabled = !state.resolve.connected;
         $('#pAdd').title = !state.resolve.connected ? 'Open this panel from Resolve to add to the timeline' : hasSound(item) ? 'Right-click: only video or only audio' : '';
@@ -1936,6 +2052,7 @@
     });
     $('#pImport').addEventListener('click', () => playerAction('import'));
     $('#pDownload').addEventListener('click', () => playerAction('download'));
+    $('#pOpenList').addEventListener('click', () => { const item = current(); if (item) openPlaylistView(item.key); });
     $('#pDownloadAll').addEventListener('click', () => { const item = current(); if (item) downloadAll(item.key, playlistOpts(item)); });
     $('#pFolder').addEventListener('click', () => api.showInFolder(current().key).catch(e => toast(e.message, 'err')));
     $('#pPage').addEventListener('click', () => api.openExternal(current().pageUrl));

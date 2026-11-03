@@ -326,17 +326,23 @@
 
     // Skip silence: a sound starts where its waveform first shows sound instead of a silent run-up.
     // Needs the waveform (no waveform yet: plays from the start). Only what you hear, never the file.
+    // Until the seek is done el.skipTo holds where it goes (a fraction), so playheads draw there from
+    // the first frame instead of at 0 and then jumping (see playFraction).
     function skipLeadingSilence(el, item) {
         if (!state.settings.skipSilence || !window.Loudness) return;
+        const f = window.Loudness.firstSoundAt(waves.get(item.key) || item.peaks);
+        if (!f) return;
+        el.skipTo = f;
         const go = () => {
-            const peaks = waves.get(item.key) || item.peaks;
-            const f = window.Loudness.firstSoundAt(peaks);
+            el.skipTo = null;
             // Local waveforms cover at most the first hour; beyond that the fraction wouldn't fit.
-            if (!f || !Number.isFinite(el.duration) || el.duration > 3600 || el.currentTime > 0.05) return;
+            if (!Number.isFinite(el.duration) || el.duration > 3600 || el.currentTime > 0.05) return;
             el.currentTime = f * el.duration;
         };
         if (el.readyState >= 1) go(); else el.addEventListener('loadedmetadata', go, { once: true });
     }
+    // How far a playing element is (0..1), counting a pending Skip silence seek as done.
+    const playFraction = (el, dur = el.duration) => (el.skipTo != null ? el.skipTo : dur ? Math.min(1, el.currentTime / dur) : 0);
 
     // ---------- filters ----------
     // Only filters that apply to the current type count (Shape doesn't for sounds, etc.).
@@ -685,7 +691,7 @@
         if (item.kind === 'video') media.append(h('span', { class: 'badge shape', text: cardShape(item.width, item.height), hidden: !cardShape(item.width, item.height) }));
         media.append(h('div', { class: 'flags' }));
         if (!item.playlist) media.append(starButton(item));
-        if (!item.playlist) media.append(h('button', { class: 'pick', 'data-act': 'pick', title: 'Pick (Ctrl-click a card: add or remove it; Shift-click: a range)', 'aria-label': 'Pick' }, icon('check')));
+        if (!item.playlist) media.append(h('button', { class: 'pick', 'data-act': 'pick', title: 'Pick (or Ctrl-click the card; Shift-click: a range). While anything is picked, a click adds or removes; Esc ends', 'aria-label': 'Pick' }, icon('check')));
         media.append(h('div', { class: 'playline' }));
         if (canMark(item)) media.append(h('div', { class: 'mark-band', hidden: true, title: 'Marked in / out: only this part is added' }));
         media.append(h('div', { class: 'progress' }, h('span')));
@@ -774,28 +780,17 @@
         if (act === 'cancel') return cancelDownload(key);
         if (act === 'star') return openStarMenu(e, itemByKey(key));
         if (act === 'open') return openPlayer(key);
-        if (act) return;
+        if (act && act !== 'pick') return;
         const item = itemByKey(key);
         // Playlists aren't picked: a click opens them (their videos can be picked).
         if (!item) return;
         if (item.playlist) return openPlaylistView(key);
-        const mods = { ctrl: e.ctrlKey || e.metaKey || act === 'pick', shift: e.shiftKey };
-        pick(key, mods);
-        if (mods.ctrl || mods.shift) return;
-        // A plain click on a hovering preview also seeks it: an audio card's waveform...
-        if (item.kind === 'audio' && e.target.closest('.media') && hover.audio && hover.card === card) {
-            // Measured on the waveform itself: on cards with a cover it sits beside the cover.
-            const r = card.querySelector('canvas.wave').getBoundingClientRect();
-            const at = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
-            if (hover.audio.duration) hover.audio.currentTime = at * hover.audio.duration;
-        } else if (hover.video && hover.card === card && e.target.closest('.media')) {
-            // ...or a hovering video's picture (it stays silent).
-            const r = card.querySelector('.media').getBoundingClientRect();
-            const at = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
-            if (Number.isFinite(hover.video.duration)) hover.video.currentTime = at * hover.video.duration;
-        }
+        // A click opens the player; Ctrl / Shift-click (or the tick) picks, see Sel.intent.
+        const mods = !basket.run && Sel.intent(basket.sel, { ctrl: e.ctrlKey || e.metaKey || act === 'pick', shift: e.shiftKey });
+        if (mods) return pick(key, mods);
+        openPlayer(key);
     });
-    // Double-click (or Enter, or the expand button) opens the player.
+    // Double-click opens the player also in selection mode (its two clicks pick and unpick the card).
     $('#grid').addEventListener('dblclick', e => {
         const card = e.target.closest('.card');
         if (card && !e.target.closest('[data-act]')) (itemByKey(card.dataset.key)?.playlist ? openPlaylistView : openPlayer)(card.dataset.key);
@@ -890,7 +885,7 @@
                 const tick = () => {
                     // Across the waveform only (it starts after the cover, if the card has one); at its
                     // start while the sound is still loading.
-                    const at = a.duration ? a.currentTime / a.duration : 0;
+                    const at = playFraction(a);
                     line.style.left = `${wave.offsetLeft + at * wave.offsetWidth}px`;
                     hover.raf = requestAnimationFrame(tick);
                 };
@@ -1316,6 +1311,7 @@
         $('#basketBar').replaceChildren(
             h('button', { type: 'button', class: 'basket-count', 'aria-expanded': String(!$('#basketList').hidden), title: 'See what\'s picked', onclick: toggleBasketList },
                 h('span', { class: 'n', text: String(n) }), 'picked'),
+            ...(run ? [] : [h('span', { class: 'basket-hint', text: 'Click adds or removes · Esc ends' })]),
             ...(run ? [
                 h('span', { class: 'basket-progress', text: `${run.label} ${run.done} / ${run.total}…` }),
                 btn(run.stop ? 'Stopping…' : 'Stop', 'close', { disabled: run.stop, onclick: stopBasket }),
@@ -1954,7 +1950,7 @@
             }
             const dur = mediaDur();
             const fps = markFps(current() || {});
-            el.querySelector('.playline').style.left = `${dur ? Math.min(1, m.currentTime / dur) * 100 : 0}%`;
+            el.querySelector('.playline').style.left = `${playFraction(m, dur) * 100}%`;
             el.querySelector('.tc').textContent = `${Marks.timecode(m.currentTime, fps)} / ${Marks.timecode(dur, fps)}`;
         }
         lastTick = now;

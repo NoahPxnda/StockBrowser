@@ -29,6 +29,15 @@
         return { keys: [...elsewhere, key], anchor: key };
     }
 
+    // What a click on a card does: null opens the player, else the mods to pick with. Ctrl / Shift
+    // pick and start selection mode; while anything is picked a plain click adds or removes a card
+    // (again: unpicks it) and Shift adds a range, until the basket is emptied (Esc).
+    function intent(sel, mods) {
+        const selecting = sel.keys.length > 0;
+        if (!mods.ctrl && !mods.shift && !selecting) return null;
+        return { ctrl: mods.ctrl || selecting, shift: mods.shift };
+    }
+
     function remove(sel, key) {
         return { keys: sel.keys.filter(k => k !== key), anchor: sel.anchor === key ? null : sel.anchor };
     }
@@ -40,5 +49,5 @@
         await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
     }
 
-    return { empty, click, remove, pool };
+    return { empty, click, intent, remove, pool };
 });

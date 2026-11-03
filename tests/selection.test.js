@@ -27,6 +27,18 @@ test('click, ctrl-click and shift-click inside one result list', () => {
     assert.deepEqual(s.keys, ['a', 'b', 'c', 'd', 'e'], 'ctrl+shift adds the range');
 });
 
+test('a click opens the player until Ctrl-click starts selection mode, Esc (empty basket) ends it', () => {
+    const vis = ['a', 'b', 'c'];
+    assert.equal(Sel.intent(Sel.empty(), plain), null, 'plain click: open the player');
+    let s = Sel.click(Sel.empty(), 'a', Sel.intent(Sel.empty(), ctrl), vis);
+    assert.deepEqual(s.keys, ['a']);
+    s = Sel.click(s, 'b', Sel.intent(s, plain), vis);
+    assert.deepEqual(s.keys, ['a', 'b'], 'in selection mode a plain click adds');
+    s = Sel.click(s, 'a', Sel.intent(s, plain), vis);
+    assert.deepEqual(s.keys, ['b'], 'clicking a picked card unpicks it');
+    assert.equal(Sel.intent(Sel.empty(), plain), null, 'basket emptied (Esc): clicks open again');
+});
+
 test('the basket keeps clips from earlier searches', () => {
     const first = ['a', 'b', 'c'];
     const second = ['x', 'y', 'z', 'w'];

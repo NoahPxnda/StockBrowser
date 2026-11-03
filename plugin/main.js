@@ -28,6 +28,7 @@ const { Tags } = require('./core/tags');
 const { Tagger } = require('./core/tagger');
 const { ModelFiles } = require('./core/aimodels');
 const ai = require('./core/ai');
+const { Assistant } = require('./core/assistant');
 const VERSION = require('./package.json').version;
 const os = require('os');
 
@@ -63,6 +64,7 @@ searcher.categoryOverrides = () => library.categoryOverrides();
 // AI and own tags (Settings → AI): searched like names, and the Tag filter, in the Library and your folders.
 const tags = new Tags(settings);
 const tagNames = key => tags.shown(key).map(t => t.name);
+const assistant = new Assistant({ library, tags, settings, sources: () => sourceInfo() });
 searcher.tagsOf = tagNames;
 const bridge = new ResolveBridge(WorkflowIntegration, PLUGIN_ID);
 const normalizer = new Normalizer(settings);
@@ -645,6 +647,15 @@ function registerHandlers() {
     ipcMain.handle('stock:tagAdd', wrap((key, name) => tags.add(key, name)));
     ipcMain.handle('stock:tagRemove', wrap((key, name) => tags.remove(key, name)));
     ipcMain.handle('stock:tagList', wrap(() => tags.counts()));
+    // "Ask AI" (Settings → AI): the answer plus proposals; nothing changes until aiApply.
+    ipcMain.handle('stock:aiAsk', wrap(text => assistant.ask(new ai.AiClient(ai.connection(settings)), text)));
+    ipcMain.handle('stock:aiApply', wrap(id => {
+        const r = assistant.apply(id);
+        if (r.ui && r.ui.open) { shell.openExternal(r.ui.open); delete r.ui; }
+        return { ...r, collections: library.collections(), settings: settings.all() };
+    }));
+    ipcMain.handle('stock:aiDismiss', wrap(id => assistant.dismiss(id)));
+    ipcMain.handle('stock:aiAskReset', wrap(() => assistant.reset()));
     ipcMain.handle('stock:aiTest', wrap(() => ai.testConnection(settings)));
     ipcMain.handle('stock:aiModelsSize', wrap(() => modelFiles.size()));
     // A model file for the panel's worker (only Hugging Face model files; downloaded once).

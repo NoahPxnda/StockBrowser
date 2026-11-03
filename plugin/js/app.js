@@ -2522,6 +2522,7 @@
         $('#aiModel').value = (s.aiModels || {})[p] || '';
         if (aiModelsFor !== p) { $('#aiModelList').replaceChildren(); status($('#aiTestState'), null, ''); }
         form.querySelector('select[name=aiEngine] option[value=provider]').disabled = !p;
+        $('#aiAskBox').hidden = !p;
         paintAiStatus();
     }
     let aiModelsFor = '';
@@ -2548,6 +2549,72 @@
             status(out, false, `✗ ${e.message}`);
         }
     });
+    // ---------- Ask AI (Settings → AI): answers and proposals; a proposal only happens on its Confirm ----------
+    const askLog = $('#aiAskLog');
+    let asking = false;
+    function askLine(cls, text) {
+        const el = h('div', { class: `ask-msg ${cls}`, text });
+        askLog.append(el);
+        askLog.scrollTop = askLog.scrollHeight;
+        return el;
+    }
+    function proposalCard(p) {
+        const card = h('div', { class: 'ask-prop' });
+        const thumbs = (p.items || []).slice(0, 12).map(i => i.thumb ? h('img', { src: i.thumb, alt: '', title: i.title, loading: 'lazy' }) : h('span', { class: 'ask-chip', text: i.title }));
+        const note = h('span', { class: 'status' });
+        const done = (ok, text) => { card.classList.add('done'); status(note, ok, text); card.querySelectorAll('button').forEach(b => { b.disabled = true; }); };
+        const yes = h('button', { class: 'btn primary', type: 'button', text: p.type === 'open_key_page' ? 'Open' : p.type === 'set_search' ? 'Search' : 'Confirm', onclick: async () => {
+            try {
+                const r = await api.aiApply(p.id);
+                state.collections = r.collections || state.collections;
+                if (r.settings) { state.settings = r.settings; buildTabs(); syncControls(); fillSettings(); }
+                done(true, `✓ ${r.note}`);
+                if (p.type === 'set_search') runAskSearch(p);
+                else if (state.site === 'collections') paintCollBar();
+            } catch (e) { done(false, `✗ ${e.message}`); }
+        } });
+        const no = h('button', { class: 'btn ghost', type: 'button', text: 'No', onclick: () => { api.aiDismiss(p.id).catch(() => {}); done(null, 'Skipped'); } });
+        card.append(h('div', { class: 'ask-sum', text: p.summary }), thumbs.length ? h('div', { class: 'ask-thumbs' }, ...thumbs) : '', h('div', { class: 'row' }, yes, no, note));
+        return card;
+    }
+    function runAskSearch(p) {
+        $('#settings').close();
+        if (p.site === 'all') state.site = 'all';
+        else if (p.site && siteUsable(p.site)) state.site = p.site;
+        const kinds = siteKinds(state.site);
+        state.kind = kinds.includes(p.kind) ? p.kind : (kinds.includes(state.kind) ? state.kind : kinds[0]);
+        state.query = p.query || '';
+        $('#q').value = state.query;
+        savePrefs();
+        syncControls();
+        runSearch(true);
+    }
+    async function sendAsk() {
+        const input = $('#aiAskInput');
+        const text = input.value.trim();
+        if (!text || asking) return;
+        asking = true;
+        input.value = '';
+        askLine('me', text);
+        const reply = askLine('ai', 'Thinking…');
+        $('#aiAskSend').disabled = true;
+        try {
+            await applying;
+            const r = await api.aiAsk(text);
+            reply.textContent = r.text || (r.proposals.length ? 'Here is what I propose:' : 'Done.');
+            for (const p of r.proposals) askLog.append(proposalCard(p));
+        } catch (e) {
+            reply.textContent = `✗ ${e.message}`;
+            reply.classList.add('bad');
+        } finally {
+            asking = false;
+            $('#aiAskSend').disabled = false;
+            askLog.scrollTop = askLog.scrollHeight;
+        }
+    }
+    $('#aiAskSend').addEventListener('click', sendAsk);
+    $('#aiAskInput').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); sendAsk(); } });
+    $('#aiAskClear').addEventListener('click', () => { askLog.replaceChildren(); api.aiAskReset().catch(() => {}); });
     $('#aiPause').addEventListener('click', () => AiTagger.setPaused(!AiTagger.isPaused()));
     $('#aiStatusPause').addEventListener('click', () => AiTagger.setPaused(!AiTagger.isPaused()));
     $('#aiRetagAll').addEventListener('click', async () => {
@@ -2954,7 +3021,7 @@
 
 
     form.addEventListener('change', e => {
-        if (e.target.closest('.dir-btns, .keyrow, #poolBins, #binsCurrent, #binsProject, .ai-fields')) return; // these save themselves
+        if (e.target.closest('.dir-btns, .keyrow, #poolBins, #binsCurrent, #binsProject, .ai-fields, .ai-ask')) return; // these save themselves
         applySettings();
     });
     form.addEventListener('keydown', e => {

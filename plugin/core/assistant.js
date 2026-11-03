@@ -1,0 +1,207 @@
+// The "Ask AI" helper (Settings → AI). The user says what they want in plain words; the AI looks
+// things up with read-only tools and answers with *proposals* (make a collection, tag items, switch a
+// site on, run a search, open a key page). A proposal changes nothing until the user confirms it in
+// the panel, and there is no tool that deletes files. The AI never sees API keys: only whether one is set.
+
+const MAX_STEPS = 6;
+const MAX_RESULTS = 150;
+
+const SYSTEM = `You are the helper inside "Stock Browser", a panel inside DaVinci Resolve that finds free stock video, images, GIFs, sound effects and music, keeps a library of downloads, and lets the user star items into collections and tag them.
+Use the tools to look things up. To change anything (collections, tags, sites, search), call a proposing tool: the user sees a preview and confirms, nothing happens before. Never claim a change was made; say what you proposed.
+Sounds can only be matched by title, folder and tags: you cannot listen to them. Keep answers short and plain. Types are: video, image, texture, gif, audio (sound effects), music.
+For "how do I get a key for <site>": call list_sites, then open_key_page, and give 2 or 3 short steps.`;
+
+const obj = (properties, required = []) => ({ type: 'object', properties, required });
+const keysArg = { type: 'array', items: { type: 'string' }, description: 'Item keys from search_library' };
+
+const TOOLS = [
+    { name: 'search_library', description: 'Search the downloaded library (title, tags, author, AI tags). Returns up to 150 items: key, title, kind, tags.',
+        schema: obj({ query: { type: 'string' }, kind: { type: 'string', description: 'video, image, texture, gif, audio or music (optional)' }, tag: { type: 'string', description: 'exact tag (optional)' } }) },
+    { name: 'list_collections', description: 'The user\'s collections with how many items each holds.', schema: obj({}) },
+    { name: 'list_sites', description: 'All sites: name, label, kinds, whether it is switched on, whether it needs a key and has one.', schema: obj({}) },
+    { name: 'create_collection', description: 'Propose a new collection holding these items.', schema: obj({ name: { type: 'string' }, keys: keysArg }, ['name']) },
+    { name: 'add_to_collection', description: 'Propose adding items to an existing collection (by its name).', schema: obj({ collection: { type: 'string' }, keys: keysArg }, ['collection', 'keys']) },
+    { name: 'rename_collection', description: 'Propose renaming a collection.', schema: obj({ collection: { type: 'string' }, name: { type: 'string' } }, ['collection', 'name']) },
+    { name: 'tag_items', description: 'Propose adding your own tags to items.', schema: obj({ keys: keysArg, tags: { type: 'array', items: { type: 'string' } } }, ['keys', 'tags']) },
+    { name: 'toggle_site', description: 'Propose switching a site on or off.', schema: obj({ site: { type: 'string' }, enabled: { type: 'boolean' } }, ['site', 'enabled']) },
+    { name: 'open_key_page', description: 'Propose opening the page where the user gets a free key for a site.', schema: obj({ site: { type: 'string' } }, ['site']) },
+    { name: 'set_search', description: 'Propose running a search in the panel.', schema: obj({ query: { type: 'string' }, kind: { type: 'string' }, site: { type: 'string', description: 'site name, or "all"' } }, ['query']) },
+];
+
+const KINDS = ['video', 'image', 'texture', 'gif', 'audio', 'music'];
+const clean = s => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+
+class Assistant {
+    // deps: { library, tags, settings, sources: () => [{ name, label, kinds, keyUrl, needsKey, keySetting }] }
+    constructor(deps) {
+        this.d = deps;
+        this.history = [];
+        this.pending = new Map();
+        this.n = 0;
+    }
+
+    reset() { this.history = []; this.pending.clear(); }
+
+    byKey() {
+        if (!this._lib) this._lib = new Map(this.d.library.list({ tagsOf: k => this.d.tags.shown(k).map(t => t.name) }).map(i => [i.key, i]));
+        return this._lib;
+    }
+
+    // One user message → { text, proposals: [{ id, type, summary, items?, ... }] }. client: AiClient.
+    async ask(client, text) {
+        this._lib = null;
+        this.history.push({ role: 'user', text: String(text || '').slice(0, 2000) });
+        if (this.history.length > 40) this.history.splice(0, this.history.length - 40);
+        const proposals = [];
+        let answer = '';
+        for (let step = 0; step < MAX_STEPS; step++) {
+            const r = await client.chat(SYSTEM, this.history, TOOLS);
+            this.history.push({ role: 'assistant', text: r.text, calls: r.calls });
+            answer = r.text || answer;
+            if (!r.calls.length) break;
+            for (const c of r.calls) {
+                let result;
+                try { result = this.run(c.name, c.args || {}, proposals); } catch (e) { result = { error: e.message }; }
+                this.history.push({ role: 'tool', id: c.id, name: c.name, result });
+            }
+        }
+        return { text: answer, proposals };
+    }
+
+    run(name, a, proposals) {
+        const propose = p => { const id = `p${++this.n}`; this.pending.set(id, p); proposals.push({ id, ...p.view }); return { proposed: true, note: 'Shown to the user; waiting for their confirm.' }; };
+        switch (name) {
+            case 'search_library': {
+                const kind = KINDS.includes(a.kind) ? a.kind : undefined;
+                const low = String(a.tag || '').toLowerCase();
+                const words = String(a.query || '').toLowerCase().split(/\s+/).filter(Boolean);
+                const out = [];
+                for (const i of this.byKey().values()) {
+                    if (kind && i.kind !== kind && !(kind === 'audio' && i.kind === 'audio')) continue;
+                    const tg = this.d.tags.shown(i.key).map(t => t.name);
+                    if (low && !tg.some(t => t.toLowerCase() === low)) continue;
+                    const hay = `${i.title} ${i.tags} ${i.author} ${tg.join(' ')} ${i.category || ''}`.toLowerCase();
+                    if (!words.every(w => hay.includes(w))) continue;
+                    out.push({ key: i.key, title: i.title, kind: i.kind === 'audio' && i.category === 'music' ? 'music' : i.kind, tags: tg.join(', ') });
+                    if (out.length >= MAX_RESULTS) break;
+                }
+                return { count: out.length, items: out };
+            }
+            case 'list_collections':
+                return this.d.library.collections().map(c => ({ name: c.name, items: c.keys.length }));
+            case 'list_sites': {
+                const off = new Set(this.d.settings.get('disabledSources') || []);
+                const keys = this.d.settings;
+                return this.d.sources().map(s => ({
+                    name: s.name, label: s.label, kinds: s.kinds, on: !off.has(s.name), needsKey: s.needsKey,
+                    hasKey: s.needsKey ? !!keys.get(s.keySetting) : null, keyPage: s.keyUrl || null,
+                }));
+            }
+            case 'create_collection': {
+                const name = clean(a.name);
+                if (!name) throw new Error('A collection needs a name.');
+                const items = this.pick(a.keys);
+                return propose({ type: 'create_collection', name, keys: items.map(i => i.key),
+                    view: { type: 'create_collection', summary: `Make a collection “${name}” with ${items.length} item${items.length === 1 ? '' : 's'}`, items: this.view(items) } });
+            }
+            case 'add_to_collection': {
+                const c = this.d.library.collections().find(x => same(x.name, a.collection));
+                if (!c) throw new Error(`No collection called "${a.collection}". Use create_collection, or list_collections for the names.`);
+                const items = this.pick(a.keys).filter(i => !c.keys.includes(i.key));
+                return propose({ type: 'add_to_collection', id: c.id, keys: items.map(i => i.key),
+                    view: { type: 'add_to_collection', summary: `Add ${items.length} item${items.length === 1 ? '' : 's'} to “${c.name}”`, items: this.view(items) } });
+            }
+            case 'rename_collection': {
+                const c = this.d.library.collections().find(x => same(x.name, a.collection));
+                const name = clean(a.name);
+                if (!c || !name) throw new Error('Unknown collection or empty name.');
+                return propose({ type: 'rename_collection', id: c.id, name, view: { type: 'rename_collection', summary: `Rename “${c.name}” to “${name}”` } });
+            }
+            case 'tag_items': {
+                const items = this.pick(a.keys);
+                const tags = [...new Set((Array.isArray(a.tags) ? a.tags : []).map(clean).filter(Boolean))].slice(0, 8);
+                if (!tags.length) throw new Error('No tags given.');
+                return propose({ type: 'tag_items', keys: items.map(i => i.key), tags,
+                    view: { type: 'tag_items', summary: `Tag ${items.length} item${items.length === 1 ? '' : 's'}: ${tags.join(', ')}`, items: this.view(items) } });
+            }
+            case 'toggle_site': {
+                const s = this.site(a.site);
+                return propose({ type: 'toggle_site', site: s.name, enabled: !!a.enabled,
+                    view: { type: 'toggle_site', summary: `Switch ${s.label} ${a.enabled ? 'on' : 'off'}` } });
+            }
+            case 'open_key_page': {
+                const s = this.site(a.site);
+                if (!s.keyUrl) throw new Error(`${s.label} has no key page.`);
+                return propose({ type: 'open_key_page', url: s.keyUrl, view: { type: 'open_key_page', summary: `Open ${s.label}'s key page in your browser`, url: s.keyUrl } });
+            }
+            case 'set_search': {
+                const kind = KINDS.includes(a.kind) ? a.kind : null;
+                const site = a.site && a.site !== 'all' ? this.site(a.site).name : 'all';
+                const query = clean(a.query);
+                return propose({ type: 'set_search', query, kind, site,
+                    view: { type: 'set_search', summary: `Search ${kind || 'everything'} on ${site === 'all' ? 'all sites' : site} for “${query}”`, query, kind, site } });
+            }
+            default:
+                throw new Error(`Unknown tool ${name}.`);
+        }
+    }
+
+    site(name) {
+        const s = this.d.sources().find(x => same(x.name, name) || same(x.label, name));
+        if (!s) throw new Error(`Unknown site "${name}". Call list_sites for the names.`);
+        return s;
+    }
+
+    pick(keys) {
+        const map = this.byKey();
+        const items = [...new Set(Array.isArray(keys) ? keys : [])].map(k => map.get(k)).filter(Boolean);
+        if (!items.length) throw new Error('None of those keys are in the library. Use keys from search_library.');
+        return items;
+    }
+
+    view(items) { return items.slice(0, 40).map(i => ({ key: i.key, title: i.title, kind: i.kind, thumb: i.localThumb || i.thumb || '' })); }
+
+    // Do a proposal the user confirmed. Returns { ok, note, ui? } where ui is for the panel to carry out.
+    apply(id) {
+        const p = this.pending.get(id);
+        if (!p) throw new Error('That proposal is no longer available.');
+        this.pending.delete(id);
+        const d = this.d;
+        switch (p.type) {
+            case 'create_collection': {
+                const cid = d.library.createCollection(p.name);
+                const map = this.byKey();
+                for (const k of p.keys) if (map.get(k)) d.library.addToCollection(cid, map.get(k));
+                return { ok: true, note: `Made “${p.name}” with ${p.keys.length} items.` };
+            }
+            case 'add_to_collection': {
+                const map = this.byKey();
+                for (const k of p.keys) if (map.get(k)) d.library.addToCollection(p.id, map.get(k));
+                return { ok: true, note: `Added ${p.keys.length} items.` };
+            }
+            case 'rename_collection':
+                d.library.renameCollection(p.id, p.name);
+                return { ok: true, note: `Renamed to “${p.name}”.` };
+            case 'tag_items':
+                for (const k of p.keys) for (const t of p.tags) d.tags.add(k, t);
+                return { ok: true, note: `Tagged ${p.keys.length} items.` };
+            case 'toggle_site': {
+                const off = new Set(d.settings.get('disabledSources') || []);
+                if (p.enabled) off.delete(p.site); else off.add(p.site);
+                d.settings.update({ disabledSources: [...off] });
+                return { ok: true, note: `${p.site} is ${p.enabled ? 'on' : 'off'}.` };
+            }
+            case 'open_key_page':
+                return { ok: true, note: 'Opened.', ui: { open: p.url } };
+            case 'set_search':
+                return { ok: true, note: 'Searching…', ui: { search: { query: p.query, kind: p.kind, site: p.site } } };
+            default:
+                throw new Error('Unknown proposal.');
+        }
+    }
+
+    dismiss(id) { this.pending.delete(id); }
+}
+
+module.exports = { Assistant, TOOLS, SYSTEM };

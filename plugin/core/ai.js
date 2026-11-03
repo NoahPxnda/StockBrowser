@@ -73,6 +73,61 @@ class AiClient {
         return (r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content) || '';
     }
 
+    // One step of a conversation that may call tools. Neutral history entries:
+    //   { role: 'user', text } | { role: 'assistant', text, calls: [{ id, name, args }] } | { role: 'tool', id, name, result }
+    // tools: [{ name, description, schema }] (schema = JSON Schema of the arguments).
+    // Returns { text, calls: [{ id, name, args }] }.
+    async chat(system, history, tools) {
+        if (this.conn.id === 'anthropic') {
+            const messages = [];
+            for (const m of history) {
+                if (m.role === 'user') messages.push({ role: 'user', content: m.text });
+                else if (m.role === 'assistant') {
+                    const content = [];
+                    if (m.text) content.push({ type: 'text', text: m.text });
+                    for (const c of m.calls || []) content.push({ type: 'tool_use', id: c.id, name: c.name, input: c.args });
+                    messages.push({ role: 'assistant', content });
+                } else {
+                    const block = { type: 'tool_result', tool_use_id: m.id, content: JSON.stringify(m.result) };
+                    const last = messages[messages.length - 1];
+                    if (last && last.role === 'user' && Array.isArray(last.content)) last.content.push(block);
+                    else messages.push({ role: 'user', content: [block] });
+                }
+            }
+            const r = await this.client.messages.create({
+                model: this.model(), max_tokens: 1500, system, messages,
+                tools: tools.map(t => ({ name: t.name, description: t.description, input_schema: t.schema })),
+            });
+            const parts = r.content || [];
+            return {
+                text: parts.filter(c => c.type === 'text').map(c => c.text).join(''),
+                calls: parts.filter(c => c.type === 'tool_use').map(c => ({ id: c.id, name: c.name, args: c.input || {} })),
+            };
+        }
+        const messages = [{ role: 'system', content: system }];
+        for (const m of history) {
+            if (m.role === 'user') messages.push({ role: 'user', content: m.text });
+            else if (m.role === 'assistant') {
+                const msg = { role: 'assistant', content: m.text || null };
+                if (m.calls && m.calls.length) msg.tool_calls = m.calls.map(c => ({ id: c.id, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.args) } }));
+                messages.push(msg);
+            } else messages.push({ role: 'tool', tool_call_id: m.id, content: JSON.stringify(m.result) });
+        }
+        const r = await this.client.chat.completions.create({
+            model: this.model(), max_tokens: 1500, messages,
+            tools: tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.schema } })),
+        });
+        const msg = (r.choices && r.choices[0] && r.choices[0].message) || {};
+        return {
+            text: msg.content || '',
+            calls: (msg.tool_calls || []).map(c => {
+                let args = {};
+                try { args = JSON.parse(c.function.arguments || '{}'); } catch { /* bad JSON from a small model: no arguments */ }
+                return { id: c.id, name: c.function.name, args };
+            }),
+        };
+    }
+
     // Tags for one picture (or video frame). labels: [{ name }] the preferred words.
     async tagImage(jpeg, labels, { title = '', video = false } = {}) {
         const text = `${video ? 'This is a frame from a stock video' : 'This is a stock image'}${title ? ` named "${title}"` : ''}. ` +

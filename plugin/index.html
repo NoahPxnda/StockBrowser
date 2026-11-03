@@ -354,6 +354,16 @@
                     </div>
                     <p class="muted small">The key is kept with your other keys on this computer and only sent to that AI.</p>
                 </section>
+                <section class="ai-ask" id="aiAskBox" hidden>
+                    <h3>Ask AI <span class="muted small">organize your library, get set up, or find things: it proposes, you confirm</span></h3>
+                    <div id="aiAskLog" class="ask-log" aria-live="polite"></div>
+                    <div class="row ask-row">
+                        <input id="aiAskInput" autocomplete="off" placeholder="e.g. make a collection of all my explosion sounds">
+                        <button class="btn primary" type="button" id="aiAskSend">Ask</button>
+                        <button class="btn ghost" type="button" id="aiAskClear" title="Forget this conversation">Clear</button>
+                    </div>
+                    <p class="muted small">It sees your item titles and tags, never your keys. It can't delete files.</p>
+                </section>
             </div>
 
             <footer>

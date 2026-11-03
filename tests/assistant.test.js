@@ -1,0 +1,90 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+const { Tags } = require('../plugin/core/tags');
+const { Library } = require('../plugin/core/library');
+const { Assistant, SYSTEM } = require('../plugin/core/assistant');
+const { AiClient, PROVIDERS } = require('../plugin/core/ai');
+const { tempSettings } = require('./helpers');
+
+function setup() {
+    const settings = tempSettings({ aiKeys: { anthropic: 'sk-SECRET' } });
+    const root = settings.get('libraryDir');
+    const items = {};
+    [['freesound:audio:1', 'Big Explosion Boom'], ['freesound:audio:2', 'Rain on roof'], ['pexels:video:3', 'Explosion in desert']].forEach(([key, title], n) => {
+        const file = path.join(root, 'files', `f${n}.bin`);
+        fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, 'x');
+        const [source, kind, id] = key.split(':');
+        items[key] = { asset: { key, source, kind, id, title, tags: '' }, files: { original: { file: path.relative(root, file), downloadedAt: '2026-01-0' + (n + 1) } }, lastUsedAt: '2026-01-0' + (n + 1) };
+    });
+    fs.writeFileSync(path.join(root, 'library.json'), JSON.stringify({ version: 1, items }));
+    const library = new Library(settings);
+    const tags = new Tags(settings);
+    const sources = () => [{ name: 'pixabay', label: 'Pixabay', kinds: ['video'], keyUrl: 'https://pixabay.com/api/docs/', needsKey: true, keySetting: 'pixabayKey' }];
+    return { settings, library, tags, a: new Assistant({ library, tags, settings, sources }) };
+}
+
+// A scripted AI: each call returns the next reply.
+const script = replies => ({ calls: [], async chat(system, history) { this.calls.push(history.length); return replies.shift(); } });
+
+test('explosion collection: searched, proposed, nothing changes until confirmed', async () => {
+    const { a, library } = setup();
+    const client = script([
+        { text: '', calls: [{ id: 'c1', name: 'search_library', args: { query: 'explosion' } }] },
+        { text: '', calls: [{ id: 'c2', name: 'create_collection', args: { name: 'Explosions', keys: ['freesound:audio:1', 'pexels:video:3', 'bogus'] } }] },
+        { text: 'Proposed.', calls: [] },
+    ]);
+    const r = await a.ask(client, 'make a collection of all my explosion sounds');
+    assert.equal(r.text, 'Proposed.');
+    assert.equal(r.proposals.length, 1);
+    assert.match(r.proposals[0].summary, /“Explosions” with 2 items/);
+    assert.equal(library.collections().length, 0);
+    const done = a.apply(r.proposals[0].id);
+    assert.ok(done.ok);
+    assert.deepEqual(library.collections().map(c => [c.name, c.keys.length]), [['Explosions', 2]]);
+    assert.throws(() => a.apply(r.proposals[0].id), /no longer available/);
+});
+
+test('a key page proposal and a site switch; unknown sites are errors the AI sees', async () => {
+    const { a, settings } = setup();
+    const client = script([
+        { text: '', calls: [{ id: 'c1', name: 'open_key_page', args: { site: 'Pixabay' } }, { id: 'c2', name: 'toggle_site', args: { site: 'nope', enabled: true } }, { id: 'c3', name: 'toggle_site', args: { site: 'pixabay', enabled: false } }] },
+        { text: 'ok', calls: [] },
+    ]);
+    const r = await a.ask(client, 'help me with pixabay');
+    assert.deepEqual(r.proposals.map(p => p.type), ['open_key_page', 'toggle_site']);
+    assert.equal(a.apply(r.proposals[0].id).ui.open, 'https://pixabay.com/api/docs/');
+    a.apply(r.proposals[1].id);
+    assert.deepEqual(settings.get('disabledSources'), ['pixabay']);
+});
+
+test('keys never reach the AI and the tools cannot delete', async () => {
+    const { a } = setup();
+    const seen = [];
+    const client = { async chat(system, history, tools) { seen.push(JSON.stringify([system, history, tools])); return history.length < 2 ? { text: '', calls: [{ id: 'c', name: 'list_sites', args: {} }] } : { text: 'x', calls: [] }; } };
+    await a.ask(client, 'sites?');
+    assert.ok(!seen.join().includes('sk-SECRET'));
+    assert.ok(seen.join().includes('"hasKey":false'));
+    const { TOOLS } = require('../plugin/core/assistant');
+    assert.ok(!TOOLS.some(t => /delete|remove/.test(t.name)));
+    assert.ok(SYSTEM.length > 0);
+});
+
+test('AiClient.chat maps tools and replies for Claude and for OpenAI-style servers', async () => {
+    const tools = [{ name: 't', description: 'd', schema: { type: 'object', properties: {} } }];
+    const history = [{ role: 'user', text: 'hi' }, { role: 'assistant', text: '', calls: [{ id: 'a', name: 't', args: { x: 1 } }] }, { role: 'tool', id: 'a', name: 't', result: { ok: 1 } }];
+    let sent;
+    class Anthropic { constructor() { this.messages = { create: async body => { sent = body; return { content: [{ type: 'tool_use', id: 'z', name: 't', input: { y: 2 } }] }; } }; } }
+    const ca = new AiClient({ id: 'anthropic', ...PROVIDERS.anthropic, apiKey: 'k', model: 'm' }, { Anthropic, OpenAI: class {} });
+    const ra = await ca.chat('sys', history, tools);
+    assert.deepEqual(ra.calls, [{ id: 'z', name: 't', args: { y: 2 } }]);
+    assert.equal(sent.messages[2].content[0].type, 'tool_result');
+    assert.equal(sent.tools[0].input_schema.type, 'object');
+    class OpenAI { constructor() { this.chat = { completions: { create: async body => { sent = body; return { choices: [{ message: { content: 'hey', tool_calls: [{ id: 'q', function: { name: 't', arguments: '{bad' } }] } }] }; } } }; } }
+    const co = new AiClient({ id: 'openai', ...PROVIDERS.openai, apiKey: 'k', model: 'm' }, { Anthropic: class {}, OpenAI });
+    const ro = await co.chat('sys', history, tools);
+    assert.deepEqual(ro, { text: 'hey', calls: [{ id: 'q', name: 't', args: {} }] });
+    assert.equal(sent.messages[3].role, 'tool');
+    assert.equal(sent.messages[2].tool_calls[0].function.name, 't');
+});

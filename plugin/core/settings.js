@@ -18,6 +18,9 @@ const DEFAULTS = {
     klipyKey: '',
     flickrKey: '',             // Flickr API key (free, non-commercial)
     smithsonianKey: '',        // api.data.gov key for Smithsonian Open Access
+    shutterstockKey: '',       // Shutterstock API token (their own app + paid API plan)
+    shutterstockSubscription: '', // optional: which of their subscriptions to license with
+    shutterstockSandbox: false,   // test against api-sandbox.shutterstock.com (no real licences)
     klipyCustomer: '',         // anonymous ID for this install, which KLIPY asks for (made on first start)
     libraryDir: path.join(os.homedir(), 'Videos', 'Stock Library'),
     saveDirs: { video: '', sfx: '', music: '', image: '' }, // '' = a subfolder of the library folder

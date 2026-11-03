@@ -12,6 +12,8 @@ const CHECKS = {
     // Flickr answers a wrong key with HTTP 200 and an error in the body; api.data.gov with a 403.
     flickr: key => ({ url: `https://www.flickr.com/services/rest/?method=flickr.test.echo&format=json&nojsoncallback=1&api_key=${encodeURIComponent(key)}` }),
     smithsonian: key => ({ url: `https://api.si.edu/openaccess/api/v1.0/stats?api_key=${encodeURIComponent(key)}` }),
+    // Shutterstock: the subscriptions list needs only a valid token (and is free to call).
+    shutterstock: key => ({ url: 'https://api.shutterstock.com/v2/user/subscriptions', headers: { Authorization: `Bearer ${key}` } }),
     // KLIPY: the key is part of the address; a wrong one is "not found".
     klipy: key => ({ url: `https://api.klipy.com/api/v1/${encodeURIComponent(key)}/gifs/trending?per_page=8` }),
 };

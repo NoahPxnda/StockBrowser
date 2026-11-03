@@ -9,7 +9,7 @@
         polyhaven: 'Poly Haven', ambientcg: 'ambientCG', folders: 'Your folders',
         unsplash: 'Unsplash', youtube: 'YouTube', wikimedia: 'Wikimedia Commons', met: 'The Met',
         jamendo: 'Jamendo', giphy: 'GIPHY', klipy: 'KLIPY', link: 'Link',
-        flickr: 'Flickr', smithsonian: 'Smithsonian', cleveland: 'Cleveland Museum',
+        flickr: 'Flickr', smithsonian: 'Smithsonian', cleveland: 'Cleveland Museum', shutterstock: 'Shutterstock',
     };
     // Shorter names for the tab row.
     const TAB_LABEL = { archive: 'Archive', wikimedia: 'Wikimedia', folders: 'Folders' };
@@ -147,7 +147,7 @@
         nasa: 'space videos, images', archive: 'old films, audio', openverse: 'music, sounds, images',
         polyhaven: 'textures', ambientcg: 'textures', folders: 'files on this PC',
         unsplash: 'photos', youtube: 'videos, music, sounds', wikimedia: 'photos, video, audio', met: 'public-domain art', cleveland: 'CC0 art',
-        flickr: 'CC photos', smithsonian: 'CC0 museum images',
+        flickr: 'CC photos', smithsonian: 'CC0 museum images', shutterstock: 'paid stock images',
         jamendo: 'music', giphy: 'GIFs, stickers', klipy: 'GIFs, stickers (what Discord uses)',
     };
 
@@ -792,6 +792,7 @@
     function paintFlags(card, item) {
         const flags = card.querySelector('.flags');
         flags.replaceChildren();
+        if (item.paid && !item.downloaded) flags.append(h('span', { class: 'badge paid', title: 'Paid: the preview is watermarked. Downloading asks first, then licenses it on your own account (once; the file is kept in your library).', text: 'Paid' }));
         if (item.inProject) flags.append(h('span', { class: 'badge inproj', title: 'Already in this project\'s Media Pool, it will be reused', text: 'In project' }));
         if (item.downloaded) flags.append(h('span', { class: 'badge have', title: `In your library (${qualityText(item.downloaded)}), no download needed` }, icon('check'), qualityText(item.downloaded)));
         const add = card.querySelector('[data-act=add]');
@@ -2747,6 +2748,7 @@
         ['Sound & music', ['freesound', 'jamendo', 'archive', 'openverse']],
         ['GIFs', ['giphy', 'klipy']],
         ['Textures & art', ['polyhaven', 'ambientcg', 'met', 'cleveland', 'smithsonian', 'wikimedia']],
+        ['Paid (your own account)', ['shutterstock']],
         ['Your files', ['folders']],
     ];
     // One line under each key field: what to copy from the site's page.
@@ -2761,6 +2763,7 @@
         klipy: 'Create an app in the partner panel, then copy its key.',
         flickr: 'Apply for a non-commercial key, then copy the “Key”. Commercial use needs Flickr’s approval.',
         smithsonian: 'Sign up for a free api.data.gov key; it arrives by email.',
+        shutterstock: 'Create an app in your Shutterstock developer account, generate a token with the licenses.create and purchases.view scopes, and paste it. Searching and previews are free; each download is licensed on your own API plan and costs money.',
     };
     const keyResults = new Map(); // site -> { ok, text } of the last check, so it survives redrawing
     const keyTested = new Map();  // site -> the value last checked
@@ -2795,7 +2798,7 @@
             return h('div', { class: 'keyrow', 'data-site': src.name },
                 h('div', { class: 'key-head' },
                     h('span', { class: 'key-name' }, src.label, ' ', h('span', { class: 'what', text: SITE_WHAT[src.name] || '' })),
-                    src.keyUrl ? h('a', { class: 'key-get', 'data-href': src.keyUrl, title: `Opens ${src.label}'s sign-up page in your browser` }, 'Get a free key', icon('link')) : null),
+                    src.keyUrl ? h('a', { class: 'key-get', 'data-href': src.keyUrl, title: `Opens ${src.label}'s sign-up page in your browser` }, src.paid ? 'Get a token' : 'Get a free key', icon('link')) : null),
                 KEY_HINT[src.name] ? h('span', { class: 'muted small key-hint', text: KEY_HINT[src.name] }) : null,
                 h('label', { class: 'key-field', 'aria-label': `${src.label} key` },
                     h('input', { name: src.keySetting, type: 'password', autocomplete: 'off', spellcheck: 'false', value: s[src.keySetting] || '' })),

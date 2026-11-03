@@ -18,7 +18,7 @@ const { applyFilters } = require('./core/filters');
 const folderSource = require('./core/sources/folders');
 const youtube = require('./core/sources/youtube');
 const { YtDlp, qualityLabel, videoIdFromName, youtubeStem, isVideoOnlyName } = require('./core/ytdlp');
-const { throwIfCancelled } = require('./core/cancel');
+const { throwIfCancelled, cancelledError } = require('./core/cancel');
 const { testKey } = require('./core/keytest');
 const { LocalMedia } = require('./core/localmedia');
 const { groupCover } = require('./core/covers');
@@ -260,6 +260,18 @@ async function cancellable(key, fn) {
     }
 }
 
+// "This costs money": shown once per item that isn't in the library yet. The licensed file is kept,
+// so the same item is never paid for twice.
+async function confirmPaid(asset) {
+    const site = (SOURCES[asset.source] || {}).label || asset.source;
+    const r = await dialog.showMessageBox(mainWindow, {
+        type: 'question', buttons: [`License and download`, 'Cancel'], defaultId: 1, cancelId: 1, noLink: true,
+        title: `Paid image from ${site}`, message: `License “${asset.title.slice(0, 80)}” from ${site}?`,
+        detail: `This uses one licence on your own ${site} account and may cost money (your API plan decides how much). The file is saved in your library, so it is never paid for twice.`,
+    });
+    return r.response === 0;
+}
+
 // opts: { mode, section } from the player (yt-dlp downloads only).
 function ensure(key, opts) {
     return cancellable(key, signal => ensureFile(key, opts, signal));
@@ -293,7 +305,10 @@ async function ensureFile(key, opts, signal) {
     const needsLogin = asset.kind === 'audio' && settings.get('soundQuality') === 'original';
     const token = needsLogin ? await freesoundToken() : null;
     const src = SOURCES[asset.source];
+    // Paid items: ask once before spending money, but only when the library doesn't already have the file.
+    if (asset.paid && !library.findExisting(asset, library.chooseVariant(asset)) && !(await confirmPaid(asset))) throw cancelledError();
     const result = await library.ensure(asset, {
+        licenseDownload: src && src.license ? a => src.license(a, { key: settings.get(KEY_SETTING[a.source]), fetchFn: fetch, settings }) : null,
         onProgress: progressSender(key), authToken: token, stem, signal,
         beforeDownload: src && src.beforeDownload ? a => src.beforeDownload(a, settings.get(KEY_SETTING[a.source]), fetch) : null,
         externalDownload: (v, stem, onProgress, sig) => ytdlp.download(asset.ytdlpUrl || asset.id, stem, v.opts, onProgress, sig),

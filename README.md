@@ -32,6 +32,7 @@ On first start, open Settings (gear icon) and paste the free API keys:
 | Unsplash | https://unsplash.com/oauth/applications (the "Access Key") |
 | Flickr | https://www.flickr.com/services/apps/create/apply/ (non-commercial key; commercial use needs Flickr's approval) |
 | Smithsonian | https://api.data.gov/signup/ (free key, sent by email) |
+| Shutterstock (paid) | https://www.shutterstock.com/developers/apps (your own app + token with the licenses.create scope; downloads need a paid API plan) |
 | YouTube | https://console.cloud.google.com/apis/library/youtube.googleapis.com (a key with "YouTube Data API v3" on) |
 | Jamendo | https://devportal.jamendo.com/ (the "Client ID" of an app you create) |
 | GIPHY | https://developers.giphy.com/dashboard/ (an "API" app) |

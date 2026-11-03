@@ -202,8 +202,8 @@ class Library {
     }
 
     // stem: where to save, without the extension (playlists: "<folder>/<title> [ID]"); default below.
-    async _ensure(asset, { onProgress, authToken, beforeDownload, externalDownload, stem: wantedStem, signal }) {
-        const variant = this.chooseVariant(asset, { hasFreesoundLogin: !!authToken });
+    async _ensure(asset, { onProgress, authToken, beforeDownload, externalDownload, licenseDownload, stem: wantedStem, signal }) {
+        let variant = this.chooseVariant(asset, { hasFreesoundLogin: !!authToken });
         const existing = this.findExisting(asset, variant);
         if (existing) {
             this.touch(asset.key);
@@ -216,6 +216,13 @@ class Library {
             `${slug(asset.title)}_${String(asset.id).replace(/[^\w-]/g, '').slice(0, 40)}_${variant.quality.replace(/[^\w-]/g, '-')}`);
         let dest = `${stem}.${variant.ext || 'bin'}`;
         const headers = variant.auth === 'freesound-oauth' ? { Authorization: `Bearer ${authToken}` } : {};
+        if (variant.paid) {
+            // Paid: the licence is bought only now (nothing on disk, user confirmed) and gives the file's address.
+            if (!licenseDownload) throw new Error('This item has to be licensed, which is not available here.');
+            const lic = await licenseDownload(asset, variant);
+            variant = { ...variant, url: lic.url, ext: lic.ext || variant.ext };
+            dest = `${stem}.${variant.ext || 'bin'}`;
+        }
         if (beforeDownload) await beforeDownload(asset, variant).catch(() => {});
         throwIfCancelled(signal);
         let bytes;

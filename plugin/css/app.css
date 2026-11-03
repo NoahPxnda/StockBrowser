@@ -177,6 +177,7 @@ main { flex: 1; overflow-y: auto; padding: 14px; }
 .flags { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; }
 .flags .badge { position: static; }
 .badge.have { background: rgba(76,191,122,.9); color: #08160e; }
+.badge.paid { background: rgba(255,184,76,.95); color: #231400; }
 .badge.inproj { background: rgba(91,155,255,.92); color: #06122a; }
 
 .card .progress { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255,255,255,.12); display: none; }

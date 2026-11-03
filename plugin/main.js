@@ -12,6 +12,7 @@ const { isMusic } = require('./core/sources/common');
 const { ResolveBridge, DEFAULT_BINS } = require('./core/resolve');
 const freesoundAuth = require('./core/freesoundAuth');
 const { Normalizer, soundSettings, modeKey } = require('./core/normalize');
+const { Converter, chooseProfile } = require('./core/convert');
 const { applyFilters } = require('./core/filters');
 const folderSource = require('./core/sources/folders');
 const youtube = require('./core/sources/youtube');
@@ -68,6 +69,7 @@ const assistant = new Assistant({ library, tags, settings, sources: () => source
 searcher.tagsOf = tagNames;
 const bridge = new ResolveBridge(WorkflowIntegration, PLUGIN_ID);
 const normalizer = new Normalizer(settings);
+const converter = new Converter(normalizer, () => path.join(settings.get('libraryDir')));
 const ytdlp = new YtDlp(settings, () => normalizer.ffmpeg().catch(() => null));
 const localMedia = new LocalMedia(settings, () => normalizer.ffmpeg(), nativeImage);
 const tagger = new Tagger({
@@ -570,8 +572,19 @@ function registerHandlers() {
         return ((cfg.bins || {})[group] || '').trim() || DEFAULT_BINS[group];
     }
 
+    // "Convert to…": a copy in <library>/Converted goes to Resolve; the file itself stays as it is.
+    // Only for what goes into a project (not plain downloads). A picture-only or sound-only pick converts as that kind.
+    async function convertedFor(r, opts) {
+        const kind = resolveKind(r);
+        if (r.asset.gif) return r; // stickers keep their transparency
+        const id = chooseProfile(kind, opts && opts.convert, settings.all());
+        if (!id) return r;
+        const c = await converter.convert(r.path, id);
+        return { ...r, path: c.path };
+    }
+
     ipcMain.handle('stock:addToTimeline', wrap(async (key, opts) => {
-        const r = await ensure(key, opts);
+        const r = await convertedFor(await ensure(key, opts), opts);
         const part = opts && opts.part && opts.part.end > opts.part.start ? opts.part : null;
         // Sound effects go on the outermost free audio track; music and video take the first free one.
         const outermost = r.asset.kind === 'audio' && !isMusic(r.asset);
@@ -587,7 +600,7 @@ function registerHandlers() {
     }));
 
     ipcMain.handle('stock:importToPool', wrap(async (key, opts) => {
-        const r = await ensure(key, opts);
+        const r = await convertedFor(await ensure(key, opts), opts);
         const part = opts && opts.part && opts.part.end > opts.part.start ? opts.part : null;
         const placed = await bridge.importOnly(r.path, resolveKind(r), { bin: await binFor(r.asset), part });
         library.markUsed(key);

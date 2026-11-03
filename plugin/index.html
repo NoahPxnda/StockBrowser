@@ -293,6 +293,19 @@
                             <option value="peak">Peak to −1 dB (best for short hits, clicks, whooshes)</option>
                             <option value="loudness">Loudness to −16 LUFS (best for longer sounds and ambiences)</option>
                         </select></label>
+                    <h3>Convert when added <span class="muted small">optional: Resolve gets a copy in the library's Converted folder; the original stays as it is</span></h3>
+                    <label>Videos
+                        <select name="convertVideo">
+                            <option value="">Leave as is</option>
+                            <option value="dnxhr">DNxHR HQ (.mov)</option>
+                            <option value="prores">ProRes 422 (.mov)</option>
+                            <option value="mp4">MP4 H.264</option>
+                        </select></label>
+                    <label>Sounds
+                        <select name="convertAudio">
+                            <option value="">Leave as is</option>
+                            <option value="wav">WAV 48 kHz</option>
+                        </select></label>
                     <div class="row"><span id="ffmpegState" class="status"></span></div>
                     <label>ffmpeg path <span class="muted small">leave empty to find it automatically; also used for covers, converting and stickers</span>
                         <input name="ffmpegPath" autocomplete="off" spellcheck="false" placeholder="C:\ffmpeg\bin\ffmpeg.exe"></label>

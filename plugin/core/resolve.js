@@ -184,9 +184,18 @@ class ResolveBridge {
         return { timeline: await tl.GetName(), files: [...files] };
     }
 
-    async importOnly(filePath, kind, { bin } = {}) {
-        const { imported } = await this.mediaPoolItem(filePath, kind, bin);
-        return { imported };
+    // part: { start, end } in seconds: set as the clip's In / Out in the Media Pool (one undo step), so
+    // dragging it from there or pressing Insert uses only that part.
+    async importOnly(filePath, kind, { bin, part = null } = {}) {
+        const { item, imported } = await this.mediaPoolItem(filePath, kind, bin);
+        let marked = false;
+        if (part && kind !== 'image' && part.end > part.start && item.SetMarkInOut) {
+            const project = await this.project();
+            const fps = await frameRate((await project.GetCurrentTimeline()) || {}, project);
+            const { startFrame, endFrame } = await sourceFrames(item, part, fps);
+            marked = !!(await item.SetMarkInOut(startFrame, endFrame));
+        }
+        return { imported, marked };
     }
 
     // Puts the clip at the playhead on the first track that is free there; adds a track if none is.
@@ -224,12 +233,7 @@ class ResolveBridge {
             : await freeTrack(tl, trackType, playhead, playhead + length, { outermost });
 
         const base = { mediaPoolItem: item, recordFrame: playhead };
-        if (usePart) {
-            // Source in/out, counted in the clip's own frames.
-            const srcFps = Number(await item.GetClipProperty('FPS')) || fps;
-            base.startFrame = Math.max(0, Math.round(part.start * srcFps));
-            base.endFrame = Math.max(base.startFrame, Math.round(part.end * srcFps) - 1);
-        }
+        if (usePart) Object.assign(base, await sourceFrames(item, part, fps));
         // Resolve returns [null] instead of an error when it can't place the clip.
         const info = { ...base, trackIndex: track };
         if (!both) info.mediaType = soundOnly ? 2 : 1;
@@ -248,6 +252,14 @@ class ResolveBridge {
         if (movePlayhead) await tl.SetCurrentTimecode(framesToTimecode(end, fps));
         return { imported, track, trackType, audioTrack, timeline: await tl.GetName() };
     }
+}
+
+// A part of a clip ({ start, end } in seconds) as source frames: the in frame, and the last frame
+// before the out, counted in the clip's own frame rate.
+async function sourceFrames(item, part, fallbackFps) {
+    const srcFps = Number(await item.GetClipProperty('FPS')) || fallbackFps;
+    const startFrame = Math.max(0, Math.round(part.start * srcFps));
+    return { startFrame, endFrame: Math.max(startFrame, Math.round(part.end * srcFps) - 1) };
 }
 
 // Length of a Media Pool clip, for sites that don't say how long their files are.

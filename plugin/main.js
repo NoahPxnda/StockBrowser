@@ -302,7 +302,7 @@ async function playlistFolderReady(plKey, folder) {
 // A playlist's videos as normal cards. category: the playlist's "Save as" choice for sounds.
 async function openPlaylist(key, { category } = {}) {
     const pl = withCategory(assetFor(key));
-    if (!pl.playlist) throw new Error('That isn't a playlist.');
+    if (!pl.playlist) throw new Error('That isn’t a playlist.');
     let known = playlistTracks.get(key);
     let items = known && known.category === (category || '') ? known.keys.map(k => assets.get(k)).filter(Boolean) : null;
     if (!items || items.length !== known.keys.length) {
@@ -525,7 +525,8 @@ function registerHandlers() {
 
     ipcMain.handle('stock:importToPool', wrap(async (key, opts) => {
         const r = await ensure(key, opts);
-        const placed = await bridge.importOnly(r.path, resolveKind(r), { bin: await binFor(r.asset) });
+        const part = opts && opts.part && opts.part.end > opts.part.start ? opts.part : null;
+        const placed = await bridge.importOnly(r.path, resolveKind(r), { bin: await binFor(r.asset), part });
         library.markUsed(key);
         return { ...placed, reused: r.reused, quality: r.quality, silent: !!r.silent };
     }));

@@ -28,6 +28,8 @@
         <symbol id="i-more" viewBox="0 0 24 24"><g fill="currentColor"><circle cx="6" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18" cy="12" r="1.7"/></g></symbol>
         <symbol id="i-level" viewBox="0 0 24 24"><path d="M5 8v8M9.5 8v8M14.5 8v8M19 8v8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M3 5h18M3 19h18" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" opacity=".55"/></symbol>
         <symbol id="i-skipsilence" viewBox="0 0 24 24"><path d="M3 12h5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="1.5 2.2"/><path d="M7 8.5l3.5 3.5L7 15.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M14 9v6M17.5 5v14M21 9.5v5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+        <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></symbol>
+        <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor"/></symbol>
         <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
         <symbol id="i-stack" viewBox="0 0 24 24"><rect x="3" y="8" width="14" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 5h11a2 2 0 0 1 2 2v9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M8.5 11.5v5l4-2.5z" fill="currentColor"/></symbol>
         <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
@@ -143,16 +145,7 @@
                     <div class="yt-options" id="pYt" hidden>
                         <label>Download <select id="pYtMode"><option value="av">Video with audio</option><option value="video">Video only</option><option value="audio">Audio only</option></select></label>
                     </div>
-                    <div class="part-options" id="pPart" hidden>
-                        <label for="pPartStart">Only a part on the timeline <span class="muted small">(optional)</span></label>
-                        <span class="row"><input id="pPartStart" placeholder="from 0:00" spellcheck="false" aria-label="Part starts at"><input id="pPartEnd" placeholder="to 0:30" spellcheck="false" aria-label="Part ends at"></span>
-                        <span class="row part-btns" id="pPartBtns">
-                            <button class="btn ghost small" type="button" id="pPartIn" title="Start the part where the preview is now">Start here</button>
-                            <button class="btn ghost small" type="button" id="pPartOut" title="End the part where the preview is now">End here</button>
-                            <button class="btn ghost small" type="button" id="pPartClear">Clear</button>
-                        </span>
-                        <span class="muted small" id="pPartHint">The whole file is downloaded once; only this part goes on the timeline. Drag across the waveform to pick it.</span>
-                    </div>
+                    <p class="muted small mark-note" id="pMarkNote" hidden>Mark In / Out on the bar (I and O) to use only a part: Add places just that part, Media Pool only sets the clip's In / Out. The whole file is downloaded once.</p>
                     <label class="save-as" id="pSaveAsRow" hidden>Save as
                         <select id="pSaveAs"><option value="sfx">Sound effect</option><option value="music">Music</option></select></label>
                     <div class="list-info" id="pListInfo" hidden></div>
@@ -170,7 +163,7 @@
             </div>
             <div class="pnav">
                 <button class="btn ghost" id="pPrev" aria-label="Previous">‹ Prev</button>
-                <span class="muted small">← → to browse · Space to play · Esc to close</span>
+                <span class="muted small" id="pKeys">↑ ↓ to browse · Space play · J K L speed · ← → frame · I / O in and out · Alt+X clear · Esc close</span>
                 <button class="btn ghost" id="pNext" aria-label="Next">Next ›</button>
             </div>
         </div>
@@ -331,6 +324,7 @@
     <script src="js/boot.js"></script>
     <script src="js/loudness.js"></script>
     <script src="js/playback.js"></script>
+    <script src="js/marks.js"></script>
     <script src="core/credits.js"></script>
     <script src="core/loadmore.js"></script>
     <script src="core/selection.js"></script>

@@ -1,7 +1,10 @@
 // A small fake of Resolve's object model, for ResolveBridge tests.
 function fakeResolve({ clips = [], tracks = { video: [[]], audio: [[]] }, playhead = '01:00:10:00', fps = 24, clipFps = null } = {}) {
     const log = [];
-    const mkClip = p => ({ path: p, GetClipProperty: async k => (k === 'File Path' ? p : k === 'FPS' ? clipFps : null) });
+    const mkClip = p => ({
+        path: p, GetClipProperty: async k => (k === 'File Path' ? p : k === 'FPS' ? clipFps : null),
+        SetMarkInOut: async (i, o) => { log.push(['MarkInOut', p, i, o]); return true; },
+    });
     const mkFolder = (name, clipList = [], subs = []) => ({
         name, clips: clipList, subs,
         GetName: async () => name, GetClipList: async () => clipList, GetSubFolderList: async () => subs,

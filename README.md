@@ -75,8 +75,11 @@ For original WAV/FLAC sounds instead of HQ MP3s, also paste the Freesound client
 - **GIFs** download as MP4; **stickers** become ProRes 4444 with their transparent background. Most GIFs are clips of
   films and shows: their rights are unknown, so they're marked and the "commercial use" filter hides them.
 - WebM/Ogg files (Wikimedia) and sticker GIFs are converted with ffmpeg so Resolve can open them.
-- **Only a part on the timeline**: in the player, type a start and end, use "Start here" / "End here", or drag across
-  the waveform. The whole file is downloaded once; only that part is placed (Resolve's source in/out).
+- **In / out like in Resolve's Media Pool**: in the player (or while hovering a card) press **I** and **O**, drag the
+  [ ] handles on the bar, or Shift-drag across it; **Alt+X** clears. "Add to timeline" then places only that part
+  (Resolve's source in/out), "Media Pool only" sets the clip's In / Out there. The whole file is downloaded once.
+  Marks stay per clip until the panel closes. The player: Space, **J K L** (backward / stop / forward, faster with
+  each press), ← → a frame (Shift: a second), ↑ ↓ the previous / next result.
 - **Media Pool bins** (Settings → Where files go): a bin per type (e.g. `Audio/SFX`, made when missing), or the bin
   that's open in the Media Pool, for every project or only the open one. Clips already in the project are reused.
 - **Previews start at once**: sounds play right away and are levelled as soon as they're measured. YouTube sounds

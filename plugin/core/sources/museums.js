@@ -38,4 +38,34 @@ const met = {
     },
 };
 
-module.exports = { met };
+// ---------- Cleveland Museum of Art ----------
+// Open Access API, CC0 works only. https://openaccess-api.clevelandart.org/
+const cleveland = {
+    NAME: 'cleveland', KINDS: ['image'], DEFAULT_OFF: true, label: 'Cleveland Museum of Art', keyUrl: '',
+
+    asset(o) {
+        const img = o.images || {};
+        const web = img.web, print = img.print || img.web;
+        if (!web || !web.url) return null;
+        const who = ((o.creators || [])[0] || {}).description || '';
+        return {
+            key: assetKey('cleveland', 'image', o.id), source: 'cleveland', id: String(o.id), kind: 'image',
+            title: o.title || `Cleveland Museum of Art ${o.id}`,
+            tags: [o.type, o.technique, o.department, ...(o.culture || [])].filter(Boolean).join(', '),
+            author: who.replace(/\s*\(.*$/, '').trim() || 'Cleveland Museum of Art', authorUrl: '', pageUrl: o.url || '',
+            thumb: web.url, preview: web.url, previewLarge: print.url,
+            duration: 0, width: Number(print.width) || 0, height: Number(print.height) || 0, ...PD,
+            variants: [{ quality: 'original', url: print.url, ext: 'jpg', width: Number(print.width) || null, height: Number(print.height) || null }],
+        };
+    },
+
+    async search({ query, page, perPage }, { fetchFn }) {
+        const p = new URLSearchParams({ q: query || 'texture', has_image: '1', cc0: '1', limit: String(perPage), skip: String((page - 1) * perPage) });
+        const data = await getJson(fetchFn, 'Cleveland Museum of Art', `https://openaccess-api.clevelandart.org/api/artworks/?${p}`);
+        const items = (data.data || []).filter(o => o.share_license_status === 'CC0').map(o => cleveland.asset(o)).filter(Boolean);
+        const total = (data.info || {}).total || 0;
+        return { items, total, hasMore: page * perPage < total };
+    },
+};
+
+module.exports = { met, cleveland };

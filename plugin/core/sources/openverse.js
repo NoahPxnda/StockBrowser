@@ -19,7 +19,7 @@ function base(r, kind) {
     const tags = (r.tags || []).map(t => t.name).filter(Boolean);
     const origin = r.source || r.provider || '';
     return {
-        key: canonicalKey(r.foreign_landing_url, kind) || assetKey(NAME, kind, r.id),
+        key: canonicalKey(r.foreign_landing_url, kind) || (kind === 'image' && canonicalKey(r.url, kind)) || assetKey(NAME, kind, r.id),
         source: NAME, origin, id: String(r.id), kind,
         title: r.title || `${origin} ${kind}`,
         tags: tags.join(', '),

@@ -6,6 +6,9 @@
         { name: 'pexels', label: 'Pexels', kinds: ['video', 'image'], keyUrl: 'https://www.pexels.com/api/new/', needsKey: true, keySetting: 'pexelsKey' },
         { name: 'pixabay', label: 'Pixabay', kinds: ['video', 'image'], keyUrl: 'https://pixabay.com/api/docs/', needsKey: true, keySetting: 'pixabayKey' },
         { name: 'unsplash', label: 'Unsplash', kinds: ['image'], keyUrl: 'https://unsplash.com/oauth/applications', needsKey: true, keySetting: 'unsplashKey' },
+        { name: 'flickr', label: 'Flickr', kinds: ['image'], keyUrl: 'https://www.flickr.com/services/apps/create/apply/', needsKey: true, keySetting: 'flickrKey' },
+        { name: 'smithsonian', label: 'Smithsonian', kinds: ['image'], keyUrl: 'https://api.data.gov/signup/', needsKey: true, keySetting: 'smithsonianKey' },
+        { name: 'cleveland', label: 'Cleveland Museum of Art', kinds: ['image'], keyUrl: '', needsKey: false },
         { name: 'giphy', label: 'GIPHY', kinds: ['gif'], keyUrl: 'https://developers.giphy.com/dashboard/', needsKey: true, keySetting: 'giphyKey' },
         { name: 'klipy', label: 'KLIPY', kinds: ['gif'], keyUrl: 'https://partner.klipy.com/', needsKey: true, keySetting: 'klipyKey' },
         { name: 'jamendo', label: 'Jamendo', kinds: ['music'], keyUrl: 'https://devportal.jamendo.com/', needsKey: true, keySetting: 'jamendoKey' },
@@ -23,9 +26,9 @@
     const settings = {
         pexelsKey: '', pixabayKey: 'x', freesoundKey: 'x', freesoundClientId: '', freesoundToken: null,
         libraryDir: 'C:\\Users\\you\\Videos\\Stock Library', saveDirs: { video: '', sfx: 'D:\\SFX', music: '', image: '' },
-        unsplashKey: '', youtubeKey: 'x', jamendoKey: 'x', giphyKey: 'x', youtubePlaylists: true, embedCovers: true, keyReminder: true, poolBins: { video: '', sfx: 'SFX', music: '', image: '', gif: '' }, poolBinsCurrent: false, projectBins: {}, notInAll: ['folders'], youtubeMode: 'av', youtubeAudioFormat: 'mp3', youtubeFolders: ['C:/Users/you/Videos/yt-dlp'], ytdlpPath: '', videoQuality: '1080p', imageQuality: 'large',
+        unsplashKey: '', flickrKey: 'x', smithsonianKey: 'x', youtubeKey: 'x', jamendoKey: 'x', giphyKey: 'x', youtubePlaylists: true, embedCovers: true, keyReminder: true, poolBins: { video: '', sfx: 'SFX', music: '', image: '', gif: '' }, poolBinsCurrent: false, projectBins: {}, notInAll: ['folders'], youtubeMode: 'av', youtubeAudioFormat: 'mp3', youtubeFolders: ['C:/Users/you/Videos/yt-dlp'], ytdlpPath: '', videoQuality: '1080p', imageQuality: 'large',
         soundQuality: 'hq-mp3', reuseAnyQuality: true, movePlayhead: true, hoverVolume: 0.5, lastSite: 'all', lastKind: 'video',
-        disabledSources: ['unsplash', 'wikimedia', 'met'], knownSources: [], levelPreviews: true, normalizeSounds: 'off', ffmpegPath: '', textureQuality: '2k', localFolders: ['C:/Textures/Texturelabs', 'D:/Music', 'D:/Anime'], folderTypes: { 'D:/Music': 'music' }, onlineCovers: false, filters: { hideAi: true, minQuality: '', maxLength: 0, sort: 'popular', exclude: '' },
+        disabledSources: ['unsplash', 'cleveland', 'wikimedia', 'met'], knownSources: [], levelPreviews: true, normalizeSounds: 'off', ffmpegPath: '', textureQuality: '2k', localFolders: ['C:/Textures/Texturelabs', 'D:/Music', 'D:/Anime'], folderTypes: { 'D:/Music': 'music' }, onlineCovers: false, filters: { hideAi: true, minQuality: '', maxLength: 0, sort: 'popular', exclude: '' },
     };
     const library = new Map(); // key -> quality
     const mockTags = new Map(); // key -> [{ name, ai }]

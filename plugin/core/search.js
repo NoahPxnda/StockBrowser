@@ -14,14 +14,16 @@ const youtube = require('./sources/youtube');
 const jamendo = require('./sources/jamendo');
 const giphy = require('./sources/giphy');
 const klipy = require('./sources/klipy');
-const { met } = require('./sources/museums');
+const flickr = require('./sources/flickr');
+const smithsonian = require('./sources/smithsonian');
+const { met, cleveland } = require('./sources/museums');
 const { applyFilters } = require('./filters');
 const { isMusic } = require('./sources/common');
 
 // Order matters: when the same clip comes back from two sites, the one listed first wins
 // (a site's own result beats the copy an aggregator like Openverse found).
-const SOURCES = { folders, pexels, pixabay, unsplash, giphy, klipy, freesound, jamendo, youtube, polyhaven, ambientcg, nasa, archive, wikimedia, met, openverse };
-const KEY_SETTING = { pexels: 'pexelsKey', pixabay: 'pixabayKey', freesound: 'freesoundKey', unsplash: 'unsplashKey', youtube: 'youtubeKey', jamendo: 'jamendoKey', giphy: 'giphyKey', klipy: 'klipyKey' };
+const SOURCES = { folders, pexels, pixabay, unsplash, giphy, klipy, freesound, jamendo, youtube, polyhaven, ambientcg, nasa, archive, wikimedia, met, cleveland, flickr, smithsonian, openverse };
+const KEY_SETTING = { pexels: 'pexelsKey', pixabay: 'pixabayKey', freesound: 'freesoundKey', unsplash: 'unsplashKey', youtube: 'youtubeKey', jamendo: 'jamendoKey', giphy: 'giphyKey', klipy: 'klipyKey', flickr: 'flickrKey', smithsonian: 'smithsonianKey' };
 
 // The panel's types and what the sites are asked for. Sound and Music are both sounds (one
 // library entry, one key); a site that knows the difference is asked for the right one, and

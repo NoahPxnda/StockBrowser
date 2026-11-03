@@ -66,7 +66,7 @@ test('new sites start off once; your later choice stands', () => {
     assert.equal(applyNewSourceDefaults(settings), false);
     assert.deepEqual(settings.get('disabledSources'), ['nasa']);
     assert.ok(new Searcher(settings).sourcesFor('all', 'image').includes('met'));
-    assert.equal(Object.values(SOURCES).filter(x => x.DEFAULT_OFF).length, 7);
+    assert.equal(Object.values(SOURCES).filter(x => x.DEFAULT_OFF).length, 10);
 });
 
 test('"In All" switch: tab stays, All skips it', () => {

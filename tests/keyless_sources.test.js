@@ -38,7 +38,8 @@ test('canonical keys for links into sites we search directly', () => {
     assert.equal(canonicalKey('https://archive.org/details/QUOTES14', 'video'), 'archive:video:QUOTES14');
     assert.equal(canonicalKey('https://www.pexels.com/photo/blue-sky-123/', 'image'), 'pexels:image:123');
     assert.equal(canonicalKey('https://pixabay.com/photos/sky-clouds-55/', 'image'), 'pixabay:image:55');
-    assert.equal(canonicalKey('https://www.flickr.com/photos/x/1', 'image'), null);
+    assert.equal(canonicalKey('https://www.flickr.com/photos/x/1', 'image'), 'flickr:image:1');
+    assert.equal(canonicalKey('https://example.com/photos/x/1', 'image'), null);
 });
 
 test('openverse: a Freesound sound gets the Freesound key and waveform', () => {

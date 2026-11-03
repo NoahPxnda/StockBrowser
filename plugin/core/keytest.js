@@ -9,6 +9,9 @@ const CHECKS = {
     // Jamendo answers a wrong client ID with HTTP 200 and an error in the body (see below).
     jamendo: key => ({ url: `https://api.jamendo.com/v3.0/tracks/?client_id=${encodeURIComponent(key)}&format=json&limit=1` }),
     giphy: key => ({ url: `https://api.giphy.com/v1/gifs/trending?limit=1&api_key=${encodeURIComponent(key)}` }),
+    // Flickr answers a wrong key with HTTP 200 and an error in the body; api.data.gov with a 403.
+    flickr: key => ({ url: `https://www.flickr.com/services/rest/?method=flickr.test.echo&format=json&nojsoncallback=1&api_key=${encodeURIComponent(key)}` }),
+    smithsonian: key => ({ url: `https://api.si.edu/openaccess/api/v1.0/stats?api_key=${encodeURIComponent(key)}` }),
     // KLIPY: the key is part of the address; a wrong one is "not found".
     klipy: key => ({ url: `https://api.klipy.com/api/v1/${encodeURIComponent(key)}/gifs/trending?per_page=8` }),
 };
@@ -26,6 +29,10 @@ async function testKey(site, key, fetchFn = fetch) {
     if (res.ok && site === 'jamendo') {
         const head = ((await res.json().catch(() => ({}))) || {}).headers || {};
         return head.status === 'success' ? { ok: true, message: 'Works' } : { ok: false, message: 'Client ID not accepted. Check that you copied all of it (no spaces).' };
+    }
+    if (res.ok && site === 'flickr') {
+        const body = (await res.json().catch(() => ({}))) || {};
+        return body.stat === 'ok' ? { ok: true, message: 'Works' } : { ok: false, message: 'Key not accepted. Check that you copied all of it (no spaces).' };
     }
     if (res.ok) return { ok: true, message: 'Works' };
     const body = await res.text().catch(() => '');

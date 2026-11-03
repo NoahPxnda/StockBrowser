@@ -16,6 +16,8 @@ const DEFAULTS = {
     jamendoKey: '',            // Jamendo "client ID"
     giphyKey: '',
     klipyKey: '',
+    flickrKey: '',             // Flickr API key (free, non-commercial)
+    smithsonianKey: '',        // api.data.gov key for Smithsonian Open Access
     klipyCustomer: '',         // anonymous ID for this install, which KLIPY asks for (made on first start)
     libraryDir: path.join(os.homedir(), 'Videos', 'Stock Library'),
     saveDirs: { video: '', sfx: '', music: '', image: '' }, // '' = a subfolder of the library folder

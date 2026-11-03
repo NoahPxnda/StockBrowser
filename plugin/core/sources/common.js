@@ -109,6 +109,10 @@ function canonicalKey(landingUrl, kind) {
     if (m) return assetKey('pexels', m[1] === 'video' ? 'video' : 'image', m[2]);
     m = /pixabay\.com\/(?:[a-z-]+\/)?(?:photos|illustrations|vectors|videos)\/(?:[a-z0-9-]+-)?(\d+)\/?/i.exec(u);
     if (m) return assetKey('pixabay', kind, m[1]);
+    m = /flickr\.com\/photos\/[^/]+\/(\d+)/i.exec(u);
+    if (m) return assetKey('flickr', 'image', m[1]);
+    m = /ids\.si\.edu\/ids\/(?:deliveryService|download)\?id=([^&.]+)/i.exec(u);
+    if (m) return assetKey('smithsonian', 'image', decodeURIComponent(m[1]));
     m = /jamendo\.com\/(?:[a-z]{2}\/)?track\/(\d+)/i.exec(u);
     if (m) return assetKey('jamendo', 'audio', m[1]);
     return null;

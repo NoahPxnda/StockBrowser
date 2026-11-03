@@ -9,6 +9,7 @@
         polyhaven: 'Poly Haven', ambientcg: 'ambientCG', folders: 'Your folders',
         unsplash: 'Unsplash', youtube: 'YouTube', wikimedia: 'Wikimedia Commons', met: 'The Met',
         jamendo: 'Jamendo', giphy: 'GIPHY', klipy: 'KLIPY', link: 'Link',
+        flickr: 'Flickr', smithsonian: 'Smithsonian', cleveland: 'Cleveland Museum',
     };
     // Shorter names for the tab row.
     const TAB_LABEL = { archive: 'Archive', wikimedia: 'Wikimedia', folders: 'Folders' };
@@ -17,6 +18,8 @@
         openverse: 'Openly licensed music, sounds and images from many sites, no key needed', polyhaven: 'CC0 textures, no key needed',
         ambientcg: 'CC0 textures, no key needed', folders: 'Files in folders on this PC that you added in Settings',
         wikimedia: 'Free photos, video and audio; licenses vary', met: 'Public-domain art from The Met',
+        flickr: 'Creative Commons, public-domain and no-known-copyright photos; licenses vary', smithsonian: 'CC0 images from the Smithsonian museums',
+        cleveland: 'CC0 art from the Cleveland Museum of Art, no key needed',
         jamendo: 'Creative Commons music; most tracks are not for commercial use', giphy: 'GIFs and stickers; check the rights yourself', klipy: 'GIFs and stickers (what Discord uses); check the rights yourself',
     };
     const ORIGIN_LABEL = { jamendo: 'Jamendo', wikimedia: 'Wikimedia', wikimedia_audio: 'Wikimedia', flickr: 'Flickr', ccmixter: 'ccMixter', freesound: 'Freesound' };
@@ -143,7 +146,8 @@
         pexels: 'videos, images', pixabay: 'videos, images', freesound: 'sound effects',
         nasa: 'space videos, images', archive: 'old films, audio', openverse: 'music, sounds, images',
         polyhaven: 'textures', ambientcg: 'textures', folders: 'files on this PC',
-        unsplash: 'photos', youtube: 'videos, music, sounds', wikimedia: 'photos, video, audio', met: 'public-domain art',
+        unsplash: 'photos', youtube: 'videos, music, sounds', wikimedia: 'photos, video, audio', met: 'public-domain art', cleveland: 'CC0 art',
+        flickr: 'CC photos', smithsonian: 'CC0 museum images',
         jamendo: 'music', giphy: 'GIFs, stickers', klipy: 'GIFs, stickers (what Discord uses)',
     };
 
@@ -2739,10 +2743,10 @@
     // Sites by what they offer. Sites that need a key you haven't added aren't listed: they wait under
     // "Add a key to use these sites" and move here once their key works.
     const SITE_GROUPS = [
-        ['Video & photos', ['pexels', 'pixabay', 'unsplash', 'nasa', 'youtube']],
+        ['Video & photos', ['pexels', 'pixabay', 'unsplash', 'flickr', 'nasa', 'youtube']],
         ['Sound & music', ['freesound', 'jamendo', 'archive', 'openverse']],
         ['GIFs', ['giphy', 'klipy']],
-        ['Textures & art', ['polyhaven', 'ambientcg', 'met', 'wikimedia']],
+        ['Textures & art', ['polyhaven', 'ambientcg', 'met', 'cleveland', 'smithsonian', 'wikimedia']],
         ['Your files', ['folders']],
     ];
     // One line under each key field: what to copy from the site's page.
@@ -2755,6 +2759,8 @@
         jamendo: 'Create an app, then copy its “Client ID”.',
         giphy: 'Create an “API” app, then copy its key.',
         klipy: 'Create an app in the partner panel, then copy its key.',
+        flickr: 'Apply for a non-commercial key, then copy the “Key”. Commercial use needs Flickr’s approval.',
+        smithsonian: 'Sign up for a free api.data.gov key; it arrives by email.',
     };
     const keyResults = new Map(); // site -> { ok, text } of the last check, so it survives redrawing
     const keyTested = new Map();  // site -> the value last checked

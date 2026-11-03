@@ -5,7 +5,7 @@ videos and images from **Pexels** and **Pixabay**, sound effects from **Freesoun
 space/Earth footage from **NASA**, public-domain films and audio from the **Internet Archive**, and music,
 sounds and images from **Openverse**, CC0 textures from **Poly Haven** and **ambientCG**, and files in **your own folders**
 (e.g. Texturelabs downloads) without copying them. Off by default and switched on in Settings: Unsplash, YouTube,
-**Jamendo** (music), **GIPHY** and **KLIPY** (GIFs and stickers; KLIPY is what Discord uses), Wikimedia Commons and The Met. Paste a link into the search box
+**Jamendo** (music), **GIPHY** and **KLIPY** (GIFs and stickers; KLIPY is what Discord uses), Wikimedia Commons, The Met, the Cleveland Museum of Art, **Flickr** (CC photos) and the **Smithsonian** (CC0 images). Paste a link into the search box
 to download what's behind it.
 
 ## Install
@@ -30,6 +30,8 @@ On first start, open Settings (gear icon) and paste the free API keys:
 | Pixabay | https://pixabay.com/api/docs/ (shown on the page once logged in) |
 | Freesound | https://freesound.org/apiv2/apply/ (the "Client secret/Api key") |
 | Unsplash | https://unsplash.com/oauth/applications (the "Access Key") |
+| Flickr | https://www.flickr.com/services/apps/create/apply/ (non-commercial key; commercial use needs Flickr's approval) |
+| Smithsonian | https://api.data.gov/signup/ (free key, sent by email) |
 | YouTube | https://console.cloud.google.com/apis/library/youtube.googleapis.com (a key with "YouTube Data API v3" on) |
 | Jamendo | https://devportal.jamendo.com/ (the "Client ID" of an app you create) |
 | GIPHY | https://developers.giphy.com/dashboard/ (an "API" app) |
@@ -52,8 +54,8 @@ For original WAV/FLAC sounds instead of HQ MP3s, also paste the Freesound client
   YouTube's Music category or tagged with a music topic, unless the title/tags say sound effect, SFX, FX or free sound.
   The Sound tab leans the search towards sound effects; the Music tab asks for YouTube's Music category.
   **Folders** searches the folders added in Settings; **Library** is everything already downloaded.
-- **Sites** (Settings → Sites): each has **On** (gets a tab) and **In All** (searched by the All tab). Unsplash, YouTube,
-  Wikimedia Commons and The Met start off. Your folders start out of All.
+- **Sites** (Settings → Sites): each has **On** (gets a tab) and **In All** (searched by the All tab). Unsplash, Flickr, Smithsonian, YouTube,
+  Wikimedia Commons, The Met and the Cleveland Museum start off. Your folders start out of All.
 - **Hover** to preview (click the playing waveform or picture to move its playhead), click elsewhere on the card, double-click, or Enter for the big player. Ctrl-click (or Shift-click, or the tick) picks cards: while anything is picked, plain clicks add or remove cards, Esc empties the basket and clicks open the player again. Use the bar at the bottom on everything picked. Sounds always show a waveform the panel draws (plus the cover when there is one);
   videos show their shape (16:9, 9:16 vertical, ...).
 - **Top bar**: preview volume, mute, and **Normalize** (every sound you hover or play at the same loudness; files unchanged).

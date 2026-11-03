@@ -33,7 +33,6 @@
         <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor"/></symbol>
         <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
         <symbol id="i-stack" viewBox="0 0 24 24"><rect x="3" y="8" width="14" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 5h11a2 2 0 0 1 2 2v9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M8.5 11.5v5l4-2.5z" fill="currentColor"/></symbol>
-        <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9.6 9.5a2.4 2.4 0 1 1 3.6 2.1c-.8.5-1.2 1-1.2 1.9M12 16.8v.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
         <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
     </svg>
 
@@ -45,7 +44,6 @@
             </label>
             <button class="btn primary" type="submit">Search</button>
             <button class="btn icon" type="button" id="settingsBtn" title="Settings" aria-label="Settings"><svg class="ico"><use href="#i-gear"/></svg></button>
-            <button class="btn icon" type="button" id="helpBtn" title="Help: useful sites" aria-label="Help: useful sites"><svg class="ico"><use href="#i-help"/></svg></button>
         </form>
         <div class="controls">
             <div class="chips" id="kindChips" role="radiogroup" aria-label="Type">
@@ -206,6 +204,7 @@
                         <label>Freesound client ID <a data-href="https://freesound.org/apiv2/apply/">find it on your Freesound API page</a><input name="freesoundClientId" autocomplete="off" spellcheck="false"></label>
                         <div class="row"><button class="btn" type="button" id="fsLogin">Log in to Freesound</button><span id="fsState" class="status"></span></div>
                     </details>
+                    <p class="muted small">More good free sites that can't be added here (no API or key): <a id="helpBtn" href="#">Useful sites</a></p>
                 </section>
             </div>
 

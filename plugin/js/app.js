@@ -2991,7 +2991,7 @@
     }
 
     $('#settingsBtn').addEventListener('click', () => openSettings());
-    $('#helpBtn').addEventListener('click', () => $('#helpDlg').showModal());
+    $('#helpBtn').addEventListener('click', e => { e.preventDefault(); $('#helpDlg').showModal(); });
     $('#helpBody').addEventListener('click', e => {
         const a = e.target.closest('a[data-href]');
         if (a) { e.preventDefault(); api.openExternal(a.dataset.href); }

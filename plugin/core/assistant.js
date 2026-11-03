@@ -9,6 +9,7 @@ const MAX_RESULTS = 150;
 const SYSTEM = `You are the helper inside "Stock Browser", a panel inside DaVinci Resolve that finds free stock video, images, GIFs, sound effects and music, keeps a library of downloads, and lets the user star items into collections and tag them.
 Use the tools to look things up. To change anything (collections, tags, sites, search), call a proposing tool: the user sees a preview and confirms, nothing happens before. Never claim a change was made; say what you proposed.
 Sounds can only be matched by title, folder and tags: you cannot listen to them. Keep answers short and plain. Types are: video, image, texture, gif, audio (sound effects), music.
+TV episodes: for "the episode where ..." call find_episode, then say which show, season and episode fit best (and that the info is from TVmaze). It only knows shows whose folders were opened in the panel.
 Grouping songs into albums: look at the song names, folders and tags (search_library, kind music), then propose create_collection named after the album, one per album. That is a suggestion the user confirms; you never move, rename or delete files and have no tool that could.
 For "how do I get a key for <site>": call list_sites, then open_key_page, and give 2 or 3 short steps.`;
 
@@ -24,6 +25,8 @@ const TOOLS = [
     { name: 'add_to_collection', description: 'Propose adding items to an existing collection (by its name).', schema: obj({ collection: { type: 'string' }, keys: keysArg }, ['collection', 'keys']) },
     { name: 'rename_collection', description: 'Propose renaming a collection.', schema: obj({ collection: { type: 'string' }, name: { type: 'string' } }, ['collection', 'name']) },
     { name: 'tag_items', description: 'Propose adding your own tags to items.', schema: obj({ keys: keysArg, tags: { type: 'array', items: { type: 'string' } } }, ['keys', 'tags']) },
+    { name: 'find_episode', description: 'Find a TV episode from plain words ("the one where ... happens") among the shows whose folders the user has opened. Returns show, season, episode, title and summary. Read-only.',
+        schema: obj({ description: { type: 'string' } }, ['description']) },
     { name: 'toggle_site', description: 'Propose switching a site on or off.', schema: obj({ site: { type: 'string' }, enabled: { type: 'boolean' } }, ['site', 'enabled']) },
     { name: 'open_key_page', description: 'Propose opening the page where the user gets a free key for a site.', schema: obj({ site: { type: 'string' } }, ['site']) },
     { name: 'set_search', description: 'Propose running a search in the panel.', schema: obj({ query: { type: 'string' }, kind: { type: 'string' }, site: { type: 'string', description: 'site name, or "all"' } }, ['query']) },
@@ -125,6 +128,10 @@ class Assistant {
                 if (!tags.length) throw new Error('No tags given.');
                 return propose({ type: 'tag_items', keys: items.map(i => i.key), tags,
                     view: { type: 'tag_items', summary: `Tag ${items.length} item${items.length === 1 ? '' : 's'}: ${tags.join(', ')}`, items: this.view(items) } });
+            }
+            case 'find_episode': {
+                const found = this.d.tv ? this.d.tv.search(a.description) : [];
+                return found.length ? { count: found.length, episodes: found, note: 'Episode info from TVmaze.' } : { count: 0, note: 'No match among the shows opened so far: open the series folder in the Folders tab first.' };
             }
             case 'toggle_site': {
                 const s = this.site(a.site);

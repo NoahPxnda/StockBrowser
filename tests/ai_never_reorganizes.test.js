@@ -29,7 +29,7 @@ test('no AI code path writes, moves, renames or deletes files', () => {
 
 test('the assistant\'s tools can only search, propose, tag, collect and open pages: never a file action', () => {
     const names = TOOLS.map(t => t.name).sort();
-    assert.deepEqual(names, ['add_to_collection', 'create_collection', 'list_collections', 'list_sites', 'open_key_page', 'rename_collection', 'search_library', 'set_search', 'tag_items', 'toggle_site']);
+    assert.deepEqual(names, ['add_to_collection', 'create_collection', 'find_episode', 'list_collections', 'list_sites', 'open_key_page', 'rename_collection', 'search_library', 'set_search', 'tag_items', 'toggle_site']);
     assert.ok(!names.some(n => /move|rename_file|delete|remove|reorgan|folder|organi[sz]e/i.test(n)));
 });
 

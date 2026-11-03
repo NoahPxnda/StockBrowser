@@ -66,7 +66,10 @@ searcher.categoryOverrides = () => library.categoryOverrides();
 // AI and own tags (Settings → AI): searched like names, and the Tag filter, in the Library and your folders.
 const tags = new Tags(settings);
 const tagNames = key => tags.shown(key).map(t => t.name);
-const assistant = new Assistant({ library, tags, settings, sources: () => sourceInfo() });
+const { TvInfo } = require('./core/tvinfo');
+const { episodeNumber } = require('./core/foldergroups');
+const tv = new TvInfo({ cacheDir: () => localMedia.cacheDir(), fetchFn: (...a) => fetch(...a) });
+const assistant = new Assistant({ library, tags, settings, sources: () => sourceInfo(), tv });
 searcher.tagsOf = tagNames;
 const bridge = new ResolveBridge(WorkflowIntegration, PLUGIN_ID);
 const normalizer = new Normalizer(settings);
@@ -403,8 +406,30 @@ async function openFolderGroup(key) {
         if (cover) for (const a of r.items) Object.assign(a, { localThumb: cover, thumbIsArt: true });
     }
     const items = await folderCards(r.items);
+    if (r.showName && !items.some(a => a.playlist)) await episodeInfo(items, r.showName, r.seasonNumber);
     remember(items);
     return { title: r.title, items: await decorate(items) };
+}
+
+// Episodes of a series folder get show, season, episode, title and a summary from TVmaze (Settings -> Your
+// folders). Only information is added to the cards: no file is touched. When TVmaze doesn't know the folder's
+// name, a connected AI is asked for the show's real title (it returns a name and nothing else).
+async function episodeInfo(items, showName, seasonNumber) {
+    if (settings.get('tvInfo') === false) return;
+    const suggest = async raw => {
+        if (!settings.get('aiProvider')) return '';
+        const names = items.slice(0, 5).map(a => path.basename(a.localFile || '')).join('; ');
+        const answer = await new ai.AiClient(ai.connection(settings)).ask(`A folder of TV episodes or anime is called "${raw}" (files: ${names}). Answer with the show's usual English title only, no other words.`);
+        return String(answer).split('\n')[0].replace(/["*]/g, '').slice(0, 80);
+    };
+    const show = await tv.show(showName, { suggest }).catch(() => null);
+    if (!show) return;
+    for (const a of items) {
+        const n = episodeNumber(a.localFile || a.title);
+        const season = n.season ?? seasonNumber ?? 1;
+        const ep = TvInfo.episode(show, season, n.episode);
+        Object.assign(a, { show: show.name, season, episode: n.episode, infoUrl: (ep && ep.url) || show.url, ...(ep ? { epTitle: ep.name, summary: ep.summary || show.summary, airdate: ep.airdate } : { summary: '' }) });
+    }
 }
 
 // A playlist's videos as normal cards. category: the playlist's "Save as" choice for sounds.

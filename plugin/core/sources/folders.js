@@ -220,13 +220,13 @@ async function openGroup(key, { settings, readTags = null }) {
     const files = visible(await index.get(folders, settings.get('libraryDir')));
     const g = groupsOf(files, settings).byId.get(String(key).split(':').pop());
     if (!g) throw new Error('That folder has changed. Search again.');
-    if (g.type === 'series') return { title: g.title, group: groupAsset(g), items: g.seasons.map(groupAsset) };
+    if (g.type === 'series') return { title: g.title, group: groupAsset(g), items: g.seasons.map(groupAsset), showName: g.title };
     const typeOf = typeFor(settings);
     const items = g.files.map(f => asset(f, typeOf(f)));
     let title = g.title;
     if (g.type === 'album' && readTags) title = await tagTracks(g, items, readTags) || title;
     if (g.type === 'season') items.forEach(a => { a.author = g.series.title; });
-    return { title, group: groupAsset(g), items };
+    return { title, group: groupAsset(g), items, ...(g.type === 'season' ? { showName: g.series.title, seasonNumber: g.number } : {}) };
 }
 
 // Track titles, artists and order from the files' tags (file names stay the fallback).

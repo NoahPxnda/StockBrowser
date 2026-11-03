@@ -29,6 +29,7 @@ const DEFAULTS = {
     textureQuality: '2k',      // 1k | 2k | 4k | 8k
     localFolders: [],          // your own folders, searchable as the "Folders" site
     folderTypes: {},           // folder -> what it holds: sound | music | video | image (missing = auto)
+    tvInfo: true,              // episode info for series folders from TVmaze (the show name is sent)
     coverOverrides: {},        // album / series card id -> cover picture chosen or pasted by the user
     onlineCovers: false,       // look up missing album covers on MusicBrainz / Cover Art Archive
     soundQuality: 'hq-mp3',    // hq-mp3 | original (needs Freesound login)

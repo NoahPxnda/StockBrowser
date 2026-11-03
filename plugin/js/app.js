@@ -762,7 +762,8 @@
         media.append(h('button', { class: 'cancel-dl', 'data-act': 'cancel', title: 'Cancel download', 'aria-label': 'Cancel download' }, icon('close')));
 
         const res = item.width && item.height && !item.sizeIsShape ? `${Math.min(item.width, item.height)}p` : '';
-        const sub = h('div', { class: 'sub' }, item.author || SITE_LABEL[item.source]);
+        const epCode = item.epTitle ? `S${String(item.season ?? 1).padStart(2, '0')}E${String(item.episode ?? 0).padStart(2, '0')} · ${item.epTitle}` : '';
+        const sub = h('div', { class: 'sub', title: item.summary || '' }, epCode || item.author || SITE_LABEL[item.source]);
         if (item.source === 'openverse' && item.origin) sub.append(` · ${ORIGIN_LABEL[item.origin] || item.origin}`);
         if (item.source === 'link' && item.site) sub.append(` · ${item.site}`);
         // Library and "Your folders" show both kinds together: say which one it is.
@@ -2434,6 +2435,8 @@
 
         const facts = [
             ['Type', item.playlist ? `Playlist${item.playlist.count ? ` · ${item.playlist.count} videos` : ''}` : item.texture ? 'Texture' : item.gif ? (item.sticker ? 'Sticker (see-through background)' : 'GIF (downloads as MP4)') : { video: 'Video', image: 'Image', audio: item.category === 'music' ? 'Music' : 'Sound effect' }[item.kind]],
+            item.show ? ['Show', `${item.show} · season ${item.season}${item.episode != null ? `, episode ${item.episode}` : ''}${item.epTitle ? ` · ${item.epTitle}` : ''}`] : null,
+            item.summary ? ['About', item.summary, 'from TVmaze'] : null,
             item.duration ? ['Length', fmtDuration(item.duration, item.kind)] : null,
             item.kind === 'video' ? ['Shape', shapeText(item.width, item.height) || 'shown once the video loads'] : null,
             item.width && item.height && !item.sizeIsShape ? ['Size', `${item.width} × ${item.height}`] : null,

@@ -10,6 +10,7 @@ async function call(channel, ...args) {
 contextBridge.exposeInMainWorld('stockAPI', {
     state: () => call('stock:state'),
     resolveStatus: () => call('stock:resolveStatus'),
+    restoreConversions: () => call('stock:restoreConversions'),
     resolvePreview: key => call('stock:resolvePreview', key),
     previewBytes: (key, which) => call('stock:previewBytes', key, which),
     localWave: key => call('stock:localWave', key),

@@ -46,6 +46,7 @@ const DEFAULTS = {
     normalizeSounds: 'off',    // off | peak | loudness (needs ffmpeg)
     convertVideo: '',          // '' | dnxhr | prores | mp4: videos are converted when added to the timeline / Media Pool (needs ffmpeg)
     convertAudio: '',          // '' | wav
+    cleanConverted: false,     // delete converted copies (whose original still exists) after 30 days without their project open
     ffmpegPath: '',            // empty = find it on PATH
     soundAdvanced: { ...SOUND_DEFAULTS }, // Settings → Sound → Advanced: loudness / peak targets, skip-silence level
     alwaysOnTop: false,        // the top bar's pin: the panel stays above Resolve

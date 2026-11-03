@@ -136,6 +136,7 @@
     window.stockAPI = {
         state: async () => ({ settings: { ...settings }, sources: SOURCES, resolve: { connected: true, project: 'Mock Project', projectId: 'P1', timeline: 'Timeline 1' }, inResolve: true, version: '1.1.0' }),
         resolveStatus: async () => ({ connected: true, project: 'Mock Project', projectId: 'P1', timeline: 'Timeline 1' }),
+        restoreConversions: async () => ({ done: 2, failed: [] }),
         search: async ({ query, site, kind, page, skip = [], filters }) => {
             window.__mockFilters = filters;
             await wait(site === 'openverse' ? 1800 : 350);

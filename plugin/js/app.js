@@ -3398,6 +3398,26 @@
     }
     if (api.onPoolFresh) api.onPoolFresh(refreshAllFlags);
 
+    // Converted files this project uses were cleaned up: one offer per project opening.
+    let restoreOffered = '';
+    function offerRestore() {
+        const r = state.resolve;
+        if (!r.projectId) { restoreOffered = ''; return; }
+        if (!r.restorable || restoreOffered === r.projectId) return;
+        restoreOffered = r.projectId;
+        toast(`${r.project} is missing ${r.restorable} converted file${r.restorable === 1 ? '' : 's'}.`, '', {
+            label: `Restore ${r.restorable} file${r.restorable === 1 ? '' : 's'}`,
+            run: async () => {
+                toast('Restoring converted files…');
+                try {
+                    const res = await api.restoreConversions();
+                    toast(res.failed.length ? `Restored ${res.done}; ${res.failed.length} failed: ${res.failed[0]}` : `Restored ${res.done} file${res.done === 1 ? '' : 's'}.`, res.failed.length ? 'err' : 'ok');
+                    state.resolve = { ...state.resolve, restorable: 0 };
+                } catch (e) { toast(e.message, 'err'); }
+            },
+        });
+    }
+
     // One check at a time: a Resolve that's busy for a while doesn't pile up calls every 4 s.
     let polling = false;
     async function pollResolve() {
@@ -3406,6 +3426,7 @@
         try {
             const prev = state.resolve;
             state.resolve = await api.resolveStatus();
+            offerRestore();
             if (prev.project !== state.resolve.project || prev.timeline !== state.resolve.timeline) {
                 // Different project: "In project" badges have to be checked again.
                 if (state.items.length) {
@@ -3426,6 +3447,7 @@
             state.sources = s.sources;
             state.resolve = s.resolve;
             state.inResolve = s.inResolve;
+            offerRestore();
             state.version = s.version;
             state.pluginDir = s.pluginDir;
             state.changedAt = s.changedAt;

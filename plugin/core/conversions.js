@@ -1,0 +1,93 @@
+// Which project uses which converted copy (<library>/Converted), and when the panel last saw that project open.
+// Resolve's API can't say afterwards, so this is the only record. Old copies of files that still exist can then be
+// deleted, and a project opened again can have them made again ("Restore N files").
+//
+//   <libraryDir>/conversions.json: { files: { <converted path>: { source, key, profile, removed?, projects: { <project id>: { name, lastSeen } } } } }
+const fs = require('fs');
+const path = require('path');
+
+const DAY = 24 * 60 * 60 * 1000;
+const SEEN_EVERY = 60 * 60 * 1000; // a project's "last seen" is written at most this often
+
+class Conversions {
+    // libraryDir: () => the current library folder
+    constructor(libraryDir) {
+        this.libraryDir = libraryDir;
+    }
+
+    get file() { return path.join(this.libraryDir(), 'conversions.json'); }
+
+    read() {
+        try {
+            const d = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+            if (d && d.files) return d;
+        } catch { /* none yet */ }
+        return { version: 1, files: {} };
+    }
+
+    write(data) {
+        fs.mkdirSync(path.dirname(this.file), { recursive: true });
+        fs.writeFileSync(this.file, JSON.stringify(data));
+    }
+
+    // out (a converted file) was made from `source` for `project` ({ id, name }; none = no project open, never cleaned up).
+    record(out, { source, key = '', profile }, project, now = Date.now()) {
+        const d = this.read();
+        const e = d.files[out] || { projects: {} };
+        Object.assign(e, { source, key, profile });
+        delete e.removed;
+        if (project && project.id) e.projects[project.id] = { name: project.name || '', lastSeen: now };
+        else e.keep = true;
+        d.files[out] = e;
+        this.write(d);
+    }
+
+    // This project is open now. Cheap to call often.
+    seen(project, now = Date.now()) {
+        if (!project || !project.id) return;
+        const d = this.read();
+        let changed = false;
+        for (const e of Object.values(d.files)) {
+            const p = e.projects[project.id];
+            if (p && (now - p.lastSeen > SEEN_EVERY || (project.name && p.name !== project.name))) {
+                p.lastSeen = now;
+                if (project.name) p.name = project.name;
+                changed = true;
+            }
+        }
+        if (changed) this.write(d);
+    }
+
+    // Deletes converted copies no project has had open for `days` days, but only when the file they were made
+    // from is still there to make them again. Returns the paths removed.
+    sweep(days = 30, now = Date.now()) {
+        const d = this.read();
+        const gone = [];
+        for (const [out, e] of Object.entries(d.files)) {
+            const used = Object.values(e.projects);
+            if (e.keep || e.removed || !used.length) continue;
+            if (used.some(p => now - p.lastSeen < days * DAY)) continue;
+            if (!e.source || !fs.existsSync(e.source)) continue;
+            try { fs.rmSync(out, { force: true }); } catch { continue; }
+            e.removed = true;
+            gone.push(out);
+        }
+        if (gone.length) this.write(d);
+        return gone;
+    }
+
+    // Converted files this project uses that are no longer there.
+    missing(projectId) {
+        if (!projectId) return [];
+        return Object.entries(this.read().files)
+            .filter(([out, e]) => e.projects[projectId] && !fs.existsSync(out))
+            .map(([out, e]) => ({ out, source: e.source, key: e.key, profile: e.profile }));
+    }
+
+    restored(out) {
+        const d = this.read();
+        if (d.files[out]) { delete d.files[out].removed; this.write(d); }
+    }
+}
+
+module.exports = { Conversions, DAY };

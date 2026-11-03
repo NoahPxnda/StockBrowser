@@ -13,6 +13,7 @@ const { ResolveBridge, DEFAULT_BINS } = require('./core/resolve');
 const freesoundAuth = require('./core/freesoundAuth');
 const { Normalizer, soundSettings, modeKey } = require('./core/normalize');
 const { Converter, chooseProfile } = require('./core/convert');
+const { Conversions } = require('./core/conversions');
 const { applyFilters } = require('./core/filters');
 const folderSource = require('./core/sources/folders');
 const youtube = require('./core/sources/youtube');
@@ -70,6 +71,7 @@ searcher.tagsOf = tagNames;
 const bridge = new ResolveBridge(WorkflowIntegration, PLUGIN_ID);
 const normalizer = new Normalizer(settings);
 const converter = new Converter(normalizer, () => path.join(settings.get('libraryDir')));
+const conversions = new Conversions(() => path.join(settings.get('libraryDir')));
 const ytdlp = new YtDlp(settings, () => normalizer.ffmpeg().catch(() => null));
 const localMedia = new LocalMedia(settings, () => normalizer.ffmpeg(), nativeImage);
 const tagger = new Tagger({
@@ -421,7 +423,7 @@ function registerHandlers() {
     ipcMain.handle('stock:state', wrap(async () => ({
         settings: settings.all(),
         sources: sourceInfo(),
-        resolve: await bridge.status(),
+        resolve: await statusWithConversions(),
         inResolve: !!WorkflowIntegration,
         version: VERSION,
         // Where the running code is and when it last changed, shown in Settings.
@@ -429,7 +431,7 @@ function registerHandlers() {
         changedAt: Math.max(...['main.js', 'js/app.js', 'core/search.js'].map(f => { try { return fs.statSync(path.join(__dirname, f)).mtimeMs; } catch { return 0; } })),
     })));
 
-    ipcMain.handle('stock:resolveStatus', wrap(() => bridge.status()));
+    ipcMain.handle('stock:resolveStatus', wrap(() => statusWithConversions()));
 
     // Hover/player preview for results whose files aren't known yet.
     ipcMain.handle('stock:resolvePreview', wrap(async key => {
@@ -580,8 +582,45 @@ function registerHandlers() {
         const id = chooseProfile(kind, opts && opts.convert, settings.all());
         if (!id) return r;
         const c = await converter.convert(r.path, id);
+        if (c.path !== r.path) {
+            const st = await bridge.status().catch(() => ({}));
+            try { conversions.record(c.path, { source: r.path, key: r.asset.key, profile: id }, { id: st.projectId, name: st.project }); } catch { /* only the clean-up loses track */ }
+        }
         return { ...r, path: c.path };
     }
+
+    // Resolve's status plus how many converted files of the open project are missing (offered as "Restore").
+    async function statusWithConversions() {
+        const st = await bridge.status();
+        try {
+            conversions.seen({ id: st.projectId, name: st.project });
+            st.restorable = conversions.missing(st.projectId).length;
+        } catch { /* no clean-up info */ }
+        return st;
+    }
+
+    // Makes the open project's missing converted files again: from the original, or after downloading it again.
+    ipcMain.handle('stock:restoreConversions', wrap(async () => {
+        const st = await bridge.status();
+        let done = 0;
+        const failed = [];
+        for (const m of conversions.missing(st.projectId)) {
+            try {
+                let src = m.source;
+                if (!fs.existsSync(src)) {
+                    if (!m.key) throw new Error('the original is gone');
+                    src = (await ensure(m.key, {})).path;
+                }
+                const c = await converter.convert(src, m.profile);
+                if (c.path !== m.out) { fs.mkdirSync(path.dirname(m.out), { recursive: true }); fs.copyFileSync(c.path, m.out); }
+                conversions.restored(m.out);
+                done++;
+            } catch (e) {
+                failed.push(`${path.basename(m.out)}: ${e.message}`);
+            }
+        }
+        return { done, failed };
+    }));
 
     ipcMain.handle('stock:addToTimeline', wrap(async (key, opts) => {
         const r = await convertedFor(await ensure(key, opts), opts);
@@ -875,6 +914,10 @@ app.whenReady().then(() => {
     // Previews older than a day go, at start and every hour.
     setTimeout(() => previewCache.sweep(), 5000);
     setInterval(() => previewCache.sweep(), 60 * 60 * 1000).unref();
+    // Converted copies of untouched projects go too, when switched on (Settings → Sound → Convert when added).
+    const cleanConverted = () => { if (settings.get('cleanConverted')) try { conversions.sweep(30); } catch { /* try again next hour */ } };
+    setTimeout(cleanConverted, 10000);
+    setInterval(cleanConverted, 60 * 60 * 1000).unref();
 });
 
 app.on('window-all-closed', () => app.quit());

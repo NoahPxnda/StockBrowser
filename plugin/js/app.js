@@ -231,8 +231,10 @@
         runSearch(true);
     });
 
+    // An emptied search bar (typed away or its ✕) brings back what the tab shows when it opens.
     $('#q').addEventListener('input', () => {
         $('#searchForm').classList.toggle('is-link', isLink($('#q').value));
+        if (!$('#q').value.trim() && state.query) { state.query = ''; runSearch(true); }
     });
     $('#searchForm').addEventListener('submit', e => {
         e.preventDefault();
@@ -371,9 +373,12 @@
     // "All" asks every site separately and shows each site's results as soon as they arrive,
     // so one slow site (Openverse can take 15 s) doesn't hold up the rest.
     async function runSearch(reset) {
+        // A new search (also a tab or type switch) is for what the bar shows now.
+        if (reset) state.query = $('#q').value.trim();
         if (isLink(state.query)) return runLink(state.query);
         const req = ++state.reqId;
         if (reset) {
+            state.filteredPages = 0;
             state.page = 1; state.items = []; state.keys = new Set(); state.exhausted = []; state.hasMore = false;
             state.dupeCount = 0; state.hiddenCount = 0;
             stopHover();
@@ -460,7 +465,7 @@
         updateResultInfo(agg);
 
         // The filters hid a whole page: fetch the next one by itself (a few times at most).
-        if (!agg.fresh && agg.hidden && state.hasMore && state.filteredPages < 4) {
+        if (!agg.fresh && agg.hidden && state.hasMore && state.filteredPages < StockLoadMore.filteredRetries(asksYoutube())) {
             state.filteredPages += 1;
             state.page += 1;
             runSearch(false);
@@ -490,9 +495,8 @@
         } else {
             $('#empty').hidden = true;
         }
+        // A short page doesn't fetch the next one by itself (see core/loadmore.js): "Load more" does.
         $('#moreBtn').hidden = !state.hasMore;
-        // Short first page: fill the screen.
-        requestAnimationFrame(maybeLoadMore);
     }
 
     // A pasted link: what's behind it, as one or two cards (a YouTube link with a playlist gives both).
@@ -553,9 +557,36 @@
                 h('button', { class: 'btn', text: 'Add keys', onclick: () => openSettings('sites') }),
                 h('button', { class: 'btn ghost', text: 'Hide', onclick: e => { hintDismissed = true; e.target.closest('.notice').remove(); } })));
         }
+        const bot = botNotice();
+        if (bot) rows.unshift(bot);
         box.replaceChildren(...rows);
     }
     let hintDismissed = false;
+
+    // YouTube's bot check: one message (kept over new searches) while the main process pauses its
+    // lookups, instead of previews quietly not playing.
+    let botUntil = 0;
+    function botNotice() {
+        if (Date.now() >= botUntil) return null;
+        const at = new Date(botUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        return h('div', { class: 'notice', 'data-bot': '' },
+            h('span', { text: `YouTube asked for a “not a bot” check (too many requests in a short time). YouTube previews are paused until ${at}; downloads may fail until then too. Updating yt-dlp can help.` }),
+            h('button', { class: 'btn', text: 'Update yt-dlp', onclick: async e => {
+                e.target.disabled = true;
+                try { const r = await api.updateYtdlp(); toast(r.message, r.ok ? 'ok' : 'err'); } catch (err) { toast(err.message, 'err'); }
+                e.target.disabled = false;
+            } }));
+    }
+    api.onYtdlpNotice(({ botCheckUntil }) => {
+        const fresh = Date.now() >= botUntil;
+        botUntil = botCheckUntil;
+        $('#notices').querySelector('[data-bot]')?.remove();
+        const n = botNotice();
+        if (n) $('#notices').prepend(n);
+        if (fresh) toast('YouTube asked for a bot check: YouTube previews are paused for a few minutes.', 'err');
+        clearTimeout(botNotice.timer);
+        botNotice.timer = setTimeout(() => $('#notices').querySelector('[data-bot]')?.remove(), Math.max(0, botUntil - Date.now()));
+    });
 
     function updateResultInfo(result) {
         const n = state.items.length;
@@ -569,16 +600,28 @@
         if (state.hiddenCount) $('#resultInfo').append(' · ', h('span', { class: 'hidden-note', text: `${state.hiddenCount} hidden by filters` }));
     }
 
-    function maybeLoadMore() {
-        if (state.loading || !state.hasMore || ['library', 'collections'].includes(state.site)) return;
-        const s = $('#sentinel').getBoundingClientRect();
-        // Three screens ahead: the next page (and its previews) is ready by the time you scroll there.
-        if (s.top < window.innerHeight * 4) {
+    // Whether this search asks YouTube for its next page (YouTube's tab, or "All" with YouTube in it).
+    function asksYoutube() {
+        if (state.site === 'youtube') return true;
+        if (state.site !== 'all' || state.exhausted.includes('youtube') || !siteOn('youtube') || !hasKey('youtube')) return false;
+        const src = state.sources.find(x => x.name === 'youtube');
+        return !!src && src.kinds.includes(state.kind) && !(state.settings.notInAll || []).includes('youtube');
+    }
+
+    // Only scrolling down fetches the next page (resetting to the top, or new cards, never do).
+    let lastScrollTop = 0;
+    $('#scroller').addEventListener('scroll', () => {
+        const top = $('#scroller').scrollTop;
+        const byScroll = top > lastScrollTop;
+        lastScrollTop = top;
+        if (StockLoadMore.shouldLoad({
+            loading: state.loading, hasMore: state.hasMore, site: state.site, page: state.page, byScroll,
+            sentinelTop: $('#sentinel').getBoundingClientRect().top, viewport: window.innerHeight, youtube: asksYoutube(),
+        })) {
             state.page += 1;
             runSearch(false);
         }
-    }
-    $('#scroller').addEventListener('scroll', () => maybeLoadMore(), { passive: true });
+    }, { passive: true });
     $('#moreBtn').addEventListener('click', () => { state.page += 1; runSearch(false); });
 
     // ---------- cards ----------
@@ -823,14 +866,16 @@
     // Every result's preview is fetched as soon as the result arrives, a few at a time, in the order
     // shown; a new search drops the rest of the queue. Sounds are downloaded and measured in the
     // background (into the preview cache on disk, kept a day), so hovering plays at once, levelled,
-    // with its final waveform; videos' small previews are downloaded so hovering plays from disk;
-    // YouTube links are looked up (in batches).
+    // with its final waveform; videos' small previews are downloaded so hovering plays from disk.
+    // yt-dlp results (YouTube) only once their card is near the screen: every lookup is a yt-dlp run
+    // against YouTube, and a whole page of them is what gets the bot check.
     // Previews of anything longer than half an hour aren't worth fetching ahead: they're fetched
     // only when hovered or opened.
     let aheadQueue = [];
     let aheadBusy = 0;
     const AHEAD_AT_ONCE = 6;
     const AHEAD_MAX_SECONDS = 30 * 60;
+    const AHEAD_GIVE_UP_MS = 90 * 1000;
     const tooLongAhead = item => item.duration > AHEAD_MAX_SECONDS;
     // A card that comes into view goes to the front of the queue.
     function aheadFirst(item) {
@@ -838,17 +883,25 @@
         if (i > 0) { aheadQueue.splice(i, 1); aheadQueue.unshift(item); }
     }
     function fetchAllAhead(items, reset = false) {
-        if (reset) { aheadQueue = []; api.dropPreviewQueue(); } // the old results' links aren't needed now
+        if (reset) { aheadQueue = []; nearObserver.disconnect(); api.dropPreviewQueue(); } // the old results' links aren't needed now
         const wanted = items.filter(i => !i.playlist && !i.gif && !i.sticker && (i.kind === 'audio' || i.kind === 'video') && !i.localFile && !i.ready && !tooLongAhead(i));
-        // YouTube links for all of them at once: the main process looks them up in batches.
         for (const i of wanted) {
-            if (!i.ytdlp || i.preview) continue;
-            if (i.kind === 'audio') stream(i);
-            else if (i.source === 'youtube') videoStream(i);
+            const card = i.ytdlp && !i.preview && document.querySelector(`.card[data-key="${CSS.escape(i.key)}"]`);
+            if (card) nearObserver.observe(card);
         }
-        aheadQueue.push(...wanted);
+        aheadQueue.push(...wanted.filter(i => !i.ytdlp || i.preview));
         pumpAhead();
     }
+    // About a screen around what's shown (the main process looks the links up in batches).
+    const nearObserver = new IntersectionObserver(entries => {
+        for (const en of entries) {
+            if (!en.isIntersecting) continue;
+            nearObserver.unobserve(en.target);
+            const item = itemByKey(en.target.dataset.key);
+            if (item && !aheadQueue.includes(item)) aheadQueue.unshift(item);
+        }
+        pumpAhead();
+    }, { rootMargin: '100% 0px' });
 
     // Sounds measured ahead whose preview is in the cache on disk: they play levelled from the start.
     const cachedAhead = new Set();
@@ -861,7 +914,9 @@
         while (aheadBusy < AHEAD_AT_ONCE && aheadQueue.length) {
             const item = aheadQueue.shift();
             aheadBusy++;
-            fetchAhead(item).catch(() => {}).finally(() => { aheadBusy--; pumpAhead(); });
+            // A fetch that hangs (a stuck download, a lost reply) gives its slot back after a while.
+            const giveUp = new Promise(res => setTimeout(res, AHEAD_GIVE_UP_MS));
+            Promise.race([fetchAhead(item).catch(() => {}), giveUp]).finally(() => { aheadBusy--; pumpAhead(); });
         }
     }
     async function fetchAhead(item) {
@@ -2387,8 +2442,11 @@
     }
     if (api.onPoolFresh) api.onPoolFresh(refreshAllFlags);
 
+    // One check at a time: a Resolve that's busy for a while doesn't pile up calls every 4 s.
+    let polling = false;
     async function pollResolve() {
-        if (!state.inResolve) return;
+        if (!state.inResolve || polling) return;
+        polling = true;
         try {
             const prev = state.resolve;
             state.resolve = await api.resolveStatus();
@@ -2401,7 +2459,7 @@
                 paintResolve();
                 if (state.playerIndex >= 0) paintPlayer();
             }
-        } catch { /* keep the old status */ }
+        } catch { /* keep the old status */ } finally { polling = false; }
     }
 
     // ---------- start ----------

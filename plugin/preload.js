@@ -57,4 +57,5 @@ contextBridge.exposeInMainWorld('stockAPI', {
     startDrag: key => ipcRenderer.send('stock:startDrag', key),
     onProgress: fn => ipcRenderer.on('stock:progress', (e, data) => fn(data)),
     onPoolFresh: fn => ipcRenderer.on('stock:poolFresh', () => fn()),
+    onYtdlpNotice: fn => ipcRenderer.on('stock:ytdlpNotice', (e, data) => fn(data)),
 });

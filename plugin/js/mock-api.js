@@ -227,5 +227,6 @@
         freesoundLogout: async () => ({ ...settings }),
         startDrag: key => console.log('startDrag', key),
         onProgress: fn => { progressFn = fn; },
+        onYtdlpNotice: () => {},
     };
 })();

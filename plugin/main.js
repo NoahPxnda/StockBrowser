@@ -60,6 +60,9 @@ const localMedia = new LocalMedia(settings, () => normalizer.ffmpeg(), nativeIma
 // Previews fetched ahead for every result, on disk for a day (see core/previewcache.js).
 const previewCache = new PreviewCache(path.join(app.getPath('userData'), 'preview-cache'), { maxFileBytes: PREVIEW_MAX_BYTES });
 ytdlp.useStreamFile(path.join(app.getPath('userData'), 'preview-cache', 'links.json'));
+ytdlp.onBotCheck = until => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:ytdlpNotice', { botCheckUntil: until });
+};
 // The update address is put into update.json by installer/build.ps1 (copies without one don't update).
 const UPDATE_FEED = (() => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'update.json'), 'utf8').trim()).feed || ''; } catch { return ''; } })();
 const updater = new Updater(settings, { current: VERSION, pluginDir: __dirname, feed: settings.get('updateFeed') || UPDATE_FEED, workDir: path.join(app.getPath('userData'), 'updates') });
@@ -698,6 +701,7 @@ app.whenReady().then(() => {
 app.on('window-all-closed', () => app.quit());
 
 app.on('before-quit', () => {
+    ytdlp.killAll(); // no yt-dlp left running after the panel closes
     if (WorkflowIntegration && bridge.resolve) {
         try { WorkflowIntegration.CleanUp(); } catch { /* quitting anyway */ }
     }

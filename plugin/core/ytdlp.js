@@ -14,6 +14,13 @@ const STREAM_FORMAT = {
 };
 const STREAM_BATCH = 3; // per yt-dlp run (it looks them up one after another)
 const STREAM_RUNS = 3; // yt-dlp runs at a time
+// After YouTube's "confirm you're not a bot" reply, lookups fetched ahead stop for a while (each one
+// more would only make it worse); hovers and the player still ask.
+const BOT_PAUSE_MS = 5 * 60 * 1000;
+// A download with no output for this long is stuck: killed, so it can't hold a slot forever.
+const STALL_MS = 3 * 60 * 1000;
+const BOT_CHECK = /confirm you.re not a bot|sign in to confirm/i;
+const PAUSED = 'YouTube asked for a bot check, previews are paused for a few minutes.';
 
 // Video height limits from the "Video quality" setting. -S res: uses the smaller side, so
 // vertical Shorts count the same way as everywhere else in the panel.
@@ -63,7 +70,7 @@ function explain(stderr) {
     // yt-dlp names the site in its errors: "ERROR: [soundcloud] 293: ..."
     const ex = (/ERROR:\s*\[([\w:]+)\]/.exec(s) || [])[1] || 'youtube';
     const site = /^youtube/i.test(ex) ? 'YouTube' : ex.charAt(0).toUpperCase() + ex.slice(1);
-    if (/confirm you.re not a bot|sign in to confirm/i.test(s)) return { message: `${site} asked for a sign-in check (bot protection). Try again later, or update yt-dlp.`, update: true };
+    if (BOT_CHECK.test(s)) return { message: `${site} asked for a sign-in check (bot protection). Try again later, or update yt-dlp.`, update: true };
     if (site !== 'YouTube' && /Requested format is not available/i.test(s)) return { message: `${site} doesn't offer this one for download.`, update: false };
     if (/HTTP Error 403|nsig|signature|Unable to extract|Requested format is not available|precondition/i.test(s)) return { message: `${site} changed something and yt-dlp can't download right now. Updating yt-dlp usually fixes it.`, update: true };
     if (/Private video|Video unavailable|removed/i.test(s)) return { message: 'This video is private or no longer available.', update: false };
@@ -78,13 +85,52 @@ class YtDlp {
         this.settings = settings;
         this.ffmpegPath = ffmpegPath;
         this.bin = null;
+        // yt-dlp runs this session, by what for: { lookup, download, info, other }.
+        this.calls = { lookup: 0, download: 0, info: 0, other: 0 };
+        this.children = new Set(); // yt-dlp processes running now
+        this.pausedUntil = 0;
+        this.onBotCheck = null; // (until ms) => void, once per pause
+    }
+
+    // Runs yt-dlp to the end: [stdout, stderr]. Never rejects; a timeout kills it.
+    run(bin, args, { what = 'other', timeout = 120000, maxBuffer = 16 * 1024 * 1024 } = {}) {
+        this.calls[what] = (this.calls[what] || 0) + 1;
+        return new Promise(res => {
+            const child = execFile(bin, args, { windowsHide: true, timeout, maxBuffer, killSignal: 'SIGKILL' }, (e, so, se) => {
+                this.children.delete(child);
+                res([String(so || ''), String(se || (e && e.message) || '')]);
+            });
+            this.children.add(child);
+        });
+    }
+
+    // How busy yt-dlp is right now (for the long-run check).
+    activity() {
+        return { calls: { ...this.calls }, running: this.children.size, waiting: (this.pending || []).length, lookupsRunning: this.running || 0, paused: this.paused() };
+    }
+
+    killAll() {
+        for (const c of this.children) { try { c.kill('SIGKILL'); } catch { /* gone */ } }
+        this.children.clear();
+    }
+
+    paused() { return Date.now() < this.pausedUntil; }
+
+    // YouTube answered with its bot check (from any run): pause lookups fetched ahead, tell the panel once.
+    noteBotCheck(text) {
+        if (!BOT_CHECK.test(String(text || ''))) return false;
+        const fresh = !this.paused();
+        this.pausedUntil = Date.now() + BOT_PAUSE_MS;
+        this.dropQueuedStreams(PAUSED);
+        if (fresh && this.onBotCheck) this.onBotCheck(this.pausedUntil);
+        return true;
     }
 
     async find() {
         if (this.bin) return this.bin;
         for (const c of candidates(this.settings.get('ytdlpPath'))) {
             if (path.isAbsolute(c) && !fs.existsSync(c)) continue;
-            const v = await new Promise(res => execFile(c, ['--version'], { windowsHide: true }, (e, out) => res(e ? null : String(out).trim())));
+            const v = await new Promise(res => execFile(c, ['--version'], { windowsHide: true, timeout: 20000 }, (e, out) => res(e ? null : String(out).trim())));
             if (v) { this.bin = c; this.version = v; return c; }
         }
         throw new Error('yt-dlp not found. Install it with: winget install yt-dlp');
@@ -105,12 +151,23 @@ class YtDlp {
         const ff = await this.ffmpegPath();
         if (ff && path.isAbsolute(ff)) args.push('--ffmpeg-location', ff);
         args.push(linkFor(videoId));
+        this.calls.download++;
         return new Promise((resolve, reject) => {
             const p = spawn(bin, args, { windowsHide: true });
+            this.children.add(p);
             let out = '';
             let err = '';
             let finalPath = '';
+            let stalled = false;
+            let watchdog;
+            const alive = () => {
+                clearTimeout(watchdog);
+                watchdog = setTimeout(() => { stalled = true; try { p.kill('SIGKILL'); } catch { /* gone */ } }, STALL_MS);
+            };
+            alive();
+            p.stderr.on('data', alive);
             p.stdout.on('data', d => {
+                alive();
                 out += d;
                 const lines = out.split(/\r?\n/);
                 out = lines.pop();
@@ -121,10 +178,14 @@ class YtDlp {
                 }
             });
             p.stderr.on('data', d => { err += d; });
-            p.on('error', e => reject(e));
+            p.on('error', e => { clearTimeout(watchdog); this.children.delete(p); reject(e); });
             p.on('close', code => {
+                clearTimeout(watchdog);
+                this.children.delete(p);
                 if (out.trim() && fs.existsSync(out.trim())) finalPath = out.trim();
                 if (code === 0 && finalPath) return resolve(finalPath);
+                if (stalled) return reject(new Error('The download stopped making progress and was stopped. Try again.'));
+                this.noteBotCheck(err);
                 const why = explain(err || out);
                 reject(Object.assign(new Error(why.message), { updateYtdlp: why.update }));
             });
@@ -154,6 +215,7 @@ class YtDlp {
     }
 
     queueStream(kind, link, resolve, reject, urgent) {
+        if (!urgent && this.paused()) return reject(Object.assign(new Error(PAUSED), { botCheck: true }));
         this.pending = this.pending || [];
         this.pending.push({ kind, link, resolve, reject, urgent });
         this.schedulePump(urgent);
@@ -167,11 +229,11 @@ class YtDlp {
 
     // Lookups not started yet are dropped (a new search: the old results' links aren't needed now).
     // Urgent ones stay. Their promises reject, so asking again later starts a fresh lookup.
-    dropQueuedStreams() {
+    dropQueuedStreams(why = 'Dropped by a new search.') {
         const keep = [];
         for (const x of this.pending || []) {
             if (x.urgent) keep.push(x);
-            else x.reject(Object.assign(new Error('Dropped by a new search.'), { dropped: true }));
+            else x.reject(Object.assign(new Error(why), { dropped: true }));
         }
         this.pending = keep;
     }
@@ -206,11 +268,11 @@ class YtDlp {
         try {
             const bin = await this.find();
             const args = ['--print', '%(original_url)s\t%(url)s', '-f', STREAM_FORMAT[kind], '--no-playlist', '--no-warnings', '--ignore-errors', ...list.map(x => x.link)];
-            [out, err] = await new Promise(res => execFile(bin, args, { windowsHide: true, timeout: 30000 + 15000 * list.length, maxBuffer: 16 * 1024 * 1024 },
-                (e, so, se) => res([String(so || ''), String(se || (e && e.message) || '')])));
+            [out, err] = await this.run(bin, args, { what: 'lookup', timeout: 30000 + 15000 * list.length });
         } catch (e) {
             err = e.message;
         }
+        const bot = this.noteBotCheck(err);
         const found = new Map();
         for (const line of out.split(/\r?\n/)) {
             const [from, url] = line.trim().split('\t');
@@ -219,7 +281,7 @@ class YtDlp {
         for (const x of list) {
             const url = found.get(x.link);
             if (!url) {
-                x.reject(new Error(list.length === 1 && err ? explain(err).message : kind === 'video' ? 'No preview found for this one.' : 'No audio found for this one.'));
+                x.reject(new Error(bot || (list.length === 1 && err) ? explain(err).message : kind === 'video' ? 'No preview found for this one.' : 'No audio found for this one.'));
                 continue;
             }
             // YouTube's links say when they stop working ("expire=<seconds>"); others: a few hours.
@@ -244,7 +306,10 @@ class YtDlp {
         clearTimeout(this.streamSave);
         this.streamSave = setTimeout(() => {
             const keep = {};
-            for (const [id, v] of this.streams) if (v && v.url && v.expires > Date.now()) keep[id] = v;
+            for (const [id, v] of this.streams) {
+                if (v && v.url && v.expires > Date.now()) keep[id] = v;
+                else if (v && !v.then) this.streams.delete(id); // expired: not kept in memory either
+            }
             try {
                 fs.mkdirSync(path.dirname(this.streamFile), { recursive: true });
                 fs.writeFileSync(this.streamFile, JSON.stringify(keep));
@@ -257,16 +322,12 @@ class YtDlp {
     async info(url, { playlist = false } = {}) {
         const bin = await this.find();
         const args = ['-J', '--no-warnings', playlist ? '--flat-playlist' : '--no-playlist', url];
-        return new Promise((resolve, reject) => {
-            execFile(bin, args, { windowsHide: true, maxBuffer: 64 * 1024 * 1024, timeout: 90000 }, (e, out, errOut) => {
-                if (!e) {
-                    try { return resolve(JSON.parse(String(out))); } catch { /* fall through */ }
-                }
-                if (/Unsupported URL/i.test(String(errOut))) return reject(new Error('Nothing that can be downloaded was found at this link.'));
-                const why = explain(errOut || (e && e.message) || '');
-                reject(Object.assign(new Error(why.message), { updateYtdlp: why.update }));
-            });
-        });
+        const [out, errOut] = await this.run(bin, args, { what: 'info', maxBuffer: 64 * 1024 * 1024, timeout: 90000 });
+        try { return JSON.parse(out); } catch { /* an error instead */ }
+        if (/Unsupported URL/i.test(errOut)) throw new Error('Nothing that can be downloaded was found at this link.');
+        this.noteBotCheck(errOut);
+        const why = explain(errOut);
+        throw Object.assign(new Error(why.message), { updateYtdlp: why.update });
     }
 
     // A playlist's tracks: { title, author, thumb, entries: [{ id, title, duration, url }] }.
@@ -282,7 +343,7 @@ class YtDlp {
     // returns the command to run instead.
     async update() {
         const bin = await this.find();
-        return new Promise(resolve => execFile(bin, ['-U'], { windowsHide: true }, (e, out, errOut) => {
+        return new Promise(resolve => execFile(bin, ['-U'], { windowsHide: true, timeout: 180000 }, (e, out, errOut) => {
             const text = `${out}\n${errOut}`;
             this.bin = null;
             if (/winget/i.test(text)) return resolve({ ok: false, message: 'yt-dlp was installed with winget. Update it with: winget upgrade yt-dlp' });

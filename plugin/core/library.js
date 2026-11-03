@@ -13,6 +13,7 @@ const path = require('path');
 const { pickVideoVariant, QUALITY_ORDER, isMusic } = require('./sources/common');
 const { extractMatching } = require('./unzip');
 const { throwIfCancelled } = require('./cancel');
+const { usageText, sidecarPath, writeSidecar } = require('./usage');
 
 const INDEX = 'library.json';
 // Save folders the user can change (Settings → Where files go). Empty = this subfolder of the library.
@@ -206,6 +207,7 @@ class Library {
         const existing = this.findExisting(asset, variant);
         if (existing) {
             this.touch(asset.key);
+            this.keepUsage(asset, existing.path);
             return { path: existing.path, quality: existing.quality, reused: true };
         }
         if (!variant) throw new Error('No downloadable file for this item.');
@@ -240,7 +242,7 @@ class Library {
 
         this.mutate(idx => {
             const prev = idx.items[asset.key] || { files: {} };
-            const meta = { ...asset };
+            const meta = { ...asset, usage: usageText(asset) };
             idx.items[asset.key] = {
                 ...prev,
                 asset: meta,
@@ -249,7 +251,18 @@ class Library {
                 lastUsedAt: new Date().toISOString(),
             };
         });
+        writeSidecar(dest, asset);
         return { path: dest, quality: variant.quality, reused: false };
+    }
+
+    // Older downloads (from before usage texts were kept): add the text and the .txt on next use.
+    keepUsage(asset, file) {
+        const e = this.readIndex().items[asset.key];
+        const stored = e && e.asset;
+        const text = usageText(stored && stored.usage ? stored : asset);
+        if (!text) return;
+        if (stored && stored.usage !== text) this.mutate(idx => { idx.items[asset.key].asset.usage = text; });
+        writeSidecar(file, { ...(stored || asset), usage: text });
     }
 
     // A web page instead of the file is often a one-off (a busy server, a rate-limit page): try once more,
@@ -366,7 +379,11 @@ class Library {
             if (!this.exists(f.file) || moved.has(f.file)) continue;
             const from = this.abs(f.file);
             const to = moveFile(from, target(from));
-            if (to !== from) moved.set(f.file, this.ref(to));
+            if (to !== from) {
+                moved.set(f.file, this.ref(to));
+                // The usage .txt goes along with its file.
+                if (fs.existsSync(sidecarPath(from))) moveFile(sidecarPath(from), sidecarPath(to));
+            }
         }
         this.mutate(idx => {
             const e = idx.items[key];

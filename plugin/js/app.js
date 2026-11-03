@@ -3030,7 +3030,11 @@
                 body.replaceChildren(h('p', { text: 'No stock clips from Stock Browser on this timeline.' }));
             } else {
                 body.replaceChildren(h('ul', { class: 'credit-list' }, ...r.list.map(c => h('li', { class: c.credit ? 'needs' : '' },
-                    h('div', { class: 'c-title', text: c.title }),
+                    h('div', { class: 'c-head' }, h('div', { class: 'c-title', text: c.title }),
+                        h('button', {
+                            class: 'btn c-copy', type: 'button', text: 'Copy', title: c.usage ? "Copy the site's credit text" : 'Copy this credit line',
+                            onclick: async () => { await api.copyText(c.usage || Credits.plainLine(c)); toast(`Copied the credit for “${c.title}”.`, 'ok'); },
+                        })),
                     h('div', { class: 'c-meta' }, `${c.author ? `${c.author} · ` : ''}${c.site} · ${c.license}`,
                         h('span', { class: c.credit ? 'tag warn' : 'tag', text: c.credit ? 'credit needed' : 'no credit needed' })),
                     c.usage ? h('div', { class: 'c-usage', title: 'The site\'s own credit text, used instead of the line above when copying', text: c.usage }) : null,

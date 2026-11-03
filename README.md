@@ -85,6 +85,8 @@ For original WAV/FLAC sounds instead of HQ MP3s, also paste the Freesound client
 - **Previews start at once**: sounds play right away and are levelled as soon as they're measured. YouTube sounds
   get a hover preview too: their audio link is looked up in the background (yt-dlp) for the cards on screen.
 - **Credits for this timeline** (status bar) lists the stock clips on the current timeline, the ones needing credit first.
+  Each clip has a **Copy** button; the site's own credit text is used when it has one. That text is also kept in the
+  library and saved as a small `.txt` next to the downloaded file.
 - **Settings** is split into pages (Sites & keys, Where files go, Downloads, YouTube, Your folders, Sound). It has a
   **Test** button for each API key and says plainly whether ffmpeg and yt-dlp were found.
 

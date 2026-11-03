@@ -7,6 +7,7 @@ const fs = require('fs');
 const { Settings } = require('./core/settings');
 const { Searcher, sourceInfo, resolveAsset, applyNewSourceDefaults, SOURCES, KEY_SETTING } = require('./core/search');
 const { Library, migrateIndex, saveGroup, SAVE_DIRS } = require('./core/library');
+const { usageText } = require('./core/usage');
 const { isMusic } = require('./core/sources/common');
 const { ResolveBridge, DEFAULT_BINS } = require('./core/resolve');
 const freesoundAuth = require('./core/freesoundAuth');
@@ -648,7 +649,7 @@ function registerHandlers() {
             .map(id => ({ title: `YouTube video ${id}`, author: '', source: 'youtube', license: 'see YouTube', pageUrl: `https://www.youtube.com/watch?v=${id}`, credit: true }));
         const list = [...used, ...fromYt].map(a => ({
             title: a.title, author: a.author || '', site: (SOURCES[a.source] || {}).label || (a.source === 'link' ? a.site || 'Web link' : a.source),
-            license: a.license, link: a.pageUrl || '', credit: !!a.credit, usage: a.usage || '',
+            license: a.license, link: a.pageUrl || '', credit: !!a.credit, usage: usageText(a),
         })).sort((x, y) => Number(y.credit) - Number(x.credit) || x.title.localeCompare(y.title));
         return { timeline, list, otherClips: files.length - used.length - fromYt.length };
     }));

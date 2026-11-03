@@ -174,6 +174,61 @@ class LocalMedia {
             return fs.existsSync(out) ? out : null;
         });
     }
+
+    // A file's tags ({ title, artist, album, album_artist, track, disc, ... }, lower-case names),
+    // or null without ffmpeg.
+    async tags(file) {
+        const sig = fileSig(file);
+        const disk = path.join(this.cacheDir(), `${sig}.tags.json`);
+        try { return JSON.parse(fs.readFileSync(disk, 'utf8')); } catch { /* not read yet */ }
+        return this.once(`g${sig}`, async () => {
+            let ff;
+            try { ff = await this.ffmpegPath(); } catch { return null; }
+            const text = await new Promise(res => {
+                const chunks = [];
+                const p = spawn(ff, ['-hide_banner', '-loglevel', 'error', '-i', file, '-f', 'ffmetadata', '-'], { windowsHide: true });
+                p.stdout.on('data', d => chunks.push(d));
+                p.on('close', () => res(Buffer.concat(chunks).toString('utf8')));
+                p.on('error', () => res(''));
+            });
+            const t = parseMetadata(text);
+            fs.writeFileSync(disk, JSON.stringify(t));
+            return t;
+        });
+    }
+
+    // The picture inside a music file (album cover) as a small JPEG, or null.
+    async embeddedCover(file) {
+        const sig = fileSig(file);
+        const out = path.join(this.cacheDir(), `${sig}.cover.jpg`);
+        const none = `${out}.none`;
+        if (fs.existsSync(out)) return out;
+        if (fs.existsSync(none)) return null;
+        return this.once(`c${sig}`, async () => {
+            let ff;
+            try { ff = await this.ffmpegPath(); } catch { return null; }
+            const args = ['-hide_banner', '-loglevel', 'error', '-y', '-i', file, '-map', '0:v:0', '-frames:v', '1', '-vf', 'scale=480:-2', '-q:v', '4', out];
+            await new Promise(res => { const p = spawn(ff, args, { windowsHide: true }); p.on('close', res); p.on('error', res); });
+            if (fs.existsSync(out)) return out;
+            fs.writeFileSync(none, '');
+            return null;
+        });
+    }
 }
 
-module.exports = { LocalMedia, peaksOf, WAVE_BARS };
+// ffmpeg's ";FFMETADATA1" text: key=value lines, \ escapes "=", ";", "#", "\" and line ends.
+function parseMetadata(text) {
+    const out = {};
+    const lines = String(text).replace(/\\\r?\n/g, '\u0000').split(/\r?\n/);
+    for (const line of lines) {
+        if (!line || line[0] === ';' || line[0] === '#' || line[0] === '[') continue;
+        const m = /^((?:\\.|[^=\\])+)=(.*)$/.exec(line);
+        if (!m) continue;
+        const un = s => s.replace(/\\(.)/g, '$1').replace(/\u0000/g, '\n').trim();
+        const key = un(m[1]).toLowerCase();
+        if (!(key in out)) out[key] = un(m[2]);
+    }
+    return out;
+}
+
+module.exports = { LocalMedia, peaksOf, parseMetadata, WAVE_BARS };

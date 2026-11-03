@@ -23,6 +23,8 @@ const DEFAULTS = {
     imageQuality: 'large',     // large | original
     textureQuality: '2k',      // 1k | 2k | 4k | 8k
     localFolders: [],          // your own folders, searchable as the "Folders" site
+    folderTypes: {},           // folder -> what it holds: sound | music | video | image (missing = auto)
+    onlineCovers: false,       // look up missing album covers on MusicBrainz / Cover Art Archive
     soundQuality: 'hq-mp3',    // hq-mp3 | original (needs Freesound login)
     reuseAnyQuality: true,     // already have it in another quality? use that instead of downloading
     movePlayhead: true,        // after "Add to timeline", jump the playhead to the end of the new clip

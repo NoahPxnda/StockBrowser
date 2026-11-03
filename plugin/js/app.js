@@ -673,11 +673,17 @@
     $('#moreBtn').addEventListener('click', () => { state.page += 1; runSearch(false); });
 
     // ---------- cards ----------
+    // Playlists, and albums / series / seasons from your folders (they open the same way).
+    const GROUP_NAME = { album: 'Album', series: 'Series', season: 'Season' };
+    const groupName = item => GROUP_NAME[item.playlist && item.playlist.folder] || 'Playlist';
+    const listUnit = item => (item.playlist && item.playlist.unit) || (item.kind === 'audio' ? 'track' : 'video');
+    const isFolderGroup = item => !!(item.playlist && item.playlist.folder);
+
     function cardFor(item) {
         const media = h('div', { class: 'media' });
         const thumb = item.localThumb ? fileUrl(item.localThumb) : item.thumb;
-        if (!thumb && item.source === 'folders' && item.kind !== 'audio') {
-            // Your own images and videos: a small thumbnail is made in the background when the card shows.
+        if (!thumb && item.source === 'folders' && (item.kind !== 'audio' || item.playlist)) {
+            // Your own images and videos (and album / series covers): made in the background when the card shows.
             media.append(h('img', { alt: '', draggable: 'false', class: 'thumb pending' }));
         }
         if (item.playlist) {
@@ -697,8 +703,8 @@
         }
         if (item.sticker) media.classList.add('sticker'); // see-through background shows as a checkerboard
         media.append(h('span', { class: `badge src ${item.source}`, text: SITE_LABEL[item.source] || item.source }));
-        if (item.playlist) media.append(h('span', { class: 'badge list-count', title: 'A playlist: click to see its videos' }, icon('stack'), item.playlist.count ? h('b', { text: String(item.playlist.count) }) : null, item.playlist.count === 1 ? 'video' : 'videos'),
-            h('span', { class: 'badge dur', text: 'Playlist' }));
+        if (item.playlist) media.append(h('span', { class: 'badge list-count', title: `${isFolderGroup(item) ? `${groupName(item)} from your folders` : 'A playlist'}: click to see its ${listUnit(item)}s` }, icon('stack'), item.playlist.count ? h('b', { text: String(item.playlist.count) }) : null, item.playlist.count === 1 ? listUnit(item) : `${listUnit(item)}s`),
+            h('span', { class: 'badge dur', text: groupName(item) }));
         else if (item.duration) media.append(h('span', { class: 'badge dur', text: fmtDuration(item.duration, item.kind) }));
         if (item.kind === 'video') media.append(h('span', { class: 'badge shape', text: cardShape(item.width, item.height), hidden: !cardShape(item.width, item.height) }));
         media.append(h('div', { class: 'flags' }));
@@ -727,11 +733,11 @@
         h('div', { class: 'info' }, h('div', { class: 'title', text: item.title }), sub),
         h('div', { class: 'actions' },
             item.playlist
-                ? h('button', { class: 'btn add', 'data-act': 'openlist', title: 'See the videos in this playlist, pick some or download all' }, icon('stack'), 'Open playlist')
+                ? h('button', { class: 'btn add', 'data-act': 'openlist', title: isFolderGroup(item) ? `See the ${listUnit(item)}s in this ${groupName(item).toLowerCase()}` : 'See the videos in this playlist, pick some or download all' }, icon('stack'), `Open ${groupName(item).toLowerCase()}`)
                 : h('button', { class: 'btn add', 'data-act': 'add', title: hasSound(item) ? 'Add at the playhead in the current timeline (right-click: only video or only audio)' : 'Add at the playhead in the current timeline' }, icon('plus'), 'Add to timeline'),
-            item.playlist ? h('button', { class: 'btn icon', 'data-act': 'playlist', title: 'Download all: every video into a folder named after the playlist', 'aria-label': 'Download all' }, icon('down'))
+            isFolderGroup(item) ? null : item.playlist ? h('button', { class: 'btn icon', 'data-act': 'playlist', title: 'Download all: every video into a folder named after the playlist', 'aria-label': 'Download all' }, icon('down'))
                 : item.source === 'folders' ? null : h('button', { class: 'btn icon', 'data-act': 'download', title: 'Download to library', 'aria-label': 'Download' }, icon('down')),
-            h('button', { class: 'btn icon', 'data-act': 'open', title: 'Preview', 'aria-label': 'Preview' }, icon('expand'))));
+            isFolderGroup(item) ? null : h('button', { class: 'btn icon', 'data-act': 'open', title: 'Preview', 'aria-label': 'Preview' }, icon('expand'))));
 
         paintFlags(card, item);
         if (basket.items.has(item.key)) { basket.items.set(item.key, item); card.classList.add('picked'); }
@@ -1156,6 +1162,8 @@
             const img = en.target.querySelector('img.pending');
             api.localThumb(en.target.dataset.key).then(p => {
                 if (!p || !img) return;
+                const it = itemByKey(en.target.dataset.key);
+                if (it && it.playlist) it.localThumb = p;
                 img.onload = () => {
                     img.classList.remove('pending');
                     const item = itemByKey(en.target.dataset.key);
@@ -1532,6 +1540,7 @@
     // Its videos replace the results as normal cards (hover, player, picking) until "Back", which
     // brings the results back as they were, scroll position included.
     let listView = null; // { item, title, count, loading, saved }
+    let listStack = [];  // the views a series' season was opened from (Back returns to them)
 
     async function openPlaylistView(key) {
         const item = itemByKey(key);
@@ -1539,6 +1548,7 @@
         if (!$('#player').hidden) closePlayer();
         const req = ++state.reqId;
         stopHover();
+        if (listView && listView.item.key !== key) { listStack.push(listView); listView = null; }
         if (!listView) {
             listView = { saved: {
                 items: state.items, keys: state.keys, hasMore: state.hasMore, page: state.page, exhausted: state.exhausted,
@@ -1553,7 +1563,7 @@
         $('#empty').hidden = true;
         $('#grid').replaceChildren(...Array.from({ length: Math.min(12, listView.count || 12) }, () => h('div', { class: 'skeleton' })));
         $('#scroller').scrollTop = 0;
-        $('#resultInfo').replaceChildren('Opening the playlist…');
+        $('#resultInfo').replaceChildren(`Opening the ${groupName(item).toLowerCase()}…`);
         paintListBar();
         try {
             const r = await api.openPlaylist(key, { category: item.category });
@@ -1562,14 +1572,14 @@
             for (const i of r.items) state.keys.add(i.key);
             Object.assign(listView, { title: r.title || item.title, count: r.items.length });
             $('#grid').replaceChildren(...r.items.map(cardFor));
-            $('#grid').classList.toggle('audio', item.kind === 'audio');
+            $('#grid').classList.toggle('audio', item.kind === 'audio' && listUnit(item) === 'track');
             fetchAllAhead(r.items, true);
-            $('#resultInfo').replaceChildren(`${plural(r.items.length, item.kind === 'audio' ? 'track' : 'video')} in the playlist`);
+            $('#resultInfo').replaceChildren(`${plural(r.items.length, listUnit(item))} in the ${groupName(item).toLowerCase()}`);
         } catch (e) {
             if (req !== state.reqId) return;
             $('#grid').replaceChildren();
             $('#resultInfo').replaceChildren('');
-            showEmpty('Couldn\'t open the playlist', e.message);
+            showEmpty(`Couldn't open the ${groupName(item).toLowerCase()}`, e.message);
         } finally {
             if (req === state.reqId && listView) { state.loading = false; listView.loading = false; paintListBar(); }
         }
@@ -1579,7 +1589,8 @@
     function leavePlaylistView(restore = false) {
         if (!listView) return;
         const { saved, item } = listView;
-        listView = null;
+        listView = restore ? listStack.pop() || null : null;
+        if (!restore) listStack = [];
         $('#listBar').hidden = true;
         if (!restore) return;
         ++state.reqId;
@@ -1597,6 +1608,7 @@
         fetchAllAhead(state.items, true);
         // Videos downloaded inside the playlist may be in these results too.
         refreshAllFlags();
+        paintListBar();
         document.querySelector(`.card[data-key="${CSS.escape(item.key)}"]`)?.focus({ preventScroll: true });
     }
 
@@ -1606,16 +1618,19 @@
         const { item } = listView;
         const busy = state.busy.has(item.key);
         const f = state.busy.get(item.key);
-        const what = item.kind === 'audio' ? 'track' : 'video';
-        const sub = [listView.count ? plural(listView.count, what) : 'Playlist', item.author, 'click to pick, Shift-click for a range'].filter(Boolean).join(' · ');
-        bar.replaceChildren(
+        const what = listUnit(item);
+        const folder = isFolderGroup(item);
+        const pickable = what !== 'season';
+        const cover = item.localThumb ? fileUrl(item.localThumb) : item.thumb;
+        const sub = [listView.count ? plural(listView.count, what) : groupName(item), item.author, pickable ? 'click to pick, Shift-click for a range' : 'click a season to see its episodes'].filter(Boolean).join(' · ');
+        bar.replaceChildren(...[
             h('button', { class: 'btn', title: 'Back to the results (Esc)', onclick: () => leavePlaylistView(true) }, icon('back'), 'Back'),
-            item.thumb ? h('img', { class: 'list-cover', src: item.thumb, alt: '', draggable: 'false' }) : null,
+            cover ? h('img', { class: 'list-cover', src: cover, alt: '', draggable: 'false' }) : null,
             h('div', { class: 'list-head' }, h('div', { class: 'list-title', text: listView.title }), h('div', { class: 'list-sub', text: sub })),
-            h('button', { class: 'btn', disabled: listView.loading || !state.items.length || !!basket.run, title: 'Pick every video shown here', onclick: pickAllShown }, icon('check'), 'Pick all'),
-            busy
+            pickable ? h('button', { class: 'btn', disabled: listView.loading || !state.items.length || !!basket.run, title: `Pick every ${what} shown here`, onclick: pickAllShown }, icon('check'), 'Pick all') : null,
+            folder ? null : busy
                 ? h('button', { class: 'btn', title: 'Stop downloading the playlist (finished videos stay)', onclick: () => cancelDownload(item.key) }, icon('close'), f != null ? `Stop · ${Math.round(f * 100)}%` : 'Stop')
-                : h('button', { class: 'btn primary', title: 'Every video into a folder named after the playlist (ones you have are skipped)', onclick: () => downloadAll(item.key) }, icon('down'), 'Download all'));
+                : h('button', { class: 'btn primary', title: 'Every video into a folder named after the playlist (ones you have are skipped)', onclick: () => downloadAll(item.key) }, icon('down'), 'Download all')].filter(Boolean));
         bar.hidden = false;
     }
 
@@ -1733,7 +1748,7 @@
         if (dist < DRAG_PX) return;
         dragJustHappened = true; // moved this far: it's a drag, never a click
         const item = drag.getItem();
-        if (!item) { drag = null; return; }
+        if (!item || item.playlist) { drag = null; return; }
         if (item.ready) {
             stopHover();
             dragJustHappened = true;
@@ -2613,16 +2628,23 @@
 
     // Recognised yt-dlp downloads per folder; filled in after a scan, so the lists paint at once.
     let knownCounts = {};
-    function folderRows(list, remove) {
+    const FOLDER_TYPES = [['auto', 'Auto'], ['sound', 'Sound effects'], ['music', 'Music'], ['video', 'Video'], ['image', 'Images']];
+    const FOLDER_TYPE_TIP = 'What this folder holds: everything in it is shown and imported as that type. Music folders show their albums; series with season folders are found in Auto and Video folders.';
+
+    // typed: the folder's type can be picked (Your folders, not Already downloaded).
+    function folderRows(list, remove, typed = false) {
+        const types = state.settings.folderTypes || {};
         return list.length ? list.map(f => h('div', { class: 'folder-row' },
             h('code', { text: f }),
+            typed ? h('select', { class: 'folder-type', title: FOLDER_TYPE_TIP, 'aria-label': `What ${f} holds`, onchange: e => setFolderType(f, e.target.value) },
+                ...FOLDER_TYPES.map(([v, label]) => h('option', { value: v, text: label, selected: (types[f] || 'auto') === v }))) : null,
             knownCounts[f] ? h('span', { class: 'muted small', text: `${knownCounts[f]} recognised` }) : null,
             h('button', { class: 'btn icon', type: 'button', title: 'Remove', 'aria-label': `Remove ${f}`, onclick: () => remove(f) }, icon('close'))))
             : [h('span', { class: 'muted small', text: 'None yet.' })];
     }
 
     function paintFolders() {
-        $('#folderList').replaceChildren(...folderRows(state.settings.localFolders || [], removeFolder));
+        $('#folderList').replaceChildren(...folderRows(state.settings.localFolders || [], removeFolder, true));
         $('#knownList').replaceChildren(...folderRows(state.settings.youtubeFolders || [], removeKnownFolder));
     }
 
@@ -2657,9 +2679,20 @@
         } catch (e) { toast(e.message, 'err'); }
     }
 
+    async function setFolderType(f, type) {
+        try {
+            const types = { ...(state.settings.folderTypes || {}) };
+            if (type === 'auto') delete types[f]; else types[f] = type;
+            state.settings = await api.saveSettings({ folderTypes: types });
+            if (state.site === 'folders') runSearch(true);
+        } catch (e) { toast(e.message, 'err'); }
+    }
+
     async function removeFolder(f) {
         try {
-            state.settings = await api.saveSettings({ localFolders: (state.settings.localFolders || []).filter(x => x !== f) });
+            const types = { ...(state.settings.folderTypes || {}) };
+            delete types[f];
+            state.settings = await api.saveSettings({ localFolders: (state.settings.localFolders || []).filter(x => x !== f), folderTypes: types });
             paintFolders();
             runSearch(true);
         } catch (e) { toast(e.message, 'err'); }

@@ -25,7 +25,7 @@
         libraryDir: 'C:\\Users\\you\\Videos\\Stock Library', saveDirs: { video: '', sfx: 'D:\\SFX', music: '', image: '' },
         unsplashKey: '', youtubeKey: 'x', jamendoKey: 'x', giphyKey: 'x', youtubePlaylists: true, embedCovers: true, keyReminder: true, poolBins: { video: '', sfx: 'SFX', music: '', image: '', gif: '' }, poolBinsCurrent: false, projectBins: {}, notInAll: ['folders'], youtubeMode: 'av', youtubeAudioFormat: 'mp3', youtubeFolders: ['C:/Users/you/Videos/yt-dlp'], ytdlpPath: '', videoQuality: '1080p', imageQuality: 'large',
         soundQuality: 'hq-mp3', reuseAnyQuality: true, movePlayhead: true, hoverVolume: 0.5, lastSite: 'all', lastKind: 'video',
-        disabledSources: ['unsplash', 'wikimedia', 'met'], knownSources: [], levelPreviews: true, normalizeSounds: 'off', ffmpegPath: '', textureQuality: '2k', localFolders: ['C:/Textures/Texturelabs'], filters: { hideAi: true, minQuality: '', maxLength: 0, sort: 'popular', exclude: '' },
+        disabledSources: ['unsplash', 'wikimedia', 'met'], knownSources: [], levelPreviews: true, normalizeSounds: 'off', ffmpegPath: '', textureQuality: '2k', localFolders: ['C:/Textures/Texturelabs', 'D:/Music', 'D:/Anime'], folderTypes: { 'D:/Music': 'music' }, onlineCovers: false, filters: { hideAi: true, minQuality: '', maxLength: 0, sort: 'popular', exclude: '' },
     };
     const library = new Map(); // key -> quality
     const inProject = new Set();
@@ -78,6 +78,34 @@
 
     const wait = ms => new Promise(r => setTimeout(r, ms));
 
+    // Albums, a series and its seasons from "your folders" (they open like playlists).
+    function folderGroup(type, id, title, count, extra = {}) {
+        const kind = type === 'album' ? 'audio' : 'video';
+        const unit = { album: 'track', series: 'season', season: 'episode' }[type];
+        return {
+            key: `folders:${kind}:g${id}`, source: 'folders', id: `g${id}`, kind, title, author: '', tags: '', thumb: thumb(title, id.length, 'video'),
+            playlist: { count, unit, folder: type }, group: { type }, license: 'Your file', duration: 0, width: 0, height: 0, variants: [],
+            ...(type === 'album' ? { category: 'music' } : {}), ...extra,
+        };
+    }
+    function folderGroups(kind) {
+        const list = kind === 'music'
+            ? [folderGroup('album', 'a1', 'Discovery', 14, { author: 'Daft Punk' }), folderGroup('album', 'a2', 'Random Access Memories', 13, { author: 'Daft Punk' })]
+            : [folderGroup('series', 's1', 'Cowboy Bebop', 3, { author: '26 episodes' })];
+        for (const g of list) all.set(g.key, g);
+        return list;
+    }
+    async function openFolderGroup(key) {
+        await wait(300);
+        const g = all.get(key);
+        let items;
+        if (g.playlist.folder === 'series') items = [1, 2, 3].map(n => folderGroup('season', `s1-${n}`, `Cowboy Bebop · Season ${n}`, 9 - n));
+        else items = fake('folders', g.kind === 'audio' ? 'music' : 'video', g.title, 1, g.playlist.count)
+            .map((i, n) => ({ ...i, key: `${g.key}-${n}`, title: g.kind === 'audio' ? `${n + 1}. Track ${n + 1}` : `Episode ${n + 1}`, ...(g.kind === 'audio' ? { thumb: g.thumb, thumbIsArt: true } : {}) }));
+        for (const it of items) all.set(it.key, it);
+        return { title: g.title, items };
+    }
+
     // A 3 s test tone as a playable preview URL (sites' previews are plain URLs too).
     const TONE = (() => {
         const sr = 8000, len = sr * 3;
@@ -120,6 +148,8 @@
                 embed: 'https://www.youtube-nocookie.com/embed/videoseries?list=PL06360565CFC0FAC0', category: kind === 'music' ? 'music' : 'sfx', ytdlp: true,
                 license: 'Standard YouTube license (not free to reuse)', credit: true, nc: true, duration: 0, width: 0, height: 0,
             })));
+            // Your folders, page 1: albums (Music) or a series (Video) first.
+            if (site === 'folders' && page === 1 && (kind === 'music' || kind === 'video')) lists[0].unshift(...folderGroups(kind));
             const items = [];
             for (let i = 0; i < 24; i++) for (const l of lists) if (l[i]) items.push(l[i]);
             for (const it of items) all.set(it.key, it);
@@ -228,6 +258,7 @@
             return { folder: 'C:\Users\you\Videos\Stock Library\Music\Ape Escape', total: 38, downloaded: 35, already: 2, failed: [{ title: 'Track 17', reason: 'This video is private or no longer available.' }] };
         },
         openPlaylist: async key => {
+            if (key.startsWith('folders:')) return openFolderGroup(key);
             await wait(700);
             const pl = all.get(key);
             const items = fake('youtube', pl.kind === 'audio' ? (pl.category === 'music' ? 'music' : 'sfx') : 'video', pl.title, 1, Math.min(18, pl.playlist.count || 12))

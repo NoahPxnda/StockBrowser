@@ -19,6 +19,7 @@ const { YtDlp, qualityLabel, videoIdFromName, youtubeStem, isVideoOnlyName } = r
 const { throwIfCancelled } = require('./core/cancel');
 const { testKey } = require('./core/keytest');
 const { LocalMedia } = require('./core/localmedia');
+const { groupCover } = require('./core/covers');
 const { PreviewCache } = require('./core/previewcache');
 const { isLink, resolveLink } = require('./core/links');
 const { downloadPlaylist: playlistDownload, listTracks, trackStem } = require('./core/playlist');
@@ -301,8 +302,33 @@ async function playlistFolderReady(plKey, folder) {
     if (url && !fs.existsSync(cover)) await library.download(url, cover, {}).catch(() => {});
 }
 
+// An album, series or season from your folders: covers come from the folder, the first track,
+// or (when switched on) MusicBrainz.
+function folderCover(group) {
+    return groupCover(group, { localMedia, online: !!settings.get('onlineCovers'), fetchFn: fetch, cacheDir: localMedia.cacheDir() });
+}
+
+// Album cards show the album and artist from the first track's tags (folder names otherwise).
+async function folderCards(items) {
+    return Promise.all(items.map(async a => (a.group && a.group.type === 'album' && a.group.first
+        ? folderSource.withTags(a, await localMedia.tags(a.group.first).catch(() => null)) : a)));
+}
+
+// What an album / series / season holds, as normal cards (an album's tracks wear its cover).
+async function openFolderGroup(key) {
+    const r = await folderSource.openGroup(key, { settings, readTags: f => localMedia.tags(f) });
+    if (r.group.group.type === 'album') {
+        const cover = await folderCover(r.group.group).catch(() => null);
+        if (cover) for (const a of r.items) Object.assign(a, { localThumb: cover, thumbIsArt: true });
+    }
+    const items = await folderCards(r.items);
+    remember(items);
+    return { title: r.title, items: await decorate(items) };
+}
+
 // A playlist's videos as normal cards. category: the playlist's "Save as" choice for sounds.
 async function openPlaylist(key, { category } = {}) {
+    if (key.startsWith('folders:')) return openFolderGroup(key);
     const pl = withCategory(assetFor(key));
     if (!pl.playlist) throw new Error('That isn’t a playlist.');
     let known = playlistTracks.get(key);
@@ -440,6 +466,7 @@ function registerHandlers() {
 
     ipcMain.handle('stock:search', wrap(async params => {
         const result = await searcher.search(params);
+        if (params.site === 'folders') result.items = await folderCards(result.items);
         remember(result.items);
         return { ...result, items: await decorate(result.items) };
     }));
@@ -627,7 +654,12 @@ function registerHandlers() {
         return previewLevel(key);
     }));
     ipcMain.handle('stock:previewLevel', wrap(async key => previewLevel(key)));
-    ipcMain.handle('stock:localThumb', wrap(async key => { const f = fileOf(key); return f ? localMedia.thumb(f.file, f.kind) : null; }));
+    ipcMain.handle('stock:localThumb', wrap(async key => {
+        const a = assetFor(key);
+        if (a.group) return folderCover(a.group);
+        const f = fileOf(key);
+        return f ? localMedia.thumb(f.file, f.kind) : null;
+    }));
 
     // ffmpeg / yt-dlp found? Plain words for Settings.
     ipcMain.handle('stock:toolStatus', wrap(async () => {

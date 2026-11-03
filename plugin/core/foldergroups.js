@@ -1,0 +1,108 @@
+// Albums and series in your folders, from the folder layout and the file names alone (no AI).
+// Music folders: Artist / Album / tracks (or Album / tracks; "CD 1" / "Disc 2" folders join their album).
+// Other folders: a folder whose subfolders are seasons ("Season 2", "S02", "Staffel 2", "2nd Season")
+// is one series; its episodes are numbered from the file names (S02E05, 2x05, "Ep 5", "- 05").
+const path = require('path');
+
+const SEASON_RES = [
+    /\b(?:season|staffel|saison|temporada|stagione|seizoen|series)[\s._-]*(\d{1,3})\b/i,
+    /\b(\d{1,2})(?:st|nd|rd|th)[\s._-]+(?:season|staffel)\b/i,
+    /^s(\d{1,3})(?![\dE])/i,
+    /[\s._-]s(\d{1,2})$/i,
+];
+const DISC_RE = /^(?:cd|disc|disk)[\s._-]*\d+$/i;
+
+// The season a folder name stands for, or null.
+function seasonNumber(name) {
+    for (const re of SEASON_RES) {
+        const m = re.exec(String(name).trim());
+        if (m) return Number(m[1]);
+    }
+    return null;
+}
+
+// { season, episode } from a file name (either may be null).
+function episodeNumber(file) {
+    const name = path.basename(String(file)).replace(/\.[^.]+$/, '');
+    let m = /\bS(\d{1,3})[\s._-]?E(\d{1,4})/i.exec(name) || /(?:^|[^\d])(\d{1,2})x(\d{2,3})(?!\d)/i.exec(name);
+    if (m) return { season: Number(m[1]), episode: Number(m[2]) };
+    // Release-group tags, resolution and checksums in brackets say nothing about the episode.
+    const plain = name.replace(/\[[^\]]*\]|\([^)]*\)/g, ' ');
+    m = /\b(?:episode|folge|ep|e)[\s._-]*(\d{1,4})(?!\d)/i.exec(plain) || /\s-\s(\d{1,4})(?:v\d)?(?!\d)/i.exec(plain);
+    if (m) return { season: null, episode: Number(m[1]) };
+    const nums = [...plain.matchAll(/(?:^|[^\da-z])(\d{1,3})(?![\dp])/gi)].map(x => Number(x[1]));
+    return { season: null, episode: nums.length ? nums[nums.length - 1] : null };
+}
+
+const byName = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+
+function sortEpisodes(files) {
+    return files.map(f => ({ f, n: episodeNumber(f.path) }))
+        .sort((a, b) => (a.n.episode ?? 1e9) - (b.n.episode ?? 1e9) || byName(a.f.name, b.f.name))
+        .map(x => x.f);
+}
+
+// files: the folder index ({ path, top, kind, name }); typeOf(file): the type set for its folder
+// (auto | sound | music | video | image). Returns the groups and which file belongs to which.
+function groupFiles(files, typeOf) {
+    const groups = [];
+    const member = new Map(); // file path -> group
+    const within = (dir, top) => path.resolve(dir).toLowerCase() !== path.resolve(top).toLowerCase();
+
+    // Albums: in Music folders, every folder below the top with tracks in it.
+    const albums = new Map();
+    for (const f of files) {
+        if (f.kind !== 'audio' || typeOf(f) !== 'music') continue;
+        let dir = path.dirname(f.path);
+        if (!within(dir, f.top)) continue; // loose tracks right in the music folder
+        if (DISC_RE.test(path.basename(dir)) && within(path.dirname(dir), f.top)) dir = path.dirname(dir);
+        const id = dir.toLowerCase();
+        if (!albums.has(id)) {
+            const parent = path.dirname(dir);
+            albums.set(id, { type: 'album', kind: 'audio', dir, top: f.top, title: path.basename(dir), artist: within(parent, f.top) ? path.basename(parent) : '', files: [] });
+        }
+        albums.get(id).files.push(f);
+    }
+    for (const g of albums.values()) {
+        g.files.sort((a, b) => byName(path.relative(g.dir, a.path), path.relative(g.dir, b.path)));
+        for (const f of g.files) member.set(f.path, g);
+        groups.push(g);
+    }
+
+    // Series: a folder (the top one too) with season folders holding videos.
+    const videos = files.filter(f => f.kind === 'video' && ['auto', 'video'].includes(typeOf(f)));
+    const series = new Map();
+    for (const f of videos) {
+        const dir = path.dirname(f.path);
+        if (!within(dir, f.top) || seasonNumber(path.basename(dir)) == null) continue;
+        const sdir = path.dirname(dir);
+        const id = sdir.toLowerCase();
+        if (!series.has(id)) series.set(id, { type: 'series', kind: 'video', dir: sdir, top: f.top, title: path.basename(sdir), seasons: new Map() });
+    }
+    // Every video in a series folder or one folder below it: numbered seasons, and the rest
+    // ("Specials", "OVA", loose episodes) as extra seasons after them.
+    for (const f of videos) {
+        const dir = path.dirname(f.path);
+        const s = series.get(dir.toLowerCase()) || series.get(path.dirname(dir).toLowerCase());
+        if (!s) continue;
+        const own = s.dir.toLowerCase() === dir.toLowerCase();
+        const sid = own ? '' : dir.toLowerCase();
+        if (!s.seasons.has(sid)) {
+            const num = own ? null : seasonNumber(path.basename(dir));
+            s.seasons.set(sid, { type: 'season', kind: 'video', dir, top: f.top, number: num, series: s, title: num != null ? `Season ${num}` : own ? 'Other episodes' : path.basename(dir), files: [] });
+        }
+        s.seasons.get(sid).files.push(f);
+    }
+    for (const s of series.values()) {
+        s.seasons = [...s.seasons.values()].sort((a, b) => (a.number ?? 1e9) - (b.number ?? 1e9) || byName(a.title, b.title));
+        for (const season of s.seasons) {
+            season.files = sortEpisodes(season.files);
+            for (const f of season.files) member.set(f.path, season);
+        }
+        s.files = s.seasons.flatMap(x => x.files);
+        groups.push(s);
+    }
+    return { groups, member };
+}
+
+module.exports = { groupFiles, seasonNumber, episodeNumber, sortEpisodes };

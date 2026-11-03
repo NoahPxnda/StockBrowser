@@ -299,6 +299,7 @@
         const on = state.settings.levelPreviews !== false;
         $('#normBtn').setAttribute('aria-pressed', String(on));
         $('#skipBtn').setAttribute('aria-pressed', String(!!state.settings.skipSilence));
+        $('#pinBtn').setAttribute('aria-pressed', String(!!state.settings.alwaysOnTop));
         applyVolume();
     }
 
@@ -317,6 +318,12 @@
         api.saveSettings({ levelPreviews: state.settings.levelPreviews }).catch(() => {});
         toast(state.settings.levelPreviews ? 'Normalize on: every sound you hover or play comes out at the same loudness.' : 'Normalize off: sounds play at their own level.');
     });
+    $('#pinBtn').addEventListener('click', () => {
+        state.settings.alwaysOnTop = !state.settings.alwaysOnTop;
+        paintSoundControls();
+        api.saveSettings({ alwaysOnTop: state.settings.alwaysOnTop }).catch(e => toast(e.message, 'err'));
+        toast(state.settings.alwaysOnTop ? 'Pinned: the panel stays above Resolve.' : 'Unpinned: Resolve can cover the panel again.');
+    });
     $('#skipBtn').addEventListener('click', () => {
         state.settings.skipSilence = !state.settings.skipSilence;
         paintSoundControls();
@@ -330,13 +337,18 @@
     // the first frame instead of at 0 and then jumping (see playFraction).
     function skipLeadingSilence(el, item) {
         if (!state.settings.skipSilence || !window.Loudness) return;
-        const f = window.Loudness.firstSoundAt(waves.get(item.key) || item.peaks);
+        const adv = state.settings.soundAdvanced || {};
+        const f = window.Loudness.firstSoundAt(waves.get(item.key) || item.peaks, adv.silenceDb ?? -24);
         if (!f) return;
+        // Settings → Sound → Advanced: a silent start shorter than this is kept.
+        const minSec = Number(adv.silenceMin) || 0;
+        if (minSec && item.duration && f * item.duration < minSec) return;
         el.skipTo = f;
         const go = () => {
             el.skipTo = null;
             // Local waveforms cover at most the first hour; beyond that the fraction wouldn't fit.
             if (!Number.isFinite(el.duration) || el.duration > 3600 || el.currentTime > 0.05) return;
+            if (minSec && f * el.duration < minSec) return;
             el.currentTime = f * el.duration;
         };
         if (el.readyState >= 1) go(); else el.addEventListener('loadedmetadata', go, { once: true });
@@ -2338,6 +2350,22 @@
 
     function joinPath(a, b) { return `${String(a).replace(/[\\/]+$/, '')}\\${b}`; }
 
+    // Settings → Sound → Advanced: inputs named "sa.<key>" for the keys of settings.soundAdvanced.
+    const SOUND_DEFAULTS = { lufs: -16, truePeak: -1.5, lra: 11, peak: -1, silenceDb: -24, silenceMin: 0 };
+    function paintSoundAdvanced() {
+        const adv = { ...SOUND_DEFAULTS, ...(state.settings.soundAdvanced || {}) };
+        for (const el of form.querySelectorAll('[name^="sa."]')) el.value = String(adv[el.name.slice(3)]);
+        const peak = form.querySelector('select[name=normalizeSounds] option[value=peak]');
+        const loud = form.querySelector('select[name=normalizeSounds] option[value=loudness]');
+        if (peak) peak.textContent = `Peak to ${fmtDb(adv.peak)} dB (best for short hits, clicks, whooshes)`;
+        if (loud) loud.textContent = `Loudness to ${fmtDb(adv.lufs)} LUFS (best for longer sounds and ambiences)`;
+    }
+    const fmtDb = v => String(v).replace('-', '−');
+    $('#soundReset').addEventListener('click', () => {
+        for (const el of form.querySelectorAll('[name^="sa."]')) el.value = String(SOUND_DEFAULTS[el.name.slice(3)]);
+        applySettings();
+    });
+
     function fillSettings() {
         const s = state.settings;
         paintKeys();
@@ -2346,6 +2374,7 @@
             if (el.type === 'checkbox') el.checked = !!s[el.name];
             else el.value = s[el.name] ?? '';
         }
+        paintSoundAdvanced();
         paintSites();
         // Where files go
         const dirs = s.saveDirs || {};
@@ -2663,6 +2692,7 @@
         for (const el of form.elements) {
             if (!el.name) continue;
             if (el.tagName === 'BUTTON') continue;
+            if (el.name.startsWith('sa.')) { (patch.soundAdvanced ||= {})[el.name.slice(3)] = el.value === '' ? '' : Number(el.value); continue; }
             if (el.type === 'checkbox') patch[el.name] = el.checked;
             else if (el.type === 'range') patch[el.name] = Number(el.value);
             else patch[el.name] = el.value.trim();
@@ -2686,7 +2716,7 @@
         applying = applying.then(async () => {
             const patch = collectSettings();
             const before = state.settings;
-            if (Object.entries(patch).every(([k, v]) => JSON.stringify(v) === JSON.stringify(before[k]))) return;
+            if (Object.entries(patch).every(([k, v]) => JSON.stringify(v) === JSON.stringify(before[k]))) { paintSoundAdvanced(); return; }
             try {
                 state.settings = await api.saveSettings(patch);
             } catch (e) {
@@ -2704,7 +2734,8 @@
             if (changed('keyReminder')) { reminderHidden = false; paintKeyReminder(); }
             const searchChanged = ['videoQuality', 'imageQuality', 'textureQuality', 'soundQuality', 'libraryDir', 'youtubePlaylists'].some(changed);
             if (keysChanged || sitesChanged || searchChanged) runSearch(true);
-            else if (['normalizeSounds', 'saveDirs'].some(changed)) refreshAllFlags();
+            else if (['normalizeSounds', 'saveDirs', 'soundAdvanced'].some(changed)) refreshAllFlags();
+            if (changed('soundAdvanced') || patch.soundAdvanced) paintSoundAdvanced(); // shows the numbers as kept (in range)
         });
         return applying;
     }

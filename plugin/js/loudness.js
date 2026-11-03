@@ -64,14 +64,14 @@
     }
 
     // "Skip silence": where the first sound starts, as a fraction of the waveform (peaks: 0-255 bars
-    // across the file). A bar counts as sound from 6% of the loudest bar (at least 8/255). 0 when the
-    // sound starts right away (under 2% in) or nothing stands out; a short run-up (one bar) is kept so
-    // the attack isn't cut.
-    function firstSoundAt(peaks) {
+    // across the file). A bar counts as sound from levelDb below the loudest bar (default -24 dB, about
+    // 6%; at least 8/255). 0 when the sound starts right away (under 2% in) or nothing stands out; a
+    // short run-up (one bar) is kept so the attack isn't cut.
+    function firstSoundAt(peaks, levelDb = -24) {
         if (!peaks || !peaks.length) return 0;
         let max = 0;
         for (const p of peaks) if (p > max) max = p;
-        const floor = Math.max(8, max * 0.06);
+        const floor = Math.max(8, max * Math.pow(10, levelDb / 20));
         if (max < floor) return 0;
         const i = Math.max(0, peaks.findIndex(p => p >= floor) - 1);
         const at = i / peaks.length;

@@ -42,8 +42,9 @@ function asset(t) {
         peaks: peaksOf(t.waveform),
         duration: Number(t.duration) || 0, width: 0, height: 0,
         license: lic.license, licenseUrl: t.license_ccurl || '', credit: lic.credit, nc: lic.nc,
-        // Only tracks the artist allows to be downloaded.
-        variants: t.audiodownload && t.audiodownload_allowed !== false ? [{ quality: 'hq-mp3', url: t.audiodownload, ext: 'mp3' }] : [],
+        // Only tracks the artist allows to be downloaded. The stream URL is the same MP3 (mp32), used when
+        // the download link answers with a page.
+        variants: t.audiodownload && t.audiodownload_allowed !== false ? [{ quality: 'hq-mp3', url: t.audiodownload, fallbackUrl: t.audio || '', ext: 'mp3' }] : [],
     };
 }
 

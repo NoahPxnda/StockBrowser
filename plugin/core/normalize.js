@@ -3,6 +3,7 @@
 //
 //   peak      -> loudest sample at -1 dBFS (good for short hits, clicks, whooshes)
 //   loudness  -> -16 LUFS integrated, true peak -1.5 dBTP (two-pass loudnorm, linear)
+// The numbers can be changed in Settings → Sound → Advanced (settings.soundAdvanced).
 const { execFile } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -10,6 +11,30 @@ const path = require('path');
 const PEAK_TARGET = -1;
 const LUFS_TARGET = -16;
 const TP_TARGET = -1.5;
+
+// Settings → Sound → Advanced. The skip-silence ones only change what you hear (js/loudness.js).
+const SOUND_DEFAULTS = { lufs: LUFS_TARGET, truePeak: TP_TARGET, lra: 11, peak: PEAK_TARGET, silenceDb: -24, silenceMin: 0 };
+const SOUND_LIMITS = { lufs: [-40, -5], truePeak: [-9, 0], lra: [1, 20], peak: [-20, 0], silenceDb: [-60, -6], silenceMin: [0, 10] };
+
+// Fills in defaults and keeps every number in the range ffmpeg (and the panel) accepts.
+function soundSettings(raw) {
+    const out = {};
+    for (const [k, def] of Object.entries(SOUND_DEFAULTS)) {
+        const v = Number(raw && raw[k]);
+        const [lo, hi] = SOUND_LIMITS[k];
+        out[k] = raw && raw[k] !== '' && raw[k] != null && Number.isFinite(v) ? Math.round(Math.min(hi, Math.max(lo, v)) * 10) / 10 : def;
+    }
+    return out;
+}
+
+// The name a normalized copy is stored under. With the default numbers it's just the mode, so copies made
+// before these settings existed stay valid; other numbers get their own copy ("loudness_i-23_tp-1.5_lra11").
+function modeKey(mode, raw) {
+    const s = soundSettings(raw);
+    if (mode === 'loudness' && (s.lufs !== LUFS_TARGET || s.truePeak !== TP_TARGET || s.lra !== SOUND_DEFAULTS.lra)) return `loudness_i${s.lufs}_tp${s.truePeak}_lra${s.lra}`;
+    if (mode === 'peak' && s.peak !== PEAK_TARGET) return `peak_${s.peak}`;
+    return mode;
+}
 
 function candidates(custom) {
     const list = [];
@@ -76,9 +101,12 @@ class Normalizer {
         return m && m[1] !== '-inf' ? Number(m[1]) : null;
     }
 
+    sound() { return soundSettings(this.settings.get('soundAdvanced')); }
+
     async loudness(bin, input) {
+        const s = this.sound();
         const { stderr } = await this.run(bin, ['-hide_banner', '-nostats', '-i', input,
-            '-af', `loudnorm=I=${LUFS_TARGET}:TP=${TP_TARGET}:LRA=11:print_format=json`, '-f', 'null', '-']);
+            '-af', `loudnorm=I=${s.lufs}:TP=${s.truePeak}:LRA=${s.lra}:print_format=json`, '-f', 'null', '-']);
         const json = stderr.slice(stderr.lastIndexOf('{'), stderr.lastIndexOf('}') + 1);
         try {
             const m = JSON.parse(json);
@@ -92,18 +120,19 @@ class Normalizer {
     // Writes `output` (WAV). Returns { gainDb } or { gainDb: 0, silent: true } for silent files.
     async normalize(input, output, mode) {
         const bin = await this.ffmpeg();
+        const s = this.sound();
         let filter;
         let gainDb = 0;
         const m = mode === 'loudness' ? await this.loudness(bin, input) : null;
         if (m) {
-            filter = `loudnorm=I=${LUFS_TARGET}:TP=${TP_TARGET}:LRA=11:measured_I=${m.input_i}:measured_TP=${m.input_tp}`
+            filter = `loudnorm=I=${s.lufs}:TP=${s.truePeak}:LRA=${s.lra}:measured_I=${m.input_i}:measured_TP=${m.input_tp}`
                 + `:measured_LRA=${m.input_lra}:measured_thresh=${m.input_thresh}:offset=${m.target_offset}:linear=true`;
-            gainDb = LUFS_TARGET - Number(m.input_i);
+            gainDb = s.lufs - Number(m.input_i);
         } else {
             // Peak mode, and the fallback for clips too short or quiet for a loudness measurement.
             const max = await this.maxVolume(bin, input);
             if (max == null) return this.copyAsWav(bin, input, output, { silent: true });
-            gainDb = PEAK_TARGET - max;
+            gainDb = s.peak - max;
             filter = `volume=${gainDb.toFixed(2)}dB`;
         }
         const part = output + '.part.wav';
@@ -179,4 +208,4 @@ class Normalizer {
     }
 }
 
-module.exports = { Normalizer, PEAK_TARGET, LUFS_TARGET };
+module.exports = { Normalizer, PEAK_TARGET, LUFS_TARGET, SOUND_DEFAULTS, soundSettings, modeKey };

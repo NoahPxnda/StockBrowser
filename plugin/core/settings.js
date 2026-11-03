@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const { SOUND_DEFAULTS } = require('./normalize');
 
 const DEFAULTS = {
     pexelsKey: '',
@@ -42,6 +43,8 @@ const DEFAULTS = {
     ytdlpPath: '',             // empty = find it on PATH
     normalizeSounds: 'off',    // off | peak | loudness (needs ffmpeg)
     ffmpegPath: '',            // empty = find it on PATH
+    soundAdvanced: { ...SOUND_DEFAULTS }, // Settings → Sound → Advanced: loudness / peak targets, skip-silence level
+    alwaysOnTop: false,        // the top bar's pin: the panel stays above Resolve
     filters: { hideAi: true, minQuality: '', maxLength: 0, sort: 'popular', exclude: '', gifType: 'gifs' },
     hoverVolume: 0.5,
     levelPreviews: true,       // even out how loud sound previews play (hover + player)

@@ -16,6 +16,14 @@ const { throwIfCancelled } = require('./cancel');
 
 const INDEX = 'library.json';
 // Save folders the user can change (Settings → Where files go). Empty = this subfolder of the library.
+// A reply labelled text/html is only refused when it really is a page: Jamendo's file server labels
+// every MP3 as text/html (the body starts with "ID3"), so the label alone can't be trusted.
+function looksLikeHtml(bytes) {
+    const head = Buffer.from(bytes.subarray(0, 512)).toString('latin1').replace(/^(?:\xEF\xBB\xBF)?\s*/, '').toLowerCase();
+    return head.startsWith('<') && /<(!doctype|html|head|body|title|meta|script)\b/.test(head);
+}
+const pageError = () => Object.assign(new Error('The site sent a web page instead of the file.'), { code: 'HTML_PAGE' });
+
 const SAVE_DIRS = { video: 'Videos', sfx: 'Sound Effects', music: 'Music', image: 'Images' };
 
 // Which save folder an asset goes to. Sounds (and audio-only downloads of videos) go to Music
@@ -226,7 +234,7 @@ class Library {
                 fs.rmSync(zip, { force: true });
             }
         } else {
-            bytes = await this.download(variant.url, dest, headers, onProgress, signal);
+            bytes = await this.downloadWithFallback(asset, variant, dest, headers, onProgress, signal);
         }
         const thumbRel = await this.saveThumb(asset);
 
@@ -244,6 +252,22 @@ class Library {
         return { path: dest, quality: variant.quality, reused: false };
     }
 
+    // A web page instead of the file is often a one-off (a busy server, a rate-limit page): try once more,
+    // then the variant's fallbackUrl (Jamendo: the stream URL of the same MP3), then say what to do.
+    async downloadWithFallback(asset, variant, dest, headers, onProgress, signal) {
+        const urls = [variant.url, variant.url, variant.fallbackUrl].filter(Boolean);
+        for (let i = 0; ; i++) {
+            try {
+                return await this.download(urls[i], dest, headers, onProgress, signal);
+            } catch (e) {
+                if (e.code !== 'HTML_PAGE') throw e;
+                if (i + 1 < urls.length) continue;
+                const site = asset.source ? asset.source[0].toUpperCase() + asset.source.slice(1) : 'The site';
+                throw Object.assign(new Error(`${site} sent a web page instead of the file (it may want a login, or be busy). Try again later, or download it from the item's page.`), { code: 'HTML_PAGE' });
+            }
+        }
+    }
+
     async download(url, dest, headers, onProgress, signal) {
         let res;
         try {
@@ -256,8 +280,7 @@ class Library {
             if (res.status === 401) throw new Error('Freesound login expired. Log in again in Settings.');
             throw new Error(`Download failed (HTTP ${res.status})`);
         }
-        const type = res.headers.get('content-type') || '';
-        if (type.startsWith('text/html')) throw new Error('The site sent a web page instead of the file.');
+        const labelledHtml = (res.headers.get('content-type') || '').startsWith('text/html');
         const total = Number(res.headers.get('content-length')) || 0;
         fs.mkdirSync(path.dirname(dest), { recursive: true });
         const part = dest + '.part';
@@ -269,6 +292,7 @@ class Library {
                 throwIfCancelled(signal);
                 const { done: end, value } = await reader.read();
                 if (end) break;
+                if (labelledHtml && done === 0 && looksLikeHtml(value)) { reader.cancel().catch(() => {}); throw pageError(); }
                 done += value.length;
                 if (!out.write(Buffer.from(value))) await new Promise(r => out.once('drain', r));
                 if (onProgress) onProgress(total ? done / total : null, done);
@@ -525,4 +549,4 @@ function migrateIndex(oldDir, newDir) {
     return true;
 }
 
-module.exports = { Library, slug, saveGroup, kindMatches, migrateIndex, moveFile, SAVE_DIRS };
+module.exports = { looksLikeHtml, Library, slug, saveGroup, kindMatches, migrateIndex, moveFile, SAVE_DIRS };

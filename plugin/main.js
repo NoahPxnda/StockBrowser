@@ -10,7 +10,7 @@ const { Library, migrateIndex, saveGroup, SAVE_DIRS } = require('./core/library'
 const { isMusic } = require('./core/sources/common');
 const { ResolveBridge, DEFAULT_BINS } = require('./core/resolve');
 const freesoundAuth = require('./core/freesoundAuth');
-const { Normalizer } = require('./core/normalize');
+const { Normalizer, soundSettings, modeKey } = require('./core/normalize');
 const { applyFilters } = require('./core/filters');
 const folderSource = require('./core/sources/folders');
 const youtube = require('./core/sources/youtube');
@@ -93,7 +93,7 @@ function assetFor(key) {
 // Files from your own folders count as "on disk" where they are; they never go into the library.
 // YouTube videos found in your yt-dlp folders count as "your file" (never downloaded again).
 function libraryStatus(keys) {
-    const out = library.status(keys.filter(k => !k.startsWith('folders:')), { normalize: settings.get('normalizeSounds') });
+    const out = library.status(keys.filter(k => !k.startsWith('folders:')), { normalize: modeKey(settings.get('normalizeSounds'), settings.get('soundAdvanced')) });
     for (const k of keys) {
         const a = k.startsWith('folders:') && assets.get(k);
         if (a && fs.existsSync(a.localFile)) out[k] = { quality: 'on disk', path: a.localFile, usePath: a.localFile };
@@ -275,7 +275,8 @@ async function ensureFile(key, opts, signal) {
     const mode = settings.get('normalizeSounds');
     if (asset.kind === 'audio' && mode && mode !== 'off') {
         progressSender(key)(null); // normalizing: show the bar as busy
-        const norm = await library.ensureDerived(key, result, mode, (input, output) => normalizer.normalize(input, output, mode));
+        // Other Advanced numbers make their own copy; copies made with earlier numbers stay for those.
+        const norm = await library.ensureDerived(key, result, modeKey(mode, settings.get('soundAdvanced')), (input, output) => normalizer.normalize(input, output, mode));
         result.path = norm.path;
         result.normalized = mode;
     }
@@ -478,6 +479,8 @@ function registerHandlers() {
         if ('localFolders' in patch || 'youtubeFolders' in patch) { folderSource.rescan(); youtube.rescanExisting(); }
         if ('ffmpegPath' in patch) normalizer.bin = null;
         if ('ytdlpPath' in patch) ytdlp.bin = null;
+        if ('soundAdvanced' in patch) patch = { ...patch, soundAdvanced: soundSettings(patch.soundAdvanced) };
+        if ('alwaysOnTop' in patch && mainWindow && !mainWindow.isDestroyed()) mainWindow.setAlwaysOnTop(!!patch.alwaysOnTop, 'floating');
         return settings.update(patch);
     }));
 
@@ -740,6 +743,7 @@ function createWindow() {
         webPreferences: { preload: path.join(__dirname, 'preload.js') },
     });
     mainWindow.setMenu(null);
+    if (settings.get('alwaysOnTop')) mainWindow.setAlwaysOnTop(true, 'floating'); // the top bar's pin: stays above Resolve
     mainWindow.on('close', () => app.quit());
     mainWindow.loadFile('index.html');
     // Links inside the panel open in the normal browser, never inside the plugin.

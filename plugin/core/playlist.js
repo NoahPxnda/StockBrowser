@@ -12,10 +12,11 @@ function safeName(s) {
 }
 
 // pl: the playlist result; opts: { mode: 'audio' | 'av' | 'video', category: 'music' | 'sfx' }
-// deps: { library, ytdlp, variantFor(track, { mode }), earlierFile(key), remember(assets), progress(fraction|null), defaultMode }
-// -> { folder, total, downloaded, already, failed: [{ title, reason }], updateYtdlp? }
+// deps: { library, ytdlp, variantFor(track, { mode }), earlierFile(key), remember(assets), progress(fraction|null), defaultMode, signal }
+// -> { folder, total, downloaded, already, failed: [{ title, reason }], updateYtdlp?, cancelled? }
+// Cancelled (signal): the running track's half file is removed, finished tracks stay.
 async function downloadPlaylist(pl, opts, deps) {
-    const { library, ytdlp, variantFor, earlierFile = () => null, remember = () => {}, progress = () => {} } = deps;
+    const { library, ytdlp, variantFor, earlierFile = () => null, remember = () => {}, progress = () => {}, signal } = deps;
     progress(null);
     const yt = pl.source === 'youtube';
     const list = await ytdlp.playlist(yt ? `https://www.youtube.com/playlist?list=${pl.id}` : pl.ytdlpUrl);
@@ -32,6 +33,7 @@ async function downloadPlaylist(pl, opts, deps) {
 
     const out = { folder, total: list.entries.length, downloaded: 0, already: 0, failed: [] };
     for (let i = 0; i < list.entries.length; i++) {
+        if (signal && signal.aborted) { out.cancelled = true; break; }
         const e = list.entries[i];
         const id = yt ? e.id : crypto.createHash('sha1').update(e.url).digest('hex').slice(0, 16);
         const track = {
@@ -50,11 +52,12 @@ async function downloadPlaylist(pl, opts, deps) {
             if (yt && earlierFile(track.key)) { out.already++; continue; }
             const r = await library.ensure({ ...track, variants: [variantFor(track, { mode })] }, {
                 stem: path.join(folder, `${safeName(e.title)} [${e.id}]`),
-                onProgress: step,
-                externalDownload: (v, stem, onProgress) => ytdlp.download(e.url, stem, v.opts, onProgress),
+                onProgress: step, signal,
+                externalDownload: (v, stem, onProgress, sig) => ytdlp.download(e.url, stem, v.opts, onProgress, sig),
             });
             if (r.reused) out.already++; else out.downloaded++;
         } catch (err) {
+            if (err.cancelled) { out.cancelled = true; break; }
             out.failed.push({ title: e.title, reason: err.message });
             // yt-dlp itself is out of date: the rest would fail the same way.
             if (err.updateYtdlp && out.failed.length >= 3 && !out.downloaded) {

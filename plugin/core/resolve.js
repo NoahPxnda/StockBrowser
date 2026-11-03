@@ -215,7 +215,13 @@ class ResolveBridge {
 
         const soundOnly = kind === 'audio' || (kind === 'video' && media === 'audio');
         const trackType = soundOnly ? 'audio' : 'video';
-        const track = await freeTrack(tl, trackType, playhead, playhead + length, { outermost });
+        // Every Resolve API call that changes the project is its own undo step (checked in Resolve's
+        // Edit > History). Picture and sound therefore go on in ONE AppendToTimeline without a media
+        // type: Resolve places both on track N, already linked. Two appends + SetClipsLinked were 3 steps.
+        const both = kind === 'video' && media === 'av';
+        const track = both
+            ? await freePair(tl, playhead, playhead + length)
+            : await freeTrack(tl, trackType, playhead, playhead + length, { outermost });
 
         const base = { mediaPoolItem: item, recordFrame: playhead };
         if (usePart) {
@@ -225,23 +231,18 @@ class ResolveBridge {
             base.endFrame = Math.max(base.startFrame, Math.round(part.end * srcFps) - 1);
         }
         // Resolve returns [null] instead of an error when it can't place the clip.
-        const place = async (trackIndex, mediaType) => {
-            const placed = await pool.AppendToTimeline([{ ...base, trackIndex, mediaType }]);
-            return (placed && placed[0]) || null;
-        };
-        const newItem = await place(track, soundOnly ? 2 : 1);
+        const info = { ...base, trackIndex: track };
+        if (!both) info.mediaType = soundOnly ? 2 : 1;
+        const placed = await pool.AppendToTimeline([info]);
+        const newItem = (placed && placed[0]) || null;
         if (!newItem) {
             throw new Error(kind === 'video' && soundOnly ? 'This video has no sound to place.' : 'Resolve refused to place the clip on the timeline.');
         }
-        // Picture and sound: the sound on the first free audio track, linked to the picture.
+        // Resolve returns only the picture; its linked sound (none for a silent file) sits on A<track>.
         let audioTrack = null;
-        if (kind === 'video' && media === 'av') {
-            const at = await freeTrack(tl, 'audio', playhead, playhead + length);
-            const sound = await place(at, 2);
-            if (sound) {
-                audioTrack = at;
-                if (tl.SetClipsLinked) await tl.SetClipsLinked([newItem, sound], true);
-            }
+        if (both && newItem.GetLinkedItems) {
+            const linked = (await newItem.GetLinkedItems()) || [];
+            if (linked.length) audioTrack = track;
         }
         const end = newItem.GetEnd ? await newItem.GetEnd() : playhead + length;
         if (movePlayhead) await tl.SetCurrentTimecode(framesToTimecode(end, fps));
@@ -292,18 +293,40 @@ async function childFolder(folder, name) {
 async function freeTrack(tl, trackType, start, end, { outermost = false } = {}) {
     const count = (await tl.GetTrackCount(trackType)) || 0;
     const order = Array.from({ length: count }, (_, k) => (outermost ? count - k : k + 1));
-    for (const i of order) {
-        if (await tl.GetIsTrackLocked(trackType, i)) continue;
-        const items = (await tl.GetItemListInTrack(trackType, i)) || [];
-        let busy = false;
-        for (const it of items) {
-            if ((await it.GetStart()) < end && (await it.GetEnd()) > start) { busy = true; break; }
-        }
-        if (!busy) return i;
-    }
-    const ok = trackType === 'audio' ? await tl.AddTrack('audio', 'stereo') : await tl.AddTrack('video');
+    for (const i of order) if (await trackFree(tl, trackType, i, start, end)) return i;
+    const ok = await addTrack(tl, trackType);
     if (!ok) throw new Error(`Every ${trackType} track is busy at the playhead and Resolve could not add one.`);
     return count + 1;
 }
 
-module.exports = { ResolveBridge, timecodeToFrames, framesToTimecode, samePath, freeTrack, DEFAULT_BINS };
+const addTrack = (tl, trackType) => (trackType === 'audio' ? tl.AddTrack('audio', 'stereo') : tl.AddTrack('video'));
+
+async function trackFree(tl, trackType, i, start, end) {
+    if (await tl.GetIsTrackLocked(trackType, i)) return false;
+    for (const it of (await tl.GetItemListInTrack(trackType, i)) || []) {
+        if ((await it.GetStart()) < end && (await it.GetEnd()) > start) return false;
+    }
+    return true;
+}
+
+// Lowest N where video track N and audio track N are both free in [start, end), for a linked
+// picture + sound append (Resolve puts both on the same index). A missing track counts as free and is
+// added; each added track is one more undo step, so existing tracks are preferred.
+async function freePair(tl, start, end) {
+    const counts = { video: (await tl.GetTrackCount('video')) || 0, audio: (await tl.GetTrackCount('audio')) || 0 };
+    const ok = async (type, i) => i > counts[type] || (await trackFree(tl, type, i, start, end));
+    let pick = 0;
+    for (let i = 1; i <= Math.max(counts.video, counts.audio) && !pick; i++) {
+        if (i <= counts.video && i <= counts.audio && (await ok('video', i)) && (await ok('audio', i))) pick = i;
+    }
+    for (let i = 1; !pick; i++) if ((await ok('video', i)) && (await ok('audio', i))) pick = i;
+    for (const type of ['video', 'audio']) {
+        while (counts[type] < pick) {
+            if (!(await addTrack(tl, type))) throw new Error(`Every ${type} track is busy at the playhead and Resolve could not add one.`);
+            counts[type]++;
+        }
+    }
+    return pick;
+}
+
+module.exports = { ResolveBridge, timecodeToFrames, framesToTimecode, samePath, freeTrack, freePair, DEFAULT_BINS };

@@ -12,6 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const { pickVideoVariant, QUALITY_ORDER, isMusic } = require('./sources/common');
 const { extractMatching } = require('./unzip');
+const { throwIfCancelled } = require('./cancel');
 
 const INDEX = 'library.json';
 // Save folders the user can change (Settings → Where files go). Empty = this subfolder of the library.
@@ -182,7 +183,8 @@ class Library {
 
     // Returns { path, quality, reused } — downloads only when nothing usable is on disk.
     // opts: onProgress, authToken, beforeDownload(asset, variant) (e.g. Unsplash's download ping),
-    // externalDownload(variant, destWithoutExt, onProgress) -> final path (yt-dlp).
+    // externalDownload(variant, destWithoutExt, onProgress, signal) -> final path (yt-dlp).
+    // signal (AbortSignal): cancels the download; the half-written file is removed.
     ensure(asset, opts = {}) {
         if (this.inflight.has(asset.key)) return this.inflight.get(asset.key);
         const job = this._ensure(asset, opts).finally(() => this.inflight.delete(asset.key));
@@ -191,7 +193,7 @@ class Library {
     }
 
     // stem: where to save, without the extension (playlists: "<folder>/<title> [ID]"); default below.
-    async _ensure(asset, { onProgress, authToken, beforeDownload, externalDownload, stem: wantedStem }) {
+    async _ensure(asset, { onProgress, authToken, beforeDownload, externalDownload, stem: wantedStem, signal }) {
         const variant = this.chooseVariant(asset, { hasFreesoundLogin: !!authToken });
         const existing = this.findExisting(asset, variant);
         if (existing) {
@@ -205,25 +207,26 @@ class Library {
         let dest = `${stem}.${variant.ext || 'bin'}`;
         const headers = variant.auth === 'freesound-oauth' ? { Authorization: `Bearer ${authToken}` } : {};
         if (beforeDownload) await beforeDownload(asset, variant).catch(() => {});
+        throwIfCancelled(signal);
         let bytes;
         if (variant.downloader) {
             // yt-dlp picks the final extension itself.
             if (!externalDownload) throw new Error('This item needs yt-dlp, which isn\'t available here.');
             fs.mkdirSync(path.dirname(stem), { recursive: true });
-            dest = await externalDownload(variant, stem, onProgress);
+            dest = await externalDownload(variant, stem, onProgress, signal);
             bytes = fs.statSync(dest).size;
         } else if (variant.extract) {
             // ambientCG: the file is a ZIP of all maps; keep only the one we want.
             const zip = dest + '.zip';
             try {
-                await this.download(variant.url, zip, headers, onProgress);
+                await this.download(variant.url, zip, headers, onProgress, signal);
                 extractMatching(zip, variant.extract, dest);
                 bytes = fs.statSync(dest).size;
             } finally {
                 fs.rmSync(zip, { force: true });
             }
         } else {
-            bytes = await this.download(variant.url, dest, headers, onProgress);
+            bytes = await this.download(variant.url, dest, headers, onProgress, signal);
         }
         const thumbRel = await this.saveThumb(asset);
 
@@ -241,8 +244,14 @@ class Library {
         return { path: dest, quality: variant.quality, reused: false };
     }
 
-    async download(url, dest, headers, onProgress) {
-        const res = await this.fetchFn(url, { headers, redirect: 'follow' });
+    async download(url, dest, headers, onProgress, signal) {
+        let res;
+        try {
+            res = await this.fetchFn(url, { headers, redirect: 'follow', signal });
+        } catch (e) {
+            throwIfCancelled(signal);
+            throw e;
+        }
         if (!res.ok) {
             if (res.status === 401) throw new Error('Freesound login expired. Log in again in Settings.');
             throw new Error(`Download failed (HTTP ${res.status})`);
@@ -257,6 +266,7 @@ class Library {
         try {
             const reader = res.body.getReader();
             for (;;) {
+                throwIfCancelled(signal);
                 const { done: end, value } = await reader.read();
                 if (end) break;
                 done += value.length;
@@ -268,7 +278,9 @@ class Library {
             fs.renameSync(part, dest);
         } catch (e) {
             out.destroy();
+            if (!out.closed) await new Promise(r => out.once('close', r)); // Windows can't delete an open file
             fs.rmSync(part, { force: true });
+            throwIfCancelled(signal);
             throw e;
         }
         return done;

@@ -26,12 +26,16 @@ function fakeResolve({ clips = [], tracks = { video: [[]], audio: [[]] }, playhe
         SetCurrentFolder: async f => { current = f; return true; },
         AddSubFolder: async (parent, name) => { const f = mkFolder(name); parent.subs.push(f); log.push(['AddSubFolder', name]); return f; },
         ImportMedia: async paths => { const c = paths.map(mkClip); current.clips.push(...c); log.push(['ImportMedia', current.name, paths[0]]); return c; },
+        // No mediaType = picture and sound on the same track index, linked (unless the clip is silent).
         AppendToTimeline: async infos => {
             log.push(['Append', infos[0]]);
             const i = infos[0];
             const len = 240;
-            tracks[i.mediaType === 2 ? 'audio' : 'video'][i.trackIndex - 1].push([i.recordFrame, i.recordFrame + len]);
-            return [{ GetEnd: async () => i.recordFrame + len }];
+            const silent = /silent/i.test(i.mediaPoolItem.path || '');
+            if (i.mediaType === 2 && silent) return [null];
+            const types = i.mediaType === 2 ? ['audio'] : i.mediaType === 1 || silent ? ['video'] : ['video', 'audio'];
+            for (const t of types) tracks[t][i.trackIndex - 1].push([i.recordFrame, i.recordFrame + len]);
+            return [{ GetEnd: async () => i.recordFrame + len, GetLinkedItems: async () => (types.length > 1 ? [{}] : []) }];
         },
         CreateEmptyTimeline: async () => tl,
     };

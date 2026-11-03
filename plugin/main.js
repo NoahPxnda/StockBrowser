@@ -15,6 +15,7 @@ const { applyFilters } = require('./core/filters');
 const folderSource = require('./core/sources/folders');
 const youtube = require('./core/sources/youtube');
 const { YtDlp, qualityLabel, videoIdFromName, youtubeStem, isVideoOnlyName } = require('./core/ytdlp');
+const { throwIfCancelled } = require('./core/cancel');
 const { testKey } = require('./core/keytest');
 const { LocalMedia } = require('./core/localmedia');
 const { PreviewCache } = require('./core/previewcache');
@@ -208,8 +209,27 @@ function withCategory(asset) {
     return fix ? { ...asset, category: fix } : asset;
 }
 
+// Running downloads by key, so the panel can cancel them (kills yt-dlp / the fetch, removes the half file).
+const cancels = new Map();
+
+// Runs fn(signal) under the key's cancel switch; a second caller for the same key shares it.
+async function cancellable(key, fn) {
+    const own = !cancels.has(key);
+    if (own) cancels.set(key, new AbortController());
+    const ctl = cancels.get(key);
+    try {
+        return await fn(ctl.signal);
+    } finally {
+        if (own) cancels.delete(key);
+    }
+}
+
 // opts: { mode, section } from the player (yt-dlp downloads only).
-async function ensure(key, opts) {
+function ensure(key, opts) {
+    return cancellable(key, signal => ensureFile(key, opts, signal));
+}
+
+async function ensureFile(key, opts, signal) {
     opts = opts || {};
     let asset = withCategory(await fullAsset(key));
     if (asset.playlist) throw new Error('This is a playlist: use “Download all” in its preview.');
@@ -232,10 +252,11 @@ async function ensure(key, opts) {
     const token = needsLogin ? await freesoundToken() : null;
     const src = SOURCES[asset.source];
     const result = await library.ensure(asset, {
-        onProgress: progressSender(key), authToken: token, stem,
+        onProgress: progressSender(key), authToken: token, stem, signal,
         beforeDownload: src && src.beforeDownload ? a => src.beforeDownload(a, settings.get(KEY_SETTING[a.source]), fetch) : null,
-        externalDownload: (v, stem, onProgress) => ytdlp.download(asset.ytdlpUrl || asset.id, stem, v.opts, onProgress),
+        externalDownload: (v, stem, onProgress, sig) => ytdlp.download(asset.ytdlpUrl || asset.id, stem, v.opts, onProgress, sig),
     });
+    throwIfCancelled(signal);
     // The thumbnail / album cover goes into the file (yt-dlp already does this for its downloads).
     if (!result.reused && !asset.ytdlp && !asset.gif && settings.get('embedCovers') !== false && (asset.kind === 'video' || asset.thumbIsArt)) {
         await normalizer.embedCover(result.path, library.thumbPath(key)).catch(() => false);
@@ -265,11 +286,11 @@ const playlistFolders = new Map(); // playlist key -> its folder, for "Show fold
 async function downloadPlaylist(key, opts = {}) {
     const pl = withCategory(assetFor(key));
     if (!pl.playlist) throw new Error('That isn\'t a playlist.');
-    const out = await playlistDownload(pl, opts, {
-        library, ytdlp, remember, earlierFile, defaultMode: settings.get('youtubeMode'),
+    const out = await cancellable(key, signal => playlistDownload(pl, opts, {
+        library, ytdlp, remember, earlierFile, defaultMode: settings.get('youtubeMode'), signal,
         variantFor: (track, o) => ytdlpVariant(track, o),
         progress: progressSender(key),
-    });
+    }));
     playlistFolders.set(key, out.folder);
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:progress', { key, fraction: 1, done: true });
     return out;
@@ -423,6 +444,13 @@ function registerHandlers() {
         if ('ffmpegPath' in patch) normalizer.bin = null;
         if ('ytdlpPath' in patch) ytdlp.bin = null;
         return settings.update(patch);
+    }));
+
+    // Cancel a running download (or playlist download). true when something was running.
+    ipcMain.handle('stock:cancel', wrap(key => {
+        const ctl = cancels.get(key);
+        if (ctl) ctl.abort();
+        return !!ctl;
     }));
 
     ipcMain.handle('stock:download', wrap(async (key, opts) => {

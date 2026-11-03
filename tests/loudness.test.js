@@ -58,3 +58,19 @@ test('silence and stereo', () => {
     assert.ok(Math.abs(st.loudDb - measure([sine(1, 0.5)], SR).loudDb) < 0.01, 'same level in both channels = same as mono');
     assert.ok(gainFor(measure([sine(2, 0.00001)], SR)) <= 24, 'boost is capped');
 });
+
+test('skip silence: start of the first sound from the waveform', () => {
+    const { firstSoundAt } = require('../plugin/js/loudness');
+    const bars = n => new Array(n).fill(0);
+    // 25 silent bars of 100, then sound: starts one bar early (24 %).
+    const late = [...bars(25), ...new Array(75).fill(200)];
+    assert.equal(firstSoundAt(late), 0.24);
+    // Starts right away, or a tiny run-up: no skip.
+    assert.equal(firstSoundAt(new Array(100).fill(120)), 0);
+    assert.equal(firstSoundAt([...bars(1), ...new Array(99).fill(120)]), 0);
+    // Faint hiss (under 6 % of the loudest bar) counts as silence.
+    assert.equal(firstSoundAt([...new Array(40).fill(5), ...new Array(60).fill(250)]), 0.39);
+    // All silent / no waveform: play from the start.
+    assert.equal(firstSoundAt(bars(100)), 0);
+    assert.equal(firstSoundAt(null), 0);
+});

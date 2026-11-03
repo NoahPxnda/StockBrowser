@@ -26,6 +26,8 @@
         <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
         <symbol id="i-star" viewBox="0 0 24 24"><path style="fill: var(--star-fill, none)" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></symbol>
         <symbol id="i-more" viewBox="0 0 24 24"><g fill="currentColor"><circle cx="6" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18" cy="12" r="1.7"/></g></symbol>
+        <symbol id="i-level" viewBox="0 0 24 24"><path d="M5 8v8M9.5 8v8M14.5 8v8M19 8v8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M3 5h18M3 19h18" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" opacity=".55"/></symbol>
+        <symbol id="i-skipsilence" viewBox="0 0 24 24"><path d="M3 12h5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="1.5 2.2"/><path d="M7 8.5l3.5 3.5L7 15.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M14 9v6M17.5 5v14M21 9.5v5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
         <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
     </svg>
 
@@ -48,10 +50,12 @@
                 <button role="radio" data-kind="music">Music</button>
             </div>
             <nav class="tabs" id="siteTabs" role="tablist" aria-label="Site"></nav>
+            <div class="bar-right">
             <div class="sound-controls" role="group" aria-label="Preview sound">
                 <button class="btn icon ghost" type="button" id="muteBtn" title="Mute previews" aria-label="Mute previews" aria-pressed="false"><svg class="ico"><use href="#i-volume"/></svg></button>
                 <input type="range" id="volume" min="0" max="1" step="0.02" aria-label="Preview volume" title="Preview volume">
-                <button class="btn toggle" type="button" id="normBtn" aria-pressed="true" title="Normalize: every sound you hover or play comes out at the same loudness (only what you hear here; files stay unchanged)">Normalize</button>
+                <button class="btn icon toggle" type="button" id="normBtn" aria-pressed="true" aria-label="Normalize" title="Normalize: every sound you hover or play comes out at the same loudness (only what you hear here; files stay unchanged)"><svg class="ico"><use href="#i-level"/></svg></button>
+                <button class="btn icon toggle" type="button" id="skipBtn" aria-pressed="false" aria-label="Skip silence" title="Skip silence: sounds you hover or play start at the first sound instead of a silent start (only what you hear here; files stay unchanged)"><svg class="ico"><use href="#i-skipsilence"/></svg></button>
             </div>
             <div class="filters">
                 <button class="btn" type="button" id="filtersBtn" aria-expanded="false" aria-controls="filtersPanel">
@@ -93,6 +97,7 @@
                         <input type="text" data-f="exclude" placeholder="e.g. cartoon, 3d, render" spellcheck="false"></label>
                     <div class="row"><button class="btn ghost" type="button" id="filtersReset">Reset</button><button class="btn primary" type="button" id="filtersDone">Done</button></div>
                 </div>
+            </div>
             </div>
         </div>
     </header>
@@ -155,6 +160,7 @@
                     <button class="btn" id="pStar"><svg class="ico"><use href="#i-star"/></svg><span>Star</span></button>
                     <button class="btn ghost" id="pPage"><svg class="ico"><use href="#i-link"/></svg>Open on site</button>
                     <div class="pprogress" id="pProgress" hidden><span></span></div>
+                    <button class="btn ghost" id="pCancel" hidden title="Stop the download and remove the half file"><svg class="ico"><use href="#i-close"/></svg>Cancel download</button>
                 </div>
             </div>
             <div class="pnav">

@@ -90,9 +90,14 @@
     })();
     let all = new Map();
 
+    const cancelled = new Set();
     async function fakeDownload(key) {
         if (library.has(key)) return { quality: library.get(key), reused: true };
-        for (let f = 0; f <= 1; f += 0.1) { progressFn({ key, fraction: f }); await wait(90); }
+        cancelled.delete(key);
+        for (let f = 0; f <= 1; f += 0.1) {
+            if (cancelled.has(key)) throw new Error('Download cancelled.');
+            progressFn({ key, fraction: f }); await wait(90);
+        }
         const q = key.includes(':audio:') ? 'hq-mp3' : key.includes(':image:') ? 'large' : '1080p';
         library.set(key, q);
         progressFn({ key, fraction: 1, done: true, quality: q });
@@ -149,6 +154,7 @@
         refreshFlags: async keys => keys.map(k => ({ key: k, downloaded: library.get(k) || null, ready: library.has(k), inProject: inProject.has(k) })),
         saveSettings: async patch => Object.assign(settings, patch) && { ...settings },
         download: fakeDownload,
+        cancelDownload: async key => { cancelled.add(key); return true; },
         addToTimeline: async key => {
             const r = await fakeDownload(key);
             const imported = !inProject.has(key);

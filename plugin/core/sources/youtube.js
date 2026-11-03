@@ -240,12 +240,13 @@ function rescanExisting() { index.dirty = true; }
 function countByFolder(settings, map) {
     const folders = [...(settings.get('localFolders') || []), ...(settings.get('youtubeFolders') || [])].filter(Boolean);
     const out = Object.fromEntries(folders.map(f => [f, 0]));
-    const roots = folders.map(f => [f, path.resolve(f).toLowerCase() + path.sep]);
+    const roots = [...new Set(folders)].map(f => [f, path.resolve(f).toLowerCase() + path.sep]);
     for (const list of map.values()) {
         for (const file of list) {
             const p = path.resolve(file.path).toLowerCase();
-            const hit = roots.find(([, r]) => p.startsWith(r));
-            if (hit) out[hit[0]]++;
+            // Counted under every listed folder it's in: a folder in both lists, or one inside another,
+            // shows its files on each row.
+            for (const [f, r] of roots) if (p.startsWith(r)) out[f]++;
         }
     }
     return out;

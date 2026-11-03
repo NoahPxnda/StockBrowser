@@ -3,6 +3,7 @@
 const { execFile, spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const { cancelledError, throwIfCancelled } = require('./cancel');
 
 // Hover previews: the sound, or a small MP4 the panel can play directly (format 18 = 360p with sound;
 // otherwise a small video-only one, hover previews are muted anyway). Never a streaming playlist.
@@ -141,8 +142,10 @@ class YtDlp {
     }
 
     // Downloads to `<stem>.<ext>` and returns the final path. onProgress(fraction|null).
-    // videoId: a YouTube video ID or a page URL.
-    async download(videoId, stem, opts, onProgress) {
+    // videoId: a YouTube video ID or a page URL. signal (AbortSignal): kills yt-dlp and removes the
+    // files this run left behind (.part, .ytdl, the separate video/audio streams).
+    async download(videoId, stem, opts, onProgress, signal) {
+        throwIfCancelled(signal);
         const bin = await this.find();
         const args = ['--no-playlist', '--newline', '--no-mtime', '--no-simulate', '--progress',
             '--print', 'after_move:filepath',
@@ -152,9 +155,13 @@ class YtDlp {
         if (ff && path.isAbsolute(ff)) args.push('--ffmpeg-location', ff);
         args.push(linkFor(videoId));
         this.calls.download++;
+        const before = new Set(stemFiles(stem));
         return new Promise((resolve, reject) => {
             const p = spawn(bin, args, { windowsHide: true });
             this.children.add(p);
+            let cancelled = false;
+            const onAbort = () => { cancelled = true; try { p.kill('SIGKILL'); } catch { /* gone */ } };
+            if (signal) signal.addEventListener('abort', onAbort, { once: true });
             let out = '';
             let err = '';
             let finalPath = '';
@@ -178,10 +185,15 @@ class YtDlp {
                 }
             });
             p.stderr.on('data', d => { err += d; });
-            p.on('error', e => { clearTimeout(watchdog); this.children.delete(p); reject(e); });
+            p.on('error', e => { clearTimeout(watchdog); this.children.delete(p); if (signal) signal.removeEventListener('abort', onAbort); reject(e); });
             p.on('close', code => {
                 clearTimeout(watchdog);
                 this.children.delete(p);
+                if (signal) signal.removeEventListener('abort', onAbort);
+                if (cancelled) {
+                    removeLeftovers(stem, before);
+                    return reject(cancelledError());
+                }
                 if (out.trim() && fs.existsSync(out.trim())) finalPath = out.trim();
                 if (code === 0 && finalPath) return resolve(finalPath);
                 if (stalled) return reject(new Error('The download stopped making progress and was stopped. Try again.'));
@@ -369,6 +381,26 @@ function videoIdFromName(name) {
 // yt-dlp's own names, so the files are recognised again after a reinstall (see videoIdFromName).
 // Video without sound: "Title [ID] 1080p video only"; audio: "Title [ID]" (the extension says mp3/wav).
 // Clips get "Title (ID clip 10-20s)" so they're never taken for the whole video.
+// Files named `<stem>.*` (yt-dlp's output and its temporary files).
+function stemFiles(stem) {
+    const dir = path.dirname(stem);
+    const base = path.basename(stem) + '.';
+    try {
+        return fs.readdirSync(dir).filter(n => n.startsWith(base)).map(n => path.join(dir, n));
+    } catch {
+        return [];
+    }
+}
+
+// After a cancel: every `<stem>.*` file that wasn't there before this run. A killed process can hold
+// its file a moment longer on Windows, so each delete is retried briefly.
+function removeLeftovers(stem, before) {
+    for (const f of stemFiles(stem)) {
+        if (before.has(f)) continue;
+        try { fs.rmSync(f, { force: true, maxRetries: 5, retryDelay: 100 }); } catch { /* still locked: harmless */ }
+    }
+}
+
 function youtubeStem(dir, asset, opts) {
     const title = String(asset.title || '').replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '').slice(0, 100) || 'untitled';
     if (opts.section) return path.join(dir, `${title} (${asset.id} clip ${Math.round(opts.section.start)}-${Math.round(opts.section.end)}s)`);
@@ -383,4 +415,4 @@ function isVideoOnlyName(name) {
     return /\bvideo only\b|_video-(?:sd|720p|1080p|1440p|4k|best)\.\w+$|\.f\d+(?:-\d+)?\.\w+$/i.test(name);
 }
 
-module.exports = { YtDlp, formatArgs, qualityLabel, explain, videoIdFromName, youtubeStem, isVideoOnlyName, linkFor, RES };
+module.exports = { YtDlp, stemFiles, removeLeftovers, formatArgs, qualityLabel, explain, videoIdFromName, youtubeStem, isVideoOnlyName, linkFor, RES };

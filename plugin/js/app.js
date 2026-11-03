@@ -197,8 +197,9 @@
         for (const el of document.querySelectorAll('#filtersPanel [data-for]')) el.hidden = !show[el.dataset.for];
         // Collections hold every type: no type chips or filters, the grid follows what's in it.
         const coll = state.site === 'collections';
-        $('#kindChips').hidden = coll;
-        $('.filters').hidden = coll;
+        // Kept in place (only made invisible) so the site tabs next to them don't move.
+        $('#kindChips').style.visibility = coll ? 'hidden' : '';
+        $('.filters').style.visibility = coll ? 'hidden' : '';
         $('#collBar').hidden = !coll;
         if (coll) paintCollBar();
         $('#grid').classList.toggle('audio', audio && !coll);
@@ -290,7 +291,7 @@
         $('#volume').value = String(state.settings.hoverVolume ?? 0.5);
         const on = state.settings.levelPreviews !== false;
         $('#normBtn').setAttribute('aria-pressed', String(on));
-        $('#normBtn').textContent = on ? 'Normalize: on' : 'Normalize: off';
+        $('#skipBtn').setAttribute('aria-pressed', String(!!state.settings.skipSilence));
         applyVolume();
     }
 
@@ -309,6 +310,26 @@
         api.saveSettings({ levelPreviews: state.settings.levelPreviews }).catch(() => {});
         toast(state.settings.levelPreviews ? 'Normalize on: every sound you hover or play comes out at the same loudness.' : 'Normalize off: sounds play at their own level.');
     });
+    $('#skipBtn').addEventListener('click', () => {
+        state.settings.skipSilence = !state.settings.skipSilence;
+        paintSoundControls();
+        api.saveSettings({ skipSilence: state.settings.skipSilence }).catch(() => {});
+        toast(state.settings.skipSilence ? 'Skip silence on: sounds start at the first sound (your files stay unchanged).' : 'Skip silence off: sounds play from their very start.');
+    });
+
+    // Skip silence: a sound starts where its waveform first shows sound instead of a silent run-up.
+    // Needs the waveform (no waveform yet: plays from the start). Only what you hear, never the file.
+    function skipLeadingSilence(el, item) {
+        if (!state.settings.skipSilence || !window.Loudness) return;
+        const go = () => {
+            const peaks = waves.get(item.key) || item.peaks;
+            const f = window.Loudness.firstSoundAt(peaks);
+            // Local waveforms cover at most the first hour; beyond that the fraction wouldn't fit.
+            if (!f || !Number.isFinite(el.duration) || el.duration > 3600 || el.currentTime > 0.05) return;
+            el.currentTime = f * el.duration;
+        };
+        if (el.readyState >= 1) go(); else el.addEventListener('loadedmetadata', go, { once: true });
+    }
 
     // ---------- filters ----------
     // Only filters that apply to the current type count (Shape doesn't for sounds, etc.).
@@ -656,6 +677,7 @@
         if (!item.playlist) media.append(starButton(item));
         media.append(h('div', { class: 'playline' }));
         media.append(h('div', { class: 'progress' }, h('span')));
+        media.append(h('button', { class: 'cancel-dl', 'data-act': 'cancel', title: 'Cancel download', 'aria-label': 'Cancel download' }, icon('close')));
 
         const res = item.width && item.height && !item.sizeIsShape ? `${Math.min(item.width, item.height)}p` : '';
         const sub = h('div', { class: 'sub' }, item.author || SITE_LABEL[item.source]);
@@ -731,6 +753,7 @@
         if (act === 'add') return doAction('add', key);
         if (act === 'download') return doAction('download', key);
         if (act === 'playlist') return downloadAll(key);
+        if (act === 'cancel') return cancelDownload(key);
         if (act === 'star') return openStarMenu(e, itemByKey(key));
         // An audio card's waveform seeks instead of opening the player.
         if (!act && itemByKey(key)?.kind === 'audio' && e.target.closest('.media') && hover.audio && hover.card === card) {
@@ -826,6 +849,7 @@
                     playPlain(a);
                     if (which !== 'local') whenLevelled(item, which, a);
                 }
+                skipLeadingSilence(a, item);
                 a.play().catch(() => {});
                 hover.audio = a;
                 card.classList.add('playing');
@@ -1182,7 +1206,8 @@
                 toast((r.imported ? 'Imported into the Media Pool (Stock Library bin).' : 'Already in this project\'s Media Pool.') + silentNote(r), 'ok');
             }
         } catch (e) {
-            errorToast(e);
+            if (isCancel(e)) toast(`Cancelled “${item.title}”.`);
+            else errorToast(e);
         } finally {
             state.busy.delete(key);
             repaint(key);
@@ -1190,6 +1215,13 @@
             if (item.kind === 'audio' && item.ready && !waves.has(item.key)) { waveQueue.push(item); pumpWaves(); }
         }
     }
+
+    // Stops a running download; the main process removes the half file and the action ends as "Cancelled".
+    async function cancelDownload(key) {
+        if (!state.busy.has(key)) return;
+        try { await api.cancelDownload(key); } catch (e) { toast(e.message, 'err'); }
+    }
+    const isCancel = e => /download cancelled/i.test(e && e.message);
 
     // Most stock-site videos come without sound; said so a silent clip isn't taken for a broken download.
     const silentNote = r => (r.silent ? ' This video has no sound: the site offers it without audio.' : '');
@@ -1203,6 +1235,7 @@
         try {
             const r = await api.downloadPlaylist(key, opts || playlistOpts(item));
             const parts = [`${r.downloaded} downloaded`];
+            if (r.cancelled) parts.unshift('cancelled');
             if (r.already) parts.push(`${r.already} already there`);
             if (r.failed.length) parts.push(`${r.failed.length} failed`);
             toast(`“${item.title}”: ${parts.join(', ')}.`, r.failed.length ? '' : 'ok', { label: 'Show folder', run: () => api.openPlaylistFolder(key).catch(e => toast(e.message, 'err')) });
@@ -1461,7 +1494,7 @@
                 } else {
                     note.textContent = item.ytdlp ? 'Download it (or press Add to timeline) to hear it here, or open it on the site.' : 'No preview available.';
                 }
-                if (me.src) me.play().catch(() => {});
+                if (me.src) { skipLeadingSilence(me, item); me.play().catch(() => {}); }
             })();
             let pick = null;
             const at = e => { const r = wave.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)); };
@@ -1645,6 +1678,7 @@
         $('#pNext').disabled = state.playerIndex >= state.items.length - 1;
         const busy = state.busy.has(item.key);
         $('#pProgress').hidden = !busy;
+        $('#pCancel').hidden = !busy;
         const f = state.busy.get(item.key);
         $('#pProgress').firstChild.style.width = f != null ? `${Math.round(f * 100)}%` : '35%';
         $('#pDrag').querySelector('span').textContent = item.ready ? 'Drag into Resolve' : item.downloaded ? 'Drag into Resolve (prepares the file first)' : 'Drag into Resolve (downloads first)';
@@ -1661,6 +1695,7 @@
 
     const current = () => state.items[state.playerIndex];
     $('#pClose').addEventListener('click', closePlayer);
+    $('#pCancel').addEventListener('click', () => { const it = current(); if (it) cancelDownload(it.key); });
     $('#player').addEventListener('click', e => { if (e.target.id === 'player') closePlayer(); });
     $('#pPrev').addEventListener('click', () => stepPlayer(-1));
     $('#pNext').addEventListener('click', () => stepPlayer(1));

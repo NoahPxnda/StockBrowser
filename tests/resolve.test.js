@@ -28,7 +28,7 @@ test('new clip goes into Stock Library/Videos and lands at the playhead', async 
     const append = f.log.find(l => l[0] === 'Append')[1];
     assert.equal(append.recordFrame, timecodeToFrames('01:00:10:00', 24));
     assert.equal(append.trackIndex, 1);
-    assert.equal(append.mediaType, 1);
+    assert.equal(append.mediaType, undefined, 'picture and sound in one append');
     assert.equal(f.tl.playhead, framesToTimecode(append.recordFrame + 240, 24), 'playhead moved to clip end');
 
     // Second add of the same file: found in the bin, no second import.
@@ -105,25 +105,38 @@ test('sound effects: outermost free audio track; none free -> new track', async 
     assert.deepEqual(g.log.find(l => l[0] === 'AddTrack'), ['AddTrack', 'audio']);
 });
 
-test('videos: picture and sound linked, only the sound, or no sound when the file has none', async () => {
+test('videos: picture and sound in ONE linked append (one undo step), only the sound, or no sound', async () => {
     const f = fakeResolve();
-    const linked = [];
-    f.tl.SetClipsLinked = async (items, on) => { linked.push(items.length, on); return true; };
+    let linkCalls = 0;
+    f.tl.SetClipsLinked = async () => { linkCalls++; return true; };
     const b = new ResolveBridge(f.wi, 'id');
-    const av = await b.addToTimeline('C:\Lib\v.mp4', 'video', 3, { movePlayhead: false });
+    const av = await b.addToTimeline('C:\\Lib\\v.mp4', 'video', 3, { movePlayhead: false });
     assert.deepEqual([av.trackType, av.track, av.audioTrack], ['video', 1, 1]);
-    assert.deepEqual(f.log.filter(l => l[0] === 'Append').map(l => l[1].mediaType), [1, 2]);
-    assert.deepEqual(linked, [2, true]);
-    const ao = await b.addToTimeline('C:\Lib\v.mp4', 'video', 3, { movePlayhead: false, media: 'audio' });
+    const appends = f.log.filter(l => l[0] === 'Append');
+    assert.equal(appends.length, 1);
+    assert.equal(appends[0][1].mediaType, undefined);
+    assert.equal(linkCalls, 0, 'Resolve links them itself; SetClipsLinked would be another undo step');
+    const ao = await b.addToTimeline('C:\\Lib\\v.mp4', 'video', 3, { movePlayhead: false, media: 'audio' });
     assert.deepEqual([ao.trackType, ao.track, ao.audioTrack], ['audio', 2, null]);
 
-    // A silent file: Resolve answers [null] for its sound; the picture still goes on.
-    const g = fakeResolve();
-    const pool = await (await (await (await g.wi.GetResolve()).GetProjectManager()).GetCurrentProject()).GetMediaPool();
-    const real = pool.AppendToTimeline;
-    pool.AppendToTimeline = async infos => (infos[0].mediaType === 2 ? [null] : real(infos));
-    const s = new ResolveBridge(g.wi, 'id');
-    const silent = await s.addToTimeline('C:\Lib\s.mp4', 'video', 3, { movePlayhead: false });
+    // A silent file: the picture goes on alone.
+    const s = new ResolveBridge(fakeResolve().wi, 'id');
+    const silent = await s.addToTimeline('C:\\Lib\\silent.mp4', 'video', 3, { movePlayhead: false });
     assert.deepEqual([silent.track, silent.audioTrack], [1, null]);
-    await assert.rejects(s.addToTimeline('C:\Lib\s.mp4', 'video', 3, { movePlayhead: false, media: 'audio' }), /no sound/);
+    await assert.rejects(s.addToTimeline('C:\\Lib\\silent.mp4', 'video', 3, { movePlayhead: false, media: 'audio' }), /no sound/);
+});
+
+test('picture + sound: lowest index free on both V and A; tracks added only when needed', async () => {
+    const start = timecodeToFrames('01:00:10:00', 24);
+    const busy = [[start - 10, start + 50]];
+    // V1 free but A1 busy; V2 busy; A2 free -> index 3, adding V3 and A3.
+    const f = fakeResolve({ tracks: { video: [[], busy], audio: [busy, []] } });
+    const r = await new ResolveBridge(f.wi, 'id').addToTimeline('C:\\Lib\\v.mp4', 'video', 3, { movePlayhead: false });
+    assert.equal(r.track, 3);
+    assert.deepEqual(f.log.filter(l => l[0] === 'AddTrack').map(l => l[1]), ['video', 'audio']);
+    // V1 busy, A1 busy, V2 and A2 exist and are free -> 2, nothing added.
+    const g = fakeResolve({ tracks: { video: [busy, []], audio: [busy, []] } });
+    const r2 = await new ResolveBridge(g.wi, 'id').addToTimeline('C:\\Lib\\v.mp4', 'video', 3, { movePlayhead: false });
+    assert.equal(r2.track, 2);
+    assert.equal(g.log.filter(l => l[0] === 'AddTrack').length, 0);
 });

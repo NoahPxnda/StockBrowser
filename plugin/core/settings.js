@@ -45,6 +45,7 @@ const DEFAULTS = {
     filters: { hideAi: true, minQuality: '', maxLength: 0, sort: 'popular', exclude: '', gifType: 'gifs' },
     hoverVolume: 0.5,
     levelPreviews: true,       // even out how loud sound previews play (hover + player)
+    skipSilence: false,        // sound previews start at the first sound, not a silent run-up (only what you hear)
     updateChecks: true,        // look for a new version (at most once a day)
     updateCheckedAt: 0,
     updateLatest: null,        // { version, zip, sha256, notes } from the last check

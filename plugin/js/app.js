@@ -778,7 +778,7 @@
         // Right-click: star into collections (sounds: also correct music / sound effect).
         if (!item.playlist) card.addEventListener('contextmenu', e => { e.preventDefault(); openCardMenu(e, item); });
         const addBtn = card.querySelector('.btn.add');
-        if (addBtn && hasSound(item)) addBtn.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); openAddMenu(e, item, () => ({})); });
+        if (addBtn && canConvert(item)) addBtn.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); openAddMenu(e, item, () => ({})); });
         card.addEventListener('keydown', e => {
             if (e.key === 'Enter') return item.playlist ? openPlaylistView(item.key) : openPlayer(item.key);
         });
@@ -1778,18 +1778,31 @@
 
     // Videos that may have sound (not GIFs, playlists or stickers): "Add to timeline" can place the picture, the sound, or both.
     function hasSound(item) { return item.kind === 'video' && !item.gif && !item.playlist; }
+    // Clips that "Convert on add" can make a Resolve-friendly copy of (same as the backend: not stickers / pictures).
+    function canConvert(item) { return (item.kind === 'video' || item.kind === 'audio') && !item.gif && !item.playlist; }
+    const CONVERT_CHOICES = {
+        video: [['dnxhr', 'DNxHR HQ (.mov)'], ['prores', 'ProRes 422 (.mov)'], ['mp4', 'MP4 H.264']],
+        audio: [['wav', 'WAV 48 kHz']],
+    };
 
     // Right-click on "Add to timeline". baseOpts: the player's other choices (a part), or {} on cards;
     // returns null when they don't make sense (the player says why).
     function openAddMenu(e, item, baseOpts) {
-        const opt = (mode, label) => h('button', { role: 'menuitem', onclick: () => {
+        const add = (extra, label) => h('button', { role: 'menuitem', onclick: () => {
             closeCardMenu();
             const opts = baseOpts();
-            if (opts !== null) doAction('add', item.key, { ...opts, mode });
+            if (opts !== null) doAction('add', item.key, { ...opts, ...extra });
         } }, label);
-        showMenu(e, h('div', { class: 'menu-head', text: 'Add to timeline' }),
-            opt('av', 'Video and audio'), opt('video', 'Only video'), opt('audio', 'Only audio'),
-            h('div', { class: 'menu-sep' }), ...collectionMenuItems(item));
+        const modes = hasSound(item)
+            ? [add({ mode: 'av' }, 'Video and audio'), add({ mode: 'video' }, 'Only video'), add({ mode: 'audio' }, 'Only audio'), h('div', { class: 'menu-sep' })]
+            : [];
+        const convert = canConvert(item)
+            ? [h('div', { class: 'menu-head', text: 'Convert on add' }),
+                ...CONVERT_CHOICES[item.kind].map(([id, label]) => add({ convert: id }, label)),
+                add({ convert: 'none' }, 'Leave as is'),
+                h('div', { class: 'menu-sep' })]
+            : [];
+        showMenu(e, h('div', { class: 'menu-head', text: 'Add to timeline' }), ...modes, ...convert, ...collectionMenuItems(item));
     }
 
     function showMenu(e, ...children) {
@@ -2405,7 +2418,7 @@
     $('#pAdd').addEventListener('click', () => playerAction('add'));
     $('#pAdd').addEventListener('contextmenu', e => {
         const item = current();
-        if (!item || !hasSound(item) || $('#pAdd').disabled) return;
+        if (!item || !canConvert(item) || $('#pAdd').disabled) return;
         e.preventDefault();
         openAddMenu(e, item, () => { const o = playerOpts(item); return o === null ? null : o || {}; });
     });

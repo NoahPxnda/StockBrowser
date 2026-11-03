@@ -64,8 +64,12 @@ async function onlineCover({ album, artist }, { fetchFn = fetch, cacheDir }) {
 
 // group: a folder card's `group` ({ type, dir, first, album, artist, seriesDir }).
 // deps: { localMedia, online, fetchFn, cacheDir }.
-async function groupCover(group, { localMedia, online = false, fetchFn, cacheDir }) {
-    const pic = folderPicture(group.dir) || (group.seriesDir && folderPicture(group.seriesDir));
+// custom(group): a cover the user picked or pasted for this card (see main.js), wins over everything.
+async function groupCover(group, { localMedia, online = false, fetchFn, cacheDir, custom = null }) {
+    const own = custom && custom(group);
+    if (own && fs.existsSync(own)) return own;
+    // An album made from tags sits in a folder with other music: that folder's picture is not its cover.
+    const pic = group.virtual ? null : folderPicture(group.dir) || (group.seriesDir && folderPicture(group.seriesDir));
     if (pic) return pic;
     if (!group.first) return null;
     if (group.type !== 'album') return localMedia.thumb(group.first, 'video');
@@ -75,4 +79,4 @@ async function groupCover(group, { localMedia, online = false, fetchFn, cacheDir
     return onlineCover({ album: t.album || group.album, artist: t.album_artist || t.artist || group.artist }, { fetchFn, cacheDir });
 }
 
-module.exports = { folderPicture, onlineCover, groupCover };
+module.exports = { folderPicture, onlineCover, groupCover, PIC_RE };

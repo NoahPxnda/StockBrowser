@@ -77,7 +77,7 @@ class Searcher {
         if (hit && Date.now() - hit.at < CACHE_MS) return hit.result;
         const result = await SOURCES[name].search({ ...params, perPage: PER_PAGE }, {
             key: KEY_SETTING[name] ? this.settings.get(KEY_SETTING[name]) : null, fetchFn: this.fetchFn, settings: this.settings,
-            tagsOf: this.tagsOf || null,
+            tagsOf: this.tagsOf || null, readTags: this.readTags || null,
         });
         this.cache.set(cacheKey, { at: Date.now(), result });
         if (this.cache.size > 300) this.cache.delete(this.cache.keys().next().value);

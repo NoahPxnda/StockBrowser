@@ -58,6 +58,7 @@ class LocalMedia {
         this.nativeImage = nativeImage;
         this.waves = new Map();
         this.jobs = new Map();
+        this.tagMemo = new Map(); // file signature -> tags read earlier (or null)
     }
 
     cacheDir() {
@@ -193,8 +194,20 @@ class LocalMedia {
             });
             const t = parseMetadata(text);
             fs.writeFileSync(disk, JSON.stringify(t));
+            this.tagMemo.set(sig, t);
             return t;
         });
+    }
+
+    // The tags if they were read before (no ffmpeg run, no waiting), else null.
+    cachedTags(file) {
+        let sig;
+        try { sig = fileSig(file); } catch { return null; }
+        if (this.tagMemo.has(sig)) return this.tagMemo.get(sig);
+        let t = null;
+        try { t = JSON.parse(fs.readFileSync(path.join(this.cacheDir(), `${sig}.tags.json`), 'utf8')); } catch { /* not read yet */ }
+        this.tagMemo.set(sig, t);
+        return t;
     }
 
     // A piece of a sound for the AI sound model: `seconds` of mono float samples at `rate`, from

@@ -103,6 +103,21 @@ class FolderIndex {
 
 const index = new FolderIndex();
 
+// Music tags of a file if they were read before: set by main.js (localMedia.cachedTags). The
+// background reader below fills them in for loose tracks of Music folders.
+let tagsReader = null;
+function setTagsReader(fn) { tagsReader = fn; }
+
+// The "YouTube" folder the panel creates inside its save folders is the Library's business, not
+// "your folders": it stays out of this tab (a folder you chose yourself is never hidden).
+const visibleMemo = new WeakMap();
+function visible(files) {
+    if (!visibleMemo.has(files)) {
+        visibleMemo.set(files, files.filter(f => !path.relative(f.top, path.dirname(f.path)).split(/[\\/]/).some(seg => seg.toLowerCase() === 'youtube')));
+    }
+    return visibleMemo.get(files);
+}
+
 // What a folder holds (Settings → Your folders): everything in it is that type.
 const TYPES = ['auto', 'sound', 'music', 'video', 'image'];
 const TYPE_KIND = { sound: 'audio', music: 'audio', video: 'video', image: 'image' };
@@ -118,7 +133,11 @@ const idOf = s => crypto.createHash('sha1').update(String(s).toLowerCase()).dige
 function asset(f, type = 'auto') {
     const id = idOf(f.path);
     const title = f.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ');
+    const meta = f.kind === 'audio' && tagsReader ? tagsReader(f.path) : null;
     return {
+        ...(meta && meta.genre ? { genre: meta.genre } : {}),
+        ...(meta && meta.album ? { album: meta.album } : {}),
+        ...(meta && (meta.date || meta.year) ? { year: String(meta.date || meta.year).slice(0, 4) } : {}),
         key: assetKey(NAME, f.kind, id), source: NAME, id, kind: f.kind,
         ...(f.kind === 'audio' && CATEGORY[type] ? { category: CATEGORY[type] } : {}),
         title, tags: words(path.dirname(f.rel)), author: path.basename(path.dirname(f.path)), authorUrl: '', pageUrl: '',
@@ -132,7 +151,7 @@ function asset(f, type = 'auto') {
 // An album, series or season as a card that opens like a playlist.
 const UNIT = { album: 'track', series: 'season', season: 'episode' };
 function groupAsset(g) {
-    const id = `g${idOf(`${g.type}|${g.dir}`)}`;
+    const id = `g${idOf(`${g.type}|${g.dir}${g.virtual ? `|${g.title}` : ''}`)}`;
     const count = g.type === 'series' ? g.seasons.length : g.files.length;
     return {
         key: assetKey(NAME, g.kind, id), source: NAME, id, kind: g.kind,
@@ -143,16 +162,17 @@ function groupAsset(g) {
         authorUrl: '', pageUrl: '', thumb: '', localThumb: null, preview: '', previewLarge: '',
         duration: 0, width: 0, height: 0, license: 'Your file', licenseUrl: '', credit: false, nc: false, variants: [],
         playlist: { count, unit: UNIT[g.type], folder: g.type },
-        group: { type: g.type, dir: g.dir, first: g.files[0] ? g.files[0].path : null, album: g.title, artist: g.artist || '', seriesDir: g.series ? g.series.dir : null },
+        group: { id, virtual: !!g.virtual, type: g.type, dir: g.dir, first: g.files[0] ? g.files[0].path : null, album: g.title, artist: g.artist || '', seriesDir: g.series ? g.series.dir : null },
     };
 }
 
 // Groups for the current index and folder types, worked out once per scan.
+let tagEpoch = 0;
 let grouped = { files: null, sig: '', groups: [], member: new Map(), byId: new Map() };
 function groupsOf(files, settings) {
-    const sig = JSON.stringify(settings.get('folderTypes') || {});
+    const sig = JSON.stringify([settings.get('folderTypes') || {}, tagEpoch]);
     if (grouped.files === files && grouped.sig === sig) return grouped;
-    const { groups, member } = groupFiles(files, typeFor(settings));
+    const { groups, member } = groupFiles(files, typeFor(settings), tagsReader);
     const byId = new Map();
     for (const g of groups) {
         byId.set(groupAsset(g).id, g);
@@ -166,10 +186,10 @@ function groupsOf(files, settings) {
 // by themselves when the search names them.
 // tagsOf(key) (optional): the file's tag names (AI and own), searched like its name;
 // tag: only files (and albums / series with a file) that have this tag.
-async function search({ query, kind, page, perPage, groups = false, tag = '' }, { settings, tagsOf = null }) {
+async function search({ query, kind, page, perPage, groups = false, tag = '' }, { settings, tagsOf = null, readTags = null }) {
     const folders = (settings.get('localFolders') || []).filter(Boolean);
     if (!folders.length) return { items: [], total: 0, hasMore: false, noFolders: true };
-    const files = await index.get(folders, settings.get('libraryDir'));
+    const files = visible(await index.get(folders, settings.get('libraryDir')));
     const want = kind === 'texture' ? 'image' : kind;
     const q = words(query || '').split(/\s+/).filter(Boolean);
     const typeOf = typeFor(settings);
@@ -180,6 +200,7 @@ async function search({ query, kind, page, perPage, groups = false, tag = '' }, 
     const tagged = f => !low || (tagsOf && tagsOf(fileKey(f)).some(t => t.toLowerCase() === low));
     let list;
     if (groups) {
+        if (want === 'audio') readLooseTags(files, settings, readTags);
         const g = groupsOf(files, settings);
         list = g.groups.filter(x => x.kind === want && matches(path.relative(path.dirname(x.top), x.dir)) && (!low || x.files.some(tagged)))
             .map(x => () => groupAsset(x));
@@ -196,7 +217,7 @@ async function search({ query, kind, page, perPage, groups = false, tag = '' }, 
 // track titles and order.
 async function openGroup(key, { settings, readTags = null }) {
     const folders = (settings.get('localFolders') || []).filter(Boolean);
-    const files = await index.get(folders, settings.get('libraryDir'));
+    const files = visible(await index.get(folders, settings.get('libraryDir')));
     const g = groupsOf(files, settings).byId.get(String(key).split(':').pop());
     if (!g) throw new Error('That folder has changed. Search again.');
     if (g.type === 'series') return { title: g.title, group: groupAsset(g), items: g.seasons.map(groupAsset) };
@@ -232,13 +253,30 @@ function withTags(item, t) {
 
 function rescan() { index.dirty = true; }
 
+// Loose tracks of Music folders (no album folder around them) get their tags read in the background,
+// two at a time, so albums can be told from the tags. Groups are rebuilt when it finishes.
+let tagging = null;
+function readLooseTags(files, settings, readTags) {
+    if (tagging || !readTags) return;
+    const typeOf = typeFor(settings);
+    const todo = files.filter(f => f.kind === 'audio' && typeOf(f) === 'music' && path.resolve(path.dirname(f.path)).toLowerCase() === path.resolve(f.top).toLowerCase()
+        && !(tagsReader && tagsReader(f.path)));
+    if (!todo.length) return;
+    tagging = (async () => {
+        let n = 0;
+        const worker = async () => { for (let f = todo.shift(); f; f = todo.shift()) { await readTags(f.path).catch(() => null); n += 1; } };
+        await Promise.all([worker(), worker()]);
+        if (n) tagEpoch += 1;
+    })().finally(() => { tagging = null; });
+}
+
 const fileKey = f => assetKey(NAME, f.kind, idOf(f.path));
 
 // Every file in your folders as a card, newest first, with its date (for AI tagging).
 async function allFiles(settings) {
     const folders = (settings.get('localFolders') || []).filter(Boolean);
     if (!folders.length) return [];
-    const files = await index.get(folders, settings.get('libraryDir'));
+    const files = visible(await index.get(folders, settings.get('libraryDir')));
     const typeOf = typeFor(settings);
     return files.filter(f => !TYPE_KIND[typeOf(f)] || TYPE_KIND[typeOf(f)] === f.kind)
         .map(f => ({ asset: asset(f, typeOf(f)), mtime: f.mtime || 0 }));
@@ -250,4 +288,4 @@ function memberKeys(key) {
     return g ? g.files.map(fileKey) : [];
 }
 
-module.exports = { NAME, KINDS, TYPES, search, asset, openGroup, withTags, rescan, allFiles, memberKeys, FolderIndex, label: 'Your folders', keyUrl: '' };
+module.exports = { NAME, KINDS, TYPES, setTagsReader, visible, search, asset, openGroup, withTags, rescan, allFiles, memberKeys, FolderIndex, label: 'Your folders', keyUrl: '' };

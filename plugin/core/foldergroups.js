@@ -44,17 +44,20 @@ function sortEpisodes(files) {
 
 // files: the folder index ({ path, top, kind, name }); typeOf(file): the type set for its folder
 // (auto | sound | music | video | image). Returns the groups and which file belongs to which.
-function groupFiles(files, typeOf) {
+// tagsOf(file) (optional): the track's cached tags { album, album_artist, artist }, so tracks lying loose in a
+// music folder still form albums (two or more tracks sharing an album name).
+function groupFiles(files, typeOf, tagsOf = null) {
     const groups = [];
     const member = new Map(); // file path -> group
     const within = (dir, top) => path.resolve(dir).toLowerCase() !== path.resolve(top).toLowerCase();
 
     // Albums: in Music folders, every folder below the top with tracks in it.
     const albums = new Map();
+    const loose = [];
     for (const f of files) {
         if (f.kind !== 'audio' || typeOf(f) !== 'music') continue;
         let dir = path.dirname(f.path);
-        if (!within(dir, f.top)) continue; // loose tracks right in the music folder
+        if (!within(dir, f.top)) { loose.push(f); continue; } // loose tracks right in the music folder
         if (DISC_RE.test(path.basename(dir)) && within(path.dirname(dir), f.top)) dir = path.dirname(dir);
         const id = dir.toLowerCase();
         if (!albums.has(id)) {
@@ -67,6 +70,25 @@ function groupFiles(files, typeOf) {
         g.files.sort((a, b) => byName(path.relative(g.dir, a.path), path.relative(g.dir, b.path)));
         for (const f of g.files) member.set(f.path, g);
         groups.push(g);
+    }
+
+    // Loose tracks with album tags: one album per album name (and artist) with at least two tracks.
+    if (tagsOf) {
+        const byTag = new Map();
+        for (const f of loose) {
+            const t = tagsOf(f.path) || {};
+            if (!t.album) continue;
+            const artist = t.album_artist || '';
+            const id = `${f.top}|${String(t.album).toLowerCase()}|${artist.toLowerCase()}`;
+            if (!byTag.has(id)) byTag.set(id, { type: 'album', kind: 'audio', virtual: true, dir: f.top, top: f.top, title: t.album, artist: artist || t.artist || '', files: [] });
+            byTag.get(id).files.push(f);
+        }
+        for (const g of byTag.values()) {
+            if (g.files.length < 2) continue;
+            g.files.sort((a, b) => byName(a.name, b.name));
+            for (const f of g.files) member.set(f.path, g);
+            groups.push(g);
+        }
     }
 
     // Series: a folder (the top one too) with season folders holding videos.

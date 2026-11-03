@@ -74,6 +74,9 @@ const converter = new Converter(normalizer, () => path.join(settings.get('librar
 const conversions = new Conversions(() => path.join(settings.get('libraryDir')));
 const ytdlp = new YtDlp(settings, () => normalizer.ffmpeg().catch(() => null));
 const localMedia = new LocalMedia(settings, () => normalizer.ffmpeg(), nativeImage);
+// Music tags (album, genre, year) of your own files: cached ones are used at once, loose tracks are read in the background.
+folderSource.setTagsReader(f => localMedia.cachedTags(f));
+searcher.readTags = f => localMedia.tags(f);
 const tagger = new Tagger({
     settings, library, tags, localMedia, folderSource, nativeImage,
     makeClient: () => new ai.AiClient(ai.connection(settings)),
@@ -355,7 +358,35 @@ async function playlistFolderReady(plKey, folder) {
 // An album, series or season from your folders: covers come from the folder, the first track,
 // or (when switched on) MusicBrainz.
 function folderCover(group) {
-    return groupCover(group, { localMedia, online: !!settings.get('onlineCovers'), fetchFn: fetch, cacheDir: localMedia.cacheDir() });
+    return groupCover(group, { localMedia, online: !!settings.get('onlineCovers'), fetchFn: fetch, cacheDir: localMedia.cacheDir(), custom: g => (settings.get('coverOverrides') || {})[g.id] });
+}
+
+// "Change cover" on an album / series card: a picture from a file dialog, or from the clipboard.
+// The picture is copied into the panel's own cover folder (so it survives the original moving).
+// how: 'pick' | 'paste' | 'clear'. Returns the new cover path (null after 'clear').
+async function setGroupCover(key, how) {
+    const g = assetFor(key).group;
+    if (!g || !g.id) throw new Error('Only albums, series and seasons have a cover.');
+    const all = { ...(settings.get('coverOverrides') || {}) };
+    const dir = path.join(app.getPath('userData'), 'covers');
+    let out = null;
+    if (how === 'pick') {
+        const r = await dialog.showOpenDialog(mainWindow, { title: 'Choose a cover picture', properties: ['openFile'], filters: [{ name: 'Pictures', extensions: ['jpg', 'jpeg', 'png', 'webp'] }] });
+        if (r.canceled || !r.filePaths[0]) return undefined;
+        fs.mkdirSync(dir, { recursive: true });
+        out = path.join(dir, `${g.id}-${Date.now()}${path.extname(r.filePaths[0]).toLowerCase()}`);
+        fs.copyFileSync(r.filePaths[0], out);
+    } else if (how === 'paste') {
+        const img = clipboard.readImage();
+        if (img.isEmpty()) throw new Error('There is no picture on the clipboard. Copy one first.');
+        fs.mkdirSync(dir, { recursive: true });
+        out = path.join(dir, `${g.id}-${Date.now()}.png`);
+        fs.writeFileSync(out, img.toPNG());
+    }
+    if (all[g.id]) fs.rmSync(all[g.id], { force: true });
+    if (out) all[g.id] = out; else delete all[g.id];
+    settings.update({ coverOverrides: all });
+    return how === 'clear' ? await folderCover(g).catch(() => null) : out;
 }
 
 // Album cards show the album and artist from the first track's tags (folder names otherwise).
@@ -687,6 +718,7 @@ function registerHandlers() {
         return shell.openExternal(url);
     }));
 
+    ipcMain.handle('stock:setCover', wrap((key, how) => setGroupCover(key, how)));
     ipcMain.handle('stock:chooseLibraryDir', wrap(async () => {
         const r = await dialog.showOpenDialog(mainWindow, {
             title: 'Choose the stock library folder', defaultPath: settings.get('libraryDir'),

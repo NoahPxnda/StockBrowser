@@ -41,6 +41,7 @@ contextBridge.exposeInMainWorld('stockAPI', {
     importToPool: (key, opts) => call('stock:importToPool', key, opts),
     showInFolder: key => call('stock:showInFolder', key),
     openExternal: url => call('stock:openExternal', url),
+    setCover: (key, how) => call('stock:setCover', key, how),
     chooseLibraryDir: () => call('stock:chooseLibraryDir'),
     openLibraryFolder: () => call('stock:openLibraryFolder'),
     addLocalFolder: () => call('stock:addLocalFolder'),

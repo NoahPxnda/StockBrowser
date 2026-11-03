@@ -239,6 +239,7 @@
         installUpdate: async () => { await wait(800); return { updated: true, version: '1.2.0' }; },
         localWave: async () => null,
         localThumb: async () => null,
+        setCover: async () => undefined,
         previewWave: async () => null,
         previewLevel: async () => null,
         previewStream: async () => { await wait(300); return null; },

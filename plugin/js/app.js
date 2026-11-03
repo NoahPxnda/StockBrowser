@@ -754,6 +754,7 @@
         if (item.kind === 'video') media.append(h('span', { class: 'badge shape', text: cardShape(item.width, item.height), hidden: !cardShape(item.width, item.height) }));
         media.append(h('div', { class: 'flags' }));
         if (!item.playlist) media.append(starButton(item));
+        if (item.group && item.group.id) media.append(h('button', { class: 'cover-btn', 'data-act': 'cover', title: 'Change the cover: pick a picture, paste one, or go back to the automatic one', text: 'Change cover' }));
         if (!item.playlist) media.append(h('button', { class: 'pick', 'data-act': 'pick', title: 'Pick (or Ctrl-click the card; Shift-click: a range). While anything is picked, a click adds or removes; Esc ends', 'aria-label': 'Pick' }, icon('check')));
         media.append(h('div', { class: 'playline' }));
         if (canMark(item)) media.append(h('div', { class: 'mark-band', hidden: true, title: 'Marked in / out: only this part is added' }));
@@ -843,6 +844,7 @@
         if (act === 'playlist') return downloadAll(key);
         if (act === 'openlist') return openPlaylistView(key);
         if (act === 'cancel') return cancelDownload(key);
+        if (act === 'cover') return coverMenu(e, itemByKey(key));
         if (act === 'star') return openStarMenu(e, itemByKey(key));
         if (act === 'open') return openPlayer(key);
         if (act === 'tag') return showTag(e.target.closest('[data-tag]').dataset.tag, itemByKey(key));
@@ -1688,7 +1690,7 @@
         const sub = [listView.count ? plural(listView.count, what) : groupName(item), item.author, pickable ? 'click to pick, Shift-click for a range' : 'click a season to see its episodes'].filter(Boolean).join(' · ');
         bar.replaceChildren(...[
             h('button', { class: 'btn', title: 'Back to the results (Esc)', onclick: () => leavePlaylistView(true) }, icon('back'), 'Back'),
-            cover ? h('img', { class: 'list-cover', src: cover, alt: '', draggable: 'false' }) : null,
+            cover ? h('img', { class: `list-cover${item.group && item.group.id ? ' changeable' : ''}`, src: cover, alt: '', draggable: 'false', title: item.group && item.group.id ? 'Click to change the cover' : '', onclick: e => { if (item.group && item.group.id) coverMenu(e, item); } }) : null,
             h('div', { class: 'list-head' }, h('div', { class: 'list-title', text: listView.title }), h('div', { class: 'list-sub', text: sub })),
             pickable ? h('button', { class: 'btn', disabled: listView.loading || !state.items.length || !!basket.run, title: `Pick every ${what} shown here`, onclick: pickAllShown }, icon('check'), 'Pick all') : null,
             folder ? null : busy
@@ -1846,6 +1848,30 @@
                 h('div', { class: 'menu-sep' })]
             : [];
         showMenu(e, h('div', { class: 'menu-head', text: 'Add to timeline' }), ...modes, ...convert, ...collectionMenuItems(item));
+    }
+
+    // "Change cover" on an album / series card (or a click on its cover in the opened view).
+    function coverMenu(e, item) {
+        if (!item || !item.group) return;
+        e.stopPropagation();
+        const go = how => async () => {
+            closeCardMenu();
+            try {
+                const path = await api.setCover(item.key, how);
+                if (path === undefined) return; // the dialog was cancelled
+                item.localThumb = path || null;
+                const card = document.querySelector(`.card[data-key="${CSS.escape(item.key)}"]`);
+                const img = card && card.querySelector('img.thumb');
+                if (img && path) img.src = `${fileUrl(path)}?${Date.now()}`;
+                else if (!path) { const p = await api.localThumb(item.key).catch(() => null); if (p) { item.localThumb = p; if (img) img.src = `${fileUrl(p)}?${Date.now()}`; } }
+                if (listView && listView.item.key === item.key) paintListBar();
+                toast(how === 'clear' ? 'Back to the automatic cover.' : 'Cover changed.', 'ok');
+            } catch (err) { toast(err.message, 'err'); }
+        };
+        showMenu(e, h('div', { class: 'menu-head', text: 'Cover' }),
+            h('button', { role: 'menuitem', onclick: go('pick') }, 'Choose a picture…'),
+            h('button', { role: 'menuitem', onclick: go('paste') }, 'Paste a picture from the clipboard'),
+            h('button', { role: 'menuitem', onclick: go('clear') }, 'Use the automatic cover'));
     }
 
     function showMenu(e, ...children) {

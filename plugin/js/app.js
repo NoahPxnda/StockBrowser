@@ -45,6 +45,10 @@
         collection: '',      // the one open on the Collections tab
     };
 
+    // The basket: picked cards, kept across searches and tabs (see core/selection.js).
+    const Sel = window.StockSelection;
+    const basket = { sel: Sel.empty(), items: new Map(), run: null };
+
     // ---------- helpers ----------
     function h(tag, attrs = {}, ...children) {
         const el = document.createElement(tag);
@@ -128,7 +132,8 @@
         return hgt > w * 1.05 ? `${sh} vertical` : sh;
     }
 
-    function itemByKey(key) { return state.items.find(i => i.key === key); }
+    // Picked clips (the basket) can come from earlier searches, so they're found there too.
+    function itemByKey(key) { return state.items.find(i => i.key === key) || basket.items.get(key); }
 
     const SITE_WHAT = {
         pexels: 'videos, images', pixabay: 'videos, images', freesound: 'sound effects',
@@ -675,6 +680,7 @@
         if (item.kind === 'video') media.append(h('span', { class: 'badge shape', text: cardShape(item.width, item.height), hidden: !cardShape(item.width, item.height) }));
         media.append(h('div', { class: 'flags' }));
         if (!item.playlist) media.append(starButton(item));
+        if (!item.playlist) media.append(h('button', { class: 'pick', 'data-act': 'pick', title: 'Pick (Ctrl-click a card: add or remove it; Shift-click: a range)', 'aria-label': 'Pick' }, icon('check')));
         media.append(h('div', { class: 'playline' }));
         media.append(h('div', { class: 'progress' }, h('span')));
         media.append(h('button', { class: 'cancel-dl', 'data-act': 'cancel', title: 'Cancel download', 'aria-label': 'Cancel download' }, icon('close')));
@@ -703,6 +709,7 @@
             h('button', { class: 'btn icon', 'data-act': 'open', title: 'Preview', 'aria-label': 'Preview' }, icon('expand'))));
 
         paintFlags(card, item);
+        if (basket.items.has(item.key)) { basket.items.set(item.key, item); card.classList.add('picked'); }
         card.addEventListener('mouseenter', () => startHover(card, item));
         card.addEventListener('mouseleave', () => stopHover(card));
         card.addEventListener('dragstart', e => e.preventDefault()); // dragging is handled below (needs a clear move)
@@ -741,6 +748,7 @@
         const item = itemByKey(key);
         const card = document.querySelector(`.card[data-key="${CSS.escape(key)}"]`);
         if (item && card) paintFlags(card, item);
+        if (!$('#basketList').hidden && basket.items.has(key)) paintBasketList();
         if (state.playerIndex >= 0 && state.items[state.playerIndex]?.key === key) paintPlayer();
     }
 
@@ -755,22 +763,35 @@
         if (act === 'playlist') return downloadAll(key);
         if (act === 'cancel') return cancelDownload(key);
         if (act === 'star') return openStarMenu(e, itemByKey(key));
-        // An audio card's waveform seeks instead of opening the player.
-        if (!act && itemByKey(key)?.kind === 'audio' && e.target.closest('.media') && hover.audio && hover.card === card) {
+        if (act === 'open') return openPlayer(key);
+        if (act) return;
+        const item = itemByKey(key);
+        // Playlists aren't picked (they're downloaded whole): a click opens them.
+        if (!item || item.playlist) return openPlayer(key);
+        const mods = { ctrl: e.ctrlKey || e.metaKey || act === 'pick', shift: e.shiftKey };
+        pick(key, mods);
+        if (mods.ctrl || mods.shift) return;
+        // A plain click on a hovering preview also seeks it: an audio card's waveform...
+        if (item.kind === 'audio' && e.target.closest('.media') && hover.audio && hover.card === card) {
             // Measured on the waveform itself: on cards with a cover it sits beside the cover.
             const r = card.querySelector('canvas.wave').getBoundingClientRect();
             const at = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
             if (hover.audio.duration) hover.audio.currentTime = at * hover.audio.duration;
-            return;
-        }
-        // So does a hovering video's picture (it stays silent).
-        if (!act && hover.video && hover.card === card && e.target.closest('.media')) {
+        } else if (hover.video && hover.card === card && e.target.closest('.media')) {
+            // ...or a hovering video's picture (it stays silent).
             const r = card.querySelector('.media').getBoundingClientRect();
             const at = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
             if (Number.isFinite(hover.video.duration)) hover.video.currentTime = at * hover.video.duration;
-            return;
         }
-        openPlayer(key);
+    });
+    // Double-click (or Enter, or the expand button) opens the player.
+    $('#grid').addEventListener('dblclick', e => {
+        const card = e.target.closest('.card');
+        if (card && !e.target.closest('[data-act]')) openPlayer(card.dataset.key);
+    });
+    // A click on empty space between the cards clears the basket (with Undo).
+    $('#scroller').addEventListener('click', e => {
+        if ((e.target === $('#scroller') || e.target === $('#grid')) && basket.sel.keys.length && !basket.run) clearBasket();
     });
 
     // ---------- hover previews ----------
@@ -1225,6 +1246,213 @@
 
     // Most stock-site videos come without sound; said so a silent clip isn't taken for a broken download.
     const silentNote = r => (r.silent ? ' This video has no sound: the site offers it without audio.' : '');
+
+    // ---------- basket (picked cards) ----------
+    // Picking: core/selection.js. The bar at the bottom works on everything picked, also clips
+    // picked in earlier searches; downloads run a few at a time, placing goes one by one in order.
+    const BASKET_PARALLEL = 3;
+    const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+    function setBasket(sel) {
+        const before = new Set(basket.sel.keys);
+        basket.sel = sel;
+        const now = new Set(sel.keys);
+        for (const k of [...basket.items.keys()]) if (!now.has(k)) basket.items.delete(k);
+        for (const k of sel.keys) if (!basket.items.has(k)) { const it = itemByKey(k); if (it) basket.items.set(k, it); }
+        for (const k of new Set([...before, ...now])) {
+            if (before.has(k) === now.has(k)) continue;
+            document.querySelector(`.card[data-key="${CSS.escape(k)}"]`)?.classList.toggle('picked', now.has(k));
+        }
+        paintBasket();
+    }
+
+    function pick(key, mods) {
+        if (basket.run) return; // the list doesn't change while it's being worked through
+        const visible = state.items.filter(i => !i.playlist).map(i => i.key);
+        setBasket(Sel.click(basket.sel, key, mods, visible));
+    }
+
+    function clearBasket() {
+        const saved = basket.sel;
+        const items = new Map(basket.items);
+        if (!saved.keys.length) return;
+        setBasket(Sel.empty());
+        $('#basketList').hidden = true;
+        toast(`Cleared ${plural(saved.keys.length, 'picked clip')}.`, '', { label: 'Undo', run: () => {
+            for (const [k, it] of items) basket.items.set(k, it);
+            setBasket(saved);
+        } });
+    }
+
+    const basketItems = () => basket.sel.keys.map(k => basket.items.get(k)).filter(Boolean);
+    const ownFile = item => item.source === 'folders';
+
+    function paintBasket() {
+        const items = basketItems();
+        const n = items.length;
+        const bar = $('#basket');
+        bar.hidden = !n && !basket.run;
+        document.body.classList.toggle('has-basket', !bar.hidden);
+        if (bar.hidden) { $('#basketList').hidden = true; return; }
+        const run = basket.run;
+        const connected = state.resolve.connected;
+        const fetchable = items.filter(i => !ownFile(i)).length;
+        const btn = (label, ico, attrs) => h('button', { type: 'button', class: 'btn', ...attrs }, ico ? icon(ico) : null, label);
+        $('#basketBar').replaceChildren(
+            h('button', { type: 'button', class: 'basket-count', 'aria-expanded': String(!$('#basketList').hidden), title: 'See what\'s picked', onclick: toggleBasketList },
+                h('span', { class: 'n', text: String(n) }), 'picked'),
+            ...(run ? [
+                h('span', { class: 'basket-progress', text: `${run.label} ${run.done} / ${run.total}…` }),
+                btn(run.stop ? 'Stopping…' : 'Stop', 'close', { disabled: run.stop, onclick: stopBasket }),
+            ] : [
+                btn(`Download ${fetchable}`, 'down', { disabled: !fetchable, title: fetchable < n ? 'Your own files are skipped: they\'re already on this PC' : 'Download to your library', onclick: () => runBasket('download') }),
+                btn(`Add ${n} to timeline`, 'plus', { class: 'btn primary', disabled: !connected, title: connected ? 'Place them at the playhead' : 'Open this panel from Resolve to add to the timeline', onclick: askAddBasket }),
+                btn(`Import ${n}`, 'pool', { disabled: !connected, title: connected ? 'Into the Media Pool, not on the timeline' : 'Open this panel from Resolve to import', onclick: () => runBasket('import') }),
+                h('button', { type: 'button', class: 'btn icon', title: 'Star them into a collection', 'aria-label': 'Add to collection', onclick: openBasketCollectMenu }, icon('star')),
+                h('button', { type: 'button', class: 'btn ghost', title: 'Empty the basket (Esc)', onclick: clearBasket }, 'Clear'),
+            ]));
+        if (!$('#basketList').hidden) paintBasketList();
+    }
+
+    function toggleBasketList() {
+        $('#basketList').hidden = !$('#basketList').hidden;
+        paintBasket();
+    }
+
+    function paintBasketList() {
+        const rows = basketItems().map(item => {
+            const thumb = item.localThumb ? fileUrl(item.localThumb) : item.thumb;
+            const pic = thumb && (item.kind !== 'audio' || item.thumbIsArt);
+            return h('li', { class: state.busy.has(item.key) ? 'busy' : '' },
+                pic ? h('img', { src: thumb, alt: '', draggable: 'false' }) : h('span', { class: 'b-ico' }, icon(item.kind === 'audio' ? 'sound' : 'expand')),
+                h('div', { class: 'b-text' },
+                    h('div', { class: 'b-title', text: item.title }),
+                    h('div', { class: 'b-sub', text: `${SITE_LABEL[item.source] || item.source}${item.downloaded ? ' · in your library' : ''}` })),
+                h('button', { type: 'button', class: 'btn icon ghost', title: 'Take it out', 'aria-label': 'Take it out', disabled: !!basket.run, onclick: () => setBasket(Sel.remove(basket.sel, item.key)) }, icon('close')));
+        });
+        $('#basketList').replaceChildren(h('ul', {}, ...rows));
+    }
+
+    // "Add N to timeline" asks once how: one after another, or stacked on top of each other.
+    function askAddBasket(e) {
+        const n = basketItems().length;
+        if (n === 1) return runBasket('add', 'single');
+        const r = e.currentTarget.getBoundingClientRect();
+        const opt = (how, label, note) => h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); runBasket('add', how); } }, label, h('div', { class: 'menu-sub', text: note }));
+        showMenu({ clientX: r.left, clientY: r.top - 140 }, h('div', { class: 'menu-head', text: `Add ${n} to the timeline` }),
+            opt('sequence', 'One after another', 'From the playhead, each after the one before'),
+            opt('stack', 'Stacked', 'All at the playhead, each on its own track'));
+    }
+
+    function stopBasket() {
+        if (!basket.run) return;
+        basket.run.stop = true;
+        for (const item of basketItems()) if (state.busy.has(item.key)) api.cancelDownload(item.key).catch(() => {});
+        paintBasket();
+    }
+
+    // act: download | add | import; how (add): sequence | stack | single.
+    async function runBasket(act, how) {
+        if (basket.run) return;
+        const items = basketItems();
+        const label = { download: 'Downloading', add: 'Adding', import: 'Importing' }[act];
+        const toFetch = items.filter(i => !ownFile(i));
+        const run = basket.run = { label: 'Downloading', done: 0, total: act === 'download' ? toFetch.length : items.length, stop: false };
+        const failed = [];
+        let cancelled = 0;
+        const fail = (item, err) => { if (isCancel(err)) cancelled += 1; else failed.push(`${item.title} (${err.message})`); };
+        paintBasket();
+
+        // 1. Get the files, a few at a time (each card shows its own progress). Your own files are already here.
+        const got = new Set(items.filter(ownFile).map(i => i.key));
+        let fresh = 0;
+        let reused = 0;
+        await Sel.pool(toFetch, BASKET_PARALLEL, async item => {
+            if (run.stop) return;
+            state.busy.set(item.key, null); repaint(item.key);
+            try {
+                const r = await api.download(item.key);
+                item.downloaded = r.quality; item.ready = true;
+                if (r.reused) reused += 1; else fresh += 1;
+                got.add(item.key);
+            } catch (err) { fail(item, err); } finally {
+                state.busy.delete(item.key); repaint(item.key);
+                if (act === 'download') run.done += 1;
+                paintBasket();
+                if (item.kind === 'audio' && item.ready && !waves.has(item.key)) { waveQueue.push(item); pumpWaves(); }
+            }
+        });
+
+        // 2. Place or import them one by one, in the order they were picked.
+        let placed = 0;
+        if (act !== 'download') {
+            run.label = label;
+            const opts = how === 'sequence' ? { sequence: true } : how === 'stack' ? { stack: true } : undefined;
+            for (const item of items) {
+                if (run.stop) break;
+                if (!got.has(item.key)) { run.done += 1; continue; }
+                state.busy.set(item.key, null); repaint(item.key);
+                try {
+                    const r = act === 'add' ? await api.addToTimeline(item.key, opts) : await api.importToPool(item.key);
+                    item.downloaded = r.quality; item.ready = true; item.inProject = true;
+                    placed += 1;
+                } catch (err) {
+                    fail(item, err);
+                    if (!placed) break; // the first one failed: most likely no timeline, no point trying the rest
+                } finally {
+                    state.busy.delete(item.key); repaint(item.key);
+                    run.done += 1;
+                    paintBasket();
+                }
+            }
+        }
+        const stopped = run.stop || cancelled > 0;
+        basket.run = null;
+        paintBasket();
+
+        const tail = [failed.length ? `${failed.length} failed` : '', stopped ? 'stopped' : ''].filter(Boolean).join(', ');
+        let msg;
+        if (act === 'download') msg = `Downloaded ${fresh}${reused ? `, ${reused} already in your library` : ''}`;
+        else if (act === 'import') msg = `Imported ${plural(placed, 'clip')} into the Media Pool`;
+        else msg = `Added ${plural(placed, 'clip')}${how === 'stack' ? ' stacked at the playhead' : how === 'sequence' ? ' one after another' : ''}`;
+        toast(`${msg}${tail ? ` (${tail})` : ''}.`, failed.length ? '' : 'ok');
+        if (failed.length) showNotices([{ message: `Not done: ${failed.slice(0, 4).join('; ')}${failed.length > 4 ? `; and ${failed.length - 4} more` : ''}` }]);
+    }
+
+    // Star everything picked into one collection (or a new one).
+    function openBasketCollectMenu(e) {
+        const r = e.currentTarget.getBoundingClientRect();
+        const keys = basket.sel.keys.slice();
+        const into = async id => {
+            try {
+                for (const k of keys) state.collections = await api.collect(id, k, true);
+                const c = state.collections.find(x => x.id === id);
+                toast(`Starred ${plural(keys.length, 'clip')} into “${c.name}”.`, 'ok');
+                for (const k of keys) afterCollect(k, id, true);
+                if (state.site === 'collections') paintCollBar();
+            } catch (err) { toast(err.message, 'err'); }
+        };
+        const ticks = state.collections.map(c => h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); into(c.id); } }, c.name));
+        const add = h('button', { role: 'menuitem', class: 'menu-new', onclick: ev => {
+            ev.stopPropagation();
+            const field = nameField('', async name => {
+                closeCardMenu();
+                if (!name) return;
+                try { const res = await api.createCollection(name); state.collections = res.list; into(res.id); } catch (err) { toast(err.message, 'err'); }
+            }, true);
+            add.replaceWith(h('div', { class: 'menu-field' }, field));
+            field.focus();
+        } }, icon('plus'), 'New collection…');
+        showMenu({ clientX: r.left, clientY: r.top - 44 - 30 * (ticks.length + 1) }, h('div', { class: 'menu-head', text: `Star ${plural(keys.length, 'clip')} into` }), ...ticks, add);
+    }
+
+    // Esc empties the basket, unless it first closes something else (a menu, the player, a dialog).
+    document.addEventListener('keydown', e => {
+        if (e.key !== 'Escape' || !basket.sel.keys.length || basket.run) return;
+        if (!$('#cardMenu').hidden || !$('#player').hidden || document.querySelector('dialog[open]') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+        if (!$('#basketList').hidden) { $('#basketList').hidden = true; paintBasket(); return; }
+        clearBasket();
+    }, true);
 
     // Every video of a playlist, into a folder named after it. Tracks you already have are skipped.
     async function downloadAll(key, opts) {
@@ -2449,6 +2677,7 @@
 
     // ---------- Resolve status ----------
     function paintResolve() {
+        paintBasket(); // its Add / Import need Resolve
         const el = $('#resolveStatus');
         const r = state.resolve;
         el.classList.toggle('on', !!r.project);

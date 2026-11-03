@@ -479,8 +479,10 @@ function registerHandlers() {
         const outermost = r.asset.kind === 'audio' && !isMusic(r.asset);
         // Videos: picture and sound unless the right-click menu (or the player's yt-dlp choice) says otherwise.
         const media = ['av', 'video', 'audio'].includes(opts && opts.mode) ? opts.mode : 'av';
-        // "Add all" of a collection: each clip goes after the one before, so the playhead always moves on.
-        const movePlayhead = !!(opts && opts.sequence) || settings.get('movePlayhead');
+        // "Add all" of a collection / the basket one after another: each clip goes after the one before,
+        // so the playhead always moves on. Stacked (the basket): every clip at the same playhead, each
+        // on the next free track, so it never moves.
+        const movePlayhead = opts && opts.stack ? false : !!(opts && opts.sequence) || settings.get('movePlayhead');
         const placed = await bridge.addToTimeline(r.path, resolveKind(r), r.asset.duration, { movePlayhead, bin: await binFor(r.asset), part, outermost, media });
         library.markUsed(key);
         return { ...placed, reused: r.reused, quality: r.quality, silent: !!r.silent };

@@ -638,9 +638,22 @@ function registerHandlers() {
         return { done, failed };
     }));
 
-    ipcMain.handle('stock:addToTimeline', wrap(async (key, opts) => {
-        const r = await convertedFor(await ensure(key, opts), opts);
+    // A marked In / Out part: by default the WHOLE file is downloaded and only the part is placed
+    // (the part rides along as source in / out). With Settings -> "download only the part" (yt-dlp
+    // downloads: YouTube, pasted links) just that section is downloaded and placed whole.
+    async function ensureForPart(key, opts) {
         const part = opts && opts.part && opts.part.end > opts.part.start ? opts.part : null;
+        if (part && settings.get('partOnlyDownload') && (await fullAsset(key)).ytdlp) {
+            const { part: _drop, ...rest } = opts;
+            return { r: await ensure(key, { ...rest, section: part }), part: null };
+        }
+        return { r: await ensure(key, opts), part };
+    }
+
+    ipcMain.handle('stock:addToTimeline', wrap(async (key, opts) => {
+        const got = await ensureForPart(key, opts);
+        const r = await convertedFor(got.r, opts);
+        const part = got.part;
         // Sound effects go on the outermost free audio track; music and video take the first free one.
         const outermost = r.asset.kind === 'audio' && !isMusic(r.asset);
         // Videos: picture and sound unless the right-click menu (or the player's yt-dlp choice) says otherwise.
@@ -655,8 +668,9 @@ function registerHandlers() {
     }));
 
     ipcMain.handle('stock:importToPool', wrap(async (key, opts) => {
-        const r = await convertedFor(await ensure(key, opts), opts);
-        const part = opts && opts.part && opts.part.end > opts.part.start ? opts.part : null;
+        const got = await ensureForPart(key, opts);
+        const r = await convertedFor(got.r, opts);
+        const part = got.part;
         const placed = await bridge.importOnly(r.path, resolveKind(r), { bin: await binFor(r.asset), part });
         library.markUsed(key);
         return { ...placed, reused: r.reused, quality: r.quality, silent: !!r.silent };

@@ -40,6 +40,7 @@
         <form class="searchbar" id="searchForm" autocomplete="off">
             <label class="search">
                 <svg class="ico"><use href="#i-search"/></svg>
+                <button type="button" class="tag-chip" id="tagChip" hidden></button>
                 <input id="q" type="search" placeholder="Search, e.g. sky, rain, whoosh, or paste a link" spellcheck="false">
             </label>
             <button class="btn primary" type="submit">Search</button>
@@ -256,6 +257,7 @@
                             <select name="youtubeAudioFormat"><option value="mp3">MP3</option><option value="wav">WAV</option></select></label>
                     </div>
                     <p class="muted small">Results under “Sound” and “Music” always download as audio. In the player you can pick a different version, or just a part (e.g. 1:20 to 1:45).</p>
+                    <label class="check"><input type="checkbox" name="partOnlyDownload"> With In / Out marked, download only that part <span class="muted small">(off: the whole file is downloaded, only the marked part goes on the timeline)</span></label>
                     <label>Longest YouTube result under Sound and Music
                         <select name="youtubeMaxMinutes"><option value="10">10 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option><option value="0">No limit</option></select></label>
                     <p class="muted small">Longer ones (full albums, hour-long mixes) are left out of Sound and Music results. They still show on the Videos tab.</p>

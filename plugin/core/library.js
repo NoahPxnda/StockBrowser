@@ -411,6 +411,8 @@ class Library {
         return Object.entries(idx.items)
             .map(([key, e]) => ({ key, e, files: this.presentFiles(e) }))
             .map(x => (overrides[x.key] && x.e.asset ? { ...x, e: { ...x.e, asset: { ...x.e.asset, category: overrides[x.key] } } } : x))
+            // A marked In / Out part ("quality@10-20") belongs to the library only once it was added to a project.
+            .map(x => ({ ...x, files: x.e.used ? x.files : x.files.filter(f => !/@\d/.test(f.quality)) }))
             .filter(({ e, files }) => files.length && e.asset && kindMatches(e.asset, kind))
             .filter(({ key }) => !low || tagNames(key).some(t => t.toLowerCase() === low))
             .filter(({ key, e }) => {

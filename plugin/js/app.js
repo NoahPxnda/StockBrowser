@@ -382,7 +382,19 @@
         const n = activeFilters();
         $('#filterCount').hidden = !n;
         $('#filterCount').textContent = n;
+        paintTagChip();
     }
+
+    // The selected tag sits in the search bar as a chip; a click on it removes the tag.
+    function paintTagChip() {
+        const chip = $('#tagChip');
+        const name = taggable() ? state.filters.tag || '' : '';
+        chip.hidden = !name;
+        chip.replaceChildren(name, h('span', { class: 'x', 'aria-hidden': 'true', text: '×' }));
+        chip.title = `Tagged “${name}”: click to remove`;
+        chip.setAttribute('aria-label', `Remove tag ${name}`);
+    }
+    $('#tagChip').addEventListener('click', () => { state.filters.tag = ''; fillFilters(); savePrefs(); filtersChanged(); });
 
     function fillFilters() {
         for (const el of document.querySelectorAll('#filtersPanel [data-f]')) {
@@ -1735,10 +1747,18 @@
     function tagRow(item) {
         const list = item.aiTags || [];
         if (!list.length) return null;
-        return h('div', { class: 'tags' }, ...list.slice(0, 5).map(t => h('button', {
+        const row = h('div', { class: 'tags' }, ...list.map(t => h('button', {
             class: `tag${t.ai ? ' ai' : ''}`, type: 'button', 'data-act': 'tag', 'data-tag': t.name, text: t.name,
             title: `${t.ai ? 'AI tag' : 'Your tag'}: show everything tagged “${t.name}” (right-click the card to edit)`,
         })));
+        // Many tags: the row scrolls; an arrow shows on hover while there is more to the right.
+        const wrap = h('div', { class: 'tags-wrap' }, row,
+            h('button', { class: 'tags-more', type: 'button', 'aria-label': 'Show more tags', tabindex: '-1', text: '›',
+                onclick: e => { e.stopPropagation(); row.scrollBy({ left: Math.max(60, row.clientWidth * 0.7), behavior: 'smooth' }); } }));
+        const edge = () => wrap.classList.toggle('more', row.scrollLeft + row.clientWidth < row.scrollWidth - 2);
+        row.addEventListener('scroll', edge, { passive: true });
+        wrap.addEventListener('mouseenter', edge);
+        return wrap;
     }
 
     // New tags for a key (AI tagging finished it, or edited by hand): the card shows them right away.
@@ -1749,7 +1769,7 @@
         const card = document.querySelector(`.card[data-key="${CSS.escape(key)}"]`);
         if (!card) return;
         const row = tagRow(item);
-        const old = card.querySelector('.tags');
+        const old = card.querySelector('.tags-wrap');
         if (old) old.replaceWith(row || ''); else if (row) card.querySelector('.info').after(row);
     }
 

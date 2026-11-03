@@ -87,7 +87,11 @@ For original WAV/FLAC sounds instead of HQ MP3s, also paste the Freesound client
 - **Credits for this timeline** (status bar) lists the stock clips on the current timeline, the ones needing credit first.
   Each clip has a **Copy** button; the site's own credit text is used when it has one. That text is also kept in the
   library and saved as a small `.txt` next to the downloaded file.
-- **Settings** is split into pages (Sites & keys, Where files go, Downloads, YouTube, Your folders, Sound). It has a
+- **AI tags** (optional, Settings → AI): tags like "Anime", "Rain" or "Upbeat" on library items and folder files,
+  made in the background while the panel isn't used, by the panel's own models (free, offline after a one-time
+  ~300 MB download) or your own AI connection (Claude, OpenAI, Gemini key, or Ollama / LM Studio on your computer).
+  Filter by them (Filters → Tag), click a card's tag, or right-click → Edit tags…. A tag you remove stays removed.
+- **Settings** is split into pages (Sites & keys, Where files go, Downloads, YouTube, Your folders, Sound, AI). It has a
   **Test** button for each API key and says plainly whether ffmpeg and yt-dlp were found.
 
 ## Releases and updates
@@ -110,3 +114,10 @@ node --test "tests/*.test.js"
 
 Open `plugin/index.html` through any local web server to work on the UI with fake data (`js/mock-api.js` loads when there is no Electron bridge).
 Run outside Resolve with `npx electron plugin` (standalone mode: everything except Add to timeline).
+
+`plugin/vendor/ai` (the AI model worker, ONNX Runtime and the AI SDKs) is built from the repo's `package.json`:
+
+```
+npm install
+npm run vendor
+```

@@ -24,6 +24,10 @@ const { PreviewCache } = require('./core/previewcache');
 const { isLink, resolveLink } = require('./core/links');
 const { downloadPlaylist: playlistDownload, listTracks, trackStem } = require('./core/playlist');
 const { Updater } = require('./core/updater');
+const { Tags } = require('./core/tags');
+const { Tagger } = require('./core/tagger');
+const { ModelFiles } = require('./core/aimodels');
+const ai = require('./core/ai');
 const VERSION = require('./package.json').version;
 const os = require('os');
 
@@ -56,10 +60,19 @@ const searcher = new Searcher(settings);
 const library = new Library(settings);
 // Your music / sound effect corrections win over what the sites say, in every search.
 searcher.categoryOverrides = () => library.categoryOverrides();
+// AI and own tags (Settings → AI): searched like names, and the Tag filter, in the Library and your folders.
+const tags = new Tags(settings);
+const tagNames = key => tags.shown(key).map(t => t.name);
+searcher.tagsOf = tagNames;
 const bridge = new ResolveBridge(WorkflowIntegration, PLUGIN_ID);
 const normalizer = new Normalizer(settings);
 const ytdlp = new YtDlp(settings, () => normalizer.ffmpeg().catch(() => null));
 const localMedia = new LocalMedia(settings, () => normalizer.ffmpeg(), nativeImage);
+const tagger = new Tagger({
+    settings, library, tags, localMedia, folderSource, nativeImage,
+    makeClient: () => new ai.AiClient(ai.connection(settings)),
+});
+const modelFiles = new ModelFiles(path.join(app.getPath('userData'), 'ai-models'));
 // Previews fetched ahead for every result, on disk for a day (see core/previewcache.js).
 const previewCache = new PreviewCache(path.join(app.getPath('userData'), 'preview-cache'), { maxFileBytes: PREVIEW_MAX_BYTES });
 ytdlp.useStreamFile(path.join(app.getPath('userData'), 'preview-cache', 'links.json'));
@@ -141,6 +154,21 @@ function poolIds() {
     return poolIdCache.map;
 }
 
+// The tags a card shows: its own, or for an album / series card the ones most of its files have.
+function tagsFor(a) {
+    if (!(a.group && a.source === 'folders')) return tags.shown(a.key);
+    const count = new Map();
+    for (const k of folderSource.memberKeys(a.key)) {
+        for (const t of tags.shown(k)) {
+            const c = count.get(t.name.toLowerCase()) || { ...t, n: 0 };
+            c.n++;
+            c.ai = c.ai && t.ai;
+            count.set(t.name.toLowerCase(), c);
+        }
+    }
+    return [...count.values()].sort((x, y) => y.n - x.n).slice(0, 6).map(({ name, ai: isAi }) => ({ name, ai: isAi }));
+}
+
 async function decorate(items) {
     if (items.some(a => a.source === 'youtube')) ytEarlier = youtube.existingFiles(settings, poolFresh);
     const status = libraryStatus(items.map(a => a.key));
@@ -151,7 +179,7 @@ async function decorate(items) {
     return items.map(a => {
         const s = status[a.key];
         return {
-            ...a, downloaded: s ? s.quality : null, ready: !!(s && s.usePath),
+            ...a, downloaded: s ? s.quality : null, ready: !!(s && s.usePath), aiTags: tagsFor(a),
             ...(fixes[a.key] ? { category: fixes[a.key] } : {}),
             // Downloaded: the player plays the file on disk instead of streaming the preview.
             ...(s && s.usePath && !a.localFile ? { localFile: s.usePath } : {}),
@@ -285,6 +313,7 @@ async function ensureFile(key, opts, signal) {
     // A fresh video that should have sound but doesn't: the panel says so, so it isn't taken for a broken download.
     const wantsSound = asset.kind === 'video' && !asset.audioOnly && !asset.gif && !(asset.ytdlp && asset.variants[0].opts.mode === 'video');
     if (!result.reused && wantsSound && await normalizer.hasAudio(result.path) === false) result.silent = true;
+    tagger.refresh(); // new downloads are tagged first
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:progress', { key, fraction: 1, done: true, quality: result.quality });
     return { asset, ...result };
 }
@@ -472,7 +501,7 @@ function registerHandlers() {
     }));
 
     ipcMain.handle('stock:library', wrap(async params => {
-        const items = applyFilters(library.list(params), params.filters);
+        const items = applyFilters(library.list({ ...params, tagsOf: tagNames }), params.filters);
         remember(items);
         return { items: await decorate(items), errors: [], hasMore: false, exhausted: [] };
     }));
@@ -505,6 +534,7 @@ function registerHandlers() {
     ipcMain.handle('stock:saveSettings', wrap(patch => {
         if (Object.values(KEY_SETTING).some(k => k in patch && patch[k] !== settings.get(k))) searcher.cache.clear();
         if ('localFolders' in patch || 'youtubeFolders' in patch) { folderSource.rescan(); youtube.rescanExisting(); }
+        if ('localFolders' in patch || 'folderTypes' in patch || 'aiTagFolders' in patch || 'libraryDir' in patch) tagger.refresh();
         if ('ffmpegPath' in patch) normalizer.bin = null;
         if ('ytdlpPath' in patch) ytdlp.bin = null;
         if ('soundAdvanced' in patch) patch = { ...patch, soundAdvanced: soundSettings(patch.soundAdvanced) };
@@ -601,7 +631,29 @@ function registerHandlers() {
         return youtube.countByFolder(settings, await youtube.existingFilesNow(settings));
     }));
 
-    ipcMain.handle('stock:rescanFolders', wrap(() => { folderSource.rescan(); youtube.rescanExisting(); }));
+    ipcMain.handle('stock:rescanFolders', wrap(() => { folderSource.rescan(); youtube.rescanExisting(); tagger.refresh(); }));
+
+    // ---------- AI tags (Settings → AI) ----------
+    // The panel runs the background loop: one step at a time while the user is idle.
+    ipcMain.handle('stock:aiStep', wrap(() => tagger.step()));
+    ipcMain.handle('stock:aiSave', wrap((key, names) => tagger.save(key, names, 'local')));
+    ipcMain.handle('stock:aiFail', wrap((key, why) => tagger.failKey(key, why)));
+    ipcMain.handle('stock:aiRelease', wrap(key => tagger.release(key)));
+    ipcMain.handle('stock:aiProgress', wrap(() => tagger.progress()));
+    ipcMain.handle('stock:aiRetagAll', wrap(() => { tags.forget(); tagger.refresh(); return tagger.progress(); }));
+    ipcMain.handle('stock:aiRetag', wrap(key => { tags.forget([key]); tagger.refresh(); return tags.shown(key); }));
+    ipcMain.handle('stock:tagAdd', wrap((key, name) => tags.add(key, name)));
+    ipcMain.handle('stock:tagRemove', wrap((key, name) => tags.remove(key, name)));
+    ipcMain.handle('stock:tagList', wrap(() => tags.counts()));
+    ipcMain.handle('stock:aiTest', wrap(() => ai.testConnection(settings)));
+    ipcMain.handle('stock:aiModelsSize', wrap(() => modelFiles.size()));
+    // A model file for the panel's worker (only Hugging Face model files; downloaded once).
+    ipcMain.handle('stock:aiModelFile', wrap(async url => {
+        const r = await modelFiles.get(url, p => {
+            if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:aiDownload', p);
+        });
+        return { status: r.status, bytes: r.bytes ? new Uint8Array(r.bytes) : null };
+    }));
 
     // Where files go (Settings). group: video | sfx | music | image; null path = back to the default.
     ipcMain.handle('stock:chooseSaveDir', wrap(async (group, reset) => {

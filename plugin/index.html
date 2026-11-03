@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta http-equiv="Content-Security-Policy"
-          content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: file: data:; media-src 'self' https: file: data: blob:; connect-src 'none'; frame-src https://www.youtube-nocookie.com; object-src 'none'">
+          content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: file: data:; media-src 'self' https: file: data: blob:; connect-src 'self'; frame-src https://www.youtube-nocookie.com; object-src 'none'">
     <title>Stock Browser</title>
     <link rel="stylesheet" href="css/app.css">
 </head>
@@ -98,6 +98,8 @@
                     <label class="check" data-for="audio" title="Only CC0 sounds, which need no credit">
                         <input type="checkbox" data-f="cc0Only"> No credit needed
                     </label>
+                    <label data-for="tagged" title="Tags from AI tagging (Settings → AI) and your own; click a tag on a card to pick it">Tag
+                        <select data-f="tag"><option value="">Any</option></select></label>
                     <label>Hide results with these words
                         <input type="text" data-f="exclude" placeholder="e.g. cartoon, 3d, render" spellcheck="false"></label>
                     <div class="row"><button class="btn ghost" type="button" id="filtersReset">Reset</button><button class="btn primary" type="button" id="filtersDone">Done</button></div>
@@ -182,6 +184,7 @@
                 <button type="button" role="tab" data-tab="youtube">YouTube</button>
                 <button type="button" role="tab" data-tab="folders">Your folders</button>
                 <button type="button" role="tab" data-tab="sound">Sound</button>
+                <button type="button" role="tab" data-tab="ai">AI</button>
             </nav>
 
             <div class="set-page" data-page="sites" role="tabpanel">
@@ -312,6 +315,47 @@
                 </section>
             </div>
 
+            <div class="set-page" data-page="ai" role="tabpanel" hidden>
+                <section>
+                    <h3>AI tags <span class="muted small">optional: tags like “Anime”, “Rain” or “Upbeat” on your library and folder files, to filter by</span></h3>
+                    <label class="check"><input type="checkbox" name="aiTagging"> Tag my library and folders in the background <span class="muted small">(only while you're not using the panel; each file once)</span></label>
+                    <label>Tag with
+                        <select name="aiEngine">
+                            <option value="local">The panel's own models: free, private, works offline (downloads about 300 MB once)</option>
+                            <option value="provider">My AI connection below (pictures are sent to it; sounds by name only)</option>
+                        </select></label>
+                    <label class="check"><input type="checkbox" name="aiTagFolders"> Also my folders <span class="muted small">(after the library)</span></label>
+                    <label>My own tag words <span class="muted small">the AI may pick these too, e.g. “VHS, Meme, Intro”</span>
+                        <input name="aiExtraTags" autocomplete="off" spellcheck="false" placeholder="VHS, Meme, Intro"></label>
+                    <div class="row ai-run"><span id="aiState" class="status"></span>
+                        <button class="btn" type="button" id="aiPause">Pause</button>
+                        <button class="btn ghost" type="button" id="aiRetagAll" title="Tags everything again; tags you added or removed by hand stay as they are">Tag everything again</button></div>
+                    <p class="muted small">Edit a card's tags with a right-click → <b>Edit tags…</b>. AI tags look <span class="tag ai sample">like this</span>, your own <span class="tag sample">like this</span>. A tag you remove stays removed.</p>
+                </section>
+                <section class="ai-conn">
+                    <h3>AI connection <span class="muted small">your own key (you pay the site), or a free AI running on this computer</span></h3>
+                    <label>AI
+                        <select name="aiProvider" id="aiProvider">
+                            <option value="">None</option>
+                            <option value="anthropic">Claude (Anthropic)</option>
+                            <option value="openai">OpenAI</option>
+                            <option value="gemini">Google Gemini</option>
+                            <option value="ollama">Ollama (on this computer, free)</option>
+                            <option value="lmstudio">LM Studio (on this computer, free)</option>
+                        </select></label>
+                    <div id="aiConnFields" class="ai-fields" hidden>
+                        <label id="aiKeyRow">API key <a id="aiKeyGet" class="key-get">Get a key</a>
+                            <input id="aiKey" type="password" autocomplete="off" spellcheck="false"></label>
+                        <label id="aiServerRow">Server address <span class="muted small">leave empty for the default</span>
+                            <input id="aiServer" autocomplete="off" spellcheck="false"></label>
+                        <label>Model <span class="muted small">Test fills the list; for pictures it needs one that can see images</span>
+                            <input id="aiModel" list="aiModelList" autocomplete="off" spellcheck="false"><datalist id="aiModelList"></datalist></label>
+                        <div class="row"><button class="btn" type="button" id="aiTest">Test</button><span id="aiTestState" class="status"></span></div>
+                    </div>
+                    <p class="muted small">The key is kept with your other keys on this computer and only sent to that AI.</p>
+                </section>
+            </div>
+
             <footer>
                 <span class="muted small">Changes are saved and applied right away. <span id="versionText"></span>
                     <button class="link" type="button" id="updateCheck">Check for updates</button> <span id="updateState" class="status"></span></span>
@@ -333,6 +377,16 @@
         </form>
     </dialog>
 
+    <dialog id="tagsDlg" class="settings tags-dlg">
+        <form method="dialog">
+            <header><h2 id="tagsTitle">Tags</h2><button class="btn icon" value="done" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
+            <div class="tag-edit" id="tagsList"></div>
+            <div class="row"><input id="tagsInput" placeholder="Add a tag and press Enter" autocomplete="off" spellcheck="false"><button class="btn" type="button" id="tagsAdd">Add</button></div>
+            <p class="muted small">AI tags have a dashed outline. Removing one keeps it off, also when the file is tagged again.</p>
+            <footer><button class="btn ghost" type="button" id="tagsRetag">Tag again with AI</button><button class="btn primary" value="done">Done</button></footer>
+        </form>
+    </dialog>
+    <div id="aiStatus" class="ai-status" hidden><span id="aiStatusText"></span><button class="btn ghost" type="button" id="aiStatusPause">Pause</button></div>
     <div id="cardMenu" class="card-menu" role="menu" hidden></div>
 
     <div id="basket" class="basket" hidden>
@@ -348,6 +402,7 @@
     <script src="core/credits.js"></script>
     <script src="core/loadmore.js"></script>
     <script src="core/selection.js"></script>
+    <script src="js/aitagger.js"></script>
     <script src="js/app.js"></script>
 </body>
 </html>

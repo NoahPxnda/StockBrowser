@@ -197,6 +197,25 @@ class LocalMedia {
         });
     }
 
+    // A piece of a sound for the AI sound model: `seconds` of mono float samples at `rate`, from
+    // `from` seconds in (from the start when the file is shorter). null without ffmpeg.
+    async clip(file, { rate = 48000, seconds = 10, from = 0 } = {}) {
+        let ff;
+        try { ff = await this.ffmpegPath(); } catch { return null; }
+        const read = start => new Promise(resolve => {
+            const p = spawn(ff, ['-hide_banner', '-loglevel', 'error', ...(start ? ['-ss', String(start)] : []), '-t', String(seconds), '-i', file,
+                '-vn', '-ac', '1', '-ar', String(rate), '-f', 'f32le', '-'], { windowsHide: true });
+            const chunks = [];
+            p.stdout.on('data', d => chunks.push(d));
+            p.on('error', () => resolve(Buffer.alloc(0)));
+            p.on('close', () => resolve(Buffer.concat(chunks)));
+        });
+        let buf = await read(from);
+        if (from && buf.length < rate * 4) buf = await read(0);
+        if (!buf.length) throw new Error('ffmpeg could not read the sound');
+        return new Float32Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + Math.floor(buf.length / 4) * 4));
+    }
+
     // The picture inside a music file (album cover) as a small JPEG, or null.
     async embeddedCover(file) {
         const sig = fileSig(file);

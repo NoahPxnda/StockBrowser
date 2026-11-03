@@ -25,8 +25,10 @@
     const ALL_KINDS = ['video', 'image', 'texture', 'gif', 'audio', 'music'];
     const DEFAULT_FILTERS = {
         hideAi: true, commercialOnly: false, hideShortForm: false, orientation: '', minQuality: '', maxLength: 0,
-        sort: 'popular', cc0Only: false, exclude: '', gifType: 'gifs',
+        sort: 'popular', cc0Only: false, exclude: '', gifType: 'gifs', tag: '',
     };
+    // The Tag filter (AI and own tags) is for what's on this computer: the Library and your folders.
+    const taggable = () => ['library', 'folders'].includes(state.site);
     // Sound and Music are both sounds: waveform cards, sound filters.
     const isSound = kind => kind === 'audio' || kind === 'music';
     const isLink = text => /^https?:\/\/\S+$/i.test(String(text || '').trim());
@@ -200,6 +202,7 @@
             visual: !audio, audio: audio && state.site !== 'library', gif: state.kind === 'gif',
             timed: state.kind === 'video' || audio, search: state.site !== 'library',
             shortform: state.kind === 'video' || (audio && siteUsable('youtube') && ['all', 'youtube', 'library'].includes(state.site)),
+            tagged: taggable(),
         };
         for (const el of document.querySelectorAll('#filtersPanel [data-for]')) el.hidden = !show[el.dataset.for];
         // Collections hold every type: no type chips or filters, the grid follows what's in it.
@@ -364,6 +367,7 @@
         return [
             f.hideAi, f.commercialOnly, (state.kind === 'video' || (audio && siteUsable('youtube'))) && f.hideShortForm, !audio && f.orientation, !audio && f.minQuality, (state.kind === 'video' || audio) && Number(f.maxLength),
             state.site !== 'library' && f.sort === 'latest', audio && f.cc0Only, state.kind === 'gif' && f.gifType === 'stickers', f.exclude.trim(),
+            taggable() && f.tag,
         ].filter(Boolean).length;
     }
 
@@ -384,7 +388,28 @@
     function setFiltersOpen(open) {
         $('#filtersPanel').hidden = !open;
         $('#filtersBtn').setAttribute('aria-expanded', String(open));
-        if (open) fillFilters();
+        if (open) { fillFilters(); fillTagOptions(); }
+    }
+
+    // The Tag filter's list: every tag there is, most used first.
+    async function fillTagOptions() {
+        const list = await api.tagList().catch(() => []);
+        const sel = $('#filtersPanel [data-f=tag]');
+        const cur = state.filters.tag || '';
+        const names = list.map(t => t.name);
+        if (cur && !names.some(n => n.toLowerCase() === cur.toLowerCase())) names.unshift(cur);
+        sel.replaceChildren(h('option', { value: '', text: list.length ? 'Any' : 'Any (no tags yet: see Settings → AI)' }),
+            ...names.map(n => { const t = list.find(x => x.name === n); return h('option', { value: n, text: t ? `${n} (${t.count})` : n }); }));
+        sel.value = cur;
+    }
+
+    // Click on a card's tag: everything with that tag, in the Library or your folders.
+    function showTag(name, item) {
+        if (!taggable()) state.site = item && item.source === 'folders' ? 'folders' : 'library';
+        state.filters.tag = name;
+        savePrefs(); syncControls();
+        filtersChanged();
+        toast(`Showing everything tagged “${name}”.`, '', { label: 'Show all', run: () => { state.filters.tag = ''; filtersChanged(); } });
     }
 
     function filtersChanged() {
@@ -454,6 +479,7 @@
             cc0Only: audio && f.cc0Only,
             commercialOnly: f.commercialOnly,
             gifType: state.kind === 'gif' ? f.gifType || 'gifs' : undefined,
+            tag: taggable() ? f.tag || '' : undefined,
             filters,
         };
 
@@ -462,7 +488,7 @@
         if (state.site === 'collections') {
             calls = currentCollection() ? [{ name: 'collections', run: () => api.collectionItems({ id: state.collection, query: state.query }) }] : [];
         } else if (state.site === 'library') {
-            calls = [{ name: 'library', run: () => api.library({ query: state.query, kind: state.kind, filters }) }];
+            calls = [{ name: 'library', run: () => api.library({ query: state.query, kind: state.kind, filters, tag: params.tag }) }];
         } else if (state.site === 'all') {
             const inAll = n => !(state.settings.notInAll || []).includes(n);
             const names = state.sources.filter(src => siteOn(src.name) && inAll(src.name) && src.kinds.includes(state.kind) && !state.exhausted.includes(src.name)).map(src => src.name);
@@ -731,6 +757,7 @@
         },
         media,
         h('div', { class: 'info' }, h('div', { class: 'title', text: item.title }), sub),
+        tagRow(item),
         h('div', { class: 'actions' },
             item.playlist
                 ? h('button', { class: 'btn add', 'data-act': 'openlist', title: isFolderGroup(item) ? `See the ${listUnit(item)}s in this ${groupName(item).toLowerCase()}` : 'See the videos in this playlist, pick some or download all' }, icon('stack'), `Open ${groupName(item).toLowerCase()}`)
@@ -798,6 +825,7 @@
         if (act === 'cancel') return cancelDownload(key);
         if (act === 'star') return openStarMenu(e, itemByKey(key));
         if (act === 'open') return openPlayer(key);
+        if (act === 'tag') return showTag(e.target.closest('[data-tag]').dataset.tag, itemByKey(key));
         if (act && act !== 'pick') return;
         const item = itemByKey(key);
         // Playlists aren't picked: a click opens them (their videos can be picked).
@@ -1680,11 +1708,72 @@
         } catch (e) { toast(e.message, 'err'); }
     }
 
+    // A card's tags (AI ones dashed); a click shows everything with that tag.
+    function tagRow(item) {
+        const list = item.aiTags || [];
+        if (!list.length) return null;
+        return h('div', { class: 'tags' }, ...list.slice(0, 5).map(t => h('button', {
+            class: `tag${t.ai ? ' ai' : ''}`, type: 'button', 'data-act': 'tag', 'data-tag': t.name, text: t.name,
+            title: `${t.ai ? 'AI tag' : 'Your tag'}: show everything tagged “${t.name}” (right-click the card to edit)`,
+        })));
+    }
+
+    // New tags for a key (AI tagging finished it, or edited by hand): the card shows them right away.
+    function setTags(key, list) {
+        const item = itemByKey(key);
+        if (!item) return;
+        item.aiTags = list || [];
+        const card = document.querySelector(`.card[data-key="${CSS.escape(key)}"]`);
+        if (!card) return;
+        const row = tagRow(item);
+        const old = card.querySelector('.tags');
+        if (old) old.replaceWith(row || ''); else if (row) card.querySelector('.info').after(row);
+    }
+
+    // ---------- tag editor (right-click → Edit tags…) ----------
+    let tagsFor = null;
+    function openTags(item) {
+        tagsFor = item;
+        $('#tagsTitle').textContent = `Tags of “${item.title}”`;
+        paintTagEditor();
+        $('#tagsInput').value = '';
+        $('#tagsDlg').showModal();
+        $('#tagsInput').focus();
+    }
+    function paintTagEditor() {
+        const list = tagsFor.aiTags || [];
+        $('#tagsList').replaceChildren(...(list.length ? list.map(t => h('span', { class: `tag${t.ai ? ' ai' : ''}`, title: t.ai ? 'Made by the AI' : 'Added by you' }, t.name,
+            h('button', { type: 'button', title: `Remove “${t.name}”`, 'aria-label': `Remove ${t.name}`, text: '×', onclick: () => editTags(api.tagRemove(tagsFor.key, t.name)) })))
+            : [h('span', { class: 'none', text: state.settings.aiTagging ? 'No tags yet: the AI tags it when it gets to it, or add your own.' : 'No tags yet. Add your own, or switch on AI tags under Settings → AI.' })]));
+    }
+    async function editTags(promise) {
+        try {
+            const list = await promise;
+            setTags(tagsFor.key, list);
+            tagsFor.aiTags = list;
+            paintTagEditor();
+        } catch (e) { toast(e.message, 'err'); }
+    }
+    function addTypedTag() {
+        const v = $('#tagsInput').value.trim();
+        if (!v) return;
+        $('#tagsInput').value = '';
+        editTags(api.tagAdd(tagsFor.key, v));
+    }
+    $('#tagsAdd').addEventListener('click', addTypedTag);
+    $('#tagsInput').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addTypedTag(); } });
+    $('#tagsRetag').addEventListener('click', async () => {
+        await editTags(api.aiRetag(tagsFor.key));
+        AiTagger.poke();
+        toast(state.settings.aiTagging ? 'It gets new AI tags in a moment (your own edits stay).' : 'Switch on AI tags under Settings → AI to tag it.');
+    });
+
     function openCardMenu(e, item) {
         const music = item.category === 'music';
         const opt = (cat, label) => h('button', { role: 'menuitemradio', 'aria-checked': String((cat === 'music') === music), onclick: () => { closeCardMenu(); setCategory(item, cat); } }, label);
         const sound = item.kind === 'audio' ? [h('div', { class: 'menu-head', text: 'This is…' }), opt('sfx', 'A sound effect'), opt('music', 'Music'), h('div', { class: 'menu-sep' })] : [];
-        showMenu(e, ...sound, ...collectionMenuItems(item));
+        const tagItem = h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openTags(item); } }, 'Edit tags…');
+        showMenu(e, ...sound, tagItem, h('div', { class: 'menu-sep' }), ...collectionMenuItems(item));
     }
 
     // Videos that may have sound (not GIFs, playlists or stickers): "Add to timeline" can place the picture, the sound, or both.
@@ -1726,6 +1815,7 @@
             state.busy.set(key, fraction);
         }
         repaint(key);
+        if (done) AiTagger.poke(); // new downloads are tagged first
     });
 
     // Dragging starts only after a clear move (15 px with the button held), so a click with a
@@ -2411,6 +2501,78 @@
         status($('#fsState'), s.freesoundToken ? true : null, s.freesoundToken ? 'Logged in: original files are on' : 'Not logged in (you get high-quality MP3s)');
         $('#fsLogin').textContent = s.freesoundToken ? 'Log out' : 'Log in to Freesound';
         paintTools();
+        paintAi();
+    }
+
+    // ---------- Settings → AI ----------
+    const AI_KEYS = { anthropic: 'https://console.anthropic.com/settings/keys', openai: 'https://platform.openai.com/api-keys', gemini: 'https://aistudio.google.com/apikey' };
+    const AI_LOCAL = { ollama: ['http://localhost:11434/v1', 'https://ollama.com/download'], lmstudio: ['http://localhost:1234/v1', 'https://lmstudio.ai/'] };
+    let aiInfo = { on: false };
+    function paintAi() {
+        const s = state.settings;
+        const p = s.aiProvider || '';
+        $('#aiConnFields').hidden = !p;
+        $('#aiKeyRow').hidden = !AI_KEYS[p];
+        $('#aiServerRow').hidden = !AI_LOCAL[p];
+        $('#aiKeyGet').dataset.href = AI_KEYS[p] || (AI_LOCAL[p] || [])[1] || '';
+        $('#aiKeyGet').textContent = AI_KEYS[p] ? 'Get a key' : 'Download it';
+        $('#aiKey').value = (s.aiKeys || {})[p] || '';
+        $('#aiServer').value = (s.aiServers || {})[p] || '';
+        $('#aiServer').placeholder = (AI_LOCAL[p] || [])[0] || '';
+        $('#aiModel').value = (s.aiModels || {})[p] || '';
+        if (aiModelsFor !== p) { $('#aiModelList').replaceChildren(); status($('#aiTestState'), null, ''); }
+        form.querySelector('select[name=aiEngine] option[value=provider]').disabled = !p;
+        paintAiStatus();
+    }
+    let aiModelsFor = '';
+    async function saveAiField(field, value) {
+        const p = state.settings.aiProvider;
+        if (!p) return;
+        const patch = { [field]: { ...(state.settings[field] || {}), [p]: value.trim() } };
+        try { state.settings = await api.saveSettings(patch); flashSaved(); } catch (e) { toast(e.message, 'err'); }
+    }
+    $('#aiKey').addEventListener('change', e => saveAiField('aiKeys', e.target.value));
+    $('#aiServer').addEventListener('change', e => saveAiField('aiServers', e.target.value));
+    $('#aiModel').addEventListener('change', e => saveAiField('aiModels', e.target.value));
+    $('#aiTest').addEventListener('click', async () => {
+        const out = $('#aiTestState');
+        await applying;
+        status(out, null, 'Checking…');
+        try {
+            const r = await api.aiTest();
+            aiModelsFor = state.settings.aiProvider;
+            $('#aiModelList').replaceChildren(...r.models.map(m => h('option', { value: m })));
+            if (!$('#aiModel').value && r.models[0]) { $('#aiModel').value = r.models[0]; await saveAiField('aiModels', r.models[0]); }
+            status(out, true, r.models.length ? `✓ Works · ${r.models.length} models` : '✓ Works, but it has no models yet');
+        } catch (e) {
+            status(out, false, `✗ ${e.message}`);
+        }
+    });
+    $('#aiPause').addEventListener('click', () => AiTagger.setPaused(!AiTagger.isPaused()));
+    $('#aiStatusPause').addEventListener('click', () => AiTagger.setPaused(!AiTagger.isPaused()));
+    $('#aiRetagAll').addEventListener('click', async () => {
+        try { await api.aiRetagAll(); AiTagger.poke(); toast('Everything is tagged again in the background. Tags you added or removed stay.'); } catch (e) { toast(e.message, 'err'); }
+    });
+
+    // The status line (Settings → AI) and the small chip at the bottom while tagging runs.
+    function paintAiStatus() {
+        const i = aiInfo;
+        const c = i.counts;
+        const left = c ? c.total - c.done : 0;
+        let text = '';
+        if (!i.on) text = 'Off';
+        else if (i.note) text = i.note;
+        else if (!c) text = 'Starting…';
+        else if (!left) text = `All ${c.total} files are tagged`;
+        else text = `${i.paused ? 'Paused' : 'Tagging'}: ${c.done} of ${c.total} done${i.paused ? '' : ' (while you’re not using the panel)'}`;
+        status($('#aiState'), i.on && c && !left && !i.note ? true : i.note && !/^Downloading/.test(i.note) ? false : null, text);
+        $('#aiPause').hidden = !i.on;
+        $('#aiPause').textContent = i.paused ? 'Resume' : 'Pause';
+        $('#aiRetagAll').hidden = !i.on;
+        const busy = i.on && (i.running || /^Downloading/.test(i.note || '')) && !i.paused;
+        $('#aiStatus').hidden = !(busy || (i.on && i.paused && left));
+        $('#aiStatusText').textContent = /^Downloading/.test(i.note || '') ? i.note : i.paused ? `AI tags paused: ${left} left` : `AI tagging: ${c ? `${c.done} of ${c.total}` : '…'}`;
+        $('#aiStatusPause').textContent = i.paused ? 'Resume' : 'Pause';
     }
 
     // ---------- Media Pool bins ----------
@@ -2773,6 +2935,7 @@
                 paintKeyReminder();
             }
             if (changed('keyReminder')) { reminderHidden = false; paintKeyReminder(); }
+            if (['aiTagging', 'aiEngine', 'aiTagFolders', 'aiExtraTags', 'aiProvider'].some(changed)) { AiTagger.settingsChanged(); paintAi(); }
             const searchChanged = ['videoQuality', 'imageQuality', 'textureQuality', 'soundQuality', 'libraryDir', 'youtubePlaylists'].some(changed);
             if (keysChanged || sitesChanged || searchChanged) runSearch(true);
             else if (['normalizeSounds', 'saveDirs', 'soundAdvanced'].some(changed)) refreshAllFlags();
@@ -2791,7 +2954,7 @@
 
 
     form.addEventListener('change', e => {
-        if (e.target.closest('.dir-btns, .keyrow, #poolBins, #binsCurrent, #binsProject')) return; // these save themselves
+        if (e.target.closest('.dir-btns, .keyrow, #poolBins, #binsCurrent, #binsProject, .ai-fields')) return; // these save themselves
         applySettings();
     });
     form.addEventListener('keydown', e => {
@@ -3199,6 +3362,13 @@
         $('#creditsBtn').hidden = !state.inResolve;
         runSearch(true);
         paintKeyReminder();
+        // AI tags in the background, only while the panel isn't being used (Settings → AI).
+        AiTagger.start(api, {
+            settings: () => state.settings,
+            isIdle: () => !state.busy.size && state.playerIndex < 0 && !hover.card && !document.hidden,
+            tagged: setTags,
+            status: info => { aiInfo = info; paintAiStatus(); },
+        });
         setTimeout(() => checkUpdates(false), 8000);
         setInterval(pollResolve, 4000);
         $('#q').focus();

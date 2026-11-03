@@ -394,16 +394,20 @@ class Library {
     }
 
     // The Library tab: downloaded assets, newest use first, as search-result shaped objects.
-    list({ query = '', kind } = {}) {
+    // tagsOf(key) (optional): the item's tag names (AI and own), searched too; tag: only items with it.
+    list({ query = '', kind, tag = '', tagsOf = null } = {}) {
         const idx = this.readIndex();
         const overrides = idx.overrides || {};
         const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+        const tagNames = key => (tagsOf ? tagsOf(key) : []);
+        const low = String(tag || '').toLowerCase();
         return Object.entries(idx.items)
             .map(([key, e]) => ({ key, e, files: this.presentFiles(e) }))
             .map(x => (overrides[x.key] && x.e.asset ? { ...x, e: { ...x.e, asset: { ...x.e.asset, category: overrides[x.key] } } } : x))
             .filter(({ e, files }) => files.length && e.asset && kindMatches(e.asset, kind))
-            .filter(({ e }) => {
-                const hay = `${e.asset.title} ${e.asset.tags} ${e.asset.author}`.toLowerCase();
+            .filter(({ key }) => !low || tagNames(key).some(t => t.toLowerCase() === low))
+            .filter(({ key, e }) => {
+                const hay = `${e.asset.title} ${e.asset.tags} ${e.asset.author} ${tagNames(key).join(' ')}`.toLowerCase();
                 return words.every(w => hay.includes(w));
             })
             .sort((a, b) => String(b.e.lastUsedAt).localeCompare(String(a.e.lastUsedAt)))

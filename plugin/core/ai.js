@@ -1,0 +1,133 @@
+// The AI connection (Settings → AI): the user's own key for Claude, OpenAI or Gemini, or a local
+// Ollama / LM Studio server. Everything goes through the official SDKs (bundled into
+// vendor/ai/sdks.js by tools/vendor.js): Anthropic's for Claude, OpenAI's for the rest, since
+// Gemini, Ollama and LM Studio all speak OpenAI's protocol.
+//
+// Used for tagging: pictures (and a frame of each video) are sent as small JPEGs; sounds are tagged
+// from their names, folders and site tags (these AIs can't listen).
+
+const PROVIDERS = {
+    anthropic: { label: 'Claude (Anthropic)', key: true, keyUrl: 'https://console.anthropic.com/settings/keys', prefer: [/haiku/i, /sonnet/i] },
+    openai: { label: 'OpenAI', key: true, keyUrl: 'https://platform.openai.com/api-keys', base: 'https://api.openai.com/v1', prefer: [/^gpt-[\d.]+-mini$/i, /mini/i, /^gpt-/i] },
+    gemini: { label: 'Google Gemini', key: true, keyUrl: 'https://aistudio.google.com/apikey', base: 'https://generativelanguage.googleapis.com/v1beta/openai/', prefer: [/flash(?!.*(image|tts|audio|live))/i, /gemini/i] },
+    ollama: { label: 'Ollama (on this computer)', key: false, keyUrl: 'https://ollama.com/download', server: 'http://localhost:11434/v1', prefer: [/vl|llava|vision|gemma3|minicpm-v|moondream/i] },
+    lmstudio: { label: 'LM Studio (on this computer)', key: false, keyUrl: 'https://lmstudio.ai/', server: 'http://localhost:1234/v1', prefer: [/vl|llava|vision|gemma-3|pixtral|moondream/i] },
+};
+
+let sdks = null;
+function loadSdks() {
+    if (!sdks) sdks = require('../vendor/ai/sdks.js');
+    return sdks;
+}
+
+// The connection as saved in Settings, or null when none is chosen.
+function connection(settings) {
+    const id = settings.get('aiProvider');
+    const p = PROVIDERS[id];
+    if (!p) return null;
+    return {
+        id, ...p,
+        apiKey: (settings.get('aiKeys') || {})[id] || '',
+        server: (settings.get('aiServers') || {})[id] || p.server || '',
+        model: (settings.get('aiModels') || {})[id] || '',
+    };
+}
+
+class AiClient {
+    // conn: from connection(); sdk: { Anthropic, OpenAI } (tests pass fakes).
+    constructor(conn, sdk = null) {
+        if (!conn) throw new Error('Choose an AI under Settings → AI first.');
+        if (conn.key && !conn.apiKey) throw new Error(`Paste your ${conn.label} key under Settings → AI first.`);
+        this.conn = conn;
+        const { Anthropic, OpenAI } = sdk || loadSdks();
+        const common = { timeout: 60000, maxRetries: 2 };
+        this.client = conn.id === 'anthropic'
+            ? new Anthropic({ apiKey: conn.apiKey, ...common })
+            : new OpenAI({ apiKey: conn.apiKey || 'local', baseURL: conn.key ? conn.base : conn.server, ...common });
+    }
+
+    // Model names the key / server offers, best guess for tagging first.
+    async models() {
+        const ids = [];
+        for await (const m of this.client.models.list()) ids.push(String(m.id).replace(/^models\//, ''));
+        return rankModels(ids, this.conn.prefer);
+    }
+
+    model() {
+        if (!this.conn.model) throw new Error(`Pick a model for ${this.conn.label} under Settings → AI (Test fills the list).`);
+        return this.conn.model;
+    }
+
+    // One question, the answer as text. image: JPEG bytes (optional).
+    async ask(text, image = null) {
+        if (this.conn.id === 'anthropic') {
+            const content = [];
+            if (image) content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: Buffer.from(image).toString('base64') } });
+            content.push({ type: 'text', text });
+            const r = await this.client.messages.create({ model: this.model(), max_tokens: 300, messages: [{ role: 'user', content }] });
+            return (r.content || []).filter(c => c.type === 'text').map(c => c.text).join('');
+        }
+        const content = [{ type: 'text', text }];
+        if (image) content.push({ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${Buffer.from(image).toString('base64')}` } });
+        const r = await this.client.chat.completions.create({ model: this.model(), max_tokens: 300, messages: [{ role: 'user', content }] });
+        return (r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content) || '';
+    }
+
+    // Tags for one picture (or video frame). labels: [{ name }] the preferred words.
+    async tagImage(jpeg, labels, { title = '', video = false } = {}) {
+        const text = `${video ? 'This is a frame from a stock video' : 'This is a stock image'}${title ? ` named "${title}"` : ''}. ` +
+            `Give 2 to 5 short tags that describe it for a video editor's library. Prefer these words: ${labels.map(l => l.name).join(', ')}. ` +
+            'Use other words only when none of them fit. Answer with a JSON array of strings only, like ["Nature","Sunset"].';
+        return parseTags(await this.ask(text, jpeg));
+    }
+
+    // Tags for several sounds at once, from what's known about them: { key: [tags] }.
+    // items: [{ key, title, folder, tags, duration }]
+    async tagSounds(items, labels, music = false) {
+        const list = items.map((s, i) => `${i + 1}. "${s.title}"${s.folder ? ` (folder: ${s.folder})` : ''}${s.tags ? ` (tags: ${String(s.tags).slice(0, 120)})` : ''}${s.duration ? ` (${Math.round(s.duration)} s)` : ''}`).join('\n');
+        const text = `These are ${music ? 'music tracks' : 'sound effects'} in a video editor's library:\n${list}\n\n` +
+            `For each one give 1 to 4 short tags${music ? ' (mood and genre)' : ' (what it sounds like)'}. Prefer these words: ${labels.map(l => l.name).join(', ')}. ` +
+            'Answer with a JSON object only, mapping each number to an array of strings, like {"1":["Rain","Ambience"]}.';
+        const map = parseObject(await this.ask(text));
+        const out = {};
+        items.forEach((s, i) => { out[s.key] = cleanTags(map[String(i + 1)] || []); });
+        return out;
+    }
+}
+
+function rankModels(ids, prefer = []) {
+    const score = id => { const i = prefer.findIndex(re => re.test(id)); return i < 0 ? prefer.length : i; };
+    return [...new Set(ids)].filter(id => !/embed|whisper|tts|dall-e|image|moderation|audio|realtime|transcribe|search/i.test(id))
+        .sort((a, b) => score(a) - score(b) || a.localeCompare(b));
+}
+
+// The first JSON array in an answer (models like to wrap it in words or ``` fences).
+function parseTags(text) {
+    const m = String(text || '').match(/\[[\s\S]*?\]/);
+    if (!m) return [];
+    try { return cleanTags(JSON.parse(m[0])); } catch { return []; }
+}
+
+function parseObject(text) {
+    const m = String(text || '').match(/\{[\s\S]*\}/);
+    if (!m) return {};
+    try { const o = JSON.parse(m[0]); return o && typeof o === 'object' ? o : {}; } catch { return {}; }
+}
+
+function cleanTags(list) {
+    if (!Array.isArray(list)) return [];
+    const seen = new Set();
+    return list.map(t => String(t || '').replace(/[#"]/g, '').replace(/\s+/g, ' ').trim().slice(0, 30))
+        .filter(t => t && !seen.has(t.toLowerCase()) && seen.add(t.toLowerCase()))
+        .map(t => t.charAt(0).toUpperCase() + t.slice(1))
+        .slice(0, 5);
+}
+
+// Settings → AI → Test: does the key / server answer, and which models are there.
+async function testConnection(settings, sdk = null) {
+    const c = new AiClient(connection(settings), sdk);
+    const models = await c.models();
+    return { ok: true, models };
+}
+
+module.exports = { PROVIDERS, connection, AiClient, testConnection, parseTags, parseObject, cleanTags, rankModels };

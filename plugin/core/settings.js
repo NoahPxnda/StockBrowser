@@ -59,6 +59,15 @@ const DEFAULTS = {
     lastKind: 'video',
     lastCollection: '',        // the collection open on the Collections tab
     creditsStyle: 'youtube',   // youtube | endcard | lines: how the Credits dialog copies
+    // AI (Settings → AI): optional, everything works without it.
+    aiTagging: false,          // tag the library and your folders in the background
+    aiEngine: 'local',         // local (the panel's own models) | provider (the AI connection below)
+    aiTagFolders: true,        // also your folders, after the library
+    aiExtraTags: '',           // own words the AI may pick, comma-separated
+    aiProvider: '',            // '' | anthropic | openai | gemini | ollama | lmstudio
+    aiKeys: {},                // provider -> API key
+    aiModels: {},              // provider -> model name
+    aiServers: {},             // ollama / lmstudio -> server address ('' = the default)
 };
 
 function defaultSettingsPath() {

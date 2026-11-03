@@ -28,6 +28,7 @@
         disabledSources: ['unsplash', 'wikimedia', 'met'], knownSources: [], levelPreviews: true, normalizeSounds: 'off', ffmpegPath: '', textureQuality: '2k', localFolders: ['C:/Textures/Texturelabs', 'D:/Music', 'D:/Anime'], folderTypes: { 'D:/Music': 'music' }, onlineCovers: false, filters: { hideAi: true, minQuality: '', maxLength: 0, sort: 'popular', exclude: '' },
     };
     const library = new Map(); // key -> quality
+    const mockTags = new Map(); // key -> [{ name, ai }]
     const inProject = new Set();
     let collections = [{ id: 'c1', name: 'whooshes', items: [] }]; // { id, name, items: [asset] }
     const collList = () => collections.map(c => ({ id: c.id, name: c.name, keys: c.items.map(i => i.key) }));
@@ -271,6 +272,19 @@
         freesoundLogin: async () => ({ ...settings }),
         freesoundLogout: async () => ({ ...settings }),
         startDrag: key => console.log('startDrag', key),
+        // AI tags: a small in-memory store; no models run here.
+        aiStep: async () => (settings.aiTagging ? { idle: true, total: 41, done: 41 } : { off: true }),
+        aiSave: async () => [], aiFail: async () => {}, aiRelease: async () => {},
+        aiProgress: async () => ({ total: 41, done: 41, engine: settings.aiEngine || 'local', error: '' }),
+        aiRetagAll: async () => ({ total: 41, done: 0 }),
+        aiRetag: async key => mockTags.get(key) || [],
+        tagAdd: async (key, name) => { const l = (mockTags.get(key) || []).filter(t => t.name !== name); l.unshift({ name, ai: false }); mockTags.set(key, l); return l; },
+        tagRemove: async (key, name) => { const l = (mockTags.get(key) || []).filter(t => t.name !== name); mockTags.set(key, l); return l; },
+        tagList: async () => [{ name: 'Nature', count: 12, ai: true }, { name: 'Anime', count: 5, ai: true }, { name: 'Intro', count: 2, ai: false }],
+        aiTest: async () => { await wait(400); return { ok: true, models: ['claude-haiku-5-5', 'claude-sonnet-5-5'] }; },
+        aiModelsSize: async () => 0,
+        aiModelFile: async () => ({ status: 404, bytes: null }),
+        onAiDownload: () => {},
         onProgress: fn => { progressFn = fn; },
         onYtdlpNotice: () => {},
     };

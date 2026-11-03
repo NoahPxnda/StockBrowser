@@ -164,7 +164,9 @@ function groupsOf(files, settings) {
 
 // groups: on the Folders tab, albums and series show as cards; the files in them only show
 // by themselves when the search names them.
-async function search({ query, kind, page, perPage, groups = false }, { settings }) {
+// tagsOf(key) (optional): the file's tag names (AI and own), searched like its name;
+// tag: only files (and albums / series with a file) that have this tag.
+async function search({ query, kind, page, perPage, groups = false, tag = '' }, { settings, tagsOf = null }) {
     const folders = (settings.get('localFolders') || []).filter(Boolean);
     if (!folders.length) return { items: [], total: 0, hasMore: false, noFolders: true };
     const files = await index.get(folders, settings.get('libraryDir'));
@@ -172,14 +174,18 @@ async function search({ query, kind, page, perPage, groups = false }, { settings
     const q = words(query || '').split(/\s+/).filter(Boolean);
     const typeOf = typeFor(settings);
     const fits = f => f.kind === want && (!TYPE_KIND[typeOf(f)] || TYPE_KIND[typeOf(f)] === f.kind);
-    const matches = text => q.every(w => words(text).includes(w));
+    const tagText = f => (tagsOf ? tagsOf(fileKey(f)).join(' ') : '');
+    const matches = (text, f) => q.every(w => words(text).includes(w) || (f && words(tagText(f)).includes(w)));
+    const low = String(tag || '').toLowerCase();
+    const tagged = f => !low || (tagsOf && tagsOf(fileKey(f)).some(t => t.toLowerCase() === low));
     let list;
     if (groups) {
         const g = groupsOf(files, settings);
-        list = g.groups.filter(x => x.kind === want && matches(path.relative(path.dirname(x.top), x.dir))).map(x => () => groupAsset(x));
-        list.push(...files.filter(f => fits(f) && (q.length || !g.member.has(f.path)) && matches(f.rel)).map(f => () => asset(f, typeOf(f))));
+        list = g.groups.filter(x => x.kind === want && matches(path.relative(path.dirname(x.top), x.dir)) && (!low || x.files.some(tagged)))
+            .map(x => () => groupAsset(x));
+        list.push(...files.filter(f => fits(f) && (q.length || low || !g.member.has(f.path)) && matches(f.rel, f) && tagged(f)).map(f => () => asset(f, typeOf(f))));
     } else {
-        list = files.filter(f => fits(f) && matches(f.rel)).map(f => () => asset(f, typeOf(f)));
+        list = files.filter(f => fits(f) && matches(f.rel, f) && tagged(f)).map(f => () => asset(f, typeOf(f)));
     }
     const start = (page - 1) * perPage;
     return { items: list.slice(start, start + perPage).map(make => make()), total: list.length, hasMore: start + perPage < list.length };
@@ -226,4 +232,22 @@ function withTags(item, t) {
 
 function rescan() { index.dirty = true; }
 
-module.exports = { NAME, KINDS, TYPES, search, asset, openGroup, withTags, rescan, FolderIndex, label: 'Your folders', keyUrl: '' };
+const fileKey = f => assetKey(NAME, f.kind, idOf(f.path));
+
+// Every file in your folders as a card, newest first, with its date (for AI tagging).
+async function allFiles(settings) {
+    const folders = (settings.get('localFolders') || []).filter(Boolean);
+    if (!folders.length) return [];
+    const files = await index.get(folders, settings.get('libraryDir'));
+    const typeOf = typeFor(settings);
+    return files.filter(f => !TYPE_KIND[typeOf(f)] || TYPE_KIND[typeOf(f)] === f.kind)
+        .map(f => ({ asset: asset(f, typeOf(f)), mtime: f.mtime || 0 }));
+}
+
+// Keys of the files inside an album, series or season card (from the last scan).
+function memberKeys(key) {
+    const g = grouped.byId.get(String(key).split(':').pop());
+    return g ? g.files.map(fileKey) : [];
+}
+
+module.exports = { NAME, KINDS, TYPES, search, asset, openGroup, withTags, rescan, allFiles, memberKeys, FolderIndex, label: 'Your folders', keyUrl: '' };

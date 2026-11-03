@@ -1,0 +1,233 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+const { Tags } = require('../plugin/core/tags');
+const { Tagger } = require('../plugin/core/tagger');
+const { Library } = require('../plugin/core/library');
+const { pickTags } = require('../plugin/core/aiscore');
+const { labelsFor, extraWords, listFor } = require('../plugin/core/aivocab');
+const ai = require('../plugin/core/ai');
+const { ModelFiles } = require('../plugin/core/aimodels');
+const folders = require('../plugin/core/sources/folders');
+const { tempSettings, tempDir } = require('./helpers');
+
+const touch = (...parts) => { const p = path.join(...parts); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, 'x'); return p; };
+const names = list => list.map(t => `${t.name}${t.ai ? '*' : ''}`);
+
+// A library with these entries: [{ key, kind, category?, title, at }] (files on disk, newest = latest `at`).
+function libraryWith(settings, entries) {
+    const root = settings.get('libraryDir');
+    const items = {};
+    for (const e of entries) {
+        const file = touch(root, 'files', `${e.key.replace(/:/g, '_')}.bin`);
+        const [source, kind, id] = e.key.split(':');
+        items[e.key] = {
+            asset: { key: e.key, source, kind, id, title: e.title || id, tags: e.tags || '', category: e.category, duration: 3 },
+            files: { original: { file: path.relative(root, file), downloadedAt: e.at } },
+            lastUsedAt: e.at,
+        };
+    }
+    fs.writeFileSync(path.join(root, 'library.json'), JSON.stringify({ version: 1, items }));
+    return new Library(settings);
+}
+
+test('a tag removed by hand stays removed when the file is tagged again', () => {
+    const tags = new Tags(tempSettings());
+    tags.setAi('pexels:video:1', ['Anime', 'Explosion', 'Smoke'], { by: 'local', sig: 'a' });
+    assert.deepEqual(names(tags.shown('pexels:video:1')), ['Anime*', 'Explosion*', 'Smoke*']);
+    tags.remove('pexels:video:1', 'explosion');
+    tags.add('pexels:video:1', '  naruto  fight ');
+    assert.deepEqual(names(tags.shown('pexels:video:1')), ['Naruto fight', 'Anime*', 'Smoke*']);
+    tags.forget();
+    assert.equal(tags.done('pexels:video:1', 'a'), false, 'Tag everything again: to do again');
+    tags.setAi('pexels:video:1', ['Explosion', 'Anime', 'Fire'], { by: 'local', sig: 'a' });
+    assert.deepEqual(names(tags.shown('pexels:video:1')), ['Naruto fight', 'Anime*', 'Fire*'], 'Explosion stays off, own tag stays');
+    tags.add('pexels:video:1', 'Explosion');
+    assert.ok(tags.hasTag('pexels:video:1', 'EXPLOSION'), 'adding it by hand brings it back');
+    assert.deepEqual(tags.counts().map(c => c.name).sort(), ['Anime', 'Explosion', 'Fire', 'Naruto fight']);
+    assert.equal(tags.done('pexels:video:1', 'b'), false, 'a changed file is tagged again');
+});
+
+test('tags are picked by score: sure ones, not far behind the best, at most five', () => {
+    const labels = ['Anime', 'Cartoon', 'City', 'Rain', 'Dog', 'Cat'];
+    assert.deepEqual(pickTags([0.30, 0.29, 0.20, 0.19, 0.18, 0.18], labels), ['Anime', 'Cartoon']);
+    assert.deepEqual(pickTags([0.25, 0.25, 0.25, 0.25, 0.25, 0.25], labels), ['Anime'], 'all the same: only the first, nothing stands out');
+    const many = Array.from({ length: 100 }, (_, i) => `L${i}`);
+    assert.equal(pickTags(many.map((_, i) => (i < 8 ? 0.3 : 0.1)), many).length, 5, 'at most five');
+});
+
+test('label lists by kind, plus the user\'s own words', () => {
+    assert.equal(listFor({ kind: 'video' }), 'visual');
+    assert.equal(listFor({ kind: 'audio', category: 'music' }), 'music');
+    assert.equal(listFor({ kind: 'audio' }), 'sound');
+    assert.deepEqual(extraWords('vhs, Meme;intro\n vhs'), ['Vhs', 'Meme', 'Intro']);
+    const l = labelsFor('visual', ['Anime', 'VHS look']);
+    assert.equal(l.filter(x => x.name.toLowerCase() === 'anime').length, 1, 'no doubles');
+    assert.equal(l.find(x => x.name === 'Anime').prompt, 'an anime drawing');
+    assert.equal(l.find(x => x.name === 'VHS look').prompt, 'a picture of vhs look');
+    assert.equal(labelsFor('music').find(x => x.name === 'Upbeat').prompt, 'upbeat music');
+});
+
+test('the tagger goes through new downloads first, then folders, and each file only once', async () => {
+    const own = tempDir();
+    touch(own, 'Sounds', 'rain on roof.wav');
+    const settings = tempSettings({ aiTagging: true, localFolders: [path.join(own, 'Sounds')] });
+    folders.rescan();
+    const library = libraryWith(settings, [
+        { key: 'pexels:video:old', kind: 'video', at: '2026-01-01T00:00:00Z' },
+        { key: 'pexels:video:new', kind: 'video', at: '2026-11-01T00:00:00Z' },
+        { key: 'freesound:audio:boom', kind: 'audio', at: '2026-06-01T00:00:00Z', title: 'big boom' },
+    ]);
+    const tags = new Tags(settings);
+    const seen = [];
+    const localMedia = {
+        thumb: async () => { const p = touch(own, 't.jpg'); return p; },
+        clip: async () => new Float32Array(480000),
+    };
+    const tagger = new Tagger({ settings, library, tags, localMedia, folderSource: folders, nativeImage: null, makeClient: () => null });
+    for (;;) {
+        const r = await tagger.step();
+        if (r.idle) { assert.deepEqual([r.done, r.total], [4, 4]); break; }
+        assert.ok(r.job, JSON.stringify(r));
+        seen.push([r.job.key.split(':').slice(1).join(':'), r.job.list, r.job.image ? 'image' : 'pcm']);
+        tagger.save(r.job.key, ['Test'], 'local');
+    }
+    assert.deepEqual(seen.slice(0, 3), [['video:new', 'visual', 'image'], ['audio:boom', 'sound', 'pcm'], ['video:old', 'visual', 'image']]);
+    assert.equal(seen[3][1], 'sound', 'then the folder file');
+    assert.ok((await tagger.step()).idle, 'nothing is tagged twice');
+    settings.update({ aiTagging: false });
+    assert.ok((await tagger.step()).off);
+});
+
+test('without ffmpeg, sounds wait and pictures go on', async () => {
+    const settings = tempSettings({ aiTagging: true, aiTagFolders: false });
+    const library = libraryWith(settings, [
+        { key: 'freesound:audio:a', kind: 'audio', at: '2026-11-02T00:00:00Z' },
+        { key: 'pexels:image:b', kind: 'image', at: '2026-11-01T00:00:00Z' },
+    ]);
+    const dir = tempDir();
+    const tagger = new Tagger({
+        settings, library, tags: new Tags(settings), folderSource: folders, nativeImage: null, makeClient: () => null,
+        localMedia: { thumb: async () => touch(dir, 'p.jpg'), clip: async () => null },
+    });
+    const r = await tagger.step();
+    assert.equal(r.job.key, 'pexels:image:b');
+    tagger.save(r.job.key, ['Sky'], 'local');
+    const r2 = await tagger.step();
+    assert.ok(r2.idle && /ffmpeg/.test(r2.error), 'the sound is left for later, with a reason');
+    assert.equal(r2.done, 1);
+});
+
+test('with an AI connection: pictures one by one, sounds in batches by name', async () => {
+    const settings = tempSettings({ aiTagging: true, aiEngine: 'provider', aiTagFolders: false });
+    const library = libraryWith(settings, [
+        { key: 'pexels:image:p', kind: 'image', at: '2026-11-03T00:00:00Z', title: 'naruto' },
+        { key: 'freesound:audio:r', kind: 'audio', at: '2026-11-02T00:00:00Z', title: 'rain loop' },
+        { key: 'freesound:audio:t', kind: 'audio', at: '2026-11-01T00:00:00Z', title: 'thunder clap' },
+        { key: 'jamendo:audio:m', kind: 'audio', category: 'music', at: '2026-10-01T00:00:00Z', title: 'happy pop song' },
+    ]);
+    const asked = [];
+    const client = {
+        conn: { id: 'openai' },
+        tagImage: async (jpeg, labels, o) => { asked.push(['image', o.title]); return ['Anime']; },
+        tagSounds: async (items, labels, music) => { asked.push([music ? 'music' : 'sounds', items.map(i => i.title)]); return Object.fromEntries(items.map(i => [i.key, [i.title.split(' ')[0]]])); },
+    };
+    const dir = tempDir();
+    const tags = new Tags(settings);
+    const tagger = new Tagger({ settings, library, tags, folderSource: folders, nativeImage: null, makeClient: () => client, localMedia: { thumb: async () => touch(dir, 'p.jpg') } });
+    let r;
+    while (!(r = await tagger.step()).idle) assert.ok(r.tagged, JSON.stringify(r));
+    assert.deepEqual(asked, [['image', 'naruto'], ['sounds', ['rain loop', 'thunder clap']], ['music', ['happy pop song']]]);
+    assert.deepEqual(names(tags.shown('freesound:audio:t')), ['Thunder*']);
+    assert.equal(tags.entry('pexels:image:p').by, 'ai:openai');
+
+    // A dead connection stops the run (nothing is marked as done).
+    tags.forget();
+    tagger.makeClient = () => ({ conn: { id: 'openai' }, tagImage: async () => { throw new Error('401 bad key'); } });
+    r = await tagger.step();
+    assert.equal(r.error, '401 bad key');
+    assert.equal((await tagger.progress()).done, 0);
+});
+
+test('AI connection: SDK calls and answers read even when wrapped in words', async () => {
+    const sent = [];
+    const fakeSdk = {
+        Anthropic: class { constructor(o) { this.o = o; this.messages = { create: async q => { sent.push(['anthropic', q]); return { content: [{ type: 'text', text: 'Sure! ["Anime", "fire", "anime"]' }] }; } }; this.models = { list: async function* () { yield { id: 'claude-sonnet-5-5' }; yield { id: 'claude-haiku-5-5' }; } }; } },
+        OpenAI: class { constructor(o) { this.o = o; sent.push(['openai-init', o.baseURL]); this.chat = { completions: { create: async q => { sent.push(['openai', q]); return { choices: [{ message: { content: '```json\n{"1":["Rain"],"2":["Thunder","Storm"]}\n```' } }] }; } } }; this.models = { list: async function* () { for (const id of ['models/gemini-embedding-001', 'models/gemini-2.5-pro', 'models/gemini-2.5-flash']) yield { id }; } }; } },
+    };
+    const s = tempSettings({ aiProvider: 'anthropic', aiKeys: { anthropic: 'k' }, aiModels: { anthropic: 'claude-haiku-5-5' } });
+    const c = new ai.AiClient(ai.connection(s), fakeSdk);
+    assert.deepEqual(await c.models(), ['claude-haiku-5-5', 'claude-sonnet-5-5'], 'haiku first: cheapest that sees pictures');
+    assert.deepEqual(await c.tagImage(Buffer.from('jpeg'), labelsFor('visual')), ['Anime', 'Fire']);
+    const img = sent.find(x => x[0] === 'anthropic')[1].messages[0].content[0];
+    assert.equal(img.type, 'image');
+    assert.equal(img.source.data, Buffer.from('jpeg').toString('base64'));
+
+    s.update({ aiProvider: 'gemini', aiKeys: { gemini: 'g' }, aiModels: {} });
+    const g = new ai.AiClient(ai.connection(s), fakeSdk);
+    assert.ok(sent.some(x => x[0] === 'openai-init' && /generativelanguage/.test(x[1])), 'Gemini through its OpenAI-style address');
+    assert.deepEqual(await g.models(), ['gemini-2.5-flash', 'gemini-2.5-pro'], 'no embedding models; flash first');
+    await assert.rejects(g.tagSounds([{ key: 'a', title: 'x' }], []), /Pick a model/);
+    s.update({ aiModels: { gemini: 'gemini-2.5-flash' } });
+    const out = await new ai.AiClient(ai.connection(s), fakeSdk).tagSounds([{ key: 'a', title: 'rain' }, { key: 'b', title: 'thunder' }], labelsFor('sound'));
+    assert.deepEqual(out, { a: ['Rain'], b: ['Thunder', 'Storm'] });
+
+    s.update({ aiProvider: 'ollama' });
+    assert.doesNotThrow(() => new ai.AiClient(ai.connection(s), fakeSdk), 'a local server needs no key');
+    s.update({ aiProvider: 'openai' });
+    assert.throws(() => new ai.AiClient(ai.connection(s), fakeSdk), /Paste your OpenAI key/);
+    assert.deepEqual(ai.parseTags('no tags here'), []);
+});
+
+test('model files: only Hugging Face model files, downloaded once', async () => {
+    const dir = tempDir();
+    let calls = 0;
+    const fetchFn = async url => {
+        calls++;
+        if (url.endsWith('missing.json')) return { ok: false, status: 404, headers: { get: () => null } };
+        const bytes = Buffer.from('onnx-bytes');
+        return { ok: true, status: 200, headers: { get: () => String(bytes.length) }, body: (async function* () { yield bytes; })() };
+    };
+    const m = new ModelFiles(dir, fetchFn);
+    const url = 'https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/main/onnx/vision_model_quantized.onnx';
+    assert.equal(m.pathFor('https://evil.example/Xenova/clip-vit-base-patch32/resolve/main/x'), null);
+    assert.equal(m.pathFor('https://huggingface.co/someone/other-model/resolve/main/x.onnx'), null, 'only the two models');
+    assert.equal(m.pathFor('https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/main/../../x'), null);
+    const [a, b] = await Promise.all([m.get(url), m.get(url)]);
+    assert.equal(a.bytes.toString(), 'onnx-bytes');
+    assert.equal(b.status, 200);
+    assert.equal((await m.get(url)).bytes.toString(), 'onnx-bytes');
+    assert.equal(calls, 1, 'one download, then from disk');
+    assert.equal((await m.get('https://huggingface.co/Xenova/clap-htsat-unfused/resolve/main/missing.json')).status, 404);
+    assert.ok(m.size() >= 10);
+});
+
+test('the Tag filter in the Library and your folders (albums count by their tracks)', async () => {
+    const own = tempDir();
+    const music = path.join(own, 'Music');
+    const t1 = touch(music, 'Artist', 'Album', '01 one.mp3');
+    touch(music, 'Artist', 'Album', '02 two.mp3');
+    touch(music, 'loose song.mp3');
+    const settings = tempSettings({ localFolders: [music], folderTypes: { [music]: 'music' } });
+    folders.rescan();
+    const tags = new Tags(settings);
+    const tagsOf = k => tags.shown(k).map(t => t.name);
+    const all = await folders.allFiles(settings);
+    assert.equal(all.length, 3);
+    const track = all.find(x => x.asset.localFile === t1).asset;
+    tags.setAi(track.key, ['Upbeat', 'Pop'], { by: 'local' });
+    const find = (q, tag) => folders.search({ query: q, kind: 'audio', page: 1, perPage: 50, groups: true, tag }, { settings, tagsOf });
+    const byTag = await find('', 'upbeat');
+    assert.deepEqual(byTag.items.map(i => i.playlist ? 'album' : i.title).sort(), ['01 one', 'album'], 'the album (it has the track) and the track itself');
+    assert.equal((await find('', 'Rock')).items.length, 0);
+    assert.ok((await find('pop', '')).items.some(i => i.key === track.key), 'tags are searched like names');
+    const album = (await find('', '')).items.find(i => i.playlist);
+    assert.deepEqual(folders.memberKeys(album.key).length, 2);
+
+    const lib = libraryWith(settings, [{ key: 'pexels:video:a', kind: 'video', at: '2026-11-01T00:00:00Z' }, { key: 'pexels:video:b', kind: 'video', at: '2026-11-02T00:00:00Z' }]);
+    tags.setAi('pexels:video:a', ['Anime'], { by: 'local' });
+    assert.deepEqual(lib.list({ kind: 'video', tag: 'anime', tagsOf }).map(a => a.key), ['pexels:video:a']);
+    assert.deepEqual(lib.list({ kind: 'video', query: 'anime', tagsOf }).map(a => a.key), ['pexels:video:a']);
+    assert.equal(lib.list({ kind: 'video', tagsOf }).length, 2);
+});

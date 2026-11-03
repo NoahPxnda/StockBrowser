@@ -647,3 +647,31 @@ button.link:hover { text-decoration: underline; }
 .card-menu .menu-sub { font-size: 11px; color: var(--muted); }
 body.has-basket .toasts { bottom: 66px; }
 body.has-basket main { padding-bottom: 70px; }
+
+/* ---------- AI and own tags ---------- */
+.card .tags { display: flex; gap: 4px; padding: 0 10px 2px; overflow: hidden; flex-wrap: nowrap; mask-image: linear-gradient(90deg, #000 85%, transparent); }
+.tag {
+    flex: none; font: inherit; font-size: 11px; line-height: 16px; padding: 0 7px; border-radius: 9px; cursor: pointer;
+    color: var(--text); background: rgba(224,112,60,.14); border: 1px solid rgba(224,112,60,.55);
+}
+.tag.ai { background: transparent; border: 1px dashed rgba(154,154,162,.65); color: var(--muted); }
+.tag.ai::before { content: '✦ '; font-size: 9px; color: var(--info); }
+.tag:hover { border-color: var(--accent); color: var(--text); }
+.tag.sample { cursor: default; }
+.tags-dlg { width: min(440px, calc(100vw - 32px)); }
+.tags-dlg form > .row, .tags-dlg form > p { padding: 0 16px 12px; }
+.tags-dlg #tagsInput { flex: 1; }
+.tag-edit { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 16px 12px; min-height: 28px; }
+.tag-edit .tag { display: inline-flex; align-items: center; gap: 4px; padding-right: 3px; cursor: default; }
+.tag-edit .tag button { all: unset; cursor: pointer; width: 14px; height: 14px; border-radius: 7px; text-align: center; line-height: 14px; font-size: 12px; color: var(--muted); }
+.tag-edit .tag button:hover { background: rgba(255,255,255,.12); color: var(--text); }
+.tag-edit .none { color: var(--muted); font-size: 12px; }
+.settings .ai-fields { display: grid; gap: 10px; }
+.settings .ai-run .status { flex: 1; min-width: 160px; }
+.ai-status {
+    position: fixed; left: 14px; bottom: 14px; z-index: 25; display: flex; align-items: center; gap: 8px;
+    padding: 4px 4px 4px 10px; border-radius: 16px; background: var(--panel); border: 1px solid var(--line);
+    font-size: 11.5px; color: var(--muted); box-shadow: 0 4px 14px rgba(0,0,0,.35);
+}
+.ai-status::before { content: '✦'; color: var(--info); }
+.ai-status .btn { padding: 2px 8px; font-size: 11.5px; }

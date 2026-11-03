@@ -74,6 +74,7 @@ class Searcher {
         if (hit && Date.now() - hit.at < CACHE_MS) return hit.result;
         const result = await SOURCES[name].search({ ...params, perPage: PER_PAGE }, {
             key: KEY_SETTING[name] ? this.settings.get(KEY_SETTING[name]) : null, fetchFn: this.fetchFn, settings: this.settings,
+            tagsOf: this.tagsOf || null,
         });
         this.cache.set(cacheKey, { at: Date.now(), result });
         if (this.cache.size > 300) this.cache.delete(this.cache.keys().next().value);
@@ -85,6 +86,7 @@ class Searcher {
     // `filters` are applied to the results afterwards (see filters.js).
     // `skip` lists sources already exhausted on earlier pages.
     // `this.categoryOverrides()` (set by main.js): the user's music / sound effect corrections by key.
+    // `this.tagsOf(key)` (set by main.js): a file's tag names, for "Your folders" (search and the Tag filter).
     async search({ site = 'all', kind = 'video', skip = [], filters = {}, forAll = false, ...params }) {
         const names = this.sourcesFor(site, kind);
         if (!names.length) {

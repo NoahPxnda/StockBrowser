@@ -785,12 +785,35 @@
         // Playlists aren't picked: a click opens them (their videos can be picked).
         if (!item) return;
         if (item.playlist) return openPlaylistView(key);
-        // A click opens the player; Ctrl / Shift-click (or the tick) picks, see Sel.intent.
-        const mods = !basket.run && Sel.intent(basket.sel, { ctrl: e.ctrlKey || e.metaKey || act === 'pick', shift: e.shiftKey });
+        const ctrl = e.ctrlKey || e.metaKey || act === 'pick';
+        // A plain click on a playing hover preview moves its playhead there (also in selection mode).
+        if (!ctrl && !e.shiftKey && seekHover(e, card, item)) return;
+        // Elsewhere a click opens the player; Ctrl / Shift-click (or the tick) picks, see Sel.intent.
+        const mods = !basket.run && Sel.intent(basket.sel, { ctrl, shift: e.shiftKey });
         if (mods) return pick(key, mods);
         openPlayer(key);
     });
-    // Double-click opens the player also in selection mode (its two clicks pick and unpick the card).
+    // Seeks the card's playing hover preview to the clicked spot: an audio card's waveform, or a
+    // video's picture (it stays silent). False when the click wasn't on a playing preview.
+    function seekHover(e, card, item) {
+        if (hover.card !== card || !e.target.closest('.media')) return false;
+        if (item.kind === 'audio' && hover.audio) {
+            // Measured on the waveform itself: on cards with a cover it sits beside the cover.
+            const r = card.querySelector('canvas.wave').getBoundingClientRect();
+            if (e.clientX < r.left) return false; // on the cover: opens the player
+            if (hover.audio.duration) hover.audio.currentTime = Math.min(1, (e.clientX - r.left) / r.width) * hover.audio.duration;
+            hover.audio.skipTo = null;
+            return true;
+        }
+        if (item.kind === 'video' && hover.video) {
+            const r = card.querySelector('.media').getBoundingClientRect();
+            const at = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+            if (Number.isFinite(hover.video.duration)) hover.video.currentTime = at * hover.video.duration;
+            return true;
+        }
+        return false;
+    }
+    // Double-click opens the player (also on a playing preview, and in selection mode).
     $('#grid').addEventListener('dblclick', e => {
         const card = e.target.closest('.card');
         if (card && !e.target.closest('[data-act]')) (itemByKey(card.dataset.key)?.playlist ? openPlaylistView : openPlayer)(card.dataset.key);

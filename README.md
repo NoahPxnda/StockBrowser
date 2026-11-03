@@ -54,7 +54,7 @@ For original WAV/FLAC sounds instead of HQ MP3s, also paste the Freesound client
   **Folders** searches the folders added in Settings; **Library** is everything already downloaded.
 - **Sites** (Settings → Sites): each has **On** (gets a tab) and **In All** (searched by the All tab). Unsplash, YouTube,
   Wikimedia Commons and The Met start off. Your folders start out of All.
-- **Hover** to preview, click (or Enter) for the big player. Ctrl-click (or Shift-click, or the tick) picks cards: while anything is picked, plain clicks add or remove cards, Esc empties the basket and clicks open the player again. Use the bar at the bottom on everything picked. Sounds always show a waveform the panel draws (plus the cover when there is one);
+- **Hover** to preview (click the playing waveform or picture to move its playhead), click elsewhere on the card, double-click, or Enter for the big player. Ctrl-click (or Shift-click, or the tick) picks cards: while anything is picked, plain clicks add or remove cards, Esc empties the basket and clicks open the player again. Use the bar at the bottom on everything picked. Sounds always show a waveform the panel draws (plus the cover when there is one);
   videos show their shape (16:9, 9:16 vertical, ...).
 - **Top bar**: preview volume, mute, and **Normalize** (every sound you hover or play at the same loudness; files unchanged).
 - **Add to timeline** puts the clip at the playhead on the first free track and moves the playhead to its end.

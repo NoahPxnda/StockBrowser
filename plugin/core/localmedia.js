@@ -10,7 +10,7 @@ const { peaksFromPng } = require('./pngwave');
 
 const WAVE_BARS = 160;
 const RATE = 8000;          // decoded at 8 kHz mono: plenty for a picture and a loudness guess
-const MAX_SECONDS = 600;    // longer files: the first 10 minutes
+const MAX_SECONDS = 3600;   // longer files: the first hour (previews are at most 30 MB, about half an hour)
 
 function fileSig(p) {
     const st = fs.statSync(p);

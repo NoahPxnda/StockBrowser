@@ -362,6 +362,79 @@ class Library {
             }));
     }
 
+    // ---------- collections ----------
+    // Starred results, in named collections kept in the index:
+    //   collections: [{ id, name, items: [{ key, asset, addedAt }] }]
+    // Each item keeps the whole asset (as the site gave it), so it shows again without searching.
+
+    // [{ id, name, keys }] in the order they were made.
+    collections() {
+        return (this.readIndex().collections || []).map(c => ({ id: c.id, name: c.name, keys: c.items.map(i => i.key) }));
+    }
+
+    createCollection(name) {
+        const clean = collectionName(name);
+        return this.mutate(idx => {
+            const list = idx.collections || (idx.collections = []);
+            const same = list.find(c => c.name.toLowerCase() === clean.toLowerCase());
+            if (same) return same.id;
+            const id = `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+            list.push({ id, name: clean, items: [] });
+            return id;
+        });
+    }
+
+    renameCollection(id, name) {
+        const clean = collectionName(name);
+        this.mutate(idx => {
+            const list = idx.collections || [];
+            if (list.some(c => c.id !== id && c.name.toLowerCase() === clean.toLowerCase())) throw new Error(`There's already a collection called “${clean}”.`);
+            findCollection(idx, id).name = clean;
+        });
+    }
+
+    deleteCollection(id) {
+        this.mutate(idx => { idx.collections = (idx.collections || []).filter(c => c.id !== id); });
+    }
+
+    // Adds (or refreshes) an asset in a collection; it keeps its place when it's already there.
+    addToCollection(id, asset) {
+        const { localThumb, localFile, localQuality, downloaded, ready, inProject, ...meta } = asset;
+        this.mutate(idx => {
+            const c = findCollection(idx, id);
+            const had = c.items.find(i => i.key === asset.key);
+            if (had) had.asset = meta;
+            else c.items.push({ key: asset.key, asset: meta, addedAt: new Date().toISOString() });
+        });
+    }
+
+    removeFromCollection(id, key) {
+        this.mutate(idx => {
+            const c = findCollection(idx, id);
+            c.items = c.items.filter(i => i.key !== key);
+        });
+    }
+
+    // A collection's assets, search-result shaped (oldest first: the order "Add all" places them in).
+    // Downloaded ones get their saved thumbnail, so they still show when a site's link has expired.
+    collectionItems(id, { query = '' } = {}) {
+        const idx = this.readIndex();
+        const c = (idx.collections || []).find(x => x.id === id);
+        if (!c) return [];
+        const overrides = idx.overrides || {};
+        const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+        return c.items
+            .filter(i => {
+                const hay = `${i.asset.title} ${i.asset.tags || ''} ${i.asset.author || ''}`.toLowerCase();
+                return words.every(w => hay.includes(w));
+            })
+            .map(i => {
+                const e = idx.items[i.key];
+                const asset = overrides[i.key] ? { ...i.asset, category: overrides[i.key] } : i.asset;
+                return { ...asset, localThumb: e && e.thumb && this.exists(e.thumb) ? this.abs(e.thumb) : null };
+            });
+    }
+
     thumbPath(key) {
         const e = this.readIndex().items[key];
         return e && e.thumb && this.exists(e.thumb) ? this.abs(e.thumb) : null;
@@ -399,6 +472,18 @@ function kindMatches(a, kind) {
     if (kind === 'music') return a.kind === 'audio' && isMusic(a);
     if (kind === 'audio') return a.kind === 'audio' && !isMusic(a);
     return a.kind === kind && !a.texture && !a.gif;
+}
+
+function collectionName(name) {
+    const clean = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (!clean) throw new Error('Give the collection a name.');
+    return clean;
+}
+
+function findCollection(idx, id) {
+    const c = (idx.collections || []).find(x => x.id === id);
+    if (!c) throw new Error('That collection no longer exists.');
+    return c;
 }
 
 function rank(q) {

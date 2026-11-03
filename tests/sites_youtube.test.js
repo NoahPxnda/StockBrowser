@@ -98,6 +98,31 @@ test('earlier yt-dlp downloads are recognised by the ID in the name', () => {
     assert.equal(videoIdFromName('Alien_Music.wav'), null);
     assert.equal(videoIdFromName('My Compilation.mp4'), null, 'an 11-letter word is not an ID');
     assert.equal(videoIdFromName('holiday_footage.mp4'), null);
+    assert.equal(videoIdFromName('Cool Song [dQw4w9WgXcQ] av-1080p.mp4'), 'dQw4w9WgXcQ');
+    assert.equal(videoIdFromName('cool-song_dQw4w9WgXcQ_audio-mp3.mp3'), 'dQw4w9WgXcQ', 'older panel names');
+    assert.equal(videoIdFromName('cool-song_dQw4w9WgXcQ_av-1080p-10-20.mp4'), null, 'older clip names');
+    assert.equal(videoIdFromName('Cool Song (dQw4w9WgXcQ clip 10-20s).mp4'), null, 'clips are not the whole video');
+});
+
+test('Panel YouTube downloads are named with the ID and found again without the library index', async () => {
+    const { youtubeStem } = require('../plugin/core/ytdlp');
+    const settings = tempSettings();
+    const dir = path.join(settings.get('libraryDir'), 'Videos', 'youtube');
+    const asset = { id: 'dQw4w9WgXcQ', title: 'Rick: "Never" / Gonna?' };
+    const stem = youtubeStem(dir, asset, { mode: 'av', quality: '1080p' });
+    assert.equal(path.basename(stem), 'Rick Never Gonna [dQw4w9WgXcQ] 1080p');
+    const silent = youtubeStem(dir, asset, { mode: 'video', quality: '4k' });
+    assert.equal(path.basename(silent), 'Rick Never Gonna [dQw4w9WgXcQ] 4k video only');
+    assert.equal(path.basename(youtubeStem(dir, asset, { mode: 'audio', audioFormat: 'mp3' })), 'Rick Never Gonna [dQw4w9WgXcQ]');
+    assert.equal(path.basename(youtubeStem(dir, asset, { mode: 'av', quality: '1080p', section: { start: 10, end: 20 } })), 'Rick Never Gonna (dQw4w9WgXcQ clip 10-20s)');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(`${stem}.mp4`, 'v');
+    fs.writeFileSync(`${silent}.mp4`, 'v');
+    fs.writeFileSync(path.join(dir, 'old_dQw4w9WgXcQ_video-720p.mp4'), 'v');
+    youtube.rescanExisting();
+    const map = await youtube.existingFilesNow(settings);
+    const found = Object.fromEntries(map.get('dQw4w9WgXcQ').map(f => [path.basename(f.path), f.videoOnly]));
+    assert.deepEqual(found, { [`${path.basename(stem)}.mp4`]: false, [`${path.basename(silent)}.mp4`]: true, 'old_dQw4w9WgXcQ_video-720p.mp4': true });
 });
 
 test('yt-dlp downloads in Your folders are recognised by video ID and kind', async () => {
@@ -109,6 +134,23 @@ test('yt-dlp downloads in Your folders are recognised by video ID and kind', asy
     const map = await youtube.existingFilesNow(tempSettings({ localFolders: [dir] }));
     assert.deepEqual(map.get('dQw4w9WgXcQ').map(f => f.kind).sort(), ['audio', 'video']);
     assert.equal(map.size, 1);
+});
+
+test('Already-downloaded folders: recognised and counted, but never searchable', async () => {
+    const dir = tempDir();
+    fs.mkdirSync(path.join(dir, 'sfx'));
+    fs.writeFileSync(path.join(dir, 'sfx', 'Boom [a1B2c3D4e5F].mp3'), 'a');
+    fs.writeFileSync(path.join(dir, 'https___www.youtube.com_watch_v=dQw4w9WgXcQ.webm'), 'v');
+    fs.writeFileSync(path.join(dir, 'Explosion05.wav'), 'x');
+    const settings = tempSettings({ localFolders: [], youtubeFolders: [dir] });
+    youtube.rescanExisting();
+    const map = await youtube.existingFilesNow(settings);
+    assert.equal(map.get('a1B2c3D4e5F')[0].kind, 'audio');
+    assert.equal(map.get('dQw4w9WgXcQ')[0].kind, 'video');
+    assert.deepEqual(youtube.countByFolder(settings, map), { [dir]: 2 });
+    const folders = require('../plugin/core/sources/folders');
+    const r = await folders.search({ query: '', kind: 'any', page: 1, perPage: 30 }, { settings });
+    assert.equal(r.items.length, 0, 'not part of the Folders site');
 });
 
 test('YouTube search: results, length, license, next pages by token', async () => {
@@ -137,6 +179,20 @@ test('YouTube search: results, length, license, next pages by token', async () =
     await youtube.search({ query: 'rain', kind: 'audio', page: 2, perPage: 30, commercialOnly: true }, { key: 'K', fetchFn: f });
     assert.match(urls[2], /pageToken=T2/);
     await assert.rejects(youtube.search({ query: 'x', kind: 'video', page: 1, perPage: 30 }, { key: '', fetchFn: f }), /YouTube API key/);
+});
+
+test('YouTube search: no live or upcoming streams; finished ones only as videos', async () => {
+    const vids = { L: { snippet: { liveBroadcastContent: 'live' } }, U: { snippet: { liveBroadcastContent: 'upcoming' } },
+        F: { snippet: { liveBroadcastContent: 'none' }, liveStreamingDetails: { actualEndTime: '2026-01-01T00:00:00Z' } }, N: { snippet: {} } };
+    const f = async url => {
+        const body = url.includes('/search?')
+            ? { items: Object.keys(vids).map(id => ({ id: { videoId: id }, snippet: { title: id } })) }
+            : { items: Object.entries(vids).map(([id, d]) => ({ id, ...d })) };
+        return { ok: true, status: 200, json: async () => body, text: async () => '' };
+    };
+    const ids = async kind => (await youtube.search({ query: 'x', kind, page: 1, perPage: 30 }, { key: 'K', fetchFn: f })).items.map(a => a.id);
+    assert.deepEqual(await ids('video'), ['F', 'N']);
+    assert.deepEqual(await ids('audio'), ['N']);
 });
 
 test('library: a YouTube "video only" file is no answer to "video + audio"', async () => {
@@ -221,4 +277,24 @@ test('timeline credits: library entries for the paths on the timeline', async ()
     const r = await lib.ensure({ key: 'freesound:audio:3', source: 'freesound', id: '3', kind: 'audio', title: 'Boom', author: 'bob', credit: true, license: 'CC BY', pageUrl: 'https://fs/3', variants: [{ quality: 'hq-mp3', url: 'https://x/b.mp3', ext: 'mp3' }] });
     const found = lib.assetsForPaths([r.path.toUpperCase(), 'C:\\other\\clip.mov']);
     assert.deepEqual(found.map(a => a.title), ['Boom']);
+});
+
+test('yt-dlp leftovers of an unfinished merge count as one stream only, never as video with sound', () => {
+    const { isVideoOnlyName } = require('../plugin/core/ytdlp');
+    assert.ok(isVideoOnlyName('Song [dQw4w9WgXcQ].f137.mp4'));
+    assert.ok(isVideoOnlyName('Song [dQw4w9WgXcQ].f399-1.mp4'));
+    assert.ok(!isVideoOnlyName('Song [dQw4w9WgXcQ] 1080p.mp4'));
+});
+
+test('a video without a sound track is recognised (stock sites send silent clips)', async () => {
+    const { Normalizer } = require('../plugin/core/normalize');
+    const out = { silent: "Stream #0:0[0x1](und): Video: h264 (High), yuv420p, 1920x1080\n", sound: "Stream #0:0: Video: h264\n  Stream #0:1[0x2](und): Audio: aac (LC), 48000 Hz, stereo\n" };
+    const n = new Normalizer({ get: () => null }, async (bin, args) => {
+        if (args.includes('-version')) return { stdout: '', stderr: '' };
+        return { stdout: '', stderr: out[args[args.indexOf('-i') + 1]] };
+    });
+    assert.equal(await n.hasAudio('silent'), false);
+    assert.equal(await n.hasAudio('sound'), true);
+    const none = new Normalizer({ get: () => null }, async () => { throw Object.assign(new Error('x'), { code: 'ENOENT' }); });
+    assert.equal(await none.hasAudio('sound'), null);
 });

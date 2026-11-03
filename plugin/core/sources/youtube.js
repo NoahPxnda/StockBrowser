@@ -2,15 +2,16 @@
 // Off by default. Each search costs 100 of the key's 10,000 daily units (about 100 searches a day;
 // with playlists shown on the YouTube tab, page 1 costs 200).
 // The "Commercial use allowed only" filter limits results to Creative Commons videos.
+const path = require('path');
 const { assetKey, SourceError, getJson } = require('./common');
 const { FolderIndex } = require('./folders');
-const { videoIdFromName } = require('../ytdlp');
+const { videoIdFromName, isVideoOnlyName } = require('../ytdlp');
 
 const NAME = 'youtube';
 const KINDS = ['video', 'audio', 'music'];
 const DEFAULT_OFF = true;
 const API = 'https://www.googleapis.com/youtube/v3';
-const DETAIL_PARTS = 'snippet,contentDetails,status,player,topicDetails'; // one call, 1 unit, whatever the parts
+const DETAIL_PARTS = 'snippet,contentDetails,status,player,topicDetails,liveStreamingDetails'; // one call, 1 unit, whatever the parts
 const PLAYLISTS_SHOWN = 6;
 
 // YouTube pages with tokens, not numbers: remember the token for each next page.
@@ -38,6 +39,14 @@ function classify(details) {
     const topics = (((details || {}).topicDetails || {}).topicCategories || []).map(t => t.split('/').pop());
     if (sn.categoryId === '10' || topics.some(t => /music|^jazz$|^reggae$|rhythm_and_blues/i.test(t))) return 'music';
     return 'sfx';
+}
+
+// Live and upcoming streams are never shown. Finished ones are, but only as videos: their sound
+// is mostly talk and silence, not music or sound effects.
+function liveExcluded(item, details, kind) {
+    const live = ((details || {}).snippet || {}).liveBroadcastContent || (item.snippet || {}).liveBroadcastContent;
+    if (live === 'live' || live === 'upcoming') return true;
+    return kind !== 'video' && !!(details || {}).liveStreamingDetails;
 }
 
 function asset(item, details, kind) {
@@ -120,7 +129,8 @@ async function search({ query, kind, page = 1, perPage, sort, commercialOnly, au
     const ids = (data.items || []).map(i => i.id.videoId).filter(Boolean);
     // Lengths, licenses and categories need a second (cheap, 1 unit) call.
     const byId = await details(ids, { key, fetchFn });
-    const items = (data.items || []).filter(i => i.id.videoId).map(i => asset(i, byId.get(i.id.videoId), kind));
+    const items = (data.items || []).filter(i => i.id.videoId && !liveExcluded(i, byId.get(i.id.videoId), kind))
+        .map(i => asset(i, byId.get(i.id.videoId), kind));
     return { items: [...lists, ...items], total: (data.pageInfo || {}).totalResults || items.length, hasMore: !!data.nextPageToken };
 }
 
@@ -179,14 +189,23 @@ let byId = new Map(); // id -> [{ path, kind }]
 let byIdSig = '';
 let scanning = null;
 
+// Your folders, plus the library's own save folders: the panel names its downloads the same way, so
+// they're found again even when the library index is gone (a reinstall, a new PC).
+function scanFolders(settings) {
+    const all = [...(settings.get('localFolders') || []), ...(settings.get('youtubeFolders') || []),
+        settings.get('libraryDir'), ...Object.values(settings.get('saveDirs') || {})].filter(Boolean).map(f => path.resolve(f));
+    const inside = (f, g) => f.toLowerCase().startsWith(g.toLowerCase() + path.sep);
+    return [...new Set(all)].filter(f => !all.some(g => inside(f, g)));
+}
+
 async function rebuild(settings) {
-    const folders = [...(settings.get('localFolders') || []), ...(settings.get('youtubeFolders') || [])].filter(Boolean);
+    const folders = scanFolders(settings);
     const map = new Map();
     for (const f of folders.length ? await index.get(folders, null) : []) {
         if (f.kind === 'image') continue;
         const id = videoIdFromName(f.name);
         if (!map.has(id)) map.set(id, []);
-        map.get(id).push({ path: f.path, kind: f.kind });
+        map.get(id).push({ path: f.path, kind: f.kind, videoOnly: f.kind === 'video' && isVideoOnlyName(f.name) });
     }
     return map;
 }
@@ -217,7 +236,22 @@ async function existingFilesNow(settings) {
 
 function rescanExisting() { index.dirty = true; }
 
+// { folder: recognised files in it } for Settings, from a map made by existingFiles().
+function countByFolder(settings, map) {
+    const folders = [...(settings.get('localFolders') || []), ...(settings.get('youtubeFolders') || [])].filter(Boolean);
+    const out = Object.fromEntries(folders.map(f => [f, 0]));
+    const roots = folders.map(f => [f, path.resolve(f).toLowerCase() + path.sep]);
+    for (const list of map.values()) {
+        for (const file of list) {
+            const p = path.resolve(file.path).toLowerCase();
+            const hit = roots.find(([, r]) => p.startsWith(r));
+            if (hit) out[hit[0]]++;
+        }
+    }
+    return out;
+}
+
 module.exports = {
-    NAME, KINDS, DEFAULT_OFF, search, asset, playlistAsset, classify, isoDuration, videoById, playlistById,
-    existingFiles, existingFilesNow, rescanExisting, label: 'YouTube', keyUrl: 'https://console.cloud.google.com/apis/library/youtube.googleapis.com',
+    NAME, KINDS, DEFAULT_OFF, search, asset, playlistAsset, classify, isoDuration, liveExcluded, videoById, playlistById,
+    existingFiles, existingFilesNow, rescanExisting, countByFolder, label: 'YouTube', keyUrl: 'https://console.cloud.google.com/apis/library/youtube.googleapis.com',
 };

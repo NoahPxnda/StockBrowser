@@ -43,7 +43,7 @@ test('busy track -> next free track; all busy -> new track', async () => {
     const start = timecodeToFrames('01:00:10:00', 24);
     const f = fakeResolve({ tracks: { video: [[[start - 10, start + 50]], []], audio: [[[start, start + 5]]] } });
     const b = new ResolveBridge(f.wi, 'id');
-    const v = await b.addToTimeline('C:\\Lib\\v.mp4', 'video', 3, { movePlayhead: false });
+    const v = await b.addToTimeline('C:\\Lib\\v.mp4', 'video', 3, { movePlayhead: false, media: 'video' });
     assert.equal(v.track, 2);
     const a = await b.addToTimeline('C:\\Lib\\s.mp3', 'audio', 1, { movePlayhead: false });
     assert.equal(a.track, 2);
@@ -90,4 +90,40 @@ test('timeline credits skip titles, generators and other items that are not medi
     f.tl.GetItemListInTrack = async t => (t === 'video' ? [clip('C:\Lib\a.mp4'), notMedia, { GetMediaPoolItem: async () => null }] : [clip('C:\Lib\b.wav')]);
     const r = await new ResolveBridge(f.wi, 'id').timelineFiles();
     assert.deepEqual(r.files, ['C:\Lib\a.mp4', 'C:\Lib\b.wav']);
+});
+
+test('sound effects: outermost free audio track; none free -> new track', async () => {
+    const start = timecodeToFrames('01:00:10:00', 24);
+    const busy = [[start - 10, start + 50]];
+    const f = fakeResolve({ tracks: { video: [[]], audio: [busy, [], [], busy] } });
+    const b = new ResolveBridge(f.wi, 'id');
+    const a = await b.addToTimeline('C:\Lib\hit.wav', 'audio', 1, { movePlayhead: false, outermost: true });
+    assert.equal(a.track, 3); // A4 is busy, A3 is the outermost free one
+    const g = fakeResolve({ tracks: { video: [[]], audio: [busy, busy] } });
+    const c = await new ResolveBridge(g.wi, 'id').addToTimeline('C:\Lib\hit.wav', 'audio', 1, { movePlayhead: false, outermost: true });
+    assert.equal(c.track, 3);
+    assert.deepEqual(g.log.find(l => l[0] === 'AddTrack'), ['AddTrack', 'audio']);
+});
+
+test('videos: picture and sound linked, only the sound, or no sound when the file has none', async () => {
+    const f = fakeResolve();
+    const linked = [];
+    f.tl.SetClipsLinked = async (items, on) => { linked.push(items.length, on); return true; };
+    const b = new ResolveBridge(f.wi, 'id');
+    const av = await b.addToTimeline('C:\Lib\v.mp4', 'video', 3, { movePlayhead: false });
+    assert.deepEqual([av.trackType, av.track, av.audioTrack], ['video', 1, 1]);
+    assert.deepEqual(f.log.filter(l => l[0] === 'Append').map(l => l[1].mediaType), [1, 2]);
+    assert.deepEqual(linked, [2, true]);
+    const ao = await b.addToTimeline('C:\Lib\v.mp4', 'video', 3, { movePlayhead: false, media: 'audio' });
+    assert.deepEqual([ao.trackType, ao.track, ao.audioTrack], ['audio', 2, null]);
+
+    // A silent file: Resolve answers [null] for its sound; the picture still goes on.
+    const g = fakeResolve();
+    const pool = await (await (await (await g.wi.GetResolve()).GetProjectManager()).GetCurrentProject()).GetMediaPool();
+    const real = pool.AppendToTimeline;
+    pool.AppendToTimeline = async infos => (infos[0].mediaType === 2 ? [null] : real(infos));
+    const s = new ResolveBridge(g.wi, 'id');
+    const silent = await s.addToTimeline('C:\Lib\s.mp4', 'video', 3, { movePlayhead: false });
+    assert.deepEqual([silent.track, silent.audioTrack], [1, null]);
+    await assert.rejects(s.addToTimeline('C:\Lib\s.mp4', 'video', 3, { movePlayhead: false, media: 'audio' }), /no sound/);
 });

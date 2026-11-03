@@ -36,6 +36,7 @@ function response(status, buf, type) {
         status,
         headers: { get: h => ({ 'content-type': type, 'content-length': String(buf.length) })[h.toLowerCase()] ?? null },
         json: async () => JSON.parse(buf.toString()),
+        arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length),
         body: {
             getReader() {
                 let sent = false;

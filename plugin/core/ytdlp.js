@@ -4,6 +4,17 @@ const { execFile, spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
+// Hover previews: the sound, or a small MP4 the panel can play directly (format 18 = 360p with sound;
+// otherwise a small video-only one, hover previews are muted anyway). Never a streaming playlist.
+const STREAM_FORMAT = {
+    // 250/249: Opus at about 70/50 kbps, plenty for a preview, half the download of the usual M4A,
+    // so even hour-long mixes stay under the preview size cap.
+    audio: '250[protocol=https]/249[protocol=https]/ba[ext=m4a][protocol=https]/ba[protocol=https]/b[protocol=https]',
+    video: '18/bv*[height<=360][ext=mp4][protocol=https]/wv*[ext=mp4][protocol=https]',
+};
+const STREAM_BATCH = 3; // per yt-dlp run (it looks them up one after another)
+const STREAM_RUNS = 3; // yt-dlp runs at a time
+
 // Video height limits from the "Video quality" setting. -S res: uses the smaller side, so
 // vertical Shorts count the same way as everywhere else in the panel.
 const RES = { sd: 480, '720p': 720, '1080p': 1080, '1440p': 1440, '4k': 2160, best: 99999 };
@@ -120,38 +131,125 @@ class YtDlp {
         });
     }
 
-    // A direct link to the audio of a video, for hover previews: { url, expires (ms) }.
-    // Two lookups at a time (each is a yt-dlp run of a few seconds); the same one asked twice shares the run.
-    streamUrl(idOrUrl) {
+    // A direct link for hover previews: { url, expires (ms) }. kind 'audio': the sound (sound and music
+    // results); 'video': a small MP4 (360p) for hovering a YouTube video.
+    // Lookups asked close together run as one yt-dlp call (starting yt-dlp is most of the wait), a few
+    // calls at a time; the same one asked twice shares the run. Links are kept on disk until they
+    // expire (see useStreamFile). `urgent` (a hover or the player) goes before everything waiting, so
+    // it never waits behind a whole page of lookups fetched ahead.
+    streamUrl(idOrUrl, kind = 'audio', { urgent = false } = {}) {
         this.streams = this.streams || new Map();
-        const id = linkFor(idOrUrl);
+        const link = linkFor(idOrUrl);
+        const id = `${kind}|${link}`;
         const known = this.streams.get(id);
-        if (known && (known.then || known.expires > Date.now() + 5 * 60 * 1000)) return Promise.resolve(known);
-        const p = this.turn(async () => {
-            const bin = await this.find();
-            const out = await new Promise((resolve, reject) => execFile(bin, ['-g', '-f', 'ba[ext=m4a]/ba/b', '--no-playlist', '--no-warnings', id],
-                { windowsHide: true, timeout: 60000 }, (e, so, se) => (e ? reject(new Error(explain(se || e.message).message)) : resolve(String(so)))));
-            const url = out.trim().split(/\r?\n/)[0];
-            if (!/^https?:\/\//.test(url)) throw new Error('No audio found for this one.');
-            // YouTube's links say when they stop working ("expire=<seconds>"); others: a few hours.
-            const exp = Number((/[?&]expire=(\d+)/.exec(url) || [])[1]) * 1000 || Date.now() + 3 * 3600 * 1000;
-            return { url, expires: exp };
-        });
+        if (known && known.then) {
+            if (urgent) this.hurryStream(kind, link);
+            return known;
+        }
+        if (known && known.expires > Date.now() + 5 * 60 * 1000) return Promise.resolve(known);
+        const p = new Promise((resolve, reject) => this.queueStream(kind, link, resolve, reject, urgent));
         this.streams.set(id, p);
-        p.then(v => this.streams.set(id, v), () => this.streams.delete(id));
+        p.then(v => { this.streams.set(id, v); this.saveStreams(); }, () => this.streams.delete(id));
         return p;
     }
 
-    turn(fn) {
+    queueStream(kind, link, resolve, reject, urgent) {
+        this.pending = this.pending || [];
+        this.pending.push({ kind, link, resolve, reject, urgent });
+        this.schedulePump(urgent);
+    }
+
+    // A lookup that's still waiting becomes urgent (hovered while it was only fetched ahead).
+    hurryStream(kind, link) {
+        const x = (this.pending || []).find(p => p.kind === kind && p.link === link);
+        if (x) { x.urgent = true; this.schedulePump(true); }
+    }
+
+    // Lookups not started yet are dropped (a new search: the old results' links aren't needed now).
+    // Urgent ones stay. Their promises reject, so asking again later starts a fresh lookup.
+    dropQueuedStreams() {
+        const keep = [];
+        for (const x of this.pending || []) {
+            if (x.urgent) keep.push(x);
+            else x.reject(Object.assign(new Error('Dropped by a new search.'), { dropped: true }));
+        }
+        this.pending = keep;
+    }
+
+    // Waits a moment so lookups asked together share a run; urgent ones start at once if a run is free.
+    schedulePump(now) {
+        if (now) { clearTimeout(this.pumpTimer); this.pumpTimer = null; this.pumpStreams(); return; }
+        if (!this.pumpTimer) this.pumpTimer = setTimeout(() => { this.pumpTimer = null; this.pumpStreams(); }, 40);
+    }
+
+    pumpStreams() {
         this.running = this.running || 0;
-        this.waiting = this.waiting || [];
-        return new Promise((resolve, reject) => {
-            const go = () => {
-                this.running++;
-                fn().then(resolve, reject).finally(() => { this.running--; const next = this.waiting.shift(); if (next) next(); });
-            };
-            if (this.running < 2) go(); else this.waiting.push(go);
-        });
+        const pending = this.pending || [];
+        while (this.running < STREAM_RUNS && pending.length) {
+            // Urgent first; a run holds one kind of link, and urgent ones run apart so they stay quick.
+            const first = pending.find(x => x.urgent) || pending[0];
+            const list = [];
+            for (let i = 0; i < pending.length && list.length < STREAM_BATCH;) {
+                const x = pending[i];
+                if (x.kind === first.kind && x.urgent === first.urgent) list.push(...pending.splice(i, 1));
+                else i++;
+            }
+            this.running++;
+            this.lookUpStreams(first.kind, list).catch(() => {}).finally(() => { this.running--; this.pumpStreams(); });
+        }
+    }
+
+    // One yt-dlp run for several links; each one's promise gets its link or an error.
+    async lookUpStreams(kind, list) {
+        let out = '';
+        let err = '';
+        try {
+            const bin = await this.find();
+            const args = ['--print', '%(original_url)s\t%(url)s', '-f', STREAM_FORMAT[kind], '--no-playlist', '--no-warnings', '--ignore-errors', ...list.map(x => x.link)];
+            [out, err] = await new Promise(res => execFile(bin, args, { windowsHide: true, timeout: 30000 + 15000 * list.length, maxBuffer: 16 * 1024 * 1024 },
+                (e, so, se) => res([String(so || ''), String(se || (e && e.message) || '')])));
+        } catch (e) {
+            err = e.message;
+        }
+        const found = new Map();
+        for (const line of out.split(/\r?\n/)) {
+            const [from, url] = line.trim().split('\t');
+            if (from && /^https?:\/\//.test(url || '')) found.set(from, url);
+        }
+        for (const x of list) {
+            const url = found.get(x.link);
+            if (!url) {
+                x.reject(new Error(list.length === 1 && err ? explain(err).message : kind === 'video' ? 'No preview found for this one.' : 'No audio found for this one.'));
+                continue;
+            }
+            // YouTube's links say when they stop working ("expire=<seconds>"); others: a few hours.
+            const exp = Number((/[?&]expire=(\d+)/.exec(url) || [])[1]) * 1000 || Date.now() + 3 * 3600 * 1000;
+            x.resolve({ url, expires: exp });
+        }
+    }
+
+    // Keeps looked-up links in a file, so they're there at once after restarting the panel.
+    useStreamFile(file) {
+        this.streamFile = file;
+        this.streams = this.streams || new Map();
+        try {
+            for (const [id, v] of Object.entries(JSON.parse(fs.readFileSync(file, 'utf8')))) {
+                if (v && v.url && v.expires > Date.now() + 5 * 60 * 1000) this.streams.set(id, v);
+            }
+        } catch { /* none yet */ }
+    }
+
+    saveStreams() {
+        if (!this.streamFile) return;
+        clearTimeout(this.streamSave);
+        this.streamSave = setTimeout(() => {
+            const keep = {};
+            for (const [id, v] of this.streams) if (v && v.url && v.expires > Date.now()) keep[id] = v;
+            try {
+                fs.mkdirSync(path.dirname(this.streamFile), { recursive: true });
+                fs.writeFileSync(this.streamFile, JSON.stringify(keep));
+            } catch { /* only a speed-up */ }
+        }, 500);
     }
 
     // What's behind a link, without downloading: yt-dlp's JSON. Playlists come back flat
@@ -194,13 +292,34 @@ class YtDlp {
     }
 }
 
-// The 11-character YouTube video ID in a file name, as yt-dlp writes it ("Title [ID].mp4")
+// The 11-character YouTube video ID in a file name, as yt-dlp and the panel write it
+// ("Title [ID].mp4", "Title [ID] av-1080p.mp4"), as older panel versions did ("title_ID_av-1080p.mp4"),
 // or as a saved link ("...watch_v=ID", "youtu.be_ID"). Nothing looser: plenty of sound files
-// are simply named with 11 characters ("Explosion05.wav").
+// are simply named with 11 characters ("Explosion05.wav"). Clips (a section) never count.
 function videoIdFromName(name) {
     const base = name.replace(/\.[^.]+$/, '');
-    const m = /\[([A-Za-z0-9_-]{11})\]/.exec(base) || /(?:watch[_ ]?v=|v=|youtu\.be[_ /]|shorts[_ /])([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/.exec(base);
+    const m = /\[([A-Za-z0-9_-]{11})\]/.exec(base)
+        || /_([A-Za-z0-9_-]{11})_(?:(?:av|video)-(?:sd|720p|1080p|1440p|4k|best)|audio-(?:mp3|wav))$/.exec(base)
+        || /(?:watch[_ ]?v=|v=|youtu\.be[_ /]|shorts[_ /])([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/.exec(base);
     return m ? m[1] : null;
 }
 
-module.exports = { YtDlp, formatArgs, qualityLabel, explain, videoIdFromName, linkFor, RES };
+// Where the panel saves a YouTube download, without the extension: "Title [ID] 1080p", like
+// yt-dlp's own names, so the files are recognised again after a reinstall (see videoIdFromName).
+// Video without sound: "Title [ID] 1080p video only"; audio: "Title [ID]" (the extension says mp3/wav).
+// Clips get "Title (ID clip 10-20s)" so they're never taken for the whole video.
+function youtubeStem(dir, asset, opts) {
+    const title = String(asset.title || '').replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '').slice(0, 100) || 'untitled';
+    if (opts.section) return path.join(dir, `${title} (${asset.id} clip ${Math.round(opts.section.start)}-${Math.round(opts.section.end)}s)`);
+    const res = opts.quality === 'sd' ? '480p' : opts.quality || '1080p';
+    const what = opts.mode === 'audio' ? '' : opts.mode === 'video' ? ` ${res} video only` : ` ${res}`;
+    return path.join(dir, `${title} [${asset.id}]${what}`);
+}
+
+// A video file without sound, going by its name ("... video only.mp4", or older "..._video-1080p.mp4").
+// Also yt-dlp's leftovers from a merge that didn't finish ("Title [ID].f137.mp4"): one stream only.
+function isVideoOnlyName(name) {
+    return /\bvideo only\b|_video-(?:sd|720p|1080p|1440p|4k|best)\.\w+$|\.f\d+(?:-\d+)?\.\w+$/i.test(name);
+}
+
+module.exports = { YtDlp, formatArgs, qualityLabel, explain, videoIdFromName, youtubeStem, isVideoOnlyName, linkFor, RES };

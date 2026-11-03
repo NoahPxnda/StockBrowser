@@ -190,9 +190,12 @@ class ResolveBridge {
     }
 
     // Puts the clip at the playhead on the first track that is free there; adds a track if none is.
+    // outermost: the highest free track instead (sound effects stack outward, away from dialogue/music).
+    // media (videos): 'av' picture and sound, linked (the sound is left out when the file has none),
+    // 'video' picture only, 'audio' sound only.
     // part: { start, end } in seconds of the clip: only that part goes on the timeline (the whole file
     // stays in the Media Pool).
-    async addToTimeline(filePath, kind, durationSec, { movePlayhead = true, bin, part = null } = {}) {
+    async addToTimeline(filePath, kind, durationSec, { movePlayhead = true, bin, part = null, outermost = false, media = 'av' } = {}) {
         const project = await this.project();
         if (!project) throw new Error('No project is open in Resolve.');
         const { item, imported } = await this.mediaPoolItem(filePath, kind, bin);
@@ -210,23 +213,39 @@ class ResolveBridge {
         const seconds = kind === 'image' ? STILL_SECONDS : usePart ? part.end - part.start : (durationSec || (await clipSeconds(item, fps)) || STILL_SECONDS);
         const length = Math.max(1, Math.ceil(seconds * fps));
 
-        const trackType = kind === 'audio' ? 'audio' : 'video';
-        const track = await freeTrack(tl, trackType, playhead, playhead + length);
+        const soundOnly = kind === 'audio' || (kind === 'video' && media === 'audio');
+        const trackType = soundOnly ? 'audio' : 'video';
+        const track = await freeTrack(tl, trackType, playhead, playhead + length, { outermost });
 
-        const info = { mediaPoolItem: item, trackIndex: track, recordFrame: playhead, mediaType: kind === 'audio' ? 2 : 1 };
+        const base = { mediaPoolItem: item, recordFrame: playhead };
         if (usePart) {
             // Source in/out, counted in the clip's own frames.
             const srcFps = Number(await item.GetClipProperty('FPS')) || fps;
-            info.startFrame = Math.max(0, Math.round(part.start * srcFps));
-            info.endFrame = Math.max(info.startFrame, Math.round(part.end * srcFps) - 1);
+            base.startFrame = Math.max(0, Math.round(part.start * srcFps));
+            base.endFrame = Math.max(base.startFrame, Math.round(part.end * srcFps) - 1);
         }
         // Resolve returns [null] instead of an error when it can't place the clip.
-        const placed = await pool.AppendToTimeline([info]);
-        const newItem = placed && placed[0];
-        if (!newItem) throw new Error('Resolve refused to place the clip on the timeline.');
+        const place = async (trackIndex, mediaType) => {
+            const placed = await pool.AppendToTimeline([{ ...base, trackIndex, mediaType }]);
+            return (placed && placed[0]) || null;
+        };
+        const newItem = await place(track, soundOnly ? 2 : 1);
+        if (!newItem) {
+            throw new Error(kind === 'video' && soundOnly ? 'This video has no sound to place.' : 'Resolve refused to place the clip on the timeline.');
+        }
+        // Picture and sound: the sound on the first free audio track, linked to the picture.
+        let audioTrack = null;
+        if (kind === 'video' && media === 'av') {
+            const at = await freeTrack(tl, 'audio', playhead, playhead + length);
+            const sound = await place(at, 2);
+            if (sound) {
+                audioTrack = at;
+                if (tl.SetClipsLinked) await tl.SetClipsLinked([newItem, sound], true);
+            }
+        }
         const end = newItem.GetEnd ? await newItem.GetEnd() : playhead + length;
         if (movePlayhead) await tl.SetCurrentTimecode(framesToTimecode(end, fps));
-        return { imported, track, trackType, timeline: await tl.GetName() };
+        return { imported, track, trackType, audioTrack, timeline: await tl.GetName() };
     }
 }
 
@@ -268,10 +287,12 @@ async function childFolder(folder, name) {
     return null;
 }
 
-// First track with nothing between [start, end), skipping locked tracks. Adds a track when all are busy.
-async function freeTrack(tl, trackType, start, end) {
+// First track with nothing between [start, end), skipping locked tracks (outermost: the highest such
+// track). Adds a track when all are busy.
+async function freeTrack(tl, trackType, start, end, { outermost = false } = {}) {
     const count = (await tl.GetTrackCount(trackType)) || 0;
-    for (let i = 1; i <= count; i++) {
+    const order = Array.from({ length: count }, (_, k) => (outermost ? count - k : k + 1));
+    for (const i of order) {
         if (await tl.GetIsTrackLocked(trackType, i)) continue;
         const items = (await tl.GetItemListInTrack(trackType, i)) || [];
         let busy = false;

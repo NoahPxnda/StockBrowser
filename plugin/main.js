@@ -7,15 +7,17 @@ const fs = require('fs');
 const { Settings } = require('./core/settings');
 const { Searcher, sourceInfo, resolveAsset, applyNewSourceDefaults, SOURCES, KEY_SETTING } = require('./core/search');
 const { Library, migrateIndex, saveGroup, SAVE_DIRS } = require('./core/library');
+const { isMusic } = require('./core/sources/common');
 const { ResolveBridge, DEFAULT_BINS } = require('./core/resolve');
 const freesoundAuth = require('./core/freesoundAuth');
 const { Normalizer } = require('./core/normalize');
 const { applyFilters } = require('./core/filters');
 const folderSource = require('./core/sources/folders');
 const youtube = require('./core/sources/youtube');
-const { YtDlp, qualityLabel, videoIdFromName } = require('./core/ytdlp');
+const { YtDlp, qualityLabel, videoIdFromName, youtubeStem, isVideoOnlyName } = require('./core/ytdlp');
 const { testKey } = require('./core/keytest');
 const { LocalMedia } = require('./core/localmedia');
+const { PreviewCache } = require('./core/previewcache');
 const { isLink, resolveLink } = require('./core/links');
 const { downloadPlaylist: playlistDownload } = require('./core/playlist');
 const { Updater } = require('./core/updater');
@@ -55,6 +57,9 @@ const bridge = new ResolveBridge(WorkflowIntegration, PLUGIN_ID);
 const normalizer = new Normalizer(settings);
 const ytdlp = new YtDlp(settings, () => normalizer.ffmpeg().catch(() => null));
 const localMedia = new LocalMedia(settings, () => normalizer.ffmpeg(), nativeImage);
+// Previews fetched ahead for every result, on disk for a day (see core/previewcache.js).
+const previewCache = new PreviewCache(path.join(app.getPath('userData'), 'preview-cache'), { maxFileBytes: PREVIEW_MAX_BYTES });
+ytdlp.useStreamFile(path.join(app.getPath('userData'), 'preview-cache', 'links.json'));
 // The update address is put into update.json by installer/build.ps1 (copies without one don't update).
 const UPDATE_FEED = (() => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'update.json'), 'utf8').trim()).feed || ''; } catch { return ''; } })();
 const updater = new Updater(settings, { current: VERSION, pluginDir: __dirname, feed: settings.get('updateFeed') || UPDATE_FEED, workDir: path.join(app.getPath('userData'), 'updates') });
@@ -88,7 +93,9 @@ function libraryStatus(keys) {
     for (const k of keys) {
         const a = k.startsWith('folders:') && assets.get(k);
         if (a && fs.existsSync(a.localFile)) out[k] = { quality: 'on disk', path: a.localFile, usePath: a.localFile };
-        const earlier = !out[k] && k.startsWith('youtube:') && earlierFile(k);
+        // The same kind of file a download would make (video with sound by default), so dragging a card
+        // never picks a silent video-only file that Download would have skipped.
+        const earlier = !out[k] && k.startsWith('youtube:') && earlierFile(k, settings.get('youtubeMode'));
         if (earlier) out[k] = { quality: 'your file', path: earlier, usePath: earlier };
     }
     return out;
@@ -99,13 +106,14 @@ function poolFresh() {
 }
 
 // A file with this YouTube video's ID in its name: from the scanned folders, or already in the
-// open project's Media Pool.
-function earlierFile(key) {
+// open project's Media Pool. mode 'av' / 'video': only files with / without sound count; none: any.
+function earlierFile(key, mode) {
     const [, kind, id] = key.split(':');
-    const f = (ytEarlier.get(id) || []).find(x => x.kind === kind && fs.existsSync(x.path));
+    const fits = x => x.kind === kind && (!mode || kind !== 'video' || !!x.videoOnly === (mode === 'video')) && fs.existsSync(x.path);
+    const f = (ytEarlier.get(id) || []).find(fits);
     if (f) return f.path;
     const fromPool = poolIds().get(id);
-    const p = fromPool && fromPool.find(x => x.kind === kind && fs.existsSync(x.path));
+    const p = fromPool && fromPool.find(fits);
     return p ? p.path : null;
 }
 
@@ -120,7 +128,7 @@ function poolIds() {
             if (!id) continue;
             const kind = /\.(mp3|m4a|wav|flac|opus|ogg|aiff?)$/i.test(p) ? 'audio' : 'video';
             if (!map.has(id)) map.set(id, []);
-            map.get(id).push({ path: p, kind });
+            map.get(id).push({ path: p, kind, videoOnly: kind === 'video' && isVideoOnlyName(path.basename(p)) });
         }
         poolIdCache = { at: c.at, map };
     }
@@ -198,25 +206,30 @@ function withCategory(asset) {
 }
 
 // opts: { mode, section } from the player (yt-dlp downloads only).
-async function ensure(key, opts = {}) {
+async function ensure(key, opts) {
+    opts = opts || {};
     let asset = withCategory(await fullAsset(key));
     if (asset.playlist) throw new Error('This is a playlist: use “Download all” in its preview.');
     if (asset.source === 'folders') {
         if (!fs.existsSync(asset.localFile)) throw new Error('That file has been moved or deleted.');
         return { asset, path: asset.localFile, quality: 'on disk', reused: true };
     }
+    let stem;
     if (asset.ytdlp) {
-        const earlier = asset.source === 'youtube' && !opts.section && earlierFile(key);
-        if (earlier) return { asset, path: earlier, quality: 'your file', reused: true };
+        // A file found by its name only counts when the library doesn't know this video (e.g. after a
+        // reinstall); otherwise the library picks the file, so a different quality is still downloaded.
         const variant = ytdlpVariant(asset, opts);
+        const earlier = asset.source === 'youtube' && !opts.section && !library.status([key])[key] && earlierFile(key, variant.opts.mode);
+        if (earlier) return { asset, path: earlier, quality: 'your file', reused: true };
         // An audio-only download of a video goes to Music or Sound Effects, not Videos.
         asset = { ...asset, variants: [variant], ...(variant.opts.mode === 'audio' && asset.kind === 'video' ? { audioOnly: true } : {}) };
+        if (asset.source === 'youtube') stem = youtubeStem(path.join(library.saveDir(asset), 'youtube'), asset, variant.opts);
     }
     const needsLogin = asset.kind === 'audio' && settings.get('soundQuality') === 'original';
     const token = needsLogin ? await freesoundToken() : null;
     const src = SOURCES[asset.source];
     const result = await library.ensure(asset, {
-        onProgress: progressSender(key), authToken: token,
+        onProgress: progressSender(key), authToken: token, stem,
         beforeDownload: src && src.beforeDownload ? a => src.beforeDownload(a, settings.get(KEY_SETTING[a.source]), fetch) : null,
         externalDownload: (v, stem, onProgress) => ytdlp.download(asset.ytdlpUrl || asset.id, stem, v.opts, onProgress),
     });
@@ -236,6 +249,9 @@ async function ensure(key, opts = {}) {
         result.path = norm.path;
         result.normalized = mode;
     }
+    // A fresh video that should have sound but doesn't: the panel says so, so it isn't taken for a broken download.
+    const wantsSound = asset.kind === 'video' && !asset.audioOnly && !asset.gif && !(asset.ytdlp && asset.variants[0].opts.mode === 'video');
+    if (!result.reused && wantsSound && await normalizer.hasAudio(result.path) === false) result.silent = true;
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:progress', { key, fraction: 1, done: true, quality: result.quality });
     return { asset, ...result };
 }
@@ -289,6 +305,9 @@ function registerHandlers() {
         resolve: await bridge.status(),
         inResolve: !!WorkflowIntegration,
         version: VERSION,
+        // Where the running code is and when it last changed, shown in Settings.
+        pluginDir: __dirname,
+        changedAt: Math.max(...['main.js', 'js/app.js', 'core/search.js'].map(f => { try { return fs.statSync(path.join(__dirname, f)).mtimeMs; } catch { return 0; } })),
     })));
 
     ipcMain.handle('stock:resolveStatus', wrap(() => bridge.status()));
@@ -313,35 +332,33 @@ function registerHandlers() {
             if (!file || fs.statSync(file).size > PREVIEW_MAX_BYTES) return null;
             return fs.promises.readFile(file);
         }
-        return fetchPreview(which === 'previewLarge' ? a.previewLarge || a.preview || await streamOf(a) : a.preview || await streamOf(a));
+        return previewCache.bytes(`${key}|${cacheName(a, which)}`, await previewUrl(a, which));
     }));
 
-    // yt-dlp results (YouTube, pasted links) have no preview file: a direct link to their audio is
-    // looked up instead (a few seconds; cached until it expires).
-    async function streamOf(a) {
-        if (!a.ytdlp || a.playlist || a.preview) return null;
-        return (await ytdlp.streamUrl(a.ytdlpUrl || a.id)).url;
-    }
-    ipcMain.handle('stock:previewStream', wrap(async key => streamOf(assetFor(key))));
+    // The site's preview file (fetched ahead into the cache), or null: videos hover from disk.
+    ipcMain.handle('stock:previewFile', wrap(async (key, which = 'preview') => {
+        const a = assetFor(key);
+        const url = await previewUrl(a, which).catch(() => null);
+        return url ? previewCache.file(`${key}|${cacheName(a, which)}`, url) : null;
+    }));
 
-    // Site previews, fetched once: the waveform job and the playback right after share the download.
-    const recentPreviews = new Map(); // url -> Promise<Buffer|null>
-    function fetchPreview(url) {
-        if (!/^https:\/\//i.test(url || '')) return Promise.resolve(null);
-        if (recentPreviews.has(url)) return recentPreviews.get(url);
-        const p = (async () => {
-            // YouTube slows down plain downloads of its streams to playback speed; one ranged request isn't.
-            const headers = /googlevideo\.com\//.test(url) ? { Range: 'bytes=0-' } : {};
-            const res = await fetch(url, { headers, signal: AbortSignal.timeout(30000) });
-            if (!res.ok) return null;
-            if (Number(res.headers.get('content-length')) > PREVIEW_MAX_BYTES) return null;
-            const buf = Buffer.from(await res.arrayBuffer());
-            return buf.length > PREVIEW_MAX_BYTES ? null : buf;
-        })().catch(() => null);
-        recentPreviews.set(url, p);
-        while (recentPreviews.size > 12) recentPreviews.delete(recentPreviews.keys().next().value);
-        return p;
+    // The player's larger preview is often the same file (Freesound, Jamendo, YouTube): cached once.
+    const cacheName = (a, which) => (which === 'previewLarge' && a.previewLarge && a.previewLarge !== a.preview ? 'previewLarge' : 'preview');
+
+    async function previewUrl(a, which) {
+        return which === 'previewLarge' ? a.previewLarge || a.preview || await streamOf(a) : a.preview || await streamOf(a);
     }
+
+    // yt-dlp results (YouTube, pasted links) have no preview file: a direct link to their audio (or,
+    // kind 'video', a small MP4 for hovering a video) is looked up instead (looked up ahead in batches,
+    // kept until it expires).
+    async function streamOf(a, kind = 'audio', urgent = false) {
+        if (!a.ytdlp || a.playlist || a.preview) return null;
+        if (kind === 'video' && (a.kind !== 'video' || a.source !== 'youtube')) return null;
+        return (await ytdlp.streamUrl(a.ytdlpUrl || a.id, kind, { urgent: !!urgent })).url;
+    }
+    ipcMain.handle('stock:previewStream', wrap(async (key, kind, urgent) => streamOf(assetFor(key), kind, urgent)));
+    ipcMain.on('stock:dropPreviewQueue', () => ytdlp.dropQueuedStreams());
 
     // A pasted link: one or two result cards (a YouTube watch link with a playlist gives both).
     ipcMain.handle('stock:resolveLink', wrap(async (text, kind) => {
@@ -372,6 +389,26 @@ function registerHandlers() {
         return { items: await decorate(items), errors: [], hasMore: false, exhausted: [] };
     }));
 
+    // Collections: starred results. The panel only sends keys; the assets come from what it was shown.
+    ipcMain.handle('stock:collections', wrap(() => library.collections()));
+    ipcMain.handle('stock:collectionItems', wrap(async ({ id, query }) => {
+        const items = library.collectionItems(id, { query });
+        remember(items);
+        return { items: await decorate(items), errors: [], hasMore: false, exhausted: [] };
+    }));
+    ipcMain.handle('stock:createCollection', wrap((name, key) => {
+        const id = library.createCollection(name);
+        if (key) library.addToCollection(id, assetFor(key));
+        return { id, list: library.collections() };
+    }));
+    ipcMain.handle('stock:renameCollection', wrap((id, name) => { library.renameCollection(id, name); return library.collections(); }));
+    ipcMain.handle('stock:deleteCollection', wrap(id => { library.deleteCollection(id); return library.collections(); }));
+    ipcMain.handle('stock:collect', wrap((id, key, on) => {
+        if (on) library.addToCollection(id, assetFor(key));
+        else library.removeFromCollection(id, key);
+        return library.collections();
+    }));
+
     ipcMain.handle('stock:refreshFlags', wrap(async keys => {
         const items = keys.map(k => assets.get(k)).filter(Boolean);
         return (await decorate(items)).map(a => ({ key: a.key, downloaded: a.downloaded, ready: a.ready, inProject: a.inProject }));
@@ -379,7 +416,7 @@ function registerHandlers() {
 
     ipcMain.handle('stock:saveSettings', wrap(patch => {
         if (Object.values(KEY_SETTING).some(k => k in patch && patch[k] !== settings.get(k))) searcher.cache.clear();
-        if ('localFolders' in patch) { folderSource.rescan(); youtube.rescanExisting(); }
+        if ('localFolders' in patch || 'youtubeFolders' in patch) { folderSource.rescan(); youtube.rescanExisting(); }
         if ('ffmpegPath' in patch) normalizer.bin = null;
         if ('ytdlpPath' in patch) ytdlp.bin = null;
         return settings.update(patch);
@@ -387,7 +424,7 @@ function registerHandlers() {
 
     ipcMain.handle('stock:download', wrap(async (key, opts) => {
         const r = await ensure(key, opts);
-        return { path: r.path, quality: r.quality, reused: r.reused, normalized: r.normalized || null };
+        return { path: r.path, quality: r.quality, reused: r.reused, normalized: r.normalized || null, silent: !!r.silent };
     }));
 
     // An audio-only download of a video is a sound in Resolve.
@@ -407,16 +444,22 @@ function registerHandlers() {
     ipcMain.handle('stock:addToTimeline', wrap(async (key, opts) => {
         const r = await ensure(key, opts);
         const part = opts && opts.part && opts.part.end > opts.part.start ? opts.part : null;
-        const placed = await bridge.addToTimeline(r.path, resolveKind(r), r.asset.duration, { movePlayhead: settings.get('movePlayhead'), bin: await binFor(r.asset), part });
+        // Sound effects go on the outermost free audio track; music and video take the first free one.
+        const outermost = r.asset.kind === 'audio' && !isMusic(r.asset);
+        // Videos: picture and sound unless the right-click menu (or the player's yt-dlp choice) says otherwise.
+        const media = ['av', 'video', 'audio'].includes(opts && opts.mode) ? opts.mode : 'av';
+        // "Add all" of a collection: each clip goes after the one before, so the playhead always moves on.
+        const movePlayhead = !!(opts && opts.sequence) || settings.get('movePlayhead');
+        const placed = await bridge.addToTimeline(r.path, resolveKind(r), r.asset.duration, { movePlayhead, bin: await binFor(r.asset), part, outermost, media });
         library.markUsed(key);
-        return { ...placed, reused: r.reused, quality: r.quality };
+        return { ...placed, reused: r.reused, quality: r.quality, silent: !!r.silent };
     }));
 
     ipcMain.handle('stock:importToPool', wrap(async (key, opts) => {
         const r = await ensure(key, opts);
         const placed = await bridge.importOnly(r.path, resolveKind(r), { bin: await binFor(r.asset) });
         library.markUsed(key);
-        return { ...placed, reused: r.reused, quality: r.quality };
+        return { ...placed, reused: r.reused, quality: r.quality, silent: !!r.silent };
     }));
 
     ipcMain.handle('stock:showInFolder', wrap(key => {
@@ -439,13 +482,23 @@ function registerHandlers() {
         return settings.update({ libraryDir: r.filePaths[0] });
     }));
 
-    ipcMain.handle('stock:addLocalFolder', wrap(async () => {
-        const r = await dialog.showOpenDialog(mainWindow, { title: 'Add a folder to search', properties: ['openDirectory'] });
+    // name: localFolders (searchable as "Folders") or youtubeFolders (only checked for earlier
+    // yt-dlp downloads, never searchable and never added to the library).
+    const addFolderTo = (name, title) => wrap(async () => {
+        const r = await dialog.showOpenDialog(mainWindow, { title, properties: ['openDirectory'] });
         if (r.canceled || !r.filePaths[0]) return settings.all();
-        const list = settings.get('localFolders') || [];
+        const list = settings.get(name) || [];
         if (list.some(f => f.toLowerCase() === r.filePaths[0].toLowerCase())) return settings.all();
+        if (name === 'localFolders') folderSource.rescan();
         youtube.rescanExisting();
-        return settings.update({ localFolders: [...list, r.filePaths[0]] });
+        return settings.update({ [name]: [...list, r.filePaths[0]] });
+    });
+    ipcMain.handle('stock:addLocalFolder', addFolderTo('localFolders', 'Add a folder to search'));
+    ipcMain.handle('stock:addKnownFolder', addFolderTo('youtubeFolders', 'Add a folder of earlier yt-dlp downloads'));
+    // { folder: number of recognised files } for both folder lists, after a fresh scan.
+    ipcMain.handle('stock:knownDownloads', wrap(async () => {
+        youtube.rescanExisting();
+        return youtube.countByFolder(settings, await youtube.existingFilesNow(settings));
     }));
 
     ipcMain.handle('stock:rescanFolders', wrap(() => { folderSource.rescan(); youtube.rescanExisting(); }));
@@ -475,15 +528,19 @@ function registerHandlers() {
         return f && fs.existsSync(f) ? { file: f, kind: a.kind } : null;
     };
     ipcMain.handle('stock:localWave', wrap(async key => { const f = fileOf(key); return f ? localMedia.wave(f.file) : null; }));
-    // A site's sound: the card's waveform comes from the site's own waveform picture when it has
-    // one (Freesound: a few KB instead of the whole preview); otherwise, and for the loudness when
-    // you play it, the preview is fetched and decoded here (not in the panel).
+    // A site's sound: the preview is fetched (ahead, into the preview cache) and decoded here, not in
+    // the panel; it gives the loudness and the card's waveform, so the card, the player and hovering
+    // all show the same picture. The site's own waveform (Freesound's picture, Jamendo's peaks) is
+    // only used when the audio can't be read (no ffmpeg, too big): it differs from the audio, most
+    // on steady sounds like rain.
     const previewLevel = async key => {
         const a = assetFor(key);
         const url = a.preview || await streamOf(a).catch(() => null);
-        return url ? localMedia.previewWave(key, () => fetchPreview(url)) : null;
+        return url ? localMedia.previewWave(key, () => previewCache.bytes(`${key}|preview`, url)) : null;
     };
     ipcMain.handle('stock:previewWave', wrap(async key => {
+        const decoded = await previewLevel(key).catch(() => null);
+        if (decoded && decoded.peaks) return decoded;
         const a = assetFor(key);
         if (a.peaks) return { peaks: a.peaks, gainDb: null }; // sent with the result (Jamendo)
         const img = a.waveImage || (/^https:\/\/cdn\.freesound\.org\/displays\//i.test(a.thumb || '') ? a.thumb : '');
@@ -519,7 +576,7 @@ function registerHandlers() {
             .map(id => ({ title: `YouTube video ${id}`, author: '', source: 'youtube', license: 'see YouTube', pageUrl: `https://www.youtube.com/watch?v=${id}`, credit: true }));
         const list = [...used, ...fromYt].map(a => ({
             title: a.title, author: a.author || '', site: (SOURCES[a.source] || {}).label || (a.source === 'link' ? a.site || 'Web link' : a.source),
-            license: a.license, link: a.pageUrl || '', credit: !!a.credit,
+            license: a.license, link: a.pageUrl || '', credit: !!a.credit, usage: a.usage || '',
         })).sort((x, y) => Number(y.credit) - Number(x.credit) || x.title.localeCompare(y.title));
         return { timeline, list, otherClips: files.length - used.length - fromYt.length };
     }));
@@ -633,6 +690,9 @@ app.whenReady().then(() => {
     youtube.existingFiles(settings); // start looking for earlier yt-dlp downloads right away
     registerHandlers();
     createWindow();
+    // Previews older than a day go, at start and every hour.
+    setTimeout(() => previewCache.sweep(), 5000);
+    setInterval(() => previewCache.sweep(), 60 * 60 * 1000).unref();
 });
 
 app.on('window-all-closed', () => app.quit());

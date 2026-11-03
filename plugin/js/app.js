@@ -5,7 +5,7 @@
 
     const SITE_LABEL = {
         all: 'All sites', pexels: 'Pexels', pixabay: 'Pixabay', freesound: 'Freesound',
-        nasa: 'NASA', archive: 'Internet Archive', openverse: 'Openverse', library: 'Library',
+        nasa: 'NASA', archive: 'Internet Archive', openverse: 'Openverse', library: 'Library', collections: 'Collections',
         polyhaven: 'Poly Haven', ambientcg: 'ambientCG', folders: 'Your folders',
         unsplash: 'Unsplash', youtube: 'YouTube', wikimedia: 'Wikimedia Commons', met: 'The Met',
         jamendo: 'Jamendo', giphy: 'GIPHY', klipy: 'KLIPY', link: 'Link',
@@ -41,6 +41,8 @@
         settings: {}, sources: [], resolve: { connected: false }, inResolve: false,
         busy: new Map(),     // key -> fraction (null = unknown)
         playerIndex: -1,
+        collections: [],     // [{ id, name, keys }]
+        collection: '',      // the one open on the Collections tab
     };
 
     // ---------- helpers ----------
@@ -151,7 +153,7 @@
     }
 
     function siteKinds(site) {
-        if (site === 'all' || site === 'library') return ALL_KINDS;
+        if (['all', 'library', 'collections'].includes(site)) return ALL_KINDS;
         return (state.sources.find(s => s.name === site) || {}).kinds || [];
     }
 
@@ -168,15 +170,16 @@
             ...sites.map(s => tab(s.name, TAB_LABEL[s.name] || s.label, TAB_TIP[s.name])),
             h('span', { class: 'sep' }),
             tab('folders', 'Folders', TAB_TIP.folders),
-            tab('library', 'Library', 'Everything you\'ve downloaded, for every project'));
+            tab('library', 'Library', 'Everything you\'ve downloaded, for every project'),
+            tab('collections', 'Collections', 'Results you starred, in your own collections'));
     }
 
     function syncControls() {
-        if (!['all', 'library'].includes(state.site) && !siteUsable(state.site)) state.site = 'all';
+        if (!['all', 'library', 'collections'].includes(state.site) && !siteUsable(state.site)) state.site = 'all';
         for (const b of document.querySelectorAll('#siteTabs button')) {
             b.setAttribute('aria-selected', String(b.dataset.site === state.site));
             // Only sites that are on, have their key and have the chosen type get a tab, so the row stays short.
-            const always = ['all', 'library'].includes(b.dataset.site);
+            const always = ['all', 'library', 'collections'].includes(b.dataset.site);
             b.hidden = !always && (!siteUsable(b.dataset.site) || !siteKinds(b.dataset.site).includes(state.kind));
         }
         const kinds = siteKinds(state.site);
@@ -192,7 +195,13 @@
             shortform: state.kind === 'video' || (audio && siteUsable('youtube') && ['all', 'youtube', 'library'].includes(state.site)),
         };
         for (const el of document.querySelectorAll('#filtersPanel [data-for]')) el.hidden = !show[el.dataset.for];
-        $('#grid').classList.toggle('audio', audio);
+        // Collections hold every type: no type chips or filters, the grid follows what's in it.
+        const coll = state.site === 'collections';
+        $('#kindChips').hidden = coll;
+        $('.filters').hidden = coll;
+        $('#collBar').hidden = !coll;
+        if (coll) paintCollBar();
+        $('#grid').classList.toggle('audio', audio && !coll);
         // GIPHY's and KLIPY's rules: "Powered by ..." wherever their results show.
         const gifSites = ['giphy', 'klipy'].filter(n => siteUsable(n) && (state.site === n || (state.site === 'all' && !(state.settings.notInAll || []).includes(n))));
         $('#giphyMark').hidden = state.kind !== 'gif' || !gifSites.length;
@@ -250,9 +259,24 @@
 
     // A sound that turned out too loud is turned down while it plays (turning up needs Web Audio,
     // which only works on the next play, once the sound is cached).
-    function turnDown(el, gainDb) {
-        el._gain = Math.min(1, Math.pow(10, gainDb / 20));
-        el.volume = Math.min(1, previewVolume() * el._gain);
+    // A sound whose loudness isn't known yet starts quietly (QUIET_START_DB) and glides to its level
+    // once measured, so a loud one never blasts for a second. Plain elements can only go down
+    // (turning up needs Web Audio, used from the next play on, once the sound is cached).
+    const QUIET_START_DB = -12;
+    function startQuiet(el) {
+        if (state.settings.levelPreviews !== false && window.PreviewLevel) el._gain = Math.pow(10, QUIET_START_DB / 20);
+    }
+    function glideTo(el, gainDb, ms = 350) {
+        const from = el._gain ?? 1;
+        const to = Math.min(1, Math.pow(10, gainDb / 20));
+        const t0 = performance.now();
+        const step = now => {
+            const k = Math.min(1, (now - t0) / ms);
+            el._gain = from + (to - from) * k * (2 - k); // eases out
+            el.volume = Math.min(1, previewVolume() * el._gain);
+            if (k < 1) requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
     }
 
     function playPlain(el) {
@@ -353,6 +377,7 @@
             state.page = 1; state.items = []; state.keys = new Set(); state.exhausted = []; state.hasMore = false;
             state.dupeCount = 0; state.hiddenCount = 0;
             stopHover();
+            fetchAllAhead([], true);
             $('#grid').replaceChildren(...Array.from({ length: 12 }, () => h('div', { class: 'skeleton' })));
             $('#empty').hidden = true;
             $('#notices').replaceChildren();
@@ -382,7 +407,9 @@
 
         const agg = { errors: [], hidden: 0, hasMore: false, exhausted: [...state.exhausted], totals: {}, unsupported: null, missingKeys: [] };
         let calls;
-        if (state.site === 'library') {
+        if (state.site === 'collections') {
+            calls = currentCollection() ? [{ name: 'collections', run: () => api.collectionItems({ id: state.collection, query: state.query }) }] : [];
+        } else if (state.site === 'library') {
             calls = [{ name: 'library', run: () => api.library({ query: state.query, kind: state.kind, filters }) }];
         } else if (state.site === 'all') {
             const inAll = n => !(state.settings.notInAll || []).includes(n);
@@ -407,6 +434,7 @@
             for (const i of fresh) state.keys.add(i.key);
             state.items.push(...fresh);
             $('#grid').append(...fresh.map(cardFor));
+            fetchAllAhead(fresh);
             agg.errors.push(...(r.errors || []));
             agg.hidden += r.hidden || 0;
             agg.hasMore = agg.hasMore || !!r.hasMore;
@@ -439,6 +467,7 @@
             return;
         }
         state.filteredPages = 0;
+        if (state.site === 'collections') $('#grid').classList.toggle('audio', state.items.length > 0 && state.items.every(i => i.kind === 'audio'));
 
         if (!state.items.length) {
             if (agg.unsupported) {
@@ -446,6 +475,8 @@
             } else if (state.site === 'folders' && !(state.settings.localFolders || []).length) {
                 showEmpty('No folders added yet', 'Add folders with your own textures, packs or downloads. They become searchable here and in “All”, and files are used where they are.',
                     h('button', { class: 'btn primary', text: 'Add a folder…', onclick: addFolder }));
+            } else if (state.site === 'collections') {
+                showCollectionsEmpty();
             } else if (state.site === 'library') {
                 showEmpty('Nothing here yet', state.query ? `No downloaded ${KIND_LABEL[state.kind]} match “${state.query}”.` : `${cap(KIND_LABEL[state.kind])} you download or add to a timeline show up here, for every project.`);
             } else if (state.hiddenCount) {
@@ -481,6 +512,7 @@
             state.items = r.items;
             for (const i of r.items) state.keys.add(i.key);
             $('#grid').replaceChildren(...r.items.map(cardFor));
+            fetchAllAhead(r.items, true);
             $('#resultInfo').replaceChildren(r.items.length > 1 ? 'From the link: the video and its playlist' : 'From the link');
         } catch (e) {
             if (req !== state.reqId) return;
@@ -527,7 +559,7 @@
 
     function updateResultInfo(result) {
         const n = state.items.length;
-        let txt = n ? `${n} ${COUNT_LABEL[state.kind] || KIND_LABEL[state.kind]}` : '';
+        let txt = n ? `${n} ${state.site === 'collections' ? (n === 1 ? 'item' : 'items') : COUNT_LABEL[state.kind] || KIND_LABEL[state.kind]}` : '';
         if (result.totals && state.site === 'all') {
             const parts = Object.entries(result.totals).filter(([, t]) => t).map(([s, t]) => `${SITE_LABEL[s]} ${t.toLocaleString()}`);
             if (parts.length) txt += ` · ${parts.join(' · ')}`;
@@ -538,9 +570,10 @@
     }
 
     function maybeLoadMore() {
-        if (state.loading || !state.hasMore || state.site === 'library') return;
+        if (state.loading || !state.hasMore || ['library', 'collections'].includes(state.site)) return;
         const s = $('#sentinel').getBoundingClientRect();
-        if (s.top < window.innerHeight + 400) {
+        // Three screens ahead: the next page (and its previews) is ready by the time you scroll there.
+        if (s.top < window.innerHeight * 4) {
             state.page += 1;
             runSearch(false);
         }
@@ -577,6 +610,7 @@
         else if (item.duration) media.append(h('span', { class: 'badge dur', text: fmtDuration(item.duration, item.kind) }));
         if (item.kind === 'video') media.append(h('span', { class: 'badge shape', text: cardShape(item.width, item.height), hidden: !cardShape(item.width, item.height) }));
         media.append(h('div', { class: 'flags' }));
+        if (!item.playlist) media.append(starButton(item));
         media.append(h('div', { class: 'playline' }));
         media.append(h('div', { class: 'progress' }, h('span')));
 
@@ -585,7 +619,7 @@
         if (item.source === 'openverse' && item.origin) sub.append(` · ${ORIGIN_LABEL[item.origin] || item.origin}`);
         if (item.source === 'link' && item.site) sub.append(` · ${item.site}`);
         // Library and "Your folders" show both kinds together: say which one it is.
-        if (item.kind === 'audio' && !item.playlist && (state.site === 'library' || item.source === 'folders') && item.category) sub.append(item.category === 'music' ? ' · music' : ' · sound effect');
+        if (item.kind === 'audio' && !item.playlist && (['library', 'collections'].includes(state.site) || item.source === 'folders') && item.category) sub.append(item.category === 'music' ? ' · music' : ' · sound effect');
         if (item.kind === 'video' && res) sub.append(` · ${res}`);
         if (item.rightsUnknown) sub.append(' · ', h('span', { class: 'credit', text: 'check the rights', title: item.license }));
         else if (item.nc) sub.append(' · ', h('span', { class: 'credit', text: 'no commercial use', title: item.license }));
@@ -599,7 +633,7 @@
         h('div', { class: 'actions' },
             item.playlist
                 ? h('button', { class: 'btn add', 'data-act': 'playlist', title: 'Download every video of this playlist into its own folder' }, icon('down'), 'Download all')
-                : h('button', { class: 'btn add', 'data-act': 'add', title: 'Add at the playhead in the current timeline' }, icon('plus'), 'Add to timeline'),
+                : h('button', { class: 'btn add', 'data-act': 'add', title: hasSound(item) ? 'Add at the playhead in the current timeline (right-click: only video or only audio)' : 'Add at the playhead in the current timeline' }, icon('plus'), 'Add to timeline'),
             item.source === 'folders' || item.playlist ? null : h('button', { class: 'btn icon', 'data-act': 'download', title: 'Download to library', 'aria-label': 'Download' }, icon('down')),
             h('button', { class: 'btn icon', 'data-act': 'open', title: 'Preview', 'aria-label': 'Preview' }, icon('expand'))));
 
@@ -610,8 +644,10 @@
         card.addEventListener('pointerdown', e => armDrag(e, card, () => item));
         if (item.kind === 'audio' && !item.playlist) waveObserver.observe(card);
         if (media.querySelector('img.pending')) thumbObserver.observe(card);
-        // Sounds: right-click to correct music / sound effect.
-        if (item.kind === 'audio' && !item.playlist) card.addEventListener('contextmenu', e => { e.preventDefault(); openCardMenu(e, item); });
+        // Right-click: star into collections (sounds: also correct music / sound effect).
+        if (!item.playlist) card.addEventListener('contextmenu', e => { e.preventDefault(); openCardMenu(e, item); });
+        const addBtn = card.querySelector('.btn.add');
+        if (addBtn && hasSound(item)) addBtn.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); openAddMenu(e, item, () => ({})); });
         card.addEventListener('keydown', e => {
             if (e.key === 'Enter') openPlayer(item.key);
         });
@@ -652,12 +688,20 @@
         if (act === 'add') return doAction('add', key);
         if (act === 'download') return doAction('download', key);
         if (act === 'playlist') return downloadAll(key);
+        if (act === 'star') return openStarMenu(e, itemByKey(key));
         // An audio card's waveform seeks instead of opening the player.
         if (!act && itemByKey(key)?.kind === 'audio' && e.target.closest('.media') && hover.audio && hover.card === card) {
             // Measured on the waveform itself: on cards with a cover it sits beside the cover.
             const r = card.querySelector('canvas.wave').getBoundingClientRect();
             const at = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
             if (hover.audio.duration) hover.audio.currentTime = at * hover.audio.duration;
+            return;
+        }
+        // So does a hovering video's picture (it stays silent).
+        if (!act && hover.video && hover.card === card && e.target.closest('.media')) {
+            const r = card.querySelector('.media').getBoundingClientRect();
+            const at = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+            if (Number.isFinite(hover.video.duration)) hover.video.currentTime = at * hover.video.duration;
             return;
         }
         openPlayer(key);
@@ -698,16 +742,17 @@
                 return;
             }
             if (item.playlist) return;
-            let src = item.localFile && item.kind !== 'image' ? fileUrl(item.localFile) : item.preview;
-            // YouTube and other yt-dlp sounds: a direct link to their audio (looked up ahead, see pumpWaves).
-            if (!src && item.kind === 'audio' && item.ytdlp) {
+            let src = item.localFile && item.kind !== 'image' ? fileUrl(item.localFile)
+                : item.previewFile ? fileUrl(item.previewFile) : item.preview; // previewFile: fetched ahead
+            // YouTube and other yt-dlp results: a direct link to their audio, or for YouTube videos a
+            // small MP4 (both looked up ahead, see fetchAhead).
+            if (!src && item.ytdlp && (item.kind === 'audio' || (item.kind === 'video' && item.source === 'youtube'))) {
                 card.classList.add('loading');
-                src = await stream(item);
+                src = await (item.kind === 'audio' ? stream(item, true) : videoStream(item, true));
                 card.classList.remove('loading');
                 if (hover.card !== card) return;
             }
             if (!src || item.kind === 'image') return;
-            if (item.kind === 'video' && item.source === 'youtube') return; // YouTube plays in the big player
             if (item.kind === 'video') {
                 const v = trackPreview(h('video', { src, muted: true, loop: true, playsinline: true, preload: 'auto' }), () => hover.video === v);
                 v.muted = true;
@@ -715,17 +760,26 @@
                 v.addEventListener('loadedmetadata', () => learnShape(item, v.videoWidth, v.videoHeight));
                 v.play().catch(() => {});
                 hover.video = v;
+                card.classList.add('playing');
+                const line = card.querySelector('.playline');
+                const tick = () => {
+                    const at = Number.isFinite(v.duration) && v.duration ? v.currentTime / v.duration : 0;
+                    line.style.left = `${at * v.offsetWidth}px`;
+                    hover.raf = requestAnimationFrame(tick);
+                };
+                tick();
             } else if (item.kind === 'audio') {
                 const which = whichFor(item) || 'preview';
-                // Files on disk are measured in a moment; sites' previews start right away and are
-                // levelled as soon as the measurement is in (cached after the first time).
-                const level = which === 'local' ? await levelFor(item, which) : knownLevel(item, which);
+                // Files on disk, and sites' previews already measured (fetched ahead), play levelled from
+                // the start; the rest start quietly and glide to their level once it's measured.
+                const level = which === 'local' || readyAhead(item) ? await quickly(levelFor(item, which)) : knownLevel(item, which);
                 if (hover.card !== card) return;
                 const a = trackPreview(new Audio(level ? level.url : src), () => hover.audio === a && hover.card === card);
                 if (level) {
                     window.PreviewLevel.attach(a, level.gainDb);
                     if (level.peaks) setPeaks(item, level.peaks, true);
                 } else {
+                    if (which !== 'local') startQuiet(a);
                     playPlain(a);
                     if (which !== 'local') whenLevelled(item, which, a);
                 }
@@ -735,8 +789,10 @@
                 const line = card.querySelector('.playline');
                 const wave = card.querySelector('canvas.wave');
                 const tick = () => {
-                    // Across the waveform only (it starts after the cover, if the card has one).
-                    if (a.duration) line.style.left = `${wave.offsetLeft + (a.currentTime / a.duration) * wave.offsetWidth}px`;
+                    // Across the waveform only (it starts after the cover, if the card has one); at its
+                    // start while the sound is still loading.
+                    const at = a.duration ? a.currentTime / a.duration : 0;
+                    line.style.left = `${wave.offsetLeft + at * wave.offsetWidth}px`;
                     hover.raf = requestAnimationFrame(tick);
                 };
                 tick();
@@ -745,11 +801,86 @@
         }, item.kind === 'audio' ? 120 : 220);
     }
 
-    // The audio link of a yt-dlp result (YouTube...), or null. Asked once per result.
+    // The audio link of a yt-dlp result (YouTube...), or null. A failed lookup (timed out, dropped by
+    // a new search) isn't remembered, so hovering again asks again. `urgent` (hover, player) always asks
+    // the main process: it answers from its cache, skips the queue, and knows when a link expires.
     const streams = new Map();
-    function stream(item) {
-        if (!streams.has(item.key)) streams.set(item.key, api.previewStream(item.key).catch(() => null));
-        return streams.get(item.key);
+    function stream(item, urgent = false) { return askStream(streams, item, 'audio', urgent); }
+    // A YouTube video's small MP4 for hovering, or null.
+    const videoStreams = new Map();
+    function videoStream(item, urgent = false) { return askStream(videoStreams, item, 'video', urgent); }
+    function askStream(known, item, kind, urgent) {
+        if (known.has(item.key) && !urgent) return known.get(item.key);
+        const p = api.previewStream(item.key, kind, urgent).catch(() => null).then(url => {
+            if (!url && known.get(item.key) === p) known.delete(item.key);
+            return url;
+        });
+        known.set(item.key, p);
+        return p;
+    }
+
+    // ---------- previews fetched ahead ----------
+    // Every result's preview is fetched as soon as the result arrives, a few at a time, in the order
+    // shown; a new search drops the rest of the queue. Sounds are downloaded and measured in the
+    // background (into the preview cache on disk, kept a day), so hovering plays at once, levelled,
+    // with its final waveform; videos' small previews are downloaded so hovering plays from disk;
+    // YouTube links are looked up (in batches).
+    // Previews of anything longer than half an hour aren't worth fetching ahead: they're fetched
+    // only when hovered or opened.
+    let aheadQueue = [];
+    let aheadBusy = 0;
+    const AHEAD_AT_ONCE = 6;
+    const AHEAD_MAX_SECONDS = 30 * 60;
+    const tooLongAhead = item => item.duration > AHEAD_MAX_SECONDS;
+    // A card that comes into view goes to the front of the queue.
+    function aheadFirst(item) {
+        const i = aheadQueue.indexOf(item);
+        if (i > 0) { aheadQueue.splice(i, 1); aheadQueue.unshift(item); }
+    }
+    function fetchAllAhead(items, reset = false) {
+        if (reset) { aheadQueue = []; api.dropPreviewQueue(); } // the old results' links aren't needed now
+        const wanted = items.filter(i => !i.playlist && !i.gif && !i.sticker && (i.kind === 'audio' || i.kind === 'video') && !i.localFile && !i.ready && !tooLongAhead(i));
+        // YouTube links for all of them at once: the main process looks them up in batches.
+        for (const i of wanted) {
+            if (!i.ytdlp || i.preview) continue;
+            if (i.kind === 'audio') stream(i);
+            else if (i.source === 'youtube') videoStream(i);
+        }
+        aheadQueue.push(...wanted);
+        pumpAhead();
+    }
+
+    // Sounds measured ahead whose preview is in the cache on disk: they play levelled from the start.
+    const cachedAhead = new Set();
+    function readyAhead(item) { return measured.has(item.key) && cachedAhead.has(item.key); }
+    // Hovering never waits more than a moment: past that it starts quietly and glides (see startQuiet).
+    function quickly(p, ms = 400) {
+        return Promise.race([p, new Promise(res => setTimeout(() => res(null), ms))]);
+    }
+    function pumpAhead() {
+        while (aheadBusy < AHEAD_AT_ONCE && aheadQueue.length) {
+            const item = aheadQueue.shift();
+            aheadBusy++;
+            fetchAhead(item).catch(() => {}).finally(() => { aheadBusy--; pumpAhead(); });
+        }
+    }
+    async function fetchAhead(item) {
+        if (item.localFile || item.ready) return; // on disk already
+        if (item.lazy && !(await lookUpFiles(item, { quiet: true }))) return;
+        if (tooLongAhead(item)) return; // its length may only be known now
+        if (item.kind === 'audio') {
+            if (item.ytdlp && !item.preview && !(await stream(item))) return;
+            if (state.settings.levelPreviews === false && item.peaks) return;
+            const w = await backgroundWave(item, 'preview', true);
+            if (w && w.peaks) setPeaks(item, w.peaks, true);
+            // The measurement may be remembered from an earlier day: make sure the file is here too.
+            if (await api.previewFile(item.key).catch(() => null)) cachedAhead.add(item.key);
+        } else if (item.ytdlp) {
+            if (item.source === 'youtube') await videoStream(item);
+        } else if (item.preview) {
+            const f = await api.previewFile(item.key).catch(() => null);
+            if (f) item.previewFile = f;
+        }
     }
 
     // Levels already measured this session (key|which -> result), so the next play is levelled from the start.
@@ -767,7 +898,8 @@
         }
         backgroundWave(item, which, true).then(w => {
             if (w && w.peaks) setPeaks(item, w.peaks, true);
-            if (w && w.gainDb != null && w.gainDb < 0 && (hover.audio === el || playerMedia === el)) turnDown(el, w.gainDb);
+            // Not measurable (no ffmpeg, too big): back up to the normal volume.
+            if (hover.audio === el || playerMedia === el) glideTo(el, w && w.gainDb != null ? w.gainDb : 0);
         });
         levelFor(item, which).catch(() => null);
     }
@@ -793,11 +925,17 @@
     // preview (the big player's larger preview is the same sound, so it shares the measurement).
     // forLevel: the loudness is needed too (a site's waveform picture only gives the shape).
     const bgWaves = new Map();
+    const measured = new Set(); // keys whose site preview was measured (and is in the preview cache)
     function backgroundWave(item, which, forLevel = false) {
         const local = which === 'local';
         const id = `${local ? 'l' : forLevel ? 'v' : 'p'}|${item.key}`;
         const call = local ? api.localWave : forLevel ? api.previewLevel : api.previewWave;
-        if (!bgWaves.has(id)) bgWaves.set(id, call(item.key).catch(() => null));
+        if (!bgWaves.has(id)) {
+            bgWaves.set(id, call(item.key).catch(() => null).then(w => {
+                if (forLevel && !local && w && w.gainDb != null) measured.add(item.key);
+                return w;
+            }));
+        }
         return bgWaves.get(id);
     }
 
@@ -824,7 +962,8 @@
     // ---------- waveforms ----------
     // Drawn by the panel for every sound, from the same audio the levelling uses. Kept per
     // item so each sound is measured once; remembered between sessions in localStorage.
-    const WAVES_KEY = 'sb-waves';
+    const WAVES_KEY = 'sb-waves-2'; // -2: all drawn from the audio now (older ones partly from site pictures)
+    try { localStorage.removeItem('sb-waves'); } catch { /* blocked: nothing to clean */ }
     const waves = (() => { try { return new Map(Object.entries(JSON.parse(localStorage.getItem(WAVES_KEY) || '{}'))); } catch { return new Map(); } })();
     let wavesSave = 0;
 
@@ -896,6 +1035,7 @@
             const item = itemByKey(en.target.dataset.key);
             if (!item) { waveObserver.unobserve(en.target); continue; }
             if (!en.isIntersecting) { waveQueue = waveQueue.filter(i => i !== item); continue; }
+            aheadFirst(item);
             const canvas = en.target.querySelector('canvas.wave');
             if (waves.has(item.key)) { waveObserver.unobserve(en.target); drawWave(canvas, waves.get(item.key)); continue; }
             if (item.peaks) { waveObserver.unobserve(en.target); setPeaks(item, item.peaks); continue; }
@@ -974,17 +1114,17 @@
                 const r = await api.download(key, opts);
                 item.downloaded = r.quality; item.ready = true;
                 const norm = r.normalized ? ' and normalized' : '';
-                toast(r.reused ? `Already in your library (${qualityText(r.quality)})${norm}, nothing downloaded.` : `Downloaded ${qualityText(r.quality)}${norm}.`, 'ok');
+                toast((r.reused ? `Already in your library (${qualityText(r.quality)})${norm}, nothing downloaded.` : `Downloaded ${qualityText(r.quality)}${norm}.`) + silentNote(r), 'ok');
             } else if (act === 'add') {
                 const r = await api.addToTimeline(key, opts);
                 item.downloaded = r.quality; item.ready = true; item.inProject = true;
-                const where = `${r.trackType === 'audio' ? 'A' : 'V'}${r.track}`;
+                const where = `${r.trackType === 'audio' ? 'A' : 'V'}${r.track}${r.audioTrack ? ` + A${r.audioTrack}` : ''}`;
                 const from = r.reused ? 'from your library' : 'downloaded';
-                toast(`Added to ${where} at the playhead (${from}${r.imported ? '' : ', reused the clip already in this project'}).`, 'ok');
+                toast(`Added to ${where} at the playhead (${from}${r.imported ? '' : ', reused the clip already in this project'}).` + silentNote(r), 'ok');
             } else if (act === 'import') {
                 const r = await api.importToPool(key, opts);
                 item.downloaded = r.quality; item.ready = true; item.inProject = true;
-                toast(r.imported ? 'Imported into the Media Pool (Stock Library bin).' : 'Already in this project\'s Media Pool.', 'ok');
+                toast((r.imported ? 'Imported into the Media Pool (Stock Library bin).' : 'Already in this project\'s Media Pool.') + silentNote(r), 'ok');
             }
         } catch (e) {
             errorToast(e);
@@ -995,6 +1135,9 @@
             if (item.kind === 'audio' && item.ready && !waves.has(item.key)) { waveQueue.push(item); pumpWaves(); }
         }
     }
+
+    // Most stock-site videos come without sound; said so a silent clip isn't taken for a broken download.
+    const silentNote = r => (r.silent ? ' This video has no sound: the site offers it without audio.' : '');
 
     // Every video of a playlist, into a folder named after it. Tracks you already have are skipped.
     async function downloadAll(key, opts) {
@@ -1054,10 +1197,31 @@
     }
 
     function openCardMenu(e, item) {
-        const menu = $('#cardMenu');
         const music = item.category === 'music';
         const opt = (cat, label) => h('button', { role: 'menuitemradio', 'aria-checked': String((cat === 'music') === music), onclick: () => { closeCardMenu(); setCategory(item, cat); } }, label);
-        menu.replaceChildren(h('div', { class: 'menu-head', text: 'This is…' }), opt('sfx', 'A sound effect'), opt('music', 'Music'));
+        const sound = item.kind === 'audio' ? [h('div', { class: 'menu-head', text: 'This is…' }), opt('sfx', 'A sound effect'), opt('music', 'Music'), h('div', { class: 'menu-sep' })] : [];
+        showMenu(e, ...sound, ...collectionMenuItems(item));
+    }
+
+    // Videos that may have sound (not GIFs, playlists or stickers): "Add to timeline" can place the picture, the sound, or both.
+    function hasSound(item) { return item.kind === 'video' && !item.gif && !item.playlist; }
+
+    // Right-click on "Add to timeline". baseOpts: the player's other choices (a part), or {} on cards;
+    // returns null when they don't make sense (the player says why).
+    function openAddMenu(e, item, baseOpts) {
+        const opt = (mode, label) => h('button', { role: 'menuitem', onclick: () => {
+            closeCardMenu();
+            const opts = baseOpts();
+            if (opts !== null) doAction('add', item.key, { ...opts, mode });
+        } }, label);
+        showMenu(e, h('div', { class: 'menu-head', text: 'Add to timeline' }),
+            opt('av', 'Video and audio'), opt('video', 'Only video'), opt('audio', 'Only audio'),
+            h('div', { class: 'menu-sep' }), ...collectionMenuItems(item));
+    }
+
+    function showMenu(e, ...children) {
+        const menu = $('#cardMenu');
+        menu.replaceChildren(...children);
         menu.hidden = false;
         const r = menu.getBoundingClientRect();
         menu.style.left = `${Math.min(e.clientX, window.innerWidth - r.width - 8)}px`;
@@ -1115,8 +1279,11 @@
             stopHover();
             if (state.busy.has(item.key)) toast('Still downloading, drag it again in a moment.');
             else {
+                // The same download as the Download button (same options, so the same library folder).
+                const opts = playerOpts(item);
+                if (opts === null) return;
                 toast(item.downloaded ? 'Preparing the file… drag it again in a moment.' : 'Downloading… drag it again once the green check appears.');
-                doAction('download', item.key, playerOpts(item));
+                doAction('download', item.key, opts);
             }
         }
     });
@@ -1217,11 +1384,11 @@
             const which = item.localFile || item.ready ? 'local' : item.previewLarge ? 'previewLarge' : 'preview';
             (async () => {
                 // Plays at once: files on disk levelled (quick), sites' previews plainly until measured.
-                let level = which === 'local' ? await levelFor(item, which) : knownLevel(item, which);
+                let level = which === 'local' || readyAhead(item) ? await quickly(levelFor(item, which)) : knownLevel(item, which);
                 let plain = local || item.previewLarge || item.preview;
                 if (!level && !plain && item.ytdlp) {
                     note.textContent = 'Getting the audio…';
-                    plain = await stream(item);
+                    plain = await stream(item, true);
                     if (!plain && item.embed) { item.noStream = true; if (playerMedia === me) buildStage(); return; }
                     note.textContent = '';
                 }
@@ -1233,6 +1400,7 @@
                     if (level.peaks) setPeaks(item, level.peaks, true);
                 } else if (plain) {
                     me.src = plain;
+                    if (which !== 'local') startQuiet(me);
                     playPlain(me);
                     if (which !== 'local') whenLevelled(item, which, me);
                 } else {
@@ -1411,7 +1579,7 @@
         $('#pDownloadAll').hidden = !pl;
         $('#pDownloadAll').disabled = state.busy.has(item.key);
         $('#pAdd').disabled = !state.resolve.connected;
-        $('#pAdd').title = state.resolve.connected ? '' : 'Open this panel from Resolve to add to the timeline';
+        $('#pAdd').title = !state.resolve.connected ? 'Open this panel from Resolve to add to the timeline' : hasSound(item) ? 'Right-click: only video or only audio' : '';
         $('#pImport').disabled = !state.resolve.connected;
         $('#pDownload').disabled = !!item.downloaded && item.source !== 'youtube';
         $('#pDownload').hidden = pl || item.source === 'folders';
@@ -1426,6 +1594,7 @@
         $('#pProgress').firstChild.style.width = f != null ? `${Math.round(f * 100)}%` : '35%';
         $('#pDrag').querySelector('span').textContent = item.ready ? 'Drag into Resolve' : item.downloaded ? 'Drag into Resolve (prepares the file first)' : 'Drag into Resolve (downloads first)';
         $('#pPage').lastChild.textContent = item.source === 'youtube' ? 'Open on YouTube' : 'Open on site';
+        paintPlayerStar(item);
     }
 
     // Where a playlist's folder goes, for the player's facts (the main process decides for real).
@@ -1441,11 +1610,18 @@
     $('#pPrev').addEventListener('click', () => stepPlayer(-1));
     $('#pNext').addEventListener('click', () => stepPlayer(1));
     $('#pAdd').addEventListener('click', () => playerAction('add'));
+    $('#pAdd').addEventListener('contextmenu', e => {
+        const item = current();
+        if (!item || !hasSound(item) || $('#pAdd').disabled) return;
+        e.preventDefault();
+        openAddMenu(e, item, () => { const o = playerOpts(item); return o === null ? null : o || {}; });
+    });
     $('#pImport').addEventListener('click', () => playerAction('import'));
     $('#pDownload').addEventListener('click', () => playerAction('download'));
     $('#pDownloadAll').addEventListener('click', () => { const item = current(); if (item) downloadAll(item.key, playlistOpts(item)); });
     $('#pFolder').addEventListener('click', () => api.showInFolder(current().key).catch(e => toast(e.message, 'err')));
     $('#pPage').addEventListener('click', () => api.openExternal(current().pageUrl));
+    $('#pStar').addEventListener('click', e => { const item = current(); if (item) openStarMenu(e, item); });
     $('#pDrag').addEventListener('pointerdown', e => armDrag(e, $('#pDrag'), current));
 
     document.addEventListener('keydown', e => {
@@ -1500,6 +1676,7 @@
                     h('button', { class: 'btn', type: 'button', text: 'Change…', onclick: () => chooseSaveDir(g, false) }),
                     dirs[g] ? h('button', { class: 'btn ghost', type: 'button', text: 'Default', onclick: () => chooseSaveDir(g, true) }) : null))));
         paintFolders();
+        countKnown();
         paintBins();
         status($('#fsState'), s.freesoundToken ? true : null, s.freesoundToken ? 'Logged in: original files are on' : 'Not logged in (you get high-quality MP3s)');
         $('#fsLogin').textContent = s.freesoundToken ? 'Log out' : 'Log in to Freesound';
@@ -1711,12 +1888,41 @@
             } })));
     }
 
-    function paintFolders() {
-        const list = state.settings.localFolders || [];
-        $('#folderList').replaceChildren(...(list.length ? list.map(f => h('div', { class: 'folder-row' },
+    // Recognised yt-dlp downloads per folder; filled in after a scan, so the lists paint at once.
+    let knownCounts = {};
+    function folderRows(list, remove) {
+        return list.length ? list.map(f => h('div', { class: 'folder-row' },
             h('code', { text: f }),
-            h('button', { class: 'btn icon', type: 'button', title: 'Remove', 'aria-label': `Remove ${f}`, onclick: () => removeFolder(f) }, icon('close'))))
-            : [h('span', { class: 'muted small', text: 'None yet.' })]));
+            knownCounts[f] ? h('span', { class: 'muted small', text: `${knownCounts[f]} recognised` }) : null,
+            h('button', { class: 'btn icon', type: 'button', title: 'Remove', 'aria-label': `Remove ${f}`, onclick: () => remove(f) }, icon('close'))))
+            : [h('span', { class: 'muted small', text: 'None yet.' })];
+    }
+
+    function paintFolders() {
+        $('#folderList').replaceChildren(...folderRows(state.settings.localFolders || [], removeFolder));
+        $('#knownList').replaceChildren(...folderRows(state.settings.youtubeFolders || [], removeKnownFolder));
+    }
+
+    async function countKnown() {
+        knownCounts = await api.knownDownloads().catch(() => knownCounts);
+        paintFolders();
+    }
+
+    async function addKnownFolder() {
+        try {
+            const before = (state.settings.youtubeFolders || []).length;
+            state.settings = await api.addKnownFolder();
+            paintFolders();
+            if ((state.settings.youtubeFolders || []).length !== before) { await countKnown(); runSearch(true); }
+        } catch (e) { toast(e.message, 'err'); }
+    }
+
+    async function removeKnownFolder(f) {
+        try {
+            state.settings = await api.saveSettings({ youtubeFolders: (state.settings.youtubeFolders || []).filter(x => x !== f) });
+            paintFolders();
+            runSearch(true);
+        } catch (e) { toast(e.message, 'err'); }
     }
 
     async function addFolder() {
@@ -1736,8 +1942,10 @@
         } catch (e) { toast(e.message, 'err'); }
     }
     $('#folderAdd').addEventListener('click', addFolder);
+    $('#knownAdd').addEventListener('click', addKnownFolder);
     $('#folderRescan').addEventListener('click', async () => {
         await api.rescanFolders().catch(() => {});
+        countKnown();
         toast('Your folders will be scanned again on the next search.');
     });
 
@@ -1756,7 +1964,8 @@
 
     function openSettings(page) {
         fillSettings();
-        $('#versionText').textContent = state.version ? `Version ${state.version} ·` : '';
+        $('#versionText').textContent = state.version ? `Version ${state.version}${state.changedAt ? `, code from ${new Date(state.changedAt).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''} ·` : '';
+        $('#versionText').title = state.pluginDir ? `Running from ${state.pluginDir}` : '';
         let last = 'sites';
         try { last = localStorage.getItem('sb-settings-page') || 'sites'; } catch { /* first time */ }
         showSettingsPage(typeof page === 'string' ? page : last);
@@ -1846,19 +2055,252 @@
         } catch (e) { toast(e.message, 'err'); }
     });
 
+    // ---------- collections ----------
+    function currentCollection() { return state.collections.find(c => c.id === state.collection) || null; }
+    function isStarred(key) { return state.collections.some(c => c.keys.includes(key)); }
+
+    function starButton(item) {
+        const on = isStarred(item.key);
+        return h('button', { class: `star-btn${on ? ' on' : ''}`, 'data-act': 'star', title: on ? 'In a collection (click to change)' : 'Star into a collection', 'aria-label': 'Star' }, icon('star'));
+    }
+
+    // A name box for a new or renamed collection. Enter keeps the name, Esc cancels; leaving the box
+    // keeps it too unless `blurCancels` (inside menus, where clicking elsewhere means "never mind").
+    function nameField(initial, onDone, blurCancels = false) {
+        const input = h('input', { class: 'coll-name', type: 'text', maxlength: '60', placeholder: 'Collection name', spellcheck: 'false', 'aria-label': 'Collection name' });
+        input.value = initial;
+        let done = false;
+        const finish = ok => { if (!done) { done = true; onDone(ok ? input.value.trim() : ''); } };
+        input.addEventListener('keydown', e => {
+            e.stopPropagation(); // arrows and Esc belong to the box, not the player
+            if (e.key === 'Enter') { e.preventDefault(); finish(true); } else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+        });
+        input.addEventListener('blur', () => finish(!blurCancels));
+        return input;
+    }
+
+    // The collections part of the star menu and the right-click menus: one tick per collection, then "New collection…".
+    function collectionMenuItems(item) {
+        const ticks = state.collections.map(c => {
+            const has = c.keys.includes(item.key);
+            return h('button', { role: 'menuitemcheckbox', 'aria-checked': String(has), onclick: () => { closeCardMenu(); collect(item, c.id, !has); } }, c.name);
+        });
+        const add = h('button', { role: 'menuitem', class: 'menu-new', onclick: e => {
+            e.stopPropagation();
+            const field = nameField('', name => { closeCardMenu(); if (name) newCollection(name, item); }, true);
+            add.replaceWith(h('div', { class: 'menu-field' }, field));
+            field.focus();
+        } }, icon('plus'), 'New collection…');
+        return [h('div', { class: 'menu-head', text: state.collections.length ? 'Star into' : 'No collections yet' }), ...ticks, add];
+    }
+
+    // From the card's star or the player's Star button: the menu opens under the button.
+    function openStarMenu(e, item) {
+        if (!item) return;
+        const btn = e.target.closest('button');
+        const r = btn ? btn.getBoundingClientRect() : null;
+        showMenu(r ? { clientX: r.left, clientY: r.bottom + 4 } : e, ...collectionMenuItems(item));
+        if (!state.collections.length) $('#cardMenu .menu-new').click(); // nothing to tick: straight to the name box
+    }
+
+    async function newCollection(name, item) {
+        try {
+            const r = await api.createCollection(name, item ? item.key : undefined);
+            state.collections = r.list;
+            const c = state.collections.find(x => x.id === r.id);
+            if (item) { toast(`Starred into “${c.name}”.`, 'ok'); afterCollect(item.key, r.id, true); } else openCollection(r.id);
+        } catch (err) { toast(err.message, 'err'); }
+    }
+
+    async function collect(item, id, on) {
+        try {
+            state.collections = await api.collect(id, item.key, on);
+            const c = state.collections.find(x => x.id === id);
+            toast(on ? `Starred into “${c.name}”.` : `Removed from “${c.name}”.`, 'ok');
+            afterCollect(item.key, id, on);
+        } catch (err) { toast(err.message, 'err'); }
+    }
+
+    function afterCollect(key, id, on) {
+        const card = document.querySelector(`.card[data-key="${CSS.escape(key)}"]`);
+        if (card) card.querySelector('.star-btn')?.replaceWith(starButton({ key }));
+        if (state.items[state.playerIndex]?.key === key) paintPlayerStar(state.items[state.playerIndex]);
+        if (state.site !== 'collections') return;
+        paintCollBar();
+        if (id !== state.collection) return;
+        if (on) { if ($('#player').hidden) runSearch(true); return; }
+        // Taken out of the open collection: its card goes (the player, if it shows it, closes first).
+        const idx = state.items.findIndex(i => i.key === key);
+        if (idx < 0) return;
+        if (!$('#player').hidden && state.playerIndex === idx) closePlayer();
+        if (state.playerIndex > idx) state.playerIndex -= 1;
+        state.items.splice(idx, 1);
+        state.keys.delete(key);
+        card?.remove();
+        updateResultInfo({});
+        if (!state.items.length) showCollectionsEmpty();
+    }
+
+    function paintPlayerStar(item) {
+        const on = isStarred(item.key);
+        $('#pStar').hidden = !!item.playlist;
+        $('#pStar').classList.toggle('on', on);
+        $('#pStar').querySelector('span').textContent = on ? 'Starred' : 'Star';
+        $('#pStar').title = on ? `In ${state.collections.filter(c => c.keys.includes(item.key)).map(c => `“${c.name}”`).join(', ')}` : 'Star into a collection';
+    }
+
+    function openCollection(id) {
+        state.collection = id;
+        api.saveSettings({ lastCollection: id }).catch(() => {});
+        paintCollBar();
+        runSearch(true);
+    }
+
+    let addAllRunning = false;
+
+    function paintCollBar() {
+        const chip = c => h('button', { role: 'tab', 'data-coll': c.id, 'aria-selected': String(c.id === state.collection), title: 'Double-click to rename' },
+            h('span', { class: 'name', text: c.name }), h('span', { class: 'n', text: String(c.keys.length) }));
+        $('#collList').replaceChildren(...state.collections.map(chip),
+            h('button', { class: 'new', type: 'button', title: 'Make a new collection', onclick: e => startNewCollection(e.currentTarget) }, icon('plus'), state.collections.length ? 'New' : 'New collection'));
+        const cur = currentCollection();
+        const connected = state.resolve.connected;
+        $('#collActions').replaceChildren(...(cur ? [
+            h('button', {
+                class: 'btn primary', type: 'button', disabled: !cur.keys.length || !connected || addAllRunning, onclick: addAllToTimeline,
+                title: !connected ? 'Open this panel from Resolve to add to the timeline' : 'Places the clips shown here one after another from the playhead (sound effects go on their own track)',
+            }, icon('plus'), addAllRunning ? 'Adding…' : 'Add all to timeline'),
+            h('button', { class: 'btn icon ghost', type: 'button', title: 'Rename or delete this collection', 'aria-label': 'Collection options', onclick: e => openCollMenu(e, cur) }, icon('more')),
+        ] : []));
+    }
+
+    function startNewCollection(btn) {
+        if (!btn) return;
+        const field = nameField('', name => { if (name) newCollection(name); else paintCollBar(); });
+        btn.replaceWith(field);
+        field.focus();
+    }
+
+    function startRename(c) {
+        const chip = $(`#collList [data-coll="${CSS.escape(c.id)}"]`);
+        if (!chip) return;
+        const field = nameField(c.name, async name => {
+            if (name && name !== c.name) {
+                try { state.collections = await api.renameCollection(c.id, name); } catch (err) { toast(err.message, 'err'); }
+            }
+            paintCollBar();
+        });
+        chip.replaceWith(field);
+        field.focus();
+        field.select();
+    }
+
+    function openCollMenu(e, c) {
+        const r = e.currentTarget.getBoundingClientRect();
+        const at = { clientX: r.right - 190, clientY: r.bottom + 4 };
+        const confirm = () => showMenu(at,
+            h('div', { class: 'menu-head', text: `Delete “${c.name}”?` }),
+            h('div', { class: 'menu-note', text: `Its ${c.keys.length} item${c.keys.length === 1 ? '' : 's'} stay in your library and on the sites.` }),
+            h('button', { role: 'menuitem', class: 'danger', onclick: () => { closeCardMenu(); deleteCollection(c); } }, 'Delete collection'),
+            h('button', { role: 'menuitem', onclick: closeCardMenu }, 'Cancel'));
+        showMenu(at, h('div', { class: 'menu-head', text: c.name }),
+            h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); startRename(c); } }, 'Rename…'),
+            h('button', { role: 'menuitem', class: 'danger', onclick: confirm }, 'Delete…'));
+    }
+
+    async function deleteCollection(c) {
+        try {
+            state.collections = await api.deleteCollection(c.id);
+            toast(`Deleted “${c.name}”.`, 'ok');
+            openCollection(state.collections[0]?.id || '');
+        } catch (err) { toast(err.message, 'err'); }
+    }
+
+    $('#collList').addEventListener('click', e => {
+        const b = e.target.closest('button[data-coll]');
+        if (b && b.dataset.coll !== state.collection) openCollection(b.dataset.coll);
+    });
+    $('#collList').addEventListener('dblclick', e => {
+        const b = e.target.closest('button[data-coll]');
+        const c = b && state.collections.find(x => x.id === b.dataset.coll);
+        if (c) startRename(c);
+    });
+
+    function showCollectionsEmpty() {
+        if (!state.collections.length) {
+            showEmpty('No collections yet', 'Star any result (the star on a card, or right-click it) to keep it in a collection like “Project X b-roll” or “whooshes”. It shows here again without searching.',
+                h('button', { class: 'btn primary', text: 'New collection', onclick: () => startNewCollection($('#collList .new')) }));
+        } else if (state.query) {
+            showEmpty('No matches', `Nothing in “${currentCollection()?.name || ''}” matches “${state.query}”.`);
+        } else {
+            showEmpty('Nothing in this collection yet', 'Star results into it from a card (the star, or right-click) or from the player.');
+        }
+    }
+
+    // Every clip shown, one after another from the playhead, through the same path as "Add to timeline".
+    async function addAllToTimeline() {
+        const c = currentCollection();
+        const items = state.items.filter(i => !i.playlist);
+        if (!c || !items.length || addAllRunning) return;
+        addAllRunning = true;
+        paintCollBar();
+        toast(`Adding ${items.length} clip${items.length === 1 ? '' : 's'} from “${c.name}”…`);
+        let placed = 0;
+        const failed = [];
+        for (const item of items) {
+            state.busy.set(item.key, null); repaint(item.key);
+            try {
+                const r = await api.addToTimeline(item.key, { sequence: true });
+                item.downloaded = r.quality; item.ready = true; item.inProject = true;
+                placed += 1;
+            } catch (err) {
+                failed.push(`${item.title} (${err.message})`);
+                if (!placed) break; // the first one failed: most likely no timeline, no point trying the rest
+            } finally {
+                state.busy.delete(item.key); repaint(item.key);
+            }
+        }
+        addAllRunning = false;
+        paintCollBar();
+        if (placed) toast(`Added ${placed} clip${placed === 1 ? '' : 's'} one after another${failed.length ? `, ${failed.length} failed` : ''}.`, failed.length ? '' : 'ok');
+        if (failed.length) showNotices([{ message: `Not added: ${failed.slice(0, 4).join('; ')}${failed.length > 4 ? `; and ${failed.length - 4} more` : ''}` }]);
+    }
+
     // ---------- credits for this timeline ----------
-    let creditLines = { needed: '', all: '' };
+    // What "Copy" gives is formatted by core/credits.js (window.StockCredits), in the style picked in the dialog.
+    const Credits = window.StockCredits;
+    let creditList = [];
+
+    const creditStyle = () => (Credits.STYLES[state.settings.creditsStyle] ? state.settings.creditsStyle : 'youtube');
+    const creditText = all => Credits.format(all ? creditList : creditList.filter(c => c.credit), creditStyle());
+
+    // The preview shows what "Copy credits needed" gives, or all of them when none need credit.
+    function paintCreditPreview() {
+        const pre = $('#creditsPreview');
+        if (!pre) return;
+        const needed = creditList.some(c => c.credit);
+        pre.textContent = creditText(!needed);
+        $('#creditsPreviewHead').textContent = `Preview: ${needed ? 'credits needed' : 'all credits'}, as ${Credits.STYLES[creditStyle()]}`;
+    }
+
+    $('#creditsStyle').replaceChildren(...Object.entries(Credits.STYLES).map(([v, label]) => h('option', { value: v, text: label })));
+    $('#creditsStyle').addEventListener('change', e => {
+        state.settings.creditsStyle = e.target.value;
+        api.saveSettings({ creditsStyle: e.target.value }).catch(() => {});
+        paintCreditPreview();
+    });
 
     async function openCredits() {
         const body = $('#creditsBody');
         body.replaceChildren(h('p', { class: 'muted', text: 'Reading the timeline…' }));
         $('#creditsNote').textContent = '';
+        $('#creditsStyle').value = creditStyle();
+        creditList = [];
         $('#creditsDlg').showModal();
         try {
             const r = await api.timelineCredits();
             $('#creditsTitle').textContent = `Credits for “${r.timeline}”`;
-            const line = c => `"${c.title}" by ${c.author || 'unknown'} (${c.site}), ${c.license}${c.link ? ` – ${c.link}` : ''}`;
-            creditLines = { needed: r.list.filter(c => c.credit).map(line).join('\n'), all: r.list.map(line).join('\n') };
+            creditList = r.list;
             if (!r.list.length) {
                 body.replaceChildren(h('p', { text: 'No stock clips from Stock Browser on this timeline.' }));
             } else {
@@ -1866,7 +2308,10 @@
                     h('div', { class: 'c-title', text: c.title }),
                     h('div', { class: 'c-meta' }, `${c.author ? `${c.author} · ` : ''}${c.site} · ${c.license}`,
                         h('span', { class: c.credit ? 'tag warn' : 'tag', text: c.credit ? 'credit needed' : 'no credit needed' })),
-                    c.link ? h('a', { class: 'c-link', text: c.link, onclick: () => api.openExternal(c.link) }) : null))));
+                    c.usage ? h('div', { class: 'c-usage', title: 'The site\'s own credit text, used instead of the line above when copying', text: c.usage }) : null,
+                    c.link ? h('a', { class: 'c-link', text: c.link, onclick: () => api.openExternal(c.link) }) : null))),
+                h('details', { class: 'credits-preview' }, h('summary', { id: 'creditsPreviewHead' }), h('pre', { id: 'creditsPreview' })));
+                paintCreditPreview();
             }
             const n = r.list.filter(c => c.credit).length;
             $('#creditsNote').textContent = !r.list.length ? '' : `${r.list.length} stock clip${r.list.length === 1 ? '' : 's'} on this timeline, ${n} need${n === 1 ? 's' : ''} credit` + (r.otherClips > 0 ? ` · ${r.otherClips} other clip${r.otherClips === 1 ? '' : 's'} not from here` : '');
@@ -1877,8 +2322,8 @@
         }
     }
     $('#creditsBtn').addEventListener('click', openCredits);
-    $('#creditsCopy').addEventListener('click', async () => { await api.copyText(creditLines.needed); toast('Copied the credits that are needed.', 'ok'); });
-    $('#creditsCopyAll').addEventListener('click', async () => { await api.copyText(creditLines.all); toast('Copied all credits.', 'ok'); });
+    $('#creditsCopy').addEventListener('click', async () => { await api.copyText(creditText(false)); toast(`Copied the credits that are needed (${Credits.STYLES[creditStyle()]}).`, 'ok'); });
+    $('#creditsCopyAll').addEventListener('click', async () => { await api.copyText(creditText(true)); toast(`Copied all credits (${Credits.STYLES[creditStyle()]}).`, 'ok'); });
 
     // ---------- updates ----------
     async function checkUpdates(force) {
@@ -1923,6 +2368,7 @@
         else if (state.inResolve) txt = 'Resolve · no project open';
         else txt = 'Standalone · drag files into any editor (open from Resolve\'s Workspace → Workflow Integrations to add to the timeline)';
         el.querySelector('.txt').textContent = txt;
+        if (state.site === 'collections' && !$('#collBar input')) paintCollBar(); // not while a name is being typed
         for (const card of document.querySelectorAll('.card')) {
             const item = itemByKey(card.dataset.key);
             if (item) paintFlags(card, item);
@@ -1967,11 +2413,16 @@
             state.resolve = s.resolve;
             state.inResolve = s.inResolve;
             state.version = s.version;
+            state.pluginDir = s.pluginDir;
+            state.changedAt = s.changedAt;
             state.filters = { ...DEFAULT_FILTERS, ...(s.settings.filters || {}) };
             if (state.filters.hideShorts && !state.filters.hideShortForm) state.filters.hideShortForm = true;
             state.site = SITE_LABEL[s.settings.lastSite] ? s.settings.lastSite : 'all';
             state.kind = KIND_LABEL[s.settings.lastKind] ? s.settings.lastKind : 'video';
             if (!siteKinds(state.site).includes(state.kind)) state.kind = siteKinds(state.site)[0];
+            state.collections = await api.collections().catch(() => []);
+            const lastColl = state.collections.find(c => c.id === s.settings.lastCollection);
+            state.collection = (lastColl || state.collections[0] || {}).id || '';
         } catch (e) {
             toast(e.message, 'err');
         }

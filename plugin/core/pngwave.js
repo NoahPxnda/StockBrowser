@@ -71,8 +71,9 @@ function peaksFromPng(buf, bars) {
         out.push(v);
         max = Math.max(max, v);
     }
-    // The middle line is drawn even in silence: count from the thinnest column.
-    const min = Math.min(...out);
+    // The middle line is drawn even in silence: count from it (a couple of pixels at most, so a sound
+    // that never goes quiet, like rain, isn't flattened by taking its quietest part as the line).
+    const min = Math.min(...out, 2 / (mid || 1));
     if (max - min <= 0) return null; // blank picture: let the audio decide
     return out.map(v => Math.round(((v - min) / (max - min)) * 255));
 }

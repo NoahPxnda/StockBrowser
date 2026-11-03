@@ -29,6 +29,8 @@
     };
     const library = new Map(); // key -> quality
     const inProject = new Set();
+    let collections = [{ id: 'c1', name: 'whooshes', items: [] }]; // { id, name, items: [asset] }
+    const collList = () => collections.map(c => ({ id: c.id, name: c.name, keys: c.items.map(i => i.key) }));
     let progressFn = () => {};
 
     function thumb(label, i, kind) {
@@ -125,6 +127,25 @@
                 .map(i => ({ ...i, downloaded: library.get(i.key), ready: true, inProject: inProject.has(i.key) })),
             errors: [], hasMore: false, exhausted: [],
         }),
+        collections: async () => collList(),
+        collectionItems: async ({ id, query }) => ({
+            items: ((collections.find(c => c.id === id) || {}).items || []).filter(i => !query || i.title.includes(query))
+                .map(i => ({ ...i, downloaded: library.get(i.key) || null, ready: library.has(i.key), inProject: inProject.has(i.key) })),
+            errors: [], hasMore: false, exhausted: [],
+        }),
+        createCollection: async (name, key) => {
+            const id = `c${Date.now()}`;
+            collections.push({ id, name, items: key && all.get(key) ? [all.get(key)] : [] });
+            return { id, list: collList() };
+        },
+        renameCollection: async (id, name) => { collections.find(c => c.id === id).name = name; return collList(); },
+        deleteCollection: async id => { collections = collections.filter(c => c.id !== id); return collList(); },
+        collect: async (id, key, on) => {
+            const c = collections.find(x => x.id === id);
+            c.items = c.items.filter(i => i.key !== key);
+            if (on) c.items.push(all.get(key));
+            return collList();
+        },
         refreshFlags: async keys => keys.map(k => ({ key: k, downloaded: library.get(k) || null, ready: library.has(k), inProject: inProject.has(k) })),
         saveSettings: async patch => Object.assign(settings, patch) && { ...settings },
         download: fakeDownload,
@@ -145,6 +166,8 @@
         chooseLibraryDir: async () => ({ ...settings }),
         addLocalFolder: async () => { settings.localFolders = [...settings.localFolders, 'C:/Packs/Overlays']; return { ...settings }; },
         rescanFolders: async () => {},
+        addKnownFolder: async () => { settings.youtubeFolders = [...settings.youtubeFolders, 'D:/Old downloads/SFX']; return { ...settings }; },
+        knownDownloads: async () => Object.fromEntries([...settings.localFolders, ...settings.youtubeFolders].map((f, i) => [f, i * 7])),
         openLibraryFolder: async () => {},
         // Test tones at very different volumes, so playback levelling can be checked in a browser.
         previewBytes: async key => {
@@ -167,6 +190,7 @@
         timelineCredits: async () => ({ timeline: 'Timeline 1', otherClips: 3, list: [
             { title: 'Thunder 01', author: 'Jo', site: 'Wikimedia Commons', license: 'CC BY-SA 4.0', link: 'https://commons.wikimedia.org/', credit: true },
             { title: 'Popular Timelapse', author: 'Ana Lee', site: 'Pexels', license: 'Pexels License', link: 'https://example.com/', credit: false },
+            { title: 'Calm Piano', author: 'Marta', site: 'Pixabay', license: 'Pixabay Content License', link: 'https://example.com/', credit: true, usage: 'Music by Marta from Pixabay' },
         ] }),
         copyText: async () => {},
         checkUpdate: async force => (force ? { available: false, current: '1.1.0', reason: 'This copy has no update address (it was not made by the installer).' } : { available: true, current: '1.1.0', version: '1.2.0', notes: '' }),
@@ -176,6 +200,8 @@
         previewWave: async () => null,
         previewLevel: async () => null,
         previewStream: async () => { await wait(300); return null; },
+        dropPreviewQueue: () => {},
+        previewFile: async () => null,
         resolveLink: async (text, kind) => {
             await wait(600);
             if (/nothing/.test(text)) throw new Error('Nothing that can be downloaded was found at this link.');

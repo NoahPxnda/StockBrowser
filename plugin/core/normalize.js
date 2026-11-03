@@ -59,6 +59,17 @@ class Normalizer {
         }
     }
 
+    // Whether a file has a sound track: true / false, or null when ffmpeg can't tell (not installed).
+    // Most stock-site videos (Pexels, Pixabay, Mixkit...) are silent by design.
+    async hasAudio(file) {
+        try {
+            const { stderr } = await this.run(await this.ffmpeg(), ['-hide_banner', '-i', file, '-t', '0', '-f', 'null', '-']);
+            return /Stream #\d+:\d+[^\n]*: Audio:/.test(stderr);
+        } catch {
+            return null;
+        }
+    }
+
     async maxVolume(bin, input) {
         const { stderr } = await this.run(bin, ['-hide_banner', '-nostats', '-i', input, '-af', 'volumedetect', '-f', 'null', '-']);
         const m = /max_volume:\s*(-?[\d.]+|-inf) dB/.exec(stderr);

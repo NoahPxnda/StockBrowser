@@ -38,7 +38,7 @@ const DEFAULTS = {
     poolBins: { video: '', sfx: '', music: '', image: '', gif: '' },
     poolBinsCurrent: false,
     projectBins: {},         // remind (above the results) while sites wait for a key         // put the thumbnail / album cover into downloaded MP3s and MP4s
-    youtubeFolders: [],        // older setting; earlier yt-dlp downloads are now found in Your folders
+    youtubeFolders: [],        // folders only checked for earlier yt-dlp downloads (not searchable, not in the library)
     ytdlpPath: '',             // empty = find it on PATH
     normalizeSounds: 'off',    // off | peak | loudness (needs ffmpeg)
     ffmpegPath: '',            // empty = find it on PATH
@@ -51,6 +51,8 @@ const DEFAULTS = {
     updateFeed: '',            // overrides the address in update.json (testing)
     lastSite: 'all',
     lastKind: 'video',
+    lastCollection: '',        // the collection open on the Collections tab
+    creditsStyle: 'youtube',   // youtube | endcard | lines: how the Credits dialog copies
 };
 
 function defaultSettingsPath() {

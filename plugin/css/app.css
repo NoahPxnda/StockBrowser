@@ -463,3 +463,57 @@ button.link:hover { text-decoration: underline; }
 }
 .stage.audio .wave-box { touch-action: none; }
 .badge.src.klipy { color: #ffd166; }
+
+/* ---------- collections ---------- */
+/* The star on a card: shows on hover, stays (filled) once the card is in a collection. */
+.star-btn {
+    position: absolute; left: 6px; bottom: 6px; z-index: 2; width: 26px; height: 26px; padding: 0;
+    display: grid; place-items: center; border: 0; border-radius: 5px; cursor: pointer;
+    background: rgba(0,0,0,.62); color: #fff; opacity: 0; transition: opacity .12s, transform .12s;
+}
+.card:hover .star-btn, .card:focus-within .star-btn, .star-btn.on { opacity: 1; }
+.star-btn:hover { transform: scale(1.08); }
+.star-btn .ico { width: 15px; height: 15px; }
+.star-btn.on, #pStar.on { color: var(--warn); --star-fill: currentColor; }
+.card.kind-audio .star-btn { width: 22px; height: 22px; left: 4px; bottom: 4px; }
+
+.coll-bar {
+    flex: none; display: flex; align-items: center; gap: 12px; padding: 8px 14px;
+    border-bottom: 1px solid var(--line); background: var(--panel);
+}
+.coll-list { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; flex: 1; }
+.coll-list button {
+    display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px;
+    border: 1px solid var(--line); border-radius: 999px; background: var(--bg); color: var(--muted); cursor: pointer;
+}
+.coll-list button:hover { color: var(--text); border-color: #4a4a52; }
+.coll-list button[aria-selected="true"] { color: var(--text); background: var(--panel-2); border-color: var(--accent); }
+.coll-list button .name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.coll-list button .n { font-size: 11px; padding: 1px 6px; border-radius: 999px; background: rgba(255,255,255,.07); color: var(--muted); }
+.coll-list button.new { border-style: dashed; }
+.coll-list button.new .ico { width: 13px; height: 13px; }
+.coll-name {
+    height: 28px; width: 190px; padding: 0 10px; border-radius: 999px;
+    background: var(--bg); border: 1px solid var(--accent); color: var(--text); outline: 0;
+}
+.coll-actions { display: flex; gap: 6px; flex: none; }
+
+/* Menus: collections ticks, a name box, a dividing line, a red "delete". */
+.card-menu .menu-sep { height: 1px; margin: 4px 2px; background: var(--line); }
+.card-menu .menu-note { font-size: 11.5px; color: var(--muted); padding: 2px 8px 6px; max-width: 220px; }
+.card-menu .menu-new { display: flex; align-items: center; gap: 6px; padding-left: 8px; color: var(--muted); }
+.card-menu .menu-new .ico { width: 13px; height: 13px; }
+.card-menu .menu-new:hover { color: var(--text); }
+.card-menu .menu-field { padding: 4px; }
+.card-menu .menu-field .coll-name { width: 100%; border-radius: 5px; }
+.card-menu button.danger { color: var(--danger); }
+
+/* Credits: copy style, the site's own credit text, the preview. */
+.credits-style { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.credit-list .c-usage { font-size: 12px; color: var(--text); padding: 3px 0 1px; font-style: italic; }
+.credits-preview { margin-top: 12px; }
+.credits-preview summary { cursor: pointer; font-size: 12px; color: var(--muted); }
+.credits-preview pre {
+    margin: 8px 0 0; padding: 10px 12px; max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+    background: var(--bg); border: 1px solid var(--line); border-radius: 6px; font-size: 12px; line-height: 1.5;
+}

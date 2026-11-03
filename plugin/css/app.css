@@ -344,10 +344,9 @@ button.link:hover { text-decoration: underline; }
 
 /* ---------- settings tables ---------- */
 .site-table { display: grid; gap: 2px; }
-.site-head, .site-row { display: grid; grid-template-columns: 1fr 54px 54px; align-items: center; gap: 8px; padding: 3px 0; }
-.site-head { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
-.site-head span:not(:first-child), .site-row input { justify-self: center; }
-.site-row { border-top: 1px solid rgba(255,255,255,.04); }
+.site-group, .site-row { display: grid; grid-template-columns: 1fr 54px 54px; align-items: center; gap: 8px; }
+.site-row { padding: 5px 0 5px 10px; border-top: 1px solid rgba(255,255,255,.04); font-size: 13px; }
+.site-group span:not(:first-child), .site-row input { justify-self: center; }
 .site-row input { accent-color: var(--accent); width: 16px; height: 16px; }
 .site-row .what { color: var(--muted); font-size: 11.5px; }
 .keyrow { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; align-items: end; }
@@ -466,12 +465,26 @@ button.link:hover { text-decoration: underline; }
 .settings label.check { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; }
 
 /* ---------- sites & keys ---------- */
-.site-group { font-size: 11.5px; font-weight: 600; color: var(--text); padding: 10px 0 2px; }
+/* Group headings: small caps label with a line under it, clearly not a site you can switch. */
+.site-group {
+    margin-top: 14px; padding: 0 0 5px; border-bottom: 1px solid var(--line);
+    font-size: 10.5px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--muted);
+}
+.site-group:first-child { margin-top: 2px; }
+.site-group span:first-child { color: var(--accent); }
 .key-rows { display: grid; gap: 14px; }
 .key-group { display: grid; gap: 10px; }
 .key-group h4 { margin: 0; font-size: 12px; color: var(--text); }
-.keyrow { grid-template-columns: 1fr; }
+.keyrow { grid-template-columns: 1fr; gap: 4px; }
+.keyrow .key-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .keyrow .key-name { color: var(--text); }
+.keyrow .key-field { display: grid; }
+.settings .keyrow a.key-get {
+    display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border: 1px solid var(--line); border-radius: 999px;
+    font-size: 11.5px; color: var(--info); text-decoration: none; white-space: nowrap;
+}
+.settings .keyrow a.key-get:hover { border-color: var(--info); background: rgba(255,255,255,.04); }
+.keyrow a.key-get .ico { width: 12px; height: 12px; }
 .keyrow .key-name .what { color: var(--muted); font-size: 11.5px; }
 .card.loading .media::after {
     content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 3px;

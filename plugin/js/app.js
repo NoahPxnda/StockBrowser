@@ -2488,10 +2488,16 @@
         ['Textures & art', ['polyhaven', 'ambientcg', 'met', 'wikimedia']],
         ['Your files', ['folders']],
     ];
+    // One line under each key field: what to copy from the site's page.
     const KEY_HINT = {
-        freesound: 'the “Client secret / Api key”', unsplash: 'the “Access Key”',
-        youtube: 'a Google Cloud key with “YouTube Data API v3” switched on', jamendo: 'the “Client ID” of an app you create there',
-        giphy: 'create an “API” app', klipy: 'create an app in the partner panel',
+        pexels: 'Sign up, fill in the short form, then copy your API key.',
+        pixabay: 'Log in; your key is shown on that page under “key (required)”.',
+        freesound: 'Log in, apply for a key, then copy the “Client secret / Api key”.',
+        unsplash: 'Create an app, then copy its “Access Key”.',
+        youtube: 'Make a Google Cloud API key and switch on “YouTube Data API v3” for it.',
+        jamendo: 'Create an app, then copy its “Client ID”.',
+        giphy: 'Create an “API” app, then copy its key.',
+        klipy: 'Create an app in the partner panel, then copy its key.',
     };
     const keyResults = new Map(); // site -> { ok, text } of the last check, so it survives redrawing
     const keyTested = new Map();  // site -> the value last checked
@@ -2500,11 +2506,12 @@
         const notInAll = state.settings.notInAll || [];
         const listed = new Set(SITE_GROUPS.flatMap(([, names]) => names));
         const groups = [...SITE_GROUPS, ['Other', state.sources.map(x => x.name).filter(n => !listed.has(n))]];
-        const rows = [h('div', { class: 'site-head' }, h('span', { text: 'Site' }), h('span', { text: 'On' }), h('span', { text: 'In All' }))];
+        const rows = [];
         for (const [title, names] of groups) {
             const srcs = names.map(n => state.sources.find(x => x.name === n)).filter(x => x && hasKey(x.name));
             if (!srcs.length) continue;
-            rows.push(h('div', { class: 'site-group', text: title }));
+            // The group heading carries the column names, so each block reads on its own.
+            rows.push(h('div', { class: 'site-group' }, h('span', { text: title }), h('span', { text: 'On' }), h('span', { text: 'In All' })));
             for (const src of srcs) {
                 rows.push(h('div', { class: 'site-row' },
                     h('span', {}, src.label, ' ', h('span', { class: 'what', text: SITE_WHAT[src.name] || '' })),
@@ -2523,10 +2530,11 @@
             const out = h('span', { class: 'status', 'data-test-result': src.name });
             if (r) status(out, r.ok, r.text);
             return h('div', { class: 'keyrow', 'data-site': src.name },
-                h('label', {},
-                    h('span', { class: 'key-name' }, src.label, ' ', h('span', { class: 'what', text: SITE_WHAT[src.name] || '' }), ' ',
-                        src.keyUrl ? h('a', { 'data-href': src.keyUrl, text: 'get one' }) : null,
-                        KEY_HINT[src.name] ? h('span', { class: 'muted small', text: ` (${KEY_HINT[src.name]})` }) : null),
+                h('div', { class: 'key-head' },
+                    h('span', { class: 'key-name' }, src.label, ' ', h('span', { class: 'what', text: SITE_WHAT[src.name] || '' })),
+                    src.keyUrl ? h('a', { class: 'key-get', 'data-href': src.keyUrl, title: `Opens ${src.label}'s sign-up page in your browser` }, 'Get a free key', icon('link')) : null),
+                KEY_HINT[src.name] ? h('span', { class: 'muted small key-hint', text: KEY_HINT[src.name] }) : null,
+                h('label', { class: 'key-field', 'aria-label': `${src.label} key` },
                     h('input', { name: src.keySetting, type: 'password', autocomplete: 'off', spellcheck: 'false', value: s[src.keySetting] || '' })),
                 out);
         };

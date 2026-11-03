@@ -3,14 +3,14 @@
 (() => {
     const COLORS = ['#3b6e9e', '#8a5a3c', '#4f7d4a', '#6b4f8a', '#9e3b55', '#3c8a85'];
     const SOURCES = [
-        { name: 'pexels', label: 'Pexels', kinds: ['video', 'image'], keyUrl: '', needsKey: true, keySetting: 'pexelsKey' },
-        { name: 'pixabay', label: 'Pixabay', kinds: ['video', 'image'], keyUrl: '', needsKey: true, keySetting: 'pixabayKey' },
-        { name: 'unsplash', label: 'Unsplash', kinds: ['image'], keyUrl: '', needsKey: true, keySetting: 'unsplashKey' },
-        { name: 'giphy', label: 'GIPHY', kinds: ['gif'], keyUrl: '', needsKey: true, keySetting: 'giphyKey' },
+        { name: 'pexels', label: 'Pexels', kinds: ['video', 'image'], keyUrl: 'https://www.pexels.com/api/new/', needsKey: true, keySetting: 'pexelsKey' },
+        { name: 'pixabay', label: 'Pixabay', kinds: ['video', 'image'], keyUrl: 'https://pixabay.com/api/docs/', needsKey: true, keySetting: 'pixabayKey' },
+        { name: 'unsplash', label: 'Unsplash', kinds: ['image'], keyUrl: 'https://unsplash.com/oauth/applications', needsKey: true, keySetting: 'unsplashKey' },
+        { name: 'giphy', label: 'GIPHY', kinds: ['gif'], keyUrl: 'https://developers.giphy.com/dashboard/', needsKey: true, keySetting: 'giphyKey' },
         { name: 'klipy', label: 'KLIPY', kinds: ['gif'], keyUrl: 'https://partner.klipy.com/', needsKey: true, keySetting: 'klipyKey' },
-        { name: 'jamendo', label: 'Jamendo', kinds: ['music'], keyUrl: '', needsKey: true, keySetting: 'jamendoKey' },
-        { name: 'freesound', label: 'Freesound', kinds: ['audio'], keyUrl: '', needsKey: true, keySetting: 'freesoundKey' },
-        { name: 'youtube', label: 'YouTube', kinds: ['video', 'audio', 'music'], keyUrl: '', needsKey: true, keySetting: 'youtubeKey' },
+        { name: 'jamendo', label: 'Jamendo', kinds: ['music'], keyUrl: 'https://devportal.jamendo.com/', needsKey: true, keySetting: 'jamendoKey' },
+        { name: 'freesound', label: 'Freesound', kinds: ['audio'], keyUrl: 'https://freesound.org/apiv2/apply/', needsKey: true, keySetting: 'freesoundKey' },
+        { name: 'youtube', label: 'YouTube', kinds: ['video', 'audio', 'music'], keyUrl: 'https://console.cloud.google.com/apis/library/youtube.googleapis.com', needsKey: true, keySetting: 'youtubeKey' },
         { name: 'nasa', label: 'NASA', kinds: ['video', 'image'], keyUrl: '' },
         { name: 'archive', label: 'Internet Archive', kinds: ['video', 'audio', 'music'], keyUrl: '' },
         { name: 'openverse', label: 'Openverse', kinds: ['image', 'audio', 'music'], keyUrl: '' },

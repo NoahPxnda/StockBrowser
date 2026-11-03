@@ -256,6 +256,9 @@
                             <select name="youtubeAudioFormat"><option value="mp3">MP3</option><option value="wav">WAV</option></select></label>
                     </div>
                     <p class="muted small">Results under “Sound” and “Music” always download as audio. In the player you can pick a different version, or just a part (e.g. 1:20 to 1:45).</p>
+                    <label>Longest YouTube result under Sound and Music
+                        <select name="youtubeMaxMinutes"><option value="10">10 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option><option value="0">No limit</option></select></label>
+                    <p class="muted small">Longer ones (full albums, hour-long mixes) are left out of Sound and Music results. They still show on the Videos tab.</p>
                     <label class="check"><input type="checkbox" name="youtubePlaylists"> Show playlists on the YouTube tab <span class="muted small">(the first page of a search then uses 200 instead of 100 of the key's 10,000 daily units)</span></label>
                     <p class="muted small">Playlists download into a folder named after them, e.g. Music\Ape Escape\. Pasting a playlist link into the search box works too.</p>
                     <p class="muted small">Already downloaded with yt-dlp? Add that folder under <b>Your folders</b> (searchable) or <b>Already downloaded</b> (only recognised): files named like “Title [video ID].mp4” are used instead of downloading again.</p>

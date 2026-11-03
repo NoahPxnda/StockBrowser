@@ -949,9 +949,9 @@
                     window.PreviewLevel.attach(a, level.gainDb);
                     if (level.peaks) setPeaks(item, level.peaks, true);
                 } else {
-                    if (which !== 'local') startQuiet(a);
+                    startQuiet(a);
                     playPlain(a);
-                    if (which !== 'local') whenLevelled(item, which, a);
+                    whenLevelled(item, which, a);
                 }
                 skipLeadingSilence(a, item);
                 a.play().catch(() => {});
@@ -1004,7 +1004,10 @@
     const AHEAD_AT_ONCE = 6;
     const AHEAD_MAX_SECONDS = 30 * 60;
     const AHEAD_GIVE_UP_MS = 90 * 1000;
-    const tooLongAhead = item => item.duration > AHEAD_MAX_SECONDS;
+    // YouTube sounds are streamed and decoded in full to draw their waveform: only short ones ahead
+    // (long ones get theirs once hovered or opened).
+    const AHEAD_MAX_YT_SECONDS = 8 * 60;
+    const tooLongAhead = item => item.duration > (item.ytdlp ? AHEAD_MAX_YT_SECONDS : AHEAD_MAX_SECONDS);
     // A card that comes into view goes to the front of the queue.
     function aheadFirst(item) {
         const i = aheadQueue.indexOf(item);
@@ -1085,6 +1088,18 @@
             if (hover.audio === el || playerMedia === el) glideTo(el, w && w.gainDb != null ? w.gainDb : 0);
         });
         levelFor(item, which).catch(() => null);
+    }
+
+    // A video on disk plays at the normalized level too: its loudness comes from the background
+    // measurement (the file itself is not loaded into the panel), applied through Web Audio.
+    function levelLocalVideo(item, v, isLocal) {
+        if (!isLocal || state.settings.levelPreviews === false || !window.PreviewLevel) return;
+        backgroundWave(item, 'local', true).then(w => {
+            if (!w || w.gainDb == null || playerMedia !== v || !v.isConnected) return;
+            plainMedia.delete(v);
+            v.volume = 1;
+            window.PreviewLevel.attach(v, w.gainDb);
+        }).catch(() => {});
     }
 
     // Levelled preview ({ url, gainDb, peaks }) when Normalize is on, else null.
@@ -1976,6 +1991,7 @@
             const v = trackPreview(h('video', { src: local || item.playerSrc || item.previewLarge || item.preview, poster: item.thumb || '', autoplay: true, loop: true, playsinline: true }), () => playerMedia === v);
             playerMedia = v;
             playPlain(playerMedia);
+            levelLocalVideo(item, v, !!local);
             playerMedia.addEventListener('loadedmetadata', () => learnShape(item, v.videoWidth, v.videoHeight));
             v.addEventListener('click', togglePlay);
             stage.replaceChildren(playerMedia, buildTransport(item, v, false));
@@ -2006,9 +2022,9 @@
                     if (level.peaks) setPeaks(item, level.peaks, true);
                 } else if (plain) {
                     me.src = plain;
-                    if (which !== 'local') startQuiet(me);
+                    startQuiet(me);
                     playPlain(me);
-                    if (which !== 'local') whenLevelled(item, which, me);
+                    whenLevelled(item, which, me);
                 } else {
                     note.textContent = item.ytdlp ? 'Download it (or press Add to timeline) to hear it here, or open it on the site.' : 'No preview available.';
                 }
@@ -3059,7 +3075,7 @@
             }
             if (changed('keyReminder')) { reminderHidden = false; paintKeyReminder(); }
             if (['aiTagging', 'aiEngine', 'aiTagFolders', 'aiExtraTags', 'aiProvider'].some(changed)) { AiTagger.settingsChanged(); paintAi(); }
-            const searchChanged = ['videoQuality', 'imageQuality', 'textureQuality', 'soundQuality', 'libraryDir', 'youtubePlaylists'].some(changed);
+            const searchChanged = ['videoQuality', 'imageQuality', 'textureQuality', 'soundQuality', 'libraryDir', 'youtubePlaylists', 'youtubeMaxMinutes'].some(changed);
             if (keysChanged || sitesChanged || searchChanged) runSearch(true);
             else if (['normalizeSounds', 'saveDirs', 'soundAdvanced'].some(changed)) refreshAllFlags();
             if (changed('soundAdvanced') || patch.soundAdvanced) paintSoundAdvanced(); // shows the numbers as kept (in range)

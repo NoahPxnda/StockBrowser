@@ -117,7 +117,7 @@ class Searcher {
         // Music under Sound (and the other way round) is sorted out, not "hidden by filters".
         const typed = settled.map(r => fixed(r).filter(a => fitsType(a, kind)));
         // The shape is filtered here too: many sites' searches ignore it (NASA, Wikimedia, The Met, GIFs, folders...).
-        const kept = typed.map(list => applyFilters(list, { ...filters, orientation: params.orientation }));
+        const kept = typed.map(list => tooLongForSound(applyFilters(list, { ...filters, orientation: params.orientation }), kind, this.settings.get('youtubeMaxMinutes')));
         const { items, dupes } = dedupe(settled.map(r => r.name), kept);
         return {
             items,
@@ -130,6 +130,14 @@ class Searcher {
             totals: Object.fromEntries(settled.map(r => [r.name, r.total || 0])),
         };
     }
+}
+
+// Sound and Music leave out long YouTube results (full albums, hour-long mixes); maxMinutes 0 = no limit.
+// A result whose length isn't known stays.
+function tooLongForSound(list, kind, maxMinutes = 30) {
+    const limit = Number(maxMinutes ?? 30) * 60;
+    if (!limit || (kind !== 'audio' && kind !== 'music')) return list;
+    return list.filter(a => !(a.source === 'youtube' && a.duration > limit));
 }
 
 // One result per key. Lists arrive in SOURCES order, so earlier sites win; the survivors
@@ -184,4 +192,4 @@ function applyNewSourceDefaults(settings) {
     return true;
 }
 
-module.exports = { Searcher, interleave, dedupe, resolveAsset, sourceInfo, applyNewSourceDefaults, fitsType, SOURCES, KEY_SETTING };
+module.exports = { tooLongForSound, Searcher, interleave, dedupe, resolveAsset, sourceInfo, applyNewSourceDefaults, fitsType, SOURCES, KEY_SETTING };

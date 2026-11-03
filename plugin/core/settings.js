@@ -38,6 +38,7 @@ const DEFAULTS = {
     knownSources: [],          // sites seen before; new sites that start off are added to disabledSources once
     youtubeMode: 'av',         // av (video + audio) | video | audio
     youtubeAudioFormat: 'mp3', // mp3 | wav
+    youtubeMaxMinutes: 30,     // YouTube results longer than this are left out of Sound and Music (0 = no limit)
     youtubePlaylists: true,    // show playlists on the YouTube tab (page 1 then costs 200 of the 10,000 daily units)
     embedCovers: true,
     keyReminder: true,

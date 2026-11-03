@@ -690,3 +690,10 @@ body.has-basket main { padding-bottom: 70px; }
 .settings .ask-thumbs img { width: 44px; height: 44px; object-fit: cover; border-radius: 6px; }
 .settings .ask-chip { padding: 2px 6px; border-radius: 6px; background: rgba(255,255,255,.08); font-size: 11px; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .settings .ask-row input { flex: 1; min-width: 0; }
+
+/* ---------- help: useful sites ---------- */
+.help-dlg section { max-height: 60vh; overflow: auto; }
+.help-dlg h3 { margin: 16px 0 6px; font-size: 13px; }
+.site-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.site-list li { padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; }
+.site-list a { color: var(--info); font-weight: 600; cursor: pointer; }

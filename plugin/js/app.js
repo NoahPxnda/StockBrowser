@@ -2275,7 +2275,7 @@
         const k = e.key.toLowerCase();
         const clear = e.altKey && (k === 'x' || e.code === 'KeyX');
         if (!clear && (e.altKey || (k !== 'i' && k !== 'o'))) return;
-        if ($('#settings').open || $('#creditsDlg').open) return;
+        if ($('#settings').open || $('#creditsDlg').open || $('#helpDlg').open) return;
         let item; let media;
         if (!$('#player').hidden) { item = current(); media = playerMedia; }
         else {
@@ -2419,7 +2419,7 @@
     $('#pDrag').addEventListener('pointerdown', e => armDrag(e, $('#pDrag'), current));
 
     document.addEventListener('keydown', e => {
-        if ($('#player').hidden || $('#settings').open || $('#creditsDlg').open) {
+        if ($('#player').hidden || $('#settings').open || $('#creditsDlg').open || $('#helpDlg').open) {
             if (e.key === '/' && document.activeElement !== $('#q')) { e.preventDefault(); $('#q').focus(); }
             return;
         }
@@ -2978,6 +2978,11 @@
     }
 
     $('#settingsBtn').addEventListener('click', () => openSettings());
+    $('#helpBtn').addEventListener('click', () => $('#helpDlg').showModal());
+    $('#helpBody').addEventListener('click', e => {
+        const a = e.target.closest('a[data-href]');
+        if (a) { e.preventDefault(); api.openExternal(a.dataset.href); }
+    });
     // Every change is saved and applied right away; there's no Save button.
     // Text fields (keys, paths) count when you leave the field or press Enter.
     let applying = Promise.resolve();

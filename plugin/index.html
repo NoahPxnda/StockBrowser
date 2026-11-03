@@ -33,6 +33,7 @@
         <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor"/></symbol>
         <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
         <symbol id="i-stack" viewBox="0 0 24 24"><rect x="3" y="8" width="14" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 5h11a2 2 0 0 1 2 2v9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M8.5 11.5v5l4-2.5z" fill="currentColor"/></symbol>
+        <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9.6 9.5a2.4 2.4 0 1 1 3.6 2.1c-.8.5-1.2 1-1.2 1.9M12 16.8v.2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
         <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
     </svg>
 
@@ -44,6 +45,7 @@
             </label>
             <button class="btn primary" type="submit">Search</button>
             <button class="btn icon" type="button" id="settingsBtn" title="Settings" aria-label="Settings"><svg class="ico"><use href="#i-gear"/></svg></button>
+            <button class="btn icon" type="button" id="helpBtn" title="Help: useful sites" aria-label="Help: useful sites"><svg class="ico"><use href="#i-help"/></svg></button>
         </form>
         <div class="controls">
             <div class="chips" id="kindChips" role="radiogroup" aria-label="Type">
@@ -397,6 +399,17 @@
                 <button class="btn" type="button" id="creditsCopyAll">Copy all</button>
                 <button class="btn primary" type="button" id="creditsCopy">Copy credits needed</button>
             </footer>
+        </form>
+    </dialog>
+
+    <dialog id="helpDlg" class="settings help-dlg">
+        <form method="dialog">
+            <header><h2>Useful sites</h2><button class="btn icon" value="done" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
+            <section id="helpBody">
+                <p class="muted small">Good free stuff that can't be searched from the panel because the sites have no API or key. Click one to open it in your browser, then drag the file into Resolve or Add it as a local file. Always check each site's license.</p>
+                <h3>Music &amp; sound effects</h3><ul class="site-list"><li><a data-href="https://pixabay.com/music/">Pixabay Music</a><span class="muted small"> Large free library; no API and downloads sit behind a bot check.</span></li><li><a data-href="https://pixabay.com/sound-effects/">Pixabay Sound Effects</a><span class="muted small"> Same site, same limits.</span></li><li><a data-href="https://mixkit.co/free-stock-music/">Mixkit</a><span class="muted small"> Music, sound effects and video clips; no API.</span></li><li><a data-href="https://www.youtube.com/audiolibrary">YouTube Audio Library</a><span class="muted small"> Needs a YouTube login; some tracks want a credit.</span></li><li><a data-href="https://uppbeat.io/">Uppbeat</a><span class="muted small"> Free tier needs a credit line; account required.</span></li><li><a data-href="https://incompetech.com/music/royalty-free/music.html">Incompetech</a><span class="muted small"> Kevin MacLeod's tracks, CC BY, credit required.</span></li><li><a data-href="https://freemusicarchive.org/">Free Music Archive</a><span class="muted small"> Mixed licenses, check each track.</span></li><li><a data-href="https://sonniss.com/gameaudiogdc">Sonniss GameAudioGDC</a><span class="muted small"> Yearly free bundles of pro sound effects, royalty-free.</span></li><li><a data-href="https://www.zapsplat.com/">Zapsplat</a><span class="muted small"> Sound effects; free use needs a credit and an account.</span></li></ul><h3>Images &amp; PNGs</h3><ul class="site-list"><li><a data-href="https://pngimg.com/">PNGimg</a><span class="muted small"> Transparent PNG cut-outs, free for non-commercial use, check the license.</span></li><li><a data-href="https://openclipart.org/">Openclipart</a><span class="muted small"> Public-domain vector clip art.</span></li><li><a data-href="https://stocksnap.io/">StockSnap</a><span class="muted small"> CC0 photos.</span></li><li><a data-href="https://burst.shopify.com/">Burst</a><span class="muted small"> Free photos from Shopify.</span></li><li><a data-href="https://www.freepik.com/">Freepik</a><span class="muted small"> Huge, but free use needs a credit.</span></li></ul><h3>Video &amp; overlays</h3><ul class="site-list"><li><a data-href="https://www.videvo.net/">Videvo</a><span class="muted small"> Free clips, license varies per clip.</span></li><li><a data-href="https://www.videezy.com/">Videezy</a><span class="muted small"> Free tier needs a credit; no public API.</span></li><li><a data-href="https://coverr.co/">Coverr</a><span class="muted small"> Free footage without credit.</span></li><li><a data-href="https://overlayshelf.com/">Overlayshelf</a><span class="muted small"> Light leaks, dust and film overlays.</span></li></ul>
+            </section>
+            <footer><button class="btn primary" value="done">Done</button></footer>
         </form>
     </dialog>
 

@@ -57,6 +57,9 @@ const DEFAULTS = {
     alwaysOnTop: false,        // the top bar's pin: the panel stays above Resolve
     filters: { hideAi: true, minQuality: '', maxLength: 0, sort: 'popular', exclude: '', gifType: 'gifs' },
     hoverVolume: 0.5,
+    hoverPreviews: true,       // hover previews on/off (also toggled by the hover key)
+    hoverKey: 'p',             // the key that switches hover previews on and off
+    devMode: null,             // developer notices (e.g. normalize toasts); null = on in the dev build only
     levelPreviews: true,       // even out how loud sound previews play (hover + player)
     skipSilence: false,        // sound previews start at the first sound, not a silent run-up (only what you hear)
     updateChecks: true,        // look for a new version (at most once a day)

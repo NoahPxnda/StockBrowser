@@ -96,6 +96,9 @@
         return { '4k': '4K', sd: 'SD', 'hq-mp3': 'MP3', original: 'Original', large: 'Large', 'on disk': 'On disk' }[q] || (/^\d+k$/.test(q || '') ? q.toUpperCase() : q || '');
     }
 
+    // Developer notices: on in the dev build (running from the repo), off for everyone else, unless switched in Settings → General.
+    function devOn() { return state.settings.devMode ?? !!state.devDefault; }
+
     function toast(msg, kind = '', action = null) {
         const el = h('div', { class: `toast ${kind}` }, h('span', { text: msg }),
             action ? h('button', { class: 'btn', text: action.label, onclick: () => { el.remove(); action.run(); } }) : null);
@@ -183,7 +186,7 @@
             ...sites.map(s => tab(s.name, TAB_LABEL[s.name] || s.label, TAB_TIP[s.name])),
             h('span', { class: 'sep' }),
             tab('folders', 'Folders', TAB_TIP.folders),
-            tab('library', 'Library', 'Everything you\'ve downloaded, for every project'),
+            tab('library', 'Library', 'Everything you\'ve downloaded, for every project. Different from tags: tags are labels you filter by (the Tag filter), the Library is where the files live.'),
             tab('collections', 'Collections', 'Results you starred, in your own collections'));
     }
 
@@ -323,7 +326,7 @@
         state.settings.levelPreviews = state.settings.levelPreviews === false;
         paintSoundControls();
         api.saveSettings({ levelPreviews: state.settings.levelPreviews }).catch(() => {});
-        toast(state.settings.levelPreviews ? 'Normalize on: every sound you hover or play comes out at the same loudness.' : 'Normalize off: sounds play at their own level.');
+        if (devOn()) toast(state.settings.levelPreviews ? 'Normalize on: every sound you hover or play comes out at the same loudness.' : 'Normalize off: sounds play at their own level.');
     });
     $('#pinBtn').addEventListener('click', () => {
         state.settings.alwaysOnTop = !state.settings.alwaysOnTop;
@@ -895,7 +898,7 @@
     let hoverQuietUntil = 0;
 
     function startHover(card, item) {
-        if (performance.now() < hoverQuietUntil || !$('#player').hidden) return;
+        if (state.settings.hoverPreviews === false || performance.now() < hoverQuietUntil || !$('#player').hidden) return;
         stopHover();
         hover.card = card;
         hover.timer = setTimeout(async () => {
@@ -2459,8 +2462,33 @@
         else if (k === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); togglePlay(); }
     });
 
+    // The hover key switches hover previews on and off (rebindable in Settings → General).
+    const RESERVED_KEYS = new Set(['i', 'o', 'j', 'k', 'l', 'x', ' ', '/']);
+    function setHoverPreviews(on) {
+        state.settings.hoverPreviews = on;
+        if (!on) stopHover();
+        api.saveSettings({ hoverPreviews: on }).catch(e => toast(e.message, 'err'));
+        toast(on ? 'Hover previews on.' : 'Hover previews off. Press the hover key again to switch them back on.');
+    }
+    document.addEventListener('keydown', e => {
+        if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.key.length !== 1 || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+        if (e.key.toLowerCase() !== String(state.settings.hoverKey || 'p').toLowerCase()) return;
+        if (!$('#player').hidden || document.querySelector('dialog[open]')) return;
+        e.preventDefault();
+        setHoverPreviews(state.settings.hoverPreviews === false);
+    });
+
     // ---------- settings ----------
     const form = $('#settingsForm');
+    $('#hoverKey').addEventListener('keydown', e => {
+        if (e.key === 'Tab' || e.key === 'Escape') return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.key.length !== 1 || e.ctrlKey || e.metaKey || e.altKey) return;
+        if (RESERVED_KEYS.has(e.key.toLowerCase())) { toast(`“${e.key.toUpperCase()}” is used for in / out, shuttle or search. Pick another key.`, 'err'); return; }
+        e.target.value = e.key.toLowerCase();
+        e.target.dispatchEvent(new Event('change', { bubbles: true }));
+    });
 
     const SAVE_LABEL = { video: 'Videos', sfx: 'Sound effects', music: 'Music', image: 'Images & textures' };
     const SAVE_SUB = { video: 'Videos', sfx: 'Sound Effects', music: 'Music', image: 'Images' };
@@ -2494,6 +2522,7 @@
         paintKeys();
         for (const el of form.elements) {
             if (!el.name || !(el.name in s)) continue;
+            if (el.name === 'devMode') { el.checked = devOn(); continue; }
             if (el.type === 'checkbox') el.checked = !!s[el.name];
             else el.value = s[el.name] ?? '';
         }
@@ -3454,6 +3483,8 @@
             const s = await api.state();
             state.settings = s.settings;
             state.sources = s.sources;
+            state.devDefault = s.devDefault;
+            for (const src of state.sources) if (src.paid) { src.label += ' (PAID)'; SITE_LABEL[src.name] = src.label; }
             state.resolve = s.resolve;
             state.inResolve = s.inResolve;
             offerRestore();

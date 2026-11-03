@@ -440,6 +440,7 @@ function registerHandlers() {
         sources: sourceInfo(),
         resolve: await statusWithConversions(),
         inResolve: !!WorkflowIntegration,
+        devDefault: fs.existsSync(path.join(__dirname, '..', '.git')), // running from the repo = the dev build
         version: VERSION,
         // Where the running code is and when it last changed, shown in Settings.
         pluginDir: __dirname,
@@ -901,7 +902,7 @@ function freesoundLogin() {
 
 function createWindow() {
     mainWindow = new BrowserWindow({
-        width: 1180, height: 800, minWidth: 560, minHeight: 420,
+        width: 1180, height: 800, minWidth: 760, minHeight: 480,
         useContentSize: true, backgroundColor: '#1b1b1d', title: 'Stock Browser',
         webPreferences: { preload: path.join(__dirname, 'preload.js') },
     });

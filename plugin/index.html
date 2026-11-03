@@ -98,7 +98,7 @@
                     <label class="check" data-for="audio" title="Only CC0 sounds, which need no credit">
                         <input type="checkbox" data-f="cc0Only"> No credit needed
                     </label>
-                    <label data-for="tagged" title="Tags from AI tagging (Settings → AI) and your own; click a tag on a card to pick it">Tag
+                    <label data-for="tagged" title="Tags are labels (yours and the AI's) on library and folder files, used to filter. The Library tab is where your downloaded files live. Click a tag on a card to pick it.">Tag
                         <select data-f="tag"><option value="">Any</option></select></label>
                     <label>Hide results with these words
                         <input type="text" data-f="exclude" placeholder="e.g. cartoon, 3d, render" spellcheck="false"></label>
@@ -185,6 +185,7 @@
                 <button type="button" role="tab" data-tab="folders">Your folders</button>
                 <button type="button" role="tab" data-tab="sound">Sound</button>
                 <button type="button" role="tab" data-tab="ai">AI</button>
+                <button type="button" role="tab" data-tab="general">General</button>
             </nav>
 
             <div class="set-page" data-page="sites" role="tabpanel">
@@ -327,6 +328,23 @@
                         </div>
                         <div class="row"><button class="btn" type="button" id="soundReset">Reset to defaults</button></div>
                     </details>
+                </section>
+            </div>
+
+            <div class="set-page" data-page="general" role="tabpanel" hidden>
+                <section>
+                    <h3>Previews</h3>
+                    <label class="check"><input type="checkbox" name="hoverPreviews"> Play a preview when I hover a card</label>
+                    <label class="key-bind">Hover key <span class="muted small">press it anywhere in the panel to switch hover previews on or off; click the field, then press the new key</span>
+                        <input name="hoverKey" id="hoverKey" readonly autocomplete="off" spellcheck="false" maxlength="1" title="Click, then press a key"></label>
+                </section>
+                <section>
+                    <h3>Tags and Library <span class="muted small">two different things</span></h3>
+                    <p class="muted small"><b>Library</b> is a place: the files you downloaded, shared by every project. <b>Tags</b> are labels (yours and the AI's) on any file or folder item, used to filter. Tags never move or change files, so the two stay separate: tag your Library, then filter it by tag.</p>
+                </section>
+                <section>
+                    <h3>Developer</h3>
+                    <label class="check"><input type="checkbox" name="devMode"> Developer notices <span class="muted small">extra toasts for testing, like the Normalize on / off message</span></label>
                 </section>
             </div>
 

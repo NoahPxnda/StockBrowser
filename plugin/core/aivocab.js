@@ -15,7 +15,7 @@ const VISUAL = [
     'Animals', 'Dog', 'Cat', 'Bird', 'Horse', 'Fish', 'Insect', 'Wildlife',
     'Food', 'Drink', 'Coffee', 'Cooking', 'Technology', 'Computer', 'Phone', 'Robot', 'Science', 'Medical', 'Money',
     'Abstract', 'Pattern', 'Texture', 'Background', ['Light leak', 'a light leak overlay'], 'Particles', 'Bokeh', 'Neon',
-    ['Green screen', 'a green screen'], 'Logo', 'Text', 'Map', ['Aerial', 'an aerial drone shot'], ['Slow motion', 'a slow motion shot'],
+    ['Greenscreen', 'a green screen'], 'Logo', 'Text', 'Map', ['Aerial', 'an aerial drone shot'], ['Slow motion', 'a slow motion shot'],
     ['Time-lapse', 'a time-lapse'], ['Black and white', 'a black and white picture'], 'Vintage', 'Dark', 'Colorful', 'Minimal',
     'Horror', 'Fantasy', 'Sci-fi', 'Christmas', 'Halloween', 'Wedding', 'Meme', ['Gaming', 'a video game screenshot'],
 ];

@@ -12,6 +12,7 @@
 const fs = require('fs');
 const { listFor, labelsFor, extraWords } = require('./aivocab');
 const { isMusic } = require('./sources/common');
+const { titleTags, mergeTags } = require('./titletags');
 
 const CANDIDATES_MS = 60 * 1000;
 const SOUND_BATCH = 20;
@@ -130,7 +131,7 @@ class Tagger {
                 const names = await client.tagImage(jpeg, this.labels(c.asset), { title: c.asset.title, video: c.asset.kind === 'video' });
                 this.save(c.key, names, `ai:${client.conn.id}`, c.sig);
             } else {
-                const items = batch.map(b => ({ key: b.key, title: b.asset.title, folder: b.asset.source === 'folders' ? b.asset.tags : '', tags: b.asset.source === 'folders' ? '' : b.asset.tags, duration: b.asset.duration }));
+                const items = batch.map(b => ({ key: b.key, title: b.asset.title, folder: b.asset.source === 'folders' ? b.asset.tags : '', tags: b.asset.source === 'folders' ? '' : b.asset.tags, duration: b.asset.duration, genre: b.asset.genre }));
                 const out = await client.tagSounds(items, this.labels(c.asset), list === 'music');
                 for (const b of batch) this.save(b.key, out[b.key] || [], `ai:${client.conn.id}`, b.sig);
             }
@@ -157,9 +158,12 @@ class Tagger {
     }
 
     // What the panel's model found (or why it couldn't).
+    // The words in the title / file name / folder / genre are tagged first; the model adds to them.
     save(key, names, by, sig) {
         this.inFlight.delete(key);
-        return this.tags.setAi(key, names, { by, sig: sig ?? this.sigOf(key) });
+        const c = (this.list || []).find(x => x.key === key);
+        const own = c ? titleTags(c.asset, this.labels(c.asset)) : [];
+        return this.tags.setAi(key, mergeTags(own, names), { by, sig: sig ?? this.sigOf(key) });
     }
 
     fail(c, why) {

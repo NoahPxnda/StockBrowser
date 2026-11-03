@@ -10,6 +10,9 @@ const PROVIDERS = {
     anthropic: { label: 'Claude (Anthropic)', key: true, keyUrl: 'https://console.anthropic.com/settings/keys', prefer: [/haiku/i, /sonnet/i] },
     openai: { label: 'OpenAI', key: true, keyUrl: 'https://platform.openai.com/api-keys', base: 'https://api.openai.com/v1', prefer: [/^gpt-[\d.]+-mini$/i, /mini/i, /^gpt-/i] },
     gemini: { label: 'Google Gemini', key: true, keyUrl: 'https://aistudio.google.com/apikey', base: 'https://generativelanguage.googleapis.com/v1beta/openai/', prefer: [/flash(?!.*(image|tts|audio|live))/i, /gemini/i] },
+    // DeepSeek speaks OpenAI's protocol, so the OpenAI client is reused with its address. Its chat models don't see
+    // pictures (vision: false): for those, tags come from the title and what is known about the file.
+    deepseek: { label: 'DeepSeek', key: true, vision: false, keyUrl: 'https://platform.deepseek.com/api_keys', base: 'https://api.deepseek.com/v1', prefer: [/^deepseek-chat$/i, /chat/i] },
     ollama: { label: 'Ollama (on this computer)', key: false, keyUrl: 'https://ollama.com/download', server: 'http://localhost:11434/v1', prefer: [/vl|llava|vision|gemma3|minicpm-v|moondream/i] },
     lmstudio: { label: 'LM Studio (on this computer)', key: false, keyUrl: 'https://lmstudio.ai/', server: 'http://localhost:1234/v1', prefer: [/vl|llava|vision|gemma-3|pixtral|moondream/i] },
 };
@@ -68,7 +71,7 @@ class AiClient {
             return (r.content || []).filter(c => c.type === 'text').map(c => c.text).join('');
         }
         const content = [{ type: 'text', text }];
-        if (image) content.push({ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${Buffer.from(image).toString('base64')}` } });
+        if (image && this.conn.vision !== false) content.push({ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${Buffer.from(image).toString('base64')}` } });
         const r = await this.client.chat.completions.create({ model: this.model(), max_tokens: 300, messages: [{ role: 'user', content }] });
         return (r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content) || '';
     }
@@ -139,9 +142,9 @@ class AiClient {
     // Tags for several sounds at once, from what's known about them: { key: [tags] }.
     // items: [{ key, title, folder, tags, duration }]
     async tagSounds(items, labels, music = false) {
-        const list = items.map((s, i) => `${i + 1}. "${s.title}"${s.folder ? ` (folder: ${s.folder})` : ''}${s.tags ? ` (tags: ${String(s.tags).slice(0, 120)})` : ''}${s.duration ? ` (${Math.round(s.duration)} s)` : ''}`).join('\n');
+        const list = items.map((s, i) => `${i + 1}. "${s.title}"${s.folder ? ` (folder: ${s.folder})` : ''}${s.tags ? ` (tags: ${String(s.tags).slice(0, 120)})` : ''}${s.duration ? ` (${Math.round(s.duration)} s)` : ''}${s.genre ? ` (genre: ${s.genre})` : ''}`).join('\n');
         const text = `These are ${music ? 'music tracks' : 'sound effects'} in a video editor's library:\n${list}\n\n` +
-            `For each one give 1 to 4 short tags${music ? ' (mood and genre)' : ' (what it sounds like)'}. Prefer these words: ${labels.map(l => l.name).join(', ')}. ` +
+            `For each one give 1 to 4 short tags${music ? ' (genre, vibe and mood; keep the genre given when there is one)' : ' (what it sounds like)'}. Prefer these words: ${labels.map(l => l.name).join(', ')}. ` +
             'Answer with a JSON object only, mapping each number to an array of strings, like {"1":["Rain","Ambience"]}.';
         const map = parseObject(await this.ask(text));
         const out = {};

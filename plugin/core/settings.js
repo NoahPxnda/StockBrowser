@@ -77,7 +77,7 @@ const DEFAULTS = {
     aiEngine: 'local',         // local (the panel's own models) | provider (the AI connection below)
     aiTagFolders: true,        // also your folders, after the library
     aiExtraTags: '',           // own words the AI may pick, comma-separated
-    aiProvider: '',            // '' | anthropic | openai | gemini | ollama | lmstudio
+    aiProvider: '',            // '' | anthropic | openai | gemini | deepseek | ollama | lmstudio
     aiKeys: {},                // provider -> API key
     aiModels: {},              // provider -> model name
     aiServers: {},             // ollama / lmstudio -> server address ('' = the default)

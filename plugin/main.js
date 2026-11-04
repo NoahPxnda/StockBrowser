@@ -398,7 +398,7 @@ async function setGroupCover(key, how, arg) {
         out = path.join(dir, `${g.id}-${Date.now()}${path.extname(r.filePaths[0]).toLowerCase()}`);
         fs.copyFileSync(r.filePaths[0], out);
     } else if (how === 'url') {
-        if (!/^https:\/\/(coverartarchive\.org|archive\.org|[\w.-]+\.archive\.org|static\.tvmaze\.com|[\w-]+\.mzstatic\.com|[\w-]+\.dzcdn\.net)\//i.test(String(arg))) throw new Error('That is not a cover address.');
+        if (!/^https:\/\/(coverartarchive\.org|archive\.org|[\w.-]+\.archive\.org|static\.tvmaze\.com|(i|img)\.ytimg\.com|[\w-]+\.mzstatic\.com|[\w-]+\.dzcdn\.net)\//i.test(String(arg))) throw new Error('That is not a cover address.');
         const res = await fetch(arg, { signal: AbortSignal.timeout(20000) });
         if (!res.ok) throw new Error('That cover could not be downloaded.');
         fs.mkdirSync(dir, { recursive: true });
@@ -432,7 +432,7 @@ const SCOPE_KEYS = { video: ['shows', 'clips', 'kinds', 'seasons'], music: ['alb
 // Step 1 only asks and PROPOSES (nothing changes); step 2 (organizeApply) writes the ticked proposals.
 const organizePlans = new Map();
 let organizeCtl = null;
-async function organizePlan({ redo = false, scope = 'all', notes = '' } = {}) {
+async function organizePlan({ redo = false, scope = 'all', notes = '', rules = null } = {}) {
     if (!settings.get('aiProvider')) throw new Error('Connect an AI first (Settings → AI connection).');
     if (organizeCtl) throw new Error('Organize is already running.');
     if (!SCOPE_KEYS[scope]) scope = 'all';
@@ -441,7 +441,7 @@ async function organizePlan({ redo = false, scope = 'all', notes = '' } = {}) {
     organizeCtl = new AbortController();
     try {
         const r = await planOrganize(client, input, {
-            scope, notes, signal: organizeCtl.signal,
+            scope, notes, rules, signal: organizeCtl.signal,
             asked: redo ? null : new Set(settings.get('aiOrganizeAsked') || []),
             checkAlbum: (album, artist) => albumExists({ album, artist }),
             onProgress: p => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:organizeProgress', p); },
@@ -449,7 +449,7 @@ async function organizePlan({ redo = false, scope = 'all', notes = '' } = {}) {
         const id = String(Date.now());
         organizePlans.clear();
         organizePlans.set(id, { proposals: r.proposals, redo, scope, series: input.series, themeFiles: r.themeFiles, asked: r.asked });
-        const light = r.proposals.map(({ id: pid, type, name, artist, items, more, count, low, checked }) => ({ id: pid, type, name, artist, items, more, count, low, checked }));
+        const light = r.proposals.map(({ id: pid, type, name, artist, items, more, count, low, checked, tree }) => ({ id: pid, type, name, artist, items, more, count, low, checked, tree }));
         return { id, proposals: light, unsure: r.unsure, themes: r.themes, skipped: r.skipped, sent: WHAT_IS_SENT };
     } finally { organizeCtl = null; }
 }
@@ -913,6 +913,16 @@ function registerHandlers() {
         }
         const show = await tv.show(g.type === 'season' ? path.basename(g.seriesDir || g.dir) : path.basename(g.dir)).catch(() => null);
         return show && show.image ? [{ label: show.name, thumb: show.image, url: show.image.replace(/medium_portrait|medium/, 'original_untouched') }] : [];
+    }));
+    // The cover dialog's own search: albums (MusicBrainz + iTunes + Deezer) or YouTube thumbnails (needs the user's YouTube key).
+    ipcMain.handle('stock:coverSearch', wrap(async (query, source) => {
+        const q = String(query || '').trim().slice(0, 200);
+        if (!q) return [];
+        if (source === 'youtube') {
+            const r = await youtube.search({ query: q, kind: 'video', page: 1, perPage: 12 }, { key: settings.get('youtubeKey'), fetchFn: fetch });
+            return r.items.filter(a => a.thumb).map(a => ({ label: a.title, thumb: a.thumb, url: a.thumbLarge || a.thumb }));
+        }
+        return coverCandidates({ album: q, artist: '' }, { fetchFn: fetch, limit: 10 });
     }));
     ipcMain.handle('stock:chooseLibraryDir', wrap(async () => {
         const r = await dialog.showOpenDialog(mainWindow, {

@@ -2010,6 +2010,11 @@
     const ORG_KIND = { show: 'Show', album: 'Album', pack: 'Sound pack', franchise: 'Music franchise' };
     const orgNotesGet = () => { try { return localStorage.getItem('orgNotes') || ''; } catch { return ''; } };
     const orgNotesSet = v => { try { localStorage.setItem('orgNotes', v); } catch { /* not saved */ } };
+    const ORG_RULES = [['videos', 'Videos'], ['tracks', 'Music tracks'], ['sounds', 'Sound effects'], ['franchises', 'Soundtrack franchises']];
+    const orgRulesGet = () => { try { return JSON.parse(localStorage.getItem('orgRules') || '{}') || {}; } catch { return {}; } };
+    const orgRulesSet = v => { try { localStorage.setItem('orgRules', JSON.stringify(v)); } catch { /* not saved */ } };
+    // The review list is split by type: what each group will look like, then the choice to tick it.
+    const ORG_SECTIONS = [['Videos', ['show']], ['Music', ['album', 'franchise']], ['Sound effects', ['pack']]];
     async function organizeFolders(redo) {
         const dlg = $('#orgDlg'), body = $('#orgBody'), accept = $('#orgAccept');
         if (orgBusy) { if (!dlg.open) dlg.showModal(); return; }
@@ -2018,24 +2023,51 @@
         // Before anything is sent: what goes to the AI, the instructions it gets, and a box for the user's own.
         const info = await api.organizeInfo().catch(() => null);
         const scope = $('#folderScope').value;
-        const shown = info ? [scope !== 'music' && ['Videos', info.videos], scope !== 'video' && ['Music tracks', info.tracks], scope !== 'video' && ['Sound effects', info.sounds], scope !== 'video' && ['Soundtrack franchises', info.franchises]].filter(Boolean) : [];
+        const defaults = (info && info.rules) || {};
+        const mine = orgRulesGet();
+        const shown = ORG_RULES.filter(([k]) => defaults[k] && (k === 'videos' ? scope !== 'music' : scope !== 'video'));
         const notes = h('textarea', { rows: '3', spellcheck: 'true', placeholder: 'Optional: your own instructions, for example “Group Marvel films under Marvel Cinematic Universe” or “Ignore anything in the Downloads folder”.' });
         notes.value = orgNotesGet();
+        // Each default instruction can be changed (double-click it) and put back with the red Reset button.
+        const areas = {};
+        const blocks = shown.map(([k, t]) => {
+            const area = h('textarea', { class: 'org-rule', rows: '7', readonly: '', spellcheck: 'false', title: 'Double-click to edit' });
+            area.value = (mine[k] || '').trim() ? mine[k] : defaults[k];
+            areas[k] = area;
+            const edited = h('span', { class: 'org-edited', text: ' · edited' });
+            const reset = h('button', { type: 'button', class: 'btn danger small', text: 'Reset to default', title: 'Put the original instructions back' });
+            const sync = () => { const changed = area.value.trim() !== defaults[k].trim(); edited.hidden = reset.hidden = !changed; };
+            const summary = h('summary', { title: 'Double-click to edit these instructions' }, `Default instructions: ${t}`, edited);
+            const det = h('details', { class: 'org-instr' }, summary, area,
+                h('div', { class: 'org-rule-foot' }, h('span', { class: 'org-note', text: 'Double-click to edit. The answer format and your file names are added automatically.' }), reset));
+            const edit = () => { det.open = true; area.readOnly = false; area.focus(); };
+            summary.addEventListener('dblclick', e => { e.preventDefault(); edit(); });
+            area.addEventListener('dblclick', edit);
+            area.addEventListener('blur', () => { area.readOnly = true; });
+            area.addEventListener('input', sync);
+            reset.addEventListener('click', () => { area.value = defaults[k]; area.readOnly = true; sync(); });
+            sync();
+            return det;
+        });
         body.replaceChildren(
             h('p', { class: 'org-note' }, 'Your AI groups what is not sorted yet. ', h('span', { class: 'help', tabindex: '0', 'data-tip': info ? info.sent : '' }, '?')),
             h('label', { class: 'org-note', text: 'Your instructions (added to the ones below)' }), notes,
-            ...shown.map(([t, text]) => h('details', { class: 'org-instr' }, h('summary', { text: `Default instructions: ${t}` }), h('pre', { text }))));
+            ...blocks);
         if (!dlg.open) dlg.showModal();
         const go = await new Promise(res => { accept.textContent = 'Start'; accept.disabled = false; accept.hidden = false; accept.onclick = () => res(true); dlg.addEventListener('close', () => res(false), { once: true }); });
         if (!go) return;
         orgNotesSet(notes.value);
+        // Only instructions that differ from the default are sent / kept; an empty entry means "use the default".
+        const rules = {};
+        for (const [k, area] of Object.entries(areas)) rules[k] = area.value.trim() !== (defaults[k] || '').trim() ? area.value.trim() : '';
+        orgRulesSet({ ...mine, ...rules });
         accept.hidden = true;
         orgBusy = true;
         const bar = h('i'), label = h('p', { class: 'org-note', text: 'Asking your AI…' });
         body.replaceChildren(label, h('div', { class: 'org-progress' }, bar), h('p', { class: 'org-note', text: 'This sends a few requests to your AI provider (about one per 40 files). Cancel stops before the next one.' }));
         orgProgress = p => { label.textContent = p.label ? `${p.label}…` : 'Asking your AI…'; bar.style.width = `${Math.round(100 * (p.step / Math.max(1, p.steps)))}%`; };
         try {
-            const plan = await api.organizePlan({ redo, scope, notes: notes.value });
+            const plan = await api.organizePlan({ redo, scope, notes: notes.value, rules: { ...mine, ...rules } });
             orgBusy = false;
             if (dlg.open) renderOrgPlan(plan);
         } catch (err) {
@@ -2057,19 +2089,27 @@
             const check = h('input', { type: 'checkbox', checked: !p.low, 'aria-label': `Group ${p.name}` });
             const name = h('input', { type: 'text', value: p.name, spellcheck: 'false', 'aria-label': 'Name' });
             const unit = p.type === 'album' ? 'track' : p.type === 'pack' ? 'sound' : p.type === 'franchise' ? 'album' : 'video';
+            const secs = p.tree && p.tree.length ? p.tree : [{ label: 'Contents', count: p.count, items: p.items, more: p.more }];
+            const tree = h('details', { class: 'org-tree' },
+                h('summary', { text: `How it will be organized: ${secs.map(s => `${s.label} ${s.count}`).join(' · ')}` }),
+                ...secs.map(s => h('div', { class: 'org-sec' }, h('div', { class: 'org-sec-head', text: `${s.label} · ${s.count}` }),
+                    h('ul', {}, ...s.items.map(t => h('li', { text: t })), s.more ? h('li', { class: 'muted', text: `+${s.more} more` }) : null))));
             const row = h('div', { class: 'org-prop' }, check, name,
                 h('div', { class: 'org-kind', text: `${ORG_KIND[p.type]}${p.artist ? ` · ${p.artist}` : ''} · ${p.count} ${unit}${p.count === 1 ? '' : 's'}${p.checked === false ? ' · not found on MusicBrainz' : p.checked === true ? ' · found on MusicBrainz' : ''}${p.low ? ' · not sure, check it' : ''}` }),
-                h('div', { class: 'org-items', text: p.items.join(' · ') + (p.more ? ` · +${p.more} more` : '') }));
+                h('div', { class: 'org-tree-wrap' }, tree));
             return { p, check, name, row };
         });
         const themes = Object.entries(plan.themes || {});
         const themeRows = themes.map(([n, c]) => ({ n, check: h('input', { type: 'checkbox', checked: true, 'aria-label': `Tag ${n}` }), c }));
         body.replaceChildren(
             h('p', { class: 'org-note', text: 'Tick what you want grouped and rename it if the AI got the name wrong. Groups made by AI have a right-click “Ungroup this”.' }),
-            ...rows.map(r => r.row),
+            ...ORG_SECTIONS.flatMap(([title, types]) => {
+                const mine = rows.filter(r => types.includes(r.p.type));
+                return mine.length ? [h('h3', { class: 'org-h', text: `${title} · ${mine.length} group${mine.length === 1 ? '' : 's'}` }), ...mine.map(r => r.row)] : [];
+            }),
             ...(plan.unsure ? [h('p', { class: 'org-note', text: `${plan.unsure} video${plan.unsure === 1 ? ' was' : 's were'} left out because the AI was unsure.` })] : []),
             ...(plan.skipped ? [h('p', { class: 'org-note', text: `${plan.skipped} more file${plan.skipped === 1 ? '' : 's'} were not asked about this time (180 per type per run). Run Organize again after accepting to continue with the rest.` })] : []),
-            ...(themeRows.length ? [h('p', { class: 'org-note', text: 'Not packs, just themes. Tick one to add it as a tag on those sounds:' }), ...themeRows.map(t => h('label', { class: 'inline' }, t.check, ` ${t.n} (${t.c})`))] : []));
+            ...(themeRows.length ? [h('h3', { class: 'org-h', text: 'Sound effects · tags' }), h('p', { class: 'org-note', text: 'Not packs, just themes (3 or more sounds each). Tick one to add it as a tag on those sounds:' }), ...themeRows.map(t => h('label', { class: 'inline' }, t.check, ` ${t.n} (${t.c})`))] : []));
         const update = () => { const n = rows.filter(r => r.check.checked).length; accept.textContent = n ? `Group ${n} ticked` : 'Nothing ticked'; accept.disabled = !n; };
         for (const r of rows) r.check.addEventListener('change', update);
         update();
@@ -2102,12 +2142,27 @@
         $('#coverTitle').textContent = `Covers for “${item.title}”`;
         const box = $('#coverList');
         box.replaceChildren(h('p', { class: 'muted', text: 'Looking…' }));
+        const query = $('#coverQuery'), albums = $('#coverSrcAlbums'), yt = $('#coverSrcYoutube');
+        query.value = [item.title, item.artist].filter(Boolean).join(' ');
+        let source = 'albums';
+        const show = list => {
+            if (!list.length) { box.replaceChildren(h('p', { class: 'muted', text: 'Nothing found. Try other words, another source, or choose a picture from a file or paste one.' })); return; }
+            box.replaceChildren(...list.map(c => h('button', { type: 'button', class: 'cover-choice', title: c.label, onclick: async () => { dlg.close(); await applyHow('url', c.url)(); } },
+                h('img', { src: c.thumb, alt: '', loading: 'lazy', onerror: e => e.target.closest('button').remove() }), h('span', { text: c.label }))));
+        };
+        const search = async () => {
+            albums.classList.toggle('on', source === 'albums');
+            yt.classList.toggle('on', source === 'youtube');
+            box.replaceChildren(h('p', { class: 'muted', text: 'Looking…' }));
+            try { show(await api.coverSearch(query.value, source)); } catch (err) { box.replaceChildren(h('p', { class: 'muted', text: err.message })); }
+        };
+        $('#coverGo').onclick = search;
+        query.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); search(); } };
+        albums.onclick = () => { source = 'albums'; search(); };
+        yt.onclick = () => { source = 'youtube'; search(); };
         dlg.showModal();
-        let list = [];
-        try { list = await api.coverChoices(item.key); } catch (err) { box.replaceChildren(h('p', { class: 'muted', text: err.message })); return; }
-        if (!list.length) { box.replaceChildren(h('p', { class: 'muted', text: 'Nothing found online for this one. You can still choose a picture from a file or paste one.' })); return; }
-        box.replaceChildren(...list.map(c => h('button', { type: 'button', class: 'cover-choice', title: c.label, onclick: async () => { dlg.close(); await applyHow('url', c.url)(); } },
-            h('img', { src: c.thumb, alt: '', loading: 'lazy', onerror: e => e.target.closest('button').remove() }), h('span', { text: c.label }))));
+        // First the choices made for this card (exact album tags, TVmaze for shows); the search box is for anything else.
+        try { show(await api.coverChoices(item.key)); } catch (err) { box.replaceChildren(h('p', { class: 'muted', text: err.message })); }
     }
 
     // Rename / merge / franchise / move videos: one small dialog with a name box. Your answers are kept as settings and
@@ -3940,9 +3995,9 @@
             state.changedAt = s.changedAt;
             state.filters = { ...DEFAULT_FILTERS, ...(s.settings.filters || {}) };
             if (state.filters.hideShorts && !state.filters.hideShortForm) state.filters.hideShortForm = true;
-            state.site = SITE_LABEL[s.settings.lastSite] ? s.settings.lastSite : 'all';
-            state.kind = KIND_LABEL[s.settings.lastKind] ? s.settings.lastKind : 'video';
-            if (!siteKinds(state.site).includes(state.kind)) state.kind = siteKinds(state.site)[0];
+            // The panel always opens on Videos, Online, All (the last tab is not restored).
+            state.site = 'all';
+            state.kind = 'video';
             state.collections = await api.collections().catch(() => []);
             const lastColl = state.collections.find(c => c.id === s.settings.lastCollection);
             state.collection = (lastColl || state.collections[0] || {}).id || '';

@@ -512,8 +512,9 @@
     <dialog id="coverDlg" class="settings tags-dlg">
         <form method="dialog">
             <header><h2 id="coverTitle">Covers</h2><button class="btn icon" value="done" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
+            <div class="cover-search"><input type="text" id="coverQuery" placeholder="Search for a cover, for example the album and artist" spellcheck="false" autocomplete="off"><span class="seg"><button type="button" class="btn on" id="coverSrcAlbums" title="MusicBrainz, iTunes and Deezer">Album services</button><button type="button" class="btn" id="coverSrcYoutube" title="Thumbnails of YouTube videos (needs your YouTube key)">YouTube</button></span><button type="button" class="btn primary" id="coverGo">Search</button></div>
             <div class="cover-list" id="coverList"></div>
-            <p class="muted small">Covers come from MusicBrainz / Cover Art Archive (albums) and TVmaze (shows). Only the album or show name is sent.</p>
+            <p class="muted small">Covers come from MusicBrainz / Cover Art Archive, iTunes and Deezer (albums), YouTube thumbnails and TVmaze (shows). Only what you search for is sent.</p>
         </form>
     </dialog>
     <dialog id="tagsDlg" class="settings tags-dlg">

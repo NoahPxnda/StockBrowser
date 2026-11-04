@@ -156,12 +156,12 @@ test('one franchise over 100+ loose videos is ONE proposal, also when the AI spe
 
 test('a plan changes nothing; applying writes only what was ticked, under the name the user chose', async () => {
     const client = { ask: async t => /sound effect/.test(t)
-        ? '{"packs":{"1":"Kit","2":"Kit","3":"Lonely"},"themes":{"4":"Footsteps","5":"Footsteps"}}'
-        : '{"1":{"album":"OST","artist":"A"},"2":{"album":"OST","artist":"A"}}' };
-    const input = { series: [], clips: [], tracks: [{ path: '/m/A.mp3', name: 'a' }, { path: '/m/B.mp3', name: 'b' }], sounds: ['a', 'b', 'c', 'd', 'e'].map(n => ({ path: `/s/${n}.wav`, name: n })) };
+        ? '{"packs":{"1":"Kit","2":"Kit","3":"Kit","4":"Lonely"},"themes":{"5":"Footsteps","6":"Footsteps","7":"Footsteps","8":"Rare"}}'
+        : '{"1":{"album":"OST","artist":"A"},"2":{"album":"OST","artist":"A"},"3":{"album":"OST","artist":"A"},"4":{"album":"Pair","artist":"A"},"5":{"album":"Pair","artist":"A"}}' };
+    const input = { series: [], clips: [], tracks: ['A', 'B', 'C', 'D', 'E'].map(n => ({ path: `/m/${n}.mp3`, name: n })), sounds: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map(n => ({ path: `/s/${n}.wav`, name: n })) };
     const { proposals, themes } = await planOrganize(client, input, {});
-    assert.deepEqual(proposals.map(p => [p.type, p.count]), [['album', 2], ['pack', 2]], 'a pack of one sound is dropped');
-    assert.deepEqual(themes, { Footsteps: 2 }, 'themes are suggestions, not packs');
+    assert.deepEqual(proposals.map(p => [p.type, p.count]), [['album', 3], ['pack', 3]], 'an album of two tracks and a pack of one sound are dropped');
+    assert.deepEqual(themes, { Footsteps: 3 }, 'themes are suggestions, not packs; a theme on fewer than 3 sounds is dropped');
     const over = { shows: {}, clips: {}, kinds: {}, albums: {}, packs: {} };
     applyProposal(over, proposals[0], 'Better name');
     assert.deepEqual(over.albums['/m/a.mp3'], { album: 'Better name', artist: 'A' });
@@ -179,18 +179,18 @@ test('"Ungroup this" takes only that card out of the overrides', () => {
 
 test('chunk 29b: guesses are marked, skipped files counted, themes keep their files, MusicBrainz check flags albums', async () => {
     const client = { ask: async t => /sound effect/.test(t)
-        ? '{"packs":{},"themes":{"1":"Footsteps","2":"Footsteps"}}'
-        : /music tracks/.test(t) ? '{"1":{"album":"Real","artist":"A","sure":true},"2":{"album":"Made up","artist":"B","sure":false}}'
+        ? '{"packs":{},"themes":{"1":"Footsteps","2":"Footsteps","3":"Footsteps"}}'
+        : /Tracks without album/.test(t) ? '{"1":{"album":"Real","artist":"A","sure":true},"2":{"album":"Real","artist":"A","sure":true},"3":{"album":"Real","artist":"A","sure":true},"4":{"album":"Made up","artist":"B","sure":false},"5":{"album":"Made up","artist":"B","sure":false},"6":{"album":"Made up","artist":"B","sure":false}}'
             : '{"clips":{"c1":{"show":"S","kind":"clip","sure":false},"c2":{"show":"S","kind":"clip","sure":false},"c3":{"show":"S","kind":"clip","sure":false}}}' };
-    const clips = Array.from({ length: 6 }, (_, i) => ({ path: `/v/${i}.mp4`, name: `v${i}` }));
-    const input = { series: [], clips, tracks: [{ path: '/m/a.mp3', name: 'a' }, { path: '/m/b.mp3', name: 'b' }], sounds: [{ path: '/s/F1.wav', name: 'f1' }, { path: '/s/F2.wav', name: 'f2' }] };
-    const r = await planOrganize(client, input, { batch: 3, maxBatches: 1, checkAlbum: async name => name === 'Real' });
-    assert.equal(r.skipped, 3, '6 clips, one batch of 3 asked');
+    const clips = Array.from({ length: 12 }, (_, i) => ({ path: `/v/${i}.mp4`, name: `v${i}` }));
+    const input = { series: [], clips, tracks: ['a', 'b', 'c', 'd', 'e', 'f'].map(n => ({ path: `/m/${n}.mp3`, name: n })), sounds: [1, 2, 3].map(n => ({ path: `/s/F${n}.wav`, name: `f${n}` })) };
+    const r = await planOrganize(client, input, { batch: 6, maxBatches: 1, checkAlbum: async name => name === 'Real' });
+    assert.equal(r.skipped, 6, '12 clips, one batch of 6 asked');
     const show = r.proposals.find(p => p.type === 'show');
     assert.equal(show.low, true, 'all guessed -> low');
     const [real, fake] = ['Real', 'Made up'].map(n => r.proposals.find(p => p.name === n));
     assert.deepEqual([real.checked, real.low, fake.checked, fake.low], [true, false, false, true]);
-    assert.deepEqual(r.themeFiles, { Footsteps: ['/s/f1.wav', '/s/f2.wav'] });
+    assert.deepEqual(r.themeFiles, { Footsteps: ['/s/f1.wav', '/s/f2.wav', '/s/f3.wav'] });
 });
 
 test('"Move to..." renames only answers that exist and keeps the artist', () => {
@@ -225,4 +225,18 @@ test('a season the AI numbered gets "Season 5: Stone Ocean"; a number in the fol
     const over = { shows: Object.fromEntries(keys.map(k => [k, 'JoJo'])), clips: {}, kinds: {}, seasons: { [keys.find(k => k.includes('stone ocean'))]: { n: 5, title: 'Stone Ocean' }, [keys.find(k => k.includes('diamond'))]: { n: 2, title: 'X' } } };
     const [jojo] = groupFiles(files, auto, null, over).groups.filter(g => g.type === 'series');
     assert.deepEqual(jojo.seasons.map(s => s.title), ['Season 4', 'Season 5: Stone Ocean']);
+});
+
+test('own instructions replace the default rules; a video the AI left out joins its franchise by name; the plan lists a tree per type', async () => {
+    const prompts = [];
+    const client = { ask: async t => { prompts.push(t); return '{"clips":{"c1":{"show":"JoJo\'s Bizarre Adventure","kind":"episode"},"c2":{"show":"JoJo\'s Bizarre Adventure","kind":"episode"},"c3":{"show":"JoJo\'s Bizarre Adventure","kind":"clip"}}}'; } };
+    const names = ['JoJo ep 1', 'JoJo ep 2', 'JoJo clip', "JoJo's Bizarre Adventure Part 6 - 21 (episode)", 'Other thing'];
+    const clips = names.map((n, i) => ({ path: `/v/${i}.mp4`, name: n, folder: '' }));
+    const { proposals } = await planOrganize(client, { series: [], clips, tracks: [], sounds: [] }, { scope: 'video', rules: { videos: 'MY RULE' } });
+    assert.match(prompts[0], /^MY RULE/);
+    assert.ok(!/video editor/.test(prompts[0]));
+    const jojo = proposals.find(p => /JoJo/.test(p.name));
+    assert.ok(jojo.clips.some(c => c.path === '/v/3.mp4' && c.kind === 'episode'), 'left out but named after the franchise: joined by name');
+    assert.ok(!jojo.clips.some(c => c.path === '/v/4.mp4'), 'unrelated video stays out');
+    assert.deepEqual(jojo.tree.map(s => s.label).sort(), ['Clips', 'Episodes']);
 });

@@ -140,6 +140,7 @@ class Tagger {
         } catch (e) {
             // A connection problem (bad key, server off) stops the run instead of failing every file.
             this.lastError = e.message || String(e);
+            if (this.log) this.log.error('ai', `tagging failed (${this.engine()}): ${this.lastError}`, { files: batch.length });
             for (const b of batch) this.inFlight.delete(b.key);
             return { error: this.lastError };
         }

@@ -284,6 +284,8 @@
         aiSave: async () => [], aiFail: async () => {}, aiRelease: async () => {},
         aiProgress: async () => ({ total: 41, done: 41, engine: settings.aiEngine || 'local', error: '' }),
         aiRetagAll: async () => ({ total: 41, done: 0 }),
+        log: () => {},
+        openLog: async () => {},
         aiRetag: async key => mockTags.get(key) || [],
         tagAdd: async (key, name) => { const l = (mockTags.get(key) || []).filter(t => t.name !== name); l.unshift({ name, ai: false }); mockTags.set(key, l); return l; },
         tagRemove: async (key, name) => { const l = (mockTags.get(key) || []).filter(t => t.name !== name); mockTags.set(key, l); return l; },

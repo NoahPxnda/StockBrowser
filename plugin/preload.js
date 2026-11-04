@@ -67,6 +67,8 @@ contextBridge.exposeInMainWorld('stockAPI', {
     aiRelease: key => call('stock:aiRelease', key),
     aiProgress: () => call('stock:aiProgress'),
     aiRetagAll: () => call('stock:aiRetagAll'),
+    log: (level, message) => ipcRenderer.send('stock:log', level, String(message).slice(0, 800)),
+    openLog: () => call('stock:openLog'),
     aiRetag: key => call('stock:aiRetag', key),
     tagAdd: (key, name) => call('stock:tagAdd', key, name),
     tagRemove: (key, name) => call('stock:tagRemove', key, name),

@@ -24,12 +24,12 @@
     }
     const isSnapshot = id => /\d{4}-?\d{2}-?\d{2}|\d{8}|preview|exp|latest$/i.test(id);
 
-    // The models sorted for the list: { id, recommended }. At most two are recommended.
+    // The models sorted for the list: { id, recommended }. At most three are recommended.
     function rank(provider, models) {
         const good = GOOD[provider];
         const ok = (models || []).filter(id => good && good.test(id) && !NOT_CHAT.test(id));
         const clean = ok.filter(id => !isSnapshot(id));
-        const rec = new Set((clean.length ? clean : ok).sort(newer).slice(0, 2));
+        const rec = new Set((clean.length ? clean : ok).sort(newer).slice(0, 3));
         const rest = (models || []).filter(id => !rec.has(id));
         return [...[...rec].map(id => ({ id, recommended: true })), ...rest.map(id => ({ id, recommended: false }))];
     }

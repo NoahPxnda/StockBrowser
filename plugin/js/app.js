@@ -1769,10 +1769,15 @@
             title: `${t.ai ? 'AI tag' : 'Your tag'}: show everything tagged “${t.name}” (right-click the card to edit)`,
         })));
         // Many tags: the row scrolls; an arrow shows on hover while there is more to the right.
-        const wrap = h('div', { class: 'tags-wrap' }, row,
-            h('button', { class: 'tags-more', type: 'button', 'aria-label': 'Show more tags', tabindex: '-1', text: '›',
-                onclick: e => { e.stopPropagation(); row.scrollBy({ left: Math.max(60, row.clientWidth * 0.7), behavior: 'smooth' }); } }));
-        const edge = () => wrap.classList.toggle('more', row.scrollLeft + row.clientWidth < row.scrollWidth - 2);
+        const step = dir => e => { e.stopPropagation(); row.scrollBy({ left: dir * Math.max(60, row.clientWidth * 0.7), behavior: 'smooth' }); };
+        const wrap = h('div', { class: 'tags-wrap' },
+            h('button', { class: 'tags-nav tags-prev', type: 'button', 'aria-label': 'Show earlier tags', tabindex: '-1', onclick: step(-1) }),
+            row,
+            h('button', { class: 'tags-nav tags-more', type: 'button', 'aria-label': 'Show more tags', tabindex: '-1', onclick: step(1) }));
+        const edge = () => {
+            wrap.classList.toggle('more', row.scrollLeft + row.clientWidth < row.scrollWidth - 2);
+            wrap.classList.toggle('less', row.scrollLeft > 2);
+        };
         row.addEventListener('scroll', edge, { passive: true });
         wrap.addEventListener('mouseenter', edge);
         return wrap;
@@ -2672,7 +2677,8 @@
         const p = state.settings.aiProvider;
         if (!p) return;
         const patch = { [field]: { ...(state.settings[field] || {}), [p]: value.trim() } };
-        try { state.settings = await api.saveSettings(patch); flashSaved(); } catch (e) { toast(e.message, 'err'); }
+        const modelChanged = field === 'aiModels' && (state.settings.aiModels || {})[p] !== value.trim();
+        try { state.settings = await api.saveSettings(patch); flashSaved(); if (modelChanged) { aiPending = true; if (state.settings.aiEngine === 'provider') aiSwapped = true; } } catch (e) { toast(e.message, 'err'); }
     }
     $('#aiKey').addEventListener('change', e => saveAiField('aiKeys', e.target.value));
     $('#aiServer').addEventListener('change', e => saveAiField('aiServers', e.target.value));
@@ -2693,10 +2699,9 @@
             const r = await api.aiTest();
             aiModelsFor = state.settings.aiProvider;
             const ranked = StockAiPick.rank(state.settings.aiProvider, r.models);
-            $('#aiModelList').replaceChildren(...ranked.map(m => h('option', { value: m.id, label: m.recommended ? `${m.id}  (RECOMMENDED: cheap and fast, plenty for this)` : m.id })));
+            $('#aiModelList').replaceChildren(...ranked.map(m => h('option', { value: m.id, label: m.recommended ? `${m.id}  (Recommended)` : m.id })));
             if (!$('#aiModel').value && ranked[0]) { $('#aiModel').value = ranked[0].id; await saveAiField('aiModels', ranked[0].id); }
-            const rec = ranked.filter(m => m.recommended).length;
-            status(out, true, r.models.length ? `✓ Works · ${r.models.length} models${rec ? ` · ${rec} marked RECOMMENDED` : ''}` : '✓ Works, but it has no models yet');
+            status(out, true, r.models.length ? `✓ Works · ${r.models.length} models` : '✓ Works, but it has no models yet');
         } catch (e) {
             status(out, false, `✗ ${e.message}`);
         }
@@ -2769,8 +2774,17 @@
     $('#aiAskClear').addEventListener('click', () => { askLog.replaceChildren(); api.aiAskReset().catch(() => {}); });
     $('#aiPause').addEventListener('click', () => AiTagger.setPaused(!AiTagger.isPaused()));
     $('#aiStatusPause').addEventListener('click', () => AiTagger.setPaused(!AiTagger.isPaused()));
+    $('#devLogOpen').addEventListener('click', () => api.openLog().catch(e => toast(e.message, 'err')));
+    // Errors in the panel itself go to the developer log too.
+    window.addEventListener('error', e => api.log('error', `${e.message} (${String(e.filename).split('/').pop()}:${e.lineno})`));
+    window.addEventListener('unhandledrejection', e => api.log('error', `unhandled: ${e.reason && (e.reason.stack || e.reason.message) || e.reason}`));
     $('#aiRetagAll').addEventListener('click', async () => {
-        try { await api.aiRetagAll(); AiTagger.poke(); toast('Everything is tagged again in the background. Tags you added or removed stay.'); } catch (e) { toast(e.message, 'err'); }
+        try {
+            await api.aiRetagAll();
+            for (const it of state.items) if ((it.aiTags || []).some(t => t.ai)) setTags(it.key, it.aiTags.filter(t => !t.ai));
+            AiTagger.poke();
+            toast('The old AI tags are gone and everything is tagged again in the background. Your own tags stay.');
+        } catch (e) { toast(e.message, 'err'); }
     });
 
     // The status line (Settings → AI) and the small chip at the bottom while tagging runs.
@@ -3142,6 +3156,7 @@
     // Every change is saved and applied right away; there's no Save button.
     // Text fields (keys, paths) count when you leave the field or press Enter.
     let applying = Promise.resolve();
+    let aiPending = false, aiSwapped = false;
 
     function applySettings() {
         applying = applying.then(async () => {
@@ -3163,7 +3178,12 @@
                 paintKeyReminder();
             }
             if (changed('keyReminder')) { reminderHidden = false; paintKeyReminder(); }
-            if (['aiTagging', 'aiEngine', 'aiTagFolders', 'aiExtraTags', 'aiProvider'].some(changed)) { AiTagger.settingsChanged(); paintAi(); }
+            if (['aiTagging', 'aiEngine', 'aiTagFolders', 'aiExtraTags', 'aiProvider', 'aiModels'].some(changed)) {
+                // Tagging only starts once Settings is closed with Done. A different AI means the old tags are replaced then.
+                aiPending = true;
+                if (changed('aiEngine') || (state.settings.aiEngine === 'provider' && ['aiProvider', 'aiModels'].some(changed))) aiSwapped = true;
+                paintAi();
+            }
             const searchChanged = ['videoQuality', 'imageQuality', 'textureQuality', 'soundQuality', 'libraryDir', 'youtubePlaylists', 'youtubeMaxMinutes'].some(changed);
             if (keysChanged || sitesChanged || searchChanged) runSearch(true);
             else if (['normalizeSounds', 'saveDirs', 'soundAdvanced'].some(changed)) refreshAllFlags();
@@ -3189,7 +3209,19 @@
         if (e.key === 'Enter' && e.target.tagName === 'INPUT' && e.target.type !== 'checkbox') { e.preventDefault(); e.target.blur(); }
     });
     // Closing with Esc doesn't blur the field you were typing in, so apply that too.
-    $('#settings').addEventListener('close', () => applySettings());
+    $('#settings').addEventListener('close', async () => {
+        await applySettings();
+        if (!aiPending) return;
+        const swapped = aiSwapped && state.settings.aiTagging;
+        aiPending = aiSwapped = false;
+        if (swapped) {
+            try {
+                await api.aiRetagAll();
+                for (const it of state.items) if ((it.aiTags || []).some(t => t.ai)) setTags(it.key, it.aiTags.filter(t => !t.ai));
+            } catch (e) { toast(e.message, 'err'); }
+        }
+        AiTagger.settingsChanged();
+    });
 
     form.addEventListener('click', e => {
         const a = e.target.closest('a[data-href]');
@@ -3617,7 +3649,7 @@
         // AI tags in the background, only while the panel isn't being used (Settings → AI).
         AiTagger.start(api, {
             settings: () => state.settings,
-            isIdle: () => !state.busy.size && state.playerIndex < 0 && !hover.card && !document.hidden,
+            isIdle: () => !$('#settings').open && !state.busy.size && state.playerIndex < 0 && !hover.card && !document.hidden,
             tagged: setTags,
             status: info => { aiInfo = info; paintAiStatus(); },
         });

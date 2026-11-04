@@ -95,11 +95,13 @@ class Tags {
     }
 
     // Tag these again on the next run (hand edits stay). keys: null = everything.
-    forget(keys = null) {
+    // clear: also delete the AI's old tags (and the ones taken off by hand); your own tags stay.
+    forget(keys = null, { clear = false } = {}) {
         return this.mutate(d => {
             for (const [k, e] of Object.entries(d.items)) {
                 if (keys && !keys.includes(k)) continue;
                 delete e.by; delete e.sig; delete e.failed;
+                if (clear) { e.ai = []; e.removed = []; }
             }
         });
     }

@@ -56,6 +56,12 @@ class AiClient {
         return rankModels(ids, this.conn.prefer);
     }
 
+    // OpenAI's newer models refuse max_tokens (they want max_completion_tokens, which also pays for their thinking, so more room);
+    // the other servers still use max_tokens.
+    limit(n) {
+        return this.conn.id === 'openai' ? { max_completion_tokens: n * 4 } : { max_tokens: n };
+    }
+
     model() {
         if (!this.conn.model) throw new Error(`Pick a model for ${this.conn.label} under Settings → AI (Test fills the list).`);
         return this.conn.model;
@@ -72,7 +78,7 @@ class AiClient {
         }
         const content = [{ type: 'text', text }];
         if (image && this.conn.vision !== false) content.push({ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${Buffer.from(image).toString('base64')}` } });
-        const r = await this.client.chat.completions.create({ model: this.model(), max_tokens: 300, messages: [{ role: 'user', content }] });
+        const r = await this.client.chat.completions.create({ model: this.model(), ...this.limit(300), messages: [{ role: 'user', content }] });
         return (r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content) || '';
     }
 
@@ -117,7 +123,7 @@ class AiClient {
             } else messages.push({ role: 'tool', tool_call_id: m.id, content: JSON.stringify(m.result) });
         }
         const r = await this.client.chat.completions.create({
-            model: this.model(), max_tokens: 1500, messages,
+            model: this.model(), ...this.limit(1500), messages,
             tools: tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.schema } })),
         });
         const msg = (r.choices && r.choices[0] && r.choices[0].message) || {};

@@ -30,6 +30,7 @@ const { Tags } = require('./core/tags');
 const { Tagger } = require('./core/tagger');
 const { ModelFiles } = require('./core/aimodels');
 const ai = require('./core/ai');
+const { DevLog } = require('./core/devlog');
 const { Assistant } = require('./core/assistant');
 const VERSION = require('./package.json').version;
 const os = require('os');
@@ -80,7 +81,12 @@ const localMedia = new LocalMedia(settings, () => normalizer.ffmpeg(), nativeIma
 // Music tags (album, genre, year) of your own files: cached ones are used at once, loose tracks are read in the background.
 folderSource.setTagsReader(f => localMedia.cachedTags(f));
 searcher.readTags = f => localMedia.tags(f);
+// Developer log (core/devlog.js): errors, slow calls and memory, in <userData>/logs/dev.log.
+const devlog = new DevLog(path.join(app.getPath('userData'), 'logs'));
+process.on('uncaughtException', e => devlog.error('app', `uncaught: ${e && e.stack || e}`));
+process.on('unhandledRejection', e => devlog.error('app', `unhandled rejection: ${e && e.stack || e}`));
 const tagger = new Tagger({
+    log: devlog,
     settings, library, tags, localMedia, folderSource, nativeImage,
     makeClient: () => new ai.AiClient(ai.connection(settings)),
 });
@@ -498,6 +504,18 @@ function wrap(fn) {
 }
 
 function registerHandlers() {
+    // Every panel call is timed: failures and slow ones (> 0.8 s) go to the developer log, with the call's name only (never its arguments).
+    const handle = ipcMain.handle.bind(ipcMain);
+    ipcMain.handle = (channel, fn) => handle(channel, async (...a) => {
+        const t0 = Date.now();
+        const r = await fn(...a);
+        const ms = Date.now() - t0;
+        if (r && r.ok === false) devlog.error('ipc', `${channel}: ${r.error}`, { ms });
+        else if (ms >= 800) devlog.perf('ipc', `${channel} was slow`, ms);
+        return r;
+    });
+    ipcMain.on('stock:log', (e, lvl, msg) => devlog.write(['warn', 'error'].includes(lvl) ? lvl : 'info', 'ui', String(msg)));
+    ipcMain.handle('stock:openLog', wrap(() => { fs.mkdirSync(devlog.dir, { recursive: true }); return shell.openPath(devlog.dir); }));
     ipcMain.handle('stock:state', wrap(async () => ({
         settings: settings.all(),
         sources: sourceInfo(),
@@ -601,7 +619,12 @@ function registerHandlers() {
     // Collections: starred results. The panel only sends keys; the assets come from what it was shown.
     ipcMain.handle('stock:collections', wrap(() => library.collections()));
     ipcMain.handle('stock:collectionItems', wrap(async ({ id, query, kind, filters }) => {
-        const all = library.collectionItems(id, { query });
+        let all = library.collectionItems(id, { query });
+        if (all.some(i => i.source === 'folders' && !i.group)) {
+            // Folder files aren't in the library, so their path isn't saved with the star: take it from the folders as they are now.
+            const paths = new Map((await folderSource.allFiles(settings).catch(() => [])).map(f => [f.asset.key, f.asset.localFile]));
+            all = all.map(i => (i.source === 'folders' && paths.has(i.key) ? { ...i, localFile: paths.get(i.key) } : i));
+        }
         const items = applyFilters(kind ? all.filter(i => (kind === 'audio' || kind === 'music' ? i.kind === 'audio' && (i.category === 'music') === (kind === 'music') : i.kind === kind)) : all, filters);
         remember(items);
         return { items: await decorate(items), errors: [], hasMore: false, exhausted: [] };
@@ -807,7 +830,7 @@ function registerHandlers() {
     ipcMain.handle('stock:aiFail', wrap((key, why) => tagger.failKey(key, why)));
     ipcMain.handle('stock:aiRelease', wrap(key => tagger.release(key)));
     ipcMain.handle('stock:aiProgress', wrap(() => tagger.progress()));
-    ipcMain.handle('stock:aiRetagAll', wrap(() => { tags.forget(); tagger.refresh(); return tagger.progress(); }));
+    ipcMain.handle('stock:aiRetagAll', wrap(() => { tags.forget(null, { clear: true }); tagger.refresh(); return tagger.progress(); }));
     ipcMain.handle('stock:aiRetag', wrap(key => { tags.forget([key]); tagger.refresh(); return tags.shown(key); }));
     ipcMain.handle('stock:tagAdd', wrap((key, name) => tags.add(key, name)));
     ipcMain.handle('stock:tagRemove', wrap((key, name) => tags.remove(key, name)));
@@ -1004,6 +1027,11 @@ function createWindow() {
         webPreferences: { preload: path.join(__dirname, 'preload.js') },
     });
     mainWindow.setMenu(null);
+    mainWindow.webContents.on('render-process-gone', (e, d) => devlog.error('app', `panel process gone: ${d.reason}`));
+    mainWindow.webContents.on('unresponsive', () => devlog.warn('app', 'panel stopped responding'));
+    mainWindow.webContents.on('console-message', (e, level, message, line, source) => {
+        if (level >= 2) devlog.write(level >= 3 ? 'error' : 'warn', 'ui', `${message} (${String(source).split('/').pop()}:${line})`);
+    });
     if (settings.get('alwaysOnTop')) mainWindow.setAlwaysOnTop(true, 'floating'); // the top bar's pin: stays above Resolve
     mainWindow.on('close', () => app.quit());
     mainWindow.loadFile('index.html');
@@ -1021,6 +1049,9 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+    devlog.info('app', `start v${VERSION}`, { electron: process.versions.electron, platform: process.platform });
+    devlog.snapshot();
+    setInterval(() => devlog.snapshot(), 5 * 60 * 1000).unref();
     youtube.existingFiles(settings); // start looking for earlier yt-dlp downloads right away
     registerHandlers();
     createWindow();

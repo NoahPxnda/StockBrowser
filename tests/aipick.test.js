@@ -8,7 +8,7 @@ test('the small, newest models are recommended and listed first', () => {
     assert.deepEqual(a.filter(m => m.recommended).map(m => m.id), ['claude-haiku-5-5']);
     assert.equal(a[0].id, 'claude-haiku-5-5');
     const o = rank('openai', ['gpt-6.1', 'gpt-6.1-mini', 'gpt-5-mini', 'text-embedding-3', 'gpt-6.1-nano', 'gpt-4o-mini-tts']);
-    assert.deepEqual(o.filter(m => m.recommended).map(m => m.id), ['gpt-6.1-mini', 'gpt-6.1-nano']);
+    assert.deepEqual(o.filter(m => m.recommended).map(m => m.id), ['gpt-6.1-mini', 'gpt-6.1-nano', 'gpt-5-mini']);
     assert.equal(rank('gemini', ['gemini-3-pro', 'gemini-3-flash'])[0].id, 'gemini-3-flash');
     assert.equal(rank('deepseek', ['deepseek-reasoner', 'deepseek-chat'])[0].id, 'deepseek-chat');
     assert.equal(rank('anthropic', []).length, 0);

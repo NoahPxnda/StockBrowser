@@ -469,11 +469,14 @@
         const list = await api.tagList().catch(() => []);
         const sel = $('#filtersPanel [data-f=tag]');
         const cur = state.filters.tag || '';
-        const common = list.filter(t => rareTags || t.count > 1 || !t.ai || t.name.toLowerCase() === cur.toLowerCase());
+        const q = ($('#tagSearch')?.value || '').trim().toLowerCase();
+        // Typing in the search box looks through every tag, rare ones too.
+        const common = q ? list.filter(t => t.name.toLowerCase().includes(q))
+            : list.filter(t => rareTags || t.count > 1 || !t.ai || t.name.toLowerCase() === cur.toLowerCase());
         const names = common.map(t => t.name);
         if (cur && !names.some(n => n.toLowerCase() === cur.toLowerCase())) names.unshift(cur);
         const opts = names.map(n => { const t = list.find(x => x.name === n); return h('option', { value: n, text: t ? `${n} (${t.count})` : n }); });
-        if (!rareTags && common.length < list.length) opts.push(h('option', { value: ' more', text: `More tags… (${list.length - common.length} used once)` }));
+        if (!q && !rareTags && common.length < list.length) opts.push(h('option', { value: ' more', text: `More tags… (${list.length - common.length} used once)` }));
         sel.replaceChildren(h('option', { value: '', text: list.length ? 'Any' : 'Any (no tags yet: see Settings → AI tagging)' }), ...opts);
         sel.value = cur;
     }
@@ -518,6 +521,7 @@
         state.filters[k] = el.type === 'checkbox' ? el.checked : k === 'maxLength' ? Number(el.value) : el.value;
         filtersChanged();
     });
+    $('#tagSearch').addEventListener('input', () => fillTagOptions());
     $('#filtersPanel').addEventListener('keydown', e => {
         if (e.key === 'Escape') { setFiltersOpen(false); $('#filtersBtn').focus(); }
     });

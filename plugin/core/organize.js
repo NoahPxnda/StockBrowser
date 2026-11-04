@@ -23,12 +23,13 @@ function parseObject(text) {
 // series: [{ title, count }]; clips: [{ name, folder }].
 // -> { shows: [{ name, members: [series index] }], clips: { clip index: show name } }
 async function askShows(client, series, clips) {
-    const sList = series.map((s, i) => `${i + 1}. "${s.title}" (${s.count} videos)`).join('\n');
+    const sList = series.map((s, i) => `${i + 1}. "${s.title}" (${s.count} videos${s.folder ? `, folder: ${s.folder}` : ''})`).join('\n');
     const cList = clips.map((c, i) => `c${i + 1}. "${c.name}"${c.folder ? ` (folder: ${c.folder})` : ''}`).join('\n');
     const text = 'These are folders of TV shows / anime / films and loose video files in a video editor\'s library. The editor wants everything of one franchise in ONE place.\n\n' +
         `Series folders:\n${sList || '(none)'}\n\nLoose videos:\n${cList || '(none)'}\n\n` +
-        '1) Entries of the series list that belong to the same franchise (every season, part, spin-off, OVA, movie, spelling or abbreviation) go together under the franchise\'s usual English title. ' +
-        '2) A loose video that belongs to a franchise gets that franchise\'s title and a kind: "episode" (a regular episode), "ova" (OVA / OAD / special / extra), "movie", or "clip" (trailer, scene, AMV or fan edit, often from YouTube). Leave out any video you are not sure about. ' +
+        'The folder paths show how the editor organized their files, so use them as strong evidence: a folder named after a show (or holding its seasons or parts) marks everything inside as that show, and sub-folders such as "Openings", "Intros", "Outros", "OP/ED", "Extras", "Movies" or "OVA" hold the material of that show. ' +
+        '1) Entries of the series list that belong to the same franchise (every season, part such as "Part 6", spin-off, OVA, movie, spelling or abbreviation) go together under the franchise\'s usual English title. ' +
+        '2) A loose video that belongs to a franchise gets that franchise\'s title and a kind: "episode" (a regular episode), "ova" (OVA / OAD / special / extra), "movie", or "clip" (trailer, scene, AMV or fan edit, often from YouTube). Openings, endings, intros and outros of a show are "clip" of that show. Leave out any video you are not sure about. ' +
         'Answer with a JSON object only: {"shows":[{"name":"Franchise title","series":[1,2]}],"clips":{"c1":{"show":"Franchise title","kind":"ova"}}}. A franchise with only one series entry can be left out of "shows".';
     const answer = parseObject(await client.ask(text, null, 1500));
     const shows = [];

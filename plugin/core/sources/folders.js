@@ -295,7 +295,7 @@ async function allFiles(settings) {
 }
 
 // What the AI is asked to sort out, from the files that sit in no group yet (fresh: as if nothing were organized):
-// { series: [{ title, count, keys }], clips: [{ path, name, folder }], tracks: [{ path, name, folder, ... }], sounds: [{ path, name, folder }] }
+// { series: [{ title, count, keys, folder }], clips: [{ path, name, folder }], tracks: [{ path, name, folder, ... }], sounds: [{ path, name, folder }] }
 async function organizeInput(settings, { fresh = false, forget = ['shows', 'clips', 'kinds', 'albums', 'packs'] } = {}) {
     const folders = (settings.get('localFolders') || []).filter(Boolean);
     const files = visible(await index.get(folders, settings.get('libraryDir')));
@@ -305,7 +305,7 @@ async function organizeInput(settings, { fresh = false, forget = ['shows', 'clip
     const { groups, member } = groupFiles(files, typeOf, tagsReader && (p => tagsReader(p)), keep);
     const folderOf = f => path.relative(f.top, path.dirname(f.path)) || path.basename(f.top);
     const series = groups.filter(g => g.type === 'series' && !g.files.every(f => f.kind !== 'video'))
-        .map(g => ({ title: g.title, count: g.files.length, keys: g.parts || [seriesKey(g)] }));
+        .map(g => ({ title: g.title, count: g.files.length, keys: g.parts || [seriesKey(g)], folder: folderOf(g.files[0]) }));
     const loose = f => !member.has(f.path);
     return {
         series,

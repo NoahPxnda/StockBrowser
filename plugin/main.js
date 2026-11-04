@@ -30,6 +30,7 @@ const { downloadPlaylist: playlistDownload, listTracks, trackStem } = require('.
 const { Updater } = require('./core/updater');
 const { Tags } = require('./core/tags');
 const { Tagger } = require('./core/tagger');
+const { MusicInfo } = require('./core/musicinfo');
 const { ModelFiles } = require('./core/aimodels');
 const ai = require('./core/ai');
 const { DevLog } = require('./core/devlog');
@@ -91,6 +92,7 @@ const tagger = new Tagger({
     log: devlog,
     settings, library, tags, localMedia, folderSource, nativeImage,
     makeClient: () => new ai.AiClient(ai.connection(settings)),
+    musicInfo: new MusicInfo({ cacheFile: path.join(app.getPath('userData'), 'music-info.json'), getKey: () => settings.get('lastfmKey') || '' }),
 });
 const modelFiles = new ModelFiles(path.join(app.getPath('userData'), 'ai-models'));
 // Previews fetched ahead for every result, on disk for a day (see core/previewcache.js).

@@ -13,6 +13,7 @@ const fs = require('fs');
 const { listFor, labelsFor, extraWords, detailOf, closeTags, MOODS } = require('./aivocab');
 const { isMusic } = require('./sources/common');
 const { titleTags, mergeTags } = require('./titletags');
+const { moodsFromTags, judgeTitleMoods, contradicts } = require('./moodmap');
 const { Spend, estimate, costLine, IMAGE_BATCH, SOUND_BATCH } = require('./aispend');
 
 const CANDIDATES_MS = 60 * 1000;
@@ -30,7 +31,8 @@ class Tagger {
         this.lastError = '';
         this.spend = this.spend || new Spend(this.settings);
         this.approved = false;
-        this.unsure = new Map();   // local first: key -> the local model's words, waiting for a cloud batch
+        this.web = new Map();      // music: key -> moods the sites named, until the tags are saved
+        this.unsure = new Map();  // local first: key -> the local model's words, waiting for a cloud batch
     }
 
     engine() {
@@ -104,7 +106,10 @@ class Tagger {
             if (this.unsure.size) return this.flushUnsure();
             return { idle: true, ...(await this.progress()) };
         }
-        if (this.engine() !== 'provider') return this.stepLocal(next);
+        if (this.engine() !== 'provider') {
+            await this.lookupMood(next);
+            return this.stepLocal(next);
+        }
         if (this.spend.over()) return { error: this.budgetNote(), budget: true };
         if (!this.approved) {
             const plan = await this.plan();
@@ -175,6 +180,7 @@ class Tagger {
         const batch = [c, ...(await this.pending(size - 1, same))];
         for (const b of batch) this.inFlight.add(b.key);
         try {
+            if (list === 'music') for (const b of batch) await this.lookupMood(b);
             if (list === 'visual') {
                 // Several small pictures per request; the word list goes once. Pictures that can't be read are marked failed.
                 const items = [];
@@ -237,10 +243,37 @@ class Tagger {
         const c = (this.list || []).find(x => x.key === key);
         const labels = c ? this.labels(c.asset) : [...new Set(this.vocabNames())].map(name => ({ name }));
         const { max } = this.detail();
-        // Music: a mood is never read from the title (a track called "Happy" can be sad).
-        const own = c ? titleTags(c.asset, labels, { max, skip: listFor(withCategory(c.asset)) === 'music' ? MOODS : null }) : [];
+        let own = c ? titleTags(c.asset, labels, { max }) : [];
+        if (c && listFor(withCategory(c.asset)) === 'music') {
+            // Music mood comes from data: what other sites say about the song (Last.fm, MusicBrainz, TheAudioDB) and,
+            // with the panel's own model, what the song sounds like. A name-only AI guess and the title never make a mood
+            // alone: a title mood word counts only when the data agrees ("Happy days" that is sad is not Happy).
+            const web = this.web.get(key) || [];
+            const webSet = new Set(web.map(m => m.toLowerCase()));
+            const heard = by === 'local' ? names.filter(n => MOODS.has(n.toLowerCase()) && !contradicts(n, webSet)) : [];
+            const supported = new Set([...webSet, ...heard.map(n => n.toLowerCase())]);
+            const isMood = n => MOODS.has(String(n).toLowerCase());
+            own = [...judgeTitleMoods(own.filter(isMood), supported), ...own.filter(n => !isMood(n))];
+            names = [...web, ...names.filter(n => !isMood(n) || heard.includes(n))];
+            this.web.delete(key);
+        }
         // Only words from the vocabulary, the specific tag of a family, and a small cap.
         return this.tags.setAi(key, closeTags(mergeTags(own, names, 50), labels, max), { by, sig: sig ?? this.sigOf(key) });
+    }
+
+    // Music: ask the sites about the song (once per track, cached) and keep the moods they name for save().
+    async lookupMood(c) {
+        if (!this.musicInfo || listFor(withCategory(c.asset)) !== 'music') return;
+        try {
+            const t = c.file ? await this.localMedia.tags(c.file).catch(() => null) : null;
+            const info = await this.musicInfo.lookup({
+                artist: (t && (t.artist || t.album_artist)) || c.asset.artist || '',
+                title: (t && t.title) || c.asset.title,
+                album: (t && t.album) || c.asset.album || '',
+            });
+            const vocab = new Set(this.labels(c.asset).map(l => l.name.toLowerCase()));
+            this.web.set(c.key, info ? moodsFromTags(info.tags, { max: 3, vocab }).moods : []);
+        } catch { this.web.set(c.key, []); }
     }
 
     fail(c, why) {

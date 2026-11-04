@@ -163,7 +163,7 @@ test('chunk 35: a title never gives a music mood, music prompt says so, images a
     let r;
     while (!(r = await tagger.step()).idle) assert.ok(r.tagged, JSON.stringify(r));
     assert.deepEqual(asked, [true]);
-    assert.deepEqual(names(tags.shown('jamendo:audio:m')).sort(), ['Rock*', 'Sad*']);   // "Happy" from the title is not used
+    assert.deepEqual(names(tags.shown('jamendo:audio:m')).sort(), ['Rock*']);   // no mood: not from the title, not from a name-only guess (chunk 36)
     assert.equal(tags.entry('pexels:image:p'), undefined);
     assert.equal((await tagger.progress()).total, 1);
 

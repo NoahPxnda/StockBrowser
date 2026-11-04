@@ -11,6 +11,8 @@ const WHAT_IS_SENT = 'Only file names and folder names (without your user name) 
 
 // Entries go to the AI numbered, so the answer can't name a file that isn't there.
 const BATCH = 40;
+const MUSIC_BATCH = 100; // tracks and sounds are one short line each: bigger batches repeat the rules text less often
+const PARALLEL = 3; // questions in flight at once for music and sounds (the SDKs retry on a rate limit)
 const SLOW = 240000; // a long answer from a slow or local model can take minutes: the client's usual 60 s is too short
 
 function chunk(list, n = BATCH) {
@@ -123,7 +125,7 @@ function albumsPrompt(list, rules = null) {
 async function askAlbums(client, tracks, rules = null) {
     const list = tracks.map((t, i) => `${i + 1}. "${t.title || t.name}"${t.artist ? ` by ${t.artist}` : ''}${t.name && t.title && t.name !== t.title ? ` (file: ${t.name})` : ''}${t.folder ? ` (folder: ${stripProfile(t.folder)})` : ''}`).join('\n');
     const text = albumsPrompt(list, rules);
-    const answer = parseObject(await client.ask(text, null, 1500));
+    const answer = parseObject(await client.ask(text, null, Math.max(1500, 300 + tracks.length * 45)));
     const out = {};
     for (const [k, v] of Object.entries(answer)) {
         const i = Number(k) - 1;
@@ -143,7 +145,7 @@ function packsPrompt(list, rules = null) {
 async function askPacks(client, sounds, rules = null) {
     const list = sounds.map((s, i) => `${i + 1}. "${s.name}"${s.folder ? ` (folder: ${stripProfile(s.folder)})` : ''}`).join('\n');
     const text = packsPrompt(list, rules);
-    const answer = parseObject(await client.ask(text, null, 1500));
+    const answer = parseObject(await client.ask(text, null, Math.max(1500, 300 + sounds.length * 20)));
     const flat = !answer.packs && !answer.themes; // a plain {"1":"name"} answer is read as packs
     const read = obj => {
         const out = {};
@@ -238,8 +240,9 @@ The user's own instructions (they win over the rules above): ${extra}` : t, img,
     const uTracks = dedupe(input.tracks.filter(t => !t.hasAlbum && fresh(t)), t => norm(`${t.title || t.name}|${t.artist}|${t.folder}`));
     const uSounds = dedupe(input.sounds.filter(fresh), t => norm(`${t.name}|${t.folder}`));
     const clipBatches = video ? chunk(uClips, batch).slice(0, maxBatches) : [];
-    const allTracks = music ? chunk(uTracks, batch) : [];
-    const allSounds = music ? chunk(uSounds, batch) : [];
+    const mBatch = batch === BATCH ? MUSIC_BATCH : batch; // a caller that sets its own batch size keeps it
+    const allTracks = music ? chunk(uTracks, mBatch) : [];
+    const allSounds = music ? chunk(uSounds, mBatch) : [];
     const trackBatches = allTracks.slice(0, maxBatches);
     const soundBatches = allSounds.slice(0, maxBatches);
     // Files that were not asked about this run (only when a caller sets maxBatches; by default every file is asked about, and Cancel stops a long run).
@@ -249,7 +252,8 @@ The user's own instructions (they win over the rules above): ${extra}` : t, img,
     const albumList = music ? (input.albums || []).slice(0, 150) : [];
     const steps = (video ? Math.max(clipBatches.length, seriesBatches.length) : 0) + trackBatches.length + soundBatches.length + (albumList.length >= 3 ? 1 : 0);
     let step = 0;
-    const tick = label => { throwIfCancelled(signal); onProgress({ step, steps, label }); step += 1; };
+    let failed = null;
+    const tick = label => { if (failed) throw failed; throwIfCancelled(signal); onProgress({ step, steps, label }); step += 1; };
 
     const byId = new Map();
     const get = (type, key, init) => { const id = `${type}:${key}`; if (!byId.has(id)) byId.set(id, { id, type, ...init, members: [], shows: [], seasons: [], clips: [], tracks: [], sounds: [], paths: [], albums: 0, guesses: 0, videos: 0, lines: {} }); return byId.get(id); };
@@ -258,6 +262,9 @@ The user's own instructions (they win over the rules above): ${extra}` : t, img,
     const themes = {};
     const themeFiles = {}; // theme name -> lower-case paths of the sounds it was named for
 
+    // Videos stay in order (each batch is told the franchise names used so far); music, sounds and the soundtrack
+    // franchises don't depend on each other, so they run alongside it (see below).
+    const doVideo = async () => {
     const rounds = Math.max(1, clipBatches.length, seriesBatches.length);
     const aliasOf = new Map(); // normalised franchise name -> alias keys the AI (and the initials) gave it
     for (let b = 0; video && b < rounds; b++) {
@@ -328,10 +335,23 @@ The user's own instructions (they win over the rules above): ${extra}` : t, img,
             seen.add(lp);
         }
     }
-    for (const t of trackBatches) {
-        tick('Music');
-        t.forEach(u => u.same.forEach(f => askedNow.add(lower(f.path))));
-        const r = await askAlbums(client, t, rules);
+    };
+    // Up to PARALLEL questions in flight at once; answers come back in batch order so the result doesn't depend on timing.
+    const pool = async (items, fn) => {
+        const out = new Array(items.length);
+        let next = 0;
+        const worker = async () => { while (next < items.length) { const i = next++; out[i] = await fn(items[i]); } };
+        await Promise.all(Array.from({ length: Math.min(PARALLEL, items.length) }, worker));
+        return out;
+    };
+    const doTracks = async () => {
+        const results = await pool(trackBatches, async t => {
+            tick('Music');
+            t.forEach(u => u.same.forEach(f => askedNow.add(lower(f.path))));
+            return askAlbums(client, t, rules);
+        });
+        trackBatches.forEach((t, bi) => {
+        const r = results[bi];
         for (const [i, v] of Object.entries(r)) {
             const p = get('album', `${norm(v.album)}|${norm(v.artist)}`, { name: v.album, artist: v.artist });
             for (const f of t[i].same) {
@@ -341,23 +361,32 @@ The user's own instructions (they win over the rules above): ${extra}` : t, img,
                 (p.lines.Tracks = p.lines.Tracks || []).push(f.title || f.name);
             }
         }
-    }
-    for (const sb of soundBatches) {
-        tick('Sounds');
-        sb.forEach(u => u.same.forEach(f => askedNow.add(lower(f.path))));
-        const r = await askPacks(client, sb, rules);
+        });
+    };
+    const doSounds = async () => {
+        const results = await pool(soundBatches, async sb => {
+            tick('Sounds');
+            sb.forEach(u => u.same.forEach(f => askedNow.add(lower(f.path))));
+            return askPacks(client, sb, rules);
+        });
+        soundBatches.forEach((sb, bi) => {
+        const r = results[bi];
         for (const [i, name] of Object.entries(r)) { const p = get('pack', norm(name), { name }); for (const f of sb[i].same) { p.sounds.push(lower(f.path)); p.members.push(f.name); (p.lines.Sounds = p.lines.Sounds || []).push(f.name); } }
         for (const [name, n] of Object.entries(r.themes || {})) themes[name] = (themes[name] || 0) + n;
         for (const [name, paths] of Object.entries(r.themeFiles || {})) themeFiles[name] = [...(themeFiles[name] || []), ...paths.flatMap(i => sb[i].same.map(f => lower(f.path)))];
-    }
-    if (albumList.length >= 3) {
+        });
+    };
+    const doFranchises = async () => {
+        if (albumList.length < 3) return;
         tick('Soundtrack franchises');
         for (const f of await askFranchises(client, albumList, rules)) {
             if (f.members.length < 3) continue; // fewer than 3 albums is not worth a folder
             const p = get('franchise', norm(f.name), { name: f.name });
             for (const i of f.members) { p.paths.push(...albumList[i].paths); p.albums += 1; p.members.push(albumList[i].title); (p.lines.Albums = p.lines.Albums || []).push(albumList[i].title); }
         }
-    }
+    };
+    // One failed or cancelled question stops the others at their next step instead of letting them keep asking.
+    await Promise.all([video && doVideo(), doTracks(), doSounds(), doFranchises()].map(p => p && p.catch(e => { failed = failed || e; throw e; })));
     const proposals = [...byId.values()].filter(p => (p.type !== 'show' || p.videos >= 3) && (p.type !== 'album' || p.tracks.length >= MIN_GROUP) && (p.type !== 'pack' || p.sounds.length >= MIN_GROUP) && (p.type !== 'franchise' || p.albums >= 3)).map(p => {
         const count = p.type === 'show' ? p.shows.length + p.clips.length : p.type === 'album' ? p.tracks.length : p.type === 'franchise' ? p.albums : p.sounds.length;
         // "low": the AI said it was guessing for at least half of the files (a show made only of series entries is not a guess).

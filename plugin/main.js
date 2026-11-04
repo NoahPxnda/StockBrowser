@@ -88,6 +88,7 @@ searcher.readTags = f => localMedia.tags(f);
 const devlog = new DevLog(path.join(app.getPath('userData'), 'logs'));
 process.on('uncaughtException', e => devlog.error('app', `uncaught: ${e && e.stack || e}`));
 process.on('unhandledRejection', e => devlog.error('app', `unhandled rejection: ${e && e.stack || e}`));
+devlog.checks = settings.get('devMode') == null ? !app.isPackaged : !!settings.get('devMode');
 const musicInfo = new MusicInfo({ cacheFile: path.join(app.getPath('userData'), 'music-info.json'), getKey: () => settings.get('lastfmKey') || '' });
 const tagger = new Tagger({
     log: devlog,

@@ -189,7 +189,9 @@ class Tagger {
                     if (jpeg) items.push({ key: b.key, jpeg, title: b.asset.title, video: b.asset.kind === 'video' });
                     else this.fail(b, 'no picture');
                 }
+                const got = this.usageSince(client);
                 const out = items.length ? await client.tagImages(items, this.labels(c.asset), this.detail().max) : {};
+                this.checkTokens(items.length, got);
                 for (const it of items) this.save(it.key, out[it.key] || [], `ai:${client.conn.id}`, this.sigOf(it.key));
                 this.lastError = '';
                 const done = batch.filter(b => items.some(i => i.key === b.key));
@@ -218,6 +220,20 @@ class Tagger {
         }
     }
 
+    // Records the connection's real token use (and returns the running total) so it can be compared with the estimate.
+    usageSince(client) {
+        const got = { input: 0, output: 0 };
+        client.onUsage = u => { this.spend.record(u); got.input += u.input || 0; got.output += u.output || 0; };
+        return got;
+    }
+
+    // Dev check: the cost line's estimate for these pictures against what the connection really billed.
+    checkTokens(pictures, got) {
+        if (!this.log || !pictures || !got.input) return;
+        const est = estimate({ pictures }, { vocabWords: this.vocabNames().length, max: this.detail().max });
+        this.log.check('tokens', { pictures, estIn: est.input, actIn: got.input, estOut: est.output, actOut: got.output });
+    }
+
     // A small JPEG of the file (a video's frame), or the library's thumbnail. width: shrink to this many pixels first.
     async picture(c, width = 0) {
         const p = await this.localMedia.thumb(c.file, c.asset.kind).catch(() => null) || this.library.thumbPath(c.key);
@@ -244,6 +260,7 @@ class Tagger {
         const labels = c ? this.labels(c.asset) : [...new Set(this.vocabNames())].map(name => ({ name }));
         const { max } = this.detail();
         let own = c ? titleTags(c.asset, labels, { max }) : [];
+        let moodCheck = null;
         if (c && listFor(withCategory(c.asset)) === 'music') {
             // Music mood comes from data: what other sites say about the song (Last.fm, MusicBrainz, TheAudioDB) and,
             // with the panel's own model, what the song sounds like. A name-only AI guess and the title never make a mood
@@ -253,12 +270,19 @@ class Tagger {
             const heard = by === 'local' ? names.filter(n => MOODS.has(n.toLowerCase()) && !contradicts(n, webSet)) : [];
             const supported = new Set([...webSet, ...heard.map(n => n.toLowerCase())]);
             const isMood = n => MOODS.has(String(n).toLowerCase());
-            own = [...judgeTitleMoods(own.filter(isMood), supported), ...own.filter(n => !isMood(n))];
+            const titleMoods = own.filter(isMood);
+            own = [...judgeTitleMoods(titleMoods, supported), ...own.filter(n => !isMood(n))];
+            moodCheck = { web: web.length, heard: heard.length, titleDropped: titleMoods.length - own.filter(isMood).length };
             names = [...web, ...names.filter(n => !isMood(n) || heard.includes(n))];
             this.web.delete(key);
         }
         // Only words from the vocabulary, the specific tag of a family, and a small cap.
-        return this.tags.setAi(key, closeTags(mergeTags(own, names, 50), labels, max), { by, sig: sig ?? this.sigOf(key) });
+        const final = closeTags(mergeTags(own, names, 50), labels, max);
+        if (this.log) {
+            this.log.check('tags', { n: final.length, by: String(by).split(':')[0] });
+            if (moodCheck) this.log.check('mood', { ...moodCheck, kept: final.filter(n => MOODS.has(String(n).toLowerCase())).length });
+        }
+        return this.tags.setAi(key, final, { by, sig: sig ?? this.sigOf(key) });
     }
 
     // Music: ask the sites about the song (once per track, cached) and keep the moods they name for save().
@@ -304,7 +328,7 @@ class Tagger {
         const held = [...this.unsure.entries()];
         this.unsure.clear();
         const client = this.makeClient();
-        client.onUsage = u => this.spend.record(u);
+        const got = this.usageSince(client);
         const items = [];
         for (const [key] of held) {
             const c = (this.list || []).find(x => x.key === key);
@@ -315,6 +339,7 @@ class Tagger {
         let error = '';
         try {
             if (items.length) out = await client.tagImages(items, items[0].labels, this.detail().max);
+            this.checkTokens(items.length, got);
             this.lastError = '';
         } catch (e) {
             error = this.lastError = e.message || String(e);

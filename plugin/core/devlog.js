@@ -17,12 +17,33 @@ function scrub(text) {
         .slice(0, 800);
 }
 
+// Highest line number already written (last line of dev.log, else of dev.log.1), so numbers continue after a restart.
+function lastSeq(dir) {
+    for (const name of ['dev.log', 'dev.log.1']) {
+        try {
+            const f = path.join(dir, name);
+            const size = fs.statSync(f).size;
+            const fd = fs.openSync(f, 'r');
+            const len = Math.min(size, 4096);
+            const buf = Buffer.alloc(len);
+            fs.readSync(fd, buf, 0, len, size - len);
+            fs.closeSync(fd);
+            const last = buf.toString('utf8').trim().split('\n').pop();
+            const n = JSON.parse(last).seq;
+            if (Number.isFinite(n)) return n;
+        } catch { /* next file */ }
+    }
+    return 0;
+}
+
 class DevLog {
     constructor(dir) {
         this.dir = dir;
         this.file = path.join(dir, 'dev.log');
         this.size = -1;
         this.counts = new Map(); // area|msg -> times seen this run (repeats are thinned out)
+        this.seq = lastSeq(dir); // every line gets the next number: tools/newlogs.js reads only lines after its cursor
+        this.checks = false;     // check() events (numbers for tuning) are written only when this is on (dev build)
     }
 
     write(lvl, area, msg, extra = {}) {
@@ -31,7 +52,13 @@ class DevLog {
             const n = (this.counts.get(key) || 0) + 1;
             this.counts.set(key, n);
             if (n > 20 && n % 100 !== 0) return; // the same thing over and over: every 100th is enough
-            const line = JSON.stringify({ t: new Date().toISOString(), lvl, area, msg: scrub(msg), ...(n > 20 ? { seen: n } : {}), ...extra }) + '\n';
+            this.append({ lvl, area, msg: scrub(msg), ...(n > 20 ? { seen: n } : {}), ...extra });
+        } catch { /* logging never breaks the app */ }
+    }
+
+    append(fields) {
+        try {
+            const line = JSON.stringify({ seq: ++this.seq, t: new Date().toISOString(), ...fields }) + '\n';
             fs.mkdirSync(this.dir, { recursive: true });
             if (this.size < 0) { try { this.size = fs.statSync(this.file).size; } catch { this.size = 0; } }
             if (this.size + line.length > MAX_BYTES) {
@@ -42,6 +69,9 @@ class DevLog {
             this.size += line.length;
         } catch { /* logging never breaks the app */ }
     }
+
+    // Numbers for tuning (tag counts, token estimate vs real, mood checks). Dev build only, never thinned out.
+    check(name, data = {}) { if (this.checks) this.append({ lvl: 'info', area: 'check', msg: name, ...data }); }
 
     info(area, msg, extra) { this.write('info', area, msg, extra); }
     warn(area, msg, extra) { this.write('warn', area, msg, extra); }
@@ -69,4 +99,4 @@ class DevLog {
     }
 }
 
-module.exports = { DevLog, scrub, SLOW_MS };
+module.exports = { DevLog, scrub, lastSeq, SLOW_MS };

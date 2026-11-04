@@ -837,6 +837,16 @@ body.has-basket main { padding-bottom: 70px; }
 .grid.audio .card.is-album, .grid.audio .card.is-pack { grid-template-columns: 112px minmax(0, 1fr); }
 .grid.audio .card.is-album .media, .grid.audio .card.is-pack .media { min-height: 112px; background: linear-gradient(135deg, #24382b, #141a16); }
 .grid.audio .card.is-album .info .title, .grid.audio .card.is-pack .info .title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* Album covers are square and shown whole (list: beside the text; grid: on top). No cover: a clean note on the green tile. */
+.grid.audio .card.is-album .media { aspect-ratio: 1; height: auto; min-height: 0; }
+.grid.audio .card.is-album .media img.thumb { object-fit: contain; }
+.grid.audio .card.is-album .media:not(:has(img[src]))::before {
+    content: '♪'; position: absolute; inset: 0; display: grid; place-items: center; font-size: 40px; color: #6fa07c; opacity: .7;
+}
+body[data-music-layout=grid] .grid.audio .card.is-album { display: block; }
+body[data-music-layout=grid] .grid.audio .card.is-album .media { width: 100%; border-radius: var(--radius) var(--radius) 0 0; }
+body[data-music-layout=grid] .grid.audio .card.is-album .info { padding: 8px 10px 2px; }
+body[data-music-layout=grid] .grid.audio .card.is-album .actions { padding: 4px 10px 8px; }
 /* Sub-group heading inside an opened series. */
 .grid-head { grid-column: 1 / -1; margin: 18px 2px 2px; font-size: 13px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--text); border-bottom: 2px solid var(--accent); padding-bottom: 6px; }
 .grid-head:first-child { margin-top: 2px; }

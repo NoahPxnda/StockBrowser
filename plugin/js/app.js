@@ -239,12 +239,17 @@
         $('#collBar').hidden = !coll;
         if (coll) paintCollBar();
         $('#grid').classList.toggle('audio', audio && !coll);
+        paintMusicLayout();
         // GIPHY's and KLIPY's rules: "Powered by ..." wherever their results show.
         const gifSites = ['giphy', 'klipy'].filter(n => siteUsable(n) && (state.site === n || (state.site === 'all' && !(state.settings.notInAll || []).includes(n))));
         $('#giphyMark').hidden = state.kind !== 'gif' || !gifSites.length;
         $('#giphyMark').textContent = `Powered by ${gifSites.map(n => SITE_LABEL[n]).join(' · ')}`;
         paintFilterCount();
     }
+
+    // Settings → Music layout: "grid" shows albums as covers-on-top cards and an opened album's tracks as cards; "list" as rows.
+    const trackRows = () => state.settings.musicLayout !== 'grid';
+    function paintMusicLayout() { document.body.dataset.musicLayout = trackRows() ? 'list' : 'grid'; }
 
     $('#siteTabs').addEventListener('click', e => {
         const b = e.target.closest('button[data-site]');
@@ -1723,7 +1728,7 @@
             // A franchise lists its seasons under sub-group headings (Episodes / OVA & Movies / Clips).
             const nodes = [];
             let section = null;
-            const tracks = item.kind === 'audio' && listUnit(item) === 'track';
+            const tracks = item.kind === 'audio' && listUnit(item) === 'track' && trackRows();
             const secCount = name => r.items.filter(i => i.section === name).length;
             r.items.forEach((it, n) => {
                 if (it.section && it.section !== section && item.playlist.folder === 'series') nodes.push(h('h3', { class: 'grid-head', text: `${it.section} · ${plural(secCount(it.section), it.section === 'Episodes' ? 'season' : 'folder')}` }));
@@ -3382,6 +3387,7 @@
                 syncControls(); // a new key or a switched-on site brings its tab back
                 paintKeyReminder();
             }
+            if (changed('musicLayout')) paintMusicLayout();
             if (changed('keyReminder')) { reminderHidden = false; paintKeyReminder(); }
             if (['aiTagging', 'aiEngine', 'aiTagFolders', 'aiExtraTags', 'aiProvider', 'aiModels'].some(changed)) {
                 // Tagging only starts once Settings is closed with Done. A different AI means the old tags are replaced then.

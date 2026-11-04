@@ -32,7 +32,8 @@ const DEFAULTS = {
     tvInfo: true,              // episode info for series folders from TVmaze (the show name is sent)
     groupOverrides: {},        // what "Organize with AI" decided: { shows: {series folder: show}, clips: {file: show}, albums: {file: {album, artist}}, packs: {file: pack} }
     coverOverrides: {},        // album / series card id -> cover picture chosen or pasted by the user
-    onlineCovers: false,       // look up missing album covers on MusicBrainz / Cover Art Archive
+    musicLayout: 'list',       // list | grid: Music albums and tracks as compact rows or as cards
+    onlineCovers: false,      // look up missing album covers on MusicBrainz / Cover Art Archive
     soundQuality: 'hq-mp3',    // hq-mp3 | original (needs Freesound login)
     reuseAnyQuality: true,     // already have it in another quality? use that instead of downloading
     movePlayhead: true,        // after "Add to timeline", jump the playhead to the end of the new clip

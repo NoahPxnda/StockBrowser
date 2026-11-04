@@ -262,3 +262,43 @@ test('abbreviated folders join the franchise by alias; numbered files are episod
     assert.equal(p.clips.find(c => c.path === '/v/1.mp4').kind, 'clip', 'an opening is a clip');
     assert.ok(!p.clips.some(c => c.path === '/v/2.mp4'), 'no clear kind: left out, not guessed to be a clip');
 });
+
+test('a folder of episodes, a sound pack and an album are ONE line each; a "mixed" folder is asked file by file', async () => {
+    const { stemOf } = require('../plugin/core/organize');
+    assert.equal(stemOf('[SubsPlease] Jujutsu Kaisen - 05 (1080p) [ABCD].mkv'), 'jujutsu kaisen');
+    assert.equal(stemOf('Jujutsu Kaisen S01E12 1080p WEB x264'), 'jujutsu kaisen');
+    const prompts = [];
+    const lines = t => t.split('\n').filter(l => /^c?\d+\. /.test(l));
+    const client = { ask: async t => {
+        prompts.push(t);
+        if (/sound effect/.test(t)) return '{"packs":{"1":"Sci-fi UI Kit"}}';
+        if (/Tracks without album/.test(t)) return '{"1":{"album":"Persona 5 OST","artist":"Shoji Meguro"}}';
+        const clips = {};
+        const mixed = [];
+        lines(t).forEach(l => {
+            const k = l.split('.')[0];
+            if (/24 files/.test(l)) clips[k] = { show: 'Jujutsu Kaisen', kind: 'episode' };
+            else if (/files like/.test(l)) mixed.push(k);
+            else if (/"YT [13]"/.test(l)) clips[k] = { show: 'Jujutsu Kaisen', kind: 'clip' };
+        });
+        return JSON.stringify({ shows: [], clips, mixed });
+    } };
+    const input = {
+        series: [], albums: [],
+        clips: [
+            ...Array.from({ length: 24 }, (_, i) => ({ path: `/v/JJK/[Subs] Jujutsu Kaisen - ${i + 1} (1080p).mkv`, name: `[Subs] Jujutsu Kaisen - ${i + 1} (1080p)`, folder: 'JJK' })),
+            ...[1, 2, 3].map(n => ({ path: `/v/Down/${n}.mp4`, name: `YT ${n}`, folder: 'Down' })),
+        ],
+        tracks: Array.from({ length: 12 }, (_, i) => ({ path: `/m/P5/${i}.mp3`, name: `Track ${i}`, title: `Song ${i}`, artist: 'Shoji Meguro', folder: 'P5' })),
+        sounds: Array.from({ length: 40 }, (_, i) => ({ path: `/s/UI/beep_${i}.wav`, name: `beep_${i}`, folder: 'UI' })),
+    };
+    const r = await planOrganize(client, input, {});
+    assert.ok((prompts.join('\n').match(/Jujutsu Kaisen - /g) || []).length <= 5, 'the 24 episodes go as one line with a few samples');
+    assert.equal(r.proposals.find(p => p.type === 'album').count, 12, 'one answer covers the 12 tracks of the folder');
+    assert.equal(r.proposals.find(p => p.type === 'pack').count, 40);
+    const show = r.proposals.find(p => p.type === 'show');
+    assert.equal(show.clips.filter(c => c.kind === 'episode').length, 24);
+    assert.deepEqual(show.clips.filter(c => c.kind === 'clip').map(c => c.path).sort(), ['/v/down/1.mp4', '/v/down/3.mp4'], 'the mixed folder, asked file by file');
+    assert.equal(prompts.length, 4, 'videos, second video round, music, sounds');
+    assert.equal(r.asked.length, 24 + 3 + 12 + 40);
+});

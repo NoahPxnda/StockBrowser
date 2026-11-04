@@ -429,7 +429,7 @@ async function folderCards(items) {
 // earlier answers are forgotten; the other scope stays as it is.
 const SCOPE_KEYS = { video: ['shows', 'clips', 'kinds'], music: ['albums', 'packs'], all: ['shows', 'clips', 'kinds', 'albums', 'packs'] };
 async function organizeFolders({ redo = false, scope = 'all' } = {}) {
-    if (!settings.get('aiProvider')) throw new Error('Connect an AI first (Settings → AI).');
+    if (!settings.get('aiProvider')) throw new Error('Connect an AI first (Settings → AI connection).');
     if (!SCOPE_KEYS[scope]) scope = 'all';
     const client = new ai.AiClient(ai.connection(settings));
     const input = await folderSource.organizeInput(settings, { fresh: redo, forget: SCOPE_KEYS[scope] });

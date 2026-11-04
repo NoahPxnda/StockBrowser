@@ -473,7 +473,7 @@
         const cur = state.filters.tag || '';
         const names = list.map(t => t.name);
         if (cur && !names.some(n => n.toLowerCase() === cur.toLowerCase())) names.unshift(cur);
-        sel.replaceChildren(h('option', { value: '', text: list.length ? 'Any' : 'Any (no tags yet: see Settings → AI)' }),
+        sel.replaceChildren(h('option', { value: '', text: list.length ? 'Any' : 'Any (no tags yet: see Settings → AI tagging)' }),
             ...names.map(n => { const t = list.find(x => x.name === n); return h('option', { value: n, text: t ? `${n} (${t.count})` : n }); }));
         sel.value = cur;
     }
@@ -1986,7 +1986,7 @@
     $('#tagsRetag').addEventListener('click', async () => {
         await editTags(api.aiRetag(tagsFor.key));
         AiTagger.poke();
-        toast(state.settings.aiTagging ? 'It gets new AI tags in a moment (your own edits stay).' : 'Switch on AI tags under Settings → AI to tag it.');
+        toast(state.settings.aiTagging ? 'It gets new AI tags in a moment (your own edits stay).' : 'Switch on AI tags under Settings → AI tagging to tag it.');
     });
 
     function openCardMenu(e, item) {
@@ -2067,6 +2067,7 @@
             if (state.site === 'folders') runSearch(true);
         } catch (err) { toast(err.message, 'err'); }
     }
+    $('#orgMore').addEventListener('click', e => { if (e.target.closest('.more-pop button')) $('#orgMore').open = false; });
     $('#folderOrganize').addEventListener('click', () => organizeFolders(false));
     $('#folderOrganizeAgain').addEventListener('click', () => organizeFolders(true));
     $('#folderGroupReset').addEventListener('click', async () => {
@@ -2699,6 +2700,9 @@
 
     const current = () => state.items[state.playerIndex];
     $('#pClose').addEventListener('click', closePlayer);
+    $('#pKeysBtn').addEventListener('click', () => { $('#pKeys').hidden = !$('#pKeys').hidden; });
+    $('#pMore').addEventListener('click', e => { if (e.target.closest('.more-pop button, .more-pop select') && !e.target.closest('select')) $('#pMore').open = false; });
+    document.addEventListener('click', e => { const m = $('#pMore'); if (m.open && !m.contains(e.target)) m.open = false; });
     $('#pCancel').addEventListener('click', () => { const it = current(); if (it) cancelDownload(it.key); });
     $('#player').addEventListener('click', e => { if (e.target.id === 'player') closePlayer(); });
     $('#pPrev').addEventListener('click', () => stepPlayer(-1));
@@ -2973,7 +2977,7 @@
         const c = i.counts;
         const left = c ? c.total - c.done : 0;
         let text = '';
-        if (!i.on) text = 'Off';
+        if (!i.on) text = 'Tagging is off';
         else if (i.note) text = i.note;
         else if (!c) text = 'Starting…';
         else if (!left) text = `All ${c.total} files are tagged`;

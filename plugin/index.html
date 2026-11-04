@@ -179,9 +179,6 @@
                     <div class="drag-handle" id="pDrag" title="Drag into Resolve's Media Pool or timeline">
                         <svg class="ico"><use href="#i-grip"/></svg><span>Drag into Resolve</span>
                     </div>
-                    <div class="yt-options" id="pYt" hidden>
-                        <label>Download <select id="pYtMode"><option value="av">Video with audio</option><option value="video">Video only</option><option value="audio">Audio only</option></select></label>
-                    </div>
                     <p class="muted small mark-note" id="pMarkNote" hidden>Mark In / Out on the bar (I and O) to use only a part: Add places just that part, Media Pool only sets the clip's In / Out. The whole file is downloaded once.</p>
                     <label class="save-as" id="pSaveAsRow" hidden>Save as
                         <select id="pSaveAs"><option value="sfx">Sound effect</option><option value="music">Music</option></select></label>
@@ -190,17 +187,25 @@
                     <button class="btn" id="pDownloadAll" hidden><svg class="ico"><use href="#i-down"/></svg>Download all</button>
                     <button class="btn primary" id="pAdd"><svg class="ico"><use href="#i-plus"/></svg>Add to timeline</button>
                     <button class="btn" id="pImport"><svg class="ico"><use href="#i-pool"/></svg>Media Pool only</button>
-                    <button class="btn" id="pDownload"><svg class="ico"><use href="#i-down"/></svg>Download</button>
-                    <button class="btn" id="pFolder"><svg class="ico"><use href="#i-folder"/></svg>Show file</button>
                     <button class="btn" id="pStar"><svg class="ico"><use href="#i-star"/></svg><span>Star</span></button>
-                    <button class="btn ghost" id="pPage"><svg class="ico"><use href="#i-link"/></svg>Open on site</button>
+                    <details class="more-menu" id="pMore"><summary class="btn">More <span aria-hidden="true">▾</span></summary>
+                        <div class="more-pop">
+                            <div class="yt-options" id="pYt" hidden>
+                        <label>Download <select id="pYtMode"><option value="av">Video with audio</option><option value="video">Video only</option><option value="audio">Audio only</option></select></label>
+                    </div>
+                            <button class="btn" id="pDownload"><svg class="ico"><use href="#i-down"/></svg>Download</button>
+                            <button class="btn" id="pFolder"><svg class="ico"><use href="#i-folder"/></svg>Show file</button>
+                            <button class="btn ghost" id="pPage"><svg class="ico"><use href="#i-link"/></svg>Open on site</button>
+                        </div>
+                    </details>
                     <div class="pprogress" id="pProgress" hidden><span></span></div>
                     <button class="btn ghost" id="pCancel" hidden title="Stop the download and remove the half file"><svg class="ico"><use href="#i-close"/></svg>Cancel download</button>
                 </div>
             </div>
             <div class="pnav">
                 <button class="btn ghost" id="pPrev" aria-label="Previous">‹ Prev</button>
-                <span class="muted small" id="pKeys">↑ ↓ to browse · Space play · J K L speed · ← → frame · I / O in and out · Alt+X clear · Esc close</span>
+                <span class="muted small" id="pKeys" hidden>↑ ↓ to browse · Space play · J K L speed · ← → frame · I / O in and out · Alt+X clear · Esc close</span>
+                <button class="btn ghost icon" id="pKeysBtn" aria-label="Keyboard shortcuts" title="Keyboard shortcuts">?</button>
                 <button class="btn ghost" id="pNext" aria-label="Next">Next ›</button>
             </div>
         </div>
@@ -217,7 +222,8 @@
                 <button type="button" role="tab" data-tab="youtube">YouTube</button>
                 <button type="button" role="tab" data-tab="folders">Your folders</button>
                 <button type="button" role="tab" data-tab="sound">Sound</button>
-                <button type="button" role="tab" data-tab="ai">AI</button>
+                <button type="button" role="tab" data-tab="ai">AI tagging</button>
+                <button type="button" role="tab" data-tab="aiconn">AI connection</button>
                 <button type="button" role="tab" data-tab="general">General</button>
             </nav>
 
@@ -303,12 +309,16 @@
                     </div>
                     <div class="row">
                         <label class="inline">Organize <select id="folderScope"><option value="all">everything</option><option value="video">videos only (shows, OVAs, clips)</option><option value="music">music and sounds only</option></select></label>
-                        <button class="btn" type="button" id="folderOrganize">Organize with AI</button>
-                        <button class="btn" type="button" id="folderOrganizeAgain">Start over with AI</button>
-                        <button class="btn" type="button" id="folderGroupReset">Forget AI grouping</button>
-                        <span class="help" tabindex="0" data-tip="Asks your connected AI (Settings → AI) to put everything of one franchise into one card (for example JoJo: every season, the OVA, movies and clips), and to place loose tracks on albums and sound effects in packs. Only names are sent; no file is moved or renamed.">?</span>
+                        <button class="btn primary" type="button" id="folderOrganize">Organize</button>
+                        <details class="more-menu menu-inline" id="orgMore"><summary class="btn" aria-label="More organize options">▾</summary>
+                            <div class="more-pop">
+                                <button class="btn" type="button" id="folderOrganizeAgain" title="Forget the AI's earlier answers for this part, then ask again">Start over</button>
+                                <button class="btn" type="button" id="folderGroupReset" title="Go back to grouping by folder and file names">Forget grouping</button>
+                            </div>
+                        </details>
+                        <span class="help" tabindex="0" data-tip="Asks your connected AI (Settings → AI connection) to put everything of one franchise into one card (for example JoJo: every season, the OVA, movies and clips), and to place loose tracks on albums and sound effects in packs. Only names are sent; no file is moved or renamed.">?</span>
                     </div>
-                    <p class="muted small">“Organize” only looks at items that aren't sorted yet. “Start over” forgets the AI's earlier answers for the chosen part, then asks again (use it when a result looks wrong). “Forget AI grouping” goes back to folder and file names without asking. The choice above limits all three.</p>
+                    <p class="muted small">Organize groups what isn't sorted yet. Use the arrow for Start over (ask again) or Forget grouping (go back to folder names).</p>
                     <label class="check"><input type="checkbox" name="tvInfo"> Show episode names and summaries for series folders <span class="help" tabindex="0" data-tip="Looked up on TVmaze, which is free and needs no key. Only the show's name is sent, and the answers are saved on this computer.">?</span></label>
                     <label class="check"><input type="checkbox" name="onlineCovers"> Look up missing album covers online <span class="help" tabindex="0" data-tip="Looked up on MusicBrainz and the Cover Art Archive, which are free and need no key. Only the album and artist name are sent.">?</span></label>
                 </section>
@@ -385,7 +395,7 @@
 
             <div class="set-page" data-page="ai" role="tabpanel" hidden>
                 <section>
-                    <h3>AI tags <span class="help" tabindex="0" data-tip="Optional. Adds tags such as “Anime”, “Rain” or “Upbeat” to your library and folder files, so you can filter by them.">?</span></h3>
+                    <h3>AI tagging <span class="help" tabindex="0" data-tip="Optional. Adds tags such as “Anime”, “Rain” or “Upbeat” to your library and folder files, so you can filter by them.">?</span></h3>
                     <label class="check"><input type="checkbox" name="aiTagging"> Tag my library and folders in the background <span class="help" tabindex="0" data-tip="It only works while you're not using the panel, and it tags each file once. It starts when you press Done.">?</span></label>
                     <label>Tag with
                         <select name="aiEngine">
@@ -400,6 +410,9 @@
                         <button class="btn ghost" type="button" id="aiRetagAll" title="Deletes the AI's old tags and tags everything fresh; the tags you added yourself stay">Tag everything again</button></div>
                     <p class="muted small">Edit a card's tags with a right-click → <b>Edit tags…</b>. AI tags look <span class="tag ai sample">like this</span>, your own <span class="tag sample">like this</span>. A tag you remove stays removed.</p>
                 </section>
+            </div>
+
+            <div class="set-page" data-page="aiconn" role="tabpanel" hidden>
                 <section class="ai-conn">
                     <h3>AI connection <span class="help" tabindex="0" data-tip="Use your own key (you pay that company), or a free AI running on this computer. The key stays on this computer with your other keys and is only sent to that AI.">?</span></h3>
                     <label>AI

@@ -869,3 +869,7 @@ body[data-music-layout=grid] .grid.audio .card.is-album .actions { padding: 4px 
 .org-prop .org-items { grid-column: 2; font-size: 12px; color: var(--muted); line-height: 1.5; }
 .org-progress { height: 6px; border-radius: 3px; background: var(--panel-2); overflow: hidden; }
 .org-progress > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+.org-body textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.org-instr { background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 13px; }
+.org-instr summary { cursor: pointer; color: var(--muted); }
+.org-instr pre { white-space: pre-wrap; margin: 8px 0 2px; font: 12px/1.5 ui-monospace, Consolas, monospace; color: var(--text); max-height: 180px; overflow: auto; }

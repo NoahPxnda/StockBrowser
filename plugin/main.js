@@ -22,7 +22,7 @@ const { throwIfCancelled, cancelledError } = require('./core/cancel');
 const { testKey } = require('./core/keytest');
 const { LocalMedia } = require('./core/localmedia');
 const { groupCover, coverCandidates, albumExists } = require('./core/covers');
-const { planOrganize, applyProposal, WHAT_IS_SENT } = require('./core/organize');
+const { planOrganize, applyProposal, organizeInfo, WHAT_IS_SENT } = require('./core/organize');
 const groupEdit = require('./core/groupedit');
 const { PreviewCache } = require('./core/previewcache');
 const { isLink, resolveLink } = require('./core/links');
@@ -432,7 +432,7 @@ const SCOPE_KEYS = { video: ['shows', 'clips', 'kinds', 'seasons'], music: ['alb
 // Step 1 only asks and PROPOSES (nothing changes); step 2 (organizeApply) writes the ticked proposals.
 const organizePlans = new Map();
 let organizeCtl = null;
-async function organizePlan({ redo = false, scope = 'all' } = {}) {
+async function organizePlan({ redo = false, scope = 'all', notes = '' } = {}) {
     if (!settings.get('aiProvider')) throw new Error('Connect an AI first (Settings → AI connection).');
     if (organizeCtl) throw new Error('Organize is already running.');
     if (!SCOPE_KEYS[scope]) scope = 'all';
@@ -441,7 +441,7 @@ async function organizePlan({ redo = false, scope = 'all' } = {}) {
     organizeCtl = new AbortController();
     try {
         const r = await planOrganize(client, input, {
-            scope, signal: organizeCtl.signal,
+            scope, notes, signal: organizeCtl.signal,
             asked: redo ? null : new Set(settings.get('aiOrganizeAsked') || []),
             checkAlbum: (album, artist) => albumExists({ album, artist }),
             onProgress: p => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:organizeProgress', p); },
@@ -884,6 +884,7 @@ function registerHandlers() {
     }));
 
     ipcMain.handle('stock:setCover', wrap((key, how, arg) => setGroupCover(key, how, arg)));
+    ipcMain.handle('stock:organizeInfo', wrap(() => organizeInfo()));
     ipcMain.handle('stock:organizePlan', wrap(opts => organizePlan(opts || {})));
     ipcMain.handle('stock:organizeApply', wrap(opts => organizeApply(opts || {})));
     ipcMain.handle('stock:organizeCancel', wrap(() => { if (organizeCtl) organizeCtl.abort(); return true; }));

@@ -44,6 +44,7 @@ contextBridge.exposeInMainWorld('stockAPI', {
     openExternal: url => call('stock:openExternal', url),
     setCover: (key, how, arg) => call('stock:setCover', key, how, arg),
     coverChoices: key => call('stock:coverChoices', key),
+    organizeInfo: () => call('stock:organizeInfo'),
     organizePlan: opts => call('stock:organizePlan', opts),
     organizeApply: opts => call('stock:organizeApply', opts),
     organizeCancel: () => call('stock:organizeCancel'),

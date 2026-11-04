@@ -242,6 +242,7 @@
         localThumb: async () => null,
         setCover: async () => undefined,
         coverChoices: async () => [],
+        organizeInfo: async () => ({ sent: 'Only file names and folder names (without your user name) go to your AI. Nothing is moved, renamed or uploaded.', videos: '[mock instructions]', tracks: '', sounds: '', franchises: '' }),
         organizePlan: async () => { await wait(600); return { id: 'mock', sent: 'Only file names and folder names (without your user name) go to your AI. Nothing is moved, renamed or uploaded.', unsure: 2, themes: { Footsteps: 3 }, proposals: [
             { id: 'show:jojo', type: 'show', name: "JoJo's Bizarre Adventure", items: ['JoJo (3 videos)', 'Stone Ocean OP (clip)', 'JoJo OVA 1 (ova)'], more: 4, count: 7 },
             { id: 'album:ost', type: 'album', name: 'Danganronpa 2 OST', artist: 'Masafumi Takada', items: ['Kill Command', 'Beautiful Dead'], more: 0, count: 2 },

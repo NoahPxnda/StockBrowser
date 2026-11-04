@@ -82,7 +82,7 @@ class AiClient {
             content.push({ type: 'text', text });
             const q = { model: this.model(), max_tokens: maxTokens, messages: [{ role: 'user', content }] };
             if (opts.system) q.system = [{ type: 'text', text: opts.system, cache_control: { type: 'ephemeral' } }];
-            const r = await this.client.messages.create(q);
+            const r = await this.client.messages.create(q, opts.timeout ? { timeout: opts.timeout } : undefined);
             this.used(r.usage && r.usage.input_tokens, r.usage && r.usage.output_tokens);
             return (r.content || []).filter(c => c.type === 'text').map(c => c.text).join('');
         }
@@ -98,7 +98,7 @@ class AiClient {
         content.push({ type: 'text', text });
         const messages = opts.system ? [{ role: 'system', content: opts.system }] : [];
         messages.push({ role: 'user', content });
-        const r = await this.client.chat.completions.create({ model: this.model(), ...this.limit(maxTokens), messages });
+        const r = await this.client.chat.completions.create({ model: this.model(), ...this.limit(maxTokens), messages }, opts.timeout ? { timeout: opts.timeout } : undefined);
         this.used(r.usage && r.usage.prompt_tokens, r.usage && r.usage.completion_tokens);
         return (r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content) || '';
     }

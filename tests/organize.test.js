@@ -138,7 +138,7 @@ test('the user-profile part of a path is not sent to the AI', async () => {
 });
 
 test('one franchise over 100+ loose videos is ONE proposal, also when the AI spells it differently per batch', async () => {
-    const clips = Array.from({ length: 130 }, (_, i) => ({ path: `/lib/JoJo ${i}.mp4`, name: `JoJo ${i}`, folder: '' }));
+    const clips = Array.from({ length: 100 }, (_, i) => ({ path: `/lib/JoJo ${i}.mp4`, name: `JoJo ${i}`, folder: '' }));
     const prompts = [];
     let call = 0;
     const client = { ask: async text => {
@@ -148,10 +148,10 @@ test('one franchise over 100+ loose videos is ONE proposal, also when the AI spe
         return JSON.stringify({ shows: [], clips: Object.fromEntries(Array.from({ length: n }, (_, i) => [`c${i + 1}`, { show: name, kind: 'episode' }])) });
     } };
     const { proposals } = await planOrganize(client, { series: [], clips, tracks: [], sounds: [] }, { scope: 'video' });
-    assert.equal(prompts.length, 3, '130 videos go in three batches of 60');
+    assert.equal(prompts.length, 3, '100 videos go in three batches of 40');
     assert.match(prompts[1], /JoJo's Bizarre Adventure/, 'later batches are told the names already used');
     assert.equal(proposals.length, 1);
-    assert.equal(proposals[0].count, 130);
+    assert.equal(proposals[0].count, 100);
 });
 
 test('a plan changes nothing; applying writes only what was ticked, under the name the user chose', async () => {

@@ -10,7 +10,8 @@ const stripProfile = s => String(s || '').replace(/^(?:[A-Za-z]:)?[\\/](?:Users|
 const WHAT_IS_SENT = 'Only file names and folder names (without your user name) go to your AI. Nothing is moved, renamed or uploaded.';
 
 // Entries go to the AI numbered, so the answer can't name a file that isn't there.
-const BATCH = 60;
+const BATCH = 40;
+const SLOW = 240000; // a long answer from a slow or local model can take minutes: the client's usual 60 s is too short
 
 function chunk(list, n = BATCH) {
     const out = [];
@@ -39,13 +40,9 @@ function parseObject(text) {
     try { const o = JSON.parse(m[0]); return o && typeof o === 'object' ? o : {}; } catch { return {}; }
 }
 
-// series: [{ title, count }]; clips: [{ name, folder }]; known: franchise names an earlier batch already used.
-// -> { shows: [{ name, members: [series index] }], clips: { clip index: show name }, kinds: { clip index: kind }, unsure: count }
-// A video with no clear kind is left out (it stays where it is), never guessed to be a clip.
-async function askShows(client, series, clips, known = []) {
-    const sList = series.map((s, i) => `${i + 1}. "${s.title}" (${s.count} videos${s.folder ? `, folder: ${stripProfile(s.folder)}` : ''})`).join('\n');
-    const cList = clips.map((c, i) => `c${i + 1}. "${c.name}"${c.folder ? ` (folder: ${stripProfile(c.folder)})` : ''}`).join('\n');
-    const text = 'These are folders of TV shows / anime / films and loose video files in a video editor\'s library. The editor wants everything of one franchise in ONE place.\n\n' +
+// The instructions sent for videos (also shown to the user before Organize starts).
+function showsPrompt(sList, cList, known = []) {
+    return 'These are folders of TV shows / anime / films and loose video files in a video editor\'s library. The editor wants everything of one franchise in ONE place.\n\n' +
         `Series folders:\n${sList || '(none)'}\n\nLoose videos:\n${cList || '(none)'}\n\n` +
         'The folder paths show how the editor organized their files, so use them as strong evidence: a folder named after a show (or holding its seasons or parts) marks everything inside as that show, and sub-folders such as "Openings", "Intros", "Outros", "OP/ED", "Extras", "Movies" or "OVA" hold the material of that show. ' +
         '1) Entries of the series list that belong to the same franchise (every season, part such as "Part 6", spin-off, OVA, movie, spelling or abbreviation) go together under the franchise\'s usual English title. ' +
@@ -53,6 +50,15 @@ async function askShows(client, series, clips, known = []) {
         (known.length ? `Franchise names already used for earlier videos (reuse them exactly when it is the same franchise): ${known.map(n => `"${n}"`).join(', ')}. ` : '') +
         'Answer with a JSON object only: {"shows":[{"name":"Franchise title","series":[1,2],"seasons":{"2":{"number":2,"title":"Subtitle"}}}],"clips":{"c1":{"show":"Franchise title","kind":"ova","sure":true}}}. Set "sure":false when you are guessing the franchise. A franchise with only one series entry can be left out of "shows", unless that entry is a numbered season of a longer franchise (then list it, so it gets its season). ' +
         'For every series entry you list under "shows" that is one season of the franchise, also say which one in "seasons", keyed by the entry\'s number, with the season number in the franchise\'s official order and that season\'s own subtitle when it has one: "seasons":{"3":{"number":5,"title":"Stone Ocean"}}. Leave an entry out of "seasons" when you do not know its season number or it is not a regular season (an OVA, a movie or a compilation).';
+}
+
+// series: [{ title, count }]; clips: [{ name, folder }]; known: franchise names an earlier batch already used.
+// -> { shows: [{ name, members: [series index] }], clips: { clip index: show name }, kinds: { clip index: kind }, unsure: count }
+// A video with no clear kind is left out (it stays where it is), never guessed to be a clip.
+async function askShows(client, series, clips, known = []) {
+    const sList = series.map((s, i) => `${i + 1}. "${s.title}" (${s.count} videos${s.folder ? `, folder: ${stripProfile(s.folder)}` : ''})`).join('\n');
+    const cList = clips.map((c, i) => `c${i + 1}. "${c.name}"${c.folder ? ` (folder: ${stripProfile(c.folder)})` : ''}`).join('\n');
+    const text = showsPrompt(sList, cList, known);
     const answer = parseObject(await client.ask(text, null, 1500));
     const shows = [];
     for (const s of Array.isArray(answer.shows) ? answer.shows : []) {
@@ -82,13 +88,17 @@ async function askShows(client, series, clips, known = []) {
     return { shows, clips: out, kinds, guess, unsure };
 }
 
+function albumsPrompt(list) {
+    return `These music tracks have no album information:\n${list}\n\n` +
+        'For each track whose album you know (including game, anime and film soundtracks), give the album title and the album artist. Leave out tracks you are not sure about. ' +
+        'Answer with a JSON object only, like {"1":{"album":"Album title","artist":"Artist","sure":true}}. Set "sure":false when you are guessing.';
+}
+
 // tracks: [{ name, artist, title, folder }] -> { index: { album, artist } }. The album a track is really on
 // (game and anime soundtracks too), judged from everything known about it, not from the file name alone.
 async function askAlbums(client, tracks) {
     const list = tracks.map((t, i) => `${i + 1}. "${t.title || t.name}"${t.artist ? ` by ${t.artist}` : ''}${t.name && t.title && t.name !== t.title ? ` (file: ${t.name})` : ''}${t.folder ? ` (folder: ${stripProfile(t.folder)})` : ''}`).join('\n');
-    const text = `These music tracks have no album information:\n${list}\n\n` +
-        'For each track whose album you know (including game, anime and film soundtracks), give the album title and the album artist. Leave out tracks you are not sure about. ' +
-        'Answer with a JSON object only, like {"1":{"album":"Album title","artist":"Artist","sure":true}}. Set "sure":false when you are guessing.';
+    const text = albumsPrompt(list);
     const answer = parseObject(await client.ask(text, null, 1500));
     const out = {};
     for (const [k, v] of Object.entries(answer)) {
@@ -99,14 +109,18 @@ async function askAlbums(client, tracks) {
     return out;
 }
 
+function packsPrompt(list) {
+    return `These are sound effect files in a video editor's library:\n${list}\n\n` +
+        'Find the files that come from ONE real sound pack, sound library, game or product (the same source, not merely the same kind of sound) and give each pack a short name. ' +
+        'Files that only share a theme, such as "Footsteps" or "UI clicks", are NOT a pack: list those as themes instead. Leave out everything else. ' +
+        'Answer with a JSON object only: {"packs":{"1":"Sci-fi UI Kit","2":"Sci-fi UI Kit"},"themes":{"3":"Footsteps","4":"Footsteps"}}.';
+}
+
 // sounds: [{ name, folder }] -> { index: pack name }. Only REAL packs (one sound library, game or product).
 // A theme such as "Footsteps" is a tag, not a pack: it comes back as the non-enumerable `themes` (name -> count).
 async function askPacks(client, sounds) {
     const list = sounds.map((s, i) => `${i + 1}. "${s.name}"${s.folder ? ` (folder: ${stripProfile(s.folder)})` : ''}`).join('\n');
-    const text = `These are sound effect files in a video editor's library:\n${list}\n\n` +
-        'Find the files that come from ONE real sound pack, sound library, game or product (the same source, not merely the same kind of sound) and give each pack a short name. ' +
-        'Files that only share a theme, such as "Footsteps" or "UI clicks", are NOT a pack: list those as themes instead. Leave out everything else. ' +
-        'Answer with a JSON object only: {"packs":{"1":"Sci-fi UI Kit","2":"Sci-fi UI Kit"},"themes":{"3":"Footsteps","4":"Footsteps"}}.';
+    const text = packsPrompt(list);
     const answer = parseObject(await client.ask(text, null, 1500));
     const flat = !answer.packs && !answer.themes; // a plain {"1":"name"} answer is read as packs
     const read = obj => {
@@ -127,14 +141,18 @@ async function askPacks(client, sounds) {
     return out;
 }
 
+function franchisesPrompt(list) {
+    return `These are music albums in a video editor's library:\n${list}\n\n` +
+        'Find the albums that belong to ONE franchise (the soundtracks of one game series, anime, show or film series) and give the franchise its usual English title. ' +
+        'Only group albums that clearly belong together; leave out everything else. A franchise needs at least 3 albums. ' +
+        'Answer with a JSON object only: {"franchises":[{"name":"Franchise title","albums":[1,2,3]}]}.';
+}
+
 // albums: [{ title, artist }] -> [{ name, members: [album index] }]. Soundtrack albums of one franchise (a game, anime or
 // series) go under its usual title; only the album titles and artists are sent.
 async function askFranchises(client, albums) {
     const list = albums.map((a, i) => `${i + 1}. "${a.title}"${a.artist ? ` by ${a.artist}` : ''}`).join('\n');
-    const text = `These are music albums in a video editor's library:\n${list}\n\n` +
-        'Find the albums that belong to ONE franchise (the soundtracks of one game series, anime, show or film series) and give the franchise its usual English title. ' +
-        'Only group albums that clearly belong together; leave out everything else. A franchise needs at least 3 albums. ' +
-        'Answer with a JSON object only: {"franchises":[{"name":"Franchise title","albums":[1,2,3]}]}.';
+    const text = franchisesPrompt(list);
     const answer = parseObject(await client.ask(text, null, 1500));
     const out = [];
     for (const f of Array.isArray(answer.franchises) ? answer.franchises : []) {
@@ -143,6 +161,18 @@ async function askFranchises(client, albums) {
         if (name && members.length) out.push({ name, members: [...new Set(members)] });
     }
     return out;
+}
+
+// What Organize sends, with a placeholder where the file names go: shown before it starts.
+function organizeInfo() {
+    const ph = what => `[${what}]`;
+    return {
+        sent: WHAT_IS_SENT,
+        videos: showsPrompt(ph('your series folders'), ph('your loose video file names and folders'), []),
+        tracks: albumsPrompt(ph('your loose track names')),
+        sounds: packsPrompt(ph('your sound file names')),
+        franchises: franchisesPrompt(ph('your album titles')),
+    };
 }
 
 const norm = s => String(s || '').toLowerCase().replace(/['’`]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
@@ -156,7 +186,12 @@ const sample = (list, n = 6) => ({ items: list.slice(0, n), more: Math.max(0, li
 // names that differ only in spelling or punctuation are merged.
 // input: the result of organizeInput; scope: 'all' | 'video' | 'music'. onProgress({ step, steps, label }); signal: AbortSignal.
 // checkAlbum(album, artist) (optional) -> true / false / null: does the album exist (MusicBrainz)? false marks the proposal "check this".
-async function planOrganize(client, input, { scope = 'all', onProgress = () => {}, signal = null, batch = BATCH, maxBatches = 3, checkAlbum = null, asked = null } = {}) {
+async function planOrganize(client, input, { scope = 'all', onProgress = () => {}, signal = null, batch = BATCH, maxBatches = 3, checkAlbum = null, asked = null, notes = '' } = {}) {
+    const extra = String(notes || '').trim().slice(0, 2000);
+    const inner = client;
+    client = { ask: (t, img, n, o) => inner.ask(extra ? `${t}
+
+The user's own instructions (they win over the rules above): ${extra}` : t, img, n, { ...o, timeout: SLOW }) };
     const video = scope !== 'music';
     const music = scope !== 'video';
     const series = video ? input.series.slice(0, 150) : [];
@@ -296,4 +331,4 @@ function moveInOverrides(over, { showKeys = [], paths = [] } = {}, name) {
     return out;
 }
 
-module.exports = { askFranchises, dedupe, moveInOverrides, askShows, askAlbums, askPacks, planOrganize, applyProposal, removeFromOverrides, stripProfile, WHAT_IS_SENT, chunk, BATCH };
+module.exports = { organizeInfo, askFranchises, dedupe, moveInOverrides, askShows, askAlbums, askPacks, planOrganize, applyProposal, removeFromOverrides, stripProfile, WHAT_IS_SENT, chunk, BATCH };

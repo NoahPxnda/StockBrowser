@@ -1930,8 +1930,8 @@
         const tagItem = h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openTags(item); } }, 'Edit tags…');
         const site = item.key ? [h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); api.showInFolder(item.key).catch(e => toast(e.message, 'err')); } }, 'Open in Explorer'), h('div', { class: 'menu-sep' })] : [];
         const mine = item.source === 'folders' && item.kind === 'video' && !item.playlist ? [
-            h('div', { class: 'menu-head', text: 'Franchise' }),
-            h('button', { role: 'menuitem', title: 'Put this video under a franchise (a show, anime or film series).', onclick: () => { closeCardMenu(); openMoveDialog(item, 'file'); } }, 'Move to franchise…'),
+            h('div', { class: 'menu-head', text: 'Group' }),
+            h('button', { role: 'menuitem', title: 'Put this video in a group (a show, anime or film series).', onclick: () => { closeCardMenu(); openMoveDialog(item, 'file'); } }, 'Move to group…'),
             ...[['episode', 'An episode'], ['ova', 'An OVA / movie'], ['clip', 'A clip']].map(([k, label]) => h('button', { role: 'menuitem', title: 'Keep it in its franchise, in this sub-group.', onclick: async () => { closeCardMenu(); try { await api.setVideoKind([item.key], k); toast(`Now ${label.toLowerCase()}.`, 'ok'); runSearch(true); } catch (err) { toast(err.message, 'err'); } } }, `Make this ${label.toLowerCase()}`)),
             h('div', { class: 'menu-sep' })] : [];
         showMenu(e, ...sound, tagItem, h('div', { class: 'menu-sep' }), ...mine, ...site, ...collectionMenuItems(item));
@@ -2008,19 +2008,34 @@
     let orgBusy = false;
     let orgProgress = () => {};
     const ORG_KIND = { show: 'Show', album: 'Album', pack: 'Sound pack', franchise: 'Music franchise' };
+    const orgNotesGet = () => { try { return localStorage.getItem('orgNotes') || ''; } catch { return ''; } };
+    const orgNotesSet = v => { try { localStorage.setItem('orgNotes', v); } catch { /* not saved */ } };
     async function organizeFolders(redo) {
         const dlg = $('#orgDlg'), body = $('#orgBody'), accept = $('#orgAccept');
         if (orgBusy) { if (!dlg.open) dlg.showModal(); return; }
-        orgBusy = true;
         accept.hidden = true;
-        $('#orgSent').textContent = 'Only file names and folder names (without your user name) go to your AI. Nothing is moved, renamed or uploaded.';
         $('#orgCancel').textContent = 'Cancel';
-        const bar = h('i'), label = h('p', { class: 'org-note', text: 'Asking your AI…' });
-        body.replaceChildren(label, h('div', { class: 'org-progress' }, bar), h('p', { class: 'org-note', text: 'This sends a few requests to your AI provider (about one per 60 files). Cancel stops before the next one.' }));
+        // Before anything is sent: what goes to the AI, the instructions it gets, and a box for the user's own.
+        const info = await api.organizeInfo().catch(() => null);
+        const scope = $('#folderScope').value;
+        const shown = info ? [scope !== 'music' && ['Videos', info.videos], scope !== 'video' && ['Music tracks', info.tracks], scope !== 'video' && ['Sound effects', info.sounds], scope !== 'video' && ['Soundtrack franchises', info.franchises]].filter(Boolean) : [];
+        const notes = h('textarea', { rows: '3', spellcheck: 'true', placeholder: 'Optional: your own instructions, for example “Group Marvel films under Marvel Cinematic Universe” or “Ignore anything in the Downloads folder”.' });
+        notes.value = orgNotesGet();
+        body.replaceChildren(
+            h('p', { class: 'org-note' }, 'Your AI groups what is not sorted yet. ', h('span', { class: 'help', tabindex: '0', 'data-tip': info ? info.sent : '' }, '?')),
+            h('label', { class: 'org-note', text: 'Your instructions (added to the ones below)' }), notes,
+            ...shown.map(([t, text]) => h('details', { class: 'org-instr' }, h('summary', { text: `Default instructions: ${t}` }), h('pre', { text }))));
         if (!dlg.open) dlg.showModal();
+        const go = await new Promise(res => { accept.textContent = 'Start'; accept.disabled = false; accept.hidden = false; accept.onclick = () => res(true); dlg.addEventListener('close', () => res(false), { once: true }); });
+        if (!go) return;
+        orgNotesSet(notes.value);
+        accept.hidden = true;
+        orgBusy = true;
+        const bar = h('i'), label = h('p', { class: 'org-note', text: 'Asking your AI…' });
+        body.replaceChildren(label, h('div', { class: 'org-progress' }, bar), h('p', { class: 'org-note', text: 'This sends a few requests to your AI provider (about one per 40 files). Cancel stops before the next one.' }));
         orgProgress = p => { label.textContent = p.label ? `${p.label}…` : 'Asking your AI…'; bar.style.width = `${Math.round(100 * (p.step / Math.max(1, p.steps)))}%`; };
         try {
-            const plan = await api.organizePlan({ redo, scope: $('#folderScope').value });
+            const plan = await api.organizePlan({ redo, scope, notes: notes.value });
             orgBusy = false;
             if (dlg.open) renderOrgPlan(plan);
         } catch (err) {

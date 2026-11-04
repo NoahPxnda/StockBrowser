@@ -315,7 +315,7 @@
                                 <button class="btn" type="button" id="folderGroupReset" title="Go back to grouping by folder and file names">Forget grouping</button>
                             </div>
                         </details>
-                        <span class="help" tabindex="0" data-tip="Asks your connected AI (Settings → AI connection) to put everything of one franchise into one card (for example JoJo: every season, the OVA, movies and clips), and to place loose tracks on albums and sound effects in packs. Only names are sent; no file is moved or renamed.">?</span>
+                        <span class="help" tabindex="0" data-tip="Asks your connected AI (Settings → AI connection) to put everything of one franchise into one card (for example JoJo: every season, the OVA, movies and clips), and to place loose tracks on albums and sound effects in packs. Only file and folder names (without your user name) are sent, in batches of 40; no file is moved, renamed or uploaded. You can see and add to the instructions before it starts.">?</span>
                     </div>
                     <p class="muted small">Organize shows you what it would group first; nothing changes until you accept. Groups made by AI have a right-click "Ungroup this". Organize groups what isn't sorted yet. Use the arrow for Start over (ask again) or Forget grouping (go back to folder names).</p>
                     <label class="check"><input type="checkbox" name="tvInfo"> Show episode names and summaries for series folders <span class="help" tabindex="0" data-tip="Looked up on TVmaze, which is free and needs no key. Only the show's name is sent, and the answers are saved on this computer.">?</span></label>
@@ -498,7 +498,6 @@
         <form method="dialog">
             <header><h2 id="orgTitle">Organize with AI</h2><button class="btn icon" value="cancel" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
             <div class="org-body" id="orgBody"></div>
-            <p class="muted small" id="orgSent"></p>
             <footer><button class="btn" type="button" id="orgCancel">Cancel</button><button class="btn primary" type="button" id="orgAccept" hidden>Group the ticked ones</button></footer>
         </form>
     </dialog>

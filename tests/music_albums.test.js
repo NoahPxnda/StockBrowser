@@ -50,3 +50,21 @@ test('the assistant is told grouping songs into albums is a suggestion only', ()
     assert.match(SYSTEM, /album/i);
     assert.match(SYSTEM, /never move, rename or delete files/);
 });
+
+test('cover choices: releases from MusicBrainz with their Cover Art Archive pictures, one per release group', async () => {
+    const { coverCandidates } = require('../plugin/core/covers');
+    const body = { releases: [
+        { id: 'r1', title: 'Racing Apex', date: '2019-05-01', 'artist-credit': [{ name: 'Kai' }], 'release-group': { id: 'g1' } },
+        { id: 'r2', title: 'Racing Apex (Deluxe)', date: '2020', 'artist-credit': [{ name: 'Kai' }], 'release-group': { id: 'g1' } },
+        { id: 'r3', title: 'Racing Apex II', date: '', 'artist-credit': [{ name: 'Kai' }], 'release-group': { id: 'g2' } },
+    ] };
+    const list = await coverCandidates({ album: 'Racing Apex', artist: 'Kai' }, { fetchFn: async () => ({ ok: true, json: async () => body }) });
+    assert.deepEqual(list.map(c => c.label), ['Racing Apex · Kai · 2019', 'Racing Apex II · Kai']);
+    assert.equal(list[0].thumb, 'https://coverartarchive.org/release/r1/front-250');
+});
+
+test('the player takes focus itself, not the X button, so Space cannot close a clip', () => {
+    const app = fs.readFileSync(path.join(__dirname, '..', 'plugin', 'js', 'app.js'), 'utf8');
+    assert.ok(!/\$\('#pClose'\)\.focus\(\)/.test(app));
+    assert.match(fs.readFileSync(path.join(__dirname, '..', 'plugin', 'index.html'), 'utf8'), /class="player-card" tabindex="-1"/);
+});

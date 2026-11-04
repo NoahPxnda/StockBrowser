@@ -79,4 +79,30 @@ async function groupCover(group, { localMedia, online = false, fetchFn, cacheDir
     return onlineCover({ album: t.album || group.album, artist: t.album_artist || t.artist || group.artist }, { fetchFn, cacheDir });
 }
 
-module.exports = { folderPicture, onlineCover, groupCover, PIC_RE };
+// Cover choices for the "Find covers online" dialog: up to `limit` releases from MusicBrainz, each with its
+// Cover Art Archive picture (a missing picture is simply not shown by the dialog).
+// [{ label, thumb, url }]
+async function coverCandidates({ album, artist }, { fetchFn = fetch, limit = 8 } = {}) {
+    if (!album) return [];
+    const q = s => `"${String(s).replace(/["\\]/g, ' ')}"`;
+    const query = `release:${q(album)}${artist ? ` AND artist:${q(artist)}` : ''}`;
+    const r = await politely(() => fetchFn(`https://musicbrainz.org/ws/2/release/?fmt=json&limit=${limit * 2}&query=${encodeURIComponent(query)}`, { headers: { 'User-Agent': UA, Accept: 'application/json' } }));
+    if (!r.ok) throw new Error('MusicBrainz is busy right now. Try again in a moment.');
+    const seen = new Set();
+    const out = [];
+    for (const rel of (await r.json()).releases || []) {
+        const group = rel['release-group'] && rel['release-group'].id;
+        if (group && seen.has(group)) continue;
+        if (group) seen.add(group);
+        const by = ((rel['artist-credit'] || []).map(a => a.name).join(', ')) || '';
+        out.push({
+            label: [rel.title, by, (rel.date || '').slice(0, 4)].filter(Boolean).join(' · '),
+            thumb: `https://coverartarchive.org/release/${rel.id}/front-250`,
+            url: `https://coverartarchive.org/release/${rel.id}/front-500`,
+        });
+        if (out.length >= limit) break;
+    }
+    return out;
+}
+
+module.exports = { folderPicture, onlineCover, groupCover, coverCandidates, PIC_RE };

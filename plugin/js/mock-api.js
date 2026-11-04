@@ -240,6 +240,7 @@
         localWave: async () => null,
         localThumb: async () => null,
         setCover: async () => undefined,
+        coverChoices: async () => [],
         previewWave: async () => null,
         previewLevel: async () => null,
         previewStream: async () => { await wait(300); return null; },

@@ -21,7 +21,7 @@ const { YtDlp, qualityLabel, videoIdFromName, youtubeStem, isVideoOnlyName } = r
 const { throwIfCancelled, cancelledError } = require('./core/cancel');
 const { testKey } = require('./core/keytest');
 const { LocalMedia } = require('./core/localmedia');
-const { groupCover } = require('./core/covers');
+const { groupCover, coverCandidates } = require('./core/covers');
 const { PreviewCache } = require('./core/previewcache');
 const { isLink, resolveLink } = require('./core/links');
 const { downloadPlaylist: playlistDownload, listTracks, trackStem } = require('./core/playlist');
@@ -367,7 +367,7 @@ function folderCover(group) {
 // "Change cover" on an album / series card: a picture from a file dialog, or from the clipboard.
 // The picture is copied into the panel's own cover folder (so it survives the original moving).
 // how: 'pick' | 'paste' | 'clear'. Returns the new cover path (null after 'clear').
-async function setGroupCover(key, how) {
+async function setGroupCover(key, how, arg) {
     const g = assetFor(key).group;
     if (!g || !g.id) throw new Error('Only albums, series and seasons have a cover.');
     const all = { ...(settings.get('coverOverrides') || {}) };
@@ -379,6 +379,13 @@ async function setGroupCover(key, how) {
         fs.mkdirSync(dir, { recursive: true });
         out = path.join(dir, `${g.id}-${Date.now()}${path.extname(r.filePaths[0]).toLowerCase()}`);
         fs.copyFileSync(r.filePaths[0], out);
+    } else if (how === 'url') {
+        if (!/^https:\/\/(coverartarchive\.org|archive\.org|[\w.-]+\.archive\.org|static\.tvmaze\.com)\//i.test(String(arg))) throw new Error('That is not a cover address.');
+        const res = await fetch(arg, { signal: AbortSignal.timeout(20000) });
+        if (!res.ok) throw new Error('That cover could not be downloaded.');
+        fs.mkdirSync(dir, { recursive: true });
+        out = path.join(dir, `${g.id}-${Date.now()}.jpg`);
+        fs.writeFileSync(out, Buffer.from(await res.arrayBuffer()));
     } else if (how === 'paste') {
         const img = clipboard.readImage();
         if (img.isEmpty()) throw new Error('There is no picture on the clipboard. Copy one first.');
@@ -743,7 +750,18 @@ function registerHandlers() {
         return shell.openExternal(url);
     }));
 
-    ipcMain.handle('stock:setCover', wrap((key, how) => setGroupCover(key, how)));
+    ipcMain.handle('stock:setCover', wrap((key, how, arg) => setGroupCover(key, how, arg)));
+    // Pictures to choose from: MusicBrainz for albums, TVmaze for series and seasons.
+    ipcMain.handle('stock:coverChoices', wrap(async key => {
+        const g = assetFor(key).group;
+        if (!g) return [];
+        if (g.type === 'album') {
+            const t = await localMedia.tags(g.first).catch(() => null) || {};
+            return coverCandidates({ album: t.album || g.album, artist: t.album_artist || t.artist || g.artist }, { fetchFn: fetch });
+        }
+        const show = await tv.show(g.type === 'season' ? path.basename(g.seriesDir || g.dir) : path.basename(g.dir)).catch(() => null);
+        return show && show.image ? [{ label: show.name, thumb: show.image, url: show.image.replace(/medium_portrait|medium/, 'original_untouched') }] : [];
+    }));
     ipcMain.handle('stock:chooseLibraryDir', wrap(async () => {
         const r = await dialog.showOpenDialog(mainWindow, {
             title: 'Choose the stock library folder', defaultPath: settings.get('libraryDir'),

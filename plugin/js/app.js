@@ -754,7 +754,6 @@
         if (item.kind === 'video') media.append(h('span', { class: 'badge shape', text: cardShape(item.width, item.height), hidden: !cardShape(item.width, item.height) }));
         media.append(h('div', { class: 'flags' }));
         if (!item.playlist) media.append(starButton(item));
-        if (item.group && item.group.id) media.append(h('button', { class: 'cover-btn', 'data-act': 'cover', title: 'Change the cover: pick a picture, paste one, or go back to the automatic one', text: 'Change cover' }));
         if (!item.playlist) media.append(h('button', { class: 'pick', 'data-act': 'pick', title: 'Pick (or Ctrl-click the card; Shift-click: a range). While anything is picked, a click adds or removes; Esc ends', 'aria-label': 'Pick' }, icon('check')));
         media.append(h('div', { class: 'playline' }));
         if (canMark(item)) media.append(h('div', { class: 'mark-band', hidden: true, title: 'Marked in / out: only this part is added' }));
@@ -798,6 +797,7 @@
         if (media.querySelector('img.pending')) thumbObserver.observe(card);
         // Right-click: star into collections (sounds: also correct music / sound effect).
         if (!item.playlist) card.addEventListener('contextmenu', e => { e.preventDefault(); openCardMenu(e, item); });
+        else if (item.group && item.group.id) card.addEventListener('contextmenu', e => { e.preventDefault(); coverMenu(e, item); });
         const addBtn = card.querySelector('.btn.add');
         if (addBtn && canConvert(item)) addBtn.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); openAddMenu(e, item, () => ({})); });
         card.addEventListener('keydown', e => {
@@ -845,7 +845,6 @@
         if (act === 'playlist') return downloadAll(key);
         if (act === 'openlist') return openPlaylistView(key);
         if (act === 'cancel') return cancelDownload(key);
-        if (act === 'cover') return coverMenu(e, itemByKey(key));
         if (act === 'star') return openStarMenu(e, itemByKey(key));
         if (act === 'open') return openPlayer(key);
         if (act === 'tag') return showTag(e.target.closest('[data-tag]').dataset.tag, itemByKey(key));
@@ -1691,7 +1690,7 @@
         const sub = [listView.count ? plural(listView.count, what) : groupName(item), item.author, pickable ? 'click to pick, Shift-click for a range' : 'click a season to see its episodes'].filter(Boolean).join(' · ');
         bar.replaceChildren(...[
             h('button', { class: 'btn', title: 'Back to the results (Esc)', onclick: () => leavePlaylistView(true) }, icon('back'), 'Back'),
-            cover ? h('img', { class: `list-cover${item.group && item.group.id ? ' changeable' : ''}`, src: cover, alt: '', draggable: 'false', title: item.group && item.group.id ? 'Click to change the cover' : '', onclick: e => { if (item.group && item.group.id) coverMenu(e, item); } }) : null,
+            cover ? h('img', { class: `list-cover${item.group && item.group.id ? ' changeable' : ''}`, src: cover, alt: '', draggable: 'false', title: item.group && item.group.id ? 'Click (or right-click the card) to change the cover' : '', onclick: e => { if (item.group && item.group.id) coverMenu(e, item); } }) : null,
             h('div', { class: 'list-head' }, h('div', { class: 'list-title', text: listView.title }), h('div', { class: 'list-sub', text: sub })),
             pickable ? h('button', { class: 'btn', disabled: listView.loading || !state.items.length || !!basket.run, title: `Pick every ${what} shown here`, onclick: pickAllShown }, icon('check'), 'Pick all') : null,
             folder ? null : busy
@@ -1855,10 +1854,10 @@
     function coverMenu(e, item) {
         if (!item || !item.group) return;
         e.stopPropagation();
-        const go = how => async () => {
+        const go = (how, arg) => async () => {
             closeCardMenu();
             try {
-                const path = await api.setCover(item.key, how);
+                const path = await api.setCover(item.key, how, arg);
                 if (path === undefined) return; // the dialog was cancelled
                 item.localThumb = path || null;
                 const card = document.querySelector(`.card[data-key="${CSS.escape(item.key)}"]`);
@@ -1870,9 +1869,24 @@
             } catch (err) { toast(err.message, 'err'); }
         };
         showMenu(e, h('div', { class: 'menu-head', text: 'Cover' }),
-            h('button', { role: 'menuitem', onclick: go('pick') }, 'Choose a picture…'),
+            h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openCoverChoices(item, go); } }, 'Find covers online…'),
+            h('button', { role: 'menuitem', onclick: go('pick') }, 'Choose a picture from a file…'),
             h('button', { role: 'menuitem', onclick: go('paste') }, 'Paste a picture from the clipboard'),
             h('button', { role: 'menuitem', onclick: go('clear') }, 'Use the automatic cover'));
+    }
+
+    // Covers found online (MusicBrainz / Cover Art Archive for albums, TVmaze for shows): click one to use it.
+    async function openCoverChoices(item, applyHow) {
+        const dlg = $('#coverDlg');
+        $('#coverTitle').textContent = `Covers for “${item.title}”`;
+        const box = $('#coverList');
+        box.replaceChildren(h('p', { class: 'muted', text: 'Looking…' }));
+        dlg.showModal();
+        let list = [];
+        try { list = await api.coverChoices(item.key); } catch (err) { box.replaceChildren(h('p', { class: 'muted', text: err.message })); return; }
+        if (!list.length) { box.replaceChildren(h('p', { class: 'muted', text: 'Nothing found online for this one. You can still choose a picture from a file or paste one.' })); return; }
+        box.replaceChildren(...list.map(c => h('button', { type: 'button', class: 'cover-choice', title: c.label, onclick: async () => { dlg.close(); await applyHow('url', c.url)(); } },
+            h('img', { src: c.thumb, alt: '', loading: 'lazy', onerror: e => e.target.closest('button').remove() }), h('span', { text: c.label }))));
     }
 
     function showMenu(e, ...children) {
@@ -1962,7 +1976,8 @@
         $('#player').hidden = false;
         buildStage();
         paintPlayer();
-        $('#pClose').focus();
+        // Focus the player itself, not the X: Space would press the focused button and close the clip.
+        $('#player .player-card').focus({ preventScroll: true });
         refreshLazyStage();
     }
 
@@ -2524,7 +2539,7 @@
         } else if (k === 'j' || k === 'k' || k === 'l') { e.preventDefault(); setShuttle(Marks.shuttle(playRate(), k)); }
         else if (k === 'Home') { e.preventDefault(); seekTo(0); }
         else if (k === 'End') { e.preventDefault(); seekTo(mediaDur()); }
-        else if (k === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); togglePlay(); }
+        else if (k === ' ' && (e.target.tagName !== 'BUTTON' || e.target.id === 'pClose')) { e.preventDefault(); togglePlay(); }
     });
 
     // The hover key switches hover previews on and off (rebindable in Settings → General).

@@ -134,7 +134,7 @@
     </main>
 
     <div id="player" class="player" hidden role="dialog" aria-modal="true" aria-labelledby="pTitle">
-        <div class="player-card">
+        <div class="player-card" tabindex="-1">
             <button class="btn icon close" id="pClose" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button>
             <div class="stage" id="pStage"></div>
             <div class="pinfo">
@@ -438,6 +438,13 @@
         </form>
     </dialog>
 
+    <dialog id="coverDlg" class="settings tags-dlg">
+        <form method="dialog">
+            <header><h2 id="coverTitle">Covers</h2><button class="btn icon" value="done" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
+            <div class="cover-list" id="coverList"></div>
+            <p class="muted small">Covers come from MusicBrainz / Cover Art Archive (albums) and TVmaze (shows). Only the album or show name is sent.</p>
+        </form>
+    </dialog>
     <dialog id="tagsDlg" class="settings tags-dlg">
         <form method="dialog">
             <header><h2 id="tagsTitle">Tags</h2><button class="btn icon" value="done" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>

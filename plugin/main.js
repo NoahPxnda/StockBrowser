@@ -585,8 +585,15 @@ function registerHandlers() {
         return { ...result, items: await decorate(result.items) };
     }));
 
+    // The open Resolve project ({ id, name }); with none open, "This project" matches nothing.
+    const currentProject = async () => {
+        const st = await bridge.status().catch(() => ({}));
+        return st && st.projectId ? { id: st.projectId, name: st.project } : null;
+    };
+    ipcMain.handle('stock:projectList', wrap(() => library.projects()));
     ipcMain.handle('stock:library', wrap(async params => {
-        const items = applyFilters(library.list({ ...params, tagsOf: tagNames }), params.filters);
+        const project = params.project === 'current' ? ((await currentProject()) || {}).id || '-none-' : params.project || 'all';
+        const items = applyFilters(library.list({ ...params, project, tagsOf: tagNames }), params.filters);
         remember(items);
         return { items: await decorate(items), errors: [], hasMore: false, exhausted: [] };
     }));
@@ -727,7 +734,7 @@ function registerHandlers() {
         // on the next free track, so it never moves.
         const movePlayhead = opts && opts.stack ? false : !!(opts && opts.sequence) || settings.get('movePlayhead');
         const placed = await bridge.addToTimeline(r.path, resolveKind(r), r.asset.duration, { movePlayhead, bin: await binFor(r.asset), part, outermost, media });
-        library.markUsed(key);
+        library.markUsed(key, await currentProject());
         return { ...placed, reused: r.reused, quality: r.quality, silent: !!r.silent };
     }));
 
@@ -736,7 +743,7 @@ function registerHandlers() {
         const r = await convertedFor(got.r, opts);
         const part = got.part;
         const placed = await bridge.importOnly(r.path, resolveKind(r), { bin: await binFor(r.asset), part });
-        library.markUsed(key);
+        library.markUsed(key, await currentProject());
         return { ...placed, reused: r.reused, quality: r.quality, silent: !!r.silent };
     }));
 
@@ -927,7 +934,7 @@ function registerHandlers() {
         const s = libraryStatus([key])[key];
         if (!s || !s.usePath) return;
         event.sender.startDrag({ file: s.usePath, icon: dragIcon(key) });
-        library.markUsed(key); // it may now be in a project: never move its file
+        currentProject().then(p => library.markUsed(key, p)); // it may now be in a project: never move its file
     });
 }
 

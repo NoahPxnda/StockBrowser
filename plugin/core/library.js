@@ -350,8 +350,28 @@ class Library {
 
     // Put into a Resolve project (added, imported or dragged): from now on its file is never moved,
     // because Resolve projects point at it.
-    markUsed(key) {
-        this.mutate(idx => { if (idx.items[key]) idx.items[key].used = true; });
+    // `project` ({ id, name }) is remembered too, so the Project tab can show what each project used.
+    markUsed(key, project) {
+        this.mutate(idx => {
+            const e = idx.items[key];
+            if (!e) return;
+            e.used = true;
+            if (project && project.id) e.projects = { ...(e.projects || {}), [project.id]: project.name || '' };
+        });
+    }
+
+    // Every project that used something: [{ id, name, count }], busiest first.
+    projects() {
+        const found = new Map();
+        for (const e of Object.values(this.readIndex().items)) {
+            for (const [id, name] of Object.entries(e.projects || {})) {
+                const c = found.get(id) || { id, name: name || 'Untitled project', count: 0 };
+                c.count += 1;
+                if (name) c.name = name;
+                found.set(id, c);
+            }
+        }
+        return [...found.values()].sort((a, b) => b.count - a.count);
     }
 
     // The user's music / sound effect corrections, by key. They win over what a site says.
@@ -402,7 +422,7 @@ class Library {
 
     // The Library tab: downloaded assets, newest use first, as search-result shaped objects.
     // tagsOf(key) (optional): the item's tag names (AI and own), searched too; tag: only items with it.
-    list({ query = '', kind, tag = '', tagsOf = null } = {}) {
+    list({ query = '', kind, tag = '', tagsOf = null, project = 'all' } = {}) {
         const idx = this.readIndex();
         const overrides = idx.overrides || {};
         const words = query.toLowerCase().split(/\s+/).filter(Boolean);
@@ -414,6 +434,7 @@ class Library {
             // A marked In / Out part ("quality@10-20") belongs to the library only once it was added to a project.
             .map(x => ({ ...x, files: x.e.used ? x.files : x.files.filter(f => !/@\d/.test(f.quality)) }))
             .filter(({ e, files }) => files.length && e.asset && kindMatches(e.asset, kind))
+            .filter(({ e }) => project === 'all' || !!(e.projects && e.projects[project]))
             .filter(({ key }) => !low || tagNames(key).some(t => t.toLowerCase() === low))
             .filter(({ key, e }) => {
                 const hay = `${e.asset.title} ${e.asset.tags} ${e.asset.author} ${tagNames(key).join(' ')}`.toLowerCase();

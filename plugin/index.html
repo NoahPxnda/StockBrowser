@@ -92,6 +92,8 @@
                             <option value="0">Any</option><option value="3">Up to 3 s</option><option value="10">Up to 10 s</option>
                             <option value="30">Up to 30 s</option><option value="60">Up to 1 min</option><option value="120">Up to 2 min</option>
                         </select></label>
+                    <label data-for="project">Project
+                        <select data-f="project"><option value="current">This project</option><option value="all">All projects</option></select></label>
                     <label data-for="search">Sort
                         <select data-f="sort"><option value="popular">Most popular</option><option value="latest">Newest</option></select></label>
                     <label data-for="gif">GIF type
@@ -263,7 +265,7 @@
 
             <div class="set-page" data-page="folders" role="tabpanel" hidden>
                 <section>
-                    <h3>Your folders <span class="help" tabindex="0" data-tip="searchable in “Folders”; files are used where they are; yt-dlp downloads in them are recognised by the video ID in the name Pick what each folder holds. Music folders show their albums (Artist\Album\tracks) with covers from the files or a cover.jpg; a folder with season folders (“Season 2”, “S02”, “Staffel 2”) shows as one series in Auto and Video folders.">?</span></h3>
+                    <h3>Your folders <span class="help" tabindex="0" data-tip="searchable in “Library”; files are used where they are; yt-dlp downloads in them are recognised by the video ID in the name Pick what each folder holds. Music folders show their albums (Artist\Album\tracks) with covers from the files or a cover.jpg; a folder with season folders (“Season 2”, “S02”, “Staffel 2”) shows as one series in Auto and Video folders.">?</span></h3>
                     <div id="folderList" class="folder-list"></div>
                     <div class="row">
                         <button class="btn" type="button" id="folderAdd">Add folder…</button>

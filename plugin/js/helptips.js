@@ -6,6 +6,9 @@
     tip.setAttribute('role', 'tooltip');
     document.body.appendChild(tip);
     const show = el => {
+        // A modal <dialog> sits in the top layer above everything in <body>, so the tip lives inside it while it is open.
+        const host = el.closest('dialog[open]') || document.body;
+        if (tip.parentNode !== host) host.appendChild(tip);
         tip.textContent = el.dataset.tip;
         tip.hidden = false;
         const r = el.getBoundingClientRect();

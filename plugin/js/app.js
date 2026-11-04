@@ -5,18 +5,18 @@
 
     const SITE_LABEL = {
         all: 'All sites', pexels: 'Pexels', pixabay: 'Pixabay', freesound: 'Freesound',
-        nasa: 'NASA', archive: 'Internet Archive', openverse: 'Openverse', library: 'Library', collections: 'Collections',
-        polyhaven: 'Poly Haven', ambientcg: 'ambientCG', folders: 'Your folders',
+        nasa: 'NASA', archive: 'Internet Archive', openverse: 'Openverse', library: 'Project', collections: 'Collections',
+        polyhaven: 'Poly Haven', ambientcg: 'ambientCG', folders: 'Library',
         unsplash: 'Unsplash', youtube: 'YouTube', wikimedia: 'Wikimedia Commons', met: 'The Met',
         jamendo: 'Jamendo', giphy: 'GIPHY', klipy: 'KLIPY', link: 'Link',
         flickr: 'Flickr', smithsonian: 'Smithsonian', cleveland: 'Cleveland Museum', shutterstock: 'Shutterstock',
     };
     // Shorter names for the tab row.
-    const TAB_LABEL = { archive: 'Archive', wikimedia: 'Wikimedia', folders: 'Folders' };
+    const TAB_LABEL = { archive: 'Archive', wikimedia: 'Wikimedia', folders: 'Library' };
     const TAB_TIP = {
         nasa: 'Public domain space and Earth footage, no key needed', archive: 'Public domain and Creative Commons films and audio, no key needed',
         openverse: 'Openly licensed music, sounds and images from many sites, no key needed', polyhaven: 'CC0 textures, no key needed',
-        ambientcg: 'CC0 textures, no key needed', folders: 'Files in folders on this PC that you added in Settings',
+        ambientcg: 'CC0 textures, no key needed', folders: 'Files in folders on this PC that you added in Settings (your own library)',
         wikimedia: 'Free photos, video and audio; licenses vary', met: 'Public-domain art from The Met',
         flickr: 'Creative Commons, public-domain and no-known-copyright photos; licenses vary', smithsonian: 'CC0 images from the Smithsonian museums',
         cleveland: 'CC0 art from the Cleveland Museum of Art, no key needed',
@@ -28,7 +28,7 @@
     const ALL_KINDS = ['video', 'image', 'texture', 'gif', 'audio', 'music'];
     const DEFAULT_FILTERS = {
         hideAi: true, commercialOnly: false, hideShortForm: false, orientation: '', minQuality: '', maxLength: 0,
-        sort: 'popular', cc0Only: false, exclude: '', gifType: 'gifs', tag: '',
+        sort: 'popular', cc0Only: false, exclude: '', gifType: 'gifs', tag: '', project: 'current',
     };
     // The Tag filter (AI and own tags) is for what's on this computer: the Library and your folders.
     const taggable = () => ['library', 'folders'].includes(state.site);
@@ -186,8 +186,8 @@
             tab('all', 'All'),
             ...sites.map(s => tab(s.name, TAB_LABEL[s.name] || s.label, TAB_TIP[s.name])),
             h('span', { class: 'sep' }),
-            tab('folders', 'Folders', TAB_TIP.folders),
-            tab('library', 'Library', 'Everything you\'ve downloaded, for every project. Different from tags: tags are labels you filter by (the Tag filter), the Library is where the files live.'),
+            tab('folders', 'Library', TAB_TIP.folders),
+            tab('library', 'Project', 'What you used in the open Resolve project. The Project filter shows other projects, or all of them. Different from tags: tags are labels you filter by (the Tag filter).'),
             tab('collections', 'Collections', 'Results you starred, in your own collections'));
     }
 
@@ -213,7 +213,7 @@
             visual: !!curKind && !audio, audio: audio && state.site !== 'library', gif: curKind === 'gif',
             timed: curKind === 'video' || audio, search: state.site !== 'library' && !coll,
             shortform: curKind === 'video' || (audio && siteUsable('youtube') && ['all', 'youtube', 'library'].includes(state.site)),
-            tagged: !coll && taggable(),
+            tagged: !coll && taggable(), project: state.site === 'library',
         };
         for (const el of document.querySelectorAll('#filtersPanel [data-for]')) el.hidden = !show[el.dataset.for];
         $('#collBar').hidden = !coll;
@@ -378,7 +378,7 @@
         const audio = isSound(state.kind);
         return [
             f.hideAi, f.commercialOnly, (state.kind === 'video' || (audio && siteUsable('youtube'))) && f.hideShortForm, !audio && f.orientation, !audio && f.minQuality, (state.kind === 'video' || audio) && Number(f.maxLength),
-            state.site !== 'library' && f.sort === 'latest', audio && f.cc0Only, state.kind === 'gif' && f.gifType === 'stickers', f.exclude.trim(),
+            state.site !== 'library' && f.sort === 'latest', state.site === 'library' && f.project !== 'current', audio && f.cc0Only, state.kind === 'gif' && f.gifType === 'stickers', f.exclude.trim(),
             taggable() && f.tag,
         ].filter(Boolean).length;
     }
@@ -412,7 +412,7 @@
     function setFiltersOpen(open) {
         $('#filtersPanel').hidden = !open;
         $('#filtersBtn').setAttribute('aria-expanded', String(open));
-        if (open) { fillFilters(); fillTagOptions(); }
+        if (open) { fillFilters(); fillTagOptions(); fillProjectOptions(); }
     }
 
     // The Tag filter's list: every tag there is, most used first.
@@ -425,6 +425,16 @@
         sel.replaceChildren(h('option', { value: '', text: list.length ? 'Any' : 'Any (no tags yet: see Settings → AI)' }),
             ...names.map(n => { const t = list.find(x => x.name === n); return h('option', { value: n, text: t ? `${n} (${t.count})` : n }); }));
         sel.value = cur;
+    }
+
+    // The Project filter's list: this project, all, then every project that has used something.
+    async function fillProjectOptions() {
+        const list = await api.projectList().catch(() => []);
+        const sel = $('#filtersPanel [data-f=project]');
+        const cur = state.filters.project || 'current';
+        sel.replaceChildren(h('option', { value: 'current', text: 'This project' }), h('option', { value: 'all', text: 'All projects' }),
+            ...list.map(p => h('option', { value: p.id, text: `${p.name} (${p.count})` })));
+        sel.value = [...sel.options].some(o => o.value === cur) ? cur : 'current';
     }
 
     // Click on a card's tag: everything with that tag, in the Library or your folders.
@@ -512,7 +522,7 @@
         if (state.site === 'collections') {
             calls = currentCollection() ? [{ name: 'collections', run: () => api.collectionItems({ id: state.collection, query: state.query, kind: state.collKind, filters }) }] : [];
         } else if (state.site === 'library') {
-            calls = [{ name: 'library', run: () => api.library({ query: state.query, kind: state.kind, filters, tag: params.tag }) }];
+            calls = [{ name: 'library', run: () => api.library({ query: state.query, kind: state.kind, filters, tag: params.tag, project: state.filters.project || 'current' }) }];
         } else if (state.site === 'all') {
             const inAll = n => !(state.settings.notInAll || []).includes(n);
             const names = state.sources.filter(src => siteOn(src.name) && inAll(src.name) && src.kinds.includes(state.kind) && !state.exhausted.includes(src.name)).map(src => src.name);
@@ -580,7 +590,7 @@
             } else if (state.site === 'collections') {
                 showCollectionsEmpty();
             } else if (state.site === 'library') {
-                showEmpty('Nothing here yet', state.query ? `No downloaded ${KIND_LABEL[state.kind]} match “${state.query}”.` : `${cap(KIND_LABEL[state.kind])} you download or add to a timeline show up here, for every project.`);
+                showEmpty('Nothing here yet', state.query ? `No ${KIND_LABEL[state.kind]} in this view match “${state.query}”.` : (state.filters.project || 'current') === 'current' ? `${cap(KIND_LABEL[state.kind])} you add to this project show up here. The Filters button can show other projects.` : `No ${KIND_LABEL[state.kind]} used in that project yet.`);
             } else if (state.hiddenCount) {
                 showEmpty('Everything was filtered out', `The filters hid ${state.hiddenCount} results.`,
                     h('button', { class: 'btn', text: 'Open filters', onclick: () => setFiltersOpen(true) }));

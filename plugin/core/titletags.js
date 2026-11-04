@@ -47,12 +47,12 @@ function occurs(tokens, phrase) {
 
 // asset: { title, tags, genre, ... }; labels: [{ name }] (the vocabulary for this kind of file,
 // including the user's own words). Returns tag names, in the order of the vocabulary.
-function titleTags(asset, labels = [], { max = 6 } = {}) {
+function titleTags(asset, labels = [], { max = 6, skip = null } = {}) {
     const tokens = words([asset.title, asset.tags, asset.genre, asset.album].filter(Boolean).join(' '));
     if (!tokens.length) return [];
     const out = [];
     for (const { name } of labels) {
-        if (out.includes(name)) continue;
+        if (out.includes(name) || (skip && skip.has(name.toLowerCase()))) continue;
         if ([name, ...(ALIASES[name] || [])].some(s => occurs(tokens, s))) out.push(name);
         if (out.length >= max) break;
     }

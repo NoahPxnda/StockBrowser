@@ -189,9 +189,16 @@ class AiClient {
     async tagSounds(items, labels, music = false, max = 3) {
         const known = s => [s.artist && `artist: ${s.artist}`, s.album && `album: ${s.album}`, s.year && `year: ${s.year}`, s.genre && `genre: ${s.genre}`].filter(Boolean).join(', ');
         const list = items.map((s, i) => `${i + 1}. "${s.title}"${known(s) ? ` (${known(s)})` : ''}${s.folder ? ` (folder: ${s.folder})` : ''}${s.tags ? ` (tags: ${String(s.tags).slice(0, 120)})` : ''}${s.duration ? ` (${Math.round(s.duration)} s)` : ''}`).join('\n');
-        const text = `These are ${music ? 'music tracks' : 'sound effects'} in a video editor's library:\n${list}\n\n` +
-            `For each one give 1 to ${max} tags${music ? ' (genre, vibe and mood). Judge by the artist, album, year and genre given and by what you know about that artist, game, anime or film; the file name alone is often misleading. Keep the genre given when there is one' : ' (what it sounds like)'}. Use only these words: ${labels.map(l => l.name).join(', ')}. ` +
-            'Answer with a JSON object only, mapping each number to an array of strings, like {"1":["Rain","Ambience"]}.';
+        const words = `Use only these words: ${labels.map(l => l.name).join(', ')}. `;
+        const text = music
+            ? `These are music tracks in a video editor's library:\n${list}\n\n` +
+              `For each one give up to ${max} tags for genre, instruments and mood. Base them on what you really know about that track, its artist, album, game, anime or film. ` +
+              'The title is NOT a hint for the mood: a track called "Happy Days" can be sad, and a title is often only a name. Never guess a mood from the title. ' +
+              'Keep the genre given when there is one. If you do not know a track, give an empty array [] for it instead of guessing. ' + words +
+              'Answer with a JSON object only, mapping each number to an array of strings, like {"1":["Rock","Energetic"],"2":[]}.'
+            : `These are sound effects in a video editor's library:\n${list}\n\n` +
+              `For each one give 1 to ${max} tags for what it sounds like, judged by its name, folder and tags. ` + words +
+              'Answer with a JSON object only, mapping each number to an array of strings, like {"1":["Rain","Ambience"]}.';
         const map = parseObject(await this.ask(text, null, 900));
         const out = {};
         items.forEach((s, i) => { out[s.key] = cleanTags(map[String(i + 1)] || []); });

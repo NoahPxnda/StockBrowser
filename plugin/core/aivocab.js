@@ -39,6 +39,9 @@ const MUSIC = [
     'Techno', 'Dubstep', 'Soundtrack', 'Corporate', 'Children', 'Christmas', 'Vocals', 'Instrumental', 'Drums', 'Strings',
 ];
 
+// The mood words of the music list: never taken from a title (a "Happy" track can be sad).
+const MOODS = new Set(MUSIC.slice(0, 22).map(x => x.toLowerCase()));
+
 const LISTS = { visual: VISUAL, sound: SOUND, music: MUSIC };
 
 // Which list a file uses: pictures and video frames, music, or sound effects.
@@ -109,4 +112,4 @@ function closeTags(names, labels, max = 3) {
     return kept.filter(n => !covered.has(n)).slice(0, max);
 }
 
-module.exports = { LISTS, listFor, labelsFor, extraWords, tidy, DETAIL, detailOf, closeTags, PARENT };
+module.exports = { MOODS, LISTS, listFor, labelsFor, extraWords, tidy, DETAIL, detailOf, closeTags, PARENT };

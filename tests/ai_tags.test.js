@@ -122,7 +122,7 @@ test('without ffmpeg, sounds wait and pictures go on', async () => {
 test('with an AI connection: pictures in batches, sounds in batches by name', async () => {
     const settings = tempSettings({ aiTagging: true, aiEngine: 'provider', aiTagFolders: false });
     const library = libraryWith(settings, [
-        { key: 'pexels:image:p', kind: 'image', at: '2026-11-03T00:00:00Z', title: 'naruto' },
+        { key: 'pexels:video:p', kind: 'video', at: '2026-11-03T00:00:00Z', title: 'naruto' },
         { key: 'freesound:audio:r', kind: 'audio', at: '2026-11-02T00:00:00Z', title: 'rain loop' },
         { key: 'freesound:audio:t', kind: 'audio', at: '2026-11-01T00:00:00Z', title: 'thunder clap' },
         { key: 'jamendo:audio:m', kind: 'audio', category: 'music', at: '2026-10-01T00:00:00Z', title: 'happy pop song' },
@@ -140,7 +140,7 @@ test('with an AI connection: pictures in batches, sounds in batches by name', as
     while (!(r = await tagger.step()).idle) assert.ok(r.tagged, JSON.stringify(r));
     assert.deepEqual(asked, [['images', ['naruto']], ['sounds', ['rain loop', 'thunder clap']], ['music', ['happy pop song']]]);
     assert.deepEqual(names(tags.shown('freesound:audio:t')), ['Thunder*']);
-    assert.equal(tags.entry('pexels:image:p').by, 'ai:openai');
+    assert.equal(tags.entry('pexels:video:p').by, 'ai:openai');
 
     // A dead connection stops the run (nothing is marked as done).
     tags.forget();
@@ -148,6 +148,31 @@ test('with an AI connection: pictures in batches, sounds in batches by name', as
     r = await tagger.step();
     assert.equal(r.error, '401 bad key');
     assert.equal((await tagger.progress()).done, 0);
+});
+
+test('chunk 35: a title never gives a music mood, music prompt says so, images and textures get no AI tags', async () => {
+    const settings = tempSettings({ aiTagging: true, aiEngine: 'provider', aiTagFolders: false });
+    const library = libraryWith(settings, [
+        { key: 'pexels:image:p', kind: 'image', at: '2026-11-03T00:00:00Z', title: 'sunset' },
+        { key: 'jamendo:audio:m', kind: 'audio', category: 'music', at: '2026-10-01T00:00:00Z', title: 'Happy Rock Song' },
+    ]);
+    const tags = new Tags(settings);
+    const asked = [];
+    const client = { conn: { id: 'openai' }, tagSounds: async (items, l, music) => { asked.push(music); return { [items[0].key]: ['Sad'] }; } };
+    const tagger = new Tagger({ settings, library, tags, folderSource: folders, nativeImage: null, makeClient: () => client, localMedia: { tags: async () => null } });
+    let r;
+    while (!(r = await tagger.step()).idle) assert.ok(r.tagged, JSON.stringify(r));
+    assert.deepEqual(asked, [true]);
+    assert.deepEqual(names(tags.shown('jamendo:audio:m')).sort(), ['Rock*', 'Sad*']);   // "Happy" from the title is not used
+    assert.equal(tags.entry('pexels:image:p'), undefined);
+    assert.equal((await tagger.progress()).total, 1);
+
+    let prompt = '';
+    const fake = Object.create(ai.AiClient.prototype);
+    fake.ask = async text => { prompt = text; return '{}'; };
+    await fake.tagSounds([{ key: 'k', title: 'x' }], [{ name: 'Sad' }], true, 3);
+    assert.match(prompt, /NOT a hint for the mood/);
+    assert.match(prompt, /empty array/);
 });
 
 test('AI connection: SDK calls and answers read even when wrapped in words', async () => {

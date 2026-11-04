@@ -180,7 +180,7 @@ async function planOrganize(client, input, { scope = 'all', onProgress = () => {
     const tick = label => { throwIfCancelled(signal); onProgress({ step, steps, label }); step += 1; };
 
     const byId = new Map();
-    const get = (type, key, init) => { const id = `${type}:${key}`; if (!byId.has(id)) byId.set(id, { id, type, ...init, members: [], shows: [], seasons: [], clips: [], tracks: [], sounds: [], paths: [], albums: 0, guesses: 0 }); return byId.get(id); };
+    const get = (type, key, init) => { const id = `${type}:${key}`; if (!byId.has(id)) byId.set(id, { id, type, ...init, members: [], shows: [], seasons: [], clips: [], tracks: [], sounds: [], paths: [], albums: 0, guesses: 0, videos: 0 }); return byId.get(id); };
     const names = new Map(); // normalised franchise name -> the name used first
     let unsure = 0;
     const themes = {};
@@ -200,6 +200,7 @@ async function planOrganize(client, input, { scope = 'all', onProgress = () => {
             for (const i of m.members) {
                 const sn = m.seasons && m.seasons[i];
                 p.shows.push(...list[i].keys);
+                p.videos += list[i].count || 1;
                 if (sn) for (const k of list[i].keys) p.seasons.push({ key: k, n: sn.n, title: sn.title });
                 p.members.push(`${list[i].title} (${list[i].count} videos)${sn ? ` → Season ${sn.n}${sn.title ? `: ${sn.title}` : ''}` : ''}`);
             }
@@ -208,6 +209,7 @@ async function planOrganize(client, input, { scope = 'all', onProgress = () => {
             const p = show(name);
             for (const f of clips[i].same) {
                 p.clips.push({ path: lower(f.path), kind: r.kinds[i] });
+                p.videos += 1;
                 if (r.guess && r.guess[i]) p.guesses += 1;
                 p.members.push(`${clips[i].name} (${r.kinds[i]})`);
             }
@@ -242,7 +244,7 @@ async function planOrganize(client, input, { scope = 'all', onProgress = () => {
             for (const i of f.members) { p.paths.push(...albumList[i].paths); p.albums += 1; p.members.push(albumList[i].title); }
         }
     }
-    const proposals = [...byId.values()].filter(p => (p.type !== 'pack' || p.sounds.length >= 2) && (p.type !== 'franchise' || p.albums >= 3)).map(p => {
+    const proposals = [...byId.values()].filter(p => (p.type !== 'show' || p.videos >= 3) && (p.type !== 'pack' || p.sounds.length >= 2) && (p.type !== 'franchise' || p.albums >= 3)).map(p => {
         const count = p.type === 'show' ? p.shows.length + p.clips.length : p.type === 'album' ? p.tracks.length : p.type === 'franchise' ? p.albums : p.sounds.length;
         // "low": the AI said it was guessing for at least half of the files (a show made only of series entries is not a guess).
         const asked = p.type === 'show' ? p.clips.length : count;

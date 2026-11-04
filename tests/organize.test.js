@@ -181,11 +181,11 @@ test('chunk 29b: guesses are marked, skipped files counted, themes keep their fi
     const client = { ask: async t => /sound effect/.test(t)
         ? '{"packs":{},"themes":{"1":"Footsteps","2":"Footsteps"}}'
         : /music tracks/.test(t) ? '{"1":{"album":"Real","artist":"A","sure":true},"2":{"album":"Made up","artist":"B","sure":false}}'
-            : '{"clips":{"c1":{"show":"S","kind":"clip","sure":false},"c2":{"show":"S","kind":"clip","sure":false}}}' };
-    const clips = Array.from({ length: 5 }, (_, i) => ({ path: `/v/${i}.mp4`, name: `v${i}` }));
+            : '{"clips":{"c1":{"show":"S","kind":"clip","sure":false},"c2":{"show":"S","kind":"clip","sure":false},"c3":{"show":"S","kind":"clip","sure":false}}}' };
+    const clips = Array.from({ length: 6 }, (_, i) => ({ path: `/v/${i}.mp4`, name: `v${i}` }));
     const input = { series: [], clips, tracks: [{ path: '/m/a.mp3', name: 'a' }, { path: '/m/b.mp3', name: 'b' }], sounds: [{ path: '/s/F1.wav', name: 'f1' }, { path: '/s/F2.wav', name: 'f2' }] };
-    const r = await planOrganize(client, input, { batch: 2, maxBatches: 1, checkAlbum: async name => name === 'Real' });
-    assert.equal(r.skipped, 3, '5 clips, one batch of 2 asked');
+    const r = await planOrganize(client, input, { batch: 3, maxBatches: 1, checkAlbum: async name => name === 'Real' });
+    assert.equal(r.skipped, 3, '6 clips, one batch of 3 asked');
     const show = r.proposals.find(p => p.type === 'show');
     assert.equal(show.low, true, 'all guessed -> low');
     const [real, fake] = ['Real', 'Made up'].map(n => r.proposals.find(p => p.name === n));
@@ -205,12 +205,12 @@ test('"Move to..." renames only answers that exist and keeps the artist', () => 
 test('Organize sends identical entries once and, on a repeat run, only files it has not asked about', async () => {
     const { planOrganize } = require('../plugin/core/organize');
     const asks = [];
-    const client = { ask: async text => { asks.push(text); return '{"clips":{"c1":{"show":"JoJo","kind":"clip","sure":true}}}'; } };
+    const client = { ask: async text => { asks.push(text); return '{"clips":{"c1":{"show":"JoJo","kind":"clip","sure":true},"c2":{"show":"JoJo","kind":"clip","sure":true}}}'; } };
     const clip = (name, p) => ({ path: p, name, folder: 'Clips' });
     const input = { series: [], tracks: [], sounds: [], clips: [clip('JoJo op', 'C:/a/1.mp4'), clip('JoJo op', 'C:/b/2.mp4'), clip('Other', 'C:/c/3.mp4')] };
     const r = await planOrganize(client, input, { scope: 'video' });
     assert.equal((asks[0].match(/"JoJo op"/g) || []).length, 1, 'the same name is sent once');
-    assert.equal(r.proposals[0].clips.length, 2, 'both files get the answer');
+    assert.equal(r.proposals[0].clips.length, 3, 'every file gets the answer');
     assert.deepEqual(r.asked.sort(), ['c:/a/1.mp4', 'c:/b/2.mp4', 'c:/c/3.mp4']);
     asks.length = 0;
     await planOrganize(client, input, { scope: 'video', asked: new Set(r.asked) });

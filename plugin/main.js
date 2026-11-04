@@ -487,7 +487,7 @@ async function organizePlan({ redo = false, scope = 'all', notes = '', rules = n
         const r = await planOrganize(client, input, {
             scope, notes, rules, signal: organizeCtl.signal,
             asked: redo ? null : new Set(settings.get('aiOrganizeAsked') || []),
-            checkAlbum: (album, artist) => albumExists({ album, artist }),
+            checkAlbum: (album, artist) => musicInfo.albumCached(artist, album) ? true : albumExists({ album, artist }),
             onProgress: p => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:organizeProgress', p); },
         });
         const id = String(Date.now());
@@ -954,7 +954,10 @@ function registerHandlers() {
         if (!g) return [];
         if (g.type === 'album') {
             const t = await localMedia.tags(g.first).catch(() => null) || {};
-            return coverCandidates({ album: t.album || g.album, artist: t.album_artist || t.artist || g.artist }, { fetchFn: fetch });
+            const album = t.album || g.album, artist = t.album_artist || t.artist || g.artist;
+            const known = musicInfo.albumCached(artist, album);   // cached cover first, no new lookup
+            const list = await coverCandidates({ album, artist }, { fetchFn: fetch });
+            return known && known.cover && !list.some(c => c.url === known.cover) ? [{ label: [album, artist, known.year || '', 'Last.fm'].filter(Boolean).join(' · '), thumb: known.cover, url: known.cover }, ...list] : list;
         }
         const show = await tv.show(g.type === 'season' ? path.basename(g.seriesDir || g.dir) : path.basename(g.dir)).catch(() => null);
         return show && show.image ? [{ label: show.name, thumb: show.image, url: show.image.replace(/medium_portrait|medium/, 'original_untouched') }] : [];

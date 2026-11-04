@@ -212,7 +212,6 @@
         if (scope === 'online') lastOnline = state.site;
         for (const b of document.querySelectorAll('#scopeTabs button')) b.setAttribute('aria-selected', String(b.dataset.scope === scope));
         $('#siteTabs').hidden = scope !== 'online';
-        $('#orgBtn').hidden = state.site !== 'folders';
         for (const b of document.querySelectorAll('#siteTabs button')) {
             b.setAttribute('aria-selected', String(b.dataset.site === state.site));
             // Only sites that are on, have their key and have the chosen type get a tab, so the row stays short.
@@ -2073,7 +2072,6 @@
     }
     $('#orgCancel').addEventListener('click', () => { if (orgBusy) api.organizeCancel().catch(() => {}); else $('#orgDlg').close(); });
     $('#orgDlg').addEventListener('close', () => { if (orgBusy) api.organizeCancel().catch(() => {}); });
-    $('#orgBtn').addEventListener('click', () => organizeFolders(false));
     $('#orgMore').addEventListener('click', e => { if (e.target.closest('.more-pop button')) $('#orgMore').open = false; });
     $('#folderOrganize').addEventListener('click', () => organizeFolders(false));
     $('#folderOrganizeAgain').addEventListener('click', () => organizeFolders(true));

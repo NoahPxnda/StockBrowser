@@ -11,8 +11,9 @@ const WHAT_IS_SENT = 'Only file names and folder names (without your user name) 
 
 // Entries go to the AI numbered, so the answer can't name a file that isn't there.
 const BATCH = 40;
+const CLIP_BATCH = 60; // loose videos per question
 const MUSIC_BATCH = 100; // tracks and sounds are one short line each: bigger batches repeat the rules text less often
-const PARALLEL = 3; // questions in flight at once for music and sounds (the SDKs retry on a rate limit)
+const PARALLEL = 4; // questions in flight at once, all types together (the SDKs retry on a rate limit)
 const SLOW = 240000; // a long answer from a slow or local model can take minutes: the client's usual 60 s is too short
 
 function chunk(list, n = BATCH) {
@@ -83,7 +84,7 @@ async function askShows(client, series, clips, known = [], rules = null) {
     const sList = series.map((s, i) => `${i + 1}. "${s.title}" (${s.count} videos${s.folder ? `, folder: ${stripProfile(s.folder)}` : ''})`).join('\n');
     const cList = clips.map((c, i) => `c${i + 1}. "${c.name}"${c.folder ? ` (folder: ${stripProfile(c.folder)})` : ''}`).join('\n');
     const text = showsPrompt(sList, cList, known, rules);
-    const answer = parseObject(await client.ask(text, null, 1500));
+    const answer = parseObject(await client.ask(text, null, Math.max(1500, 800 + clips.length * 35 + series.length * 30)));
     const shows = [];
     for (const s of Array.isArray(answer.shows) ? answer.shows : []) {
         const members = (Array.isArray(s.series) ? s.series : []).map(n => Number(n) - 1).filter(i => Number.isInteger(i) && i >= 0 && i < series.length);
@@ -227,9 +228,18 @@ const sample = (list, n = 6) => ({ items: list.slice(0, n), more: Math.max(0, li
 async function planOrganize(client, input, { scope = 'all', onProgress = () => {}, signal = null, batch = BATCH, maxBatches = Infinity, checkAlbum = null, asked = null, notes = '', rules = null } = {}) {
     const extra = String(notes || '').trim().slice(0, 2000);
     const inner = client;
-    client = { ask: (t, img, n, o) => inner.ask(extra ? `${t}
+    let active = 0;
+    const waiting = [];
+    // At most PARALLEL questions in flight in total, whatever mix of videos, music and sounds is running.
+    client = { ask: async (t, img, n, o) => {
+        if (active >= PARALLEL) await new Promise(res => waiting.push(res));
+        active += 1;
+        try {
+            return await inner.ask(extra ? `${t}
 
-The user's own instructions (they win over the rules above): ${extra}` : t, img, n, { ...o, timeout: SLOW }) };
+The user's own instructions (they win over the rules above): ${extra}` : t, img, n, { ...o, timeout: SLOW });
+        } finally { active -= 1; const w = waiting.shift(); if (w) w(); }
+    } };
     const video = scope !== 'music';
     const music = scope !== 'video';
     const series = video ? input.series.slice(0, 400) : [];
@@ -239,14 +249,15 @@ The user's own instructions (they win over the rules above): ${extra}` : t, img,
     const uClips = dedupe(input.clips.filter(fresh), c => norm(`${c.name}|${c.folder}`));
     const uTracks = dedupe(input.tracks.filter(t => !t.hasAlbum && fresh(t)), t => norm(`${t.title || t.name}|${t.artist}|${t.folder}`));
     const uSounds = dedupe(input.sounds.filter(fresh), t => norm(`${t.name}|${t.folder}`));
-    const clipBatches = video ? chunk(uClips, batch).slice(0, maxBatches) : [];
+    const cBatch = batch === BATCH ? CLIP_BATCH : batch;
+    const clipBatches = video ? chunk(uClips, cBatch).slice(0, maxBatches) : [];
     const mBatch = batch === BATCH ? MUSIC_BATCH : batch; // a caller that sets its own batch size keeps it
     const allTracks = music ? chunk(uTracks, mBatch) : [];
     const allSounds = music ? chunk(uSounds, mBatch) : [];
     const trackBatches = allTracks.slice(0, maxBatches);
     const soundBatches = allSounds.slice(0, maxBatches);
     // Files that were not asked about this run (only when a caller sets maxBatches; by default every file is asked about, and Cancel stops a long run).
-    const skipped = (video ? count(uClips.slice(clipBatches.length * batch)) : 0)
+    const skipped = (video ? count(uClips.slice(clipBatches.length * cBatch)) : 0)
         + allTracks.slice(maxBatches).reduce((n, b) => n + count(b), 0) + allSounds.slice(maxBatches).reduce((n, b) => n + count(b), 0);
     const askedNow = new Set(); // lower-case paths this run sent to the AI: kept so the next run asks only about new files
     const albumList = music ? (input.albums || []).slice(0, 150) : [];
@@ -267,13 +278,26 @@ The user's own instructions (they win over the rules above): ${extra}` : t, img,
     const doVideo = async () => {
     const rounds = Math.max(1, clipBatches.length, seriesBatches.length);
     const aliasOf = new Map(); // normalised franchise name -> alias keys the AI (and the initials) gave it
-    for (let b = 0; video && b < rounds; b++) {
+    // Part 1 goes first alone, so every later part is told the franchise names it found; the rest run PARALLEL at a time
+    // (each told the names found so far) and are applied in order, so spellings still merge into ONE franchise.
+    const hint = new Map();
+    const note = (n) => { const k = norm(n); if (k && !hint.has(k)) hint.set(k, n); };
+    const askRound = async b => {
         const clips = clipBatches[b] || [];
         const list = seriesBatches[b] || [];
-        if (!list.length && !clips.length) break;
+        if (!list.length && !clips.length) return null;
         tick(`Videos, part ${b + 1} of ${rounds}`);
         clips.forEach(u => u.same.forEach(f => askedNow.add(lower(f.path))));
-        const r = await askShows(client, list, clips, [...names.values()], rules);
+        const r = await askShows(client, list, clips, [...hint.values()], rules);
+        r.shows.forEach(m => note(m.name));
+        Object.values(r.clips).forEach(note);
+        return { r, clips, list };
+    };
+    const first = video ? await askRound(0) : null;
+    const rest = video && first ? await pool(Array.from({ length: rounds - 1 }, (_, i) => i + 1), askRound) : [];
+    for (const res of [first, ...rest]) {
+        if (!res) continue;
+        const { r, clips, list } = res;
         unsure += r.unsure || 0;
         const show = name => { const k = norm(name); if (!names.has(k)) names.set(k, name); return get('show', k, { name: names.get(k) }); };
         for (const m of r.shows) {

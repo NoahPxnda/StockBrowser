@@ -74,7 +74,7 @@ contextBridge.exposeInMainWorld('stockAPI', {
     freesoundLogout: () => call('stock:freesoundLogout'),
     startDrag: key => ipcRenderer.send('stock:startDrag', key),
     aiStep: () => call('stock:aiStep'),
-    aiSave: (key, names) => call('stock:aiSave', key, names),
+    aiSave: (key, names, p) => call('stock:aiSave', key, names, p),
     aiFail: (key, why) => call('stock:aiFail', key, why),
     aiRelease: key => call('stock:aiRelease', key),
     aiProgress: () => call('stock:aiProgress'),

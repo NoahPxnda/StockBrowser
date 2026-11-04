@@ -5,7 +5,7 @@ const path = require('path');
 const { Tags } = require('../plugin/core/tags');
 const { Tagger } = require('../plugin/core/tagger');
 const { Library } = require('../plugin/core/library');
-const { pickTags } = require('../plugin/core/aiscore');
+const { pickTags, topP } = require('../plugin/core/aiscore');
 const { labelsFor, extraWords, listFor } = require('../plugin/core/aivocab');
 const ai = require('../plugin/core/ai');
 const { ModelFiles } = require('../plugin/core/aimodels');
@@ -308,4 +308,25 @@ test('tagImages sends the word list once in a cached system prompt and all pictu
     assert.ok(/Anime/.test(sent[0].system[0].text));
     assert.equal(sent[0].messages[0].content.filter(p => p.type === 'image').length, 2);
     assert.deepEqual(used, [{ input: 500, output: 20 }]);
+});
+
+test('local first: only the unsure pictures reach the cloud client, in one batch', async () => {
+    const settings = tempSettings({ aiTagging: true, aiEngine: 'hybrid', aiTagFolders: false });
+    const library = libraryWith(settings, Array.from({ length: 12 }, (_, i) => ({ key: `pexels:image:p${i}`, kind: 'image', at: `2026-11-03T00:${String(i).padStart(2, '0')}:00Z`, title: `pic ${i}` })));
+    const sent = [];
+    const client = { conn: { id: 'anthropic' }, tagImages: async items => { sent.push(items.map(i => i.key)); return Object.fromEntries(items.map(i => [i.key, ['Anime']])); } };
+    const dir = tempDir();
+    const tags = new Tags(settings);
+    const tagger = new Tagger({ settings, library, tags, folderSource: folders, nativeImage: null, makeClient: () => client, localMedia: { thumb: async () => touch(dir, 'p.jpg'), tags: async () => null } });
+    assert.ok(topP([0.3, 0.1, 0.1]) > 0.9 && topP([0.2, 0.2, 0.2]) < 0.4);
+    let r;
+    while (!(r = await tagger.step()).idle) {
+        if (r.job) await tagger.saveLocal(r.job.key, ['Sky'], ['p0', 'p4', 'p8'].some(k => r.job.key.endsWith(':' + k)) ? 0.1 : 0.9);
+    }
+    // p0, p4, p8 are unsure (keys p0..p9 end in the digit; p10, p11 are sure)
+    const all = sent.flat().sort();
+    assert.deepEqual(all, ['pexels:image:p0', 'pexels:image:p4', 'pexels:image:p8']);
+    assert.equal(sent.length, 1, 'one request for all of them');
+    assert.deepEqual(tags.shown('pexels:image:p0').map(t => t.name), ['Anime']);
+    assert.deepEqual(tags.shown('pexels:image:p1').map(t => t.name), ['Sky']);
 });

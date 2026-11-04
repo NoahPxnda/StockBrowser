@@ -17,6 +17,7 @@ const { Spend, estimate, costLine, IMAGE_BATCH, SOUND_BATCH } = require('./aispe
 
 const CANDIDATES_MS = 60 * 1000;
 const SMALL_PX = 256;        // pictures go to the AI connection at this width
+const SURE_P = 0.35;         // local first: below this share for the best word a picture counts as unsure
 const CONFIRM_FILES = 50;    // a run with more files than this asks first (cost line)
 
 class Tagger {
@@ -29,9 +30,13 @@ class Tagger {
         this.lastError = '';
         this.spend = this.spend || new Spend(this.settings);
         this.approved = false;
+        this.unsure = new Map();   // local first: key -> the local model's words, waiting for a cloud batch
     }
 
-    engine() { return this.settings.get('aiEngine') === 'provider' ? 'provider' : 'local'; }
+    engine() {
+        const e = this.settings.get('aiEngine');
+        return e === 'provider' || e === 'hybrid' ? e : 'local';
+    }
 
     // Rebuilt at most once a minute, or right away after refresh() (a download, a new folder).
     refresh() { this.list = null; }
@@ -95,7 +100,10 @@ class Tagger {
     async step() {
         if (!this.settings.get('aiTagging')) return { off: true };
         const [next] = await this.pending(1);
-        if (!next) return { idle: true, ...(await this.progress()) };
+        if (!next) {
+            if (this.unsure.size) return this.flushUnsure();
+            return { idle: true, ...(await this.progress()) };
+        }
         if (this.engine() !== 'provider') return this.stepLocal(next);
         if (this.spend.over()) return { error: this.budgetNote(), budget: true };
         if (!this.approved) {
@@ -242,6 +250,48 @@ class Tagger {
     sigOf(key) {
         const c = (this.list || []).find(x => x.key === key);
         return c ? c.sig : '';
+    }
+
+    // The panel's model found these words with confidence p (0..1). With "Local first", an unsure
+    // picture waits for a batch of IMAGE_BATCH and then goes to the AI connection; the rest is stored now.
+    async saveLocal(key, names, p) {
+        const c = (this.list || []).find(x => x.key === key);
+        const visual = c && listFor(withCategory(c.asset)) === 'visual';
+        if (this.engine() !== 'hybrid' || !visual || typeof p !== 'number' || p >= SURE_P || this.spend.over()) {
+            return { shown: this.save(key, names, 'local') };
+        }
+        this.unsure.set(key, names);
+        if (this.unsure.size >= IMAGE_BATCH) return this.flushUnsure();
+        return { held: true };
+    }
+
+    // The unsure pictures go to the AI connection in one request. If it fails, the local words are kept.
+    async flushUnsure() {
+        const held = [...this.unsure.entries()];
+        this.unsure.clear();
+        const client = this.makeClient();
+        client.onUsage = u => this.spend.record(u);
+        const items = [];
+        for (const [key] of held) {
+            const c = (this.list || []).find(x => x.key === key);
+            const jpeg = c ? await this.picture(c, SMALL_PX).catch(() => null) : null;
+            if (jpeg) items.push({ key, jpeg, title: c.asset.title, video: c.asset.kind === 'video', labels: this.labels(c.asset) });
+        }
+        let out = {};
+        let error = '';
+        try {
+            if (items.length) out = await client.tagImages(items, items[0].labels, this.detail().max);
+            this.lastError = '';
+        } catch (e) {
+            error = this.lastError = e.message || String(e);
+            if (this.log) this.log.error('ai', `cloud tagging of unsure pictures failed: ${error}`, { files: items.length });
+        }
+        const tagged = held.map(([key, local]) => {
+            const cloud = out[key] && out[key].length ? out[key] : null;
+            this.save(key, cloud || local, cloud ? `ai:${client.conn.id}` : 'local');
+            return { key, tags: this.tags.shown(key) };
+        });
+        return { tagged, ...(error ? { error } : {}) };
     }
 
     // The panel's model gave up on this one (the model failed to load is not this: that stops the run).

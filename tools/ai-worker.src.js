@@ -32,7 +32,7 @@ self.onmessage = async ({ data }) => {
     }
     if (data.type === 'tag') {
         try {
-            self.postMessage({ type: 'result', id: data.id, tags: await engine.tag(data.job) });
+            self.postMessage({ type: 'result', id: data.id, ...(await engine.tag(data.job)) });
         } catch (e) {
             self.postMessage({ type: 'error', id: data.id, message: e && e.message ? e.message : String(e) });
         }

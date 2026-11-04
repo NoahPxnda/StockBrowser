@@ -297,7 +297,7 @@
         startDrag: key => console.log('startDrag', key),
         // AI tags: a small in-memory store; no models run here.
         aiStep: async () => (settings.aiTagging ? { idle: true, total: 41, done: 41 } : { off: true }),
-        aiSave: async () => [], aiFail: async () => {}, aiRelease: async () => {},
+        aiSave: async () => ({ shown: [] }), aiFail: async () => {}, aiRelease: async () => {},
         aiPlan: async () => ({ pictures: 1200, sounds: 0, tokens: 190000, usd: 0.21, model: 'claude-haiku-5-5', line: '1,200 pictures, about 190,000 tokens, ~$0.21 on claude-haiku-5-5' }),
         aiApprove: async () => true,
         aiProgress: async () => ({ total: 41, done: 41, engine: settings.aiEngine || 'local', error: '' }),

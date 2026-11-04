@@ -2,7 +2,7 @@
 // both zero-shot: the file's embedding is compared with each label's. T is the transformers.js
 // module (the web build in the panel's worker, the Node build in the tests), so this file loads
 // no model code itself. The label embeddings are worked out once per list.
-const { normalize, dot, pickTags } = require('./aiscore');
+const { normalize, dot, pickTags, topP } = require('./aiscore');
 
 // The two models: CLIP for pictures and video frames, CLAP for sounds and music (8-bit, CPU).
 const MODELS = { visual: 'Xenova/clip-vit-base-patch32', audio: 'Xenova/clap-htsat-unfused' };
@@ -64,7 +64,9 @@ function makeEngine(T, { dtype = 'q8', device = 'wasm' } = {}) {
             const { audio_embeds } = await fileModel(await processor(job.pcm, { sampling_rate: 48000 }));
             vec = rows(audio_embeds)[0];
         }
-        return pickTags(labels.map(l => dot(l, vec)), job.labels.map(l => l.name), { scale: SCALE[which], ...(job.pick || {}) });
+        const sims = labels.map(l => dot(l, vec));
+        const scale = SCALE[which];
+        return { tags: pickTags(sims, job.labels.map(l => l.name), { scale, ...(job.pick || {}) }), p: topP(sims, scale) };
     }
 
     return { tag, load };

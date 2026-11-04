@@ -30,4 +30,12 @@ function pickTags(sims, names, { scale = 100, max = 5, minP = 0.06, rel = 0.25, 
     return ranked.filter((r, i) => i === 0 || (r.p >= minP && r.p >= standsOut && r.p >= best * rel)).slice(0, max).map(r => r.name);
 }
 
-module.exports = { normalize, dot, pickTags };
+// How sure the best label is (0..1): its share of the softmax. Below ~0.35 the model is guessing.
+function topP(sims, scale = 100) {
+    if (!sims.length) return 0;
+    const top = Math.max(...sims);
+    const exps = sims.map(s => Math.exp((s - top) * scale));
+    return 1 / exps.reduce((a, b) => a + b, 0);
+}
+
+module.exports = { normalize, dot, pickTags, topP };

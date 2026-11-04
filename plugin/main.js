@@ -946,7 +946,7 @@ function registerHandlers() {
     // ---------- AI tags (Settings → AI) ----------
     // The panel runs the background loop: one step at a time while the user is idle.
     ipcMain.handle('stock:aiStep', wrap(() => tagger.step()));
-    ipcMain.handle('stock:aiSave', wrap((key, names) => tagger.save(key, names, 'local')));
+    ipcMain.handle('stock:aiSave', wrap((key, names, p) => tagger.saveLocal(key, names, p)));
     ipcMain.handle('stock:aiFail', wrap((key, why) => tagger.failKey(key, why)));
     ipcMain.handle('stock:aiRelease', wrap(key => tagger.release(key)));
     ipcMain.handle('stock:aiProgress', wrap(() => tagger.progress()));

@@ -50,7 +50,7 @@ const AiTagger = (() => {
         const p = pending.get(data.id);
         if (!p) return;
         pending.delete(data.id);
-        if (data.type === 'result') p.resolve(data.tags); else p.reject(new Error(data.message));
+        if (data.type === 'result') p.resolve({ tags: data.tags, p: data.p }); else p.reject(new Error(data.message));
     }
 
     function runJob(job) {
@@ -112,9 +112,9 @@ const AiTagger = (() => {
     }
 
     async function runLocal(job) {
-        let names;
+        let res;
         try {
-            names = await runJob(job);
+            res = await runJob(job);
         } catch (e) {
             if (!modelWorked) {
                 // The model didn't load (offline, no space...): try again later, the file isn't to blame.
@@ -128,8 +128,11 @@ const AiTagger = (() => {
         }
         modelWorked = true;
         note = '';
-        const shown = await api.aiSave(job.key, names);
-        hooks.tagged(job.key, shown);
+        const r = await api.aiSave(job.key, res.tags, res.p);
+        // { shown } = stored; { tagged } = the unsure ones went to the cloud AI as a batch.
+        if (r && r.tagged) for (const t of r.tagged) hooks.tagged(t.key, t.tags);
+        else if (r && r.shown) hooks.tagged(job.key, r.shown);
+        if (r && r.error) note = r.error;
         bump(1);
         return 200;
     }

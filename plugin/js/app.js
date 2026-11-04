@@ -852,7 +852,7 @@
         const res = item.width && item.height && !item.sizeIsShape ? `${Math.min(item.width, item.height)}p` : '';
         const epCode = item.epTitle ? `S${String(item.season ?? 1).padStart(2, '0')}E${String(item.episode ?? 0).padStart(2, '0')} · ${item.epTitle}` : '';
         const folderSeries = item.playlist && item.playlist.folder === 'series';
-        const sub = h('div', { class: 'sub', title: item.summary || '' }, item.playlist ? [countText(item), folderSeries ? '' : item.author].filter(Boolean).join(' · ') : epCode || item.author || SITE_LABEL[item.source]);
+        const sub = h('div', { class: 'sub', title: item.summary || '' }, item.playlist ? [countText(item), folderSeries ? '' : item.author, item.albumInfo && item.albumInfo.year || ''].filter(Boolean).join(' · ') : epCode || item.author || SITE_LABEL[item.source]);
         if (item.source === 'openverse' && item.origin) sub.append(` · ${ORIGIN_LABEL[item.origin] || item.origin}`);
         if (item.source === 'link' && item.site) sub.append(` · ${item.site}`);
         // Library and "Your folders" show both kinds together: say which one it is.
@@ -1861,6 +1861,10 @@
     const CARD_TAGS = 3;
     function tagRow(item) {
         const list = item.aiTags || [];
+        const genres = (item.albumInfo && item.albumInfo.genres) || [];   // album cards: genres from the album cache
+        if (!list.length && genres.length) {
+            return h('div', { class: 'tags-wrap' }, h('div', { class: 'tags' }, ...genres.map(g => h('span', { class: 'tag', text: g, title: 'Genre (from Last.fm / MusicBrainz)' }))));
+        }
         if (!list.length) return null;
         const chips = list.slice(0, CARD_TAGS).map(t => h('button', {
             class: `tag${t.ai ? ' ai' : ''}`, type: 'button', 'data-act': 'tag', 'data-tag': t.name, text: t.name,

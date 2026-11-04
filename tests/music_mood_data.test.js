@@ -64,3 +64,26 @@ test('chunk 36: "Bad day" that listeners call happy is Happy; "Happy days" needs
     assert.deepEqual(await run({ title: 'Happy days', tags: [t('melancholy', 90)] }), ['Sad'], 'data says sad: the title is overruled');
     assert.deepEqual(await run({ title: 'Happy days', tags: null, ai: ['Sad', 'Calm'] }), [], 'unknown track: no mood, no guess');
 });
+
+test('chunk 37: album lookup caches genres, year, tracks and cover; cards read it without asking', async () => {
+    const urls = [];
+    const fetchFn = async url => {
+        urls.push(url);
+        const body = /album\.getinfo/.test(url)
+            ? { album: { tags: { tag: [{ name: 'seen live' }, { name: 'Ambient' }, { name: 'drone' }] }, tracks: { track: [{ name: 'One' }, { name: 'Two' }] }, image: [{ '#text': 's.png' }, { '#text': 'xl.png' }] } }
+            : { 'release-groups': [{ 'first-release-date': '1998-05-01' }] };
+        return { ok: true, json: async () => body };
+    };
+    const info = new MusicInfo({ getKey: () => 'k', fetchFn });
+    info.lastfm.gap = info.mb.gap = 0;
+    assert.equal(info.albumCached('Eno', 'Music for Airports'), null);
+    const a = await info.albumLookup({ artist: 'Eno', album: 'Music for Airports' });
+    assert.deepEqual(a.genres, ['ambient', 'drone']);
+    assert.equal(a.year, 1998);
+    assert.deepEqual(a.tracks, ['One', 'Two']);
+    assert.equal(a.cover, 'xl.png');
+    const n = urls.length;
+    assert.equal(info.albumCached('eno', 'music for airports').year, 1998);
+    await info.albumLookup({ artist: 'Eno', album: 'Music for Airports' });
+    assert.equal(urls.length, n, 'second time from the cache');
+});

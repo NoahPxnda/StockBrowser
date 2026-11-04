@@ -88,11 +88,12 @@ searcher.readTags = f => localMedia.tags(f);
 const devlog = new DevLog(path.join(app.getPath('userData'), 'logs'));
 process.on('uncaughtException', e => devlog.error('app', `uncaught: ${e && e.stack || e}`));
 process.on('unhandledRejection', e => devlog.error('app', `unhandled rejection: ${e && e.stack || e}`));
+const musicInfo = new MusicInfo({ cacheFile: path.join(app.getPath('userData'), 'music-info.json'), getKey: () => settings.get('lastfmKey') || '' });
 const tagger = new Tagger({
     log: devlog,
     settings, library, tags, localMedia, folderSource, nativeImage,
     makeClient: () => new ai.AiClient(ai.connection(settings)),
-    musicInfo: new MusicInfo({ cacheFile: path.join(app.getPath('userData'), 'music-info.json'), getKey: () => settings.get('lastfmKey') || '' }),
+    musicInfo,
 });
 const modelFiles = new ModelFiles(path.join(app.getPath('userData'), 'ai-models'));
 // Previews fetched ahead for every result, on disk for a day (see core/previewcache.js).
@@ -452,9 +453,17 @@ async function setGroupCover(key, how, arg) {
 }
 
 // Album cards show the album and artist from the first track's tags (folder names otherwise).
+// Genre chips and year come from the album cache only; an unknown album is looked up in the background
+// and shows up on the next search.
 async function folderCards(items) {
-    return Promise.all(items.map(async a => (a.group && a.group.type === 'album' && a.group.first
-        ? folderSource.withTags(a, await localMedia.tags(a.group.first).catch(() => null)) : a)));
+    return Promise.all(items.map(async a => {
+        if (!(a.group && a.group.type === 'album' && a.group.first)) return a;
+        const card = folderSource.withTags(a, await localMedia.tags(a.group.first).catch(() => null));
+        const info = musicInfo.albumCached(card.author, card.title);
+        if (info) return { ...card, albumInfo: { genres: info.genres, year: info.year } };
+        musicInfo.albumQueue(card.author, card.title);
+        return card;
+    }));
 }
 
 // "Organize with AI": which series are one show, which loose videos are clips of a show, which loose tracks are on

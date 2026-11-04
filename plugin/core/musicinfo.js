@@ -112,6 +112,75 @@ class MusicInfo {
         this.save();
         return out;
     }
+
+    // ---- Albums: one lookup per album, kept in the same file ----
+    albumId(artist, album) { return `album\u0001${String(artist || '').trim()}\u0001${String(album || '').trim()}`.toLowerCase(); }
+
+    // What is already known about an album, without asking anything: { genres, year, tracks, cover } or null.
+    albumCached(artist, album) {
+        const hit = this.load()[this.albumId(artist, album)];
+        return hit && hit.found ? hit : null;
+    }
+
+    // Asks once (Last.fm album.getInfo with a key: tags, track list, cover; MusicBrainz: first release year).
+    // Not found / offline is asked again after a week.
+    async albumLookup({ artist, album } = {}) {
+        artist = String(artist || '').trim();
+        album = String(album || '').trim();
+        if (!artist || !album) return null;
+        const cache = this.load();
+        const id = this.albumId(artist, album);
+        const hit = cache[id];
+        if (hit && (hit.found || Date.now() - (hit.at || 0) < WEEK)) return hit.found ? hit : null;
+        const out = { found: false, genres: [], year: 0, tracks: [], cover: '', at: Date.now() };
+        const key = this.getKey();
+        if (key) {
+            const j = await this.get(this.lastfm, `https://ws.audioscrobbler.com/2.0/?method=album.getinfo&api_key=${encodeURIComponent(key)}&format=json&autocorrect=1&artist=${encodeURIComponent(artist)}&album=${encodeURIComponent(album)}`);
+            const a = j && j.album;
+            if (a) {
+                out.genres = genresOf(Array.isArray(a.tags && a.tags.tag) ? a.tags.tag : []);
+                const tr = a.tracks && a.tracks.track;
+                out.tracks = (Array.isArray(tr) ? tr : tr ? [tr] : []).map(t => t.name).filter(Boolean);
+                const img = Array.isArray(a.image) ? [...a.image].reverse().find(i => i && i['#text']) : null;
+                out.cover = img ? img['#text'] : '';
+                out.found = true;
+            }
+        }
+        const rg = await this.get(this.mb, `https://musicbrainz.org/ws/2/release-group/?fmt=json&limit=1&query=${encodeURIComponent(`releasegroup:"${album}" AND artist:"${artist}"`)}`);
+        const g0 = rg && rg['release-groups'] && rg['release-groups'][0];
+        if (g0) {
+            const y = parseInt(String(g0['first-release-date'] || '').slice(0, 4), 10);
+            if (y > 1900 && y < 2100) { out.year = y; out.found = true; }
+            if (!out.genres.length && Array.isArray(g0.tags)) out.genres = genresOf(g0.tags);
+            if (g0.tags && g0.tags.length) out.found = true;
+        }
+        cache[id] = out;
+        this.save();
+        return out.found ? out : null;
+    }
+
+    // Starts the lookup in the background (once per album at a time); done(info) runs when it found something.
+    albumQueue(artist, album, done) {
+        const id = this.albumId(artist, album);
+        this.pending = this.pending || new Set();
+        if (!artist || !album || this.pending.has(id) || this.load()[id]) return;
+        this.pending.add(id);
+        this.albumLookup({ artist, album }).then(i => { if (i && done) done(i); }).catch(() => {}).finally(() => this.pending.delete(id));
+    }
+}
+
+const NOT_GENRES = /^(seen live|favou?rites?|albums? i own|00s|\d0s|\d{4}|male vocalists?|female vocalists?|under 2000 listeners|owned|my music)$/i;
+function genresOf(list) {   // top 3 usable genre words
+    const seen = new Set();
+    const out = [];
+    for (const t of list) {
+        const n = String(t.name || '').trim().toLowerCase();
+        if (!n || n.length > 24 || NOT_GENRES.test(n) || seen.has(n)) continue;
+        seen.add(n);
+        out.push(n);
+        if (out.length === 3) break;
+    }
+    return out;
 }
 
 module.exports = { MusicInfo };

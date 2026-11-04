@@ -539,6 +539,18 @@ class Library {
         return [...found.values()];
     }
 
+    // Every library asset that still has a file, with whether one of its files is among `paths` (the timeline).
+    creditAssets(paths = []) {
+        const want = new Set(paths.map(p => path.normalize(p).toLowerCase()));
+        const out = [];
+        for (const e of Object.values(this.readIndex().items)) {
+            if (!e.asset || !this.presentFiles(e).length) continue;
+            const refs = [...Object.values(e.files || {}), ...Object.values(e.derived || {})].map(f => f.file);
+            out.push({ asset: e.asset, onTimeline: refs.some(r => want.has(path.normalize(this.abs(r)).toLowerCase())) });
+        }
+        return out;
+    }
+
     // Credits for items that need them (or all, with `all`).
     credits({ keys, all = false } = {}) {
         const idx = this.readIndex();

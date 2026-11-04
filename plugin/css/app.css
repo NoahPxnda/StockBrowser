@@ -505,8 +505,10 @@ button.link:hover { text-decoration: underline; }
 }
 .list-bar[hidden] { display: none; }
 .list-bar .list-cover { width: 112px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; background: #0f0f10; flex: none; box-shadow: 0 4px 14px rgba(0,0,0,.45); }
+/* Albums: a real 1:1 album cover with the name beside it. */
+.list-bar .list-cover.square { width: 96px; height: 96px; aspect-ratio: 1; }
 .list-bar .list-head { min-width: 0; flex: 1; display: grid; gap: 4px; }
-.list-bar .list-title { font-size: 18px; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.list-bar .list-title { font-size: 18px; font-weight: 700; letter-spacing: -.01em; white-space: normal; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .list-bar .list-sub { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .list-bar .btn .ico { width: 14px; height: 14px; }
 /* Corrected to the other type: it'll show under the other tab from the next search on. */
@@ -891,3 +893,44 @@ body[data-music-layout=grid] .grid.audio .card.is-album .actions { padding: 4px 
 .cover-search .seg { display: inline-flex; gap: 4px; }
 .cover-search .seg .btn.on { border-color: var(--accent); color: var(--accent); }
 .org-instr pre { white-space: pre-wrap; margin: 8px 0 2px; font: 12px/1.5 ui-monospace, Consolas, monospace; color: var(--text); max-height: 180px; overflow: auto; }
+
+/* ---------- settings: clearer visual language ----------
+   Controls (labels, fields, buttons) are bright and framed; explanations are quiet text,
+   and longer notes sit in a tinted block with a blue edge, so the two never look alike. */
+.settings section { padding: 16px 18px; gap: 12px; }
+.settings h3 { display: flex; align-items: center; margin: 0 0 2px; font-size: 14px; font-weight: 700; letter-spacing: .01em; color: #fff; }
+.settings h3::before { content: ""; width: 3px; height: 14px; margin-right: 8px; border-radius: 2px; background: var(--accent); }
+.settings label:not(.check) { color: var(--text); font-size: 13px; font-weight: 600; gap: 6px; }
+.settings label.check { color: var(--text); font-size: 13px; line-height: 1.35; }
+.settings input:not([type=checkbox]):not([type=range]), .settings select { background: #121214; border-color: #4a4a54; color: var(--text); font-weight: 400; }
+.settings input:not([type=checkbox]):not([type=range]):hover, .settings select:hover { border-color: #66666f; }
+.settings input:not([type=checkbox]):not([type=range]):focus, .settings select:focus { outline: 0; border-color: var(--accent); box-shadow: 0 0 0 2px rgba(224,112,60,.28); }
+.settings select { height: 30px; padding: 0 28px 0 10px; cursor: pointer; }
+.settings .btn { border-color: #4a4a54; background: #34343b; font-weight: 500; }
+.settings .btn:hover { background: #3e3e46; border-color: #6a6a74; }
+.settings .btn.primary { background: var(--accent); border-color: var(--accent); font-weight: 600; }
+.settings .btn.ghost { background: transparent; border-color: transparent; }
+.settings p.muted, .settings p.small { color: #a9a9b3; font-size: 12px; line-height: 1.5; padding: 8px 10px 8px 12px; background: rgba(91,155,255,.07); border-left: 3px solid rgba(91,155,255,.55); border-radius: 0 6px 6px 0; }
+.settings .site-row .what, .settings .site-toggles .what { color: #8a8a93; }
+.settings details > summary { font-weight: 600; }
+.help { background: rgba(91,155,255,.14); border-color: rgba(91,155,255,.55); color: #9cc2ff; }
+.help:hover, .help:focus-visible { background: rgba(91,155,255,.3); color: #fff; border-color: var(--info); }
+.set-tabs { border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+.set-tabs button { color: #b4b4bd; }
+.set-tabs button[aria-selected="true"] { background: rgba(224,112,60,.16); color: #fff; box-shadow: inset 0 0 0 1px rgba(224,112,60,.6); }
+
+/* Aligned rows: every row of a list uses the same columns. */
+.folder-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.folder-row .folder-type { width: 150px; }
+.folder-row.typed { grid-template-columns: minmax(0, 1fr) 150px 108px 30px; }
+.folder-row.typed > .muted.small { text-align: right; background: none; border: 0; padding: 0; }
+.dir-row { grid-template-columns: 112px minmax(0, 1fr) 176px; }
+.dir-row .dir-name { color: var(--text); font-size: 13px; font-weight: 600; }
+.dir-row .dir-btns { display: grid; grid-template-columns: 96px 70px; gap: 6px; justify-content: end; }
+.dir-row .dir-btns .btn { justify-content: center; padding: 0 8px; }
+.settings code { background: #121214; border-color: #3c3c44; min-height: 30px; display: flex; align-items: center; }
+@media (max-width: 720px) { .folder-row.typed, .dir-row { grid-template-columns: 1fr; } .dir-row .dir-btns { justify-content: start; } }
+
+/* Credits */
+.credit-list .tag.on-tl { color: var(--info); background: rgba(91,155,255,.14); }
+.credits footer { flex-wrap: wrap; }

@@ -1800,7 +1800,7 @@
         const sub = [item.show, countText(item) || groupName(item), folderSeriesBar(item) ? '' : item.author, pickable ? '' : 'click a season to see its episodes'].filter(Boolean).join(' · ');
         bar.replaceChildren(...[
             h('button', { class: 'btn', title: 'Back to the results (Esc)', onclick: () => leavePlaylistView(true) }, icon('back'), 'Back'),
-            cover ? h('img', { class: `list-cover${item.group && item.group.id ? ' changeable' : ''}`, src: cover, alt: '', draggable: 'false', title: item.group && item.group.id ? 'Click (or right-click the card) to change the cover' : '', onclick: e => { if (item.group && item.group.id) coverMenu(e, item); } }) : null,
+            cover ? h('img', { class: `list-cover${item.group && ['album', 'pack'].includes(item.group.type) ? ' square' : ''}${item.group && item.group.id ? ' changeable' : ''}`, src: cover, alt: '', draggable: 'false', title: item.group && item.group.id ? 'Click (or right-click the card) to change the cover' : '', onclick: e => { if (item.group && item.group.id) coverMenu(e, item); } }) : null,
             h('div', { class: 'list-head' }, h('div', { class: 'list-title', text: item.show ? cardTitle(item) : listView.title }), h('div', { class: 'list-sub', text: sub })),
             pickable ? h('button', { class: 'btn', disabled: listView.loading || !state.items.length || !!basket.run, title: `Pick every ${what} shown here`, onclick: pickAllShown }, icon('check'), 'Pick all') : null,
             folder ? null : busy
@@ -2210,7 +2210,16 @@
 
     function showMenu(e, ...children) {
         const menu = $('#cardMenu');
-        menu.replaceChildren(...children);
+        // Skip empty entries (a conditional item that doesn't apply) and doubled or edge separators.
+        const kept = [];
+        for (const c of children.flat()) {
+            if (c == null || c === false) continue;
+            const sep = c.classList && c.classList.contains('menu-sep');
+            if (sep && (!kept.length || kept[kept.length - 1].classList.contains('menu-sep'))) continue;
+            kept.push(c);
+        }
+        while (kept.length && kept[kept.length - 1].classList.contains('menu-sep')) kept.pop();
+        menu.replaceChildren(...kept);
         menu.hidden = false;
         const r = menu.getBoundingClientRect();
         menu.style.left = `${Math.min(e.clientX, window.innerWidth - r.width - 8)}px`;
@@ -3397,7 +3406,7 @@
     // typed: the folder's type can be picked (Your folders, not Already downloaded).
     function folderRows(list, remove, typed = false) {
         const types = state.settings.folderTypes || {};
-        return list.length ? list.map(f => h('div', { class: 'folder-row' },
+        return list.length ? list.map(f => h('div', { class: `folder-row${typed ? ' typed' : ''}` },
             h('code', { text: f }),
             typed ? h('select', { class: 'folder-type', title: FOLDER_TYPE_TIP, 'aria-label': `What ${f} holds`, onchange: e => setFolderType(f, e.target.value) },
                 ...FOLDER_TYPES.map(([v, label]) => h('option', { value: v, text: label, selected: (types[f] || 'auto') === v }))) : null,
@@ -3419,8 +3428,10 @@
     async function addKnownFolder() {
         try {
             const before = (state.settings.youtubeFolders || []).length;
-            state.settings = await api.addKnownFolder();
+            const { folderNote, ...next } = await api.addKnownFolder();
+            state.settings = next;
             paintFolders();
+            if (folderNote) { toast(folderNote); return; }
             if ((state.settings.youtubeFolders || []).length !== before) { await countKnown(); runSearch(true); }
         } catch (e) { toast(e.message, 'err'); }
     }
@@ -3436,9 +3447,14 @@
     async function addFolder() {
         try {
             const before = (state.settings.localFolders || []).length;
-            state.settings = await api.addLocalFolder();
+            const { folderNote, ...next } = await api.addLocalFolder();
+            state.settings = next;
             paintFolders();
-            if ((state.settings.localFolders || []).length !== before) { syncControls(); runSearch(true); }
+            if (folderNote) { toast(folderNote); return; }
+            if ((state.settings.localFolders || []).length !== before) {
+                syncControls(); runSearch(true);
+                toast('Folder added.', 'ok', { label: 'Organize with AI…', run: () => organizeFolders(false) });
+            }
         } catch (e) { toast(e.message, 'err'); }
     }
 
@@ -3818,7 +3834,7 @@
     let creditList = [];
 
     const creditStyle = () => (Credits.STYLES[state.settings.creditsStyle] ? state.settings.creditsStyle : 'youtube');
-    const creditText = all => Credits.format(all ? creditList : creditList.filter(c => c.credit), creditStyle());
+    const creditText = (all, timelineOnly = false) => Credits.format((timelineOnly ? creditList.filter(c => c.onTimeline) : creditList).filter(c => all || c.credit), creditStyle());
 
     // The preview shows what "Copy credits needed" gives, or all of them when none need credit.
     function paintCreditPreview() {
@@ -3845,10 +3861,10 @@
         $('#creditsDlg').showModal();
         try {
             const r = await api.timelineCredits();
-            $('#creditsTitle').textContent = `Credits for “${r.timeline}”`;
+            $('#creditsTitle').textContent = r.timeline ? `Credits · timeline “${r.timeline}”` : 'Credits';
             creditList = r.list;
             if (!r.list.length) {
-                body.replaceChildren(h('p', { text: 'No stock clips from Stock Browser on this timeline.' }));
+                body.replaceChildren(h('p', { text: 'Nothing downloaded from Stock Browser yet.' }));
             } else {
                 body.replaceChildren(h('ul', { class: 'credit-list' }, ...r.list.map(c => h('li', { class: c.credit ? 'needs' : '' },
                     h('div', { class: 'c-head' }, h('div', { class: 'c-title', text: c.title }),
@@ -3857,15 +3873,19 @@
                             onclick: async () => { await api.copyText(c.usage || Credits.plainLine(c)); toast(`Copied the credit for “${c.title}”.`, 'ok'); },
                         })),
                     h('div', { class: 'c-meta' }, `${c.author ? `${c.author} · ` : ''}${c.site} · ${c.license}`,
-                        h('span', { class: c.credit ? 'tag warn' : 'tag', text: c.credit ? 'credit needed' : 'no credit needed' })),
+                        h('span', { class: c.credit ? 'tag warn' : 'tag', text: c.credit ? 'credit needed' : 'no credit needed' }),
+                        c.onTimeline ? h('span', { class: 'tag on-tl', text: 'on timeline' }) : null),
                     c.usage ? h('div', { class: 'c-usage', title: 'The site\'s own credit text, used instead of the line above when copying', text: c.usage }) : null,
                     c.link ? h('a', { class: 'c-link', text: c.link, onclick: () => api.openExternal(c.link) }) : null))),
                 h('details', { class: 'credits-preview' }, h('summary', { id: 'creditsPreviewHead' }), h('pre', { id: 'creditsPreview' })));
                 paintCreditPreview();
             }
             const n = r.list.filter(c => c.credit).length;
-            $('#creditsNote').textContent = !r.list.length ? '' : `${r.list.length} stock clip${r.list.length === 1 ? '' : 's'} on this timeline, ${n} need${n === 1 ? 's' : ''} credit` + (r.otherClips > 0 ? ` · ${r.otherClips} other clip${r.otherClips === 1 ? '' : 's'} not from here` : '');
+            const tl = r.list.filter(c => c.onTimeline), tlNeeded = tl.filter(c => c.credit).length;
+            $('#creditsNote').textContent = !r.list.length ? '' : `${r.list.length} in your library, ${n} need credit · ${tl.length} on the timeline, ${tlNeeded} of them need credit`
+                + (r.otherClips > 0 ? ` · ${r.otherClips} other clip${r.otherClips === 1 ? '' : 's'} not from here` : '');
             $('#creditsCopy').disabled = !n;
+            $('#creditsCopyTimeline').disabled = !tlNeeded;
             $('#creditsCopyAll').disabled = !r.list.length;
         } catch (e) {
             body.replaceChildren(h('p', { class: 'bad', text: e.message }));
@@ -3873,6 +3893,7 @@
     }
     $('#creditsBtn').addEventListener('click', openCredits);
     $('#creditsCopy').addEventListener('click', async () => { await api.copyText(creditText(false)); toast(`Copied the credits that are needed (${Credits.STYLES[creditStyle()]}).`, 'ok'); });
+    $('#creditsCopyTimeline').addEventListener('click', async () => { await api.copyText(creditText(false, true)); toast(`Copied the credits needed for this timeline (${Credits.STYLES[creditStyle()]}).`, 'ok'); });
     $('#creditsCopyAll').addEventListener('click', async () => { await api.copyText(creditText(true)); toast(`Copied all credits (${Credits.STYLES[creditStyle()]}).`, 'ok'); });
 
     // ---------- updates ----------
@@ -4008,7 +4029,7 @@
         syncControls();
         paintSoundControls();
         paintResolve();
-        $('#creditsBtn').hidden = !state.inResolve;
+        $('#creditsBtn').hidden = false;
         runSearch(true);
         paintKeyReminder();
         // AI tags in the background, only while the panel isn't being used (Settings → AI).

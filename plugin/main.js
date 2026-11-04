@@ -939,7 +939,15 @@ function registerHandlers() {
         const r = await dialog.showOpenDialog(mainWindow, { title, properties: ['openDirectory'] });
         if (r.canceled || !r.filePaths[0]) return settings.all();
         const list = settings.get(name) || [];
-        if (list.some(f => f.toLowerCase() === r.filePaths[0].toLowerCase())) return settings.all();
+        // Same folder (any slash style, trailing slash, letter case) or one inside / around a folder already listed.
+        const norm = p => path.resolve(p).replace(/[\\/]+$/, '').toLowerCase();
+        const picked = norm(r.filePaths[0]);
+        for (const f of list) {
+            const have = norm(f);
+            if (have === picked) return { ...settings.all(), folderNote: `“${f}” is already in the list.` };
+            if (picked.startsWith(have + path.sep)) return { ...settings.all(), folderNote: `That folder is already included through “${f}”.` };
+            if (have.startsWith(picked + path.sep)) return { ...settings.all(), folderNote: `That folder contains “${f}”, which is already in the list. Remove it first to add the larger folder.` };
+        }
         if (name === 'localFolders') folderSource.rescan();
         youtube.rescanExisting();
         return settings.update({ [name]: [...list, r.filePaths[0]] });
@@ -1057,17 +1065,19 @@ function registerHandlers() {
 
     // Credits for the clips on the current Resolve timeline that came from this panel.
     ipcMain.handle('stock:timelineCredits', wrap(async () => {
-        const { timeline, files } = await bridge.timelineFiles();
-        const used = library.assetsForPaths(files);
+        // Outside Resolve there is no timeline: the list is the whole library and nothing is marked as used.
+        const { timeline, files } = await bridge.timelineFiles().catch(() => ({ timeline: '', files: [] }));
+        const all = library.creditAssets(files);
+        const used = all.filter(x => x.onTimeline).map(x => x.asset);
         // Earlier yt-dlp downloads on the timeline count too.
         const ids = new Map();
         for (const [id, list] of ytEarlier) for (const f of list) ids.set(path.normalize(f.path).toLowerCase(), id);
         const fromYt = files.map(f => ids.get(path.normalize(f).toLowerCase())).filter(Boolean)
             .map(id => ({ title: `YouTube video ${id}`, author: '', source: 'youtube', license: 'see YouTube', pageUrl: `https://www.youtube.com/watch?v=${id}`, credit: true }));
-        const list = [...used, ...fromYt].map(a => ({
+        const list = [...all, ...fromYt.map(asset => ({ asset, onTimeline: true }))].map(({ asset: a, onTimeline }) => ({
             title: a.title, author: a.author || '', site: (SOURCES[a.source] || {}).label || (a.source === 'link' ? a.site || 'Web link' : a.source),
-            license: a.license, link: a.pageUrl || '', credit: !!a.credit, usage: usageText(a),
-        })).sort((x, y) => Number(y.credit) - Number(x.credit) || x.title.localeCompare(y.title));
+            license: a.license, link: a.pageUrl || '', credit: !!a.credit, usage: usageText(a), onTimeline,
+        })).sort((x, y) => Number(y.onTimeline) - Number(x.onTimeline) || Number(y.credit) - Number(x.credit) || x.title.localeCompare(y.title));
         return { timeline, list, otherClips: files.length - used.length - fromYt.length };
     }));
 

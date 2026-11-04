@@ -113,7 +113,7 @@
                     <div class="menu-panel" id="moreMenu" hidden role="menu">
                         <button class="menu-item" type="button" id="skipBtn" role="menuitemcheckbox" aria-pressed="false" title="Skip silence: sounds you hover or play start at the first sound instead of a silent start (only what you hear here; files stay unchanged)"><svg class="ico"><use href="#i-skipsilence"/></svg><span>Skip silence</span></button>
                         <button class="menu-item" type="button" id="pinBtn" role="menuitemcheckbox" aria-pressed="false" title="Always on top: keep the panel above Resolve"><svg class="ico"><use href="#i-pin"/></svg><span>Always on top</span></button>
-                        <button class="menu-item" type="button" id="creditsBtn" role="menuitem" hidden><svg class="ico"><use href="#i-link"/></svg><span>Credits for this timeline</span></button>
+                        <button class="menu-item" type="button" id="creditsBtn" role="menuitem" hidden><svg class="ico"><use href="#i-link"/></svg><span>Credits</span></button>
                     </div>
                 </div>
                 <button class="btn icon" type="button" id="settingsBtn" title="Settings" aria-label="Settings"><svg class="ico"><use href="#i-gear"/></svg></button>
@@ -472,12 +472,13 @@
 
     <dialog id="creditsDlg" class="settings credits">
         <form method="dialog">
-            <header><h2 id="creditsTitle">Credits for this timeline</h2><button class="btn icon" value="close" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
+            <header><h2 id="creditsTitle">Credits</h2><button class="btn icon" value="close" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
             <section id="creditsBody"></section>
             <footer>
                 <span id="creditsNote" class="muted small"></span>
                 <label class="credits-style">Copy as <select id="creditsStyle"></select></label>
                 <button class="btn" type="button" id="creditsCopyAll">Copy all</button>
+                <button class="btn" type="button" id="creditsCopyTimeline" title="Only the clips on the current timeline that need a credit">Copy credits for timeline</button>
                 <button class="btn primary" type="button" id="creditsCopy">Copy credits needed</button>
             </footer>
         </form>

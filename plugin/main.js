@@ -441,12 +441,13 @@ async function organizePlan({ redo = false, scope = 'all' } = {}) {
     try {
         const r = await planOrganize(client, input, {
             scope, signal: organizeCtl.signal,
+            asked: redo ? null : new Set(settings.get('aiOrganizeAsked') || []),
             checkAlbum: (album, artist) => albumExists({ album, artist }),
             onProgress: p => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:organizeProgress', p); },
         });
         const id = String(Date.now());
         organizePlans.clear();
-        organizePlans.set(id, { proposals: r.proposals, redo, scope, series: input.series, themeFiles: r.themeFiles });
+        organizePlans.set(id, { proposals: r.proposals, redo, scope, series: input.series, themeFiles: r.themeFiles, asked: r.asked });
         const light = r.proposals.map(({ id: pid, type, name, artist, items, more, count, low, checked }) => ({ id: pid, type, name, artist, items, more, count, low, checked }));
         return { id, proposals: light, unsure: r.unsure, themes: r.themes, skipped: r.skipped, sent: WHAT_IS_SENT };
     } finally { organizeCtl = null; }
@@ -470,7 +471,10 @@ function organizeApply({ id, picks = [], themeTags = [] } = {}) {
     // Themes ("Footsteps") the user ticked become ordinary tags on those sounds.
     for (const name of themeTags) for (const p of (plan.themeFiles && plan.themeFiles[name]) || []) { tags.add(folderSource.soundKeyOf(p), name); done.tagged += 1; }
     if (plan.redo && plan.scope !== 'music') for (const s of plan.series) tv.forget(s.title);
-    settings.update({ groupOverrides: next });
+    // Remember which files the AI has answered about, so the next run sends only new ones ("Start over" forgets them).
+    const asked = new Set(plan.redo ? [] : settings.get('aiOrganizeAsked') || []);
+    for (const p of plan.asked || []) asked.add(p);
+    settings.update({ groupOverrides: next, aiOrganizeAsked: [...asked].slice(-30000) });
     searcher.cache.clear();
     organizePlans.delete(id);
     return done;
@@ -927,6 +931,8 @@ function registerHandlers() {
     ipcMain.handle('stock:aiFail', wrap((key, why) => tagger.failKey(key, why)));
     ipcMain.handle('stock:aiRelease', wrap(key => tagger.release(key)));
     ipcMain.handle('stock:aiProgress', wrap(() => tagger.progress()));
+    ipcMain.handle('stock:aiPlan', wrap(() => tagger.plan()));
+    ipcMain.handle('stock:aiApprove', wrap(() => tagger.approve()));
     ipcMain.handle('stock:aiRetagAll', wrap(() => { tags.forget(null, { clear: true }); tagger.refresh(); return tagger.progress(); }));
     ipcMain.handle('stock:aiRetag', wrap(key => { tags.forget([key]); tagger.refresh(); return tags.shown(key); }));
     ipcMain.handle('stock:tagAdd', wrap((key, name) => tags.add(key, name)));

@@ -74,6 +74,8 @@ contextBridge.exposeInMainWorld('stockAPI', {
     aiFail: (key, why) => call('stock:aiFail', key, why),
     aiRelease: key => call('stock:aiRelease', key),
     aiProgress: () => call('stock:aiProgress'),
+    aiPlan: () => call('stock:aiPlan'),
+    aiApprove: () => call('stock:aiApprove'),
     aiRetagAll: () => call('stock:aiRetagAll'),
     log: (level, message) => ipcRenderer.send('stock:log', level, String(message).slice(0, 800)),
     openLog: () => call('stock:openLog'),

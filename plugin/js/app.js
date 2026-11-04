@@ -2964,6 +2964,13 @@
     $('#aiAskInput').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); sendAsk(); } });
     $('#aiAskClear').addEventListener('click', () => { askLog.replaceChildren(); api.aiAskReset().catch(() => {}); });
     $('#aiPause').addEventListener('click', () => AiTagger.setPaused(!AiTagger.isPaused()));
+    $('#aiCostStart').addEventListener('click', () => AiTagger.approve());
+    $('#aiCostCancel').addEventListener('click', async () => {
+        await api.saveSettings({ aiTagging: false }).catch(() => {});
+        state.settings.aiTagging = false;
+        form.elements.aiTagging.checked = false;
+        AiTagger.settingsChanged();
+    });
     $('#aiStatusPause').addEventListener('click', () => AiTagger.setPaused(!AiTagger.isPaused()));
     $('#devLogOpen').addEventListener('click', () => api.openLog().catch(e => toast(e.message, 'err')));
     // Errors in the panel itself go to the developer log too.
@@ -2999,11 +3006,16 @@
         const left = c ? c.total - c.done : 0;
         let text = '';
         if (!i.on) text = 'Tagging is off';
+        else if (i.confirm) text = 'Waiting for your OK (see below)';
         else if (i.note) text = i.note;
         else if (!c) text = 'Starting…';
         else if (!left) text = `All ${c.total} files are tagged`;
         else text = `${i.paused ? 'Paused' : 'Tagging'}: ${c.done} of ${c.total} done${i.paused ? '' : ' (while you’re not using the panel)'}`;
         status($('#aiState'), i.on && c && !left && !i.note ? true : i.note && !/^Downloading/.test(i.note) ? false : null, text);
+        const sp = state.settings.aiSpend || {};
+        $('#aiSpendNote').textContent = sp.input || sp.output ? `${Math.round((sp.input + sp.output) / 1000).toLocaleString('en-US')} thousand used this month` : '';
+        $('#aiCost').hidden = !(i.on && i.confirm);
+        if (i.confirm) $('#aiCostText').textContent = `${i.confirm.line}. Start?`;
         $('#aiPause').hidden = !i.on;
         $('#aiPause').textContent = i.paused ? 'Resume' : 'Pause';
         $('#aiRetagAll').hidden = !i.on;
@@ -3375,7 +3387,7 @@
             if (el.tagName === 'BUTTON') continue;
             if (el.name.startsWith('sa.')) { (patch.soundAdvanced ||= {})[el.name.slice(3)] = el.value === '' ? '' : Number(el.value); continue; }
             if (el.type === 'checkbox') patch[el.name] = el.checked;
-            else if (el.type === 'range') patch[el.name] = Number(el.value);
+            else if (el.type === 'range' || el.type === 'number') patch[el.name] = Number(el.value) || 0;
             else patch[el.name] = el.value.trim();
         }
         const kept = (list, attr) => {

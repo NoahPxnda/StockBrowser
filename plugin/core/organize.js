@@ -18,6 +18,19 @@ function chunk(list, n = BATCH) {
     return out;
 }
 
+// Entries that read the same to the AI (same name and folder) are sent once; `same` lists every file behind the one sent.
+function dedupe(list, keyOf) {
+    const seen = new Map();
+    const out = [];
+    for (const x of list) {
+        const k = keyOf(x);
+        if (seen.has(k)) seen.get(k).same.push(x);
+        else { const u = { ...x, same: [x] }; seen.set(k, u); out.push(u); }
+    }
+    return out;
+}
+const count = list => list.reduce((n, u) => n + u.same.length, 0);
+
 const clean = (s, max = 80) => String(s || '').replace(/["*`#]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
 
 function parseObject(text) {
@@ -119,18 +132,24 @@ const sample = (list, n = 6) => ({ items: list.slice(0, n), more: Math.max(0, li
 // names that differ only in spelling or punctuation are merged.
 // input: the result of organizeInput; scope: 'all' | 'video' | 'music'. onProgress({ step, steps, label }); signal: AbortSignal.
 // checkAlbum(album, artist) (optional) -> true / false / null: does the album exist (MusicBrainz)? false marks the proposal "check this".
-async function planOrganize(client, input, { scope = 'all', onProgress = () => {}, signal = null, batch = BATCH, maxBatches = 3, checkAlbum = null } = {}) {
+async function planOrganize(client, input, { scope = 'all', onProgress = () => {}, signal = null, batch = BATCH, maxBatches = 3, checkAlbum = null, asked = null } = {}) {
     const video = scope !== 'music';
     const music = scope !== 'video';
     const series = video ? input.series.slice(0, 150) : [];
-    const clipBatches = video ? chunk(input.clips, batch).slice(0, maxBatches) : [];
-    const allTracks = music ? chunk(input.tracks.filter(t => !t.hasAlbum), batch) : [];
-    const allSounds = music ? chunk(input.sounds, batch) : [];
+    // Files the AI already answered about (even by leaving them out) are not sent again; identical entries are sent once.
+    const fresh = f => !asked || !asked.has(lower(f.path));
+    const uClips = dedupe(input.clips.filter(fresh), c => norm(`${c.name}|${c.folder}`));
+    const uTracks = dedupe(input.tracks.filter(t => !t.hasAlbum && fresh(t)), t => norm(`${t.title || t.name}|${t.artist}|${t.folder}`));
+    const uSounds = dedupe(input.sounds.filter(fresh), t => norm(`${t.name}|${t.folder}`));
+    const clipBatches = video ? chunk(uClips, batch).slice(0, maxBatches) : [];
+    const allTracks = music ? chunk(uTracks, batch) : [];
+    const allSounds = music ? chunk(uSounds, batch) : [];
     const trackBatches = allTracks.slice(0, maxBatches);
     const soundBatches = allSounds.slice(0, maxBatches);
     // Files that were not asked about this run (more than maxBatches batches): the dialog says so; running Organize again asks about the rest.
-    const skipped = (video ? Math.max(0, input.clips.length - clipBatches.length * batch) : 0)
-        + allTracks.slice(maxBatches).reduce((n, b) => n + b.length, 0) + allSounds.slice(maxBatches).reduce((n, b) => n + b.length, 0);
+    const skipped = (video ? count(uClips.slice(clipBatches.length * batch)) : 0)
+        + allTracks.slice(maxBatches).reduce((n, b) => n + count(b), 0) + allSounds.slice(maxBatches).reduce((n, b) => n + count(b), 0);
+    const askedNow = new Set(); // lower-case paths this run sent to the AI: kept so the next run asks only about new files
     const steps = (video ? Math.max(clipBatches.length, series.length >= 2 ? 1 : 0) : 0) + trackBatches.length + soundBatches.length;
     let step = 0;
     const tick = label => { throwIfCancelled(signal); onProgress({ step, steps, label }); step += 1; };
@@ -147,6 +166,7 @@ async function planOrganize(client, input, { scope = 'all', onProgress = () => {
         const list = b === 0 ? series : [];
         if (list.length < 2 && !clips.length) break;
         tick(`Videos, part ${b + 1} of ${Math.max(1, clipBatches.length)}`);
+        clips.forEach(u => u.same.forEach(f => askedNow.add(lower(f.path))));
         const r = await askShows(client, list, clips, [...names.values()]);
         unsure += r.unsure || 0;
         const show = name => { const k = norm(name); if (!names.has(k)) names.set(k, name); return get('show', k, { name: names.get(k) }); };
@@ -156,27 +176,33 @@ async function planOrganize(client, input, { scope = 'all', onProgress = () => {
         }
         for (const [i, name] of Object.entries(r.clips)) {
             const p = show(name);
-            p.clips.push({ path: lower(clips[i].path), kind: r.kinds[i] });
-            if (r.guess && r.guess[i]) p.guesses += 1;
-            p.members.push(`${clips[i].name} (${r.kinds[i]})`);
+            for (const f of clips[i].same) {
+                p.clips.push({ path: lower(f.path), kind: r.kinds[i] });
+                if (r.guess && r.guess[i]) p.guesses += 1;
+                p.members.push(`${clips[i].name} (${r.kinds[i]})`);
+            }
         }
     }
     for (const t of trackBatches) {
         tick('Music');
+        t.forEach(u => u.same.forEach(f => askedNow.add(lower(f.path))));
         const r = await askAlbums(client, t);
         for (const [i, v] of Object.entries(r)) {
             const p = get('album', `${norm(v.album)}|${norm(v.artist)}`, { name: v.album, artist: v.artist });
-            p.tracks.push({ path: lower(t[i].path), artist: v.artist });
-            if (v.guess) p.guesses += 1;
-            p.members.push(t[i].title || t[i].name);
+            for (const f of t[i].same) {
+                p.tracks.push({ path: lower(f.path), artist: v.artist });
+                if (v.guess) p.guesses += 1;
+                p.members.push(f.title || f.name);
+            }
         }
     }
     for (const sb of soundBatches) {
         tick('Sounds');
+        sb.forEach(u => u.same.forEach(f => askedNow.add(lower(f.path))));
         const r = await askPacks(client, sb);
-        for (const [i, name] of Object.entries(r)) { const p = get('pack', norm(name), { name }); p.sounds.push(lower(sb[i].path)); p.members.push(sb[i].name); }
+        for (const [i, name] of Object.entries(r)) { const p = get('pack', norm(name), { name }); for (const f of sb[i].same) { p.sounds.push(lower(f.path)); p.members.push(f.name); } }
         for (const [name, n] of Object.entries(r.themes || {})) themes[name] = (themes[name] || 0) + n;
-        for (const [name, paths] of Object.entries(r.themeFiles || {})) themeFiles[name] = [...(themeFiles[name] || []), ...paths.map(i => lower(sb[i].path))];
+        for (const [name, paths] of Object.entries(r.themeFiles || {})) themeFiles[name] = [...(themeFiles[name] || []), ...paths.flatMap(i => sb[i].same.map(f => lower(f.path)))];
     }
     const proposals = [...byId.values()].filter(p => p.type !== 'pack' || p.sounds.length >= 2).map(p => {
         const count = p.type === 'show' ? p.shows.length + p.clips.length : p.type === 'album' ? p.tracks.length : p.sounds.length;
@@ -192,7 +218,7 @@ async function planOrganize(client, input, { scope = 'all', onProgress = () => {
         }
     }
     onProgress({ step: steps, steps, label: 'Done' });
-    return { proposals, unsure, themes, themeFiles, skipped };
+    return { proposals, unsure, themes, themeFiles, skipped, asked: [...askedNow] };
 }
 
 // Writes one proposal (under `name`, which the user may have renamed) into the grouping overrides.
@@ -228,4 +254,4 @@ function moveInOverrides(over, { showKeys = [], paths = [] } = {}, name) {
     return out;
 }
 
-module.exports = { moveInOverrides, askShows, askAlbums, askPacks, planOrganize, applyProposal, removeFromOverrides, stripProfile, WHAT_IS_SENT, chunk, BATCH };
+module.exports = { dedupe, moveInOverrides, askShows, askAlbums, askPacks, planOrganize, applyProposal, removeFromOverrides, stripProfile, WHAT_IS_SENT, chunk, BATCH };

@@ -13,9 +13,11 @@ const fs = require('fs');
 const { listFor, labelsFor, extraWords, detailOf, closeTags } = require('./aivocab');
 const { isMusic } = require('./sources/common');
 const { titleTags, mergeTags } = require('./titletags');
+const { Spend, estimate, costLine, IMAGE_BATCH, SOUND_BATCH } = require('./aispend');
 
 const CANDIDATES_MS = 60 * 1000;
-const SOUND_BATCH = 20;
+const SMALL_PX = 256;        // pictures go to the AI connection at this width
+const CONFIRM_FILES = 50;    // a run with more files than this asks first (cost line)
 
 class Tagger {
     // deps: { settings, library, tags, localMedia, folderSource, makeClient() }
@@ -25,6 +27,8 @@ class Tagger {
         this.listAt = 0;
         this.inFlight = new Set();
         this.lastError = '';
+        this.spend = this.spend || new Spend(this.settings);
+        this.approved = false;
     }
 
     engine() { return this.settings.get('aiEngine') === 'provider' ? 'provider' : 'local'; }
@@ -92,8 +96,35 @@ class Tagger {
         if (!this.settings.get('aiTagging')) return { off: true };
         const [next] = await this.pending(1);
         if (!next) return { idle: true, ...(await this.progress()) };
-        return this.engine() === 'provider' ? this.stepProvider(next) : this.stepLocal(next);
+        if (this.engine() !== 'provider') return this.stepLocal(next);
+        if (this.spend.over()) return { error: this.budgetNote(), budget: true };
+        if (!this.approved) {
+            const plan = await this.plan();
+            if (plan.pictures + plan.sounds > CONFIRM_FILES) return { confirm: plan };
+        }
+        return this.stepProvider(next);
     }
+
+    budgetNote() {
+        const b = this.spend.budget();
+        return `The monthly AI budget (${Math.round(b / 1000).toLocaleString('en-US')},000 tokens) is used up. Tagging goes on next month, or raise it under Settings → AI.`;
+    }
+
+    // What is still to tag with the AI connection and what it would cost: { pictures, sounds, tokens, usd, line }.
+    async plan() {
+        let pictures = 0;
+        let sounds = 0;
+        for (const c of await this.candidates()) {
+            if (this.tags.done(c.key, c.sig)) continue;
+            if (listFor(withCategory(c.asset)) === 'visual') pictures += 1; else sounds += 1;
+        }
+        const model = (this.settings.get('aiModels') || {})[this.settings.get('aiProvider')] || '';
+        const est = estimate({ pictures, sounds }, { model, vocabWords: this.vocabNames().length, max: this.detail().max });
+        return { pictures, sounds, tokens: est.tokens, usd: est.usd, model, line: costLine({ pictures, sounds }, est), used: this.spend.used(), budget: this.spend.budget() };
+    }
+
+    // "Start" on the cost line.
+    approve() { this.approved = true; return true; }
 
     async stepLocal(c) {
         this.inFlight.add(c.key);
@@ -129,15 +160,26 @@ class Tagger {
 
     async stepProvider(c) {
         const client = this.makeClient();
+        client.onUsage = u => this.spend.record(u);
         const list = listFor(withCategory(c.asset));
-        const batch = list === 'visual' ? [c] : [c, ...(await this.pending(SOUND_BATCH, x => x.key !== c.key && listFor(withCategory(x.asset)) === list))].slice(0, SOUND_BATCH);
+        const same = x => x.key !== c.key && listFor(withCategory(x.asset)) === list;
+        const size = list === 'visual' ? IMAGE_BATCH : SOUND_BATCH;
+        const batch = [c, ...(await this.pending(size - 1, same))];
         for (const b of batch) this.inFlight.add(b.key);
         try {
             if (list === 'visual') {
-                const jpeg = await this.picture(c);
-                if (!jpeg) { this.fail(c, 'no picture'); return { skipped: c.key }; }
-                const names = await client.tagImage(jpeg, this.labels(c.asset), { title: c.asset.title, video: c.asset.kind === 'video', max: this.detail().max });
-                this.save(c.key, names, `ai:${client.conn.id}`, c.sig);
+                // Several small pictures per request; the word list goes once. Pictures that can't be read are marked failed.
+                const items = [];
+                for (const b of batch) {
+                    const jpeg = await this.picture(b, SMALL_PX);
+                    if (jpeg) items.push({ key: b.key, jpeg, title: b.asset.title, video: b.asset.kind === 'video' });
+                    else this.fail(b, 'no picture');
+                }
+                const out = items.length ? await client.tagImages(items, this.labels(c.asset), this.detail().max) : {};
+                for (const it of items) this.save(it.key, out[it.key] || [], `ai:${client.conn.id}`, this.sigOf(it.key));
+                this.lastError = '';
+                const done = batch.filter(b => items.some(i => i.key === b.key));
+                return done.length ? { tagged: done.map(b => ({ key: b.key, tags: this.tags.shown(b.key) })) } : { skipped: c.key };
             } else {
                 // Music: what the file itself says (artist, album, year, genre from its tags) counts for more than its name.
                 const items = await Promise.all(batch.map(async b => {
@@ -162,10 +204,16 @@ class Tagger {
         }
     }
 
-    // A small JPEG of the file (a video's frame), or the library's thumbnail.
-    async picture(c) {
+    // A small JPEG of the file (a video's frame), or the library's thumbnail. width: shrink to this many pixels first.
+    async picture(c, width = 0) {
         const p = await this.localMedia.thumb(c.file, c.asset.kind).catch(() => null) || this.library.thumbPath(c.key);
-        return p && /\.jpe?g$/i.test(p) ? fs.readFileSync(p) : p ? this.toJpeg(p) : null;
+        if (!p) return null;
+        if (width && this.nativeImage) {
+            const img = this.nativeImage.createFromPath(p);
+            if (img.isEmpty()) return null;
+            return (img.getSize().width > width ? img.resize({ width, quality: 'good' }) : img).toJPEG(75);
+        }
+        return /\.jpe?g$/i.test(p) ? fs.readFileSync(p) : this.toJpeg(p);
     }
 
     toJpeg(p) {

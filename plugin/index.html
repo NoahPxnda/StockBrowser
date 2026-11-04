@@ -412,6 +412,11 @@
                     <label class="check"><input type="checkbox" name="aiTagFolders"> Also my folders <span class="help" tabindex="0" data-tip="Your folder files are tagged after the library is done.">?</span></label>
                     <label>My own tag words <span class="help" tabindex="0" data-tip="Words the AI is allowed to pick as well, for example “VHS, Meme, Intro”.">?</span>
                         <input name="aiExtraTags" autocomplete="off" spellcheck="false" placeholder="VHS, Meme, Intro"></label>
+                    <label>Monthly budget <span class="help" tabindex="0" data-tip="Pauses AI tagging with your AI connection when this many tokens (in thousands) have been used this month. 0 = no limit. About 100 pictures use 12 thousand tokens.">?</span>
+                        <input name="aiBudgetK" type="number" min="0" step="50" placeholder="0 = no limit"> <span class="muted small" id="aiSpendNote"></span></label>
+                    <div class="row ai-cost" id="aiCost" hidden><span id="aiCostText"></span>
+                        <button class="btn" type="button" id="aiCostStart">Start</button>
+                        <button class="btn ghost" type="button" id="aiCostCancel">Cancel</button></div>
                     <div class="row ai-run"><span id="aiState" class="status"></span>
                         <button class="btn" type="button" id="aiPause">Pause</button>
                         <button class="btn ghost" type="button" id="aiTidy" title="Removes AI tags that are used only once and merges spellings of the same tag; your own tags stay">Tidy tags</button>

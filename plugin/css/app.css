@@ -747,6 +747,8 @@ body.has-basket main { padding-bottom: 70px; }
 .tag-edit .none { color: var(--muted); font-size: 12px; }
 .settings .ai-fields { display: grid; gap: 10px; }
 .settings .ai-run .status { flex: 1; min-width: 160px; }
+.settings .ai-cost { align-items: center; gap: 8px; padding: 8px 12px; margin: 6px 0; border: 1px solid var(--accent, #7c5cff); border-radius: 8px; background: color-mix(in srgb, var(--accent, #7c5cff) 10%, transparent); }
+.settings .ai-cost span { flex: 1; }
 .ai-status {
     position: fixed; left: 14px; bottom: 14px; z-index: 25; display: flex; align-items: center; gap: 8px;
     padding: 4px 4px 4px 10px; border-radius: 16px; background: var(--panel); border: 1px solid var(--line);

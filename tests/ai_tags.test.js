@@ -119,7 +119,7 @@ test('without ffmpeg, sounds wait and pictures go on', async () => {
     assert.equal(r2.done, 1);
 });
 
-test('with an AI connection: pictures one by one, sounds in batches by name', async () => {
+test('with an AI connection: pictures in batches, sounds in batches by name', async () => {
     const settings = tempSettings({ aiTagging: true, aiEngine: 'provider', aiTagFolders: false });
     const library = libraryWith(settings, [
         { key: 'pexels:image:p', kind: 'image', at: '2026-11-03T00:00:00Z', title: 'naruto' },
@@ -130,7 +130,7 @@ test('with an AI connection: pictures one by one, sounds in batches by name', as
     const asked = [];
     const client = {
         conn: { id: 'openai' },
-        tagImage: async (jpeg, labels, o) => { asked.push(['image', o.title]); return ['Anime']; },
+        tagImages: async items => { asked.push(['images', items.map(i => i.title)]); return Object.fromEntries(items.map(i => [i.key, ['Anime']])); },
         tagSounds: async (items, labels, music) => { asked.push([music ? 'music' : 'sounds', items.map(i => i.title)]); return Object.fromEntries(items.map(i => [i.key, [i.title.split(' ')[0]]])); },
     };
     const dir = tempDir();
@@ -138,13 +138,13 @@ test('with an AI connection: pictures one by one, sounds in batches by name', as
     const tagger = new Tagger({ settings, library, tags, folderSource: folders, nativeImage: null, makeClient: () => client, localMedia: { thumb: async () => touch(dir, 'p.jpg'), tags: async () => null } });
     let r;
     while (!(r = await tagger.step()).idle) assert.ok(r.tagged, JSON.stringify(r));
-    assert.deepEqual(asked, [['image', 'naruto'], ['sounds', ['rain loop', 'thunder clap']], ['music', ['happy pop song']]]);
+    assert.deepEqual(asked, [['images', ['naruto']], ['sounds', ['rain loop', 'thunder clap']], ['music', ['happy pop song']]]);
     assert.deepEqual(names(tags.shown('freesound:audio:t')), ['Thunder*']);
     assert.equal(tags.entry('pexels:image:p').by, 'ai:openai');
 
     // A dead connection stops the run (nothing is marked as done).
     tags.forget();
-    tagger.makeClient = () => ({ conn: { id: 'openai' }, tagImage: async () => { throw new Error('401 bad key'); } });
+    tagger.makeClient = () => ({ conn: { id: 'openai' }, tagImages: async () => { throw new Error('401 bad key'); } });
     r = await tagger.step();
     assert.equal(r.error, '401 bad key');
     assert.equal((await tagger.progress()).done, 0);
@@ -259,4 +259,53 @@ test('chunk 30: closed vocabulary, one tag per family, small cap, tidy', async (
     assert.ok(tags.shown('a').some(t => t.name === 'Rare thing'), 'a dry run changes nothing');
     tags.tidy(keep);
     assert.deepEqual(names(tags.shown('a')), ['Mine once', 'Forest*', 'Sci-fi*'], 'singleton removed, spelling merged, own tag kept');
+});
+
+test('100 pictures cost about 10 requests, the word list goes once per request, and a repeat run asks nothing', async () => {
+    const settings = tempSettings({ aiTagging: true, aiEngine: 'provider', aiTagFolders: false, aiProvider: 'anthropic', aiModels: { anthropic: 'claude-haiku-5-5' } });
+    const library = libraryWith(settings, Array.from({ length: 100 }, (_, i) => ({ key: `pexels:image:p${i}`, kind: 'image', at: `2026-11-03T00:${String(i % 60).padStart(2, '0')}:00Z`, title: `pic ${i}` })));
+    const calls = [];
+    const client = { conn: { id: 'anthropic' }, tagImages: async items => { calls.push(items.length); client.onUsage({ input: 1000, output: 100 }); return Object.fromEntries(items.map(i => [i.key, ['Anime']])); } };
+    const dir = tempDir();
+    const tags = new Tags(settings);
+    const tagger = new Tagger({ settings, library, tags, folderSource: folders, nativeImage: null, makeClient: () => client, localMedia: { thumb: async () => touch(dir, 'p.jpg'), tags: async () => null } });
+
+    // A big run waits for Start and shows the cost line.
+    let r = await tagger.step();
+    assert.ok(r.confirm && /100 pictures, about [\d,]+ tokens, ~\$[\d.]+ on claude-haiku-5-5/.test(r.confirm.line), JSON.stringify(r));
+    assert.equal(calls.length, 0);
+    tagger.approve();
+    while (!(r = await tagger.step()).idle) assert.ok(r.tagged, JSON.stringify(r));
+    assert.equal(calls.length, 10);
+    assert.ok(calls.every(n => n === 10));
+    assert.deepEqual(tagger.spend.ledger(), { month: tagger.spend.ledger().month, input: 10000, output: 1000, calls: 10 });
+
+    tagger.refresh();
+    assert.ok((await tagger.step()).idle, 'a repeat run asks the AI about nothing new');
+    assert.equal(calls.length, 10);
+});
+
+test('the monthly budget pauses AI tagging', async () => {
+    const settings = tempSettings({ aiTagging: true, aiEngine: 'provider', aiTagFolders: false, aiBudgetK: 1 });
+    const library = libraryWith(settings, [{ key: 'pexels:image:a', kind: 'image', at: '2026-11-03T00:00:00Z' }]);
+    const tagger = new Tagger({ settings, library, tags: new Tags(settings), folderSource: folders, nativeImage: null, makeClient: () => { throw new Error('must not be asked'); }, localMedia: {} });
+    tagger.spend.record({ input: 900, output: 200 });
+    const r = await tagger.step();
+    assert.ok(r.budget && /budget/.test(r.error), JSON.stringify(r));
+});
+
+test('tagImages sends the word list once in a cached system prompt and all pictures in one message', async () => {
+    const sent = [];
+    const sdk = { Anthropic: class { constructor() { this.messages = { create: async q => { sent.push(q); return { content: [{ type: 'text', text: '{"1":["Anime"],"2":["Rain","Fire"]}' }], usage: { input_tokens: 500, output_tokens: 20 } }; } }; } }, OpenAI: class {} };
+    const s = tempSettings({ aiProvider: 'anthropic', aiKeys: { anthropic: 'k' }, aiModels: { anthropic: 'claude-haiku-5-5' } });
+    const c = new ai.AiClient(ai.connection(s), sdk);
+    const used = [];
+    c.onUsage = u => used.push(u);
+    const out = await c.tagImages([{ key: 'a', jpeg: Buffer.from('1'), title: 'x' }, { key: 'b', jpeg: Buffer.from('2') }], labelsFor('visual'), 3);
+    assert.deepEqual(out, { a: ['Anime'], b: ['Rain', 'Fire'] });
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].system[0].cache_control.type, 'ephemeral');
+    assert.ok(/Anime/.test(sent[0].system[0].text));
+    assert.equal(sent[0].messages[0].content.filter(p => p.type === 'image').length, 2);
+    assert.deepEqual(used, [{ input: 500, output: 20 }]);
 });

@@ -67,19 +67,45 @@ class AiClient {
         return this.conn.model;
     }
 
-    // One question, the answer as text. image: JPEG bytes (optional).
-    async ask(text, image = null, maxTokens = 300) {
+    // One question, the answer as text. image: JPEG bytes, or a list of them (optional).
+    // opts.system: fixed instructions sent as the system prompt (Claude caches it; OpenAI and Gemini cache a repeated prefix themselves),
+    // so a long word list isn't paid for in full on every call. Token counts are reported to this.onUsage({ input, output }).
+    async ask(text, image = null, maxTokens = 300, opts = {}) {
+        const images = (Array.isArray(image) ? image : image ? [image] : []).filter(Boolean);
+        const labels = opts.labels || [];
         if (this.conn.id === 'anthropic') {
             const content = [];
-            if (image) content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: Buffer.from(image).toString('base64') } });
+            images.forEach((img, i) => {
+                if (labels[i]) content.push({ type: 'text', text: labels[i] });
+                content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: Buffer.from(img).toString('base64') } });
+            });
             content.push({ type: 'text', text });
-            const r = await this.client.messages.create({ model: this.model(), max_tokens: maxTokens, messages: [{ role: 'user', content }] });
+            const q = { model: this.model(), max_tokens: maxTokens, messages: [{ role: 'user', content }] };
+            if (opts.system) q.system = [{ type: 'text', text: opts.system, cache_control: { type: 'ephemeral' } }];
+            const r = await this.client.messages.create(q);
+            this.used(r.usage && r.usage.input_tokens, r.usage && r.usage.output_tokens);
             return (r.content || []).filter(c => c.type === 'text').map(c => c.text).join('');
         }
-        const content = [{ type: 'text', text }];
-        if (image && this.conn.vision !== false) content.push({ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${Buffer.from(image).toString('base64')}` } });
-        const r = await this.client.chat.completions.create({ model: this.model(), ...this.limit(maxTokens), messages: [{ role: 'user', content }] });
+        const content = [];
+        if (this.conn.vision !== false) {
+            images.forEach((img, i) => {
+                if (labels[i]) content.push({ type: 'text', text: labels[i] });
+                content.push({ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${Buffer.from(img).toString('base64')}` } });
+            });
+        } else if (labels.length) {
+            content.push({ type: 'text', text: labels.join('\n') }); // no pictures for this AI: the names still go
+        }
+        content.push({ type: 'text', text });
+        const messages = opts.system ? [{ role: 'system', content: opts.system }] : [];
+        messages.push({ role: 'user', content });
+        const r = await this.client.chat.completions.create({ model: this.model(), ...this.limit(maxTokens), messages });
+        this.used(r.usage && r.usage.prompt_tokens, r.usage && r.usage.completion_tokens);
         return (r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content) || '';
+    }
+
+    used(input, output) {
+        const u = { input: Number(input) || 0, output: Number(output) || 0 };
+        if (this.onUsage && (u.input || u.output)) this.onUsage(u);
     }
 
     // One step of a conversation that may call tools. Neutral history entries:
@@ -143,6 +169,19 @@ class AiClient {
             `Give 1 to ${max} tags that describe it for a video editor's library, the most specific ones only. Use only these words: ${labels.map(l => l.name).join(', ')}. ` +
             'Answer with a JSON array of strings only, like ["Nature","Sunset"].';
         return parseTags(await this.ask(text, jpeg));
+    }
+
+    // Tags for SEVERAL pictures in one request: the word list goes once in the system prompt, not once per picture.
+    // items: [{ key, jpeg, title, video }] -> { key: [tags] }
+    async tagImages(items, labels, max = 3) {
+        const system = `You tag pictures and video frames from a video editor's stock library. For each numbered picture give 1 to ${max} tags, the most specific ones only. ` +
+            `Use only these words: ${labels.map(l => l.name).join(', ')}. ` +
+            'Answer with a JSON object only, mapping each number to an array of strings, like {"1":["Nature","Sunset"],"2":["Anime"]}.';
+        const names = items.map((s, i) => `Picture ${i + 1}${s.video ? ' (video frame)' : ''}${s.title ? `, named "${String(s.title).slice(0, 80)}"` : ''}:`);
+        const map = parseObject(await this.ask('Tag every picture above.', items.map(s => s.jpeg), 120 + items.length * 40, { system, labels: names }));
+        const out = {};
+        items.forEach((s, i) => { out[s.key] = cleanTags(map[String(i + 1)] || []); });
+        return out;
     }
 
     // Tags for several sounds at once, from what's known about them: { key: [tags] }.

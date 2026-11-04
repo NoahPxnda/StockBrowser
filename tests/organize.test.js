@@ -199,3 +199,18 @@ test('"Move to..." renames only answers that exist and keeps the artist', () => 
     assert.deepEqual(out.kinds, { '/a': 'ova' });
     assert.deepEqual(out.albums, { '/t': { album: 'B', artist: 'X' } });
 });
+
+test('Organize sends identical entries once and, on a repeat run, only files it has not asked about', async () => {
+    const { planOrganize } = require('../plugin/core/organize');
+    const asks = [];
+    const client = { ask: async text => { asks.push(text); return '{"clips":{"c1":{"show":"JoJo","kind":"clip","sure":true}}}'; } };
+    const clip = (name, p) => ({ path: p, name, folder: 'Clips' });
+    const input = { series: [], tracks: [], sounds: [], clips: [clip('JoJo op', 'C:/a/1.mp4'), clip('JoJo op', 'C:/b/2.mp4'), clip('Other', 'C:/c/3.mp4')] };
+    const r = await planOrganize(client, input, { scope: 'video' });
+    assert.equal((asks[0].match(/"JoJo op"/g) || []).length, 1, 'the same name is sent once');
+    assert.equal(r.proposals[0].clips.length, 2, 'both files get the answer');
+    assert.deepEqual(r.asked.sort(), ['c:/a/1.mp4', 'c:/b/2.mp4', 'c:/c/3.mp4']);
+    asks.length = 0;
+    await planOrganize(client, input, { scope: 'video', asked: new Set(r.asked) });
+    assert.equal(asks.length, 0, 'nothing new: no question');
+});

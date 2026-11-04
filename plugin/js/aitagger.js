@@ -20,6 +20,7 @@ const AiTagger = (() => {
     let jobId = 0;
     let counts = null;         // { total, done }
     let note = '';             // what's happening, for the status line
+    let confirm = null;        // { line }: a big run with the AI connection waits for Start
     const pending = new Map();
 
     function ensureWorker() {
@@ -69,7 +70,7 @@ const AiTagger = (() => {
 
     function paint() {
         if (!hooks) return;
-        hooks.status({ on: enabled(), paused, counts, note, running: running || !!pending.size });
+        hooks.status({ on: enabled(), paused, counts, note, confirm, running: running || !!pending.size });
     }
 
     async function refreshCounts() {
@@ -92,7 +93,8 @@ const AiTagger = (() => {
                 next = EMPTY_RECHECK_MS;
                 return;
             }
-            if (r.error) { note = r.error; next = ERROR_RECHECK_MS; return; }
+            if (r.confirm) { confirm = r.confirm; note = ''; next = 0; return; }
+            if (r.error) { note = r.error; next = r.budget ? 30 * 60 * 1000 : ERROR_RECHECK_MS; return; }
             if (r.tagged) {
                 note = '';
                 for (const t of r.tagged) hooks.tagged(t.key, t.tags);
@@ -155,9 +157,17 @@ const AiTagger = (() => {
 
     // Switched on / off, other engine, other words: start (again) or stop.
     function settingsChanged() {
-        if (!enabled()) { clearTimeout(timer); timer = 0; return paint(); }
+        if (!enabled()) { clearTimeout(timer); timer = 0; confirm = null; return paint(); }
         refreshCounts();
         if (!running) schedule(1000);
+    }
+
+    // Start on the cost line..
+    async function approve() {
+        await api.aiApprove().catch(() => {});
+        confirm = null;
+        paint();
+        schedule(300);
     }
 
     function setPaused(on) {
@@ -172,5 +182,5 @@ const AiTagger = (() => {
         if (enabled() && !paused && !running) schedule(1500);
     }
 
-    return { start, settingsChanged, setPaused, poke, isPaused: () => paused };
+    return { start, settingsChanged, setPaused, approve, poke, isPaused: () => paused };
 })();

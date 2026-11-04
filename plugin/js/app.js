@@ -2677,9 +2677,11 @@
         try {
             const r = await api.aiTest();
             aiModelsFor = state.settings.aiProvider;
-            $('#aiModelList').replaceChildren(...r.models.map(m => h('option', { value: m })));
-            if (!$('#aiModel').value && r.models[0]) { $('#aiModel').value = r.models[0]; await saveAiField('aiModels', r.models[0]); }
-            status(out, true, r.models.length ? `✓ Works · ${r.models.length} models` : '✓ Works, but it has no models yet');
+            const ranked = StockAiPick.rank(state.settings.aiProvider, r.models);
+            $('#aiModelList').replaceChildren(...ranked.map(m => h('option', { value: m.id, label: m.recommended ? `${m.id}  (RECOMMENDED: cheap and fast, plenty for this)` : m.id })));
+            if (!$('#aiModel').value && ranked[0]) { $('#aiModel').value = ranked[0].id; await saveAiField('aiModels', ranked[0].id); }
+            const rec = ranked.filter(m => m.recommended).length;
+            status(out, true, r.models.length ? `✓ Works · ${r.models.length} models${rec ? ` · ${rec} marked RECOMMENDED` : ''}` : '✓ Works, but it has no models yet');
         } catch (e) {
             status(out, false, `✗ ${e.message}`);
         }

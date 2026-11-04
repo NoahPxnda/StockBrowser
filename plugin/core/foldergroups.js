@@ -3,6 +3,7 @@
 // Other folders: a folder whose subfolders are seasons ("Season 2", "S02", "Staffel 2", "2nd Season")
 // is one series; its episodes are numbered from the file names (S02E05, 2x05, "Ep 5", "- 05").
 const path = require('path');
+const { cleanShowName } = require('./tvinfo');
 
 const SEASON_RES = [
     /\b(?:season|staffel|saison|temporada|stagione|seizoen|series)[\s._-]*(\d{1,3})\b/i,
@@ -124,7 +125,45 @@ function groupFiles(files, typeOf, tagsOf = null) {
         s.files = s.seasons.flatMap(x => x.files);
         groups.push(s);
     }
+
+    // Episodes lying loose (no season folders): shows found from the file names alone
+    // ("Show Name - S02E05 - Title.mkv"), two or more episodes each, one show per top folder.
+    const byShow = new Map();
+    for (const f of videos) {
+        if (member.has(f.path)) continue;
+        const name = showFromFile(f.path);
+        if (!name) continue;
+        const id = `${f.top.toLowerCase()}|${name.toLowerCase()}`;
+        if (!byShow.has(id)) byShow.set(id, { name, top: f.top, files: [] });
+        byShow.get(id).files.push(f);
+    }
+    for (const sh of byShow.values()) {
+        if (sh.files.length < 2) continue;
+        const s = { type: 'series', kind: 'video', virtual: true, dir: sh.top, top: sh.top, title: sh.name, seasons: new Map() };
+        for (const f of sh.files) {
+            const num = episodeNumber(f.path).season ?? 1;
+            if (!s.seasons.has(num)) s.seasons.set(num, { type: 'season', kind: 'video', virtual: true, dir: sh.top, top: sh.top, number: num, series: s, title: `Season ${num}`, files: [] });
+            s.seasons.get(num).files.push(f);
+        }
+        s.seasons = [...s.seasons.values()].sort((a, b) => a.number - b.number);
+        for (const season of s.seasons) {
+            season.files = sortEpisodes(season.files);
+            for (const f of season.files) member.set(f.path, season);
+        }
+        s.files = s.seasons.flatMap(x => x.files);
+        groups.push(s);
+    }
     return { groups, member };
+}
+
+// The show a file name stands for ("[Grp] Show Name - S02E05 - Title 1080p.mkv" -> "Show Name"), or ''.
+// Only names with an episode marker (S02E05, 2x05, " - 05") count.
+function showFromFile(file) {
+    const name = path.basename(String(file)).replace(/\.[^.]+$/, '').replace(/\[[^\]]*\]/g, ' ');
+    const m = /^(.*?)[\s._-]*(?:\bS\d{1,3}[\s._-]?E\d{1,4}|(?:^|[^\d])\d{1,2}x\d{2,3}(?!\d)|\s-\s\d{1,4}(?:v\d)?(?!\d))/i.exec(name);
+    if (!m) return '';
+    const show = cleanShowName(m[1]);
+    return show.length >= 2 ? show : '';
 }
 
 module.exports = { groupFiles, seasonNumber, episodeNumber, sortEpisodes };

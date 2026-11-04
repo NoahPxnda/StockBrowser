@@ -191,18 +191,16 @@
 
             <div class="set-page" data-page="sites" role="tabpanel">
                 <section>
-                    <h3>Sites</h3>
-                    <p class="muted small"><b>On</b>: the site gets a tab. <b>In All</b>: it's also searched on the “All” tab.</p>
+                    <h3>Sites <span class="help" tabindex="0" data-tip="On: the site gets a tab. In All: it's also searched on the “All” tab.">?</span></h3>
                     <div class="site-table" id="siteToggles"></div>
                 </section>
 
                 <section>
-                    <h3>API keys <span class="muted small">free, one-time sign-up on each site; a key is checked as soon as you paste it</span></h3>
+                    <h3>API keys <span class="help" tabindex="0" data-tip="free, one-time sign-up on each site; a key is checked as soon as you paste it Freesound only gives out original files after you log in once. Paste the client ID shown next to your API key, then log in. Without this you get high-quality MP3s.">?</span></h3>
                     <div id="keyRows" class="key-rows"></div>
                     <label class="check"><input type="checkbox" name="keyReminder"> Remind me when sites are waiting for a key</label>
                     <details>
                         <summary>Original-quality sounds (WAV/FLAC) from Freesound</summary>
-                        <p class="muted small">Freesound only gives out original files after you log in once. Paste the client ID shown next to your API key, then log in. Without this you get high-quality MP3s.</p>
                         <label>Freesound client ID <a data-href="https://freesound.org/apiv2/apply/">find it on your Freesound API page</a><input name="freesoundClientId" autocomplete="off" spellcheck="false"></label>
                         <div class="row"><button class="btn" type="button" id="fsLogin">Log in to Freesound</button><span id="fsState" class="status"></span></div>
                     </details>
@@ -212,17 +210,14 @@
 
             <div class="set-page" data-page="files" role="tabpanel" hidden>
                 <section>
-                    <h3>Where files go <span class="muted small">shared by every Resolve project, nothing is downloaded twice</span></h3>
+                    <h3>Where files go <span class="help" tabindex="0" data-tip="shared by every Resolve project, nothing is downloaded twice Changing a folder only affects new downloads. Files you already have stay where they are and keep working. Sounds go to Music only when they're marked as music; everything else goes to Sound effects. You can correct it in a sound's preview (or right-click its card).">?</span></h3>
                     <div class="dir-table" id="saveDirs"></div>
-                    <p class="muted small">Changing a folder only affects new downloads. Files you already have stay where they are and keep working.</p>
-                    <p class="muted small">Sounds go to <b>Music</b> only when they're marked as music; everything else goes to <b>Sound effects</b>. You can correct it in a sound's preview (or right-click its card).</p>
                 </section>
                 <section>
-                    <h3>Media Pool bins <span class="muted small">where clips go in your Resolve project; a path like “Stock/SFX” makes the bins it needs</span></h3>
+                    <h3>Media Pool bins <span class="help" tabindex="0" data-tip="where clips go in your Resolve project; a path like “Stock/SFX” makes the bins it needs A clip that's already in the project is used from wherever it is; it's never imported twice.">?</span></h3>
                     <label class="check"><input type="checkbox" id="binsProject"> <span id="binsProjectText">Only for this project</span></label>
                     <label class="check"><input type="checkbox" id="binsCurrent"> Put everything into the bin that's open in the Media Pool</label>
                     <div class="dir-table" id="poolBins"></div>
-                    <p class="muted small">A clip that's already in the project is used from wherever it is; it's never imported twice.</p>
                 </section>
             </div>
 
@@ -242,49 +237,43 @@
                 </section>
                 <section>
                     <label class="check"><input type="checkbox" name="reuseAnyQuality"> If I already have a clip in another quality, use that instead of downloading again</label>
-                    <label class="check"><input type="checkbox" name="embedCovers"> Put the thumbnail or album cover into downloaded MP3s and MP4s <span class="muted small">(shows in Explorer and music players; WAVs can't hold one)</span></label>
+                    <label class="check"><input type="checkbox" name="embedCovers"> Put the thumbnail or album cover into downloaded MP3s and MP4s <span class="help" tabindex="0" data-tip="(shows in Explorer and music players; WAVs can't hold one)">?</span></label>
                     <label class="check"><input type="checkbox" name="movePlayhead"> After “Add to timeline”, move the playhead to the end of the new clip</label>
                 </section>
             </div>
 
             <div class="set-page" data-page="youtube" role="tabpanel" hidden>
                 <section id="ytSection">
-                    <h3>YouTube <span class="muted small">switch it on under Sites &amp; keys; downloads use yt-dlp</span></h3>
+                    <h3>YouTube <span class="help" tabindex="0" data-tip="switch it on under Sites &amp; keys; downloads use yt-dlp Results under “Sound” and “Music” always download as audio. In the player you can pick a different version, or just a part (e.g. 1:20 to 1:45). Longer ones (full albums, hour-long mixes) are left out of Sound and Music results. They still show on the Videos tab. Playlists download into a folder named after them, e.g. Music\Ape Escape\. Pasting a playlist link into the search box works too. Already downloaded with yt-dlp? Add that folder under Your folders (searchable) or Already downloaded (only recognised): files named like “Title [video ID].mp4” are used instead of downloading again.">?</span></h3>
                     <div class="grid2">
                         <label>Download
                             <select name="youtubeMode"><option value="av">Video with audio</option><option value="video">Video only</option><option value="audio">Audio only</option></select></label>
                         <label>Audio as
                             <select name="youtubeAudioFormat"><option value="mp3">MP3</option><option value="wav">WAV</option></select></label>
                     </div>
-                    <p class="muted small">Results under “Sound” and “Music” always download as audio. In the player you can pick a different version, or just a part (e.g. 1:20 to 1:45).</p>
-                    <label class="check"><input type="checkbox" name="partOnlyDownload"> With In / Out marked, download only that part <span class="muted small">(off: the whole file is downloaded, only the marked part goes on the timeline)</span></label>
+                    <label class="check"><input type="checkbox" name="partOnlyDownload"> With In / Out marked, download only that part <span class="help" tabindex="0" data-tip="(off: the whole file is downloaded, only the marked part goes on the timeline)">?</span></label>
                     <label>Longest YouTube result under Sound and Music
                         <select name="youtubeMaxMinutes"><option value="10">10 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option><option value="0">No limit</option></select></label>
-                    <p class="muted small">Longer ones (full albums, hour-long mixes) are left out of Sound and Music results. They still show on the Videos tab.</p>
-                    <label class="check"><input type="checkbox" name="youtubePlaylists"> Show playlists on the YouTube tab <span class="muted small">(the first page of a search then uses 200 instead of 100 of the key's 10,000 daily units)</span></label>
-                    <p class="muted small">Playlists download into a folder named after them, e.g. Music\Ape Escape\. Pasting a playlist link into the search box works too.</p>
-                    <p class="muted small">Already downloaded with yt-dlp? Add that folder under <b>Your folders</b> (searchable) or <b>Already downloaded</b> (only recognised): files named like “Title [video ID].mp4” are used instead of downloading again.</p>
+                    <label class="check"><input type="checkbox" name="youtubePlaylists"> Show playlists on the YouTube tab <span class="help" tabindex="0" data-tip="(the first page of a search then uses 200 instead of 100 of the key's 10,000 daily units)">?</span></label>
                     <div class="row"><span id="ytdlpState" class="status"></span><button class="btn" type="button" id="ytdlpUpdate" hidden>Update yt-dlp</button></div>
-                    <label>yt-dlp path <span class="muted small">leave empty to find it automatically</span>
+                    <label>yt-dlp path <span class="help" tabindex="0" data-tip="leave empty to find it automatically">?</span>
                         <input name="ytdlpPath" autocomplete="off" spellcheck="false" placeholder="C:\tools\yt-dlp.exe"></label>
                 </section>
             </div>
 
             <div class="set-page" data-page="folders" role="tabpanel" hidden>
                 <section>
-                    <h3>Your folders <span class="muted small">searchable in “Folders”; files are used where they are; yt-dlp downloads in them are recognised by the video ID in the name</span></h3>
+                    <h3>Your folders <span class="help" tabindex="0" data-tip="searchable in “Folders”; files are used where they are; yt-dlp downloads in them are recognised by the video ID in the name Pick what each folder holds. Music folders show their albums (Artist\Album\tracks) with covers from the files or a cover.jpg; a folder with season folders (“Season 2”, “S02”, “Staffel 2”) shows as one series in Auto and Video folders.">?</span></h3>
                     <div id="folderList" class="folder-list"></div>
                     <div class="row">
                         <button class="btn" type="button" id="folderAdd">Add folder…</button>
                         <button class="btn" type="button" id="folderRescan">Scan again</button>
                     </div>
-                    <p class="muted small">Pick what each folder holds. <b>Music</b> folders show their albums (Artist\Album\tracks) with covers from the files or a cover.jpg; a folder with season folders (“Season 2”, “S02”, “Staffel 2”) shows as one series in <b>Auto</b> and <b>Video</b> folders.</p>
-                    <label class="check"><input type="checkbox" name="tvInfo"> Show episode names and summaries for series folders <span class="muted small">from <a href="#" data-href="https://www.tvmaze.com">TVmaze</a> (free, no key; the show's name is sent; saved on this computer)</span></label>
-                    <label class="check"><input type="checkbox" name="onlineCovers"> Look up missing album covers online <span class="muted small">MusicBrainz and Cover Art Archive: free, no key; the album and artist name are sent</span></label>
+                    <label class="check"><input type="checkbox" name="tvInfo"> Show episode names and summaries for series folders <span class="help" tabindex="0" data-tip="from TVmaze (free, no key; the show's name is sent; saved on this computer)">?</span></label>
+                    <label class="check"><input type="checkbox" name="onlineCovers"> Look up missing album covers online <span class="help" tabindex="0" data-tip="MusicBrainz and Cover Art Archive: free, no key; the album and artist name are sent">?</span></label>
                 </section>
                 <section>
-                    <h3>Already downloaded <span class="muted small">only checked for earlier yt-dlp downloads: not searchable, nothing copied into the library</span></h3>
-                    <p class="muted small">Files with the video ID or link in the name (“Title [ID].mp3”, “…watch_v=ID.webm”) show as <b>your file</b> in YouTube results and playlists, and are used where they are instead of being downloaded again.</p>
+                    <h3>Already downloaded <span class="help" tabindex="0" data-tip="only checked for earlier yt-dlp downloads: not searchable, nothing copied into the library Files with the video ID or link in the name (“Title [ID].mp3”, “…watch_v=ID.webm”) show as your file in YouTube results and playlists, and are used where they are instead of being downloaded again.">?</span></h3>
                     <div id="knownList" class="folder-list"></div>
                     <div class="row">
                         <button class="btn" type="button" id="knownAdd">Add folder…</button>
@@ -294,14 +283,14 @@
 
             <div class="set-page" data-page="sound" role="tabpanel" hidden>
                 <section>
-                    <h3>Normalize the file <span class="muted small">optional: changes the sound file Resolve gets (the top bar's Normalize only changes what you hear)</span></h3>
+                    <h3>Normalize the file <span class="help" tabindex="0" data-tip="optional: changes the sound file Resolve gets (the top bar's Normalize only changes what you hear) Other numbers make new normalized copies the next time a sound is added; copies made with the old numbers stay on disk.">?</span></h3>
                     <label>When a sound is downloaded or added
                         <select name="normalizeSounds">
                             <option value="off">Leave as is</option>
                             <option value="peak">Peak to −1 dB (best for short hits, clicks, whooshes)</option>
                             <option value="loudness">Loudness to −16 LUFS (best for longer sounds and ambiences)</option>
                         </select></label>
-                    <h3>Convert when added <span class="muted small">optional: Resolve gets a copy in the library's Converted folder; the original stays as it is</span></h3>
+                    <h3>Convert when added <span class="help" tabindex="0" data-tip="optional: Resolve gets a copy in the library's Converted folder; the original stays as it is">?</span></h3>
                     <label>Videos
                         <select name="convertVideo">
                             <option value="">Leave as is</option>
@@ -314,23 +303,22 @@
                             <option value="">Leave as is</option>
                             <option value="wav">WAV 48 kHz</option>
                         </select></label>
-                    <label class="check"><input type="checkbox" name="cleanConverted"> Delete converted copies after 30 days without their project open <span class="muted small">only if the original is still there; opening the project again offers to make them again</span></label>
+                    <label class="check"><input type="checkbox" name="cleanConverted"> Delete converted copies after 30 days without their project open <span class="help" tabindex="0" data-tip="only if the original is still there; opening the project again offers to make them again">?</span></label>
                     <div class="row"><span id="ffmpegState" class="status"></span></div>
-                    <label>ffmpeg path <span class="muted small">leave empty to find it automatically; also used for covers, converting and stickers</span>
+                    <label>ffmpeg path <span class="help" tabindex="0" data-tip="leave empty to find it automatically; also used for covers, converting and stickers">?</span>
                         <input name="ffmpegPath" autocomplete="off" spellcheck="false" placeholder="C:\ffmpeg\bin\ffmpeg.exe"></label>
                     <details class="sound-adv">
                         <summary>Advanced</summary>
-                        <p class="muted small">Other numbers make new normalized copies the next time a sound is added; copies made with the old numbers stay on disk.</p>
                         <div class="grid3">
-                            <label>Loudness target <span class="muted small">LUFS, −40 to −5</span><input name="sa.lufs" type="number" step="0.5" min="-40" max="-5"></label>
-                            <label>True peak <span class="muted small">dBTP, −9 to 0</span><input name="sa.truePeak" type="number" step="0.1" min="-9" max="0"></label>
-                            <label>Loudness range <span class="muted small">LU, 1 to 20</span><input name="sa.lra" type="number" step="1" min="1" max="20"></label>
-                            <label>Peak mode level <span class="muted small">dBFS, −20 to 0</span><input name="sa.peak" type="number" step="0.1" min="-20" max="0"></label>
+                            <label>Loudness target <span class="help" tabindex="0" data-tip="LUFS, −40 to −5">?</span><input name="sa.lufs" type="number" step="0.5" min="-40" max="-5"></label>
+                            <label>True peak <span class="help" tabindex="0" data-tip="dBTP, −9 to 0">?</span><input name="sa.truePeak" type="number" step="0.1" min="-9" max="0"></label>
+                            <label>Loudness range <span class="help" tabindex="0" data-tip="LU, 1 to 20">?</span><input name="sa.lra" type="number" step="1" min="1" max="20"></label>
+                            <label>Peak mode level <span class="help" tabindex="0" data-tip="dBFS, −20 to 0">?</span><input name="sa.peak" type="number" step="0.1" min="-20" max="0"></label>
                         </div>
-                        <h4>Skip silence <span class="muted small">only what you hear; files stay unchanged</span></h4>
+                        <h4>Skip silence <span class="help" tabindex="0" data-tip="only what you hear; files stay unchanged">?</span></h4>
                         <div class="grid3">
-                            <label>Silence is quieter than <span class="muted small">dB below the loudest part</span><input name="sa.silenceDb" type="number" step="1" min="-60" max="-6"></label>
-                            <label>Shortest silence to skip <span class="muted small">seconds, 0 = any</span><input name="sa.silenceMin" type="number" step="0.1" min="0" max="10"></label>
+                            <label>Silence is quieter than <span class="help" tabindex="0" data-tip="dB below the loudest part">?</span><input name="sa.silenceDb" type="number" step="1" min="-60" max="-6"></label>
+                            <label>Shortest silence to skip <span class="help" tabindex="0" data-tip="seconds, 0 = any">?</span><input name="sa.silenceMin" type="number" step="0.1" min="0" max="10"></label>
                         </div>
                         <div class="row"><button class="btn" type="button" id="soundReset">Reset to defaults</button></div>
                     </details>
@@ -341,30 +329,29 @@
                 <section>
                     <h3>Previews</h3>
                     <label class="check"><input type="checkbox" name="hoverPreviews"> Play a preview when I hover a card</label>
-                    <label class="key-bind">Hover key <span class="muted small">press it anywhere in the panel to switch hover previews on or off; click the field, then press the new key</span>
+                    <label class="key-bind">Hover key <span class="help" tabindex="0" data-tip="press it anywhere in the panel to switch hover previews on or off; click the field, then press the new key">?</span>
                         <input name="hoverKey" id="hoverKey" readonly autocomplete="off" spellcheck="false" maxlength="1" title="Click, then press a key"></label>
                 </section>
                 <section>
-                    <h3>Tags and Library <span class="muted small">two different things</span></h3>
-                    <p class="muted small"><b>Library</b> is a place: the files you downloaded, shared by every project. <b>Tags</b> are labels (yours and the AI's) on any file or folder item, used to filter. Tags never move or change files, so the two stay separate: tag your Library, then filter it by tag.</p>
+                    <h3>Tags and Library <span class="help" tabindex="0" data-tip="two different things Library is a place: the files you downloaded, shared by every project. Tags are labels (yours and the AI's) on any file or folder item, used to filter. Tags never move or change files, so the two stay separate: tag your Library, then filter it by tag.">?</span></h3>
                 </section>
                 <section>
                     <h3>Developer</h3>
-                    <label class="check"><input type="checkbox" name="devMode"> Developer notices <span class="muted small">extra toasts for testing, like the Normalize on / off message</span></label>
+                    <label class="check"><input type="checkbox" name="devMode"> Developer notices <span class="help" tabindex="0" data-tip="extra toasts for testing, like the Normalize on / off message">?</span></label>
                 </section>
             </div>
 
             <div class="set-page" data-page="ai" role="tabpanel" hidden>
                 <section>
-                    <h3>AI tags <span class="muted small">optional: tags like “Anime”, “Rain” or “Upbeat” on your library and folder files, to filter by</span></h3>
-                    <label class="check"><input type="checkbox" name="aiTagging"> Tag my library and folders in the background <span class="muted small">(only while you're not using the panel; each file once)</span></label>
+                    <h3>AI tags <span class="help" tabindex="0" data-tip="optional: tags like “Anime”, “Rain” or “Upbeat” on your library and folder files, to filter by">?</span></h3>
+                    <label class="check"><input type="checkbox" name="aiTagging"> Tag my library and folders in the background <span class="help" tabindex="0" data-tip="(only while you're not using the panel; each file once)">?</span></label>
                     <label>Tag with
                         <select name="aiEngine">
-                            <option value="local">The panel's own models: free, private, works offline (downloads about 300 MB once)</option>
+                            <option value="local">The panel's own models (RECOMMENDED): free, private, works offline, about 300 MB once</option>
                             <option value="provider">My AI connection below (pictures are sent to it; sounds by name only)</option>
                         </select></label>
-                    <label class="check"><input type="checkbox" name="aiTagFolders"> Also my folders <span class="muted small">(after the library)</span></label>
-                    <label>My own tag words <span class="muted small">the AI may pick these too, e.g. “VHS, Meme, Intro”</span>
+                    <label class="check"><input type="checkbox" name="aiTagFolders"> Also my folders <span class="help" tabindex="0" data-tip="(after the library)">?</span></label>
+                    <label>My own tag words <span class="help" tabindex="0" data-tip="the AI may pick these too, e.g. “VHS, Meme, Intro”">?</span>
                         <input name="aiExtraTags" autocomplete="off" spellcheck="false" placeholder="VHS, Meme, Intro"></label>
                     <div class="row ai-run"><span id="aiState" class="status"></span>
                         <button class="btn" type="button" id="aiPause">Pause</button>
@@ -372,7 +359,7 @@
                     <p class="muted small">Edit a card's tags with a right-click → <b>Edit tags…</b>. AI tags look <span class="tag ai sample">like this</span>, your own <span class="tag sample">like this</span>. A tag you remove stays removed.</p>
                 </section>
                 <section class="ai-conn">
-                    <h3>AI connection <span class="muted small">your own key (you pay the site), or a free AI running on this computer</span></h3>
+                    <h3>AI connection <span class="help" tabindex="0" data-tip="your own key (you pay the site), or a free AI running on this computer The key is kept with your other keys on this computer and only sent to that AI.">?</span></h3>
                     <label>AI
                         <select name="aiProvider" id="aiProvider">
                             <option value="">None</option>
@@ -386,23 +373,21 @@
                     <div id="aiConnFields" class="ai-fields" hidden>
                         <label id="aiKeyRow">API key <a id="aiKeyGet" class="key-get">Get a key</a>
                             <input id="aiKey" type="password" autocomplete="off" spellcheck="false"></label>
-                        <label id="aiServerRow">Server address <span class="muted small">leave empty for the default</span>
+                        <label id="aiServerRow">Server address <span class="help" tabindex="0" data-tip="leave empty for the default">?</span>
                             <input id="aiServer" autocomplete="off" spellcheck="false"></label>
-                        <label>Model <span class="muted small">Test fills the list; for pictures it needs one that can see images</span>
+                        <label>Model <span class="help" tabindex="0" data-tip="Test fills the list. Options marked RECOMMENDED are cheap and fast, which is all the panel needs; a bigger model costs more and is not better at this. For pictures it needs one that can see images.">?</span>
                             <input id="aiModel" list="aiModelList" autocomplete="off" spellcheck="false"><datalist id="aiModelList"></datalist></label>
                         <div class="row"><button class="btn" type="button" id="aiTest">Test</button><span id="aiTestState" class="status"></span></div>
                     </div>
-                    <p class="muted small">The key is kept with your other keys on this computer and only sent to that AI.</p>
                 </section>
                 <section class="ai-ask" id="aiAskBox" hidden>
-                    <h3>Ask AI <span class="muted small">organize your library, get set up, or find things: it proposes, you confirm</span></h3>
+                    <h3>Ask AI <span class="help" tabindex="0" data-tip="organize your library, get set up, or find things: it proposes, you confirm It sees your item titles and tags, never your keys. It can't delete files.">?</span></h3>
                     <div id="aiAskLog" class="ask-log" aria-live="polite"></div>
                     <div class="row ask-row">
                         <input id="aiAskInput" autocomplete="off" placeholder="e.g. make a collection of all my explosion sounds">
                         <button class="btn primary" type="button" id="aiAskSend">Ask</button>
                         <button class="btn ghost" type="button" id="aiAskClear" title="Forget this conversation">Clear</button>
                     </div>
-                    <p class="muted small">It sees your item titles and tags, never your keys. It can't delete files.</p>
                 </section>
             </div>
 
@@ -469,7 +454,9 @@
     <script src="js/marks.js"></script>
     <script src="core/credits.js"></script>
     <script src="core/loadmore.js"></script>
+    <script src="core/aipick.js"></script>
     <script src="core/selection.js"></script>
+    <script src="js/helptips.js"></script>
     <script src="js/aitagger.js"></script>
     <script src="js/app.js"></script>
 </body>

@@ -151,7 +151,7 @@ function asset(f, type = 'auto') {
 // An album, series or season as a card that opens like a playlist.
 const UNIT = { album: 'track', series: 'season', season: 'episode' };
 function groupAsset(g) {
-    const id = `g${idOf(`${g.type}|${g.dir}${g.virtual ? `|${g.title}` : ''}`)}`;
+    const id = `g${idOf(`${g.type}|${g.dir}${g.virtual ? `|${g.type === 'season' ? `${g.series.title}|` : ''}${g.title}` : ''}`)}`;
     const count = g.type === 'series' ? g.seasons.length : g.files.length;
     return {
         key: assetKey(NAME, g.kind, id), source: NAME, id, kind: g.kind,
@@ -202,7 +202,7 @@ async function search({ query, kind, page, perPage, groups = false, tag = '' }, 
     if (groups) {
         if (want === 'audio') readLooseTags(files, settings, readTags);
         const g = groupsOf(files, settings);
-        list = g.groups.filter(x => x.kind === want && matches(path.relative(path.dirname(x.top), x.dir)) && (!low || x.files.some(tagged)))
+        list = g.groups.filter(x => x.kind === want && matches(x.virtual ? x.title : path.relative(path.dirname(x.top), x.dir)) && (!low || x.files.some(tagged)))
             .map(x => () => groupAsset(x));
         list.push(...files.filter(f => fits(f) && (q.length || low || !g.member.has(f.path)) && matches(f.rel, f) && tagged(f)).map(f => () => asset(f, typeOf(f))));
     } else {

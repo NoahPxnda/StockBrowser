@@ -761,3 +761,18 @@ body.has-basket main { padding-bottom: 70px; }
 .site-row > span:first-child { min-width: 0; overflow-wrap: anywhere; }
 .keyrow .key-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .settings .row, .settings .check { align-items: center; }
+
+/* "?" help icons in Settings: the text shows on hover or keyboard focus */
+.help {
+    display: inline-flex; align-items: center; justify-content: center; width: 15px; height: 15px; margin-left: 6px;
+    border-radius: 50%; border: 1px solid var(--line); background: var(--panel-2); color: var(--muted);
+    font: 600 10px/1 inherit; cursor: help; vertical-align: middle; user-select: none;
+}
+.help:hover, .help:focus-visible { color: var(--text); border-color: var(--accent); outline: none; }
+.help-tip {
+    position: fixed; z-index: 1000; max-width: 300px; padding: 8px 10px; border-radius: 8px; pointer-events: none;
+    background: var(--panel-2); color: var(--text); border: 1px solid var(--line); box-shadow: 0 6px 20px rgba(0,0,0,.45);
+    font-size: 12px; line-height: 1.45; font-weight: 400;
+}
+.help-tip[hidden] { display: none; }
+.opt-rec { color: var(--accent); }

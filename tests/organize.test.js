@@ -21,8 +21,8 @@ test('series folders of the same show name are one card; others stay apart', () 
     const { groups } = groupFiles(jojo, auto);
     const series = groups.filter(g => g.type === 'series');
     assert.equal(series.length, 2, 'Part 6 and the plain name join, "JoJo" stays alone');
-    const merged = series.find(s => s.seasons.length === 2);
-    assert.ok(merged.seasons.every(s => /Season 1 · /.test(s.title)), 'clashing season numbers say which folder they are from');
+    const merged = series.find(s => s.seasons.length === 1 && s.files.length === 4);
+    assert.ok(merged && merged.seasons[0].title === 'Season 1', 'the same season number in two folders is one season');
 });
 
 test('what the AI said (names only) joins the rest into one show', () => {
@@ -32,7 +32,8 @@ test('what the AI said (names only) joins the rest into one show', () => {
     const { groups } = groupFiles(jojo, auto, null, { shows });
     const series = groups.filter(g => g.type === 'series');
     assert.equal(series.length, 1);
-    assert.equal(series[0].seasons.length, 3);
+    assert.equal(series[0].seasons.length, 1, "all three Season 1 folders are one season");
+    assert.equal(series[0].files.length, 7);
     assert.equal(series[0].title, 'JoJo\'s Bizarre Adventure');
 });
 

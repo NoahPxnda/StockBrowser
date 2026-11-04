@@ -155,7 +155,7 @@ function groupFiles(files, typeOf, tagsOf = null, over = {}) {
         allSeries.push(s);
     }
 
-    const shows = mergeShows(allSeries, over.shows || {});
+    const shows = mergeShows(allSeries, over.shows || {}, member);
     addClips(shows, videos, member, over.clips || {}, over.kinds || {});
     for (const s of shows) finishSeries(s);
     // A series with fewer than 3 videos is not worth a folder, unless you or the AI named it: its videos stay single.
@@ -179,8 +179,8 @@ const showKey = name => String(cleanShowName(name)).toLowerCase().replace(/['’
 const seriesKey = s => `${lower(s.dir)}|${lower(s.title)}`;
 
 // Series with the same show name (other parts in other folders, or what the AI said belongs together) become one
-// series card; each season keeps its own folder. Clashing season numbers say which folder they came from.
-function mergeShows(list, names) {
+// series card; each season keeps its own folder. Seasons with the same number are merged into one.
+function mergeShows(list, names, member = new Map()) {
     const byKey = new Map();
     for (const s of list) {
         const given = names[seriesKey(s)];
@@ -195,12 +195,18 @@ function mergeShows(list, names) {
         if (parts.length === 1 && !given) { out.push(parts[0]); continue; }
         const biggest = [...parts].sort((a, b) => b.files.length - a.files.length)[0];
         const merged = { type: 'series', kind: 'video', virtual: true, dir: parts.length === 1 ? parts[0].dir : biggest.dir, top: biggest.top, title: given || [...parts].sort((x, y) => x.title.length - y.title.length)[0].title, seasons: [], parts: parts.map(seriesKey), coverDir: biggest.dir };
-        const taken = new Map();
-        for (const p of parts) for (const season of p.seasons) taken.set(season.number, (taken.get(season.number) || 0) + 1);
-        for (const p of parts) {
+        // The same season number in two parts is one season (a show split over folders or AI batches).
+        const byNumber = new Map();
+        for (const p of [...parts].sort((a, b) => b.files.length - a.files.length)) {
             for (const season of p.seasons) {
+                const into = season.number != null ? byNumber.get(season.number) : null;
+                if (into) {
+                    into.files = sortEpisodes([...into.files, ...season.files]);
+                    for (const f of season.files) member.set(f.path, into);
+                    continue;
+                }
                 season.series = merged;
-                if (season.number != null && taken.get(season.number) > 1) season.title = `Season ${season.number} · ${path.basename(p.dir)}`;
+                if (season.number != null) byNumber.set(season.number, season);
                 merged.seasons.push(season);
             }
         }

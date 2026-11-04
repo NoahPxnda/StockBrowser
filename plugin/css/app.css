@@ -191,13 +191,6 @@ main { flex: 1; overflow-y: auto; padding: 14px; }
 .card .media .wave-fallback .ico { width: 28px; height: 28px; }
 .card .playline { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); left: 0; display: none; pointer-events: none; }
 .card.playing .playline { display: block; }
-/* Position bar inside the bottom edge of the picture: thin, grows on hover; only while a preview plays. */
-.card .scrubbar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,.18); display: none; cursor: pointer; z-index: 2; touch-action: none; transition: height .1s; }
-.card .scrubbar::before { content: ''; position: absolute; left: 0; right: 0; top: -8px; bottom: 0; } /* easier to hit */
-.card .scrubbar span { display: block; height: 100%; width: 0; background: var(--accent); pointer-events: none; }
-.card.playing .scrubbar { display: block; }
-.card.playing .scrubbar:hover { height: 8px; }
-.card.busy .scrubbar { display: none; }
 
 .badge {
     position: absolute; font-size: 12px; font-weight: 600; line-height: 1;

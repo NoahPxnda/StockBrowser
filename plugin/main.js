@@ -382,6 +382,31 @@ function folderCover(group) {
     return groupCover(group, { localMedia, online: !!settings.get('onlineCovers'), fetchFn: fetch, cacheDir: localMedia.cacheDir(), custom: g => { const c = settings.get('coverOverrides') || {}; return c[g.id] || (g.firstAlbumId && c[g.firstAlbumId]); } });
 }
 
+// The picture behind "Find covers online", "Choose a picture" or "Paste" as a data address, so the cover editor can
+// crop it (a picture from another site could not be drawn onto a canvas). how: 'pick' | 'paste' | 'url'. undefined = cancelled.
+const COVER_HOSTS = /^https:\/\/(coverartarchive\.org|archive\.org|[\w.-]+\.archive\.org|static\.tvmaze\.com|(i|img)\.ytimg\.com|[\w-]+\.mzstatic\.com|[\w-]+\.dzcdn\.net|[\w-]+\.steamstatic\.com|[\w-]+\.theaudiodb\.com)\//i;
+async function coverImage(how, arg) {
+    let buf, type = 'image/jpeg';
+    if (how === 'pick') {
+        const r = await dialog.showOpenDialog(mainWindow, { title: 'Choose a cover picture', properties: ['openFile'], filters: [{ name: 'Pictures', extensions: ['jpg', 'jpeg', 'png', 'webp'] }] });
+        if (r.canceled || !r.filePaths[0]) return undefined;
+        const ext = path.extname(r.filePaths[0]).slice(1).toLowerCase();
+        type = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+        buf = fs.readFileSync(r.filePaths[0]);
+    } else if (how === 'paste') {
+        const img = clipboard.readImage();
+        if (img.isEmpty()) throw new Error('There is no picture on the clipboard. Copy one first.');
+        buf = img.toPNG(); type = 'image/png';
+    } else if (how === 'url') {
+        if (!COVER_HOSTS.test(String(arg))) throw new Error('That is not a cover address.');
+        const res = await fetch(arg, { signal: AbortSignal.timeout(20000) });
+        if (!res.ok) throw new Error('That cover could not be downloaded.');
+        type = (res.headers.get('content-type') || 'image/jpeg').split(';')[0];
+        buf = Buffer.from(await res.arrayBuffer());
+    } else throw new Error('Unknown cover source.');
+    return `data:${type};base64,${buf.toString('base64')}`;
+}
+
 // "Change cover" on an album / series card: a picture from a file dialog, or from the clipboard.
 // The picture is copied into the panel's own cover folder (so it survives the original moving).
 // how: 'pick' | 'paste' | 'clear'. Returns the new cover path (null after 'clear').
@@ -398,12 +423,19 @@ async function setGroupCover(key, how, arg) {
         out = path.join(dir, `${g.id}-${Date.now()}${path.extname(r.filePaths[0]).toLowerCase()}`);
         fs.copyFileSync(r.filePaths[0], out);
     } else if (how === 'url') {
-        if (!/^https:\/\/(coverartarchive\.org|archive\.org|[\w.-]+\.archive\.org|static\.tvmaze\.com|(i|img)\.ytimg\.com|[\w-]+\.mzstatic\.com|[\w-]+\.dzcdn\.net)\//i.test(String(arg))) throw new Error('That is not a cover address.');
+        if (!/^https:\/\/(coverartarchive\.org|archive\.org|[\w.-]+\.archive\.org|static\.tvmaze\.com|(i|img)\.ytimg\.com|[\w-]+\.mzstatic\.com|[\w-]+\.dzcdn\.net|[\w-]+\.steamstatic\.com|[\w-]+\.theaudiodb\.com)\//i.test(String(arg))) throw new Error('That is not a cover address.');
         const res = await fetch(arg, { signal: AbortSignal.timeout(20000) });
         if (!res.ok) throw new Error('That cover could not be downloaded.');
         fs.mkdirSync(dir, { recursive: true });
         out = path.join(dir, `${g.id}-${Date.now()}.jpg`);
         fs.writeFileSync(out, Buffer.from(await res.arrayBuffer()));
+    } else if (how === 'data') {
+        // A picture already cropped in the cover editor (a PNG / JPEG data address).
+        const m = /^data:image\/(png|jpeg);base64,([A-Za-z0-9+/=]+)$/.exec(String(arg));
+        if (!m) throw new Error('That picture could not be read.');
+        fs.mkdirSync(dir, { recursive: true });
+        out = path.join(dir, `${g.id}-${Date.now()}.${m[1] === 'png' ? 'png' : 'jpg'}`);
+        fs.writeFileSync(out, Buffer.from(m[2], 'base64'));
     } else if (how === 'paste') {
         const img = clipboard.readImage();
         if (img.isEmpty()) throw new Error('There is no picture on the clipboard. Copy one first.');
@@ -883,6 +915,7 @@ function registerHandlers() {
         return shell.openExternal(url);
     }));
 
+    ipcMain.handle('stock:coverImage', wrap((how, arg) => coverImage(how, arg)));
     ipcMain.handle('stock:setCover', wrap((key, how, arg) => setGroupCover(key, how, arg)));
     ipcMain.handle('stock:organizeInfo', wrap(() => organizeInfo()));
     ipcMain.handle('stock:organizePlan', wrap(opts => organizePlan(opts || {})));

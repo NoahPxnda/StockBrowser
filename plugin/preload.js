@@ -43,6 +43,7 @@ contextBridge.exposeInMainWorld('stockAPI', {
     showInFolder: key => call('stock:showInFolder', key),
     openExternal: url => call('stock:openExternal', url),
     setCover: (key, how, arg) => call('stock:setCover', key, how, arg),
+    coverImage: (how, arg) => call('stock:coverImage', how, arg),
     coverChoices: key => call('stock:coverChoices', key),
     coverSearch: (query, source) => call('stock:coverSearch', query, source),
     organizeInfo: () => call('stock:organizeInfo'),

@@ -40,3 +40,16 @@ test('sound pack: a category icon from its words, no download', async () => {
     assert.match(p, /footsteps/);
     assert.match(packIcon({ title: 'Misc stuff' }, cacheDir), /sound/);
 });
+
+test('game covers: Steam and TheAudioDB results carry their source in the label', async () => {
+    const { gameCovers } = require('../plugin/core/covers');
+    const fetchFn = fakeFetch({
+        'https://store.steampowered.com/api/storesearch/?cc=us&l=en&term=Persona%205': { items: [{ id: 1687950, name: 'Persona 5 Royal' }] },
+        'https://www.theaudiodb.com/api/v1/json/2/searchalbum.php?s=Lyn&a=Persona%205%20Original%20Soundtrack': { album: [{ strAlbum: 'Persona 5 OST', strArtist: 'Lyn', strAlbumThumb: 'https://r2.theaudiodb.com/x.jpg' }] },
+    });
+    const r = await gameCovers({ album: 'Persona 5 Original Soundtrack', artist: 'Lyn' }, fetchFn);
+    assert.equal(r.length, 2);
+    assert.match(r[0].label, /Steam$/);
+    assert.match(r[0].url, /1687950\/library_600x900\.jpg$/);
+    assert.match(r[1].label, /TheAudioDB$/);
+});

@@ -241,6 +241,7 @@
         localWave: async () => null,
         localThumb: async () => null,
         setCover: async () => undefined,
+        coverImage: async () => undefined,
         coverChoices: async () => [],
         coverSearch: async () => [],
         organizeInfo: async () => ({ sent: 'Only file names and folder names (without your user name) go to your AI. Nothing is moved, renamed or uploaded.', rules: { videos: '[mock instructions]', tracks: 'Tracks rule', sounds: 'Sounds rule', franchises: 'Franchise rule' } }),

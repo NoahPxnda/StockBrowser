@@ -36,11 +36,33 @@ async function otherCovers({ album, artist }, fetchFn, limit = 8) {
     const out = [];
     for (const r of (itunes && itunes.results) || []) {
         if (!r.artworkUrl100) continue;
-        out.push({ title: r.collectionName, artist: r.artistName, label: [r.collectionName, r.artistName, (r.releaseDate || '').slice(0, 4)].filter(Boolean).join(' · '), thumb: r.artworkUrl100.replace('100x100bb', '250x250bb'), url: r.artworkUrl100.replace('100x100bb', '600x600bb') });
+        out.push({ title: r.collectionName, artist: r.artistName, label: [r.collectionName, r.artistName, (r.releaseDate || '').slice(0, 4), 'iTunes'].filter(Boolean).join(' · '), thumb: r.artworkUrl100.replace('100x100bb', '250x250bb'), url: r.artworkUrl100.replace('100x100bb', '600x600bb') });
     }
     for (const r of (deezer && deezer.data) || []) {
         if (!r.cover_medium) continue;
-        out.push({ title: r.title, artist: r.artist && r.artist.name, label: [r.title, r.artist && r.artist.name].filter(Boolean).join(' · '), thumb: r.cover_medium, url: r.cover_xl || r.cover_big || r.cover_medium });
+        out.push({ title: r.title, artist: r.artist && r.artist.name, label: [r.title, r.artist && r.artist.name, 'Deezer'].filter(Boolean).join(' · '), thumb: r.cover_medium, url: r.cover_xl || r.cover_big || r.cover_medium });
+    }
+    return out;
+}
+
+// Game soundtracks: Steam's store (the game's art, also its soundtrack listings) and TheAudioDB (public test key, needs
+// the artist). Neither needs a key of yours. Only used for the choose-a-cover dialog; every result says where it is from.
+async function gameCovers({ album, artist }, fetchFn, limit = 6) {
+    const get = async url => { try { const r = await fetchFn(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(12000) }); return r.ok ? await r.json() : null; } catch { return null; } };
+    const title = gameTitle(album) || album;
+    const [steam, adb] = await Promise.all([
+        get(`https://store.steampowered.com/api/storesearch/?cc=us&l=en&term=${encodeURIComponent(title)}`),
+        artist ? get(`https://www.theaudiodb.com/api/v1/json/2/searchalbum.php?s=${encodeURIComponent(artist)}&a=${encodeURIComponent(album)}`) : null,
+    ]);
+    const out = [];
+    for (const r of ((steam && steam.items) || []).slice(0, limit)) {
+        if (!r.id) continue;
+        const base = `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${r.id}`;
+        out.push({ label: `${r.name} · Steam`, thumb: `${base}/library_600x900.jpg`, url: `${base}/library_600x900.jpg` });
+    }
+    for (const r of ((adb && adb.album) || []).slice(0, limit)) {
+        if (!r.strAlbumThumb) continue;
+        out.push({ label: [r.strAlbum, r.strArtist, 'TheAudioDB'].filter(Boolean).join(' · '), thumb: `${r.strAlbumThumb}/preview`, url: r.strAlbumThumb });
     }
     return out;
 }
@@ -175,7 +197,7 @@ async function coverCandidates({ album, artist }, { fetchFn = fetch, limit = 8 }
     if (!album) return [];
     const q = s => `"${String(s).replace(/["\\]/g, ' ')}"`;
     const query = `release:${q(album)}${artist ? ` AND artist:${q(artist)}` : ''}`;
-    const others = otherCovers({ album, artist }, fetchFn, limit);
+    const others = Promise.all([otherCovers({ album, artist }, fetchFn, limit), gameCovers({ album, artist }, fetchFn)]).then(([a, b]) => [...a, ...b]);
     const r = await politely(() => fetchFn(`https://musicbrainz.org/ws/2/release/?fmt=json&limit=${limit * 2}&query=${encodeURIComponent(query)}`, { headers: { 'User-Agent': UA, Accept: 'application/json' } })).catch(() => null);
     const extra = await others;
     if (!r || !r.ok) {
@@ -190,7 +212,7 @@ async function coverCandidates({ album, artist }, { fetchFn = fetch, limit = 8 }
         if (group) seen.add(group);
         const by = ((rel['artist-credit'] || []).map(a => a.name).join(', ')) || '';
         out.push({
-            label: [rel.title, by, (rel.date || '').slice(0, 4)].filter(Boolean).join(' · '),
+            label: [rel.title, by, (rel.date || '').slice(0, 4), 'MusicBrainz'].filter(Boolean).join(' · '),
             thumb: `https://coverartarchive.org/release/${rel.id}/front-250`,
             url: `https://coverartarchive.org/release/${rel.id}/front-500`,
         });
@@ -212,4 +234,4 @@ async function albumExists({ album, artist }, { fetchFn = fetch } = {}) {
     } catch { return null; }
 }
 
-module.exports = { similarity, gameTitle, bestMatch, packIcon, albumExists, folderPicture, onlineCover, groupCover, coverCandidates, PIC_RE };
+module.exports = { gameCovers, similarity, gameTitle, bestMatch, packIcon, albumExists, folderPicture, onlineCover, groupCover, coverCandidates, PIC_RE };

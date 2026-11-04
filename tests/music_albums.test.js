@@ -59,7 +59,7 @@ test('cover choices: releases from MusicBrainz with their Cover Art Archive pict
         { id: 'r3', title: 'Racing Apex II', date: '', 'artist-credit': [{ name: 'Kai' }], 'release-group': { id: 'g2' } },
     ] };
     const list = await coverCandidates({ album: 'Racing Apex', artist: 'Kai' }, { fetchFn: async () => ({ ok: true, json: async () => body }) });
-    assert.deepEqual(list.map(c => c.label), ['Racing Apex · Kai · 2019', 'Racing Apex II · Kai']);
+    assert.deepEqual(list.map(c => c.label), ['Racing Apex · Kai · 2019 · MusicBrainz', 'Racing Apex II · Kai · MusicBrainz']);
     assert.equal(list[0].thumb, 'https://coverartarchive.org/release/r1/front-250');
 });
 

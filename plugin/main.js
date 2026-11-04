@@ -477,7 +477,7 @@ const SCOPE_KEYS = { video: ['shows', 'clips', 'kinds', 'seasons'], music: ['alb
 const organizePlans = new Map();
 let organizeCtl = null;
 async function organizePlan({ redo = false, scope = 'all', notes = '', rules = null } = {}) {
-    if (!settings.get('aiProvider')) throw new Error('Connect an AI first (Settings → AI connection).');
+    if (!settings.get('aiProvider')) throw new Error('Connect an AI first (Settings → AI tagging).');
     if (organizeCtl) throw new Error('Organize is already running.');
     if (!SCOPE_KEYS[scope]) scope = 'all';
     const client = new ai.AiClient(ai.connection(settings));

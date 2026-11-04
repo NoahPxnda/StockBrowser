@@ -3021,6 +3021,8 @@
     function paintAi() {
         const s = state.settings;
         const p = s.aiProvider || '';
+        $('#aiProviderRow').hidden = s.aiEngine === 'local';
+        $('#aiConnHint').hidden = !!p;
         $('#aiConnFields').hidden = !p;
         $('#aiKeyRow').hidden = !AI_KEYS[p];
         $('#aiServerRow').hidden = !AI_LOCAL[p];
@@ -3031,7 +3033,6 @@
         $('#aiServer').placeholder = (AI_LOCAL[p] || [])[0] || '';
         $('#aiModel').value = (s.aiModels || {})[p] || '';
         if (aiModelsFor !== p) { $('#aiModelList').replaceChildren(); status($('#aiTestState'), null, ''); }
-        form.querySelector('select[name=aiEngine] option[value=provider]').disabled = !p;
         $('#aiAskBox').hidden = !p;
         paintAiStatus();
     }

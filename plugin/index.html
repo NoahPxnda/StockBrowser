@@ -222,7 +222,6 @@
                 <button type="button" role="tab" data-tab="folders">Library</button>
                 <button type="button" role="tab" data-tab="sound">Sound</button>
                 <button type="button" role="tab" data-tab="ai">AI tagging</button>
-                <button type="button" role="tab" data-tab="aiconn">AI connection</button>
                 <button type="button" role="tab" data-tab="general">General</button>
             </nav>
             <div class="set-search">
@@ -250,6 +249,20 @@
                         <div class="row"><button class="btn" type="button" id="fsLogin">Log in to Freesound</button><span id="fsState" class="status"></span></div>
                     </details>
                     <p class="muted small">More good free sites that can't be added here (no API or key): <a id="helpBtn" href="#">Useful sites</a></p>
+                </section>
+
+                <section class="ai-conn">
+                    <h3>AI keys <span class="help" tabindex="0" data-tip="For AI tagging and Ask AI. Pick the AI under AI tagging → Tag with, then paste its key here. The key stays on this computer and is only sent to that AI.">?</span></h3>
+                    <p class="muted small" id="aiConnHint">Choose an AI first under AI tagging → Tag with.</p>
+                    <div id="aiConnFields" class="ai-fields" hidden>
+                        <label id="aiKeyRow">API key <a id="aiKeyGet" class="key-get">Get a key</a>
+                            <input id="aiKey" type="password" autocomplete="off" spellcheck="false"></label>
+                        <label id="aiServerRow">Server address <span class="help" tabindex="0" data-tip="Leave this empty to use the usual address.">?</span>
+                            <input id="aiServer" autocomplete="off" spellcheck="false"></label>
+                        <label>Model <span class="help" tabindex="0" data-tip="Press Test to fill this list. Models marked Recommended are cheap and fast, which is all the panel needs, and a bigger one costs more without tagging better. For pictures, pick a model that can see images.">?</span>
+                            <input id="aiModel" list="aiModelList" autocomplete="off" spellcheck="false"><datalist id="aiModelList"></datalist></label>
+                        <div class="row"><button class="btn" type="button" id="aiTest">Test</button><span id="aiTestState" class="status"></span></div>
+                    </div>
                 </section>
             </div>
 
@@ -323,7 +336,7 @@
                                 <button class="btn" type="button" id="folderGroupReset" title="Go back to grouping by folder and file names">Forget grouping</button>
                             </div>
                         </details>
-                        <span class="help" tabindex="0" data-tip="Asks your connected AI (Settings → AI connection) to put everything of one franchise into one card (for example JoJo: every season, the OVA, movies and clips), and to place loose tracks on albums and sound effects in packs. Only file and folder names (without your user name) are sent, in batches of 40; no file is moved, renamed or uploaded. You can see and add to the instructions before it starts.">?</span>
+                        <span class="help" tabindex="0" data-tip="Asks your connected AI (Settings → AI tagging) to put everything of one franchise into one card (for example JoJo: every season, the OVA, movies and clips), and to place loose tracks on albums and sound effects in packs. Only file and folder names (without your user name) are sent, in batches of 40; no file is moved, renamed or uploaded. You can see and add to the instructions before it starts.">?</span>
                     </div>
                     <p class="muted small explain">Organize shows you what it would group first; nothing changes until you accept. Groups made by AI have a right-click "Ungroup this". Organize groups what isn't sorted yet. Use the arrow for Start over (ask again) or Forget grouping (go back to folder names).</p>
                     <label class="check"><input type="checkbox" name="tvInfo"> Show episode names and summaries for series folders <span class="help" tabindex="0" data-tip="Looked up on TVmaze, which is free and needs no key. Only the show's name is sent, and the answers are saved on this computer.">?</span></label>
@@ -412,8 +425,18 @@
                     <label>Tag with
                         <select name="aiEngine">
                             <option value="local">The panel's own models (Recommended): free, private, works offline, about 300 MB once</option>
-                            <option value="hybrid">Local first, cloud for the unsure pictures: cheap, only pictures the local model is unsure about are sent to my AI connection</option>
-                            <option value="provider">My AI connection below (pictures are sent to it; sounds by name only)</option>
+                            <option value="hybrid">Local first, cloud for the unsure pictures: cheap, only pictures the local model is unsure about are sent to my AI</option>
+                            <option value="provider">My own AI (pictures are sent to it; sounds by name only)</option>
+                        </select></label>
+                    <label id="aiProviderRow" hidden>Which AI <span class="help" tabindex="0" data-tip="Use your own key (you pay that company), or a free AI running on this computer. Paste the key under Sites &amp; keys. It stays on this computer with your other keys and is only sent to that AI.">?</span>
+                        <select name="aiProvider" id="aiProvider">
+                            <option value="">Choose an AI…</option>
+                            <option value="anthropic">Claude (Anthropic)</option>
+                            <option value="openai">OpenAI</option>
+                            <option value="gemini">Google Gemini</option>
+                            <option value="deepseek">DeepSeek (no pictures: tags from names)</option>
+                            <option value="ollama">Ollama (on this computer, free)</option>
+                            <option value="lmstudio">LM Studio (on this computer, free)</option>
                         </select></label>
                     <label>Tag detail <span class="help" tabindex="0" data-tip="How many tags a file gets at most: Few 2, Normal 3, Lots 5. Fewer tags are used more often, which makes filtering useful. Applies to files tagged from now on; use “Tag everything again” for the rest.">?</span>
                         <select name="aiTagDetail">
@@ -424,7 +447,7 @@
                     <label class="check"><input type="checkbox" name="aiTagFolders"> Also files in Library folders <span class="help" tabindex="0" data-tip="Your folder files are tagged after the library is done.">?</span></label>
                     <label>My own tag words <span class="help" tabindex="0" data-tip="Words the AI is allowed to pick as well, for example “VHS, Meme, Intro”.">?</span>
                         <input name="aiExtraTags" autocomplete="off" spellcheck="false" placeholder="VHS, Meme, Intro"></label>
-                    <label>Monthly budget <span class="help" tabindex="0" data-tip="Pauses AI tagging with your AI connection when this many tokens (in thousands) have been used this month. 0 = no limit. About 100 pictures use 12 thousand tokens.">?</span>
+                    <label>Monthly budget <span class="help" tabindex="0" data-tip="Pauses AI tagging with your AI when this many tokens (in thousands) have been used this month. 0 = no limit. About 100 pictures use 12 thousand tokens.">?</span>
                         <input name="aiBudgetK" type="number" min="0" step="50" placeholder="0 = no limit"> <span class="muted small" id="aiSpendNote"></span></label>
                     <div class="row ai-cost" id="aiCost" hidden><span id="aiCostText"></span>
                         <button class="btn" type="button" id="aiCostStart">Start</button>
@@ -435,31 +458,6 @@
                         <button class="btn ghost" type="button" id="aiRetagAll" title="Deletes the AI's old tags and tags everything fresh; the tags you added yourself stay">Tag everything again</button></div>
                     <p class="muted small explain">Edit a card's tags with a right-click → <b>Edit tags…</b>. AI tags look <span class="tag ai sample">like this</span>, your own <span class="tag sample">like this</span>. A tag you remove stays removed.</p>
                 </section>
-            </div>
-
-            <div class="set-page" data-page="aiconn" role="tabpanel" hidden>
-                <section class="ai-conn">
-                    <h3>AI connection <span class="help" tabindex="0" data-tip="Use your own key (you pay that company), or a free AI running on this computer. The key stays on this computer with your other keys and is only sent to that AI.">?</span></h3>
-                    <label>AI
-                        <select name="aiProvider" id="aiProvider">
-                            <option value="">None</option>
-                            <option value="anthropic">Claude (Anthropic)</option>
-                            <option value="openai">OpenAI</option>
-                            <option value="gemini">Google Gemini</option>
-                            <option value="deepseek">DeepSeek (no pictures: tags from names)</option>
-                            <option value="ollama">Ollama (on this computer, free)</option>
-                            <option value="lmstudio">LM Studio (on this computer, free)</option>
-                        </select></label>
-                    <div id="aiConnFields" class="ai-fields" hidden>
-                        <label id="aiKeyRow">API key <a id="aiKeyGet" class="key-get">Get a key</a>
-                            <input id="aiKey" type="password" autocomplete="off" spellcheck="false"></label>
-                        <label id="aiServerRow">Server address <span class="help" tabindex="0" data-tip="Leave this empty to use the usual address.">?</span>
-                            <input id="aiServer" autocomplete="off" spellcheck="false"></label>
-                        <label>Model <span class="help" tabindex="0" data-tip="Press Test to fill this list. Models marked Recommended are cheap and fast, which is all the panel needs, and a bigger one costs more without tagging better. For pictures, pick a model that can see images.">?</span>
-                            <input id="aiModel" list="aiModelList" autocomplete="off" spellcheck="false"><datalist id="aiModelList"></datalist></label>
-                        <div class="row"><button class="btn" type="button" id="aiTest">Test</button><span id="aiTestState" class="status"></span></div>
-                    </div>
-                </section>
                 <section class="ai-ask" id="aiAskBox" hidden>
                     <h3>Ask AI <span class="help" tabindex="0" data-tip="Ask it to organize your library, help you get set up, or find things. It only suggests changes and nothing happens until you confirm. It sees your item titles and tags, never your keys, and it can't delete files.">?</span></h3>
                     <div id="aiAskLog" class="ask-log" aria-live="polite"></div>
@@ -468,8 +466,6 @@
                         <button class="btn primary" type="button" id="aiAskSend">Ask</button>
                         <button class="btn ghost" type="button" id="aiAskClear" title="Forget this conversation">Clear</button>
                     </div>
-                </section>
-            </div>
 
             <footer>
                 <span class="muted small">Changes are saved and applied right away. <span id="versionText"></span>

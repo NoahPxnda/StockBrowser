@@ -934,3 +934,6 @@ body[data-music-layout=grid] .grid.audio .card.is-album .actions { padding: 4px 
 /* Credits */
 .credit-list .tag.on-tl { color: var(--info); background: rgba(91,155,255,.14); }
 .credits footer { flex-wrap: wrap; }
+
+/* Settings → General → Hide help */
+html.hide-help .help, html.hide-help .explain { display: none !important; }

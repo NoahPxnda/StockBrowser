@@ -178,7 +178,7 @@
                     <div class="drag-handle" id="pDrag" title="Drag into Resolve's Media Pool or timeline">
                         <svg class="ico"><use href="#i-grip"/></svg><span>Drag into Resolve</span>
                     </div>
-                    <p class="muted small mark-note" id="pMarkNote" hidden>Mark In / Out on the bar (I and O) to use only a part: Add places just that part, Media Pool only sets the clip's In / Out. The whole file is downloaded once.</p>
+                    <p class="muted small mark-note explain" id="pMarkNote" hidden>Mark In / Out on the bar (I and O) to use only a part: Add places just that part, Media Pool only sets the clip's In / Out. The whole file is downloaded once.</p>
                     <label class="save-as" id="pSaveAsRow" hidden>Save as
                         <select id="pSaveAs"><option value="sfx">Sound effect</option><option value="music">Music</option></select></label>
                     <div class="list-info" id="pListInfo" hidden></div>
@@ -203,8 +203,8 @@
             </div>
             <div class="pnav">
                 <button class="btn ghost" id="pPrev" aria-label="Previous">‹ Prev</button>
-                <span class="muted small" id="pKeys" hidden>↑ ↓ to browse · Space play · J K L speed · ← → frame · I / O in and out · Alt+X clear · Esc close</span>
-                <button class="btn ghost icon" id="pKeysBtn" aria-label="Keyboard shortcuts" title="Keyboard shortcuts">?</button>
+                <span class="muted small explain" id="pKeys" hidden>↑ ↓ to browse · Space play · J K L speed · ← → frame · I / O in and out · Alt+X clear · Esc close</span>
+                <button class="btn ghost icon explain" id="pKeysBtn" aria-label="Keyboard shortcuts" title="Keyboard shortcuts">?</button>
                 <button class="btn ghost" id="pNext" aria-label="Next">Next ›</button>
             </div>
         </div>
@@ -317,7 +317,7 @@
                         </details>
                         <span class="help" tabindex="0" data-tip="Asks your connected AI (Settings → AI connection) to put everything of one franchise into one card (for example JoJo: every season, the OVA, movies and clips), and to place loose tracks on albums and sound effects in packs. Only file and folder names (without your user name) are sent, in batches of 40; no file is moved, renamed or uploaded. You can see and add to the instructions before it starts.">?</span>
                     </div>
-                    <p class="muted small">Organize shows you what it would group first; nothing changes until you accept. Groups made by AI have a right-click "Ungroup this". Organize groups what isn't sorted yet. Use the arrow for Start over (ask again) or Forget grouping (go back to folder names).</p>
+                    <p class="muted small explain">Organize shows you what it would group first; nothing changes until you accept. Groups made by AI have a right-click "Ungroup this". Organize groups what isn't sorted yet. Use the arrow for Start over (ask again) or Forget grouping (go back to folder names).</p>
                     <label class="check"><input type="checkbox" name="tvInfo"> Show episode names and summaries for series folders <span class="help" tabindex="0" data-tip="Looked up on TVmaze, which is free and needs no key. Only the show's name is sent, and the answers are saved on this computer.">?</span></label>
                     <label>Music layout <span class="help" tabindex="0" data-tip="Grid: albums and tracks as cards, each album with its whole cover on top. List: albums as compact cards with the cover beside the text, and an opened album as a track list.">?</span>
                         <select name="musicLayout"><option value="list">List</option><option value="grid">Grid</option></select></label>
@@ -383,6 +383,7 @@
                 <section>
                     <h3>Previews</h3>
                     <label class="check"><input type="checkbox" name="hoverPreviews"> Play a preview when I hover a card</label>
+                    <label class="check"><input type="checkbox" name="hideHelp"> Hide help: no explanations and no blue question marks</label>
                     <label class="key-bind">Hover key <span class="help" tabindex="0" data-tip="Press this key anywhere in the panel to turn hover previews on or off. Click the field, then press the key you want.">?</span>
                         <input name="hoverKey" id="hoverKey" readonly autocomplete="off" spellcheck="false" maxlength="1" title="Click, then press a key"></label>
                 </section>
@@ -424,7 +425,7 @@
                         <button class="btn" type="button" id="aiPause">Pause</button>
                         <button class="btn ghost" type="button" id="aiTidy" title="Removes AI tags that are used only once and merges spellings of the same tag; your own tags stay">Tidy tags</button>
                         <button class="btn ghost" type="button" id="aiRetagAll" title="Deletes the AI's old tags and tags everything fresh; the tags you added yourself stay">Tag everything again</button></div>
-                    <p class="muted small">Edit a card's tags with a right-click → <b>Edit tags…</b>. AI tags look <span class="tag ai sample">like this</span>, your own <span class="tag sample">like this</span>. A tag you remove stays removed.</p>
+                    <p class="muted small explain">Edit a card's tags with a right-click → <b>Edit tags…</b>. AI tags look <span class="tag ai sample">like this</span>, your own <span class="tag sample">like this</span>. A tag you remove stays removed.</p>
                 </section>
             </div>
 

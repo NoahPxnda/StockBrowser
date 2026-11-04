@@ -2928,8 +2928,11 @@
         applySettings();
     });
 
+    function paintHelp() { document.documentElement.classList.toggle('hide-help', !!state.settings.hideHelp); }
+
     function fillSettings() {
         const s = state.settings;
+        paintHelp();
         paintKeys();
         for (const el of form.elements) {
             if (!el.name || !(el.name in s)) continue;
@@ -3550,6 +3553,7 @@
                 return;
             }
             flashSaved();
+            paintHelp();
             const changed = k => JSON.stringify(before[k]) !== JSON.stringify(state.settings[k]);
             const keysChanged = state.sources.filter(x => x.keySetting).map(x => x.keySetting).some(changed);
             const sitesChanged = ['disabledSources', 'notInAll', 'localFolders'].some(changed);
@@ -4005,6 +4009,7 @@
         try {
             const s = await api.state();
             state.settings = s.settings;
+            paintHelp();
             state.sources = s.sources;
             state.devDefault = s.devDefault;
             for (const src of state.sources) if (src.paid) { src.label += ' (PAID)'; SITE_LABEL[src.name] = src.label; }

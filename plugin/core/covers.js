@@ -142,4 +142,16 @@ async function coverCandidates({ album, artist }, { fetchFn = fetch, limit = 8 }
     return out;
 }
 
-module.exports = { folderPicture, onlineCover, groupCover, coverCandidates, PIC_RE };
+// Does MusicBrainz know a release with this title (and artist)? true / false, or null when it can't be asked (offline, busy).
+async function albumExists({ album, artist }, { fetchFn = fetch } = {}) {
+    if (!album) return null;
+    const q = s => `"${String(s).replace(/["\\]/g, ' ')}"`;
+    const query = `release:${q(album)}${artist ? ` AND artist:${q(artist)}` : ''}`;
+    try {
+        const r = await politely(() => fetchFn(`https://musicbrainz.org/ws/2/release/?fmt=json&limit=3&query=${encodeURIComponent(query)}`, { headers: { 'User-Agent': UA, Accept: 'application/json' } }));
+        if (!r.ok) return null;
+        return ((await r.json()).releases || []).some(x => (x.score ?? 100) >= 90);
+    } catch { return null; }
+}
+
+module.exports = { albumExists, folderPicture, onlineCover, groupCover, coverCandidates, PIC_RE };

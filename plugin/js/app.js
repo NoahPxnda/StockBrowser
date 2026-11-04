@@ -854,6 +854,7 @@
         if (item.source === 'link' && item.site) sub.append(` · ${item.site}`);
         // Library and "Your folders" show both kinds together: say which one it is.
         if (item.kind === 'audio' && !item.playlist && (['library', 'collections'].includes(state.site) || item.source === 'folders') && item.category) sub.append(item.category === 'music' ? ' · music' : ' · sound effect');
+        if (item.group && item.group.ai) sub.append(' · ', h('span', { class: 'credit', text: 'Grouped by AI', title: 'Made by Organize with AI. Right-click for Move to… or Ungroup this.' }));
         if (item.kind === 'video' && res) sub.append(` · ${res}`);
         if (item.kind === 'video' && !item.playlist) sub.append(h('span', { class: 'shape-txt', text: cardShape(item.width, item.height) ? ` · ${cardShape(item.width, item.height)}` : '' }));
         if (item.rightsUnknown) sub.append(' · ', h('span', { class: 'credit', text: 'check the rights', title: item.license }));
@@ -1984,6 +1985,7 @@
             ['series', 'season'].includes(item.group.type)
                 ? h('button', { role: 'menuitem', onclick: async () => { closeCardMenu(); try { await api.lookupAgain(item.key); toast('Asking TVmaze again. Open the show again to see it.', 'ok'); } catch (err) { toast(err.message, 'err'); } } }, 'Look this show up again')
                 : null,
+            item.group.ai ? h('button', { role: 'menuitem', title: 'Put the videos, tracks or sounds of this card under another show, album or pack (type its name).', onclick: () => { closeCardMenu(); openMoveDialog(item); } }, 'Move to…') : null,
             item.group.ai ? h('button', { role: 'menuitem', title: 'Takes this card apart: its videos, tracks or sounds go back to where folders and file names put them. Nothing else changes.', onclick: async () => { closeCardMenu(); try { await api.ungroup(item.key); toast('Ungrouped.', 'ok'); leavePlaylistView(); runSearch(true); } catch (err) { toast(err.message, 'err'); } } }, 'Ungroup this') : null,
             h('button', { role: 'menuitem', title: 'Asks your AI to put each franchise (seasons, OVAs, movies, clips) in one card, tracks on albums and sounds in packs. Nothing is moved or renamed.', onclick: () => { closeCardMenu(); organizeFolders(true); } }, 'Organize again with AI…'));
     }
@@ -2024,20 +2026,22 @@
             return;
         }
         const rows = plan.proposals.map(p => {
-            const check = h('input', { type: 'checkbox', checked: true, 'aria-label': `Group ${p.name}` });
+            const check = h('input', { type: 'checkbox', checked: !p.low, 'aria-label': `Group ${p.name}` });
             const name = h('input', { type: 'text', value: p.name, spellcheck: 'false', 'aria-label': 'Name' });
             const unit = p.type === 'album' ? 'track' : p.type === 'pack' ? 'sound' : 'video';
             const row = h('div', { class: 'org-prop' }, check, name,
-                h('div', { class: 'org-kind', text: `${ORG_KIND[p.type]}${p.artist ? ` · ${p.artist}` : ''} · ${p.count} ${unit}${p.count === 1 ? '' : 's'}` }),
+                h('div', { class: 'org-kind', text: `${ORG_KIND[p.type]}${p.artist ? ` · ${p.artist}` : ''} · ${p.count} ${unit}${p.count === 1 ? '' : 's'}${p.checked === false ? ' · not found on MusicBrainz' : p.checked === true ? ' · found on MusicBrainz' : ''}${p.low ? ' · not sure, check it' : ''}` }),
                 h('div', { class: 'org-items', text: p.items.join(' · ') + (p.more ? ` · +${p.more} more` : '') }));
             return { p, check, name, row };
         });
         const themes = Object.entries(plan.themes || {});
+        const themeRows = themes.map(([n, c]) => ({ n, check: h('input', { type: 'checkbox', checked: true, 'aria-label': `Tag ${n}` }), c }));
         body.replaceChildren(
             h('p', { class: 'org-note', text: 'Tick what you want grouped and rename it if the AI got the name wrong. Groups made by AI have a right-click “Ungroup this”.' }),
             ...rows.map(r => r.row),
             ...(plan.unsure ? [h('p', { class: 'org-note', text: `${plan.unsure} video${plan.unsure === 1 ? ' was' : 's were'} left out because the AI was unsure.` })] : []),
-            ...(themes.length ? [h('p', { class: 'org-note', text: `Not packs (just themes, better as tags): ${themes.map(([n, c]) => `${n} (${c})`).join(', ')}.` })] : []));
+            ...(plan.skipped ? [h('p', { class: 'org-note', text: `${plan.skipped} more file${plan.skipped === 1 ? '' : 's'} were not asked about this time (180 per type per run). Run Organize again after accepting to continue with the rest.` })] : []),
+            ...(themeRows.length ? [h('p', { class: 'org-note', text: 'Not packs, just themes. Tick one to add it as a tag on those sounds:' }), ...themeRows.map(t => h('label', { class: 'inline' }, t.check, ` ${t.n} (${t.c})`))] : []));
         const update = () => { const n = rows.filter(r => r.check.checked).length; accept.textContent = n ? `Group ${n} ticked` : 'Nothing ticked'; accept.disabled = !n; };
         for (const r of rows) r.check.addEventListener('change', update);
         update();
@@ -2045,9 +2049,9 @@
         accept.onclick = async () => {
             accept.disabled = true;
             try {
-                const d = await api.organizeApply({ id: plan.id, picks: rows.filter(r => r.check.checked).map(r => ({ id: r.p.id, name: r.name.value.trim() || r.p.name })) });
+                const d = await api.organizeApply({ id: plan.id, picks: rows.filter(r => r.check.checked).map(r => ({ id: r.p.id, name: r.name.value.trim() || r.p.name })), themeTags: themeRows.filter(t => t.check.checked).map(t => t.n) });
                 $('#orgDlg').close();
-                const parts = [d.shows && `${d.shows} show${d.shows === 1 ? '' : 's'} put together`, d.clips && `${d.clips} video${d.clips === 1 ? '' : 's'} sorted into franchises`, d.albums && `${d.albums} track${d.albums === 1 ? '' : 's'} placed on albums`, d.packs && `${d.packs} sound${d.packs === 1 ? '' : 's'} in packs`].filter(Boolean);
+                const parts = [d.shows && `${d.shows} show${d.shows === 1 ? '' : 's'} put together`, d.clips && `${d.clips} video${d.clips === 1 ? '' : 's'} sorted into franchises`, d.albums && `${d.albums} track${d.albums === 1 ? '' : 's'} placed on albums`, d.packs && `${d.packs} sound${d.packs === 1 ? '' : 's'} in packs`, d.tagged && `${d.tagged} tag${d.tagged === 1 ? '' : 's'} added`].filter(Boolean);
                 toast(parts.length ? `${parts.join(', ')}.` : 'Nothing changed.', 'ok');
                 if (state.site === 'folders') runSearch(true);
             } catch (err) { accept.disabled = false; toast(err.message, 'err'); }
@@ -2077,6 +2081,20 @@
         if (!list.length) { box.replaceChildren(h('p', { class: 'muted', text: 'Nothing found online for this one. You can still choose a picture from a file or paste one.' })); return; }
         box.replaceChildren(...list.map(c => h('button', { type: 'button', class: 'cover-choice', title: c.label, onclick: async () => { dlg.close(); await applyHow('url', c.url)(); } },
             h('img', { src: c.thumb, alt: '', loading: 'lazy', onerror: e => e.target.closest('button').remove() }), h('span', { text: c.label }))));
+    }
+
+    // "Move to...": type the name of another show / album / pack; this card's AI-made files go under it.
+    function openMoveDialog(item) {
+        const dlg = $('#moveDlg'), input = $('#moveName');
+        $('#moveTitle').textContent = `Move “${item.title}” to…`;
+        input.value = '';
+        dlg.showModal();
+        input.focus();
+        $('#moveOk').onclick = async () => {
+            const name = input.value.trim();
+            if (!name) return;
+            try { await api.moveCard(item.key, name); dlg.close(); toast(`Moved to “${name}”.`, 'ok'); leavePlaylistView(); runSearch(true); } catch (err) { toast(err.message, 'err'); }
+        };
     }
 
     function showMenu(e, ...children) {

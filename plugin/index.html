@@ -494,6 +494,14 @@
             <footer><button class="btn" type="button" id="orgCancel">Cancel</button><button class="btn primary" type="button" id="orgAccept" hidden>Group the ticked ones</button></footer>
         </form>
     </dialog>
+    <dialog id="moveDlg" class="settings tags-dlg">
+        <form method="dialog">
+            <header><h2 id="moveTitle">Move to…</h2><button class="btn icon" value="cancel" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
+            <div class="row"><input id="moveName" placeholder="Name of the show, album or pack" autocomplete="off" spellcheck="false"></div>
+            <p class="muted small">Use the exact name of another card to join it, or a new name to rename this group. Nothing is moved on disk.</p>
+            <footer><button class="btn" value="cancel">Cancel</button><button class="btn primary" type="button" id="moveOk">Move</button></footer>
+        </form>
+    </dialog>
     <dialog id="coverDlg" class="settings tags-dlg">
         <form method="dialog">
             <header><h2 id="coverTitle">Covers</h2><button class="btn icon" value="done" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>

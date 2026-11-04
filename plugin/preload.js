@@ -48,6 +48,7 @@ contextBridge.exposeInMainWorld('stockAPI', {
     organizeApply: opts => call('stock:organizeApply', opts),
     organizeCancel: () => call('stock:organizeCancel'),
     ungroup: key => call('stock:ungroup', key),
+    moveCard: (key, name) => call('stock:moveCard', key, name),
     onOrganizeProgress: fn => ipcRenderer.on('stock:organizeProgress', (e, data) => fn(data)),
     resetGrouping: scope => call('stock:resetGrouping', scope),
     lookupAgain: key => call('stock:lookupAgain', key),

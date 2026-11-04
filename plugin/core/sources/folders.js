@@ -353,10 +353,13 @@ function ungroupTargets(key) {
     return { showKeys: g.type === 'series' ? (g.parts || [seriesKey(g)]) : [], paths: g.files.map(f => f.path.toLowerCase()) };
 }
 
+// The library key of a sound file (lower-case path as organize keeps it), to tag it.
+const soundKeyOf = p => assetKey(NAME, 'audio', idOf(p));
+
 // Keys of the files inside an album, series or season card (from the last scan).
 function memberKeys(key) {
     const g = grouped.byId.get(String(key).split(':').pop());
     return g ? g.files.map(fileKey) : [];
 }
 
-module.exports = { NAME, KINDS, TYPES, setTagsReader, visible, search, asset, openGroup, withTags, rescan, allFiles, memberKeys, ungroupTargets, organizeInput, albumIdOf, showNameOf, FolderIndex, label: 'Your folders', keyUrl: '' };
+module.exports = { NAME, KINDS, TYPES, setTagsReader, visible, search, asset, openGroup, withTags, rescan, allFiles, memberKeys, soundKeyOf, ungroupTargets, organizeInput, albumIdOf, showNameOf, FolderIndex, label: 'Your folders', keyUrl: '' };

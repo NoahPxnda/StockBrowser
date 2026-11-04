@@ -249,6 +249,7 @@
         organizeApply: async ({ picks }) => ({ shows: picks.length, clips: 2, albums: 0, packs: 0 }),
         organizeCancel: async () => true,
         ungroup: async () => true,
+        moveCard: async () => true,
         onOrganizeProgress: () => {},
         resetGrouping: async () => true,
         lookupAgain: async () => true,

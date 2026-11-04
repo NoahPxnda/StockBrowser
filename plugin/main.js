@@ -21,8 +21,8 @@ const { YtDlp, qualityLabel, videoIdFromName, youtubeStem, isVideoOnlyName } = r
 const { throwIfCancelled, cancelledError } = require('./core/cancel');
 const { testKey } = require('./core/keytest');
 const { LocalMedia } = require('./core/localmedia');
-const { groupCover, coverCandidates } = require('./core/covers');
-const { planOrganize, applyProposal, removeFromOverrides, WHAT_IS_SENT } = require('./core/organize');
+const { groupCover, coverCandidates, albumExists } = require('./core/covers');
+const { planOrganize, applyProposal, removeFromOverrides, moveInOverrides, WHAT_IS_SENT } = require('./core/organize');
 const { PreviewCache } = require('./core/previewcache');
 const { isLink, resolveLink } = require('./core/links');
 const { downloadPlaylist: playlistDownload, listTracks, trackStem } = require('./core/playlist');
@@ -441,31 +441,34 @@ async function organizePlan({ redo = false, scope = 'all' } = {}) {
     try {
         const r = await planOrganize(client, input, {
             scope, signal: organizeCtl.signal,
+            checkAlbum: (album, artist) => albumExists({ album, artist }),
             onProgress: p => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:organizeProgress', p); },
         });
         const id = String(Date.now());
         organizePlans.clear();
-        organizePlans.set(id, { proposals: r.proposals, redo, scope, series: input.series });
-        const light = r.proposals.map(({ id: pid, type, name, artist, items, more, count }) => ({ id: pid, type, name, artist, items, more, count }));
-        return { id, proposals: light, unsure: r.unsure, themes: r.themes, sent: WHAT_IS_SENT };
+        organizePlans.set(id, { proposals: r.proposals, redo, scope, series: input.series, themeFiles: r.themeFiles });
+        const light = r.proposals.map(({ id: pid, type, name, artist, items, more, count, low, checked }) => ({ id: pid, type, name, artist, items, more, count, low, checked }));
+        return { id, proposals: light, unsure: r.unsure, themes: r.themes, skipped: r.skipped, sent: WHAT_IS_SENT };
     } finally { organizeCtl = null; }
 }
 
 // picks: [{ id, name }] (the ticked proposals, with the name as the user left it). redo forgets that scope's earlier answers first.
-function organizeApply({ id, picks = [] } = {}) {
+function organizeApply({ id, picks = [], themeTags = [] } = {}) {
     const plan = organizePlans.get(id);
     if (!plan) throw new Error('That list is out of date. Run Organize again.');
     const old = { ...(settings.get('groupOverrides') || {}) };
     if (plan.redo) for (const k of SCOPE_KEYS[plan.scope]) delete old[k];
     const next = { shows: { ...(old.shows || {}) }, clips: { ...(old.clips || {}) }, kinds: { ...(old.kinds || {}) }, albums: { ...(old.albums || {}) }, packs: { ...(old.packs || {}) } };
     const byId = new Map(plan.proposals.map(p => [p.id, p]));
-    const done = { shows: 0, clips: 0, albums: 0, packs: 0 };
+    const done = { shows: 0, clips: 0, albums: 0, packs: 0, tagged: 0 };
     for (const pick of picks) {
         const p = byId.get(pick.id);
         if (!p) continue;
         applyProposal(next, p, pick.name);
         if (p.type === 'show') { done.shows += 1; done.clips += p.clips.length; } else if (p.type === 'album') done.albums += p.tracks.length; else done.packs += p.sounds.length;
     }
+    // Themes ("Footsteps") the user ticked become ordinary tags on those sounds.
+    for (const name of themeTags) for (const p of (plan.themeFiles && plan.themeFiles[name]) || []) { tags.add(folderSource.soundKeyOf(p), name); done.tagged += 1; }
     if (plan.redo && plan.scope !== 'music') for (const s of plan.series) tv.forget(s.title);
     settings.update({ groupOverrides: next });
     searcher.cache.clear();
@@ -478,6 +481,15 @@ function ungroupCard(key) {
     const t = folderSource.ungroupTargets(key);
     if (!t) throw new Error('That card is out of date. Scan again.');
     settings.update({ groupOverrides: removeFromOverrides(settings.get('groupOverrides') || {}, t) });
+    searcher.cache.clear();
+    return true;
+}
+
+// "Move to...": an AI-made card goes under another show / album / pack name (its files keep their kinds and artists).
+function moveCard(key, name) {
+    const t = folderSource.ungroupTargets(key);
+    if (!t) throw new Error('That card is out of date. Scan again.');
+    settings.update({ groupOverrides: moveInOverrides(settings.get('groupOverrides') || {}, t, name) });
     searcher.cache.clear();
     return true;
 }
@@ -857,6 +869,7 @@ function registerHandlers() {
     ipcMain.handle('stock:organizeApply', wrap(opts => organizeApply(opts || {})));
     ipcMain.handle('stock:organizeCancel', wrap(() => { if (organizeCtl) organizeCtl.abort(); return true; }));
     ipcMain.handle('stock:ungroup', wrap(key => ungroupCard(key)));
+    ipcMain.handle('stock:moveCard', wrap((key, name) => moveCard(key, name)));
     ipcMain.handle('stock:resetGrouping', wrap((scope = 'all') => {
         const over = { ...(settings.get('groupOverrides') || {}) };
         for (const k of SCOPE_KEYS[scope] || SCOPE_KEYS.all) delete over[k];

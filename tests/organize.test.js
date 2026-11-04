@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const path = require('path');
 const { groupFiles, seriesKey } = require('../plugin/core/foldergroups');
-const { askShows, askAlbums, askPacks, planOrganize, applyProposal, removeFromOverrides, stripProfile } = require('../plugin/core/organize');
+const { askShows, askAlbums, askPacks, planOrganize, applyProposal, removeFromOverrides, moveInOverrides, stripProfile } = require('../plugin/core/organize');
 const { AiClient } = require('../plugin/core/ai');
 const { coverCandidates } = require('../plugin/core/covers');
 
@@ -69,8 +69,8 @@ test('sound effects the AI put in a pack form a pack card (two or more)', () => 
 test('the AI answers are read as names only, and numbers outside the list are ignored', async () => {
     const reply = text => ({ ask: async () => text });
     const r = await askShows(reply('Sure! {"shows":[{"name":"**JoJo**","series":[1,3,9]}],"clips":{"c1":{"show":"JoJo","kind":"clip"},"c2":"JoJo","c7":"X"}}'), [{ title: 'a', count: 1 }, { title: 'b', count: 1 }, { title: 'c', count: 1 }], [{ name: 'clip' }, { name: 'no kind' }]);
-    assert.deepEqual(r, { shows: [{ name: 'JoJo', members: [0, 2] }], clips: { 0: 'JoJo' }, kinds: { 0: 'clip' }, unsure: 1 });
-    assert.deepEqual(await askAlbums(reply('{"1":{"album":"Kill Command","artist":"FamilyJules"},"5":{"album":"x"}}'), [{ name: 'a' }]), { 0: { album: 'Kill Command', artist: 'FamilyJules' } });
+    assert.deepEqual(r, { shows: [{ name: 'JoJo', members: [0, 2] }], clips: { 0: 'JoJo' }, kinds: { 0: 'clip' }, guess: {}, unsure: 1 });
+    assert.deepEqual(await askAlbums(reply('{"1":{"album":"Kill Command","artist":"FamilyJules"},"5":{"album":"x"}}'), [{ name: 'a' }]), { 0: { album: 'Kill Command', artist: 'FamilyJules', guess: false } });
     assert.deepEqual(await askPacks(reply('{"1":"UI","2":"UI","3":""}'), [{ name: 'a' }, { name: 'b' }, { name: 'c' }]), { 0: 'UI', 1: 'UI' });
 });
 
@@ -173,4 +173,29 @@ test('"Ungroup this" takes only that card out of the overrides', () => {
     assert.deepEqual(out.clips, { '/b': 'Other' });
     assert.deepEqual(out.kinds, { '/b': 'ova' });
     assert.ok(over.shows.k1, 'the old object is untouched');
+});
+
+test('chunk 29b: guesses are marked, skipped files counted, themes keep their files, MusicBrainz check flags albums', async () => {
+    const client = { ask: async t => /sound effect/.test(t)
+        ? '{"packs":{},"themes":{"1":"Footsteps","2":"Footsteps"}}'
+        : /music tracks/.test(t) ? '{"1":{"album":"Real","artist":"A","sure":true},"2":{"album":"Made up","artist":"B","sure":false}}'
+            : '{"clips":{"c1":{"show":"S","kind":"clip","sure":false},"c2":{"show":"S","kind":"clip","sure":false}}}' };
+    const clips = Array.from({ length: 5 }, (_, i) => ({ path: `/v/${i}.mp4`, name: `v${i}` }));
+    const input = { series: [], clips, tracks: [{ path: '/m/a.mp3', name: 'a' }, { path: '/m/b.mp3', name: 'b' }], sounds: [{ path: '/s/F1.wav', name: 'f1' }, { path: '/s/F2.wav', name: 'f2' }] };
+    const r = await planOrganize(client, input, { batch: 2, maxBatches: 1, checkAlbum: async name => name === 'Real' });
+    assert.equal(r.skipped, 3, '5 clips, one batch of 2 asked');
+    const show = r.proposals.find(p => p.type === 'show');
+    assert.equal(show.low, true, 'all guessed -> low');
+    const [real, fake] = ['Real', 'Made up'].map(n => r.proposals.find(p => p.name === n));
+    assert.deepEqual([real.checked, real.low, fake.checked, fake.low], [true, false, false, true]);
+    assert.deepEqual(r.themeFiles, { Footsteps: ['/s/f1.wav', '/s/f2.wav'] });
+});
+
+test('"Move to..." renames only answers that exist and keeps the artist', () => {
+    const over = { shows: { k1: 'A' }, clips: { '/a': 'A' }, kinds: { '/a': 'ova' }, albums: { '/t': { album: 'A', artist: 'X' } }, packs: {} };
+    const out = moveInOverrides(over, { showKeys: ['k1', 'zz'], paths: ['/a', '/t', '/nope'] }, 'B');
+    assert.deepEqual(out.shows, { k1: 'B' });
+    assert.deepEqual(out.clips, { '/a': 'B' });
+    assert.deepEqual(out.kinds, { '/a': 'ova' });
+    assert.deepEqual(out.albums, { '/t': { album: 'B', artist: 'X' } });
 });

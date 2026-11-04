@@ -1738,7 +1738,7 @@
             // A franchise lists its seasons under sub-group headings (Episodes / OVA & Movies / Clips).
             const nodes = [];
             let section = null;
-            const tracks = item.kind === 'audio' && listUnit(item) === 'track' && trackRows();
+            const tracks = item.kind === 'audio' && listUnit(item) === 'track' && state.settings.albumTracks !== 'grid';
             const secCount = name => r.items.filter(i => i.section === name).length;
             r.items.forEach((it, n) => {
                 if (it.section && it.section !== section && item.playlist.folder === 'series') nodes.push(h('h3', { class: 'grid-head', text: `${it.section} · ${plural(secCount(it.section), it.section === 'Episodes' ? 'season' : 'folder')}` }));

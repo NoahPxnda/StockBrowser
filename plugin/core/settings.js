@@ -33,6 +33,7 @@ const DEFAULTS = {
     groupOverrides: {},        // what "Organize with AI" decided: { shows: {series folder: show}, clips: {file: show}, albums: {file: {album, artist}}, packs: {file: pack} }
     coverOverrides: {},        // album / series card id -> cover picture chosen or pasted by the user
     musicLayout: 'list',       // list | grid: Music albums and tracks as compact rows or as cards
+    albumTracks: 'list',       // list | grid: the tracks inside an opened album as rows or as cards
     onlineCovers: false,      // look up missing album covers on MusicBrainz / Cover Art Archive
     soundQuality: 'hq-mp3',    // hq-mp3 | original (needs Freesound login)
     reuseAnyQuality: true,     // already have it in another quality? use that instead of downloading

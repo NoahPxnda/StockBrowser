@@ -3409,11 +3409,11 @@
     // typed: the folder's type can be picked (Your folders, not Already downloaded).
     function folderRows(list, remove, typed = false) {
         const types = state.settings.folderTypes || {};
-        return list.length ? list.map(f => h('div', { class: `folder-row${typed ? ' typed' : ''}` },
+        return list.length ? list.map(f => h('div', { class: `folder-row${typed ? ' typed' : ' plain'}` },
             h('code', { text: f }),
             typed ? h('select', { class: 'folder-type', title: FOLDER_TYPE_TIP, 'aria-label': `What ${f} holds`, onchange: e => setFolderType(f, e.target.value) },
                 ...FOLDER_TYPES.map(([v, label]) => h('option', { value: v, text: label, selected: (types[f] || 'auto') === v }))) : null,
-            knownCounts[f] ? h('span', { class: 'muted small', text: `${knownCounts[f]} recognised` }) : null,
+            h('span', { class: 'muted small', text: knownCounts[f] ? `${knownCounts[f]} recognised` : '' }),
             h('button', { class: 'btn icon', type: 'button', title: 'Remove', 'aria-label': `Remove ${f}`, onclick: () => remove(f) }, icon('close'))))
             : [h('span', { class: 'muted small', text: 'None yet.' })];
     }
@@ -3484,7 +3484,7 @@
     $('#folderRescan').addEventListener('click', async () => {
         await api.rescanFolders().catch(() => {});
         countKnown();
-        toast('Your folders will be scanned again on the next search.');
+        toast('Library folders will be scanned again on the next search.');
     });
 
     // Settings come in pages (tabs); the last one you looked at opens again.

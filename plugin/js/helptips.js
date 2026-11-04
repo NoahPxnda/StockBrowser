@@ -9,7 +9,8 @@
         // A modal <dialog> sits in the top layer above everything in <body>, so the tip lives inside it while it is open.
         const host = el.closest('dialog[open]') || document.body;
         if (tip.parentNode !== host) host.appendChild(tip);
-        tip.textContent = el.dataset.tip;
+        tip.textContent = el.dataset.tip.replace(/([.!?]) (?=[A-Z“])/g, '$1
+');
         tip.hidden = false;
         const r = el.getBoundingClientRect();
         const w = tip.offsetWidth, h = tip.offsetHeight;

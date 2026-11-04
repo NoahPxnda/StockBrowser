@@ -937,3 +937,20 @@ body[data-music-layout=grid] .grid.audio .card.is-album .actions { padding: 4px 
 
 /* Settings → General → Hide help */
 html.hide-help .help, html.hide-help .explain { display: none !important; }
+
+/* Library-folder rows: path, count, remove button in fixed columns. */
+.folder-row.plain { grid-template-columns: minmax(0, 1fr) 110px 30px; }
+.folder-row.plain > .muted.small { text-align: right; }
+.folder-row .btn.icon { width: 30px; height: 30px; padding: 0; justify-self: end; }
+
+/* Explanations: roomier and easier to read. */
+.settings .muted.small { font-size: 12.5px; line-height: 1.6; max-width: 72ch; }
+.settings p.muted.small { margin: 8px 0; }
+.help-tip { max-width: 340px; padding: 12px 14px; font-size: 12.5px; line-height: 1.6; white-space: pre-line; border-radius: 10px; }
+
+/* Cover search */
+.cover-q { flex: 1; min-width: 180px; display: flex; align-items: center; gap: 8px; padding: 0 10px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; }
+.cover-q:focus-within { border-color: var(--accent); }
+.cover-q .ico { width: 16px; height: 16px; color: var(--muted); flex: none; }
+.cover-q input[type=text] { flex: 1; min-width: 0; background: none; border: 0; outline: none; padding: 8px 0; }
+.cover-search { align-items: center; }

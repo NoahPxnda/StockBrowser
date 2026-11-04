@@ -219,7 +219,7 @@
                 <button type="button" role="tab" data-tab="files">Where files go</button>
                 <button type="button" role="tab" data-tab="downloads">Downloads</button>
                 <button type="button" role="tab" data-tab="youtube">YouTube</button>
-                <button type="button" role="tab" data-tab="folders">Your folders</button>
+                <button type="button" role="tab" data-tab="folders">Library</button>
                 <button type="button" role="tab" data-tab="sound">Sound</button>
                 <button type="button" role="tab" data-tab="ai">AI tagging</button>
                 <button type="button" role="tab" data-tab="aiconn">AI connection</button>
@@ -300,7 +300,7 @@
 
             <div class="set-page" data-page="folders" role="tabpanel" hidden>
                 <section>
-                    <h3>Your folders <span class="help" tabindex="0" data-tip="Everything in these folders becomes searchable, and files are used right where they are. yt-dlp downloads in them are recognised by the video ID in the file name. Tell each folder what it holds. Music folders show their albums (Artist\Album\tracks) with covers from the files or a cover.jpg. A folder with season folders (“Season 2”, “S02”, “Staffel 2”) shows as one series in Auto and Video folders.">?</span></h3>
+                    <h3>Library folders <span class="help" tabindex="0" data-tip="Everything in these folders becomes searchable, and files are used right where they are. yt-dlp downloads in them are recognised by the video ID in the file name. Tell each folder what it holds. Music folders show their albums (Artist\Album\tracks) with covers from the files or a cover.jpg. A folder with season folders (“Season 2”, “S02”, “Staffel 2”) shows as one series in Auto and Video folders.">?</span></h3>
                     <div id="folderList" class="folder-list"></div>
                     <div class="row">
                         <button class="btn" type="button" id="folderAdd">Add folder…</button>
@@ -413,7 +413,7 @@
                             <option value="normal">Normal (3 per file)</option>
                             <option value="lots">Lots (5 per file)</option>
                         </select></label>
-                    <label class="check"><input type="checkbox" name="aiTagFolders"> Also my folders <span class="help" tabindex="0" data-tip="Your folder files are tagged after the library is done.">?</span></label>
+                    <label class="check"><input type="checkbox" name="aiTagFolders"> Also files in Library folders <span class="help" tabindex="0" data-tip="Your folder files are tagged after the library is done.">?</span></label>
                     <label>My own tag words <span class="help" tabindex="0" data-tip="Words the AI is allowed to pick as well, for example “VHS, Meme, Intro”.">?</span>
                         <input name="aiExtraTags" autocomplete="off" spellcheck="false" placeholder="VHS, Meme, Intro"></label>
                     <label>Monthly budget <span class="help" tabindex="0" data-tip="Pauses AI tagging with your AI connection when this many tokens (in thousands) have been used this month. 0 = no limit. About 100 pictures use 12 thousand tokens.">?</span>
@@ -514,10 +514,9 @@
     <dialog id="coverDlg" class="settings tags-dlg">
         <form method="dialog">
             <header><h2 id="coverTitle">Covers</h2><button class="btn icon" value="done" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
-            <div class="cover-search"><input type="text" id="coverQuery" placeholder="Search for a cover, for example the album and artist" spellcheck="false" autocomplete="off"><span class="seg"><button type="button" class="btn on" id="coverSrcAlbums" title="MusicBrainz, iTunes and Deezer">Album services</button><button type="button" class="btn" id="coverSrcYoutube" title="Thumbnails of YouTube videos (needs your YouTube key)">YouTube</button></span><button type="button" class="btn primary" id="coverGo">Search</button></div>
+            <div class="cover-search"><label class="cover-q"><svg class="ico"><use href="#i-search"/></svg><input type="text" id="coverQuery" placeholder="Search for a cover, for example the album and artist" spellcheck="false" autocomplete="off"></label><span class="seg"><button type="button" class="btn on" id="coverSrcAlbums" title="MusicBrainz, iTunes and Deezer">Album services</button><button type="button" class="btn" id="coverSrcYoutube" title="Thumbnails of YouTube videos (needs your YouTube key)">YouTube</button></span><button type="button" class="btn primary icon" id="coverGo" title="Search" aria-label="Search"><svg class="ico"><use href="#i-search"/></svg></button></div>
             <div class="cover-list" id="coverList"></div>
-            <p class="muted small">Covers come from MusicBrainz / Cover Art Archive, iTunes and Deezer (albums), YouTube thumbnails and TVmaze (shows). Only what you search for is sent.</p>
-        </form>
+                    </form>
     </dialog>
     <dialog id="tagsDlg" class="settings tags-dlg">
         <form method="dialog">

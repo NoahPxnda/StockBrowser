@@ -2661,7 +2661,15 @@
     }
     $('#aiKey').addEventListener('change', e => saveAiField('aiKeys', e.target.value));
     $('#aiServer').addEventListener('change', e => saveAiField('aiServers', e.target.value));
-    $('#aiModel').addEventListener('change', e => saveAiField('aiModels', e.target.value));
+    $('#aiModel').addEventListener('change', e => { if (e.target.value.trim()) saveAiField('aiModels', e.target.value); });
+    // A datalist only offers options matching the text already in the box, so a filled-in model hid every other one:
+    // empty the box while it has focus (the current model shows as the placeholder) and put it back if nothing is picked.
+    {
+        const box = $('#aiModel');
+        let kept = '';
+        box.addEventListener('focus', () => { kept = box.value; box.placeholder = kept; box.value = ''; });
+        box.addEventListener('blur', () => { if (!box.value.trim()) box.value = kept; box.placeholder = ''; });
+    }
     $('#aiTest').addEventListener('click', async () => {
         const out = $('#aiTestState');
         await applying;

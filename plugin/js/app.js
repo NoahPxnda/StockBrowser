@@ -184,26 +184,45 @@
         const sites = state.sources.filter(s => s.name !== 'folders');
         $('#siteTabs').replaceChildren(
             tab('all', 'All'),
-            ...sites.map(s => tab(s.name, TAB_LABEL[s.name] || s.label, TAB_TIP[s.name])),
-            h('span', { class: 'sep' }),
-            tab('folders', 'Library', TAB_TIP.folders),
-            tab('library', 'Project', 'What you used in the open Resolve project. The Project filter shows other projects, or all of them. Different from tags: tags are labels you filter by (the Tag filter).'),
-            tab('collections', 'Collections', 'Results you starred, in your own collections'));
+            ...sites.map(s => tab(s.name, TAB_LABEL[s.name] || s.label, TAB_TIP[s.name])));
     }
+
+    // Scopes (where to look) are not sites: Online has the site tabs, the other three are views of your own stuff.
+    const scopeOf = site => ({ folders: 'folders', library: 'library', collections: 'collections' })[site] || 'online';
+    let lastOnline = 'all';
+    function goSite(site) {
+        if (site === state.site) return;
+        state.site = site;
+        // Picking Freesound while on Video jumps to Sound, and back.
+        const kinds = siteKinds(state.site);
+        if (!kinds.includes(state.kind)) state.kind = kinds[0];
+        savePrefs();
+        syncControls();
+        runSearch(true);
+    }
+    $('#scopeTabs').addEventListener('click', e => {
+        const b = e.target.closest('button[data-scope]');
+        if (!b) return;
+        goSite(b.dataset.scope === 'online' ? (siteUsable(lastOnline) || lastOnline === 'all' ? lastOnline : 'all') : b.dataset.scope);
+    });
 
     function syncControls() {
         if (!['all', 'library', 'collections'].includes(state.site) && !siteUsable(state.site)) state.site = 'all';
+        const scope = scopeOf(state.site);
+        if (scope === 'online') lastOnline = state.site;
+        for (const b of document.querySelectorAll('#scopeTabs button')) b.setAttribute('aria-selected', String(b.dataset.scope === scope));
+        $('#siteTabs').hidden = scope !== 'online';
         for (const b of document.querySelectorAll('#siteTabs button')) {
             b.setAttribute('aria-selected', String(b.dataset.site === state.site));
             // Only sites that are on, have their key and have the chosen type get a tab, so the row stays short.
-            const always = ['all', 'library', 'collections'].includes(b.dataset.site);
-            b.hidden = !always && (!siteUsable(b.dataset.site) || !siteKinds(b.dataset.site).includes(state.kind));
+            b.hidden = b.dataset.site !== 'all' && (!siteUsable(b.dataset.site) || !siteKinds(b.dataset.site).includes(state.kind));
         }
         // Collections hold every type: the type chips there are an optional filter (click the lit one again to see all).
         const coll = state.site === 'collections';
         const kinds = siteKinds(state.site);
         const curKind = coll ? state.collKind : state.kind;
         for (const b of document.querySelectorAll('#kindChips button')) {
+            if (b.dataset.kind === 'all') { b.hidden = !coll; b.setAttribute('aria-checked', String(!state.collKind)); b.title = 'Everything you starred'; continue; }
             b.setAttribute('aria-checked', String(b.dataset.kind === curKind));
             b.classList.toggle('unavailable', !kinds.includes(b.dataset.kind));
             b.title = kinds.includes(b.dataset.kind) ? (coll ? 'Show only this type (click again for all)' : '') : `${SITE_LABEL[state.site]} has no ${KIND_LABEL[b.dataset.kind]}`;
@@ -228,20 +247,13 @@
 
     $('#siteTabs').addEventListener('click', e => {
         const b = e.target.closest('button[data-site]');
-        if (!b || b.dataset.site === state.site) return;
-        state.site = b.dataset.site;
-        // Picking Freesound while on Video jumps to Sound, and back.
-        const kinds = siteKinds(state.site);
-        if (!kinds.includes(state.kind)) state.kind = kinds[0];
-        savePrefs();
-        syncControls();
-        runSearch(true);
+        if (b) goSite(b.dataset.site);
     });
 
     $('#kindChips').addEventListener('click', e => {
         const b = e.target.closest('button[data-kind]');
         if (b && state.site === 'collections') {
-            state.collKind = state.collKind === b.dataset.kind ? '' : b.dataset.kind;
+            state.collKind = b.dataset.kind === 'all' || state.collKind === b.dataset.kind ? '' : b.dataset.kind;
             syncControls();
             runSearch(true);
             return;
@@ -280,6 +292,7 @@
         $('#muteBtn').setAttribute('aria-pressed', String(muted));
         $('#muteBtn').querySelector('use').setAttribute('href', muted || !v ? '#i-mute' : '#i-volume');
         $('#muteBtn').title = muted ? 'Unmute previews' : 'Mute previews';
+        $('#soundBtn').querySelector('use').setAttribute('href', muted || !v ? '#i-mute' : '#i-volume');
     }
 
     // A sound that turned out too loud is turned down while it plays (turning up needs Web Audio,
@@ -407,12 +420,41 @@
             if (el.type === 'checkbox') el.checked = !!v;
             else el.value = String(v ?? '');
         }
+        // A rarely used filter that is in use is never hidden behind "More filters".
+        const more = $('#moreFilters');
+        if ([...more.querySelectorAll('[data-f]')].some(el => (el.type === 'checkbox' ? el.checked : el.value !== ''))) more.open = true;
     }
+
+    // Small popover menus (sound, more): one open at a time, closed by a click elsewhere or Escape.
+    function closeMenus(except) {
+        for (const b of document.querySelectorAll('[data-menu]')) {
+            const panel = $('#' + b.dataset.menu);
+            if (panel === except) continue;
+            panel.hidden = true;
+            b.setAttribute('aria-expanded', 'false');
+        }
+    }
+    document.addEventListener('click', e => {
+        const b = e.target.closest('[data-menu]');
+        if (!b) return;
+        const panel = $('#' + b.dataset.menu);
+        closeMenus(panel);
+        setFiltersOpen(false);
+        panel.hidden = !panel.hidden;
+        b.setAttribute('aria-expanded', String(!panel.hidden));
+    });
+    document.addEventListener('mousedown', e => { if (!e.target.closest('.menu-wrap')) closeMenus(); });
+    document.addEventListener('keydown', e => {
+        if (e.key !== 'Escape' || !e.target.closest('.menu-wrap')) return;
+        const btn = e.target.closest('.menu-wrap').querySelector('[data-menu]');
+        closeMenus();
+        btn.focus();
+    });
 
     function setFiltersOpen(open) {
         $('#filtersPanel').hidden = !open;
         $('#filtersBtn').setAttribute('aria-expanded', String(open));
-        if (open) { fillFilters(); fillTagOptions(); fillProjectOptions(); }
+        if (open) { closeMenus(); fillFilters(); fillTagOptions(); fillProjectOptions(); }
     }
 
     // The Tag filter's list: every tag there is, most used first.
@@ -3040,8 +3082,43 @@
     }, 0));
 
     // A reminder above the results while sites wait for a key, until "Don't remind me again".
+    // One notice at a time: errors and the YouTube bot check first, then the first-run checklist, the update,
+    // the key reminder, and last the "also searching X needs a key" hint. Every notice can be closed with ×;
+    // closing one shows the next.
+    const noticeRank = n => n.hasAttribute('data-bot') ? 0
+        : n.closest('#notices') && !n.classList.contains('soft') ? 1
+        : n.closest('#firstRun') ? 2 : n.closest('#updateNotice') ? 3 : n.closest('#keyReminder') ? 4 : 5;
+    function arbitrateNotices() {
+        const all = [...document.querySelectorAll('#noticeSlot .notice')].sort((a, b) => noticeRank(a) - noticeRank(b));
+        all.forEach((n, i) => {
+            n.hidden = i > 0;
+            if (!n.querySelector(':scope > .notice-x')) n.append(h('button', { class: 'btn icon ghost notice-x', type: 'button', title: 'Close', 'aria-label': 'Close', onclick: () => n.remove() }, icon('close')));
+        });
+    }
+    new MutationObserver(arbitrateNotices).observe($('#noticeSlot'), { childList: true, subtree: true });
+
+    // A fresh install (no site key yet): what the panel needs, instead of the key reminder.
+    async function paintFirstRun() {
+        const box = $('#firstRun');
+        if (state.settings.setupDone || state.sources.some(x => x.needsKey && hasKey(x.name))) { box.replaceChildren(); return; }
+        const t = await api.toolStatus().catch(() => ({}));
+        const items = [
+            ...(state.inResolve ? [[!!state.resolve.project, 'Resolve project open']] : []),
+            [!!(t.ffmpeg && t.ffmpeg.ok), 'ffmpeg'], [!!(t.ytdlp && t.ytdlp.ok), 'yt-dlp'], [false, 'a free site key'],
+        ];
+        box.replaceChildren(h('div', { class: 'notice soft checklist' },
+            h('span', { class: 'checklist-items' }, h('b', { text: 'Getting started' }),
+                ...items.map(([ok, label]) => h('span', { class: ok ? 'ok' : 'todo', text: `${ok ? '✓' : '○'} ${label}` }))),
+            h('button', { class: 'btn', type: 'button', text: 'Open settings', onclick: () => openSettings('sites') }),
+            h('button', { class: 'btn ghost', type: 'button', text: 'Got it', onclick: async () => {
+                state.settings = await api.saveSettings({ setupDone: true }).catch(() => state.settings);
+                box.replaceChildren();
+            } })));
+    }
+
     let reminderHidden = false;
     function paintKeyReminder() {
+        paintFirstRun();
         const box = $('#keyReminder');
         const missing = state.sources.filter(x => x.needsKey && !hasKey(x.name));
         if (reminderHidden || state.settings.keyReminder === false || !missing.length) { box.replaceChildren(); return; }

@@ -44,10 +44,83 @@
                 <input id="q" type="search" placeholder="Search, e.g. sky, rain, whoosh, or paste a link" spellcheck="false">
             </label>
             <button class="btn primary" type="submit">Search</button>
-            <button class="btn icon" type="button" id="settingsBtn" title="Settings" aria-label="Settings"><svg class="ico"><use href="#i-gear"/></svg></button>
+            <div class="bar-right">
+                <div class="menu-wrap">
+                    <button class="btn icon" type="button" id="soundBtn" data-menu="soundMenu" aria-haspopup="true" aria-expanded="false" title="Preview sound" aria-label="Preview sound"><svg class="ico"><use href="#i-volume"/></svg></button>
+                    <div class="menu-panel sound-panel" id="soundMenu" hidden role="group" aria-label="Preview sound">
+                        <div class="vol-row">
+                            <button class="btn icon ghost" type="button" id="muteBtn" title="Mute previews" aria-label="Mute previews" aria-pressed="false"><svg class="ico"><use href="#i-volume"/></svg></button>
+                            <input type="range" id="volume" min="0" max="1" step="0.02" aria-label="Preview volume" title="Preview volume">
+                        </div>
+                        <button class="menu-item" type="button" id="normBtn" role="menuitemcheckbox" aria-pressed="true" title="Normalize: every sound you hover or play comes out at the same loudness (only what you hear here; files stay unchanged)"><svg class="ico"><use href="#i-level"/></svg><span>Normalize loudness</span></button>
+                    </div>
+                </div>
+                <div class="filters">
+                    <button class="btn" type="button" id="filtersBtn" aria-expanded="false" aria-controls="filtersPanel">
+                        <svg class="ico"><use href="#i-filter"/></svg>Filters<span class="count" id="filterCount" hidden></span>
+                    </button>
+                    <div class="filters-panel" id="filtersPanel" hidden>
+                        <label class="check" title="Hides results tagged or titled as AI-generated. The sites don't mark AI content themselves, so untagged AI clips can still show up.">
+                            <input type="checkbox" data-f="hideAi"> Hide AI-generated
+                        </label>
+                        <label class="check" title="Hides results whose license forbids commercial use (CC ...-NC), e.g. for monetized videos">
+                            <input type="checkbox" data-f="commercialOnly"> Commercial use allowed only
+                        </label>
+                        <label data-for="timed">Length
+                            <select data-f="maxLength">
+                                <option value="0">Any</option><option value="3">Up to 3 s</option><option value="10">Up to 10 s</option>
+                                <option value="30">Up to 30 s</option><option value="60">Up to 1 min</option><option value="120">Up to 2 min</option>
+                            </select></label>
+                        <label data-for="libview">Show
+                            <select data-f="libShow"><option value="">Everything</option><option value="shows">Shows &amp; franchises only</option><option value="single">Single videos only</option></select></label>
+                        <label data-for="project">Project
+                            <select data-f="project"><option value="current">This project</option><option value="all">All projects</option></select></label>
+                        <label data-for="search">Sort
+                            <select data-f="sort"><option value="popular">Most popular</option><option value="latest">Newest</option></select></label>
+                        <label data-for="gif">GIF type
+                            <select data-f="gifType"><option value="gifs">GIFs</option><option value="stickers">Stickers (transparent background)</option></select></label>
+                        <label class="check" data-for="audio" title="Only CC0 sounds, which need no credit">
+                            <input type="checkbox" data-f="cc0Only"> No credit needed
+                        </label>
+                        <label data-for="tagged" title="Tags are labels (yours and the AI's) on library and folder files, used to filter. The Library tab is where your downloaded files live. Click a tag on a card to pick it.">Tag
+                            <select data-f="tag"><option value="">Any</option></select></label>
+                        <details class="more-filters" id="moreFilters">
+                            <summary>More filters</summary>
+                            <div class="more-body">
+                                <label class="check" data-for="shortform" title="Hides vertical clips from every site, and YouTube Shorts">
+                                    <input type="checkbox" data-f="hideShortForm"> Hide short-form (vertical) videos
+                                </label>
+                                <label data-for="visual">Shape
+                                    <select data-f="orientation">
+                                        <option value="">Any</option><option value="landscape">Landscape</option>
+                                        <option value="portrait">Vertical</option><option value="square">Square</option>
+                                    </select></label>
+                                <label data-for="visual">Minimum quality
+                                    <select data-f="minQuality">
+                                        <option value="">Any</option><option value="720p">HD (720p)</option>
+                                        <option value="1080p">Full HD (1080p)</option><option value="4k">4K</option>
+                                    </select></label>
+                                <label>Hide results with these words
+                                    <input type="text" data-f="exclude" placeholder="e.g. cartoon, 3d, render" spellcheck="false"></label>
+                            </div>
+                        </details>
+                        <div class="row"><button class="btn ghost" type="button" id="filtersReset">Reset</button><button class="btn primary" type="button" id="filtersDone">Done</button></div>
+                    </div>
+                </div>
+                <div class="menu-wrap">
+                    <button class="btn icon" type="button" id="moreMenuBtn" data-menu="moreMenu" aria-haspopup="true" aria-expanded="false" title="More" aria-label="More"><svg class="ico"><use href="#i-more"/></svg></button>
+                    <div class="menu-panel" id="moreMenu" hidden role="menu">
+                        <button class="menu-item" type="button" id="skipBtn" role="menuitemcheckbox" aria-pressed="false" title="Skip silence: sounds you hover or play start at the first sound instead of a silent start (only what you hear here; files stay unchanged)"><svg class="ico"><use href="#i-skipsilence"/></svg><span>Skip silence</span></button>
+                        <button class="menu-item" type="button" id="pinBtn" role="menuitemcheckbox" aria-pressed="false" title="Always on top: keep the panel above Resolve"><svg class="ico"><use href="#i-pin"/></svg><span>Always on top</span></button>
+                        <button class="menu-item" type="button" id="creditsBtn" role="menuitem" hidden><svg class="ico"><use href="#i-link"/></svg><span>Credits for this timeline</span></button>
+                    </div>
+                </div>
+                <button class="btn icon" type="button" id="settingsBtn" title="Settings" aria-label="Settings"><svg class="ico"><use href="#i-gear"/></svg></button>
+            </div>
         </form>
         <div class="controls">
             <div class="chips" id="kindChips" role="radiogroup" aria-label="Type">
+                <button role="radio" data-kind="all" hidden>All</button>
                 <button role="radio" data-kind="video">Video</button>
                 <button role="radio" data-kind="image">Image</button>
                 <button role="radio" data-kind="texture">Texture</button>
@@ -55,74 +128,27 @@
                 <button role="radio" data-kind="audio">Sound</button>
                 <button role="radio" data-kind="music">Music</button>
             </div>
-            <nav class="tabs" id="siteTabs" role="tablist" aria-label="Site"></nav>
-            <div class="bar-right">
-            <div class="sound-controls" role="group" aria-label="Preview sound">
-                <button class="btn icon ghost" type="button" id="muteBtn" title="Mute previews" aria-label="Mute previews" aria-pressed="false"><svg class="ico"><use href="#i-volume"/></svg></button>
-                <input type="range" id="volume" min="0" max="1" step="0.02" aria-label="Preview volume" title="Preview volume">
-                <button class="btn icon toggle" type="button" id="normBtn" aria-pressed="true" aria-label="Normalize" title="Normalize: every sound you hover or play comes out at the same loudness (only what you hear here; files stay unchanged)"><svg class="ico"><use href="#i-level"/></svg></button>
-                <button class="btn icon toggle" type="button" id="skipBtn" aria-pressed="false" aria-label="Skip silence" title="Skip silence: sounds you hover or play start at the first sound instead of a silent start (only what you hear here; files stay unchanged)"><svg class="ico"><use href="#i-skipsilence"/></svg></button>
-            </div>
-            <div class="filters">
-                <button class="btn" type="button" id="filtersBtn" aria-expanded="false" aria-controls="filtersPanel">
-                    <svg class="ico"><use href="#i-filter"/></svg>Filters<span class="count" id="filterCount" hidden></span>
-                </button>
-                <div class="filters-panel" id="filtersPanel" hidden>
-                    <label class="check" title="Hides results tagged or titled as AI-generated. The sites don't mark AI content themselves, so untagged AI clips can still show up.">
-                        <input type="checkbox" data-f="hideAi"> Hide AI-generated
-                    </label>
-                    <label class="check" title="Hides results whose license forbids commercial use (CC ...-NC), e.g. for monetized videos">
-                        <input type="checkbox" data-f="commercialOnly"> Commercial use allowed only
-                    </label>
-                    <label class="check" data-for="shortform" title="Hides vertical clips from every site, and YouTube Shorts">
-                        <input type="checkbox" data-f="hideShortForm"> Hide short-form (vertical) videos
-                    </label>
-                    <label data-for="visual">Shape
-                        <select data-f="orientation">
-                            <option value="">Any</option><option value="landscape">Landscape</option>
-                            <option value="portrait">Vertical</option><option value="square">Square</option>
-                        </select></label>
-                    <label data-for="visual">Minimum quality
-                        <select data-f="minQuality">
-                            <option value="">Any</option><option value="720p">HD (720p)</option>
-                            <option value="1080p">Full HD (1080p)</option><option value="4k">4K</option>
-                        </select></label>
-                    <label data-for="timed">Length
-                        <select data-f="maxLength">
-                            <option value="0">Any</option><option value="3">Up to 3 s</option><option value="10">Up to 10 s</option>
-                            <option value="30">Up to 30 s</option><option value="60">Up to 1 min</option><option value="120">Up to 2 min</option>
-                        </select></label>
-                    <label data-for="libview">Show
-                        <select data-f="libShow"><option value="">Everything</option><option value="shows">Shows &amp; franchises only</option><option value="single">Single videos only</option></select></label>
-                    <label data-for="project">Project
-                        <select data-f="project"><option value="current">This project</option><option value="all">All projects</option></select></label>
-                    <label data-for="search">Sort
-                        <select data-f="sort"><option value="popular">Most popular</option><option value="latest">Newest</option></select></label>
-                    <label data-for="gif">GIF type
-                        <select data-f="gifType"><option value="gifs">GIFs</option><option value="stickers">Stickers (transparent background)</option></select></label>
-                    <label class="check" data-for="audio" title="Only CC0 sounds, which need no credit">
-                        <input type="checkbox" data-f="cc0Only"> No credit needed
-                    </label>
-                    <label data-for="tagged" title="Tags are labels (yours and the AI's) on library and folder files, used to filter. The Library tab is where your downloaded files live. Click a tag on a card to pick it.">Tag
-                        <select data-f="tag"><option value="">Any</option></select></label>
-                    <label>Hide results with these words
-                        <input type="text" data-f="exclude" placeholder="e.g. cartoon, 3d, render" spellcheck="false"></label>
-                    <div class="row"><button class="btn ghost" type="button" id="filtersReset">Reset</button><button class="btn primary" type="button" id="filtersDone">Done</button></div>
-                </div>
-            </div>
-            <button class="btn icon toggle" type="button" id="pinBtn" aria-pressed="false" aria-label="Always on top" title="Always on top: keep the panel above Resolve"><svg class="ico"><use href="#i-pin"/></svg></button>
-            </div>
+            <nav class="tabs scopes" id="scopeTabs" role="tablist" aria-label="Where to look">
+                <button role="tab" data-scope="online" title="Search the sites">Online</button>
+                <button role="tab" data-scope="folders" title="Your own folders and downloaded files">Library</button>
+                <button role="tab" data-scope="library" title="What you used in the open Resolve project. The Project filter shows other projects, or all of them. Different from tags: tags are labels you filter by (the Tag filter).">Project</button>
+                <button role="tab" data-scope="collections" title="Results you starred, in your own collections">Collections</button>
+            </nav>
         </div>
+        <nav class="tabs" id="siteTabs" role="tablist" aria-label="Site"></nav>
     </header>
 
     <div class="statusbar">
         <span id="resolveStatus" class="resolve-status"><span class="dot"></span><span class="txt">Checking Resolve…</span></span>
-        <span class="status-right"><span id="resultInfo" class="result-info"></span><span id="giphyMark" class="giphy-mark" hidden>Powered by GIPHY</span><button class="link" type="button" id="creditsBtn" hidden>Credits for this timeline</button></span>
+        <span class="status-right"><span id="resultInfo" class="result-info"></span><span id="giphyMark" class="giphy-mark" hidden>Powered by GIPHY</span></span>
     </div>
 
-    <div id="updateNotice" class="notices"></div>
-    <div id="keyReminder" class="notices"></div>
-    <div id="notices" class="notices"></div>
+    <div id="noticeSlot" class="notices">
+        <div id="firstRun"></div>
+        <div id="notices"></div>
+        <div id="updateNotice"></div>
+        <div id="keyReminder"></div>
+    </div>
 
     <div id="collBar" class="coll-bar" hidden>
         <div class="coll-list" id="collList" role="tablist" aria-label="Collections"></div>

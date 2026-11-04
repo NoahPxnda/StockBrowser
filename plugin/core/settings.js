@@ -46,6 +46,7 @@ const DEFAULTS = {
     youtubePlaylists: true,    // show playlists on the YouTube tab (page 1 then costs 200 of the 10,000 daily units)
     embedCovers: true,
     keyReminder: true,
+    setupDone: false,          // the first-run checklist (Resolve, ffmpeg, yt-dlp, keys) was dismissed
     // Media Pool bins per type ('' = the default "Stock Library/..." one), or the bin open in the Media Pool;
     // projectBins: { <project id>: { bins, current } } for projects that have their own.
     poolBins: { video: '', sfx: '', music: '', image: '', gif: '' },

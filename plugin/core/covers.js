@@ -103,7 +103,7 @@ async function groupCover(group, { localMedia, online = false, fetchFn, cacheDir
     if (pic) return pic;
     if (!group.first) return null;
     if (group.type === 'pack') return null;
-    if (group.type !== 'album') return localMedia.thumb(group.first, 'video');
+    if (group.type !== 'album' && group.type !== 'franchise') return localMedia.thumb(group.first, 'video');
     const inside = await localMedia.embeddedCover(group.first).catch(() => null);
     if (inside || !online) return inside;
     const t = await localMedia.tags(group.first).catch(() => null) || {};

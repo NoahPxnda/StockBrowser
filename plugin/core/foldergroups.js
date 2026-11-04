@@ -47,7 +47,12 @@ function sortEpisodes(files) {
 // (auto | sound | music | video | image). Returns the groups and which file belongs to which.
 // tagsOf(file) (optional): the track's cached tags { album, album_artist, artist }, so tracks lying loose in a
 // music folder still form albums (two or more tracks sharing an album name).
+// over (your answers and the AI's): shows / clips / kinds / albums / packs / franchise, and your own `single` (files
+// taken out of every group) and `nofranchise` (albums kept out of a music franchise). Your answers win over the folder layout.
 function groupFiles(files, typeOf, tagsOf = null, over = {}) {
+    const single = over.single || {};
+    if (Object.keys(single).length) files = files.filter(f => !single[lower(f.path)]);
+    const albumOver = over.albums || {};
     const groups = [];
     const allSeries = [];
     const member = new Map(); // file path -> group
@@ -56,8 +61,10 @@ function groupFiles(files, typeOf, tagsOf = null, over = {}) {
     // Albums: in Music folders, every folder below the top with tracks in it.
     const albums = new Map();
     const loose = [];
+    const byName_ = []; // tracks given an album by name (the AI or you): they leave their folder's album
     for (const f of files) {
         if (f.kind !== 'audio' || typeOf(f) !== 'music') continue;
+        if (albumOver[lower(f.path)]) { byName_.push(f); continue; }
         let dir = path.dirname(f.path);
         if (!within(dir, f.top)) { loose.push(f); continue; } // loose tracks right in the music folder
         if (DISC_RE.test(path.basename(dir)) && within(path.dirname(dir), f.top)) dir = path.dirname(dir);
@@ -74,6 +81,18 @@ function groupFiles(files, typeOf, tagsOf = null, over = {}) {
         groups.push(g);
     }
 
+    // Named tracks make an album of any size; loose tracks with album tags need two or more tracks.
+    for (const f of byName_) {
+        const o = albumOver[lower(f.path)];
+        const id = `${f.top}|${String(o.album).toLowerCase()}|${String(o.artist || '').toLowerCase()}`;
+        if (!albums.has(`n|${id}`)) {
+            const g = { type: 'album', kind: 'audio', virtual: true, dir: f.top, top: f.top, title: o.album, artist: o.artist || '', files: [] };
+            albums.set(`n|${id}`, g);
+            groups.push(g);
+        }
+        albums.get(`n|${id}`).files.push(f);
+    }
+    for (const g of albums.values()) if (g.virtual) { g.files.sort((a, b) => byName(a.name, b.name)); for (const f of g.files) member.set(f.path, g); }
     // Loose tracks with album tags: one album per album name (and artist) with at least two tracks.
     if (tagsOf) {
         const byTag = new Map();
@@ -95,8 +114,10 @@ function groupFiles(files, typeOf, tagsOf = null, over = {}) {
 
     // Series: a folder (the top one too) with season folders holding videos.
     const videos = files.filter(f => f.kind === 'video' && ['auto', 'video'].includes(typeOf(f)));
+    // A video you or the AI placed by name leaves its folder's series (addClips puts it where it was sent).
+    const free = videos.filter(f => !(over.clips || {})[lower(f.path)]);
     const series = new Map();
-    for (const f of videos) {
+    for (const f of free) {
         const dir = path.dirname(f.path);
         if (!within(dir, f.top) || seasonNumber(path.basename(dir)) == null) continue;
         const sdir = path.dirname(dir);
@@ -105,7 +126,7 @@ function groupFiles(files, typeOf, tagsOf = null, over = {}) {
     }
     // Every video in a series folder or one folder below it: numbered seasons, and the rest
     // ("Specials", "OVA", loose episodes) as extra seasons after them.
-    for (const f of videos) {
+    for (const f of free) {
         const dir = path.dirname(f.path);
         const s = series.get(dir.toLowerCase()) || series.get(path.dirname(dir).toLowerCase());
         if (!s) continue;
@@ -130,7 +151,7 @@ function groupFiles(files, typeOf, tagsOf = null, over = {}) {
     // Episodes lying loose (no season folders): shows found from the file names alone
     // ("Show Name - S02E05 - Title.mkv"), two or more episodes each, one show per top folder.
     const byShow = new Map();
-    for (const f of videos) {
+    for (const f of free) {
         if (member.has(f.path)) continue;
         const name = showFromFile(f.path);
         if (!name) continue;
@@ -168,6 +189,7 @@ function groupFiles(files, typeOf, tagsOf = null, over = {}) {
     }
     groups.push(...shows);
     addPacks(files, typeOf, member, groups, over.packs || {});
+    addFranchises(groups, over.franchise || {}, over.nofranchise || {});
     return { groups, member };
 }
 
@@ -299,6 +321,65 @@ function addPacks(files, typeOf, member, groups, named) {
     }
 }
 
+// ---- Music franchises: albums that belong together ("JoJo's Bizarre Adventure": Part 1 OST, Stone Ocean OST, ...).
+// A franchise is named by you or the AI (over.franchise: track path -> name) or found from the album titles
+// (three or more albums that start with the same words). It holds its albums as sub-cards; each track stays on its album.
+const STOP = new Set(['the', 'of', 'a', 'an', 'and', 'in', 'on', 'to', 'for', 'best', 'greatest', 'hits', 'collection', 'complete', 'vol', 'volume', 'disc', 'cd', 'part', 'original', 'soundtrack', 'ost', 'score', 'music', 'from', 'live', 'album', 'songs', 'various', 'deluxe', 'edition', 'remastered', 'season', 'chapter', 'episode']);
+const wordsOf = title => String(title).split(/\s+/).filter(Boolean).map(w => ({ w, t: w.toLowerCase().replace(/['’`]/g, '').replace(/[^a-z0-9]+/g, '') })).filter(x => x.t);
+const franchiseKey = name => wordsOf(name).map(x => x.t).join(' ');
+
+function addFranchises(groups, named, none) {
+    const albums = groups.filter(g => g.type === 'album');
+    if (albums.length < 2) return;
+    const nameOf = a => {
+        const votes = new Map();
+        for (const f of a.files) { const n = named[lower(f.path)]; if (n) votes.set(n, (votes.get(n) || 0) + 1); }
+        return [...votes.entries()].sort((x, y) => y[1] - x[1])[0]?.[0] || '';
+    };
+    const buckets = new Map(); // franchise key -> { name, hand, albums }
+    const add = (name, a, hand) => {
+        const k = franchiseKey(name);
+        if (!k) return;
+        if (!buckets.has(k)) buckets.set(k, { name, hand: false, albums: [] });
+        const b = buckets.get(k);
+        b.albums.push(a);
+        if (hand) b.hand = true;
+    };
+    const rest = [];
+    for (const a of albums) {
+        const n = nameOf(a);
+        if (n) add(n, a, true);
+        else if (!a.files.some(f => none[lower(f.path)])) rest.push(a);
+    }
+    // By title: albums of one top folder whose titles start with the same words.
+    const byStart = new Map();
+    for (const a of rest) {
+        const w = wordsOf(a.title);
+        if (w.length < 2) continue;
+        const k = `${lower(a.top)}|${w[0].t} ${w[1].t}`;
+        if (!byStart.has(k)) byStart.set(k, []);
+        byStart.get(k).push({ a, w });
+    }
+    for (const list of byStart.values()) {
+        if (list.length < 3) continue;
+        let n = Math.min(...list.map(x => x.w.length));
+        for (let i = 0; i < n; i++) if (list.some(x => x.w[i].t !== list[0].w[i].t)) { n = i; break; }
+        while (n > 0 && (STOP.has(list[0].w[n - 1].t) || /^\d+$/.test(list[0].w[n - 1].t))) n -= 1;
+        const content = list[0].w.slice(0, n).filter(x => !STOP.has(x.t) && x.t.length >= 3);
+        const artists = new Set(list.map(x => lower(x.a.artist)));
+        if (!(content.length >= 2 || (content.length === 1 && content[0].t.length >= 4 && artists.size === 1 && !artists.has('')))) continue;
+        const name = list[0].w.slice(0, n).map(x => x.w).join(' ').replace(/[\s:;,.\-–—]+$/, '');
+        for (const x of list) add(name, x.a, false);
+    }
+    for (const b of buckets.values()) {
+        if (b.albums.length < (b.hand ? 2 : 3)) continue;
+        b.albums.sort((x, y) => byName2(x.title, y.title));
+        const first = b.albums[0];
+        groups.push({ type: 'franchise', kind: 'audio', virtual: true, dir: first.dir, top: first.top, title: b.name, artist: '', hand: b.hand, albums: b.albums, files: b.albums.flatMap(x => x.files) });
+        for (const a of b.albums) groups.splice(groups.indexOf(a), 1);
+    }
+}
+
 // The show a file name stands for ("[Grp] Show Name - S02E05 - Title 1080p.mkv" -> "Show Name"), or ''.
 // Only names with an episode marker (S02E05, 2x05, " - 05") count.
 function showFromFile(file) {
@@ -309,4 +390,4 @@ function showFromFile(file) {
     return show.length >= 2 ? show : '';
 }
 
-module.exports = { groupFiles, GROUPS, groupOf, seasonNumber, episodeNumber, sortEpisodes, showKey, seriesKey };
+module.exports = { groupFiles, franchiseKey, GROUPS, groupOf, seasonNumber, episodeNumber, sortEpisodes, showKey, seriesKey };

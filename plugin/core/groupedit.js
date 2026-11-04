@@ -1,0 +1,102 @@
+// Editing groups by hand. Your answers are kept in the same grouping overrides the AI writes (groupOverrides), so they
+// win over the folder layout and over earlier AI answers, and nothing on disk is touched:
+//   shows { seriesKey: name }   clips { path: show }   kinds { path: kind }   albums { path: { album, artist } }
+//   packs { path: name }        franchise { path: music franchise }
+//   single { path: true }  a file taken out of every group      nofranchise { path: true }  an album kept out of a franchise
+//   mine { key or path: true }  the answers that are yours (the card says "Edited by you", not "Grouped by AI")
+// Paths are lower-case. Every function returns a NEW overrides object.
+
+const KINDS = ['episode', 'ova', 'movie', 'special', 'clip'];
+const NAME_MAX = 80;
+const lower = p => String(p).toLowerCase();
+const clean = s => String(s || '').replace(/["*`#]/g, '').replace(/\s+/g, ' ').trim().slice(0, NAME_MAX);
+
+function copy(over = {}) {
+    const out = { ...over };
+    for (const k of ['shows', 'clips', 'kinds', 'albums', 'packs', 'franchise', 'single', 'nofranchise', 'mine']) out[k] = { ...(over[k] || {}) };
+    return out;
+}
+
+// target: { type: 'series' | 'season' | 'album' | 'pack' | 'franchise', showKeys: [], paths: [lower-case], artist }
+// Renaming to the name of another group merges the two (same name = same group).
+function rename(over, target, name, artist) {
+    const nm = clean(name);
+    if (!nm) throw new Error('Type a name first.');
+    const o = copy(over);
+    const mark = k => { o.mine[k] = true; };
+    for (const p of target.paths) delete o.single[p];
+    if (target.type === 'series' || target.type === 'season') {
+        for (const k of target.showKeys) { o.shows[k] = nm; mark(k); }
+        for (const p of target.paths) if (p in o.clips) { o.clips[p] = nm; mark(p); }
+    } else if (target.type === 'album') {
+        for (const p of target.paths) { o.albums[p] = { album: nm, artist: clean(artist) || (o.albums[p] && o.albums[p].artist) || target.artist || '' }; mark(p); }
+    } else if (target.type === 'pack') {
+        for (const p of target.paths) { o.packs[p] = nm; mark(p); }
+    } else if (target.type === 'franchise') {
+        for (const p of target.paths) { o.franchise[p] = nm; delete o.nofranchise[p]; mark(p); }
+    } else throw new Error('That card cannot be renamed.');
+    return o;
+}
+
+// An album joins a music franchise (a name; an empty name takes it out and keeps it out).
+function setFranchise(over, paths, name) {
+    const o = copy(over);
+    const nm = clean(name);
+    for (const p of paths) {
+        if (nm) { o.franchise[p] = nm; delete o.nofranchise[p]; o.mine[p] = true; } else { delete o.franchise[p]; o.nofranchise[p] = true; }
+    }
+    return o;
+}
+
+// "Ungroup": every file of the card is a single file again, wherever the folders or the AI had put it.
+// A franchise of albums only lets go of its albums (they stay albums).
+function ungroup(over, target) {
+    const o = copy(over);
+    if (target.type === 'franchise') {
+        for (const p of target.paths) { delete o.franchise[p]; o.nofranchise[p] = true; }
+        return o;
+    }
+    for (const k of target.showKeys || []) delete o.shows[k];
+    for (const p of target.paths) {
+        for (const k of ['clips', 'kinds', 'albums', 'packs', 'franchise']) delete o[k][p];
+        delete o.mine[p];
+        o.single[p] = true;
+    }
+    return o;
+}
+
+// "Move these videos to...": loose videos go under a show (kind: episode | ova | movie | special | clip; kept when
+// the video already has one). items: [{ path, kind? }]
+function placeVideos(over, items, name, kind) {
+    const nm = clean(name);
+    if (!nm) throw new Error('Type a name first.');
+    if (kind && !KINDS.includes(kind)) throw new Error('Unknown kind.');
+    const o = copy(over);
+    for (const it of items) {
+        const p = lower(it.path);
+        o.clips[p] = nm;
+        o.kinds[p] = kind || it.kind || o.kinds[p] || 'episode';
+        delete o.single[p];
+        o.mine[p] = true;
+    }
+    return o;
+}
+
+// "Make this a clip / OVA / episode": the video stays in its show and moves to another sub-group.
+// items: [{ path, show }] (the show the video is in now).
+function setKind(over, items, kind) {
+    if (!KINDS.includes(kind)) throw new Error('Unknown kind.');
+    const o = copy(over);
+    for (const it of items) {
+        const p = lower(it.path);
+        const show = o.clips[p] || clean(it.show);
+        if (!show) throw new Error('Move this video to a franchise first.');
+        o.clips[p] = show;
+        o.kinds[p] = kind;
+        delete o.single[p];
+        o.mine[p] = true;
+    }
+    return o;
+}
+
+module.exports = { rename, ungroup, placeVideos, setKind, setFranchise, KINDS, clean };

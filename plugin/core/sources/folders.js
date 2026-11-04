@@ -157,7 +157,7 @@ function asset(f, type = 'auto') {
 }
 
 // An album, series or season as a card that opens like a playlist.
-const UNIT = { album: 'track', series: 'season', season: 'episode', pack: 'sound' };
+const UNIT = { album: 'track', series: 'season', season: 'episode', pack: 'sound', franchise: 'album' };
 const SEASON_UNIT = { Episodes: 'episode', 'OVA & Movies': 'video', Clips: 'clip' }; // what a season folder holds, by sub-group
 // A franchise's contents counted per sub-group: real seasons and their episodes, OVA / movie videos, clips.
 function seriesParts(g) {
@@ -171,18 +171,18 @@ function seriesParts(g) {
 }
 function groupAsset(g) {
     const id = `g${idOf(`${g.type}|${g.dir}${g.virtual ? `|${g.type === 'season' ? `${g.series.title}|` : ''}${g.title}` : ''}`)}`;
-    const count = g.type === 'series' ? g.seasons.length : g.files.length;
+    const count = g.type === 'series' ? g.seasons.length : g.type === 'franchise' ? g.albums.length : g.files.length;
     return {
         key: assetKey(NAME, g.kind, id), source: NAME, id, kind: g.kind,
-        ...(g.type === 'album' ? { category: 'music' } : g.type === 'pack' ? { category: 'sfx' } : {}),
+        ...(g.type === 'album' || g.type === 'franchise' ? { category: 'music' } : g.type === 'pack' ? { category: 'sfx' } : {}),
         title: g.type === 'season' ? `${g.series.title} · ${g.title}` : g.title,
         tags: words(path.relative(path.dirname(g.top), g.dir)),
-        author: g.type === 'album' ? g.artist : g.type === 'series' ? `${g.files.length} videos` : '',
+        author: g.type === 'album' ? g.artist : g.type === 'series' ? `${g.files.length} videos` : g.type === 'franchise' ? `${g.files.length} tracks` : '',
         authorUrl: '', pageUrl: '', thumb: '', localThumb: null, preview: '', previewLarge: '',
         duration: 0, width: 0, height: 0, license: 'Your file', licenseUrl: '', credit: false, nc: false, variants: [],
         playlist: { count, unit: g.type === 'season' ? SEASON_UNIT[g.group || 'Episodes'] || 'episode' : UNIT[g.type], folder: g.type, ...(g.type === 'series' ? { parts: seriesParts(g) } : {}) },
         ...(g.type === 'season' ? { section: g.group || 'Episodes', show: g.series.title } : {}), // the sub-group a season is listed under
-        group: { id, virtual: !!g.virtual, type: g.type, dir: g.dir, first: g.files[0] ? g.files[0].path : null, album: g.title, artist: g.artist || '', seriesDir: g.series ? (g.series.coverDir || g.series.dir) : (g.coverDir || null), clip: !!g.clip, ai: !!(g.ai || (g.series && g.series.ai)) },
+        group: { id, virtual: !!g.virtual && g.type !== 'franchise', type: g.type, dir: g.dir, first: g.files[0] ? g.files[0].path : null, album: g.type === 'franchise' ? g.albums[0].title : g.title, artist: (g.type === 'franchise' ? g.albums[0].artist : g.artist) || '', ...(g.type === 'franchise' ? { firstAlbumId: groupAsset(g.albums[0]).id } : {}), seriesDir: g.series ? (g.series.coverDir || g.series.dir) : (g.coverDir || null), clip: !!g.clip, ai: !!(g.ai || (g.series && g.series.ai)), mine: !!(g.mine || (g.series && g.series.mine)) },
     };
 }
 
@@ -198,12 +198,23 @@ function groupsOf(files, settings) {
     const { groups, member } = groupFiles(files, typeFor(settings), tagsOf, over);
     const byId = new Map();
     const low = p => String(p).toLowerCase();
+    // Made by "Organize with AI" (so the card offers "Ungroup this"): the AI named its series, or placed one of its files.
+    // `mine`: the same for answers you gave by hand (over.mine).
+    const flag = g => {
+        const keys = g.type === 'series' ? (g.parts || [seriesKey(g)]).filter(k => over.shows && over.shows[k]) : [];
+        const ids = keys.map(k => ({ mine: over.mine && over.mine[k] }));
+        for (const f of g.files) {
+            const p = low(f.path);
+            if ((over.clips && over.clips[p]) || (over.albums && over.albums[p]) || (over.packs && over.packs[p]) || (over.franchise && over.franchise[p])) ids.push({ mine: over.mine && over.mine[p] });
+        }
+        g.ai = ids.some(x => !x.mine);
+        g.mine = ids.some(x => x.mine);
+    };
     for (const g of groups) {
-        // Made by "Organize with AI" (so the card offers "Ungroup this"): the AI named its series, or placed one of its files.
-        g.ai = (g.type === 'series' && (g.parts || [seriesKey(g)]).some(k => over.shows && over.shows[k]))
-            || g.files.some(f => { const p = low(f.path); return (over.clips && over.clips[p]) || (over.albums && over.albums[p]) || (over.packs && over.packs[p]); });
+        flag(g);
         byId.set(groupAsset(g).id, g);
         if (g.seasons) for (const s of g.seasons) byId.set(groupAsset(s).id, s);
+        if (g.albums) for (const a of g.albums) { flag(a); byId.set(groupAsset(a).id, a); }
     }
     grouped = { files, sig, groups, member, byId };
     return grouped;
@@ -229,7 +240,7 @@ async function search({ query, kind, page, perPage, groups = false, tag = '' }, 
     if (groups) {
         if (want === 'audio') readLooseTags(files, settings, readTags);
         const g = groupsOf(files, settings);
-        list = g.groups.filter(x => x.kind === want && matches(x.virtual ? x.title : path.relative(path.dirname(x.top), x.dir)) && (!low || x.files.some(tagged)))
+        list = g.groups.filter(x => x.kind === want && matches(x.type === 'franchise' ? `${x.title} ${x.albums.map(a => a.title).join(' ')}` : x.virtual ? x.title : path.relative(path.dirname(x.top), x.dir)) && (!low || x.files.some(tagged)))
             .map(x => () => groupAsset(x));
         list.push(...files.filter(f => fits(f) && (q.length || low || !g.member.has(f.path)) && matches(f.rel, f) && tagged(f)).map(f => () => asset(f, typeOf(f))));
     } else {
@@ -248,6 +259,7 @@ async function openGroup(key, { settings, readTags = null }) {
     const g = groupsOf(files, settings).byId.get(String(key).split(':').pop());
     if (!g) throw new Error('That folder has changed. Search again.');
     if (g.type === 'series') return { title: g.title, group: groupAsset(g), items: g.seasons.map(groupAsset), showName: g.title };
+    if (g.type === 'franchise') return { title: g.title, group: groupAsset(g), items: g.albums.map(groupAsset) };
     const typeOf = typeFor(settings);
     const items = g.files.map(f => asset(f, typeOf(f)));
     let title = g.title;
@@ -322,8 +334,10 @@ async function organizeInput(settings, { fresh = false, forget = ['shows', 'clip
     const series = groups.filter(g => g.type === 'series' && !g.files.every(f => f.kind !== 'video'))
         .map(g => ({ title: g.title, count: g.files.length, keys: g.parts || [seriesKey(g)], folder: folderOf(g.files[0]) }));
     const loose = f => !member.has(f.path);
+    // Albums not in a music franchise yet (titles only go to the AI).
+    const albums = groups.filter(g => g.type === 'album').map(g => ({ title: g.title, artist: g.artist || '', paths: g.files.map(f => f.path.toLowerCase()) }));
     return {
-        series,
+        series, albums,
         clips: files.filter(f => f.kind === 'video' && ['auto', 'video'].includes(typeOf(f)) && loose(f)).map(f => ({ path: f.path, name: f.name.replace(/\.[^.]+$/, ''), folder: folderOf(f) })),
         tracks: files.filter(f => f.kind === 'audio' && typeOf(f) === 'music' && loose(f)).map(f => {
             const t = (tagsReader && tagsReader(f.path)) || {};
@@ -353,6 +367,44 @@ function ungroupTargets(key) {
     return { showKeys: g.type === 'series' ? (g.parts || [seriesKey(g)]) : [], paths: g.files.map(f => f.path.toLowerCase()) };
 }
 
+// What a hand edit touches for a card: { type, title, showKeys, paths, artist }. A season stands for its show.
+// whole: false keeps a season as the season (its own videos, for "Move these videos to...").
+function editTargets(key, { whole = true } = {}) {
+    let g = grouped.byId.get(String(key).split(':').pop());
+    if (g && g.type === 'season' && whole) g = g.series;
+    if (!g) return null;
+    const paths = g.files.map(f => f.path.toLowerCase());
+    const kinds = g.type === 'season' ? Object.fromEntries(paths.map(p => [p, KIND_OF_GROUP[g.group || 'Episodes']])) : {};
+    return { type: g.type, title: g.title, showKeys: g.type === 'series' ? (g.parts || [seriesKey(g)]) : [], paths, artist: g.artist || '', kinds };
+}
+const KIND_OF_GROUP = { Episodes: 'episode', 'OVA & Movies': 'ova', Clips: 'clip' };
+
+// Single files by card key (from the last scan): [{ path, show, kind }]; show / kind describe where a video sits now.
+function fileTargets(keys) {
+    const want = new Set(keys.map(k => String(k).split(':').pop()));
+    const out = [];
+    for (const f of grouped.files || []) {
+        if (!want.has(idOf(f.path))) continue;
+        const m = grouped.member.get(f.path);
+        out.push({ path: f.path, kind: f.kind, show: m && m.type === 'season' ? m.series.title : '', now: m && m.type === 'season' ? KIND_OF_GROUP[m.group || 'Episodes'] : '' });
+    }
+    return out;
+}
+
+// The names a card can be merged into: other groups of the same family. [{ name, artist }]
+function groupNames(key) {
+    const g = grouped.byId.get(String(key).split(':').pop());
+    if (!g) return grouped.groups.filter(x => x.type === 'series').map(x => ({ name: x.title, artist: '' })); // a single video: the franchises it can join
+    const family = x => x.type === 'series' || x.type === 'season' ? 'video' : x.type;
+    const base = g.type === 'season' ? g.series : g;
+    return grouped.groups.filter(x => family(x) === family(base) && x !== base).map(x => ({ name: x.title, artist: x.artist || '' }));
+}
+
+// Names of music franchises, for "Add to franchise...".
+function franchiseNames() {
+    return grouped.groups.filter(x => x.type === 'franchise').map(x => x.title);
+}
+
 // The library key of a sound file (lower-case path as organize keeps it), to tag it.
 const soundKeyOf = p => assetKey(NAME, 'audio', idOf(p));
 
@@ -362,4 +414,4 @@ function memberKeys(key) {
     return g ? g.files.map(fileKey) : [];
 }
 
-module.exports = { NAME, KINDS, TYPES, setTagsReader, visible, search, asset, openGroup, withTags, rescan, allFiles, memberKeys, soundKeyOf, ungroupTargets, organizeInput, albumIdOf, showNameOf, FolderIndex, label: 'Your folders', keyUrl: '' };
+module.exports = { NAME, KINDS, TYPES, setTagsReader, visible, search, asset, openGroup, withTags, rescan, allFiles, memberKeys, soundKeyOf, ungroupTargets, editTargets, fileTargets, groupNames, franchiseNames, organizeInput, albumIdOf, showNameOf, FolderIndex, label: 'Your folders', keyUrl: '' };

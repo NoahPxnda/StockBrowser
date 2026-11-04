@@ -121,6 +121,24 @@ async function askPacks(client, sounds) {
     return out;
 }
 
+// albums: [{ title, artist }] -> [{ name, members: [album index] }]. Soundtrack albums of one franchise (a game, anime or
+// series) go under its usual title; only the album titles and artists are sent.
+async function askFranchises(client, albums) {
+    const list = albums.map((a, i) => `${i + 1}. "${a.title}"${a.artist ? ` by ${a.artist}` : ''}`).join('\n');
+    const text = `These are music albums in a video editor's library:\n${list}\n\n` +
+        'Find the albums that belong to ONE franchise (the soundtracks of one game series, anime, show or film series) and give the franchise its usual English title. ' +
+        'Only group albums that clearly belong together; leave out everything else. A franchise needs at least 3 albums. ' +
+        'Answer with a JSON object only: {"franchises":[{"name":"Franchise title","albums":[1,2,3]}]}.';
+    const answer = parseObject(await client.ask(text, null, 1500));
+    const out = [];
+    for (const f of Array.isArray(answer.franchises) ? answer.franchises : []) {
+        const members = (Array.isArray(f.albums) ? f.albums : []).map(n => Number(n) - 1).filter(i => Number.isInteger(i) && i >= 0 && i < albums.length);
+        const name = clean(f.name);
+        if (name && members.length) out.push({ name, members: [...new Set(members)] });
+    }
+    return out;
+}
+
 const norm = s => String(s || '').toLowerCase().replace(/['’`]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 const lower = p => String(p).toLowerCase();
 const sample = (list, n = 6) => ({ items: list.slice(0, n), more: Math.max(0, list.length - n) });
@@ -150,12 +168,13 @@ async function planOrganize(client, input, { scope = 'all', onProgress = () => {
     const skipped = (video ? count(uClips.slice(clipBatches.length * batch)) : 0)
         + allTracks.slice(maxBatches).reduce((n, b) => n + count(b), 0) + allSounds.slice(maxBatches).reduce((n, b) => n + count(b), 0);
     const askedNow = new Set(); // lower-case paths this run sent to the AI: kept so the next run asks only about new files
-    const steps = (video ? Math.max(clipBatches.length, series.length >= 2 ? 1 : 0) : 0) + trackBatches.length + soundBatches.length;
+    const albumList = music ? (input.albums || []).slice(0, 150) : [];
+    const steps = (video ? Math.max(clipBatches.length, series.length >= 2 ? 1 : 0) : 0) + trackBatches.length + soundBatches.length + (albumList.length >= 3 ? 1 : 0);
     let step = 0;
     const tick = label => { throwIfCancelled(signal); onProgress({ step, steps, label }); step += 1; };
 
     const byId = new Map();
-    const get = (type, key, init) => { const id = `${type}:${key}`; if (!byId.has(id)) byId.set(id, { id, type, ...init, members: [], shows: [], clips: [], tracks: [], sounds: [], guesses: 0 }); return byId.get(id); };
+    const get = (type, key, init) => { const id = `${type}:${key}`; if (!byId.has(id)) byId.set(id, { id, type, ...init, members: [], shows: [], clips: [], tracks: [], sounds: [], paths: [], albums: 0, guesses: 0 }); return byId.get(id); };
     const names = new Map(); // normalised franchise name -> the name used first
     let unsure = 0;
     const themes = {};
@@ -204,8 +223,16 @@ async function planOrganize(client, input, { scope = 'all', onProgress = () => {
         for (const [name, n] of Object.entries(r.themes || {})) themes[name] = (themes[name] || 0) + n;
         for (const [name, paths] of Object.entries(r.themeFiles || {})) themeFiles[name] = [...(themeFiles[name] || []), ...paths.flatMap(i => sb[i].same.map(f => lower(f.path)))];
     }
-    const proposals = [...byId.values()].filter(p => p.type !== 'pack' || p.sounds.length >= 2).map(p => {
-        const count = p.type === 'show' ? p.shows.length + p.clips.length : p.type === 'album' ? p.tracks.length : p.sounds.length;
+    if (albumList.length >= 3) {
+        tick('Soundtrack franchises');
+        for (const f of await askFranchises(client, albumList)) {
+            if (f.members.length < 3) continue; // fewer than 3 albums is not worth a folder
+            const p = get('franchise', norm(f.name), { name: f.name });
+            for (const i of f.members) { p.paths.push(...albumList[i].paths); p.albums += 1; p.members.push(albumList[i].title); }
+        }
+    }
+    const proposals = [...byId.values()].filter(p => (p.type !== 'pack' || p.sounds.length >= 2) && (p.type !== 'franchise' || p.albums >= 3)).map(p => {
+        const count = p.type === 'show' ? p.shows.length + p.clips.length : p.type === 'album' ? p.tracks.length : p.type === 'franchise' ? p.albums : p.sounds.length;
         // "low": the AI said it was guessing for at least half of the files (a show made only of series entries is not a guess).
         const asked = p.type === 'show' ? p.clips.length : count;
         return { ...p, ...sample(p.members), count, low: asked > 0 && p.guesses * 2 >= asked, checked: null };
@@ -228,6 +255,7 @@ function applyProposal(over, p, name = p.name) {
     for (const c of p.clips) { over.clips[c.path] = nm; over.kinds[c.path] = c.kind; }
     for (const t of p.tracks) over.albums[t.path] = { album: nm, artist: t.artist };
     for (const s of p.sounds) over.packs[s] = nm;
+    for (const t of p.paths || []) { over.franchise = over.franchise || {}; over.franchise[t] = nm; }
     return over;
 }
 
@@ -254,4 +282,4 @@ function moveInOverrides(over, { showKeys = [], paths = [] } = {}, name) {
     return out;
 }
 
-module.exports = { dedupe, moveInOverrides, askShows, askAlbums, askPacks, planOrganize, applyProposal, removeFromOverrides, stripProfile, WHAT_IS_SENT, chunk, BATCH };
+module.exports = { askFranchises, dedupe, moveInOverrides, askShows, askAlbums, askPacks, planOrganize, applyProposal, removeFromOverrides, stripProfile, WHAT_IS_SENT, chunk, BATCH };

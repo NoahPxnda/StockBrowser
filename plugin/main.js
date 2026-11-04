@@ -22,7 +22,8 @@ const { throwIfCancelled, cancelledError } = require('./core/cancel');
 const { testKey } = require('./core/keytest');
 const { LocalMedia } = require('./core/localmedia');
 const { groupCover, coverCandidates, albumExists } = require('./core/covers');
-const { planOrganize, applyProposal, removeFromOverrides, moveInOverrides, WHAT_IS_SENT } = require('./core/organize');
+const { planOrganize, applyProposal, WHAT_IS_SENT } = require('./core/organize');
+const groupEdit = require('./core/groupedit');
 const { PreviewCache } = require('./core/previewcache');
 const { isLink, resolveLink } = require('./core/links');
 const { downloadPlaylist: playlistDownload, listTracks, trackStem } = require('./core/playlist');
@@ -378,7 +379,7 @@ async function playlistFolderReady(plKey, folder) {
 // An album, series or season from your folders: covers come from the folder, the first track,
 // or (when switched on) MusicBrainz.
 function folderCover(group) {
-    return groupCover(group, { localMedia, online: !!settings.get('onlineCovers'), fetchFn: fetch, cacheDir: localMedia.cacheDir(), custom: g => (settings.get('coverOverrides') || {})[g.id] });
+    return groupCover(group, { localMedia, online: !!settings.get('onlineCovers'), fetchFn: fetch, cacheDir: localMedia.cacheDir(), custom: g => { const c = settings.get('coverOverrides') || {}; return c[g.id] || (g.firstAlbumId && c[g.firstAlbumId]); } });
 }
 
 // "Change cover" on an album / series card: a picture from a file dialog, or from the clipboard.
@@ -427,7 +428,7 @@ async function folderCards(items) {
 // and the cards are built from them. No file is touched. redo: forget the earlier answers and ask again.
 // scope: 'all' | 'video' (franchises, OVAs, clips) | 'music' (albums, sound packs). With redo, only that scope's
 // earlier answers are forgotten; the other scope stays as it is.
-const SCOPE_KEYS = { video: ['shows', 'clips', 'kinds'], music: ['albums', 'packs'], all: ['shows', 'clips', 'kinds', 'albums', 'packs'] };
+const SCOPE_KEYS = { video: ['shows', 'clips', 'kinds'], music: ['albums', 'packs', 'franchise'], all: ['shows', 'clips', 'kinds', 'albums', 'packs', 'franchise'] };
 // Step 1 only asks and PROPOSES (nothing changes); step 2 (organizeApply) writes the ticked proposals.
 const organizePlans = new Map();
 let organizeCtl = null;
@@ -459,14 +460,14 @@ function organizeApply({ id, picks = [], themeTags = [] } = {}) {
     if (!plan) throw new Error('That list is out of date. Run Organize again.');
     const old = { ...(settings.get('groupOverrides') || {}) };
     if (plan.redo) for (const k of SCOPE_KEYS[plan.scope]) delete old[k];
-    const next = { shows: { ...(old.shows || {}) }, clips: { ...(old.clips || {}) }, kinds: { ...(old.kinds || {}) }, albums: { ...(old.albums || {}) }, packs: { ...(old.packs || {}) } };
+    const next = { ...old, shows: { ...(old.shows || {}) }, clips: { ...(old.clips || {}) }, kinds: { ...(old.kinds || {}) }, albums: { ...(old.albums || {}) }, packs: { ...(old.packs || {}) }, franchise: { ...(old.franchise || {}) } };
     const byId = new Map(plan.proposals.map(p => [p.id, p]));
-    const done = { shows: 0, clips: 0, albums: 0, packs: 0, tagged: 0 };
+    const done = { shows: 0, clips: 0, albums: 0, packs: 0, franchises: 0, tagged: 0 };
     for (const pick of picks) {
         const p = byId.get(pick.id);
         if (!p) continue;
         applyProposal(next, p, pick.name);
-        if (p.type === 'show') { done.shows += 1; done.clips += p.clips.length; } else if (p.type === 'album') done.albums += p.tracks.length; else done.packs += p.sounds.length;
+        if (p.type === 'show') { done.shows += 1; done.clips += p.clips.length; } else if (p.type === 'album') done.albums += p.tracks.length; else if (p.type === 'franchise') done.franchises += p.albums; else done.packs += p.sounds.length;
     }
     // Themes ("Footsteps") the user ticked become ordinary tags on those sounds.
     for (const name of themeTags) for (const p of (plan.themeFiles && plan.themeFiles[name]) || []) { tags.add(folderSource.soundKeyOf(p), name); done.tagged += 1; }
@@ -480,23 +481,37 @@ function organizeApply({ id, picks = [], themeTags = [] } = {}) {
     return done;
 }
 
-// "Ungroup this" on a card the AI made: only that card's decisions go; everything else stays.
-function ungroupCard(key) {
-    const t = folderSource.ungroupTargets(key);
-    if (!t) throw new Error('That card is out of date. Scan again.');
-    settings.update({ groupOverrides: removeFromOverrides(settings.get('groupOverrides') || {}, t) });
+// Editing by hand (Rename / Merge into..., Ungroup, Move videos, Make this a clip, Add to franchise): every answer is
+// kept in groupOverrides, so it wins over the folder layout and the AI. No file is touched.
+function editOverrides(change) {
+    settings.update({ groupOverrides: change(settings.get('groupOverrides') || {}) });
     searcher.cache.clear();
     return true;
 }
-
-// "Move to...": an AI-made card goes under another show / album / pack name (its files keep their kinds and artists).
-function moveCard(key, name) {
-    const t = folderSource.ungroupTargets(key);
+function cardTarget(key, opts) {
+    const t = folderSource.editTargets(key, opts);
     if (!t) throw new Error('That card is out of date. Scan again.');
-    settings.update({ groupOverrides: moveInOverrides(settings.get('groupOverrides') || {}, t, name) });
-    searcher.cache.clear();
-    return true;
+    return t;
 }
+// "Ungroup": the card's files are single files again.
+const ungroupCard = key => { const t = cardTarget(key); return editOverrides(o => groupEdit.ungroup(o, t)); };
+// "Rename group" and "Merge into...": the card (a season stands for its show) now has this name; the same name is the same group.
+const moveCard = (key, name, artist) => { const t = cardTarget(key); return editOverrides(o => groupEdit.rename(o, t, name, artist)); };
+// "Move these videos to...": a season's videos (or single videos) go under a show; kind: episode | ova | movie | special | clip.
+function moveVideos(keys, name, kind, wholeSeason) {
+    const items = wholeSeason ? (() => { const t = cardTarget(keys[0], { whole: false }); return t.paths.map(path => ({ path, kind: t.kinds[path] })); })()
+        : folderSource.fileTargets(keys).filter(f => f.kind === 'video');
+    if (!items.length) throw new Error('Those videos are out of date. Scan again.');
+    return editOverrides(o => groupEdit.placeVideos(o, items, name, kind));
+}
+// "Make this a clip / OVA / episode".
+function setVideoKind(keys, kind) {
+    const items = folderSource.fileTargets(keys).filter(f => f.kind === 'video');
+    if (!items.length) throw new Error('Those videos are out of date. Scan again.');
+    return editOverrides(o => groupEdit.setKind(o, items, kind));
+}
+// An album card joins a music franchise (empty name: leaves it).
+const setAlbumFranchise = (key, name) => { const t = cardTarget(key); return editOverrides(o => groupEdit.setFranchise(o, t.paths, name)); };
 
 // What an album / series / season holds, as normal cards (an album's tracks wear its cover).
 async function openFolderGroup(key) {
@@ -873,7 +888,11 @@ function registerHandlers() {
     ipcMain.handle('stock:organizeApply', wrap(opts => organizeApply(opts || {})));
     ipcMain.handle('stock:organizeCancel', wrap(() => { if (organizeCtl) organizeCtl.abort(); return true; }));
     ipcMain.handle('stock:ungroup', wrap(key => ungroupCard(key)));
-    ipcMain.handle('stock:moveCard', wrap((key, name) => moveCard(key, name)));
+    ipcMain.handle('stock:moveCard', wrap((key, name, artist) => moveCard(key, name, artist)));
+    ipcMain.handle('stock:moveVideos', wrap((keys, name, kind, whole) => moveVideos(keys, name, kind, !!whole)));
+    ipcMain.handle('stock:setVideoKind', wrap((keys, kind) => setVideoKind(keys, kind)));
+    ipcMain.handle('stock:setFranchise', wrap((key, name) => setAlbumFranchise(key, name)));
+    ipcMain.handle('stock:groupNames', wrap(key => ({ names: folderSource.groupNames(key), franchises: folderSource.franchiseNames() })));
     ipcMain.handle('stock:resetGrouping', wrap((scope = 'all') => {
         const over = { ...(settings.get('groupOverrides') || {}) };
         for (const k of SCOPE_KEYS[scope] || SCOPE_KEYS.all) delete over[k];

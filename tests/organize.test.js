@@ -69,7 +69,7 @@ test('sound effects the AI put in a pack form a pack card (two or more)', () => 
 test('the AI answers are read as names only, and numbers outside the list are ignored', async () => {
     const reply = text => ({ ask: async () => text });
     const r = await askShows(reply('Sure! {"shows":[{"name":"**JoJo**","series":[1,3,9]}],"clips":{"c1":{"show":"JoJo","kind":"clip"},"c2":"JoJo","c7":"X"}}'), [{ title: 'a', count: 1 }, { title: 'b', count: 1 }, { title: 'c', count: 1 }], [{ name: 'clip' }, { name: 'no kind' }]);
-    assert.deepEqual(r, { shows: [{ name: 'JoJo', members: [0, 2], seasons: {} }], clips: { 0: 'JoJo' }, kinds: { 0: 'clip' }, guess: {}, unsure: 1 });
+    assert.deepEqual(r, { shows: [{ name: 'JoJo', aliases: [], members: [0, 2], seasons: {} }], clips: { 0: 'JoJo' }, kinds: { 0: 'clip' }, guess: {}, unsure: 1 });
     const sn = await askShows(reply('{"shows":[{"name":"JoJo","series":[1,2],"seasons":{"2":{"number":5,"title":"Stone Ocean"},"1":{"number":0},"9":{"number":3}}}]}'), [{ title: 'a', count: 1 }, { title: 'Stone Ocean', count: 1 }], []);
     assert.deepEqual(sn.shows[0].seasons, { 1: { n: 5, title: 'Stone Ocean' } }, 'the AI gives the season number and subtitle; invalid ones are dropped');
     assert.deepEqual(await askAlbums(reply('{"1":{"album":"Kill Command","artist":"FamilyJules"},"5":{"album":"x"}}'), [{ name: 'a' }]), { 0: { album: 'Kill Command', artist: 'FamilyJules', guess: false } });
@@ -239,4 +239,26 @@ test('own instructions replace the default rules; a video the AI left out joins 
     assert.ok(jojo.clips.some(c => c.path === '/v/3.mp4' && c.kind === 'episode'), 'left out but named after the franchise: joined by name');
     assert.ok(!jojo.clips.some(c => c.path === '/v/4.mp4'), 'unrelated video stays out');
     assert.deepEqual(jojo.tree.map(s => s.label).sort(), ['Clips', 'Episodes']);
+});
+
+test('abbreviated folders join the franchise by alias; numbered files are episodes, not clips', async () => {
+    const reply = '{"shows":[{"name":"JoJo\'s Bizarre Adventure","aliases":["JJBA","JoJo"],"series":[1]}],"clips":{"c1":{"show":"JoJo\'s Bizarre Adventure","kind":"clip"}}}';
+    const client = { ask: async () => reply };
+    const series = [
+        { title: "JoJo's Bizarre Adventure S1", count: 5, keys: ['k1'], folder: '/a' },
+        { title: 'JJBA Stone Ocean', count: 12, keys: ['k2'], folder: '/b' },
+        { title: 'JoJo Part 6', count: 12, keys: ['k3'], folder: '/c' },
+        { title: 'Unrelated Show', count: 9, keys: ['k4'], folder: '/d' },
+    ];
+    const clips = [
+        { path: '/v/0.mp4', name: 'JoJo - 07', folder: '' },
+        { path: '/v/1.mp4', name: 'JJBA Opening 1', folder: '' },
+        { path: '/v/2.mp4', name: 'JJBA random file', folder: '' },
+    ];
+    const { proposals } = await planOrganize(client, { series, clips, tracks: [], sounds: [] }, { scope: 'video' });
+    const p = proposals.find(x => /JoJo/.test(x.name));
+    assert.deepEqual([...p.shows].sort(), ['k1', 'k2', 'k3'], 'JJBA / JoJo folders found by alias');
+    assert.equal(p.clips.find(c => c.path === '/v/0.mp4').kind, 'episode', 'AI said clip, name says episode');
+    assert.equal(p.clips.find(c => c.path === '/v/1.mp4').kind, 'clip', 'an opening is a clip');
+    assert.ok(!p.clips.some(c => c.path === '/v/2.mp4'), 'no clear kind: left out, not guessed to be a clip');
 });

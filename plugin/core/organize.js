@@ -68,7 +68,9 @@ ${cList || '(none)'}
         (known.length ? `Franchise names already used for earlier videos (reuse them exactly when it is the same franchise): ${known.map(n => `"${n}"`).join(', ')}.
 
 ` : '') +
-        'Answer with a JSON object only: {"shows":[{"name":"Franchise title","series":[1,2],"seasons":{"2":{"number":2,"title":"Subtitle"}}}],"clips":{"c1":{"show":"Franchise title","kind":"ova","sure":true}}}. Set "sure":false when you are guessing the franchise. A franchise with only one series entry can be left out of "shows", unless that entry is a numbered season of a longer franchise (then list it, so it gets its season). ' +
+        'People write franchise names in many ways: abbreviations ("JJBA", "JoJo" for "JoJo\'s Bizarre Adventure"), romaji or translated titles, with or without subtitles, years, release-group tags or punctuation. Series folders and videos with different spellings of the same franchise go together; check EVERY series folder against the other names before you leave it out. For each franchise also list the "aliases" it appears under in the list (abbreviations and alternative titles). ' +
+        'Kinds: "episode" is a normal numbered episode (a number in the name, S01E05, "Episode 5", or it sits in a season folder); "clip" is ONLY a trailer, opening/ending, scene, AMV or fan edit that says so; a plain numbered file is an episode, never a clip. ' +
+        'Answer with a JSON object only: {"shows":[{"name":"Franchise title","aliases":["JJBA"],"series":[1,2],"seasons":{"2":{"number":2,"title":"Subtitle"}}}],"clips":{"c1":{"show":"Franchise title","kind":"ova","sure":true}}}. Set "sure":false when you are guessing the franchise. A franchise with only one series entry can be left out of "shows", unless that entry is a numbered season of a longer franchise (then list it, so it gets its season). ' +
         '"seasons" is keyed by the series entry\'s number: {"3":{"number":5,"title":"Stone Ocean"}}.';
 }
 
@@ -89,7 +91,8 @@ async function askShows(client, series, clips, known = [], rules = null) {
             const i = Number(k) - 1, n = Number(v && v.number);
             if (members.includes(i) && Number.isInteger(n) && n >= 1 && n <= 99) seasons[i] = { n, title: clean(v.title, 80) };
         }
-        if (name && members.length) shows.push({ name, members: [...new Set(members)], seasons });
+        const aliases = (Array.isArray(s.aliases) ? s.aliases : []).map(a => clean(a)).filter(Boolean).slice(0, 12);
+        if (name && members.length) shows.push({ name, aliases, members: [...new Set(members)], seasons });
     }
     const out = {};
     const kinds = {};
@@ -102,7 +105,9 @@ async function askShows(client, series, clips, known = [], rules = null) {
         const kind = v && typeof v === 'object' ? String(v.kind || '').toLowerCase() : '';
         if (!['episode', 'ova', 'movie', 'special', 'clip'].includes(kind)) { unsure += 1; continue; } // unsure or no kind: stays ungrouped
         out[i] = name;
-        kinds[i] = kind;
+        // The AI calls plain numbered files "clip" too often: a name that reads like an episode wins over that.
+        const hint = kind === 'clip' ? kindFromName(clips[i].name, clips[i].folder) : '';
+        kinds[i] = hint && hint !== 'clip' ? hint : kind;
         if (v && typeof v === 'object' && v.sure === false) guess[i] = true;
     }
     return { shows, clips: out, kinds, guess, unsure };
@@ -189,13 +194,24 @@ const KIND_LABEL = { episode: 'Episodes', ova: 'OVAs and specials', special: 'OV
 const addLine = (p, kind, text) => { const k = KIND_LABEL[kind] || 'Clips'; (p.lines[k] = p.lines[k] || []).push(text); };
 // A group needs at least this many files: one or two are not worth a group or a tag.
 const MIN_GROUP = 3;
-// What a loose video's own name says about its kind (only for videos the AI left out but that carry a franchise's name).
-function kindFromName(name) {
-    const n = String(name || '').toLowerCase();
-    if (/\b(ova|oad|special|extra)\b/.test(n)) return 'ova';
+// What a loose video's own name (and folder) says about its kind. Returns 'episode' | 'ova' | 'movie' | 'clip' | '' (no idea).
+// A video is only a "clip" when it SAYS so (trailer, opening, AMV...); an unremarkable name is never guessed to be one.
+function kindFromName(name, folder = '') {
+    const n = String(name || '').toLowerCase().replace(/\.[a-z0-9]{2,4}$/, '');
+    const f = String(folder || '').toLowerCase();
+    if (/\b(ova|oad|oav|special|specials|extra|extras)\b/.test(n)) return 'ova';
     if (/\bmovie\b|\bfilm\b/.test(n)) return 'movie';
-    if (/\bs\d{1,2}\s?e\d{1,3}\b|\bepisode\b|\bep\.?\s?\d+\b/.test(n)) return 'episode';
-    return 'clip';
+    if (/\b(trailer|teaser|amv|pv|opening|ending|creditless|nced|ncop|clip|scene|edit|mv|promo|op\d*|ed\d*)\b/.test(n)) return 'clip';
+    if (/\bs\d{1,2}\s?e\d{1,3}\b|\b\d{1,2}x\d{1,3}\b|\bepisodes?\b|\bep\.?\s?\d+\b|\be\d{2,3}\b|\s-\s\d{1,3}(v\d)?(\b|\s|$|\[)|\[\d{1,3}(v\d)?\]|(?:^|\s)#\d{1,3}\b/.test(n)) return 'episode';
+    if (/\b(season|seasons|episodes|part \d+|s\d{1,2})\b/.test(f)) return 'episode'; // lives in a season / episodes folder
+    return '';
+}
+// Other ways to write a franchise name: what the AI listed plus an initials form ("JoJo's Bizarre Adventure" -> "jba").
+function aliasKeys(name, aliases = []) {
+    const out = new Set([norm(name), ...aliases.map(norm)].filter(k => k.length >= 4));
+    const words = norm(name).split(' ').filter(w => w && !['the', 'of', 'a', 'an', 'no', 'wa', 'to'].includes(w));
+    if (words.length >= 4) out.add(words.map(w => w[0]).join('')); // only long enough initials: 3 letters match too much
+    return [...out].filter(k => k.length >= 4);
 }
 const sample = (list, n = 6) => ({ items: list.slice(0, n), more: Math.max(0, list.length - n) });
 
@@ -214,7 +230,8 @@ async function planOrganize(client, input, { scope = 'all', onProgress = () => {
 The user's own instructions (they win over the rules above): ${extra}` : t, img, n, { ...o, timeout: SLOW }) };
     const video = scope !== 'music';
     const music = scope !== 'video';
-    const series = video ? input.series.slice(0, 150) : [];
+    const series = video ? input.series.slice(0, 400) : [];
+    const seriesBatches = series.length >= 2 ? chunk(series, 60) : []; // every series folder is asked about, not just the first ones
     // Files the AI already answered about (even by leaving them out) are not sent again; identical entries are sent once.
     const fresh = f => !asked || !asked.has(lower(f.path));
     const uClips = dedupe(input.clips.filter(fresh), c => norm(`${c.name}|${c.folder}`));
@@ -230,7 +247,7 @@ The user's own instructions (they win over the rules above): ${extra}` : t, img,
         + allTracks.slice(maxBatches).reduce((n, b) => n + count(b), 0) + allSounds.slice(maxBatches).reduce((n, b) => n + count(b), 0);
     const askedNow = new Set(); // lower-case paths this run sent to the AI: kept so the next run asks only about new files
     const albumList = music ? (input.albums || []).slice(0, 150) : [];
-    const steps = (video ? Math.max(clipBatches.length, series.length >= 2 ? 1 : 0) : 0) + trackBatches.length + soundBatches.length + (albumList.length >= 3 ? 1 : 0);
+    const steps = (video ? Math.max(clipBatches.length, seriesBatches.length) : 0) + trackBatches.length + soundBatches.length + (albumList.length >= 3 ? 1 : 0);
     let step = 0;
     const tick = label => { throwIfCancelled(signal); onProgress({ step, steps, label }); step += 1; };
 
@@ -241,17 +258,20 @@ The user's own instructions (they win over the rules above): ${extra}` : t, img,
     const themes = {};
     const themeFiles = {}; // theme name -> lower-case paths of the sounds it was named for
 
-    for (let b = 0; video && b < Math.max(1, clipBatches.length); b++) {
+    const rounds = Math.max(1, clipBatches.length, seriesBatches.length);
+    const aliasOf = new Map(); // normalised franchise name -> alias keys the AI (and the initials) gave it
+    for (let b = 0; video && b < rounds; b++) {
         const clips = clipBatches[b] || [];
-        const list = b === 0 ? series : [];
-        if (list.length < 2 && !clips.length) break;
-        tick(`Videos, part ${b + 1} of ${Math.max(1, clipBatches.length)}`);
+        const list = seriesBatches[b] || [];
+        if (!list.length && !clips.length) break;
+        tick(`Videos, part ${b + 1} of ${rounds}`);
         clips.forEach(u => u.same.forEach(f => askedNow.add(lower(f.path))));
         const r = await askShows(client, list, clips, [...names.values()], rules);
         unsure += r.unsure || 0;
         const show = name => { const k = norm(name); if (!names.has(k)) names.set(k, name); return get('show', k, { name: names.get(k) }); };
         for (const m of r.shows) {
             const p = show(m.name);
+            aliasOf.set(norm(p.name), [...new Set([...(aliasOf.get(norm(p.name)) || []), ...aliasKeys(p.name, m.aliases)])]);
             for (const i of m.members) {
                 const sn = m.seasons && m.seasons[i];
                 p.shows.push(...list[i].keys);
@@ -273,22 +293,37 @@ The user's own instructions (they win over the rules above): ${extra}` : t, img,
             }
         }
     }
-    // The AI often leaves out videos that plainly carry a franchise's name (or runs out of batches): those join it by name.
+    // The AI often leaves out series folders and videos that plainly carry a franchise's name or a known abbreviation of it
+    // ("JoJo", "JJBA"), or runs out of batches: those join it by name. Longest names first, so "JoJo Part 6" beats "JoJo".
     if (video) {
         const shows = [...byId.values()].filter(p => p.type === 'show');
+        const keys = shows.flatMap(p => (aliasOf.get(norm(p.name)) || aliasKeys(p.name)).map(k => ({ p, k: ` ${k} ` })))
+            .sort((a, b) => b.k.length - a.k.length);
+        const findShow = text => { const hay = ` ${norm(text)} `; const hit = keys.find(x => hay.includes(x.k)); return hit && hit.p; };
+        const taken = new Set(shows.flatMap(p => p.shows));
+        for (const s of series) {
+            if (s.keys.some(k => taken.has(k))) continue;
+            const p = findShow(`${s.title} ${stripProfile(s.folder).split(/[\/]/).slice(-2).join(' ')}`);
+            if (!p) continue;
+            p.shows.push(...s.keys);
+            p.videos += s.count || 1;
+            const line = `${s.title} (${s.count} videos)`;
+            p.members.push(line);
+            (p.lines['Seasons and series folders'] = p.lines['Seasons and series folders'] || []).push(line);
+            s.keys.forEach(k => taken.add(k));
+        }
         const seen = new Set(shows.flatMap(p => p.clips.map(c => c.path)));
-        const keys = shows.map(p => ({ p, k: ` ${norm(p.name)} ` })).filter(x => x.k.trim().length >= 4).sort((a, b) => b.k.length - a.k.length);
         for (const f of input.clips) {
             const lp = lower(f.path);
             if (seen.has(lp)) continue;
-            const hay = ` ${norm(f.name)} `;
-            const hit = keys.find(x => hay.includes(x.k));
-            if (!hit) continue;
-            const kind = kindFromName(f.name);
-            hit.p.clips.push({ path: lp, kind });
-            hit.p.videos += 1;
-            hit.p.members.push(`${f.name} (${kind})`);
-            addLine(hit.p, kind, f.name);
+            const p = findShow(f.name);
+            if (!p) continue;
+            const kind = kindFromName(f.name, f.folder);
+            if (!kind) continue; // no clear kind: stays where it is, never guessed to be a clip
+            p.clips.push({ path: lp, kind });
+            p.videos += 1;
+            p.members.push(`${f.name} (${kind})`);
+            addLine(p, kind, f.name);
             askedNow.add(lp);
             seen.add(lp);
         }

@@ -104,7 +104,7 @@ test('without ffmpeg, sounds wait and pictures go on', async () => {
     const settings = tempSettings({ aiTagging: true, aiTagFolders: false });
     const library = libraryWith(settings, [
         { key: 'freesound:audio:a', kind: 'audio', at: '2026-11-02T00:00:00Z' },
-        { key: 'pexels:image:b', kind: 'image', at: '2026-11-01T00:00:00Z' },
+        { key: 'pexels:video:b', kind: 'video', at: '2026-11-01T00:00:00Z' },
     ]);
     const dir = tempDir();
     const tagger = new Tagger({
@@ -112,7 +112,7 @@ test('without ffmpeg, sounds wait and pictures go on', async () => {
         localMedia: { thumb: async () => touch(dir, 'p.jpg'), clip: async () => null },
     });
     const r = await tagger.step();
-    assert.equal(r.job.key, 'pexels:image:b');
+    assert.equal(r.job.key, 'pexels:video:b');
     tagger.save(r.job.key, ['Sky'], 'local');
     const r2 = await tagger.step();
     assert.ok(r2.idle && /ffmpeg/.test(r2.error), 'the sound is left for later, with a reason');
@@ -288,7 +288,7 @@ test('chunk 30: closed vocabulary, one tag per family, small cap, tidy', async (
 
 test('100 pictures cost about 10 requests, the word list goes once per request, and a repeat run asks nothing', async () => {
     const settings = tempSettings({ aiTagging: true, aiEngine: 'provider', aiTagFolders: false, aiProvider: 'anthropic', aiModels: { anthropic: 'claude-haiku-5-5' } });
-    const library = libraryWith(settings, Array.from({ length: 100 }, (_, i) => ({ key: `pexels:image:p${i}`, kind: 'image', at: `2026-11-03T00:${String(i % 60).padStart(2, '0')}:00Z`, title: `pic ${i}` })));
+    const library = libraryWith(settings, Array.from({ length: 100 }, (_, i) => ({ key: `pexels:video:p${i}`, kind: 'video', at: `2026-11-03T00:${String(i % 60).padStart(2, '0')}:00Z`, title: `pic ${i}` })));
     const calls = [];
     const client = { conn: { id: 'anthropic' }, tagImages: async items => { calls.push(items.length); client.onUsage({ input: 1000, output: 100 }); return Object.fromEntries(items.map(i => [i.key, ['Anime']])); } };
     const dir = tempDir();
@@ -312,7 +312,7 @@ test('100 pictures cost about 10 requests, the word list goes once per request, 
 
 test('the monthly budget pauses AI tagging', async () => {
     const settings = tempSettings({ aiTagging: true, aiEngine: 'provider', aiTagFolders: false, aiBudgetK: 1 });
-    const library = libraryWith(settings, [{ key: 'pexels:image:a', kind: 'image', at: '2026-11-03T00:00:00Z' }]);
+    const library = libraryWith(settings, [{ key: 'pexels:video:a', kind: 'video', at: '2026-11-03T00:00:00Z' }]);
     const tagger = new Tagger({ settings, library, tags: new Tags(settings), folderSource: folders, nativeImage: null, makeClient: () => { throw new Error('must not be asked'); }, localMedia: {} });
     tagger.spend.record({ input: 900, output: 200 });
     const r = await tagger.step();
@@ -337,7 +337,7 @@ test('tagImages sends the word list once in a cached system prompt and all pictu
 
 test('local first: only the unsure pictures reach the cloud client, in one batch', async () => {
     const settings = tempSettings({ aiTagging: true, aiEngine: 'hybrid', aiTagFolders: false });
-    const library = libraryWith(settings, Array.from({ length: 12 }, (_, i) => ({ key: `pexels:image:p${i}`, kind: 'image', at: `2026-11-03T00:${String(i).padStart(2, '0')}:00Z`, title: `pic ${i}` })));
+    const library = libraryWith(settings, Array.from({ length: 12 }, (_, i) => ({ key: `pexels:video:p${i}`, kind: 'video', at: `2026-11-03T00:${String(i).padStart(2, '0')}:00Z`, title: `pic ${i}` })));
     const sent = [];
     const client = { conn: { id: 'anthropic' }, tagImages: async items => { sent.push(items.map(i => i.key)); return Object.fromEntries(items.map(i => [i.key, ['Anime']])); } };
     const dir = tempDir();
@@ -350,8 +350,8 @@ test('local first: only the unsure pictures reach the cloud client, in one batch
     }
     // p0, p4, p8 are unsure (keys p0..p9 end in the digit; p10, p11 are sure)
     const all = sent.flat().sort();
-    assert.deepEqual(all, ['pexels:image:p0', 'pexels:image:p4', 'pexels:image:p8']);
+    assert.deepEqual(all, ['pexels:video:p0', 'pexels:video:p4', 'pexels:video:p8']);
     assert.equal(sent.length, 1, 'one request for all of them');
-    assert.deepEqual(tags.shown('pexels:image:p0').map(t => t.name), ['Anime']);
-    assert.deepEqual(tags.shown('pexels:image:p1').map(t => t.name), ['Sky']);
+    assert.deepEqual(tags.shown('pexels:video:p0').map(t => t.name), ['Anime']);
+    assert.deepEqual(tags.shown('pexels:video:p1').map(t => t.name), ['Sky']);
 });

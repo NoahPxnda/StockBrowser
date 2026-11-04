@@ -3546,10 +3546,53 @@
     }
     $('#setTabs').addEventListener('click', e => {
         const b = e.target.closest('button[data-tab]');
-        if (b) showSettingsPage(b.dataset.tab);
+        if (!b) return;
+        const s = $('#setSearch');
+        if (s && s.value) { s.value = ''; searchSettings(''); }
+        showSettingsPage(b.dataset.tab);
+    });
+
+    // Search: while there's a query, every page with a match is shown and only the matching options stay visible.
+    const OPTION_SEL = 'label, details, .site-table > *, .dir-table > *, .key-rows > *';
+    function searchSettings(raw) {
+        const q = raw.trim().toLowerCase();
+        const pages = [...document.querySelectorAll('#settings .set-page')];
+        const text = el => `${el.textContent} ${[...el.querySelectorAll('[data-tip]')].map(t => t.dataset.tip).join(' ')} ${[...el.querySelectorAll('option')].map(o => o.textContent).join(' ')}`.toLowerCase();
+        for (const el of document.querySelectorAll('#settings .set-hide')) el.classList.remove('set-hide');
+        if (!q) {
+            $('#setNone').hidden = true;
+            showSettingsPage(document.querySelector('#setTabs [aria-selected="true"]')?.dataset.tab || 'sites');
+            return;
+        }
+        let any = false;
+        for (const page of pages) {
+            let pageHit = false;
+            for (const sec of page.querySelectorAll('section')) {
+                const head = sec.querySelector('h3');
+                if (head && text(head).includes(q)) { pageHit = true; continue; }
+                const all = [...sec.querySelectorAll(OPTION_SEL)];
+                const opts = all.filter(o => !all.some(p => p !== o && p.contains(o)));
+                let hit = false;
+                for (const o of opts) {
+                    if (text(o).includes(q)) hit = true; else o.classList.add('set-hide');
+                }
+                if (hit) pageHit = true; else sec.classList.add('set-hide');
+            }
+            page.hidden = !pageHit;
+            any ||= pageHit;
+            const tab = document.querySelector(`#setTabs [data-tab="${page.dataset.page}"]`);
+            if (tab) tab.setAttribute('aria-selected', String(pageHit));
+        }
+        $('#setNone').hidden = any;
+    }
+    $('#setSearch').addEventListener('input', e => searchSettings(e.target.value));
+    $('#setSearch').addEventListener('keydown', e => {
+        if (e.key === 'Escape' && e.target.value) { e.stopPropagation(); e.preventDefault(); e.target.value = ''; searchSettings(''); }
     });
 
     function openSettings(page) {
+        $('#setSearch').value = '';
+        searchSettings('');
         fillSettings();
         $('#versionText').textContent = state.version ? `Version ${state.version}${state.changedAt ? `, code from ${new Date(state.changedAt).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''} ·` : '';
         $('#versionText').title = state.pluginDir ? `Running from ${state.pluginDir}` : '';

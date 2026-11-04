@@ -1797,7 +1797,7 @@
         const folder = isFolderGroup(item);
         const pickable = what !== 'season';
         const cover = item.localThumb ? fileUrl(item.localThumb) : item.thumb;
-        const sub = [item.show, countText(item) || groupName(item), folderSeriesBar(item) ? '' : item.author, pickable ? 'click to pick, Shift-click for a range' : 'click a season to see its episodes'].filter(Boolean).join(' · ');
+        const sub = [item.show, countText(item) || groupName(item), folderSeriesBar(item) ? '' : item.author, pickable ? '' : 'click a season to see its episodes'].filter(Boolean).join(' · ');
         bar.replaceChildren(...[
             h('button', { class: 'btn', title: 'Back to the results (Esc)', onclick: () => leavePlaylistView(true) }, icon('back'), 'Back'),
             cover ? h('img', { class: `list-cover${item.group && item.group.id ? ' changeable' : ''}`, src: cover, alt: '', draggable: 'false', title: item.group && item.group.id ? 'Click (or right-click the card) to change the cover' : '', onclick: e => { if (item.group && item.group.id) coverMenu(e, item); } }) : null,

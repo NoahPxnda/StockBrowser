@@ -222,7 +222,7 @@ const sample = (list, n = 6) => ({ items: list.slice(0, n), more: Math.max(0, li
 // names that differ only in spelling or punctuation are merged.
 // input: the result of organizeInput; scope: 'all' | 'video' | 'music'. onProgress({ step, steps, label }); signal: AbortSignal.
 // checkAlbum(album, artist) (optional) -> true / false / null: does the album exist (MusicBrainz)? false marks the proposal "check this".
-async function planOrganize(client, input, { scope = 'all', onProgress = () => {}, signal = null, batch = BATCH, maxBatches = 3, checkAlbum = null, asked = null, notes = '', rules = null } = {}) {
+async function planOrganize(client, input, { scope = 'all', onProgress = () => {}, signal = null, batch = BATCH, maxBatches = Infinity, checkAlbum = null, asked = null, notes = '', rules = null } = {}) {
     const extra = String(notes || '').trim().slice(0, 2000);
     const inner = client;
     client = { ask: (t, img, n, o) => inner.ask(extra ? `${t}
@@ -242,7 +242,7 @@ The user's own instructions (they win over the rules above): ${extra}` : t, img,
     const allSounds = music ? chunk(uSounds, batch) : [];
     const trackBatches = allTracks.slice(0, maxBatches);
     const soundBatches = allSounds.slice(0, maxBatches);
-    // Files that were not asked about this run (more than maxBatches batches): the dialog says so; running Organize again asks about the rest.
+    // Files that were not asked about this run (only when a caller sets maxBatches; by default every file is asked about, and Cancel stops a long run).
     const skipped = (video ? count(uClips.slice(clipBatches.length * batch)) : 0)
         + allTracks.slice(maxBatches).reduce((n, b) => n + count(b), 0) + allSounds.slice(maxBatches).reduce((n, b) => n + count(b), 0);
     const askedNow = new Set(); // lower-case paths this run sent to the AI: kept so the next run asks only about new files

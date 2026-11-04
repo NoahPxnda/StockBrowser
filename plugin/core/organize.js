@@ -25,11 +25,11 @@ function parseObject(text) {
 async function askShows(client, series, clips) {
     const sList = series.map((s, i) => `${i + 1}. "${s.title}" (${s.count} videos)`).join('\n');
     const cList = clips.map((c, i) => `c${i + 1}. "${c.name}"${c.folder ? ` (folder: ${c.folder})` : ''}`).join('\n');
-    const text = 'These are folders of TV shows / anime and loose video files in a video editor\'s library.\n\n' +
+    const text = 'These are folders of TV shows / anime / films and loose video files in a video editor\'s library. The editor wants everything of one franchise in ONE place.\n\n' +
         `Series folders:\n${sList || '(none)'}\n\nLoose videos:\n${cList || '(none)'}\n\n` +
-        '1) Entries of the series list that are the same show (other parts, seasons, spellings, abbreviations) go together under the show\'s usual English title. ' +
-        '2) A loose video that is a clip, trailer, scene or fan edit of a show (often downloaded from YouTube) gets that show\'s title; leave out any video you are not sure about. ' +
-        'Answer with a JSON object only: {"shows":[{"name":"Show title","series":[1,2]}],"clips":{"c1":"Show title"}}. A show with only one series entry can be left out of "shows".';
+        '1) Entries of the series list that belong to the same franchise (every season, part, spin-off, OVA, movie, spelling or abbreviation) go together under the franchise\'s usual English title. ' +
+        '2) A loose video that belongs to a franchise gets that franchise\'s title and a kind: "episode" (a regular episode), "ova" (OVA / OAD / special / extra), "movie", or "clip" (trailer, scene, AMV or fan edit, often from YouTube). Leave out any video you are not sure about. ' +
+        'Answer with a JSON object only: {"shows":[{"name":"Franchise title","series":[1,2]}],"clips":{"c1":{"show":"Franchise title","kind":"ova"}}}. A franchise with only one series entry can be left out of "shows".';
     const answer = parseObject(await client.ask(text, null, 1500));
     const shows = [];
     for (const s of Array.isArray(answer.shows) ? answer.shows : []) {
@@ -38,12 +38,16 @@ async function askShows(client, series, clips) {
         if (name && members.length) shows.push({ name, members: [...new Set(members)] });
     }
     const out = {};
+    const kinds = {};
     for (const [k, v] of Object.entries(answer.clips && typeof answer.clips === 'object' ? answer.clips : {})) {
         const i = Number(String(k).replace(/^c/i, '')) - 1;
-        const name = clean(v);
-        if (name && Number.isInteger(i) && i >= 0 && i < clips.length) out[i] = name;
+        const name = clean(v && typeof v === 'object' ? v.show : v); // a plain name (older answers) still works
+        if (!name || !Number.isInteger(i) || i < 0 || i >= clips.length) continue;
+        out[i] = name;
+        const kind = v && typeof v === 'object' ? String(v.kind || '').toLowerCase() : '';
+        if (['episode', 'ova', 'movie', 'special', 'clip'].includes(kind)) kinds[i] = kind;
     }
-    return { shows, clips: out };
+    return { shows, clips: out, kinds };
 }
 
 // tracks: [{ name, artist, title, folder }] -> { index: { album, artist } }. The album a track is really on

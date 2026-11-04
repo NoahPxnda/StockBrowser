@@ -156,7 +156,8 @@ function groupFiles(files, typeOf, tagsOf = null, over = {}) {
     }
 
     const shows = mergeShows(allSeries, over.shows || {});
-    addClips(shows, videos, member, over.clips || {});
+    addClips(shows, videos, member, over.clips || {}, over.kinds || {});
+    for (const s of shows) finishSeries(s);
     groups.push(...shows);
     addPacks(files, typeOf, member, groups, over.packs || {});
     return { groups, member };
@@ -199,21 +200,35 @@ function mergeShows(list, names) {
     return out;
 }
 
+// A franchise card holds its seasons in three sub-groups, in this order.
+const GROUPS = ['Episodes', 'OVA & Movies', 'Clips'];
+const EXTRA_RE = /\b(?:ova|oad|ona|movies?|films?|specials?|recaps?|extras?|ncop|nced)\b/i;
+// The sub-group a season belongs to: its own mark, else its folder name (an "OVA" folder is not an episode season).
+const groupOf = season => season.group || (season.clip ? 'Clips' : season.number == null && EXTRA_RE.test(season.title) ? 'OVA & Movies' : 'Episodes');
+// What the AI (or the file name) calls a loose video: episode | ova | movie | special | clip.
+const kindOf = (kind, file) => {
+    const k = String(kind || '').toLowerCase();
+    if (['episode', 'ova', 'movie', 'special', 'clip'].includes(k)) return k;
+    return EXTRA_RE.test(path.basename(String(file))) ? 'ova' : 'clip';
+};
+
 function finishSeries(s) {
-    s.seasons.sort((a, b) => (a.clip ? 1 : 0) - (b.clip ? 1 : 0) || (a.number ?? 1e9) - (b.number ?? 1e9) || byName(a.title, b.title));
+    for (const x of s.seasons) x.group = groupOf(x);
+    s.seasons.sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group) || (a.number ?? 1e9) - (b.number ?? 1e9) || byName(a.title, b.title));
     s.files = s.seasons.flatMap(x => x.files);
     return s;
 }
 
-// Loose videos that are clips of a known show (its name is in the file or folder name, or you / the AI said so) go
-// into that show's own season "Clips". Episodes numbered like S02E05 are never clips.
-function addClips(shows, videos, member, named) {
+// Loose videos that belong to a known franchise (its name is in the file or folder name, or you / the AI said so) go
+// into its own sub-groups: "Episodes", "OVA & Movies" or "Clips". Episodes numbered like S02E05 are never clips.
+function addClips(shows, videos, member, named, kinds = {}) {
     const keys = shows.map(s => ({ s, k: showKey(s.title) })).filter(x => x.k.length >= 4).sort((a, b) => b.k.length - a.k.length);
     const byName = new Map(shows.map(s => [showKey(s.title), s]));
-    const clipSeason = s => {
-        let c = s.seasons.find(x => x.clip);
+    const SPEC = { Episodes: { title: 'Other episodes' }, 'OVA & Movies': { title: 'OVA & Movies' }, Clips: { title: 'Clips', clip: true } };
+    const bucket = (s, group) => {
+        let c = s.seasons.find(x => x.loose === group);
         if (!c) {
-            c = { type: 'season', kind: 'video', virtual: true, clip: true, dir: s.dir, top: s.top, number: null, series: s, title: 'Clips', files: [] };
+            c = { type: 'season', kind: 'video', virtual: true, loose: group, group, ...(SPEC[group].clip ? { clip: true } : {}), dir: s.dir, top: s.top, number: null, series: s, title: SPEC[group].title, files: [] };
             s.seasons.push(c);
         }
         return c;
@@ -237,13 +252,14 @@ function addClips(shows, videos, member, named) {
             if (hit) show = hit.s;
         }
         if (!show) continue;
-        const season = clipSeason(show);
+        const kind = kindOf(kinds[lower(f.path)], f.path);
+        const season = bucket(show, kind === 'clip' ? 'Clips' : kind === 'episode' ? 'Episodes' : 'OVA & Movies');
         season.files.push(f);
         member.set(f.path, season);
         touched.add(show);
     }
     for (const s of touched) {
-        for (const season of s.seasons) if (season.clip) season.files.sort((a, b) => byName2(a.name, b.name));
+        for (const season of s.seasons) if (season.loose) season.files.sort((a, b) => byName2(a.name, b.name));
         finishSeries(s);
     }
 }
@@ -278,4 +294,4 @@ function showFromFile(file) {
     return show.length >= 2 ? show : '';
 }
 
-module.exports = { groupFiles, seasonNumber, episodeNumber, sortEpisodes, showKey, seriesKey };
+module.exports = { groupFiles, GROUPS, groupOf, seasonNumber, episodeNumber, sortEpisodes, showKey, seriesKey };

@@ -68,7 +68,7 @@ test('sound effects the AI put in a pack form a pack card (two or more)', () => 
 test('the AI answers are read as names only, and numbers outside the list are ignored', async () => {
     const reply = text => ({ ask: async () => text });
     const r = await askShows(reply('Sure! {"shows":[{"name":"**JoJo**","series":[1,3,9]}],"clips":{"c1":"JoJo","c7":"X"}}'), [{ title: 'a', count: 1 }, { title: 'b', count: 1 }, { title: 'c', count: 1 }], [{ name: 'clip' }]);
-    assert.deepEqual(r, { shows: [{ name: 'JoJo', members: [0, 2] }], clips: { 0: 'JoJo' } });
+    assert.deepEqual(r, { shows: [{ name: 'JoJo', members: [0, 2] }], clips: { 0: 'JoJo' }, kinds: {} });
     assert.deepEqual(await askAlbums(reply('{"1":{"album":"Kill Command","artist":"FamilyJules"},"5":{"album":"x"}}'), [{ name: 'a' }]), { 0: { album: 'Kill Command', artist: 'FamilyJules' } });
     assert.deepEqual(await askPacks(reply('{"1":"UI","2":"UI","3":""}'), [{ name: 'a' }, { name: 'b' }, { name: 'c' }]), { 0: 'UI', 1: 'UI' });
 });
@@ -90,4 +90,28 @@ test('cover choices also come from iTunes and Deezer, also when MusicBrainz is b
     const list = await coverCandidates({ album: 'Danganronpa 2' }, { fetchFn });
     assert.equal(list.length, 2);
     assert.match(list[0].url, /600x600bb/);
+});
+
+test('a franchise holds Episodes, then OVA & Movies, then Clips; an OVA is never filed as a clip', () => {
+    const ova = vid('Anime/JoJo OVA 2 - Part 1.mkv');
+    const clip = vid('YT/JoJo best moments [abcdefghijk].mp4');
+    const movie = vid('Anime/jojo the movie.mkv');
+    const files = [...jojo, ova, clip, movie];
+    const names = { };
+    for (const s of groupFiles(jojo, auto).groups.filter(g => g.type === 'series')) for (const k of (s.parts || [seriesKey(s)])) names[k] = 'JoJo';
+    const over = { shows: names, clips: { [clip.path.toLowerCase()]: 'JoJo', [movie.path.toLowerCase()]: 'JoJo' }, kinds: { [movie.path.toLowerCase()]: 'movie' } };
+    const { groups, member } = groupFiles(files, auto, null, over);
+    const series = groups.filter(g => g.type === 'series');
+    assert.equal(series.length, 1);
+    assert.deepEqual([...new Set(series[0].seasons.map(x => x.group))], ['Episodes', 'OVA & Movies', 'Clips']);
+    assert.equal(member.get(ova.path).group, 'OVA & Movies', 'the OVA name alone is enough');
+    assert.equal(member.get(movie.path).group, 'OVA & Movies');
+    assert.equal(member.get(clip.path).group, 'Clips');
+});
+
+test('the AI may say what kind of video each one is', async () => {
+    const reply = text => ({ ask: async () => text });
+    const r = await askShows(reply('{"shows":[],"clips":{"c1":{"show":"JoJo","kind":"OVA"},"c2":{"show":"JoJo","kind":"nonsense"}}}'), [], [{ name: 'a' }, { name: 'b' }]);
+    assert.deepEqual(r.clips, { 0: 'JoJo', 1: 'JoJo' });
+    assert.deepEqual(r.kinds, { 0: 'ova' });
 });

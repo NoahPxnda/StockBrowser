@@ -425,30 +425,41 @@ async function folderCards(items) {
 // "Organize with AI": which series are one show, which loose videos are clips of a show, which loose tracks are on
 // one album, which sounds form a pack. The AI answers with names only; they are kept in settings (groupOverrides)
 // and the cards are built from them. No file is touched. redo: forget the earlier answers and ask again.
-async function organizeFolders({ redo = false } = {}) {
+// scope: 'all' | 'video' (franchises, OVAs, clips) | 'music' (albums, sound packs). With redo, only that scope's
+// earlier answers are forgotten; the other scope stays as it is.
+const SCOPE_KEYS = { video: ['shows', 'clips', 'kinds'], music: ['albums', 'packs'], all: ['shows', 'clips', 'kinds', 'albums', 'packs'] };
+async function organizeFolders({ redo = false, scope = 'all' } = {}) {
     if (!settings.get('aiProvider')) throw new Error('Connect an AI first (Settings → AI).');
+    if (!SCOPE_KEYS[scope]) scope = 'all';
     const client = new ai.AiClient(ai.connection(settings));
-    const input = await folderSource.organizeInput(settings, { fresh: redo });
-    const old = redo ? {} : settings.get('groupOverrides') || {};
-    const next = { shows: { ...(old.shows || {}) }, clips: { ...(old.clips || {}) }, albums: { ...(old.albums || {}) }, packs: { ...(old.packs || {}) } };
+    const input = await folderSource.organizeInput(settings, { fresh: redo, forget: SCOPE_KEYS[scope] });
+    const old = { ...(settings.get('groupOverrides') || {}) };
+    if (redo) for (const k of SCOPE_KEYS[scope]) delete old[k];
+    const next = { shows: { ...(old.shows || {}) }, clips: { ...(old.clips || {}) }, kinds: { ...(old.kinds || {}) }, albums: { ...(old.albums || {}) }, packs: { ...(old.packs || {}) } };
     const done = { shows: 0, clips: 0, albums: 0, packs: 0 };
-    if (redo) for (const s of input.series) tv.forget(s.title);
+    const video = scope !== 'music';
+    const music = scope !== 'video';
+    if (redo && video) for (const s of input.series) tv.forget(s.title);
 
-    const series = input.series.slice(0, 150);
-    const clipBatches = chunk(input.clips, BATCH).slice(0, 3);
-    for (let b = 0; b < Math.max(1, clipBatches.length); b++) {
+    const series = video ? input.series.slice(0, 150) : [];
+    const clipBatches = video ? chunk(input.clips, BATCH).slice(0, 3) : [];
+    for (let b = 0; video && b < Math.max(1, clipBatches.length); b++) {
         const clips = clipBatches[b] || [];
         const list = b === 0 ? series : [];
         if (list.length < 2 && !clips.length) break;
         const r = await askShows(client, list, clips);
         for (const m of r.shows) { done.shows += 1; for (const i of m.members) for (const k of list[i].keys) next.shows[k] = m.name; }
-        for (const [i, name] of Object.entries(r.clips)) { next.clips[clips[i].path.toLowerCase()] = name; done.clips += 1; }
+        for (const [i, name] of Object.entries(r.clips)) {
+            const p = clips[i].path.toLowerCase();
+            next.clips[p] = name; done.clips += 1;
+            if (r.kinds[i]) next.kinds[p] = r.kinds[i];
+        }
     }
-    for (const batch of chunk(input.tracks.filter(t => !t.hasAlbum), BATCH).slice(0, 3)) {
+    for (const batch of music ? chunk(input.tracks.filter(t => !t.hasAlbum), BATCH).slice(0, 3) : []) {
         const r = await askAlbums(client, batch);
         for (const [i, v] of Object.entries(r)) { next.albums[batch[i].path.toLowerCase()] = v; done.albums += 1; }
     }
-    for (const batch of chunk(input.sounds, BATCH).slice(0, 3)) {
+    for (const batch of music ? chunk(input.sounds, BATCH).slice(0, 3) : []) {
         const r = await askPacks(client, batch);
         for (const [i, name] of Object.entries(r)) { next.packs[batch[i].path.toLowerCase()] = name; done.packs += 1; }
     }
@@ -829,7 +840,13 @@ function registerHandlers() {
 
     ipcMain.handle('stock:setCover', wrap((key, how, arg) => setGroupCover(key, how, arg)));
     ipcMain.handle('stock:organize', wrap(opts => organizeFolders(opts || {})));
-    ipcMain.handle('stock:resetGrouping', wrap(() => { settings.update({ groupOverrides: {} }); searcher.cache.clear(); return true; }));
+    ipcMain.handle('stock:resetGrouping', wrap((scope = 'all') => {
+        const over = { ...(settings.get('groupOverrides') || {}) };
+        for (const k of SCOPE_KEYS[scope] || SCOPE_KEYS.all) delete over[k];
+        settings.update({ groupOverrides: over });
+        searcher.cache.clear();
+        return true;
+    }));
     // A show's information is asked for again (TVmaze, and the AI when the name finds nothing).
     ipcMain.handle('stock:lookupAgain', wrap(key => { const name = folderSource.showNameOf(key); if (name) tv.forget(name); searcher.cache.clear(); return !!name; }));
     // Pictures to choose from: MusicBrainz for albums, TVmaze for series and seasons.

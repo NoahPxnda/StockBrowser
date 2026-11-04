@@ -92,6 +92,8 @@
                             <option value="0">Any</option><option value="3">Up to 3 s</option><option value="10">Up to 10 s</option>
                             <option value="30">Up to 30 s</option><option value="60">Up to 1 min</option><option value="120">Up to 2 min</option>
                         </select></label>
+                    <label data-for="libview">Show
+                        <select data-f="libShow"><option value="">Everything</option><option value="shows">Shows &amp; franchises only</option><option value="single">Single videos only</option></select></label>
                     <label data-for="project">Project
                         <select data-f="project"><option value="current">This project</option><option value="all">All projects</option></select></label>
                     <label data-for="search">Sort
@@ -272,11 +274,13 @@
                         <button class="btn" type="button" id="folderRescan">Scan again</button>
                     </div>
                     <div class="row">
+                        <label class="inline">Organize <select id="folderScope"><option value="all">everything</option><option value="video">videos only (shows, OVAs, clips)</option><option value="music">music and sounds only</option></select></label>
                         <button class="btn" type="button" id="folderOrganize">Organize with AI</button>
                         <button class="btn" type="button" id="folderOrganizeAgain">Start over with AI</button>
                         <button class="btn" type="button" id="folderGroupReset">Forget AI grouping</button>
-                        <span class="help" tabindex="0" data-tip="Asks your connected AI (Settings → AI) which series are one show (different parts or spellings), which loose videos are clips of a show (they get their own “Clips” season), which loose tracks are on one album and which sound effects form a pack. Only names are sent. Nothing is moved or renamed: it only changes how cards are grouped. “Start over” forgets earlier answers first; “Forget AI grouping” goes back to folder and file names.">?</span>
+                        <span class="help" tabindex="0" data-tip="Asks your connected AI (Settings → AI) to put everything of one franchise into one card (for example JoJo: every season, the OVA, movies and clips), and to place loose tracks on albums and sound effects in packs. Only names are sent; no file is moved or renamed.">?</span>
                     </div>
+                    <p class="muted small">“Organize” only looks at items that aren't sorted yet. “Start over” forgets the AI's earlier answers for the chosen part, then asks again (use it when a result looks wrong). “Forget AI grouping” goes back to folder and file names without asking. The choice above limits all three.</p>
                     <label class="check"><input type="checkbox" name="tvInfo"> Show episode names and summaries for series folders <span class="help" tabindex="0" data-tip="Looked up on TVmaze, which is free and needs no key. Only the show's name is sent, and the answers are saved on this computer.">?</span></label>
                     <label class="check"><input type="checkbox" name="onlineCovers"> Look up missing album covers online <span class="help" tabindex="0" data-tip="Looked up on MusicBrainz and the Cover Art Archive, which are free and need no key. Only the album and artist name are sent.">?</span></label>
                 </section>

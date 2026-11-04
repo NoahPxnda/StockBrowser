@@ -47,6 +47,9 @@ function applyFilters(items, filters = {}) {
     const minShort = MIN_SHORT_SIDE[filters.minQuality] || 0;
     return items.filter(a => {
         if (filters.hideAi && looksAiGenerated(a)) return false;
+        // Library, videos: franchise / series cards only, or only single videos.
+        if (filters.libShow === 'shows' && !(a.playlist && a.playlist.folder === 'series')) return false;
+        if (filters.libShow === 'single' && a.playlist) return false;
         // Unknown rights (GIPHY, pasted links) aren't "allowed" either.
         if (filters.commercialOnly && (a.nc || a.rightsUnknown)) return false;
         // Short-form: vertical clips from any site (when their shape is known) and YouTube Shorts.

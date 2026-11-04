@@ -45,7 +45,7 @@ contextBridge.exposeInMainWorld('stockAPI', {
     setCover: (key, how, arg) => call('stock:setCover', key, how, arg),
     coverChoices: key => call('stock:coverChoices', key),
     organize: opts => call('stock:organize', opts),
-    resetGrouping: () => call('stock:resetGrouping'),
+    resetGrouping: scope => call('stock:resetGrouping', scope),
     lookupAgain: key => call('stock:lookupAgain', key),
     chooseLibraryDir: () => call('stock:chooseLibraryDir'),
     openLibraryFolder: () => call('stock:openLibraryFolder'),

@@ -28,7 +28,7 @@
     const ALL_KINDS = ['video', 'image', 'texture', 'gif', 'audio', 'music'];
     const DEFAULT_FILTERS = {
         hideAi: true, commercialOnly: false, hideShortForm: false, orientation: '', minQuality: '', maxLength: 0,
-        sort: 'popular', cc0Only: false, exclude: '', gifType: 'gifs', tag: '', project: 'current',
+        sort: 'popular', cc0Only: false, exclude: '', gifType: 'gifs', tag: '', project: 'current', libShow: '',
     };
     // The Tag filter (AI and own tags) is for what's on this computer: the Library and your folders.
     const taggable = () => ['library', 'folders'].includes(state.site);
@@ -213,7 +213,7 @@
             visual: !!curKind && !audio, audio: audio && state.site !== 'library', gif: curKind === 'gif',
             timed: curKind === 'video' || audio, search: state.site !== 'library' && !coll,
             shortform: curKind === 'video' || (audio && siteUsable('youtube') && ['all', 'youtube', 'library'].includes(state.site)),
-            tagged: !coll && taggable(), project: state.site === 'library',
+            tagged: !coll && taggable(), project: state.site === 'library', libview: state.site === 'folders' && curKind === 'video',
         };
         for (const el of document.querySelectorAll('#filtersPanel [data-for]')) el.hidden = !show[el.dataset.for];
         $('#collBar').hidden = !coll;
@@ -379,7 +379,7 @@
         return [
             f.hideAi, f.commercialOnly, (state.kind === 'video' || (audio && siteUsable('youtube'))) && f.hideShortForm, !audio && f.orientation, !audio && f.minQuality, (state.kind === 'video' || audio) && Number(f.maxLength),
             state.site !== 'library' && f.sort === 'latest', state.site === 'library' && f.project !== 'current', audio && f.cc0Only, state.kind === 'gif' && f.gifType === 'stickers', f.exclude.trim(),
-            taggable() && f.tag,
+            taggable() && f.tag, state.site === 'folders' && state.kind === 'video' && f.libShow,
         ].filter(Boolean).length;
     }
 
@@ -501,6 +501,7 @@
         const audio = isSound(state.kind);
         const filters = {
             hideAi: f.hideAi, exclude: f.exclude, commercialOnly: f.commercialOnly, hideShortForm: !!f.hideShortForm,
+            libShow: state.site === 'folders' && state.kind === 'video' ? f.libShow || '' : '',
             minQuality: audio ? '' : f.minQuality,
             maxLength: state.kind === 'video' || audio ? Number(f.maxLength) || 0 : 0,
         };
@@ -788,7 +789,7 @@
         else if (item.credit) sub.append(' · ', h('span', { class: 'credit', text: 'credit needed', title: item.license }));
 
         const card = h('div', {
-            class: `card kind-${item.kind}${item.playlist ? ' is-playlist' : ''}${item.height > item.width * 1.05 ? ' tall' : ''}`, tabindex: '0', 'data-key': item.key,
+            class: `card kind-${item.kind}${item.playlist ? ' is-playlist' : ''}${item.playlist && item.playlist.folder ? ` is-${item.playlist.folder}` : ''}${item.height > item.width * 1.05 ? ' tall' : ''}`, tabindex: '0', 'data-key': item.key,
         },
         media,
         h('div', { class: 'info' }, h('div', { class: 'title', text: item.title }), sub),
@@ -1651,7 +1652,15 @@
             state.items = r.items;
             for (const i of r.items) state.keys.add(i.key);
             Object.assign(listView, { title: r.title || item.title, count: r.items.length });
-            $('#grid').replaceChildren(...r.items.map(cardFor));
+            // A franchise lists its seasons under sub-group headings (Episodes / OVA & Movies / Clips).
+            const nodes = [];
+            let section = null;
+            for (const it of r.items) {
+                if (it.section && it.section !== section && item.playlist.folder === 'series') nodes.push(h('h3', { class: 'grid-head', text: it.section }));
+                section = it.section || section;
+                nodes.push(cardFor(it));
+            }
+            $('#grid').replaceChildren(...nodes);
             $('#grid').classList.toggle('audio', item.kind === 'audio' && listUnit(item) === 'track');
             fetchAllAhead(r.items, true);
             $('#resultInfo').replaceChildren(`${plural(r.items.length, listUnit(item))} in the ${groupName(item).toLowerCase()}`);
@@ -1838,7 +1847,8 @@
         const opt = (cat, label) => h('button', { role: 'menuitemradio', 'aria-checked': String((cat === 'music') === music), onclick: () => { closeCardMenu(); setCategory(item, cat); } }, label);
         const sound = item.kind === 'audio' ? [h('div', { class: 'menu-head', text: 'This is…' }), opt('sfx', 'A sound effect'), opt('music', 'Music'), h('div', { class: 'menu-sep' })] : [];
         const tagItem = h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openTags(item); } }, 'Edit tags…');
-        showMenu(e, ...sound, tagItem, h('div', { class: 'menu-sep' }), ...collectionMenuItems(item));
+        const site = item.pageUrl ? [h('button', { role: 'menuitem', title: item.pageUrl, onclick: () => { closeCardMenu(); api.openExternal(item.pageUrl); } }, 'Go to website'), h('div', { class: 'menu-sep' })] : [];
+        showMenu(e, ...sound, tagItem, h('div', { class: 'menu-sep' }), ...site, ...collectionMenuItems(item));
     }
 
     // Videos that may have sound (not GIFs, playlists or stickers): "Add to timeline" can place the picture, the sound, or both.
@@ -1897,15 +1907,15 @@
             ['series', 'season'].includes(item.group.type)
                 ? h('button', { role: 'menuitem', onclick: async () => { closeCardMenu(); try { await api.lookupAgain(item.key); toast('Asking TVmaze again. Open the show again to see it.', 'ok'); } catch (err) { toast(err.message, 'err'); } } }, 'Look this show up again')
                 : null,
-            h('button', { role: 'menuitem', title: 'Asks your AI which series are one show, which loose videos are clips, which tracks share an album and which sounds form a pack. Nothing is moved or renamed.', onclick: () => { closeCardMenu(); organizeFolders(true); } }, 'Organize again with AI…'));
+            h('button', { role: 'menuitem', title: 'Asks your AI to put each franchise (seasons, OVAs, movies, clips) in one card, tracks on albums and sounds in packs. Nothing is moved or renamed.', onclick: () => { closeCardMenu(); organizeFolders(true); } }, 'Organize again with AI…'));
     }
 
     // Settings -> Your folders -> Organize with AI, and the same from a card's menu. Only names go to the AI; files stay where they are.
     async function organizeFolders(redo) {
         toast('Asking your AI to organize your folders…');
         try {
-            const d = await api.organize({ redo });
-            const parts = [d.shows && `${d.shows} show${d.shows === 1 ? '' : 's'} put together`, d.clips && `${d.clips} clip${d.clips === 1 ? '' : 's'} sorted into shows`, d.albums && `${d.albums} track${d.albums === 1 ? '' : 's'} placed on albums`, d.packs && `${d.packs} sound${d.packs === 1 ? '' : 's'} in packs`].filter(Boolean);
+            const d = await api.organize({ redo, scope: $('#folderScope').value });
+            const parts = [d.shows && `${d.shows} show${d.shows === 1 ? '' : 's'} put together`, d.clips && `${d.clips} video${d.clips === 1 ? '' : 's'} sorted into franchises`, d.albums && `${d.albums} track${d.albums === 1 ? '' : 's'} placed on albums`, d.packs && `${d.packs} sound${d.packs === 1 ? '' : 's'} in packs`].filter(Boolean);
             toast(parts.length ? `${parts.join(', ')}.` : 'Nothing to change: everything already fits together.', 'ok');
             if (state.site === 'folders') runSearch(true);
         } catch (err) { toast(err.message, 'err'); }
@@ -1913,7 +1923,7 @@
     $('#folderOrganize').addEventListener('click', () => organizeFolders(false));
     $('#folderOrganizeAgain').addEventListener('click', () => organizeFolders(true));
     $('#folderGroupReset').addEventListener('click', async () => {
-        await api.resetGrouping().catch(() => {});
+        await api.resetGrouping($('#folderScope').value).catch(() => {});
         toast('Back to grouping by folder and file names.', 'ok');
         if (state.site === 'folders') runSearch(true);
     });
@@ -2529,7 +2539,7 @@
         const f = state.busy.get(item.key);
         $('#pProgress').firstChild.style.width = f != null ? `${Math.round(f * 100)}%` : '35%';
         $('#pDrag').querySelector('span').textContent = item.ready ? 'Drag into Resolve' : item.downloaded ? 'Drag into Resolve (prepares the file first)' : 'Drag into Resolve (downloads first)';
-        $('#pPage').lastChild.textContent = item.source === 'youtube' ? 'Open on YouTube' : 'Open on site';
+        $('#pPage').lastChild.textContent = item.source === 'youtube' || /youtube\.com/.test(item.pageUrl || '') ? 'Open on YouTube' : 'Open on site';
         paintPlayerStar(item);
     }
 

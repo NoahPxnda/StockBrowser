@@ -790,3 +790,14 @@ body.has-basket main { padding-bottom: 70px; }
 .settings label:not(.check) { grid-template-columns: max-content 1fr; align-items: center; }
 .settings label:not(.check) > :not(.help):not(a) { grid-column: 1 / -1; }
 .settings label:not(.check) > .help { margin-left: 0; justify-self: start; }
+
+/* Series from your folders: a violet stack, so they read differently from playlists. */
+.card.is-series::before { background: #5a4a8a; border-color: #7a66b8; }
+.card.is-series::after { background: #43376a; border-color: #5d4d94; }
+.card.is-series .badge.list-count, .card.is-series .badge.dur { background: #6d57b3; color: #fff; }
+.card.is-series { box-shadow: 0 0 0 1px #6d57b3 inset; }
+.card.is-album::before, .card.is-pack::before { background: #4f5d52; border-color: #66796a; }
+/* Sub-group heading inside an opened series. */
+.grid-head { grid-column: 1 / -1; margin: 14px 2px 2px; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted, #9a9aa5); border-bottom: 1px solid #33333b; padding-bottom: 6px; }
+.grid-head:first-child { margin-top: 2px; }
+.row label.inline { display: inline-flex; align-items: center; gap: 6px; }

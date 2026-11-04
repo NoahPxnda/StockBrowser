@@ -6,6 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { assetKey } = require('./common');
 const { groupFiles, seriesKey } = require('../foldergroups');
+const { videoIdFromName } = require('../ytdlp');
 
 const NAME = 'folders';
 const KINDS = ['video', 'image', 'audio', 'music', 'texture']; // your sounds show under Sound and Music
@@ -130,6 +131,13 @@ function typeFor(settings) {
 
 const idOf = s => crypto.createHash('sha1').update(String(s).toLowerCase()).digest('hex').slice(0, 16);
 
+// A file that yt-dlp downloaded from YouTube (the video ID is in its name) knows its original page.
+function sourcePage(f) {
+    if (f.kind === 'image') return '';
+    const id = videoIdFromName(f.name);
+    return id ? `https://www.youtube.com/watch?v=${id}` : '';
+}
+
 function asset(f, type = 'auto') {
     const id = idOf(f.path);
     const title = f.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ');
@@ -140,7 +148,7 @@ function asset(f, type = 'auto') {
         ...(meta && (meta.date || meta.year) ? { year: String(meta.date || meta.year).slice(0, 4) } : {}),
         key: assetKey(NAME, f.kind, id), source: NAME, id, kind: f.kind,
         ...(f.kind === 'audio' && CATEGORY[type] ? { category: CATEGORY[type] } : {}),
-        title, tags: words(path.dirname(f.rel)), author: (meta && (meta.artist || meta.album_artist)) || path.basename(path.dirname(f.path)), authorUrl: '', pageUrl: '',
+        title, tags: words(path.dirname(f.rel)), author: (meta && (meta.artist || meta.album_artist)) || path.basename(path.dirname(f.path)), authorUrl: '', pageUrl: sourcePage(f),
         thumb: '', localThumb: null, localFile: f.path, localQuality: 'original', // thumbnails are made small in the background
         preview: '', previewLarge: '', duration: 0, width: 0, height: 0,
         license: 'Your file', licenseUrl: '', credit: false, nc: false,
@@ -158,10 +166,11 @@ function groupAsset(g) {
         ...(g.type === 'album' ? { category: 'music' } : g.type === 'pack' ? { category: 'sfx' } : {}),
         title: g.type === 'season' ? `${g.series.title} · ${g.title}` : g.title,
         tags: words(path.relative(path.dirname(g.top), g.dir)),
-        author: g.type === 'album' ? g.artist : g.type === 'series' ? `${g.files.length} episodes` : '',
+        author: g.type === 'album' ? g.artist : g.type === 'series' ? `${g.files.length} videos` : '',
         authorUrl: '', pageUrl: '', thumb: '', localThumb: null, preview: '', previewLarge: '',
         duration: 0, width: 0, height: 0, license: 'Your file', licenseUrl: '', credit: false, nc: false, variants: [],
         playlist: { count, unit: UNIT[g.type], folder: g.type },
+        ...(g.type === 'season' ? { section: g.group || 'Episodes' } : {}), // the sub-group a season is listed under
         group: { id, virtual: !!g.virtual, type: g.type, dir: g.dir, first: g.files[0] ? g.files[0].path : null, album: g.title, artist: g.artist || '', seriesDir: g.series ? (g.series.coverDir || g.series.dir) : (g.coverDir || null), clip: !!g.clip },
     };
 }
@@ -229,7 +238,7 @@ async function openGroup(key, { settings, readTags = null }) {
     let title = g.title;
     if (g.type === 'album' && readTags) title = await tagTracks(g, items, readTags) || title;
     if (g.type === 'season') items.forEach(a => { a.author = g.series.title; });
-    return { title, group: groupAsset(g), items, ...(g.type === 'season' && !g.clip ? { showName: g.series.title, seasonNumber: g.number } : {}) };
+    return { title, group: groupAsset(g), items, ...(g.type === 'season' && (g.group || 'Episodes') === 'Episodes' && !g.loose ? { showName: g.series.title, seasonNumber: g.number } : {}) };
 }
 
 // Track titles, artists and order from the files' tags (file names stay the fallback).
@@ -287,12 +296,12 @@ async function allFiles(settings) {
 
 // What the AI is asked to sort out, from the files that sit in no group yet (fresh: as if nothing were organized):
 // { series: [{ title, count, keys }], clips: [{ path, name, folder }], tracks: [{ path, name, folder, ... }], sounds: [{ path, name, folder }] }
-async function organizeInput(settings, { fresh = false } = {}) {
+async function organizeInput(settings, { fresh = false, forget = ['shows', 'clips', 'kinds', 'albums', 'packs'] } = {}) {
     const folders = (settings.get('localFolders') || []).filter(Boolean);
     const files = visible(await index.get(folders, settings.get('libraryDir')));
     const typeOf = typeFor(settings);
     const keep = { ...(settings.get('groupOverrides') || {}) };
-    if (fresh) { delete keep.shows; delete keep.clips; delete keep.albums; delete keep.packs; }
+    if (fresh) for (const k of forget) delete keep[k];
     const { groups, member } = groupFiles(files, typeOf, tagsReader && (p => tagsReader(p)), keep);
     const folderOf = f => path.relative(f.top, path.dirname(f.path)) || path.basename(f.top);
     const series = groups.filter(g => g.type === 'series' && !g.files.every(f => f.kind !== 'video'))

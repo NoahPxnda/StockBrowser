@@ -73,3 +73,10 @@ test('DeepSeek reuses the OpenAI client with its own address and never sends pic
     assert.ok(content.every(p => p.type === 'text'), 'no image_url part');
     assert.throws(() => new ai.AiClient(ai.connection(tempSettings({ aiProvider: 'deepseek' })), sdk), /Paste your DeepSeek key/);
 });
+
+test('the folder grouping (albums, series, shows from file names) is pure: it can only read names, never touch files', () => {
+    for (const f of ['foldergroups.js', 'aipick.js']) {
+        const src = read(f).replace(/\/\/.*$/gm, '');
+        assert.ok(!/require\(['"]fs['"]\)/.test(src) && !FS_WRITES.test(src), `${f} must not use the file system`);
+    }
+});

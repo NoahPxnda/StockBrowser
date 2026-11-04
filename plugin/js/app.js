@@ -734,7 +734,7 @@
 
     // ---------- cards ----------
     // Playlists, and albums / series / seasons from your folders (they open the same way).
-    const GROUP_NAME = { album: 'Album', series: 'Series', season: 'Season' };
+    const GROUP_NAME = { album: 'Album', series: 'Series', season: 'Season', pack: 'Pack' };
     const groupName = item => GROUP_NAME[item.playlist && item.playlist.folder] || 'Playlist';
     const listUnit = item => (item.playlist && item.playlist.unit) || (item.kind === 'audio' ? 'track' : 'video');
     const isFolderGroup = item => !!(item.playlist && item.playlist.folder);
@@ -1892,8 +1892,31 @@
             h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openCoverChoices(item, go); } }, 'Find covers online…'),
             h('button', { role: 'menuitem', onclick: go('pick') }, 'Choose a picture from a file…'),
             h('button', { role: 'menuitem', onclick: go('paste') }, 'Paste a picture from the clipboard'),
-            h('button', { role: 'menuitem', onclick: go('clear') }, 'Use the automatic cover'));
+            h('button', { role: 'menuitem', onclick: go('clear') }, 'Use the automatic cover'),
+            h('div', { class: 'menu-sep' }),
+            ['series', 'season'].includes(item.group.type)
+                ? h('button', { role: 'menuitem', onclick: async () => { closeCardMenu(); try { await api.lookupAgain(item.key); toast('Asking TVmaze again. Open the show again to see it.', 'ok'); } catch (err) { toast(err.message, 'err'); } } }, 'Look this show up again')
+                : null,
+            h('button', { role: 'menuitem', title: 'Asks your AI which series are one show, which loose videos are clips, which tracks share an album and which sounds form a pack. Nothing is moved or renamed.', onclick: () => { closeCardMenu(); organizeFolders(true); } }, 'Organize again with AI…'));
     }
+
+    // Settings -> Your folders -> Organize with AI, and the same from a card's menu. Only names go to the AI; files stay where they are.
+    async function organizeFolders(redo) {
+        toast('Asking your AI to organize your folders…');
+        try {
+            const d = await api.organize({ redo });
+            const parts = [d.shows && `${d.shows} show${d.shows === 1 ? '' : 's'} put together`, d.clips && `${d.clips} clip${d.clips === 1 ? '' : 's'} sorted into shows`, d.albums && `${d.albums} track${d.albums === 1 ? '' : 's'} placed on albums`, d.packs && `${d.packs} sound${d.packs === 1 ? '' : 's'} in packs`].filter(Boolean);
+            toast(parts.length ? `${parts.join(', ')}.` : 'Nothing to change: everything already fits together.', 'ok');
+            if (state.site === 'folders') runSearch(true);
+        } catch (err) { toast(err.message, 'err'); }
+    }
+    $('#folderOrganize').addEventListener('click', () => organizeFolders(false));
+    $('#folderOrganizeAgain').addEventListener('click', () => organizeFolders(true));
+    $('#folderGroupReset').addEventListener('click', async () => {
+        await api.resetGrouping().catch(() => {});
+        toast('Back to grouping by folder and file names.', 'ok');
+        if (state.site === 'folders') runSearch(true);
+    });
 
     // Covers found online (MusicBrainz / Cover Art Archive for albums, TVmaze for shows): click one to use it.
     async function openCoverChoices(item, applyHow) {

@@ -23,6 +23,28 @@ function folderPicture(dir) {
     return null;
 }
 
+// More places for covers: game, anime and film soundtracks are often missing on MusicBrainz. iTunes Search and
+// Deezer are free and need no key. [{ title, label, thumb, url }]
+const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+async function otherCovers({ album, artist }, fetchFn, limit = 8) {
+    const term = encodeURIComponent(`${album} ${artist || ''}`.trim());
+    const get = async url => { try { const r = await fetchFn(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(12000) }); return r.ok ? await r.json() : null; } catch { return null; } };
+    const [itunes, deezer] = await Promise.all([
+        get(`https://itunes.apple.com/search?media=music&entity=album&limit=${limit}&term=${term}`),
+        get(`https://api.deezer.com/search/album?limit=${limit}&q=${term}`),
+    ]);
+    const out = [];
+    for (const r of (itunes && itunes.results) || []) {
+        if (!r.artworkUrl100) continue;
+        out.push({ title: r.collectionName, label: [r.collectionName, r.artistName, (r.releaseDate || '').slice(0, 4)].filter(Boolean).join(' · '), thumb: r.artworkUrl100.replace('100x100bb', '250x250bb'), url: r.artworkUrl100.replace('100x100bb', '600x600bb') });
+    }
+    for (const r of (deezer && deezer.data) || []) {
+        if (!r.cover_medium) continue;
+        out.push({ title: r.title, label: [r.title, r.artist && r.artist.name].filter(Boolean).join(' · '), thumb: r.cover_medium, url: r.cover_xl || r.cover_big || r.cover_medium });
+    }
+    return out;
+}
+
 // MusicBrainz asks for at most one request a second.
 let lastCall = 0;
 async function politely(fn) {
@@ -57,6 +79,14 @@ async function onlineCover({ album, artist }, { fetchFn = fetch, cacheDir }) {
                 }
             }
         }
+        // Not there (or no picture): iTunes and Deezer, taking the first answer whose title is the album.
+        const want = norm(album);
+        for (const c of await otherCovers({ album, artist }, fetchFn, 5)) {
+            const t = norm(c.title);
+            if (!t || !(t.includes(want) || want.includes(t))) continue;
+            const img = await fetchFn(c.url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15000) }).catch(() => null);
+            if (img && img.ok) { fs.writeFileSync(out, Buffer.from(await img.arrayBuffer())); return out; }
+        }
         fs.writeFileSync(none, '');
     } catch { /* offline: no cover this time */ }
     return null;
@@ -72,6 +102,7 @@ async function groupCover(group, { localMedia, online = false, fetchFn, cacheDir
     const pic = group.virtual ? null : folderPicture(group.dir) || (group.seriesDir && folderPicture(group.seriesDir));
     if (pic) return pic;
     if (!group.first) return null;
+    if (group.type === 'pack') return null;
     if (group.type !== 'album') return localMedia.thumb(group.first, 'video');
     const inside = await localMedia.embeddedCover(group.first).catch(() => null);
     if (inside || !online) return inside;
@@ -86,8 +117,13 @@ async function coverCandidates({ album, artist }, { fetchFn = fetch, limit = 8 }
     if (!album) return [];
     const q = s => `"${String(s).replace(/["\\]/g, ' ')}"`;
     const query = `release:${q(album)}${artist ? ` AND artist:${q(artist)}` : ''}`;
-    const r = await politely(() => fetchFn(`https://musicbrainz.org/ws/2/release/?fmt=json&limit=${limit * 2}&query=${encodeURIComponent(query)}`, { headers: { 'User-Agent': UA, Accept: 'application/json' } }));
-    if (!r.ok) throw new Error('MusicBrainz is busy right now. Try again in a moment.');
+    const others = otherCovers({ album, artist }, fetchFn, limit);
+    const r = await politely(() => fetchFn(`https://musicbrainz.org/ws/2/release/?fmt=json&limit=${limit * 2}&query=${encodeURIComponent(query)}`, { headers: { 'User-Agent': UA, Accept: 'application/json' } })).catch(() => null);
+    const extra = await others;
+    if (!r || !r.ok) {
+        if (!extra.length) throw new Error('MusicBrainz is busy right now. Try again in a moment.');
+        return extra.map(({ label, thumb, url }) => ({ label, thumb, url }));
+    }
     const seen = new Set();
     const out = [];
     for (const rel of (await r.json()).releases || []) {
@@ -102,6 +138,7 @@ async function coverCandidates({ album, artist }, { fetchFn = fetch, limit = 8 }
         });
         if (out.length >= limit) break;
     }
+    for (const { label, thumb, url } of extra) out.push({ label, thumb, url });
     return out;
 }
 

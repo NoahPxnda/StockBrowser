@@ -131,7 +131,15 @@ class Tagger {
                 const names = await client.tagImage(jpeg, this.labels(c.asset), { title: c.asset.title, video: c.asset.kind === 'video' });
                 this.save(c.key, names, `ai:${client.conn.id}`, c.sig);
             } else {
-                const items = batch.map(b => ({ key: b.key, title: b.asset.title, folder: b.asset.source === 'folders' ? b.asset.tags : '', tags: b.asset.source === 'folders' ? '' : b.asset.tags, duration: b.asset.duration, genre: b.asset.genre }));
+                // Music: what the file itself says (artist, album, year, genre from its tags) counts for more than its name.
+                const items = await Promise.all(batch.map(async b => {
+                    const t = list === 'music' && b.file ? await this.localMedia.tags(b.file).catch(() => null) : null;
+                    return {
+                        key: b.key, title: (t && t.title) || b.asset.title, folder: b.asset.source === 'folders' ? b.asset.tags : '', tags: b.asset.source === 'folders' ? '' : b.asset.tags,
+                        duration: b.asset.duration, genre: (t && t.genre) || b.asset.genre,
+                        artist: (t && (t.artist || t.album_artist)) || '', album: (t && t.album) || b.asset.album || '', year: String((t && (t.date || t.year)) || b.asset.year || '').slice(0, 4),
+                    };
+                }));
                 const out = await client.tagSounds(items, this.labels(c.asset), list === 'music');
                 for (const b of batch) this.save(b.key, out[b.key] || [], `ai:${client.conn.id}`, b.sig);
             }

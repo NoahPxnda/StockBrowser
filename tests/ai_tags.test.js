@@ -135,7 +135,7 @@ test('with an AI connection: pictures one by one, sounds in batches by name', as
     };
     const dir = tempDir();
     const tags = new Tags(settings);
-    const tagger = new Tagger({ settings, library, tags, folderSource: folders, nativeImage: null, makeClient: () => client, localMedia: { thumb: async () => touch(dir, 'p.jpg') } });
+    const tagger = new Tagger({ settings, library, tags, folderSource: folders, nativeImage: null, makeClient: () => client, localMedia: { thumb: async () => touch(dir, 'p.jpg'), tags: async () => null } });
     let r;
     while (!(r = await tagger.step()).idle) assert.ok(r.tagged, JSON.stringify(r));
     assert.deepEqual(asked, [['image', 'naruto'], ['sounds', ['rain loop', 'thunder clap']], ['music', ['happy pop song']]]);

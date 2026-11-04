@@ -47,8 +47,9 @@ function sortEpisodes(files) {
 // (auto | sound | music | video | image). Returns the groups and which file belongs to which.
 // tagsOf(file) (optional): the track's cached tags { album, album_artist, artist }, so tracks lying loose in a
 // music folder still form albums (two or more tracks sharing an album name).
-function groupFiles(files, typeOf, tagsOf = null) {
+function groupFiles(files, typeOf, tagsOf = null, over = {}) {
     const groups = [];
+    const allSeries = [];
     const member = new Map(); // file path -> group
     const within = (dir, top) => path.resolve(dir).toLowerCase() !== path.resolve(top).toLowerCase();
 
@@ -123,7 +124,7 @@ function groupFiles(files, typeOf, tagsOf = null) {
             for (const f of season.files) member.set(f.path, season);
         }
         s.files = s.seasons.flatMap(x => x.files);
-        groups.push(s);
+        allSeries.push(s);
     }
 
     // Episodes lying loose (no season folders): shows found from the file names alone
@@ -151,9 +152,120 @@ function groupFiles(files, typeOf, tagsOf = null) {
             for (const f of season.files) member.set(f.path, season);
         }
         s.files = s.seasons.flatMap(x => x.files);
-        groups.push(s);
+        allSeries.push(s);
     }
+
+    const shows = mergeShows(allSeries, over.shows || {});
+    addClips(shows, videos, member, over.clips || {});
+    groups.push(...shows);
+    addPacks(files, typeOf, member, groups, over.packs || {});
     return { groups, member };
+}
+
+const lower = p => String(p).toLowerCase();
+// A show's merge key: the name without parts, seasons, punctuation or quality tags.
+const showKey = name => String(cleanShowName(name)).toLowerCase().replace(/['’`]/g, '').replace(/\bpart[\s._-]*\d+\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
+// What the AI's (or your) answers are kept under: one series folder.
+const seriesKey = s => `${lower(s.dir)}|${lower(s.title)}`;
+
+// Series with the same show name (other parts in other folders, or what the AI said belongs together) become one
+// series card; each season keeps its own folder. Clashing season numbers say which folder they came from.
+function mergeShows(list, names) {
+    const byKey = new Map();
+    for (const s of list) {
+        const given = names[seriesKey(s)];
+        const k = showKey(given || s.title) || seriesKey(s);
+        if (!byKey.has(k)) byKey.set(k, { given: '', parts: [] });
+        const e = byKey.get(k);
+        e.parts.push(s);
+        if (given) e.given = given;
+    }
+    const out = [];
+    for (const { given, parts } of byKey.values()) {
+        if (parts.length === 1 && !given) { out.push(parts[0]); continue; }
+        const biggest = [...parts].sort((a, b) => b.files.length - a.files.length)[0];
+        const merged = { type: 'series', kind: 'video', virtual: true, dir: parts.length === 1 ? parts[0].dir : biggest.dir, top: biggest.top, title: given || biggest.title, seasons: [], parts: parts.map(seriesKey), coverDir: biggest.dir };
+        const taken = new Map();
+        for (const p of parts) for (const season of p.seasons) taken.set(season.number, (taken.get(season.number) || 0) + 1);
+        for (const p of parts) {
+            for (const season of p.seasons) {
+                season.series = merged;
+                if (season.number != null && taken.get(season.number) > 1) season.title = `Season ${season.number} · ${path.basename(p.dir)}`;
+                merged.seasons.push(season);
+            }
+        }
+        out.push(finishSeries(merged));
+    }
+    return out;
+}
+
+function finishSeries(s) {
+    s.seasons.sort((a, b) => (a.clip ? 1 : 0) - (b.clip ? 1 : 0) || (a.number ?? 1e9) - (b.number ?? 1e9) || byName(a.title, b.title));
+    s.files = s.seasons.flatMap(x => x.files);
+    return s;
+}
+
+// Loose videos that are clips of a known show (its name is in the file or folder name, or you / the AI said so) go
+// into that show's own season "Clips". Episodes numbered like S02E05 are never clips.
+function addClips(shows, videos, member, named) {
+    const keys = shows.map(s => ({ s, k: showKey(s.title) })).filter(x => x.k.length >= 4).sort((a, b) => b.k.length - a.k.length);
+    const byName = new Map(shows.map(s => [showKey(s.title), s]));
+    const clipSeason = s => {
+        let c = s.seasons.find(x => x.clip);
+        if (!c) {
+            c = { type: 'season', kind: 'video', virtual: true, clip: true, dir: s.dir, top: s.top, number: null, series: s, title: 'Clips', files: [] };
+            s.seasons.push(c);
+        }
+        return c;
+    };
+    const touched = new Set();
+    for (const f of videos) {
+        if (member.has(f.path)) continue;
+        let show = null;
+        const given = named[lower(f.path)];
+        if (given) {
+            const k = showKey(given);
+            show = byName.get(k) || null;
+            if (!show && k) {
+                show = { type: 'series', kind: 'video', virtual: true, dir: f.top, top: f.top, title: given, seasons: [], files: [] };
+                shows.push(show);
+                byName.set(k, show);
+            }
+        } else if (!episodeNumber(f.path).episode || !showFromFile(f.path)) {
+            const hay = ` ${showKey(`${path.relative(f.top, f.path)}`.replace(/\.[^.]+$/, ''))} `;
+            const hit = keys.find(x => hay.includes(` ${x.k} `));
+            if (hit) show = hit.s;
+        }
+        if (!show) continue;
+        const season = clipSeason(show);
+        season.files.push(f);
+        member.set(f.path, season);
+        touched.add(show);
+    }
+    for (const s of touched) {
+        for (const season of s.seasons) if (season.clip) season.files.sort((a, b) => byName2(a.name, b.name));
+        finishSeries(s);
+    }
+}
+const byName2 = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+
+// Sound effects the AI put into packs (two or more each): a pack card per name and top folder.
+function addPacks(files, typeOf, member, groups, named) {
+    const packs = new Map();
+    for (const f of files) {
+        if (f.kind !== 'audio' || typeOf(f) === 'music' || member.has(f.path)) continue;
+        const name = named[lower(f.path)];
+        if (!name) continue;
+        const id = `${lower(f.top)}|${lower(name)}`;
+        if (!packs.has(id)) packs.set(id, { type: 'pack', kind: 'audio', virtual: true, dir: f.top, top: f.top, title: name, artist: '', files: [] });
+        packs.get(id).files.push(f);
+    }
+    for (const g of packs.values()) {
+        if (g.files.length < 2) continue;
+        g.files.sort((a, b) => byName2(a.name, b.name));
+        for (const f of g.files) member.set(f.path, g);
+        groups.push(g);
+    }
 }
 
 // The show a file name stands for ("[Grp] Show Name - S02E05 - Title 1080p.mkv" -> "Show Name"), or ''.
@@ -166,4 +278,4 @@ function showFromFile(file) {
     return show.length >= 2 ? show : '';
 }
 
-module.exports = { groupFiles, seasonNumber, episodeNumber, sortEpisodes };
+module.exports = { groupFiles, seasonNumber, episodeNumber, sortEpisodes, showKey, seriesKey };

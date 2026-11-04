@@ -59,6 +59,14 @@ class TvInfo {
         }
     }
 
+    // Ask TVmaze again for this show next time (the answer, or the "not found", is dropped).
+    forget(rawName) {
+        const name = cleanShowName(rawName);
+        if (!name) return;
+        this.memo.delete(name.toLowerCase());
+        try { fs.rmSync(this.file(name), { force: true }); } catch { /* nothing saved */ }
+    }
+
     read(name) {
         const key = name.toLowerCase();
         if (this.memo.has(key)) return this.memo.get(key);

@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { assetKey } = require('./common');
-const { groupFiles } = require('../foldergroups');
+const { groupFiles, seriesKey } = require('../foldergroups');
 
 const NAME = 'folders';
 const KINDS = ['video', 'image', 'audio', 'music', 'texture']; // your sounds show under Sound and Music
@@ -140,7 +140,7 @@ function asset(f, type = 'auto') {
         ...(meta && (meta.date || meta.year) ? { year: String(meta.date || meta.year).slice(0, 4) } : {}),
         key: assetKey(NAME, f.kind, id), source: NAME, id, kind: f.kind,
         ...(f.kind === 'audio' && CATEGORY[type] ? { category: CATEGORY[type] } : {}),
-        title, tags: words(path.dirname(f.rel)), author: path.basename(path.dirname(f.path)), authorUrl: '', pageUrl: '',
+        title, tags: words(path.dirname(f.rel)), author: (meta && (meta.artist || meta.album_artist)) || path.basename(path.dirname(f.path)), authorUrl: '', pageUrl: '',
         thumb: '', localThumb: null, localFile: f.path, localQuality: 'original', // thumbnails are made small in the background
         preview: '', previewLarge: '', duration: 0, width: 0, height: 0,
         license: 'Your file', licenseUrl: '', credit: false, nc: false,
@@ -149,20 +149,20 @@ function asset(f, type = 'auto') {
 }
 
 // An album, series or season as a card that opens like a playlist.
-const UNIT = { album: 'track', series: 'season', season: 'episode' };
+const UNIT = { album: 'track', series: 'season', season: 'episode', pack: 'sound' };
 function groupAsset(g) {
     const id = `g${idOf(`${g.type}|${g.dir}${g.virtual ? `|${g.type === 'season' ? `${g.series.title}|` : ''}${g.title}` : ''}`)}`;
     const count = g.type === 'series' ? g.seasons.length : g.files.length;
     return {
         key: assetKey(NAME, g.kind, id), source: NAME, id, kind: g.kind,
-        ...(g.type === 'album' ? { category: 'music' } : {}),
+        ...(g.type === 'album' ? { category: 'music' } : g.type === 'pack' ? { category: 'sfx' } : {}),
         title: g.type === 'season' ? `${g.series.title} · ${g.title}` : g.title,
         tags: words(path.relative(path.dirname(g.top), g.dir)),
         author: g.type === 'album' ? g.artist : g.type === 'series' ? `${g.files.length} episodes` : '',
         authorUrl: '', pageUrl: '', thumb: '', localThumb: null, preview: '', previewLarge: '',
         duration: 0, width: 0, height: 0, license: 'Your file', licenseUrl: '', credit: false, nc: false, variants: [],
         playlist: { count, unit: UNIT[g.type], folder: g.type },
-        group: { id, virtual: !!g.virtual, type: g.type, dir: g.dir, first: g.files[0] ? g.files[0].path : null, album: g.title, artist: g.artist || '', seriesDir: g.series ? g.series.dir : null },
+        group: { id, virtual: !!g.virtual, type: g.type, dir: g.dir, first: g.files[0] ? g.files[0].path : null, album: g.title, artist: g.artist || '', seriesDir: g.series ? (g.series.coverDir || g.series.dir) : (g.coverDir || null), clip: !!g.clip },
     };
 }
 
@@ -170,9 +170,12 @@ function groupAsset(g) {
 let tagEpoch = 0;
 let grouped = { files: null, sig: '', groups: [], member: new Map(), byId: new Map() };
 function groupsOf(files, settings) {
-    const sig = JSON.stringify([settings.get('folderTypes') || {}, tagEpoch]);
+    const sig = JSON.stringify([settings.get('folderTypes') || {}, settings.get('groupOverrides') || {}, tagEpoch]);
     if (grouped.files === files && grouped.sig === sig) return grouped;
-    const { groups, member } = groupFiles(files, typeFor(settings), tagsReader);
+    const over = settings.get('groupOverrides') || {};
+    const albums = over.albums || {};
+    const tagsOf = tagsReader && (p => { const o = albums[p.toLowerCase()]; const t = tagsReader(p); return o ? { ...(t || {}), album: o.album, ...(o.artist ? { album_artist: o.artist } : {}) } : t; });
+    const { groups, member } = groupFiles(files, typeFor(settings), tagsOf, over);
     const byId = new Map();
     for (const g of groups) {
         byId.set(groupAsset(g).id, g);
@@ -226,7 +229,7 @@ async function openGroup(key, { settings, readTags = null }) {
     let title = g.title;
     if (g.type === 'album' && readTags) title = await tagTracks(g, items, readTags) || title;
     if (g.type === 'season') items.forEach(a => { a.author = g.series.title; });
-    return { title, group: groupAsset(g), items, ...(g.type === 'season' ? { showName: g.series.title, seasonNumber: g.number } : {}) };
+    return { title, group: groupAsset(g), items, ...(g.type === 'season' && !g.clip ? { showName: g.series.title, seasonNumber: g.number } : {}) };
 }
 
 // Track titles, artists and order from the files' tags (file names stay the fallback).
@@ -282,10 +285,46 @@ async function allFiles(settings) {
         .map(f => ({ asset: asset(f, typeOf(f)), mtime: f.mtime || 0 }));
 }
 
+// What the AI is asked to sort out, from the files that sit in no group yet (fresh: as if nothing were organized):
+// { series: [{ title, count, keys }], clips: [{ path, name, folder }], tracks: [{ path, name, folder, ... }], sounds: [{ path, name, folder }] }
+async function organizeInput(settings, { fresh = false } = {}) {
+    const folders = (settings.get('localFolders') || []).filter(Boolean);
+    const files = visible(await index.get(folders, settings.get('libraryDir')));
+    const typeOf = typeFor(settings);
+    const keep = { ...(settings.get('groupOverrides') || {}) };
+    if (fresh) { delete keep.shows; delete keep.clips; delete keep.albums; delete keep.packs; }
+    const { groups, member } = groupFiles(files, typeOf, tagsReader && (p => tagsReader(p)), keep);
+    const folderOf = f => path.relative(f.top, path.dirname(f.path)) || path.basename(f.top);
+    const series = groups.filter(g => g.type === 'series' && !g.files.every(f => f.kind !== 'video'))
+        .map(g => ({ title: g.title, count: g.files.length, keys: g.parts || [seriesKey(g)] }));
+    const loose = f => !member.has(f.path);
+    return {
+        series,
+        clips: files.filter(f => f.kind === 'video' && ['auto', 'video'].includes(typeOf(f)) && loose(f)).map(f => ({ path: f.path, name: f.name.replace(/\.[^.]+$/, ''), folder: folderOf(f) })),
+        tracks: files.filter(f => f.kind === 'audio' && typeOf(f) === 'music' && loose(f)).map(f => {
+            const t = (tagsReader && tagsReader(f.path)) || {};
+            return { path: f.path, name: f.name.replace(/\.[^.]+$/, ''), folder: folderOf(f), title: t.title || '', artist: t.artist || t.album_artist || '', hasAlbum: !!t.album };
+        }),
+        sounds: files.filter(f => f.kind === 'audio' && typeOf(f) === 'sound' && loose(f)).map(f => ({ path: f.path, name: f.name.replace(/\.[^.]+$/, ''), folder: folderOf(f) })),
+    };
+}
+
+// The show an album-less card belongs to: a series card's own title, a season's show.
+function showNameOf(key) {
+    const g = grouped.byId.get(String(key).split(':').pop());
+    return g ? (g.type === 'series' ? g.title : g.series ? g.series.title : '') : '';
+}
+
+// The id of the album card a file sits in, or ''. Covers chosen for an album then show on its tracks everywhere.
+function albumIdOf(filePath) {
+    const g = grouped.member.get(filePath);
+    return g && g.type === 'album' ? groupAsset(g).id : '';
+}
+
 // Keys of the files inside an album, series or season card (from the last scan).
 function memberKeys(key) {
     const g = grouped.byId.get(String(key).split(':').pop());
     return g ? g.files.map(fileKey) : [];
 }
 
-module.exports = { NAME, KINDS, TYPES, setTagsReader, visible, search, asset, openGroup, withTags, rescan, allFiles, memberKeys, FolderIndex, label: 'Your folders', keyUrl: '' };
+module.exports = { NAME, KINDS, TYPES, setTagsReader, visible, search, asset, openGroup, withTags, rescan, allFiles, memberKeys, organizeInput, albumIdOf, showNameOf, FolderIndex, label: 'Your folders', keyUrl: '' };

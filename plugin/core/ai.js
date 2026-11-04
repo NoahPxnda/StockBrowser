@@ -68,17 +68,17 @@ class AiClient {
     }
 
     // One question, the answer as text. image: JPEG bytes (optional).
-    async ask(text, image = null) {
+    async ask(text, image = null, maxTokens = 300) {
         if (this.conn.id === 'anthropic') {
             const content = [];
             if (image) content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: Buffer.from(image).toString('base64') } });
             content.push({ type: 'text', text });
-            const r = await this.client.messages.create({ model: this.model(), max_tokens: 300, messages: [{ role: 'user', content }] });
+            const r = await this.client.messages.create({ model: this.model(), max_tokens: maxTokens, messages: [{ role: 'user', content }] });
             return (r.content || []).filter(c => c.type === 'text').map(c => c.text).join('');
         }
         const content = [{ type: 'text', text }];
         if (image && this.conn.vision !== false) content.push({ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${Buffer.from(image).toString('base64')}` } });
-        const r = await this.client.chat.completions.create({ model: this.model(), ...this.limit(300), messages: [{ role: 'user', content }] });
+        const r = await this.client.chat.completions.create({ model: this.model(), ...this.limit(maxTokens), messages: [{ role: 'user', content }] });
         return (r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content) || '';
     }
 
@@ -146,13 +146,14 @@ class AiClient {
     }
 
     // Tags for several sounds at once, from what's known about them: { key: [tags] }.
-    // items: [{ key, title, folder, tags, duration }]
+    // items: [{ key, title, folder, tags, duration, artist, album, year, genre }]
     async tagSounds(items, labels, music = false) {
-        const list = items.map((s, i) => `${i + 1}. "${s.title}"${s.folder ? ` (folder: ${s.folder})` : ''}${s.tags ? ` (tags: ${String(s.tags).slice(0, 120)})` : ''}${s.duration ? ` (${Math.round(s.duration)} s)` : ''}${s.genre ? ` (genre: ${s.genre})` : ''}`).join('\n');
+        const known = s => [s.artist && `artist: ${s.artist}`, s.album && `album: ${s.album}`, s.year && `year: ${s.year}`, s.genre && `genre: ${s.genre}`].filter(Boolean).join(', ');
+        const list = items.map((s, i) => `${i + 1}. "${s.title}"${known(s) ? ` (${known(s)})` : ''}${s.folder ? ` (folder: ${s.folder})` : ''}${s.tags ? ` (tags: ${String(s.tags).slice(0, 120)})` : ''}${s.duration ? ` (${Math.round(s.duration)} s)` : ''}`).join('\n');
         const text = `These are ${music ? 'music tracks' : 'sound effects'} in a video editor's library:\n${list}\n\n` +
-            `For each one give 1 to 4 short tags${music ? ' (genre, vibe and mood; keep the genre given when there is one)' : ' (what it sounds like)'}. Prefer these words: ${labels.map(l => l.name).join(', ')}. ` +
+            `For each one give 1 to 4 short tags${music ? ' (genre, vibe and mood). Judge by the artist, album, year and genre given and by what you know about that artist, game, anime or film; the file name alone is often misleading. Keep the genre given when there is one' : ' (what it sounds like)'}. Prefer these words: ${labels.map(l => l.name).join(', ')}. ` +
             'Answer with a JSON object only, mapping each number to an array of strings, like {"1":["Rain","Ambience"]}.';
-        const map = parseObject(await this.ask(text));
+        const map = parseObject(await this.ask(text, null, 900));
         const out = {};
         items.forEach((s, i) => { out[s.key] = cleanTags(map[String(i + 1)] || []); });
         return out;

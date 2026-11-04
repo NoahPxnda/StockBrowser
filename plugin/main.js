@@ -22,6 +22,7 @@ const { throwIfCancelled, cancelledError } = require('./core/cancel');
 const { testKey } = require('./core/keytest');
 const { LocalMedia } = require('./core/localmedia');
 const { groupCover, coverCandidates } = require('./core/covers');
+const { askShows, askAlbums, askPacks, chunk, BATCH } = require('./core/organize');
 const { PreviewCache } = require('./core/previewcache');
 const { isLink, resolveLink } = require('./core/links');
 const { downloadPlaylist: playlistDownload, listTracks, trackStem } = require('./core/playlist');
@@ -172,6 +173,14 @@ function poolIds() {
     return poolIdCache.map;
 }
 
+// A track inside an album wears the cover chosen for that album, on every page (search, collections, the album itself).
+function trackCover(a, covers) {
+    if (!(a.source === 'folders' && a.kind === 'audio' && !a.playlist && a.localFile)) return null;
+    const id = folderSource.albumIdOf(a.localFile);
+    const c = id && covers[id];
+    return c && fs.existsSync(c) ? { localThumb: c, thumbIsArt: true } : null;
+}
+
 // The tags a card shows: its own, or for an album / series card the ones most of its files have.
 function tagsFor(a) {
     if (!(a.group && a.source === 'folders')) return tags.shown(a.key);
@@ -194,11 +203,13 @@ async function decorate(items) {
     // From the cached Media Pool map only; when a fresh one is ready the panel is told to update its badges.
     const inProject = new Set((await bridge.inProject(paths, { onFresh: poolFresh }).catch(() => [])).map(p => p.toLowerCase()));
     const fixes = library.categoryOverrides();
+    const covers = settings.get('coverOverrides') || {};
     return items.map(a => {
         const s = status[a.key];
         return {
             ...a, downloaded: s ? s.quality : null, ready: !!(s && s.usePath), aiTags: tagsFor(a),
             ...(fixes[a.key] ? { category: fixes[a.key] } : {}),
+            ...(trackCover(a, covers) || {}),
             // Downloaded: the player plays the file on disk instead of streaming the preview.
             ...(s && s.usePath && !a.localFile ? { localFile: s.usePath } : {}),
             inProject: !!(s && s.usePath && inProject.has(s.usePath.toLowerCase())),
@@ -386,7 +397,7 @@ async function setGroupCover(key, how, arg) {
         out = path.join(dir, `${g.id}-${Date.now()}${path.extname(r.filePaths[0]).toLowerCase()}`);
         fs.copyFileSync(r.filePaths[0], out);
     } else if (how === 'url') {
-        if (!/^https:\/\/(coverartarchive\.org|archive\.org|[\w.-]+\.archive\.org|static\.tvmaze\.com)\//i.test(String(arg))) throw new Error('That is not a cover address.');
+        if (!/^https:\/\/(coverartarchive\.org|archive\.org|[\w.-]+\.archive\.org|static\.tvmaze\.com|[\w-]+\.mzstatic\.com|[\w-]+\.dzcdn\.net)\//i.test(String(arg))) throw new Error('That is not a cover address.');
         const res = await fetch(arg, { signal: AbortSignal.timeout(20000) });
         if (!res.ok) throw new Error('That cover could not be downloaded.');
         fs.mkdirSync(dir, { recursive: true });
@@ -409,6 +420,41 @@ async function setGroupCover(key, how, arg) {
 async function folderCards(items) {
     return Promise.all(items.map(async a => (a.group && a.group.type === 'album' && a.group.first
         ? folderSource.withTags(a, await localMedia.tags(a.group.first).catch(() => null)) : a)));
+}
+
+// "Organize with AI": which series are one show, which loose videos are clips of a show, which loose tracks are on
+// one album, which sounds form a pack. The AI answers with names only; they are kept in settings (groupOverrides)
+// and the cards are built from them. No file is touched. redo: forget the earlier answers and ask again.
+async function organizeFolders({ redo = false } = {}) {
+    if (!settings.get('aiProvider')) throw new Error('Connect an AI first (Settings → AI).');
+    const client = new ai.AiClient(ai.connection(settings));
+    const input = await folderSource.organizeInput(settings, { fresh: redo });
+    const old = redo ? {} : settings.get('groupOverrides') || {};
+    const next = { shows: { ...(old.shows || {}) }, clips: { ...(old.clips || {}) }, albums: { ...(old.albums || {}) }, packs: { ...(old.packs || {}) } };
+    const done = { shows: 0, clips: 0, albums: 0, packs: 0 };
+    if (redo) for (const s of input.series) tv.forget(s.title);
+
+    const series = input.series.slice(0, 150);
+    const clipBatches = chunk(input.clips, BATCH).slice(0, 3);
+    for (let b = 0; b < Math.max(1, clipBatches.length); b++) {
+        const clips = clipBatches[b] || [];
+        const list = b === 0 ? series : [];
+        if (list.length < 2 && !clips.length) break;
+        const r = await askShows(client, list, clips);
+        for (const m of r.shows) { done.shows += 1; for (const i of m.members) for (const k of list[i].keys) next.shows[k] = m.name; }
+        for (const [i, name] of Object.entries(r.clips)) { next.clips[clips[i].path.toLowerCase()] = name; done.clips += 1; }
+    }
+    for (const batch of chunk(input.tracks.filter(t => !t.hasAlbum), BATCH).slice(0, 3)) {
+        const r = await askAlbums(client, batch);
+        for (const [i, v] of Object.entries(r)) { next.albums[batch[i].path.toLowerCase()] = v; done.albums += 1; }
+    }
+    for (const batch of chunk(input.sounds, BATCH).slice(0, 3)) {
+        const r = await askPacks(client, batch);
+        for (const [i, name] of Object.entries(r)) { next.packs[batch[i].path.toLowerCase()] = name; done.packs += 1; }
+    }
+    settings.update({ groupOverrides: next });
+    searcher.cache.clear();
+    return done;
 }
 
 // What an album / series / season holds, as normal cards (an album's tracks wear its cover).
@@ -782,6 +828,10 @@ function registerHandlers() {
     }));
 
     ipcMain.handle('stock:setCover', wrap((key, how, arg) => setGroupCover(key, how, arg)));
+    ipcMain.handle('stock:organize', wrap(opts => organizeFolders(opts || {})));
+    ipcMain.handle('stock:resetGrouping', wrap(() => { settings.update({ groupOverrides: {} }); searcher.cache.clear(); return true; }));
+    // A show's information is asked for again (TVmaze, and the AI when the name finds nothing).
+    ipcMain.handle('stock:lookupAgain', wrap(key => { const name = folderSource.showNameOf(key); if (name) tv.forget(name); searcher.cache.clear(); return !!name; }));
     // Pictures to choose from: MusicBrainz for albums, TVmaze for series and seasons.
     ipcMain.handle('stock:coverChoices', wrap(async key => {
         const g = assetFor(key).group;

@@ -80,6 +80,7 @@ contextBridge.exposeInMainWorld('stockAPI', {
     tagAdd: (key, name) => call('stock:tagAdd', key, name),
     tagRemove: (key, name) => call('stock:tagRemove', key, name),
     tagList: () => call('stock:tagList'),
+    tagTidy: apply => call('stock:tagTidy', apply),
     aiTest: () => call('stock:aiTest'),
     aiAsk: text => call('stock:aiAsk', text),
     aiApply: id => call('stock:aiApply', id),

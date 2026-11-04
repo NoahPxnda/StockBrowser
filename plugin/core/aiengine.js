@@ -64,7 +64,7 @@ function makeEngine(T, { dtype = 'q8', device = 'wasm' } = {}) {
             const { audio_embeds } = await fileModel(await processor(job.pcm, { sampling_rate: 48000 }));
             vec = rows(audio_embeds)[0];
         }
-        return pickTags(labels.map(l => dot(l, vec)), job.labels.map(l => l.name), { scale: SCALE[which] });
+        return pickTags(labels.map(l => dot(l, vec)), job.labels.map(l => l.name), { scale: SCALE[which], ...(job.pick || {}) });
     }
 
     return { tag, load };

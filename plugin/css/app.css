@@ -715,28 +715,11 @@ body.has-basket .toasts { bottom: 66px; }
 body.has-basket main { padding-bottom: 70px; }
 
 /* ---------- AI and own tags ---------- */
-/* The tag row scrolls sideways (no bar); the arrow shows on hover while more tags are to the right. */
+/* A card shows at most three tags and "+N"; the rest are in Edit tags. */
 .tags-wrap { position: relative; }
-.card .tags { display: flex; gap: 4px; padding: 0 10px 2px; overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
-.card .tags::-webkit-scrollbar { display: none; }
-.tags-wrap.more .tags { mask-image: linear-gradient(90deg, #000 85%, transparent); }
-.tags-wrap.less .tags { mask-image: linear-gradient(90deg, transparent, #000 15%); }
-.tags-wrap.more.less .tags { mask-image: linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent); }
-/* Round arrow buttons; the chevron is drawn with borders so it sits exactly in the middle. */
-.tags-nav {
-    position: absolute; top: 0; width: 18px; height: 18px; display: none; padding: 0; z-index: 1;
-    border-radius: 50%; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); cursor: pointer;
-}
-.tags-nav::before {
-    content: ''; position: absolute; left: 50%; top: 50%; width: 5px; height: 5px;
-    border: solid currentColor; border-width: 1.6px 1.6px 0 0;
-}
-.tags-more { right: 2px; }
-.tags-more::before { transform: translate(-65%, -50%) rotate(45deg); }
-.tags-prev { left: 2px; }
-.tags-prev::before { transform: translate(-35%, -50%) rotate(-135deg); }
-.tags-wrap.more:hover .tags-more, .tags-wrap.less:hover .tags-prev { display: block; }
-.tags-nav:hover { border-color: var(--accent); }
+.card .tags { display: flex; gap: 4px; padding: 0 10px 2px; overflow: hidden; flex-wrap: nowrap; }
+.card .tags .tag { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card .tags .tag.more { flex: none; border-style: solid; color: var(--muted); }
 /* The selected tag in the search bar. */
 .tag-chip {
     flex: none; display: inline-flex; align-items: center; gap: 5px; max-width: 40%; height: 22px; padding: 0 6px 0 8px; border-radius: 11px;

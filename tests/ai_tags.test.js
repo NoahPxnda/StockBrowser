@@ -231,3 +231,32 @@ test('the Tag filter in the Library and your folders (albums count by their trac
     assert.deepEqual(lib.list({ kind: 'video', query: 'anime', tagsOf }).map(a => a.key), ['pexels:video:a']);
     assert.equal(lib.list({ kind: 'video', tagsOf }).length, 2);
 });
+
+test('chunk 30: closed vocabulary, one tag per family, small cap, tidy', async () => {
+    const { closeTags, detailOf } = require('../plugin/core/aivocab');
+    const labels = labelsFor('visual', extraWords('VHS'));
+    assert.deepEqual(closeTags(['Nature', 'Forest', 'Golden hour', 'trees', 'vhs', 'Misty'], labels, 3), ['Forest', 'Trees', 'VHS'], 'invented words dropped, Nature covered by Forest');
+    assert.deepEqual(closeTags(['Forest', 'Sky', 'Sunset', 'Fog', 'Rain'], labels, 2), ['Forest', 'Sunset'], 'cap respected');
+    assert.equal(detailOf('lots').max, 5);
+    assert.equal(detailOf('nonsense').max, 3);
+
+    const settings = tempSettings({ aiTagging: true });
+    const library = libraryWith(settings, [{ key: 'pexels:video:f', kind: 'video', at: '2026-01-01T00:00:00Z' }]);
+    const tags = new Tags(settings);
+    const tagger = new Tagger({ settings, library, tags, folderSource: folders, nativeImage: null, makeClient: () => null, localMedia: {} });
+    await tagger.candidates();
+    tagger.save('pexels:video:f', ['Nature', 'Forest', 'Retro vibes', 'Mountains', 'Sky'], 'ai:openai');
+    assert.deepEqual(names(tags.shown('pexels:video:f')), ['Forest*', 'Mountains*', 'Sky*'], 'an invented word makes no tag; at most 3');
+
+    const keep = new Set(tagger.vocabNames().map(n => n.toLowerCase()));
+    tags.setAi('a', ['Forest', 'Scifi', 'Rare thing'], { by: 'x' });
+    tags.setAi('b', ['Forest', 'Sci-fi', 'Sci-fi'], { by: 'x' });
+    tags.setAi('c', ['Scifi'], { by: 'x' });
+    tags.add('a', 'Mine once');
+    const dry = tags.tidy(keep, { apply: false });
+    assert.equal(dry.removed, 1);
+    assert.equal(dry.merged, 1);
+    assert.ok(tags.shown('a').some(t => t.name === 'Rare thing'), 'a dry run changes nothing');
+    tags.tidy(keep);
+    assert.deepEqual(names(tags.shown('a')), ['Mine once', 'Forest*', 'Sci-fi*'], 'singleton removed, spelling merged, own tag kept');
+});

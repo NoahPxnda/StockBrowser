@@ -301,6 +301,7 @@
         tagAdd: async (key, name) => { const l = (mockTags.get(key) || []).filter(t => t.name !== name); l.unshift({ name, ai: false }); mockTags.set(key, l); return l; },
         tagRemove: async (key, name) => { const l = (mockTags.get(key) || []).filter(t => t.name !== name); mockTags.set(key, l); return l; },
         projectList: async () => [{ id: 'p2', name: 'Other film', count: 3 }],
+        tagTidy: async apply => ({ removed: 83, merged: 4, rare: [], merges: [] }),
         tagList: async () => [{ name: 'Nature', count: 12, ai: true }, { name: 'Anime', count: 5, ai: true }, { name: 'Intro', count: 2, ai: false }],
         aiTest: async () => { await wait(400); return { ok: true, models: ['claude-haiku-5-5', 'claude-sonnet-5-5'] }; },
         aiModelsSize: async () => 0,

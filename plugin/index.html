@@ -403,11 +403,18 @@
                             <option value="local">The panel's own models (Recommended): free, private, works offline, about 300 MB once</option>
                             <option value="provider">My AI connection below (pictures are sent to it; sounds by name only)</option>
                         </select></label>
+                    <label>Tag detail <span class="help" tabindex="0" data-tip="How many tags a file gets at most: Few 2, Normal 3, Lots 5. Fewer tags are used more often, which makes filtering useful. Applies to files tagged from now on; use “Tag everything again” for the rest.">?</span>
+                        <select name="aiTagDetail">
+                            <option value="few">Few (2 per file)</option>
+                            <option value="normal">Normal (3 per file)</option>
+                            <option value="lots">Lots (5 per file)</option>
+                        </select></label>
                     <label class="check"><input type="checkbox" name="aiTagFolders"> Also my folders <span class="help" tabindex="0" data-tip="Your folder files are tagged after the library is done.">?</span></label>
                     <label>My own tag words <span class="help" tabindex="0" data-tip="Words the AI is allowed to pick as well, for example “VHS, Meme, Intro”.">?</span>
                         <input name="aiExtraTags" autocomplete="off" spellcheck="false" placeholder="VHS, Meme, Intro"></label>
                     <div class="row ai-run"><span id="aiState" class="status"></span>
                         <button class="btn" type="button" id="aiPause">Pause</button>
+                        <button class="btn ghost" type="button" id="aiTidy" title="Removes AI tags that are used only once and merges spellings of the same tag; your own tags stay">Tidy tags</button>
                         <button class="btn ghost" type="button" id="aiRetagAll" title="Deletes the AI's old tags and tags everything fresh; the tags you added yourself stay">Tag everything again</button></div>
                     <p class="muted small">Edit a card's tags with a right-click → <b>Edit tags…</b>. AI tags look <span class="tag ai sample">like this</span>, your own <span class="tag sample">like this</span>. A tag you remove stays removed.</p>
                 </section>

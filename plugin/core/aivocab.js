@@ -77,4 +77,36 @@ function labelsFor(list, extra = []) {
     return out;
 }
 
-module.exports = { LISTS, listFor, labelsFor, extraWords, tidy };
+// "Tag detail" (Settings -> AI): how many tags a file gets at most, and how sure the local model must be.
+const DETAIL = { few: { max: 2, minP: 0.2, rel: 0.6 }, normal: { max: 3, minP: 0.12, rel: 0.5 }, lots: { max: 5, minP: 0.06, rel: 0.25 } };
+const detailOf = d => DETAIL[d] || DETAIL.normal;
+
+// A specific tag makes its general family tag unnecessary: a forest picture is "Forest", not also "Nature".
+const PARENT = {
+    Forest: 'Nature', Mountains: 'Nature', Ocean: 'Nature', Beach: 'Nature', River: 'Nature', Lake: 'Nature', Waterfall: 'Nature',
+    Desert: 'Nature', Field: 'Nature', Flowers: 'Nature', Trees: 'Nature',
+    Sunset: 'Sky', Sunrise: 'Sky', Clouds: 'Sky', Stars: 'Space', Moon: 'Space', 'Earth from space': 'Space',
+    Skyline: 'City', Street: 'City', Traffic: 'City', Buildings: 'City', Architecture: 'Buildings',
+    Portrait: 'People', Crowd: 'People', Family: 'People', Children: 'People', Couple: 'People', Dancing: 'People', Working: 'People', Business: 'People',
+    Dog: 'Animals', Cat: 'Animals', Bird: 'Animals', Horse: 'Animals', Fish: 'Animals', Insect: 'Animals', Wildlife: 'Animals',
+    Running: 'Sport', Fitness: 'Sport', Football: 'Sport', Driving: 'Car', Underwater: 'Water',
+    Coffee: 'Drink', Cooking: 'Food', Kitchen: 'Home', Computer: 'Technology', Phone: 'Technology', Robot: 'Technology',
+    Lightning: 'Storm', Rain: 'Storm', Snow: 'Storm',
+    Birds: 'Nature', Insects: 'Nature', Thunder: 'Storm', Orchestral: 'Classical',
+};
+const parentsOf = n => { const out = []; for (let p = PARENT[n]; p && !out.includes(p); p = PARENT[p]) out.push(p); return out; };
+
+// Only words from the vocabulary (the user's own words included) survive; the general tag goes when a
+// more specific one of its family is there; at most `max`. Order is kept (title words come first).
+function closeTags(names, labels, max = 3) {
+    const canon = new Map(labels.map(l => [l.name.toLowerCase(), l.name]));
+    const kept = [];
+    for (const n of names) {
+        const c = canon.get(String(n || '').trim().toLowerCase());
+        if (c && !kept.includes(c)) kept.push(c);
+    }
+    const covered = new Set(kept.flatMap(parentsOf));
+    return kept.filter(n => !covered.has(n)).slice(0, max);
+}
+
+module.exports = { LISTS, listFor, labelsFor, extraWords, tidy, DETAIL, detailOf, closeTags, PARENT };

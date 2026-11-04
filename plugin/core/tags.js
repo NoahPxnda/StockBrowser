@@ -132,11 +132,53 @@ class Tags {
         return [...map.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
     }
 
+    // "Tidy tags": AI tags that aren't in the vocabulary (`keep`, lower-case names) and are used once
+    // go; spellings of one tag ("Sci-fi" / "Scifi", "Tree" / "Trees") become the most used one.
+    // Your own tags are never touched. apply=false only counts.
+    tidy(keep, { apply = true } = {}) {
+        const plan = (d) => {
+            const count = new Map(); // lower name -> { name, n } over AI tags
+            for (const e of Object.values(d.items)) for (const t of e.ai || []) {
+                const c = count.get(t.toLowerCase()) || { name: t, n: 0 };
+                c.n++; count.set(t.toLowerCase(), c);
+            }
+            const rare = new Set([...count].filter(([k, c]) => c.n === 1 && !keep.has(k)).map(([k]) => k));
+            const groups = new Map();
+            for (const [k, c] of count) if (!rare.has(k)) {
+                const g = groups.get(family(k)) || [];
+                g.push({ k, ...c, vocab: keep.has(k) });
+                groups.set(family(k), g);
+            }
+            const merge = new Map(); // lower name -> canonical name
+            for (const g of groups.values()) {
+                if (g.length < 2) continue;
+                g.sort((a, b) => b.vocab - a.vocab || b.n - a.n || a.name.length - b.name.length);
+                for (const x of g.slice(1)) merge.set(x.k, g[0].name);
+            }
+            return { rare, merge };
+        };
+        const run = d => {
+            const { rare, merge } = plan(d);
+            if (apply) for (const e of Object.values(d.items)) {
+                if (!e.ai || !e.ai.length) continue;
+                e.ai = uniq(e.ai.filter(t => !rare.has(t.toLowerCase())).map(t => merge.get(t.toLowerCase()) || t));
+            }
+            return { removed: rare.size, merged: merge.size, rare: [...rare], merges: [...merge].map(([from, to]) => ({ from, to })) };
+        };
+        return apply ? this.mutate(run) : run(this.read());
+    }
+
     // Does this key show this tag (case ignored)?
     hasTag(key, name) {
         const low = String(name).toLowerCase();
         return this.shown(key).some(t => t.name.toLowerCase() === low);
     }
+}
+
+// "Sci-fi", "scifi" and "Trees"/"Tree" are one family.
+function family(lower) {
+    const s = lower.replace(/[^a-z0-9]/g, '');
+    return s.length > 3 ? s.replace(/s$/, '') : s;
 }
 
 function has(list, name) {

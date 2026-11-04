@@ -81,6 +81,7 @@ const DEFAULTS = {
     aiTagging: false,          // tag the library and your folders in the background
     aiEngine: 'local',         // local (the panel's own models) | provider (the AI connection below)
     aiTagFolders: true,        // also your folders, after the library
+    aiTagDetail: 'normal',     // few | normal | lots: how many tags a file gets (2 / 3 / 5)
     aiExtraTags: '',           // own words the AI may pick, comma-separated
     aiProvider: '',            // '' | anthropic | openai | gemini | deepseek | ollama | lmstudio
     aiKeys: {},                // provider -> API key

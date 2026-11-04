@@ -138,20 +138,20 @@ class AiClient {
     }
 
     // Tags for one picture (or video frame). labels: [{ name }] the preferred words.
-    async tagImage(jpeg, labels, { title = '', video = false } = {}) {
+    async tagImage(jpeg, labels, { title = '', video = false, max = 3 } = {}) {
         const text = `${video ? 'This is a frame from a stock video' : 'This is a stock image'}${title ? ` named "${title}"` : ''}. ` +
-            `Give 2 to 5 short tags that describe it for a video editor's library. Prefer these words: ${labels.map(l => l.name).join(', ')}. ` +
-            'Use other words only when none of them fit. Answer with a JSON array of strings only, like ["Nature","Sunset"].';
+            `Give 1 to ${max} tags that describe it for a video editor's library, the most specific ones only. Use only these words: ${labels.map(l => l.name).join(', ')}. ` +
+            'Answer with a JSON array of strings only, like ["Nature","Sunset"].';
         return parseTags(await this.ask(text, jpeg));
     }
 
     // Tags for several sounds at once, from what's known about them: { key: [tags] }.
     // items: [{ key, title, folder, tags, duration, artist, album, year, genre }]
-    async tagSounds(items, labels, music = false) {
+    async tagSounds(items, labels, music = false, max = 3) {
         const known = s => [s.artist && `artist: ${s.artist}`, s.album && `album: ${s.album}`, s.year && `year: ${s.year}`, s.genre && `genre: ${s.genre}`].filter(Boolean).join(', ');
         const list = items.map((s, i) => `${i + 1}. "${s.title}"${known(s) ? ` (${known(s)})` : ''}${s.folder ? ` (folder: ${s.folder})` : ''}${s.tags ? ` (tags: ${String(s.tags).slice(0, 120)})` : ''}${s.duration ? ` (${Math.round(s.duration)} s)` : ''}`).join('\n');
         const text = `These are ${music ? 'music tracks' : 'sound effects'} in a video editor's library:\n${list}\n\n` +
-            `For each one give 1 to 4 short tags${music ? ' (genre, vibe and mood). Judge by the artist, album, year and genre given and by what you know about that artist, game, anime or film; the file name alone is often misleading. Keep the genre given when there is one' : ' (what it sounds like)'}. Prefer these words: ${labels.map(l => l.name).join(', ')}. ` +
+            `For each one give 1 to ${max} tags${music ? ' (genre, vibe and mood). Judge by the artist, album, year and genre given and by what you know about that artist, game, anime or film; the file name alone is often misleading. Keep the genre given when there is one' : ' (what it sounds like)'}. Use only these words: ${labels.map(l => l.name).join(', ')}. ` +
             'Answer with a JSON object only, mapping each number to an array of strings, like {"1":["Rain","Ambience"]}.';
         const map = parseObject(await this.ask(text, null, 900));
         const out = {};

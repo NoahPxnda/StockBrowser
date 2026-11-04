@@ -919,6 +919,7 @@ function registerHandlers() {
     ipcMain.handle('stock:tagAdd', wrap((key, name) => tags.add(key, name)));
     ipcMain.handle('stock:tagRemove', wrap((key, name) => tags.remove(key, name)));
     ipcMain.handle('stock:tagList', wrap(() => tags.counts()));
+    ipcMain.handle('stock:tagTidy', wrap(apply => tags.tidy(new Set(tagger.vocabNames().map(n => n.toLowerCase())), { apply: !!apply })));
     // "Ask AI" (Settings → AI): the answer plus proposals; nothing changes until aiApply.
     ipcMain.handle('stock:aiAsk', wrap(text => assistant.ask(new ai.AiClient(ai.connection(settings)), text)));
     ipcMain.handle('stock:aiApply', wrap(id => {

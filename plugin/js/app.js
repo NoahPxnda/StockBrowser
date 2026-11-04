@@ -463,15 +463,18 @@
         if (open) { closeMenus(); fillFilters(); fillTagOptions(); fillProjectOptions(); }
     }
 
-    // The Tag filter's list: every tag there is, most used first.
+    // The Tag filter's list: tags used more than once (and yours), most used first; the rest under "More tags…".
+    let rareTags = false;
     async function fillTagOptions() {
         const list = await api.tagList().catch(() => []);
         const sel = $('#filtersPanel [data-f=tag]');
         const cur = state.filters.tag || '';
-        const names = list.map(t => t.name);
+        const common = list.filter(t => rareTags || t.count > 1 || !t.ai || t.name.toLowerCase() === cur.toLowerCase());
+        const names = common.map(t => t.name);
         if (cur && !names.some(n => n.toLowerCase() === cur.toLowerCase())) names.unshift(cur);
-        sel.replaceChildren(h('option', { value: '', text: list.length ? 'Any' : 'Any (no tags yet: see Settings → AI tagging)' }),
-            ...names.map(n => { const t = list.find(x => x.name === n); return h('option', { value: n, text: t ? `${n} (${t.count})` : n }); }));
+        const opts = names.map(n => { const t = list.find(x => x.name === n); return h('option', { value: n, text: t ? `${n} (${t.count})` : n }); });
+        if (!rareTags && common.length < list.length) opts.push(h('option', { value: ' more', text: `More tags… (${list.length - common.length} used once)` }));
+        sel.replaceChildren(h('option', { value: '', text: list.length ? 'Any' : 'Any (no tags yet: see Settings → AI tagging)' }), ...opts);
         sel.value = cur;
     }
 
@@ -511,6 +514,7 @@
         const el = e.target.closest('[data-f]');
         if (!el) return;
         const k = el.dataset.f;
+        if (k === 'tag' && el.value === ' more') { rareTags = true; el.value = state.filters.tag || ''; fillTagOptions(); return; }
         state.filters[k] = el.type === 'checkbox' ? el.checked : k === 'maxLength' ? Number(el.value) : el.value;
         filtersChanged();
     });
@@ -936,6 +940,7 @@
         if (act === 'cancel') return cancelDownload(key);
         if (act === 'star') return openStarMenu(e, itemByKey(key));
         if (act === 'open') return openPlayer(key);
+        if (act === 'tags-edit') return openTags(itemByKey(key));
         if (act === 'tag') return showTag(e.target.closest('[data-tag]').dataset.tag, itemByKey(key));
         if (act && act !== 'pick') return;
         const item = itemByKey(key);
@@ -1848,27 +1853,20 @@
         } catch (e) { toast(e.message, 'err'); }
     }
 
-    // A card's tags (AI ones dashed); a click shows everything with that tag.
+    // A card's tags (AI ones dashed): the first three, then "+N" (opens Edit tags); a click on a tag shows everything with it.
+    const CARD_TAGS = 3;
     function tagRow(item) {
         const list = item.aiTags || [];
         if (!list.length) return null;
-        const row = h('div', { class: 'tags' }, ...list.map(t => h('button', {
+        const chips = list.slice(0, CARD_TAGS).map(t => h('button', {
             class: `tag${t.ai ? ' ai' : ''}`, type: 'button', 'data-act': 'tag', 'data-tag': t.name, text: t.name,
             title: `${t.ai ? 'AI tag' : 'Your tag'}: show everything tagged “${t.name}” (right-click the card to edit)`,
-        })));
-        // Many tags: the row scrolls; an arrow shows on hover while there is more to the right.
-        const step = dir => e => { e.stopPropagation(); row.scrollBy({ left: dir * Math.max(60, row.clientWidth * 0.7), behavior: 'smooth' }); };
-        const wrap = h('div', { class: 'tags-wrap' },
-            h('button', { class: 'tags-nav tags-prev', type: 'button', 'aria-label': 'Show earlier tags', tabindex: '-1', onclick: step(-1) }),
-            row,
-            h('button', { class: 'tags-nav tags-more', type: 'button', 'aria-label': 'Show more tags', tabindex: '-1', onclick: step(1) }));
-        const edge = () => {
-            wrap.classList.toggle('more', row.scrollLeft + row.clientWidth < row.scrollWidth - 2);
-            wrap.classList.toggle('less', row.scrollLeft > 2);
-        };
-        row.addEventListener('scroll', edge, { passive: true });
-        wrap.addEventListener('mouseenter', edge);
-        return wrap;
+        }));
+        if (list.length > CARD_TAGS) chips.push(h('button', {
+            class: 'tag more', type: 'button', 'data-act': 'tags-edit', text: `+${list.length - CARD_TAGS}`,
+            title: list.slice(CARD_TAGS).map(t => t.name).join(', '),
+        }));
+        return h('div', { class: 'tags-wrap' }, h('div', { class: 'tags' }, ...chips));
     }
 
     // New tags for a key (AI tagging finished it, or edited by hand): the card shows them right away.
@@ -2953,6 +2951,20 @@
     // Errors in the panel itself go to the developer log too.
     window.addEventListener('error', e => api.log('error', `${e.message} (${String(e.filename).split('/').pop()}:${e.lineno})`));
     window.addEventListener('unhandledrejection', e => api.log('error', `unhandled: ${e.reason && (e.reason.stack || e.reason.message) || e.reason}`));
+    $('#aiTidy').addEventListener('click', async () => {
+        try {
+            const plan = await api.tagTidy(false);
+            if (!plan.removed && !plan.merged) return toast('Nothing to tidy: no AI tag is used only once.', 'ok');
+            toast(`${plan.removed} AI tags are used only once and ${plan.merged} are spellings of another tag. Your own tags stay.`, '', {
+                label: 'Tidy now', run: async () => {
+                    const r = await api.tagTidy(true);
+                    rareTags = false;
+                    toast(`Tidied: ${r.removed} tags removed, ${r.merged} merged.`, 'ok');
+                    runSearch(true);
+                },
+            });
+        } catch (e) { toast(e.message, 'err'); }
+    });
     $('#aiRetagAll').addEventListener('click', async () => {
         try {
             await api.aiRetagAll();
@@ -2977,6 +2989,7 @@
         $('#aiPause').hidden = !i.on;
         $('#aiPause').textContent = i.paused ? 'Resume' : 'Pause';
         $('#aiRetagAll').hidden = !i.on;
+        $('#aiTidy').hidden = !i.on;
         const busy = i.on && (i.running || /^Downloading/.test(i.note || '')) && !i.paused;
         $('#aiStatus').hidden = !(busy || (i.on && i.paused && left));
         $('#aiStatusText').textContent = /^Downloading/.test(i.note || '') ? i.note : i.paused ? `AI tags paused: ${left} left` : `AI tagging: ${c ? `${c.done} of ${c.total}` : '…'}`;

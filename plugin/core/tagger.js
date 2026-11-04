@@ -10,7 +10,7 @@
 //   provider the AI connection (core/ai.js) does it here: a picture per request, sounds in batches
 //            by name.
 const fs = require('fs');
-const { listFor, labelsFor, extraWords } = require('./aivocab');
+const { listFor, labelsFor, extraWords, detailOf, closeTags } = require('./aivocab');
 const { isMusic } = require('./sources/common');
 const { titleTags, mergeTags } = require('./titletags');
 
@@ -74,6 +74,14 @@ class Tagger {
         return out;
     }
 
+    detail() { return detailOf(this.settings.get('aiTagDetail')); }
+
+    // Every word the AI may use, for any kind of file (Tidy tags keeps these).
+    vocabNames() {
+        const extra = extraWords(this.settings.get('aiExtraTags'));
+        return ['visual', 'sound', 'music'].flatMap(l => labelsFor(l, extra).map(x => x.name));
+    }
+
     labels(asset) {
         return labelsFor(listFor(withCategory(asset)), extraWords(this.settings.get('aiExtraTags')));
     }
@@ -95,7 +103,7 @@ class Tagger {
             if (list === 'visual') {
                 const jpeg = await this.picture(c);
                 if (!jpeg) { this.fail(c, 'no picture'); return { skipped: c.key }; }
-                return { job: { key: c.key, list, labels, image: jpeg } };
+                return { job: { key: c.key, list, labels, image: jpeg, pick: this.detail() } };
             }
             const music = list === 'music';
             const pcm = await this.localMedia.clip(c.file, { from: music ? 30 : 0 }).catch(() => null);
@@ -105,7 +113,7 @@ class Tagger {
                 this.lastError = 'Sounds need ffmpeg (Settings → Sound).';
                 return this.stepVisualOnly();
             }
-            return { job: { key: c.key, list, labels, pcm } };
+            return { job: { key: c.key, list, labels, pcm, pick: this.detail() } };
         } catch (e) {
             this.fail(c, e.message);
             return { skipped: c.key };
@@ -128,7 +136,7 @@ class Tagger {
             if (list === 'visual') {
                 const jpeg = await this.picture(c);
                 if (!jpeg) { this.fail(c, 'no picture'); return { skipped: c.key }; }
-                const names = await client.tagImage(jpeg, this.labels(c.asset), { title: c.asset.title, video: c.asset.kind === 'video' });
+                const names = await client.tagImage(jpeg, this.labels(c.asset), { title: c.asset.title, video: c.asset.kind === 'video', max: this.detail().max });
                 this.save(c.key, names, `ai:${client.conn.id}`, c.sig);
             } else {
                 // Music: what the file itself says (artist, album, year, genre from its tags) counts for more than its name.
@@ -140,7 +148,7 @@ class Tagger {
                         artist: (t && (t.artist || t.album_artist)) || '', album: (t && t.album) || b.asset.album || '', year: String((t && (t.date || t.year)) || b.asset.year || '').slice(0, 4),
                     };
                 }));
-                const out = await client.tagSounds(items, this.labels(c.asset), list === 'music');
+                const out = await client.tagSounds(items, this.labels(c.asset), list === 'music', this.detail().max);
                 for (const b of batch) this.save(b.key, out[b.key] || [], `ai:${client.conn.id}`, b.sig);
             }
             this.lastError = '';
@@ -171,8 +179,11 @@ class Tagger {
     save(key, names, by, sig) {
         this.inFlight.delete(key);
         const c = (this.list || []).find(x => x.key === key);
-        const own = c ? titleTags(c.asset, this.labels(c.asset)) : [];
-        return this.tags.setAi(key, mergeTags(own, names), { by, sig: sig ?? this.sigOf(key) });
+        const labels = c ? this.labels(c.asset) : [...new Set(this.vocabNames())].map(name => ({ name }));
+        const { max } = this.detail();
+        const own = c ? titleTags(c.asset, labels, { max }) : [];
+        // Only words from the vocabulary, the specific tag of a family, and a small cap.
+        return this.tags.setAi(key, closeTags(mergeTags(own, names, 50), labels, max), { by, sig: sig ?? this.sigOf(key) });
     }
 
     fail(c, why) {

@@ -532,6 +532,8 @@
             stopHover();
             fetchAllAhead([], true);
             $('#grid').replaceChildren(...Array.from({ length: 12 }, () => h('div', { class: 'skeleton' })));
+            $('#grid').classList.remove('tracklist');
+            $('#resultInfo').replaceChildren(''); // the old count must not name the new type
             $('#empty').hidden = true;
             $('#notices').replaceChildren();
             $('#scroller').scrollTop = 0;
@@ -778,11 +780,27 @@
     // ---------- cards ----------
     // Playlists, and albums / series / seasons from your folders (they open the same way).
     const GROUP_NAME = { album: 'Album', series: 'Series', season: 'Season', pack: 'Pack' };
-    const groupName = item => GROUP_NAME[item.playlist && item.playlist.folder] || 'Playlist';
+    // A season folder under OVA & Movies or Clips is not a season: it says what it is.
+    const extraSection = item => (item.playlist && item.playlist.folder === 'season' && item.section && item.section !== 'Episodes') ? item.section : '';
+    const groupName = item => extraSection(item) || GROUP_NAME[item.playlist && item.playlist.folder] || 'Playlist';
+    const groupWord = item => extraSection(item) ? 'folder' : groupName(item).toLowerCase();
+    const openWord = item => extraSection(item) ? (item.section === 'Clips' ? 'clips' : 'OVAs & movies') : groupWord(item);
+    // The card's title without the show name a season repeats ("Cowboy Bebop · Season 1": the bar names the show once).
+    const cardTitle = item => (item.show && item.title.startsWith(`${item.show} · `)) ? item.title.slice(item.show.length + 3) : item.title;
     const listUnit = item => (item.playlist && item.playlist.unit) || (item.kind === 'audio' ? 'track' : 'video');
     const isFolderGroup = item => !!(item.playlist && item.playlist.folder);
+    // What a group holds, counted per kind: "3 seasons · 152 episodes · 2 OVAs · 19 clips".
+    function countText(item) {
+        const pl = item.playlist;
+        if (!pl) return '';
+        const p = pl.parts;
+        if (p) {
+            return [p.seasons ? `${plural(p.seasons, 'season')} · ${plural(p.episodes, 'episode')}` : '', p.extras ? plural(p.extras, 'OVA') : '', p.clips ? plural(p.clips, 'clip') : ''].filter(Boolean).join(' · ') || '0 seasons';
+        }
+        return pl.count ? plural(pl.count, listUnit(item)) : '';
+    }
 
-    function cardFor(item) {
+    function cardFor(item, opts = {}) {
         const media = h('div', { class: 'media' });
         const thumb = item.localThumb ? fileUrl(item.localThumb) : item.thumb;
         if (!thumb && item.source === 'folders' && (item.kind !== 'audio' || item.playlist)) {
@@ -805,11 +823,11 @@
             media.append(h('img', { src: thumb, alt: '', loading: 'lazy', draggable: 'false', class: 'thumb' }));
         }
         if (item.sticker) media.classList.add('sticker'); // see-through background shows as a checkerboard
-        media.append(h('span', { class: `badge src ${item.source}`, text: SITE_LABEL[item.source] || item.source }));
-        if (item.playlist) media.append(h('span', { class: 'badge list-count', title: `${isFolderGroup(item) ? `${groupName(item)} from your folders` : 'A playlist'}: click to see its ${listUnit(item)}s` }, icon('stack'), item.playlist.count ? h('b', { text: String(item.playlist.count) }) : null, item.playlist.count === 1 ? listUnit(item) : `${listUnit(item)}s`),
-            h('span', { class: 'badge dur', text: groupName(item) }));
-        else if (item.duration) media.append(h('span', { class: 'badge dur', text: fmtDuration(item.duration, item.kind) }));
-        if (item.kind === 'video') media.append(h('span', { class: 'badge shape', text: cardShape(item.width, item.height), hidden: !cardShape(item.width, item.height) }));
+        // The corner names the source; on your own groups it says what the card is (Album, Series, Season, Clips...).
+        // In the Library scope your own files need no "Library" label. Counts and shape go under the title, not on the picture.
+        if (isFolderGroup(item)) media.append(h('span', { class: `badge src ${item.source}`, text: groupName(item) }));
+        else if (!(state.site === 'library' && item.source === 'folders')) media.append(h('span', { class: `badge src ${item.source}`, text: SITE_LABEL[item.source] || item.source }));
+        if (!item.playlist && item.duration) media.append(h('span', { class: 'badge dur', text: fmtDuration(item.duration, item.kind) }));
         media.append(h('div', { class: 'flags' }));
         if (!item.playlist) media.append(starButton(item));
         if (!item.playlist) media.append(h('button', { class: 'pick', 'data-act': 'pick', title: 'Pick (or Ctrl-click the card; Shift-click: a range). While anything is picked, a click adds or removes; Esc ends', 'aria-label': 'Pick' }, icon('check')));
@@ -820,25 +838,29 @@
 
         const res = item.width && item.height && !item.sizeIsShape ? `${Math.min(item.width, item.height)}p` : '';
         const epCode = item.epTitle ? `S${String(item.season ?? 1).padStart(2, '0')}E${String(item.episode ?? 0).padStart(2, '0')} · ${item.epTitle}` : '';
-        const sub = h('div', { class: 'sub', title: item.summary || '' }, epCode || item.author || SITE_LABEL[item.source]);
+        const folderSeries = item.playlist && item.playlist.folder === 'series';
+        const sub = h('div', { class: 'sub', title: item.summary || '' }, item.playlist ? [countText(item), folderSeries ? '' : item.author].filter(Boolean).join(' · ') : epCode || item.author || SITE_LABEL[item.source]);
         if (item.source === 'openverse' && item.origin) sub.append(` · ${ORIGIN_LABEL[item.origin] || item.origin}`);
         if (item.source === 'link' && item.site) sub.append(` · ${item.site}`);
         // Library and "Your folders" show both kinds together: say which one it is.
         if (item.kind === 'audio' && !item.playlist && (['library', 'collections'].includes(state.site) || item.source === 'folders') && item.category) sub.append(item.category === 'music' ? ' · music' : ' · sound effect');
         if (item.kind === 'video' && res) sub.append(` · ${res}`);
+        if (item.kind === 'video' && !item.playlist) sub.append(h('span', { class: 'shape-txt', text: cardShape(item.width, item.height) ? ` · ${cardShape(item.width, item.height)}` : '' }));
         if (item.rightsUnknown) sub.append(' · ', h('span', { class: 'credit', text: 'check the rights', title: item.license }));
         else if (item.nc) sub.append(' · ', h('span', { class: 'credit', text: 'no commercial use', title: item.license }));
         else if (item.credit) sub.append(' · ', h('span', { class: 'credit', text: 'credit needed', title: item.license }));
 
         const card = h('div', {
-            class: `card kind-${item.kind}${item.playlist ? ' is-playlist' : ''}${item.playlist && item.playlist.folder ? ` is-${item.playlist.folder}` : ''}${item.height > item.width * 1.05 ? ' tall' : ''}`, tabindex: '0', 'data-key': item.key,
+            class: `card kind-${item.kind}${opts.row ? ' row' : ''}${item.playlist ? ' is-playlist' : ''}${item.playlist && item.playlist.folder ? ` is-${item.playlist.folder}` : ''}${item.height > item.width * 1.05 ? ' tall' : ''}`, tabindex: '0', 'data-key': item.key,
         },
+        opts.row ? h('span', { class: 'trk-num', text: String(opts.row) }) : null,
         media,
-        h('div', { class: 'info' }, h('div', { class: 'title', text: item.title }), sub),
+        h('div', { class: 'info' }, h('div', { class: 'title', text: cardTitle(item), title: item.title }), sub),
         tagRow(item),
+        opts.row ? h('span', { class: 'trk-dur', text: item.duration ? fmtDuration(item.duration, item.kind) : '' }) : null,
         h('div', { class: 'actions' },
             item.playlist
-                ? h('button', { class: 'btn add', 'data-act': 'openlist', title: isFolderGroup(item) ? `See the ${listUnit(item)}s in this ${groupName(item).toLowerCase()}` : 'See the videos in this playlist, pick some or download all' }, icon('stack'), `Open ${groupName(item).toLowerCase()}`)
+                ? h('button', { class: 'btn add', 'data-act': 'openlist', title: isFolderGroup(item) ? `See the ${listUnit(item)}s in this ${groupWord(item)}` : 'See the videos in this playlist, pick some or download all' }, icon('stack'), `Open ${openWord(item)}`)
                 : h('button', { class: 'btn add', 'data-act': 'add', title: hasSound(item) ? 'Add at the playhead in the current timeline (right-click: only video or only audio)' : 'Add at the playhead in the current timeline' }, icon('plus'), 'Add to timeline'),
             isFolderGroup(item) ? null : item.playlist ? h('button', { class: 'btn icon', 'data-act': 'playlist', title: 'Download all: every video into a folder named after the playlist', 'aria-label': 'Download all' }, icon('down'))
                 : item.source === 'folders' ? null : h('button', { class: 'btn icon', 'data-act': 'download', title: 'Download to library', 'aria-label': 'Download' }, icon('down')),
@@ -869,7 +891,10 @@
         flags.replaceChildren();
         if (item.paid && !item.downloaded) flags.append(h('span', { class: 'badge paid', title: 'Paid: the preview is watermarked. Downloading asks first, then licenses it on your own account (once; the file is kept in your library).', text: 'Paid' }));
         if (item.inProject) flags.append(h('span', { class: 'badge inproj', title: 'Already in this project\'s Media Pool, it will be reused', text: 'In project' }));
-        if (item.downloaded) flags.append(h('span', { class: 'badge have', title: `In your library (${qualityText(item.downloaded)}), no download needed` }, icon('check'), qualityText(item.downloaded)));
+        // Your own files are on disk by definition, and everything in the Library is: a badge only when a file is missing.
+        const inLib = state.site === 'library';
+        if (inLib && !item.downloaded && item.source !== 'folders') flags.append(h('span', { class: 'badge missing', title: 'The file is not on this PC any more', text: 'Not on disk' }));
+        if (item.downloaded && !inLib && item.downloaded !== 'on disk') flags.append(h('span', { class: 'badge have', title: `In your library (${qualityText(item.downloaded)}), no download needed` }, icon('check'), qualityText(item.downloaded)));
         const add = card.querySelector('[data-act=add]');
         if (add) {
             add.disabled = !state.resolve.connected;
@@ -1223,8 +1248,8 @@
         const card = document.querySelector(`.card[data-key="${CSS.escape(item.key)}"]`);
         if (card) {
             card.classList.toggle('tall', hgt > w * 1.05);
-            const b = card.querySelector('.badge.shape');
-            if (b) { b.textContent = cardShape(w, hgt); b.hidden = !b.textContent; }
+            const b = card.querySelector('.shape-txt');
+            if (b) b.textContent = cardShape(w, hgt) ? ` · ${cardShape(w, hgt)}` : '';
         }
         if (state.playerIndex >= 0 && state.items[state.playerIndex] === item) paintPlayer();
     }
@@ -1477,7 +1502,7 @@
         $('#basketBar').replaceChildren(
             h('button', { type: 'button', class: 'basket-count', 'aria-expanded': String(!$('#basketList').hidden), title: 'See what\'s picked', onclick: toggleBasketList },
                 h('span', { class: 'n', text: String(n) }), 'picked'),
-            ...(run ? [] : [h('span', { class: 'basket-hint', text: 'Click adds or removes · Esc ends' })]),
+            ...(run ? [] : [h('span', { class: 'basket-hint', text: 'Picking: a click adds or removes · Esc to clear' })]),
             ...(run ? [
                 h('span', { class: 'basket-progress', text: `${run.label} ${run.done} / ${run.total}…` }),
                 btn(run.stop ? 'Stopping…' : 'Stop', 'close', { disabled: run.stop, onclick: stopBasket }),
@@ -1686,7 +1711,7 @@
         $('#empty').hidden = true;
         $('#grid').replaceChildren(...Array.from({ length: Math.min(12, listView.count || 12) }, () => h('div', { class: 'skeleton' })));
         $('#scroller').scrollTop = 0;
-        $('#resultInfo').replaceChildren(`Opening the ${groupName(item).toLowerCase()}…`);
+        $('#resultInfo').replaceChildren(`Opening the ${groupWord(item)}…`);
         paintListBar();
         try {
             const r = await api.openPlaylist(key, { category: item.category });
@@ -1697,20 +1722,23 @@
             // A franchise lists its seasons under sub-group headings (Episodes / OVA & Movies / Clips).
             const nodes = [];
             let section = null;
-            for (const it of r.items) {
-                if (it.section && it.section !== section && item.playlist.folder === 'series') nodes.push(h('h3', { class: 'grid-head', text: it.section }));
+            const tracks = item.kind === 'audio' && listUnit(item) === 'track';
+            const secCount = name => r.items.filter(i => i.section === name).length;
+            r.items.forEach((it, n) => {
+                if (it.section && it.section !== section && item.playlist.folder === 'series') nodes.push(h('h3', { class: 'grid-head', text: `${it.section} · ${plural(secCount(it.section), it.section === 'Episodes' ? 'season' : 'folder')}` }));
                 section = it.section || section;
-                nodes.push(cardFor(it));
-            }
+                nodes.push(cardFor(it, tracks ? { row: n + 1 } : {}));
+            });
             $('#grid').replaceChildren(...nodes);
-            $('#grid').classList.toggle('audio', item.kind === 'audio' && listUnit(item) === 'track');
+            $('#grid').classList.toggle('audio', tracks);
+            $('#grid').classList.toggle('tracklist', tracks);
             fetchAllAhead(r.items, true);
-            $('#resultInfo').replaceChildren(`${plural(r.items.length, listUnit(item))} in the ${groupName(item).toLowerCase()}`);
+            $('#resultInfo').replaceChildren(`${plural(r.items.length, listUnit(item))} in the ${groupWord(item)}`);
         } catch (e) {
             if (req !== state.reqId) return;
             $('#grid').replaceChildren();
             $('#resultInfo').replaceChildren('');
-            showEmpty(`Couldn't open the ${groupName(item).toLowerCase()}`, e.message);
+            showEmpty(`Couldn't open the ${groupWord(item)}`, e.message);
         } finally {
             if (req === state.reqId && listView) { state.loading = false; listView.loading = false; paintListBar(); }
         }
@@ -1732,6 +1760,7 @@
         });
         $('#grid').replaceChildren(...saved.nodes);
         $('#grid').classList.toggle('audio', saved.audio);
+        $('#grid').classList.remove('tracklist');
         $('#resultInfo').replaceChildren(...saved.info);
         $('#moreBtn').hidden = !saved.more;
         $('#empty').hidden = !saved.empty;
@@ -1753,17 +1782,19 @@
         const folder = isFolderGroup(item);
         const pickable = what !== 'season';
         const cover = item.localThumb ? fileUrl(item.localThumb) : item.thumb;
-        const sub = [listView.count ? plural(listView.count, what) : groupName(item), item.author, pickable ? 'click to pick, Shift-click for a range' : 'click a season to see its episodes'].filter(Boolean).join(' · ');
+        const sub = [item.show, countText(item) || groupName(item), folderSeriesBar(item) ? '' : item.author, pickable ? 'click to pick, Shift-click for a range' : 'click a season to see its episodes'].filter(Boolean).join(' · ');
         bar.replaceChildren(...[
             h('button', { class: 'btn', title: 'Back to the results (Esc)', onclick: () => leavePlaylistView(true) }, icon('back'), 'Back'),
             cover ? h('img', { class: `list-cover${item.group && item.group.id ? ' changeable' : ''}`, src: cover, alt: '', draggable: 'false', title: item.group && item.group.id ? 'Click (or right-click the card) to change the cover' : '', onclick: e => { if (item.group && item.group.id) coverMenu(e, item); } }) : null,
-            h('div', { class: 'list-head' }, h('div', { class: 'list-title', text: listView.title }), h('div', { class: 'list-sub', text: sub })),
+            h('div', { class: 'list-head' }, h('div', { class: 'list-title', text: item.show ? cardTitle(item) : listView.title }), h('div', { class: 'list-sub', text: sub })),
             pickable ? h('button', { class: 'btn', disabled: listView.loading || !state.items.length || !!basket.run, title: `Pick every ${what} shown here`, onclick: pickAllShown }, icon('check'), 'Pick all') : null,
             folder ? null : busy
                 ? h('button', { class: 'btn', title: 'Stop downloading the playlist (finished videos stay)', onclick: () => cancelDownload(item.key) }, icon('close'), f != null ? `Stop · ${Math.round(f * 100)}%` : 'Stop')
                 : h('button', { class: 'btn primary', title: 'Every video into a folder named after the playlist (ones you have are skipped)', onclick: () => downloadAll(item.key) }, icon('down'), 'Download all')].filter(Boolean));
         bar.hidden = false;
     }
+
+    const folderSeriesBar = item => item.playlist && item.playlist.folder === 'series';
 
     function pickAllShown() {
         if (basket.run) return;

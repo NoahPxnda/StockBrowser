@@ -158,6 +158,17 @@ function asset(f, type = 'auto') {
 
 // An album, series or season as a card that opens like a playlist.
 const UNIT = { album: 'track', series: 'season', season: 'episode', pack: 'sound' };
+const SEASON_UNIT = { Episodes: 'episode', 'OVA & Movies': 'video', Clips: 'clip' }; // what a season folder holds, by sub-group
+// A franchise's contents counted per sub-group: real seasons and their episodes, OVA / movie videos, clips.
+function seriesParts(g) {
+    const parts = { seasons: 0, episodes: 0, extras: 0, clips: 0 };
+    for (const s of g.seasons) {
+        if (s.group === 'Clips') parts.clips += s.files.length;
+        else if (s.group === 'OVA & Movies') parts.extras += s.files.length;
+        else { parts.seasons += 1; parts.episodes += s.files.length; }
+    }
+    return parts;
+}
 function groupAsset(g) {
     const id = `g${idOf(`${g.type}|${g.dir}${g.virtual ? `|${g.type === 'season' ? `${g.series.title}|` : ''}${g.title}` : ''}`)}`;
     const count = g.type === 'series' ? g.seasons.length : g.files.length;
@@ -169,8 +180,8 @@ function groupAsset(g) {
         author: g.type === 'album' ? g.artist : g.type === 'series' ? `${g.files.length} videos` : '',
         authorUrl: '', pageUrl: '', thumb: '', localThumb: null, preview: '', previewLarge: '',
         duration: 0, width: 0, height: 0, license: 'Your file', licenseUrl: '', credit: false, nc: false, variants: [],
-        playlist: { count, unit: UNIT[g.type], folder: g.type },
-        ...(g.type === 'season' ? { section: g.group || 'Episodes' } : {}), // the sub-group a season is listed under
+        playlist: { count, unit: g.type === 'season' ? SEASON_UNIT[g.group || 'Episodes'] || 'episode' : UNIT[g.type], folder: g.type, ...(g.type === 'series' ? { parts: seriesParts(g) } : {}) },
+        ...(g.type === 'season' ? { section: g.group || 'Episodes', show: g.series.title } : {}), // the sub-group a season is listed under
         group: { id, virtual: !!g.virtual, type: g.type, dir: g.dir, first: g.files[0] ? g.files[0].path : null, album: g.title, artist: g.artist || '', seriesDir: g.series ? (g.series.coverDir || g.series.dir) : (g.coverDir || null), clip: !!g.clip },
     };
 }

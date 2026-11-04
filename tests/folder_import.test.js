@@ -105,6 +105,9 @@ test('an anime folder with 3 season folders shows one series with 3 seasons in o
     assert.deepEqual(r.items.filter(a => !a.playlist).map(a => a.title), ['Some Movie']);
     const seasons = await folders.openGroup(series[0].key, { settings });
     assert.deepEqual(seasons.items.map(s => s.title), ['Frieren · Season 1', 'Frieren · Season 2', 'Frieren · Season 3', 'Frieren · Specials']);
+    assert.deepEqual(series[0].playlist.parts, { seasons: 3, episodes: 5, extras: 1, clips: 0 }, 'counted per group: the Specials folder is not a season');
+    assert.ok(seasons.items.slice(0, 3).every(s => s.show === 'Frieren' && s.section === 'Episodes' && s.playlist.unit === 'episode'));
+    assert.deepEqual([seasons.items[3].section, seasons.items[3].playlist.unit], ['OVA & Movies', 'video']);
     const s1 = await folders.openGroup(seasons.items[0].key, { settings });
     assert.deepEqual(s1.items.map(e => e.title), ['[Grp] Frieren - 1 (1080p)', '[Grp] Frieren - 2 (1080p)', '[Grp] Frieren - 10 (1080p)']);
     assert.equal((await find(settings, 'video', '', false)).items.length, 7, 'outside the Folders tab: plain files');

@@ -51,13 +51,19 @@ async function askShows(client, series, clips, known = []) {
         '1) Entries of the series list that belong to the same franchise (every season, part such as "Part 6", spin-off, OVA, movie, spelling or abbreviation) go together under the franchise\'s usual English title. ' +
         '2) A loose video that belongs to a franchise gets that franchise\'s title and a kind: "episode" (a regular episode), "ova" (OVA / OAD / special / extra), "movie", or "clip" (trailer, scene, AMV or fan edit, often from YouTube). Openings, endings, intros and outros of a show are "clip" of that show. If you are not sure of the franchise or of the kind, use the kind "unsure" or leave the video out; never guess "clip". ' +
         (known.length ? `Franchise names already used for earlier videos (reuse them exactly when it is the same franchise): ${known.map(n => `"${n}"`).join(', ')}. ` : '') +
-        'Answer with a JSON object only: {"shows":[{"name":"Franchise title","series":[1,2]}],"clips":{"c1":{"show":"Franchise title","kind":"ova","sure":true}}}. Set "sure":false when you are guessing the franchise. A franchise with only one series entry can be left out of "shows".';
+        'Answer with a JSON object only: {"shows":[{"name":"Franchise title","series":[1,2],"seasons":{"2":{"number":2,"title":"Subtitle"}}}],"clips":{"c1":{"show":"Franchise title","kind":"ova","sure":true}}}. Set "sure":false when you are guessing the franchise. A franchise with only one series entry can be left out of "shows", unless that entry is a numbered season of a longer franchise (then list it, so it gets its season). ' +
+        'For every series entry you list under "shows" that is one season of the franchise, also say which one in "seasons", keyed by the entry\'s number, with the season number in the franchise\'s official order and that season\'s own subtitle when it has one: "seasons":{"3":{"number":5,"title":"Stone Ocean"}}. Leave an entry out of "seasons" when you do not know its season number or it is not a regular season (an OVA, a movie or a compilation).';
     const answer = parseObject(await client.ask(text, null, 1500));
     const shows = [];
     for (const s of Array.isArray(answer.shows) ? answer.shows : []) {
         const members = (Array.isArray(s.series) ? s.series : []).map(n => Number(n) - 1).filter(i => Number.isInteger(i) && i >= 0 && i < series.length);
         const name = clean(s.name);
-        if (name && members.length) shows.push({ name, members: [...new Set(members)] });
+        const seasons = {};
+        for (const [k, v] of Object.entries(s.seasons && typeof s.seasons === 'object' ? s.seasons : {})) {
+            const i = Number(k) - 1, n = Number(v && v.number);
+            if (members.includes(i) && Number.isInteger(n) && n >= 1 && n <= 99) seasons[i] = { n, title: clean(v.title, 80) };
+        }
+        if (name && members.length) shows.push({ name, members: [...new Set(members)], seasons });
     }
     const out = {};
     const kinds = {};
@@ -174,7 +180,7 @@ async function planOrganize(client, input, { scope = 'all', onProgress = () => {
     const tick = label => { throwIfCancelled(signal); onProgress({ step, steps, label }); step += 1; };
 
     const byId = new Map();
-    const get = (type, key, init) => { const id = `${type}:${key}`; if (!byId.has(id)) byId.set(id, { id, type, ...init, members: [], shows: [], clips: [], tracks: [], sounds: [], paths: [], albums: 0, guesses: 0 }); return byId.get(id); };
+    const get = (type, key, init) => { const id = `${type}:${key}`; if (!byId.has(id)) byId.set(id, { id, type, ...init, members: [], shows: [], seasons: [], clips: [], tracks: [], sounds: [], paths: [], albums: 0, guesses: 0 }); return byId.get(id); };
     const names = new Map(); // normalised franchise name -> the name used first
     let unsure = 0;
     const themes = {};
@@ -191,7 +197,12 @@ async function planOrganize(client, input, { scope = 'all', onProgress = () => {
         const show = name => { const k = norm(name); if (!names.has(k)) names.set(k, name); return get('show', k, { name: names.get(k) }); };
         for (const m of r.shows) {
             const p = show(m.name);
-            for (const i of m.members) { p.shows.push(...list[i].keys); p.members.push(`${list[i].title} (${list[i].count} videos)`); }
+            for (const i of m.members) {
+                const sn = m.seasons && m.seasons[i];
+                p.shows.push(...list[i].keys);
+                if (sn) for (const k of list[i].keys) p.seasons.push({ key: k, n: sn.n, title: sn.title });
+                p.members.push(`${list[i].title} (${list[i].count} videos)${sn ? ` → Season ${sn.n}${sn.title ? `: ${sn.title}` : ''}` : ''}`);
+            }
         }
         for (const [i, name] of Object.entries(r.clips)) {
             const p = show(name);
@@ -252,6 +263,7 @@ async function planOrganize(client, input, { scope = 'all', onProgress = () => {
 function applyProposal(over, p, name = p.name) {
     const nm = clean(name) || p.name;
     for (const k of p.shows) over.shows[k] = nm;
+    for (const x of p.seasons || []) { over.seasons = over.seasons || {}; over.seasons[x.key] = { n: x.n, title: x.title }; }
     for (const c of p.clips) { over.clips[c.path] = nm; over.kinds[c.path] = c.kind; }
     for (const t of p.tracks) over.albums[t.path] = { album: nm, artist: t.artist };
     for (const s of p.sounds) over.packs[s] = nm;

@@ -69,7 +69,9 @@ test('sound effects the AI put in a pack form a pack card (two or more)', () => 
 test('the AI answers are read as names only, and numbers outside the list are ignored', async () => {
     const reply = text => ({ ask: async () => text });
     const r = await askShows(reply('Sure! {"shows":[{"name":"**JoJo**","series":[1,3,9]}],"clips":{"c1":{"show":"JoJo","kind":"clip"},"c2":"JoJo","c7":"X"}}'), [{ title: 'a', count: 1 }, { title: 'b', count: 1 }, { title: 'c', count: 1 }], [{ name: 'clip' }, { name: 'no kind' }]);
-    assert.deepEqual(r, { shows: [{ name: 'JoJo', members: [0, 2] }], clips: { 0: 'JoJo' }, kinds: { 0: 'clip' }, guess: {}, unsure: 1 });
+    assert.deepEqual(r, { shows: [{ name: 'JoJo', members: [0, 2], seasons: {} }], clips: { 0: 'JoJo' }, kinds: { 0: 'clip' }, guess: {}, unsure: 1 });
+    const sn = await askShows(reply('{"shows":[{"name":"JoJo","series":[1,2],"seasons":{"2":{"number":5,"title":"Stone Ocean"},"1":{"number":0},"9":{"number":3}}}]}'), [{ title: 'a', count: 1 }, { title: 'Stone Ocean', count: 1 }], []);
+    assert.deepEqual(sn.shows[0].seasons, { 1: { n: 5, title: 'Stone Ocean' } }, 'the AI gives the season number and subtitle; invalid ones are dropped');
     assert.deepEqual(await askAlbums(reply('{"1":{"album":"Kill Command","artist":"FamilyJules"},"5":{"album":"x"}}'), [{ name: 'a' }]), { 0: { album: 'Kill Command', artist: 'FamilyJules', guess: false } });
     assert.deepEqual(await askPacks(reply('{"1":"UI","2":"UI","3":""}'), [{ name: 'a' }, { name: 'b' }, { name: 'c' }]), { 0: 'UI', 1: 'UI' });
 });
@@ -213,4 +215,14 @@ test('Organize sends identical entries once and, on a repeat run, only files it 
     asks.length = 0;
     await planOrganize(client, input, { scope: 'video', asked: new Set(r.asked) });
     assert.equal(asks.length, 0, 'nothing new: no question');
+});
+
+test('a season the AI numbered gets "Season 5: Stone Ocean"; a number in the folder name wins', () => {
+    const ep = (d, n, s = 1) => vid(`${d}/${d} - S0${s}E0${n}.mkv`);
+    const files = [1, 2, 3].flatMap(n => [ep('Diamond is Unbreakable', n, 4), ep('Stone Ocean', n)]);
+    const keys = groupFiles(files, auto).groups.filter(g => g.type === 'series').map(seriesKey);
+    assert.equal(keys.length, 2);
+    const over = { shows: Object.fromEntries(keys.map(k => [k, 'JoJo'])), clips: {}, kinds: {}, seasons: { [keys.find(k => k.includes('stone ocean'))]: { n: 5, title: 'Stone Ocean' }, [keys.find(k => k.includes('diamond'))]: { n: 2, title: 'X' } } };
+    const [jojo] = groupFiles(files, auto, null, over).groups.filter(g => g.type === 'series');
+    assert.deepEqual(jojo.seasons.map(s => s.title), ['Season 4', 'Season 5: Stone Ocean']);
 });

@@ -428,7 +428,7 @@ async function folderCards(items) {
 // and the cards are built from them. No file is touched. redo: forget the earlier answers and ask again.
 // scope: 'all' | 'video' (franchises, OVAs, clips) | 'music' (albums, sound packs). With redo, only that scope's
 // earlier answers are forgotten; the other scope stays as it is.
-const SCOPE_KEYS = { video: ['shows', 'clips', 'kinds'], music: ['albums', 'packs', 'franchise'], all: ['shows', 'clips', 'kinds', 'albums', 'packs', 'franchise'] };
+const SCOPE_KEYS = { video: ['shows', 'clips', 'kinds', 'seasons'], music: ['albums', 'packs', 'franchise'], all: ['shows', 'clips', 'kinds', 'seasons', 'albums', 'packs', 'franchise'] };
 // Step 1 only asks and PROPOSES (nothing changes); step 2 (organizeApply) writes the ticked proposals.
 const organizePlans = new Map();
 let organizeCtl = null;
@@ -460,7 +460,7 @@ function organizeApply({ id, picks = [], themeTags = [] } = {}) {
     if (!plan) throw new Error('That list is out of date. Run Organize again.');
     const old = { ...(settings.get('groupOverrides') || {}) };
     if (plan.redo) for (const k of SCOPE_KEYS[plan.scope]) delete old[k];
-    const next = { ...old, shows: { ...(old.shows || {}) }, clips: { ...(old.clips || {}) }, kinds: { ...(old.kinds || {}) }, albums: { ...(old.albums || {}) }, packs: { ...(old.packs || {}) }, franchise: { ...(old.franchise || {}) } };
+    const next = { ...old, shows: { ...(old.shows || {}) }, seasons: { ...(old.seasons || {}) }, clips: { ...(old.clips || {}) }, kinds: { ...(old.kinds || {}) }, albums: { ...(old.albums || {}) }, packs: { ...(old.packs || {}) }, franchise: { ...(old.franchise || {}) } };
     const byId = new Map(plan.proposals.map(p => [p.id, p]));
     const done = { shows: 0, clips: 0, albums: 0, packs: 0, franchises: 0, tagged: 0 };
     for (const pick of picks) {

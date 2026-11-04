@@ -176,7 +176,7 @@ function groupFiles(files, typeOf, tagsOf = null, over = {}) {
         allSeries.push(s);
     }
 
-    const shows = mergeShows(allSeries, over.shows || {}, member);
+    const shows = mergeShows(allSeries, over.shows || {}, member, over.seasons || {});
     addClips(shows, videos, member, over.clips || {}, over.kinds || {});
     for (const s of shows) finishSeries(s);
     // A series with fewer than 3 videos is not worth a folder, unless you or the AI named it: its videos stay single.
@@ -202,7 +202,8 @@ const seriesKey = s => `${lower(s.dir)}|${lower(s.title)}`;
 
 // Series with the same show name (other parts in other folders, or what the AI said belongs together) become one
 // series card; each season keeps its own folder. Seasons with the same number are merged into one.
-function mergeShows(list, names, member = new Map()) {
+function mergeShows(list, names, member = new Map(), seasonNames = {}) {
+    numberSeasons(list, seasonNames);
     const byKey = new Map();
     for (const s of list) {
         const given = names[seriesKey(s)];
@@ -235,6 +236,18 @@ function mergeShows(list, names, member = new Map()) {
         out.push(finishSeries(merged));
     }
     return out;
+}
+
+// A series entry that is one season on its own ("Stone Ocean", with no number or just the default "Season 1") gets the
+// number the AI gave it: "Season 5: Stone Ocean". Several seasons, or a number other than 1, are left as they are.
+function numberSeasons(list, seasonNames) {
+    for (const s of list) {
+        const info = seasonNames[seriesKey(s)];
+        const only = s.seasons.length === 1 ? s.seasons[0] : null;
+        if (!info || !only || (only.number != null && only.number !== 1)) continue;
+        only.number = info.n;
+        only.title = info.title ? `Season ${info.n}: ${info.title}` : `Season ${info.n}`;
+    }
 }
 
 // A franchise card holds its seasons in three sub-groups, in this order.

@@ -303,7 +303,7 @@ The user's own instructions (they win over the rules above): ${extra}` : t, img,
         const taken = new Set(shows.flatMap(p => p.shows));
         for (const s of series) {
             if (s.keys.some(k => taken.has(k))) continue;
-            const p = findShow(`${s.title} ${stripProfile(s.folder).split(/[\/]/).slice(-2).join(' ')}`);
+            const p = findShow(`${s.title} ${stripProfile(s.folder).split(/[\\/]/).slice(-2).join(' ')}`);
             if (!p) continue;
             p.shows.push(...s.keys);
             p.videos += s.count || 1;
@@ -316,7 +316,7 @@ The user's own instructions (they win over the rules above): ${extra}` : t, img,
         for (const f of input.clips) {
             const lp = lower(f.path);
             if (seen.has(lp)) continue;
-            const p = findShow(f.name);
+            const p = findShow(`${f.name} ${stripProfile(f.folder).split(/[\\/]/).slice(-2).join(' ')}`);
             if (!p) continue;
             const kind = kindFromName(f.name, f.folder);
             if (!kind) continue; // no clear kind: stays where it is, never guessed to be a clip

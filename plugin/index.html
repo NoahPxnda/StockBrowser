@@ -229,6 +229,7 @@
                 <svg class="ico" aria-hidden="true"><use href="#i-search"/></svg>
                 <input type="search" id="setSearch" placeholder="Search settings" aria-label="Search settings" autocomplete="off" spellcheck="false">
             </div>
+            <div class="set-results" id="setResults" role="listbox" hidden></div>
             <p class="muted small set-none" id="setNone" hidden>No settings match that.</p>
 
             <div class="set-page" data-page="sites" role="tabpanel">
@@ -240,6 +241,8 @@
                 <section>
                     <h3>API keys <span class="help" tabindex="0" data-tip="Each site needs a free key. Sign up once, paste it here, and it's checked right away. Freesound only gives you original files after one login: paste the client ID shown next to your API key, then log in. Without it you get high-quality MP3s.">?</span></h3>
                     <div id="keyRows" class="key-rows"></div>
+                    <label>Last.fm key (music moods) <span class="help" tabindex="0" data-tip="Free key from last.fm/api/account/create. A song's mood and genre then come from what listeners tagged it with, never from its title alone. Without a key MusicBrainz and TheAudioDB are used, which know fewer songs.">?</span>
+                        <input name="lastfmKey" autocomplete="off" spellcheck="false" placeholder="optional"></label>
                     <label class="check"><input type="checkbox" name="keyReminder"> Remind me when sites are waiting for a key</label>
                     <details>
                         <summary>Original-quality sounds (WAV/FLAC) from Freesound</summary>
@@ -421,8 +424,6 @@
                     <label class="check"><input type="checkbox" name="aiTagFolders"> Also files in Library folders <span class="help" tabindex="0" data-tip="Your folder files are tagged after the library is done.">?</span></label>
                     <label>My own tag words <span class="help" tabindex="0" data-tip="Words the AI is allowed to pick as well, for example “VHS, Meme, Intro”.">?</span>
                         <input name="aiExtraTags" autocomplete="off" spellcheck="false" placeholder="VHS, Meme, Intro"></label>
-                    <label>Last.fm key (music moods) <span class="help" tabindex="0" data-tip="Free key from last.fm/api/account/create. A song's mood and genre then come from what listeners tagged it with, never from its title alone. Without a key MusicBrainz and TheAudioDB are used, which know fewer songs.">?</span>
-                        <input name="lastfmKey" autocomplete="off" spellcheck="false" placeholder="optional"></label>
                     <label>Monthly budget <span class="help" tabindex="0" data-tip="Pauses AI tagging with your AI connection when this many tokens (in thousands) have been used this month. 0 = no limit. About 100 pictures use 12 thousand tokens.">?</span>
                         <input name="aiBudgetK" type="number" min="0" step="50" placeholder="0 = no limit"> <span class="muted small" id="aiSpendNote"></span></label>
                     <div class="row ai-cost" id="aiCost" hidden><span id="aiCostText"></span>

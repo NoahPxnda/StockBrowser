@@ -3552,42 +3552,66 @@
         showSettingsPage(b.dataset.tab);
     });
 
-    // Search: while there's a query, every page with a match is shown and only the matching options stay visible.
+    // Search: a list of matching settings (page › section); clicking one opens its page and scrolls to it.
     const OPTION_SEL = 'label, details, .site-table > *, .dir-table > *, .key-rows > *';
+    const plain = el => { const c = el.cloneNode(true); c.querySelectorAll('.help, input, select, textarea, option, script').forEach(x => x.remove()); return c.textContent.replace(/\s+/g, ' ').trim(); };
+    let setHits = [];
     function searchSettings(raw) {
         const q = raw.trim().toLowerCase();
-        const pages = [...document.querySelectorAll('#settings .set-page')];
+        const box = $('#setResults');
+        setHits = [];
+        box.replaceChildren();
+        if (!q) { box.hidden = true; $('#setNone').hidden = true; return; }
         const text = el => `${el.textContent} ${[...el.querySelectorAll('[data-tip]')].map(t => t.dataset.tip).join(' ')} ${[...el.querySelectorAll('option')].map(o => o.textContent).join(' ')}`.toLowerCase();
-        for (const el of document.querySelectorAll('#settings .set-hide')) el.classList.remove('set-hide');
-        if (!q) {
-            $('#setNone').hidden = true;
-            showSettingsPage(document.querySelector('#setTabs [aria-selected="true"]')?.dataset.tab || 'sites');
-            return;
-        }
-        let any = false;
-        for (const page of pages) {
-            let pageHit = false;
+        for (const page of document.querySelectorAll('#settings .set-page')) {
+            const tab = document.querySelector(`#setTabs [data-tab="${page.dataset.page}"]`)?.textContent.trim() || page.dataset.page;
             for (const sec of page.querySelectorAll('section')) {
                 const head = sec.querySelector('h3');
-                if (head && text(head).includes(q)) { pageHit = true; continue; }
+                const secName = head ? plain(head) : '';
+                if (head && text(head).includes(q)) setHits.push({ page: page.dataset.page, el: head, label: secName, where: tab });
                 const all = [...sec.querySelectorAll(OPTION_SEL)];
-                const opts = all.filter(o => !all.some(p => p !== o && p.contains(o)));
-                let hit = false;
-                for (const o of opts) {
-                    if (text(o).includes(q)) hit = true; else o.classList.add('set-hide');
+                for (const o of all.filter(o => !all.some(p => p !== o && p.contains(o)))) {
+                    if (!text(o).includes(q)) continue;
+                    const label = plain(o.matches('details') ? o.querySelector('summary') || o : o).slice(0, 70) || secName;
+                    setHits.push({ page: page.dataset.page, el: o, label, where: secName ? `${tab} › ${secName}` : tab });
                 }
-                if (hit) pageHit = true; else sec.classList.add('set-hide');
             }
-            page.hidden = !pageHit;
-            any ||= pageHit;
-            const tab = document.querySelector(`#setTabs [data-tab="${page.dataset.page}"]`);
-            if (tab) tab.setAttribute('aria-selected', String(pageHit));
         }
-        $('#setNone').hidden = any;
+        setHits = setHits.slice(0, 15);
+        $('#setNone').hidden = setHits.length > 0;
+        box.hidden = !setHits.length;
+        setHits.forEach((hit, i) => {
+            const b = h('button', { type: 'button', role: 'option', 'data-i': String(i) }, hit.label, h('small', {}, hit.where));
+            box.append(b);
+        });
     }
+    function gotoSetting(hit) {
+        $('#setSearch').value = '';
+        searchSettings('');
+        showSettingsPage(hit.page);
+        if (hit.el.matches('details')) hit.el.open = true;
+        hit.el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        hit.el.classList.remove('set-found');
+        void hit.el.offsetWidth;
+        hit.el.classList.add('set-found');
+        setTimeout(() => hit.el.classList.remove('set-found'), 2000);
+        const input = hit.el.querySelector('input, select, textarea, summary');
+        if (input && !hit.el.matches('details')) input.focus({ preventScroll: true });
+    }
+    $('#setResults').addEventListener('click', e => {
+        const b = e.target.closest('button[data-i]');
+        if (b) gotoSetting(setHits[Number(b.dataset.i)]);
+    });
     $('#setSearch').addEventListener('input', e => searchSettings(e.target.value));
     $('#setSearch').addEventListener('keydown', e => {
         if (e.key === 'Escape' && e.target.value) { e.stopPropagation(); e.preventDefault(); e.target.value = ''; searchSettings(''); }
+        else if (e.key === 'Enter' && setHits.length) { e.preventDefault(); gotoSetting(setHits[0]); }
+        else if (e.key === 'ArrowDown') { const f = $('#setResults button'); if (f) { e.preventDefault(); f.focus(); } }
+    });
+    $('#setResults').addEventListener('keydown', e => {
+        const bs = [...$('#setResults').querySelectorAll('button')], i = bs.indexOf(document.activeElement);
+        if (e.key === 'ArrowDown' && i < bs.length - 1) { e.preventDefault(); bs[i + 1].focus(); }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); (i > 0 ? bs[i - 1] : $('#setSearch')).focus(); }
     });
 
     function openSettings(page) {

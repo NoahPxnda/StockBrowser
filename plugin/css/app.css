@@ -437,6 +437,13 @@ button.link:hover { text-decoration: underline; }
     background: transparent; border: 1px solid var(--line); color: var(--text); opacity: .75; outline: 0;
 }
 .settings .set-search input[type="search"]:hover, .settings .set-search input[type="search"]:focus { opacity: 1; background: var(--panel-2); }
+.set-results { margin: -8px 12px 12px; max-width: 420px; max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); padding: 4px; }
+.set-results[hidden] { display: none; }
+.set-results button { display: block; width: 100%; text-align: left; background: transparent; border: 0; color: var(--text); padding: 6px 8px; border-radius: 6px; cursor: pointer; font: inherit; font-size: 12.5px; }
+.set-results button:hover, .set-results button:focus-visible, .set-results button.on { background: var(--panel); outline: 0; }
+.set-results small { display: block; color: var(--muted); font-size: 11px; margin-top: 1px; }
+@keyframes set-flash { from { box-shadow: 0 0 0 2px var(--accent); } to { box-shadow: 0 0 0 2px transparent; } }
+.set-found { animation: set-flash 1.8s ease-out; border-radius: 6px; }
 .set-none { padding: 0 14px; }
 .set-none[hidden], .set-hide { display: none !important; }
 /* Same height for every page, so the window doesn't jump when switching. */

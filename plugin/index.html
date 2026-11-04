@@ -252,17 +252,8 @@
                 </section>
 
                 <section class="ai-conn">
-                    <h3>AI keys <span class="help" tabindex="0" data-tip="For AI tagging and Ask AI. Pick the AI under AI tagging → Tag with, then paste its key here. The key stays on this computer and is only sent to that AI.">?</span></h3>
-                    <p class="muted small" id="aiConnHint">Choose an AI first under AI tagging → Tag with.</p>
-                    <div id="aiConnFields" class="ai-fields" hidden>
-                        <label id="aiKeyRow">API key <a id="aiKeyGet" class="key-get">Get a key</a>
-                            <input id="aiKey" type="password" autocomplete="off" spellcheck="false"></label>
-                        <label id="aiServerRow">Server address <span class="help" tabindex="0" data-tip="Leave this empty to use the usual address.">?</span>
-                            <input id="aiServer" autocomplete="off" spellcheck="false"></label>
-                        <label>Model <span class="help" tabindex="0" data-tip="Press Test to fill this list. Models marked Recommended are cheap and fast, which is all the panel needs, and a bigger one costs more without tagging better. For pictures, pick a model that can see images.">?</span>
-                            <input id="aiModel" list="aiModelList" autocomplete="off" spellcheck="false"><datalist id="aiModelList"></datalist></label>
-                        <div class="row"><button class="btn" type="button" id="aiTest">Test</button><span id="aiTestState" class="status"></span></div>
-                    </div>
+                    <h3>AI keys <span class="help" tabindex="0" data-tip="Add a key for every AI you want to use. Which one the app uses is chosen under AI tagging → Tag with. Keys stay on this computer and are only sent to their own AI.">?</span></h3>
+                    <div id="aiConnList" class="ai-list"></div>
                 </section>
             </div>
 
@@ -428,7 +419,7 @@
                             <option value="hybrid">Local first, cloud for the unsure pictures: cheap, only pictures the local model is unsure about are sent to my AI</option>
                             <option value="provider">My own AI (pictures are sent to it; sounds by name only)</option>
                         </select></label>
-                    <label id="aiProviderRow" hidden>Which AI <span class="help" tabindex="0" data-tip="Use your own key (you pay that company), or a free AI running on this computer. Paste the key under Sites &amp; keys. It stays on this computer with your other keys and is only sent to that AI.">?</span>
+                    <label id="aiProviderRow" hidden>Which AI <span class="help" tabindex="0" data-tip="Use your own key (you pay that company), or a free AI running on this computer. Add its key under Sites &amp; keys. It stays on this computer with your other keys and is only sent to that AI.">?</span>
                         <select name="aiProvider" id="aiProvider">
                             <option value="">Choose an AI…</option>
                             <option value="anthropic">Claude (Anthropic)</option>

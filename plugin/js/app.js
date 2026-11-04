@@ -3018,58 +3018,66 @@
     const AI_KEYS = { anthropic: 'https://console.anthropic.com/settings/keys', openai: 'https://platform.openai.com/api-keys', gemini: 'https://aistudio.google.com/apikey', deepseek: 'https://platform.deepseek.com/api_keys' };
     const AI_LOCAL = { ollama: ['http://localhost:11434/v1', 'https://ollama.com/download'], lmstudio: ['http://localhost:1234/v1', 'https://lmstudio.ai/'] };
     let aiInfo = { on: false };
+    const AI_NAMES = { anthropic: 'Claude (Anthropic)', openai: 'OpenAI', gemini: 'Google Gemini', deepseek: 'DeepSeek', ollama: 'Ollama (on this computer)', lmstudio: 'LM Studio (on this computer)' };
+    const aiCards = {};
+    // One card per AI, each with its own key, model and Test; the one used for tagging is picked under Tag with.
+    function buildAiCards() {
+        for (const id of Object.keys(AI_NAMES)) {
+            const local = !!AI_LOCAL[id];
+            const key = h('input', { type: 'password', autocomplete: 'off', spellcheck: 'false' });
+            const server = h('input', { autocomplete: 'off', spellcheck: 'false', placeholder: (AI_LOCAL[id] || [])[0] || '' });
+            const model = h('input', { list: `aiModelList_${id}`, autocomplete: 'off', spellcheck: 'false' });
+            const list = h('datalist', { id: `aiModelList_${id}` });
+            const out = h('span', { class: 'status' });
+            const badge = h('span', { class: 'ai-active', text: 'In use', hidden: true });
+            // A datalist only offers options matching the text already in the box: empty it while it has focus.
+            let kept = '';
+            model.addEventListener('focus', () => { kept = model.value; model.placeholder = kept; model.value = ''; });
+            model.addEventListener('blur', () => { if (!model.value.trim()) model.value = kept; model.placeholder = ''; });
+            key.addEventListener('change', () => saveAiField(id, 'aiKeys', key.value));
+            server.addEventListener('change', () => saveAiField(id, 'aiServers', server.value));
+            model.addEventListener('change', () => { if (model.value.trim()) saveAiField(id, 'aiModels', model.value); });
+            const test = h('button', { class: 'btn', type: 'button', text: 'Test', onclick: async () => {
+                await applying;
+                status(out, null, 'Checking…');
+                try {
+                    const r = await api.aiTest(id);
+                    const ranked = StockAiPick.rank(id, r.models);
+                    list.replaceChildren(...ranked.map(m => h('option', { value: m.id, label: m.recommended ? `${m.id}  (Recommended)` : m.id })));
+                    if (!model.value && ranked[0]) { model.value = ranked[0].id; await saveAiField(id, 'aiModels', ranked[0].id); }
+                    status(out, true, r.models.length ? `✓ Works · ${r.models.length} models` : '✓ Works, but it has no models yet');
+                } catch (e) { status(out, false, `✗ ${e.message}`); }
+            } });
+            const link = h('a', { class: 'key-get', 'data-href': AI_KEYS[id] || (AI_LOCAL[id] || [])[1] || '', text: local ? 'Download it' : 'Get a key' });
+            const card = h('div', { class: 'ai-card' },
+                h('div', { class: 'ai-card-head' }, h('strong', { text: AI_NAMES[id] }), badge),
+                local ? h('label', { text: 'Server address ' }, server) : h('label', {}, 'API key ', link, key),
+                local ? h('p', { class: 'muted small' }, 'Needs no key. ', link) : null,
+                h('label', { text: 'Model ' }, model, list),
+                h('div', { class: 'row' }, test, out));
+            aiCards[id] = { key, server, model, list, out, badge };
+            $('#aiConnList').append(card);
+        }
+    }
     function paintAi() {
         const s = state.settings;
         const p = s.aiProvider || '';
+        if (!Object.keys(aiCards).length) buildAiCards();
         $('#aiProviderRow').hidden = s.aiEngine === 'local';
-        $('#aiConnHint').hidden = !!p;
-        $('#aiConnFields').hidden = !p;
-        $('#aiKeyRow').hidden = !AI_KEYS[p];
-        $('#aiServerRow').hidden = !AI_LOCAL[p];
-        $('#aiKeyGet').dataset.href = AI_KEYS[p] || (AI_LOCAL[p] || [])[1] || '';
-        $('#aiKeyGet').textContent = AI_KEYS[p] ? 'Get a key' : 'Download it';
-        $('#aiKey').value = (s.aiKeys || {})[p] || '';
-        $('#aiServer').value = (s.aiServers || {})[p] || '';
-        $('#aiServer').placeholder = (AI_LOCAL[p] || [])[0] || '';
-        $('#aiModel').value = (s.aiModels || {})[p] || '';
-        if (aiModelsFor !== p) { $('#aiModelList').replaceChildren(); status($('#aiTestState'), null, ''); }
+        for (const [id, c] of Object.entries(aiCards)) {
+            if (document.activeElement !== c.key) c.key.value = (s.aiKeys || {})[id] || '';
+            if (document.activeElement !== c.server) c.server.value = (s.aiServers || {})[id] || '';
+            if (document.activeElement !== c.model) c.model.value = (s.aiModels || {})[id] || '';
+            c.badge.hidden = id !== p;
+        }
         $('#aiAskBox').hidden = !p;
         paintAiStatus();
     }
-    let aiModelsFor = '';
-    async function saveAiField(field, value) {
-        const p = state.settings.aiProvider;
-        if (!p) return;
+    async function saveAiField(p, field, value) {
         const patch = { [field]: { ...(state.settings[field] || {}), [p]: value.trim() } };
-        const modelChanged = field === 'aiModels' && (state.settings.aiModels || {})[p] !== value.trim();
+        const modelChanged = field === 'aiModels' && p === state.settings.aiProvider && (state.settings.aiModels || {})[p] !== value.trim();
         try { state.settings = await api.saveSettings(patch); flashSaved(); if (modelChanged) { aiPending = true; if (state.settings.aiEngine === 'provider') aiSwapped = true; } } catch (e) { toast(e.message, 'err'); }
     }
-    $('#aiKey').addEventListener('change', e => saveAiField('aiKeys', e.target.value));
-    $('#aiServer').addEventListener('change', e => saveAiField('aiServers', e.target.value));
-    $('#aiModel').addEventListener('change', e => { if (e.target.value.trim()) saveAiField('aiModels', e.target.value); });
-    // A datalist only offers options matching the text already in the box, so a filled-in model hid every other one:
-    // empty the box while it has focus (the current model shows as the placeholder) and put it back if nothing is picked.
-    {
-        const box = $('#aiModel');
-        let kept = '';
-        box.addEventListener('focus', () => { kept = box.value; box.placeholder = kept; box.value = ''; });
-        box.addEventListener('blur', () => { if (!box.value.trim()) box.value = kept; box.placeholder = ''; });
-    }
-    $('#aiTest').addEventListener('click', async () => {
-        const out = $('#aiTestState');
-        await applying;
-        status(out, null, 'Checking…');
-        try {
-            const r = await api.aiTest();
-            aiModelsFor = state.settings.aiProvider;
-            const ranked = StockAiPick.rank(state.settings.aiProvider, r.models);
-            $('#aiModelList').replaceChildren(...ranked.map(m => h('option', { value: m.id, label: m.recommended ? `${m.id}  (Recommended)` : m.id })));
-            if (!$('#aiModel').value && ranked[0]) { $('#aiModel').value = ranked[0].id; await saveAiField('aiModels', ranked[0].id); }
-            status(out, true, r.models.length ? `✓ Works · ${r.models.length} models` : '✓ Works, but it has no models yet');
-        } catch (e) {
-            status(out, false, `✗ ${e.message}`);
-        }
-    });
     // ---------- Ask AI (Settings → AI): answers and proposals; a proposal only happens on its Confirm ----------
     const askLog = $('#aiAskLog');
     let asking = false;

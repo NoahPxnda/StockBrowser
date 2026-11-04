@@ -24,8 +24,8 @@ function loadSdks() {
 }
 
 // The connection as saved in Settings, or null when none is chosen.
-function connection(settings) {
-    const id = settings.get('aiProvider');
+function connection(settings, only = '') {
+    const id = only || settings.get('aiProvider');
     const p = PROVIDERS[id];
     if (!p) return null;
     return {
@@ -235,8 +235,8 @@ function cleanTags(list) {
 }
 
 // Settings → AI → Test: does the key / server answer, and which models are there.
-async function testConnection(settings, sdk = null) {
-    const c = new AiClient(connection(settings), sdk);
+async function testConnection(settings, sdk = null, id = '') {
+    const c = new AiClient(connection(settings, id), sdk);
     const models = await c.models();
     return { ok: true, models };
 }

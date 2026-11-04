@@ -1034,7 +1034,7 @@ function registerHandlers() {
     }));
     ipcMain.handle('stock:aiDismiss', wrap(id => assistant.dismiss(id)));
     ipcMain.handle('stock:aiAskReset', wrap(() => assistant.reset()));
-    ipcMain.handle('stock:aiTest', wrap(() => ai.testConnection(settings)));
+    ipcMain.handle('stock:aiTest', wrap(id => ai.testConnection(settings, null, String(id || ''))));
     ipcMain.handle('stock:aiModelsSize', wrap(() => modelFiles.size()));
     // A model file for the panel's worker (only Hugging Face model files; downloaded once).
     ipcMain.handle('stock:aiModelFile', wrap(async url => {

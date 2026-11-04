@@ -1889,7 +1889,7 @@
         const opt = (cat, label) => h('button', { role: 'menuitemradio', 'aria-checked': String((cat === 'music') === music), onclick: () => { closeCardMenu(); setCategory(item, cat); } }, label);
         const sound = item.kind === 'audio' ? [h('div', { class: 'menu-head', text: 'This is…' }), opt('sfx', 'A sound effect'), opt('music', 'Music'), h('div', { class: 'menu-sep' })] : [];
         const tagItem = h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openTags(item); } }, 'Edit tags…');
-        const site = item.pageUrl ? [h('button', { role: 'menuitem', title: item.pageUrl, onclick: () => { closeCardMenu(); api.openExternal(item.pageUrl); } }, 'Go to website'), h('div', { class: 'menu-sep' })] : [];
+        const site = item.key ? [h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); api.showInFolder(item.key).catch(e => toast(e.message, 'err')); } }, 'Open in Explorer'), h('div', { class: 'menu-sep' })] : [];
         showMenu(e, ...sound, tagItem, h('div', { class: 'menu-sep' }), ...site, ...collectionMenuItems(item));
     }
 

@@ -19,13 +19,13 @@ test('loose episodes named like "Show - S02E05" become a show with seasons', () 
     const mk = n => ({ path: `${top}/${n}`, top, kind: 'video', name: n });
     const files = [
         mk('JoJo\'s Bizarre Adventure - S01E01 - A.mkv'), mk('JoJo\'s Bizarre Adventure - S01E02 - B.mkv'),
-        mk('JoJo\'s Bizarre Adventure - S02E01 - C.mkv'), mk('Some Movie 2019.mkv'),
-        mk('[Grp] Other Show - 01 [1080p].mkv'), mk('[Grp] Other Show - 02 [1080p].mkv'), mk('Single - S01E01.mkv'),
+        mk('JoJo\'s Bizarre Adventure - S02E01 - C.mkv'), mk('JoJo\'s Bizarre Adventure - S02E02 - D.mkv'), mk('Some Movie 2019.mkv'),
+        mk('[Grp] Other Show - 01 [1080p].mkv'), mk('[Grp] Other Show - 02 [1080p].mkv'), mk('[Grp] Other Show - 03 [1080p].mkv'), mk('Single - S01E01.mkv'),
     ];
     const { groups, member } = groupFiles(files, () => 'auto');
     const shows = groups.filter(g => g.type === 'series').map(g => g.title).sort();
     assert.deepEqual(shows, ["JoJo's Bizarre Adventure", 'Other Show']);
     const jojo = groups.find(g => g.title.startsWith('JoJo'));
-    assert.deepEqual(jojo.seasons.map(s => [s.title, s.files.length]), [['Season 1', 2], ['Season 2', 1]]);
-    assert.ok(!member.has(files[3].path) && !member.has(files[6].path));
+    assert.deepEqual(jojo.seasons.map(s => [s.title, s.files.length]), [['Season 1', 2], ['Season 2', 2]]);
+    assert.ok(!member.has(files[4].path) && !member.has(files[8].path));
 });

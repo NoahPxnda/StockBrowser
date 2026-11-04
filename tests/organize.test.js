@@ -12,7 +12,7 @@ const aud = rel => ({ path: path.join(top, rel), top, kind: 'audio', name: path.
 const auto = () => 'auto';
 
 const jojo = [
-    ...['a', 'b'].map(n => vid(`JoJo/Season 1/JoJo - S01E0${n === 'a' ? 1 : 2}.mkv`)),
+    ...['a', 'b', 'c'].map(n => vid(`JoJo/Season 1/JoJo - S01E0${n === 'a' ? 1 : n === 'b' ? 2 : 3}.mkv`)),
     ...['a', 'b'].map(n => vid(`JoJo's Bizarre Adventure Part 6/Season 1/Stone Ocean - 0${n === 'a' ? 1 : 2}.mkv`)),
     ...['a', 'b'].map(n => vid(`JoJo's Bizarre Adventure/Season 1/Ep 0${n === 'a' ? 1 : 2}.mkv`)),
 ];
@@ -114,4 +114,12 @@ test('the AI may say what kind of video each one is', async () => {
     const r = await askShows(reply('{"shows":[],"clips":{"c1":{"show":"JoJo","kind":"OVA"},"c2":{"show":"JoJo","kind":"nonsense"}}}'), [], [{ name: 'a' }, { name: 'b' }]);
     assert.deepEqual(r.clips, { 0: 'JoJo', 1: 'JoJo' });
     assert.deepEqual(r.kinds, { 0: 'ova' });
+});
+
+test('Dragon Ball and Dragon Ball Z are one franchise; a show under 3 videos gets no folder', () => {
+    const ep = (d, n) => vid(`${d}/${d} - S01E0${n}.mkv`);
+    const files = [ep('Dragon Ball', 1), ep('Dragon Ball', 2), ep('Dragon Ball Z', 1), ep('Dragon Ball Z', 2), ep('Tiny Show', 1), ep('Tiny Show', 2)];
+    const { groups, member } = groupFiles(files, auto);
+    assert.deepEqual(groups.filter(g => g.type === 'series').map(g => [g.title, g.files.length]), [['Dragon Ball', 4]]);
+    assert.ok(!member.has(files[4].path), 'the two Tiny Show videos stay single');
 });

@@ -158,6 +158,14 @@ function groupFiles(files, typeOf, tagsOf = null, over = {}) {
     const shows = mergeShows(allSeries, over.shows || {});
     addClips(shows, videos, member, over.clips || {}, over.kinds || {});
     for (const s of shows) finishSeries(s);
+    // A series with fewer than 3 videos is not worth a folder, unless you or the AI named it: its videos stay single.
+    const named = new Set([...Object.values(over.shows || {}), ...Object.values(over.clips || {})].map(showKey));
+    for (let i = shows.length - 1; i >= 0; i--) {
+        const s = shows[i];
+        if (s.files.length >= 3 || named.has(showKey(s.title))) continue;
+        for (const f of s.files) member.delete(f.path);
+        shows.splice(i, 1);
+    }
     groups.push(...shows);
     addPacks(files, typeOf, member, groups, over.packs || {});
     return { groups, member };
@@ -165,7 +173,8 @@ function groupFiles(files, typeOf, tagsOf = null, over = {}) {
 
 const lower = p => String(p).toLowerCase();
 // A show's merge key: the name without parts, seasons, punctuation or quality tags.
-const showKey = name => String(cleanShowName(name)).toLowerCase().replace(/['’`]/g, '').replace(/\bpart[\s._-]*\d+\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
+const showKey = name => String(cleanShowName(name)).toLowerCase().replace(/['’`]/g, '').replace(/\bpart[\s._-]*\d+\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim()
+    .replace(/^dragon ball (?:z|gt|kai|super|daima|heroes)\b.*$/, 'dragon ball'); // sequels are the same franchise
 // What the AI's (or your) answers are kept under: one series folder.
 const seriesKey = s => `${lower(s.dir)}|${lower(s.title)}`;
 
@@ -185,7 +194,7 @@ function mergeShows(list, names) {
     for (const { given, parts } of byKey.values()) {
         if (parts.length === 1 && !given) { out.push(parts[0]); continue; }
         const biggest = [...parts].sort((a, b) => b.files.length - a.files.length)[0];
-        const merged = { type: 'series', kind: 'video', virtual: true, dir: parts.length === 1 ? parts[0].dir : biggest.dir, top: biggest.top, title: given || biggest.title, seasons: [], parts: parts.map(seriesKey), coverDir: biggest.dir };
+        const merged = { type: 'series', kind: 'video', virtual: true, dir: parts.length === 1 ? parts[0].dir : biggest.dir, top: biggest.top, title: given || [...parts].sort((x, y) => x.title.length - y.title.length)[0].title, seasons: [], parts: parts.map(seriesKey), coverDir: biggest.dir };
         const taken = new Map();
         for (const p of parts) for (const season of p.seasons) taken.set(season.number, (taken.get(season.number) || 0) + 1);
         for (const p of parts) {

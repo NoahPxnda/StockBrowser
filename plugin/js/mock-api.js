@@ -96,7 +96,7 @@
     function folderGroups(kind) {
         const list = kind === 'music'
             ? [folderGroup('album', 'a1', 'Discovery', 14, { author: 'Daft Punk' }), folderGroup('album', 'a2', 'Random Access Memories', 13, { author: 'Daft Punk' })]
-            : [folderGroup('series', 's1', 'Cowboy Bebop', 3, { author: '26 episodes' })];
+            : [folderGroup('series', 's1', 'Cowboy Bebop', 3, { author: '26 episodes' }), folderGroup('series', 's2', "JoJo's Bizarre Adventure", 6, { author: '152 episodes' })];
         for (const g of list) all.set(g.key, g);
         return list;
     }
@@ -104,7 +104,8 @@
         await wait(300);
         const g = all.get(key);
         let items;
-        if (g.playlist.folder === 'series') items = [1, 2, 3].map(n => folderGroup('season', `s1-${n}`, `Cowboy Bebop · Season ${n}`, 9 - n));
+        if (g.id === 'gs2') items = [['Episodes', 'Season 1 · Phantom Blood', 26], ['Episodes', 'Season 2 · Stardust Crusaders', 48], ['Episodes', 'Season 3 · Diamond Is Unbreakable', 39], ['OVA & Movies', 'OVA · Phantom Blood', 2], ['Clips', 'Clips', 14], ['Clips', 'Fan edits', 5]].map(([section, t, n], i) => ({ ...folderGroup('season', `s2-${i}`, t, n), section }));
+        else if (g.playlist.folder === 'series') items = [1, 2, 3].map(n => folderGroup('season', `s1-${n}`, `Cowboy Bebop · Season ${n}`, 9 - n));
         else items = fake('folders', g.kind === 'audio' ? 'music' : 'video', g.title, 1, g.playlist.count)
             .map((i, n) => ({ ...i, key: `${g.key}-${n}`, title: g.kind === 'audio' ? `${n + 1}. Track ${n + 1}` : `Episode ${n + 1}`, ...(g.kind === 'audio' ? { thumb: g.thumb, thumbIsArt: true } : {}) }));
         for (const it of items) all.set(it.key, it);

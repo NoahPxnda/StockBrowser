@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const path = require('path');
 const { groupFiles, seriesKey } = require('../plugin/core/foldergroups');
-const { askShows, askAlbums, askPacks } = require('../plugin/core/organize');
+const { askShows, askAlbums, askPacks, planOrganize, applyProposal, removeFromOverrides, stripProfile } = require('../plugin/core/organize');
 const { AiClient } = require('../plugin/core/ai');
 const { coverCandidates } = require('../plugin/core/covers');
 
@@ -67,8 +67,8 @@ test('sound effects the AI put in a pack form a pack card (two or more)', () => 
 
 test('the AI answers are read as names only, and numbers outside the list are ignored', async () => {
     const reply = text => ({ ask: async () => text });
-    const r = await askShows(reply('Sure! {"shows":[{"name":"**JoJo**","series":[1,3,9]}],"clips":{"c1":"JoJo","c7":"X"}}'), [{ title: 'a', count: 1 }, { title: 'b', count: 1 }, { title: 'c', count: 1 }], [{ name: 'clip' }]);
-    assert.deepEqual(r, { shows: [{ name: 'JoJo', members: [0, 2] }], clips: { 0: 'JoJo' }, kinds: {} });
+    const r = await askShows(reply('Sure! {"shows":[{"name":"**JoJo**","series":[1,3,9]}],"clips":{"c1":{"show":"JoJo","kind":"clip"},"c2":"JoJo","c7":"X"}}'), [{ title: 'a', count: 1 }, { title: 'b', count: 1 }, { title: 'c', count: 1 }], [{ name: 'clip' }, { name: 'no kind' }]);
+    assert.deepEqual(r, { shows: [{ name: 'JoJo', members: [0, 2] }], clips: { 0: 'JoJo' }, kinds: { 0: 'clip' }, unsure: 1 });
     assert.deepEqual(await askAlbums(reply('{"1":{"album":"Kill Command","artist":"FamilyJules"},"5":{"album":"x"}}'), [{ name: 'a' }]), { 0: { album: 'Kill Command', artist: 'FamilyJules' } });
     assert.deepEqual(await askPacks(reply('{"1":"UI","2":"UI","3":""}'), [{ name: 'a' }, { name: 'b' }, { name: 'c' }]), { 0: 'UI', 1: 'UI' });
 });
@@ -111,9 +111,10 @@ test('a franchise holds Episodes, then OVA & Movies, then Clips; an OVA is never
 
 test('the AI may say what kind of video each one is', async () => {
     const reply = text => ({ ask: async () => text });
-    const r = await askShows(reply('{"shows":[],"clips":{"c1":{"show":"JoJo","kind":"OVA"},"c2":{"show":"JoJo","kind":"nonsense"}}}'), [], [{ name: 'a' }, { name: 'b' }]);
-    assert.deepEqual(r.clips, { 0: 'JoJo', 1: 'JoJo' });
+    const r = await askShows(reply('{"shows":[],"clips":{"c1":{"show":"JoJo","kind":"OVA"},"c2":{"show":"JoJo","kind":"unsure"}}}'), [], [{ name: 'a' }, { name: 'b' }]);
+    assert.deepEqual(r.clips, { 0: 'JoJo' }, 'an unsure video is not guessed to be a clip: it stays ungrouped');
     assert.deepEqual(r.kinds, { 0: 'ova' });
+    assert.equal(r.unsure, 1);
 });
 
 test('Dragon Ball and Dragon Ball Z are one franchise; a show under 3 videos gets no folder', () => {
@@ -122,4 +123,53 @@ test('Dragon Ball and Dragon Ball Z are one franchise; a show under 3 videos get
     const { groups, member } = groupFiles(files, auto);
     assert.deepEqual(groups.filter(g => g.type === 'series').map(g => [g.title, g.files.length]), [['Dragon Ball', 4]]);
     assert.ok(!member.has(files[4].path), 'the two Tiny Show videos stay single');
+});
+
+test('the user-profile part of a path is not sent to the AI', async () => {
+    assert.equal(stripProfile('C:\\Users\\Noah\\Videos\\Anime'), '~\\Videos\\Anime');
+    assert.equal(stripProfile('/home/noah/stock/jojo'), '~/stock/jojo');
+    assert.equal(stripProfile('Anime/Users guide'), 'Anime/Users guide');
+    let prompt = '';
+    await askShows({ ask: async t => { prompt = t; return '{}'; } }, [{ title: 'x', count: 1, folder: 'C:\\Users\\Noah\\Videos' }], [{ name: 'c', folder: '/Users/noah/Movies' }]);
+    assert.ok(!/Noah|noah/.test(prompt));
+});
+
+test('one franchise over 100+ loose videos is ONE proposal, also when the AI spells it differently per batch', async () => {
+    const clips = Array.from({ length: 130 }, (_, i) => ({ path: `/lib/JoJo ${i}.mp4`, name: `JoJo ${i}`, folder: '' }));
+    const prompts = [];
+    let call = 0;
+    const client = { ask: async text => {
+        prompts.push(text);
+        const n = text.split('\n').filter(l => /^c\d+\./.test(l)).length;
+        const name = call++ === 0 ? "JoJo's Bizarre Adventure" : 'JoJos Bizarre Adventure';
+        return JSON.stringify({ shows: [], clips: Object.fromEntries(Array.from({ length: n }, (_, i) => [`c${i + 1}`, { show: name, kind: 'episode' }])) });
+    } };
+    const { proposals } = await planOrganize(client, { series: [], clips, tracks: [], sounds: [] }, { scope: 'video' });
+    assert.equal(prompts.length, 3, '130 videos go in three batches of 60');
+    assert.match(prompts[1], /JoJo's Bizarre Adventure/, 'later batches are told the names already used');
+    assert.equal(proposals.length, 1);
+    assert.equal(proposals[0].count, 130);
+});
+
+test('a plan changes nothing; applying writes only what was ticked, under the name the user chose', async () => {
+    const client = { ask: async t => /sound effect/.test(t)
+        ? '{"packs":{"1":"Kit","2":"Kit","3":"Lonely"},"themes":{"4":"Footsteps","5":"Footsteps"}}'
+        : '{"1":{"album":"OST","artist":"A"},"2":{"album":"OST","artist":"A"}}' };
+    const input = { series: [], clips: [], tracks: [{ path: '/m/A.mp3', name: 'a' }, { path: '/m/B.mp3', name: 'b' }], sounds: ['a', 'b', 'c', 'd', 'e'].map(n => ({ path: `/s/${n}.wav`, name: n })) };
+    const { proposals, themes } = await planOrganize(client, input, {});
+    assert.deepEqual(proposals.map(p => [p.type, p.count]), [['album', 2], ['pack', 2]], 'a pack of one sound is dropped');
+    assert.deepEqual(themes, { Footsteps: 2 }, 'themes are suggestions, not packs');
+    const over = { shows: {}, clips: {}, kinds: {}, albums: {}, packs: {} };
+    applyProposal(over, proposals[0], 'Better name');
+    assert.deepEqual(over.albums['/m/a.mp3'], { album: 'Better name', artist: 'A' });
+    assert.deepEqual(over.packs, {}, 'the unticked pack is not written');
+});
+
+test('"Ungroup this" takes only that card out of the overrides', () => {
+    const over = { shows: { k1: 'JoJo', k2: 'Other' }, clips: { '/a': 'JoJo', '/b': 'Other' }, kinds: { '/a': 'clip', '/b': 'ova' }, albums: {}, packs: {} };
+    const out = removeFromOverrides(over, { showKeys: ['k1'], paths: ['/a'] });
+    assert.deepEqual(out.shows, { k2: 'Other' });
+    assert.deepEqual(out.clips, { '/b': 'Other' });
+    assert.deepEqual(out.kinds, { '/b': 'ova' });
+    assert.ok(over.shows.k1, 'the old object is untouched');
 });

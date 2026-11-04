@@ -45,6 +45,7 @@
             </label>
             <button class="btn primary" type="submit">Search</button>
             <div class="bar-right">
+                <button class="btn" type="button" id="orgBtn" hidden title="Ask your AI to put each franchise, album and sound pack in one card. You see the proposal first and nothing changes until you accept.">Organize…</button>
                 <div class="menu-wrap">
                     <button class="btn icon" type="button" id="soundBtn" data-menu="soundMenu" aria-haspopup="true" aria-expanded="false" title="Preview sound" aria-label="Preview sound"><svg class="ico"><use href="#i-volume"/></svg></button>
                     <div class="menu-panel sound-panel" id="soundMenu" hidden role="group" aria-label="Preview sound">
@@ -318,7 +319,7 @@
                         </details>
                         <span class="help" tabindex="0" data-tip="Asks your connected AI (Settings → AI connection) to put everything of one franchise into one card (for example JoJo: every season, the OVA, movies and clips), and to place loose tracks on albums and sound effects in packs. Only names are sent; no file is moved or renamed.">?</span>
                     </div>
-                    <p class="muted small">Organize groups what isn't sorted yet. Use the arrow for Start over (ask again) or Forget grouping (go back to folder names).</p>
+                    <p class="muted small">Organize shows you what it would group first; nothing changes until you accept. Groups made by AI have a right-click "Ungroup this". Organize groups what isn't sorted yet. Use the arrow for Start over (ask again) or Forget grouping (go back to folder names).</p>
                     <label class="check"><input type="checkbox" name="tvInfo"> Show episode names and summaries for series folders <span class="help" tabindex="0" data-tip="Looked up on TVmaze, which is free and needs no key. Only the show's name is sent, and the answers are saved on this computer.">?</span></label>
                     <label class="check"><input type="checkbox" name="onlineCovers"> Look up missing album covers online <span class="help" tabindex="0" data-tip="Looked up on MusicBrainz and the Cover Art Archive, which are free and need no key. Only the album and artist name are sent.">?</span></label>
                 </section>
@@ -478,6 +479,14 @@
         </form>
     </dialog>
 
+    <dialog id="orgDlg" class="settings org-dlg">
+        <form method="dialog">
+            <header><h2 id="orgTitle">Organize with AI</h2><button class="btn icon" value="cancel" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
+            <div class="org-body" id="orgBody"></div>
+            <p class="muted small" id="orgSent"></p>
+            <footer><button class="btn" type="button" id="orgCancel">Cancel</button><button class="btn primary" type="button" id="orgAccept" hidden>Group the ticked ones</button></footer>
+        </form>
+    </dialog>
     <dialog id="coverDlg" class="settings tags-dlg">
         <form method="dialog">
             <header><h2 id="coverTitle">Covers</h2><button class="btn icon" value="done" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>

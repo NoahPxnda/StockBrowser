@@ -182,7 +182,7 @@ function groupAsset(g) {
         duration: 0, width: 0, height: 0, license: 'Your file', licenseUrl: '', credit: false, nc: false, variants: [],
         playlist: { count, unit: g.type === 'season' ? SEASON_UNIT[g.group || 'Episodes'] || 'episode' : UNIT[g.type], folder: g.type, ...(g.type === 'series' ? { parts: seriesParts(g) } : {}) },
         ...(g.type === 'season' ? { section: g.group || 'Episodes', show: g.series.title } : {}), // the sub-group a season is listed under
-        group: { id, virtual: !!g.virtual, type: g.type, dir: g.dir, first: g.files[0] ? g.files[0].path : null, album: g.title, artist: g.artist || '', seriesDir: g.series ? (g.series.coverDir || g.series.dir) : (g.coverDir || null), clip: !!g.clip },
+        group: { id, virtual: !!g.virtual, type: g.type, dir: g.dir, first: g.files[0] ? g.files[0].path : null, album: g.title, artist: g.artist || '', seriesDir: g.series ? (g.series.coverDir || g.series.dir) : (g.coverDir || null), clip: !!g.clip, ai: !!(g.ai || (g.series && g.series.ai)) },
     };
 }
 
@@ -197,7 +197,11 @@ function groupsOf(files, settings) {
     const tagsOf = tagsReader && (p => { const o = albums[p.toLowerCase()]; const t = tagsReader(p); return o ? { ...(t || {}), album: o.album, ...(o.artist ? { album_artist: o.artist } : {}) } : t; });
     const { groups, member } = groupFiles(files, typeFor(settings), tagsOf, over);
     const byId = new Map();
+    const low = p => String(p).toLowerCase();
     for (const g of groups) {
+        // Made by "Organize with AI" (so the card offers "Ungroup this"): the AI named its series, or placed one of its files.
+        g.ai = (g.type === 'series' && (g.parts || [seriesKey(g)]).some(k => over.shows && over.shows[k]))
+            || g.files.some(f => { const p = low(f.path); return (over.clips && over.clips[p]) || (over.albums && over.albums[p]) || (over.packs && over.packs[p]); });
         byId.set(groupAsset(g).id, g);
         if (g.seasons) for (const s of g.seasons) byId.set(groupAsset(s).id, s);
     }
@@ -341,10 +345,18 @@ function albumIdOf(filePath) {
     return g && g.type === 'album' ? groupAsset(g).id : '';
 }
 
+// What "Ungroup this" takes back for a card (a season counts as its show): { showKeys, paths } for removeFromOverrides.
+function ungroupTargets(key) {
+    let g = grouped.byId.get(String(key).split(':').pop());
+    if (g && g.type === 'season') g = g.series;
+    if (!g) return null;
+    return { showKeys: g.type === 'series' ? (g.parts || [seriesKey(g)]) : [], paths: g.files.map(f => f.path.toLowerCase()) };
+}
+
 // Keys of the files inside an album, series or season card (from the last scan).
 function memberKeys(key) {
     const g = grouped.byId.get(String(key).split(':').pop());
     return g ? g.files.map(fileKey) : [];
 }
 
-module.exports = { NAME, KINDS, TYPES, setTagsReader, visible, search, asset, openGroup, withTags, rescan, allFiles, memberKeys, organizeInput, albumIdOf, showNameOf, FolderIndex, label: 'Your folders', keyUrl: '' };
+module.exports = { NAME, KINDS, TYPES, setTagsReader, visible, search, asset, openGroup, withTags, rescan, allFiles, memberKeys, ungroupTargets, organizeInput, albumIdOf, showNameOf, FolderIndex, label: 'Your folders', keyUrl: '' };

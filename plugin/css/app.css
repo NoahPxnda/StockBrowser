@@ -868,3 +868,15 @@ body.has-basket main { padding-bottom: 70px; }
 .card .sub .shape-txt:empty { display: none; }
 .menu-inline { position: relative; }
 .menu-inline .more-pop { position: absolute; z-index: 5; top: 100%; left: 0; min-width: 150px; }
+
+/* Organize with AI: review list */
+.org-dlg { width: min(560px, calc(100vw - 32px)); }
+.org-body { padding: 0 16px 8px; max-height: 60vh; overflow: auto; display: grid; gap: 8px; }
+.org-body .org-note { color: var(--muted); font-size: 13px; }
+.org-prop { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; padding: 10px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; }
+.org-prop input[type=text] { min-width: 0; font: inherit; font-weight: 600; color: var(--text); background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 2px 6px; }
+.org-prop input[type=text]:hover, .org-prop input[type=text]:focus { border-color: var(--line); background: var(--panel); }
+.org-prop .org-kind { grid-column: 2; font-size: 12px; color: var(--muted); }
+.org-prop .org-items { grid-column: 2; font-size: 12px; color: var(--muted); line-height: 1.5; }
+.org-progress { height: 6px; border-radius: 3px; background: var(--panel-2); overflow: hidden; }
+.org-progress > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }

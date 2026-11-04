@@ -212,6 +212,7 @@
         if (scope === 'online') lastOnline = state.site;
         for (const b of document.querySelectorAll('#scopeTabs button')) b.setAttribute('aria-selected', String(b.dataset.scope === scope));
         $('#siteTabs').hidden = scope !== 'online';
+        $('#orgBtn').hidden = state.site !== 'folders';
         for (const b of document.querySelectorAll('#siteTabs button')) {
             b.setAttribute('aria-selected', String(b.dataset.site === state.site));
             // Only sites that are on, have their key and have the chosen type get a tab, so the row stays short.
@@ -2054,19 +2055,78 @@
             ['series', 'season'].includes(item.group.type)
                 ? h('button', { role: 'menuitem', onclick: async () => { closeCardMenu(); try { await api.lookupAgain(item.key); toast('Asking TVmaze again. Open the show again to see it.', 'ok'); } catch (err) { toast(err.message, 'err'); } } }, 'Look this show up again')
                 : null,
+            item.group.ai ? h('button', { role: 'menuitem', title: 'Takes this card apart: its videos, tracks or sounds go back to where folders and file names put them. Nothing else changes.', onclick: async () => { closeCardMenu(); try { await api.ungroup(item.key); toast('Ungrouped.', 'ok'); leavePlaylistView(); runSearch(true); } catch (err) { toast(err.message, 'err'); } } }, 'Ungroup this') : null,
             h('button', { role: 'menuitem', title: 'Asks your AI to put each franchise (seasons, OVAs, movies, clips) in one card, tracks on albums and sounds in packs. Nothing is moved or renamed.', onclick: () => { closeCardMenu(); organizeFolders(true); } }, 'Organize again with AI…'));
     }
 
-    // Settings -> Your folders -> Organize with AI, and the same from a card's menu. Only names go to the AI; files stay where they are.
+    // Organize with AI (Library toolbar, Settings -> Your folders, a card's menu): the AI is asked first and the dialog
+    // lists what it would group, with tick boxes and editable names. Only the ticked ones are applied.
+    let orgBusy = false;
+    let orgProgress = () => {};
+    const ORG_KIND = { show: 'Show', album: 'Album', pack: 'Sound pack' };
     async function organizeFolders(redo) {
-        toast('Asking your AI to organize your folders…');
+        const dlg = $('#orgDlg'), body = $('#orgBody'), accept = $('#orgAccept');
+        if (orgBusy) { if (!dlg.open) dlg.showModal(); return; }
+        orgBusy = true;
+        accept.hidden = true;
+        $('#orgSent').textContent = 'Only file names and folder names (without your user name) go to your AI. Nothing is moved, renamed or uploaded.';
+        $('#orgCancel').textContent = 'Cancel';
+        const bar = h('i'), label = h('p', { class: 'org-note', text: 'Asking your AI…' });
+        body.replaceChildren(label, h('div', { class: 'org-progress' }, bar), h('p', { class: 'org-note', text: 'This sends a few requests to your AI provider (about one per 60 files). Cancel stops before the next one.' }));
+        if (!dlg.open) dlg.showModal();
+        orgProgress = p => { label.textContent = p.label ? `${p.label}…` : 'Asking your AI…'; bar.style.width = `${Math.round(100 * (p.step / Math.max(1, p.steps)))}%`; };
         try {
-            const d = await api.organize({ redo, scope: $('#folderScope').value });
-            const parts = [d.shows && `${d.shows} show${d.shows === 1 ? '' : 's'} put together`, d.clips && `${d.clips} video${d.clips === 1 ? '' : 's'} sorted into franchises`, d.albums && `${d.albums} track${d.albums === 1 ? '' : 's'} placed on albums`, d.packs && `${d.packs} sound${d.packs === 1 ? '' : 's'} in packs`].filter(Boolean);
-            toast(parts.length ? `${parts.join(', ')}.` : 'Nothing to change: everything already fits together.', 'ok');
-            if (state.site === 'folders') runSearch(true);
-        } catch (err) { toast(err.message, 'err'); }
+            const plan = await api.organizePlan({ redo, scope: $('#folderScope').value });
+            orgBusy = false;
+            if (dlg.open) renderOrgPlan(plan);
+        } catch (err) {
+            orgBusy = false;
+            if (dlg.open) dlg.close();
+            if (!/cancel/i.test(err.message)) toast(err.message, 'err');
+        }
     }
+    api.onOrganizeProgress(p => orgProgress(p));
+
+    function renderOrgPlan(plan) {
+        const body = $('#orgBody'), accept = $('#orgAccept');
+        $('#orgCancel').textContent = 'Close';
+        if (!plan.proposals.length) {
+            body.replaceChildren(h('p', { class: 'org-note', text: plan.unsure ? `Nothing to group: the AI was unsure about ${plan.unsure} video${plan.unsure === 1 ? '' : 's'}, so they stay where they are.` : 'Nothing to change: everything already fits together.' }));
+            return;
+        }
+        const rows = plan.proposals.map(p => {
+            const check = h('input', { type: 'checkbox', checked: true, 'aria-label': `Group ${p.name}` });
+            const name = h('input', { type: 'text', value: p.name, spellcheck: 'false', 'aria-label': 'Name' });
+            const unit = p.type === 'album' ? 'track' : p.type === 'pack' ? 'sound' : 'video';
+            const row = h('div', { class: 'org-prop' }, check, name,
+                h('div', { class: 'org-kind', text: `${ORG_KIND[p.type]}${p.artist ? ` · ${p.artist}` : ''} · ${p.count} ${unit}${p.count === 1 ? '' : 's'}` }),
+                h('div', { class: 'org-items', text: p.items.join(' · ') + (p.more ? ` · +${p.more} more` : '') }));
+            return { p, check, name, row };
+        });
+        const themes = Object.entries(plan.themes || {});
+        body.replaceChildren(
+            h('p', { class: 'org-note', text: 'Tick what you want grouped and rename it if the AI got the name wrong. Groups made by AI have a right-click “Ungroup this”.' }),
+            ...rows.map(r => r.row),
+            ...(plan.unsure ? [h('p', { class: 'org-note', text: `${plan.unsure} video${plan.unsure === 1 ? ' was' : 's were'} left out because the AI was unsure.` })] : []),
+            ...(themes.length ? [h('p', { class: 'org-note', text: `Not packs (just themes, better as tags): ${themes.map(([n, c]) => `${n} (${c})`).join(', ')}.` })] : []));
+        const update = () => { const n = rows.filter(r => r.check.checked).length; accept.textContent = n ? `Group ${n} ticked` : 'Nothing ticked'; accept.disabled = !n; };
+        for (const r of rows) r.check.addEventListener('change', update);
+        update();
+        accept.hidden = false;
+        accept.onclick = async () => {
+            accept.disabled = true;
+            try {
+                const d = await api.organizeApply({ id: plan.id, picks: rows.filter(r => r.check.checked).map(r => ({ id: r.p.id, name: r.name.value.trim() || r.p.name })) });
+                $('#orgDlg').close();
+                const parts = [d.shows && `${d.shows} show${d.shows === 1 ? '' : 's'} put together`, d.clips && `${d.clips} video${d.clips === 1 ? '' : 's'} sorted into franchises`, d.albums && `${d.albums} track${d.albums === 1 ? '' : 's'} placed on albums`, d.packs && `${d.packs} sound${d.packs === 1 ? '' : 's'} in packs`].filter(Boolean);
+                toast(parts.length ? `${parts.join(', ')}.` : 'Nothing changed.', 'ok');
+                if (state.site === 'folders') runSearch(true);
+            } catch (err) { accept.disabled = false; toast(err.message, 'err'); }
+        };
+    }
+    $('#orgCancel').addEventListener('click', () => { if (orgBusy) api.organizeCancel().catch(() => {}); else $('#orgDlg').close(); });
+    $('#orgDlg').addEventListener('close', () => { if (orgBusy) api.organizeCancel().catch(() => {}); });
+    $('#orgBtn').addEventListener('click', () => organizeFolders(false));
     $('#orgMore').addEventListener('click', e => { if (e.target.closest('.more-pop button')) $('#orgMore').open = false; });
     $('#folderOrganize').addEventListener('click', () => organizeFolders(false));
     $('#folderOrganizeAgain').addEventListener('click', () => organizeFolders(true));

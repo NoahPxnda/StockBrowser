@@ -593,8 +593,9 @@ function registerHandlers() {
 
     // Collections: starred results. The panel only sends keys; the assets come from what it was shown.
     ipcMain.handle('stock:collections', wrap(() => library.collections()));
-    ipcMain.handle('stock:collectionItems', wrap(async ({ id, query }) => {
-        const items = library.collectionItems(id, { query });
+    ipcMain.handle('stock:collectionItems', wrap(async ({ id, query, kind, filters }) => {
+        const all = library.collectionItems(id, { query });
+        const items = applyFilters(kind ? all.filter(i => (kind === 'audio' || kind === 'music' ? i.kind === 'audio' && (i.category === 'music') === (kind === 'music') : i.kind === kind)) : all, filters);
         remember(items);
         return { items: await decorate(items), errors: [], hasMore: false, exhausted: [] };
     }));

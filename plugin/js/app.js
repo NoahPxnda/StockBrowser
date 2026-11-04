@@ -48,6 +48,7 @@
         playerIndex: -1,
         collections: [],     // [{ id, name, keys }]
         collection: '',      // the one open on the Collections tab
+        collKind: '',        // optional type filter there ('' = every type)
     };
 
     // The basket: picked cards, kept across searches and tabs (see core/selection.js).
@@ -198,25 +199,23 @@
             const always = ['all', 'library', 'collections'].includes(b.dataset.site);
             b.hidden = !always && (!siteUsable(b.dataset.site) || !siteKinds(b.dataset.site).includes(state.kind));
         }
+        // Collections hold every type: the type chips there are an optional filter (click the lit one again to see all).
+        const coll = state.site === 'collections';
         const kinds = siteKinds(state.site);
+        const curKind = coll ? state.collKind : state.kind;
         for (const b of document.querySelectorAll('#kindChips button')) {
-            b.setAttribute('aria-checked', String(b.dataset.kind === state.kind));
+            b.setAttribute('aria-checked', String(b.dataset.kind === curKind));
             b.classList.toggle('unavailable', !kinds.includes(b.dataset.kind));
-            b.title = kinds.includes(b.dataset.kind) ? '' : `${SITE_LABEL[state.site]} has no ${KIND_LABEL[b.dataset.kind]}`;
+            b.title = kinds.includes(b.dataset.kind) ? (coll ? 'Show only this type (click again for all)' : '') : `${SITE_LABEL[state.site]} has no ${KIND_LABEL[b.dataset.kind]}`;
         }
-        const audio = isSound(state.kind);
+        const audio = isSound(curKind);
         const show = {
-            visual: !audio, audio: audio && state.site !== 'library', gif: state.kind === 'gif',
-            timed: state.kind === 'video' || audio, search: state.site !== 'library',
-            shortform: state.kind === 'video' || (audio && siteUsable('youtube') && ['all', 'youtube', 'library'].includes(state.site)),
-            tagged: taggable(),
+            visual: !!curKind && !audio, audio: audio && state.site !== 'library', gif: curKind === 'gif',
+            timed: curKind === 'video' || audio, search: state.site !== 'library' && !coll,
+            shortform: curKind === 'video' || (audio && siteUsable('youtube') && ['all', 'youtube', 'library'].includes(state.site)),
+            tagged: !coll && taggable(),
         };
         for (const el of document.querySelectorAll('#filtersPanel [data-for]')) el.hidden = !show[el.dataset.for];
-        // Collections hold every type: no type chips or filters, the grid follows what's in it.
-        const coll = state.site === 'collections';
-        // Kept in place (only made invisible) so the site tabs next to them don't move.
-        $('#kindChips').style.visibility = coll ? 'hidden' : '';
-        $('.filters').style.visibility = coll ? 'hidden' : '';
         $('#collBar').hidden = !coll;
         if (coll) paintCollBar();
         $('#grid').classList.toggle('audio', audio && !coll);
@@ -241,6 +240,12 @@
 
     $('#kindChips').addEventListener('click', e => {
         const b = e.target.closest('button[data-kind]');
+        if (b && state.site === 'collections') {
+            state.collKind = state.collKind === b.dataset.kind ? '' : b.dataset.kind;
+            syncControls();
+            runSearch(true);
+            return;
+        }
         if (!b || b.dataset.kind === state.kind) return;
         state.kind = b.dataset.kind;
         if (!siteKinds(state.site).includes(state.kind)) state.site = 'all';
@@ -505,7 +510,7 @@
         const agg = { errors: [], hidden: 0, hasMore: false, exhausted: [...state.exhausted], totals: {}, unsupported: null, missingKeys: [] };
         let calls;
         if (state.site === 'collections') {
-            calls = currentCollection() ? [{ name: 'collections', run: () => api.collectionItems({ id: state.collection, query: state.query }) }] : [];
+            calls = currentCollection() ? [{ name: 'collections', run: () => api.collectionItems({ id: state.collection, query: state.query, kind: state.collKind, filters }) }] : [];
         } else if (state.site === 'library') {
             calls = [{ name: 'library', run: () => api.library({ query: state.query, kind: state.kind, filters, tag: params.tag }) }];
         } else if (state.site === 'all') {

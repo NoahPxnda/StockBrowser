@@ -36,13 +36,40 @@ async function otherCovers({ album, artist }, fetchFn, limit = 8) {
     const out = [];
     for (const r of (itunes && itunes.results) || []) {
         if (!r.artworkUrl100) continue;
-        out.push({ title: r.collectionName, label: [r.collectionName, r.artistName, (r.releaseDate || '').slice(0, 4)].filter(Boolean).join(' · '), thumb: r.artworkUrl100.replace('100x100bb', '250x250bb'), url: r.artworkUrl100.replace('100x100bb', '600x600bb') });
+        out.push({ title: r.collectionName, artist: r.artistName, label: [r.collectionName, r.artistName, (r.releaseDate || '').slice(0, 4)].filter(Boolean).join(' · '), thumb: r.artworkUrl100.replace('100x100bb', '250x250bb'), url: r.artworkUrl100.replace('100x100bb', '600x600bb') });
     }
     for (const r of (deezer && deezer.data) || []) {
         if (!r.cover_medium) continue;
-        out.push({ title: r.title, label: [r.title, r.artist && r.artist.name].filter(Boolean).join(' · '), thumb: r.cover_medium, url: r.cover_xl || r.cover_big || r.cover_medium });
+        out.push({ title: r.title, artist: r.artist && r.artist.name, label: [r.title, r.artist && r.artist.name].filter(Boolean).join(' · '), thumb: r.cover_medium, url: r.cover_xl || r.cover_big || r.cover_medium });
     }
     return out;
+}
+
+// How alike two titles are, 0..1 (shared words / all words, noise words ignored).
+const NOISE = new Set(['the', 'a', 'an', 'of', 'original', 'soundtrack', 'ost', 'score', 'music', 'vol', 'volume', 'deluxe', 'edition', 'remastered', 'from', 'game', 'anime', 'and']);
+const words = s => norm(s).split(' ').filter(w => w && !NOISE.has(w));
+function similarity(a, b) {
+    const x = new Set(words(a)), y = new Set(words(b));
+    if (!x.size || !y.size) return norm(a) && norm(a) === norm(b) ? 1 : 0;
+    let same = 0;
+    for (const w of x) if (y.has(w)) same++;
+    return same / (x.size + y.size - same);
+}
+// "Persona 5 Original Soundtrack (Disc 1) [Deluxe]" -> "Persona 5": the game or show title alone.
+function gameTitle(album) {
+    return String(album || '').replace(/[(\[][^)\]]*[)\]]/g, ' ')
+        .replace(/\b(original|game|anime|motion picture)?\s*(soundtrack|ost|score|music collection|music|vol(ume)?\.?\s*\d+|disc\s*\d+)\b.*$/i, ' ')
+        .replace(/\s+/g, ' ').trim();
+}
+// Best candidate by album (and artist) similarity; weak matches are rejected. cands: [{ title, artist, ... }]
+function bestMatch(cands, { album, artist }, min = 0.5) {
+    let best = null, top = 0;
+    for (const c of cands) {
+        const t = similarity(c.title, album);
+        const score = t * 0.8 + (artist && c.artist ? similarity(c.artist, artist) * 0.2 : t * 0.2);
+        if (t >= min && score > top) { top = score; best = c; }
+    }
+    return best;
 }
 
 // MusicBrainz asks for at most one request a second.
@@ -54,7 +81,9 @@ async function politely(fn) {
     return fn();
 }
 
-// { album, artist } -> a JPEG path in cacheDir, or null.
+// { album, artist } -> a JPEG path in cacheDir, or null. Order: MusicBrainz + Cover Art Archive, then iTunes
+// and Deezer; the best title match wins (not the first hit). Game / anime soundtracks that no source knows under
+// the full name are tried again under the game title alone ("Persona 5 Original Soundtrack" -> "Persona 5").
 async function onlineCover({ album, artist }, { fetchFn = fetch, cacheDir }) {
     if (!album) return null;
     const id = crypto.createHash('sha1').update(`${album}|${artist || ''}`.toLowerCase()).digest('hex').slice(0, 20);
@@ -63,33 +92,62 @@ async function onlineCover({ album, artist }, { fetchFn = fetch, cacheDir }) {
     if (fs.existsSync(out)) return out;
     if (fs.existsSync(none)) return null;
     const q = s => `"${String(s).replace(/["\\]/g, ' ')}"`;
-    const query = `release:${q(album)}${artist ? ` AND artist:${q(artist)}` : ''}`;
+    const save = async url => {
+        const img = await fetchFn(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15000) }).catch(() => null);
+        if (!img || !img.ok) return null;
+        fs.writeFileSync(out, Buffer.from(await img.arrayBuffer()));
+        return out;
+    };
+    const title = gameTitle(album);
+    const tries = [{ album, artist }];
+    if (artist) tries.push({ album, artist: '' });
+    if (title && norm(title) !== norm(album)) tries.push({ album: title, artist: '' });
     try {
-        const r = await politely(() => fetchFn(`https://musicbrainz.org/ws/2/release/?fmt=json&limit=3&query=${encodeURIComponent(query)}`, { headers: { 'User-Agent': UA, Accept: 'application/json' } }));
-        if (!r.ok) return null; // busy or offline: try again another time
-        const releases = ((await r.json()).releases || []).filter(x => (x.score ?? 100) >= 90);
-        for (const rel of releases) {
-            const urls = [`https://coverartarchive.org/release/${rel.id}/front-250`];
-            if (rel['release-group']) urls.push(`https://coverartarchive.org/release-group/${rel['release-group'].id}/front-250`);
-            for (const url of urls) {
-                const img = await fetchFn(url, { headers: { 'User-Agent': UA } }).catch(() => null);
-                if (img && img.ok) {
-                    fs.writeFileSync(out, Buffer.from(await img.arrayBuffer()));
-                    return out;
-                }
+        for (const t of tries) {
+            const query = `release:${q(t.album)}${t.artist ? ` AND artist:${q(t.artist)}` : ''}`;
+            const r = await politely(() => fetchFn(`https://musicbrainz.org/ws/2/release/?fmt=json&limit=5&query=${encodeURIComponent(query)}`, { headers: { 'User-Agent': UA, Accept: 'application/json' } }));
+            if (!r.ok) return null; // busy or offline: try again another time
+            const cands = ((await r.json()).releases || []).filter(x => (x.score ?? 100) >= 80)
+                .map(x => ({ ...x, artist: (x['artist-credit'] || []).map(a => a.name).join(', ') }));
+            const rels = [];
+            for (let best; rels.length < 3 && (best = bestMatch(cands.filter(c => !rels.includes(c)), t));) rels.push(best);
+            for (const rel of rels) {
+                const urls = [`https://coverartarchive.org/release/${rel.id}/front-250`];
+                if (rel['release-group']) urls.push(`https://coverartarchive.org/release-group/${rel['release-group'].id}/front-250`);
+                for (const url of urls) if (await save(url)) return out;
             }
-        }
-        // Not there (or no picture): iTunes and Deezer, taking the first answer whose title is the album.
-        const want = norm(album);
-        for (const c of await otherCovers({ album, artist }, fetchFn, 5)) {
-            const t = norm(c.title);
-            if (!t || !(t.includes(want) || want.includes(t))) continue;
-            const img = await fetchFn(c.url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15000) }).catch(() => null);
-            if (img && img.ok) { fs.writeFileSync(out, Buffer.from(await img.arrayBuffer())); return out; }
+            const hit = bestMatch(await otherCovers(t, fetchFn, 8), t);
+            if (hit && await save(hit.url)) return out;
         }
         fs.writeFileSync(none, '');
     } catch { /* offline: no cover this time */ }
     return null;
+}
+
+// Sound packs have no cover art. A small picture drawn from the pack's words (footsteps, explosions, UI...), made
+// locally as an SVG: no download, no key. Falls back to a plain speaker.
+const PACK_ICONS = [
+    [/foot|step|walk/, 'footsteps', '\u{1F463}', '#0d9488'],
+    [/explo|blast|bomb|boom|impact|punch|crash/, 'impact', '\u{1F4A5}', '#ea580c'],
+    [/gun|shot|weapon|sword|laser/, 'weapons', '\u{1F52B}', '#dc2626'],
+    [/\bui\b|beep|click|button|menu|interface|notif|swipe|sci-?fi/, 'interface', '\u{1F5B1}\uFE0F', '#2563eb'],
+    [/rain|storm|thunder|wind|water|ocean|weather/, 'weather', '\u{1F327}\uFE0F', '#0284c7'],
+    [/forest|bird|animal|nature|insect|ambien|crowd|city|room tone/, 'ambience', '\u{1F333}', '#16a34a'],
+    [/door|creak|house|kitchen|foley|cloth|paper/, 'foley', '\u{1F6AA}', '#a16207'],
+    [/\bcar\b|engine|vehicle|motor|truck|plane|train/, 'vehicles', '\u{1F697}', '#475569'],
+    [/whoosh|swoosh|riser|transition|sweep/, 'transitions', '\u{1F32C}\uFE0F', '#7c3aed'],
+    [/horror|scream|ghost|monster|creature|zombie|scary/, 'creatures', '\u{1F47B}', '#be185d'],
+    [/magic|spell|power|fantasy/, 'magic', '\u2728', '#9333ea'],
+];
+function packIcon(group, cacheDir) {
+    const text = [group.title, group.album, ...(group.files || []).slice(0, 20).map(f => f.name)].filter(Boolean).join(' ').toLowerCase();
+    const hit = PACK_ICONS.find(([re]) => re.test(text));
+    const [, name, glyph, color] = hit || [null, 'sound', '\u{1F50A}', '#64748b'];
+    const out = path.join(cacheDir, `pack-icon-${name}.svg`);
+    if (!fs.existsSync(out)) {
+        fs.writeFileSync(out, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${color}"/><stop offset="1" stop-color="#0f172a"/></linearGradient></defs><rect width="200" height="200" fill="url(#g)"/><text x="100" y="128" font-size="84" text-anchor="middle">${glyph}</text></svg>`);
+    }
+    return out;
 }
 
 // group: a folder card's `group` ({ type, dir, first, album, artist, seriesDir }).
@@ -101,8 +159,8 @@ async function groupCover(group, { localMedia, online = false, fetchFn, cacheDir
     // An album made from tags sits in a folder with other music: that folder's picture is not its cover.
     const pic = group.virtual ? null : folderPicture(group.dir) || (group.seriesDir && folderPicture(group.seriesDir));
     if (pic) return pic;
+    if (group.type === 'pack') return packIcon(group, cacheDir);
     if (!group.first) return null;
-    if (group.type === 'pack') return null;
     if (group.type !== 'album' && group.type !== 'franchise') return localMedia.thumb(group.first, 'video');
     const inside = await localMedia.embeddedCover(group.first).catch(() => null);
     if (inside || !online) return inside;
@@ -154,4 +212,4 @@ async function albumExists({ album, artist }, { fetchFn = fetch } = {}) {
     } catch { return null; }
 }
 
-module.exports = { albumExists, folderPicture, onlineCover, groupCover, coverCandidates, PIC_RE };
+module.exports = { similarity, gameTitle, bestMatch, packIcon, albumExists, folderPicture, onlineCover, groupCover, coverCandidates, PIC_RE };

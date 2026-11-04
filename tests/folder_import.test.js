@@ -115,11 +115,11 @@ test('an anime folder with 3 season folders shows one series with 3 seasons in o
 
 test('online album covers: looked up once, "none found" remembered', async () => {
     const cacheDir = tempDir();
-    const search = 'https://musicbrainz.org/ws/2/release/?fmt=json&limit=3&query=' + encodeURIComponent('release:"Discovery" AND artist:"Daft Punk"');
+    const search = 'https://musicbrainz.org/ws/2/release/?fmt=json&limit=5&query=' + encodeURIComponent('release:"Discovery" AND artist:"Daft Punk"');
     const fetchFn = fakeFetch({
-        [search]: { releases: [{ id: 'r1', score: 100, 'release-group': { id: 'rg1' } }] },
+        [search]: { releases: [{ id: 'r1', score: 100, title: 'Discovery', 'release-group': { id: 'rg1' } }] },
         'https://coverartarchive.org/release-group/rg1/front-250': Buffer.from('jpeg'),
-        ['https://musicbrainz.org/ws/2/release/?fmt=json&limit=3&query=' + encodeURIComponent('release:"Nothing"')]: { releases: [] },
+        ['https://musicbrainz.org/ws/2/release/?fmt=json&limit=5&query=' + encodeURIComponent('release:"Nothing"')]: { releases: [] },
     });
     const p = await onlineCover({ album: 'Discovery', artist: 'Daft Punk' }, { fetchFn, cacheDir });
     assert.equal(fs.readFileSync(p, 'utf8'), 'jpeg', 'release has none: the release group\'s cover');

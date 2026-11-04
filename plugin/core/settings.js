@@ -68,7 +68,9 @@ const DEFAULTS = {
     devMode: null,             // developer notices (e.g. normalize toasts); null = on in the dev build only
     levelPreviews: true,       // even out how loud sound previews play (hover + player)
     skipSilence: false,        // sound previews start at the first sound, not a silent run-up (only what you hear)
-    updateChecks: true,        // look for a new version (at most once a day)
+    scrubMouse: true,          // moving the mouse sideways over a playing video preview moves its position
+    scrubMouseSound: false,    // the same for sound previews
+    updateChecks: true,       // look for a new version (at most once a day)
     updateCheckedAt: 0,
     updateLatest: null,        // { version, zip, sha256, notes } from the last check
     updateFeed: '',            // overrides the address in update.json (testing)

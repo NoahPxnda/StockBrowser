@@ -327,6 +327,8 @@
         const on = state.settings.levelPreviews !== false;
         $('#normBtn').setAttribute('aria-pressed', String(on));
         $('#skipBtn').setAttribute('aria-pressed', String(!!state.settings.skipSilence));
+        $('#scrubBtn').setAttribute('aria-pressed', String(state.settings.scrubMouse !== false));
+        $('#scrubSoundBtn').setAttribute('aria-pressed', String(!!state.settings.scrubMouseSound));
         $('#pinBtn').setAttribute('aria-pressed', String(!!state.settings.alwaysOnTop));
         applyVolume();
     }
@@ -352,6 +354,13 @@
         api.saveSettings({ alwaysOnTop: state.settings.alwaysOnTop }).catch(e => toast(e.message, 'err'));
         toast(state.settings.alwaysOnTop ? 'Pinned: the panel stays above Resolve.' : 'Unpinned: Resolve can cover the panel again.');
     });
+    for (const [id, key, dflt] of [['#scrubBtn', 'scrubMouse', true], ['#scrubSoundBtn', 'scrubMouseSound', false]]) {
+        $(id).addEventListener('click', () => {
+            state.settings[key] = !(state.settings[key] ?? dflt);
+            paintSoundControls();
+            api.saveSettings({ [key]: state.settings[key] }).catch(() => {});
+        });
+    }
     $('#skipBtn').addEventListener('click', () => {
         state.settings.skipSilence = !state.settings.skipSilence;
         paintSoundControls();
@@ -832,6 +841,7 @@
         if (!item.playlist) media.append(starButton(item));
         if (!item.playlist) media.append(h('button', { class: 'pick', 'data-act': 'pick', title: 'Pick (or Ctrl-click the card; Shift-click: a range). While anything is picked, a click adds or removes; Esc ends', 'aria-label': 'Pick' }, icon('check')));
         media.append(h('div', { class: 'playline' }));
+        if (!item.playlist) media.append(h('div', { class: 'scrubbar', title: 'Click or drag to choose the position of the preview' }, h('span')));
         if (canMark(item)) media.append(h('div', { class: 'mark-band', hidden: true, title: 'Marked in / out: only this part is added' }));
         media.append(h('div', { class: 'progress' }, h('span')));
         media.append(h('button', { class: 'cancel-dl', 'data-act': 'cancel', title: 'Cancel download', 'aria-label': 'Cancel download' }, icon('close')));
@@ -922,6 +932,7 @@
         if (!card) return;
         if (dragJustHappened) { dragJustHappened = false; return; }
         const key = card.dataset.key;
+        if (e.target.closest('.scrubbar')) return; // choosing a position, not opening
         const act = e.target.closest('[data-act]')?.dataset.act;
         if (act === 'add') return doAction('add', key);
         if (act === 'download') return doAction('download', key);
@@ -964,6 +975,50 @@
         }
         return false;
     }
+    // ---- choosing the position of a hover preview: the bar, the mouse sideways, the arrow keys ----
+    function hoverEl() { return hover.video || hover.audio || null; }
+    function hoverTo(frac) {
+        const el = hoverEl();
+        if (!el || !Number.isFinite(el.duration) || !el.duration) return;
+        el.currentTime = Math.min(1, Math.max(0, frac)) * el.duration;
+        if (hover.audio) hover.audio.skipTo = null;
+        hover.touched = true;
+    }
+    let scrubbing = null; // the bar being dragged
+    $('#grid').addEventListener('pointerdown', e => {
+        const bar = e.target.closest('.scrubbar');
+        if (!bar || e.button !== 0 || hover.card !== bar.closest('.card') || !hoverEl()) return;
+        e.stopPropagation(); // not the start of a drag into Resolve
+        scrubbing = bar;
+        bar.setPointerCapture(e.pointerId);
+        const at = ev => { const r = bar.getBoundingClientRect(); hoverTo((ev.clientX - r.left) / r.width); };
+        at(e);
+        const move = ev => at(ev);
+        const up = () => { scrubbing = null; bar.removeEventListener('pointermove', move); bar.removeEventListener('pointerup', up); bar.removeEventListener('pointercancel', up); };
+        bar.addEventListener('pointermove', move);
+        bar.addEventListener('pointerup', up);
+        bar.addEventListener('pointercancel', up);
+    }, true);
+    // Sideways over the picture: the position follows the mouse (video: on by default; sounds: off).
+    let lastScrubX = null;
+    $('#grid').addEventListener('pointermove', e => {
+        if (e.buttons || scrubbing || !hover.card) { lastScrubX = null; return; }
+        const media = e.target.closest('.media');
+        if (!media || hover.card !== media.closest('.card') || e.target.closest('button')) { lastScrubX = null; return; }
+        const on = hover.video ? state.settings.scrubMouse !== false : !!state.settings.scrubMouseSound;
+        if (!on || !hoverEl()) return;
+        const r = media.getBoundingClientRect();
+        // The first move after entering only sets the start, so the preview doesn't jump on arrival.
+        if (lastScrubX != null && Math.abs(e.clientX - lastScrubX) >= 2) hoverTo((e.clientX - r.left) / r.width);
+        if (lastScrubX == null || Math.abs(e.clientX - lastScrubX) >= 2) lastScrubX = e.clientX;
+    });
+    document.addEventListener('keydown', e => {
+        if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+        const el = hoverEl();
+        if (!el || !$('#player').hidden || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+        e.preventDefault();
+        if (Number.isFinite(el.duration) && el.duration) hoverTo((el.currentTime + (e.key === 'ArrowRight' ? 5 : -5)) / el.duration);
+    });
     // Double-click opens the player (also on a playing preview, and in selection mode).
     $('#grid').addEventListener('dblclick', e => {
         const card = e.target.closest('.card');
@@ -1024,14 +1079,19 @@
                 const v = trackPreview(h('video', { src, muted: true, loop: true, playsinline: true, preload: 'auto' }), () => hover.video === v);
                 v.muted = true;
                 card.querySelector('.media').insertBefore(v, card.querySelector('.badge'));
-                v.addEventListener('loadedmetadata', () => learnShape(item, v.videoWidth, v.videoHeight));
+                v.addEventListener('loadedmetadata', () => {
+                    learnShape(item, v.videoWidth, v.videoHeight);
+                    if (item.hoverAt && Number.isFinite(v.duration)) v.currentTime = item.hoverAt * v.duration; // where you left it
+                });
                 v.play().catch(() => {});
                 hover.video = v;
                 card.classList.add('playing');
                 const line = card.querySelector('.playline');
+                const fill = card.querySelector('.scrubbar span');
                 const tick = () => {
                     const at = Number.isFinite(v.duration) && v.duration ? v.currentTime / v.duration : 0;
                     line.style.left = `${at * v.offsetWidth}px`;
+                    fill.style.width = `${at * 100}%`;
                     hover.raf = requestAnimationFrame(tick);
                 };
                 tick();
@@ -1051,12 +1111,19 @@
                     whenLevelled(item, which, a);
                 }
                 skipLeadingSilence(a, item);
+                if (item.hoverAt) {
+                    a.skipTo = null;
+                    const back = () => { if (a.duration) a.currentTime = item.hoverAt * a.duration; };
+                    if (a.readyState >= 1) back(); else a.addEventListener('loadedmetadata', back, { once: true });
+                }
                 a.play().catch(() => {});
                 hover.audio = a;
                 card.classList.add('playing');
                 const line = card.querySelector('.playline');
                 const wave = card.querySelector('canvas.wave');
+                const fill = card.querySelector('.scrubbar span');
                 const tick = () => {
+                    fill.style.width = `${playFraction(a) * 100}%`;
                     // Across the waveform only (it starts after the cover, if the card has one); at its
                     // start while the sound is still loading.
                     const at = playFraction(a);
@@ -1393,6 +1460,13 @@
         if (card && hover.card !== card) return;
         clearTimeout(hover.timer);
         cancelAnimationFrame(hover.raf);
+        // Remember the chosen position while the card stays in the grid (the item lives as long as the results).
+        const el = hover.video || hover.audio;
+        if (el && hover.card && Number.isFinite(el.duration) && el.duration) {
+            const it = itemByKey(hover.card.dataset.key);
+            if (it) it.hoverAt = hover.touched ? el.currentTime / el.duration : it.hoverAt;
+        }
+        hover.touched = false;
         if (hover.video) { unloadMedia(hover.video); hover.video.remove(); }
         if (hover.audio) unloadMedia(hover.audio);
         if (hover.img && hover.img.dataset.still) hover.img.src = hover.img.dataset.still;

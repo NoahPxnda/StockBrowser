@@ -127,6 +127,7 @@ ${cList || '(none)'}
 
 ` : '') +
         'People write franchise names in many ways: abbreviations ("JJBA", "JoJo" for "JoJo\'s Bizarre Adventure"), romaji or translated titles, with or without subtitles, years, release-group tags or punctuation. Series folders and videos with different spellings of the same franchise go together; check EVERY series folder against the other names before you leave it out. For each franchise also list the "aliases" it appears under in the list (abbreviations and alternative titles). ' +
+        '"series" holds ONLY numbers from the Series folders list; every loose video line (c1, c2...) is answered in "clips", also a line that holds a whole folder of episodes (then its kind is "episode"). ' +
         'Kinds: "episode" is a normal numbered episode (a number in the name, S01E05, "Episode 5", or it sits in a season folder); "clip" is ONLY a trailer, opening/ending, scene, AMV or fan edit that says so; a plain numbered file is an episode, never a clip. For a group of loose videos give the kind most of them are; a file whose own name says OVA, movie or opening is sorted by its name. ' +
         `${MIXED_NOTE('franchises')} ` +
         'Answer with a JSON object only, no explanation: {"shows":[{"name":"Franchise title","aliases":["JJBA"],"series":[1,2],"seasons":{"2":{"number":2,"title":"Subtitle"}}}],"clips":{"c1":{"show":"Franchise title","kind":"ova"}},"mixed":["c7"]}. Add "sure":false to a video only when you are guessing the franchise. A franchise with only one series entry can be left out of "shows", unless that entry is a numbered season of a longer franchise (then list it, so it gets its season). ' +
@@ -142,9 +143,15 @@ async function askShows(client, series, clips, known = [], rules = null) {
     const text = showsPrompt(sList, cList, known, rules);
     const answer = parseObject(await client.ask(text, null, Math.max(1500, 800 + clips.length * 30 + series.length * 30)));
     const shows = [];
+    const asClip = {}; // loose-video lines the AI put under a show's "series" ("c12"): a folder of episodes it took for a season
     for (const s of Array.isArray(answer.shows) ? answer.shows : []) {
-        const members = (Array.isArray(s.series) ? s.series : []).map(n => Number(n) - 1).filter(i => Number.isInteger(i) && i >= 0 && i < series.length);
         const name = clean(s.name);
+        for (const n of Array.isArray(s.series) ? s.series : []) {
+            const k = String(n).trim().toLowerCase();
+            const c = /^c\d+$/.test(k) && clips[Number(k.slice(1)) - 1];
+            if (name && c) asClip[k] = { show: name, kind: kindFromName(c.name, c.folder) || 'episode' };
+        }
+        const members = (Array.isArray(s.series) ? s.series : []).filter(n => !/^c/i.test(String(n).trim())).map(n => Number(n) - 1).filter(i => Number.isInteger(i) && i >= 0 && i < series.length);
         const seasons = {};
         for (const [k, v] of Object.entries(s.seasons && typeof s.seasons === 'object' ? s.seasons : {})) {
             const i = Number(k) - 1, n = Number(v && v.number);
@@ -158,7 +165,8 @@ async function askShows(client, series, clips, known = [], rules = null) {
     const guess = {};
     const mixed = mixedOf(answer, clips.length, 'c');
     let unsure = 0;
-    for (const [k, v] of Object.entries(answer.clips && typeof answer.clips === 'object' ? answer.clips : {})) {
+    const answered = { ...asClip, ...(answer.clips && typeof answer.clips === 'object' ? answer.clips : {}) };
+    for (const [k, v] of Object.entries(answered)) {
         const i = Number(String(k).replace(/^c/i, '')) - 1;
         if (!Number.isInteger(i) || i < 0 || i >= clips.length) continue;
         if (isMixed(v)) { mixed.add(i); continue; }
@@ -482,10 +490,34 @@ The user's own instructions (they win over the rules above): ${extra}` : t, img,
             s.keys.forEach(k => taken.add(k));
         }
         const seen = new Set(shows.flatMap(p => p.clips.map(c => c.path)));
+        // Folder evidence: which shows the videos of each folder went to, with the first word of their names
+        // ("[Judas] JoJo - S03 NCOP" -> "jojo"), so the episodes next to (or above) a show's Extras folder join that show.
+        const fkey = f => `${String(f.folder).split(/[\\/]/).map(norm).join('/')}/`;
+        const clipOf = new Map(input.clips.map(f => [lower(f.path), f]));
+        const inFolder = new Map(); // folder key -> Map(show -> Set(first name words))
+        for (const p of shows) for (const c of p.clips) {
+            const f = clipOf.get(c.path);
+            if (!f || !f.folder) continue;
+            const m = inFolder.get(fkey(f)) || inFolder.set(fkey(f), new Map()).get(fkey(f));
+            (m.get(p) || m.set(p, new Set()).get(p)).add(stemOf(f.name).split(' ')[0]);
+        }
+        const byFolder = f => {
+            const word = f.folder && stemOf(f.name).split(' ')[0];
+            if (!word) return null;
+            const k = fkey(f);
+            const near = new Map(); // shows in this folder, the folders below it and the folders above it
+            for (const [fk, m] of inFolder) {
+                if (!fk.startsWith(k) && !k.startsWith(fk)) continue;
+                for (const [p, words] of m) { const w = near.get(p) || near.set(p, new Set()).get(p); words.forEach(x => w.add(x)); }
+            }
+            if (near.size !== 1) return null; // nothing near, or several shows (a download folder): no evidence
+            const [[p, words]] = near;
+            return words.has(word) ? p : null;
+        };
         for (const f of input.clips) {
             const lp = lower(f.path);
             if (seen.has(lp)) continue;
-            const p = findShow(`${f.name} ${stripProfile(f.folder).split(/[\\/]/).slice(-2).join(' ')}`);
+            const p = findShow(`${f.name} ${stripProfile(f.folder).split(/[\\/]/).slice(-2).join(' ')}`) || byFolder(f);
             if (!p) continue;
             const kind = kindFromName(f.name, f.folder);
             if (!kind) continue; // no clear kind: stays where it is, never guessed to be a clip
@@ -581,6 +613,11 @@ function applyProposal(over, p, name = p.name) {
     for (const t of p.tracks) over.albums[t.path] = { album: nm, artist: t.artist };
     for (const s of p.sounds) over.packs[s] = nm;
     for (const t of p.paths || []) { over.franchise = over.franchise || {}; over.franchise[t] = nm; }
+    // A file you once ungrouped and now placed again is no longer kept out of groups.
+    if (over.single) {
+        over.single = { ...over.single };
+        for (const x of [...p.clips.map(c => c.path), ...p.tracks.map(t => t.path), ...p.sounds]) delete over.single[x];
+    }
     return over;
 }
 

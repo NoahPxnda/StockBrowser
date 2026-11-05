@@ -302,3 +302,39 @@ test('a folder of episodes, a sound pack and an album are ONE line each; a "mixe
     assert.equal(prompts.length, 4, 'videos, second video round, music, sounds');
     assert.equal(r.asked.length, 24 + 3 + 12 + 40);
 });
+
+test('episode folders the AI files as "series" or skips still join the show its Extras went to; an old Ungroup does not hide them', async () => {
+    const ep = (s, n) => ({ path: `/v/Grp Show S${s}/[Grp] Show - S0${s}E${n}.mkv`, name: `[Grp] Show - S0${s}E${n}`, folder: `[Grp] Show S${s}` });
+    const input = {
+        series: [], albums: [], tracks: [], sounds: [],
+        clips: [
+            ...Array.from({ length: 12 }, (_, i) => ep(1, i + 1)),
+            ...Array.from({ length: 12 }, (_, i) => ep(2, i + 1)),
+            ...[1, 2].map(n => ({ path: `/v/Grp Show S2/Extras/[Grp] Show - S02 NCOP ${n}.mkv`, name: `[Grp] Show - S02 NCOP ${n}`, folder: '[Grp] Show S2/Extras' })),
+            { path: '/v/Dump/Show Season 9 Episode 1.mp4', name: 'Show Season 9 Episode 1', folder: 'Dump' },
+            { path: '/v/Dump/Other edit.mp4', name: 'Other edit', folder: 'Dump' },
+        ],
+    };
+    // The AI files the S1 folder line under "series" and leaves the S2 folder line out; it answers the extras and the dump folder.
+    const client = { ask: async t => {
+        const k = re => (t.split('\n').find(l => re.test(l)) || '').split('.')[0];
+        return JSON.stringify({
+            shows: [{ name: 'Great Show', series: [k(/S01E/)] }],
+            clips: { [k(/NCOP/)]: { show: 'Great Show', kind: 'clip' }, [k(/Other edit/)]: { show: 'Other Thing', kind: 'clip' } },
+        });
+    } };
+    const r = await planOrganize(client, input, { scope: 'video' });
+    const show = r.proposals.find(p => p.name === 'Great Show');
+    const kinds = Object.fromEntries(show.clips.map(c => [c.path, c.kind]));
+    assert.equal(kinds['/v/grp show s1/[grp] show - s01e5.mkv'], 'episode', 'a folder line listed under "series" is read as episodes');
+    assert.equal(kinds['/v/grp show s2/[grp] show - s02e5.mkv'], 'episode', 'the skipped folder above the show\'s Extras joins it');
+    assert.equal(show.clips.length, 26);
+    assert.ok(!kinds['/v/dump/show season 9 episode 1.mp4'], 'a folder with videos of several shows is no evidence');
+    // Files ungrouped earlier and now placed by Organize show in the group again.
+    const files = [1, 2, 3].map(n => vid(`Dump/[Grp] Show - S01E${n}.mkv`));
+    const over = applyProposal({ shows: {}, clips: {}, kinds: {}, albums: {}, packs: {}, single: Object.fromEntries(files.map(f => [f.path.toLowerCase(), true])) },
+        { shows: [], clips: files.map(f => ({ path: f.path.toLowerCase(), kind: 'episode' })), tracks: [], sounds: [] }, 'Great Show');
+    assert.deepEqual(over.single, {}, 'placing a file again ends its Ungroup');
+    const old = { clips: over.clips, kinds: over.kinds, single: Object.fromEntries(files.map(f => [f.path.toLowerCase(), true])) };
+    assert.equal(groupFiles(files, auto, null, old).member.size, 3, 'settings saved before this fix: the later answer wins');
+});

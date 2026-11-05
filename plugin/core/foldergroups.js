@@ -50,8 +50,11 @@ function sortEpisodes(files) {
 // over (your answers and the AI's): shows / clips / kinds / albums / packs / franchise, and your own `single` (files
 // taken out of every group) and `nofranchise` (albums kept out of a music franchise). Your answers win over the folder layout.
 function groupFiles(files, typeOf, tagsOf = null, over = {}) {
+    // "Ungroup" takes a file out of every group, until a later answer (Organize, Move to...) places it again: Ungroup
+    // deletes the file's clips / albums / packs answers, so a file that has one AND is single was placed after it.
     const single = over.single || {};
-    if (Object.keys(single).length) files = files.filter(f => !single[lower(f.path)]);
+    const placed = p => (over.clips || {})[p] || (over.albums || {})[p] || (over.packs || {})[p];
+    if (Object.keys(single).length) files = files.filter(f => { const p = lower(f.path); return !single[p] || placed(p); });
     const albumOver = over.albums || {};
     const groups = [];
     const allSeries = [];

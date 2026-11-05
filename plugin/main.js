@@ -15,6 +15,7 @@ const { Normalizer, soundSettings, modeKey } = require('./core/normalize');
 const { Converter, chooseProfile } = require('./core/convert');
 const { Conversions } = require('./core/conversions');
 const { applyFilters } = require('./core/filters');
+const Actions = require('./core/actions');
 const folderSource = require('./core/sources/folders');
 const youtube = require('./core/sources/youtube');
 const { YtDlp, qualityLabel, videoIdFromName, youtubeStem, isVideoOnlyName } = require('./core/ytdlp');
@@ -798,25 +799,41 @@ function registerHandlers() {
         return st && st.projectId ? { id: st.projectId, name: st.project } : null;
     };
     ipcMain.handle('stock:projectList', wrap(() => library.projects()));
-    ipcMain.handle('stock:library', wrap(async params => {
+    const libraryItems = async params => {
         const project = params.project === 'current' ? ((await currentProject()) || {}).id || '-none-' : params.project || 'all';
-        const items = applyFilters(library.list({ ...params, project, tagsOf: tagNames }), params.filters);
+        return applyFilters(library.list({ ...params, project, tagsOf: tagNames }), params.filters);
+    };
+    ipcMain.handle('stock:library', wrap(async params => {
+        const items = await libraryItems(params);
         remember(items);
         return { items: await decorate(items), errors: [], hasMore: false, exhausted: [] };
     }));
 
     // Collections: starred results. The panel only sends keys; the assets come from what it was shown.
     ipcMain.handle('stock:collections', wrap(() => library.collections()));
-    ipcMain.handle('stock:collectionItems', wrap(async ({ id, query, kind, filters }) => {
+    const collectionAll = async ({ id, query, kind, filters }) => {
         let all = library.collectionItems(id, { query });
         if (all.some(i => i.source === 'folders' && !i.group)) {
             // Folder files aren't in the library, so their path isn't saved with the star: take it from the folders as they are now.
             const paths = new Map((await folderSource.allFiles(settings).catch(() => [])).map(f => [f.asset.key, f.asset.localFile]));
             all = all.map(i => (i.source === 'folders' && paths.has(i.key) ? { ...i, localFile: paths.get(i.key) } : i));
         }
-        const items = applyFilters(kind ? all.filter(i => (kind === 'audio' || kind === 'music' ? i.kind === 'audio' && (i.category === 'music') === (kind === 'music') : i.kind === kind)) : all, filters);
+        return applyFilters(kind ? all.filter(i => (kind === 'audio' || kind === 'music' ? i.kind === 'audio' && (i.category === 'music') === (kind === 'music') : i.kind === kind)) : all, filters);
+    };
+    ipcMain.handle('stock:collectionItems', wrap(async params => {
+        const items = await collectionAll(params);
         remember(items);
         return { items: await decorate(items), errors: [], hasMore: false, exhausted: [] };
+    }));
+    // Action palette: N random single items from what a local section would show (never album or series cards).
+    ipcMain.handle('stock:random', wrap(async ({ site, kind, query = '', filters = {}, tag = '', project = 'current', collection, count }) => {
+        let pool = [];
+        if (site === 'folders') pool = (await searcher.search({ site: 'folders', kind, query, filters, tag, forAll: true, perPage: 1e6 })).items;
+        else if (site === 'library') pool = await libraryItems({ query, kind, filters, tag, project });
+        else if (site === 'collections' && collection) pool = await collectionAll({ id: collection, query, kind, filters });
+        const items = Actions.sample(pool.filter(i => !i.playlist), Actions.clampCount(count));
+        remember(items);
+        return { items: await decorate(items), total: pool.length };
     }));
     ipcMain.handle('stock:createCollection', wrap((name, key) => {
         const id = library.createCollection(name);

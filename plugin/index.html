@@ -51,7 +51,7 @@
             <form class="searchbar" id="searchForm" autocomplete="off">
                 <label class="search">
                     <svg class="ico"><use href="#i-search"/></svg>
-                    <input id="q" type="search" placeholder="Search, e.g. sky, rain, whoosh, or paste a link" spellcheck="false">
+                    <input id="q" type="search" title="Ctrl+K: actions" placeholder="Search, e.g. sky, rain, whoosh, or paste a link" spellcheck="false">
                 </label>
                 <button class="btn primary search-go" type="submit" aria-label="Search"><svg class="ico"><use href="#i-search"/></svg><span class="lbl">Search</span></button>
                 <div class="bar-right">
@@ -653,6 +653,15 @@
         </form>
     </dialog>
 
+    <dialog id="actionDlg" class="action-dlg" aria-label="Actions">
+        <div class="action-head">
+            <svg class="ico"><use href="#i-search"/></svg>
+            <input id="actionQ" type="text" role="combobox" aria-controls="actionList" aria-expanded="true" placeholder="Type an action…" autocomplete="off" spellcheck="false">
+            <span id="actionWhere" class="action-where"></span>
+        </div>
+        <div id="actionList" class="action-list" role="listbox" aria-label="Actions"></div>
+        <div class="action-foot">↑ ↓ choose · Enter run · Esc close</div>
+    </dialog>
     <dialog id="helpDlg" class="settings help-dlg">
         <form method="dialog">
             <header><h2>Useful sites</h2><button class="btn icon" value="done" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
@@ -726,6 +735,7 @@
     <script src="core/cardsize.js"></script>
     <script src="core/aipick.js"></script>
     <script src="core/selection.js"></script>
+    <script src="core/actions.js"></script>
     <script src="js/helptips.js"></script>
     <script src="js/aitagger.js"></script>
     <script src="js/app.js"></script>

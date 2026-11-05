@@ -681,6 +681,30 @@
 
     // ---------- searching ----------
 
+    // What a search for `query` on `page` sends: the current type and filters (also used by the action palette's random picks).
+    function searchParams(query, page) {
+        const f = state.filters;
+        const audio = isSound(state.kind);
+        const filters = {
+            hideAi: f.hideAi, exclude: f.exclude, commercialOnly: f.commercialOnly, hideShortForm: !!f.hideShortForm,
+            libShow: state.site === 'folders' && state.kind === 'video' ? f.libShow || '' : '',
+            minQuality: audio ? '' : f.minQuality,
+            maxLength: state.kind === 'video' || audio ? Number(f.maxLength) || 0 : 0,
+        };
+        return {
+            query, kind: state.kind, page,
+            orientation: audio ? undefined : f.orientation || undefined,
+            minQuality: filters.minQuality || undefined,
+            sort: f.sort,
+            maxDuration: audio && filters.maxLength ? filters.maxLength : undefined,
+            cc0Only: audio && f.cc0Only,
+            commercialOnly: f.commercialOnly,
+            gifType: state.kind === 'gif' ? f.gifType || 'gifs' : undefined,
+            tag: taggable() ? f.tag || '' : undefined,
+            filters,
+        };
+    }
+
     // "All" asks every site separately and shows each site's results as soon as they arrive,
     // so one slow site (Openverse can take 15 s) doesn't hold up the rest.
     async function runSearch(reset) {
@@ -705,26 +729,8 @@
         state.loading = true;
         $('#moreBtn').hidden = true;
 
-        const f = state.filters;
-        const audio = isSound(state.kind);
-        const filters = {
-            hideAi: f.hideAi, exclude: f.exclude, commercialOnly: f.commercialOnly, hideShortForm: !!f.hideShortForm,
-            libShow: state.site === 'folders' && state.kind === 'video' ? f.libShow || '' : '',
-            minQuality: audio ? '' : f.minQuality,
-            maxLength: state.kind === 'video' || audio ? Number(f.maxLength) || 0 : 0,
-        };
-        const params = {
-            query: state.query, kind: state.kind, page: state.page,
-            orientation: audio ? undefined : f.orientation || undefined,
-            minQuality: filters.minQuality || undefined,
-            sort: f.sort,
-            maxDuration: audio && filters.maxLength ? filters.maxLength : undefined,
-            cc0Only: audio && f.cc0Only,
-            commercialOnly: f.commercialOnly,
-            gifType: state.kind === 'gif' ? f.gifType || 'gifs' : undefined,
-            tag: taggable() ? f.tag || '' : undefined,
-            filters,
-        };
+        const params = searchParams(state.query, state.page);
+        const filters = params.filters;
 
         const agg = { errors: [], hidden: 0, hasMore: false, exhausted: [...state.exhausted], totals: {}, unsupported: null, missingKeys: [] };
         let calls;
@@ -1975,9 +1981,15 @@
     let listView = null; // { item, title, count, loading, saved }
     let listStack = [];  // the views a series' season was opened from (Back returns to them)
 
-    async function openPlaylistView(key) {
+    function openPlaylistView(key) {
         const item = itemByKey(key);
-        if (!item || !item.playlist) return;
+        if (!item || !item.playlist) return Promise.resolve();
+        return openListView(item, () => api.openPlaylist(key, { category: item.category }));
+    }
+
+    // Shows `item`'s list in place of the results: a playlist (load = its videos) or a random pick (see the action palette).
+    async function openListView(item, load) {
+        const key = item.key;
         if (!$('#player').hidden) closePlayer();
         const req = ++state.reqId;
         stopHover();
@@ -1996,10 +2008,10 @@
         $('#empty').hidden = true;
         $('#grid').replaceChildren(...Array.from({ length: Math.min(12, listView.count || 12) }, () => h('div', { class: 'skeleton' })));
         $('#scroller').scrollTop = 0;
-        $('#resultInfo').replaceChildren(`Opening the ${groupWord(item)}…`);
+        $('#resultInfo').replaceChildren(item.random ? 'Picking…' : `Opening the ${groupWord(item)}…`);
         paintListBar();
         try {
-            const r = await api.openPlaylist(key, { category: item.category });
+            const r = await load();
             if (req !== state.reqId) return;
             state.items = r.items;
             for (const i of r.items) state.keys.add(i.key);
@@ -2007,7 +2019,8 @@
             // A franchise lists its seasons under sub-group headings (Episodes / OVA & Movies / Clips).
             const nodes = [];
             let section = null;
-            const tracks = item.kind === 'audio' && listUnit(item) === 'track' && state.settings.albumTracks !== 'grid';
+            const tracks = !item.random && item.kind === 'audio' && listUnit(item) === 'track' && state.settings.albumTracks !== 'grid';
+            const soundGrid = item.random ? !!r.items.length && r.items.every(i => i.kind === 'audio') : tracks;
             const secCount = name => r.items.filter(i => i.section === name).length;
             r.items.forEach((it, n) => {
                 if (it.section && it.section !== section && item.playlist.folder === 'series') nodes.push(h('h3', { class: 'grid-head', text: `${it.section} · ${plural(secCount(it.section), it.section === 'Episodes' ? 'season' : 'folder')}` }));
@@ -2015,15 +2028,15 @@
                 nodes.push(cardFor(it, tracks ? { row: n + 1 } : {}));
             });
             $('#grid').replaceChildren(...nodes);
-            $('#grid').classList.toggle('audio', tracks);
+            $('#grid').classList.toggle('audio', soundGrid);
             $('#grid').classList.toggle('tracklist', tracks);
             fetchAllAhead(r.items, true);
-            $('#resultInfo').replaceChildren(`${plural(r.items.length, listUnit(item))} in the ${groupWord(item)}`);
+            $('#resultInfo').replaceChildren(item.random ? r.info || '' : `${plural(r.items.length, listUnit(item))} in the ${groupWord(item)}`);
         } catch (e) {
             if (req !== state.reqId) return;
             $('#grid').replaceChildren();
             $('#resultInfo').replaceChildren('');
-            showEmpty(`Couldn't open the ${groupWord(item)}`, e.message);
+            showEmpty(item.random ? "Couldn't pick random items" : `Couldn't open the ${groupWord(item)}`, e.message);
         } finally {
             if (req === state.reqId && listView) { state.loading = false; listView.loading = false; paintListBar(); }
         }
@@ -2061,6 +2074,15 @@
         const bar = $('#listBar');
         if (!listView) { bar.hidden = true; return; }
         const { item } = listView;
+        if (item.random) {
+            bar.replaceChildren(
+                h('button', { class: 'btn', title: 'Back to the results (Esc)', onclick: () => leavePlaylistView(true) }, icon('back'), 'Back'),
+                h('div', { class: 'list-head' }, h('div', { class: 'list-title', text: item.title }), h('div', { class: 'list-sub', text: item.random.where })),
+                h('button', { class: 'btn', disabled: listView.loading, title: 'Pick a new set', onclick: () => shuffleAgain() }, 'Shuffle again'),
+                h('button', { class: 'btn', disabled: listView.loading || !state.items.length || !!basket.run, title: 'Pick everything shown here', onclick: pickAllShown }, icon('check'), 'Pick all'));
+            bar.hidden = false;
+            return;
+        }
         const busy = state.busy.has(item.key);
         const f = state.busy.get(item.key);
         const what = listUnit(item);
@@ -3250,7 +3272,7 @@
     $('#pDrag').addEventListener('pointerdown', e => armDrag(e, $('#pDrag'), current));
 
     document.addEventListener('keydown', e => {
-        if ($('#player').hidden || $('#settings').open || $('#creditsDlg').open || $('#helpDlg').open) {
+        if ($('#player').hidden || $('#settings').open || $('#creditsDlg').open || $('#helpDlg').open || $('#actionDlg').open) {
             if (e.key === '/' && document.activeElement !== $('#q')) { e.preventDefault(); $('#q').focus(); }
             return;
         }
@@ -3287,6 +3309,130 @@
         e.preventDefault();
         setHoverPreviews(state.settings.hoverPreviews === false);
     });
+
+    // ---------- action palette ----------
+    // Ctrl+K opens a search bar that runs actions for the section you are in (pure logic: core/actions.js).
+    const Act = window.StockActions;
+    const actions = Act.createRegistry();
+    const paletteCtx = () => ({
+        site: state.site, scope: scopeOf(state.site), kind: state.site === 'collections' ? state.collKind : state.kind,
+        query: state.query, randomOpen: !!(listView && listView.item.random),
+    });
+    const sectionLabel = ctx => {
+        const where = ctx.scope === 'online' ? (ctx.site === 'all' ? 'Online' : SITE_LABEL[ctx.site] || ctx.site) : SITE_LABEL[ctx.site];
+        return [where, ctx.kind ? cap(KIND_LABEL[ctx.kind]) : ctx.scope === 'collections' ? 'Everything' : ''].filter(Boolean).join(' · ');
+    };
+
+    // The results the section showed before a random list replaced them.
+    const baseItems = () => ((listStack[0] || listView) || {}).saved?.items || state.items;
+
+    // N random single items for the section's current search text, filters and type.
+    async function randomItems(ctx, count) {
+        const n = Act.clampCount(count);
+        const nouns = Act.noun(ctx.kind, n);
+        if (ctx.scope !== 'online') {
+            const p = searchParams(ctx.query, 1);
+            const r = await api.randomItems({ site: ctx.site, kind: ctx.kind, query: ctx.query, filters: p.filters, tag: p.tag, project: state.filters.project || 'current', collection: state.collection, count: n });
+            return { items: r.items, info: `${r.items.length} random ${nouns} from ${r.total.toLocaleString()}` };
+        }
+        if (ctx.query) {
+            const pool = baseItems();
+            const items = Act.sample(pool.filter(i => !i.playlist), n);
+            return { items, info: `${items.length} random ${nouns} from the ${pool.length} loaded` };
+        }
+        const word = Act.seedWord(ctx.kind);
+        const r = await api.search({ ...searchParams(word, 1), site: ctx.site });
+        const items = Act.sample((r.items || []).filter(i => !i.playlist), n);
+        return { items, info: `${items.length} random ${nouns} for “${word}”`, word };
+    }
+
+    async function listRandom(ctx, count, play = false) {
+        const n = Act.clampCount(count);
+        let r;
+        try { r = await randomItems(ctx, n); } catch (e) { toast(e.message, 'err'); return; }
+        if (!r.items.length) { toast('Nothing to pick from here.'); return; }
+        const item = {
+            key: 'random:list', kind: ctx.kind || 'video', title: `Random ${Act.noun(ctx.kind, 2)}`,
+            random: { ctx, count: n, where: sectionLabel(ctx) }, playlist: { count: r.items.length, unit: Act.noun(ctx.kind, 1) },
+        };
+        await openListView(item, async () => r);
+        if (play && listView && listView.item.key === item.key && state.items.length) openPlayer(state.items[0].key);
+    }
+    const shuffleAgain = () => {
+        if (!listView || !listView.item.random) return undefined;
+        const { ctx, count } = listView.item.random;
+        return listRandom(ctx, count);
+    };
+
+    actions.add({ id: 'list-random', title: ctx => `List random ${Act.noun(ctx.kind, 2)}`, keywords: 'shuffle pick', hint: (ctx, arg) => `${Act.clampCount(arg.count)} shown`, run: (ctx, arg) => listRandom(ctx, arg.count) });
+    actions.add({ id: 'random', title: ctx => `Random ${Act.noun(ctx.kind, 1)}`, keywords: 'shuffle pick play', hint: 'opens the player', run: ctx => listRandom(ctx, 25, true) });
+    actions.add({ id: 'shuffle-again', title: 'Shuffle again', keywords: 'random new', when: ctx => ctx.randomOpen, run: () => shuffleAgain() });
+    for (const [scope, label] of [['online', 'Online'], ['folders', 'Library'], ['library', 'Project'], ['collections', 'Collections']]) {
+        actions.add({ id: `go-${scope}`, title: `Go to ${label}`, keywords: 'open tab section', hint: 'go', when: ctx => ctx.scope !== scope, run: () => goScope(scope) });
+    }
+    for (const kind of ALL_KINDS) {
+        actions.add({ id: `show-${kind}`, title: `Show ${KIND_LABEL[kind]}`, keywords: `type ${kind}`, hint: 'type', when: ctx => ctx.kind !== kind && siteKinds(ctx.site).includes(kind), run: () => $(`#kindChips button[data-kind="${kind}"]`).click() });
+    }
+    actions.add({ id: 'settings', title: 'Open settings', keywords: 'preferences options keys', hint: 'settings', run: () => openSettings() });
+    actions.add({ id: 'filters', title: 'Open filters', keywords: 'sort orientation quality', hint: 'filters', run: () => setFiltersOpen(true) });
+    actions.add({ id: 'hover', title: () => (state.settings.hoverPreviews === false ? 'Turn hover previews on' : 'Turn hover previews off'), keywords: 'hover preview', hint: 'previews', run: () => setHoverPreviews(state.settings.hoverPreviews === false) });
+    actions.add({ id: 'mute', title: () => (muted ? 'Unmute previews' : 'Mute previews'), keywords: 'sound volume audio', hint: 'previews', run: () => $('#muteBtn').click() });
+
+    const RECENT_KEY = 'sb-actions-recent';
+    const recentActions = () => { try { const r = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'); return Array.isArray(r) ? r : []; } catch { return []; } };
+    const rememberAction = id => { try { localStorage.setItem(RECENT_KEY, JSON.stringify([id, ...recentActions().filter(x => x !== id)].slice(0, 5))); } catch { /* not remembered */ } };
+
+    const pal = { ctx: null, rows: [], sel: 0 };
+    function renderPalette() {
+        pal.rows = actions.match($('#actionQ').value, pal.ctx, recentActions());
+        pal.sel = Math.min(pal.sel, Math.max(0, pal.rows.length - 1));
+        const list = $('#actionList');
+        if (!pal.rows.length) { list.replaceChildren(h('div', { class: 'action-none', text: 'No matching action.' })); return; }
+        list.replaceChildren(...pal.rows.map((m, i) => {
+            const hint = typeof m.action.hint === 'function' ? m.action.hint(pal.ctx, m.arg) : m.action.hint || '';
+            return h('button', { type: 'button', id: `actionRow${i}`, class: i === pal.sel ? 'on' : '', role: 'option', 'aria-selected': String(i === pal.sel), onclick: () => runPalette(i) }, h('span', { text: m.title }), h('small', { text: hint }));
+        }));
+        $('#actionQ').setAttribute('aria-activedescendant', `actionRow${pal.sel}`);
+        $('#actionList .on')?.scrollIntoView({ block: 'nearest' });
+    }
+
+    function openPalette() {
+        closeMenus();
+        if (!$('#filtersPanel').hidden) setFiltersOpen(false);
+        pal.ctx = paletteCtx();
+        pal.sel = 0;
+        $('#actionWhere').textContent = sectionLabel(pal.ctx);
+        $('#actionQ').value = '';
+        renderPalette();
+        $('#actionDlg').showModal();
+        $('#actionQ').focus();
+    }
+
+    function runPalette(i) {
+        const m = pal.rows[i];
+        if (!m) return;
+        const ctx = pal.ctx;
+        $('#actionDlg').close();
+        rememberAction(m.action.id);
+        Promise.resolve().then(() => m.action.run(ctx, m.arg)).catch(e => toast(e.message, 'err'));
+    }
+
+    $('#actionQ').addEventListener('input', () => { pal.sel = 0; renderPalette(); });
+    $('#actionDlg').addEventListener('keydown', e => {
+        e.stopPropagation(); // typing here never reaches "/", the hover key or the player's keys
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            if (pal.rows.length) { pal.sel = (pal.sel + (e.key === 'ArrowDown' ? 1 : pal.rows.length - 1)) % pal.rows.length; renderPalette(); }
+        } else if (e.key === 'Enter') { e.preventDefault(); runPalette(pal.sel); }
+    });
+    $('#actionDlg').addEventListener('click', e => { if (e.target === $('#actionDlg')) $('#actionDlg').close(); });
+    document.addEventListener('keydown', e => {
+        if (e.key.toLowerCase() !== 'k' || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if ($('#actionDlg').open) $('#actionDlg').close();
+        else if (!document.querySelector('dialog[open]')) openPalette();
+    }, true);
 
     // ---------- settings ----------
     const form = $('#settingsForm');

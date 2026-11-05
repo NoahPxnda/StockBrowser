@@ -1058,3 +1058,17 @@ html.hide-help .help, html.hide-help .explain, html.hide-help .set-hint { displa
 /* Picked group cards: Ungroup / Merge bar */
 .group-bar { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 29; display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--panel); border: 1px solid var(--accent); border-radius: var(--r-card); box-shadow: 0 6px 24px rgba(0,0,0,.45); }
 .group-bar-n { font-size: 13px; font-weight: 600; margin-right: 6px; }
+
+/* Action palette (Ctrl+K) */
+.action-dlg { margin: 12vh auto auto; width: min(560px, 92vw); padding: 0; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: var(--r-dlg); box-shadow: 0 18px 48px rgba(0,0,0,.45); overflow: hidden; }
+.action-dlg::backdrop { background: rgba(0,0,0,.5); }
+.action-head { display: flex; align-items: center; gap: var(--s2); padding: var(--s3) var(--s4); border-bottom: 1px solid var(--line); }
+.action-head .ico { width: 16px; height: 16px; color: var(--muted); flex: none; }
+.action-head input { flex: 1; min-width: 0; background: transparent; border: 0; outline: 0; color: var(--text); font: inherit; font-size: 15px; }
+.action-where { flex: none; font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; }
+.action-list { max-height: min(360px, 55vh); overflow-y: auto; padding: var(--s1); }
+.action-list button { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); width: 100%; text-align: left; background: transparent; border: 0; border-left: 3px solid transparent; color: var(--text); padding: 8px 10px; border-radius: var(--r-ctl); cursor: pointer; font: inherit; font-size: 13px; }
+.action-list button:hover, .action-list button.on { background: var(--accent-tint); border-left-color: var(--accent-edge); }
+.action-list small { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.action-none { padding: 12px 14px; color: var(--muted); font-size: 12.5px; }
+.action-foot { padding: 6px var(--s4); border-top: 1px solid var(--line); font-size: 11px; color: var(--muted); }

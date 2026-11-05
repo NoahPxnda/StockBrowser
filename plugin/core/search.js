@@ -75,7 +75,7 @@ class Searcher {
         const cacheKey = JSON.stringify([name, params, keyState]);
         const hit = name !== 'folders' && this.cache.get(cacheKey); // folders have their own index
         if (hit && Date.now() - hit.at < CACHE_MS) return hit.result;
-        const result = await SOURCES[name].search({ ...params, perPage: PER_PAGE }, {
+        const result = await SOURCES[name].search({ ...params, perPage: params.perPage || PER_PAGE }, {
             key: KEY_SETTING[name] ? this.settings.get(KEY_SETTING[name]) : null, fetchFn: this.fetchFn, settings: this.settings,
             tagsOf: this.tagsOf || null, readTags: this.readTags || null,
         });

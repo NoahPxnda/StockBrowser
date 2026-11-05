@@ -172,6 +172,10 @@
                 .map(i => ({ ...i, downloaded: library.get(i.key), ready: true, inProject: inProject.has(i.key) })),
             errors: [], hasMore: false, exhausted: [],
         }),
+        randomItems: async ({ kind, count }) => {
+            const items = fake('pexels', kind || 'video', 'random', 1 + Math.floor(Math.random() * 50), Math.min(Number(count) || 20, 200));
+            return { items: items.map(i => ({ ...i, downloaded: null, ready: false })), total: 1240 };
+        },
         collections: async () => collList(),
         collectionItems: async ({ id, query }) => ({
             items: ((collections.find(c => c.id === id) || {}).items || []).filter(i => !query || i.title.includes(query))

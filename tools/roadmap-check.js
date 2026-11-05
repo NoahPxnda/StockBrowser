@@ -16,7 +16,13 @@ const rows = fs.readFileSync(path.join(root, 'ROADMAP.md'), 'utf8').split(/\r?\n
 
 const linked = new Set();
 const seen = new Set();
-for (const [num, , status, , , , file] of rows) {
+// Columns: # | Chunk | Status | Plan by | Build by | File | Needs  (the file is found by its link, so column order may change)
+const MODELS = new Set(['Haiku', 'Sonnet', 'Opus']);
+for (const cells of rows) {
+  const [num, , status, planBy, buildBy] = cells;
+  const file = cells.find((c) => /\]\(chunks\//.test(c));
+  if (!MODELS.has(planBy) || !['Sonnet', 'Opus'].includes(planBy)) problems.push(`chunk ${num}: Plan by must be Sonnet or Opus, got "${planBy}"`);
+  if (!MODELS.has(buildBy)) problems.push(`chunk ${num}: Build by must be Haiku, Sonnet or Opus, got "${buildBy}"`);
   const m = /\]\(([^)]+)\)/.exec(file || '');
   const rel = m ? m[1] : '';
   if (seen.has(num)) problems.push(`chunk ${num} listed twice`);

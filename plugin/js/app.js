@@ -686,7 +686,7 @@
     async function runSearch(reset) {
         // A new search (also a tab or type switch) is for what the bar shows now.
         if (reset) state.query = $('#q').value.trim();
-        if (reset) leavePlaylistView();
+        if (reset) { leavePlaylistView(); if (groupSel.size) clearGroupSel(); }
         if (isLink(state.query)) return runLink(state.query);
         const req = ++state.reqId;
         if (reset) {
@@ -1079,7 +1079,7 @@
             isFolderGroup(item) ? null : h('button', { class: 'btn icon', 'data-act': 'open', title: 'Preview', 'aria-label': 'Preview' }, icon('expand')));
 
         const card = h('div', {
-            class: `card kind-${item.kind}${opts.row ? ' row' : ''}${item.playlist ? ' is-playlist' : ''}${item.playlist && item.playlist.folder ? ` is-${item.playlist.folder}` : ''}${item.height > item.width * 1.05 ? ' tall' : ''}`, tabindex: '0', 'data-key': item.key,
+            class: `card kind-${item.kind}${opts.row ? ' row' : ''}${item.playlist ? ' is-playlist' : ''}${groupSel.has(item.key) ? ' picked' : ''}${item.playlist && item.playlist.folder ? ` is-${item.playlist.folder}` : ''}${item.height > item.width * 1.05 ? ' tall' : ''}`, tabindex: '0', 'data-key': item.key,
         },
         opts.row ? h('span', { class: 'trk-num', text: String(opts.row) }) : null,
         media,
@@ -1158,6 +1158,8 @@
         const item = itemByKey(key);
         // Playlists aren't picked: a click opens them (their videos can be picked).
         if (!item) return;
+        // Group cards (albums, shows, packs): Ctrl / Shift-click, the tick, or any click while some are picked, selects them for Ungroup / Merge.
+        if (item.group && (e.ctrlKey || e.metaKey || e.shiftKey || act === 'pick' || groupSel.size)) return pickGroup(key, e.shiftKey);
         if (item.playlist) return openPlaylistView(key);
         const ctrl = e.ctrlKey || e.metaKey || act === 'pick';
         // A plain click on a playing hover preview moves its playhead there (also in selection mode).
@@ -1167,6 +1169,66 @@
         if (mods) return pick(key, mods);
         openPlayer(key);
     });
+    // ---------- picked group cards (Ungroup / Merge several at once) ----------
+    const groupSel = new Set();
+    let groupAnchor = null;
+    function pickGroup(key, range) {
+        const keys = [...document.querySelectorAll('#grid .card')].filter(c => itemByKey(c.dataset.key)?.group).map(c => c.dataset.key);
+        if (range && groupAnchor && keys.includes(groupAnchor) && keys.includes(key)) {
+            const [a, b] = [keys.indexOf(groupAnchor), keys.indexOf(key)].sort((x, y) => x - y);
+            for (const k of keys.slice(a, b + 1)) groupSel.add(k);
+        } else {
+            if (groupSel.has(key)) groupSel.delete(key); else groupSel.add(key);
+            groupAnchor = key;
+        }
+        paintGroupSel();
+    }
+    function clearGroupSel() { groupSel.clear(); groupAnchor = null; paintGroupSel(); }
+    function paintGroupSel() {
+        for (const c of document.querySelectorAll('#grid .card')) c.classList.toggle('picked', groupSel.has(c.dataset.key) || (!itemByKey(c.dataset.key)?.group && c.classList.contains('picked')));
+        let bar = $('#groupBar');
+        if (!groupSel.size) { if (bar) bar.remove(); return; }
+        if (!bar) { bar = h('div', { id: 'groupBar', class: 'group-bar', role: 'toolbar', 'aria-label': 'Picked groups' }); document.body.append(bar); }
+        const n = groupSel.size;
+        const each = async fn => {
+            const keys = [...groupSel];
+            let failed = 0;
+            for (const k of keys) { try { await fn(k); } catch { failed++; } }
+            return failed;
+        };
+        bar.replaceChildren(
+            h('span', { class: 'group-bar-n', text: `${n} group${n === 1 ? '' : 's'} picked` }),
+            h('button', { class: 'btn danger', title: 'Takes every picked card apart: its videos, tracks or sounds become single files again. Nothing on disk changes.', onclick: async () => {
+                const failed = await each(k => api.ungroup(k));
+                toast(failed ? `Ungrouped ${n - failed} of ${n}.` : `Ungrouped ${n}.`, failed ? 'err' : 'ok');
+                clearGroupSel(); leavePlaylistView(); runSearch(true);
+            } }, 'Ungroup'),
+            h('button', { class: 'btn', title: 'Joins the picked groups into one (pick its name).', onclick: () => openMergeMany([...groupSel]) }, 'Merge into…'),
+            h('button', { class: 'btn', onclick: clearGroupSel }, 'Clear'));
+    }
+    // One name for all picked groups; each is moved into it (as "Merge into…" does for one card).
+    function openMergeMany(keys) {
+        const first = itemByKey(keys[0]);
+        if (!first) return;
+        const dlg = $('#moveDlg'), input = $('#moveName'), list = $('#moveNames');
+        $('#moveTitle').textContent = `Merge ${keys.length} groups into…`;
+        $('#moveHint').textContent = 'Type a name, or pick an existing group. All picked groups end up in it. Nothing on disk changes.';
+        input.value = first.group.name || first.title || '';
+        list.replaceChildren();
+        api.groupNames(first.key).then(r => { for (const n of (r.names || [])) list.append(h('option', { value: n.name, label: n.artist ? `${n.name} · ${n.artist}` : n.name })); }).catch(() => {});
+        $('#moveOk').textContent = 'Merge';
+        dlg.showModal(); input.focus(); input.select();
+        $('#moveOk').onclick = async () => {
+            const name = input.value.trim();
+            if (!name) return;
+            let failed = 0;
+            for (const k of keys) { try { await api.moveCard(k, name, ''); } catch { failed++; } }
+            dlg.close();
+            toast(failed ? `Merged ${keys.length - failed} of ${keys.length} into “${name}”.` : `Merged ${keys.length} into “${name}”.`, failed ? 'err' : 'ok');
+            clearGroupSel(); leavePlaylistView(); runSearch(true);
+        };
+    }
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && groupSel.size && !document.querySelector('dialog[open]')) clearGroupSel(); });
     // Seeks the card's playing hover preview to the clicked spot: an audio card's waveform, or a
     // video's picture (it stays silent). False when the click wasn't on a playing preview.
     function seekHover(e, card, item) {

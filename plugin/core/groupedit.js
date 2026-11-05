@@ -143,4 +143,22 @@ function setDivider(over, path, label) {
     return o;
 }
 
-module.exports = { setDivider, rename, ungroup, placeVideos, setKind, setFranchise, setGroupType, setFranchiseTag, KINDS, clean };
+// An edit the Ask AI assistant proposed and the user confirmed (also used by the panel's hand edits' functions).
+// target: editTargets(id, { whole: false }). edit: { action: rename | merge | ungroup | join, name, artist }.
+function applyEdit(over, edit, target) {
+    switch (edit.action) {
+        case 'rename': case 'merge':
+            if (target.type === 'season') throw new Error('Rename the show, not one season.');
+            return rename(over, target, edit.name, edit.artist);
+        case 'ungroup':
+            if (target.type === 'season') throw new Error('Ungroup works on the whole show.');
+            return ungroup(over, target);
+        case 'join':
+            if (target.type === 'season') return placeVideos(over, target.paths.map(p => ({ path: p, kind: target.kinds[p] })), edit.name);
+            if (target.type === 'album') return setFranchise(over, target.paths, edit.name);
+            throw new Error('Only a season or an album can join another group.');
+        default: throw new Error('Unknown group edit.');
+    }
+}
+
+module.exports = { applyEdit, setDivider, rename, ungroup, placeVideos, setKind, setFranchise, setGroupType, setFranchiseTag, KINDS, clean };

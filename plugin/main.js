@@ -80,7 +80,7 @@ const tagNames = key => {
 const { TvInfo } = require('./core/tvinfo');
 const { episodeNumber } = require('./core/foldergroups');
 const tv = new TvInfo({ cacheDir: () => localMedia.cacheDir(), fetchFn: (...a) => fetch(...a) });
-const assistant = new Assistant({ library, tags, settings, sources: () => sourceInfo(), tv });
+const assistant = new Assistant({ library, tags, settings, groups: () => folderSource.groupList(settings), sources: () => sourceInfo(), tv });
 searcher.tagsOf = tagNames;
 const bridge = new ResolveBridge(WorkflowIntegration, PLUGIN_ID);
 const normalizer = new Normalizer(settings);
@@ -591,6 +591,16 @@ function setVideoKind(keys, kind) {
     const items = folderSource.fileTargets(keys).filter(f => f.kind === 'video');
     if (!items.length) throw new Error('Those videos are out of date. Scan again.');
     return editOverrides(o => groupEdit.setKind(o, items, kind));
+}
+// A group edit the Ask AI assistant proposed and the user confirmed. The group is found again by id, else by type and name
+// (a renamed virtual group gets a new id). Only groupOverrides change.
+async function regroupFromAssistant(e) {
+    const list = await folderSource.groupList(settings);
+    const low = String(e.title || '').toLowerCase();
+    const g = list.find(x => x.id === e.id) || list.find(x => x.type === e.type && x.name.toLowerCase() === low);
+    if (!g) throw new Error('That group has changed since the AI looked. Ask again.');
+    const t = cardTarget(g.id, { whole: false });
+    return editOverrides(o => groupEdit.applyEdit(o, e, t));
 }
 // An album card joins a music franchise (empty name: leaves it).
 const setAlbumFranchise = (key, name) => {
@@ -1105,9 +1115,10 @@ function registerHandlers() {
     ipcMain.handle('stock:tagTidy', wrap(apply => tags.tidy(new Set(tagger.vocabNames().map(n => n.toLowerCase())), { apply: !!apply })));
     // "Ask AI" (Settings → AI): the answer plus proposals; nothing changes until aiApply.
     ipcMain.handle('stock:aiAsk', wrap(text => assistant.ask(new ai.AiClient(ai.connection(settings)), text)));
-    ipcMain.handle('stock:aiApply', wrap(id => {
+    ipcMain.handle('stock:aiApply', wrap(async id => {
         const r = assistant.apply(id);
         if (r.ui && r.ui.open) { shell.openExternal(r.ui.open); delete r.ui; }
+        if (r.ui && r.ui.regroup) { await regroupFromAssistant(r.ui.regroup); delete r.ui; r.regrouped = true; }
         return { ...r, collections: library.collections(), settings: settings.all() };
     }));
     ipcMain.handle('stock:aiDismiss', wrap(id => assistant.dismiss(id)));

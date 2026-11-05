@@ -3635,11 +3635,12 @@
                 if (r.settings) { state.settings = r.settings; buildTabs(); syncControls(); fillSettings(); }
                 done(true, `✓ ${r.note}`);
                 if (p.type === 'set_search') runAskSearch(p);
+                else if (r.regrouped) { leavePlaylistView(); if (state.site === 'folders') runSearch(true); }
                 else if (state.site === 'collections') paintCollBar();
             } catch (e) { done(false, `✗ ${e.message}`); }
         } });
         const no = h('button', { class: 'btn ghost', type: 'button', text: 'No', onclick: () => { api.aiDismiss(p.id).catch(() => {}); done(null, 'Skipped'); } });
-        card.append(h('div', { class: 'ask-sum', text: p.summary }), thumbs.length ? h('div', { class: 'ask-thumbs' }, ...thumbs) : '', h('div', { class: 'row' }, yes, no, note));
+        card.append(h('div', { class: 'ask-sum', text: p.summary }), p.note ? h('div', { class: 'muted', style: 'font-size:12px', text: p.note }) : '', thumbs.length ? h('div', { class: 'ask-thumbs' }, ...thumbs) : '', h('div', { class: 'row' }, yes, no, note));
         return card;
     }
     function runAskSearch(p) {

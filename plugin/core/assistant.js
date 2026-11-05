@@ -1,7 +1,8 @@
 // The "Ask AI" helper (Settings → AI). The user says what they want in plain words; the AI looks
 // things up with read-only tools and answers with *proposals* (make a collection, tag items, switch a
 // site on, run a search, open a key page). A proposal changes nothing until the user confirms it in
-// the panel, and there is no tool that deletes files. The AI never sees API keys: only whether one is set.
+// the panel, and there is no tool that deletes files. Group edits (rename, merge, ungroup, join) only
+// hand the confirmed edit back as ui.regroup: main.js applies it to the panel's grouping, never to files. The AI never sees API keys: only whether one is set.
 
 const MAX_STEPS = 6;
 const MAX_RESULTS = 150;
@@ -11,6 +12,7 @@ Use the tools to look things up. To change anything (collections, tags, sites, s
 Sounds can only be matched by title, folder and tags: you cannot listen to them. Keep answers short and plain. Types are: video, image, texture, gif, audio (sound effects), music.
 TV episodes: for "the episode where ..." call find_episode, then say which show, season and episode fit best (and that the info is from TVmaze). It only knows shows whose folders were opened in the panel.
 Grouping songs into albums: look at the song names, folders and tags (search_library, kind music), then propose create_collection named after the album, one per album. One show or series is ONE collection (episodes of the same show, even across seasons, never split into several unless the user asks for it); one album is one collection; check list_collections first and use add_to_collection when it already exists. That is a suggestion the user confirms; you never move, rename or delete files and have no tool that could.
+Groups on the Folders tab: call list_groups, then edit_group to propose rename, merge (into a group of the same type, by its exact name), ungroup, or join (a season under another show, an album into a music franchise). One call per change. It only changes the panel's grouping; files never move.
 For "how do I get a key for <site>": call list_sites, then open_key_page, and give 2 or 3 short steps.`;
 
 const obj = (properties, required = []) => ({ type: 'object', properties, required });
@@ -27,6 +29,10 @@ const TOOLS = [
     { name: 'tag_items', description: 'Propose adding your own tags to items.', schema: obj({ keys: keysArg, tags: { type: 'array', items: { type: 'string' } } }, ['keys', 'tags']) },
     { name: 'find_episode', description: 'Find a TV episode from plain words ("the one where ... happens") among the shows whose folders the user has opened. Returns show, season, episode, title and summary. Read-only.',
         schema: obj({ description: { type: 'string' } }, ['description']) },
+    { name: 'list_groups', description: 'Groups on the Folders tab (shows, seasons, albums, sound packs, music franchises) with id, type, name, count and 3 example file names. Read-only.',
+        schema: obj({ type: { type: 'string', description: 'series, season, album, pack or franchise (optional)' }, query: { type: 'string', description: 'words in the name (optional)' } }) },
+    { name: 'edit_group', description: 'Propose changing how the panel groups files: rename a group, merge it into another group of the same type (by its exact name), ungroup it (its files become single files), or join (a season goes under another show, an album into a music franchise). Only the panel\'s grouping changes; files on disk never do.',
+        schema: obj({ action: { type: 'string', enum: ['rename', 'merge', 'ungroup', 'join'] }, group: { type: 'string', description: 'id from list_groups' }, name: { type: 'string', description: 'new name (rename), the other group\'s name (merge), the show or franchise (join)' }, artist: { type: 'string', description: 'album artist (rename an album, optional)' } }, ['action', 'group']) },
     { name: 'toggle_site', description: 'Propose switching a site on or off.', schema: obj({ site: { type: 'string' }, enabled: { type: 'boolean' } }, ['site', 'enabled']) },
     { name: 'open_key_page', description: 'Propose opening the page where the user gets a free key for a site.', schema: obj({ site: { type: 'string' } }, ['site']) },
     { name: 'set_search', description: 'Propose running a search in the panel.', schema: obj({ query: { type: 'string' }, kind: { type: 'string' }, site: { type: 'string', description: 'site name, or "all"' } }, ['query']) },
@@ -37,7 +43,7 @@ const clean = s => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 60);
 const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
 
 class Assistant {
-    // deps: { library, tags, settings, sources: () => [{ name, label, kinds, keyUrl, needsKey, keySetting }] }
+    // deps: { library, tags, settings, groups?: async () => [{ id, type, name, ... }], sources: () => [{ name, label, kinds, keyUrl, needsKey, keySetting }] }
     constructor(deps) {
         this.d = deps;
         this.history = [];
@@ -55,6 +61,7 @@ class Assistant {
     // One user message → { text, proposals: [{ id, type, summary, items?, ... }] }. client: AiClient.
     async ask(client, text) {
         this._lib = null;
+        this._groups = null;
         this.history.push({ role: 'user', text: String(text || '').slice(0, 2000) });
         if (this.history.length > 40) this.history.splice(0, this.history.length - 40);
         const proposals = [];
@@ -66,11 +73,52 @@ class Assistant {
             if (!r.calls.length) break;
             for (const c of r.calls) {
                 let result;
-                try { result = this.run(c.name, c.args || {}, proposals); } catch (e) { result = { error: e.message }; }
+                try { result = await this.run(c.name, c.args || {}, proposals); } catch (e) { result = { error: e.message }; }
                 this.history.push({ role: 'tool', id: c.id, name: c.name, result });
             }
         }
         return { text: answer, proposals };
+    }
+
+    async groupsNow() {
+        if (!this._groups) this._groups = this.d.groups ? await this.d.groups() : [];
+        return this._groups;
+    }
+
+    // Check an edit_group call against the rules for the group's type, then propose it.
+    groupProposal(list, a, propose) {
+        const g = list.find(x => x.id === a.group);
+        if (!g) throw new Error('Unknown group id. Call list_groups first.');
+        const action = a.action;
+        const name = clean(a.name);
+        const artist = clean(a.artist);
+        const word = { series: 'show', season: 'season', album: 'album', pack: 'sound pack', franchise: 'music franchise' }[g.type];
+        let act = action, summary;
+        if (action === 'rename' || action === 'merge') {
+            if (g.type === 'season') throw new Error('Rename or merge the show, not one season.');
+            if (!name) throw new Error('A name is needed.');
+            const target = list.find(x => x.id !== g.id && x.type === g.type && same(x.name, name));
+            if (action === 'merge' && !target) throw new Error(`No ${word} called "${name}" to merge into. Use list_groups for exact names.`);
+            if (same(name, g.name) && !artist) throw new Error('The name is unchanged.');
+            act = target ? 'merge' : 'rename';
+            summary = act === 'merge' ? `Merge ${word} “${g.name}” into “${target.name}”` : `Rename ${word} “${g.name}” to “${name}”`;
+        } else if (action === 'ungroup') {
+            if (g.type === 'season') throw new Error('Ungroup the whole show instead of one season.');
+            summary = g.type === 'album' ? `Ungroup album “${g.name}”: its ${g.count} tracks become single files` : `Ungroup ${word} “${g.name}”: its ${g.count} files become single files`;
+        } else if (action === 'join') {
+            if (!name) throw new Error('A name is needed.');
+            if (g.type === 'season') {
+                const show = list.find(x => x.type === 'series' && same(x.name, name));
+                if (!show) throw new Error(`No show called "${name}". Use list_groups for exact names.`);
+                if (same(show.name, g.show)) throw new Error('That season is already in this show.');
+                summary = `Put “${g.show} · ${g.name}” (${g.count} videos) under “${show.name}”`;
+            } else if (g.type === 'album') {
+                const fr = list.find(x => x.type === 'franchise' && same(x.name, name));
+                summary = `Add album “${g.name}” to ${fr ? 'the' : 'a new'} franchise “${fr ? fr.name : name}”`;
+            } else throw new Error('Only a season or an album can join another group.');
+        } else throw new Error('Unknown action.');
+        return propose({ type: 'edit_group', action: act, id: g.id, gtype: g.type, gname: g.name, name, artist,
+            view: { type: 'edit_group', summary, note: 'Only the grouping in the panel changes. No file is moved or renamed.', items: g.examples.map(t => ({ title: t })) } });
     }
 
     run(name, a, proposals) {
@@ -133,6 +181,13 @@ class Assistant {
                 const found = this.d.tv ? this.d.tv.search(a.description) : [];
                 return found.length ? { count: found.length, episodes: found, note: 'Episode info from TVmaze.' } : { count: 0, note: 'No match among the shows opened so far: open the series folder in the Folders tab first.' };
             }
+            case 'list_groups': return this.groupsNow().then(list => {
+                const type = ['series', 'season', 'album', 'pack', 'franchise'].includes(a.type) ? a.type : '';
+                const words = String(a.query || '').toLowerCase().split(/\s+/).filter(Boolean);
+                const hit = list.filter(g => (!type || g.type === type) && words.every(w => `${g.name} ${g.show || ''} ${g.franchise || ''}`.toLowerCase().includes(w)));
+                return { total: hit.length, groups: hit.slice(0, 200), ...(hit.length > 200 ? { note: 'Narrow with type or query' } : {}) };
+            });
+            case 'edit_group': return this.groupsNow().then(list => this.groupProposal(list, a, propose));
             case 'toggle_site': {
                 const s = this.site(a.site);
                 return propose({ type: 'toggle_site', site: s.name, enabled: !!a.enabled,
@@ -200,6 +255,8 @@ class Assistant {
                 d.settings.update({ disabledSources: [...off] });
                 return { ok: true, note: `${p.site} is ${p.enabled ? 'on' : 'off'}.` };
             }
+            case 'edit_group':
+                return { ok: true, note: 'Regrouped.', ui: { regroup: { action: p.action, id: p.id, type: p.gtype, title: p.gname, name: p.name, artist: p.artist } } };
             case 'open_key_page':
                 return { ok: true, note: 'Opened.', ui: { open: p.url } };
             case 'set_search':

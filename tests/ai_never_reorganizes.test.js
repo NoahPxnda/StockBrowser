@@ -29,8 +29,15 @@ test('no AI code path writes, moves, renames or deletes files', () => {
 
 test('the assistant\'s tools can only search, propose, tag, collect and open pages: never a file action', () => {
     const names = TOOLS.map(t => t.name).sort();
-    assert.deepEqual(names, ['add_to_collection', 'create_collection', 'find_episode', 'list_collections', 'list_sites', 'open_key_page', 'rename_collection', 'search_library', 'set_search', 'tag_items', 'toggle_site']);
+    // Chunk 49: edit_group / list_groups change names in groupOverrides only (applied by main.js through groupedit.js), never a file.
+    assert.deepEqual(names, ['add_to_collection', 'create_collection', 'edit_group', 'find_episode', 'list_collections', 'list_groups', 'list_sites', 'open_key_page', 'rename_collection', 'search_library', 'set_search', 'tag_items', 'toggle_site']);
     assert.ok(!names.some(n => /move|rename_file|delete|remove|reorgan|folder|organi[sz]e/i.test(n)));
+});
+
+test('edit_group has only the four grouping actions and assistant.js never imports groupedit', () => {
+    const e = TOOLS.find(t => t.name === 'edit_group');
+    assert.deepEqual([...e.schema.properties.action.enum].sort(), ['join', 'merge', 'rename', 'ungroup']);
+    assert.ok(!/require\(['"]\.\/groupedit/.test(read('assistant.js')));
 });
 
 // ---- Tags from the words in the title first ----
@@ -74,8 +81,8 @@ test('DeepSeek reuses the OpenAI client with its own address and never sends pic
     assert.throws(() => new ai.AiClient(ai.connection(tempSettings({ aiProvider: 'deepseek' })), sdk), /Paste your DeepSeek key/);
 });
 
-test('the folder grouping (albums, series, shows from file names) is pure: it can only read names, never touch files', () => {
-    for (const f of ['foldergroups.js', 'aipick.js']) {
+test('the folder grouping and group edits are pure: they can only read names, never touch files', () => {
+    for (const f of ['foldergroups.js', 'aipick.js', 'groupedit.js']) {
         const src = read(f).replace(/\/\/.*$/gm, '');
         assert.ok(!/require\(['"]fs['"]\)/.test(src) && !FS_WRITES.test(src), `${f} must not use the file system`);
     }

@@ -263,3 +263,35 @@ test('chunk 50: disc folders show as dividers, hand edits win, nothing nests', a
     const g = (await search(one.settings, 'audio')).items.find(i => i.playlist);
     assert.ok((await folders.openGroup(g.key, { settings: one.settings })).items.every(i => !i.divider));
 });
+
+test('chunk 49: Ask AI edits use the hand-edit functions', async () => {
+    const { settings } = videoLib();
+    await search(settings, 'video');
+    const list = await folders.groupList(settings);
+    assert.deepEqual(list.filter(g => g.type === 'series').map(g => g.name).sort(), ['Bebop', 'Trigun']);
+    const seasons = list.filter(g => g.type === 'season' && g.show === 'Trigun');
+    assert.equal(seasons.length, 1);
+    const tgt = id => folders.editTargets(id, { whole: false });
+    // merge Trigun into Bebop
+    const trigun = list.find(g => g.type === 'series' && g.name === 'Trigun');
+    change(settings, o => edit.applyEdit(o, { action: 'merge', name: 'Bebop' }, tgt(trigun.id)));
+    assert.deepEqual(titles(await search(settings, 'video')), ['Bebop']);
+    assert.throws(() => edit.applyEdit({}, { action: 'ungroup' }, { type: 'season', paths: [], kinds: {} }), /whole show/);
+    // join a season under another show (fresh library)
+    const fresh = videoLib().settings;
+    await search(fresh, 'video');
+    const s1 = (await folders.groupList(fresh)).find(g => g.type === 'season' && g.show === 'Trigun');
+    change(fresh, o => edit.applyEdit(o, { action: 'join', name: 'Bebop' }, folders.editTargets(s1.id, { whole: false })));
+    const r = await search(fresh, 'video');
+    assert.deepEqual(titles(r), ['Bebop']);
+});
+
+test('chunk 49: an album can join a franchise by name', async () => {
+    const { settings } = musicLib(['Album A', 'Album B']);
+    await search(settings, 'audio');
+    for (const album of (await folders.groupList(settings)).filter(g => g.type === 'album')) {
+        change(settings, o => edit.applyEdit(o, { action: 'join', name: 'JoJo' }, folders.editTargets(album.id, { whole: false })));
+    }
+    const r = await search(settings, 'audio');
+    assert.deepEqual(titles(r), ['JoJo']);
+});

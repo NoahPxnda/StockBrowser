@@ -467,6 +467,22 @@ function franchiseNames() {
     const seen = new Set();
     return grouped.groups.filter(x => x.type === 'franchise' || x.franchise).map(x => x.title).filter(t => { const k = showKey(t); if (seen.has(k)) return false; seen.add(k); return true; });
 }
+// Every group on the Folders tab, flat, for the Ask AI assistant: [{ id, type, name, artist, show?, section?, franchise?, count, examples }].
+// Also refreshes the scan so editTargets works right after.
+async function groupList(settings) {
+    const folders = (settings.get('localFolders') || []).filter(Boolean);
+    if (!folders.length) return [];
+    const files = visible(await index.get(folders, settings.get('libraryDir'), settings.get('scanExclude')));
+    const out = [];
+    const entry = (x, extra) => ({ id: groupAsset(x).id, type: x.type, name: x.title, artist: x.artist || '', ...extra, count: x.files.length, examples: x.files.slice(0, 3).map(f => path.basename(f.path).replace(/\.[^.]+$/, '').slice(0, 60)) });
+    for (const g of groupsOf(files, settings).groups) {
+        out.push(entry(g, {}));
+        for (const s of g.seasons || []) out.push(entry(s, { show: g.title, section: s.group || 'Episodes' }));
+        for (const a of g.albums || []) out.push(entry(a, { franchise: g.title }));
+    }
+    return out;
+}
+
 // The franchise tag of a file (card key), or ''; and the tags with counts for the Tag filter list.
 const franchiseTagOf = key => grouped.tagByKey.get(key) || '';
 function franchiseTagCounts() {
@@ -484,4 +500,4 @@ function memberKeys(key) {
     return g ? g.files.map(fileKey) : [];
 }
 
-module.exports = { NAME, KINDS, TYPES, setTagsReader, visible, search, asset, openGroup, withTags, rescan, allFiles, memberKeys, soundKeyOf, ungroupTargets, editTargets, fileTargets, groupNames, franchiseNames, franchiseTagOf, franchiseTagCounts, organizeInput, ungroupedFiles, albumIdOf, showNameOf, FolderIndex, makeExcluder, label: 'Your folders', keyUrl: '' };
+module.exports = { NAME, KINDS, TYPES, setTagsReader, visible, search, asset, openGroup, withTags, rescan, allFiles, memberKeys, soundKeyOf, ungroupTargets, editTargets, fileTargets, groupNames, franchiseNames, groupList, franchiseTagOf, franchiseTagCounts, organizeInput, ungroupedFiles, albumIdOf, showNameOf, FolderIndex, makeExcluder, label: 'Your folders', keyUrl: '' };

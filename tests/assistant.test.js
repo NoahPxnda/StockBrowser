@@ -88,3 +88,44 @@ test('AiClient.chat maps tools and replies for Claude and for OpenAI-style serve
     assert.equal(sent.messages[3].role, 'tool');
     assert.equal(sent.messages[2].tool_calls[0].function.name, 't');
 });
+
+test('chunk 49: group edits are listed, proposed, and change nothing until confirmed', async () => {
+    const { settings, library, tags } = setup();
+    const FIXTURE = [
+        { id: 'g1', type: 'series', name: 'Bebop', artist: '', count: 5, examples: ['a'] },
+        { id: 'g2', type: 'series', name: 'Trigun', artist: '', count: 3, examples: ['b'] },
+        { id: 'g3', type: 'season', name: 'Season 1', show: 'Trigun', section: 'Episodes', count: 3, examples: ['c'] },
+        { id: 'g4', type: 'album', name: 'Album X', artist: '', count: 12, examples: ['d'] },
+        { id: 'g5', type: 'pack', name: 'Pack', artist: '', count: 4, examples: ['e'] },
+        { id: 'g6', type: 'franchise', name: 'JoJo', artist: '', count: 3, examples: ['f'] },
+    ];
+    const a = new Assistant({ library, tags, settings, groups: async () => FIXTURE, sources: () => [] });
+    const call = (id, args) => ({ id, name: 'edit_group', args });
+    const client = script([
+        { text: '', calls: [{ id: 'l', name: 'list_groups', args: { type: 'series' } }] },
+        { text: '', calls: [
+            call('c1', { action: 'rename', group: 'g1', name: 'Cowboy Bebop' }),
+            call('c2', { action: 'rename', group: 'g2', name: 'Bebop' }),
+            call('c3', { action: 'ungroup', group: 'g3' }),
+            call('c4', { action: 'join', group: 'g3', name: 'Bebop' }),
+            call('c5', { action: 'join', group: 'g4', name: 'JoJo' }),
+            call('c6', { action: 'join', group: 'g5', name: 'X' }),
+            call('c7', { action: 'merge', group: 'g2', name: 'Nope' }),
+        ] },
+        { text: 'Proposed.', calls: [] },
+    ]);
+    const r = await a.ask(client, 'tidy my groups');
+    assert.equal(a.history.find(h => h.name === 'list_groups').result.total, 2);
+    assert.deepEqual(r.proposals.map(p => p.summary), [
+        'Rename show “Bebop” to “Cowboy Bebop”',
+        'Merge show “Trigun” into “Bebop”',
+        'Put “Trigun · Season 1” (3 videos) under “Bebop”',
+        'Add album “Album X” to the franchise “JoJo”',
+    ]);
+    assert.equal(a.history.filter(h => h.role === 'tool' && h.result && h.result.error).length, 3);
+    assert.deepEqual(settings.get('groupOverrides') || {}, {});
+    const done = a.apply(r.proposals[0].id);
+    assert.deepEqual(done.ui.regroup, { action: 'rename', id: 'g1', name: 'Cowboy Bebop', type: 'series', title: 'Bebop', artist: '' });
+    assert.deepEqual(settings.get('groupOverrides') || {}, {});
+    assert.throws(() => a.apply(r.proposals[0].id), /no longer available/);
+});

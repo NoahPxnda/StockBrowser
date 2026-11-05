@@ -16,6 +16,8 @@ const CHECKS = {
     shutterstock: key => ({ url: 'https://api.shutterstock.com/v2/user/subscriptions', headers: { Authorization: `Bearer ${key}` } }),
     // KLIPY: the key is part of the address; a wrong one is "not found".
     klipy: key => ({ url: `https://api.klipy.com/api/v1/${encodeURIComponent(key)}/gifs/trending?per_page=8` }),
+    // Last.fm answers a wrong key with an error in the body (code 10 = invalid key).
+    lastfm: key => ({ url: `https://ws.audioscrobbler.com/2.0/?method=tag.getinfo&tag=rock&format=json&api_key=${encodeURIComponent(key)}` }),
 };
 
 async function testKey(site, key, fetchFn = fetch) {
@@ -31,6 +33,13 @@ async function testKey(site, key, fetchFn = fetch) {
     if (res.ok && site === 'jamendo') {
         const head = ((await res.json().catch(() => ({}))) || {}).headers || {};
         return head.status === 'success' ? { ok: true, message: 'Works' } : { ok: false, message: 'Client ID not accepted. Check that you copied all of it (no spaces).' };
+    }
+    if (site === 'lastfm') {
+        const body = (await res.json().catch(() => ({}))) || {};
+        if (!body.error && res.ok) return { ok: true, message: 'Works' };
+        if (body.error === 29) return { ok: false, message: 'The key works, but today\'s limit is used up. Try again later.' };
+        if (body.error === 10 || body.error === 26) return { ok: false, message: 'Key not accepted. Check that you copied the API key (not the shared secret), with no spaces.' };
+        return { ok: false, message: `Last.fm answered with an error (${body.message || 'HTTP ' + res.status}). Try again later.` };
     }
     if (res.ok && site === 'flickr') {
         const body = (await res.json().catch(() => ({}))) || {};

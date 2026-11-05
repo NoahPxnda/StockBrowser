@@ -3389,11 +3389,27 @@
         if (!row.contains(document.activeElement)) paintKeys();
         paintKeyReminder();
     }
+    // The Last.fm key isn't a site, so it has its own one-line check.
+    let lastfmTested = null;
+    async function checkLastfm(input) {
+        const value = input.value.trim();
+        const out = $('#lastfmResult');
+        if (lastfmTested === value) return;
+        lastfmTested = value;
+        if (!value) { status(out, null, ''); return; }
+        status(out, null, 'Checking…');
+        let r;
+        try { r = await api.testKey('lastfm', value); } catch (err) { r = { ok: false, message: err.message }; }
+        if (lastfmTested !== value) return;
+        status(out, r.ok, r.ok ? '✓ Works' : `✗ ${r.message}`);
+    }
     form.addEventListener('paste', e => {
         if (e.target.closest('.keyrow input')) setTimeout(() => checkKey(e.target), 0);
+        else if (e.target.name === 'lastfmKey') setTimeout(() => checkLastfm(e.target), 0);
     });
     form.addEventListener('change', e => {
         if (e.target.closest('.keyrow input')) checkKey(e.target);
+        else if (e.target.name === 'lastfmKey') checkLastfm(e.target);
     });
     // Leaving the keys: rows move to "Your keys" / "Add a key" by whether they have one now.
     $('#keyRows').addEventListener('focusout', () => setTimeout(() => {

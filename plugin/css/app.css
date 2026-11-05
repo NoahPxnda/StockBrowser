@@ -933,6 +933,7 @@ html.hide-help .help, html.hide-help .explain, html.hide-help .set-hint { displa
 #settings .key-bind .set-ctl > input { width: 64px; }
 #settings .set-ctl .status { text-align: right; }
 #settings .set-block { margin: 6px 0; }
+#settings .set-sub { margin: 14px 0 0; font-size: 12px; font-weight: 600; color: var(--text); }
 #settings .set-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; }
 #settings details { margin-top: 6px; }
 #settings details[open] { gap: 0; }

@@ -69,7 +69,7 @@ test('sound effects the AI put in a pack form a pack card (two or more)', () => 
 test('the AI answers are read as names only, and numbers outside the list are ignored', async () => {
     const reply = text => ({ ask: async () => text });
     const r = await askShows(reply('Sure! {"shows":[{"name":"**JoJo**","series":[1,3,9]}],"clips":{"c1":{"show":"JoJo","kind":"clip"},"c2":"JoJo","c7":"X"}}'), [{ title: 'a', count: 1 }, { title: 'b', count: 1 }, { title: 'c', count: 1 }], [{ name: 'clip' }, { name: 'no kind' }]);
-    assert.deepEqual(r, { shows: [{ name: 'JoJo', aliases: [], members: [0, 2], seasons: {} }], clips: { 0: 'JoJo' }, kinds: { 0: 'clip' }, guess: {}, seasons: {}, unsure: 1 });
+    assert.deepEqual(r, { shows: [{ name: 'JoJo', aliases: [], members: [0, 2], seasons: {}, franchise: null, tag: '' }], clips: { 0: 'JoJo' }, kinds: { 0: 'clip' }, guess: {}, seasons: {}, unsure: 1 });
     const sn = await askShows(reply('{"shows":[{"name":"JoJo","series":[1,2],"seasons":{"2":{"number":5,"title":"Stone Ocean"},"1":{"number":0},"9":{"number":3}}}]}'), [{ title: 'a', count: 1 }, { title: 'Stone Ocean', count: 1 }], []);
     assert.deepEqual(sn.shows[0].seasons, { 1: { n: 5, title: 'Stone Ocean' } }, 'the AI gives the season number and subtitle; invalid ones are dropped');
     assert.deepEqual(await askAlbums(reply('{"1":{"album":"Kill Command","artist":"FamilyJules"},"5":{"album":"x"}}'), [{ name: 'a' }]), { 0: { album: 'Kill Command', artist: 'FamilyJules', guess: false } });
@@ -538,4 +538,24 @@ test('chunk 43: OST sounds go to albums, never packs; askPacks "music" answers m
     const over = { albums: Object.fromEntries(files.map(f => [f.path.toLowerCase(), { album: 'Hollow Knight OST', artist: 'Christopher Larkin' }])) };
     const { groups } = groupFiles(files, () => 'sound', null, over);
     assert.ok(groups.some(g => g.type === 'album' && g.title === 'Hollow Knight OST' && g.files.length === 3));
+});
+
+test('organize: the AI sets franchise and tag; a 1-album soundtrack of a known video franchise is kept; hand entries stay', async () => {
+    const client = { ask: async t => /Albums:/.test(t)
+        ? JSON.stringify({ franchises: [{ name: 'JoJo', tag: 'JOJO', albums: [1] }] })
+        : JSON.stringify({ shows: [{ name: 'JoJo', franchise: true, tag: 'JOJO', series: [1] }] }) };
+    const mk = (title, n) => ({ title, artist: 'X', paths: [`/m/${n}-a.mp3`, `/m/${n}-b.mp3`] });
+    const input = { series: [{ title: 'JoJo', count: 5, keys: ['/v/jojo|jojo'], folder: '/v/jojo' }, { title: 'Trigun', count: 3, keys: ['/v/t|trigun'], folder: '/v/t' }], clips: [], tracks: [], sounds: [], albums: [mk('Stone Ocean OST', 1)] };
+    const { proposals } = await planOrganize(client, input, { scope: 'all' });
+    const show = proposals.find(p => p.type === 'show');
+    const fr = proposals.find(p => p.type === 'franchise');
+    assert.ok(show, 'the show is proposed');
+    assert.equal(show.franchise, true);
+    assert.equal(show.tag, 'JOJO');
+    assert.ok(fr && fr.linked, 'one linked album is enough');
+    const over = applyProposal({ shows: {}, clips: {}, kinds: {}, albums: {}, packs: {} }, show);
+    assert.deepEqual(over.groupMeta.jojo, { name: 'JoJo', type: 'franchise', tag: 'JOJO' });
+    const mine = { shows: {}, clips: {}, kinds: {}, albums: {}, packs: {}, groupMeta: { jojo: { name: 'JoJo', type: 'group', mine: true } } };
+    applyProposal(mine, show);
+    assert.equal(mine.groupMeta.jojo.type, 'group', 'a hand answer is never overwritten');
 });

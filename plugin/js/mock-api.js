@@ -99,7 +99,7 @@
     function folderGroups(kind) {
         const list = kind === 'music'
             ? [folderGroup('album', 'a1', 'Discovery', 14, { author: 'Daft Punk' }), folderGroup('album', 'a2', 'Random Access Memories', 13, { author: 'Daft Punk' })]
-            : [folderGroup('series', 's1', 'Cowboy Bebop', 3, { parts: { seasons: 3, episodes: 26, extras: 0, clips: 0 } }), folderGroup('series', 's2', "JoJo's Bizarre Adventure", 6, { parts: { seasons: 3, episodes: 113, extras: 2, clips: 19 } })];
+            : [folderGroup('series', 's1', 'Cowboy Bebop', 3, { parts: { seasons: 3, episodes: 26, extras: 0, clips: 0 } }), folderGroup('series', 's2', "JoJo's Bizarre Adventure", 6, { group: { type: 'series', franchise: true, tag: 'JOJO', music: 24 }, parts: { seasons: 3, episodes: 113, extras: 2, clips: 19 } })];
         for (const g of list) all.set(g.key, g);
         return list;
     }
@@ -263,6 +263,8 @@
         moveVideos: async () => true,
         setVideoKind: async () => true,
         setFranchise: async () => true,
+        setGroupType: async () => true,
+        setFranchiseTag: async () => true,
         groupNames: async () => ({ names: [{ name: "JoJo's Bizarre Adventure", artist: '' }, { name: 'Cowboy Bebop', artist: '' }], franchises: ['Danganronpa'] }),
         onOrganizeProgress: () => {},
         resetGrouping: async () => true,

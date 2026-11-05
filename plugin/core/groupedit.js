@@ -2,18 +2,20 @@
 // win over the folder layout and over earlier AI answers, and nothing on disk is touched:
 //   shows { seriesKey: name }   clips { path: show }   kinds { path: kind }   albums { path: { album, artist } }
 //   packs { path: name }        franchise { path: music franchise }
+//   groupMeta { showKey(name): { name, type?: 'franchise'|'group', tag?, mine? } }  a group's type and franchise tag
 //   single { path: true }  a file taken out of every group      nofranchise { path: true }  an album kept out of a franchise
 //   mine { key or path: true }  the answers that are yours (the card says "Edited by you", not "Grouped by AI")
 // Paths are lower-case. Every function returns a NEW overrides object.
 
 const KINDS = ['episode', 'ova', 'movie', 'special', 'clip'];
+const { showKey } = require('./foldergroups');
 const NAME_MAX = 80;
 const lower = p => String(p).toLowerCase();
 const clean = s => String(s || '').replace(/["*`#]/g, '').replace(/\s+/g, ' ').trim().slice(0, NAME_MAX);
 
 function copy(over = {}) {
     const out = { ...over };
-    for (const k of ['shows', 'clips', 'kinds', 'episodeSeasons', 'albums', 'packs', 'franchise', 'single', 'nofranchise', 'mine']) out[k] = { ...(over[k] || {}) };
+    for (const k of ['shows', 'clips', 'kinds', 'episodeSeasons', 'albums', 'packs', 'franchise', 'single', 'nofranchise', 'mine', 'groupMeta']) out[k] = { ...(over[k] || {}) };
     return out;
 }
 
@@ -35,6 +37,13 @@ function rename(over, target, name, artist) {
     } else if (target.type === 'franchise') {
         for (const p of target.paths) { o.franchise[p] = nm; delete o.nofranchise[p]; mark(p); }
     } else throw new Error('That card cannot be renamed.');
+    if (target.title && o.groupMeta[showKey(target.title)]) { // type and tag move with the name
+        const from = showKey(target.title), to = showKey(nm);
+        if (from !== to) {
+            if (!o.groupMeta[to]) o.groupMeta[to] = { ...o.groupMeta[from], name: nm };
+            delete o.groupMeta[from];
+        }
+    }
     return o;
 }
 
@@ -45,6 +54,32 @@ function setFranchise(over, paths, name) {
     for (const p of paths) {
         if (nm) { o.franchise[p] = nm; delete o.nofranchise[p]; o.mine[p] = true; } else { delete o.franchise[p]; o.nofranchise[p] = true; }
     }
+    return o;
+}
+
+// A group is a Franchise or a regular group (null: back to automatic). Kept under the show key as a hand answer.
+function setGroupType(over, name, type) {
+    if (type !== null && type !== 'franchise' && type !== 'group') throw new Error('Unknown group type.');
+    const nm = clean(name);
+    const k = showKey(nm);
+    if (!k) throw new Error('Type a name first.');
+    const o = copy(over);
+    const e = { ...(o.groupMeta[k] || {}), name: nm, mine: true };
+    if (type) e.type = type; else delete e.type;
+    o.groupMeta[k] = e;
+    return o;
+}
+
+// The short tag a franchise puts on its songs, albums and videos ("JOJO"); empty: the franchise name again.
+function setFranchiseTag(over, name, tag) {
+    const nm = clean(name);
+    const k = showKey(nm);
+    if (!k) throw new Error('Type a name first.');
+    const t = String(tag || '').replace(/["*`#]/g, '').replace(/\s+/g, ' ').trim().slice(0, 24);
+    const o = copy(over);
+    const e = { ...(o.groupMeta[k] || {}), name: nm, mine: true };
+    if (t) e.tag = t; else delete e.tag;
+    o.groupMeta[k] = e;
     return o;
 }
 
@@ -100,4 +135,4 @@ function setKind(over, items, kind) {
     return o;
 }
 
-module.exports = { rename, ungroup, placeVideos, setKind, setFranchise, KINDS, clean };
+module.exports = { rename, ungroup, placeVideos, setKind, setFranchise, setGroupType, setFranchiseTag, KINDS, clean };

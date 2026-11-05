@@ -151,3 +151,89 @@ test('the AI can propose music franchises (titles only); fewer than 3 albums is 
     assert.equal(Object.keys(over.franchise).length, 6);
     assert.equal(over.franchise['/m/1-a.mp3'], 'Persona Series');
 });
+
+// ---- Franchise groups vs regular groups (chunk 45)
+function mixedLib() {
+    const root = tempDir();
+    const video = path.join(root, 'Video'), music = path.join(root, 'Music');
+    make(video, [
+        ...[1, 2, 3].map(n => `JoJos Bizarre Adventure/Season 1/JoJos Bizarre Adventure S01E0${n}.mkv`),
+        ...[1, 2, 3].map(n => `Trigun/Season 1/Trigun S01E0${n}.mkv`),
+    ]);
+    make(music, ['Stone OST/01 Intro.mp3', 'Stone OST/02 Theme.mp3', 'Stone OST/03 End.mp3', 'Loose/Single Song.mp3']);
+    const settings = tempSettings({ localFolders: [video, music], folderTypes: { [video]: 'video', [music]: 'music' } });
+    return { settings, video, music };
+}
+const NAME = 'JoJos Bizarre Adventure';
+const cardOf = (r, title) => r.items.find(i => i.title === title);
+
+test('franchise: a series is a Franchise once music is linked to its name, a regular group otherwise', async () => {
+    const { settings } = mixedLib();
+    let v = await search(settings, 'video');
+    assert.equal(cardOf(v, NAME).group.franchise, false);
+    const a = await search(settings, 'audio');
+    change(settings, o => edit.setFranchise(o, folders.editTargets(cardOf(a, 'Stone OST').key).paths, NAME));
+    v = await search(settings, 'video');
+    const jojo = cardOf(v, NAME);
+    assert.equal(jojo.group.franchise, true);
+    assert.equal(jojo.group.tag, NAME);
+    assert.equal(jojo.group.music, 3);
+    assert.equal(cardOf(v, 'Trigun').group.franchise, false);
+    const au = await search(settings, 'audio');
+    assert.equal(cardOf(au, 'Stone OST').group.tag, NAME, 'the album wears the franchise tag');
+    // the tag filter finds the series and the album, through the tag lookup main.js wires up
+    const tagsOf = k => [folders.franchiseTagOf(k)].filter(Boolean);
+    const withTag = kind => folders.search({ query: '', kind, page: 1, perPage: 100, groups: true, tag: NAME }, { settings, tagsOf });
+    assert.ok(titles(await withTag('video')).includes(NAME));
+    assert.ok(titles(await withTag('audio')).includes('Stone OST'));
+    assert.equal(folders.franchiseTagCounts().find(t => t.name === NAME).count, 6);
+    assert.ok(folders.franchiseNames().includes(NAME));
+});
+
+test('franchise: hand type and tag win, and rename moves them', async () => {
+    const { settings } = mixedLib();
+    const a = await search(settings, 'audio');
+    change(settings, o => edit.setFranchise(o, folders.editTargets(cardOf(a, 'Stone OST').key).paths, NAME));
+    change(settings, o => edit.setGroupType(o, 'Trigun', 'franchise'));
+    change(settings, o => edit.setGroupType(o, NAME, 'group'));
+    let v = await search(settings, 'video');
+    assert.equal(cardOf(v, 'Trigun').group.franchise, true);
+    assert.equal(cardOf(v, NAME).group.franchise, false, 'a hand "regular group" beats the linked music');
+    change(settings, o => edit.setGroupType(o, NAME, null));
+    change(settings, o => edit.setFranchiseTag(o, NAME, 'JOJO'));
+    v = await search(settings, 'video');
+    assert.equal(cardOf(v, NAME).group.tag, 'JOJO');
+    assert.equal(folders.franchiseTagOf(folders.memberKeys(cardOf(v, NAME).key)[0]), 'JOJO');
+    change(settings, o => edit.setFranchiseTag(o, NAME, ''));
+    assert.equal(cardOf(await search(settings, 'video'), NAME).group.tag, NAME, 'empty tag falls back to the name');
+    change(settings, o => edit.setFranchiseTag(o, 'Trigun', 'TRI'));
+    change(settings, o => edit.rename(o, folders.editTargets(cardOf(v, 'Trigun').key), 'Trigun Stampede'));
+    const meta = settings.get('groupOverrides').groupMeta;
+    assert.ok(meta['trigun stampede'] && !meta.trigun, 'the entry moved with the name');
+    assert.equal(meta['trigun stampede'].tag, 'TRI');
+    assert.throws(() => edit.setGroupType({}, 'X', 'nope'));
+});
+
+test('franchise: a loose song can carry the franchise tag without making a card', async () => {
+    const { settings } = mixedLib();
+    const a = await search(settings, 'audio');
+    const song = (await folders.search({ query: 'single song', kind: 'audio', page: 1, perPage: 10, groups: true }, { settings })).items[0];
+    const t = folders.fileTargets([song.key]);
+    change(settings, o => edit.setFranchise(o, t.map(f => f.path.toLowerCase()), NAME));
+    const r = await search(settings, 'audio');
+    assert.equal(folders.franchiseTagOf(song.key), NAME);
+    assert.ok(!r.items.some(i => i.playlist && i.playlist.folder === 'franchise'));
+});
+
+test('franchise: library filter keeps franchise or regular series cards', () => {
+    const { applyFilters } = require('../plugin/core/filters');
+    const items = [
+        { title: 'F', playlist: { folder: 'series' }, group: { franchise: true } },
+        { title: 'G', playlist: { folder: 'series' }, group: { franchise: false } },
+        { title: 'S' },
+    ];
+    const pick = libShow => applyFilters(items, { libShow }).map(i => i.title);
+    assert.deepEqual(pick('franchise'), ['F']);
+    assert.deepEqual(pick('group'), ['G']);
+    assert.deepEqual(pick('shows'), ['F', 'G']);
+});

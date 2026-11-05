@@ -56,6 +56,8 @@ contextBridge.exposeInMainWorld('stockAPI', {
     moveVideos: (keys, name, kind, whole) => call('stock:moveVideos', keys, name, kind, whole),
     setVideoKind: (keys, kind) => call('stock:setVideoKind', keys, kind),
     setFranchise: (key, name) => call('stock:setFranchise', key, name),
+    setGroupType: (key, type) => call('stock:setGroupType', key, type),
+    setFranchiseTag: (key, tag) => call('stock:setFranchiseTag', key, tag),
     groupNames: key => call('stock:groupNames', key),
     onOrganizeProgress: fn => ipcRenderer.on('stock:organizeProgress', (e, data) => fn(data)),
     resetGrouping: scope => call('stock:resetGrouping', scope),

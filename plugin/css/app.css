@@ -699,6 +699,7 @@ body.has-basket main { padding-bottom: 70px; }
     flex: none; font: inherit; font-size: 12px; line-height: 16px; padding: 0 7px; border-radius: 999px; cursor: pointer;
     color: var(--text); background: rgba(224,112,60,.14); border: 1px solid rgba(224,112,60,.55);
 }
+.tag.franchise { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; letter-spacing: .02em; }
 .tag.ai { background: transparent; border: 1px dashed rgba(154,154,162,.65); color: var(--muted); }
 .tag.ai::before { content: '✦ '; font-size: 12px; color: var(--info); }
 .tag:hover { border-color: var(--accent); color: var(--text); }

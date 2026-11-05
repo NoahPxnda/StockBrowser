@@ -69,7 +69,12 @@ const library = new Library(settings);
 searcher.categoryOverrides = () => library.categoryOverrides();
 // AI and own tags (Settings → AI): searched like names, and the Tag filter, in the Library and your folders.
 const tags = new Tags(settings);
-const tagNames = key => tags.shown(key).map(t => t.name);
+const tagNames = key => {
+    const names = tags.shown(key).map(t => t.name);
+    const f = folderSource.franchiseTagOf(key); // the franchise tag is worked out from the groups, never stored
+    if (f && !names.some(n => n.toLowerCase() === f.toLowerCase())) names.push(f);
+    return names;
+};
 const { TvInfo } = require('./core/tvinfo');
 const { episodeNumber } = require('./core/foldergroups');
 const tv = new TvInfo({ cacheDir: () => localMedia.cacheDir(), fetchFn: (...a) => fetch(...a) });
@@ -188,6 +193,12 @@ function trackCover(a, covers) {
 
 // The tags a card shows: its own, or for an album / series card the ones most of its files have.
 function tagsFor(a) {
+    const fr = a.source === 'folders' ? (a.group ? a.group.tag : folderSource.franchiseTagOf(a.key)) : '';
+    const first = fr ? [{ name: fr, ai: false, franchise: true }] : [];
+    const rest = tagsForOwn(a).filter(t => !fr || t.name.toLowerCase() !== fr.toLowerCase());
+    return [...first, ...rest];
+}
+function tagsForOwn(a) {
     if (!(a.group && a.source === 'folders')) return tags.shown(a.key);
     const count = new Map();
     for (const k of folderSource.memberKeys(a.key)) {
@@ -500,7 +511,7 @@ async function organizePlan({ redo = false, scope = 'all', notes = '', rules = n
 }
 
 // What the dialog needs of a proposal (the file lists stay here, for organizeApply).
-const lightOf = proposals => proposals.map(({ id, type, name, artist, items, more, count, low, big, checked, tree, why }) => ({ id, type, name, artist, items, more, count, low, big, checked, tree, why }));
+const lightOf = proposals => proposals.map(({ id, type, name, artist, items, more, count, low, big, checked, tree, why, franchise, tag }) => ({ id, type, name, artist, items, more, count, low, big, checked, tree, why, franchise, tag }));
 
 // The reply box under the result: "move the OVAs into Naruto". names: the row names as the user edited them
 // (applied first, so the AI sees them). Only the stored proposals change; nothing is written until Accept.
@@ -529,7 +540,7 @@ function organizeApply({ id, picks = [], themeTags = [] } = {}) {
     if (plan.redo) for (const k of SCOPE_KEYS[plan.scope]) delete old[k];
     // Start over gives every ungrouped file back to the folder layout; a plain run only frees the files it places (applyProposal).
     if (plan.redo && plan.unsingled && plan.unsingled.length) { old.single = { ...old.single }; for (const p of plan.unsingled) delete old.single[p]; }
-    const next = { ...old, shows: { ...(old.shows || {}) }, seasons: { ...(old.seasons || {}) }, clips: { ...(old.clips || {}) }, kinds: { ...(old.kinds || {}) }, episodeSeasons: { ...(old.episodeSeasons || {}) }, albums: { ...(old.albums || {}) }, packs: { ...(old.packs || {}) }, franchise: { ...(old.franchise || {}) } };
+    const next = { ...old, shows: { ...(old.shows || {}) }, seasons: { ...(old.seasons || {}) }, clips: { ...(old.clips || {}) }, kinds: { ...(old.kinds || {}) }, episodeSeasons: { ...(old.episodeSeasons || {}) }, albums: { ...(old.albums || {}) }, packs: { ...(old.packs || {}) }, franchise: { ...(old.franchise || {}) }, groupMeta: { ...(old.groupMeta || {}) } };
     const byId = new Map(plan.proposals.map(p => [p.id, p]));
     const done = { shows: 0, clips: 0, albums: 0, packs: 0, franchises: 0, tagged: 0 };
     for (const pick of picks) {
@@ -580,7 +591,14 @@ function setVideoKind(keys, kind) {
     return editOverrides(o => groupEdit.setKind(o, items, kind));
 }
 // An album card joins a music franchise (empty name: leaves it).
-const setAlbumFranchise = (key, name) => { const t = cardTarget(key); return editOverrides(o => groupEdit.setFranchise(o, t.paths, name)); };
+const setAlbumFranchise = (key, name) => {
+    const t = folderSource.editTargets(key) || { paths: folderSource.fileTargets([key]).filter(f => f.kind === 'audio').map(f => f.path.toLowerCase()) };
+    if (!t.paths.length) throw new Error('That card is out of date. Scan again.');
+    return editOverrides(o => groupEdit.setFranchise(o, t.paths, name));
+};
+// A group is a Franchise or a regular group; the franchise tag its songs, albums and videos wear (a season stands for its show).
+const setGroupType = (key, type) => { const t = cardTarget(key); return editOverrides(o => groupEdit.setGroupType(o, t.title, type)); };
+const setFranchiseTag = (key, tag) => { const t = cardTarget(key); return editOverrides(o => groupEdit.setFranchiseTag(o, t.title, tag)); };
 
 // What an album / series / season holds, as normal cards (an album's tracks wear its cover).
 async function openFolderGroup(key) {
@@ -964,10 +982,13 @@ function registerHandlers() {
     ipcMain.handle('stock:moveVideos', wrap((keys, name, kind, whole) => moveVideos(keys, name, kind, !!whole)));
     ipcMain.handle('stock:setVideoKind', wrap((keys, kind) => setVideoKind(keys, kind)));
     ipcMain.handle('stock:setFranchise', wrap((key, name) => setAlbumFranchise(key, name)));
+    ipcMain.handle('stock:setGroupType', wrap((key, type) => setGroupType(key, type)));
+    ipcMain.handle('stock:setFranchiseTag', wrap((key, tag) => setFranchiseTag(key, tag)));
     ipcMain.handle('stock:groupNames', wrap(key => ({ names: folderSource.groupNames(key), franchises: folderSource.franchiseNames() })));
     ipcMain.handle('stock:resetGrouping', wrap((scope = 'all') => {
         const over = { ...(settings.get('groupOverrides') || {}) };
         for (const k of SCOPE_KEYS[scope] || SCOPE_KEYS.all) delete over[k];
+        if ((scope || 'all') === 'all' && over.groupMeta) over.groupMeta = Object.fromEntries(Object.entries(over.groupMeta).filter(([, m]) => m && m.mine));
         settings.update({ groupOverrides: over });
         searcher.cache.clear();
         return true;
@@ -1049,7 +1070,14 @@ function registerHandlers() {
     ipcMain.handle('stock:aiRetag', wrap(key => { tags.forget([key]); tagger.refresh(); return tags.shown(key); }));
     ipcMain.handle('stock:tagAdd', wrap((key, name) => tags.add(key, name)));
     ipcMain.handle('stock:tagRemove', wrap((key, name) => tags.remove(key, name)));
-    ipcMain.handle('stock:tagList', wrap(() => tags.counts()));
+    ipcMain.handle('stock:tagList', wrap(() => {
+        const list = tags.counts().map(t => ({ ...t }));
+        for (const f of folderSource.franchiseTagCounts()) {
+            const same = list.find(t => t.name.toLowerCase() === f.name.toLowerCase());
+            if (same) { same.count += f.count; same.franchise = true; } else list.push(f);
+        }
+        return list;
+    }));
     ipcMain.handle('stock:tagTidy', wrap(apply => tags.tidy(new Set(tagger.vocabNames().map(n => n.toLowerCase())), { apply: !!apply })));
     // "Ask AI" (Settings → AI): the answer plus proposals; nothing changes until aiApply.
     ipcMain.handle('stock:aiAsk', wrap(text => assistant.ask(new ai.AiClient(ai.connection(settings)), text)));

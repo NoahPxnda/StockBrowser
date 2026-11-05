@@ -31,11 +31,17 @@ function decode(s) {
 // Music or sound effect, from what YouTube says about the video. Anything that isn't clearly
 // music counts as a sound effect (the user's rule).
 const SFX_WORDS = /\b(sound ?effects?|sfx|s\.f\.x|fx|free sounds?|foley)\b/i;
+const MUSIC_WORDS = /\b(ost|soundtrack|original score|bgm|main theme|theme song|full album)\b/i;
 function classify(details) {
     const sn = (details || {}).snippet || {};
     // Official releases: certain.
     if (/ - Topic$/.test(sn.channelTitle || '') || /^\s*Provided to YouTube by/i.test(sn.description || '')) return 'music';
-    if (SFX_WORDS.test(`${sn.title || ''} ${(sn.tags || []).join(' ')}`)) return 'sfx';
+    const words = `${sn.title || ''} ${(sn.tags || []).join(' ')}`;
+    if (SFX_WORDS.test(words)) return 'sfx';
+    // Game, anime and film soundtracks (fan uploads too) are music, not sound effects.
+    if (MUSIC_WORDS.test(words)) return 'music';
+    // A Gaming upload of a minute or more with no sound-effect words is almost always its soundtrack.
+    if (sn.categoryId === '20' && isoDuration(((details || {}).contentDetails || {}).duration) >= 60) return 'music';
     const topics = (((details || {}).topicDetails || {}).topicCategories || []).map(t => t.split('/').pop());
     if (sn.categoryId === '10' || topics.some(t => /music|^jazz$|^reggae$|rhythm_and_blues/i.test(t))) return 'music';
     return 'sfx';

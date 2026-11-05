@@ -261,7 +261,8 @@ async function openGroup(key, { settings, readTags = null }) {
     if (g.type === 'series') return { title: g.title, group: groupAsset(g), items: g.seasons.map(groupAsset), showName: g.title };
     if (g.type === 'franchise') return { title: g.title, group: groupAsset(g), items: g.albums.map(groupAsset) };
     const typeOf = typeFor(settings);
-    const items = g.files.map(f => asset(f, typeOf(f)));
+    // An album's tracks open as music, also a game OST that lies in a Sound folder.
+    const items = g.files.map(f => asset(f, g.type === 'album' ? 'music' : typeOf(f)));
     let title = g.title;
     if (g.type === 'album' && readTags) title = await tagTracks(g, items, readTags) || title;
     if (g.type === 'season') items.forEach(a => { a.author = g.series.title; });
@@ -323,28 +324,36 @@ async function allFiles(settings) {
 
 // What the AI is asked to sort out, from the files that sit in no group yet (fresh: as if nothing were organized):
 // { series: [{ title, count, keys, folder }], clips: [{ path, name, folder }], tracks: [{ path, name, folder, ... }], sounds: [{ path, name, folder }] }
-// Videos you once took out of every group (Ungroup): lower-case paths. Organize's "Start over" can bring them back.
-async function ungroupedVideos(settings) {
-    const single = (settings.get('groupOverrides') || {}).single || {};
+// Files you once took out of every group (Ungroup) and that no later answer placed again: lower-case paths.
+// scope 'video' -> videos, 'music' -> audio, 'all' -> both. Organize leaves them out unless you tick "ask again".
+const SCOPE_KINDS = { video: ['video'], music: ['audio'], all: ['video', 'audio'] };
+async function ungroupedFiles(settings, scope = 'all') {
+    const over = settings.get('groupOverrides') || {};
+    const single = over.single || {};
     if (!Object.keys(single).length) return [];
+    const placed = p => (over.clips || {})[p] || (over.albums || {})[p] || (over.packs || {})[p];
+    const kinds = SCOPE_KINDS[scope] || SCOPE_KINDS.all;
     const files = visible(await index.get((settings.get('localFolders') || []).filter(Boolean), settings.get('libraryDir')));
-    return files.filter(f => f.kind === 'video' && single[f.path.toLowerCase()]).map(f => f.path.toLowerCase());
+    return files.map(f => ({ f, p: f.path.toLowerCase() })).filter(({ f, p }) => kinds.includes(f.kind) && single[p] && !placed(p)).map(({ p }) => p);
 }
 
-async function organizeInput(settings, { fresh = false, forget = ['shows', 'clips', 'kinds', 'albums', 'packs'], unsingle = false } = {}) {
+// unsingle: the files you ungrouped are asked about too (returned as `unsingled`); otherwise they stay out.
+async function organizeInput(settings, { fresh = false, forget = ['shows', 'clips', 'kinds', 'albums', 'packs'], unsingle = false, scope = 'all' } = {}) {
     const folders = (settings.get('localFolders') || []).filter(Boolean);
     const files = visible(await index.get(folders, settings.get('libraryDir')));
     const typeOf = typeFor(settings);
     const keep = { ...(settings.get('groupOverrides') || {}) };
     if (fresh) for (const k of forget) delete keep[k];
-    // The videos you ungrouped become visible to the folder layout and the AI again.
-    const unsingled = unsingle && fresh ? await ungroupedVideos(settings) : [];
-    if (unsingled.length) { keep.single = { ...keep.single }; for (const p of unsingled) delete keep.single[p]; }
+    const ungrouped = await ungroupedFiles(settings, scope);
+    const unsingled = unsingle ? ungrouped : [];
+    const out = new Set(unsingle ? [] : ungrouped);
+    // Start over: the files you ungrouped become visible to the folder layout again.
+    if (fresh && unsingled.length) { keep.single = { ...keep.single }; for (const p of unsingled) delete keep.single[p]; }
     const { groups, member, seasonDirs } = groupFiles(files, typeOf, tagsReader && (p => tagsReader(p)), keep);
     const folderOf = f => path.relative(f.top, path.dirname(f.path)) || path.basename(f.top);
     const series = groups.filter(g => g.type === 'series' && !g.files.every(f => f.kind !== 'video'))
         .map(g => ({ title: g.title, count: g.files.length, keys: g.parts || [seriesKey(g)], folder: folderOf(g.files[0]) }));
-    const loose = f => !member.has(f.path);
+    const loose = f => !member.has(f.path) && !out.has(f.path.toLowerCase());
     // Albums not in a music franchise yet (titles only go to the AI).
     const albums = groups.filter(g => g.type === 'album').map(g => ({ title: g.title, artist: g.artist || '', paths: g.files.map(f => f.path.toLowerCase()) }));
     return {
@@ -425,4 +434,4 @@ function memberKeys(key) {
     return g ? g.files.map(fileKey) : [];
 }
 
-module.exports = { NAME, KINDS, TYPES, setTagsReader, visible, search, asset, openGroup, withTags, rescan, allFiles, memberKeys, soundKeyOf, ungroupTargets, editTargets, fileTargets, groupNames, franchiseNames, organizeInput, ungroupedVideos, albumIdOf, showNameOf, FolderIndex, label: 'Your folders', keyUrl: '' };
+module.exports = { NAME, KINDS, TYPES, setTagsReader, visible, search, asset, openGroup, withTags, rescan, allFiles, memberKeys, soundKeyOf, ungroupTargets, editTargets, fileTargets, groupNames, franchiseNames, organizeInput, ungroupedFiles, albumIdOf, showNameOf, FolderIndex, label: 'Your folders', keyUrl: '' };

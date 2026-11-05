@@ -131,8 +131,10 @@ function groupFiles(files, typeOf, tagsOf = null, over = {}) {
     const loose = [];
     const byName_ = []; // tracks given an album by name (the AI or you): they leave their folder's album
     for (const f of files) {
-        if (f.kind !== 'audio' || typeOf(f) !== 'music') continue;
-        if (albumOver[lower(f.path)]) { byName_.push(f); continue; }
+        if (f.kind !== 'audio') continue;
+        // A game OST lying in a Sound folder that the AI (or you) put on an album is music: it joins that album.
+        if (albumOver[lower(f.path)] && ['music', 'sound'].includes(typeOf(f))) { byName_.push(f); continue; }
+        if (typeOf(f) !== 'music') continue;
         let dir = path.dirname(f.path);
         if (!within(dir, f.top)) { loose.push(f); continue; } // loose tracks right in the music folder
         if (DISC_RE.test(path.basename(dir)) && within(path.dirname(dir), f.top)) dir = path.dirname(dir);

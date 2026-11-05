@@ -2232,8 +2232,8 @@
         accept.hidden = true;
         $('#orgCancel').textContent = 'Cancel';
         // Before anything is sent: what goes to the AI, the instructions it gets, and a box for the user's own.
-        const info = await api.organizeInfo().catch(() => null);
         const scope = $('#folderScope').value;
+        const info = await api.organizeInfo(scope).catch(() => null);
         const defaults = (info && info.rules) || {};
         const mine = orgRulesGet();
         const shown = ORG_RULES.filter(([k]) => defaults[k] && (k === 'videos' ? scope !== 'music' : scope !== 'video'));
@@ -2260,10 +2260,10 @@
             sync();
             return det;
         });
-        // Start over: videos you once ungrouped can come back, so the folder layout and the AI see them again.
+        // Files you once ungrouped stay out of Organize unless this is ticked (plain runs and Start over alike).
         const unsingleBox = h('input', { type: 'checkbox', checked: '' });
-        const ungrouped = redo && scope !== 'music' && info && info.ungrouped > 0 ? info.ungrouped : 0;
-        const unsingleRow = ungrouped ? h('label', { class: 'org-note' }, unsingleBox, ` Also bring back ${ungrouped} video${ungrouped === 1 ? '' : 's'} you ungrouped`) : null;
+        const ungrouped = info && info.ungrouped > 0 ? info.ungrouped : 0;
+        const unsingleRow = ungrouped ? h('label', { class: 'org-note' }, unsingleBox, ` Also ask again about ${ungrouped} file${ungrouped === 1 ? '' : 's'} you ungrouped`) : null;
         body.replaceChildren(
             h('p', { class: 'org-note' }, 'Your AI groups what is not sorted yet. ', h('span', { class: 'help', tabindex: '0', 'data-tip': info ? info.sent : '' }, '?')),
             ...(unsingleRow ? [unsingleRow] : []),
@@ -2277,58 +2277,125 @@
         const rules = {};
         for (const [k, area] of Object.entries(areas)) rules[k] = area.value.trim() !== (defaults[k] || '').trim() ? area.value.trim() : '';
         orgRulesSet({ ...mine, ...rules });
+        await runOrgPlan({ redo, scope, unsingle: !!unsingleRow && unsingleBox.checked, notes: notes.value, rules: { ...mine, ...rules } });
+    }
+    api.onOrganizeProgress(p => orgProgress(p));
+
+    // Asks the AI (with a progress bar) and shows the result. opts go to api.organizePlan as they are.
+    async function runOrgPlan(opts) {
+        const dlg = $('#orgDlg'), body = $('#orgBody'), accept = $('#orgAccept');
         accept.hidden = true;
+        $('#orgCancel').textContent = 'Cancel';
         orgBusy = true;
         const bar = h('i'), label = h('p', { class: 'org-note', text: 'Asking your AI…' });
         body.replaceChildren(label, h('div', { class: 'org-progress' }, bar), h('p', { class: 'org-note', text: 'This sends a few requests to your AI provider (about one per 40 files). Cancel stops before the next one.' }));
         orgProgress = p => { label.textContent = p.label ? `${p.label}…` : 'Asking your AI…'; bar.style.width = `${Math.round(100 * (p.step / Math.max(1, p.steps)))}%`; };
         try {
-            const plan = await api.organizePlan({ redo, scope, unsingle: !!unsingleRow && unsingleBox.checked, notes: notes.value, rules: { ...mine, ...rules } });
+            const plan = await api.organizePlan(opts);
             orgBusy = false;
-            if (dlg.open) renderOrgPlan(plan);
+            if (dlg.open) renderOrgPlan(plan, opts);
         } catch (err) {
             orgBusy = false;
             if (dlg.open) dlg.close();
             if (!/cancel/i.test(err.message)) toast(err.message, 'err');
         }
     }
-    api.onOrganizeProgress(p => orgProgress(p));
 
-    function renderOrgPlan(plan) {
+    // Why a group looks the way it does, from counts the plan already has (no extra AI call).
+    function orgWhy(p) {
+        const w = p.why;
+        if (!w) return '';
+        if (p.type === 'show') {
+            const k = w.kinds || {};
+            const kinds = [k.episode && plural(k.episode, 'episode'), k.ova && plural(k.ova, 'OVA'), k.movie && plural(k.movie, 'movie'), k.clip && plural(k.clip, 'clip')].filter(Boolean).join(', ');
+            return [w.ai && `AI placed ${w.ai}`, w.name && `${w.name} joined by the name`, w.folder && `${w.folder} by their folder`, kinds].filter(Boolean).join(' · ');
+        }
+        if (p.type === 'album') return [`AI placed ${plural(w.ai, 'track')}`, p.checked === true ? 'found on MusicBrainz' : p.checked === false ? 'not found on MusicBrainz' : ''].filter(Boolean).join(' · ');
+        if (p.type === 'pack') return `AI placed ${plural(w.ai, 'sound')}`;
+        return `AI grouped ${plural(w.ai, 'album')}`;
+    }
+
+    // One review row per proposal. keep: Map(id -> { checked, name }) of the rows before a reply, so ticks and names stay.
+    function orgRow(p, keep) {
+        const was = keep && keep.get(p.id);
+        const check = h('input', { type: 'checkbox', checked: was ? was.checked : !p.low, 'aria-label': `Group ${p.name}` });
+        const name = h('input', { type: 'text', value: p.name, spellcheck: 'false', 'aria-label': 'Name' });
+        const unit = p.type === 'album' ? 'track' : p.type === 'pack' ? 'sound' : p.type === 'franchise' ? 'album' : 'video';
+        const secs = p.tree && p.tree.length ? p.tree : [{ label: 'Contents', count: p.count, items: p.items, more: p.more }];
+        const tree = h('details', { class: 'org-tree' },
+            h('summary', { text: `How it will be organized: ${secs.map(s => `${s.label} ${s.count}`).join(' · ')}` }),
+            ...secs.map(s => h('div', { class: 'org-sec' }, h('div', { class: 'org-sec-head', text: `${s.label} · ${s.count}` }),
+                h('ul', {}, ...s.items.map(t => h('li', { text: t })), s.more ? h('li', { class: 'muted', text: `+${s.more} more` }) : null))));
+        const why = orgWhy(p);
+        const row = h('div', { class: 'org-prop' }, check, name,
+            h('div', { class: 'org-kind', text: `${ORG_KIND[p.type]}${p.artist ? ` · ${p.artist}` : ''} · ${p.count} ${unit}${p.count === 1 ? '' : 's'}${p.big ? ' · very large group, check it' : p.low ? ' · not sure, check it' : ''}` }),
+            ...(why ? [h('div', { class: 'org-why', text: why })] : []),
+            h('div', { class: 'org-tree-wrap' }, tree));
+        return { p, check, name, row };
+    }
+
+    function renderOrgPlan(plan, opts = {}) {
         const body = $('#orgBody'), accept = $('#orgAccept');
         $('#orgCancel').textContent = 'Close';
+        accept.hidden = true;
         if (!plan.proposals.length) {
-            body.replaceChildren(h('p', { class: 'org-note', text: plan.unsure ? `Nothing to group: the AI was unsure about ${plan.unsure} video${plan.unsure === 1 ? '' : 's'}, so they stay where they are.` : 'Nothing to change: everything already fits together.' }));
+            if (plan.alreadyAsked > 0) {
+                const again = h('button', { type: 'button', class: 'btn small', text: 'Ask about them again' });
+                again.addEventListener('click', () => runOrgPlan({ scope: opts.scope, notes: opts.notes, rules: opts.rules, reaskAll: true }));
+                body.replaceChildren(h('p', { class: 'org-note', text: `Nothing new to ask about. ${plural(plan.alreadyAsked, 'loose file')} ${plan.alreadyAsked === 1 ? 'was' : 'were'} asked before and left out.` }), h('div', {}, again));
+                return;
+            }
+            body.replaceChildren(h('p', { class: 'org-note', text: plan.unsure ? `Nothing to group: the AI was unsure about ${plural(plan.unsure, 'video')}, so they stay where they are.` : 'Nothing to change: everything already fits together.' }));
             return;
         }
-        const rows = plan.proposals.map(p => {
-            const check = h('input', { type: 'checkbox', checked: !p.low, 'aria-label': `Group ${p.name}` });
-            const name = h('input', { type: 'text', value: p.name, spellcheck: 'false', 'aria-label': 'Name' });
-            const unit = p.type === 'album' ? 'track' : p.type === 'pack' ? 'sound' : p.type === 'franchise' ? 'album' : 'video';
-            const secs = p.tree && p.tree.length ? p.tree : [{ label: 'Contents', count: p.count, items: p.items, more: p.more }];
-            const tree = h('details', { class: 'org-tree' },
-                h('summary', { text: `How it will be organized: ${secs.map(s => `${s.label} ${s.count}`).join(' · ')}` }),
-                ...secs.map(s => h('div', { class: 'org-sec' }, h('div', { class: 'org-sec-head', text: `${s.label} · ${s.count}` }),
-                    h('ul', {}, ...s.items.map(t => h('li', { text: t })), s.more ? h('li', { class: 'muted', text: `+${s.more} more` }) : null))));
-            const row = h('div', { class: 'org-prop' }, check, name,
-                h('div', { class: 'org-kind', text: `${ORG_KIND[p.type]}${p.artist ? ` · ${p.artist}` : ''} · ${p.count} ${unit}${p.count === 1 ? '' : 's'}${p.checked === false ? ' · not found on MusicBrainz' : p.checked === true ? ' · found on MusicBrainz' : ''}${p.low ? ' · not sure, check it' : ''}` }),
-                h('div', { class: 'org-tree-wrap' }, tree));
-            return { p, check, name, row };
-        });
+        let rows = [];
+        const groups = h('div', { class: 'org-groups' });
+        const update = () => { const n = rows.filter(r => r.check.checked).length; accept.textContent = n ? `Group ${n} ticked` : 'Nothing ticked'; accept.disabled = !n; };
+        // Only the rows are rebuilt after a reply; notes, themes and the reply box stay as they are.
+        const renderOrgRows = (proposals, keep) => {
+            rows = proposals.map(p => orgRow(p, keep));
+            groups.replaceChildren(...ORG_SECTIONS.flatMap(([title, types]) => {
+                const mine = rows.filter(r => types.includes(r.p.type));
+                return mine.length ? [h('h3', { class: 'org-h', text: `${title} · ${plural(mine.length, 'group')}` }), ...mine.map(r => r.row)] : [];
+            }));
+            for (const r of rows) r.check.addEventListener('change', update);
+            update();
+        };
+        renderOrgRows(plan.proposals, null);
         const themes = Object.entries(plan.themes || {});
         const themeRows = themes.map(([n, c]) => ({ n, check: h('input', { type: 'checkbox', checked: true, 'aria-label': `Tag ${n}` }), c }));
+        // The reply box: ask the AI to change the result before anything is written.
+        const ask = h('input', { type: 'text', class: 'org-ask', spellcheck: 'true', maxlength: '1000', placeholder: 'Ask for changes… e.g. move the OVAs into Naruto, split Part 6 out of JoJo', 'aria-label': 'Ask for changes' });
+        const send = h('button', { type: 'button', class: 'btn small', text: 'Send' });
+        const said = h('p', { class: 'org-note', hidden: '' });
+        const reply = async () => {
+            const text = ask.value.trim();
+            if (!text) { ask.focus(); return; }
+            ask.disabled = send.disabled = true;
+            send.textContent = 'Asking…';
+            const keep = new Map(rows.map(r => [r.p.id, { checked: r.check.checked, name: r.name.value.trim() }]));
+            const names = Object.fromEntries(rows.filter(r => r.name.value.trim() && r.name.value.trim() !== r.p.name).map(r => [r.p.id, r.name.value.trim()]));
+            try {
+                const r = await api.organizeRefine({ id: plan.id, text, names });
+                renderOrgRows(r.proposals, keep);
+                said.textContent = r.applied || r.skipped
+                    ? `Applied ${plural(r.applied, 'change')}${r.skipped ? `, skipped ${r.skipped} (${r.reasons.slice(0, 3).join('; ')})` : ''}.`
+                    : 'The AI found nothing to change. Try naming the group and what should move.';
+                said.hidden = false;
+                ask.value = '';
+            } catch (err) { toast(err.message, 'err'); }
+            ask.disabled = send.disabled = false;
+            send.textContent = 'Send';
+        };
+        send.addEventListener('click', reply);
+        ask.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); reply(); } });
         body.replaceChildren(
             h('p', { class: 'org-note', text: 'Tick what you want grouped and rename it if the AI got the name wrong. Groups made by AI have a right-click “Ungroup this”.' }),
-            ...ORG_SECTIONS.flatMap(([title, types]) => {
-                const mine = rows.filter(r => types.includes(r.p.type));
-                return mine.length ? [h('h3', { class: 'org-h', text: `${title} · ${mine.length} group${mine.length === 1 ? '' : 's'}` }), ...mine.map(r => r.row)] : [];
-            }),
-            ...(plan.unsure ? [h('p', { class: 'org-note', text: `${plan.unsure} video${plan.unsure === 1 ? ' was' : 's were'} left out because the AI was unsure.` })] : []),
-            ...(plan.skipped ? [h('p', { class: 'org-note', text: `${plan.skipped} more file${plan.skipped === 1 ? '' : 's'} were not asked about this time (180 per type per run). Run Organize again after accepting to continue with the rest.` })] : []),
+            groups,
+            h('div', { class: 'org-reply' }, ask, send), said,
+            ...(plan.unsure ? [h('p', { class: 'org-note', text: `${plural(plan.unsure, 'video')} ${plan.unsure === 1 ? 'was' : 'were'} left out because the AI was unsure.` })] : []),
+            ...(plan.skipped ? [h('p', { class: 'org-note', text: `${plural(plan.skipped, 'more file')} ${plan.skipped === 1 ? 'was' : 'were'} not asked about this time (180 per type per run). Run Organize again after accepting to continue with the rest.` })] : []),
             ...(themeRows.length ? [h('h3', { class: 'org-h', text: 'Sound effects · tags' }), h('p', { class: 'org-note', text: 'Not packs, just themes (3 or more sounds each). Tick one to add it as a tag on those sounds:' }), ...themeRows.map(t => h('label', { class: 'inline' }, t.check, ` ${t.n} (${t.c})`))] : []));
-        const update = () => { const n = rows.filter(r => r.check.checked).length; accept.textContent = n ? `Group ${n} ticked` : 'Nothing ticked'; accept.disabled = !n; };
-        for (const r of rows) r.check.addEventListener('change', update);
-        update();
         accept.hidden = false;
         accept.onclick = async () => {
             accept.disabled = true;

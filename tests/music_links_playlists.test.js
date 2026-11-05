@@ -320,3 +320,12 @@ test('opened playlist: videos as normal cards, 3 picked ones land in the playlis
     const music = await listTracks({ ...pl, id: 'PL9', kind: 'audio' }, ytdlp, { category: 'music' });
     assert.ok(music.tracks.every(t => t.kind === 'audio' && t.category === 'music' && t.thumbIsArt));
 });
+
+test('chunk 43: game soundtracks on YouTube are music; a short Gaming clip and sound-effect words stay sfx', () => {
+    const youtube = require('../plugin/core/sources/youtube');
+    const dur = d => ({ contentDetails: { duration: d } });
+    assert.equal(youtube.classify(det({ title: 'Undertale OST - Megalovania', categoryId: '20' }, dur('PT2M36S'))), 'music');
+    assert.equal(youtube.classify(det({ title: 'Boss fight', categoryId: '20' }, dur('PT30S'))), 'sfx', 'a 30 s Gaming upload');
+    assert.equal(youtube.classify(det({ title: 'Explosion sound effect', categoryId: '20' }, dur('PT3M'))), 'sfx');
+    assert.equal(youtube.classify(det({ title: 'Hollow Knight full soundtrack' })), 'music');
+});

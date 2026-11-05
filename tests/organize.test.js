@@ -429,3 +429,113 @@ test('ai.js sends reasoning_effort for gpt-5-mini only, and retries without it w
     await make('openai', 'gpt-5-nano', true).ask('q', null, 100, { effort: 'low' });
     assert.deepEqual(seen.map(b => 'reasoning_effort' in b), [false]); // remembered for the session
 });
+
+// ---- Chunk 43: loose stays loose, ask again, why, reply box, OSTs
+test('chunk 43: catch-all names ("Misc", "Unsorted videos", "No franchise") are no answer; "The Others" is a real title', async () => {
+    const { isCatchAll } = require('../plugin/core/organize');
+    const reply = text => ({ ask: async () => text });
+    for (const n of ['Misc', 'Unsorted videos', 'No franchise', 'Other', 'unknown tracks']) assert.ok(isCatchAll(n), n);
+    for (const n of ['The Others', 'Other World', 'Random Encounters OST']) assert.ok(!isCatchAll(n), n);
+    const clips = ['a', 'b', 'c'].map(n => ({ name: `vid ${n}`, folder: 'x' }));
+    const r = await askShows(reply('{"clips":{"c1":{"show":"Misc","kind":"clip"},"c2":{"show":"Unsorted videos","kind":"episode"},"c3":{"show":"The Others","kind":"movie"}}}'), [], clips);
+    assert.deepEqual(r.clips, { 2: 'The Others' });
+    assert.equal(r.unsure, 2, 'files under a catch-all count as unsure');
+    const packs = await askPacks(reply('{"packs":{"1":"Misc","2":"Misc","3":"Misc"}}'), [{ name: 'a' }, { name: 'b' }, { name: 'c' }]);
+    assert.deepEqual({ ...packs }, {});
+    const albums = await askAlbums(reply('{"1":{"album":"No album"}}'), [{ name: 'x' }]);
+    assert.deepEqual(albums, {});
+});
+
+test('chunk 43: files asked before are counted as alreadyAsked; reask brings them back', async () => {
+    const client = { ask: async () => '{"clips":{"c1":{"show":"Naruto","kind":"episode"}}}' };
+    const input = { series: [], tracks: [], sounds: [], clips: [1, 2, 3].map(i => ({ path: `C:/n/Naruto - 0${i}.mkv`, name: `Naruto - 0${i}`, folder: 'n' })) };
+    const asked = new Set(input.clips.map(c => c.path.toLowerCase()));
+    const none = await planOrganize(client, input, { scope: 'video', asked });
+    assert.equal(none.alreadyAsked, 3);
+    assert.equal(none.proposals.length, 0);
+    const again = await planOrganize(client, input, { scope: 'video', asked, reask: new Set(asked) });
+    assert.equal(again.alreadyAsked, 0);
+    assert.equal(again.proposals.length, 1);
+});
+
+test('chunk 43: a clip joined by the name keeps its name and says why', async () => {
+    const client = { ask: async () => '{"shows":[{"name":"Naruto","series":[1,2]}]}' };
+    const input = {
+        series: [{ title: 'Naruto', count: 5, keys: ['k1'], folder: 'a' }, { title: 'Naruto Shippuden', count: 5, keys: ['k2'], folder: 'b' }],
+        tracks: [], sounds: [],
+        clips: [{ path: 'C:/x/Naruto OVA 1.mkv', name: 'Naruto OVA 1', folder: 'x', top: 'C:/x' }],
+    };
+    const r = await planOrganize(client, input, { scope: 'video' });
+    const p = r.proposals[0];
+    const c = p.clips.find(x => x.path === 'c:/x/naruto ova 1.mkv');
+    assert.equal(c.name, 'Naruto OVA 1');
+    assert.equal(c.by, 'name');
+    assert.equal(p.why.name, 1);
+    assert.equal(p.why.ai, 2);
+    assert.equal(p.why.kinds.ova, 1);
+    assert.ok(p.tree.some(t => t.label === 'OVAs and specials' && t.items.includes('Naruto OVA 1')));
+});
+
+test('chunk 43: refinePlan renames, merges, moves, splits and drops; bad ops are skipped with a reason', () => {
+    const { refinePlan, finish } = require('../plugin/core/organize');
+    const empty = () => ({ series: [], clips: [], tracks: [], sounds: [], soundNames: {}, albumList: [], shows: [], seasons: [], paths: [] });
+    const show = (id, name, clipNames) => finish({ ...empty(), id, type: 'show', name, clips: clipNames.map(n => ({ path: `c:/${id}/${n}.mkv`, name: n, kind: /ova/i.test(n) ? 'ova' : 'episode', by: 'ai' })) });
+    const make = () => [
+        show('show:a', 'JoJo', ['Part 6 - 01', 'Part 6 - 02', 'Part 5 - 01']),
+        show('show:b', 'Naruto', ['Naruto - 01', 'Naruto - 02', 'Naruto OVA']),
+        show('show:c', 'Naruto Shippuden', ['NS - 01', 'NS - 02', 'NS - 03']),
+        finish({ ...empty(), id: 'pack:p', type: 'pack', name: 'Kit', sounds: ['c:/s/a.wav', 'c:/s/b.wav', 'c:/s/c.wav'] }),
+    ];
+
+    let r = refinePlan(make(), [{ op: 'rename', id: 1, name: 'JoJos Bizarre Adventure' }]);
+    assert.equal(r.proposals[0].name, 'JoJos Bizarre Adventure');
+    assert.equal(r.applied, 1);
+
+    r = refinePlan(make(), [{ op: 'merge', ids: [2, 3], name: 'Naruto' }]);
+    assert.equal(r.proposals.length, 3);
+    const naruto = r.proposals.find(p => p.id === 'show:b');
+    assert.equal(naruto.count, 6);
+    assert.equal(naruto.tree.reduce((n, t) => n + t.count, 0), 6, 'tree rebuilt over both');
+    assert.ok(naruto.tree.some(t => t.label === 'OVAs and specials' && t.count === 1));
+
+    r = refinePlan(make(), [{ op: 'move', from: 2, to: 1, match: 'ova' }]);
+    assert.equal(r.proposals.find(p => p.id === 'show:a').count, 4);
+    assert.equal(r.proposals.find(p => p.id === 'show:b').count, 2);
+
+    r = refinePlan(make(), [{ op: 'split', id: 1, name: 'Stone Ocean', match: 'Part 6' }]);
+    assert.equal(r.proposals[1].id, 'show:split:1');
+    assert.equal(r.proposals[1].name, 'Stone Ocean');
+    assert.equal(r.proposals[1].count, 2);
+    assert.equal(r.proposals[0].count, 1);
+
+    r = refinePlan(make(), [{ op: 'drop', id: 4 }]);
+    assert.ok(!r.proposals.some(p => p.type === 'pack'));
+
+    r = refinePlan(make(), [{ op: 'rename', id: 9, name: 'X' }, { op: 'merge', ids: [1, 4] }, { op: 'move', from: 1, to: 2, match: 'zzz' }, { op: 'split', id: 1, name: 'All', match: 'part' }]);
+    assert.equal(r.applied, 0);
+    assert.equal(r.skipped, 4);
+    assert.match(r.reasons[0], /no group 9/);
+    assert.equal(r.proposals[0].count, 3, 'a split of every item is put back');
+});
+
+test('chunk 43: OST sounds go to albums, never packs; askPacks "music" answers make an album; groupFiles shows it', async () => {
+    const asks = [];
+    const client = { ask: async t => {
+        asks.push(t);
+        if (/Tracks without album/.test(t)) return '{"1":{"album":"Celeste OST","artist":"Lena Raine"}}';
+        return '{"music":{"1":{"album":"Hollow Knight OST","artist":"Christopher Larkin"}},"packs":{"1":"Should lose"}}';
+    } };
+    const input = { series: [], clips: [], tracks: [], sounds: [
+        ...[1, 2, 3].map(i => ({ path: `C:/s/celeste/Celeste OST - 0${i} First Steps.mp3`, name: `Celeste OST - 0${i} First Steps`, folder: 'celeste' })),
+        ...[1, 2, 3].map(i => ({ path: `C:/s/hk/hk ${i}.mp3`, name: `hk ${i}`, folder: 'hk' })),
+    ] };
+    const r = await planOrganize(client, input, { scope: 'music' });
+    const packsAsk = asks.find(t => /Sound files:/.test(t));
+    assert.ok(!/Celeste/.test(packsAsk), 'the OST went to the album question');
+    assert.deepEqual(r.proposals.map(p => `${p.type}|${p.name}|${p.count}`).sort(), ['album|Celeste OST|3', 'album|Hollow Knight OST|3']);
+    // The card: a sound-typed file with an album answer joins that album.
+    const files = [1, 2, 3].map(i => aud(`Sounds/hk ${i}.mp3`));
+    const over = { albums: Object.fromEntries(files.map(f => [f.path.toLowerCase(), { album: 'Hollow Knight OST', artist: 'Christopher Larkin' }])) };
+    const { groups } = groupFiles(files, () => 'sound', null, over);
+    assert.ok(groups.some(g => g.type === 'album' && g.title === 'Hollow Knight OST' && g.files.length === 3));
+});

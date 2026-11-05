@@ -180,7 +180,7 @@
 
     // ---------- controls ----------
     function buildTabs() {
-        const tab = (site, label, tip) => h('button', { role: 'tab', 'data-site': site, title: tip || null, text: label });
+        const tab = (site, label, tip) => h('button', { type: 'button', class: 'menu-item', role: 'menuitemradio', 'aria-checked': 'false', 'data-site': site, title: tip || null, text: label });
         const sites = state.sources.filter(s => s.name !== 'folders');
         $('#siteTabs').replaceChildren(
             tab('all', 'All'),
@@ -200,23 +200,29 @@
         syncControls();
         runSearch(true);
     }
+    function goScope(scope) {
+        goSite(scope === 'online' ? (siteUsable(lastOnline) || lastOnline === 'all' ? lastOnline : 'all') : scope);
+    }
     $('#scopeTabs').addEventListener('click', e => {
         const b = e.target.closest('button[data-scope]');
-        if (!b) return;
-        goSite(b.dataset.scope === 'online' ? (siteUsable(lastOnline) || lastOnline === 'all' ? lastOnline : 'all') : b.dataset.scope);
+        if (b) goScope(b.dataset.scope);
     });
+    $('#scopeSelect').addEventListener('change', e => goScope(e.target.value));
 
     function syncControls() {
         if (!['all', 'library', 'collections'].includes(state.site) && !siteUsable(state.site)) state.site = 'all';
         const scope = scopeOf(state.site);
         if (scope === 'online') lastOnline = state.site;
         for (const b of document.querySelectorAll('#scopeTabs button')) b.setAttribute('aria-selected', String(b.dataset.scope === scope));
-        $('#siteTabs').hidden = scope !== 'online';
+        $('#scopeSelect').value = scope;
+        $('#siteWrap').hidden = scope !== 'online';
+        $('#siteBtnLabel').textContent = state.site === 'all' ? 'All sites' : (TAB_LABEL[state.site] || SITE_LABEL[state.site] || state.site);
         for (const b of document.querySelectorAll('#siteTabs button')) {
-            b.setAttribute('aria-selected', String(b.dataset.site === state.site));
+            b.setAttribute('aria-checked', String(b.dataset.site === state.site));
             // Only sites that are on, have their key and have the chosen type get a tab, so the row stays short.
             b.hidden = b.dataset.site !== 'all' && (!siteUsable(b.dataset.site) || !siteKinds(b.dataset.site).includes(state.kind));
         }
+        if (!$('#siteTabs').hidden && $('#siteTabs button[aria-checked="true"]')?.hidden) closeMenus();
         // Collections hold every type: the type chips there are an optional filter (click the lit one again to see all).
         const coll = state.site === 'collections';
         const kinds = siteKinds(state.site);
@@ -249,7 +255,7 @@
 
     $('#siteTabs').addEventListener('click', e => {
         const b = e.target.closest('button[data-site]');
-        if (b) goSite(b.dataset.site);
+        if (b) { closeMenus(); $('#siteBtn').focus(); goSite(b.dataset.site); }
     });
 
     $('#kindChips').addEventListener('click', e => {
@@ -568,13 +574,39 @@
         setFiltersOpen(false);
         panel.hidden = !panel.hidden;
         b.setAttribute('aria-expanded', String(!panel.hidden));
+        if (!panel.hidden && panel.getAttribute('role') === 'menu') (panel.querySelector('.menu-item[aria-checked="true"]:not([hidden])') || menuItems(panel)[0])?.focus();
     });
+    const menuItems = p => [...p.querySelectorAll('.menu-item')].filter(b => !b.hidden && !b.disabled && b.offsetParent);
     document.addEventListener('mousedown', e => { if (!e.target.closest('.menu-wrap')) closeMenus(); });
     document.addEventListener('keydown', e => {
-        if (e.key !== 'Escape' || !e.target.closest('.menu-wrap')) return;
-        const btn = e.target.closest('.menu-wrap').querySelector('[data-menu]');
-        closeMenus();
-        btn.focus();
+        const wrap = e.target.closest('.menu-wrap');
+        if (e.key === 'Escape') {
+            if (!wrap) return;
+            const btn = wrap.querySelector('[data-menu]');
+            closeMenus();
+            btn.focus();
+            return;
+        }
+        const menu = e.target.closest('.menu-panel[role=menu]');
+        if (menu) {
+            if (e.key === 'Tab') { closeMenus(); return; }
+            const items = menuItems(menu);
+            if (e.target.tagName === 'INPUT') {
+                if (e.key === 'ArrowDown' && items.length) { e.preventDefault(); items[0].focus(); }
+                return;
+            }
+            const i = StockMenuNav.step(items.length, items.indexOf(document.activeElement), e.key);
+            if (i >= 0) { e.preventDefault(); items[i].focus(); }
+            return;
+        }
+        const opener = e.target.closest('[data-menu][aria-haspopup]');
+        if (opener && e.key === 'ArrowDown' && opener.getAttribute('aria-expanded') !== 'true') { e.preventDefault(); opener.click(); return; }
+        const row = e.target.closest('#scopeTabs, #kindChips');
+        if (row) {
+            const btns = [...row.querySelectorAll('button')].filter(b => !b.hidden);
+            const i = StockMenuNav.step(btns.length, btns.indexOf(e.target), e.key, 'h');
+            if (i >= 0) { e.preventDefault(); btns[i].focus(); }
+        }
     });
 
     function setFiltersOpen(open) {
@@ -3616,7 +3648,7 @@
     // closing one shows the next.
     const noticeRank = n => n.hasAttribute('data-bot') ? 0
         : n.closest('#notices') && !n.classList.contains('soft') ? 1
-        : n.closest('#firstRun') ? 2 : n.closest('#updateNotice') ? 3 : n.closest('#keyReminder') ? 4 : 5;
+        : n.closest('#firstRun') ? 2 : n.closest('#updateNotice') ? 3 : n.closest('#resolveNotice') ? 4 : n.closest('#keyReminder') ? 5 : 6;
     function arbitrateNotices() {
         const all = [...document.querySelectorAll('#noticeSlot .notice')].sort((a, b) => noticeRank(a) - noticeRank(b));
         all.forEach((n, i) => {
@@ -4267,17 +4299,29 @@
     $('#updateCheck').addEventListener('click', () => { status($('#updateState'), null, 'Checking…'); checkUpdates(true); });
 
     // ---------- Resolve status ----------
+    // Shown as a closable notice while no project is open; after the x it stays closed until the text changes.
+    let resolveNoticeFor = '';
+    function paintResolveNotice(txt, warn) {
+        const box = $('#resolveNotice');
+        if (!txt) { box.replaceChildren(); resolveNoticeFor = ''; return; }
+        if (txt === resolveNoticeFor) return;
+        resolveNoticeFor = txt;
+        box.replaceChildren(h('div', { class: warn ? 'notice' : 'notice soft' }, h('span', { text: txt })));
+    }
     function paintResolve() {
         paintBasket(); // its Add / Import need Resolve
-        const el = $('#resolveStatus');
         const r = state.resolve;
-        el.classList.toggle('on', !!r.project);
-        el.classList.toggle('off', !r.project);
         let txt;
         if (r.project) txt = `Resolve · ${r.project}${r.timeline ? ` · ${r.timeline}` : ' · no timeline open'}`;
         else if (state.inResolve) txt = 'Resolve · no project open';
         else txt = 'Standalone · drag files into any editor (open from Resolve\'s Workspace → Workflow Integrations to add to the timeline)';
-        el.querySelector('.txt').textContent = txt;
+        const dot = $('#resolveDot');
+        dot.classList.toggle('on', !!r.project);
+        dot.classList.toggle('off', !r.project && !!state.inResolve);
+        dot.classList.toggle('solo', !r.project && !state.inResolve);
+        $('#settingsBtn').title = `Settings · ${txt}`;
+        $('#settingsBtn').setAttribute('aria-label', `Settings. ${txt}`);
+        paintResolveNotice(r.project ? '' : txt, !!state.inResolve);
         if (state.site === 'collections' && !$('#collBar input')) paintCollBar(); // not while a name is being typed
         for (const card of document.querySelectorAll('.card')) {
             const item = itemByKey(card.dataset.key);

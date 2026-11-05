@@ -38,52 +38,60 @@
     </svg>
 
     <header class="top">
-        <form class="searchbar" id="searchForm" autocomplete="off">
-            <label class="search">
-                <svg class="ico"><use href="#i-search"/></svg>
-                <input id="q" type="search" placeholder="Search, e.g. sky, rain, whoosh, or paste a link" spellcheck="false">
-            </label>
-            <button class="btn primary" type="submit">Search</button>
-            <div class="bar-right">
-                <div class="menu-wrap">
-                    <button class="btn icon" type="button" id="soundBtn" data-menu="soundMenu" aria-haspopup="true" aria-expanded="false" title="Preview sound" aria-label="Preview sound"><svg class="ico"><use href="#i-volume"/></svg></button>
-                    <div class="menu-panel sound-panel" id="soundMenu" hidden role="group" aria-label="Preview sound">
-                        <div class="vol-row">
-                            <button class="btn icon ghost" type="button" id="muteBtn" title="Mute previews" aria-label="Mute previews" aria-pressed="false"><svg class="ico"><use href="#i-volume"/></svg></button>
-                            <input type="range" id="volume" min="0" max="1" step="0.02" aria-label="Preview volume" title="Preview volume">
-                        </div>
-                        <button class="menu-item" type="button" id="normBtn" role="menuitemcheckbox" aria-pressed="true" title="Normalize: every sound you hover or play comes out at the same loudness (only what you hear here; files stay unchanged)"><svg class="ico"><use href="#i-level"/></svg><span>Normalize loudness</span></button>
-                    </div>
-                </div>
-                <div class="menu-wrap">
-                    <button class="btn icon" type="button" id="moreMenuBtn" data-menu="moreMenu" aria-haspopup="true" aria-expanded="false" title="More" aria-label="More"><svg class="ico"><use href="#i-more"/></svg></button>
-                    <div class="menu-panel" id="moreMenu" hidden role="menu">
-                        <button class="menu-item" type="button" id="skipBtn" role="menuitemcheckbox" aria-pressed="false" title="Skip silence: sounds you hover or play start at the first sound instead of a silent start (only what you hear here; files stay unchanged)"><svg class="ico"><use href="#i-skipsilence"/></svg><span>Skip silence</span></button>
-                        <button class="menu-item" type="button" id="pinBtn" role="menuitemcheckbox" aria-pressed="false" title="Always on top: keep the panel above Resolve"><svg class="ico"><use href="#i-pin"/></svg><span>Always on top</span></button>
-                        <button class="menu-item" type="button" id="creditsBtn" role="menuitem" hidden><svg class="ico"><use href="#i-link"/></svg><span>Credits</span></button>
-                    </div>
-                </div>
-                <button class="btn icon" type="button" id="settingsBtn" title="Settings" aria-label="Settings"><svg class="ico"><use href="#i-gear"/></svg></button>
-            </div>
-        </form>
-        <div class="controls">
-            <div class="chips" id="kindChips" role="radiogroup" aria-label="Type">
-                <button role="radio" data-kind="all" hidden>All</button>
-                <button role="radio" data-kind="video">Video</button>
-                <button role="radio" data-kind="image">Image</button>
-                <button role="radio" data-kind="texture">Texture</button>
-                <button role="radio" data-kind="gif">GIF</button>
-                <button role="radio" data-kind="audio">Sound</button>
-                <button role="radio" data-kind="music">Music</button>
-            </div>
+        <div class="hdr-row">
             <nav class="tabs scopes" id="scopeTabs" role="tablist" aria-label="Where to look">
-                <button role="tab" data-scope="online" title="Search the sites">Online</button>
-                <button role="tab" data-scope="folders" title="Your own folders and downloaded files">Library</button>
-                <button role="tab" data-scope="library" title="What you used in the open Resolve project. The Project filter shows other projects, or all of them. Different from tags: tags are labels you filter by (the Tag filter).">Project</button>
-                <button role="tab" data-scope="collections" title="Results you starred, in your own collections">Collections</button>
+                <button type="button" role="tab" data-scope="online" title="Search the sites">Online</button>
+                <button type="button" role="tab" data-scope="folders" title="Your own folders and downloaded files">Library</button>
+                <button type="button" role="tab" data-scope="library" title="What you used in the open Resolve project. The Project filter shows other projects, or all of them. Different from tags: tags are labels you filter by (the Tag filter).">Project</button>
+                <button type="button" role="tab" data-scope="collections" title="Results you starred, in your own collections">Collections</button>
             </nav>
+            <select id="scopeSelect" class="scope-select" aria-label="Where to look">
+                <option value="online">Online</option><option value="folders">Library</option><option value="library">Project</option><option value="collections">Collections</option>
+            </select>
+            <form class="searchbar" id="searchForm" autocomplete="off">
+                <label class="search">
+                    <svg class="ico"><use href="#i-search"/></svg>
+                    <input id="q" type="search" placeholder="Search, e.g. sky, rain, whoosh, or paste a link" spellcheck="false">
+                </label>
+                <button class="btn primary search-go" type="submit" aria-label="Search"><svg class="ico"><use href="#i-search"/></svg><span class="lbl">Search</span></button>
+                <div class="bar-right">
+                    <div class="menu-wrap">
+                        <button class="btn icon" type="button" id="soundBtn" data-menu="soundMenu" aria-haspopup="true" aria-expanded="false" title="Preview sound" aria-label="Preview sound"><svg class="ico"><use href="#i-volume"/></svg></button>
+                        <div class="menu-panel sound-panel" id="soundMenu" hidden role="group" aria-label="Preview sound">
+                            <div class="vol-row">
+                                <button class="btn icon ghost" type="button" id="muteBtn" title="Mute previews" aria-label="Mute previews" aria-pressed="false"><svg class="ico"><use href="#i-volume"/></svg></button>
+                                <input type="range" id="volume" min="0" max="1" step="0.02" aria-label="Preview volume" title="Preview volume">
+                            </div>
+                            <button class="menu-item" type="button" id="normBtn" role="menuitemcheckbox" aria-pressed="true" title="Normalize: every sound you hover or play comes out at the same loudness (only what you hear here; files stay unchanged)"><svg class="ico"><use href="#i-level"/></svg><span>Normalize loudness</span></button>
+                        </div>
+                    </div>
+                    <div class="menu-wrap">
+                        <button class="btn icon" type="button" id="moreMenuBtn" data-menu="moreMenu" aria-haspopup="true" aria-expanded="false" title="More" aria-label="More"><svg class="ico"><use href="#i-more"/></svg></button>
+                        <div class="menu-panel" id="moreMenu" hidden role="menu">
+                            <button class="menu-item" type="button" id="skipBtn" role="menuitemcheckbox" aria-pressed="false" title="Skip silence: sounds you hover or play start at the first sound instead of a silent start (only what you hear here; files stay unchanged)"><svg class="ico"><use href="#i-skipsilence"/></svg><span>Skip silence</span></button>
+                            <button class="menu-item" type="button" id="pinBtn" role="menuitemcheckbox" aria-pressed="false" title="Always on top: keep the panel above Resolve"><svg class="ico"><use href="#i-pin"/></svg><span>Always on top</span></button>
+                            <button class="menu-item" type="button" id="creditsBtn" role="menuitem" hidden><svg class="ico"><use href="#i-link"/></svg><span>Credits</span></button>
+                        </div>
+                    </div>
+                    <button class="btn icon" type="button" id="settingsBtn" title="Settings" aria-label="Settings"><svg class="ico"><use href="#i-gear"/></svg><span class="status-dot" id="resolveDot" aria-hidden="true"></span></button>
+                </div>
+            </form>
         </div>
-        <nav class="tabs" id="siteTabs" role="tablist" aria-label="Site"></nav>
+        <div class="controls">
+            <div class="kind-tabs" id="kindChips" role="radiogroup" aria-label="Type">
+                <button type="button" role="radio" data-kind="all" hidden>All</button>
+                <button type="button" role="radio" data-kind="video">Video</button>
+                <button type="button" role="radio" data-kind="image">Image</button>
+                <button type="button" role="radio" data-kind="texture">Texture</button>
+                <button type="button" role="radio" data-kind="gif">GIF</button>
+                <button type="button" role="radio" data-kind="audio">Sound</button>
+                <button type="button" role="radio" data-kind="music">Music</button>
+            </div>
+            <div class="menu-wrap site-wrap" id="siteWrap">
+                <button class="btn site-btn" type="button" id="siteBtn" data-menu="siteTabs" aria-haspopup="true" aria-expanded="false"><span id="siteBtnLabel">All sites</span><svg class="ico"><use href="#i-chev"/></svg></button>
+                <div class="menu-panel site-menu" id="siteTabs" role="menu" aria-label="Site" hidden></div>
+            </div>
+        </div>
     </header>
     <div class="pill-bar" id="pillBar" role="group" aria-label="Filters">
         <div class="pill-left">
@@ -148,14 +156,11 @@
         <div class="menu-panel pill-menu" id="pillMenu" hidden role="menu"></div>
     </div>
 
-    <div class="statusbar">
-        <span id="resolveStatus" class="resolve-status"><span class="dot"></span><span class="txt">Checking Resolve…</span></span>
-    </div>
-
     <div id="noticeSlot" class="notices">
         <div id="firstRun"></div>
         <div id="notices"></div>
         <div id="updateNotice"></div>
+        <div id="resolveNotice"></div>
         <div id="keyReminder"></div>
     </div>
 
@@ -710,6 +715,7 @@
     <script src="js/marks.js"></script>
     <script src="core/credits.js"></script>
     <script src="core/loadmore.js"></script>
+    <script src="core/menunav.js"></script>
     <script src="core/filterpills.js"></script>
     <script src="core/cardsize.js"></script>
     <script src="core/aipick.js"></script>

@@ -60,8 +60,7 @@ test('markup', () => {
     const fp = html.slice(html.indexOf('id="filtersPanel"'), html.indexOf('id="resultsBar"'));
     assert.ok(!fp.includes('data-f="sort"'));
     assert.match(html, /id="cardSize"[^>]*min="0" max="4"/);
-    const sb = html.slice(html.indexOf('class="statusbar"'), html.indexOf('</div>', html.indexOf('class="statusbar"')));
-    assert.ok(!sb.includes('resultInfo'));
+    assert.ok(!html.includes('class="statusbar"'));
     assert.strictEqual(typeof require('../plugin/core/settings').DEFAULTS.cardSize, 'object');
     const css = fs.readFileSync(path.join(root, 'css', 'app.css'), 'utf8');
     assert.ok(!/@media[^{]*\{[^{}]*--card-min/.test(css));

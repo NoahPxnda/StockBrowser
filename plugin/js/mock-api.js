@@ -2,6 +2,9 @@
 // Never loaded inside the plugin: boot.js only pulls it in when the real bridge is missing.
 (() => {
     const COLORS = ['#3b6e9e', '#8a5a3c', '#4f7d4a', '#6b4f8a', '#9e3b55', '#3c8a85'];
+    // ?resolve=off: in Resolve, no project. ?resolve=solo: standalone.
+    const mockResolve = new URLSearchParams(location.search).get('resolve');
+    const mockResolveInfo = () => mockResolve === 'off' ? { connected: true, project: null } : mockResolve === 'solo' ? { connected: false } : { connected: true, project: 'Mock Project', projectId: 'P1', timeline: 'Timeline 1' };
     const SOURCES = [
         { name: 'pexels', label: 'Pexels', kinds: ['video', 'image'], keyUrl: 'https://www.pexels.com/api/new/', needsKey: true, keySetting: 'pexelsKey' },
         { name: 'pixabay', label: 'Pixabay', kinds: ['video', 'image'], keyUrl: 'https://pixabay.com/api/docs/', needsKey: true, keySetting: 'pixabayKey' },
@@ -139,8 +142,8 @@
     }
 
     window.stockAPI = {
-        state: async () => ({ settings: { ...settings }, sources: SOURCES, resolve: { connected: true, project: 'Mock Project', projectId: 'P1', timeline: 'Timeline 1' }, inResolve: true, version: '1.1.0' }),
-        resolveStatus: async () => ({ connected: true, project: 'Mock Project', projectId: 'P1', timeline: 'Timeline 1' }),
+        state: async () => ({ settings: { ...settings }, sources: SOURCES, resolve: mockResolveInfo(), inResolve: mockResolve !== 'solo', version: '1.1.0' }),
+        resolveStatus: async () => mockResolveInfo(),
         restoreConversions: async () => ({ done: 2, failed: [] }),
         search: async ({ query, site, kind, page, skip = [], filters }) => {
             window.__mockFilters = filters;

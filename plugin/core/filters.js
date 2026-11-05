@@ -49,6 +49,8 @@ function applyFilters(items, filters = {}) {
         if (filters.hideAi && looksAiGenerated(a)) return false;
         // Library, videos: franchise / series cards only, or only single videos.
         if (filters.libShow === 'shows' && !(a.playlist && a.playlist.folder === 'series')) return false;
+        if (filters.libShow === 'franchise' && !(a.group && a.group.franchise)) return false;
+        if (filters.libShow === 'group' && !(a.playlist && a.playlist.folder === 'series' && !(a.group && a.group.franchise))) return false;
         if (filters.libShow === 'single' && a.playlist) return false;
         // Unknown rights (GIPHY, pasted links) aren't "allowed" either.
         if (filters.commercialOnly && (a.nc || a.rightsUnknown)) return false;

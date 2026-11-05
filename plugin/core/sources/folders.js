@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { assetKey } = require('./common');
-const { groupFiles, seriesKey } = require('../foldergroups');
+const { groupFiles, seriesKey, showKey, franchiseInfo } = require('../foldergroups');
 const { videoIdFromName } = require('../ytdlp');
 
 const NAME = 'folders';
@@ -169,6 +169,7 @@ function seriesParts(g) {
     }
     return parts;
 }
+const franchiseOf = g => { const s = g.type === 'season' && g.series ? g.series : g; return { franchise: !!s.franchise, tag: s.tag || '', music: s.music || 0 }; };
 function groupAsset(g) {
     const id = `g${idOf(`${g.type}|${g.dir}${g.virtual ? `|${g.type === 'season' ? `${g.series.title}|` : ''}${g.title}` : ''}`)}`;
     const count = g.type === 'series' ? g.seasons.length : g.type === 'franchise' ? g.albums.length : g.files.length;
@@ -182,13 +183,13 @@ function groupAsset(g) {
         duration: 0, width: 0, height: 0, license: 'Your file', licenseUrl: '', credit: false, nc: false, variants: [],
         playlist: { count, unit: g.type === 'season' ? SEASON_UNIT[g.group || 'Episodes'] || 'episode' : UNIT[g.type], folder: g.type, ...(g.type === 'series' ? { parts: seriesParts(g) } : {}) },
         ...(g.type === 'season' ? { section: g.group || 'Episodes', show: g.series.title } : {}), // the sub-group a season is listed under
-        group: { id, virtual: !!g.virtual && g.type !== 'franchise', type: g.type, dir: g.dir, first: g.files[0] ? g.files[0].path : null, album: g.type === 'franchise' ? g.albums[0].title : g.title, artist: (g.type === 'franchise' ? g.albums[0].artist : g.artist) || '', ...(g.type === 'franchise' ? { firstAlbumId: groupAsset(g.albums[0]).id } : {}), seriesDir: g.series ? (g.series.coverDir || g.series.dir) : (g.coverDir || null), clip: !!g.clip, ai: !!(g.ai || (g.series && g.series.ai)), mine: !!(g.mine || (g.series && g.series.mine)) },
+        group: { ...franchiseOf(g), id, virtual: !!g.virtual && g.type !== 'franchise', type: g.type, dir: g.dir, first: g.files[0] ? g.files[0].path : null, album: g.type === 'franchise' ? g.albums[0].title : g.title, artist: (g.type === 'franchise' ? g.albums[0].artist : g.artist) || '', ...(g.type === 'franchise' ? { firstAlbumId: groupAsset(g.albums[0]).id } : {}), seriesDir: g.series ? (g.series.coverDir || g.series.dir) : (g.coverDir || null), clip: !!g.clip, ai: !!(g.ai || (g.series && g.series.ai)), mine: !!(g.mine || (g.series && g.series.mine)) },
     };
 }
 
 // Groups for the current index and folder types, worked out once per scan.
 let tagEpoch = 0;
-let grouped = { files: null, sig: '', groups: [], member: new Map(), byId: new Map() };
+let grouped = { files: null, sig: '', groups: [], member: new Map(), byId: new Map(), tagByKey: new Map() };
 function groupsOf(files, settings) {
     const sig = JSON.stringify([settings.get('folderTypes') || {}, settings.get('groupOverrides') || {}, tagEpoch]);
     if (grouped.files === files && grouped.sig === sig) return grouped;
@@ -198,6 +199,9 @@ function groupsOf(files, settings) {
     const { groups, member } = groupFiles(files, typeFor(settings), tagsOf, over);
     const byId = new Map();
     const low = p => String(p).toLowerCase();
+    const { tagByPath } = franchiseInfo(groups, over);
+    const tagByKey = new Map();
+    for (const f of files) { const t = tagByPath.get(low(f.path)); if (t) tagByKey.set(fileKey(f), t); }
     // Made by "Organize with AI" (so the card offers "Ungroup this"): the AI named its series, or placed one of its files.
     // `mine`: the same for answers you gave by hand (over.mine).
     const flag = g => {
@@ -216,7 +220,7 @@ function groupsOf(files, settings) {
         if (g.seasons) for (const s of g.seasons) byId.set(groupAsset(s).id, s);
         if (g.albums) for (const a of g.albums) { flag(a); byId.set(groupAsset(a).id, a); }
     }
-    grouped = { files, sig, groups, member, byId };
+    grouped = { files, sig, groups, member, byId, tagByKey };
     return grouped;
 }
 
@@ -235,6 +239,7 @@ async function search({ query, kind, page, perPage, groups = false, tag = '' }, 
     const tagText = f => (tagsOf ? tagsOf(fileKey(f)).join(' ') : '');
     const matches = (text, f) => q.every(w => words(text).includes(w) || (f && words(tagText(f)).includes(w)));
     const low = String(tag || '').toLowerCase();
+    if (low && !groups) groupsOf(files, settings); // the franchise tags are worked out with the groups
     const tagged = f => !low || (tagsOf && tagsOf(fileKey(f)).some(t => t.toLowerCase() === low));
     let list;
     if (groups) {
@@ -422,7 +427,15 @@ function groupNames(key) {
 
 // Names of music franchises, for "Add to franchise...".
 function franchiseNames() {
-    return grouped.groups.filter(x => x.type === 'franchise').map(x => x.title);
+    const seen = new Set();
+    return grouped.groups.filter(x => x.type === 'franchise' || x.franchise).map(x => x.title).filter(t => { const k = showKey(t); if (seen.has(k)) return false; seen.add(k); return true; });
+}
+// The franchise tag of a file (card key), or ''; and the tags with counts for the Tag filter list.
+const franchiseTagOf = key => grouped.tagByKey.get(key) || '';
+function franchiseTagCounts() {
+    const n = new Map();
+    for (const t of grouped.tagByKey.values()) n.set(t, (n.get(t) || 0) + 1);
+    return [...n].map(([name, count]) => ({ name, count, ai: false, franchise: true }));
 }
 
 // The library key of a sound file (lower-case path as organize keeps it), to tag it.
@@ -434,4 +447,4 @@ function memberKeys(key) {
     return g ? g.files.map(fileKey) : [];
 }
 
-module.exports = { NAME, KINDS, TYPES, setTagsReader, visible, search, asset, openGroup, withTags, rescan, allFiles, memberKeys, soundKeyOf, ungroupTargets, editTargets, fileTargets, groupNames, franchiseNames, organizeInput, ungroupedFiles, albumIdOf, showNameOf, FolderIndex, label: 'Your folders', keyUrl: '' };
+module.exports = { NAME, KINDS, TYPES, setTagsReader, visible, search, asset, openGroup, withTags, rescan, allFiles, memberKeys, soundKeyOf, ungroupTargets, editTargets, fileTargets, groupNames, franchiseNames, franchiseTagOf, franchiseTagCounts, organizeInput, ungroupedFiles, albumIdOf, showNameOf, FolderIndex, label: 'Your folders', keyUrl: '' };

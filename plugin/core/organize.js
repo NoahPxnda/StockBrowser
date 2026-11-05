@@ -4,7 +4,7 @@
 // settings (groupOverrides) and applied when the cards are built (core/foldergroups.js).
 
 const { throwIfCancelled } = require('./cancel');
-const { planEpisodes, seasonDirsOf, seasonLabel } = require('./foldergroups');
+const { planEpisodes, seasonDirsOf, seasonLabel, showKey } = require('./foldergroups');
 
 // File and folder PATHS go to the AI, and they can hold the user's name: C:\Users\Name\x -> ~\x
 const stripProfile = s => String(s || '').replace(/^(?:[A-Za-z]:)?[\\/](?:Users|home)[\\/][^\\/]+/i, '~');
@@ -138,10 +138,11 @@ ${cList || '(none)'}
 
 ` : '') +
         'People write franchise names in many ways: abbreviations ("JJBA", "JoJo" for "JoJo\'s Bizarre Adventure"), romaji or translated titles, with or without subtitles, years, release-group tags or punctuation. Series folders and videos with different spellings of the same franchise go together; check EVERY series folder against the other names before you leave it out. For each franchise also list the "aliases" it appears under in the list (abbreviations and alternative titles). ' +
+        'For each show also give "franchise": true when it is a known media franchise (anime, game, film or TV series), false for a personal or channel collection, and for a franchise a short "tag" in capitals ("JOJO", "FF7"). ' +
         '"series" holds ONLY numbers from the Series folders list; every loose video line (c1, c2...) is answered in "clips", also a line that holds a whole folder of episodes (then its kind is "episode"). ' +
         'Kinds: "episode" is a normal numbered episode (a number in the name, S01E05, "Episode 5", or it sits in a season folder); "clip" is ONLY a trailer, opening/ending, scene, AMV or fan edit that says so; a plain numbered file is an episode, never a clip. For a group of loose videos give the kind most of them are; a file whose own name says OVA, movie or opening is sorted by its name. ' +
         `${MIXED_NOTE('franchises')} ` +
-        'Answer with a JSON object only, no explanation: {"shows":[{"name":"Franchise title","aliases":["JJBA"],"series":[1,2],"seasons":{"2":{"number":2,"title":"Subtitle"}}}],"clips":{"c1":{"show":"Franchise title","kind":"ova"}},"mixed":["c7"]}. Add "sure":false to a video only when you are guessing the franchise. A franchise with only one series entry can be left out of "shows", unless that entry is a numbered season of a longer franchise (then list it, so it gets its season). ' +
+        'Answer with a JSON object only, no explanation: {"shows":[{"name":"Franchise title","aliases":["JJBA"],"franchise":true,"tag":"JOJO","series":[1,2],"seasons":{"2":{"number":2,"title":"Subtitle"}}}],"clips":{"c1":{"show":"Franchise title","kind":"ova"}},"mixed":["c7"]}. Add "sure":false to a video only when you are guessing the franchise. A franchise with only one series entry can be left out of "shows", unless that entry is a numbered season of a longer franchise (then list it, so it gets its season). ' +
         '"seasons" is keyed by the series entry\'s number: {"3":{"number":5,"title":"Stone Ocean"}} and is ONLY for entries of the Series folders list. ' +
         'For a loose line of kind "episode" also give the season it belongs to when you know it: {"c12":{"show":"Franchise title","kind":"episode","season":3,"seasonTitle":"Diamond is Unbreakable"}}. ' +
         `${NO_CATCH_ALL} ` +
@@ -174,7 +175,7 @@ async function askShows(client, series, clips, known = [], rules = null) {
             if (members.includes(i) && Number.isInteger(n) && n >= 1 && n <= 99) seasons[i] = { n, title: clean(v.title, 80) };
         }
         const aliases = (Array.isArray(s.aliases) ? s.aliases : []).map(a => clean(a)).filter(Boolean).slice(0, 12);
-        if (name && members.length) shows.push({ name, aliases, members: [...new Set(members)], seasons });
+        if (name && members.length) shows.push({ name, aliases, members: [...new Set(members)], seasons, franchise: typeof s.franchise === 'boolean' ? s.franchise : null, tag: clean(s.tag, 24) });
     }
     const out = {};
     const kinds = {};
@@ -289,22 +290,24 @@ async function askPacks(client, sounds, rules = null) {
     return out;
 }
 
-function franchisesPrompt(list, rules = null) {
+function franchisesPrompt(list, rules = null, known = []) {
     return `${rulesOf(rules, 'franchises')}\n\nAlbums:\n${list}\n\n${NO_CATCH_ALL}\n` +
-        'Answer with a JSON object only, no explanation: {"franchises":[{"name":"Franchise title","albums":[1,2,3]}]}.';
+        (known.length ? `Video franchises already in the library: ${known.map(n => `"${n}"`).join(', ')}. When albums are the soundtrack of one of these, use that name exactly; then one album is enough.\n` : '') +
+        'Answer with a JSON object only, no explanation: {"franchises":[{"name":"Franchise title","tag":"SHORT","albums":[1,2,3]}]}. The "tag" is a short name in capitals ("JOJO"), optional.';
 }
 
 // albums: [{ title, artist }] -> [{ name, members: [album index] }]. Soundtrack albums of one franchise (a game, anime or
 // series) go under its usual title; only the album titles and artists are sent.
-async function askFranchises(client, albums, rules = null) {
+async function askFranchises(client, albums, rules = null, known = []) {
     const list = albums.map((a, i) => `${i + 1}. "${a.title}"${a.artist ? ` by ${a.artist}` : ''}`).join('\n');
-    const text = franchisesPrompt(list, rules);
+    const text = franchisesPrompt(list, rules, known);
+    const knownKeys = new Set(known.map(k => norm(k)));
     const answer = parseObject(await client.ask(text, null, Math.max(1500, 300 + albums.length * 8)));
     const out = [];
     for (const f of Array.isArray(answer.franchises) ? answer.franchises : []) {
         const members = (Array.isArray(f.albums) ? f.albums : []).map(n => Number(n) - 1).filter(i => Number.isInteger(i) && i >= 0 && i < albums.length);
         const name = named(f.name);
-        if (name && members.length) out.push({ name, members: [...new Set(members)] });
+        if (name && members.length) out.push({ name, members: [...new Set(members)], tag: clean(f.tag, 24), linked: knownKeys.has(norm(name)) });
     }
     return out;
 }
@@ -356,6 +359,8 @@ function blank(id, type, init = {}) {
 // One proposal takes over another (same franchise under two names): every list moves across.
 function absorb(into, from) {
     for (const k of LISTS) into[k].push(...from[k]);
+    if (into.franchise == null && from.franchise != null) into.franchise = from.franchise;
+    if (!into.tag && from.tag) into.tag = from.tag;
     Object.assign(into.soundNames, from.soundNames);
 }
 const videosOf = p => p.series.reduce((n, s) => n + (s.count || 1), 0) + p.clips.length;
@@ -467,7 +472,7 @@ async function planOrganize(client, input, { scope = 'all', onProgress = () => {
     const skipped = allRounds.slice(maxBatches).reduce((n, r) => n + count(r.clips), 0)
         + allTracks.slice(maxBatches).reduce((n, b) => n + count(b), 0) + allSounds.slice(maxBatches).reduce((n, b) => n + count(b), 0);
     const albumList = music ? (input.albums || []).slice().sort((a, b) => norm(a.title).localeCompare(norm(b.title))).slice(0, 300) : [];
-    let steps = rounds.length + trackBatches.length + soundBatches.length + (albumList.length >= 3 ? 1 : 0);
+    let steps = rounds.length + trackBatches.length + soundBatches.length + (albumList.length >= (series.length ? 1 : 3) ? 1 : 0);
     let step = 0;
     let failed = null;
     const tick = label => { if (failed) throw failed; throwIfCancelled(signal); onProgress({ step, steps, label }); step += 1; };
@@ -515,6 +520,8 @@ async function planOrganize(client, input, { scope = 'all', onProgress = () => {
             unsure += r.unsure || 0;
             for (const m of r.shows) {
                 const p = show(m.name);
+                if (m.franchise != null && p.franchise == null) p.franchise = m.franchise;
+                if (m.tag && !p.tag) p.tag = m.tag;
                 aliasOf.set(norm(p.name), [...new Set([...(aliasOf.get(norm(p.name)) || []), ...aliasKeys(p.name, m.aliases)])]);
                 for (const i of m.members) {
                     const sn = m.seasons && m.seasons[i];
@@ -650,11 +657,14 @@ async function planOrganize(client, input, { scope = 'all', onProgress = () => {
         }
     };
     const doFranchises = async () => {
-        if (albumList.length < 3) return;
+        const known = series.map(s => s.title);
+        if (albumList.length < (known.length ? 1 : 3)) return;
         tick('Soundtrack franchises');
-        for (const f of await askFranchises(client, albumList, rules)) {
-            if (f.members.length < 3) continue; // fewer than 3 albums is not worth a folder
+        for (const f of await askFranchises(client, albumList, rules, known)) {
+            if (f.members.length < 3 && !f.linked) continue; // fewer than 3 albums is not worth a folder, unless it is a video franchise's soundtrack
             const p = get('franchise', norm(f.name), { name: f.name });
+            if (f.linked) p.linked = true;
+            if (f.tag && !p.tag) p.tag = f.tag;
             for (const i of f.members) p.albumList.push({ title: albumList[i].title, paths: albumList[i].paths });
         }
     };
@@ -663,7 +673,7 @@ async function planOrganize(client, input, { scope = 'all', onProgress = () => {
     if (checkingAlbums) { onProgress({ step, steps, label: 'Checking albums on MusicBrainz' }); await checking; }
     throwIfCancelled(signal);
     for (const p of byId.values()) finish(p, input);
-    const proposals = [...byId.values()].filter(p => (p.type !== 'show' || p.videos >= 3) && (p.type !== 'album' || p.tracks.length >= MIN_GROUP) && (p.type !== 'pack' || p.sounds.length >= MIN_GROUP) && (p.type !== 'franchise' || p.albums >= 3)).map(p => {
+    const proposals = [...byId.values()].filter(p => (p.type !== 'show' || p.videos >= 3) && (p.type !== 'album' || p.tracks.length >= MIN_GROUP) && (p.type !== 'pack' || p.sounds.length >= MIN_GROUP) && (p.type !== 'franchise' || p.albums >= 3 || p.linked)).map(p => {
         // "low": the AI said it was guessing for at least half of the files (a show made only of series entries is not a guess).
         const asked = p.type === 'show' ? p.clips.length : p.count;
         const checked = checks.has(p.id) ? checks.get(p.id) : null;
@@ -717,6 +727,12 @@ function applyProposal(over, p, name = p.name) {
     for (const t of p.tracks) over.albums[t.path] = { album: nm, artist: t.artist };
     for (const s of p.sounds) over.packs[s] = nm;
     for (const t of p.paths || []) { over.franchise = over.franchise || {}; over.franchise[t] = nm; }
+    // Franchise type and tag (never over a hand answer).
+    if ((p.type === 'show' && p.franchise != null) || p.tag) {
+        const k = showKey(nm);
+        const prev = (over.groupMeta || {})[k];
+        if (k && !(prev && prev.mine)) over.groupMeta = { ...(over.groupMeta || {}), [k]: { name: nm, ...(p.type === 'show' && p.franchise != null ? { type: p.franchise ? 'franchise' : 'group' } : prev && prev.type ? { type: prev.type } : {}), ...(p.tag ? { tag: p.tag } : prev && prev.tag ? { tag: prev.tag } : {}) } };
+    }
     // A file you once ungrouped and now placed again is no longer kept out of groups.
     if (over.single) {
         over.single = { ...over.single };

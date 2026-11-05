@@ -534,6 +534,47 @@ function addFranchises(groups, named, none) {
     }
 }
 
+// Franchise links by name (a series title, a music franchise title and every over.franchise value with the same showKey
+// are one franchise). Sets key / franchise / tag / music on the groups and returns { tagByPath, musicCount }.
+// The tag is worked out here on every scan (groupMeta[key].tag or the franchise name), never stored per file.
+function franchiseInfo(groups, over = {}) {
+    const metaOf = k => (over.groupMeta || {})[k];
+    const tagOf = (k, name) => (metaOf(k) && metaOf(k).tag) || name;
+    const tagByPath = new Map();
+    const musicCount = new Map();
+    const musicKeys = new Set();
+    const bump = (k, n) => musicCount.set(k, (musicCount.get(k) || 0) + n);
+    for (const g of groups) if (g.type === 'franchise') musicKeys.add(showKey(g.title));
+    for (const v of Object.values(over.franchise || {})) musicKeys.add(showKey(v));
+    for (const [p, name] of Object.entries(over.franchise || {})) {
+        const k = showKey(name);
+        if (k) { tagByPath.set(lower(p), tagOf(k, name)); bump(k, 1); }
+    }
+    for (const g of groups) {
+        if (g.type !== 'franchise') continue;
+        const k = showKey(g.title);
+        g.key = k; g.franchise = true; g.tag = tagOf(k, g.title);
+        for (const f of g.files) { if (!tagByPath.has(lower(f.path))) bump(k, 1); tagByPath.set(lower(f.path), g.tag); }
+        for (const a of g.albums) a.tag = g.tag;
+    }
+    for (const g of groups) {
+        if (g.type === 'album') {
+            const f = g.files.find(x => tagByPath.has(lower(x.path)));
+            if (f) g.tag = tagByPath.get(lower(f.path));
+        } else if (g.type === 'series') {
+            const k = showKey(g.title);
+            const meta = metaOf(k);
+            g.key = k;
+            g.franchise = meta && meta.type ? meta.type === 'franchise' : musicKeys.has(k);
+            if (!g.franchise) continue;
+            g.tag = tagOf(k, g.title);
+            g.music = musicCount.get(k) || 0;
+            for (const f of g.files) tagByPath.set(lower(f.path), g.tag);
+        }
+    }
+    return { tagByPath, musicCount };
+}
+
 // The show a file name stands for ("[Grp] Show Name - S02E05 - Title 1080p.mkv" -> "Show Name"), or ''.
 // Only names with an episode marker (S02E05, 2x05, " - 05") count.
 function showFromFile(file) {
@@ -544,4 +585,4 @@ function showFromFile(file) {
     return show.length >= 2 ? show : '';
 }
 
-module.exports = { groupFiles, planEpisodes, seasonDirsOf, seasonLabel,franchiseKey, GROUPS, groupOf, seasonNumber, episodeNumber, sortEpisodes, showKey, seriesKey };
+module.exports = { groupFiles, planEpisodes, seasonDirsOf, seasonLabel,franchiseKey, GROUPS, groupOf, seasonNumber, episodeNumber, sortEpisodes, showKey, seriesKey, franchiseInfo };

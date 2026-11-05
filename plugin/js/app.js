@@ -999,7 +999,8 @@
     const GROUP_NAME = { album: 'Album', series: 'Series', season: 'Season', pack: 'Pack', franchise: 'Franchise' };
     // A season folder under OVA & Movies or Clips is not a season: it says what it is.
     const extraSection = item => (item.playlist && item.playlist.folder === 'season' && item.section && item.section !== 'Episodes') ? item.section : '';
-    const groupName = item => extraSection(item) || GROUP_NAME[item.playlist && item.playlist.folder] || 'Playlist';
+    const isFranchiseSeries = item => !!(item.group && item.group.franchise && item.playlist && item.playlist.folder === 'series');
+    const groupName = item => extraSection(item) || (isFranchiseSeries(item) ? 'Franchise' : GROUP_NAME[item.playlist && item.playlist.folder]) || 'Playlist';
     const groupWord = item => extraSection(item) ? 'folder' : groupName(item).toLowerCase();
     const openWord = item => extraSection(item) ? (item.section === 'Clips' ? 'clips' : 'OVAs & movies') : groupWord(item);
     // The card's title without the show name a season repeats ("Cowboy Bebop · Season 1": the bar names the show once).
@@ -1012,7 +1013,8 @@
         if (!pl) return '';
         const p = pl.parts;
         if (p) {
-            return [p.seasons ? `${plural(p.seasons, 'season')} · ${plural(p.episodes, 'episode')}` : '', p.extras ? plural(p.extras, 'OVA') : '', p.clips ? plural(p.clips, 'clip') : ''].filter(Boolean).join(' · ') || '0 seasons';
+            const music = isFranchiseSeries(item) && item.group.music ? plural(item.group.music, 'track') : '';
+            return [p.seasons ? `${plural(p.seasons, 'season')} · ${plural(p.episodes, 'episode')}` : '', p.extras ? plural(p.extras, 'OVA') : '', p.clips ? plural(p.clips, 'clip') : '', music].filter(Boolean).join(' · ') || '0 seasons';
         }
         return pl.count ? plural(pl.count, listUnit(item)) : '';
     }
@@ -2073,8 +2075,8 @@
         }
         if (!list.length) return null;
         const chips = list.slice(0, CARD_TAGS).map(t => h('button', {
-            class: `tag${t.ai ? ' ai' : ''}`, type: 'button', 'data-act': 'tag', 'data-tag': t.name, text: t.name,
-            title: `${t.ai ? 'AI tag' : 'Your tag'}: show everything tagged “${t.name}” (right-click the card to edit)`,
+            class: `tag${t.franchise ? ' franchise' : t.ai ? ' ai' : ''}`, type: 'button', 'data-act': 'tag', 'data-tag': t.name, text: t.name,
+            title: t.franchise ? `Franchise: show everything of “${t.name}”` : `${t.ai ? 'AI tag' : 'Your tag'}: show everything tagged “${t.name}” (right-click the card to edit)`,
         }));
         if (list.length > CARD_TAGS) chips.push(h('button', {
             class: 'tag more', type: 'button', 'data-act': 'tags-edit', text: `+${list.length - CARD_TAGS}`,
@@ -2107,8 +2109,8 @@
     }
     function paintTagEditor() {
         const list = tagsFor.aiTags || [];
-        $('#tagsList').replaceChildren(...(list.length ? list.map(t => h('span', { class: `tag${t.ai ? ' ai' : ''}`, title: t.ai ? 'Made by the AI' : 'Added by you' }, t.name,
-            h('button', { type: 'button', title: `Remove “${t.name}”`, 'aria-label': `Remove ${t.name}`, text: '×', onclick: () => editTags(api.tagRemove(tagsFor.key, t.name)) })))
+        $('#tagsList').replaceChildren(...(list.length ? list.map(t => h('span', { class: `tag${t.franchise ? ' franchise' : t.ai ? ' ai' : ''}`, title: t.franchise ? 'Franchise tag: change it from the card\'s menu' : t.ai ? 'Made by the AI' : 'Added by you' }, t.name,
+            t.franchise ? null : h('button', { type: 'button', title: `Remove “${t.name}”`, 'aria-label': `Remove ${t.name}`, text: '×', onclick: () => editTags(api.tagRemove(tagsFor.key, t.name)) })))
             : [h('span', { class: 'none', text: state.settings.aiTagging ? 'No tags yet: the AI tags it when it gets to it, or add your own.' : 'No tags yet. Add your own, or switch on AI tags under Settings → AI.' })]));
     }
     async function editTags(promise) {
@@ -2144,7 +2146,11 @@
             h('button', { role: 'menuitem', title: 'Put this video in a group (a show, anime or film series).', onclick: () => { closeCardMenu(); openMoveDialog(item, 'file'); } }, 'Move to group…'),
             ...[['episode', 'An episode'], ['ova', 'An OVA / movie'], ['clip', 'A clip']].map(([k, label]) => h('button', { role: 'menuitem', title: 'Keep it in its franchise, in this sub-group.', onclick: async () => { closeCardMenu(); try { await api.setVideoKind([item.key], k); toast(`Now ${label.toLowerCase()}.`, 'ok'); runSearch(true); } catch (err) { toast(err.message, 'err'); } } }, `Make this ${label.toLowerCase()}`)),
             h('div', { class: 'menu-sep' })] : [];
-        showMenu(e, ...sound, tagItem, h('div', { class: 'menu-sep' }), ...mine, ...site, ...collectionMenuItems(item));
+        const song = item.source === 'folders' && item.kind === 'audio' && !item.playlist ? [
+            h('div', { class: 'menu-head', text: 'Franchise' }),
+            h('button', { role: 'menuitem', title: 'Link this song to a franchise (a game or anime): it gets the franchise tag.', onclick: () => { closeCardMenu(); openMoveDialog(item, 'franchise'); } }, 'Add to franchise…'),
+            h('div', { class: 'menu-sep' })] : [];
+        showMenu(e, ...sound, tagItem, h('div', { class: 'menu-sep' }), ...mine, ...song, ...site, ...collectionMenuItems(item));
     }
 
     // Videos that may have sound (not GIFs, playlists or stickers): "Add to timeline" can place the picture, the sound, or both.
@@ -2209,6 +2215,8 @@
             h('button', { role: 'menuitem', title: 'Give this group another name. Nothing is renamed on disk.', onclick: () => { closeCardMenu(); openMoveDialog(item, 'rename'); } }, 'Rename group…'),
             h('button', { role: 'menuitem', title: 'Join this group to another one (pick its name).', onclick: () => { closeCardMenu(); openMoveDialog(item, 'merge'); } }, 'Merge into…'),
             item.group.type === 'album' ? h('button', { role: 'menuitem', title: 'Make this album part of a music franchise, such as a game or anime soundtrack series.', onclick: () => { closeCardMenu(); openMoveDialog(item, 'franchise'); } }, 'Add to franchise…') : null,
+            ['series', 'season'].includes(item.group.type) ? h('button', { role: 'menuitem', title: 'A franchise links a show with its music and wears a tag; a regular group is just the videos.', onclick: async () => { closeCardMenu(); const to = item.group.franchise ? 'group' : 'franchise'; try { await api.setGroupType(item.key, to); toast(to === 'franchise' ? 'Now a franchise.' : 'Now a regular group.', 'ok'); leavePlaylistView(); runSearch(true); } catch (err) { toast(err.message, 'err'); } } }, item.group.franchise ? 'Make this a regular group' : 'Make this a franchise') : null,
+            item.group.franchise && ['series', 'season', 'franchise'].includes(item.group.type) ? h('button', { role: 'menuitem', title: 'The short tag this franchise puts on its songs, albums and videos.', onclick: () => { closeCardMenu(); openMoveDialog(item, 'tag'); } }, 'Franchise tag…') : null,
             item.group.type === 'season' ? h('button', { role: 'menuitem', title: 'Send the videos of this season to another franchise.', onclick: () => { closeCardMenu(); openMoveDialog(item, 'videos'); } }, 'Move these videos to…') : null,
             h('button', { role: 'menuitem', title: 'Takes this card apart: its videos, tracks or sounds become single files again. Nothing on disk changes.', onclick: async () => { closeCardMenu(); try { await api.ungroup(item.key); toast('Ungrouped.', 'ok'); leavePlaylistView(); runSearch(true); } catch (err) { toast(err.message, 'err'); } } }, 'Ungroup'),
             h('button', { role: 'menuitem', title: 'Asks your AI to put each franchise (seasons, OVAs, movies, clips) in one card, tracks on albums and sounds in packs. Nothing is moved or renamed.', onclick: () => { closeCardMenu(); organizeFolders(true); } }, 'Organize again with AI…'));
@@ -2328,7 +2336,7 @@
                 h('ul', {}, ...s.items.map(t => h('li', { text: t })), s.more ? h('li', { class: 'muted', text: `+${s.more} more` }) : null))));
         const why = orgWhy(p);
         const row = h('div', { class: 'org-prop' }, check, name,
-            h('div', { class: 'org-kind', text: `${ORG_KIND[p.type]}${p.artist ? ` · ${p.artist}` : ''} · ${p.count} ${unit}${p.count === 1 ? '' : 's'}${p.big ? ' · very large group, check it' : p.low ? ' · not sure, check it' : ''}` }),
+            h('div', { class: 'org-kind', text: `${p.franchise && p.type === 'show' ? 'Franchise' : ORG_KIND[p.type]}${p.tag ? ` · ${p.tag}` : ''}${p.artist ? ` · ${p.artist}` : ''} · ${p.count} ${unit}${p.count === 1 ? '' : 's'}${p.big ? ' · very large group, check it' : p.low ? ' · not sure, check it' : ''}` }),
             ...(why ? [h('div', { class: 'org-why', text: why })] : []),
             h('div', { class: 'org-tree-wrap' }, tree));
         return { p, check, name, row };
@@ -2497,7 +2505,8 @@
     const MOVE_MODES = {
         rename: { title: i => `Rename “${i.title}”`, ok: 'Rename', hint: 'Type the new name of this group. Nothing is renamed on disk.', start: i => cardTitle(i) },
         merge: { title: i => `Merge “${i.title}” into…`, ok: 'Merge', hint: 'Pick or type the name of the group to join. The two become one card.', start: () => '' },
-        franchise: { title: i => `Add “${i.title}” to a franchise`, ok: 'Add', hint: 'Type a franchise name, such as the game or anime. Leave it empty to take the album out of its franchise.', start: () => '' },
+        franchise: { title: i => `Add “${i.title}” to a franchise`, ok: 'Add', hint: 'Type a franchise name, such as the game or anime. Leave it empty to take it out of its franchise.', start: () => '' },
+        tag: { title: i => `Franchise tag of “${i.title}”`, ok: 'Save', hint: 'A short tag such as JOJO. Leave empty to use the franchise name.', start: i => (i.group && i.group.tag) || '' },
         videos: { title: i => `Move the videos of “${i.title}” to…`, ok: 'Move', hint: 'Pick or type the name of the franchise these videos belong to.', start: () => '' },
         file: { title: i => `Move “${i.title}” to a franchise`, ok: 'Move', hint: 'Pick or type the name of the franchise this video belongs to. Then use “Make this a clip / OVA / episode” if needed.', start: () => '' },
     };
@@ -2511,7 +2520,7 @@
         let names = [];
         try {
             const r = await api.groupNames(item.key);
-            names = mode === 'franchise' ? (r.franchises || []).map(name => ({ name })) : (r.names || []);
+            names = mode === 'tag' ? [] : mode === 'franchise' ? (r.franchises || []).map(name => ({ name })) : (r.names || []);
         } catch { /* suggestions are optional */ }
         for (const n of names) list.append(h('option', { value: n.name, label: n.artist ? `${n.name} · ${n.artist}` : n.name }));
         dlg.showModal();
@@ -2520,15 +2529,16 @@
         $('#moveOk').textContent = spec.ok;
         $('#moveOk').onclick = async () => {
             const name = input.value.trim();
-            if (!name && mode !== 'franchise') return;
+            if (!name && !['franchise', 'tag'].includes(mode)) return;
             const artist = (names.find(n => n.name.toLowerCase() === name.toLowerCase()) || {}).artist || '';
             try {
                 if (mode === 'franchise') await api.setFranchise(item.key, name);
+                else if (mode === 'tag') await api.setFranchiseTag(item.key, name);
                 else if (mode === 'videos') await api.moveVideos([item.key], name, null, true);
                 else if (mode === 'file') await api.moveVideos([item.key], name, null, false);
                 else await api.moveCard(item.key, name, artist);
                 dlg.close();
-                toast(name ? `Done: “${name}”.` : 'Taken out of its franchise.', 'ok');
+                toast(mode === 'tag' ? (name ? `Tag: “${name}”.` : 'Using the franchise name.') : name ? `Done: “${name}”.` : 'Taken out of its franchise.', 'ok');
                 leavePlaylistView();
                 runSearch(true);
             } catch (err) { toast(err.message, 'err'); }

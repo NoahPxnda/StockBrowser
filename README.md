@@ -1,126 +1,159 @@
 # Stock Browser
 
-A DaVinci Resolve Studio panel for searching, previewing and adding free stock media:
-videos and images from **Pexels** and **Pixabay**, sound effects from **Freesound**, and (no key needed)
-space/Earth footage from **NASA**, public-domain films and audio from the **Internet Archive**, and music,
-sounds and images from **Openverse**, CC0 textures from **Poly Haven** and **ambientCG**, and files in **your own folders**
-(e.g. Texturelabs downloads) without copying them. Off by default and switched on in Settings: Unsplash, YouTube,
-**Jamendo** (music), **GIPHY** and **KLIPY** (GIFs and stickers; KLIPY is what Discord uses), Wikimedia Commons, The Met, the Cleveland Museum of Art, **Flickr** (CC photos) and the **Smithsonian** (CC0 images). Paste a link into the search box
-to download what's behind it.
+**Find free videos, photos, music and sound effects, and drop them straight into your DaVinci Resolve edit.**
+
+Stock Browser is a panel inside DaVinci Resolve Studio. You type what you're looking for ("rain on window", "city timelapse", "upbeat piano"), see results from many free sites in one place, preview them by hovering, and add the ones you like to your timeline with one click. Everything you download is kept in one library, so you never download the same thing twice.
+
+## What you can find
+
+| Type | Where it comes from |
+|---|---|
+| Videos and images | Pexels, Pixabay, NASA (space and Earth footage), Internet Archive (old public-domain films), Openverse |
+| Sound effects | Freesound, Internet Archive, Openverse |
+| Music | Openverse, Internet Archive, Jamendo, YouTube |
+| Textures | Poly Haven, ambientCG |
+| GIFs and stickers | GIPHY, KLIPY |
+| Your own files | Any folder on your computer, searched without copying anything |
+
+More sites (Unsplash, Flickr, Wikimedia Commons, The Met, Smithsonian and others) can be switched on in Settings.
+
+You can also **paste a link** into the search box (a YouTube video or playlist, or a page from one of the sites above) and Stock Browser downloads what's behind it.
+
+## What you need
+
+- Windows
+- **DaVinci Resolve Studio** (the paid version; the free version doesn't allow panels like this)
+- Optional but useful: **ffmpeg** and **yt-dlp** (the installer offers to set these up). They're needed for YouTube downloads and for converting some file types so Resolve can open them.
 
 ## Install
 
-For other people: run `StockBrowser-Setup-<version>.exe` (see **Releases** below). It installs the panel, copies
-Resolve's own WorkflowIntegration.node from their Resolve Studio install, and offers to install ffmpeg and yt-dlp.
+1. Download `StockBrowser-Setup-<version>.exe` from the Releases page and run it.
+2. Restart DaVinci Resolve.
+3. In Resolve, open **Workspace → Workflow Integrations → Stock Browser**.
 
-From this folder (development):
+To remove it, uninstall it like any other Windows program. Your downloads are kept.
 
-```
-powershell -ExecutionPolicy Bypass -File install.ps1
-```
+## First-time setup: get a few free keys
 
-Restart Resolve, then open **Workspace > Workflow Integrations > Stock Browser**.
-(`-Dev` links the folder instead of copying it; `-Uninstall` removes the plugin but keeps your downloads.)
+Some sites ask you to sign up for a free "API key" so they know who's using them. It takes a minute each and costs nothing. A few sites (NASA, Internet Archive, Openverse, Poly Haven, ambientCG) work with no key at all, so you can start searching right away.
 
-On first start, open Settings (gear icon) and paste the free API keys:
+Click the **gear icon** to open Settings, go to **Sites & keys**, and paste your keys. Each key is checked the moment you paste it, and there's a **Test** button if you want to be sure. Sites still waiting for a key are listed under "Add a key to use these sites".
 
 | Site | Where to get a key |
 |---|---|
 | Pexels | https://www.pexels.com/api/new/ |
-| Pixabay | https://pixabay.com/api/docs/ (shown on the page once logged in) |
-| Freesound | https://freesound.org/apiv2/apply/ (the "Client secret/Api key") |
+| Pixabay | https://pixabay.com/api/docs/ (shown on the page once you're logged in) |
+| Freesound | https://freesound.org/apiv2/apply/ (use the "Client secret/Api key") |
 | Unsplash | https://unsplash.com/oauth/applications (the "Access Key") |
 | Flickr | https://www.flickr.com/services/apps/create/apply/ (non-commercial key; commercial use needs Flickr's approval) |
 | Smithsonian | https://api.data.gov/signup/ (free key, sent by email) |
-| Shutterstock (paid) | https://www.shutterstock.com/developers/apps (your own app + token with the licenses.create scope; downloads need a paid API plan) |
-| YouTube | https://console.cloud.google.com/apis/library/youtube.googleapis.com (a key with "YouTube Data API v3" on) |
+| YouTube | https://console.cloud.google.com/apis/library/youtube.googleapis.com (a key with "YouTube Data API v3" turned on) |
 | Jamendo | https://devportal.jamendo.com/ (the "Client ID" of an app you create) |
-| GIPHY | https://developers.giphy.com/dashboard/ (an "API" app) |
-| KLIPY | https://partner.klipy.com/ (create an app; test keys allow 100 requests an hour) |
+| GIPHY | https://developers.giphy.com/dashboard/ (create an "API" app) |
+| KLIPY | https://partner.klipy.com/ (create an app) |
+| Shutterstock (paid) | https://www.shutterstock.com/developers/apps (needs a paid API plan) |
 
-Keys are checked as soon as they're pasted. Sites waiting for a key aren't in the Sites list (they're under "Add a key
-to use these sites"), and a reminder above the results lists them until you choose "Don't remind me again".
+Tip: for original-quality WAV/FLAC sound effects instead of MP3s, also paste the Freesound client ID and log in once.
 
-For original WAV/FLAC sounds instead of HQ MP3s, also paste the Freesound client ID and log in once.
+## Using it
 
-## How it works
+### Search and browse
+1. Pick a **type** (Video, Image, Texture, GIF, Sound or Music).
+2. Type your search. Use the **tabs** to look at one site at a time, or **All** to search everything at once.
+3. Use **Filters** to narrow things down (for example "commercial use only").
 
-- **Types**: Video, Image, Texture, GIF, Sound, Music. **Tabs** switch the site; only sites that have the chosen type are shown.
-  Sound and Music are both sounds: sites that know the difference are asked for the right one, and results are sorted
-  by category. Anything not marked as music counts as a sound effect (and is saved to Sound Effects).
-- **Correcting music / sound effect**: right-click a sound card, or "Save as" in its preview. A downloaded file moves to
-  the right folder (the library follows it, so it still never downloads twice), unless it has gone into a Resolve project
-  (added, imported or dragged): then it stays where it is so no project loses it. Corrections stick for good.
-- **YouTube sorting**: music if it's an official release ("Artist - Topic" channel, "Provided to YouTube by"), in
-  YouTube's Music category or tagged with a music topic, unless the title/tags say sound effect, SFX, FX or free sound.
-  The Sound tab leans the search towards sound effects; the Music tab asks for YouTube's Music category.
-  **Folders** searches the folders added in Settings; **Library** is everything already downloaded.
-- **Sites** (Settings → Sites): each has **On** (gets a tab) and **In All** (searched by the All tab). Unsplash, Flickr, Smithsonian, YouTube,
-  Wikimedia Commons, The Met and the Cleveland Museum start off. Your folders start out of All.
-- **Hover** to preview (click the playing waveform or picture to move its playhead), click elsewhere on the card, double-click, or Enter for the big player. Ctrl-click (or Shift-click, or the tick) picks cards: while anything is picked, plain clicks add or remove cards, Esc empties the basket and clicks open the player again. Use the bar at the bottom on everything picked. Sounds always show a waveform the panel draws (plus the cover when there is one);
-  videos show their shape (16:9, 9:16 vertical, ...).
-- **Top bar**: preview volume, mute, and **Normalize** (every sound you hover or play at the same loudness; files unchanged).
-- **Add to timeline** puts the clip at the playhead on the first free track and moves the playhead to its end.
-- **Drag** a card into Resolve. A drag only starts after a clear move, so a click with a wobble opens the player instead.
-  A clip that isn't downloaded yet downloads on a longer drag; drag again once it's ready.
-- **No duplicates, nothing downloads twice.** Clips are identified by site + ID across every project. Files go to
-  `Videos\Stock Library` by default, with a folder per type (Videos, Sound Effects, Music, Images) that can each be changed.
-- **YouTube** (key + yt-dlp): video with audio, video only or audio only, optionally just a part; formats Resolve opens (H.264/AAC).
-  yt-dlp downloads in Your folders (and clips already in the project) are recognised by the [video ID] in the file name.
-- **Playlists** (YouTube tab, or a pasted playlist link): "Download all" saves every track into a folder named after the
-  playlist, e.g. `Music\Ape Escape\Title [ID].mp3`, with the cover as `folder.jpg`. Each track counts on its own: tracks you
-  already have are skipped. Showing playlists makes page 1 of a YouTube search cost 200 instead of 100 daily units.
-- **Pasted links**: pages of the sites above are looked up through their API (title, credit, licence known); YouTube
-  watch links with `&list=` give the video and the playlist; direct file links are fetched as they are; other sites go
-  through yt-dlp and are marked "check the rights yourself".
-- **Covers**: downloaded MP3s and MP4s get the thumbnail / album cover (and title/artist from yt-dlp). In MP4s it's stored
-  as metadata, not as an extra track. WAVs can't hold one.
-- **GIFs** download as MP4; **stickers** become ProRes 4444 with their transparent background. Most GIFs are clips of
-  films and shows: their rights are unknown, so they're marked and the "commercial use" filter hides them.
-- WebM/Ogg files (Wikimedia) and sticker GIFs are converted with ffmpeg so Resolve can open them.
-- **In / out like in Resolve's Media Pool**: in the player (or while hovering a card) press **I** and **O**, drag the
-  [ ] handles on the bar, or Shift-drag across it; **Alt+X** clears. "Add to timeline" then places only that part
-  (Resolve's source in/out), "Media Pool only" sets the clip's In / Out there. The whole file is downloaded once.
-  Marks stay per clip until the panel closes. The player: Space, **J K L** (backward / stop / forward, faster with
-  each press), ← → a frame (Shift: a second), ↑ ↓ the previous / next result.
-- **Media Pool bins** (Settings → Where files go): a bin per type (e.g. `Audio/SFX`, made when missing), or the bin
-  that's open in the Media Pool, for every project or only the open one. Clips already in the project are reused.
-- **Previews start at once**: sounds play right away and are levelled as soon as they're measured. YouTube sounds
-  get a hover preview too: their audio link is looked up in the background (yt-dlp) for the cards on screen.
-- **Credits for this timeline** (status bar) lists the stock clips on the current timeline, the ones needing credit first.
-  Each clip has a **Copy** button; the site's own credit text is used when it has one. That text is also kept in the
-  library and saved as a small `.txt` next to the downloaded file.
-- **AI tags** (optional, Settings → AI): tags like "Anime", "Rain" or "Upbeat" on library items and folder files,
-  made in the background while the panel isn't used, by the panel's own models (free, offline after a one-time
-  ~300 MB download) or your own AI connection (Claude, OpenAI, Gemini key, or Ollama / LM Studio on your computer).
-  Filter by them (Filters → Tag), click a card's tag, or right-click → Edit tags…. A tag you remove stays removed.
-- **Settings** is split into pages (Sites & keys, Where files go, Downloads, YouTube, Your folders, Sound, AI). It has a
-  **Test** button for each API key and says plainly whether ffmpeg and yt-dlp were found.
+Two special tabs: **Folders** searches your own folders (add them in Settings → Library), and **Library** shows everything you've already downloaded.
 
-## Releases and updates
+### Preview
+- **Hover** over a card to preview it. Sounds play right away and show a waveform.
+- **Click** a card (or press Enter) for the big player.
+- In the player: **Space** plays/pauses, **J / K / L** play backward / stop / forward, **← →** step a frame, **↑ ↓** go to the previous or next result.
+- The top bar has a volume slider, a mute button, and **Normalize**, which plays every sound at the same loudness (your files aren't changed).
+
+### Get it into Resolve
+- **Add to timeline** puts the clip at your playhead on the first free track.
+- **Media Pool only** adds it to the Media Pool without touching the timeline.
+- Or just **drag** a card into Resolve. If it isn't downloaded yet, a longer drag starts the download; drag again once it's ready.
+
+### Use just part of a clip
+In the player, press **I** to set where the clip starts and **O** for where it ends (or drag the `[ ]` handles). Then "Add to timeline" adds only that part. Press **Alt+X** to clear. The whole file is still downloaded once, so you can grab a different part later.
+
+### Pick several at once
+Ctrl-click (or Shift-click, or use the tick box) to pick multiple cards, then use the bar at the bottom to act on all of them. Press **Esc** to clear your picks.
+
+### Music or sound effect?
+Some sounds land in the wrong category. Right-click a sound card (or use "Save as" in the preview) to change it. The file moves to the right folder and Stock Browser remembers.
+
+### Credits
+Click **Credits for this timeline** in the status bar to see every stock clip on your current timeline, with the ones that need credit listed first. Each has a **Copy** button. The credit text is also saved as a small `.txt` file next to each download.
+
+### YouTube
+With a YouTube key and yt-dlp, you can download video with sound, video only, or audio only, and optionally just a section. Files are converted to formats Resolve opens (H.264/AAC). On the YouTube tab, or by pasting a playlist link, **Download all** saves a whole playlist into its own folder. Tracks you already have are skipped.
+
+Note: anything from YouTube, GIFs, and pasted links from other sites have unclear rights. They're marked "check the rights yourself", and the "commercial use" filter hides them.
+
+## Where your files go
+
+By default, downloads go to `Videos\Stock Library`, with a folder each for Videos, Sound Effects, Music and Images. You can change any of these folders in Settings. You can also choose which Media Pool bin each type goes into (for example `Audio/SFX`; the bin is created if it's missing).
+
+Stock Browser remembers every item across all your Resolve projects, so nothing is ever downloaded twice.
+
+## Settings at a glance
+
+Open Settings with the gear icon. There's a search box on the left that finds any setting.
+
+- **Sites & keys**: turn sites on or off and paste keys. **On** gives a site its own tab; **In All** includes it in the All search.
+- **Downloads**: quality and YouTube options.
+- **Library**: your own folders and what's already downloaded.
+- **Resolve**: where files go, Media Pool bins, timeline behavior.
+- **Sound**: preview loudness.
+- **AI**: optional smart features (below).
+- **General**: previews, display, help and tools.
+
+## Optional: AI features
+
+Everything works without AI. If you want it, go to Settings → AI:
+
+- **AI tags** label your library and folder files ("Anime", "Rain", "Upbeat") in the background while you're not using the panel, so you can filter by them. You can use the panel's built-in models (free, work offline after a one-time download of about 300 MB) or your own AI connection (Claude, OpenAI, Gemini, or Ollama / LM Studio running on your computer). Tags you remove stay removed.
+- **Organize with AI** sorts messy folders of videos, tracks and sounds into tidy groups (shows with seasons, albums, sound packs). You review the result before anything is applied.
+
+## Updates
+
+Stock Browser checks for a new version at most once a day and offers to update. The new version starts the next time you reopen the panel.
+
+---
+
+## For developers
+
+Open work is in [ROADMAP.md](ROADMAP.md), finished work in [CHANGELOG.md](CHANGELOG.md), and working rules in [CLAUDE.md](CLAUDE.md).
+
+**Install from source** (links the folder instead of copying it):
 
 ```
-powershell -ExecutionPolicy Bypass -File installer\build.ps1 -Repo owner/name
+powershell -ExecutionPolicy Bypass -File install.ps1 -Dev
 ```
 
-Builds `dist\StockBrowser-Setup-<version>.exe`, `dist\StockBrowser-<version>.zip` and `dist\latest.json` (needs
-Inno Setup 6: `winget install JRSoftware.InnoSetup`; its free license is for non-commercial use). Bump the version in
-`plugin\package.json`, then upload the three files to a GitHub release tagged `v<version>` on that repository and mark it
-as the latest. Installed panels check `https://github.com/<owner/name>/releases/latest/download/latest.json` at most once
-a day, offer the update, check its sha256, and copy it over; the new version runs once the panel is reopened.
+Use `-Uninstall` to remove the plugin while keeping downloads.
 
-## Development
+**Tests**
 
 ```
 node --test "tests/*.test.js"
 ```
 
-Open `plugin/index.html` through any local web server to work on the UI with fake data (`js/mock-api.js` loads when there is no Electron bridge).
-Run outside Resolve with `npx electron plugin` (standalone mode: everything except Add to timeline).
+**UI work:** open `plugin/index.html` through any local web server to work with fake data (`js/mock-api.js` loads when there's no Electron bridge). Run outside Resolve with `npx electron plugin` (everything except Add to timeline works).
 
-`plugin/vendor/ai` (the AI model worker, ONNX Runtime and the AI SDKs) is built from the repo's `package.json`:
+**AI vendor bundle:** `plugin/vendor/ai` is built from the repo's `package.json`:
 
 ```
 npm install
 npm run vendor
 ```
+
+**Releasing:** needs Inno Setup 6 (`winget install JRSoftware.InnoSetup`; free for non-commercial use).
+
+```
+powershell -ExecutionPolicy Bypass -File installer\build.ps1 -Repo owner/name
+```
+
+This builds `dist\StockBrowser-Setup-<version>.exe`, `dist\StockBrowser-<version>.zip` and `dist\latest.json`. Bump the version in `plugin\package.json` first, then upload the three files to a GitHub release tagged `v<version>` and mark it as the latest. Installed panels read `https://github.com/<owner/name>/releases/latest/download/latest.json`, verify the sha256, and copy the update over.

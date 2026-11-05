@@ -3474,6 +3474,9 @@
     });
 
     function paintHelp() { document.documentElement.classList.toggle('hide-help', !!state.settings.hideHelp); }
+    // Live zoom factor from the main process (Electron page zoom, chunk 48).
+    function paintUiScaleNow() { const el = document.getElementById('uiScaleNow'); if (el) el.textContent = state.uiScale ? 'Now ' + Math.round(state.uiScale * 100) + '%' : ''; }
+    api.onUiScale?.(f => { state.uiScale = f; paintUiScaleNow(); });
 
     function fillSettings() {
         const s = state.settings;

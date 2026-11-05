@@ -34,6 +34,7 @@ const DEFAULTS = {
     groupOverrides: {},        // what "Organize with AI" decided: { shows: {series folder: show}, clips: {file: show}, albums: {file: {album, artist}}, packs: {file: pack} }
     coverOverrides: {},        // album / series card id -> cover picture chosen or pasted by the user
     cardSize: {},              // view (kind, or 'coll') -> result size step 0-4 (XS..XL); missing = M
+    uiScale: 'auto',           // auto | smaller | larger | fixed: Settings → General → Interface size
     musicLayout: 'list',       // list | grid: Music albums and tracks as compact rows or as cards
     albumTracks: 'list',       // list | grid: the tracks inside an opened album as rows or as cards
     onlineCovers: false,      // look up missing album covers on MusicBrainz / Cover Art Archive

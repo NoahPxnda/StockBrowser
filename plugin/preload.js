@@ -8,6 +8,7 @@ async function call(channel, ...args) {
 }
 
 contextBridge.exposeInMainWorld('stockAPI', {
+    onUiScale: fn => ipcRenderer.on('stock:uiScale', (e, f) => fn(f)),
     state: () => call('stock:state'),
     resolveStatus: () => call('stock:resolveStatus'),
     restoreConversions: () => call('stock:restoreConversions'),

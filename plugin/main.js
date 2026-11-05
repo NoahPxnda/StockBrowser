@@ -1,13 +1,14 @@
 // Stock Browser: Electron main process.
 // Runs as a DaVinci Resolve Workflow Integration plugin, or standalone with `electron .`
 // (then "Add to timeline" is off, but search, previews, downloads and dragging all work).
-const { app, BrowserWindow, ipcMain, shell, dialog, nativeImage, clipboard, session } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, nativeImage, clipboard, session, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { Settings } = require('./core/settings');
 const { Searcher, sourceInfo, resolveAsset, applyNewSourceDefaults, SOURCES, KEY_SETTING } = require('./core/search');
 const { Library, migrateIndex, saveGroup, SAVE_DIRS } = require('./core/library');
 const { usageText } = require('./core/usage');
+const { uiScale } = require('./core/uiscale');
 const { isMusic } = require('./core/sources/common');
 const { ResolveBridge, DEFAULT_BINS } = require('./core/resolve');
 const freesoundAuth = require('./core/freesoundAuth');
@@ -861,7 +862,9 @@ function registerHandlers() {
         if ('ytdlpPath' in patch) ytdlp.bin = null;
         if ('soundAdvanced' in patch) patch = { ...patch, soundAdvanced: soundSettings(patch.soundAdvanced) };
         if ('alwaysOnTop' in patch && mainWindow && !mainWindow.isDestroyed()) mainWindow.setAlwaysOnTop(!!patch.alwaysOnTop, 'floating');
-        return settings.update(patch);
+        const saved = settings.update(patch);
+        if ('uiScale' in patch) applyUiScale();
+        return saved;
     }));
 
     // Cancel a running download (or playlist download). true when something was running.
@@ -1283,13 +1286,34 @@ function freesoundLogin() {
     });
 }
 
+// Interface scale (chunk 48): Electron page zoom, computed from DIP sizes in core/uiscale.js.
+// setMenu(null) removes Electron's zoom accelerators and zoom-changed is not handled, so nothing else changes the factor.
+let lastScale = 0;
+function applyUiScale() {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const d = screen.getDisplayMatching(mainWindow.getBounds());
+    const [w, h] = mainWindow.getContentSize();
+    const f = uiScale({ displayHeightDip: d.size.height, contentW: w, contentH: h, mode: settings.get('uiScale') });
+    if (f === lastScale) return;
+    lastScale = f;
+    mainWindow.webContents.setZoomFactor(f);
+    devlog.info('ui', 'scale ' + f);
+    mainWindow.webContents.send('stock:uiScale', f);
+}
+
 function createWindow() {
     mainWindow = new BrowserWindow({
         width: 1180, height: 800, minWidth: 760, minHeight: 480,
         useContentSize: true, backgroundColor: '#1b1b1d', title: 'Stock Browser',
-        webPreferences: { preload: path.join(__dirname, 'preload.js') },
+        webPreferences: { preload: path.join(__dirname, 'preload.js'), zoomFactor: uiScale({ displayHeightDip: screen.getPrimaryDisplay().size.height, contentW: 1180, contentH: 800, mode: settings.get('uiScale') }) },
     });
     mainWindow.setMenu(null);
+    mainWindow.webContents.setVisualZoomLevelLimits(1, 1); // pinch must not change the zoom
+    let scaleTimer = null;
+    const rescale = () => { clearTimeout(scaleTimer); scaleTimer = setTimeout(applyUiScale, 200); };
+    mainWindow.webContents.on('did-finish-load', () => { lastScale = 0; applyUiScale(); });
+    mainWindow.on('resize', rescale);
+    mainWindow.on('moved', rescale);
     mainWindow.webContents.on('render-process-gone', (e, d) => devlog.error('app', `panel process gone: ${d.reason}`));
     mainWindow.webContents.on('unresponsive', () => devlog.warn('app', 'panel stopped responding'));
     mainWindow.webContents.on('console-message', (e, level, message, line, source) => {
@@ -1318,6 +1342,7 @@ app.whenReady().then(() => {
     youtube.existingFiles(settings); // start looking for earlier yt-dlp downloads right away
     registerHandlers();
     createWindow();
+    for (const ev of ['display-metrics-changed', 'display-added', 'display-removed']) screen.on(ev, applyUiScale);
     // Previews older than a day go, at start and every hour.
     setTimeout(() => previewCache.sweep(), 5000);
     setInterval(() => previewCache.sweep(), 60 * 60 * 1000).unref();

@@ -1,0 +1,46 @@
+#!/usr/bin/env node
+// Checks ROADMAP.md against chunks/: every row has a file, every file has a row,
+// numbers/status match, statuses are valid, and no chunk is listed twice.
+// Usage: node tools/roadmap-check.js   (prints one line; exit code 1 on problems)
+'use strict';
+const fs = require('fs');
+const path = require('path');
+
+const root = path.join(__dirname, '..');
+const STATUSES = new Set(['stub', 'planned', 'building']);
+const problems = [];
+
+const rows = fs.readFileSync(path.join(root, 'ROADMAP.md'), 'utf8').split(/\r?\n/)
+  .filter((l) => /^\|\s*\d+\s*\|/.test(l))
+  .map((l) => l.split('|').slice(1, -1).map((c) => c.trim()));
+
+const linked = new Set();
+const seen = new Set();
+for (const [num, , status, , , , file] of rows) {
+  const m = /\]\(([^)]+)\)/.exec(file || '');
+  const rel = m ? m[1] : '';
+  if (seen.has(num)) problems.push(`chunk ${num} listed twice`);
+  seen.add(num);
+  if (!STATUSES.has(status)) problems.push(`chunk ${num}: bad status "${status}"`);
+  if (!rel) { problems.push(`chunk ${num}: no file link`); continue; }
+  linked.add(path.normalize(rel));
+  const full = path.join(root, rel);
+  if (!fs.existsSync(full)) { problems.push(`chunk ${num}: missing ${rel}`); continue; }
+  const text = fs.readFileSync(full, 'utf8');
+  const head = /^# Chunk (\d+):/m.exec(text);
+  if (!head || head[1] !== num) problems.push(`chunk ${num}: ${rel} heading has a different number`);
+  const st = /\*\*Status:\*\*\s*(\w+)/.exec(text);
+  if (!st || st[1] !== status) problems.push(`chunk ${num}: status in file (${st ? st[1] : 'none'}) differs from table (${status})`);
+  if (status === 'planned' && !/^## Plan\s*$/m.test(text)) problems.push(`chunk ${num}: planned but no "## Plan"`);
+}
+
+const dir = path.join(root, 'chunks');
+for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
+  if (f.endsWith('.md') && !linked.has(path.normalize(path.join('chunks', f)))) problems.push(`chunks/${f} has no ROADMAP row (finished? delete it)`);
+}
+
+if (problems.length) {
+  console.log(problems.map((p) => 'PROBLEM: ' + p).join('\n'));
+  process.exit(1);
+}
+console.log(`roadmap OK (${rows.length} open chunks)`);

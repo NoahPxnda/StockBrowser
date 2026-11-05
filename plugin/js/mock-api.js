@@ -28,7 +28,7 @@
         pexelsKey: '', pixabayKey: 'x', freesoundKey: 'x', freesoundClientId: '', freesoundToken: null,
         libraryDir: 'C:\\Users\\you\\Videos\\Stock Library', saveDirs: { video: '', sfx: 'D:\\SFX', music: '', image: '' },
         unsplashKey: '', flickrKey: 'x', smithsonianKey: 'x', shutterstockKey: 'x', youtubeKey: 'x', jamendoKey: 'x', giphyKey: 'x', youtubePlaylists: true, embedCovers: true, keyReminder: true, poolBins: { video: '', sfx: 'SFX', music: '', image: '', gif: '' }, poolBinsCurrent: false, projectBins: {}, notInAll: ['folders'], youtubeMode: 'av', youtubeAudioFormat: 'mp3', youtubeFolders: ['C:/Users/you/Videos/yt-dlp'], ytdlpPath: '', videoQuality: '1080p', imageQuality: 'large',
-        soundQuality: 'hq-mp3', reuseAnyQuality: true, movePlayhead: true, hoverVolume: 0.5, lastSite: 'all', lastKind: 'video',
+        soundQuality: 'hq-mp3', reuseAnyQuality: true, movePlayhead: true, hoverVolume: 0.5, lastSite: 'all', lastKind: 'video', cardSize: {},
         disabledSources: ['unsplash', 'cleveland', 'shutterstock', 'wikimedia', 'met'], knownSources: [], levelPreviews: true, normalizeSounds: 'off', ffmpegPath: '', textureQuality: '2k', localFolders: ['C:/Textures/Texturelabs', 'D:/Music', 'D:/Anime'], folderTypes: { 'D:/Music': 'music' }, onlineCovers: false, filters: { hideAi: true, minQuality: '', maxLength: 0, sort: 'popular', exclude: '' },
     };
     const library = new Map(); // key -> quality

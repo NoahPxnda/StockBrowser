@@ -234,11 +234,13 @@
             shortform: curKind === 'video' || (audio && siteUsable('youtube') && ['all', 'youtube', 'library'].includes(state.site)),
             tagged: !coll && taggable(), project: state.site === 'library', libview: state.site === 'folders' && curKind === 'video',
         };
-        for (const el of document.querySelectorAll('#filtersPanel [data-for]')) el.hidden = !show[el.dataset.for];
+        for (const el of document.querySelectorAll('#filtersPanel [data-for], #resultsBar [data-for]')) el.hidden = !show[el.dataset.for];
         $('#collBar').hidden = !coll;
         if (coll) paintCollBar();
         $('#grid').classList.toggle('audio', audio && !coll);
         paintMusicLayout();
+        $('#sortSelect').value = state.filters.sort || 'popular';
+        paintCardSize();
         // GIPHY's and KLIPY's rules: "Powered by ..." wherever their results show.
         const gifSites = ['giphy', 'klipy'].filter(n => siteUsable(n) && (state.site === n || (state.site === 'all' && !(state.settings.notInAll || []).includes(n))));
         $('#giphyMark').hidden = state.kind !== 'gif' || !gifSites.length;
@@ -396,7 +398,7 @@
         const audio = isSound(state.kind);
         return [
             f.hideAi, f.commercialOnly, (state.kind === 'video' || (audio && siteUsable('youtube'))) && f.hideShortForm, !audio && f.orientation, !audio && f.minQuality, (state.kind === 'video' || audio) && Number(f.maxLength),
-            state.site !== 'library' && f.sort === 'latest', state.site === 'library' && f.project !== 'current', audio && f.cc0Only, state.kind === 'gif' && f.gifType === 'stickers', f.exclude.trim(),
+            state.site === 'library' && f.project !== 'current', audio && f.cc0Only, state.kind === 'gif' && f.gifType === 'stickers', f.exclude.trim(),
             taggable() && f.tag, state.site === 'folders' && state.kind === 'video' && f.libShow,
         ].filter(Boolean).length;
     }
@@ -420,7 +422,7 @@
     $('#tagChip').addEventListener('click', () => { state.filters.tag = ''; fillFilters(); savePrefs(); filtersChanged(); });
 
     function fillFilters() {
-        for (const el of document.querySelectorAll('#filtersPanel [data-f]')) {
+        for (const el of document.querySelectorAll('#filtersPanel [data-f], #resultsBar [data-f]')) {
             const v = state.filters[el.dataset.f];
             if (el.type === 'checkbox') el.checked = !!v;
             else el.value = String(v ?? '');
@@ -512,14 +514,16 @@
         fillFilters();
         filtersChanged();
     });
-    $('#filtersPanel').addEventListener('change', e => {
+    function onFilterChange(e) {
         const el = e.target.closest('[data-f]');
         if (!el) return;
         const k = el.dataset.f;
         if (k === 'tag' && el.value === ' more') { rareTags = true; el.value = state.filters.tag || ''; fillTagOptions(); return; }
         state.filters[k] = el.type === 'checkbox' ? el.checked : k === 'maxLength' ? Number(el.value) : el.value;
         filtersChanged();
-    });
+    }
+    $('#filtersPanel').addEventListener('change', onFilterChange);
+    $('#resultsBar').addEventListener('change', onFilterChange);
     $('#tagSearch').addEventListener('input', () => fillTagOptions());
     $('#filtersPanel').addEventListener('keydown', e => {
         if (e.key === 'Escape') { setFiltersOpen(false); $('#filtersBtn').focus(); }
@@ -790,6 +794,59 @@
     }, { passive: true });
     $('#moreBtn').addEventListener('click', () => { state.page += 1; runSearch(false); });
 
+    // ---------- result size ----------
+    const sizeKey = () => state.site === 'collections' ? 'coll' : state.kind;
+    let shownSize = '';
+    function paintCardSize(anchor) {
+        const key = sizeKey(), step = StockCardSize.stepFor(state.settings.cardSize, key);
+        if (key + step === shownSize) return;
+        shownSize = key + step;
+        const grid = $('#grid'), sc = $('#scroller');
+        let card = null, off = 0;
+        if (anchor) {
+            const top = sc.getBoundingClientRect().top;
+            card = [...grid.children].find(c => c.getBoundingClientRect().bottom > top) || null;
+            if (card) off = card.getBoundingClientRect().top - top;
+        }
+        for (const [k, v] of Object.entries(StockCardSize.vars(key, step))) grid.style.setProperty(k, v);
+        grid.dataset.size = StockCardSize.LABELS[step].toLowerCase();
+        $('#cardSize').value = step;
+        $('#cardSize').setAttribute('aria-valuetext', StockCardSize.LABELS[step]);
+        $('#cardSizeLabel').textContent = StockCardSize.LABELS[step];
+        if (card) sc.scrollTop += card.getBoundingClientRect().top - sc.getBoundingClientRect().top - off;
+    }
+    let sizeSaveTimer = 0;
+    const currentStep = () => StockCardSize.stepFor(state.settings.cardSize, sizeKey());
+    function setCardSize(step) {
+        state.settings.cardSize = StockCardSize.withStep(state.settings.cardSize, sizeKey(), step);
+        paintCardSize(true);
+        redrawWaves();
+        clearTimeout(sizeSaveTimer);
+        sizeSaveTimer = setTimeout(() => api.saveSettings({ cardSize: state.settings.cardSize }).catch(() => {}), 400);
+    }
+    function redrawWaves() {
+        requestAnimationFrame(() => {
+            for (const c of $('#grid').querySelectorAll('.card.kind-audio')) { const p = waves.get(c.dataset.key); if (p) drawWave(c.querySelector('canvas.wave'), p); }
+        });
+    }
+    $('#cardSize').addEventListener('input', e => setCardSize(Number(e.target.value)));
+    let wheelSt = {};
+    $('#scroller').addEventListener('wheel', e => {
+        if (!e.ctrlKey) return;
+        e.preventDefault();
+        const r = StockCardSize.wheel(wheelSt, { deltaY: e.deltaY, deltaMode: e.deltaMode, now: performance.now() });
+        wheelSt = r.st;
+        if (r.step) setCardSize(currentStep() + r.step);
+    }, { passive: false });
+    document.addEventListener('keydown', e => {
+        if (e.target.matches && e.target.matches('input:not([type=range]):not([type=checkbox]), textarea, select, [contenteditable]')) return;
+        if (!$('#player').hidden || document.querySelector('dialog[open]')) return;
+        const k = StockCardSize.keyStep(e);
+        if (!k) return;
+        e.preventDefault();
+        setCardSize(k === 'reset' ? StockCardSize.DEFAULT_STEP : currentStep() + k);
+    });
+
     // ---------- cards ----------
     // Playlists, and albums / series / seasons from your folders (they open the same way).
     const GROUP_NAME = { album: 'Album', series: 'Series', season: 'Season', pack: 'Pack', franchise: 'Franchise' };
@@ -864,21 +921,23 @@
         else if (item.nc) sub.append(' · ', h('span', { class: 'credit', text: 'no commercial use', title: item.license }));
         else if (item.credit) sub.append(' · ', h('span', { class: 'credit', text: 'credit needed', title: item.license }));
 
+        const actions = h('div', { class: 'actions' },
+            item.playlist
+                ? h('button', { class: 'btn add', 'data-act': 'openlist', title: isFolderGroup(item) ? `See the ${listUnit(item)}s in this ${groupWord(item)}` : 'See the videos in this playlist, pick some or download all' }, icon('stack'), h('span', { class: 'lbl', text: `Open ${openWord(item)}` }))
+                : h('button', { class: 'btn add', 'data-act': 'add', title: hasSound(item) ? 'Add at the playhead in the current timeline (right-click: only video or only audio)' : 'Add at the playhead in the current timeline' }, icon('plus'), h('span', { class: 'lbl', text: 'Add to timeline' })),
+            isFolderGroup(item) ? null : item.playlist ? h('button', { class: 'btn icon', 'data-act': 'playlist', title: 'Download all: every video into a folder named after the playlist', 'aria-label': 'Download all' }, icon('down'))
+                : item.source === 'folders' ? null : h('button', { class: 'btn icon', 'data-act': 'download', title: 'Download to library', 'aria-label': 'Download' }, icon('down')),
+            isFolderGroup(item) ? null : h('button', { class: 'btn icon', 'data-act': 'open', title: 'Preview', 'aria-label': 'Preview' }, icon('expand')));
+
         const card = h('div', {
             class: `card kind-${item.kind}${opts.row ? ' row' : ''}${item.playlist ? ' is-playlist' : ''}${item.playlist && item.playlist.folder ? ` is-${item.playlist.folder}` : ''}${item.height > item.width * 1.05 ? ' tall' : ''}`, tabindex: '0', 'data-key': item.key,
         },
         opts.row ? h('span', { class: 'trk-num', text: String(opts.row) }) : null,
         media,
-        h('div', { class: 'info' }, h('div', { class: 'title', text: cardTitle(item), title: item.title }), sub),
+        h('div', { class: 'info' }, h('div', { class: 'title', text: cardTitle(item), title: item.title }), sub, opts.row ? null : actions),
         tagRow(item),
         opts.row ? h('span', { class: 'trk-dur', text: item.duration ? fmtDuration(item.duration, item.kind) : '' }) : null,
-        h('div', { class: 'actions' },
-            item.playlist
-                ? h('button', { class: 'btn add', 'data-act': 'openlist', title: isFolderGroup(item) ? `See the ${listUnit(item)}s in this ${groupWord(item)}` : 'See the videos in this playlist, pick some or download all' }, icon('stack'), `Open ${openWord(item)}`)
-                : h('button', { class: 'btn add', 'data-act': 'add', title: hasSound(item) ? 'Add at the playhead in the current timeline (right-click: only video or only audio)' : 'Add at the playhead in the current timeline' }, icon('plus'), 'Add to timeline'),
-            isFolderGroup(item) ? null : item.playlist ? h('button', { class: 'btn icon', 'data-act': 'playlist', title: 'Download all: every video into a folder named after the playlist', 'aria-label': 'Download all' }, icon('down'))
-                : item.source === 'folders' ? null : h('button', { class: 'btn icon', 'data-act': 'download', title: 'Download to library', 'aria-label': 'Download' }, icon('down')),
-            isFolderGroup(item) ? null : h('button', { class: 'btn icon', 'data-act': 'open', title: 'Preview', 'aria-label': 'Preview' }, icon('expand'))));
+        opts.row ? actions : null);
 
         paintFlags(card, item);
         if (basket.items.has(item.key)) { basket.items.set(item.key, item); card.classList.add('picked'); }

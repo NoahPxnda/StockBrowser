@@ -75,8 +75,6 @@
                             <select data-f="libShow"><option value="">Everything</option><option value="shows">Shows &amp; franchises only</option><option value="single">Single videos only</option></select></label>
                         <label data-for="project">Project
                             <select data-f="project"><option value="current">This project</option><option value="all">All projects</option></select></label>
-                        <label data-for="search">Sort
-                            <select data-f="sort"><option value="popular">Most popular</option><option value="latest">Newest</option></select></label>
                         <label data-for="gif">GIF type
                             <select data-f="gifType"><option value="gifs">GIFs</option><option value="stickers">Stickers (transparent background)</option></select></label>
                         <label class="check" data-for="audio" title="Only CC0 sounds, which need no credit">
@@ -141,7 +139,6 @@
 
     <div class="statusbar">
         <span id="resolveStatus" class="resolve-status"><span class="dot"></span><span class="txt">Checking Resolve…</span></span>
-        <span class="status-right"><span id="resultInfo" class="result-info"></span><span id="giphyMark" class="giphy-mark" hidden>Powered by GIPHY</span></span>
     </div>
 
     <div id="noticeSlot" class="notices">
@@ -157,6 +154,17 @@
     </div>
 
     <div id="listBar" class="list-bar" hidden role="toolbar" aria-label="Opened playlist"></div>
+
+    <div class="results-bar" id="resultsBar">
+        <span id="resultInfo" class="result-info"></span><span id="giphyMark" class="giphy-mark" hidden>Powered by GIPHY</span>
+        <span class="rb-spacer"></span>
+        <label class="rb-sort" data-for="search"><span class="rb-lbl">Sort</span>
+            <select data-f="sort" id="sortSelect"><option value="popular">Most popular</option><option value="latest">Newest</option></select></label>
+        <label class="size-ctl" title="Result size. Also Ctrl + mouse wheel over the results, Ctrl + = / Ctrl + −, Ctrl + 0 resets">
+            <span class="rb-lbl">Size</span>
+            <input type="range" id="cardSize" min="0" max="4" step="1" value="2" aria-label="Result size">
+            <output id="cardSizeLabel" for="cardSize">M</output></label>
+    </div>
 
     <main id="scroller">
         <div id="grid" class="grid" aria-live="polite"></div>
@@ -691,6 +699,7 @@
     <script src="js/marks.js"></script>
     <script src="core/credits.js"></script>
     <script src="core/loadmore.js"></script>
+    <script src="core/cardsize.js"></script>
     <script src="core/aipick.js"></script>
     <script src="core/selection.js"></script>
     <script src="js/helptips.js"></script>

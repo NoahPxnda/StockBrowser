@@ -142,7 +142,7 @@ class MusicInfo {
                 const tr = a.tracks && a.tracks.track;
                 out.tracks = (Array.isArray(tr) ? tr : tr ? [tr] : []).map(t => t.name).filter(Boolean);
                 const img = Array.isArray(a.image) ? [...a.image].reverse().find(i => i && i['#text']) : null;
-                out.cover = img ? img['#text'] : '';
+                out.cover = img ? String(img['#text']).replace(/^http:\/\//i, 'https://') : '';
                 out.found = true;
             }
         }

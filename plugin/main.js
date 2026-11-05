@@ -388,7 +388,7 @@ function folderCover(group) {
 
 // The picture behind "Find covers online", "Choose a picture" or "Paste" as a data address, so the cover editor can
 // crop it (a picture from another site could not be drawn onto a canvas). how: 'pick' | 'paste' | 'url'. undefined = cancelled.
-const COVER_HOSTS = /^https:\/\/(coverartarchive\.org|archive\.org|[\w.-]+\.archive\.org|static\.tvmaze\.com|(i|img)\.ytimg\.com|[\w-]+\.mzstatic\.com|[\w-]+\.dzcdn\.net|[\w-]+\.steamstatic\.com|[\w-]+\.theaudiodb\.com)\//i;
+const COVER_HOSTS = /^https:\/\/(coverartarchive\.org|archive\.org|[\w.-]+\.archive\.org|static\.tvmaze\.com|(i|img)\.ytimg\.com|[\w-]+\.mzstatic\.com|[\w-]+\.dzcdn\.net|[\w-]+\.steamstatic\.com|[\w-]+\.theaudiodb\.com|lastfm\.freetls\.fastly\.net|lastfm[\w-]*\.akamaized\.net)\//i;
 async function coverImage(how, arg) {
     let buf, type = 'image/jpeg';
     if (how === 'pick') {
@@ -427,7 +427,7 @@ async function setGroupCover(key, how, arg) {
         out = path.join(dir, `${g.id}-${Date.now()}${path.extname(r.filePaths[0]).toLowerCase()}`);
         fs.copyFileSync(r.filePaths[0], out);
     } else if (how === 'url') {
-        if (!/^https:\/\/(coverartarchive\.org|archive\.org|[\w.-]+\.archive\.org|static\.tvmaze\.com|(i|img)\.ytimg\.com|[\w-]+\.mzstatic\.com|[\w-]+\.dzcdn\.net|[\w-]+\.steamstatic\.com|[\w-]+\.theaudiodb\.com)\//i.test(String(arg))) throw new Error('That is not a cover address.');
+        if (!COVER_HOSTS.test(String(arg))) throw new Error('That is not a cover address.');
         const res = await fetch(arg, { signal: AbortSignal.timeout(20000) });
         if (!res.ok) throw new Error('That cover could not be downloaded.');
         fs.mkdirSync(dir, { recursive: true });

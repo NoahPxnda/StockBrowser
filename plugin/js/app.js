@@ -476,7 +476,7 @@
         if (cur && !names.some(n => n.toLowerCase() === cur.toLowerCase())) names.unshift(cur);
         const opts = names.map(n => { const t = list.find(x => x.name === n); return h('option', { value: n, text: t ? `${n} (${t.count})` : n }); });
         if (!q && !rareTags && common.length < list.length) opts.push(h('option', { value: ' more', text: `More tags… (${list.length - common.length} used once)` }));
-        sel.replaceChildren(h('option', { value: '', text: list.length ? 'Any' : 'Any (no tags yet: see Settings → AI tagging)' }), ...opts);
+        sel.replaceChildren(h('option', { value: '', text: list.length ? 'Any' : 'Any (no tags yet: see Settings → AI → Tagging)' }), ...opts);
         sel.value = cur;
     }
 
@@ -1924,7 +1924,7 @@
     $('#tagsRetag').addEventListener('click', async () => {
         await editTags(api.aiRetag(tagsFor.key));
         AiTagger.poke();
-        toast(state.settings.aiTagging ? 'It gets new AI tags in a moment (your own edits stay).' : 'Switch on AI tags under Settings → AI tagging to tag it.');
+        toast(state.settings.aiTagging ? 'It gets new AI tags in a moment (your own edits stay).' : 'Switch on AI tags under Settings → AI → Tagging to tag it.');
     });
 
     function openCardMenu(e, item) {
@@ -2008,7 +2008,7 @@
             h('button', { role: 'menuitem', title: 'Asks your AI to put each franchise (seasons, OVAs, movies, clips) in one card, tracks on albums and sounds in packs. Nothing is moved or renamed.', onclick: () => { closeCardMenu(); organizeFolders(true); } }, 'Organize again with AI…'));
     }
 
-    // Organize with AI (Library toolbar, Settings -> Your folders, a card's menu): the AI is asked first and the dialog
+    // Organize with AI (Library toolbar, Settings → Library, a card's menu): the AI is asked first and the dialog
     // lists what it would group, with tick boxes and editable names. Only the ticked ones are applied.
     let orgBusy = false;
     let orgProgress = () => {};
@@ -3064,11 +3064,21 @@
             $('#aiConnList').append(card);
         }
     }
+    // What the chosen "Tag with" option means (the options themselves stay short).
+    const AI_ENGINE_HINT = {
+        local: 'Free, private, works offline. About 300 MB to download once.',
+        hybrid: 'Cheap: only pictures the local model is unsure about are sent to your AI.',
+        provider: 'Pictures are sent to your AI; sounds are tagged from their names only.'
+    };
+    function paintEngineHint() {
+        $('#aiEngineHint').textContent = AI_ENGINE_HINT[form.elements.aiEngine.value] || '';
+    }
     function paintAi() {
         const s = state.settings;
         const p = s.aiProvider || '';
         if (!Object.keys(aiCards).length) buildAiCards();
         $('#aiProviderRow').hidden = s.aiEngine === 'local';
+        paintEngineHint();
         for (const [id, c] of Object.entries(aiCards)) {
             if (document.activeElement !== c.key) c.key.value = (s.aiKeys || {})[id] || '';
             if (document.activeElement !== c.server) c.server.value = (s.aiServers || {})[id] || '';
@@ -3567,7 +3577,10 @@
     });
 
     // Settings come in pages (tabs); the last one you looked at opens again.
+    // Pages that were renamed or merged: a remembered page or an old openSettings('…') still lands in the right place.
+    const SET_PAGE_ALIAS = { files: 'resolve', folders: 'library', youtube: 'downloads' };
     function showSettingsPage(name) {
+        name = SET_PAGE_ALIAS[name] || name;
         const pages = [...document.querySelectorAll('#settings .set-page')];
         if (!pages.some(p => p.dataset.page === name)) name = 'sites';
         for (const p of pages) p.hidden = p.dataset.page !== name;
@@ -3583,8 +3596,8 @@
     });
 
     // Search: a list of matching settings (page › section); clicking one opens its page and scrolls to it.
-    const OPTION_SEL = 'label, details, .site-table > *, .dir-table > *, .key-rows > *';
-    const plain = el => { const c = el.cloneNode(true); c.querySelectorAll('.help, input, select, textarea, option, script').forEach(x => x.remove()); return c.textContent.replace(/\s+/g, ' ').trim(); };
+    const OPTION_SEL = '.set-row, details, .site-table > *, .dir-table > *, .key-rows > *, .ai-card';
+    const plain = el => { const t = el.querySelector('.set-title'); if (t) return t.textContent.replace(/\s+/g, ' ').trim(); const c = el.cloneNode(true); c.querySelectorAll('.help, input, select, textarea, option, script').forEach(x => x.remove()); return c.textContent.replace(/\s+/g, ' ').trim(); };
     let setHits = [];
     function searchSettings(raw) {
         const q = raw.trim().toLowerCase();
@@ -3733,6 +3746,7 @@
 
 
     form.addEventListener('change', e => {
+        if (e.target.name === 'aiEngine') paintEngineHint();
         if (e.target.closest('.dir-btns, .keyrow, #poolBins, #binsCurrent, #binsProject, .ai-fields, .ai-ask')) return; // these save themselves
         applySettings();
     });

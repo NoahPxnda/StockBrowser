@@ -1,4 +1,4 @@
-// The AI connection (Settings → AI tagging): the user's own key for Claude, OpenAI or Gemini, or a local
+// The AI connection (Settings → AI): the user's own key for Claude, OpenAI or Gemini, or a local
 // Ollama / LM Studio server. Everything goes through the official SDKs (bundled into
 // vendor/ai/sdks.js by tools/vendor.js): Anthropic's for Claude, OpenAI's for the rest, since
 // Gemini, Ollama and LM Studio all speak OpenAI's protocol.
@@ -39,7 +39,7 @@ function connection(settings, only = '') {
 class AiClient {
     // conn: from connection(); sdk: { Anthropic, OpenAI } (tests pass fakes).
     constructor(conn, sdk = null) {
-        if (!conn) throw new Error('Choose an AI under Settings → AI tagging first.');
+        if (!conn) throw new Error('Choose an AI under Settings → AI first.');
         if (conn.key && !conn.apiKey) throw new Error(`Paste your ${conn.label} key under Settings → Sites & keys first.`);
         this.conn = conn;
         const { Anthropic, OpenAI } = sdk || loadSdks();
@@ -76,7 +76,7 @@ class AiClient {
     modelKey() { return `${this.conn.id}|${this.conn.model}`; }
 
     model() {
-        if (!this.conn.model) throw new Error(`Pick a model for ${this.conn.label} under Settings → AI tagging (Test fills the list).`);
+        if (!this.conn.model) throw new Error(`Pick a model for ${this.conn.label} under Settings → AI (Test fills the list).`);
         return this.conn.model;
     }
 

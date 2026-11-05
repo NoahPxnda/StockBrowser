@@ -2421,9 +2421,21 @@
             const kinds = [k.episode && plural(k.episode, 'episode'), k.ova && plural(k.ova, 'OVA'), k.movie && plural(k.movie, 'movie'), k.clip && plural(k.clip, 'clip')].filter(Boolean).join(', ');
             return [w.ai && `AI placed ${w.ai}`, w.name && `${w.name} joined by the name`, w.folder && `${w.folder} by their folder`, kinds].filter(Boolean).join(' · ');
         }
-        if (p.type === 'album') return [`AI placed ${plural(w.ai, 'track')}`, p.checked === true ? 'found on MusicBrainz' : p.checked === false ? 'not found on MusicBrainz' : ''].filter(Boolean).join(' · ');
+        if (p.type === 'album') return [p.regroup ? `AI regrouped ${plural(w.ai, 'track')}${p.from && p.from.length > 1 ? ` from ${p.from.length} albums` : ''}` : `AI placed ${plural(w.ai, 'track')}`, p.checked === true ? 'found on MusicBrainz' : p.checked === false ? 'not found on MusicBrainz' : ''].filter(Boolean).join(' · ');
         if (p.type === 'pack') return `AI placed ${plural(w.ai, 'sound')}`;
-        return `AI grouped ${plural(w.ai, 'album')}`;
+        return `AI grouped ${plural(w.ai, 'album')}${p.existing ? ' · adds to a franchise you already have' : ''}`;
+    }
+
+    // What a run checked and left alone (so a re-run is never a silent empty result).
+    function orgLeftText(plan) {
+        const l = plan.left;
+        if (!l) return '';
+        const bits = [];
+        if (l.albumsChecked) bits.push(`${plural(l.albumsChecked, 'album')} checked, ${l.albumsKept} already fine`);
+        if (l.albumsMine) bits.push(`${plural(l.albumsMine, 'album')} you set by hand ${l.albumsMine === 1 ? 'was' : 'were'} left alone`);
+        if (l.albumsOver) bits.push(`${plural(l.albumsOver, 'more album')} over the limit of 600 per run`);
+        if (l.askedBefore) bits.push(`${plural(l.askedBefore, 'loose file')} asked about before ${l.askedBefore === 1 ? 'was' : 'were'} skipped`);
+        return bits.length ? `${bits.join('; ')}.` : '';
     }
 
     // One review row per proposal. keep: Map(id -> { checked, name }) of the rows before a reply, so ticks and names stay.
@@ -2439,7 +2451,7 @@
                 h('ul', {}, ...s.items.map(t => h('li', { text: t })), s.more ? h('li', { class: 'muted', text: `+${s.more} more` }) : null))));
         const why = orgWhy(p);
         const row = h('div', { class: 'org-prop' }, check, name,
-            h('div', { class: 'org-kind', text: `${p.franchise && p.type === 'show' ? 'Franchise' : ORG_KIND[p.type]}${p.tag ? ` · ${p.tag}` : ''}${p.artist ? ` · ${p.artist}` : ''} · ${p.count} ${unit}${p.count === 1 ? '' : 's'}${p.big ? ' · very large group, check it' : p.low ? ' · not sure, check it' : ''}` }),
+            h('div', { class: 'org-kind', text: `${p.franchise && p.type === 'show' ? 'Franchise' : p.type === 'album' && p.regroup ? 'Album fix' : p.type === 'franchise' && p.existing ? 'Music franchise · adds to existing' : ORG_KIND[p.type]}${p.tag ? ` · ${p.tag}` : ''}${p.artist ? ` · ${p.artist}` : ''} · ${p.count} ${unit}${p.count === 1 ? '' : 's'}${p.big ? ' · very large group, check it' : p.low ? ' · not sure, check it' : ''}` }),
             ...(why ? [h('div', { class: 'org-why', text: why })] : []),
             h('div', { class: 'org-tree-wrap' }, tree));
         return { p, check, name, row };
@@ -2450,13 +2462,14 @@
         $('#orgCancel').textContent = 'Close';
         accept.hidden = true;
         if (!plan.proposals.length) {
+            const leftText = orgLeftText(plan);
             if (plan.alreadyAsked > 0) {
                 const again = h('button', { type: 'button', class: 'btn small', text: 'Ask about them again' });
                 again.addEventListener('click', () => runOrgPlan({ scope: opts.scope, notes: opts.notes, rules: opts.rules, reaskAll: true }));
-                body.replaceChildren(h('p', { class: 'org-note', text: `Nothing new to ask about. ${plural(plan.alreadyAsked, 'loose file')} ${plan.alreadyAsked === 1 ? 'was' : 'were'} asked before and left out.` }), h('div', {}, again));
+                body.replaceChildren(h('p', { class: 'org-note', text: `Nothing to change. ${leftText || `${plural(plan.alreadyAsked, 'loose file')} ${plan.alreadyAsked === 1 ? 'was' : 'were'} asked before and left out.`}` }), h('div', {}, again));
                 return;
             }
-            body.replaceChildren(h('p', { class: 'org-note', text: plan.unsure ? `Nothing to group: the AI was unsure about ${plural(plan.unsure, 'video')}, so they stay where they are.` : 'Nothing to change: everything already fits together.' }));
+            body.replaceChildren(h('p', { class: 'org-note', text: plan.unsure ? `Nothing to group: the AI was unsure about ${plural(plan.unsure, 'video')}, so they stay where they are.` : `Nothing to change: everything already fits together.${leftText ? ` ${leftText}` : ''}` }));
             return;
         }
         let rows = [];
@@ -2504,6 +2517,7 @@
             h('p', { class: 'org-note', text: 'Tick what you want grouped and rename it if the AI got the name wrong. Groups made by AI have a right-click “Ungroup this”.' }),
             groups,
             h('div', { class: 'org-reply' }, ask, send), said,
+            ...(orgLeftText(plan) ? [h('p', { class: 'org-note', text: `Left alone: ${orgLeftText(plan)}` })] : []),
             ...(plan.unsure ? [h('p', { class: 'org-note', text: `${plural(plan.unsure, 'video')} ${plan.unsure === 1 ? 'was' : 'were'} left out because the AI was unsure.` })] : []),
             ...(plan.skipped ? [h('p', { class: 'org-note', text: `${plural(plan.skipped, 'more file')} ${plan.skipped === 1 ? 'was' : 'were'} not asked about this time (180 per type per run). Run Organize again after accepting to continue with the rest.` })] : []),
             ...(themeRows.length ? [h('h3', { class: 'org-h', text: 'Sound effects · tags' }), h('p', { class: 'org-note', text: 'Not packs, just themes (3 or more sounds each). Tick one to add it as a tag on those sounds:' }), ...themeRows.map(t => h('label', { class: 'inline' }, t.check, ` ${t.n} (${t.c})`))] : []));
@@ -2513,7 +2527,7 @@
             try {
                 const d = await api.organizeApply({ id: plan.id, picks: rows.filter(r => r.check.checked).map(r => ({ id: r.p.id, name: r.name.value.trim() || r.p.name })), themeTags: themeRows.filter(t => t.check.checked).map(t => t.n) });
                 $('#orgDlg').close();
-                const parts = [d.shows && `${d.shows} show${d.shows === 1 ? '' : 's'} put together`, d.clips && `${d.clips} video${d.clips === 1 ? '' : 's'} sorted into franchises`, d.albums && `${d.albums} track${d.albums === 1 ? '' : 's'} placed on albums`, d.packs && `${d.packs} sound${d.packs === 1 ? '' : 's'} in packs`, d.franchises && `${d.franchises} album${d.franchises === 1 ? '' : 's'} put in franchises`, d.tagged && `${d.tagged} tag${d.tagged === 1 ? '' : 's'} added`].filter(Boolean);
+                const parts = [d.regrouped && `${d.regrouped} album${d.regrouped === 1 ? '' : 's'} fixed`, d.shows && `${d.shows} show${d.shows === 1 ? '' : 's'} put together`, d.clips && `${d.clips} video${d.clips === 1 ? '' : 's'} sorted into franchises`, d.albums && `${d.albums} track${d.albums === 1 ? '' : 's'} placed on albums`, d.packs && `${d.packs} sound${d.packs === 1 ? '' : 's'} in packs`, d.franchises && `${d.franchises} album${d.franchises === 1 ? '' : 's'} put in franchises`, d.tagged && `${d.tagged} tag${d.tagged === 1 ? '' : 's'} added`].filter(Boolean);
                 toast(parts.length ? `${parts.join(', ')}.` : 'Nothing changed.', 'ok');
                 if (state.site === 'folders') runSearch(true);
             } catch (err) { accept.disabled = false; toast(err.message, 'err'); }

@@ -180,7 +180,7 @@ test('"Ungroup this" takes only that card out of the overrides', () => {
 test('chunk 29b: guesses are marked, skipped files counted, themes keep their files, MusicBrainz check flags albums', async () => {
     const client = { ask: async t => /sound effect/.test(t)
         ? '{"packs":{},"themes":{"1":"Footsteps","2":"Footsteps","3":"Footsteps"}}'
-        : /Tracks without album/.test(t) ? '{"1":{"album":"Real","artist":"A","sure":true},"2":{"album":"Real","artist":"A","sure":true},"3":{"album":"Real","artist":"A","sure":true},"4":{"album":"Made up","artist":"B","sure":false},"5":{"album":"Made up","artist":"B","sure":false},"6":{"album":"Made up","artist":"B","sure":false}}'
+        : /a track may already carry/.test(t) ? '{"1":{"album":"Real","artist":"A","sure":true},"2":{"album":"Real","artist":"A","sure":true},"3":{"album":"Real","artist":"A","sure":true},"4":{"album":"Made up","artist":"B","sure":false},"5":{"album":"Made up","artist":"B","sure":false},"6":{"album":"Made up","artist":"B","sure":false}}'
             : '{"clips":{"c1":{"show":"S","kind":"clip","sure":false},"c2":{"show":"S","kind":"clip","sure":false},"c3":{"show":"S","kind":"clip","sure":false}}}' };
     const clips = Array.from({ length: 12 }, (_, i) => ({ path: `/v/${i}.mp4`, name: `v${i}` }));
     const input = { series: [], clips, tracks: ['a', 'b', 'c', 'd', 'e', 'f'].map(n => ({ path: `/m/${n}.mp3`, name: n })), sounds: [1, 2, 3].map(n => ({ path: `/s/F${n}.wav`, name: `f${n}` })) };
@@ -272,7 +272,7 @@ test('a folder of episodes, a sound pack and an album are ONE line each; a "mixe
     const client = { ask: async t => {
         prompts.push(t);
         if (/sound effect/.test(t)) return '{"packs":{"1":"Sci-fi UI Kit"}}';
-        if (/Tracks without album/.test(t)) return '{"1":{"album":"Persona 5 OST","artist":"Shoji Meguro"}}';
+        if (/a track may already carry/.test(t)) return '{"1":{"album":"Persona 5 OST","artist":"Shoji Meguro"}}';
         const clips = {};
         const mixed = [];
         lines(t).forEach(l => {
@@ -522,7 +522,7 @@ test('chunk 43: OST sounds go to albums, never packs; askPacks "music" answers m
     const asks = [];
     const client = { ask: async t => {
         asks.push(t);
-        if (/Tracks without album/.test(t)) return '{"1":{"album":"Celeste OST","artist":"Lena Raine"}}';
+        if (/a track may already carry/.test(t)) return '{"1":{"album":"Celeste OST","artist":"Lena Raine"}}';
         return '{"music":{"1":{"album":"Hollow Knight OST","artist":"Christopher Larkin"}},"packs":{"1":"Should lose"}}';
     } };
     const input = { series: [], clips: [], tracks: [], sounds: [
@@ -576,4 +576,44 @@ test('chunk 50: disc answers fold into one album with Disc rows, and the disc is
     const over = { shows: {}, clips: {}, kinds: {}, albums: {}, packs: {} };
     applyProposal(over, albums[0]);
     assert.deepEqual([over.albums['/m/a.mp3'].disc, over.albums['/m/d.mp3'].disc], [1, 2]);
+});
+
+test('chunk 51: tagged albums are regrouped and filed in an existing franchise; validation; left; loose tagged tracks', async () => {
+    const { askAlbumSet } = require('../plugin/core/organize');
+    const mk = (title, n, extra = {}) => ({ title, artist: 'X', top: '/m', folder: `f${n}`, franchise: '', paths: [`/m/${n}-a.mp3`, `/m/${n}-b.mp3`, `/m/${n}-c.mp3`],
+        samples: ['a', 'b'], tracks: ['a', 'b', 'c'].map(k => ({ path: `/m/${n}-${k}.mp3`, name: k, title: k, artist: 'X' })), ...extra });
+    const asks = [];
+    const answer = { albums: { 2: { same: 3, disc: 1 }, 1: { title: 'Cover', artist: 'X' }, 4: 'mixed' }, franchises: [{ name: 'Persona', albums: [2, 3, 5, 6] }] };
+    const client = { ask: async t => { asks.push(t); return /a track may already carry/.test(t) ? '{"1":{"album":"Split A","artist":"X"}}' : JSON.stringify(answer); } };
+    // sorted by title: Cover(1) Disc A(2) Disc B(3) Mix(4) Old(5, already in Persona) Zed(6, set by you)
+    const albums = [mk('Disc A', 1), mk('Disc B', 2), mk('Cover', 3), mk('Mix', 4), mk('Old', 5, { franchise: 'Persona' }), mk('Zed', 6, { mine: true })];
+    const input = { series: [], clips: [], sounds: [], tracks: [], albums, franchises: ['Persona'] };
+    const r = await planOrganize(client, input, { scope: 'music', asked: new Set(['/m/1-a.mp3']) });
+    const regroup = r.proposals.find(p => p.type === 'album' && p.name === 'Disc B');
+    assert.ok(regroup && regroup.regroup && regroup.count === 6, 'the two disc albums become one');
+    assert.deepEqual(r.proposals.find(p => p.type === 'franchise').albums, 3, 'existing franchise: only new albums listed (not Old)');
+    assert.ok(r.proposals.find(p => p.type === 'franchise').existing);
+    assert.ok(!r.proposals.some(p => p.name === 'Cover'), 'an echo rename is dropped');
+    assert.ok(r.proposals.some(p => p.name === 'Split A'), 'a mixed album goes track by track');
+    assert.equal(r.left.albumsChecked, 6);
+    assert.equal(r.left.albumsMine, 1);
+    assert.equal(r.left.albumsKept, 2); // Cover (echo) stays; Old is only a member
+    // Validation: cross-top same dropped, chain resolved, catch-all dropped.
+    const a = [{ ...mk('A', 1), top: '/x' }, mk('B', 2), mk('C', 3), mk('D', 4)];
+    const c2 = { ask: async () => JSON.stringify({ albums: { 1: { same: 2 }, 2: { same: 3 }, 3: { same: 4 }, 4: { title: 'Misc' } } }) };
+    const s = await askAlbumSet(c2, a);
+    assert.deepEqual(s.regroups.map(g => g.members), [[1, 2, 3]], 'A->B is dropped (other top folder), B->C->D chain merges');
+    // Loose tagged track is sent with its tag.
+    const t = [];
+    await planOrganize({ ask: async x => { t.push(x); return '{}'; } }, { series: [], clips: [], sounds: [], albums: [], tracks: [{ path: '/m/x.mp3', name: 'x', title: 'X', folder: 'f', hasAlbum: true, album: 'Tagged' }] }, { scope: 'music' });
+    assert.ok(t.some(x => /\[album tag: Tagged\]/.test(x)));
+    // A re-run with everything asked before still asks about the albums.
+    asks.length = 0;
+    await planOrganize(client, input, { scope: 'music', asked: new Set(albums.flatMap(x => x.paths)) });
+    assert.ok(asks.some(x => /Albums:/.test(x)));
+    // Applying the regroup makes one album of the two folder albums.
+    const over = applyProposal({ shows: {}, clips: {}, kinds: {}, albums: {}, packs: {} }, regroup);
+    const files = albums.slice(0, 2).flatMap((al, i) => ['a', 'b', 'c'].map(k => ({ ...aud(`f${i + 1}/${k}.mp3`), path: al.paths[['a', 'b', 'c'].indexOf(k)] })));
+    const g = groupFiles(files.map(f => ({ ...f, top: '/m' })), () => 'music', null, over).groups.filter(x => x.type === 'album');
+    assert.equal(g.length, 1);
 });

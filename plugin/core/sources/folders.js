@@ -396,14 +396,27 @@ async function organizeInput(settings, { fresh = false, forget = ['shows', 'clip
     const series = groups.filter(g => g.type === 'series' && !g.files.every(f => f.kind !== 'video'))
         .map(g => ({ title: g.title, count: g.files.length, keys: g.parts || [seriesKey(g)], folder: folderOf(g.files[0]) }));
     const loose = f => !member.has(f.path) && !out.has(f.path.toLowerCase());
-    // Albums not in a music franchise yet (titles only go to the AI).
-    const albums = groups.filter(g => g.type === 'album').map(g => ({ title: g.title, artist: g.artist || '', paths: g.files.map(f => f.path.toLowerCase()) }));
+    // Every album, also those already in a music franchise: titles, artists and a few track titles go to the AI.
+    const mineOf = keep.mine || {};
+    const albumOf = (g, franchise) => {
+        const tracks = g.files.map(f => { const t = (tagsReader && tagsReader(f.path)) || {}; return { path: f.path.toLowerCase(), name: f.name.replace(/\.[^.]+$/, ''), title: t.title || '', artist: t.artist || t.album_artist || g.artist || '' }; });
+        return {
+            title: g.title, artist: g.artist || '', top: g.top, folder: folderOf(g.files[0]), franchise,
+            mine: g.files.some(f => mineOf[f.path.toLowerCase()]),
+            paths: g.files.map(f => f.path.toLowerCase()), samples: tracks.slice(0, 3).map(t => t.title || t.name), tracks,
+        };
+    };
+    const albums = [];
+    for (const g of groups) {
+        if (g.type === 'album') albums.push(albumOf(g, ''));
+        else if (g.type === 'franchise') for (const a of g.albums || []) albums.push(albumOf(a, g.title));
+    }
     return {
-        series, albums, seasonDirs, unsingled,
+        series, albums, franchises: groups.filter(g => g.type === 'franchise').map(g => g.title), seasonDirs, unsingled,
         clips: files.filter(f => f.kind === 'video' && ['auto', 'video'].includes(typeOf(f)) && loose(f)).map(f => ({ path: f.path, name: f.name.replace(/\.[^.]+$/, ''), folder: folderOf(f), top: f.top })),
         tracks: files.filter(f => f.kind === 'audio' && typeOf(f) === 'music' && loose(f)).map(f => {
             const t = (tagsReader && tagsReader(f.path)) || {};
-            return { path: f.path, name: f.name.replace(/\.[^.]+$/, ''), folder: folderOf(f), title: t.title || '', artist: t.artist || t.album_artist || '', hasAlbum: !!t.album };
+            return { path: f.path, name: f.name.replace(/\.[^.]+$/, ''), folder: folderOf(f), title: t.title || '', artist: t.artist || t.album_artist || '', hasAlbum: !!t.album, album: t.album || '' };
         }),
         sounds: files.filter(f => f.kind === 'audio' && typeOf(f) === 'sound' && loose(f)).map(f => ({ path: f.path, name: f.name.replace(/\.[^.]+$/, ''), folder: folderOf(f) })),
     };

@@ -253,7 +253,7 @@
         coverChoices: async () => [],
         coverSearch: async () => [],
         organizeInfo: async () => ({ ungrouped: 4, sent: 'Only file names and folder names (without your user name) go to your AI. Nothing is moved, renamed or uploaded.', rules: { videos: '[mock instructions]', tracks: 'Tracks rule', sounds: 'Sounds rule', franchises: 'Franchise rule' } }),
-        organizePlan: async () => { await wait(600); return { id: 'mock', sent: 'Only file names and folder names (without your user name) go to your AI. Nothing is moved, renamed or uploaded.', unsure: 2, themes: { Footsteps: 3 }, proposals: [
+        organizePlan: async () => { await wait(600); return { id: 'mock', sent: 'Only file names and folder names (without your user name) go to your AI. Nothing is moved, renamed or uploaded.', unsure: 2, themes: { Footsteps: 3 }, left: { askedBefore: 0, albumsChecked: 12, albumsKept: 9, albumsMine: 1, albumsOver: 0 }, proposals: [
             { id: 'show:jojo', type: 'show', name: "JoJo's Bizarre Adventure", items: ['JoJo (3 videos)', 'Stone Ocean OP (clip)', 'JoJo OVA 1 (ova)'], more: 4, count: 7, why: { ai: 4, name: 3, folder: 0, kinds: { episode: 3, ova: 1, movie: 0, clip: 3 } } },
             { id: 'album:ost', type: 'album', name: 'Danganronpa 2 OST', artist: 'Masafumi Takada', items: ['Kill Command', 'Beautiful Dead'], more: 0, count: 2, checked: true, why: { ai: 2, name: 0, folder: 0 } },
             { id: 'pack:sf', type: 'pack', name: 'Sci-fi UI Kit', items: ['beep 1', 'beep 2', 'swipe'], more: 0, count: 3, why: { ai: 3, name: 0, folder: 0 } }] }; },

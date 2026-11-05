@@ -508,12 +508,12 @@ async function organizePlan({ redo = false, scope = 'all', notes = '', rules = n
         const id = String(Date.now());
         organizePlans.clear();
         organizePlans.set(id, { proposals: r.proposals, redo, scope, notes, unsingled: input.unsingled || [], series: input.series, seasonDirs: input.seasonDirs, themeFiles: r.themeFiles, asked: r.asked });
-        return { id, proposals: lightOf(r.proposals), unsure: r.unsure, themes: r.themes, skipped: r.skipped, alreadyAsked: r.alreadyAsked, sent: WHAT_IS_SENT };
+        return { id, proposals: lightOf(r.proposals), unsure: r.unsure, themes: r.themes, skipped: r.skipped, alreadyAsked: r.alreadyAsked, left: r.left, sent: WHAT_IS_SENT };
     } finally { organizeCtl = null; }
 }
 
 // What the dialog needs of a proposal (the file lists stay here, for organizeApply).
-const lightOf = proposals => proposals.map(({ id, type, name, artist, items, more, count, low, big, checked, tree, why, franchise, tag }) => ({ id, type, name, artist, items, more, count, low, big, checked, tree, why, franchise, tag }));
+const lightOf = proposals => proposals.map(({ id, type, name, artist, items, more, count, low, big, checked, tree, why, franchise, tag, regroup, existing, from }) => ({ id, type, name, artist, items, more, count, low, big, checked, tree, why, franchise, tag, regroup, existing, from }));
 
 // The reply box under the result: "move the OVAs into Naruto". names: the row names as the user edited them
 // (applied first, so the AI sees them). Only the stored proposals change; nothing is written until Accept.
@@ -544,12 +544,12 @@ function organizeApply({ id, picks = [], themeTags = [] } = {}) {
     if (plan.redo && plan.unsingled && plan.unsingled.length) { old.single = { ...old.single }; for (const p of plan.unsingled) delete old.single[p]; }
     const next = { ...old, shows: { ...(old.shows || {}) }, seasons: { ...(old.seasons || {}) }, clips: { ...(old.clips || {}) }, kinds: { ...(old.kinds || {}) }, episodeSeasons: { ...(old.episodeSeasons || {}) }, albums: { ...(old.albums || {}) }, packs: { ...(old.packs || {}) }, franchise: { ...(old.franchise || {}) }, groupMeta: { ...(old.groupMeta || {}) } };
     const byId = new Map(plan.proposals.map(p => [p.id, p]));
-    const done = { shows: 0, clips: 0, albums: 0, packs: 0, franchises: 0, tagged: 0 };
+    const done = { shows: 0, clips: 0, albums: 0, packs: 0, franchises: 0, tagged: 0, regrouped: 0 };
     for (const pick of picks) {
         const p = byId.get(pick.id);
         if (!p) continue;
         applyProposal(next, p, pick.name);
-        if (p.type === 'show') { done.shows += 1; done.clips += p.clips.length; } else if (p.type === 'album') done.albums += p.tracks.length; else if (p.type === 'franchise') done.franchises += p.albums; else done.packs += p.sounds.length;
+        if (p.type === 'show') { done.shows += 1; done.clips += p.clips.length; } else if (p.type === 'album') { done.albums += p.tracks.length; if (p.regroup) done.regrouped += 1; } else if (p.type === 'franchise') done.franchises += p.albums; else done.packs += p.sounds.length;
     }
     // Themes ("Footsteps") the user ticked become ordinary tags on those sounds.
     for (const name of themeTags) for (const p of (plan.themeFiles && plan.themeFiles[name]) || []) { tags.add(folderSource.soundKeyOf(p), name); done.tagged += 1; }

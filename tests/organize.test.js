@@ -617,3 +617,34 @@ test('chunk 51: tagged albums are regrouped and filed in an existing franchise; 
     const g = groupFiles(files.map(f => ({ ...f, top: '/m' })), () => 'music', null, over).groups.filter(x => x.type === 'album');
     assert.equal(g.length, 1);
 });
+
+test('chunk 52: franchise sections are validated, shown in the review tree, and written without overwriting hand answers', async () => {
+    const { askAlbumSet } = require('../plugin/core/organize');
+    const mk = (title, n, extra = {}) => ({ title, artist: 'X', top: '/m', folder: `f${n}`, franchise: '', paths: [`/m/${n}-a.mp3`, `/m/${n}-b.mp3`],
+        samples: ['a'], tracks: ['a', 'b'].map(k => ({ path: `/m/${n}-${k}.mp3`, name: k, title: k, artist: 'X' })), ...extra });
+    const albums = [mk('A1', 1), mk('A2', 2), mk('A3', 3), mk('A4', 4), mk('A5', 5, { franchise: 'JoJo', section: 'Show' }), mk('A6', 6)];
+    const ask = f => ({ ask: async () => JSON.stringify({ franchises: [f] }) });
+    const franchise = { name: 'JoJo', albums: [1, 2, 3, 4], sections: [
+        { name: 'Show', albums: [1, 2, 99] }, { name: 'Misc', albums: [3] }, { name: 'Games', albums: [3, 4, 6] }, { name: 'show', albums: [4] }, { name: 'Empty', albums: [] }] };
+    const f = (await askAlbumSet(ask(franchise), albums)).franchises[0];
+    assert.deepEqual(f.sections, ['Show', 'Games'], 'catch-all, duplicate name and empty section dropped');
+    assert.deepEqual(f.sectionOf, { 0: 'Show', 1: 'Show', 2: 'Games', 3: 'Games', 5: 'Games' }, 'out-of-range ignored, first section wins, a section-only album joins');
+    assert.deepEqual(f.members.sort(), [0, 1, 2, 3, 5]);
+    const one = await askAlbumSet(ask({ name: 'JoJo', albums: [1, 2], sections: [{ name: 'Show', albums: [1, 2] }] }), albums);
+    assert.deepEqual(one.franchises[0].sections, [], 'a single section is no section');
+    const same = await askAlbumSet(ask({ name: 'JoJo', albums: [1], sections: [{ name: 'Show', albums: [1, 5] }, { name: 'Games', albums: [2] }] }), albums);
+    assert.deepEqual(same.franchises[0].members.sort(), [0, 1], 'A5 is already in Show: unchanged');
+    const mv = await askAlbumSet(ask({ name: 'JoJo', albums: [1], sections: [{ name: 'Show', albums: [1] }, { name: 'Games', albums: [5] }] }), albums);
+    assert.ok(mv.franchises[0].members.includes(4), 'A5 moves to Games: kept in the proposal');
+    const input = { series: [], clips: [], sounds: [], tracks: [], albums, franchises: [] };
+    const r = await planOrganize(ask(franchise), input, { scope: 'music' });
+    const p = r.proposals.find(x => x.type === 'franchise');
+    assert.deepEqual(Object.keys(p.lines), ['Show', 'Games'], 'the review tree rows are the sections');
+    assert.deepEqual(p.tree.map(t => t.label), ['Show', 'Games']);
+    const over = { shows: {}, clips: {}, kinds: {}, albums: {}, packs: {}, mine: { '/m/1-a.mp3': true }, sections: { '/m/1-a.mp3': 'Mine' } };
+    applyProposal(over, p);
+    assert.equal(over.sections['/m/1-a.mp3'], 'Mine', 'a hand section is never overwritten');
+    assert.equal(over.sections['/m/2-a.mp3'], 'Show');
+    assert.equal(over.sections['/m/3-b.mp3'], 'Games');
+    assert.deepEqual(over.groupMeta.jojo.sections, ['Show', 'Games']);
+});

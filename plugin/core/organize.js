@@ -297,7 +297,8 @@ function albumSetPrompt(list, rules = null, known = [], existing = [], hint = []
         (known.length ? `Video franchises already in the library: ${known.map(n => `"${n}"`).join(', ')}. When albums are the soundtrack of one of these, use that name exactly; then one album is enough.\n` : '') +
         (existing.length ? `Music franchises that already exist in the library: ${existing.map(n => `"${n}"`).join(', ')}. To add an album to one of these use its name exactly; then one album is enough. Albums marked [franchise: X] are already in X.\n` : '') +
         (hint.length ? `Franchise names already used for earlier albums (reuse them exactly): ${hint.map(n => `"${n}"`).join(', ')}.\n` : '') +
-        'Answer with a JSON object only, no explanation: {"albums":{"4":{"title":"Right title","artist":"Right artist"},"7":{"same":4,"disc":2},"9":"mixed"},"franchises":[{"name":"Franchise title","tag":"SHORT","albums":[1,2,3]}]}. ' +
+        'Answer with a JSON object only, no explanation: {"albums":{"4":{"title":"Right title","artist":"Right artist"},"7":{"same":4,"disc":2},"9":"mixed"},"franchises":[{"name":"Franchise title","tag":"SHORT","albums":[1,2,3],"sections":[{"name":"Show","albums":[1,2]},{"name":"Games","albums":[3]}]}]}. ' +
+        'Only when a franchise has 4 or more albums of clearly different kinds (the show, the games, the films): add "sections", 2 to 6 short section names, each with the album numbers in it. Otherwise leave "sections" out. ' +
         'In "albums" list ONLY albums that need fixing: give the right "title" and/or "artist"; or "same":N when it is the same album as line N (split over folders, a duplicate, another disc: add "disc":2); or "mixed" when its tracks are really several albums. Leave good albums out, and never touch lines marked (set by you). The "tag" of a franchise is a short name in capitals ("JOJO"), optional.';
 }
 
@@ -306,7 +307,7 @@ const sameTop = (a, b) => !a.top || !b.top || lower(a.top) === lower(b.top);
 const albumLine = (a, i) => {
     const n = a.tracks ? a.tracks.length : (a.paths || []).length;
     const eg = (a.samples || []).slice(0, 3);
-    return `${i + 1}. "${a.title}"${a.artist ? ` by ${a.artist}` : ''}${n ? ` - ${n} tracks` : ''}${a.folder ? ` (folder: ${stripProfile(a.folder)})` : ''}${a.franchise ? ` [franchise: ${a.franchise}]` : ''}${a.mine ? ' (set by you)' : ''}${eg.length ? ` e.g. ${quoted(eg)}` : ''}`;
+    return `${i + 1}. "${a.title}"${a.artist ? ` by ${a.artist}` : ''}${n ? ` - ${n} tracks` : ''}${a.folder ? ` (folder: ${stripProfile(a.folder)})` : ''}${a.franchise ? ` [franchise: ${a.franchise}${a.section ? ` · section: ${a.section}` : ''}]` : ''}${a.mine ? ' (set by you)' : ''}${eg.length ? ` e.g. ${quoted(eg)}` : ''}`;
 };
 
 // albums: [{ title, artist, top?, folder?, franchise?, mine?, samples?, tracks? }] ->
@@ -357,8 +358,24 @@ async function askAlbumSet(client, albums, rules = null, known = [], existing = 
     for (const f of Array.isArray(answer.franchises) ? answer.franchises : []) {
         const name = named(f.name);
         const key = norm(name);
-        const members = (Array.isArray(f.albums) ? f.albums : []).map(idx).filter(i => i >= 0 && !(albums[i].franchise && norm(albums[i].franchise) === key));
-        if (name && members.length) franchises.push({ name, members: [...new Set(members)], tag: clean(f.tag, 24), linked: knownKeys.has(key), existing: existingKeys.has(key) });
+        const listed = (Array.isArray(f.albums) ? f.albums : []).map(idx).filter(i => i >= 0);
+        // Sections: first section wins for an album listed twice; an album listed only in a section joins the franchise.
+        const sectionOf = {};
+        const order = [];
+        for (const sec of Array.isArray(f.sections) ? f.sections : []) {
+            const sn = sec && named(sec.name, 40);
+            if (!sn || order.some(o => norm(o) === norm(sn))) continue;
+            const got = (Array.isArray(sec.albums) ? sec.albums : []).map(idx).filter(i => i >= 0 && !(i in sectionOf));
+            if (!got.length) continue;
+            for (const i of got) sectionOf[i] = sn;
+            order.push(sn);
+        }
+        if (order.length < 2) { for (const i of Object.keys(sectionOf)) delete sectionOf[i]; order.length = 0; }
+        const inSame = i => albums[i].franchise && norm(albums[i].franchise) === key;
+        // An album already in this franchise stays in the proposal only when its section changes.
+        const members = [...new Set([...listed, ...Object.keys(sectionOf).map(Number)])]
+            .filter(i => !inSame(i) || (i in sectionOf && norm(sectionOf[i]) !== norm(albums[i].section || '')));
+        if (name && members.length) franchises.push({ name, members, tag: clean(f.tag, 24), linked: knownKeys.has(key), existing: existingKeys.has(key), sections: order, sectionOf });
     }
     return { regroups, mixed, franchises };
 }
@@ -410,7 +427,7 @@ async function pool(items, fn) {
 // by: 'ai' (the AI's answer), 'name' (joined by the franchise name), 'folder' (joined by its folder).
 const LISTS = ['series', 'clips', 'tracks', 'sounds', 'albumList'];
 function blank(id, type, init = {}) {
-    return { id, type, ...init, series: [], clips: [], tracks: [], sounds: [], soundNames: {}, albumList: [], shows: [], seasons: [], paths: [], members: [], lines: {}, albums: 0, guesses: 0, videos: 0, count: 0 };
+    return { id, type, ...init, series: [], clips: [], tracks: [], sounds: [], soundNames: {}, albumList: [], sections: [], shows: [], seasons: [], paths: [], members: [], lines: {}, albums: 0, guesses: 0, videos: 0, count: 0 };
 }
 // One proposal takes over another (same franchise under two names): every list moves across.
 function absorb(into, from) {
@@ -419,6 +436,7 @@ function absorb(into, from) {
     if (!into.tag && from.tag) into.tag = from.tag;
     if (from.regroup) into.regroup = true;
     if (from.existing) into.existing = true;
+    for (const n of from.sections || []) if (!(into.sections || []).some(o => norm(o) === norm(n))) (into.sections = into.sections || []).push(n);
     if (from.from) into.from = [...(into.from || []), ...from.from];
     Object.assign(into.soundNames, from.soundNames);
 }
@@ -458,7 +476,7 @@ function finish(p, input = {}) {
     } else {
         p.paths = p.albumList.flatMap(a => a.paths);
         p.albums = p.albumList.length;
-        for (const a of p.albumList) { line('Albums', a.title); why.ai += 1; }
+        for (const a of p.albumList) { line(a.section || 'Albums', a.title); why.ai += 1; }
         p.count = p.albums;
     }
     p.guesses = p.clips.filter(c => c.guess).length + p.tracks.filter(t => t.guess).length;
@@ -761,7 +779,12 @@ async function planOrganize(client, input, { scope = 'all', onProgress = () => {
                 if (f.linked) p.linked = true;
                 if (f.existing) p.existing = true;
                 if (f.tag && !p.tag) p.tag = f.tag;
-                for (const i of f.members) { touched.add(b[i]); p.albumList.push({ title: b[i].title, paths: b[i].paths }); }
+                for (const n of f.sections || []) if (!(p.sections || []).some(o => norm(o) === norm(n))) (p.sections = p.sections || []).push(n);
+                for (const i of f.members) {
+                    touched.add(b[i]);
+                    const section = (f.sectionOf || {})[i] || '';
+                    p.albumList.push({ title: b[i].title, paths: b[i].paths, ...(section ? { section } : {}), ...(b[i].franchise && norm(b[i].franchise) === norm(f.name) ? { already: true } : {}) });
+                }
             }
         }
         // "mixed" albums: their tracks go one by one to the track question.
@@ -839,11 +862,25 @@ function applyProposal(over, p, name = p.name) {
     for (const t of p.tracks) over.albums[t.path] = { album: nm, artist: t.artist, ...(t.disc ? { disc: t.disc } : {}) };
     for (const s of p.sounds) over.packs[s] = nm;
     for (const t of p.paths || []) { over.franchise = over.franchise || {}; over.franchise[t] = nm; }
+    // Sections inside a music franchise: a hand-set section is never overwritten; the order list only grows.
+    if (p.type === 'franchise' && (p.sections || []).length) {
+        over.sections = { ...(over.sections || {}) };
+        over.mine = over.mine || {};
+        for (const a of p.albumList || []) {
+            if (!a.section) continue;
+            for (const t of a.paths) if (!(over.mine[t] && over.sections[t])) over.sections[t] = a.section;
+        }
+        const k = showKey(nm);
+        const prev = (over.groupMeta || {})[k] || { name: nm };
+        const order = [...(prev.sections || [])];
+        for (const n of p.sections) if (!order.includes(n)) order.push(n);
+        over.groupMeta = { ...(over.groupMeta || {}), [k]: { ...prev, sections: order } };
+    }
     // Franchise type and tag (never over a hand answer).
     if ((p.type === 'show' && p.franchise != null) || p.tag) {
         const k = showKey(nm);
         const prev = (over.groupMeta || {})[k];
-        if (k && !(prev && prev.mine)) over.groupMeta = { ...(over.groupMeta || {}), [k]: { name: nm, ...(p.type === 'show' && p.franchise != null ? { type: p.franchise ? 'franchise' : 'group' } : prev && prev.type ? { type: prev.type } : {}), ...(p.tag ? { tag: p.tag } : prev && prev.tag ? { tag: prev.tag } : {}) } };
+        if (k && !(prev && prev.mine)) over.groupMeta = { ...(over.groupMeta || {}), [k]: { name: nm, ...(p.type === 'show' && p.franchise != null ? { type: p.franchise ? 'franchise' : 'group' } : prev && prev.type ? { type: prev.type } : {}), ...(p.tag ? { tag: p.tag } : prev && prev.tag ? { tag: prev.tag } : {}), ...(prev && prev.sections ? { sections: prev.sections } : {}) } };
     }
     // A file you once ungrouped and now placed again is no longer kept out of groups.
     if (over.single) {

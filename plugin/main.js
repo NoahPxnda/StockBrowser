@@ -608,6 +608,14 @@ const setAlbumFranchise = (key, name) => {
     if (!t.paths.length) throw new Error('That card is out of date. Scan again.');
     return editOverrides(o => groupEdit.setFranchise(o, t.paths, name));
 };
+// Sections inside a music franchise (panel only, never bins): move an album, rename or remove a section.
+const setAlbumSection = (key, franchise, name) => {
+    const t = folderSource.editTargets(key) || { paths: folderSource.fileTargets([key]).filter(f => f.kind === 'audio').map(f => f.path.toLowerCase()) };
+    if (!t.paths.length) throw new Error('That card is out of date. Scan again.');
+    return editOverrides(o => groupEdit.setSection(o, t.paths, franchise, name));
+};
+const renameFranchiseSection = (key, from, to) => { const t = cardTarget(key); return editOverrides(o => groupEdit.renameSection(o, t.title, t.paths, from, to)); };
+const removeFranchiseSection = (key, name) => { const t = cardTarget(key); return editOverrides(o => groupEdit.removeSection(o, t.title, t.paths, name)); };
 // A group is a Franchise or a regular group; the franchise tag its songs, albums and videos wear (a season stands for its show).
 const setGroupType = (key, type) => { const t = cardTarget(key); return editOverrides(o => groupEdit.setGroupType(o, t.title, type)); };
 const setFranchiseTag = (key, tag) => { const t = cardTarget(key); return editOverrides(o => groupEdit.setFranchiseTag(o, t.title, tag)); };
@@ -1016,6 +1024,9 @@ function registerHandlers() {
     ipcMain.handle('stock:setVideoKind', wrap((keys, kind) => setVideoKind(keys, kind)));
     ipcMain.handle('stock:setFranchise', wrap((key, name) => setAlbumFranchise(key, name)));
     ipcMain.handle('stock:setGroupType', wrap((key, type) => setGroupType(key, type)));
+    ipcMain.handle('stock:setSection', wrap((key, franchise, name) => setAlbumSection(key, franchise, name)));
+    ipcMain.handle('stock:renameSection', wrap((key, from, to) => renameFranchiseSection(key, from, to)));
+    ipcMain.handle('stock:removeSection', wrap((key, name) => removeFranchiseSection(key, name)));
     ipcMain.handle('stock:setDivider', wrap((key, label) => setDivider(key, label)));
     ipcMain.handle('stock:setFranchiseTag', wrap((key, tag) => setFranchiseTag(key, tag)));
     ipcMain.handle('stock:groupNames', wrap(key => ({ names: folderSource.groupNames(key), franchises: folderSource.franchiseNames() })));

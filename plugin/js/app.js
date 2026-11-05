@@ -2022,7 +2022,10 @@
             const tracks = !item.random && item.kind === 'audio' && listUnit(item) === 'track' && state.settings.albumTracks !== 'grid';
             const soundGrid = item.random ? !!r.items.length && r.items.every(i => i.kind === 'audio') : tracks;
             const secCount = name => r.items.filter(i => i.section === name).length;
+            const inFranchise = item.playlist.folder === 'franchise';
             r.items.forEach((it, n) => {
+                if (inFranchise) it.franchiseName = item.title;
+                if (it.section && it.section !== section && inFranchise) nodes.push(h('h3', { class: 'grid-head', text: `${it.section} · ${plural(secCount(it.section), 'album')}`, ...(it.section === 'Albums' ? {} : { title: 'Right-click to rename or remove', oncontextmenu: e => { e.preventDefault(); showMenu(e, ...sectionButtons(item, it.section)); } }) }));
                 if (it.section && it.section !== section && item.playlist.folder === 'series') nodes.push(h('h3', { class: 'grid-head', text: `${it.section} · ${plural(secCount(it.section), it.section === 'Episodes' ? 'season' : 'folder')}` }));
                 section = it.section || section;
                 if (item.playlist.folder === 'album' && it.divider) nodes.push(h('div', { class: 'grid-divider', role: 'separator', 'aria-label': it.divider, text: it.divider, title: 'Right-click to rename or remove', oncontextmenu: e => { e.preventDefault(); showMenu(e, ...dividerButtons(it)); } }));
@@ -2248,6 +2251,11 @@
             h('button', { role: 'menuitem', onclick: async () => { closeCardMenu(); try { await api.setDivider(it.key, ''); await reopenAlbum(); } catch (err) { toast(err.message, 'err'); } } }, 'Remove divider'),
         ];
     }
+    // Right-click on a franchise section heading: rename (onto an existing name it merges) or remove (albums stay, unsectioned).
+    const sectionButtons = (franchiseItem, name) => [
+        h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openMoveDialog({ key: franchiseItem.key, title: name, sectionFrom: name }, 'renameSection'); } }, 'Rename section…'),
+        h('button', { role: 'menuitem', onclick: async () => { closeCardMenu(); try { await api.removeSection(franchiseItem.key, name); await reopenAlbum(); } catch (err) { toast(err.message, 'err'); } } }, 'Remove section'),
+    ];
     const nextDiscLabel = it => `Disc ${state.items.slice(0, Math.max(0, state.items.indexOf(it))).filter(x => x.divider).length + (state.items[0] && state.items[0].divider ? 1 : 2)}`;
     // Open the same album again (after a divider edit) and keep the scroll position.
     async function reopenAlbum() {
@@ -2318,6 +2326,7 @@
             h('button', { role: 'menuitem', title: 'Give this group another name. Nothing is renamed on disk.', onclick: () => { closeCardMenu(); openMoveDialog(item, 'rename'); } }, 'Rename group…'),
             h('button', { role: 'menuitem', title: 'Join this group to another one (pick its name).', onclick: () => { closeCardMenu(); openMoveDialog(item, 'merge'); } }, 'Merge into…'),
             item.group.type === 'album' ? h('button', { role: 'menuitem', title: 'Make this album part of a music franchise, such as a game or anime soundtrack series.', onclick: () => { closeCardMenu(); openMoveDialog(item, 'franchise'); } }, 'Add to franchise…') : null,
+            item.group.type === 'album' && item.franchiseName ? h('button', { role: 'menuitem', title: 'File this album under a section of its franchise (Show, Games, Movies...). Only a heading in this panel.', onclick: () => { closeCardMenu(); openMoveDialog(item, 'section'); } }, 'Move to section…') : null,
             ['series', 'season'].includes(item.group.type) ? h('button', { role: 'menuitem', title: 'A franchise links a show with its music and wears a tag; a regular group is just the videos.', onclick: async () => { closeCardMenu(); const to = item.group.franchise ? 'group' : 'franchise'; try { await api.setGroupType(item.key, to); toast(to === 'franchise' ? 'Now a franchise.' : 'Now a regular group.', 'ok'); leavePlaylistView(); runSearch(true); } catch (err) { toast(err.message, 'err'); } } }, item.group.franchise ? 'Make this a regular group' : 'Make this a franchise') : null,
             item.group.franchise && ['series', 'season', 'franchise'].includes(item.group.type) ? h('button', { role: 'menuitem', title: 'The short tag this franchise puts on its songs, albums and videos.', onclick: () => { closeCardMenu(); openMoveDialog(item, 'tag'); } }, 'Franchise tag…') : null,
             item.group.type === 'season' ? h('button', { role: 'menuitem', title: 'Send the videos of this season to another franchise.', onclick: () => { closeCardMenu(); openMoveDialog(item, 'videos'); } }, 'Move these videos to…') : null,
@@ -2625,6 +2634,8 @@
         franchise: { title: i => `Add “${i.title}” to a franchise`, ok: 'Add', hint: 'Type a franchise name, such as the game or anime. Leave it empty to take it out of its franchise.', start: () => '' },
         tag: { title: i => `Franchise tag of “${i.title}”`, ok: 'Save', hint: 'A short tag such as JOJO. Leave empty to use the franchise name.', start: i => (i.group && i.group.tag) || '' },
         divider: { title: i => i.divider ? `Rename the divider “${i.divider}”` : `Divider before “${i.title}”`, ok: 'Save', hint: 'A short label such as Disc 2, Part 2 or Act II. It is only a line in this panel: nothing changes in Resolve or on disk.', start: i => i.divider || nextDiscLabel(i) },
+        section: { title: i => `Section of “${i.title}”`, ok: 'Move', hint: 'Pick or type a section name (Show, Games, Movies...). Leave it empty to take the album out of its section. Only a heading in this panel.', start: i => (i.section && i.section !== 'Albums' ? i.section : '') },
+        renameSection: { title: i => `Rename the section “${i.title}”`, ok: 'Rename', hint: 'Type the new name. A name that already exists joins the two sections.', start: i => i.title },
         videos: { title: i => `Move the videos of “${i.title}” to…`, ok: 'Move', hint: 'Pick or type the name of the franchise these videos belong to.', start: () => '' },
         file: { title: i => `Move “${i.title}” to a franchise`, ok: 'Move', hint: 'Pick or type the name of the franchise this video belongs to. Then use “Make this a clip / OVA / episode” if needed.', start: () => '' },
     };
@@ -2636,7 +2647,8 @@
         const list = $('#moveNames');
         list.replaceChildren();
         let names = [];
-        if (mode !== 'divider') try {
+        if (mode === 'section') names = [...new Set(state.items.map(i => i.section).filter(s => s && s !== 'Albums'))].map(name => ({ name }));
+        else if (mode !== 'divider' && mode !== 'renameSection') try {
             const r = await api.groupNames(item.key);
             names = mode === 'tag' ? [] : mode === 'franchise' ? (r.franchises || []).map(name => ({ name })) : (r.names || []);
         } catch { /* suggestions are optional */ }
@@ -2647,13 +2659,21 @@
         $('#moveOk').textContent = spec.ok;
         $('#moveOk').onclick = async () => {
             const name = input.value.trim();
-            if (!name && !['franchise', 'tag'].includes(mode)) return;
+            if (!name && !['franchise', 'tag', 'section'].includes(mode)) return;
             const artist = (names.find(n => n.name.toLowerCase() === name.toLowerCase()) || {}).artist || '';
             try {
                 if (mode === 'divider') {
                     await api.setDivider(item.key, name);
                     dlg.close();
                     toast(`Divider: “${name}”.`, 'ok');
+                    await reopenAlbum();
+                    return;
+                }
+                if (mode === 'section' || mode === 'renameSection') {
+                    if (mode === 'section') await api.setSection(item.key, item.franchiseName, name);
+                    else await api.renameSection(item.key, item.sectionFrom, name);
+                    dlg.close();
+                    toast(name ? `Section: “${name}”.` : 'Taken out of its section.', 'ok');
                     await reopenAlbum();
                     return;
                 }

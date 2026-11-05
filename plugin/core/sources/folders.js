@@ -285,7 +285,13 @@ async function openGroup(key, { settings, readTags = null }) {
     const g = groupsOf(files, settings).byId.get(String(key).split(':').pop());
     if (!g) throw new Error('That folder has changed. Search again.');
     if (g.type === 'series') return { title: g.title, group: groupAsset(g), items: g.seasons.map(groupAsset), showName: g.title };
-    if (g.type === 'franchise') return { title: g.title, group: groupAsset(g), items: g.albums.map(groupAsset) };
+    if (g.type === 'franchise') {
+        const items = g.albums.map(groupAsset);
+        const sections = g.sections || [];
+        // Sections of a music franchise (panel only, never bins): albums without one fall under "Albums".
+        if (sections.length) items.forEach((it, i) => { it.section = g.albums[i].section || 'Albums'; });
+        return { title: g.title, group: groupAsset(g), items, sections };
+    }
     const typeOf = typeFor(settings);
     // An album's tracks open as music, also a game OST that lies in a Sound folder.
     const items = g.files.map(f => asset(f, g.type === 'album' ? 'music' : typeOf(f)));
@@ -401,7 +407,7 @@ async function organizeInput(settings, { fresh = false, forget = ['shows', 'clip
     const albumOf = (g, franchise) => {
         const tracks = g.files.map(f => { const t = (tagsReader && tagsReader(f.path)) || {}; return { path: f.path.toLowerCase(), name: f.name.replace(/\.[^.]+$/, ''), title: t.title || '', artist: t.artist || t.album_artist || g.artist || '' }; });
         return {
-            title: g.title, artist: g.artist || '', top: g.top, folder: folderOf(g.files[0]), franchise,
+            title: g.title, artist: g.artist || '', top: g.top, folder: folderOf(g.files[0]), franchise, section: g.section || '',
             mine: g.files.some(f => mineOf[f.path.toLowerCase()]),
             paths: g.files.map(f => f.path.toLowerCase()), samples: tracks.slice(0, 3).map(t => t.title || t.name), tracks,
         };

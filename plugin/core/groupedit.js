@@ -3,6 +3,7 @@
 //   shows { seriesKey: name }   clips { path: show }   kinds { path: kind }   albums { path: { album, artist, disc? } }
 //   dividers { path: label }  a line before this track in an open album ('' hides the automatic one; panel only)
 //   packs { path: name }        franchise { path: music franchise }
+//   sections { path: name }  the section of a music franchise an album sits in (order: groupMeta[..].sections; panel only)
 //   groupMeta { showKey(name): { name, type?: 'franchise'|'group', tag?, mine? } }  a group's type and franchise tag
 //   single { path: true }  a file taken out of every group      nofranchise { path: true }  an album kept out of a franchise
 //   mine { key or path: true }  the answers that are yours (the card says "Edited by you", not "Grouped by AI")
@@ -16,7 +17,7 @@ const clean = s => String(s || '').replace(/["*`#]/g, '').replace(/\s+/g, ' ').t
 
 function copy(over = {}) {
     const out = { ...over };
-    for (const k of ['shows', 'clips', 'kinds', 'episodeSeasons', 'albums', 'packs', 'franchise', 'single', 'nofranchise', 'mine', 'groupMeta', 'dividers']) out[k] = { ...(over[k] || {}) };
+    for (const k of ['shows', 'clips', 'kinds', 'episodeSeasons', 'albums', 'packs', 'franchise', 'single', 'nofranchise', 'mine', 'groupMeta', 'dividers', 'sections']) out[k] = { ...(over[k] || {}) };
     return out;
 }
 
@@ -42,6 +43,11 @@ function rename(over, target, name, artist) {
         const from = showKey(target.title), to = showKey(nm);
         if (from !== to) {
             if (!o.groupMeta[to]) o.groupMeta[to] = { ...o.groupMeta[from], name: nm };
+            else if ((o.groupMeta[from].sections || []).length) { // merge: the two section lists join
+                const list = [...(o.groupMeta[to].sections || [])];
+                for (const n of o.groupMeta[from].sections) if (!list.some(x => lower(x) === lower(n))) list.push(n);
+                o.groupMeta[to] = { ...o.groupMeta[to], sections: list };
+            }
             delete o.groupMeta[from];
         }
     }
@@ -53,7 +59,8 @@ function setFranchise(over, paths, name) {
     const o = copy(over);
     const nm = clean(name);
     for (const p of paths) {
-        if (nm) { o.franchise[p] = nm; delete o.nofranchise[p]; o.mine[p] = true; } else { delete o.franchise[p]; o.nofranchise[p] = true; }
+        if (nm && o.franchise[p] && showKey(o.franchise[p]) !== showKey(nm)) delete o.sections[p];
+        if (nm) { o.franchise[p] = nm; delete o.nofranchise[p]; o.mine[p] = true; } else { delete o.franchise[p]; delete o.sections[p]; o.nofranchise[p] = true; }
     }
     return o;
 }
@@ -89,12 +96,12 @@ function setFranchiseTag(over, name, tag) {
 function ungroup(over, target) {
     const o = copy(over);
     if (target.type === 'franchise') {
-        for (const p of target.paths) { delete o.franchise[p]; o.nofranchise[p] = true; }
+        for (const p of target.paths) { delete o.franchise[p]; delete o.sections[p]; o.nofranchise[p] = true; }
         return o;
     }
     for (const k of target.showKeys || []) delete o.shows[k];
     for (const p of target.paths) {
-        for (const k of ['clips', 'kinds', 'episodeSeasons', 'albums', 'packs', 'franchise', 'dividers']) delete o[k][p];
+        for (const k of ['clips', 'kinds', 'episodeSeasons', 'albums', 'packs', 'franchise', 'dividers', 'sections']) delete o[k][p];
         delete o.mine[p];
         o.single[p] = true;
     }
@@ -143,6 +150,48 @@ function setDivider(over, path, label) {
     return o;
 }
 
+// A section of a music franchise: these albums (paths) move to section `name` ('' = no section). Keeps the order list.
+function setSection(over, paths, franchise, name) {
+    const o = copy(over);
+    const nm = clean(name).slice(0, 40);
+    for (const p of paths) {
+        if (nm) { o.sections[p] = nm; o.mine[p] = true; } else delete o.sections[p];
+    }
+    const k = showKey(franchise);
+    if (nm && k) {
+        const e = { ...(o.groupMeta[k] || { name: clean(franchise) }) };
+        const list = [...(e.sections || [])];
+        if (!list.some(x => lower(x) === lower(nm))) list.push(nm);
+        o.groupMeta[k] = { ...e, sections: list };
+    }
+    return o;
+}
+
+// Rename a section of a franchise (paths: all tracks of the franchise). Onto an existing section name it merges.
+function renameSection(over, franchise, paths, from, to) {
+    const nm = clean(to).slice(0, 40);
+    if (!nm) throw new Error('Type a name first.');
+    const o = copy(over);
+    for (const p of paths) if (o.sections[p] && lower(o.sections[p]) === lower(from)) { o.sections[p] = nm; o.mine[p] = true; }
+    const k = showKey(franchise);
+    if (k && o.groupMeta[k]) {
+        const list = [];
+        for (const n of o.groupMeta[k].sections || []) { const m = lower(n) === lower(from) ? nm : n; if (!list.some(x => lower(x) === lower(m))) list.push(m); }
+        if (!list.some(x => lower(x) === lower(nm))) list.push(nm);
+        o.groupMeta[k] = { ...o.groupMeta[k], sections: list };
+    }
+    return o;
+}
+
+// Remove a section: its albums stay in the franchise, without a section.
+function removeSection(over, franchise, paths, name) {
+    const o = copy(over);
+    for (const p of paths) if (o.sections[p] && lower(o.sections[p]) === lower(name)) delete o.sections[p];
+    const k = showKey(franchise);
+    if (k && o.groupMeta[k]) o.groupMeta[k] = { ...o.groupMeta[k], sections: (o.groupMeta[k].sections || []).filter(n => lower(n) !== lower(name)) };
+    return o;
+}
+
 // An edit the Ask AI assistant proposed and the user confirmed (also used by the panel's hand edits' functions).
 // target: editTargets(id, { whole: false }). edit: { action: rename | merge | ungroup | join, name, artist }.
 function applyEdit(over, edit, target) {
@@ -161,4 +210,4 @@ function applyEdit(over, edit, target) {
     }
 }
 
-module.exports = { applyEdit, setDivider, rename, ungroup, placeVideos, setKind, setFranchise, setGroupType, setFranchiseTag, KINDS, clean };
+module.exports = { applyEdit, setDivider, setSection, renameSection, removeSection, rename, ungroup, placeVideos, setKind, setFranchise, setGroupType, setFranchiseTag, KINDS, clean };

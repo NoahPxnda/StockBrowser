@@ -273,7 +273,7 @@ function groupFiles(files, typeOf, tagsOf = null, over = {}) {
     }
     groups.push(...shows);
     addPacks(files, typeOf, member, groups, over.packs || {});
-    addFranchises(groups, over.franchise || {}, over.nofranchise || {});
+    addFranchises(groups, over.franchise || {}, over.nofranchise || {}, over);
     return { groups, member, seasonDirs };
 }
 
@@ -482,7 +482,23 @@ const STOP = new Set(['the', 'of', 'a', 'an', 'and', 'in', 'on', 'to', 'for', 'b
 const wordsOf = title => String(title).split(/\s+/).filter(Boolean).map(w => ({ w, t: w.toLowerCase().replace(/['’`]/g, '').replace(/[^a-z0-9]+/g, '') })).filter(x => x.t);
 const franchiseKey = name => wordsOf(name).map(x => x.t).join(' ');
 
-function addFranchises(groups, named, none) {
+// Sections inside a music franchise (over.sections: track path -> name; order in over.groupMeta[showKey(name)].sections).
+// Listed order first, then other named sections A-Z; albums without one come last (label "Albums" in the panel).
+function sectionOrder(names, order = []) {
+    const seen = new Set();
+    const out = [];
+    for (const n of [...order, ...[...names].sort((a, b) => byName2(a, b))]) {
+        if (n && names.has(n) && !seen.has(n)) { seen.add(n); out.push(n); }
+    }
+    return out;
+}
+
+function addFranchises(groups, named, none, over = {}) {
+    const sectionOf = a => {
+        const votes = new Map();
+        for (const f of a.files) { const n = (over.sections || {})[lower(f.path)]; if (n) votes.set(n, (votes.get(n) || 0) + 1); }
+        return [...votes.entries()].sort((x, y) => y[1] - x[1])[0]?.[0] || '';
+    };
     const albums = groups.filter(g => g.type === 'album');
     if (albums.length < 2) return;
     const nameOf = a => {
@@ -527,9 +543,14 @@ function addFranchises(groups, named, none) {
     }
     for (const b of buckets.values()) {
         if (b.albums.length < (b.hand ? 2 : 3)) continue;
-        b.albums.sort((x, y) => byName2(x.title, y.title));
+        for (const a of b.albums) a.section = sectionOf(a);
+        const meta = (over.groupMeta || {})[showKey(b.name)];
+        const names = new Set(b.albums.map(a => a.section).filter(Boolean));
+        const sections = sectionOrder(names, (meta && meta.sections) || []);
+        const rank = a => (a.section ? sections.indexOf(a.section) : sections.length);
+        b.albums.sort((x, y) => rank(x) - rank(y) || byName2(x.title, y.title));
         const first = b.albums[0];
-        groups.push({ type: 'franchise', kind: 'audio', virtual: true, dir: first.dir, top: first.top, title: b.name, artist: '', hand: b.hand, albums: b.albums, files: b.albums.flatMap(x => x.files) });
+        groups.push({ type: 'franchise', kind: 'audio', virtual: true, dir: first.dir, top: first.top, title: b.name, artist: '', hand: b.hand, sections, albums: b.albums, files: b.albums.flatMap(x => x.files) });
         for (const a of b.albums) groups.splice(groups.indexOf(a), 1);
     }
 }
@@ -606,4 +627,4 @@ function dividersOf(rows, manual = {}) {
     });
 }
 
-module.exports = { discOfFolder, splitDisc, dividersOf, groupFiles, planEpisodes, seasonDirsOf, seasonLabel,franchiseKey, GROUPS, groupOf, seasonNumber, episodeNumber, sortEpisodes, showKey, seriesKey, franchiseInfo };
+module.exports = { discOfFolder, splitDisc, dividersOf, groupFiles, planEpisodes, seasonDirsOf, seasonLabel,franchiseKey, GROUPS, groupOf, seasonNumber, episodeNumber, sortEpisodes, showKey, seriesKey, franchiseInfo, sectionOrder };

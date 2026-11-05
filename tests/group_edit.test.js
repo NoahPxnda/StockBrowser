@@ -295,3 +295,59 @@ test('chunk 49: an album can join a franchise by name', async () => {
     const r = await search(settings, 'audio');
     assert.deepEqual(titles(r), ['JoJo']);
 });
+
+// ---- Sections inside a music franchise (chunk 52)
+function saga() {
+    const root = tempDir();
+    const music = path.join(root, 'Music');
+    make(music, ['A OST', 'B OST', 'C OST', 'D OST'].flatMap(a => ['01 One.mp3', '02 Two.mp3', '03 Three.mp3'].map(t => `${a}/${t}`)));
+    const settings = tempSettings({ localFolders: [music], folderTypes: { [music]: 'music' } });
+    return { settings };
+}
+const pathsOf = (a, title) => folders.editTargets(cardOf(a, title).key).paths;
+async function opened(settings) {
+    const a = await search(settings, 'audio');
+    const fr = a.items.find(i => i.playlist && i.playlist.folder === 'franchise');
+    return { fr, r: await folders.openGroup(fr.key, { settings }) };
+}
+
+test('sections: a franchise opens ordered by section, unsectioned albums last; rename keeps and merge joins; hand tools', async () => {
+    const { settings } = saga();
+    let a = await search(settings, 'audio');
+    const P = Object.fromEntries(['A OST', 'B OST', 'C OST', 'D OST'].map(t => [t, pathsOf(a, t)]));
+    change(settings, o => edit.setFranchise(o, Object.values(P).flat(), 'Saga'));
+    change(settings, o => edit.setSection(o, [...P['A OST'], ...P['B OST']], 'Saga', 'Show'));
+    change(settings, o => edit.setSection(o, P['C OST'], 'Saga', 'Games'));
+    let { fr, r } = await opened(settings);
+    assert.deepEqual(r.sections, ['Show', 'Games']);
+    assert.deepEqual(r.items.map(i => [i.title, i.section]), [['A OST', 'Show'], ['B OST', 'Show'], ['C OST', 'Games'], ['D OST', 'Albums']]);
+    // franchise rename keeps the sections
+    change(settings, o => edit.rename(o, folders.editTargets(fr.key), 'Saga 2'));
+    ({ fr, r } = await opened(settings));
+    assert.equal(fr.title, 'Saga 2');
+    assert.deepEqual(r.sections, ['Show', 'Games']);
+    // merge of two franchise names joins the order lists
+    const merged = edit.rename({ groupMeta: { saga: { name: 'Saga', sections: ['Show'] }, other: { name: 'Other', sections: ['Films', 'Show'] } }, franchise: {} },
+        { type: 'franchise', title: 'Other', paths: ['/x'], showKeys: [] }, 'Saga');
+    assert.deepEqual(merged.groupMeta.saga.sections, ['Show', 'Films']);
+    assert.ok(!merged.groupMeta.other);
+    // rename section (onto an existing name merges), remove section
+    const all = Object.values(P).flat();
+    change(settings, o => edit.renameSection(o, 'Saga 2', all, 'Games', 'Show'));
+    ({ r } = await opened(settings));
+    assert.deepEqual(r.items.map(i => i.section), ['Show', 'Show', 'Show', 'Albums']);
+    assert.deepEqual(r.sections, ['Show']);
+    change(settings, o => edit.removeSection(o, 'Saga 2', all, 'Show'));
+    ({ r } = await opened(settings));
+    assert.ok(r.items.every(i => !i.section) && !r.sections.length, 'no sections left: plain franchise');
+    // empty name takes an album out of its section; another franchise / ungroup clears it
+    change(settings, o => edit.setSection(o, P['A OST'], 'Saga 2', 'Show'));
+    change(settings, o => edit.setSection(o, P['A OST'], 'Saga 2', ''));
+    assert.ok(!settings.get('groupOverrides').sections[P['A OST'][0]]);
+    change(settings, o => edit.setSection(o, P['B OST'], 'Saga 2', 'Show'));
+    change(settings, o => edit.setFranchise(o, P['B OST'], 'Elsewhere'));
+    assert.ok(!settings.get('groupOverrides').sections[P['B OST'][0]]);
+    change(settings, o => edit.setSection(o, P['C OST'], 'Saga 2', 'Show'));
+    change(settings, o => edit.ungroup(o, { type: 'franchise', paths: P['C OST'], showKeys: [] }));
+    assert.ok(!settings.get('groupOverrides').sections[P['C OST'][0]]);
+});

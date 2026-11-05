@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 
 const root = path.join(__dirname, '..');
-const STATUSES = new Set(['stub', 'planned', 'building']);
+const STATUSES = new Set(['stub', 'chunk', 'planned', 'building']);
 const problems = [];
 
 const rows = fs.readFileSync(path.join(root, 'ROADMAP.md'), 'utf8').split(/\r?\n/)
@@ -31,7 +31,17 @@ for (const [num, , status, , , , file] of rows) {
   if (!head || head[1] !== num) problems.push(`chunk ${num}: ${rel} heading has a different number`);
   const st = /\*\*Status:\*\*\s*(\w+)/.exec(text);
   if (!st || st[1] !== status) problems.push(`chunk ${num}: status in file (${st ? st[1] : 'none'}) differs from table (${status})`);
-  if (status === 'planned' && !/^## Plan\s*$/m.test(text)) problems.push(`chunk ${num}: planned but no "## Plan"`);
+  if (status === 'planned') {
+    const plan = text.split(/^## Plan\s*$/m)[1];
+    if (plan === undefined) problems.push(`chunk ${num}: planned but no "## Plan"`);
+    else {
+      const lines = plan.split(/\r?\n/).filter((l) => l.trim()).length;
+      if (lines < 20) problems.push(`chunk ${num}: planned but the plan is thin (${lines} lines, need 20+): make it a "chunk" or write a real plan`);
+      if (!/stop condition/i.test(plan)) problems.push(`chunk ${num}: planned but the plan has no stop condition`);
+      if (!/\btests?\b/i.test(plan)) problems.push(`chunk ${num}: planned but the plan names no tests`);
+      if (!/manual check|checks/i.test(plan)) problems.push(`chunk ${num}: planned but the plan has no manual checks`);
+    }
+  }
 }
 
 const dir = path.join(root, 'chunks');

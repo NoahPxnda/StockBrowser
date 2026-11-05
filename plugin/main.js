@@ -508,7 +508,7 @@ async function organizePlan({ redo = false, scope = 'all', notes = '', rules = n
         const id = String(Date.now());
         organizePlans.clear();
         organizePlans.set(id, { proposals: r.proposals, redo, scope, notes, unsingled: input.unsingled || [], series: input.series, seasonDirs: input.seasonDirs, themeFiles: r.themeFiles, asked: r.asked });
-        return { id, proposals: lightOf(r.proposals), unsure: r.unsure, themes: r.themes, skipped: r.skipped, alreadyAsked: r.alreadyAsked, left: r.left, sent: WHAT_IS_SENT };
+        return { id, proposals: lightOf(r.proposals), unsure: r.unsure, themes: r.themes, skipped: r.skipped, alreadyAsked: r.alreadyAsked, left: r.left, autoAudio: input.autoAudio || [], sent: WHAT_IS_SENT };
     } finally { organizeCtl = null; }
 }
 

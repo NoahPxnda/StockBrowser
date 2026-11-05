@@ -2470,6 +2470,22 @@
         const body = $('#orgBody'), accept = $('#orgAccept');
         $('#orgCancel').textContent = 'Close';
         accept.hidden = true;
+        if (!plan.proposals.length && plan.autoAudio && plan.autoAudio.length) {
+            // Audio in a folder left on "Auto" is neither music nor sound to Organize: offer the one-click fix.
+            const fix = plan.autoAudio.map(a => {
+                const btn = h('button', { type: 'button', class: 'btn small', text: `Set to Music and ask again` });
+                btn.addEventListener('click', async () => {
+                    btn.disabled = true;
+                    try {
+                        state.settings = await api.saveSettings({ folderTypes: { ...(state.settings.folderTypes || {}), [a.folder]: 'music' } });
+                        runOrgPlan({ scope: opts.scope, notes: opts.notes, rules: opts.rules });
+                    } catch (e) { btn.disabled = false; toast(e.message, 'err'); }
+                });
+                return h('div', { class: 'org-note' }, h('code', { text: a.folder }), ` has ${plural(a.count, 'audio file')} but is set to Auto, so Organize skips it. `, btn);
+            });
+            body.replaceChildren(h('p', { class: 'org-note', text: 'Nothing to organize yet: your audio is not marked as music.' }), ...fix);
+            return;
+        }
         if (!plan.proposals.length) {
             const leftText = orgLeftText(plan);
             if (plan.alreadyAsked > 0) {

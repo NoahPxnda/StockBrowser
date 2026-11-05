@@ -417,7 +417,11 @@ async function organizeInput(settings, { fresh = false, forget = ['shows', 'clip
         if (g.type === 'album') albums.push(albumOf(g, ''));
         else if (g.type === 'franchise') for (const a of g.albums || []) albums.push(albumOf(a, g.title));
     }
+    // Audio in folders left on "Auto" is neither music nor sound to Organize: say so instead of an empty result.
+    const autoAudio = {};
+    if (scope !== 'video') for (const f of files) if (f.kind === 'audio' && typeOf(f) === 'auto') autoAudio[f.top] = (autoAudio[f.top] || 0) + 1;
     return {
+        autoAudio: Object.entries(autoAudio).map(([folder, count]) => ({ folder, count })),
         series, albums, franchises: groups.filter(g => g.type === 'franchise').map(g => g.title), seasonDirs, unsingled,
         clips: files.filter(f => f.kind === 'video' && ['auto', 'video'].includes(typeOf(f)) && loose(f)).map(f => ({ path: f.path, name: f.name.replace(/\.[^.]+$/, ''), folder: folderOf(f), top: f.top })),
         tracks: files.filter(f => f.kind === 'audio' && typeOf(f) === 'music' && loose(f)).map(f => {

@@ -28,6 +28,25 @@ function words(s) {
     return String(s).toLowerCase().replace(/[_\-.[\]()]+/g, ' ');
 }
 
+// "Do not include" list (Settings → Library): an entry with a slash is a folder path (it and everything
+// below it is skipped), one without is a folder name or pattern (* and ?) matched anywhere, ignoring case.
+const normPath = p => path.resolve(p).replace(/[\\/]+$/, '').toLowerCase();
+function makeExcluder(list) {
+    const paths = [], names = [];
+    for (const raw of list || []) {
+        const e = String(raw || '').trim();
+        if (!e) continue;
+        if (/[\\/]/.test(e)) paths.push(normPath(e));
+        else names.push(new RegExp('^' + e.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$', 'i'));
+    }
+    if (!paths.length && !names.length) return () => false;
+    return (dir, name) => {
+        if (names.some(r => r.test(name))) return true;
+        const d = normPath(dir);
+        return paths.some(p => d === p || d.startsWith(p + path.sep));
+    };
+}
+
 // opts: maxDepth (folders below the start folder), withTimes (newest-first sorting needs a
 // stat per file), keep(name) (only index matching files, e.g. names with a YouTube ID).
 class FolderIndex {
@@ -44,12 +63,12 @@ class FolderIndex {
     }
 
     // folders: absolute paths; skip: folder to leave out (the library).
-    async get(folders, skip) {
-        const sig = JSON.stringify([folders, skip]);
+    async get(folders, skip, exclude = []) {
+        const sig = JSON.stringify([folders, skip, exclude]);
         const fresh = sig === this.sig && !this.dirty && Date.now() - this.at < STALE_MS;
         if (fresh) return this.files;
         if (!this.scanning) {
-            this.scanning = this.scan(folders, skip).then(files => {
+            this.scanning = this.scan(folders, skip, exclude).then(files => {
                 this.files = files; this.sig = sig; this.at = Date.now(); this.dirty = false;
                 this.watch(folders);
                 return files;
@@ -58,12 +77,14 @@ class FolderIndex {
         return this.scanning;
     }
 
-    async scan(folders, skip) {
+    async scan(folders, skip, exclude = []) {
         const out = [];
+        const isExcluded = makeExcluder(exclude);
         const skipNorm = skip ? path.resolve(skip).toLowerCase() : null;
         const walk = async (dir, root, top, depth = 0) => {
             if (out.length >= MAX_FILES || depth > this.maxDepth) return;
             if (skipNorm && path.resolve(dir).toLowerCase() === skipNorm) return;
+            if (depth > 0 && isExcluded(dir, path.basename(dir))) return;
             let entries;
             try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { return; }
             for (const e of entries) {
@@ -227,7 +248,7 @@ function groupsOf(files, settings) {
 async function search({ query, kind, page, perPage, groups = false, tag = '' }, { settings, tagsOf = null, readTags = null }) {
     const folders = (settings.get('localFolders') || []).filter(Boolean);
     if (!folders.length) return { items: [], total: 0, hasMore: false, noFolders: true };
-    const files = visible(await index.get(folders, settings.get('libraryDir')));
+    const files = visible(await index.get(folders, settings.get('libraryDir'), settings.get('scanExclude')));
     const want = kind === 'texture' ? 'image' : kind;
     const q = words(query || '').split(/\s+/).filter(Boolean);
     const typeOf = typeFor(settings);
@@ -255,7 +276,7 @@ async function search({ query, kind, page, perPage, groups = false, tag = '' }, 
 // track titles and order.
 async function openGroup(key, { settings, readTags = null }) {
     const folders = (settings.get('localFolders') || []).filter(Boolean);
-    const files = visible(await index.get(folders, settings.get('libraryDir')));
+    const files = visible(await index.get(folders, settings.get('libraryDir'), settings.get('scanExclude')));
     const g = groupsOf(files, settings).byId.get(String(key).split(':').pop());
     if (!g) throw new Error('That folder has changed. Search again.');
     if (g.type === 'series') return { title: g.title, group: groupAsset(g), items: g.seasons.map(groupAsset), showName: g.title };
@@ -316,7 +337,7 @@ const fileKey = f => assetKey(NAME, f.kind, idOf(f.path));
 async function allFiles(settings) {
     const folders = (settings.get('localFolders') || []).filter(Boolean);
     if (!folders.length) return [];
-    const files = visible(await index.get(folders, settings.get('libraryDir')));
+    const files = visible(await index.get(folders, settings.get('libraryDir'), settings.get('scanExclude')));
     const typeOf = typeFor(settings);
     return files.filter(f => !TYPE_KIND[typeOf(f)] || TYPE_KIND[typeOf(f)] === f.kind)
         .map(f => ({ asset: asset(f, typeOf(f)), mtime: f.mtime || 0 }));
@@ -333,14 +354,14 @@ async function ungroupedFiles(settings, scope = 'all') {
     if (!Object.keys(single).length) return [];
     const placed = p => (over.clips || {})[p] || (over.albums || {})[p] || (over.packs || {})[p];
     const kinds = SCOPE_KINDS[scope] || SCOPE_KINDS.all;
-    const files = visible(await index.get((settings.get('localFolders') || []).filter(Boolean), settings.get('libraryDir')));
+    const files = visible(await index.get((settings.get('localFolders') || []).filter(Boolean), settings.get('libraryDir'), settings.get('scanExclude')));
     return files.map(f => ({ f, p: f.path.toLowerCase() })).filter(({ f, p }) => kinds.includes(f.kind) && single[p] && !placed(p)).map(({ p }) => p);
 }
 
 // unsingle: the files you ungrouped are asked about too (returned as `unsingled`); otherwise they stay out.
 async function organizeInput(settings, { fresh = false, forget = ['shows', 'clips', 'kinds', 'albums', 'packs'], unsingle = false, scope = 'all' } = {}) {
     const folders = (settings.get('localFolders') || []).filter(Boolean);
-    const files = visible(await index.get(folders, settings.get('libraryDir')));
+    const files = visible(await index.get(folders, settings.get('libraryDir'), settings.get('scanExclude')));
     const typeOf = typeFor(settings);
     const keep = { ...(settings.get('groupOverrides') || {}) };
     if (fresh) for (const k of forget) delete keep[k];
@@ -434,4 +455,4 @@ function memberKeys(key) {
     return g ? g.files.map(fileKey) : [];
 }
 
-module.exports = { NAME, KINDS, TYPES, setTagsReader, visible, search, asset, openGroup, withTags, rescan, allFiles, memberKeys, soundKeyOf, ungroupTargets, editTargets, fileTargets, groupNames, franchiseNames, organizeInput, ungroupedFiles, albumIdOf, showNameOf, FolderIndex, label: 'Your folders', keyUrl: '' };
+module.exports = { NAME, KINDS, TYPES, setTagsReader, visible, search, asset, openGroup, withTags, rescan, allFiles, memberKeys, soundKeyOf, ungroupTargets, editTargets, fileTargets, groupNames, franchiseNames, organizeInput, ungroupedFiles, albumIdOf, showNameOf, FolderIndex, makeExcluder, label: 'Your folders', keyUrl: '' };

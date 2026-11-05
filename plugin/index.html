@@ -355,6 +355,12 @@
                                 <button class="btn" type="button" id="folderAdd">Add folder…</button>
                                 <button class="btn" type="button" id="folderRescan">Scan again</button>
                             </div>
+                            <h4 class="set-sub">Do not include <span class="help" tabindex="0" data-tip="Subfolders the scan skips. Type a folder name or pattern (“Samples”, “*backup*”, matched anywhere in your folders) or a full path (“D:\Music\Old”). Files already found there disappear from the library.">?</span></h4>
+                            <div id="excludeList" class="folder-list set-block"></div>
+                            <div class="set-actions">
+                                <input type="text" id="excludeInput" class="folder-type" placeholder="Folder name, pattern or path" aria-label="Folder to leave out">
+                                <button class="btn" type="button" id="excludeAdd">Add</button>
+                            </div>
                             <label class="set-row">
                                 <span class="set-text"><span class="set-title">Show episode names and summaries for series folders</span> <span class="help" tabindex="0" data-tip="Looked up on TVmaze, which is free and needs no key. Only the show's name is sent, and the answers are saved on this computer.">?</span></span>
                                 <span class="set-ctl"><input type="checkbox" class="switch" name="tvInfo"></span>

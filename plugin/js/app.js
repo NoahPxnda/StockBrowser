@@ -3783,6 +3783,24 @@
     function paintFolders() {
         $('#folderList').replaceChildren(...folderRows(state.settings.localFolders || [], removeFolder, true));
         $('#knownList').replaceChildren(...folderRows(state.settings.youtubeFolders || [], removeKnownFolder));
+        $('#excludeList').replaceChildren(...folderRows(state.settings.scanExclude || [], removeExclude));
+    }
+
+    async function saveExclude(list) {
+        state.settings = await api.saveSettings({ scanExclude: list });
+        paintFolders();
+        runSearch(true);
+    }
+    async function addExclude() {
+        const input = $('#excludeInput');
+        const v = input.value.trim();
+        if (!v) return;
+        const list = state.settings.scanExclude || [];
+        if (list.some(x => x.toLowerCase() === v.toLowerCase())) { toast('Already in the list.'); return; }
+        try { await saveExclude([...list, v]); input.value = ''; } catch (e) { toast(e.message, 'err'); }
+    }
+    async function removeExclude(f) {
+        try { await saveExclude((state.settings.scanExclude || []).filter(x => x !== f)); } catch (e) { toast(e.message, 'err'); }
     }
 
     async function countKnown() {
@@ -3843,6 +3861,8 @@
     }
     $('#folderAdd').addEventListener('click', addFolder);
     $('#knownAdd').addEventListener('click', addKnownFolder);
+    $('#excludeAdd').addEventListener('click', addExclude);
+    $('#excludeInput').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addExclude(); } });
     $('#folderRescan').addEventListener('click', async () => {
         await api.rescanFolders().catch(() => {});
         countKnown();

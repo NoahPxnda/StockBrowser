@@ -820,8 +820,8 @@ function registerHandlers() {
 
     ipcMain.handle('stock:saveSettings', wrap(patch => {
         if (Object.values(KEY_SETTING).some(k => k in patch && patch[k] !== settings.get(k))) searcher.cache.clear();
-        if ('localFolders' in patch || 'youtubeFolders' in patch) { folderSource.rescan(); youtube.rescanExisting(); }
-        if ('localFolders' in patch || 'folderTypes' in patch || 'aiTagFolders' in patch || 'libraryDir' in patch) tagger.refresh();
+        if ('localFolders' in patch || 'youtubeFolders' in patch || 'scanExclude' in patch) { folderSource.rescan(); youtube.rescanExisting(); }
+        if ('localFolders' in patch || 'scanExclude' in patch || 'folderTypes' in patch || 'aiTagFolders' in patch || 'libraryDir' in patch) tagger.refresh();
         if ('ffmpegPath' in patch) normalizer.bin = null;
         if ('ytdlpPath' in patch) ytdlp.bin = null;
         if ('soundAdvanced' in patch) patch = { ...patch, soundAdvanced: soundSettings(patch.soundAdvanced) };

@@ -472,16 +472,16 @@ async function folderCards(items) {
 // and the cards are built from them. No file is touched. redo: forget the earlier answers and ask again.
 // scope: 'all' | 'video' (franchises, OVAs, clips) | 'music' (albums, sound packs). With redo, only that scope's
 // earlier answers are forgotten; the other scope stays as it is.
-const SCOPE_KEYS = { video: ['shows', 'clips', 'kinds', 'seasons'], music: ['albums', 'packs', 'franchise'], all: ['shows', 'clips', 'kinds', 'seasons', 'albums', 'packs', 'franchise'] };
+const SCOPE_KEYS = { video: ['shows', 'clips', 'kinds', 'episodeSeasons', 'seasons'], music: ['albums', 'packs', 'franchise'], all: ['shows', 'clips', 'kinds', 'episodeSeasons', 'seasons', 'albums', 'packs', 'franchise'] };
 // Step 1 only asks and PROPOSES (nothing changes); step 2 (organizeApply) writes the ticked proposals.
 const organizePlans = new Map();
 let organizeCtl = null;
-async function organizePlan({ redo = false, scope = 'all', notes = '', rules = null } = {}) {
+async function organizePlan({ redo = false, scope = 'all', notes = '', rules = null, unsingle = false } = {}) {
     if (!settings.get('aiProvider')) throw new Error('Connect an AI first (Settings → AI tagging).');
     if (organizeCtl) throw new Error('Organize is already running.');
     if (!SCOPE_KEYS[scope]) scope = 'all';
     const client = new ai.AiClient(ai.connection(settings));
-    const input = await folderSource.organizeInput(settings, { fresh: redo, forget: SCOPE_KEYS[scope] });
+    const input = await folderSource.organizeInput(settings, { fresh: redo, forget: SCOPE_KEYS[scope], unsingle: unsingle && scope !== 'music' });
     organizeCtl = new AbortController();
     try {
         const r = await planOrganize(client, input, {
@@ -492,7 +492,7 @@ async function organizePlan({ redo = false, scope = 'all', notes = '', rules = n
         });
         const id = String(Date.now());
         organizePlans.clear();
-        organizePlans.set(id, { proposals: r.proposals, redo, scope, series: input.series, themeFiles: r.themeFiles, asked: r.asked });
+        organizePlans.set(id, { proposals: r.proposals, redo, scope, unsingled: input.unsingled || [], series: input.series, themeFiles: r.themeFiles, asked: r.asked });
         const light = r.proposals.map(({ id: pid, type, name, artist, items, more, count, low, checked, tree }) => ({ id: pid, type, name, artist, items, more, count, low, checked, tree }));
         return { id, proposals: light, unsure: r.unsure, themes: r.themes, skipped: r.skipped, sent: WHAT_IS_SENT };
     } finally { organizeCtl = null; }
@@ -504,7 +504,8 @@ function organizeApply({ id, picks = [], themeTags = [] } = {}) {
     if (!plan) throw new Error('That list is out of date. Run Organize again.');
     const old = { ...(settings.get('groupOverrides') || {}) };
     if (plan.redo) for (const k of SCOPE_KEYS[plan.scope]) delete old[k];
-    const next = { ...old, shows: { ...(old.shows || {}) }, seasons: { ...(old.seasons || {}) }, clips: { ...(old.clips || {}) }, kinds: { ...(old.kinds || {}) }, albums: { ...(old.albums || {}) }, packs: { ...(old.packs || {}) }, franchise: { ...(old.franchise || {}) } };
+    if (plan.unsingled && plan.unsingled.length) { old.single = { ...old.single }; for (const p of plan.unsingled) delete old.single[p]; }
+    const next = { ...old, shows: { ...(old.shows || {}) }, seasons: { ...(old.seasons || {}) }, clips: { ...(old.clips || {}) }, kinds: { ...(old.kinds || {}) }, episodeSeasons: { ...(old.episodeSeasons || {}) }, albums: { ...(old.albums || {}) }, packs: { ...(old.packs || {}) }, franchise: { ...(old.franchise || {}) } };
     const byId = new Map(plan.proposals.map(p => [p.id, p]));
     const done = { shows: 0, clips: 0, albums: 0, packs: 0, franchises: 0, tagged: 0 };
     for (const pick of picks) {
@@ -929,7 +930,7 @@ function registerHandlers() {
 
     ipcMain.handle('stock:coverImage', wrap((how, arg) => coverImage(how, arg)));
     ipcMain.handle('stock:setCover', wrap((key, how, arg) => setGroupCover(key, how, arg)));
-    ipcMain.handle('stock:organizeInfo', wrap(() => organizeInfo()));
+    ipcMain.handle('stock:organizeInfo', wrap(async () => ({ ...organizeInfo(), ungrouped: (await folderSource.ungroupedVideos(settings)).length })));
     ipcMain.handle('stock:organizePlan', wrap(opts => organizePlan(opts || {})));
     ipcMain.handle('stock:organizeApply', wrap(opts => organizeApply(opts || {})));
     ipcMain.handle('stock:organizeCancel', wrap(() => { if (organizeCtl) organizeCtl.abort(); return true; }));

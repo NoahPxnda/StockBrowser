@@ -13,7 +13,7 @@ const clean = s => String(s || '').replace(/["*`#]/g, '').replace(/\s+/g, ' ').t
 
 function copy(over = {}) {
     const out = { ...over };
-    for (const k of ['shows', 'clips', 'kinds', 'albums', 'packs', 'franchise', 'single', 'nofranchise', 'mine']) out[k] = { ...(over[k] || {}) };
+    for (const k of ['shows', 'clips', 'kinds', 'episodeSeasons', 'albums', 'packs', 'franchise', 'single', 'nofranchise', 'mine']) out[k] = { ...(over[k] || {}) };
     return out;
 }
 
@@ -58,7 +58,7 @@ function ungroup(over, target) {
     }
     for (const k of target.showKeys || []) delete o.shows[k];
     for (const p of target.paths) {
-        for (const k of ['clips', 'kinds', 'albums', 'packs', 'franchise']) delete o[k][p];
+        for (const k of ['clips', 'kinds', 'episodeSeasons', 'albums', 'packs', 'franchise']) delete o[k][p];
         delete o.mine[p];
         o.single[p] = true;
     }
@@ -75,6 +75,7 @@ function placeVideos(over, items, name, kind) {
     for (const it of items) {
         const p = lower(it.path);
         o.clips[p] = nm;
+        delete o.episodeSeasons[p];
         o.kinds[p] = kind || it.kind || o.kinds[p] || 'episode';
         delete o.single[p];
         o.mine[p] = true;

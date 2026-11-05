@@ -69,7 +69,7 @@ test('sound effects the AI put in a pack form a pack card (two or more)', () => 
 test('the AI answers are read as names only, and numbers outside the list are ignored', async () => {
     const reply = text => ({ ask: async () => text });
     const r = await askShows(reply('Sure! {"shows":[{"name":"**JoJo**","series":[1,3,9]}],"clips":{"c1":{"show":"JoJo","kind":"clip"},"c2":"JoJo","c7":"X"}}'), [{ title: 'a', count: 1 }, { title: 'b', count: 1 }, { title: 'c', count: 1 }], [{ name: 'clip' }, { name: 'no kind' }]);
-    assert.deepEqual(r, { shows: [{ name: 'JoJo', aliases: [], members: [0, 2], seasons: {} }], clips: { 0: 'JoJo' }, kinds: { 0: 'clip' }, guess: {}, unsure: 1 });
+    assert.deepEqual(r, { shows: [{ name: 'JoJo', aliases: [], members: [0, 2], seasons: {} }], clips: { 0: 'JoJo' }, kinds: { 0: 'clip' }, guess: {}, seasons: {}, unsure: 1 });
     const sn = await askShows(reply('{"shows":[{"name":"JoJo","series":[1,2],"seasons":{"2":{"number":5,"title":"Stone Ocean"},"1":{"number":0},"9":{"number":3}}}]}'), [{ title: 'a', count: 1 }, { title: 'Stone Ocean', count: 1 }], []);
     assert.deepEqual(sn.shows[0].seasons, { 1: { n: 5, title: 'Stone Ocean' } }, 'the AI gives the season number and subtitle; invalid ones are dropped');
     assert.deepEqual(await askAlbums(reply('{"1":{"album":"Kill Command","artist":"FamilyJules"},"5":{"album":"x"}}'), [{ name: 'a' }]), { 0: { album: 'Kill Command', artist: 'FamilyJules', guess: false } });
@@ -337,4 +337,95 @@ test('episode folders the AI files as "series" or skips still join the show its 
     assert.deepEqual(over.single, {}, 'placing a file again ends its Ungroup');
     const old = { clips: over.clips, kinds: over.kinds, single: Object.fromEntries(files.map(f => [f.path.toLowerCase(), true])) };
     assert.equal(groupFiles(files, auto, null, old).member.size, 3, 'settings saved before this fix: the later answer wins');
+});
+
+// ---- Chunk 39: real seasons -------------------------------------------------------------------------------------
+const seasonRows = g => g.seasons.map(s => `${s.group}|${s.title}|${s.files.length}`);
+
+test('season folders named "S1 - Subtitle" form a series with subtitles, nested batch folders and extras, without any AI', () => {
+    const files = [
+        ...[1, 2, 3].map(n => vid(`Grp Show/[Grp] Show S1 - Sub A/[Grp] Show - S01E0${n}.mkv`)),
+        ...[1, 2, 3].map(n => vid(`Grp Show/[Grp] Show S2 - Sub B/[Grp] Show - S02E0${n}.mkv`)),
+        vid('Grp Show/[Grp] Show S2 - Sub B/Extras/NCOP 01.mkv'),
+        ...[5, 6, 7].map(n => vid(`Grp Show/[Grp] Show S3 - Sub C/[Other] Show Part 3 [Batch]/Show - ${n}.mkv`)),
+    ];
+    const { groups } = groupFiles(files, auto);
+    const series = groups.filter(g => g.type === 'series');
+    assert.equal(series.length, 1);
+    assert.equal(series[0].title, 'Show');
+    assert.deepEqual(seasonRows(series[0]), ['Episodes|Season 1: Sub A|3', 'Episodes|Season 2: Sub B|3', 'Episodes|Season 3: Sub C|3', 'Clips|Clips|1']);
+});
+
+test('a lone "Part 1" folder is not a season', () => {
+    const { seasonDirsOf } = require('../plugin/core/foldergroups');
+    const lone = seasonDirsOf([1, 2, 3].map(n => vid(`Show/Part 1/Show - 0${n}.mkv`)));
+    assert.equal(lone.size, 0);
+    const two = seasonDirsOf([vid('Show/Show Part 1/a.mkv'), vid('Show/Show Part 2/b.mkv'), vid('Show/Other Part 1/c.mkv')]);
+    assert.deepEqual([...two.values()].map(x => x.num).sort(), [1, 2]); // "Other Part 1" has no sibling of its own show name
+});
+
+test('AI-placed episodes split into seasons: file number, then folder, then the AI answer, else one "Episodes" bucket', () => {
+    const dump = ['S01E01', 'S01E02', 'S02E01'].map(n => vid(`Dump/Show.${n}.mkv`));
+    const over = { clips: {}, kinds: {} };
+    for (const f of dump) { over.clips[f.path.toLowerCase()] = 'Show'; over.kinds[f.path.toLowerCase()] = 'episode'; }
+    let g = groupFiles(dump, auto, null, over).groups.find(x => x.type === 'series');
+    assert.deepEqual(seasonRows(g), ['Episodes|Season 1|2', 'Episodes|Season 2|1']);
+    // No numbers, two folders: one season per folder.
+    const nonum = [vid('A/Arc One/intro.mkv'), vid('A/Arc One/finale.mkv'), vid('A/Arc Two/start.mkv')];
+    const o2 = { clips: {}, kinds: {} };
+    for (const f of nonum) { o2.clips[f.path.toLowerCase()] = 'Show'; o2.kinds[f.path.toLowerCase()] = 'episode'; }
+    g = groupFiles(nonum, auto, null, o2).groups.find(x => x.type === 'series');
+    assert.deepEqual(seasonRows(g).sort(), ['Episodes|Arc One|2', 'Episodes|Arc Two|1']);
+    // One folder, no numbers: a bucket, and the AI's season answer is used only when files and folders give none.
+    const one = [vid('B/x.mkv'), vid('B/y.mkv'), vid('B/z.mkv')];
+    const o3 = { clips: {}, kinds: {}, episodeSeasons: {} };
+    for (const f of one) { o3.clips[f.path.toLowerCase()] = 'Show'; o3.kinds[f.path.toLowerCase()] = 'episode'; }
+    g = groupFiles(one, auto, null, o3).groups.find(x => x.type === 'series');
+    assert.deepEqual(seasonRows(g), ['Episodes|Episodes|3']);
+    for (const f of one) o3.episodeSeasons[f.path.toLowerCase()] = { n: 3, title: 'Third' };
+    g = groupFiles(one, auto, null, o3).groups.find(x => x.type === 'series');
+    assert.deepEqual(seasonRows(g), ['Episodes|Season 3: Third|3']);
+});
+
+test('episodeSeasons is written by applyProposal and removed by Ungroup / removeFromOverrides', () => {
+    const over = { shows: {}, clips: {}, kinds: {}, albums: {}, packs: {} };
+    applyProposal(over, { name: 'Show', shows: [], seasons: [], clips: [{ path: '/a.mkv', kind: 'episode', season: { n: 3, title: 'Third' } }], tracks: [], sounds: [] });
+    assert.deepEqual(over.episodeSeasons, { '/a.mkv': { n: 3, title: 'Third' } });
+    assert.deepEqual(removeFromOverrides(over, { paths: ['/a.mkv'] }).episodeSeasons, {});
+    const edit = require('../plugin/core/groupedit');
+    const out = edit.ungroup(over, { type: 'season', paths: ['/a.mkv'], showKeys: [] });
+    assert.equal(out.episodeSeasons['/a.mkv'], undefined);
+});
+
+test('askShows reads the per-line season; the review tree lists seasons, not one "Episodes" row', async () => {
+    const clips = [{ name: 'Show - 01', folder: 'Dump', same: [{ name: 'Show - 01', folder: 'Dump' }] }];
+    const client = { ask: async () => '{"shows":[],"clips":{"c1":{"show":"Show","kind":"episode","season":3,"seasonTitle":"Third"}}}' };
+    const r = await askShows(client, [], clips);
+    assert.deepEqual(r.seasons, { 0: { n: 3, title: 'Third' } });
+    const input = { series: [], albums: [], tracks: [], sounds: [], clips: [1, 2, 3].map(n => ({ path: path.join(top, `Dump/Show - 0${n}.mkv`), name: `Show - 0${n}`, folder: 'Dump', top })) };
+    const ai = { ask: async () => '{"shows":[],"clips":{"c1":{"show":"Show","kind":"episode","season":3,"seasonTitle":"Third"}}}' };
+    const plan = await planOrganize(ai, input, { scope: 'video' });
+    assert.deepEqual(plan.proposals[0].tree.map(t => `${t.label}|${t.count}`), ['Season 3: Third|3']);
+});
+
+test('ai.js sends reasoning_effort for gpt-5-mini only, and retries without it when a 400 names it', async () => {
+    const seen = [];
+    const make = (id, model, fail) => {
+        const c = new AiClient({ id, model, apiKey: 'k', label: id }, { Anthropic: class {}, OpenAI: class {} });
+        c.client = { chat: { completions: { create: async b => { seen.push(b); if (fail && 'reasoning_effort' in b) { const e = new Error('Unknown parameter: reasoning_effort'); e.status = 400; throw e; } return { choices: [{ message: { content: 'ok' } }] }; } } } };
+        return c;
+    };
+    seen.length = 0;
+    await make('openai', 'gpt-5-mini').ask('q', null, 100, { effort: 'low' });
+    assert.equal(seen[0].reasoning_effort, 'minimal');
+    seen.length = 0;
+    await make('openai', 'gpt-4o').ask('q', null, 100, { effort: 'low' });
+    assert.equal('reasoning_effort' in seen[0], false);
+    seen.length = 0;
+    const r = await make('openai', 'gpt-5-nano', true).ask('q', null, 100, { effort: 'low' });
+    assert.equal(r, 'ok');
+    assert.deepEqual(seen.map(b => 'reasoning_effort' in b), [true, false]);
+    seen.length = 0;
+    await make('openai', 'gpt-5-nano', true).ask('q', null, 100, { effort: 'low' });
+    assert.deepEqual(seen.map(b => 'reasoning_effort' in b), [false]); // remembered for the session
 });

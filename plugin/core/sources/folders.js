@@ -323,13 +323,24 @@ async function allFiles(settings) {
 
 // What the AI is asked to sort out, from the files that sit in no group yet (fresh: as if nothing were organized):
 // { series: [{ title, count, keys, folder }], clips: [{ path, name, folder }], tracks: [{ path, name, folder, ... }], sounds: [{ path, name, folder }] }
-async function organizeInput(settings, { fresh = false, forget = ['shows', 'clips', 'kinds', 'albums', 'packs'] } = {}) {
+// Videos you once took out of every group (Ungroup): lower-case paths. Organize's "Start over" can bring them back.
+async function ungroupedVideos(settings) {
+    const single = (settings.get('groupOverrides') || {}).single || {};
+    if (!Object.keys(single).length) return [];
+    const files = visible(await index.get((settings.get('localFolders') || []).filter(Boolean), settings.get('libraryDir')));
+    return files.filter(f => f.kind === 'video' && single[f.path.toLowerCase()]).map(f => f.path.toLowerCase());
+}
+
+async function organizeInput(settings, { fresh = false, forget = ['shows', 'clips', 'kinds', 'albums', 'packs'], unsingle = false } = {}) {
     const folders = (settings.get('localFolders') || []).filter(Boolean);
     const files = visible(await index.get(folders, settings.get('libraryDir')));
     const typeOf = typeFor(settings);
     const keep = { ...(settings.get('groupOverrides') || {}) };
     if (fresh) for (const k of forget) delete keep[k];
-    const { groups, member } = groupFiles(files, typeOf, tagsReader && (p => tagsReader(p)), keep);
+    // The videos you ungrouped become visible to the folder layout and the AI again.
+    const unsingled = unsingle && fresh ? await ungroupedVideos(settings) : [];
+    if (unsingled.length) { keep.single = { ...keep.single }; for (const p of unsingled) delete keep.single[p]; }
+    const { groups, member, seasonDirs } = groupFiles(files, typeOf, tagsReader && (p => tagsReader(p)), keep);
     const folderOf = f => path.relative(f.top, path.dirname(f.path)) || path.basename(f.top);
     const series = groups.filter(g => g.type === 'series' && !g.files.every(f => f.kind !== 'video'))
         .map(g => ({ title: g.title, count: g.files.length, keys: g.parts || [seriesKey(g)], folder: folderOf(g.files[0]) }));
@@ -337,8 +348,8 @@ async function organizeInput(settings, { fresh = false, forget = ['shows', 'clip
     // Albums not in a music franchise yet (titles only go to the AI).
     const albums = groups.filter(g => g.type === 'album').map(g => ({ title: g.title, artist: g.artist || '', paths: g.files.map(f => f.path.toLowerCase()) }));
     return {
-        series, albums,
-        clips: files.filter(f => f.kind === 'video' && ['auto', 'video'].includes(typeOf(f)) && loose(f)).map(f => ({ path: f.path, name: f.name.replace(/\.[^.]+$/, ''), folder: folderOf(f) })),
+        series, albums, seasonDirs, unsingled,
+        clips: files.filter(f => f.kind === 'video' && ['auto', 'video'].includes(typeOf(f)) && loose(f)).map(f => ({ path: f.path, name: f.name.replace(/\.[^.]+$/, ''), folder: folderOf(f), top: f.top })),
         tracks: files.filter(f => f.kind === 'audio' && typeOf(f) === 'music' && loose(f)).map(f => {
             const t = (tagsReader && tagsReader(f.path)) || {};
             return { path: f.path, name: f.name.replace(/\.[^.]+$/, ''), folder: folderOf(f), title: t.title || '', artist: t.artist || t.album_artist || '', hasAlbum: !!t.album };
@@ -414,4 +425,4 @@ function memberKeys(key) {
     return g ? g.files.map(fileKey) : [];
 }
 
-module.exports = { NAME, KINDS, TYPES, setTagsReader, visible, search, asset, openGroup, withTags, rescan, allFiles, memberKeys, soundKeyOf, ungroupTargets, editTargets, fileTargets, groupNames, franchiseNames, organizeInput, albumIdOf, showNameOf, FolderIndex, label: 'Your folders', keyUrl: '' };
+module.exports = { NAME, KINDS, TYPES, setTagsReader, visible, search, asset, openGroup, withTags, rescan, allFiles, memberKeys, soundKeyOf, ungroupTargets, editTargets, fileTargets, groupNames, franchiseNames, organizeInput, ungroupedVideos, albumIdOf, showNameOf, FolderIndex, label: 'Your folders', keyUrl: '' };

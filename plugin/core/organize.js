@@ -4,6 +4,7 @@
 // settings (groupOverrides) and applied when the cards are built (core/foldergroups.js).
 
 const { throwIfCancelled } = require('./cancel');
+const { planEpisodes, seasonDirsOf, seasonLabel } = require('./foldergroups');
 
 // File and folder PATHS go to the AI, and they can hold the user's name: C:\Users\Name\x -> ~\x
 const stripProfile = s => String(s || '').replace(/^(?:[A-Za-z]:)?[\\/](?:Users|home)[\\/][^\\/]+/i, '~');
@@ -131,7 +132,9 @@ ${cList || '(none)'}
         'Kinds: "episode" is a normal numbered episode (a number in the name, S01E05, "Episode 5", or it sits in a season folder); "clip" is ONLY a trailer, opening/ending, scene, AMV or fan edit that says so; a plain numbered file is an episode, never a clip. For a group of loose videos give the kind most of them are; a file whose own name says OVA, movie or opening is sorted by its name. ' +
         `${MIXED_NOTE('franchises')} ` +
         'Answer with a JSON object only, no explanation: {"shows":[{"name":"Franchise title","aliases":["JJBA"],"series":[1,2],"seasons":{"2":{"number":2,"title":"Subtitle"}}}],"clips":{"c1":{"show":"Franchise title","kind":"ova"}},"mixed":["c7"]}. Add "sure":false to a video only when you are guessing the franchise. A franchise with only one series entry can be left out of "shows", unless that entry is a numbered season of a longer franchise (then list it, so it gets its season). ' +
-        '"seasons" is keyed by the series entry\'s number: {"3":{"number":5,"title":"Stone Ocean"}}.';
+        '"seasons" is keyed by the series entry\'s number: {"3":{"number":5,"title":"Stone Ocean"}} and is ONLY for entries of the Series folders list. ' +
+        'For a loose line of kind "episode" also give the season it belongs to when you know it: {"c12":{"show":"Franchise title","kind":"episode","season":3,"seasonTitle":"Diamond is Unbreakable"}}. ' +
+        'Answer on ONE line, compact JSON, no pretty-printing.';
 }
 
 // series: [{ title, count }]; clips: [{ name, folder, same? }] (a unit: several files as one line); known: franchise names an earlier batch already used.
@@ -141,7 +144,7 @@ async function askShows(client, series, clips, known = [], rules = null) {
     const sList = series.map((s, i) => `${i + 1}. "${s.title}" (${s.count} videos${s.folder ? `, folder: ${stripProfile(s.folder)}` : ''})`).join('\n');
     const cList = clips.map((c, i) => `c${i + 1}. ${unitText(c)}${c.folder ? ` (folder: ${stripProfile(c.folder)})` : ''}`).join('\n');
     const text = showsPrompt(sList, cList, known, rules);
-    const answer = parseObject(await client.ask(text, null, Math.max(1500, 800 + clips.length * 30 + series.length * 30)));
+    const answer = parseObject(await client.ask(text, null, Math.max(1500, 800 + clips.length * 30 + series.length * 30), { effort: 'low' }));
     const shows = [];
     const asClip = {}; // loose-video lines the AI put under a show's "series" ("c12"): a folder of episodes it took for a season
     for (const s of Array.isArray(answer.shows) ? answer.shows : []) {
@@ -163,6 +166,7 @@ async function askShows(client, series, clips, known = [], rules = null) {
     const out = {};
     const kinds = {};
     const guess = {};
+    const seasons = {}; // clip index -> { n, title }: the season the AI gave an episode line
     const mixed = mixedOf(answer, clips.length, 'c');
     let unsure = 0;
     const answered = { ...asClip, ...(answer.clips && typeof answer.clips === 'object' ? answer.clips : {}) };
@@ -179,10 +183,12 @@ async function askShows(client, series, clips, known = [], rules = null) {
         const hint = kind === 'clip' ? kindFromName(clips[i].name, clips[i].folder) : '';
         kinds[i] = hint && hint !== 'clip' ? hint : kind;
         if (v && typeof v === 'object' && v.sure === false) guess[i] = true;
+        const sn = v && typeof v === 'object' ? Number(v.season) : NaN;
+        if (kinds[i] === 'episode' && Number.isInteger(sn) && sn >= 1 && sn <= 99) seasons[i] = { n: sn, title: clean(v.seasonTitle, 80) };
     }
     // A line that holds only one file can't be mixed.
     const many = [...mixed].filter(i => clips[i].same && clips[i].same.length > 1 && !(i in out));
-    return many.length ? { shows, clips: out, kinds, guess, unsure, mixed: many } : { shows, clips: out, kinds, guess, unsure };
+    return many.length ? { shows, clips: out, kinds, guess, seasons, unsure, mixed: many } : { shows, clips: out, kinds, guess, seasons, unsure };
 }
 
 function albumsPrompt(list, rules = null) {
@@ -447,7 +453,8 @@ The user's own instructions (they win over the rules above): ${extra}` : t, img,
                     // One answer for a group: a file whose own name says OVA / movie / opening is sorted by its name.
                     const byName = many ? kindFromName(f.name) : '';
                     const kind = byName || r.kinds[i];
-                    p.clips.push({ path: lower(f.path), kind });
+                    const season = kind === 'episode' && r.seasons ? r.seasons[i] : null;
+                    p.clips.push({ path: lower(f.path), name: f.name, kind,...(season ? { season } : {}), ...(f.top ? { top: f.top } : {}) });
                     p.videos += 1;
                     if (r.guess && r.guess[i]) p.guesses += 1;
                     p.members.push(`${f.name} (${kind})`);
@@ -597,11 +604,38 @@ The user's own instructions (they win over the rules above): ${extra}` : t, img,
         // "low": the AI said it was guessing for at least half of the files (a show made only of series entries is not a guess).
         const asked = p.type === 'show' ? p.clips.length : count;
         const checked = checks.has(p.id) ? checks.get(p.id) : null;
-        return { ...p, ...sample(p.members), tree: Object.entries(p.lines).map(([label, list]) => ({ label, count: list.length, ...sample(list, 60) })), count, low: (asked > 0 && p.guesses * 2 >= asked) || checked === false, checked };
+        return { ...p, ...sample(p.members), tree: treeOf(p, input), count, low: (asked > 0 && p.guesses * 2 >= asked) || checked === false, checked };
     });
     onProgress({ step: steps, steps, label: 'Done' });
     for (const n of Object.keys(themes)) if (themes[n] < MIN_GROUP) { delete themes[n]; delete themeFiles[n]; } // a tag on one or two sounds is noise
     return { proposals, unsure, themes, themeFiles, skipped, asked: [...askedNow] };
+}
+
+// The review list of a proposal: its lines per kind; a show's episodes are split into the seasons they will land in
+// (the same helper the cards use), not one "Episodes" row.
+function treeOf(p, input = {}) {
+    const rows = Object.entries(p.lines).map(([label, list]) => ({ label, count: list.length, ...sample(list, 60) }));
+    const eps = p.type === 'show' ? p.clips.filter(c => c.kind === 'episode') : [];
+    if (!eps.length) return rows;
+    const files = eps.map(c => ({ path: c.path, top: c.top || null, name: c.name }));
+    const seasonDirs = input.seasonDirs || seasonDirsOf(files);
+    const epSeasons = Object.fromEntries(eps.filter(c => c.season).map(c => [c.path, c.season]));
+    const plan = planEpisodes(files, { epSeasons, seasonDirs });
+    const groups = new Map();
+    for (const f of files) {
+        const d = plan.get(lower(f.path));
+        if (!groups.has(d.key)) groups.set(d.key, { d, names: [] });
+        groups.get(d.key).names.push(f.name);
+    }
+    const list = [...groups.values()];
+    const numbered = list.some(g => g.d.number != null);
+    const rank = g => (g.d.number != null ? [0, g.d.number] : g.d.key === 'bucket' ? [2, 0] : [1, 0]);
+    list.sort((a, b) => rank(a)[0] - rank(b)[0] || rank(a)[1] - rank(b)[1] || String(a.d.title).localeCompare(b.d.title, undefined, { numeric: true }));
+    const seasonRows = list.map(g => ({ label: g.d.key === 'bucket' ? (numbered ? 'Other episodes' : 'Episodes') : seasonLabel(g.d), count: g.names.length, ...sample(g.names, 60) }));
+    const at = rows.findIndex(r => r.label === KIND_LABEL.episode);
+    if (at < 0) return [...seasonRows, ...rows];
+    rows.splice(at, 1, ...seasonRows);
+    return rows;
 }
 
 // Writes one proposal (under `name`, which the user may have renamed) into the grouping overrides.
@@ -609,7 +643,10 @@ function applyProposal(over, p, name = p.name) {
     const nm = clean(name) || p.name;
     for (const k of p.shows) over.shows[k] = nm;
     for (const x of p.seasons || []) { over.seasons = over.seasons || {}; over.seasons[x.key] = { n: x.n, title: x.title }; }
-    for (const c of p.clips) { over.clips[c.path] = nm; over.kinds[c.path] = c.kind; }
+    for (const c of p.clips) {
+        over.clips[c.path] = nm; over.kinds[c.path] = c.kind;
+        if (c.season) { over.episodeSeasons = over.episodeSeasons || {}; over.episodeSeasons[c.path] = { n: c.season.n, title: c.season.title }; }
+    }
     for (const t of p.tracks) over.albums[t.path] = { album: nm, artist: t.artist };
     for (const s of p.sounds) over.packs[s] = nm;
     for (const t of p.paths || []) { over.franchise = over.franchise || {}; over.franchise[t] = nm; }
@@ -626,7 +663,7 @@ function removeFromOverrides(over, { showKeys = [], paths = [] } = {}) {
     const out = { ...over };
     const cut = (k, keys) => { if (!out[k]) return; const o = { ...out[k] }; for (const x of keys) delete o[x]; out[k] = o; };
     cut('shows', showKeys);
-    for (const k of ['clips', 'kinds', 'albums', 'packs']) cut(k, paths);
+    for (const k of ['clips', 'kinds', 'episodeSeasons', 'albums', 'packs']) cut(k, paths);
     return out;
 }
 

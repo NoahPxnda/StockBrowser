@@ -2054,8 +2054,13 @@
             sync();
             return det;
         });
+        // Start over: videos you once ungrouped can come back, so the folder layout and the AI see them again.
+        const unsingleBox = h('input', { type: 'checkbox', checked: '' });
+        const ungrouped = redo && scope !== 'music' && info && info.ungrouped > 0 ? info.ungrouped : 0;
+        const unsingleRow = ungrouped ? h('label', { class: 'org-note' }, unsingleBox, ` Also bring back ${ungrouped} video${ungrouped === 1 ? '' : 's'} you ungrouped`) : null;
         body.replaceChildren(
             h('p', { class: 'org-note' }, 'Your AI groups what is not sorted yet. ', h('span', { class: 'help', tabindex: '0', 'data-tip': info ? info.sent : '' }, '?')),
+            ...(unsingleRow ? [unsingleRow] : []),
             h('label', { class: 'org-note', text: 'Your instructions (added to the ones below)' }), notes,
             ...blocks);
         if (!dlg.open) dlg.showModal();
@@ -2072,7 +2077,7 @@
         body.replaceChildren(label, h('div', { class: 'org-progress' }, bar), h('p', { class: 'org-note', text: 'This sends a few requests to your AI provider (about one per 40 files). Cancel stops before the next one.' }));
         orgProgress = p => { label.textContent = p.label ? `${p.label}…` : 'Asking your AI…'; bar.style.width = `${Math.round(100 * (p.step / Math.max(1, p.steps)))}%`; };
         try {
-            const plan = await api.organizePlan({ redo, scope, notes: notes.value, rules: { ...mine, ...rules } });
+            const plan = await api.organizePlan({ redo, scope, unsingle: !!unsingleRow && unsingleBox.checked, notes: notes.value, rules: { ...mine, ...rules } });
             orgBusy = false;
             if (dlg.open) renderOrgPlan(plan);
         } catch (err) {

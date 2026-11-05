@@ -62,6 +62,19 @@ class AiClient {
         return this.conn.id === 'openai' ? { max_completion_tokens: n * 4 } : { max_tokens: n };
     }
 
+    // Less thinking for questions that only classify (opts.effort 'low'): much faster on reasoning models.
+    // OpenAI gpt-5* / o-series: reasoning_effort 'minimal' (o-series has no 'minimal': 'low'). Gemini 2.5+/3 (OpenAI-compatible path): 'low'.
+    // Anything else gets nothing. A server that rejects the parameter is asked again without it (remembered per model).
+    effortParams(effort) {
+        if (effort !== 'low' || AiClient.noEffort.has(this.modelKey())) return null;
+        const m = String(this.conn.model || '').toLowerCase();
+        if (this.conn.id === 'openai' && /^gpt-5/.test(m)) return { reasoning_effort: 'minimal' };
+        if (this.conn.id === 'openai' && /^o\d/.test(m)) return { reasoning_effort: 'low' };
+        if (this.conn.id === 'gemini' && /^gemini-(?:2\.5|[3-9])/.test(m)) return { reasoning_effort: 'low' };
+        return null;
+    }
+    modelKey() { return `${this.conn.id}|${this.conn.model}`; }
+
     model() {
         if (!this.conn.model) throw new Error(`Pick a model for ${this.conn.label} under Settings → AI tagging (Test fills the list).`);
         return this.conn.model;
@@ -98,7 +111,17 @@ class AiClient {
         content.push({ type: 'text', text });
         const messages = opts.system ? [{ role: 'system', content: opts.system }] : [];
         messages.push({ role: 'user', content });
-        const r = await this.client.chat.completions.create({ model: this.model(), ...this.limit(maxTokens), messages }, opts.timeout ? { timeout: opts.timeout } : undefined);
+        const body = { model: this.model(), ...this.limit(maxTokens), messages };
+        const extra = this.effortParams(opts.effort);
+        const send = b => this.client.chat.completions.create(b, opts.timeout ? { timeout: opts.timeout } : undefined);
+        let r;
+        try { r = await send(extra ? { ...body, ...extra } : body); } catch (e) {
+            // The server refuses the parameter (a 400 that names it): ask again without it, and remember that for this model.
+            const named = extra && Object.keys(extra).some(k => String(e && e.message).includes(k));
+            if (!named || (e.status && e.status !== 400)) throw e;
+            AiClient.noEffort.add(this.modelKey());
+            r = await send(body);
+        }
         this.used(r.usage && r.usage.prompt_tokens, r.usage && r.usage.completion_tokens);
         return (r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content) || '';
     }
@@ -241,4 +264,5 @@ async function testConnection(settings, sdk = null, id = '') {
     return { ok: true, models };
 }
 
+AiClient.noEffort = new Set(); // models that rejected reasoning_effort this session
 module.exports = { PROVIDERS, connection, AiClient, testConnection, parseTags, parseObject, cleanTags, rankModels };

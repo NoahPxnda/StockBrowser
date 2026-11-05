@@ -228,12 +228,7 @@
             b.title = kinds.includes(b.dataset.kind) ? (coll ? 'Show only this type (click again for all)' : '') : `${SITE_LABEL[state.site]} has no ${KIND_LABEL[b.dataset.kind]}`;
         }
         const audio = isSound(curKind);
-        const show = {
-            visual: !!curKind && !audio, audio: audio && state.site !== 'library', gif: curKind === 'gif',
-            timed: curKind === 'video' || audio, search: state.site !== 'library' && !coll,
-            shortform: curKind === 'video' || (audio && siteUsable('youtube') && ['all', 'youtube', 'library'].includes(state.site)),
-            tagged: !coll && taggable(), project: state.site === 'library', libview: state.site === 'folders' && curKind === 'video',
-        };
+        const show = filterShow();
         for (const el of document.querySelectorAll('#filtersPanel [data-for], #resultsBar [data-for]')) el.hidden = !show[el.dataset.for];
         $('#collBar').hidden = !coll;
         if (coll) paintCollBar();
@@ -245,7 +240,7 @@
         const gifSites = ['giphy', 'klipy'].filter(n => siteUsable(n) && (state.site === n || (state.site === 'all' && !(state.settings.notInAll || []).includes(n))));
         $('#giphyMark').hidden = state.kind !== 'gif' || !gifSites.length;
         $('#giphyMark').textContent = `Powered by ${gifSites.map(n => SITE_LABEL[n]).join(' · ')}`;
-        paintFilterCount();
+        paintPills();
     }
 
     // Settings → Music layout: "grid" shows albums as covers-on-top cards and an opened album's tracks as cards; "list" as rows.
@@ -392,34 +387,157 @@
     const playFraction = (el, dur = el.duration) => (el.skipTo != null ? el.skipTo : dur ? Math.min(1, el.currentTime / dur) : 0);
 
     // ---------- filters ----------
-    // Only filters that apply to the current type count (Shape doesn't for sounds, etc.).
-    function activeFilters() {
-        const f = state.filters;
-        const audio = isSound(state.kind);
-        return [
-            f.hideAi, f.commercialOnly, (state.kind === 'video' || (audio && siteUsable('youtube'))) && f.hideShortForm, !audio && f.orientation, !audio && f.minQuality, (state.kind === 'video' || audio) && Number(f.maxLength),
-            state.site === 'library' && f.project !== 'current', audio && f.cc0Only, state.kind === 'gif' && f.gifType === 'stickers', f.exclude.trim(),
-            taggable() && f.tag, state.site === 'folders' && state.kind === 'video' && f.libShow,
-        ].filter(Boolean).length;
+    // Which filters apply to this view, which are on and how they look as pills: core/filterpills.js.
+    let pillMenuKey = '', hiddenActive = [];
+    const FP = StockFilterPills;
+    const filterShow = () => FP.visibleGroups({ site: state.site, kind: state.site === 'collections' ? state.collKind : state.kind, youtube: siteUsable('youtube'), taggable: taggable() });
+    const ctl = key => $('#filtersPanel [data-f=' + key + ']');
+    const optText = key => {
+        const el = ctl(key);
+        if (!el || el.tagName !== 'SELECT') return '';
+        const o = [...el.options].find(x => x.value === String(state.filters[key] ?? ''));
+        return o ? o.textContent : '';
+    };
+    // The one way to change a filter from a pill: write the panel control and let onFilterChange do the rest.
+    function setControl(key, v) {
+        const el = ctl(key);
+        if (!el) return;
+        if (el.type === 'checkbox') el.checked = !!v; else el.value = String(v);
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    function clearFilters() {
+        state.filters = FP.clearAll(state.filters, FP.activeKeys(state.filters, filterShow()));
+        fillFilters();
+        filtersChanged();
     }
 
-    function paintFilterCount() {
-        const n = activeFilters();
-        $('#filterCount').hidden = !n;
-        $('#filterCount').textContent = n;
-        paintTagChip();
+    const pillLabel = k => FP.label(k, state.filters[k], optText(k));
+    function paintPills() {
+        closePillMenu();
+        const show = filterShow();
+        const keys = FP.activeKeys(state.filters, show);
+        const quick = FP.quickKeys(show).filter(k => !keys.includes(k));
+        $('#pillActive').replaceChildren(...keys.map(k => {
+            const text = pillLabel(k);
+            const isCtl = ctl(k)?.tagName === 'SELECT' || k === 'exclude';
+            const lbl = isCtl
+                ? h('button', { class: 'pill-lbl', type: 'button', 'data-act': 'open', 'aria-haspopup': 'true', 'aria-expanded': 'false', text })
+                : h('span', { class: 'pill-lbl', text });
+            const x = h('button', { class: 'pill-x', type: 'button', 'data-act': 'remove', 'aria-label': `Remove ${text}`, text: '×' });
+            return h('span', { class: 'pill-wrap', 'data-key': k }, h('span', { class: 'pill on' }, lbl, x));
+        }));
+        $('#pillQuick').replaceChildren(...quick.map(k => {
+            const tog = FP.TOGGLE.has(k);
+            const b = h('button', tog ? { class: 'pill', type: 'button', 'data-act': 'toggle' }
+                : { class: 'pill', type: 'button', 'data-act': 'open', 'aria-haspopup': 'true', 'aria-expanded': 'false' }, h('span', { text: FP.QUICK_LABEL[k] }));
+            if (!tog) b.appendChild(icon('i-chev'));
+            return h('span', { class: 'pill-wrap', 'data-key': k }, b);
+        }));
+        $('#pillClear').hidden = !keys.length;
+        fitPills();
     }
+    function fitPills() {
+        const bar = $('#pillBar');
+        const act = [...$('#pillActive').children], qk = [...$('#pillQuick').children], more = $('#pillMoreWrap');
+        for (const el of [...act, ...qk]) el.hidden = false;
+        more.hidden = false;
+        const cs = getComputedStyle(bar);
+        const avail = bar.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+        const w = el => el.getBoundingClientRect().width;
+        const gap = parseFloat(cs.columnGap) || 6;
+        const res = FP.fit({ active: act.map(w), quick: qk.map(w), fixed: [w($('#pillBar .filters')), w($('#pillClear'))], arrow: w(more), gap }, avail);
+        act.forEach((el, i) => { el.hidden = i >= res.active; });
+        qk.forEach((el, i) => { el.hidden = i >= res.quick; });
+        hiddenActive = act.slice(res.active).map(el => el.dataset.key);
+        $('#pillMore .n').textContent = `+${hiddenActive.length}`;
+        $('#pillMore').setAttribute('aria-label', `${hiddenActive.length} more filters`);
+        more.hidden = !hiddenActive.length;
+    }
+    if (typeof ResizeObserver === 'function') new ResizeObserver(() => requestAnimationFrame(fitPills)).observe($('#pillBar'));
 
-    // The selected tag sits in the search bar as a chip; a click on it removes the tag.
-    function paintTagChip() {
-        const chip = $('#tagChip');
-        const name = taggable() ? state.filters.tag || '' : '';
-        chip.hidden = !name;
-        chip.replaceChildren(name, h('span', { class: 'x', 'aria-hidden': 'true', text: '×' }));
-        chip.title = `Tagged “${name}”: click to remove`;
-        chip.setAttribute('aria-label', `Remove tag ${name}`);
+    function closePillMenu() {
+        const m = $('#pillMenu');
+        m.hidden = true;
+        if (m.parentElement !== $('#pillBar')) $('#pillBar').appendChild(m);
+        pillMenuKey = '';
+        for (const b of document.querySelectorAll('#pillBar [aria-haspopup][aria-expanded]')) b.setAttribute('aria-expanded', 'false');
     }
-    $('#tagChip').addEventListener('click', () => { state.filters.tag = ''; fillFilters(); savePrefs(); filtersChanged(); });
+    function renderPillMenu() {
+        const m = $('#pillMenu'), key = pillMenuKey;
+        if (key === '+more') {
+            m.replaceChildren(...hiddenActive.map(k => h('div', { class: 'pm-row' },
+                h('span', { class: 'menu-item', text: pillLabel(k) }),
+                h('button', { class: 'pill-x', type: 'button', 'data-act': 'remove', 'data-key': k, 'aria-label': `Remove ${pillLabel(k)}`, text: '×' }))));
+            return;
+        }
+        const sel = ctl(key);
+        const cur = String(state.filters[key] ?? '');
+        const search = key === 'tag' ? $('#pillTagSearch') || h('input', { type: 'search', id: 'pillTagSearch', placeholder: 'Search tags…', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Search tags' }) : null;
+        const q = search ? search.value.trim().toLowerCase() : '';
+        const items = [...sel.options].filter(o => !q || o.value === ' more' || o.textContent.toLowerCase().includes(q))
+            .map(o => h('button', { class: 'menu-item', type: 'button', role: 'menuitemradio', 'aria-checked': String(o.value === cur), 'data-v': o.value }, h('span', { text: o.textContent })));
+        for (const c of [...m.children]) if (c !== search) c.remove();
+        if (search && search.parentElement !== m) m.prepend(search);
+        m.append(...items);
+    }
+    async function openPillMenu(wrap, key) {
+        if (pillMenuKey === key && !$('#pillMenu').hidden) { closePillMenu(); return; }
+        if (key === 'exclude') {
+            closePillMenu(); closeMenus();
+            setFiltersOpen(true);
+            $('#moreFilters').open = true;
+            ctl('exclude').focus();
+            return;
+        }
+        closeMenus(); setFiltersOpen(false);
+        pillMenuKey = key;
+        if (key === 'tag') await fillTagOptions();
+        else if (key === 'project') await fillProjectOptions();
+        if (pillMenuKey !== key) return;
+        const m = $('#pillMenu'), bar = $('#pillBar');
+        wrap.appendChild(m);
+        m.classList.toggle('end', wrap.getBoundingClientRect().left - bar.getBoundingClientRect().left > bar.clientWidth / 2);
+        m.hidden = false;
+        wrap.querySelector('[aria-expanded]')?.setAttribute('aria-expanded', 'true');
+        if (key === 'tag') $('#pillTagSearch')?.remove();
+        renderPillMenu();
+        (key === 'tag' ? $('#pillTagSearch') : m.querySelector('.menu-item, .pill-x'))?.focus();
+    }
+    $('#pillBar').addEventListener('input', e => { if (e.target.id === 'pillTagSearch') renderPillMenu(); });
+    $('#pillBar').addEventListener('click', async e => {
+        const t = e.target.closest('button');
+        if (!t) return;
+        if (t.id === 'pillClear') { clearFilters(); return; }
+        if (t.id === 'pillMore') { openPillMenu(t.closest('.pill-wrap'), '+more'); return; }
+        const act = t.dataset.act;
+        if (act === 'remove') {
+            const key = t.dataset.key || t.closest('.pill-wrap').dataset.key;
+            setControl(key, FP.OFF[key]);
+            return;
+        }
+        if (act === 'open') { openPillMenu(t.closest('.pill-wrap'), t.closest('.pill-wrap').dataset.key); return; }
+        if (act === 'toggle') { setControl(t.closest('.pill-wrap').dataset.key, true); return; }
+        if (t.closest('#pillMenu') && t.dataset.v !== undefined) {
+            const key = pillMenuKey, v = t.dataset.v;
+            if (key === 'tag' && v === ' more') {
+                rareTags = true;
+                await fillTagOptions();
+                renderPillMenu();
+                return;
+            }
+            closePillMenu();
+            setControl(key, v);
+            $(`#pillBar [data-key=${key}] button`)?.focus();
+        }
+    });
+    document.addEventListener('mousedown', e => { if (!e.target.closest('.pill-wrap')) closePillMenu(); });
+    $('#pillBar').addEventListener('keydown', e => {
+        if (e.key !== 'Escape' || $('#pillMenu').hidden) return;
+        e.stopPropagation();
+        const wrap = $('#pillMenu').parentElement;
+        closePillMenu();
+        wrap?.querySelector('button')?.focus();
+    });
 
     function fillFilters() {
         for (const el of document.querySelectorAll('#filtersPanel [data-f], #resultsBar [data-f]')) {
@@ -434,6 +552,7 @@
 
     // Small popover menus (sound, more): one open at a time, closed by a click elsewhere or Escape.
     function closeMenus(except) {
+        closePillMenu();
         for (const b of document.querySelectorAll('[data-menu]')) {
             const panel = $('#' + b.dataset.menu);
             if (panel === except) continue;
@@ -461,7 +580,7 @@
     function setFiltersOpen(open) {
         $('#filtersPanel').hidden = !open;
         $('#filtersBtn').setAttribute('aria-expanded', String(open));
-        if (open) { closeMenus(); fillFilters(); fillTagOptions(); fillProjectOptions(); }
+        if (open) { closePillMenu(); closeMenus(); fillFilters(); fillTagOptions(); fillProjectOptions(); }
     }
 
     // The Tag filter's list: tags used more than once (and yours), most used first; the rest under "More tags…".
@@ -502,18 +621,14 @@
     }
 
     function filtersChanged() {
-        paintFilterCount();
+        paintPills();
         api.saveSettings({ filters: state.filters }).catch(() => {});
         runSearch(true);
     }
 
     $('#filtersBtn').addEventListener('click', () => setFiltersOpen($('#filtersPanel').hidden));
     $('#filtersDone').addEventListener('click', () => setFiltersOpen(false));
-    $('#filtersReset').addEventListener('click', () => {
-        state.filters = { ...DEFAULT_FILTERS };
-        fillFilters();
-        filtersChanged();
-    });
+    $('#filtersReset').addEventListener('click', clearFilters);
     function onFilterChange(e) {
         const el = e.target.closest('[data-f]');
         if (!el) return;
@@ -652,7 +767,7 @@
             } else if (state.site === 'collections') {
                 showCollectionsEmpty();
             } else if (state.site === 'library') {
-                showEmpty('Nothing here yet', state.query ? `No ${KIND_LABEL[state.kind]} in this view match “${state.query}”.` : (state.filters.project || 'current') === 'current' ? `${cap(KIND_LABEL[state.kind])} you add to this project show up here. The Filters button can show other projects.` : `No ${KIND_LABEL[state.kind]} used in that project yet.`);
+                showEmpty('Nothing here yet', state.query ? `No ${KIND_LABEL[state.kind]} in this view match “${state.query}”.` : (state.filters.project || 'current') === 'current' ? `${cap(KIND_LABEL[state.kind])} you add to this project show up here. The Project filter above the results can show other projects.` : `No ${KIND_LABEL[state.kind]} used in that project yet.`);
             } else if (state.hiddenCount) {
                 showEmpty('Everything was filtered out', `The filters hid ${state.hiddenCount} results.`,
                     h('button', { class: 'btn', text: 'Open filters', onclick: () => setFiltersOpen(true) }));

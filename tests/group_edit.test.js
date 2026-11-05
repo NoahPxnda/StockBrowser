@@ -237,3 +237,29 @@ test('franchise: library filter keeps franchise or regular series cards', () => 
     assert.deepEqual(pick('group'), ['G']);
     assert.deepEqual(pick('shows'), ['F', 'G']);
 });
+
+test('chunk 50: disc folders show as dividers, hand edits win, nothing nests', async () => {
+    const { dividersOf } = require('../plugin/core/foldergroups');
+    assert.deepEqual(dividersOf([{ disc: 1, path: 'a' }, { disc: 1, path: 'b' }]), ['', '']);
+    assert.deepEqual(dividersOf([{ disc: 1, path: 'a' }, { disc: 2, path: 'B' }], { b: '' }), ['Disc 1', '']);
+    const root = tempDir();
+    const lib = path.join(root, 'Music');
+    make(lib, ['Album/CD 1/01.mp3', 'Album/CD 1/02.mp3', 'Album/CD 2/01.mp3', 'Album/CD 2/02.mp3']);
+    const settings = tempSettings({ localFolders: [lib], folderTypes: { [lib]: 'music' } });
+    const r = await search(settings, 'audio');
+    assert.equal(r.items.filter(i => i.playlist).length, 1, 'one album card');
+    const open = async () => (await folders.openGroup(r.items.find(i => i.playlist).key, { settings })).items;
+    let items = await open();
+    assert.deepEqual(items.map(i => i.divider || ''), ['Disc 1', '', 'Disc 2', '']);
+    change(settings, o => edit.setDivider(edit.setDivider(o, items[1].localFile, 'Bonus'), items[2].localFile, ''));
+    items = await open();
+    assert.deepEqual(items.map(i => i.divider || ''), ['Disc 1', 'Bonus', '', '']);
+    const p = items[0].localFile.toLowerCase();
+    let o = edit.rename({ albums: { [p]: { album: 'X', artist: '', disc: 2 } } }, { type: 'album', paths: [p], showKeys: [] }, 'Y');
+    assert.equal(o.albums[p].disc, 2, 'rename keeps the disc');
+    o = edit.ungroup(edit.setDivider(o, p, 'Z'), { type: 'album', paths: [p], showKeys: [] });
+    assert.equal(o.dividers[p], undefined, 'ungroup drops the divider');
+    const one = musicLib(['Single']);
+    const g = (await search(one.settings, 'audio')).items.find(i => i.playlist);
+    assert.ok((await folders.openGroup(g.key, { settings: one.settings })).items.every(i => !i.divider));
+});

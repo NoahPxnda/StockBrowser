@@ -585,4 +585,25 @@ function showFromFile(file) {
     return show.length >= 2 ? show : '';
 }
 
-module.exports = { groupFiles, planEpisodes, seasonDirsOf, seasonLabel,franchiseKey, GROUPS, groupOf, seasonNumber, episodeNumber, sortEpisodes, showKey, seriesKey, franchiseInfo };
+// "CD 2" / "Disc 2" folder name -> 2, else 0.
+const discOfFolder = name => (DISC_RE.test(String(name)) ? Number(/\d+/.exec(name)[0]) : 0);
+// An album name with a disc at the end ("OST Disc 2", "OST (CD 2)", "OST - Disc 2 of 3") -> { name: 'OST', disc: 2 }.
+// Only cd/disc/disk count: "Part 4" and "Vol. 2" are real, separate albums.
+const DISC_TAIL = /^(.*?\S)[\s,._:-]*[([]?\s*(?:cd|disc|disk)[\s._-]*(\d{1,2})(?:\s*(?:of|\/)\s*\d{1,2})?\s*[)\]]?$/i;
+function splitDisc(name) {
+    const s = String(name || '').trim();
+    const m = DISC_TAIL.exec(s);
+    return m ? { name: m[1].replace(/[\s,._:-]+$/, ''), disc: Number(m[2]) } : { name: s, disc: 0 };
+}
+// The divider label before each row of an opened album (display order). rows: [{ disc, path }];
+// manual: groupOverrides.dividers ({ lower-case path: label, '' hides the automatic one }).
+function dividersOf(rows, manual = {}) {
+    const discs = new Set(rows.map(r => r.disc).filter(Boolean));
+    return rows.map((r, i) => {
+        const m = manual[String(r.path).toLowerCase()];
+        if (typeof m === 'string') return m;
+        return discs.size > 1 && r.disc && (i === 0 || r.disc !== rows[i - 1].disc) ? `Disc ${r.disc}` : '';
+    });
+}
+
+module.exports = { discOfFolder, splitDisc, dividersOf, groupFiles, planEpisodes, seasonDirsOf, seasonLabel,franchiseKey, GROUPS, groupOf, seasonNumber, episodeNumber, sortEpisodes, showKey, seriesKey, franchiseInfo };

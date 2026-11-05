@@ -601,6 +601,8 @@ const setAlbumFranchise = (key, name) => {
 // A group is a Franchise or a regular group; the franchise tag its songs, albums and videos wear (a season stands for its show).
 const setGroupType = (key, type) => { const t = cardTarget(key); return editOverrides(o => groupEdit.setGroupType(o, t.title, type)); };
 const setFranchiseTag = (key, tag) => { const t = cardTarget(key); return editOverrides(o => groupEdit.setFranchiseTag(o, t.title, tag)); };
+// A divider line ("Disc 2") before this track in its open album; '' hides it. Only the panel shows it: never a bin or folder.
+const setDivider = (key, label) => { const f = folderSource.fileTargets([key]).find(x => x.kind === 'audio'); if (!f) throw new Error('That track is out of date. Scan again.'); return editOverrides(o => groupEdit.setDivider(o, f.path, label)); };
 
 // What an album / series / season holds, as normal cards (an album's tracks wear its cover).
 async function openFolderGroup(key) {
@@ -884,6 +886,7 @@ function registerHandlers() {
 
     // The Media Pool bin for this clip (Settings -> Where files go): per type, or the bin that's open,
     // for every project or only this one.
+    // Groups, seasons and disc dividers never make bins: one bin per type (hard rule, chunk 50).
     async function binFor(asset) {
         const group = asset.gif ? 'gif' : saveGroup(asset);
         const st = await bridge.status().catch(() => ({}));
@@ -1003,6 +1006,7 @@ function registerHandlers() {
     ipcMain.handle('stock:setVideoKind', wrap((keys, kind) => setVideoKind(keys, kind)));
     ipcMain.handle('stock:setFranchise', wrap((key, name) => setAlbumFranchise(key, name)));
     ipcMain.handle('stock:setGroupType', wrap((key, type) => setGroupType(key, type)));
+    ipcMain.handle('stock:setDivider', wrap((key, label) => setDivider(key, label)));
     ipcMain.handle('stock:setFranchiseTag', wrap((key, tag) => setFranchiseTag(key, tag)));
     ipcMain.handle('stock:groupNames', wrap(key => ({ names: folderSource.groupNames(key), franchises: folderSource.franchiseNames() })));
     ipcMain.handle('stock:resetGrouping', wrap((scope = 'all') => {

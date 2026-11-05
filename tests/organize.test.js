@@ -559,3 +559,21 @@ test('organize: the AI sets franchise and tag; a 1-album soundtrack of a known v
     applyProposal(mine, show);
     assert.equal(mine.groupMeta.jojo.type, 'group', 'a hand answer is never overwritten');
 });
+
+test('chunk 50: disc answers fold into one album with Disc rows, and the disc is saved', async () => {
+    const { splitDisc } = require('../plugin/core/foldergroups');
+    assert.deepEqual(splitDisc('OST Disc 2'), { name: 'OST', disc: 2 });
+    assert.deepEqual(splitDisc('OST (CD 1)'), { name: 'OST', disc: 1 });
+    assert.deepEqual(splitDisc('OST - Disc 2 of 3'), { name: 'OST', disc: 2 });
+    for (const n of ['JoJo Part 4', 'Vol. 2', 'Disc 1']) assert.deepEqual(splitDisc(n), { name: n, disc: 0 });
+    const client = { ask: async () => '{"1":{"album":"OST Disc 1","artist":"A"},"2":{"album":"OST Disc 1","artist":"A"},"3":{"album":"OST","artist":"A","disc":2},"4":{"album":"OST","artist":"A","disc":2}}' };
+    const input = { series: [], clips: [], tracks: ['a', 'b', 'c', 'd'].map(n => ({ path: `/m/${n}.mp3`, name: n })), sounds: [] };
+    const { proposals } = await planOrganize(client, input, { scope: 'music' });
+    const albums = proposals.filter(p => p.type === 'album');
+    assert.equal(albums.length, 1);
+    assert.equal(albums[0].count, 4);
+    assert.deepEqual(Object.keys(albums[0].lines), ['Disc 1', 'Disc 2']);
+    const over = { shows: {}, clips: {}, kinds: {}, albums: {}, packs: {} };
+    applyProposal(over, albums[0]);
+    assert.deepEqual([over.albums['/m/a.mp3'].disc, over.albums['/m/d.mp3'].disc], [1, 2]);
+});

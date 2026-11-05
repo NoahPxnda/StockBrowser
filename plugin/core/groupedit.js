@@ -1,6 +1,7 @@
 // Editing groups by hand. Your answers are kept in the same grouping overrides the AI writes (groupOverrides), so they
 // win over the folder layout and over earlier AI answers, and nothing on disk is touched:
-//   shows { seriesKey: name }   clips { path: show }   kinds { path: kind }   albums { path: { album, artist } }
+//   shows { seriesKey: name }   clips { path: show }   kinds { path: kind }   albums { path: { album, artist, disc? } }
+//   dividers { path: label }  a line before this track in an open album ('' hides the automatic one; panel only)
 //   packs { path: name }        franchise { path: music franchise }
 //   groupMeta { showKey(name): { name, type?: 'franchise'|'group', tag?, mine? } }  a group's type and franchise tag
 //   single { path: true }  a file taken out of every group      nofranchise { path: true }  an album kept out of a franchise
@@ -15,7 +16,7 @@ const clean = s => String(s || '').replace(/["*`#]/g, '').replace(/\s+/g, ' ').t
 
 function copy(over = {}) {
     const out = { ...over };
-    for (const k of ['shows', 'clips', 'kinds', 'episodeSeasons', 'albums', 'packs', 'franchise', 'single', 'nofranchise', 'mine', 'groupMeta']) out[k] = { ...(over[k] || {}) };
+    for (const k of ['shows', 'clips', 'kinds', 'episodeSeasons', 'albums', 'packs', 'franchise', 'single', 'nofranchise', 'mine', 'groupMeta', 'dividers']) out[k] = { ...(over[k] || {}) };
     return out;
 }
 
@@ -31,7 +32,7 @@ function rename(over, target, name, artist) {
         for (const k of target.showKeys) { o.shows[k] = nm; mark(k); }
         for (const p of target.paths) if (p in o.clips) { o.clips[p] = nm; mark(p); }
     } else if (target.type === 'album') {
-        for (const p of target.paths) { o.albums[p] = { album: nm, artist: clean(artist) || (o.albums[p] && o.albums[p].artist) || target.artist || '' }; mark(p); }
+        for (const p of target.paths) { o.albums[p] = { ...(o.albums[p] || {}), album: nm, artist: clean(artist) || (o.albums[p] && o.albums[p].artist) || target.artist || '' }; mark(p); }
     } else if (target.type === 'pack') {
         for (const p of target.paths) { o.packs[p] = nm; mark(p); }
     } else if (target.type === 'franchise') {
@@ -93,7 +94,7 @@ function ungroup(over, target) {
     }
     for (const k of target.showKeys || []) delete o.shows[k];
     for (const p of target.paths) {
-        for (const k of ['clips', 'kinds', 'episodeSeasons', 'albums', 'packs', 'franchise']) delete o[k][p];
+        for (const k of ['clips', 'kinds', 'episodeSeasons', 'albums', 'packs', 'franchise', 'dividers']) delete o[k][p];
         delete o.mine[p];
         o.single[p] = true;
     }
@@ -135,4 +136,11 @@ function setKind(over, items, kind) {
     return o;
 }
 
-module.exports = { rename, ungroup, placeVideos, setKind, setFranchise, setGroupType, setFranchiseTag, KINDS, clean };
+// A divider line ("Disc 2") before this track in its open album. '' hides the automatic one. Panel only: never a bin or folder.
+function setDivider(over, path, label) {
+    const o = copy(over);
+    o.dividers[lower(path)] = String(label || '').replace(/["*`#]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    return o;
+}
+
+module.exports = { setDivider, rename, ungroup, placeVideos, setKind, setFranchise, setGroupType, setFranchiseTag, KINDS, clean };

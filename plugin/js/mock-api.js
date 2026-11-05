@@ -111,7 +111,7 @@
         if (g.id === 'gs2') items = [['Episodes', 'Season 1 · Phantom Blood', 26], ['Episodes', 'Season 2 · Stardust Crusaders', 48], ['Episodes', 'Season 3 · Diamond Is Unbreakable', 39], ['OVA & Movies', 'OVA · Phantom Blood', 2], ['Clips', 'Clips', 14], ['Clips', 'Fan edits', 5]].map(([section, t, n], i) => ({ ...folderGroup('season', `s2-${i}`, t, n, { unit: section === 'Clips' ? 'clip' : section === 'Episodes' ? 'episode' : 'video' }), section, show: "JoJo's Bizarre Adventure", title: section === 'Episodes' ? `JoJo's Bizarre Adventure · ${t}` : t }));
         else if (g.playlist.folder === 'series') items = [1, 2, 3].map(n => ({ ...folderGroup('season', `s1-${n}`, `Cowboy Bebop · Season ${n}`, 9 - n), section: 'Episodes', show: 'Cowboy Bebop' }));
         else items = fake('folders', g.kind === 'audio' ? 'music' : 'video', g.title, 1, g.playlist.count)
-            .map((i, n) => ({ ...i, key: `${g.key}-${n}`, title: g.kind === 'audio' ? `${n + 1}. Track ${n + 1}` : `Episode ${n + 1}`, ...(g.kind === 'audio' ? { thumb: g.thumb, thumbIsArt: true } : {}) }));
+            .map((i, n) => ({ ...i, key: `${g.key}-${n}`, title: g.kind === 'audio' ? `${n + 1}. Track ${n + 1}` : `Episode ${n + 1}`, ...(g.kind === 'audio' ? { thumb: g.thumb, thumbIsArt: true, ...(n === 0 ? { divider: 'Disc 1' } : n === 7 ? { divider: 'Disc 2' } : {}) } : {}) }));
         for (const it of items) all.set(it.key, it);
         return { title: g.title, items };
     }
@@ -270,6 +270,7 @@
         setFranchise: async () => true,
         setGroupType: async () => true,
         setFranchiseTag: async () => true,
+        setDivider: async () => true,
         groupNames: async () => ({ names: [{ name: "JoJo's Bizarre Adventure", artist: '' }, { name: 'Cowboy Bebop', artist: '' }], franchises: ['Danganronpa'] }),
         onOrganizeProgress: () => {},
         resetGrouping: async () => true,

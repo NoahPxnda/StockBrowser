@@ -59,6 +59,7 @@ contextBridge.exposeInMainWorld('stockAPI', {
     setVideoKind: (keys, kind) => call('stock:setVideoKind', keys, kind),
     setFranchise: (key, name) => call('stock:setFranchise', key, name),
     setGroupType: (key, type) => call('stock:setGroupType', key, type),
+    setDivider: (key, label) => call('stock:setDivider', key, label),
     setFranchiseTag: (key, tag) => call('stock:setFranchiseTag', key, tag),
     groupNames: key => call('stock:groupNames', key),
     onOrganizeProgress: fn => ipcRenderer.on('stock:organizeProgress', (e, data) => fn(data)),

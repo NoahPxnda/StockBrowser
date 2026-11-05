@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { assetKey } = require('./common');
-const { groupFiles, seriesKey, showKey, franchiseInfo } = require('../foldergroups');
+const { groupFiles, discOfFolder, dividersOf, seriesKey, showKey, franchiseInfo } = require('../foldergroups');
 const { videoIdFromName } = require('../ytdlp');
 
 const NAME = 'folders';
@@ -290,20 +290,36 @@ async function openGroup(key, { settings, readTags = null }) {
     // An album's tracks open as music, also a game OST that lies in a Sound folder.
     const items = g.files.map(f => asset(f, g.type === 'album' ? 'music' : typeOf(f)));
     let title = g.title;
-    if (g.type === 'album' && readTags) title = await tagTracks(g, items, readTags) || title;
+    if (g.type === 'album') {
+        // Disc per track when the tags have none: the Organize answer, else a "CD 2" folder.
+        const over = settings.get('groupOverrides') || {};
+        const fallback = g.files.map(f => {
+            const o = Number(((over.albums || {})[String(f.path).toLowerCase()] || {}).disc);
+            return o > 0 ? o : (path.dirname(f.path) !== g.dir ? discOfFolder(path.basename(path.dirname(f.path))) : 0);
+        });
+        if (readTags) title = await tagTracks(g, items, readTags, fallback) || title;
+        else if (fallback.some(Boolean)) {
+            const idx = new Map(items.map((a, i) => [a, i]));
+            items.forEach((a, i) => { a.disc = fallback[i]; });
+            items.sort((a, b) => a.disc - b.disc || idx.get(a) - idx.get(b));
+        }
+        const labels = dividersOf(items.map(a => ({ disc: a.disc || 0, path: a.localFile })), over.dividers || {});
+        items.forEach((a, i) => { if (labels[i]) a.divider = labels[i]; });
+    }
     if (g.type === 'season') items.forEach(a => { a.author = g.series.title; });
     return { title, group: groupAsset(g), items, ...(g.type === 'season' && (g.group || 'Episodes') === 'Episodes' && !g.loose ? { showName: g.series.title, seasonNumber: g.number } : {}) };
 }
 
 // Track titles, artists and order from the files' tags (file names stay the fallback).
 // Returns the album name from the tags, if any.
-async function tagTracks(g, items, readTags) {
+async function tagTracks(g, items, readTags, fallback = []) {
     const tags = await Promise.all(g.files.map(f => readTags(f.path).catch(() => null)));
     const num = v => parseInt(String(v || ''), 10) || 0;
     const order = new Map();
     items.forEach((a, i) => {
         const t = tags[i] || {};
-        order.set(a, [num(t.disc), num(t.track) || 1e6, i]);
+        a.disc = num(t.disc) || fallback[i] || 0;
+        order.set(a, [a.disc, num(t.track) || 1e6, i]);
         if (t.title) a.title = num(t.track) ? `${num(t.track)}. ${t.title}` : t.title;
         a.author = t.artist || t.album_artist || g.artist || a.author;
     });

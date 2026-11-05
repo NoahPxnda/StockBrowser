@@ -4,7 +4,7 @@
 // settings (groupOverrides) and applied when the cards are built (core/foldergroups.js).
 
 const { throwIfCancelled } = require('./cancel');
-const { planEpisodes, seasonDirsOf, seasonLabel, showKey } = require('./foldergroups');
+const { planEpisodes, seasonDirsOf, seasonLabel, showKey, splitDisc } = require('./foldergroups');
 
 // File and folder PATHS go to the AI, and they can hold the user's name: C:\Users\Name\x -> ~\x
 const stripProfile = s => String(s || '').replace(/^(?:[A-Za-z]:)?[\\/](?:Users|home)[\\/][^\\/]+/i, '~');
@@ -208,7 +208,7 @@ async function askShows(client, series, clips, known = [], rules = null) {
 function albumsPrompt(list, rules = null) {
     return `${rulesOf(rules, 'tracks')}\n\nTracks without album information:\n${list}\n\n` +
         `${MIXED_NOTE('albums')}\n${NO_CATCH_ALL}\n` +
-        'Answer with a JSON object only, no explanation, like {"1":{"album":"Album title","artist":"Artist"},"mixed":[4]}. Add "sure":false only when you are guessing.';
+        'Answer with a JSON object only, no explanation, like {"1":{"album":"Album title","artist":"Artist"},"mixed":[4]}. Add "sure":false only when you are guessing. When an album has several discs, give the album title without the disc and add "disc":2 (the disc number).';
 }
 
 // tracks: [{ name, artist, title, folder, same? }] -> { index: { album, artist } } (+ non-enumerable `mixed`). The album a
@@ -232,7 +232,8 @@ async function askAlbums(client, tracks, rules = null) {
         if (!Number.isInteger(i) || i < 0 || i >= tracks.length) continue;
         if (isMixed(v)) { mixed.add(i); continue; }
         const album = v && named(v.album, 120);
-        if (album) out[i] = { album, artist: clean(v.artist, 120), guess: v.sure === false };
+        const disc = Number(v && v.disc);
+        if (album) out[i] = { album, artist: clean(v.artist, 120), guess: v.sure === false, ...(Number.isInteger(disc) && disc >= 1 && disc <= 99 ? { disc } : {}) };
     }
     const many = [...mixed].filter(i => tracks[i].same && tracks[i].same.length > 1 && !(i in out));
     if (many.length) Object.defineProperty(out, 'mixed', { value: many, enumerable: false });
@@ -387,7 +388,9 @@ function finish(p, input = {}) {
         p.videos = videosOf(p);
         p.count = p.shows.length + p.clips.length;
     } else if (p.type === 'album') {
-        for (const t of p.tracks) { line('Tracks', t.name); by(t); }
+        const discs = new Set(p.tracks.map(t => t.disc || 0));
+        const sorted = discs.size > 1 ? [...p.tracks].sort((a, b) => (a.disc || 0) - (b.disc || 0)) : p.tracks;
+        for (const t of sorted) { line(discs.size > 1 && t.disc ? `Disc ${t.disc}` : 'Tracks', t.name); by(t); }
         p.count = p.tracks.length;
     } else if (p.type === 'pack') {
         for (const x of p.sounds) { line('Sounds', p.soundNames[x] || baseName(x)); why.ai += 1; }
@@ -616,8 +619,10 @@ async function planOrganize(client, input, { scope = 'all', onProgress = () => {
     let checkingAlbums = false;
     // Files the AI put on an album (tracks, and soundtrack files among the sounds) join that album's proposal.
     const onAlbum = (v, files) => {
-        const p = get('album', `${norm(v.album)}|${norm(v.artist)}`, { name: v.album, artist: v.artist });
-        for (const f of files) p.tracks.push({ path: lower(f.path), artist: v.artist || f.artist || '', name: f.title || f.name, by: 'ai', ...(v.guess ? { guess: true } : {}) });
+        const s = splitDisc(v.album);
+        const disc = v.disc || s.disc;
+        const p = get('album', `${norm(s.name)}|${norm(v.artist)}`, { name: s.name, artist: v.artist });
+        for (const f of files) p.tracks.push({ path: lower(f.path), artist: v.artist || f.artist || '', name: f.title || f.name, by: 'ai', ...(disc ? { disc } : {}), ...(v.guess ? { guess: true } : {}) });
     };
     const doTracks = async () => {
         const apply = (t, r) => { for (const [i, v] of Object.entries(r)) onAlbum(v, t[i].same); };
@@ -724,7 +729,7 @@ function applyProposal(over, p, name = p.name) {
         over.clips[c.path] = nm; over.kinds[c.path] = c.kind;
         if (c.season) { over.episodeSeasons = over.episodeSeasons || {}; over.episodeSeasons[c.path] = { n: c.season.n, title: c.season.title }; }
     }
-    for (const t of p.tracks) over.albums[t.path] = { album: nm, artist: t.artist };
+    for (const t of p.tracks) over.albums[t.path] = { album: nm, artist: t.artist, ...(t.disc ? { disc: t.disc } : {}) };
     for (const s of p.sounds) over.packs[s] = nm;
     for (const t of p.paths || []) { over.franchise = over.franchise || {}; over.franchise[t] = nm; }
     // Franchise type and tag (never over a hand answer).

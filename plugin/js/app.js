@@ -2025,6 +2025,7 @@
             r.items.forEach((it, n) => {
                 if (it.section && it.section !== section && item.playlist.folder === 'series') nodes.push(h('h3', { class: 'grid-head', text: `${it.section} · ${plural(secCount(it.section), it.section === 'Episodes' ? 'season' : 'folder')}` }));
                 section = it.section || section;
+                if (item.playlist.folder === 'album' && it.divider) nodes.push(h('div', { class: 'grid-divider', role: 'separator', 'aria-label': it.divider, text: it.divider, title: 'Right-click to rename or remove', oncontextmenu: e => { e.preventDefault(); showMenu(e, ...dividerButtons(it)); } }));
                 nodes.push(cardFor(it, tracks ? { row: n + 1 } : {}));
             });
             $('#grid').replaceChildren(...nodes);
@@ -2234,7 +2235,25 @@
             h('div', { class: 'menu-head', text: 'Franchise' }),
             h('button', { role: 'menuitem', title: 'Link this song to a franchise (a game or anime): it gets the franchise tag.', onclick: () => { closeCardMenu(); openMoveDialog(item, 'franchise'); } }, 'Add to franchise…'),
             h('div', { class: 'menu-sep' })] : [];
-        showMenu(e, ...sound, tagItem, h('div', { class: 'menu-sep' }), ...mine, ...song, ...site, ...collectionMenuItems(item));
+        const inAlbum = !!(listView && listView.item.playlist && listView.item.playlist.folder === 'album' && item.source === 'folders' && item.kind === 'audio' && !item.playlist);
+        const divider = inAlbum ? [h('div', { class: 'menu-head', text: 'Divider' }), ...dividerButtons(item), h('div', { class: 'menu-sep' })] : [];
+        showMenu(e, ...sound, tagItem, h('div', { class: 'menu-sep' }), ...mine, ...song, ...divider, ...site, ...collectionMenuItems(item));
+    }
+
+    // Disc / part divider lines inside an opened album (panel only: never a bin or folder in Resolve).
+    function dividerButtons(it) {
+        if (!it.divider) return [h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openMoveDialog(it, 'divider'); } }, 'Start a divider here…')];
+        return [
+            h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openMoveDialog(it, 'divider'); } }, 'Rename divider…'),
+            h('button', { role: 'menuitem', onclick: async () => { closeCardMenu(); try { await api.setDivider(it.key, ''); await reopenAlbum(); } catch (err) { toast(err.message, 'err'); } } }, 'Remove divider'),
+        ];
+    }
+    const nextDiscLabel = it => `Disc ${state.items.slice(0, Math.max(0, state.items.indexOf(it))).filter(x => x.divider).length + (state.items[0] && state.items[0].divider ? 1 : 2)}`;
+    // Open the same album again (after a divider edit) and keep the scroll position.
+    async function reopenAlbum() {
+        const top = $('#scroller').scrollTop, it = listView.item;
+        await openListView(it, () => api.openPlaylist(it.key, { category: it.category }));
+        $('#scroller').scrollTop = top;
     }
 
     // Videos that may have sound (not GIFs, playlists or stickers): "Add to timeline" can place the picture, the sound, or both.
@@ -2591,6 +2610,7 @@
         merge: { title: i => `Merge “${i.title}” into…`, ok: 'Merge', hint: 'Pick or type the name of the group to join. The two become one card.', start: () => '' },
         franchise: { title: i => `Add “${i.title}” to a franchise`, ok: 'Add', hint: 'Type a franchise name, such as the game or anime. Leave it empty to take it out of its franchise.', start: () => '' },
         tag: { title: i => `Franchise tag of “${i.title}”`, ok: 'Save', hint: 'A short tag such as JOJO. Leave empty to use the franchise name.', start: i => (i.group && i.group.tag) || '' },
+        divider: { title: i => i.divider ? `Rename the divider “${i.divider}”` : `Divider before “${i.title}”`, ok: 'Save', hint: 'A short label such as Disc 2, Part 2 or Act II. It is only a line in this panel: nothing changes in Resolve or on disk.', start: i => i.divider || nextDiscLabel(i) },
         videos: { title: i => `Move the videos of “${i.title}” to…`, ok: 'Move', hint: 'Pick or type the name of the franchise these videos belong to.', start: () => '' },
         file: { title: i => `Move “${i.title}” to a franchise`, ok: 'Move', hint: 'Pick or type the name of the franchise this video belongs to. Then use “Make this a clip / OVA / episode” if needed.', start: () => '' },
     };
@@ -2602,7 +2622,7 @@
         const list = $('#moveNames');
         list.replaceChildren();
         let names = [];
-        try {
+        if (mode !== 'divider') try {
             const r = await api.groupNames(item.key);
             names = mode === 'tag' ? [] : mode === 'franchise' ? (r.franchises || []).map(name => ({ name })) : (r.names || []);
         } catch { /* suggestions are optional */ }
@@ -2616,6 +2636,13 @@
             if (!name && !['franchise', 'tag'].includes(mode)) return;
             const artist = (names.find(n => n.name.toLowerCase() === name.toLowerCase()) || {}).artist || '';
             try {
+                if (mode === 'divider') {
+                    await api.setDivider(item.key, name);
+                    dlg.close();
+                    toast(`Divider: “${name}”.`, 'ok');
+                    await reopenAlbum();
+                    return;
+                }
                 if (mode === 'franchise') await api.setFranchise(item.key, name);
                 else if (mode === 'tag') await api.setFranchiseTag(item.key, name);
                 else if (mode === 'videos') await api.moveVideos([item.key], name, null, true);

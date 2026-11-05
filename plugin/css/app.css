@@ -754,6 +754,10 @@ body[data-music-layout=grid] .grid.audio .card.is-album .info { padding: 8px 10p
 /* Sub-group heading inside an opened series. */
 .grid-head { grid-column: 1 / -1; margin: 18px 2px 2px; font-size: 13px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--text); border-bottom: 2px solid var(--accent); padding-bottom: 6px; }
 .grid-head:first-child { margin-top: 2px; }
+/* Disc / part divider inside an opened album (chunk 50). */
+.grid-divider { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; margin: 14px 2px 4px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.grid-divider::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+.grid-divider:first-child { margin-top: 2px; }
 .row label.inline { display: inline-flex; align-items: center; gap: 6px; }
 
 /* Library: a file that is gone from the disk. */

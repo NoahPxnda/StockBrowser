@@ -2571,21 +2571,28 @@
         const reply = async () => {
             const text = ask.value.trim();
             if (!text) { ask.focus(); return; }
+            orgBusy = true;
+            accept.disabled = true;
             ask.disabled = send.disabled = true;
             send.textContent = 'Asking…';
             const keep = new Map(rows.map(r => [r.p.id, { checked: r.check.checked, name: r.name.value.trim() }]));
             const names = Object.fromEntries(rows.filter(r => r.name.value.trim() && r.name.value.trim() !== r.p.name).map(r => [r.p.id, r.name.value.trim()]));
             try {
                 const r = await api.organizeRefine({ id: plan.id, text, names });
+                if (!$('#orgDlg').open) return;
                 renderOrgRows(r.proposals, keep);
                 said.textContent = r.applied || r.skipped
                     ? `Applied ${plural(r.applied, 'change')}${r.skipped ? `, skipped ${r.skipped} (${r.reasons.slice(0, 3).join('; ')})` : ''}.`
                     : 'The AI found nothing to change. Try naming the group and what should move.';
                 said.hidden = false;
                 ask.value = '';
-            } catch (err) { toast(err.message, 'err'); }
-            ask.disabled = send.disabled = false;
-            send.textContent = 'Send';
+            } catch (err) { if (!/cancel/i.test(err.message)) toast(err.message, 'err'); }
+            finally {
+                orgBusy = false;
+                accept.disabled = false;
+                ask.disabled = send.disabled = false;
+                send.textContent = 'Send';
+            }
         };
         send.addEventListener('click', reply);
         ask.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); reply(); } });
@@ -2609,8 +2616,8 @@
             } catch (err) { accept.disabled = false; toast(err.message, 'err'); }
         };
     }
-    $('#orgCancel').addEventListener('click', () => { if (orgBusy) api.organizeCancel().catch(() => {}); else $('#orgDlg').close(); });
-    $('#orgDlg').addEventListener('close', () => { if (orgBusy) api.organizeCancel().catch(() => {}); });
+    $('#orgCancel').addEventListener('click', () => { $('#orgDlg').close(); });
+    $('#orgDlg').addEventListener('close', () => { api.organizeCancel().catch(() => {}); });
     $('#orgMore').addEventListener('click', e => { if (e.target.closest('.more-pop button')) $('#orgMore').open = false; });
     $('#folderOrganize').addEventListener('click', () => organizeFolders(false));
     $('#folderFixAlbums').addEventListener('click', async () => {

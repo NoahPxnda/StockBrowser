@@ -376,7 +376,7 @@ test('chunk 56: the closed pick can only answer list numbers', async () => {
         shape: episodes,
     });
     const map = await mapOrganize(client, { ...empty, clips }, { scope: 'video' });
-    const r = await sortOrganize(client, map, [entry('u1', 'Alpha'), entry('u2', 'Beta')]);
+    const r = await sortOrganize(map, [entry('u1', 'Alpha'), entry('u2', 'Beta')]);
     assert.equal(client.calls.pick.length, 3, '250 lines in batches of 100');
     assert.ok(r.proposals.length <= 2);
     assert.equal(r.proposals.reduce((n, p) => n + p.clips.length, 0), 249, 'number 7 is outside the list: ignored');
@@ -409,7 +409,7 @@ test('chunk 56: list edits: rename, removed entry stays loose, added entry place
     });
     const map = await mapOrganize(client, input, { scope: 'video' });
     assert.equal(map.list.length, 2);
-    const r = await sortOrganize(client, map, [{ ...map.list[0], name: 'JoJo Renamed' }, entry('u9', 'Naruto')]);
+    const r = await sortOrganize(map, [{ ...map.list[0], name: 'JoJo Renamed' }, entry('u9', 'Naruto')]);
     assert.equal(client.calls.pick, undefined, 'nothing is sent to the pick: Trigun is excluded, Naruto matched by name');
     assert.deepEqual(r.proposals.map(p => p.name).sort(), ['JoJo Renamed', 'Naruto']);
     const n = r.proposals.find(p => p.name === 'Naruto');
@@ -557,4 +557,18 @@ test('chunk 56: the files of a mixed folder are picked one by one; albums made f
     const m = await planOrganize(music, { ...empty, tracks, albums: [mkAlbum('Persona Best', 1)] }, { scope: 'music' });
     const p = m.proposals.find(x => x.type === 'franchise');
     assert.deepEqual(p.albumList.map(a => a.title).sort(), ['Persona 5 OST', 'Persona Best']);
+});
+
+test('Fix albums never asks unrelated questions for loose tracks and sounds', async () => {
+    const client = fake();
+    await fixAlbums(client, { ...empty, albums: [mkAlbum('A', 1), mkAlbum('B', 2)],
+        tracks: [{ path: '/loose/x.mp3', name: 'x', title: 'x' }], sounds: [{ path: '/loose/y.wav', name: 'y' }] });
+    assert.deepEqual(Object.keys(client.calls), ['fix']);
+});
+
+test('Fix albums cancellation prevents the mixed-album follow-up', async () => {
+    const ctl = new AbortController();
+    const client = fake({ fix: () => { ctl.abort(); return { albums: { 1: 'mixed' } }; } });
+    await assert.rejects(fixAlbums(client, { ...empty, albums: [mkAlbum('A', 1), mkAlbum('B', 2)] }, { signal: ctl.signal }), /cancel/i);
+    assert.deepEqual(Object.keys(client.calls), ['fix']);
 });

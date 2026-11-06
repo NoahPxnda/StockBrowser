@@ -512,6 +512,7 @@ const MUSIC_CHECK = MAX_CHECKS;
 const inFolder = f => (f ? ` (folder: ${stripProfile(f)})` : '');
 const folderTail = f => stripProfile(f || '').split(/[\\/]/).slice(-2).join(' ');
 const cmp = (x, y) => (x < y ? -1 : x > y ? 1 : 0);
+const albumsOf = input => (input.albums || []).slice().sort((a, b) => norm(a.title).localeCompare(norm(b.title))).slice(0, 600);
 
 // The whole library as numbered lines for the franchise list: series folders, units of loose videos, albums and units of loose
 // tracks (sounds are never franchises). Pure. -> { lines, series, albums, uClips, uTracks, uSounds }
@@ -520,7 +521,7 @@ function mapLines(input, scope = 'all') {
     const music = scope !== 'video';
     const series = video ? (input.series || []).slice(0, 600) : [];
     const uClips = video ? unitsOf(input.clips || [], c => `${norm(c.folder)}|${stemOf(c.name)}`, c => norm(`${c.name}|${c.folder}`)) : [];
-    const albums = music ? (input.albums || []).slice().sort((a, b) => norm(a.title).localeCompare(norm(b.title))).slice(0, 600) : [];
+    const albums = music ? albumsOf(input) : [];
     // Sounds whose name or folder says soundtrack / OST / BGM are tracks (albums), never a sound pack.
     const isOst = s => OST.test(`${s.name} ${s.folder || ''}`);
     const ostSounds = music ? (input.sounds || []).filter(isOst).map(s => ({ ...s, title: s.name, artist: '', hasAlbum: false })) : [];
@@ -545,40 +546,82 @@ function mapLines(input, scope = 'all') {
 }
 
 // At most PARALLEL questions in flight in total, whatever mix of questions is running.
-function limited(inner, notes) {
+function limited(inner, notes, signal) {
     let active = 0;
     const waiting = [];
     return { ask: async (t, img, n, o) => {
         if (active >= PARALLEL) await new Promise(res => waiting.push(res));
         active += 1;
         try {
-            return await inner.ask(withNotes(t, notes), img, n, { ...o, timeout: SLOW });
+            throwIfCancelled(signal);
+            const result = await inner.ask(withNotes(t, notes), img, n, { ...o, timeout: SLOW });
+            throwIfCancelled(signal);
+            return result;
         } finally { active -= 1; const w = waiting.shift(); if (w) w(); }
     } };
 }
 
-// The questions that don't need the franchise list: loose tracks -> albums, sounds -> packs. fixOnly: only the album fixes ("Fix albums").
+function albumAccumulator(byId) {
+    // Files the AI put on an album (tracks, and soundtrack files among the sounds) join that album's proposal.
+    // from: titles of the albums these files were on (a regroup of existing albums).
+    return (v, files, from = null) => {
+        const s = splitDisc(v.album);
+        const disc = v.disc || s.disc;
+        const id = `album:${norm(s.name)}|${norm(v.artist)}`;
+        if (!byId.has(id)) byId.set(id, blank(id, 'album', { name: s.name, artist: v.artist }));
+        const p = byId.get(id);
+        if (from) { p.regroup = true; p.from = [...(p.from || []), ...from]; }
+        for (const f of files) p.tracks.push({ path: lower(f.path), artist: v.artist || f.artist || '', name: f.title || f.name, by: 'ai', ...(disc ? { disc } : {}), ...(v.guess ? { guess: true } : {}) });
+    };
+}
+
+async function repairAlbums(ctx, albums) {
+    const { client, rules, tick } = ctx;
+    const st = { byId: new Map(), touched: new Set() };
+    const onAlbum = albumAccumulator(st.byId);
+    const albumBatches = albums.length >= 2 ? chunk(albums, ALBUM_BATCH) : [];
+    ctx.steps += albumBatches.length;
+    const results = await pool(albumBatches, async (b, i) => { tick(`Albums, part ${i + 1} of ${albumBatches.length}`); return askAlbumSet(client, b); });
+    const mixedUnits = [];
+    albumBatches.forEach((b, bi) => {
+        const r = results[bi];
+        for (const g of r.regroups) {
+            const from = g.members.map(i => b[i].title);
+            for (const i of g.members) {
+                if (!b[i].tracks || !b[i].tracks.length) continue;
+                st.touched.add(b[i]);
+                onAlbum({ album: g.title, artist: g.artist, disc: g.discs[i] || 0 }, b[i].tracks.map(t => ({ path: t.path, artist: t.artist, title: t.title, name: t.name })), from);
+            }
+        }
+        for (const i of r.mixed) {
+            if (!b[i].tracks || !b[i].tracks.length) continue;
+            st.touched.add(b[i]);
+            for (const t of b[i].tracks) mixedUnits.push({ ...t, folder: b[i].folder || '', album: b[i].title, hasAlbum: true, same: [t], was: b[i].title });
+        }
+    });
+    // "mixed" albums: their tracks go one by one to the track question.
+    if (mixedUnits.length) {
+        const again = chunk(mixedUnits, MUSIC_BATCH);
+        ctx.steps += again.length;
+        const more = await pool(again, async t => { tick('Albums, track by track'); return askAlbums(client, t, rules); });
+        again.forEach((t, bi) => { for (const [i, v] of Object.entries(more[bi])) onAlbum(v, t[i].same, [t[i].was]); });
+    }
+    return st;
+}
+
+// The questions that don't need the franchise list: loose tracks -> albums, sounds -> packs.
 // Albums found are checked on MusicBrainz (one a second) as soon as the music answers are in.
 // -> promise of { byId (album and pack proposals), themes, themeFiles, touched, checks, checking, checkingAlbums, sent }
-function startIndependent(ctx, { uTracks, uSounds, albums = [], checkAlbum, fixOnly = false }) {
+function startIndependent(ctx, { uTracks, uSounds, checkAlbum }) {
     const { client, rules, signal, tick } = ctx;
     const st = { byId: new Map(), themes: {}, themeFiles: {}, touched: new Set(), checks: new Map(), checking: Promise.resolve(), checkingAlbums: false, sent: { track: new Set(), sound: new Set() } };
     const get = (type, key, init) => { const id = `${type}:${key}`; if (!st.byId.has(id)) st.byId.set(id, blank(id, type, init)); return st.byId.get(id); };
     const sent = type => u => u.same.forEach(f => st.sent[type].add(lower(f.path)));
     const split = units => units.flatMap(u => u.same.map(f => ({ ...f, same: [f] })));
-    // Files the AI put on an album (tracks, and soundtrack files among the sounds) join that album's proposal.
-    // from: titles of the albums these files were on (a regroup of existing albums).
-    const onAlbum = (v, files, from = null) => {
-        const s = splitDisc(v.album);
-        const disc = v.disc || s.disc;
-        const p = get('album', `${norm(s.name)}|${norm(v.artist)}`, { name: s.name, artist: v.artist });
-        if (from) { p.regroup = true; p.from = [...(p.from || []), ...from]; }
-        for (const f of files) p.tracks.push({ path: lower(f.path), artist: v.artist || f.artist || '', name: f.title || f.name, by: 'ai', ...(disc ? { disc } : {}), ...(v.guess ? { guess: true } : {}) });
-    };
-    const trackBatches = fixOnly ? [] : chunk(uTracks, MUSIC_BATCH);
-    const soundBatches = fixOnly ? [] : chunk(uSounds, MUSIC_BATCH);
-    const albumBatches = fixOnly && albums.length >= 2 ? chunk(albums, ALBUM_BATCH) : [];
-    ctx.steps += trackBatches.length + soundBatches.length + albumBatches.length;
+    const onAlbum = albumAccumulator(st.byId);
+    const trackBatches = chunk(uTracks, MUSIC_BATCH);
+    const soundBatches = chunk(uSounds, MUSIC_BATCH);
+    ctx.steps += trackBatches.length + soundBatches.length;
     const doTracks = async () => {
         const apply = (t, r) => { for (const [i, v] of Object.entries(r)) onAlbum(v, t[i].same); };
         const results = await pool(trackBatches, async t => { tick('Music'); t.forEach(sent('track')); return askAlbums(client, t, rules); });
@@ -616,45 +659,20 @@ function startIndependent(ctx, { uTracks, uSounds, albums = [], checkAlbum, fixO
             again.forEach((sb, bi) => apply(sb, more[bi]));
         }
     };
-    const doAlbumFix = async () => {
-        const results = await pool(albumBatches, async (b, i) => { tick(`Albums, part ${i + 1} of ${albumBatches.length}`); return askAlbumSet(client, b); });
-        const mixedUnits = [];
-        albumBatches.forEach((b, bi) => {
-            const r = results[bi];
-            for (const g of r.regroups) {
-                const from = g.members.map(i => b[i].title);
-                for (const i of g.members) {
-                    if (!b[i].tracks || !b[i].tracks.length) continue;
-                    st.touched.add(b[i]);
-                    onAlbum({ album: g.title, artist: g.artist, disc: g.discs[i] || 0 }, b[i].tracks.map(t => ({ path: t.path, artist: t.artist, title: t.title, name: t.name })), from);
-                }
-            }
-            for (const i of r.mixed) {
-                if (!b[i].tracks || !b[i].tracks.length) continue;
-                st.touched.add(b[i]);
-                for (const t of b[i].tracks) mixedUnits.push({ ...t, folder: b[i].folder || '', album: b[i].title, hasAlbum: true, same: [t], was: b[i].title });
-            }
-        });
-        // "mixed" albums: their tracks go one by one to the track question.
-        if (mixedUnits.length) {
-            const again = chunk(mixedUnits, MUSIC_BATCH);
-            ctx.steps += again.length;
-            const more = await pool(again, async t => { tick('Albums, track by track'); return askAlbums(client, t, rules); });
-            again.forEach((t, bi) => { for (const [i, v] of Object.entries(more[bi])) onAlbum(v, t[i].same, [t[i].was]); });
-        }
-    };
-    return Promise.all(fixOnly ? [doAlbumFix()] : [doTracks(), doSounds()]).then(() => st, e => { ctx.failed = ctx.failed || e; throw e; });
+    return Promise.all([doTracks(), doSounds()]).then(() => st, e => { ctx.failed = ctx.failed || e; throw e; });
 }
 
-// Step 1. -> map = { ctx, input, lines, list: [{ id, name, aliases, tag, kind, existing, lines: Set<line index> }], mixed: Set<line index>, albums, original, ind }
+const mapWork = new WeakMap();
+
+// Step 1. -> map = { input, lines, list: [{ id, name, aliases, tag, kind, existing, lines: Set<line index> }], mixed: Set<line index>, albums, original }
 // `list` is what the caller may edit before sortOrganize; `original` remembers which lines each entry owned.
 async function mapOrganize(client, input, { scope = 'all', onProgress = () => {}, signal = null, checkAlbum = null, notes = '', rules = null } = {}) {
-    const ctx = { client: limited(client, notes), rules, signal, step: 0, steps: 0, failed: null, progress: onProgress };
+    const ctx = { client: limited(client, notes, signal), rules, signal, step: 0, steps: 0, failed: null, progress: onProgress };
     ctx.tick = label => { if (ctx.failed) throw ctx.failed; throwIfCancelled(ctx.signal); onProgress({ step: ctx.step, steps: ctx.steps, label }); ctx.step += 1; };
     const m = mapLines(input, scope);
     const calls = chunk(m.lines, MAP_LINES);
     ctx.steps = calls.length;
-    const ind = startIndependent(ctx, { uTracks: m.uTracks, uSounds: m.uSounds, albums: m.albums, checkAlbum });
+    const ind = startIndependent(ctx, { uTracks: m.uTracks, uSounds: m.uSounds, checkAlbum });
     ind.catch(() => {}); // a failure is thrown by sortOrganize (or the next tick), not as an unhandled rejection
     const existingNames = [...new Map([...(input.franchises || []), ...m.series.map(s => s.franchise).filter(Boolean)].map(n => [norm(n), n])).values()];
     const existingKeys = new Set(existingNames.flatMap(n => [...keysOf({ name: n })]));
@@ -669,16 +687,21 @@ async function mapOrganize(client, input, { scope = 'all', onProgress = () => {}
         r.mixed.forEach(i => mixed.add(i));
     }
     for (const i of [...mixed]) if (owner.has(i)) mixed.delete(i);
-    return { ctx, input, scope, lines: m.lines, list, mixed, albums: m.albums, original: list.map(e => ({ id: e.id, lines: new Set(e.lines) })), ind };
+    const map = { input, scope, lines: m.lines, list, mixed, albums: m.albums, original: list.map(e => ({ id: e.id, lines: new Set(e.lines) })) };
+    mapWork.set(map, { ctx, ind });
+    return map;
 }
 
 // Step 2: puts every line into `list` (the map's list, possibly edited: renamed, entries removed or added by hand).
 // Lines of a removed entry stay loose. Already filed series and albums are never moved.
 // -> { proposals, unsure, themes, themeFiles, skipped, left, asked }
-async function sortOrganize(_client, map, list, opts = {}) {
-    const { ctx, input } = map;
+async function sortOrganize(map, list) {
+    const { input } = map;
+    const { ctx, ind } = mapWork.get(map);
+    throwIfCancelled(ctx.signal);
     const { client, rules, tick } = ctx;
-    const st = await map.ind;
+    const st = await ind;
+    throwIfCancelled(ctx.signal);
     const keep = new Set(list.map(e => e.id));
     const excluded = new Set(map.original.filter(o => !keep.has(o.id)).flatMap(o => [...o.lines]));
     const owned = new Set(list.flatMap(e => [...(e.lines || [])]));
@@ -858,10 +881,10 @@ async function sortOrganize(_client, map, list, opts = {}) {
 
 // "Fix albums": only the album fixes (renames, duplicate folders, discs, mixed albums). Never makes franchises. -> { proposals, left }
 async function fixAlbums(client, input, { onProgress = () => {}, signal = null, notes = '', rules = null } = {}) {
-    const ctx = { client: limited(client, notes), rules, signal, step: 0, steps: 0, failed: null, progress: onProgress };
+    const ctx = { client: limited(client, notes, signal), rules, signal, step: 0, steps: 0, failed: null, progress: onProgress };
     ctx.tick = label => { if (ctx.failed) throw ctx.failed; throwIfCancelled(ctx.signal); onProgress({ step: ctx.step, steps: ctx.steps, label }); ctx.step += 1; };
-    const { albums } = mapLines(input, 'music');
-    const st = await startIndependent(ctx, { uTracks: [], uSounds: [], albums, fixOnly: true });
+    const albums = albumsOf(input);
+    const st = await repairAlbums(ctx, albums);
     const proposals = [];
     for (const p of st.byId.values()) {
         finish(p, input);
@@ -894,7 +917,7 @@ function cleanList(edited, mapList) {
 // Until the dialog has its own list step: map, accept the list as it is, sort.
 async function planOrganize(client, input, opts = {}) {
     const map = await mapOrganize(client, input, opts);
-    return sortOrganize(client, map, map.list, opts);
+    return sortOrganize(map, map.list);
 }
 
 

@@ -13,6 +13,7 @@ const path = require('path');
 const { pickVideoVariant, QUALITY_ORDER, isMusic } = require('./sources/common');
 const { extractMatching } = require('./unzip');
 const { throwIfCancelled } = require('./cancel');
+const { readJson } = require('./jsonfile');
 const { usageText, sidecarPath, writeSidecar } = require('./usage');
 
 const INDEX = 'library.json';
@@ -79,12 +80,8 @@ class Library {
     }
 
     readIndex() {
-        try {
-            const data = JSON.parse(fs.readFileSync(this.abs(INDEX), 'utf8'));
-            return data && data.items ? data : { version: 1, items: {} };
-        } catch {
-            return { version: 1, items: {} };
-        }
+        const data = readJson(this.abs(INDEX), null);
+        return data && data.items ? data : { version: 1, items: {} };
     }
 
     // Read-modify-write so a second running copy (standalone app + Resolve panel) doesn't get overwritten.

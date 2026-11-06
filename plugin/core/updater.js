@@ -52,8 +52,8 @@ class Updater {
         const res = await this.fetchFn(this.feed, { signal: AbortSignal.timeout(15000), headers: { 'Cache-Control': 'no-cache' } });
         if (!res.ok) throw new Error(`Couldn't check for updates (HTTP ${res.status}).`);
         const feed = await res.json();
-        if (!feed || !feed.version || !/^https:\/\//.test(feed.zip || '')) throw new Error('The update feed is broken.');
-        const latest = { version: String(feed.version), zip: feed.zip, sha256: feed.sha256 || '', notes: feed.notes || '' };
+        if (!feed || !/^\d+(\.\d+){0,3}$/.test(String(feed.version)) || !/^https:\/\//.test(feed.zip || '') || !/^[0-9a-f]{64}$/i.test(feed.sha256 || '')) throw new Error('The update feed is broken.');
+        const latest = { version: String(feed.version), zip: feed.zip, sha256: feed.sha256, notes: feed.notes || '' };
         this.latest = latest;
         this.settings.update({ updateCheckedAt: Date.now(), updateLatest: latest });
         return newer(latest.version, current) ? { available: true, current, ...latest } : { available: false, current, version: latest.version };
@@ -79,7 +79,7 @@ class Updater {
             if (total) onProgress(got / total);
         }
         const buf = Buffer.concat(chunks);
-        if (info.sha256 && crypto.createHash('sha256').update(buf).digest('hex').toLowerCase() !== info.sha256.toLowerCase()) {
+        if (crypto.createHash('sha256').update(buf).digest('hex').toLowerCase() !== info.sha256.toLowerCase()) {
             throw new Error('The update download is damaged (checksum mismatch). Nothing was changed.');
         }
         fs.writeFileSync(zip, buf);
@@ -90,12 +90,22 @@ class Updater {
         if (!files.some(f => /[\\/]main\.js$/i.test(f)) || !files.some(f => /[\\/]manifest\.xml$/i.test(f))) {
             throw new Error('The update download doesn\'t look like Stock Browser. Nothing was changed.');
         }
-        for (const f of files) {
-            const rel = path.relative(staging, f);
-            if (KEEP.has(path.basename(rel).toLowerCase())) continue;
-            const dest = path.join(this.pluginDir, rel);
-            fs.mkdirSync(path.dirname(dest), { recursive: true });
-            fs.copyFileSync(f, dest);
+        // main.js and manifest.xml go last; if any copy fails, the files already replaced are put back.
+        const last = f => /^(main\.js|manifest\.xml)$/i.test(path.relative(staging, f));
+        const ordered = [...files.filter(f => !last(f)), ...files.filter(last)];
+        const undo = [];
+        try {
+            for (const f of ordered) {
+                const rel = path.relative(staging, f);
+                if (KEEP.has(path.basename(rel).toLowerCase())) continue;
+                const dest = path.join(this.pluginDir, rel);
+                fs.mkdirSync(path.dirname(dest), { recursive: true });
+                undo.push([dest, fs.existsSync(dest) ? fs.readFileSync(dest) : null]);
+                fs.copyFileSync(f, dest);
+            }
+        } catch (e) {
+            for (const [dest, old] of undo.reverse()) { try { if (old) fs.writeFileSync(dest, old); else fs.rmSync(dest, { force: true }); } catch { /* best effort */ } }
+            throw new Error(`The update could not be copied (${e.message}). The old version was put back.`);
         }
         fs.rmSync(staging, { recursive: true, force: true });
         fs.rmSync(zip, { force: true });

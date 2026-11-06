@@ -44,7 +44,7 @@ WelcomeLabel2=This installs Stock Browser, a panel for DaVinci Resolve Studio to
 FinishedLabel=Done. Start DaVinci Resolve and open Workspace > Workflow Integrations > Stock Browser.%n%nIn the panel's Settings, add the free API keys for the sites you want (each site has a "get one" link).
 
 [Files]
-Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "mock-api.js"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Dirs]
 ; The panel updates itself in place, without asking for admin rights.

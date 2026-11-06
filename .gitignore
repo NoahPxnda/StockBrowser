@@ -1,3 +1,4 @@
 node_modules/
 plugin/WorkflowIntegration.node
 dist/
+.claude/worktrees/

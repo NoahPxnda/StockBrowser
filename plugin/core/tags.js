@@ -8,6 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 const { tidy } = require('./aivocab');
+const { readJson } = require('./jsonfile');
 
 const FILE = 'tags.json';
 
@@ -27,8 +28,7 @@ class Tags {
         let mtime = -1;
         try { mtime = fs.statSync(file).mtimeMs; } catch { /* none yet */ }
         if (this.cache.file === file && this.cache.mtime === mtime && this.cache.data) return this.cache.data;
-        let data;
-        try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { data = null; }
+        let data = readJson(file, null);
         if (!data || !data.items) data = { version: 1, items: {} };
         this.cache = { file, mtime, data, checked: Date.now() };
         return data;

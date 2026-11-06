@@ -81,6 +81,8 @@ test('Freesound login: errors are recognised instead of leaving you on them', ()
     assert.match(freesoundAuth.errorFromPage('https://freesound.org/apiv2/oauth2/authorize/?client_id=x', 'Oops! there were some errors...'), /client ID/);
     assert.equal(freesoundAuth.errorFromPage('https://freesound.org/apiv2/oauth2/authorize/?client_id=x', 'Log in to Freesound Username Password'), null);
     assert.equal(freesoundAuth.codeFromUrl('http://localhost:8000/callback?code=xyz&state=1'), 'xyz', 'an app callback URL works too');
+    assert.equal(freesoundAuth.codeFromUrl('http://localhost:8000/callback?code=xyz&state=1', '1'), 'xyz');
+    assert.equal(freesoundAuth.codeFromUrl('http://localhost:8000/callback?code=xyz&state=evil', '1'), null, 'a code with a foreign state is refused');
 });
 
 // A real ZIP (stored entries) with the files an update must have.
@@ -137,11 +139,44 @@ test('updates: newer version found, downloaded, checked and copied over; Resolve
 
     // A damaged download changes nothing.
     fs.writeFileSync(path.join(dir, 'main.js'), 'old');
-    feed.sha256 = 'deadbeef';
+    feed.sha256 = 'de'.repeat(32);
     await assert.rejects(new Updater(tempSettings(), { current: '1.1.0', pluginDir: dir, feed: 'https://example.com/latest.json', workDir: tempDir(), fetchFn }).install(), /damaged/);
     assert.equal(fs.readFileSync(path.join(dir, 'main.js'), 'utf8'), 'old');
 
     // A source folder (not in Resolve's plugin folder) never updates itself; no feed = no checks.
     await assert.rejects(new Updater(tempSettings(), { current: '1.1.0', pluginDir: tempDir(), feed: 'https://example.com/latest.json', workDir: tempDir(), fetchFn }).install(), /development/);
     assert.equal((await new Updater(tempSettings(), { current: '1.1.0', pluginDir: dir, feed: '', workDir: tempDir(), fetchFn }).check()).available, false);
+});
+
+test('updates: a feed without a checksum or with a bad version is refused; a zip with ../ paths is refused; a failed copy is rolled back', async () => {
+    const dir = path.join(tempDir(), 'Workflow Integration Plugins', 'com.noahp.stockbrowser');
+    fs.mkdirSync(dir, { recursive: true });
+    const mk = feed => new Updater(tempSettings(), { current: '1.1.0', pluginDir: dir, feed: 'https://example.com/latest.json', workDir: tempDir(), fetchFn: async () => ({ ok: true, status: 200, json: async () => feed }) });
+    const good = { version: '1.2.0', zip: 'https://example.com/a.zip', sha256: 'a'.repeat(64) };
+    await assert.rejects(mk({ ...good, sha256: '' }).check(), /broken/);
+    await assert.rejects(mk({ ...good, version: '1.0/../x' }).check(), /broken/);
+    assert.equal((await mk(good).check()).available, true);
+    const { extractAll } = require('../plugin/core/unzip');
+    const zipFile = path.join(tempDir(), 'evil.zip');
+    fs.writeFileSync(zipFile, zipOf({ '../evil.js': 'x' }));
+    assert.throws(() => extractAll(zipFile, path.join(tempDir(), 'out')), /outside/);
+
+    // A copy that fails halfway puts the old files back.
+    fs.writeFileSync(path.join(dir, 'a.js'), 'old-a');
+    fs.mkdirSync(path.join(dir, 'b.js')); // a folder where a file must go: the copy of b.js fails
+    const zip = zipOf({ 'a.js': 'new-a', 'b.js': 'new-b', 'main.js': 'm', 'manifest.xml': '<x/>' });
+    const fetchFn = async url => (url.endsWith('latest.json')
+        ? { ok: true, status: 200, json: async () => ({ ...good, sha256: crypto.createHash('sha256').update(zip).digest('hex') }) }
+        : { ok: true, status: 200, headers: { get: () => '0' }, body: { getReader: () => { let s = false; return { read: async () => (s ? { done: true } : ((s = true), { done: false, value: new Uint8Array(zip) })) }; } } });
+    await assert.rejects(new Updater(tempSettings(), { current: '1.1.0', pluginDir: dir, feed: 'https://example.com/latest.json', workDir: tempDir(), fetchFn }).install(), /put back/);
+    assert.equal(fs.readFileSync(path.join(dir, 'a.js'), 'utf8'), 'old-a');
+});
+
+test('JSON stores: a file that will not parse is kept as .bad, never overwritten', () => {
+    const { readJson } = require('../plugin/core/jsonfile');
+    const f = path.join(tempDir(), 's.json');
+    assert.deepEqual(readJson(f, { x: 1 }), { x: 1 });
+    fs.writeFileSync(f, '{broken');
+    assert.deepEqual(readJson(f, { x: 1 }), { x: 1 });
+    assert.equal(fs.readFileSync(`${f}.bad`, 'utf8'), '{broken');
 });

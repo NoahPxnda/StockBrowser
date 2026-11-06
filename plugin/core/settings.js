@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { SOUND_DEFAULTS } = require('./normalize');
+const { readJson } = require('./jsonfile');
 
 const DEFAULTS = {
     pexelsKey: '',
@@ -107,9 +108,7 @@ class Settings {
     constructor(file = defaultSettingsPath()) {
         this.file = file;
         this.data = { ...DEFAULTS };
-        try {
-            Object.assign(this.data, JSON.parse(fs.readFileSync(file, 'utf8')));
-        } catch { /* first run */ }
+        Object.assign(this.data, readJson(file, {}));
     }
 
     get(key) { return this.data[key]; }

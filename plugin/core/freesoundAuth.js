@@ -5,15 +5,17 @@
 
 const TOKEN_URL = 'https://freesound.org/apiv2/oauth2/access_token/';
 
-function authorizeUrl(clientId) {
-    const p = new URLSearchParams({ client_id: clientId, response_type: 'code', state: String(Date.now()) });
+function authorizeUrl(clientId, state) {
+    const p = new URLSearchParams({ client_id: clientId, response_type: 'code', state });
     return `https://freesound.org/apiv2/oauth2/authorize/?${p}`;
 }
 
-function codeFromUrl(url) {
+// `state` (when given) must come back unchanged, or the code is not ours.
+function codeFromUrl(url, state) {
     try {
         const u = new URL(url);
         // Freesound's own "permission granted" page, or the app's own callback URL if one is set on Freesound.
+        if (state && u.searchParams.has('state') && u.searchParams.get('state') !== state) return null;
         if (u.searchParams.get('code') && (u.hostname.endsWith('freesound.org') || u.searchParams.get('state'))) return u.searchParams.get('code');
     } catch { /* not a URL */ }
     return null;
@@ -68,4 +70,53 @@ async function validToken(fetchFn, settings) {
     return fresh.access_token;
 }
 
-module.exports = { authorizeUrl, codeFromUrl, errorFromUrl, errorFromPage, exchangeCode, validToken };
+// The login window. Electron's BrowserWindow is passed in so this file loads (and tests run) without Electron.
+function login({ BrowserWindow, parent, settings, fetchFn }) {
+    const clientId = settings.get('freesoundClientId');
+    const secret = settings.get('freesoundKey');
+    const state = require('crypto').randomUUID();
+    if (!clientId || !secret) throw new Error('Enter your Freesound client ID and API key first.');
+    return new Promise((resolve, reject) => {
+        // A fresh, throwaway session every time: a failed attempt can't leave Freesound stuck on its error page.
+        const win = new BrowserWindow({
+            width: 720, height: 780, parent, modal: true, title: 'Log in to Freesound', autoHideMenuBar: true,
+            webPreferences: { partition: `freesound-login-${Date.now()}` },
+        });
+        let finished = false;
+        const fail = message => {
+            if (finished) return;
+            finished = true;
+            reject(new Error(message));
+            win.close();
+        };
+        const check = async url => {
+            const err = errorFromUrl(url);
+            if (err) return fail(err);
+            const code = codeFromUrl(url, state);
+            if (!code || finished) return;
+            finished = true;
+            try {
+                const tok = await exchangeCode(fetchFn, { clientId, clientSecret: secret, code });
+                settings.update({ freesoundToken: tok });
+                resolve(settings.all());
+            } catch (e) {
+                reject(e);
+            } finally {
+                win.close();
+            }
+        };
+        win.webContents.on('will-redirect', (e, url) => check(url));
+        win.webContents.on('did-navigate', (e, url) => check(url));
+        // Freesound's "Oops! there were some errors..." page (an unknown client ID, mostly) never redirects:
+        // read it and say what to fix instead of leaving the user on it.
+        win.webContents.on('did-finish-load', async () => {
+            const text = await win.webContents.executeJavaScript('document.body ? document.body.innerText : ""').catch(() => '');
+            const why = errorFromPage(win.webContents.getURL(), text);
+            if (why) fail(why);
+        });
+        win.on('closed', () => { if (!finished) { finished = true; reject(new Error('Login window was closed.')); } });
+        win.loadURL(authorizeUrl(clientId, state));
+    });
+}
+
+module.exports = { login, authorizeUrl, codeFromUrl, errorFromUrl, errorFromPage, exchangeCode, validToken };

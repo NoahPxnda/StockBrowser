@@ -12,6 +12,7 @@ const { uiScale } = require('./core/uiscale');
 const { isMusic } = require('./core/sources/common');
 const { ResolveBridge, DEFAULT_BINS } = require('./core/resolve');
 const freesoundAuth = require('./core/freesoundAuth');
+const groupcover = require('./core/groupcover');
 const { Normalizer, soundSettings, modeKey } = require('./core/normalize');
 const { Converter, chooseProfile } = require('./core/convert');
 const { Conversions } = require('./core/conversions');
@@ -424,46 +425,13 @@ async function coverImage(how, arg) {
     return `data:${type};base64,${buf.toString('base64')}`;
 }
 
-// "Change cover" on an album / series card: a picture from a file dialog, or from the clipboard.
-// The picture is copied into the panel's own cover folder (so it survives the original moving).
-// how: 'pick' | 'paste' | 'clear'. Returns the new cover path (null after 'clear').
+// "Change cover" on an album / series card (the work is in core/groupcover.js).
 async function setGroupCover(key, how, arg) {
     const g = assetFor(key).group;
-    if (!g || !g.id) throw new Error('Only albums, series and seasons have a cover.');
-    const all = { ...(settings.get('coverOverrides') || {}) };
-    const dir = path.join(app.getPath('userData'), 'covers');
-    let out = null;
-    if (how === 'pick') {
-        const r = await dialog.showOpenDialog(mainWindow, { title: 'Choose a cover picture', properties: ['openFile'], filters: [{ name: 'Pictures', extensions: ['jpg', 'jpeg', 'png', 'webp'] }] });
-        if (r.canceled || !r.filePaths[0]) return undefined;
-        fs.mkdirSync(dir, { recursive: true });
-        out = path.join(dir, `${g.id}-${Date.now()}${path.extname(r.filePaths[0]).toLowerCase()}`);
-        fs.copyFileSync(r.filePaths[0], out);
-    } else if (how === 'url') {
-        if (!COVER_HOSTS.test(String(arg))) throw new Error('That is not a cover address.');
-        const res = await fetch(arg, { signal: AbortSignal.timeout(20000) });
-        if (!res.ok) throw new Error('That cover could not be downloaded.');
-        fs.mkdirSync(dir, { recursive: true });
-        out = path.join(dir, `${g.id}-${Date.now()}.jpg`);
-        fs.writeFileSync(out, Buffer.from(await res.arrayBuffer()));
-    } else if (how === 'data') {
-        // A picture already cropped in the cover editor (a PNG / JPEG data address).
-        const m = /^data:image\/(png|jpeg);base64,([A-Za-z0-9+/=]+)$/.exec(String(arg));
-        if (!m) throw new Error('That picture could not be read.');
-        fs.mkdirSync(dir, { recursive: true });
-        out = path.join(dir, `${g.id}-${Date.now()}.${m[1] === 'png' ? 'png' : 'jpg'}`);
-        fs.writeFileSync(out, Buffer.from(m[2], 'base64'));
-    } else if (how === 'paste') {
-        const img = clipboard.readImage();
-        if (img.isEmpty()) throw new Error('There is no picture on the clipboard. Copy one first.');
-        fs.mkdirSync(dir, { recursive: true });
-        out = path.join(dir, `${g.id}-${Date.now()}.png`);
-        fs.writeFileSync(out, img.toPNG());
-    }
-    if (all[g.id]) fs.rmSync(all[g.id], { force: true });
-    if (out) all[g.id] = out; else delete all[g.id];
-    settings.update({ coverOverrides: all });
-    return how === 'clear' ? await folderCover(g).catch(() => null) : out;
+    return groupcover.setGroupCover(g, how, arg, {
+        settings, dir: path.join(app.getPath('userData'), 'covers'), dialog, clipboard, parent: mainWindow,
+        coverHosts: COVER_HOSTS, fetchFn: fetch, folderCover,
+    });
 }
 
 // Album cards show the album and artist from the first track's tags (folder names otherwise).
@@ -1241,7 +1209,7 @@ function registerHandlers() {
         return shell.openPath(settings.get('libraryDir'));
     }));
 
-    ipcMain.handle('stock:freesoundLogin', wrap(freesoundLogin));
+    ipcMain.handle('stock:freesoundLogin', wrap(() => freesoundAuth.login({ BrowserWindow, parent: mainWindow, settings, fetchFn: fetch })));
     ipcMain.handle('stock:freesoundLogout', wrap(() => settings.update({ freesoundToken: null })));
 
     // Drag and drop must start synchronously from the drag gesture, so the file has to be on disk already.
@@ -1263,53 +1231,6 @@ function dragIcon(key) {
     }
     if (!fallbackIcon) fallbackIcon = nativeImage.createFromPath(path.join(__dirname, 'img', 'drag.png'));
     return fallbackIcon;
-}
-
-function freesoundLogin() {
-    const clientId = settings.get('freesoundClientId');
-    const secret = settings.get('freesoundKey');
-    if (!clientId || !secret) throw new Error('Enter your Freesound client ID and API key first.');
-    return new Promise((resolve, reject) => {
-        // A fresh, throwaway session every time: a failed attempt can't leave Freesound stuck on its error page.
-        const win = new BrowserWindow({
-            width: 720, height: 780, parent: mainWindow, modal: true, title: 'Log in to Freesound', autoHideMenuBar: true,
-            webPreferences: { partition: `freesound-login-${Date.now()}` },
-        });
-        let finished = false;
-        const fail = message => {
-            if (finished) return;
-            finished = true;
-            reject(new Error(message));
-            win.close();
-        };
-        const check = async url => {
-            const err = freesoundAuth.errorFromUrl(url);
-            if (err) return fail(err);
-            const code = freesoundAuth.codeFromUrl(url);
-            if (!code || finished) return;
-            finished = true;
-            try {
-                const tok = await freesoundAuth.exchangeCode(fetch, { clientId, clientSecret: secret, code });
-                settings.update({ freesoundToken: tok });
-                resolve(settings.all());
-            } catch (e) {
-                reject(e);
-            } finally {
-                win.close();
-            }
-        };
-        win.webContents.on('will-redirect', (e, url) => check(url));
-        win.webContents.on('did-navigate', (e, url) => check(url));
-        // Freesound's "Oops! there were some errors..." page (an unknown client ID, mostly) never redirects:
-        // read it and say what to fix instead of leaving the user on it.
-        win.webContents.on('did-finish-load', async () => {
-            const text = await win.webContents.executeJavaScript('document.body ? document.body.innerText : ""').catch(() => '');
-            const why = freesoundAuth.errorFromPage(win.webContents.getURL(), text);
-            if (why) fail(why);
-        });
-        win.on('closed', () => { if (!finished) { finished = true; reject(new Error('Login window was closed.')); } });
-        win.loadURL(freesoundAuth.authorizeUrl(clientId));
-    });
 }
 
 // Interface scale (chunk 48): Electron page zoom, computed from DIP sizes in core/uiscale.js.

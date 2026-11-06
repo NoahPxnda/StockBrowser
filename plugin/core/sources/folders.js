@@ -400,7 +400,8 @@ async function organizeInput(settings, { fresh = false, forget = ['shows', 'clip
     const { groups, member, seasonDirs } = groupFiles(files, typeOf, tagsReader && (p => tagsReader(p)), keep);
     const folderOf = f => path.relative(f.top, path.dirname(f.path)) || path.basename(f.top);
     const series = groups.filter(g => g.type === 'series' && !g.files.every(f => f.kind !== 'video'))
-        .map(g => ({ title: g.title, count: g.files.length, keys: g.parts || [seriesKey(g)], folder: folderOf(g.files[0]) }));
+        .map(g => ({ title: g.title, count: g.files.length, keys: g.parts || [seriesKey(g)], folder: folderOf(g.files[0]) }))
+        .map(s => ({ ...s, franchise: (s.keys.map(k => (keep.shows || {})[k]).find(Boolean)) || '' })); // already filed by hand or by an earlier run
     const loose = f => !member.has(f.path) && !out.has(f.path.toLowerCase());
     // Every album, also those already in a music franchise: titles, artists and a few track titles go to the AI.
     const mineOf = keep.mine || {};

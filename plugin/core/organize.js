@@ -15,7 +15,6 @@ const WHAT_IS_SENT = 'Only file names and folder names (without your user name) 
 // as ONE line ("24 files like ...") and get one answer for all of them (see unitsOf). A line whose files turn out to
 // be different things is answered "mixed" and only those files are asked one by one in a second round.
 const BATCH = 40;
-const CLIP_BATCH = 60; // video lines (series folders + groups of loose videos) per question
 const MUSIC_BATCH = 100; // track / sound lines per question
 const PARALLEL = 4; // questions in flight at once, all types together (the SDKs retry on a rate limit)
 const SLOW = 240000; // a long answer from a slow or local model can take minutes: the client's usual 60 s is too short
@@ -113,97 +112,141 @@ const MIXED_NOTE = (key) => `A line with several files is a group of files that 
 // them to these defaults in the dialog) plus a fixed part (the data and the answer format) that is never editable,
 // so a changed rule can't break how the answer is read.
 const DEFAULT_RULES = {
-    videos: 'You organize a personal media library of TV shows, anime, films and loose video files. The goal: everything of one franchise ends up in ONE place.\n' +
-        'The folder paths show how the owner sorted their files, so treat them as strong evidence: a folder named after a show (or holding its seasons or parts) marks everything inside as that show, and sub-folders such as "Openings", "Intros", "Outros", "OP/ED", "Extras", "Movies" or "OVA" hold the material of that show.\n' +
-        '1) Series entries that belong to the same franchise (every season, part such as "Part 6", spin-off, OVA, movie, spelling or abbreviation) go together under the franchise\'s usual English title.\n' +
-        '2) A loose video that belongs to a franchise gets that franchise\'s title and a kind: "episode" (a regular episode), "ova" (OVA / OAD / special / extra), "movie", or "clip" (trailer, scene, AMV or fan edit, often from YouTube). Openings, endings, intros and outros of a show are "clip" of that show. If you are not sure of the franchise or of the kind, use the kind "unsure" or leave the video out; never guess "clip".\n' +
-        '3) A series entry that is one season of a franchise gets its season number in the official order and the season\'s own subtitle when it has one. Leave it out when you do not know the number or it is not a regular season (an OVA, a movie or a compilation).',
+    map: 'You organize a personal media library. Make the list of FRANCHISES in it. A franchise is one work or series of works (a game series, an anime, a TV show, a film series) with everything that comes from it: its seasons, parts, films, OVAs, spin-off games, soundtracks and clips. File each line under the work it COMES FROM. A character, story arc, part, season, theme, mood or artist is never a franchise of its own: music from a fighting game with Golden Wind characters belongs to that game\'s franchise, never to a "Golden Wind" franchise. A personal or channel collection (vlogs, one YouTuber, family videos) is kind "group". The folder paths show how the owner sorted things: treat them as strong evidence. Different spellings and abbreviations of one work are ONE franchise: list them as aliases. Leave out lines that belong to no franchise.',
+    videos: 'The folder paths show how the owner sorted their files, so treat them as strong evidence: sub-folders such as "Openings", "Intros", "Outros", "OP/ED", "Extras", "Movies" or "OVA" hold the material of that show.\n' +
+        '1) A loose video gets a kind: "episode" (a regular episode), "ova" (OVA / OAD / special / extra), "movie", or "clip" (trailer, scene, AMV or fan edit, often from YouTube). Openings, endings, intros and outros of a show are "clip" of that show. If you are not sure of the kind, use the kind "unsure"; never guess "clip".\n' +
+        '2) A series entry that is one season of the franchise gets its season number in the official order and the season\'s own subtitle when it has one. Leave it out when you do not know the number or it is not a regular season (an OVA, a movie or a compilation).',
     tracks: 'You organize a personal music library. For each track whose album you know (including game, anime and film soundtracks), give the album title and the album artist. Leave out tracks you are not sure about.',
     sounds: 'You organize a personal library of sound effect files. Find the files that come from ONE real sound pack, sound library, game or product (the same source, not merely the same kind of sound) and give each pack a short name. Files that only share a theme, such as "Footsteps" or "UI clicks", are NOT a pack: list those as themes instead. Leave out everything else.',
-    franchises: 'You organize a personal music library. Find the albums that belong to ONE franchise (the soundtracks of one game series, anime, show or film series) and give the franchise its usual English title. Only group albums that clearly belong together; leave out everything else. A franchise needs at least 3 albums. Also fix albums that are wrong, split over several folders or duplicated.',
 };
 const rulesOf = (rules, k) => (rules && String(rules[k] || '').trim().slice(0, 4000)) || DEFAULT_RULES[k];
 
-function showsPrompt(sList, cList, known = [], rules = null) {
-    return `${rulesOf(rules, 'videos')}
+const MAP_LINES = 500; // library lines per franchise-list question
+const PICK_BATCH = 100; // lines per "which franchise" question
+const SHAPE_PARTS = 150; // series, loose videos and albums of one franchise per shape question
+const KINDS = ['episode', 'ova', 'movie', 'special', 'clip'];
 
-Series folders:
-${sList || '(none)'}
+// ---- Step 1: the franchise list. ONE numbered list of the whole library; the AI answers with the franchises and the line
+// numbers that belong to each. Later questions only choose from this list, so a second spelling can't appear.
+function mapPrompt(lines, existing, sofar, rules) {
+    return `${rulesOf(rules, 'map')}
 
-Loose videos:
-${cList || '(none)'}
+Library lines (type, then what the line holds):
+${lines.map(l => `${l.i + 1}. ${l.text}`).join('\n')}
 
 ` +
-        (known.length ? `Franchise names already used for earlier videos (reuse them exactly when it is the same franchise): ${known.map(n => `"${n}"`).join(', ')}.
-
-` : '') +
-        'People write franchise names in many ways: abbreviations ("JJBA", "JoJo" for "JoJo\'s Bizarre Adventure"), romaji or translated titles, with or without subtitles, years, release-group tags or punctuation. Series folders and videos with different spellings of the same franchise go together; check EVERY series folder against the other names before you leave it out. For each franchise also list the "aliases" it appears under in the list (abbreviations and alternative titles). ' +
-        'For each show also give "franchise": true when it is a known media franchise (anime, game, film or TV series), false for a personal or channel collection, and for a franchise a short "tag" in capitals ("JOJO", "FF7"). ' +
-        '"series" holds ONLY numbers from the Series folders list; every loose video line (c1, c2...) is answered in "clips", also a line that holds a whole folder of episodes (then its kind is "episode"). ' +
-        'Kinds: "episode" is a normal numbered episode (a number in the name, S01E05, "Episode 5", or it sits in a season folder); "clip" is ONLY a trailer, opening/ending, scene, AMV or fan edit that says so; a plain numbered file is an episode, never a clip. For a group of loose videos give the kind most of them are; a file whose own name says OVA, movie or opening is sorted by its name. ' +
-        `${MIXED_NOTE('franchises')} ` +
-        'Answer with a JSON object only, no explanation: {"shows":[{"name":"Franchise title","aliases":["JJBA"],"franchise":true,"tag":"JOJO","series":[1,2],"seasons":{"2":{"number":2,"title":"Subtitle"}}}],"clips":{"c1":{"show":"Franchise title","kind":"ova"}},"mixed":["c7"]}. Add "sure":false to a video only when you are guessing the franchise. A franchise with only one series entry can be left out of "shows", unless that entry is a numbered season of a longer franchise (then list it, so it gets its season). ' +
-        '"seasons" is keyed by the series entry\'s number: {"3":{"number":5,"title":"Stone Ocean"}} and is ONLY for entries of the Series folders list. ' +
-        'For a loose line of kind "episode" also give the season it belongs to when you know it: {"c12":{"show":"Franchise title","kind":"episode","season":3,"seasonTitle":"Diamond is Unbreakable"}}. ' +
-        `${NO_CATCH_ALL} ` +
-        'Answer on ONE line, compact JSON, no pretty-printing.';
+        (existing.length ? `Franchises that already exist in the library (keep these names exactly when it is the same franchise): ${quoted(existing)}.\n` : '') +
+        (sofar.length ? `Franchises found in earlier parts of this library (reuse these names exactly; you may add aliases or new franchises): ${quoted(sofar)}.\n` : '') +
+        'People write names in many ways: abbreviations ("JJBA", "JoJo" for "JoJo\'s Bizarre Adventure"), romaji or translated titles, with or without subtitles, years or release-group tags. List the abbreviations and alternative titles as "aliases". ' +
+        'Answer with a JSON object only, no explanation, on ONE line: {"franchises":[{"name":"JoJo\'s Bizarre Adventure","aliases":["JJBA","JoJo"],"tag":"JOJO","kind":"franchise","lines":[1,4,7]}],"mixed":[12]}. ' +
+        '"lines" holds ONLY numbers from the list above, and a line belongs to ONE franchise. "kind" is "franchise" (a known media work) or "group" (a personal or channel collection). "tag" is a short name in capitals, optional. ' +
+        '"mixed" is only for a [videos] or [tracks] line that holds several files which clearly come from different franchises; its files are then asked one by one. ' +
+        NO_CATCH_ALL;
 }
 
-// series: [{ title, count }]; clips: [{ name, folder, same? }] (a unit: several files as one line); known: franchise names an earlier batch already used.
-// -> { shows: [{ name, members: [series index] }], clips: { clip index: show name }, kinds: { clip index: kind }, unsure: count, mixed: [clip index] }
-// A video with no clear kind is left out (it stays where it is), never guessed to be a clip.
-async function askShows(client, series, clips, known = [], rules = null) {
-    const sList = series.map((s, i) => `${i + 1}. "${s.title}" (${s.count} videos${s.folder ? `, folder: ${stripProfile(s.folder)}` : ''})`).join('\n');
-    const cList = clips.map((c, i) => `c${i + 1}. ${unitText(c)}${c.folder ? ` (folder: ${stripProfile(c.folder)})` : ''}`).join('\n');
-    const text = showsPrompt(sList, cList, known, rules);
-    const answer = parseObject(await client.ask(text, null, Math.max(1500, 800 + clips.length * 30 + series.length * 30), { effort: 'low' }));
-    const shows = [];
-    const asClip = {}; // loose-video lines the AI put under a show's "series" ("c12"): a folder of episodes it took for a season
-    let unsure = 0;
-    for (const s of Array.isArray(answer.shows) ? answer.shows : []) {
-        const name = named(s.name);
-        for (const n of Array.isArray(s.series) ? s.series : []) {
-            const k = String(n).trim().toLowerCase();
-            const c = /^c\d+$/.test(k) && clips[Number(k.slice(1)) - 1];
-            if (name && c) asClip[k] = { show: name, kind: kindFromName(c.name, c.folder) || 'episode' };
-            else if (c && clean(s.name)) unsure += 1; // a catch-all "show": that line stays loose
-        }
-        const members = (Array.isArray(s.series) ? s.series : []).filter(n => !/^c/i.test(String(n).trim())).map(n => Number(n) - 1).filter(i => Number.isInteger(i) && i >= 0 && i < series.length);
-        const seasons = {};
-        for (const [k, v] of Object.entries(s.seasons && typeof s.seasons === 'object' ? s.seasons : {})) {
-            const i = Number(k) - 1, n = Number(v && v.number);
-            if (members.includes(i) && Number.isInteger(n) && n >= 1 && n <= 99) seasons[i] = { n, title: clean(v.title, 80) };
-        }
-        const aliases = (Array.isArray(s.aliases) ? s.aliases : []).map(a => clean(a)).filter(Boolean).slice(0, 12);
-        if (name && members.length) shows.push({ name, aliases, members: [...new Set(members)], seasons, franchise: typeof s.franchise === 'boolean' ? s.franchise : null, tag: clean(s.tag, 24) });
+// lines: [{ i, text, unit? }] (a slice of the library) -> { franchises: [{ name, aliases, tag, kind, lines: [line index] }], mixed: [line index] }
+async function askMap(client, lines, existing = [], sofar = [], rules = null) {
+    const answer = parseObject(await client.ask(mapPrompt(lines, existing, sofar, rules), null, Math.max(1500, 400 + lines.length * 12)));
+    const byI = new Map(lines.map(l => [l.i, l]));
+    const franchises = [];
+    for (const f of Array.isArray(answer.franchises) ? answer.franchises : []) {
+        const name = named(f && f.name);
+        const ls = [...new Set((Array.isArray(f && f.lines) ? f.lines : []).map(n => Number(n) - 1).filter(i => byI.has(i)))];
+        if (!name || !ls.length) continue;
+        const aliases = (Array.isArray(f.aliases) ? f.aliases : []).map(a => clean(a)).filter(Boolean).slice(0, 12);
+        franchises.push({ name, aliases, tag: clean(f.tag, 24), kind: f.kind === 'group' ? 'group' : 'franchise', lines: ls });
     }
+    const mixed = [...new Set((Array.isArray(answer.mixed) ? answer.mixed : []).map(n => Number(n) - 1))]
+        .filter(i => byI.has(i) && byI.get(i).unit && byI.get(i).unit.same.length > 1);
+    return { franchises, mixed };
+}
+
+// Every spelling a franchise goes by (normalised): its name, its aliases and their initials.
+const keysOf = e => new Set([norm(e.name), ...aliasKeys(e.name, e.aliases || [])].filter(Boolean));
+
+// Entries of the list whose names or aliases overlap are ONE franchise (first name wins, aliases and lines are joined).
+// A line listed under two franchises stays with the first.
+function addFranchises(list, found, existingKeys, owner) {
+    for (const f of found) {
+        const keys = keysOf(f);
+        let e = list.find(x => [...keysOf(x)].some(k => keys.has(k)));
+        if (!e) {
+            e = { id: `f${list.reduce((n, x) => Math.max(n, Number(x.id.slice(1))), 0) + 1}`, name: f.name, aliases: [], tag: '', kind: f.kind, existing: false, lines: new Set() };
+            list.push(e);
+        }
+        e.aliases = [...new Set([...e.aliases, ...(norm(f.name) === norm(e.name) ? [] : [f.name]), ...f.aliases])].filter(a => norm(a) !== norm(e.name));
+        if (!e.tag && f.tag) e.tag = f.tag;
+        if (!e.existing && [...keysOf(e)].some(k => existingKeys.has(k))) e.existing = true;
+        for (const i of f.lines) if (!owner.has(i)) { owner.set(i, e); e.lines.add(i); }
+    }
+}
+
+// ---- Step 2 helpers: closed-set questions against the fixed list.
+// lines: [{ text }], list: [{ name, aliases }] -> { line position: list position } (only valid numbers; 0 = none is left out)
+async function askPick(client, lines, list, rules = null) {
+    const fr = list.map((e, i) => `${i + 1}. "${e.name}"${(e.aliases || []).length ? ` (aliases: ${e.aliases.join(', ')})` : ''}`).join('\n');
+    const text = 'You sort the lines of a personal media library into a FIXED list of franchises. A franchise is the work a file comes from; a character, arc, part or theme never is. The folder paths show how the owner sorted things.\n\n' +
+        `Franchises (the only choices):\n${fr}\n\nLines:\n${lines.map((l, i) => `${i + 1}. ${l.text}`).join('\n')}\n\n` +
+        'For each line give the number of the franchise it comes from, or 0 when it belongs to none of them. Answer with a JSON object only, on ONE line: {"1":3,"2":0}.';
+    const answer = parseObject(await client.ask(text, null, Math.max(1000, 200 + lines.length * 8), { effort: 'low' }));
     const out = {};
-    const kinds = {};
-    const guess = {};
-    const seasons = {}; // clip index -> { n, title }: the season the AI gave an episode line
-    const mixed = mixedOf(answer, clips.length, 'c');
-    const answered = { ...asClip, ...(answer.clips && typeof answer.clips === 'object' ? answer.clips : {}) };
-    for (const [k, v] of Object.entries(answered)) {
-        const i = Number(String(k).replace(/^c/i, '')) - 1;
-        if (!Number.isInteger(i) || i < 0 || i >= clips.length) continue;
-        if (isMixed(v)) { mixed.add(i); continue; }
-        const raw = v && typeof v === 'object' ? v.show : v;
-        const name = named(raw);
-        if (!name) { if (clean(raw)) unsure += 1; continue; }
-        const kind = v && typeof v === 'object' ? String(v.kind || '').toLowerCase() : '';
-        if (!['episode', 'ova', 'movie', 'special', 'clip'].includes(kind)) { unsure += 1; continue; } // unsure or no kind: stays ungrouped
-        out[i] = name;
-        // The AI calls plain numbered files "clip" too often: a name that reads like an episode wins over that.
-        const hint = kind === 'clip' ? kindFromName(clips[i].name, clips[i].folder) : '';
-        kinds[i] = hint && hint !== 'clip' ? hint : kind;
-        if (v && typeof v === 'object' && v.sure === false) guess[i] = true;
-        const sn = v && typeof v === 'object' ? Number(v.season) : NaN;
-        if (kinds[i] === 'episode' && Number.isInteger(sn) && sn >= 1 && sn <= 99) seasons[i] = { n: sn, title: clean(v.seasonTitle, 80) };
+    for (const [k, v] of Object.entries(answer)) {
+        const i = Number(k) - 1, f = Number(v);
+        if (Number.isInteger(i) && i >= 0 && i < lines.length && Number.isInteger(f) && f >= 1 && f <= list.length) out[i] = f - 1;
     }
-    // A line that holds only one file can't be mixed.
-    const many = [...mixed].filter(i => clips[i].same && clips[i].same.length > 1 && !(i in out));
-    return many.length ? { shows, clips: out, kinds, guess, seasons, unsure, mixed: many } : { shows, clips: out, kinds, guess, seasons, unsure };
+    return out;
 }
+
+// parts: { series: [line], clips: [line], albums: [line] } of ONE franchise -> { seasons: { series idx: { n, title } },
+// clips: { clip idx: { kind, season? } }, sections: [{ name, albums: [album idx] }], unsure }. Everything is validated here.
+async function askShape(client, entry, parts, rules = null) {
+    const s = parts.series, c = parts.clips, a = parts.albums;
+    const text = `${rulesOf(rules, 'videos')}\n\nThe franchise "${entry.name}" holds these lines (all of them come from it).\n` +
+        (s.length ? `Series folders:\n${s.map((l, i) => `s${i + 1}. ${l.text}`).join('\n')}\n\n` : '') +
+        (c.length ? `Loose videos:\n${c.map((l, i) => `c${i + 1}. ${l.text}`).join('\n')}\n\n` : '') +
+        (a.length ? `Albums:\n${a.map((l, i) => `a${i + 1}. ${l.text}`).join('\n')}\n\n` : '') +
+        'Answer with a JSON object only, no explanation, on ONE line: {"seasons":{"s1":{"number":2,"title":"Battle Tendency"}},"clips":{"c1":{"kind":"ova","season":3,"seasonTitle":""}},"sections":[{"name":"Games","albums":["a1","a2"]}]}. ' +
+        '"seasons" is ONLY for series folders (s1, s2...). "clips" gives EVERY loose video line (c1, c2...) its kind: "episode" is a normal numbered episode (a number in the name, S01E05, "Episode 5", or it sits in a season folder); "clip" is ONLY a trailer, opening/ending, scene, AMV or fan edit that says so; a plain numbered file is an episode, never a clip. For a group of loose videos give the kind most of them are; a file whose own name says OVA, movie or opening is sorted by its name. For an episode line also give its "season" and "seasonTitle" when you know them. ' +
+        '"sections" only when there are 4 or more albums of clearly different kinds (the show, the games, the films): 2 to 6 short section names, each with the album numbers in it; otherwise leave it out. ' +
+        NO_CATCH_ALL;
+    const answer = parseObject(await client.ask(text, null, Math.max(1000, 300 + (s.length + c.length + a.length) * 25), { effort: 'low' }));
+    const idOf = (k, p, size) => { const m = String(k).trim().toLowerCase().match(/^([a-z])(\d+)$/); const i = m && m[1] === p ? Number(m[2]) - 1 : -1; return i >= 0 && i < size ? i : -1; };
+    const seasons = {}, clips = {};
+    let unsure = 0;
+    for (const [k, v] of Object.entries(answer.seasons && typeof answer.seasons === 'object' ? answer.seasons : {})) {
+        const i = idOf(k, 's', s.length), n = Number(v && v.number);
+        if (i >= 0 && Number.isInteger(n) && n >= 1 && n <= 99) seasons[i] = { n, title: clean(v.title, 80) };
+    }
+    for (const [k, v] of Object.entries(answer.clips && typeof answer.clips === 'object' ? answer.clips : {})) {
+        const i = idOf(k, 'c', c.length);
+        if (i < 0) continue;
+        let kind = String((v && typeof v === 'object' ? v.kind : v) || '').toLowerCase();
+        if (!KINDS.includes(kind)) { unsure += 1; clips[i] = { kind: '' }; continue; } // unsure or no kind: the line stays loose
+        const u = c[i].unit;
+        // The AI calls plain numbered files "clip" too often: a name that reads like an episode wins over that.
+        const hint = kind === 'clip' ? kindFromName(u.name, u.folder) : '';
+        if (hint && hint !== 'clip') kind = hint;
+        const sn = v && typeof v === 'object' ? Number(v.season) : NaN;
+        clips[i] = { kind, ...(kind === 'episode' && Number.isInteger(sn) && sn >= 1 && sn <= 99 ? { season: { n: sn, title: clean(v.seasonTitle, 80) } } : {}) };
+    }
+    // Sections: 2 to 6 names, only for 4 or more albums; the first section wins for an album listed twice.
+    const sections = [];
+    if (a.length >= 4) {
+        const used = new Set();
+        for (const sec of Array.isArray(answer.sections) ? answer.sections : []) {
+            const name = sec && named(sec.name, 40);
+            if (!name || sections.some(x => norm(x.name) === norm(name))) continue;
+            const got = (Array.isArray(sec.albums) ? sec.albums : []).map(k => idOf(k, 'a', a.length)).filter(i => i >= 0 && !used.has(i));
+            if (!got.length) continue;
+            got.forEach(i => used.add(i));
+            sections.push({ name, albums: [...new Set(got)] });
+        }
+        if (sections.length < 2) sections.length = 0;
+        else sections.length = Math.min(sections.length, 6);
+    }
+    return { seasons, clips, sections, unsure };
+}
+
 
 function albumsPrompt(list, rules = null) {
     return `${rulesOf(rules, 'tracks')}\n\nTracks (a track may already carry an album tag, which can be wrong):\n${list}\n\n` +
@@ -292,32 +335,27 @@ async function askPacks(client, sounds, rules = null) {
     return out;
 }
 
-function albumSetPrompt(list, rules = null, known = [], existing = [], hint = []) {
-    return `${rulesOf(rules, 'franchises')}\n\nAlbums:\n${list}\n\n${NO_CATCH_ALL}\n` +
-        (known.length ? `Video franchises already in the library: ${known.map(n => `"${n}"`).join(', ')}. When albums are the soundtrack of one of these, use that name exactly; then one album is enough.\n` : '') +
-        (existing.length ? `Music franchises that already exist in the library: ${existing.map(n => `"${n}"`).join(', ')}. To add an album to one of these use its name exactly; then one album is enough. Albums marked [franchise: X] are already in X.\n` : '') +
-        (hint.length ? `Franchise names already used for earlier albums (reuse them exactly): ${hint.map(n => `"${n}"`).join(', ')}.\n` : '') +
-        'Answer with a JSON object only, no explanation: {"albums":{"4":{"title":"Right title","artist":"Right artist"},"7":{"same":4,"disc":2},"9":"mixed"},"franchises":[{"name":"Franchise title","tag":"SHORT","albums":[1,2,3],"sections":[{"name":"Show","albums":[1,2]},{"name":"Games","albums":[3]}]}]}. ' +
-        'Only when a franchise has 4 or more albums of clearly different kinds (the show, the games, the films): add "sections", 2 to 6 short section names, each with the album numbers in it. Otherwise leave "sections" out. ' +
-        'In "albums" list ONLY albums that need fixing: give the right "title" and/or "artist"; or "same":N when it is the same album as line N (split over folders, a duplicate, another disc: add "disc":2); or "mixed" when its tracks are really several albums. Leave good albums out, and never touch lines marked (set by you). The "tag" of a franchise is a short name in capitals ("JOJO"), optional.';
+// Album fixes only (renames, duplicates, discs, "mixed"): which franchise an album is in is the map's job now.
+function albumSetPrompt(list) {
+    return `You organize a personal music library. Fix albums that are wrong, split over several folders or duplicated.\n\nAlbums:\n${list}\n\n${NO_CATCH_ALL}\n` +
+        'Answer with a JSON object only, no explanation: {"albums":{"4":{"title":"Right title","artist":"Right artist"},"7":{"same":4,"disc":2},"9":"mixed"}}. ' +
+        'In "albums" list ONLY albums that need fixing: give the right "title" and/or "artist"; or "same":N when it is the same album as line N (split over folders, a duplicate, another disc: add "disc":2); or "mixed" when its tracks are really several albums. Leave good albums out, and never touch lines marked (set by you).';
 }
 
 const ALBUM_BATCH = 150; // album lines per question
 const sameTop = (a, b) => !a.top || !b.top || lower(a.top) === lower(b.top);
-const albumLine = (a, i) => {
+const albumText = a => {
     const n = a.tracks ? a.tracks.length : (a.paths || []).length;
     const eg = (a.samples || []).slice(0, 3);
-    return `${i + 1}. "${a.title}"${a.artist ? ` by ${a.artist}` : ''}${n ? ` - ${n} tracks` : ''}${a.folder ? ` (folder: ${stripProfile(a.folder)})` : ''}${a.franchise ? ` [franchise: ${a.franchise}${a.section ? ` · section: ${a.section}` : ''}]` : ''}${a.mine ? ' (set by you)' : ''}${eg.length ? ` e.g. ${quoted(eg)}` : ''}`;
+    return `"${a.title}"${a.artist ? ` by ${a.artist}` : ''}${n ? ` - ${n} tracks` : ''}${a.folder ? ` (folder: ${stripProfile(a.folder)})` : ''}${a.franchise ? ` [franchise: ${a.franchise}]` : ''}${a.mine ? ' (set by you)' : ''}${eg.length ? ` e.g. ${quoted(eg)}` : ''}`;
 };
 
 // albums: [{ title, artist, top?, folder?, franchise?, mine?, samples?, tracks? }] ->
-// { regroups: [{ members: [album index], title, artist, discs }], mixed: [album index], franchises: [{ name, members, tag, linked, existing }] }.
+// { regroups: [{ members: [album index], title, artist, discs }], mixed: [album index] }.
 // Only the grouping can change, never a file tag: an album can be renamed, merged with another album of the same top folder
-// (union-find, so chains work), declared "mixed" (its tracks are asked one by one) or filed in a franchise (new or existing).
-async function askAlbumSet(client, albums, rules = null, known = [], existing = [], hint = []) {
-    const text = albumSetPrompt(albums.map(albumLine).join('\n'), rules, known, existing, hint);
-    const knownKeys = new Set(known.map(k => norm(k)));
-    const existingKeys = new Set(existing.map(k => norm(k)));
+// (union-find, so chains work) or declared "mixed" (its tracks are asked one by one).
+async function askAlbumSet(client, albums) {
+    const text = albumSetPrompt(albums.map((a, i) => `${i + 1}. ${albumText(a)}`).join('\n'));
     const answer = parseObject(await client.ask(text, null, Math.max(1500, 300 + albums.length * 20)));
     const n = albums.length;
     const idx = k => { const i = Number(k) - 1; return Number.isInteger(i) && i >= 0 && i < n ? i : -1; };
@@ -354,36 +392,9 @@ async function askAlbumSet(client, albums, rules = null, known = [], existing = 
         if (!members.length || (all.length === 1 && !renames[root])) continue;
         regroups.push({ members, title: to.title, artist: to.artist, discs: Object.fromEntries(members.filter(i => discs[i]).map(i => [i, discs[i]])) });
     }
-    const franchises = [];
-    for (const f of Array.isArray(answer.franchises) ? answer.franchises : []) {
-        const name = named(f.name);
-        const key = norm(name);
-        const listed = (Array.isArray(f.albums) ? f.albums : []).map(idx).filter(i => i >= 0);
-        // Sections: first section wins for an album listed twice; an album listed only in a section joins the franchise.
-        const sectionOf = {};
-        const order = [];
-        for (const sec of Array.isArray(f.sections) ? f.sections : []) {
-            const sn = sec && named(sec.name, 40);
-            if (!sn || order.some(o => norm(o) === norm(sn))) continue;
-            const got = (Array.isArray(sec.albums) ? sec.albums : []).map(idx).filter(i => i >= 0 && !(i in sectionOf));
-            if (!got.length) continue;
-            for (const i of got) sectionOf[i] = sn;
-            order.push(sn);
-        }
-        if (order.length < 2) { for (const i of Object.keys(sectionOf)) delete sectionOf[i]; order.length = 0; }
-        const inSame = i => albums[i].franchise && norm(albums[i].franchise) === key;
-        // An album already in this franchise stays in the proposal only when its section changes.
-        const members = [...new Set([...listed, ...Object.keys(sectionOf).map(Number)])]
-            .filter(i => !inSame(i) || (i in sectionOf && norm(sectionOf[i]) !== norm(albums[i].section || '')));
-        if (name && members.length) franchises.push({ name, members, tag: clean(f.tag, 24), linked: knownKeys.has(key), existing: existingKeys.has(key), sections: order, sectionOf });
-    }
-    return { regroups, mixed, franchises };
+    return { regroups, mixed };
 }
 
-// Older callers: just the franchise part. -> [{ name, members, tag, linked }]
-async function askFranchises(client, albums, rules = null, known = []) {
-    return (await askAlbumSet(client, albums, rules, known)).franchises;
-}
 
 // What Organize sends, with a placeholder where the file names go: shown before it starts.
 function organizeInfo() {
@@ -432,7 +443,7 @@ function blank(id, type, init = {}) {
 // One proposal takes over another (same franchise under two names): every list moves across.
 function absorb(into, from) {
     for (const k of LISTS) into[k].push(...from[k]);
-    if (into.franchise == null && from.franchise != null) into.franchise = from.franchise;
+    if (into.kind == null && from.kind != null) into.kind = from.kind;
     if (!into.tag && from.tag) into.tag = from.tag;
     if (from.regroup) into.regroup = true;
     if (from.existing) into.existing = true;
@@ -450,7 +461,7 @@ function finish(p, input = {}) {
     const why = { ai: 0, name: 0, folder: 0 };
     const line = (label, text, member = text) => { (lines[label] = lines[label] || []).push(text); members.push(member); };
     const by = x => { why[x.by || 'ai'] = (why[x.by || 'ai'] || 0) + 1; };
-    if (p.type === 'show') {
+    if (p.type === 'franchise') {
         why.kinds = { episode: 0, ova: 0, movie: 0, clip: 0 };
         p.shows = p.series.flatMap(s => s.keys);
         p.seasons = p.series.flatMap(s => (s.season ? s.keys.map(key => ({ key, n: s.season.n, title: s.season.title })) : []));
@@ -462,7 +473,10 @@ function finish(p, input = {}) {
             why.kinds[k] = (why.kinds[k] || 0) + 1;
         }
         p.videos = videosOf(p);
-        p.count = p.shows.length + p.clips.length;
+        p.paths = p.albumList.flatMap(a => a.paths);
+        p.albums = p.albumList.length;
+        for (const a of p.albumList) { line(a.section || 'Albums', a.title); why.ai += 1; }
+        p.count = p.series.length + p.clips.length + p.albums;
     } else if (p.type === 'album') {
         const discs = new Set(p.tracks.map(t => t.disc || 0));
         const sorted = discs.size > 1 ? [...p.tracks].sort((a, b) => (a.disc || 0) - (b.disc || 0)) : p.tracks;
@@ -473,11 +487,6 @@ function finish(p, input = {}) {
     } else if (p.type === 'pack') {
         for (const x of p.sounds) { line('Sounds', p.soundNames[x] || baseName(x)); why.ai += 1; }
         p.count = p.sounds.length;
-    } else {
-        p.paths = p.albumList.flatMap(a => a.paths);
-        p.albums = p.albumList.length;
-        for (const a of p.albumList) { line(a.section || 'Albums', a.title); why.ai += 1; }
-        p.count = p.albums;
     }
     p.guesses = p.clips.filter(c => c.guess).length + p.tracks.filter(t => t.guess).length;
     Object.assign(p, { members, lines, why }, sample(members));
@@ -493,212 +502,70 @@ function withNotes(text, notes = '') {
 The user's own instructions (they win over the rules above): ${extra}` : text;
 }
 
-// Asks the AI and returns what it WOULD do, changing nothing:
-// { proposals: [{ id, type: 'show'|'album'|'pack'|'franchise', name, artist, items, more, count, shows, clips, tracks, sounds }], unsure, themes }
-// A proposal keeps the references it needs (series keys, file paths) so applyProposal can write it later under any name.
-// Speed: loose files go as units (a folder's episodes, a folder's sounds, one artist's tracks in a folder: one line, one
-// answer), every type runs at the same time (PARALLEL questions in total) and the MusicBrainz check runs while videos are
-// still being asked. Correctness: lines are sorted by name so one franchise's folders land in the same question, later
-// questions are told the names found so far, and names that are spellings or aliases of each other are merged at the end.
-// input: the result of organizeInput; scope: 'all' | 'video' | 'music'. onProgress({ step, steps, label }); signal: AbortSignal.
-// checkAlbum(album, artist) (optional) -> true / false / null: does the album exist (MusicBrainz)? false marks the proposal "check this".
-async function planOrganize(client, input, { scope = 'all', onProgress = () => {}, signal = null, batch = BATCH, maxBatches = Infinity, checkAlbum = null, asked = null, reask = null, notes = '', rules = null } = {}) {
-    const inner = client;
+// ---- The engine. Organize is two steps:
+//   1. mapOrganize: ONE franchise list for the whole library (askMap), while the questions that don't need it start already
+//      (loose tracks -> albums, sounds -> packs, album fixes).
+//   2. sortOrganize: every line is put into that fixed list: by code (names, aliases, folders), then closed-set AI questions
+//      ("which of these numbers") only for what is left, then one "shape" question per franchise (seasons, kinds, sections).
+// Nothing is moved or written: the result is a list of proposals (see applyProposal).
+const MUSIC_CHECK = MAX_CHECKS;
+const inFolder = f => (f ? ` (folder: ${stripProfile(f)})` : '');
+const folderTail = f => stripProfile(f || '').split(/[\\/]/).slice(-2).join(' ');
+const cmp = (x, y) => (x < y ? -1 : x > y ? 1 : 0);
+
+// The whole library as numbered lines for the franchise list: series folders, units of loose videos, albums and units of loose
+// tracks (sounds are never franchises). Pure. -> { lines, series, albums, uClips, uTracks, uSounds }
+function mapLines(input, scope = 'all') {
+    const video = scope !== 'music';
+    const music = scope !== 'video';
+    const series = video ? (input.series || []).slice(0, 600) : [];
+    const uClips = video ? unitsOf(input.clips || [], c => `${norm(c.folder)}|${stemOf(c.name)}`, c => norm(`${c.name}|${c.folder}`)) : [];
+    const albums = music ? (input.albums || []).slice().sort((a, b) => norm(a.title).localeCompare(norm(b.title))).slice(0, 600) : [];
+    // Sounds whose name or folder says soundtrack / OST / BGM are tracks (albums), never a sound pack.
+    const isOst = s => OST.test(`${s.name} ${s.folder || ''}`);
+    const ostSounds = music ? (input.sounds || []).filter(isOst).map(s => ({ ...s, title: s.name, artist: '', hasAlbum: false })) : [];
+    const uTracks = music ? unitsOf([...(input.tracks || []), ...ostSounds], t => `${norm(t.folder)}|${norm(t.artist)}`, t => norm(`${t.title || t.name}|${t.artist}|${t.folder}`)) : [];
+    const uSounds = music ? unitsOf((input.sounds || []).filter(s => !isOst(s)), s => norm(s.folder), s => norm(`${s.name}|${s.folder}`)) : [];
+    // Stem then folder, so the lines of one franchise sit together.
+    const vids = [
+        ...series.map((s, o) => ({ kind: 'series', s, o, stem: stemOf(s.title), key: norm(s.folder), title: s.title, folder: s.folder, text: `[series] "${s.title}" - ${s.count || 1} videos${inFolder(s.folder)}${s.franchise ? ` [in: ${s.franchise}]` : ''}` })),
+        ...uClips.map((c, o) => ({ kind: 'videos', unit: c, o, stem: stemOf(c.name), key: norm(c.folder), title: c.name, folder: c.folder, text: `[videos] ${unitText(c)}${inFolder(c.folder)}` })),
+    ].sort((a, b) => cmp(a.stem, b.stem) || cmp(a.key, b.key) || (a.s ? 0 : 1) - (b.s ? 0 : 1) || a.o - b.o);
+    const trackText = u => {
+        const n = u.same.length;
+        const titles = [...new Set(u.same.map(x => x.title || x.name))];
+        return `[tracks] ${n <= 1 ? `"${titles[0] || u.name}"` : `${n} tracks`}${u.artist ? ` by ${u.artist}` : ''}${titles.length > 1 ? ` like ${quoted(spread(titles, 5))}` : ''}${inFolder(u.folder)}`;
+    };
+    const rest = [
+        ...albums.map(a => ({ kind: 'album', album: a, title: a.title, folder: a.folder, text: `[album] ${albumText(a)}` })),
+        ...uTracks.slice().sort((a, b) => cmp(norm(a.folder), norm(b.folder))).map(u => ({ kind: 'tracks', unit: u, title: u.title || u.name, folder: u.folder, text: trackText(u) })),
+    ];
+    const lines = [...vids, ...rest].map((l, i) => ({ ...l, i }));
+    return { lines, series, albums, uClips, uTracks, uSounds };
+}
+
+// At most PARALLEL questions in flight in total, whatever mix of questions is running.
+function limited(inner, notes) {
     let active = 0;
     const waiting = [];
-    // At most PARALLEL questions in flight in total, whatever mix of videos, music and sounds is running.
-    client = { ask: async (t, img, n, o) => {
+    return { ask: async (t, img, n, o) => {
         if (active >= PARALLEL) await new Promise(res => waiting.push(res));
         active += 1;
         try {
             return await inner.ask(withNotes(t, notes), img, n, { ...o, timeout: SLOW });
         } finally { active -= 1; const w = waiting.shift(); if (w) w(); }
     } };
-    const video = scope !== 'music';
-    const music = scope !== 'video';
-    const own = batch !== BATCH; // a caller that sets its own batch size keeps it for every type
-    const vBatch = own ? batch : CLIP_BATCH;
-    const mBatch = own ? batch : MUSIC_BATCH;
-    // Files the AI already answered about (even by leaving them out) are not sent again, unless `reask` names them.
-    const fresh = f => !asked || !asked.has(lower(f.path)) || !!(reask && reask.has(lower(f.path)));
-    const askedNow = new Set(); // lower-case paths this run sent to the AI: kept so the next run asks only about new files
-    const sentBy = { clip: new Set(), track: new Set(), sound: new Set() }; // per type, for the "very large group" check
-    const sent = type => u => u.same.forEach(f => { askedNow.add(lower(f.path)); sentBy[type].add(lower(f.path)); });
-    // Loose files left out because they were asked before (shown when a run has nothing new to ask).
-    const alreadyAsked = (video ? input.clips.filter(f => !fresh(f)).length : 0)
-        + (music ? input.tracks.filter(t => !fresh(t)).length + input.sounds.filter(f => !fresh(f)).length : 0);
+}
 
-    // Videos: series folders and units of loose videos (same folder, same stem) in ONE list, sorted by name, so the
-    // folders and loose videos of one franchise sit in the same question.
-    const series = video ? input.series.slice(0, 600) : [];
-    const uClips = video ? unitsOf(input.clips.filter(fresh), c => `${norm(c.folder)}|${stemOf(c.name)}`, c => norm(`${c.name}|${c.folder}`)) : [];
-    const cmp = (x, y) => (x < y ? -1 : x > y ? 1 : 0);
-    const lines = [
-        ...(series.length >= 2 ? series.map((s, i) => ({ stem: stemOf(s.title), folder: norm(s.folder), i, s })) : []),
-        ...uClips.map((c, i) => ({ stem: stemOf(c.name), folder: norm(c.folder), i, c })),
-    ].sort((a, b) => cmp(a.stem, b.stem) || cmp(a.folder, b.folder) || (a.s ? 0 : 1) - (b.s ? 0 : 1) || a.i - b.i);
-    const allRounds = chunk(lines, vBatch).map(b => ({ list: b.filter(x => x.s).map(x => x.s), clips: b.filter(x => x.c).map(x => x.c) }));
-    const rounds = allRounds.slice(0, maxBatches);
-    // Tracks: the tracks without an album in one folder by one artist are one line. Sounds: one folder is one line.
-    // Sounds whose name or folder says soundtrack / OST / BGM are asked as tracks (albums), never as a sound pack.
-    const isOst = s => OST.test(`${s.name} ${s.folder || ''}`);
-    const ostSounds = music ? input.sounds.filter(s => fresh(s) && isOst(s)).map(s => ({ ...s, title: s.name, artist: '', hasAlbum: false })) : [];
-    const uTracks = music ? unitsOf([...input.tracks.filter(fresh), ...ostSounds], t => `${norm(t.folder)}|${norm(t.artist)}`, t => norm(`${t.title || t.name}|${t.artist}|${t.folder}`)) : [];
-    const uSounds = music ? unitsOf(input.sounds.filter(s => fresh(s) && !isOst(s)), s => norm(s.folder), s => norm(`${s.name}|${s.folder}`)) : [];
-    const allTracks = chunk(uTracks, mBatch);
-    const allSounds = chunk(uSounds, mBatch);
-    const trackBatches = allTracks.slice(0, maxBatches);
-    const soundBatches = allSounds.slice(0, maxBatches);
-    // Files that were not asked about this run (only when a caller sets maxBatches; by default every file is asked about, and Cancel stops a long run).
-    const skipped = allRounds.slice(maxBatches).reduce((n, r) => n + count(r.clips), 0)
-        + allTracks.slice(maxBatches).reduce((n, b) => n + count(b), 0) + allSounds.slice(maxBatches).reduce((n, b) => n + count(b), 0);
-    // Albums (also those in a franchise already) are asked at album level, 150 lines per question, up to 600.
-    const albumList = music ? (input.albums || []).slice().sort((a, b) => norm(a.title).localeCompare(norm(b.title))).slice(0, 600) : [];
-    const knownVideo = series.map(s => s.title);
-    const knownMusic = input.franchises || [];
-    const albumBatches = albumList.length >= (knownVideo.length || knownMusic.length ? 1 : 2) ? chunk(albumList, ALBUM_BATCH) : [];
-    let steps = rounds.length + trackBatches.length + soundBatches.length + albumBatches.length;
-    let step = 0;
-    let failed = null;
-    const tick = label => { if (failed) throw failed; throwIfCancelled(signal); onProgress({ step, steps, label }); step += 1; };
-    // Files of lines answered "mixed", as single lines for a second round.
+// The questions that don't need the franchise list: loose tracks -> albums, sounds -> packs, album fixes.
+// Albums found are checked on MusicBrainz (one a second) as soon as the music answers are in.
+// -> promise of { byId (album and pack proposals), themes, themeFiles, touched, checks, checking, checkingAlbums, sent }
+function startIndependent(ctx, { uTracks, uSounds, albums, checkAlbum }) {
+    const { client, rules, signal, tick } = ctx;
+    const st = { byId: new Map(), themes: {}, themeFiles: {}, touched: new Set(), checks: new Map(), checking: Promise.resolve(), checkingAlbums: false, sent: { track: new Set(), sound: new Set() } };
+    const get = (type, key, init) => { const id = `${type}:${key}`; if (!st.byId.has(id)) st.byId.set(id, blank(id, type, init)); return st.byId.get(id); };
+    const sent = type => u => u.same.forEach(f => st.sent[type].add(lower(f.path)));
     const split = units => units.flatMap(u => u.same.map(f => ({ ...f, same: [f] })));
-
-    const byId = new Map();
-    const get = (type, key, init) => { const id = `${type}:${key}`; if (!byId.has(id)) byId.set(id, blank(id, type, init)); return byId.get(id); };
-    const names = new Map(); // normalised franchise name -> the name used first
-    let unsure = 0;
-    const themes = {};
-    const themeFiles = {}; // theme name -> lower-case paths of the sounds it was named for
-
-    const doVideo = async () => {
-        if (!video) return;
-        const aliasOf = new Map(); // normalised franchise name -> alias keys the AI (and the initials) gave it
-        // Part 1 goes first alone, so every later part is told the franchise names it found; the rest run in parallel
-        // (each told the names found so far) and are applied in order, so spellings still merge into ONE franchise.
-        const hint = new Map();
-        const note = n => { const k = norm(n); if (k && !hint.has(k)) hint.set(k, n); };
-        const ask = label => async ({ list, clips }) => {
-            if (!list.length && !clips.length) return null;
-            tick(label);
-            clips.forEach(sent('clip'));
-            const r = await askShows(client, list, clips, [...hint.values()], rules);
-            r.shows.forEach(m => note(m.name));
-            Object.values(r.clips).forEach(note);
-            return { r, clips, list };
-        };
-        const n = rounds.length;
-        const first = n ? await ask(`Videos, part 1 of ${n}`)(rounds[0]) : null;
-        const rest = await pool(rounds.slice(1), (r, i) => ask(`Videos, part ${i + 2} of ${n}`)(r));
-        const results = [first, ...rest];
-        // Second round: the files of groups the AI called "mixed", one line each.
-        const mixed = split(results.flatMap(res => (res && res.r.mixed ? res.r.mixed.map(i => res.clips[i]) : [])));
-        if (mixed.length) {
-            const again = chunk(dedupe(mixed.map(({ same, ...f }) => f), c => norm(`${c.name}|${c.folder}`)), vBatch);
-            steps += again.length;
-            results.push(...await pool(again, (clips, i) => ask(`Videos, one by one ${i + 1} of ${again.length}`)({ list: [], clips })));
-        }
-        const show = name => { const k = norm(name); if (!names.has(k)) names.set(k, name); return get('show', k, { name: names.get(k) }); };
-        for (const res of results) {
-            if (!res) continue;
-            const { r, clips, list } = res;
-            unsure += r.unsure || 0;
-            for (const m of r.shows) {
-                const p = show(m.name);
-                if (m.franchise != null && p.franchise == null) p.franchise = m.franchise;
-                if (m.tag && !p.tag) p.tag = m.tag;
-                aliasOf.set(norm(p.name), [...new Set([...(aliasOf.get(norm(p.name)) || []), ...aliasKeys(p.name, m.aliases)])]);
-                for (const i of m.members) {
-                    const sn = m.seasons && m.seasons[i];
-                    p.series.push({ title: list[i].title, count: list[i].count || 1, keys: list[i].keys, ...(sn ? { season: sn } : {}), by: 'ai' });
-                }
-            }
-            for (const [i, name] of Object.entries(r.clips)) {
-                const p = show(name);
-                const u = clips[i];
-                const many = new Set(u.same.map(f => f.name)).size > 1;
-                for (const f of u.same) {
-                    // One answer for a group: a file whose own name says OVA / movie / opening is sorted by its name.
-                    const byName = many ? kindFromName(f.name) : '';
-                    const kind = byName || r.kinds[i];
-                    const season = kind === 'episode' && r.seasons ? r.seasons[i] : null;
-                    p.clips.push({ path: lower(f.path), name: f.name, kind, ...(season ? { season } : {}), ...(f.top ? { top: f.top } : {}), by: 'ai', ...(r.guess && r.guess[i] ? { guess: true } : {}) });
-                }
-            }
-        }
-        // One franchise under two names ("JoJo" in one question, "JoJo's Bizarre Adventure" with the alias "JoJo" in
-        // another): the smaller joins the bigger.
-        const all = [...byId.values()].filter(p => p.type === 'show').sort((a, b) => videosOf(b) - videosOf(a));
-        for (const big of all) {
-            if (!byId.has(big.id)) continue;
-            const keys = new Set(aliasOf.get(norm(big.name)) || aliasKeys(big.name));
-            for (const small of all) {
-                if (small === big || !byId.has(small.id)) continue;
-                const theirs = aliasOf.get(norm(small.name)) || aliasKeys(small.name);
-                if (!keys.has(norm(small.name)) && !theirs.includes(norm(big.name))) continue;
-                absorb(big, small);
-                byId.delete(small.id);
-                theirs.forEach(k => keys.add(k));
-                aliasOf.set(norm(big.name), [...keys]);
-            }
-        }
-        // The AI often leaves out series folders and videos that plainly carry a franchise's name or a known abbreviation of it
-        // ("JoJo", "JJBA"), or runs out of batches: those join it by name. Longest names first, so "JoJo Part 6" beats "JoJo".
-        const shows = [...byId.values()].filter(p => p.type === 'show');
-        const keys = shows.flatMap(p => (aliasOf.get(norm(p.name)) || aliasKeys(p.name)).map(k => ({ p, k: ` ${k} ` })))
-            .sort((a, b) => b.k.length - a.k.length);
-        const findShow = text => { const hay = ` ${norm(text)} `; const hit = keys.find(x => hay.includes(x.k)); return hit && hit.p; };
-        const taken = new Set(shows.flatMap(p => p.series.flatMap(s => s.keys)));
-        for (const s of series) {
-            if (s.keys.some(k => taken.has(k))) continue;
-            const p = findShow(`${s.title} ${stripProfile(s.folder).split(/[\\/]/).slice(-2).join(' ')}`);
-            if (!p) continue;
-            p.series.push({ title: s.title, count: s.count || 1, keys: s.keys, by: 'name' });
-            s.keys.forEach(k => taken.add(k));
-        }
-        const seen = new Set(shows.flatMap(p => p.clips.map(c => c.path)));
-        // Folder evidence: which shows the videos of each folder went to, with the first word of their names
-        // ("[Judas] JoJo - S03 NCOP" -> "jojo"), so the episodes next to (or above) a show's Extras folder join that show.
-        const fkey = f => `${String(f.folder).split(/[\\/]/).map(norm).join('/')}/`;
-        const clipOf = new Map(input.clips.map(f => [lower(f.path), f]));
-        const inFolder = new Map(); // folder key -> Map(show -> Set(first name words))
-        for (const p of shows) for (const c of p.clips) {
-            const f = clipOf.get(c.path);
-            if (!f || !f.folder) continue;
-            const m = inFolder.get(fkey(f)) || inFolder.set(fkey(f), new Map()).get(fkey(f));
-            (m.get(p) || m.set(p, new Set()).get(p)).add(stemOf(f.name).split(' ')[0]);
-        }
-        const byFolder = f => {
-            const word = f.folder && stemOf(f.name).split(' ')[0];
-            if (!word) return null;
-            const k = fkey(f);
-            const near = new Map(); // shows in this folder, the folders below it and the folders above it
-            for (const [fk, m] of inFolder) {
-                if (!fk.startsWith(k) && !k.startsWith(fk)) continue;
-                for (const [p, words] of m) { const w = near.get(p) || near.set(p, new Set()).get(p); words.forEach(x => w.add(x)); }
-            }
-            if (near.size !== 1) return null; // nothing near, or several shows (a download folder): no evidence
-            const [[p, words]] = near;
-            return words.has(word) ? p : null;
-        };
-        for (const f of input.clips) {
-            const lp = lower(f.path);
-            if (seen.has(lp)) continue;
-            let p = findShow(`${f.name} ${stripProfile(f.folder).split(/[\\/]/).slice(-2).join(' ')}`);
-            let by = 'name';
-            if (!p) { p = byFolder(f); by = 'folder'; }
-            if (!p) continue;
-            const kind = kindFromName(f.name, f.folder);
-            if (!kind) continue; // no clear kind: stays where it is, never guessed to be a clip
-            p.clips.push({ path: lp, name: f.name, kind, ...(f.top ? { top: f.top } : {}), by });
-            askedNow.add(lp);
-            seen.add(lp);
-        }
-    };
-    // Albums found are checked on MusicBrainz (one a second) as soon as the music answers are in, while videos are still asked.
-    const checks = new Map(); // proposal id -> true / false / null
-    let checking = Promise.resolve();
-    let checkingAlbums = false;
     // Files the AI put on an album (tracks, and soundtrack files among the sounds) join that album's proposal.
     // from: titles of the albums these files were on (a regroup of existing albums).
     const onAlbum = (v, files, from = null) => {
@@ -708,126 +575,298 @@ async function planOrganize(client, input, { scope = 'all', onProgress = () => {
         if (from) { p.regroup = true; p.from = [...(p.from || []), ...from]; }
         for (const f of files) p.tracks.push({ path: lower(f.path), artist: v.artist || f.artist || '', name: f.title || f.name, by: 'ai', ...(disc ? { disc } : {}), ...(v.guess ? { guess: true } : {}) });
     };
+    const trackBatches = chunk(uTracks, MUSIC_BATCH);
+    const soundBatches = chunk(uSounds, MUSIC_BATCH);
+    const albumBatches = albums.length >= 2 ? chunk(albums, ALBUM_BATCH) : [];
+    ctx.steps += trackBatches.length + soundBatches.length + albumBatches.length;
     const doTracks = async () => {
         const apply = (t, r) => { for (const [i, v] of Object.entries(r)) onAlbum(v, t[i].same); };
         const results = await pool(trackBatches, async t => { tick('Music'); t.forEach(sent('track')); return askAlbums(client, t, rules); });
         trackBatches.forEach((t, bi) => apply(t, results[bi]));
         const mixed = trackBatches.flatMap((t, bi) => (results[bi].mixed || []).map(i => t[i]));
         if (mixed.length) {
-            const again = chunk(dedupe(split(mixed).map(({ same, ...f }) => f), t => norm(`${t.title || t.name}|${t.artist}|${t.folder}`)), mBatch);
-            steps += again.length;
+            const again = chunk(dedupe(split(mixed).map(({ same, ...f }) => f), t => norm(`${t.title || t.name}|${t.artist}|${t.folder}`)), MUSIC_BATCH);
+            ctx.steps += again.length;
             const more = await pool(again, async t => { tick('Music, one by one'); return askAlbums(client, t, rules); });
             again.forEach((t, bi) => apply(t, more[bi]));
         }
         if (!checkAlbum) return;
-        const albums = [...byId.values()].filter(p => p.type === 'album' && p.tracks.length >= MIN_GROUP)
-            .sort((a, b) => (b.guesses > 0) - (a.guesses > 0) || b.tracks.length - a.tracks.length).slice(0, MAX_CHECKS);
-        checkingAlbums = albums.length > 0;
-        checking = Promise.all(albums.map(async p => {
+        const found = [...st.byId.values()].filter(p => p.type === 'album' && p.tracks.length >= MIN_GROUP)
+            .sort((a, b) => b.tracks.filter(t => t.guess).length - a.tracks.filter(t => t.guess).length || b.tracks.length - a.tracks.length).slice(0, MUSIC_CHECK);
+        st.checkingAlbums = found.length > 0;
+        st.checking = Promise.all(found.map(async p => {
             if (signal && signal.aborted) return;
-            checks.set(p.id, await Promise.resolve(checkAlbum(p.name, p.artist)).catch(() => null));
+            st.checks.set(p.id, await Promise.resolve(checkAlbum(p.name, p.artist)).catch(() => null));
         }));
     };
     const doSounds = async () => {
         const apply = (sb, r) => {
             for (const [i, name] of Object.entries(r)) { const p = get('pack', norm(name), { name }); for (const f of sb[i].same) { p.sounds.push(lower(f.path)); p.soundNames[lower(f.path)] = f.name; } }
             for (const [i, v] of Object.entries(r.music || {})) onAlbum(v, sb[i].same);
-            for (const [name, n] of Object.entries(r.themes || {})) themes[name] = (themes[name] || 0) + n;
-            for (const [name, idx] of Object.entries(r.themeFiles || {})) themeFiles[name] = [...(themeFiles[name] || []), ...idx.flatMap(i => sb[i].same.map(f => lower(f.path)))];
+            for (const [name, n] of Object.entries(r.themes || {})) st.themes[name] = (st.themes[name] || 0) + n;
+            for (const [name, idx] of Object.entries(r.themeFiles || {})) st.themeFiles[name] = [...(st.themeFiles[name] || []), ...idx.flatMap(i => sb[i].same.map(f => lower(f.path)))];
         };
         const results = await pool(soundBatches, async sb => { tick('Sounds'); sb.forEach(sent('sound')); return askPacks(client, sb, rules); });
         soundBatches.forEach((sb, bi) => apply(sb, results[bi]));
         const mixed = soundBatches.flatMap((sb, bi) => (results[bi].mixed || []).map(i => sb[i]));
         if (mixed.length) {
-            const again = chunk(dedupe(split(mixed).map(({ same, ...f }) => f), s => norm(`${s.name}|${s.folder}`)), mBatch);
-            steps += again.length;
+            const again = chunk(dedupe(split(mixed).map(({ same, ...f }) => f), s => norm(`${s.name}|${s.folder}`)), MUSIC_BATCH);
+            ctx.steps += again.length;
             const more = await pool(again, async sb => { tick('Sounds, one by one'); return askPacks(client, sb, rules); });
             again.forEach((sb, bi) => apply(sb, more[bi]));
         }
     };
-    const touched = new Set(); // albums the AI changed or filed in a franchise
-    const doAlbumSet = async () => {
-        if (!albumBatches.length) return;
-        // Part 1 runs alone so later parts (in parallel) are told the franchise names found so far.
-        const hint = new Map();
-        const n = albumBatches.length;
-        const ask = label => async b => {
-            tick(label);
-            const r = await askAlbumSet(client, b, rules, knownVideo, knownMusic, [...hint.values()]);
-            for (const f of r.franchises) { const k = norm(f.name); if (k && !hint.has(k)) hint.set(k, f.name); }
-            return { r, b };
-        };
-        const first = await ask(`Albums, part 1 of ${n}`)(albumBatches[0]);
-        const rest = await pool(albumBatches.slice(1), (b, i) => ask(`Albums, part ${i + 2} of ${n}`)(b));
+    const doAlbumFix = async () => {
+        const results = await pool(albumBatches, async (b, i) => { tick(`Albums, part ${i + 1} of ${albumBatches.length}`); return askAlbumSet(client, b); });
         const mixedUnits = [];
-        for (const { r, b } of [first, ...rest]) {
+        albumBatches.forEach((b, bi) => {
+            const r = results[bi];
             for (const g of r.regroups) {
                 const from = g.members.map(i => b[i].title);
                 for (const i of g.members) {
                     if (!b[i].tracks || !b[i].tracks.length) continue;
-                    touched.add(b[i]);
+                    st.touched.add(b[i]);
                     onAlbum({ album: g.title, artist: g.artist, disc: g.discs[i] || 0 }, b[i].tracks.map(t => ({ path: t.path, artist: t.artist, title: t.title, name: t.name })), from);
                 }
             }
             for (const i of r.mixed) {
                 if (!b[i].tracks || !b[i].tracks.length) continue;
-                touched.add(b[i]);
+                st.touched.add(b[i]);
                 for (const t of b[i].tracks) mixedUnits.push({ ...t, folder: b[i].folder || '', album: b[i].title, hasAlbum: true, same: [t], was: b[i].title });
             }
-            for (const f of r.franchises) {
-                const p = get('franchise', norm(f.name), { name: f.name });
-                if (f.linked) p.linked = true;
-                if (f.existing) p.existing = true;
-                if (f.tag && !p.tag) p.tag = f.tag;
-                for (const n of f.sections || []) if (!(p.sections || []).some(o => norm(o) === norm(n))) (p.sections = p.sections || []).push(n);
-                for (const i of f.members) {
-                    touched.add(b[i]);
-                    const section = (f.sectionOf || {})[i] || '';
-                    p.albumList.push({ title: b[i].title, paths: b[i].paths, ...(section ? { section } : {}), ...(b[i].franchise && norm(b[i].franchise) === norm(f.name) ? { already: true } : {}) });
-                }
-            }
-        }
+        });
         // "mixed" albums: their tracks go one by one to the track question.
         if (mixedUnits.length) {
-            const again = chunk(mixedUnits, mBatch);
-            steps += again.length;
+            const again = chunk(mixedUnits, MUSIC_BATCH);
+            ctx.steps += again.length;
             const more = await pool(again, async t => { tick('Albums, track by track'); return askAlbums(client, t, rules); });
             again.forEach((t, bi) => { for (const [i, v] of Object.entries(more[bi])) onAlbum(v, t[i].same, [t[i].was]); });
         }
     };
-    // One failed or cancelled question stops the others at their next step instead of letting them keep asking.
-    await Promise.all([doVideo(), music && doTracks(), music && doSounds(), music && doAlbumSet()].map(p => p && p.catch(e => { failed = failed || e; throw e; })));
-    if (checkingAlbums) { onProgress({ step, steps, label: 'Checking albums on MusicBrainz' }); await checking; }
-    throwIfCancelled(signal);
-    for (const p of byId.values()) finish(p, input);
-    const proposals = [...byId.values()].filter(p => (p.type !== 'show' || p.videos >= 3) && (p.type !== 'album' || p.tracks.length >= MIN_GROUP || p.regroup) && (p.type !== 'pack' || p.sounds.length >= MIN_GROUP) && (p.type !== 'franchise' || p.albums >= 3 || p.linked || p.existing)).map(p => {
-        // "low": the AI said it was guessing for at least half of the files (a show made only of series entries is not a guess).
-        const asked = p.type === 'show' ? p.clips.length : p.count;
-        const checked = checks.has(p.id) ? checks.get(p.id) : null;
-        // A group that took a big part of everything asked is most likely a catch-all under another name: left unticked.
-        const placed = p.type === 'show' ? p.clips.filter(c => c.by === 'ai').length : p.type === 'album' ? p.tracks.length : p.type === 'pack' ? p.sounds.length : 0;
-        const of = p.type === 'show' ? sentBy.clip.size : p.type === 'album' ? sentBy.track.size : p.type === 'pack' ? sentBy.sound.size : 0;
-        const big = !p.regroup && placed > 200 && placed > 0.4 * of;
-        return Object.assign(p, { low: (asked > 0 && p.guesses * 2 >= asked) || checked === false || big, checked }, big ? { big: true } : {});
-    });
-    onProgress({ step: steps, steps, label: 'Done' });
-    for (const n of Object.keys(themes)) if (themes[n] < MIN_GROUP) { delete themes[n]; delete themeFiles[n]; } // a tag on one or two sounds is noise
-    // What a run left alone and why (the dialog shows it, so a re-run is never a silent empty result).
-    const left = {
-        askedBefore: alreadyAsked,
-        albumsChecked: albumList.length,
-        albumsKept: albumList.filter(a => !touched.has(a) && !a.mine).length,
-        albumsMine: albumList.filter(a => a.mine).length,
-        albumsOver: music ? Math.max(0, (input.albums || []).length - albumList.length) : 0,
-    };
-    return { proposals, unsure, themes, themeFiles, skipped, alreadyAsked, left, asked: [...askedNow] };
+    return Promise.all([doTracks(), doSounds(), doAlbumFix()]).then(() => st, e => { ctx.failed = ctx.failed || e; throw e; });
 }
+
+// Step 1. -> map = { ctx, input, lines, list: [{ id, name, aliases, tag, kind, existing, lines: Set<line index> }], mixed: Set<line index>, albums, original, ind }
+// `list` is what the caller may edit before sortOrganize; `original` remembers which lines each entry owned.
+async function mapOrganize(client, input, { scope = 'all', onProgress = () => {}, signal = null, checkAlbum = null, notes = '', rules = null } = {}) {
+    const ctx = { client: limited(client, notes), rules, signal, step: 0, steps: 0, failed: null, progress: onProgress };
+    ctx.tick = label => { if (ctx.failed) throw ctx.failed; throwIfCancelled(signal); onProgress({ step: ctx.step, steps: ctx.steps, label }); ctx.step += 1; };
+    const m = mapLines(input, scope);
+    const calls = chunk(m.lines, MAP_LINES);
+    ctx.steps = calls.length;
+    const ind = startIndependent(ctx, { uTracks: m.uTracks, uSounds: m.uSounds, albums: m.albums, checkAlbum });
+    ind.catch(() => {}); // a failure is thrown by sortOrganize (or the next tick), not as an unhandled rejection
+    const existingNames = [...new Map([...(input.franchises || []), ...m.series.map(s => s.franchise).filter(Boolean)].map(n => [norm(n), n])).values()];
+    const existingKeys = new Set(existingNames.flatMap(n => [...keysOf({ name: n })]));
+    const list = [];
+    const owner = new Map();
+    const mixed = new Set();
+    // Sequential: every call is told the franchises found so far, so a later part can't spell one differently.
+    for (const [n, b] of calls.entries()) {
+        ctx.tick(calls.length > 1 ? `Franchise list, part ${n + 1} of ${calls.length}` : 'Franchise list');
+        const r = await askMap(ctx.client, b, existingNames, list.map(e => e.name), rules);
+        addFranchises(list, r.franchises, existingKeys, owner);
+        r.mixed.forEach(i => mixed.add(i));
+    }
+    for (const i of [...mixed]) if (owner.has(i)) mixed.delete(i);
+    return { ctx, input, scope, lines: m.lines, list, mixed, albums: m.albums, original: list.map(e => ({ id: e.id, lines: new Set(e.lines) })), ind };
+}
+
+// Step 2: puts every line into `list` (the map's list, possibly edited: renamed, entries removed or added by hand).
+// Lines of a removed entry stay loose. Already filed series and albums are never moved.
+// -> { proposals, unsure, themes, themeFiles, skipped, left, asked }
+async function sortOrganize(_client, map, list, opts = {}) {
+    const { ctx, input } = map;
+    const { client, rules, tick } = ctx;
+    const st = await map.ind;
+    const keep = new Set(list.map(e => e.id));
+    const excluded = new Set(map.original.filter(o => !keep.has(o.id)).flatMap(o => [...o.lines]));
+    const owned = new Set(list.flatMap(e => [...(e.lines || [])]));
+    const mixedSet = new Set([...map.mixed].filter(i => !owned.has(i)));
+    // Files of lines the AI called "mixed" become lines of one file each.
+    const work = map.lines.filter(l => !mixedSet.has(l.i));
+    let next = map.lines.length;
+    for (const i of mixedSet) {
+        const l = map.lines[i];
+        for (const f of l.unit.same) {
+            const title = l.kind === 'tracks' ? (f.title || f.name) : f.name;
+            work.push({ i: next++, kind: l.kind, sub: true, unit: { ...f, same: [f] }, title, folder: l.folder, text: `[${l.kind}] "${title}"${l.kind === 'tracks' && f.artist ? ` by ${f.artist}` : ''}${inFolder(l.folder)}` });
+        }
+    }
+    const byI = new Map(work.map(l => [l.i, l]));
+    const placed = new Map(); // line -> { e, by }
+    for (const e of list) for (const i of e.lines || []) { const l = byI.get(i); if (l && !placed.has(l)) placed.set(l, { e, by: 'ai' }); }
+    const pending = () => work.filter(l => !placed.has(l) && !excluded.has(l.i));
+
+    // a. Code: a line that carries a franchise's name or an abbreviation of it (longest first, so "JoJo Part 6" beats "JoJo").
+    const keys = list.flatMap(e => [...keysOf(e)].filter(k => k.length >= 4).map(k => ({ e, k: ` ${k} ` }))).sort((a, b) => b.k.length - a.k.length);
+    const findEntry = text => { const hay = ` ${norm(text)} `; const hit = keys.find(x => hay.includes(x.k)); return hit && hit.e; };
+    for (const l of pending()) { const e = findEntry(`${l.title} ${folderTail(l.folder)}`); if (e) placed.set(l, { e, by: 'name' }); }
+    // Folder evidence: which franchises the videos of each folder went to, with the first word of their names, so the
+    // episodes next to (or above) a franchise's Extras folder join it.
+    const fkey = f => `${String(f).split(/[\\/]/).map(norm).join('/')}/`;
+    const wordOf = l => stemOf(l.unit.name).split(' ')[0];
+    const near = new Map(); // folder key -> Map(entry -> Set(first words))
+    for (const [l, { e }] of placed) {
+        if (l.kind !== 'videos' || !l.unit.folder) continue;
+        const m = near.get(fkey(l.unit.folder)) || near.set(fkey(l.unit.folder), new Map()).get(fkey(l.unit.folder));
+        (m.get(e) || m.set(e, new Set()).get(e)).add(wordOf(l));
+    }
+    const byFolder = l => {
+        const word = l.unit.folder && wordOf(l);
+        if (!word) return null;
+        const k = fkey(l.unit.folder);
+        const around = new Map(); // franchises in this folder, the folders below it and the folders above it
+        for (const [fk, m] of near) {
+            if (!fk.startsWith(k) && !k.startsWith(fk)) continue;
+            for (const [e, words] of m) { const w = around.get(e) || around.set(e, new Set()).get(e); words.forEach(x => w.add(x)); }
+        }
+        if (around.size !== 1) return null; // nothing near, or several franchises (a download folder): no evidence
+        const [[e, words]] = around;
+        return words.has(word) ? e : null;
+    };
+    for (const l of pending()) if (l.kind === 'videos') { const e = byFolder(l); if (e) placed.set(l, { e, by: 'folder' }); }
+
+    // b. Closed pick: only the files of "mixed" lines, and everything left when the list has an entry the map never saw.
+    const filedOf = l => (l.kind === 'series' ? l.s.franchise : l.kind === 'album' ? l.album.franchise : '') || '';
+    const hasAdded = list.some(e => !e.lines || !e.lines.size);
+    const toPick = pending().filter(l => (l.sub || hasAdded) && !filedOf(l));
+    if (toPick.length && list.length) {
+        const batches = chunk(toPick, PICK_BATCH);
+        ctx.steps += batches.length;
+        const results = await pool(batches, async b => { tick('Sorting into the list'); return askPick(client, b, list, rules); });
+        batches.forEach((b, bi) => { for (const [i, k] of Object.entries(results[bi])) placed.set(b[i], { e: list[k], by: 'ai' }); });
+    }
+
+    // What each franchise holds. A filed line stays where it is: in the same franchise it is "already" (no change).
+    const parts = new Map(list.map(e => [e, { series: [], clips: [], albums: [], tracks: [] }]));
+    const existing = new Set(list.filter(e => e.existing));
+    const placedAlbums = new Set();
+    for (const l of work) {
+        const hit = placed.get(l);
+        if (!hit) continue;
+        const filed = filedOf(l);
+        if (filed) { if (keysOf(hit.e).has(norm(filed))) existing.add(hit.e); continue; }
+        const p = parts.get(hit.e);
+        const to = { series: p.series, videos: p.clips, album: p.albums, tracks: p.tracks }[l.kind];
+        to.push({ l, by: hit.by });
+        if (l.kind === 'album') placedAlbums.add(l.album);
+    }
+
+    // c. Shape: one question per franchise that has loose videos, 2+ series or 4+ albums; it sees the whole franchise.
+    const jobs = [];
+    for (const e of list) {
+        const p = parts.get(e);
+        if (!(p.clips.length >= 1 || p.series.length >= 2 || p.albums.length >= 4)) continue;
+        const all = [...p.series.map(x => ['series', x.l]), ...p.clips.map(x => ['clips', x.l]), ...p.albums.map(x => ['albums', x.l])];
+        for (const part of chunk(all, SHAPE_PARTS)) jobs.push({ e, parts: { series: part.filter(x => x[0] === 'series').map(x => x[1]), clips: part.filter(x => x[0] === 'clips').map(x => x[1]), albums: part.filter(x => x[0] === 'albums').map(x => x[1]) } });
+    }
+    ctx.steps += jobs.length;
+    const answers = await pool(jobs, async j => { tick(`Sorting ${j.e.name}`); return askShape(client, j.e, j.parts, rules); });
+    const shaped = new Map();
+    let unsure = 0;
+    jobs.forEach((j, k) => {
+        const r = answers[k];
+        const s = shaped.get(j.e) || shaped.set(j.e, { seasons: new Map(), clips: new Map(), sections: [] }).get(j.e);
+        j.parts.series.forEach((l, i) => { if (r.seasons[i]) s.seasons.set(l, r.seasons[i]); });
+        j.parts.clips.forEach((l, i) => { if (r.clips[i]) s.clips.set(l, r.clips[i]); });
+        for (const sec of r.sections) s.sections.push({ name: sec.name, albums: sec.albums.map(i => j.parts.albums[i]) });
+        unsure += r.unsure;
+    });
+
+    const propOf = new Map();
+    for (const e of list) {
+        const p = parts.get(e);
+        const sh = shaped.get(e);
+        const prop = blank(`franchise:${e.id}`, 'franchise', { name: e.name, aliases: e.aliases || [], tag: e.tag || '', kind: e.kind || 'franchise', existing: existing.has(e) });
+        for (const { l, by } of p.series) {
+            const season = sh && sh.seasons.get(l);
+            prop.series.push({ title: l.s.title, count: l.s.count || 1, keys: l.s.keys, ...(season ? { season } : {}), by });
+        }
+        for (const { l, by } of p.clips) {
+            const ans = sh && sh.clips.get(l);
+            const many = new Set(l.unit.same.map(f => f.name)).size > 1;
+            for (const f of l.unit.same) {
+                // One answer for a group: a file whose own name says OVA / movie / opening is sorted by its name.
+                // No answer at all: the name decides; no clear kind stays loose, never guessed to be a clip.
+                const kind = ans ? (ans.kind ? (many && kindFromName(f.name)) || ans.kind : '') : kindFromName(f.name, f.folder);
+                if (!kind) { unsure += 1; continue; }
+                const season = kind === 'episode' && ans && ans.season;
+                prop.clips.push({ path: lower(f.path), name: f.name, kind, ...(season ? { season } : {}), ...(f.top ? { top: f.top } : {}), by });
+            }
+        }
+        const order = [];
+        if (sh) for (const sec of sh.sections) order.push(sec.name);
+        for (const { l } of p.albums) {
+            const sec = sh && sh.sections.find(s => s.albums.includes(l));
+            prop.albumList.push({ title: l.album.title, paths: l.album.paths, ...(sec ? { section: sec.name } : {}) });
+        }
+        prop.sections = order;
+        propOf.set(e, prop);
+    }
+    // d. Albums made from loose tracks join the franchise their tracks line went to.
+    const pathEntry = new Map();
+    for (const [e, p] of parts) for (const { l } of p.tracks) for (const f of l.unit.same) pathEntry.set(lower(f.path), e);
+    for (const ap of st.byId.values()) {
+        if (ap.type !== 'album') continue;
+        const votes = new Map();
+        for (const t of ap.tracks) { const e = pathEntry.get(t.path); if (e) votes.set(e, (votes.get(e) || 0) + 1); }
+        const best = [...votes].sort((a, b) => b[1] - a[1])[0];
+        if (best) propOf.get(best[0]).albumList.push({ title: ap.name, paths: ap.tracks.map(t => t.path) });
+    }
+
+    if (st.checkingAlbums) { ctx.progress({ step: ctx.step, steps: ctx.steps, label: 'Checking albums on MusicBrainz' }); await st.checking; }
+    throwIfCancelled(ctx.signal);
+    // One-part rule: a franchise that is one series, one album or one kind of loose video is a plain group; a lone new album stands alone.
+    const proposals = [];
+    for (const prop of propOf.values()) {
+        const onlyAlbum = prop.albumList.length === 1 && !prop.series.length && !prop.clips.length;
+        const oneSeries = prop.series.length === 1 && !prop.clips.length && !prop.albumList.length;
+        const oneKind = !prop.series.length && !prop.albumList.length && prop.clips.length > 0 && new Set(prop.clips.map(c => c.kind)).size === 1;
+        if (!sizeOf(prop) || (onlyAlbum && !prop.existing)) continue;
+        if (onlyAlbum || oneSeries || oneKind) prop.kind = 'group';
+        prop.franchise = prop.kind === 'franchise';
+        finish(prop, input);
+        if (prop.videos >= 3 || prop.albums >= 2 || prop.existing) proposals.push(Object.assign(prop, { low: false, checked: null }));
+    }
+    for (const p of st.byId.values()) finish(p, input);
+    for (const p of st.byId.values()) {
+        if (!((p.type === 'album' && (p.tracks.length >= MIN_GROUP || p.regroup)) || (p.type === 'pack' && p.sounds.length >= MIN_GROUP))) continue;
+        const checked = st.checks.has(p.id) ? st.checks.get(p.id) : null;
+        // A group that took a big part of everything asked is most likely a catch-all under another name: left unticked.
+        const placedN = p.type === 'album' ? p.tracks.length : p.sounds.length;
+        const of = p.type === 'album' ? st.sent.track.size : st.sent.sound.size;
+        const big = !p.regroup && placedN > 200 && placedN > 0.4 * of;
+        // "low": the AI said it was guessing for at least half of the files.
+        proposals.push(Object.assign(p, { low: (p.count > 0 && p.guesses * 2 >= p.count) || checked === false || big, checked }, big ? { big: true } : {}));
+    }
+    ctx.progress({ step: ctx.steps, steps: ctx.steps, label: 'Done' });
+    const themes = { ...st.themes };
+    const themeFiles = { ...st.themeFiles };
+    for (const n of Object.keys(themes)) if (themes[n] < MIN_GROUP) { delete themes[n]; delete themeFiles[n]; } // a tag on one or two sounds is noise
+    const touched = new Set([...st.touched, ...placedAlbums]);
+    // What a run left alone (the dialog shows it, so a re-run is never a silent empty result).
+    const left = {
+        albumsChecked: map.albums.length,
+        albumsKept: map.albums.filter(a => !touched.has(a) && !a.mine).length,
+        albumsMine: map.albums.filter(a => a.mine).length,
+        albumsOver: map.scope === 'video' ? 0 : Math.max(0, (input.albums || []).length - map.albums.length),
+    };
+    return { proposals, unsure, themes, themeFiles, skipped: 0, alreadyAsked: 0, left, asked: [] };
+}
+
+// Until the dialog has its own list step: map, accept the list as it is, sort.
+async function planOrganize(client, input, opts = {}) {
+    const map = await mapOrganize(client, input, opts);
+    return sortOrganize(client, map, map.list, opts);
+}
+
 
 // The review list of a proposal: its lines per kind; a show's episodes are split into the seasons they will land in
 // (the same helper the cards use), not one "Episodes" row.
 function treeOf(p, input = {}) {
     const rows = Object.entries(p.lines).map(([label, list]) => ({ label, count: list.length, ...sample(list, 60) }));
-    const eps = p.type === 'show' ? p.clips.filter(c => c.kind === 'episode') : [];
+    const eps = p.type === 'franchise' ? p.clips.filter(c => c.kind === 'episode') : [];
     if (!eps.length) return rows;
     const files = eps.map(c => ({ path: c.path, top: c.top || null, name: c.name }));
     const seasonDirs = input.seasonDirs || seasonDirsOf(files);
@@ -877,10 +916,10 @@ function applyProposal(over, p, name = p.name) {
         over.groupMeta = { ...(over.groupMeta || {}), [k]: { ...prev, sections: order } };
     }
     // Franchise type and tag (never over a hand answer).
-    if ((p.type === 'show' && p.franchise != null) || p.tag) {
+    if ((p.type === 'franchise' && p.kind) || p.tag) {
         const k = showKey(nm);
         const prev = (over.groupMeta || {})[k];
-        if (k && !(prev && prev.mine)) over.groupMeta = { ...(over.groupMeta || {}), [k]: { name: nm, ...(p.type === 'show' && p.franchise != null ? { type: p.franchise ? 'franchise' : 'group' } : prev && prev.type ? { type: prev.type } : {}), ...(p.tag ? { tag: p.tag } : prev && prev.tag ? { tag: prev.tag } : {}), ...(prev && prev.sections ? { sections: prev.sections } : {}) } };
+        if (k && !(prev && prev.mine)) over.groupMeta = { ...(over.groupMeta || {}), [k]: { name: nm, ...(p.type === 'franchise' && p.kind ? { type: p.kind } : prev && prev.type ? { type: prev.type } : {}), ...(p.tag ? { tag: p.tag } : prev && prev.tag ? { tag: prev.tag } : {}), ...(prev && prev.sections ? { sections: prev.sections } : {}) } };
     }
     // A file you once ungrouped and now placed again is no longer kept out of groups.
     if (over.single) {
@@ -918,10 +957,9 @@ function moveInOverrides(over, { showKeys = [], paths = [] } = {}, name) {
 const REFINE_MAX = 200;
 // Each item of a proposal with the name the user sees (what `match` is checked against).
 const ITEMS = {
-    show: [['series', x => x.title], ['clips', x => x.name]],
     album: [['tracks', x => x.name]],
     pack: [['sounds', (x, p) => p.soundNames[x] || baseName(x)]],
-    franchise: [['albumList', x => x.title]],
+    franchise: [['series', x => x.title], ['clips', x => x.name], ['albumList', x => x.title]],
 };
 const itemNames = p => (ITEMS[p.type] || []).flatMap(([k, nameOf]) => p[k].map(x => nameOf(x, p)));
 
@@ -930,7 +968,7 @@ function refinePrompt(proposals, text) {
         const eg = itemNames(p).slice(0, 5).map(n => `"${clean(n, 60)}"`).join(', ');
         return `${i + 1}. [${p.type}] "${p.name}" (${p.count})${eg ? ` e.g. ${eg}` : ''}`;
     }).join('\n');
-    return 'An AI grouped a personal media library. These are the proposed groups (show = a franchise of videos, album = music tracks, pack = sound effects, franchise = albums of one franchise):\n' +
+    return 'An AI grouped a personal media library. These are the proposed groups (franchise = one work with its videos and soundtrack albums, album = music tracks, pack = sound effects):\n' +
         `${list}\n\nThe user asks for this change:\n${String(text || '').trim().slice(0, 1000)}\n\n` +
         'Turn the request into operations on the numbered groups. Answer ONLY with compact JSON {"ops":[...]}. Operations: ' +
         '{"op":"rename","id":3,"name":"X"}, {"op":"merge","ids":[3,5],"name":"X"}, {"op":"drop","id":4} (the files stay ungrouped), ' +
@@ -1023,4 +1061,4 @@ function refinePlan(proposals, ops, input = {}) {
     return { proposals: out, applied, skipped: reasons.length, reasons };
 }
 
-module.exports = { stemOf, unitsOf, DEFAULT_RULES, MIN_GROUP, organizeInfo, isCatchAll, finish, refinePrompt, askRefine, refinePlan, withNotes, askFranchises, askAlbumSet, dedupe, moveInOverrides, askShows, askAlbums, askPacks, planOrganize, applyProposal, removeFromOverrides, stripProfile, WHAT_IS_SENT, chunk, BATCH };
+module.exports = { stemOf, unitsOf, DEFAULT_RULES, MIN_GROUP, organizeInfo, isCatchAll, finish, refinePrompt, askRefine, refinePlan, withNotes, askAlbumSet, dedupe, moveInOverrides, mapOrganize, sortOrganize, mapLines, askMap, askPick, askShape, askAlbums, askPacks, planOrganize, applyProposal, removeFromOverrides, stripProfile, WHAT_IS_SENT, chunk, BATCH };

@@ -2338,14 +2338,14 @@
     // lists what it would group, with tick boxes and editable names. Only the ticked ones are applied.
     let orgBusy = false;
     let orgProgress = () => {};
-    const ORG_KIND = { show: 'Show', album: 'Album', pack: 'Sound pack', franchise: 'Music franchise' };
+    const ORG_KIND = { franchise: 'Franchise', album: 'Album', pack: 'Sound pack' };
     const orgNotesGet = () => { try { return localStorage.getItem('orgNotes') || ''; } catch { return ''; } };
     const orgNotesSet = v => { try { localStorage.setItem('orgNotes', v); } catch { /* not saved */ } };
-    const ORG_RULES = [['videos', 'Videos'], ['tracks', 'Music tracks'], ['sounds', 'Sound effects'], ['franchises', 'Soundtrack franchises']];
+    const ORG_RULES = [['map', 'Franchise list'], ['videos', 'Seasons and kinds'], ['tracks', 'Music tracks'], ['sounds', 'Sound effects']];
     const orgRulesGet = () => { try { return JSON.parse(localStorage.getItem('orgRules') || '{}') || {}; } catch { return {}; } };
     const orgRulesSet = v => { try { localStorage.setItem('orgRules', JSON.stringify(v)); } catch { /* not saved */ } };
     // The review list is split by type: what each group will look like, then the choice to tick it.
-    const ORG_SECTIONS = [['Videos', ['show']], ['Music', ['album', 'franchise']], ['Sound effects', ['pack']]];
+    const ORG_SECTIONS = [['Franchises', ['franchise']], ['Music', ['album']], ['Sound effects', ['pack']]];
     async function organizeFolders(redo) {
         const dlg = $('#orgDlg'), body = $('#orgBody'), accept = $('#orgAccept');
         if (orgBusy) { if (!dlg.open) dlg.showModal(); return; }
@@ -2356,7 +2356,7 @@
         const info = await api.organizeInfo(scope).catch(() => null);
         const defaults = (info && info.rules) || {};
         const mine = orgRulesGet();
-        const shown = ORG_RULES.filter(([k]) => defaults[k] && (k === 'videos' ? scope !== 'music' : scope !== 'video'));
+        const shown = ORG_RULES.filter(([k]) => defaults[k] && (k === 'map' ? true : k === 'videos' ? scope !== 'music' : scope !== 'video'));
         const notes = h('textarea', { rows: '3', spellcheck: 'true', placeholder: 'Optional: your own instructions, for example “Group Marvel films under Marvel Cinematic Universe” or “Ignore anything in the Downloads folder”.' });
         notes.value = orgNotesGet();
         // Each default instruction can be changed (double-click it) and put back with the red Reset button.
@@ -2425,10 +2425,10 @@
     function orgWhy(p) {
         const w = p.why;
         if (!w) return '';
-        if (p.type === 'show') {
+        if (p.type === 'franchise') {
             const k = w.kinds || {};
             const kinds = [k.episode && plural(k.episode, 'episode'), k.ova && plural(k.ova, 'OVA'), k.movie && plural(k.movie, 'movie'), k.clip && plural(k.clip, 'clip')].filter(Boolean).join(', ');
-            return [w.ai && `AI placed ${w.ai}`, w.name && `${w.name} joined by the name`, w.folder && `${w.folder} by their folder`, kinds].filter(Boolean).join(' · ');
+            return [w.ai && `AI placed ${w.ai}`, w.name && `${w.name} joined by the name`, w.folder && `${w.folder} by their folder`, kinds, p.albums && plural(p.albums, 'album'), p.existing && 'adds to a franchise you already have'].filter(Boolean).join(' · ');
         }
         if (p.type === 'album') return [p.regroup ? `AI regrouped ${plural(w.ai, 'track')}${p.from && p.from.length > 1 ? ` from ${p.from.length} albums` : ''}` : `AI placed ${plural(w.ai, 'track')}`, p.checked === true ? 'found on MusicBrainz' : p.checked === false ? 'not found on MusicBrainz' : ''].filter(Boolean).join(' · ');
         if (p.type === 'pack') return `AI placed ${plural(w.ai, 'sound')}`;
@@ -2452,7 +2452,7 @@
         const was = keep && keep.get(p.id);
         const check = h('input', { type: 'checkbox', checked: was ? was.checked : !p.low, 'aria-label': `Group ${p.name}` });
         const name = h('input', { type: 'text', value: p.name, spellcheck: 'false', 'aria-label': 'Name' });
-        const unit = p.type === 'album' ? 'track' : p.type === 'pack' ? 'sound' : p.type === 'franchise' ? 'album' : 'video';
+        const unit = p.type === 'album' ? 'track' : p.type === 'pack' ? 'sound' : 'item';
         const secs = p.tree && p.tree.length ? p.tree : [{ label: 'Contents', count: p.count, items: p.items, more: p.more }];
         const tree = h('details', { class: 'org-tree' },
             h('summary', { text: `How it will be organized: ${secs.map(s => `${s.label} ${s.count}`).join(' · ')}` }),
@@ -2460,7 +2460,7 @@
                 h('ul', {}, ...s.items.map(t => h('li', { text: t })), s.more ? h('li', { class: 'muted', text: `+${s.more} more` }) : null))));
         const why = orgWhy(p);
         const row = h('div', { class: 'org-prop' }, check, name,
-            h('div', { class: 'org-kind', text: `${p.franchise && p.type === 'show' ? 'Franchise' : p.type === 'album' && p.regroup ? 'Album fix' : p.type === 'franchise' && p.existing ? 'Music franchise · adds to existing' : ORG_KIND[p.type]}${p.tag ? ` · ${p.tag}` : ''}${p.artist ? ` · ${p.artist}` : ''} · ${p.count} ${unit}${p.count === 1 ? '' : 's'}${p.big ? ' · very large group, check it' : p.low ? ' · not sure, check it' : ''}` }),
+            h('div', { class: 'org-kind', text: `${p.type === 'franchise' && p.kind === 'group' ? 'Group' : p.type === 'album' && p.regroup ? 'Album fix' : p.type === 'franchise' && p.existing ? 'Franchise · adds to existing' : ORG_KIND[p.type]}${p.tag ? ` · ${p.tag}` : ''}${p.artist ? ` · ${p.artist}` : ''} · ${p.count} ${unit}${p.count === 1 ? '' : 's'}${p.big ? ' · very large group, check it' : p.low ? ' · not sure, check it' : ''}` }),
             ...(why ? [h('div', { class: 'org-why', text: why })] : []),
             h('div', { class: 'org-tree-wrap' }, tree));
         return { p, check, name, row };

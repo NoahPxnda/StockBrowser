@@ -481,7 +481,7 @@ async function organizePlan({ redo = false, scope = 'all', notes = '', rules = n
 }
 
 // What the dialog needs of a proposal (the file lists stay here, for organizeApply).
-const lightOf = proposals => proposals.map(({ id, type, name, artist, items, more, count, low, big, checked, tree, why, franchise, tag, regroup, existing, from }) => ({ id, type, name, artist, items, more, count, low, big, checked, tree, why, franchise, tag, regroup, existing, from }));
+const lightOf = proposals => proposals.map(({ id, type, name, artist, items, more, count, low, big, checked, tree, why, franchise, kind, tag, regroup, existing, from }) => ({ id, type, name, artist, items, more, count, low, big, checked, tree, why, franchise, kind, tag, regroup, existing, from }));
 
 // The reply box under the result: "move the OVAs into Naruto". names: the row names as the user edited them
 // (applied first, so the AI sees them). Only the stored proposals change; nothing is written until Accept.
@@ -517,7 +517,7 @@ function organizeApply({ id, picks = [], themeTags = [] } = {}) {
         const p = byId.get(pick.id);
         if (!p) continue;
         applyProposal(next, p, pick.name);
-        if (p.type === 'show') { done.shows += 1; done.clips += p.clips.length; } else if (p.type === 'album') { done.albums += p.tracks.length; if (p.regroup) done.regrouped += 1; } else if (p.type === 'franchise') done.franchises += p.albums; else done.packs += p.sounds.length;
+        if (p.type === 'franchise') { done.franchises += 1; done.clips += p.clips.length; done.shows += p.series.length ? 1 : 0; } else if (p.type === 'album') { done.albums += p.tracks.length; if (p.regroup) done.regrouped += 1; } else done.packs += p.sounds.length;
     }
     // Themes ("Footsteps") the user ticked become ordinary tags on those sounds.
     for (const name of themeTags) for (const p of (plan.themeFiles && plan.themeFiles[name]) || []) { tags.add(folderSource.soundKeyOf(p), name); done.tagged += 1; }

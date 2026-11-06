@@ -252,16 +252,16 @@
         coverImage: async () => undefined,
         coverChoices: async () => [],
         coverSearch: async () => [],
-        organizeInfo: async () => ({ ungrouped: 4, sent: 'Only file names and folder names (without your user name) go to your AI. Nothing is moved, renamed or uploaded.', rules: { videos: '[mock instructions]', tracks: 'Tracks rule', sounds: 'Sounds rule', franchises: 'Franchise rule' } }),
+        organizeInfo: async () => ({ ungrouped: 4, sent: 'Only file names and folder names (without your user name) go to your AI. Nothing is moved, renamed or uploaded.', rules: { map: 'Franchise list rule', videos: '[mock instructions]', tracks: 'Tracks rule', sounds: 'Sounds rule' } }),
         organizePlan: async () => { await wait(600); return { id: 'mock', sent: 'Only file names and folder names (without your user name) go to your AI. Nothing is moved, renamed or uploaded.', unsure: 2, themes: { Footsteps: 3 }, left: { askedBefore: 0, albumsChecked: 12, albumsKept: 9, albumsMine: 1, albumsOver: 0 }, proposals: [
-            { id: 'show:jojo', type: 'show', name: "JoJo's Bizarre Adventure", items: ['JoJo (3 videos)', 'Stone Ocean OP (clip)', 'JoJo OVA 1 (ova)'], more: 4, count: 7, why: { ai: 4, name: 3, folder: 0, kinds: { episode: 3, ova: 1, movie: 0, clip: 3 } } },
+            { id: 'franchise:jojo', type: 'franchise', kind: 'franchise', albums: 2, existing: false, name: "JoJo's Bizarre Adventure", items: ['JoJo (3 videos)', 'Stone Ocean OP (clip)', 'JoJo OVA 1 (ova)', 'JoJo ASBR OST', 'Golden Wind OST'], more: 4, count: 9, why: { ai: 6, name: 3, folder: 0, kinds: { episode: 3, ova: 1, movie: 0, clip: 3 } } },
             { id: 'album:ost', type: 'album', name: 'Danganronpa 2 OST', artist: 'Masafumi Takada', items: ['Kill Command', 'Beautiful Dead'], more: 0, count: 2, checked: true, why: { ai: 2, name: 0, folder: 0 } },
             { id: 'pack:sf', type: 'pack', name: 'Sci-fi UI Kit', items: ['beep 1', 'beep 2', 'swipe'], more: 0, count: 3, why: { ai: 3, name: 0, folder: 0 } }] }; },
         // Fake reply: renames the first group to the text after "rename to", otherwise skips.
         organizeRefine: async ({ text }) => { await wait(400); const m = /rename to (.+)/i.exec(text || ''); return { applied: m ? 1 : 0, skipped: m ? 0 : 1, reasons: m ? [] : ['no group 9'], proposals: [
-            { id: 'show:jojo', type: 'show', name: m ? m[1] : "JoJo's Bizarre Adventure", items: ['JoJo (3 videos)', 'Stone Ocean OP (clip)'], more: 4, count: 7, why: { ai: 4, name: 3, folder: 0, kinds: { episode: 3, ova: 1, movie: 0, clip: 3 } } },
+            { id: 'franchise:jojo', type: 'franchise', kind: 'franchise', albums: 2, existing: false, name: m ? m[1] : "JoJo's Bizarre Adventure", items: ['JoJo (3 videos)', 'Stone Ocean OP (clip)', 'JoJo ASBR OST'], more: 4, count: 9, why: { ai: 6, name: 3, folder: 0, kinds: { episode: 3, ova: 1, movie: 0, clip: 3 } } },
             { id: 'album:ost', type: 'album', name: 'Danganronpa 2 OST', artist: 'Masafumi Takada', items: ['Kill Command', 'Beautiful Dead'], more: 0, count: 2, checked: true, why: { ai: 2, name: 0, folder: 0 } }] }; },
-        organizeApply: async ({ picks }) => ({ shows: picks.length, clips: 2, albums: 0, packs: 0 }),
+        organizeApply: async ({ picks }) => ({ franchises: picks.length, shows: picks.length, clips: 2, albums: 0, packs: 0 }),
         organizeCancel: async () => true,
         ungroup: async () => true,
         moveCard: async () => true,

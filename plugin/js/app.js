@@ -2153,8 +2153,8 @@
         } catch (e) { toast(e.message, 'err'); }
     }
 
-    // A card's tags (AI ones dashed): the first three, then "+N" (opens Edit tags); a click on a tag shows everything with it.
-    const CARD_TAGS = 3;
+    // A card's tags (AI ones dashed): the first two, then "+N" (opens Edit tags); a click on a tag shows everything with it.
+    const CARD_TAGS = 2;
     function tagRow(item) {
         const list = item.aiTags || [];
         const genres = (item.albumInfo && item.albumInfo.genres) || [];   // album cards: genres from the album cache

@@ -87,10 +87,6 @@
                 <button type="button" role="radio" data-kind="audio">Sound</button>
                 <button type="button" role="radio" data-kind="music">Music</button>
             </div>
-            <div class="menu-wrap site-wrap" id="siteWrap">
-                <button class="btn site-btn" type="button" id="siteBtn" data-menu="siteTabs" aria-haspopup="true" aria-expanded="false"><span id="siteBtnLabel">All sites</span><svg class="ico"><use href="#i-chev"/></svg></button>
-                <div class="menu-panel site-menu" id="siteTabs" role="menu" aria-label="Site" hidden></div>
-            </div>
         </div>
     </header>
     <div class="pill-bar" id="pillBar" role="group" aria-label="Filters">
@@ -152,6 +148,10 @@
                 </div>
             </div>
             <button class="pill pill-clear" id="pillClear" type="button" hidden><svg class="ico"><use href="#i-close"/></svg><span>Clear all</span></button>
+            <div class="menu-wrap site-wrap" id="siteWrap">
+                <button class="btn site-btn" type="button" id="siteBtn" data-menu="siteTabs" aria-haspopup="true" aria-expanded="false" title="Site"><span id="siteBtnLabel">All sites</span><svg class="ico"><use href="#i-chev"/></svg></button>
+                <div class="menu-panel site-menu" id="siteTabs" role="menu" aria-label="Site" hidden></div>
+            </div>
         </div>
         <div class="menu-panel pill-menu" id="pillMenu" hidden role="menu"></div>
     </div>
@@ -547,16 +547,14 @@
                             <h3>Organize with AI <span class="help" tabindex="0" data-tip="Asks your connected AI (Settings → AI) to put everything of one franchise into one card (for example JoJo: every season, the OVA, movies and clips), and to place loose tracks on albums and sound effects in packs. Only file and folder names (without your user name) are sent, in batches of 40; no file is moved, renamed or uploaded. You can see and add to the instructions before it starts, and nothing changes until you accept. Groups made by AI have a right-click “Ungroup this”. In the ▾ menu, Start over asks the AI again and Forget grouping goes back to folder names.">?</span></h3>
                             <div class="set-row">
                                 <div class="set-text"><span class="set-title">What to organize</span></div>
-                                <div class="set-ctl"><select id="folderScope"><option value="all">Everything</option><option value="video">Videos only</option><option value="music">Music and sounds only</option></select></div>
-                            </div>
-                            <div class="set-actions">
+                                <div class="set-ctl"><select id="folderScope"><option value="all">Everything</option><option value="video">Videos only</option><option value="music">Music and sounds only</option></select>
                                 <button class="btn primary" type="button" id="folderOrganize">Organize</button>
                                 <details class="more-menu menu-inline" id="orgMore"><summary class="btn" aria-label="More organize options">▾</summary>
                                     <div class="more-pop">
                                         <button class="btn" type="button" id="folderOrganizeAgain" title="Forget the AI's earlier answers for this part, then ask again">Start over</button>
                                         <button class="btn" type="button" id="folderGroupReset" title="Go back to grouping by folder and file names">Forget grouping</button>
                                     </div>
-                                </details>
+                                </details></div>
                             </div>
                         </section>
                         <section class="ai-ask" id="aiAskBox" hidden>

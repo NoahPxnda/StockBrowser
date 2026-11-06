@@ -1078,3 +1078,16 @@ html.hide-help .help, html.hide-help .explain, html.hide-help .set-hint { displa
 .action-list small { color: var(--muted); font-size: 11px; white-space: nowrap; }
 .action-none { padding: 12px 14px; color: var(--muted); font-size: 12.5px; }
 .action-foot { padding: 6px var(--s4); border-top: 1px solid var(--line); font-size: 11px; color: var(--muted); }
+
+.org-explain ul { margin: 8px 0 2px; padding-left: 18px; display: grid; gap: 4px; color: var(--muted); }
+.org-list { display: grid; gap: 6px; }
+.org-list-row { display: grid; grid-template-columns: 1fr 7rem auto 2.5rem; gap: 8px; align-items: center; padding: 6px 8px; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--r-ctl); }
+.org-list-row input[type=text], .org-list-row select { min-width: 0; font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-ctl); padding: 3px 6px; }
+.org-list-row input[readonly] { background: transparent; border-color: transparent; font-weight: 600; }
+.org-list-row.removed { opacity: .5; }
+.org-list-row.removed input { text-decoration: line-through; }
+.org-list-info { font-size: 12px; color: var(--muted); }
+.org-list-info ul { margin: 4px 0 0; padding-left: 16px; }
+.org-badge { margin-right: 6px; color: var(--accent); }
+.org-list-alias input { width: 100%; box-sizing: border-box; font: inherit; font-size: 12px; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-ctl); padding: 3px 6px; }
+@media (max-width: 420px) { .org-list-row { grid-template-columns: 1fr 7rem 2.5rem; } .org-list-info { grid-column: 1 / -1; order: 5; } }

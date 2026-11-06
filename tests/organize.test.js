@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const path = require('path');
 const { groupFiles, seriesKey } = require('../plugin/core/foldergroups');
-const { mapLines, askAlbums, askPacks, planOrganize, applyProposal, removeFromOverrides, moveInOverrides, stripProfile } = require('../plugin/core/organize');
+const { mapLines, askAlbums, askPacks, planOrganize, fixAlbums, cleanList, applyProposal, removeFromOverrides, moveInOverrides, stripProfile } = require('../plugin/core/organize');
 const { AiClient } = require('../plugin/core/ai');
 const { coverCandidates } = require('../plugin/core/covers');
 
@@ -512,7 +512,7 @@ test('chunk 56: album fixes still merge discs, drop echoes and validate chains',
     // sorted by title: Cover(1) Disc A(2) Disc B(3) Mix(4)
     const albums = [mk('Disc A', 1), mk('Disc B', 2), mk('Cover', 3), mk('Mix', 4)];
     const client = fake({ fix: { albums: { 2: { same: 3, disc: 1 }, 1: { title: 'Cover', artist: 'X' }, 4: 'mixed' } }, albums: '{"1":{"album":"Split A","artist":"X"}}' });
-    const r = await planOrganize(client, { ...empty, albums }, { scope: 'music' });
+    const r = await fixAlbums(client, { ...empty, albums }, {});
     const regroup = r.proposals.find(p => p.type === 'album' && p.name === 'Disc B');
     assert.ok(regroup && regroup.regroup && regroup.count === 6, 'the two disc albums become one');
     assert.ok(!r.proposals.some(p => p.name === 'Cover'), 'an echo rename is dropped');
@@ -524,6 +524,18 @@ test('chunk 56: album fixes still merge discs, drop echoes and validate chains',
     const t = [];
     await planOrganize({ ask: async x => { t.push(x); return '{}'; } }, { ...empty, tracks: [{ path: '/m/x.mp3', name: 'x', title: 'X', folder: 'f', hasAlbum: true, album: 'Tagged' }] }, { scope: 'music' });
     assert.ok(t.some(x => /\[album tag: Tagged\]/.test(x)));
+});
+
+test('chunk 57: cleanList merges same names, ignores unknown ids, drops empty names and cuts at 300; a normal run sends no album-fix prompt', async () => {
+    const map = [{ id: 'a', name: 'Naruto', aliases: [], kind: 'franchise', lines: new Set([1, 2]) }, { id: 'b', name: 'Bleach', aliases: [], kind: 'franchise', lines: new Set([3]), existing: true }];
+    const out = cleanList([{ id: 'a', name: 'Naruto', kind: 'group' }, { id: 'zzz', name: 'Ghost' }, { name: 'naruto', kind: 'franchise' }, { id: 'b', name: '  ', kind: 'franchise' }, { id: 'b', name: 'Bleach', removed: true }, { name: 'Misc' }, { name: 'Gintama', aliases: ['Gin'] }], map);
+    assert.deepEqual(out.map(e => [e.name, e.kind]), [['Naruto', 'group'], ['Gintama', 'franchise']]);
+    assert.deepEqual([...out[0].lines], [1, 2]);
+    assert.equal(cleanList(Array.from({ length: 400 }, (_, i) => ({ name: 'Show ' + 'abcdefghij'[i % 10] + i })), map).length, 300);
+    const t = [];
+    const albums = [mkAlbum('A', 1), mkAlbum('B', 2)];
+    await planOrganize({ ask: async x => { t.push(x); return '{}'; } }, { ...empty, albums }, { scope: 'music' });
+    assert.ok(t.length && !t.some(x => /need fixing/.test(x)), 'album fixes only run in Fix albums');
 });
 
 test('chunk 56: the files of a mixed folder are picked one by one; albums made from a franchise line\'s tracks join it', async () => {

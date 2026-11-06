@@ -25,7 +25,7 @@ const { throwIfCancelled, cancelledError } = require('./core/cancel');
 const { testKey } = require('./core/keytest');
 const { LocalMedia } = require('./core/localmedia');
 const { groupCover, coverCandidates, albumExists } = require('./core/covers');
-const { planOrganize, applyProposal, organizeInfo, askRefine, refinePlan, WHAT_IS_SENT } = require('./core/organize');
+const { mapOrganize, sortOrganize, fixAlbums, cleanList, applyProposal, organizeInfo, askRefine, refinePlan, WHAT_IS_SENT } = require('./core/organize');
 const groupEdit = require('./core/groupedit');
 const { PreviewCache } = require('./core/previewcache');
 const { isLink, resolveLink } = require('./core/links');
@@ -457,8 +457,11 @@ const SCOPE_KEYS = { video: ['shows', 'clips', 'kinds', 'episodeSeasons', 'seaso
 // Step 1 only asks and PROPOSES (nothing changes); step 2 (organizeApply) writes the ticked proposals.
 const organizePlans = new Map();
 let organizeCtl = null;
-// unsingle: also ask about files you ungrouped. reaskAll: ask again about loose files asked before (no answer is forgotten).
-async function organizePlan({ redo = false, scope = 'all', notes = '', rules = null, unsingle = false, reaskAll = false } = {}) {
+// Step 1: the franchise list. The dialog lets the user edit it, then organizeSort puts everything into it.
+// unsingle: also ask about files you ungrouped.
+const progressTo = p => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:organizeProgress', p); };
+const checkAlbumOf = (album, artist) => (musicInfo.albumCached(artist, album) ? true : albumExists({ album, artist }));
+async function organizeMap({ redo = false, scope = 'all', notes = '', rules = null, unsingle = false } = {}) {
     if (!settings.get('aiProvider')) throw new Error('Connect an AI first (Settings → AI tagging).');
     if (organizeCtl) throw new Error('Organize is already running.');
     if (!SCOPE_KEYS[scope]) scope = 'all';
@@ -466,22 +469,47 @@ async function organizePlan({ redo = false, scope = 'all', notes = '', rules = n
     const input = await folderSource.organizeInput(settings, { fresh: redo, forget: SCOPE_KEYS[scope], unsingle, scope });
     organizeCtl = new AbortController();
     try {
-        const r = await planOrganize(client, input, {
-            scope, notes, rules, signal: organizeCtl.signal,
-            asked: redo || reaskAll ? null : new Set(settings.get('aiOrganizeAsked') || []),
-            reask: new Set(input.unsingled || []),
-            checkAlbum: (album, artist) => musicInfo.albumCached(artist, album) ? true : albumExists({ album, artist }),
-            onProgress: p => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:organizeProgress', p); },
-        });
+        const map = await mapOrganize(client, input, { scope, notes, rules, signal: organizeCtl.signal, checkAlbum: checkAlbumOf, onProgress: progressTo });
         const id = String(Date.now());
         organizePlans.clear();
-        organizePlans.set(id, { proposals: r.proposals, redo, scope, notes, unsingled: input.unsingled || [], series: input.series, seasonDirs: input.seasonDirs, themeFiles: r.themeFiles, asked: r.asked });
-        return { id, proposals: lightOf(r.proposals), unsure: r.unsure, themes: r.themes, skipped: r.skipped, alreadyAsked: r.alreadyAsked, left: r.left, autoAudio: input.autoAudio || [], sent: WHAT_IS_SENT };
+        organizePlans.set(id, { map, client, redo, scope, notes, unsingled: input.unsingled || [], series: input.series, seasonDirs: input.seasonDirs });
+        const list = map.list.map(e => ({ id: e.id, name: e.name, aliases: e.aliases || [], tag: e.tag || '', kind: e.kind || 'franchise', existing: !!e.existing, count: e.lines.size, examples: [...e.lines].slice(0, 3).map(i => map.lines[i].title) }));
+        return { id, list, lines: map.lines.length, autoAudio: input.autoAudio || [], sent: WHAT_IS_SENT };
+    } finally { organizeCtl = null; }
+}
+
+// Step 2: list = the list as the user left it ([{ id?, name, kind, aliases?, removed? }]).
+async function organizeSort({ id, list = [] } = {}) {
+    const plan = organizePlans.get(id);
+    if (!plan || !plan.map) throw new Error('That list is out of date. Run Organize again.');
+    if (organizeCtl) throw new Error('Organize is already running.');
+    organizeCtl = new AbortController();
+    plan.map.ctx.signal = organizeCtl.signal;
+    try {
+        const r = await sortOrganize(plan.client, plan.map, cleanList(list, plan.map.list), {});
+        Object.assign(plan, { proposals: r.proposals, themeFiles: r.themeFiles });
+        return { id, proposals: lightOf(r.proposals), unsure: r.unsure, themes: r.themes, skipped: r.skipped, left: r.left, autoAudio: [], sent: WHAT_IS_SENT };
+    } finally { organizeCtl = null; }
+}
+
+// "Fix albums…": album names, duplicate folders, discs and mixed albums only; stored like a plan so organizeApply works.
+async function organizeFixAlbums({ notes = '', rules = null } = {}) {
+    if (!settings.get('aiProvider')) throw new Error('Connect an AI first (Settings → AI tagging).');
+    if (organizeCtl) throw new Error('Organize is already running.');
+    const client = new ai.AiClient(ai.connection(settings));
+    const input = await folderSource.organizeInput(settings, { scope: 'music' });
+    organizeCtl = new AbortController();
+    try {
+        const r = await fixAlbums(client, input, { notes, rules, signal: organizeCtl.signal, onProgress: progressTo });
+        const id = String(Date.now());
+        organizePlans.clear();
+        organizePlans.set(id, { proposals: r.proposals, redo: false, scope: 'music', notes, unsingled: [], series: [], seasonDirs: input.seasonDirs, themeFiles: {} });
+        return { id, proposals: lightOf(r.proposals), unsure: 0, themes: {}, skipped: 0, left: r.left, autoAudio: [], sent: WHAT_IS_SENT };
     } finally { organizeCtl = null; }
 }
 
 // What the dialog needs of a proposal (the file lists stay here, for organizeApply).
-const lightOf = proposals => proposals.map(({ id, type, name, artist, items, more, count, low, big, checked, tree, why, franchise, kind, tag, regroup, existing, from }) => ({ id, type, name, artist, items, more, count, low, big, checked, tree, why, franchise, kind, tag, regroup, existing, from }));
+const lightOf = proposals => proposals.map(({ id, type, name, artist, items, more, count, low, big, checked, tree, why, franchise, kind, tag, regroup, existing, from, already }) => ({ id, type, name, artist, items, more, count, low, big, checked, tree, why, franchise, kind, tag, regroup, existing, from, already }));
 
 // The reply box under the result: "move the OVAs into Naruto". names: the row names as the user edited them
 // (applied first, so the AI sees them). Only the stored proposals change; nothing is written until Accept.
@@ -522,10 +550,7 @@ function organizeApply({ id, picks = [], themeTags = [] } = {}) {
     // Themes ("Footsteps") the user ticked become ordinary tags on those sounds.
     for (const name of themeTags) for (const p of (plan.themeFiles && plan.themeFiles[name]) || []) { tags.add(folderSource.soundKeyOf(p), name); done.tagged += 1; }
     if (plan.redo && plan.scope !== 'music') for (const s of plan.series) tv.forget(s.title);
-    // Remember which files the AI has answered about, so the next run sends only new ones ("Start over" forgets them).
-    const asked = new Set(plan.redo ? [] : settings.get('aiOrganizeAsked') || []);
-    for (const p of plan.asked || []) asked.add(p);
-    settings.update({ groupOverrides: next, aiOrganizeAsked: [...asked].slice(-30000) });
+    settings.update({ groupOverrides: next });
     searcher.cache.clear();
     organizePlans.delete(id);
     return done;
@@ -983,7 +1008,9 @@ function registerHandlers() {
     ipcMain.handle('stock:setCover', wrap((key, how, arg) => setGroupCover(key, how, arg)));
     ipcMain.handle('stock:organizeInfo', wrap(async scope => ({ ...organizeInfo(), ungrouped: (await folderSource.ungroupedFiles(settings, scope || 'all')).length })));
     ipcMain.handle('stock:organizeRefine', wrap(opts => organizeRefine(opts || {})));
-    ipcMain.handle('stock:organizePlan', wrap(opts => organizePlan(opts || {})));
+    ipcMain.handle('stock:organizeMap', wrap(opts => organizeMap(opts || {})));
+    ipcMain.handle('stock:organizeSort', wrap(opts => organizeSort(opts || {})));
+    ipcMain.handle('stock:organizeFixAlbums', wrap(opts => organizeFixAlbums(opts || {})));
     ipcMain.handle('stock:organizeApply', wrap(opts => organizeApply(opts || {})));
     ipcMain.handle('stock:organizeCancel', wrap(() => { if (organizeCtl) organizeCtl.abort(); return true; }));
     ipcMain.handle('stock:ungroup', wrap(key => ungroupCard(key)));

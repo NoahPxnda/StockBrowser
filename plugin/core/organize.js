@@ -557,10 +557,10 @@ function limited(inner, notes) {
     } };
 }
 
-// The questions that don't need the franchise list: loose tracks -> albums, sounds -> packs, album fixes.
+// The questions that don't need the franchise list: loose tracks -> albums, sounds -> packs. fixOnly: only the album fixes ("Fix albums").
 // Albums found are checked on MusicBrainz (one a second) as soon as the music answers are in.
 // -> promise of { byId (album and pack proposals), themes, themeFiles, touched, checks, checking, checkingAlbums, sent }
-function startIndependent(ctx, { uTracks, uSounds, albums, checkAlbum }) {
+function startIndependent(ctx, { uTracks, uSounds, albums = [], checkAlbum, fixOnly = false }) {
     const { client, rules, signal, tick } = ctx;
     const st = { byId: new Map(), themes: {}, themeFiles: {}, touched: new Set(), checks: new Map(), checking: Promise.resolve(), checkingAlbums: false, sent: { track: new Set(), sound: new Set() } };
     const get = (type, key, init) => { const id = `${type}:${key}`; if (!st.byId.has(id)) st.byId.set(id, blank(id, type, init)); return st.byId.get(id); };
@@ -575,9 +575,9 @@ function startIndependent(ctx, { uTracks, uSounds, albums, checkAlbum }) {
         if (from) { p.regroup = true; p.from = [...(p.from || []), ...from]; }
         for (const f of files) p.tracks.push({ path: lower(f.path), artist: v.artist || f.artist || '', name: f.title || f.name, by: 'ai', ...(disc ? { disc } : {}), ...(v.guess ? { guess: true } : {}) });
     };
-    const trackBatches = chunk(uTracks, MUSIC_BATCH);
-    const soundBatches = chunk(uSounds, MUSIC_BATCH);
-    const albumBatches = albums.length >= 2 ? chunk(albums, ALBUM_BATCH) : [];
+    const trackBatches = fixOnly ? [] : chunk(uTracks, MUSIC_BATCH);
+    const soundBatches = fixOnly ? [] : chunk(uSounds, MUSIC_BATCH);
+    const albumBatches = fixOnly && albums.length >= 2 ? chunk(albums, ALBUM_BATCH) : [];
     ctx.steps += trackBatches.length + soundBatches.length + albumBatches.length;
     const doTracks = async () => {
         const apply = (t, r) => { for (const [i, v] of Object.entries(r)) onAlbum(v, t[i].same); };
@@ -643,14 +643,14 @@ function startIndependent(ctx, { uTracks, uSounds, albums, checkAlbum }) {
             again.forEach((t, bi) => { for (const [i, v] of Object.entries(more[bi])) onAlbum(v, t[i].same, [t[i].was]); });
         }
     };
-    return Promise.all([doTracks(), doSounds(), doAlbumFix()]).then(() => st, e => { ctx.failed = ctx.failed || e; throw e; });
+    return Promise.all(fixOnly ? [doAlbumFix()] : [doTracks(), doSounds()]).then(() => st, e => { ctx.failed = ctx.failed || e; throw e; });
 }
 
 // Step 1. -> map = { ctx, input, lines, list: [{ id, name, aliases, tag, kind, existing, lines: Set<line index> }], mixed: Set<line index>, albums, original, ind }
 // `list` is what the caller may edit before sortOrganize; `original` remembers which lines each entry owned.
 async function mapOrganize(client, input, { scope = 'all', onProgress = () => {}, signal = null, checkAlbum = null, notes = '', rules = null } = {}) {
     const ctx = { client: limited(client, notes), rules, signal, step: 0, steps: 0, failed: null, progress: onProgress };
-    ctx.tick = label => { if (ctx.failed) throw ctx.failed; throwIfCancelled(signal); onProgress({ step: ctx.step, steps: ctx.steps, label }); ctx.step += 1; };
+    ctx.tick = label => { if (ctx.failed) throw ctx.failed; throwIfCancelled(ctx.signal); onProgress({ step: ctx.step, steps: ctx.steps, label }); ctx.step += 1; };
     const m = mapLines(input, scope);
     const calls = chunk(m.lines, MAP_LINES);
     ctx.steps = calls.length;
@@ -741,12 +741,13 @@ async function sortOrganize(_client, map, list, opts = {}) {
     // What each franchise holds. A filed line stays where it is: in the same franchise it is "already" (no change).
     const parts = new Map(list.map(e => [e, { series: [], clips: [], albums: [], tracks: [] }]));
     const existing = new Set(list.filter(e => e.existing));
+    const already = new Map(list.map(e => [e, 0]));
     const placedAlbums = new Set();
     for (const l of work) {
         const hit = placed.get(l);
         if (!hit) continue;
         const filed = filedOf(l);
-        if (filed) { if (keysOf(hit.e).has(norm(filed))) existing.add(hit.e); continue; }
+        if (filed) { if (keysOf(hit.e).has(norm(filed))) { existing.add(hit.e); already.set(hit.e, already.get(hit.e) + 1); } continue; }
         const p = parts.get(hit.e);
         const to = { series: p.series, videos: p.clips, album: p.albums, tracks: p.tracks }[l.kind];
         to.push({ l, by: hit.by });
@@ -853,6 +854,41 @@ async function sortOrganize(_client, map, list, opts = {}) {
         albumsOver: map.scope === 'video' ? 0 : Math.max(0, (input.albums || []).length - map.albums.length),
     };
     return { proposals, unsure, themes, themeFiles, skipped: 0, alreadyAsked: 0, left, asked: [] };
+}
+
+// "Fix albums": only the album fixes (renames, duplicate folders, discs, mixed albums). Never makes franchises. -> { proposals, left }
+async function fixAlbums(client, input, { onProgress = () => {}, signal = null, notes = '', rules = null } = {}) {
+    const ctx = { client: limited(client, notes), rules, signal, step: 0, steps: 0, failed: null, progress: onProgress };
+    ctx.tick = label => { if (ctx.failed) throw ctx.failed; throwIfCancelled(ctx.signal); onProgress({ step: ctx.step, steps: ctx.steps, label }); ctx.step += 1; };
+    const { albums } = mapLines(input, 'music');
+    const st = await startIndependent(ctx, { uTracks: [], uSounds: [], albums, fixOnly: true });
+    const proposals = [];
+    for (const p of st.byId.values()) {
+        finish(p, input);
+        if (p.type === 'album' && (p.tracks.length >= MIN_GROUP || p.regroup)) proposals.push(Object.assign(p, { low: false, checked: null }));
+    }
+    onProgress({ step: ctx.steps, steps: ctx.steps, label: 'Done' });
+    return { proposals, left: { albumsChecked: albums.length, albumsKept: albums.length - st.touched.size, albumsMine: albums.filter(a => a.mine).length, albumsOver: Math.max(0, (input.albums || []).length - albums.length) } };
+}
+
+// The list as the user edited it: [{ id?, name, kind, aliases?, removed? }] -> entries for sortOrganize.
+// Names are cleaned, entries with the same name or an alias in common merge (lines union), unknown ids are ignored, at most 300 rows.
+function cleanList(edited, mapList) {
+    const byId = new Map(mapList.map(e => [e.id, e]));
+    const out = [];
+    let n = 0;
+    for (const row of Array.isArray(edited) ? edited.slice(0, 300) : []) {
+        if (!row || row.removed) continue;
+        const base = row.id ? byId.get(row.id) : null;
+        if (row.id && !base) continue;
+        const name = named(row.name, 120);
+        if (!name) continue;
+        const aliases = (Array.isArray(row.aliases) ? row.aliases : []).map(a => clean(a, 120)).filter(Boolean).slice(0, 10);
+        const e = { id: base ? base.id : `new${n++}`, name, aliases: [...new Set([...(base ? base.aliases || [] : []), ...aliases])], tag: base ? base.tag : '', kind: row.kind === 'group' ? 'group' : 'franchise', existing: !!(base && base.existing), lines: new Set(base ? base.lines : []) };
+        const twin = out.find(o => { const k = keysOf(o); return [...keysOf(e)].some(x => k.has(x)); });
+        if (twin) { e.lines.forEach(i => twin.lines.add(i)); twin.aliases = [...new Set([...twin.aliases, ...e.aliases])]; twin.existing = twin.existing || e.existing; } else out.push(e);
+    }
+    return out;
 }
 
 // Until the dialog has its own list step: map, accept the list as it is, sort.
@@ -1061,4 +1097,4 @@ function refinePlan(proposals, ops, input = {}) {
     return { proposals: out, applied, skipped: reasons.length, reasons };
 }
 
-module.exports = { stemOf, unitsOf, DEFAULT_RULES, MIN_GROUP, organizeInfo, isCatchAll, finish, refinePrompt, askRefine, refinePlan, withNotes, askAlbumSet, dedupe, moveInOverrides, mapOrganize, sortOrganize, mapLines, askMap, askPick, askShape, askAlbums, askPacks, planOrganize, applyProposal, removeFromOverrides, stripProfile, WHAT_IS_SENT, chunk, BATCH };
+module.exports = { stemOf, unitsOf, DEFAULT_RULES, MIN_GROUP, organizeInfo, isCatchAll, finish, refinePrompt, askRefine, refinePlan, withNotes, askAlbumSet, dedupe, moveInOverrides, mapOrganize, sortOrganize, fixAlbums, cleanList, mapLines, askMap, askPick, askShape, askAlbums, askPacks, planOrganize, applyProposal, removeFromOverrides, stripProfile, WHAT_IS_SENT, chunk, BATCH };

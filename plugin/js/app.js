@@ -4170,8 +4170,9 @@
             const { folderNote, ...next } = await api.addKnownFolder();
             state.settings = next;
             paintFolders();
-            if (folderNote) { toast(folderNote); return; }
-            if ((state.settings.youtubeFolders || []).length !== before) { await countKnown(); runSearch(true); }
+            const added = (state.settings.youtubeFolders || []).length - before;
+            if (added > 0) { await countKnown(); runSearch(true); }
+            if (folderNote) toast(folderNote);
         } catch (e) { toast(e.message, 'err'); }
     }
 
@@ -4189,11 +4190,12 @@
             const { folderNote, ...next } = await api.addLocalFolder();
             state.settings = next;
             paintFolders();
-            if (folderNote) { toast(folderNote); return; }
-            if ((state.settings.localFolders || []).length !== before) {
+            const added = (state.settings.localFolders || []).length - before;
+            if (added > 0) {
                 syncControls(); runSearch(true);
-                toast('Folder added.', 'ok', { label: 'Organize with AI…', run: () => organizeFolders(false) });
-            }
+                const msg = added === 1 ? 'Folder added.' : `${added} folders added.`;
+                toast(folderNote ? `${msg} ${folderNote}` : msg, 'ok', { label: 'Organize with AI…', run: () => organizeFolders(false) });
+            } else if (folderNote) toast(folderNote);
         } catch (e) { toast(e.message, 'err'); }
     }
 

@@ -1070,22 +1070,36 @@ function registerHandlers() {
 
     // name: localFolders (searchable as "Folders") or youtubeFolders (only checked for earlier
     // yt-dlp downloads, never searchable and never added to the library).
+    // Several folders can be picked at once; each one is checked against the list (including the ones added just before it).
     const addFolderTo = (name, title) => wrap(async () => {
-        const r = await dialog.showOpenDialog(mainWindow, { title, properties: ['openDirectory'] });
-        if (r.canceled || !r.filePaths[0]) return settings.all();
-        const list = settings.get(name) || [];
+        const r = await dialog.showOpenDialog(mainWindow, { title, properties: ['openDirectory', 'multiSelections'] });
+        if (r.canceled || !r.filePaths.length) return settings.all();
+        const list = [...(settings.get(name) || [])];
         // Same folder (any slash style, trailing slash, letter case) or one inside / around a folder already listed.
         const norm = p => path.resolve(p).replace(/[\\/]+$/, '').toLowerCase();
-        const picked = norm(r.filePaths[0]);
-        for (const f of list) {
-            const have = norm(f);
-            if (have === picked) return { ...settings.all(), folderNote: `“${f}” is already in the list.` };
-            if (picked.startsWith(have + path.sep)) return { ...settings.all(), folderNote: `That folder is already included through “${f}”.` };
-            if (have.startsWith(picked + path.sep)) return { ...settings.all(), folderNote: `That folder contains “${f}”, which is already in the list. Remove it first to add the larger folder.` };
+        const notes = [];
+        let added = 0;
+        for (const folder of r.filePaths) {
+            const picked = norm(folder);
+            let note = '';
+            for (const f of list) {
+                const have = norm(f);
+                if (have === picked) note = `“${f}” is already in the list.`;
+                else if (picked.startsWith(have + path.sep)) note = `That folder is already included through “${f}”.`;
+                else if (have.startsWith(picked + path.sep)) note = `That folder contains “${f}”, which is already in the list. Remove it first to add the larger folder.`;
+                if (note) break;
+            }
+            if (note) { notes.push(note); continue; }
+            list.push(folder);
+            added++;
         }
-        if (name === 'localFolders') folderSource.rescan();
-        youtube.rescanExisting();
-        return settings.update({ [name]: [...list, r.filePaths[0]] });
+        const out = added ? settings.update({ [name]: list }) : settings.all();
+        if (added) {
+            if (name === 'localFolders') folderSource.rescan();
+            youtube.rescanExisting();
+        }
+        const folderNote = notes.join(' ');
+        return folderNote ? { ...out, folderNote } : out;
     });
     ipcMain.handle('stock:addLocalFolder', addFolderTo('localFolders', 'Add a folder to search'));
     ipcMain.handle('stock:addKnownFolder', addFolderTo('youtubeFolders', 'Add a folder of earlier yt-dlp downloads'));

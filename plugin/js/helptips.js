@@ -18,6 +18,7 @@
         tip.style.left = `${left}px`;
         tip.style.top = `${top}px`;
     };
+    document.querySelectorAll('.help[data-tip]').forEach(el => el.setAttribute('aria-label', 'Help: ' + el.dataset.tip));
     const hide = () => { tip.hidden = true; };
     const target = e => (e.target.closest ? e.target.closest('.help[data-tip]') : null);
     document.addEventListener('mouseover', e => { const t = target(e); if (t) show(t); });

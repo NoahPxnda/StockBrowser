@@ -334,8 +334,8 @@
         $('#volume').value = String(state.settings.hoverVolume ?? 0.5);
         const on = state.settings.levelPreviews !== false;
         $('#normBtn').setAttribute('aria-pressed', String(on));
-        $('#skipBtn').setAttribute('aria-pressed', String(!!state.settings.skipSilence));
-        $('#pinBtn').setAttribute('aria-pressed', String(!!state.settings.alwaysOnTop));
+        $('#skipBtn').setAttribute('aria-checked', String(!!state.settings.skipSilence));
+        $('#pinBtn').setAttribute('aria-checked', String(!!state.settings.alwaysOnTop));
         applyVolume();
     }
 

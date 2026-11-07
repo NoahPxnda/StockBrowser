@@ -2,7 +2,7 @@ const path = require('path');
 const { randomUUID } = require('crypto');
 const { OrganizationStore } = require('./organizationstore');
 const { clean, KINDS } = require('./groupedit');
-const { franchiseInfo, showKey } = require('./foldergroups');
+const { franchiseInfo, showKey, episodeNumber } = require('./foldergroups');
 const decision = (value, origin = 'manual') => ({ value, origin });
 const idOf = key => String(key).split(':').pop();
 const lower = value => String(value || '').toLowerCase();
@@ -60,21 +60,36 @@ class LibraryOrganization {
         const sections = new Map(state.sections.map(s => [s.id, s.label.value]));
         const byId = new Map();
         const member = new Map();
-        const rank = (a, b) => (a.order?.value ?? Infinity) - (b.order?.value ?? Infinity) || a.label.value.localeCompare(b.label.value, undefined, { numeric: true }) || a.id.localeCompare(b.id);
+        const natural = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true });
+        const rank = (a, b) => (a.order?.value ?? Infinity) - (b.order?.value ?? Infinity) || natural(a.label.value, b.label.value) || natural(a.id, b.id);
+        const memberRank = (a, b) => {
+            if (a.order?.origin === 'manual' || b.order?.origin === 'manual') return (a.order?.origin === 'manual' ? a.order.value : Infinity) - (b.order?.origin === 'manual' ? b.order.value : Infinity);
+            const left = raw.get(a.assetKey), right = raw.get(b.assetKey);
+            if (left?.kind === 'video' && right?.kind === 'video') {
+                const x = episodeNumber(left.name || left.path), y = episodeNumber(right.name || right.path);
+                if (x.episode != null || y.episode != null) return (x.season ?? Infinity) - (y.season ?? Infinity) || (x.episode ?? Infinity) - (y.episode ?? Infinity);
+            }
+            return natural(left?.name || a.assetKey, right?.name || b.assetKey) || natural(a.assetKey, b.assetKey);
+        };
         for (const g of [...state.groups].sort(rank)) {
             const meta = g.metadata?.value || {};
             const keys = this.keys(state, g.id);
-            const placements = state.placements.filter(p => keys.includes(p.assetKey)).sort((a, b) => (a.order?.value ?? Infinity) - (b.order?.value ?? Infinity) || (raw.get(a.assetKey)?.name || a.assetKey).localeCompare(raw.get(b.assetKey)?.name || b.assetKey, undefined, { numeric: true }));
+            const placements = state.placements.filter(p => keys.includes(p.assetKey)).sort(memberRank);
             const available = placements.map(p => raw.get(p.assetKey)).filter(Boolean);
             const type = meta.legacyType || (g.division === 'music' ? g.role === 'umbrella' ? 'franchise' : 'album' : g.division === 'sfx' ? 'pack' : g.role === 'umbrella' ? 'series' : 'season');
             const first = available[0];
-            const out = { ...meta, id: g.id, stable: true, division: g.division, revision, role: g.role, aliases: g.aliases?.value || [], type, title: g.label.value, kind: ['music', 'sfx'].includes(g.division) ? 'audio' : g.division, files: available, memberKeys: keys, dir: first ? path.dirname(first.path) : '', top: first?.top || '', virtual: true, artist: meta.artist || '', group: sections.get(g.section?.value) || meta.group || '', section: sections.get(g.section?.value) || '', mine: g.label.origin === 'manual', ai: g.label.origin === 'ai', parentId: g.parent?.value, sections: state.sections.filter(s => s.groupId === g.id).sort(rank).map(s => s.label.value) };
+            const out = { ...meta, id: g.id, stable: true, division: g.division, revision, role: g.role, aliases: g.aliases?.value || [], type, title: g.label.value, kind: ['music', 'sfx'].includes(g.division) ? 'audio' : g.division, files: available, memberKeys: keys, dir: first ? path.dirname(first.path) : '', top: first?.top || '', virtual: true, artist: meta.artist || '', group: meta.group || '', section: g.section ? sections.get(g.section.value) || '' : '', sectionId: g.section?.value || null, mine: g.label.origin === 'manual', ai: g.label.origin === 'ai', parentId: g.parent?.value, sections: state.sections.filter(s => s.groupId === g.id).sort(rank).map(s => ({ id: s.id, label: s.label.value })) };
             byId.set(g.id, out);
         }
         for (const g of byId.values()) {
             const children = [...byId.values()].filter(x => x.parentId === g.id);
-            if (g.type === 'series') { g.seasons = children; for (const c of children) c.series = g; }
-            if (g.type === 'franchise') g.albums = children;
+            const sectionRank = child => child.sectionId ? g.sections.findIndex(s => s.id === child.sectionId) : g.sections.length;
+            const ordered = children.sort((a, b) => {
+                const left = state.groups.find(x => x.id === a.id)?.order, right = state.groups.find(x => x.id === b.id)?.order;
+                return sectionRank(a) - sectionRank(b) || (left?.origin === 'manual' ? left.value : Infinity) - (right?.origin === 'manual' ? right.value : Infinity) || (left?.value ?? Infinity) - (right?.value ?? Infinity) || natural(a.title, b.title) || natural(a.id, b.id);
+            });
+            if (g.type === 'series') { g.seasons = ordered; for (const c of ordered) c.series = g; }
+            if (g.type === 'franchise') g.albums = ordered;
             if (g.type === 'season' && !g.series) g.series = byId.get(g.parentId) || { title: g.title, dir: g.dir };
         }
         for (const p of state.placements) { const f = raw.get(p.assetKey), g = byId.get(p.groupId.value); if (f && g) member.set(f.path, g); }
@@ -235,6 +250,37 @@ class LibraryOrganization {
             if (name && !section) { section = { id: randomUUID(), groupId: parent.id, label: decision(clean(name)) }; s.sections.push(section); }
             g.section = decision(section?.id || null);
         }, revision);
+    }
+
+    editSections({ action, groupId, sectionId, label, destinationId = null, keys = [], order = [], expectedRevision }) {
+        return this.change(s => {
+            const owner = this.group(s, groupId);
+            const section = s.sections.find(x => x.id === sectionId && x.groupId === owner.id);
+            const siblings = s.sections.filter(x => x.groupId === owner.id);
+            if (['rename', 'remove'].includes(action) && !section) throw new Error('Section changed. Refresh and try again.');
+            if (action === 'create') {
+                if (!clean(label)) throw new Error('Type a section name first.');
+                s.sections.push({ id: randomUUID(), groupId: owner.id, label: decision(clean(label)), order: decision(siblings.length) });
+            } else if (action === 'rename') {
+                if (!clean(label)) throw new Error('Type a section name first.');
+                section.label = decision(clean(label));
+            } else if (action === 'remove' || action === 'assign') {
+                if (action === 'assign' && (!Array.isArray(keys) || !keys.length || new Set(keys).size !== keys.length)) throw new Error('Select distinct members first.');
+                if (destinationId && (!siblings.some(x => x.id === destinationId) || destinationId === sectionId)) throw new Error('Choose another section in this group.');
+                const members = action === 'remove' ? [...s.groups, ...s.placements].filter(x => x.section?.value === sectionId) : keys.map(key => s.groups.find(g => g.id === idOf(key)) || s.placements.find(p => p.assetKey === key));
+                if (members.some(x => !x || ('assetKey' in x ? x.groupId.value !== owner.id : x.parent?.value !== owner.id))) throw new Error('Selected member changed or belongs to another group.');
+                for (const member of members) member.section = decision(destinationId);
+                if (action === 'remove') s.sections = s.sections.filter(x => x.id !== sectionId);
+            } else if (action === 'reorderSections') {
+                if (!Array.isArray(order) || order.length !== siblings.length || new Set(order).size !== order.length || order.some(id => !siblings.some(x => x.id === id))) throw new Error('Section order changed. Refresh and try again.');
+                order.forEach((id, i) => { siblings.find(x => x.id === id).order = decision(i); });
+            } else if (action === 'reorderMembers') {
+                if (sectionId && !section) throw new Error('Section changed. Refresh and try again.');
+                const members = [...s.groups.filter(x => x.parent?.value === owner.id && (x.section?.value || null) === (sectionId || null)), ...s.placements.filter(x => x.groupId.value === owner.id && (x.section?.value || null) === (sectionId || null))];
+                if (!Array.isArray(order) || !order.length || new Set(order).size !== order.length || order.some(id => !members.some(x => (x.assetKey || x.id) === id))) throw new Error('Member order changed. Refresh and try again.');
+                [...order, ...members.map(x => x.assetKey || x.id).filter(id => !order.includes(id))].forEach((id, i) => { const member = members.find(x => (x.assetKey || x.id) === id); member.order = decision(i); });
+            } else throw new Error('Unknown section edit.');
+        }, expectedRevision);
     }
 
     editSection(key, from, to, revision) {

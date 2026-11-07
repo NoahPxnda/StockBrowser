@@ -899,6 +899,7 @@ function registerHandlers() {
         return { revision: doc.revision, canUndo: !!doc.undo, groups: doc.state.groups.map(g => ({ id: g.id, name: g.label.value, division: g.division, role: g.role, parentId: g.parent?.value || null })) };
     }));
     ipcMain.handle('stock:editGroups', wrap(edit => organizationEdit(() => organization.edit(edit))));
+    ipcMain.handle('stock:editSections', wrap(edit => organizationEdit(() => organization.editSections(edit))));
     ipcMain.handle('stock:undoOrganization', wrap(revision => organizationEdit(() => { organization.doc = organization.store.undo(revision); return organization.doc; })));
     ipcMain.handle('stock:resetGrouping', wrap((scope = 'all') => organizationEdit(() => organization.reset(scope))));
     // A show's information is asked for again (TVmaze, and the AI when the name finds nothing).

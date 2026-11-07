@@ -82,6 +82,85 @@ test('manual group edits preserve album identity, division, restart, undo, and f
     for (const [file, content] of original) assert.equal(fs.readFileSync(file, 'utf8'), content);
 });
 
+test('sections keep IDs, batch membership, order, revision and undo across a rescan', () => {
+    const f = fixture();
+    const groups = f.refresh().groups;
+    const video = groups.find(g => g.division === 'video');
+    const music = groups.filter(g => g.division === 'music');
+    f.org.edit({ action: 'create', keys: music.map(g => g.id), label: 'Music parent', expectedRevision: f.org.doc.revision });
+    const parent = f.org.doc.state.groups.find(g => g.label.value === 'Music parent');
+    const edit = (groupId, action, rest = {}) => f.org.editSections({ groupId, action, expectedRevision: f.org.doc.revision, ...rest });
+    edit(video.id, 'create', { label: 'JoJo clips' });
+    edit(parent.id, 'create', { label: 'JoJo clips' });
+    const videoSection = f.org.doc.state.sections.find(s => s.groupId === video.id && s.label.value === 'JoJo clips');
+    const musicSection = f.org.doc.state.sections.find(s => s.groupId === parent.id && s.label.value === 'JoJo clips');
+    assert.notEqual(videoSection.id, musicSection.id);
+    const child = f.org.doc.state.groups.find(g => g.parent?.value === video.id);
+    edit(video.id, 'assign', { keys: [child.id], destinationId: videoSection.id });
+    edit(parent.id, 'assign', { keys: music.map(g => g.id), destinationId: musicSection.id });
+    edit(video.id, 'rename', { sectionId: videoSection.id, label: 'Clips and edits' });
+    assert.equal(f.org.doc.state.groups.find(g => g.id === child.id).section.value, videoSection.id);
+    assert.equal(f.org.doc.state.sections.find(s => s.id === musicSection.id).label.value, 'JoJo clips');
+    const sectionIds = f.org.doc.state.sections.filter(s => s.groupId === video.id).map(s => s.id);
+    edit(video.id, 'reorderSections', { order: sectionIds.toReversed() });
+    edit(parent.id, 'reorderMembers', { sectionId: musicSection.id, order: music.map(g => g.id).toReversed() });
+    const reopened = new LibraryOrganization({ file: f.org.store.file });
+    reopened.refresh(f.files, f.settings, f.groups, f.makeAsset);
+    assert.equal(reopened.doc.state.sections.find(s => s.id === videoSection.id).label.value, 'Clips and edits');
+    assert.deepEqual(reopened.project(f.files).byId.get(parent.id).albums.map(g => g.id), music.map(g => g.id).toReversed());
+    const before = fs.readFileSync(f.org.store.file, 'utf8');
+    assert.throws(() => edit(video.id, 'assign', { keys: music.map(g => g.id), destinationId: videoSection.id }), /another group/);
+    assert.throws(() => edit(video.id, 'remove', { sectionId: videoSection.id, destinationId: musicSection.id }), /another section/);
+    assert.throws(() => f.org.editSections({ groupId: video.id, action: 'rename', sectionId: videoSection.id, label: 'Stale', expectedRevision: 0 }), /Stale/);
+    assert.equal(fs.readFileSync(f.org.store.file, 'utf8'), before);
+    edit(video.id, 'remove', { sectionId: videoSection.id, destinationId: null });
+    assert.equal(f.org.doc.state.groups.find(g => g.id === child.id).section.value, null);
+    assert.equal(f.org.project(f.files).byId.get(child.id).section, '');
+    f.org.doc = f.org.store.undo(f.org.doc.revision);
+    assert.equal(f.org.doc.state.groups.find(g => g.id === child.id).section.value, videoSection.id);
+});
+
+test('episode fallback is numeric and manual order wins after restart', () => {
+    const f = fixture();
+    const folder = f.roots[2];
+    const add = number => {
+        const name = `S01E${String(number).padStart(2, '0')}.mkv`, full = path.join(folder, 'JoJo', name);
+        fs.writeFileSync(full, name);
+        return { path: full, top: folder, root: folder, name, rel: `JoJo/${name}`, kind: 'video' };
+    };
+    const extra = [add(10), add(3)];
+    const files = [...f.files, ...extra];
+    f.groups[2].files.push(...extra);
+    f.groups[2].seasons[0].files.push(...extra);
+    f.refresh(files);
+    const season = f.org.doc.state.groups.find(g => g.division === 'video' && g.role === 'set');
+    const names = org => org.project(files).byId.get(season.id).files.map(x => x.name);
+    assert.deepEqual(names(f.org), ['S01E01.mkv', 'S01E02.mkv', 'S01E03.mkv', 'S01E10.mkv']);
+    const order = f.org.project(files).byId.get(season.id).files.map(folders.fileKey).toReversed();
+    f.org.editSections({ action: 'reorderMembers', groupId: season.id, order, expectedRevision: f.org.doc.revision });
+    const reopened = new LibraryOrganization({ file: f.org.store.file });
+    reopened.refresh(files, f.settings, f.groups, f.makeAsset);
+    assert.deepEqual(names(reopened), ['S01E10.mkv', 'S01E03.mkv', 'S01E02.mkv', 'S01E01.mkv']);
+});
+
+test('sound pack sections stay within the sound division', () => {
+    const f = fixture();
+    f.refresh();
+    const music = f.org.doc.state.groups.find(g => g.division === 'music');
+    const key = f.org.doc.state.placements.find(p => p.groupId.value === music.id).assetKey;
+    f.org.change(s => {
+        const group = s.groups.find(g => g.id === music.id);
+        group.division = 'sfx';
+        group.metadata = { value: { ...group.metadata.value, legacyType: 'pack' }, origin: 'manual' };
+        s.assets.find(a => a.key === key).division = 'sfx';
+    });
+    f.org.editSections({ action: 'create', groupId: music.id, label: 'Impacts', expectedRevision: f.org.doc.revision });
+    const section = f.org.doc.state.sections.find(s => s.groupId === music.id);
+    f.org.editSections({ action: 'assign', groupId: music.id, destinationId: section.id, keys: [key], expectedRevision: f.org.doc.revision });
+    assert.equal(f.org.doc.state.placements.find(p => p.assetKey === key).section.value, section.id);
+    assert.equal(f.org.project(f.files).byId.get(music.id).type, 'pack');
+});
+
 test('manual batches reject stale, duplicate, missing and cross-division keys atomically', () => {
     const f = fixture();
     const groups = f.refresh().groups;

@@ -58,6 +58,7 @@ contextBridge.exposeInMainWorld('stockAPI', {
     ungroup: key => call('stock:ungroup', key),
     groupEditChoices: () => call('stock:groupEditChoices'),
     editGroups: edit => call('stock:editGroups', edit),
+    editSections: edit => call('stock:editSections', edit),
     undoOrganization: expectedRevision => call('stock:undoOrganization', expectedRevision),
     setVideoKind: (keys, kind) => call('stock:setVideoKind', keys, kind),
     setFranchise: (key, name, expectedRevision) => call('stock:setFranchise', key, name, expectedRevision),

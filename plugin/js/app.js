@@ -1205,6 +1205,7 @@
             h('button', { class: 'btn', onclick: () => openGroupEditor(selected(), 'move') }, 'Move to…'),
             h('button', { class: 'btn', onclick: () => openGroupEditor(selected(), 'remove') }, 'Remove from group'),
             h('button', { class: 'btn', onclick: () => openGroupEditor(selected(), 'merge') }, 'Merge into…'),
+            listView?.item?.group?.stable ? h('button', { class: 'btn', onclick: () => openSectionDialog('assign', null, selected()) }, 'Move to section…') : null,
             h('button', { class: 'btn', onclick: clearGroupSel }, 'Clear'));
     }
     async function undoGroupEdit() {
@@ -1215,6 +1216,42 @@
             clearGroupSel(); clearBasket(); leavePlaylistView(); runSearch(true);
             toast('Group edit undone.', 'ok');
         } catch (err) { toast(err.message, 'err'); }
+    }
+
+    async function saveSectionEdit(edit) {
+        try {
+            const owner = listView?.item?.group;
+            if (!owner?.stable) throw new Error('Open a local group first.');
+            await api.editSections({ ...edit, groupId: owner.id, expectedRevision: owner.revision });
+            clearGroupSel();
+            await reopenAlbum();
+            toast('Section edit saved. Undo is available from Edit group.', 'ok');
+        } catch (err) { toast(err.message, 'err'); }
+    }
+    function openSectionDialog(action, section = null, selected = []) {
+        const owner = listView?.item?.group;
+        if (!owner?.stable) return toast('Open a local group first.', 'err');
+        const sections = listView.sections || [];
+        const dlg = h('dialog', { class: 'settings tags-dlg group-editor', 'aria-label': 'Edit section' });
+        const name = h('input', { 'aria-label': 'Section name', autocomplete: 'off', placeholder: 'Section name' });
+        name.value = action === 'rename' ? section.label : '';
+        const destination = h('select', { 'aria-label': 'Destination section' }, h('option', { value: '', text: 'Unsectioned' }), ...sections.filter(s => s.id !== section?.id).map(s => h('option', { value: s.id, text: s.label })));
+        const titles = { create: 'Create section', rename: 'Rename section', remove: 'Remove section', assign: 'Move to section' };
+        const submit = async () => {
+            const button = dlg.querySelector('button[type="submit"]'); button.disabled = true;
+            const keys = selected.map(i => i.group?.stable ? i.group.id : i.key);
+            try {
+                await api.editSections({ action, groupId: owner.id, sectionId: section?.id, label: name.value, destinationId: destination.value || null, keys, expectedRevision: owner.revision });
+                dlg.close(); clearGroupSel(); await reopenAlbum(); toast('Section edit saved. Undo is available from Edit group.', 'ok');
+            } catch (err) { button.disabled = false; toast(err.message, 'err'); }
+        };
+        dlg.append(h('form', { method: 'dialog', onsubmit: e => { e.preventDefault(); submit(); } },
+            h('header', {}, h('h2', { text: titles[action] }), h('button', { class: 'btn icon', type: 'button', 'aria-label': 'Close', onclick: () => dlg.close() }, icon('close'))),
+            ['create', 'rename'].includes(action) ? h('div', { class: 'row' }, name) : h('div', { class: 'row' }, destination),
+            h('p', { class: 'muted small', text: action === 'remove' ? 'Members move to the selected destination. Nothing changes on disk.' : 'Nothing changes on disk.' }),
+            h('footer', {}, h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, 'Cancel'), h('button', { class: 'btn primary', type: 'submit' }, 'Save'))));
+        dlg.addEventListener('close', () => dlg.remove(), { once: true });
+        document.body.append(dlg); dlg.showModal(); (['create', 'rename'].includes(action) ? name : destination).focus();
     }
 
     async function openGroupEditor(items, action) {
@@ -2042,7 +2079,8 @@
             if (req !== state.reqId) return;
             state.items = r.items;
             for (const i of r.items) state.keys.add(i.key);
-            Object.assign(listView, { title: r.title || item.title, count: r.items.length });
+            Object.assign(listView, { title: r.title || item.title, count: r.items.length, sections: r.sections || [] });
+            if (r.group?.group?.stable) listView.item = r.group;
             // A franchise lists its seasons under sub-group headings (Episodes / OVA & Movies / Clips).
             const nodes = [];
             let section = null;
@@ -2050,13 +2088,70 @@
             const soundGrid = item.random ? !!r.items.length && r.items.every(i => i.kind === 'audio') : tracks;
             const secCount = name => r.items.filter(i => i.section === name).length;
             const inFranchise = item.playlist.folder === 'franchise';
-            r.items.forEach((it, n) => {
+            const editable = !!r.group?.group?.stable;
+            const memberId = it => it.group?.stable ? it.group.id : it.key;
+            const move = (items, current, step, action, sectionId) => {
+                const order = items.map(memberId), at = order.indexOf(current), next = at + step;
+                if (at < 0 || next < 0 || next >= order.length) return;
+                [order[at], order[next]] = [order[next], order[at]];
+                saveSectionEdit({ action, sectionId, order });
+            };
+            const sectionHead = (sec, name) => {
+                const siblings = r.sections || [], index = siblings.findIndex(s => s.id === sec?.id);
+                const head = h('h3', { class: 'grid-head section-head' }, h('span', { text: `${name} · ${secCount(name)}` }));
+                if (sec && editable) {
+                    const shift = step => {
+                        const order = siblings.map(s => s.id), next = index + step;
+                        if (next < 0 || next >= order.length) return;
+                        [order[index], order[next]] = [order[next], order[index]];
+                        saveSectionEdit({ action: 'reorderSections', order });
+                    };
+                    head.append(h('button', { class: 'section-handle', type: 'button', draggable: 'true', title: 'Drag section', 'aria-label': `Drag ${name}`, ondragstart: e => { e.stopPropagation(); e.dataTransfer.setData('text/plain', `section:${sec.id}`); } }, '⋮⋮'),
+                        h('button', { class: 'section-control', type: 'button', 'aria-label': `Move ${name} up`, disabled: index === 0, onclick: () => shift(-1) }, '↑'),
+                        h('button', { class: 'section-control', type: 'button', 'aria-label': `Move ${name} down`, disabled: index === siblings.length - 1, onclick: () => shift(1) }, '↓'),
+                        h('button', { class: 'section-control', type: 'button', 'aria-label': `Rename ${name}`, onclick: () => openSectionDialog('rename', sec) }, 'Rename'),
+                        h('button', { class: 'section-control', type: 'button', 'aria-label': `Remove ${name}`, onclick: () => openSectionDialog('remove', sec) }, 'Remove'));
+                    head.ondragover = e => { if (e.dataTransfer.types.includes('text/plain')) e.preventDefault(); };
+                    head.ondrop = e => {
+                        e.preventDefault(); const source = e.dataTransfer.getData('text/plain').replace(/^section:/, '');
+                        if (!siblings.some(s => s.id === source) || source === sec.id) return;
+                        const order = siblings.map(s => s.id); order.splice(order.indexOf(source), 1); order.splice(order.indexOf(sec.id), 0, source);
+                        saveSectionEdit({ action: 'reorderSections', order });
+                    };
+                }
+                return head;
+            };
+            if (editable) nodes.push(h('div', { class: 'grid-head section-toolbar' }, h('button', { class: 'btn', type: 'button', onclick: () => openSectionDialog('create') }, 'New section')));
+            const rows = editable && r.sections?.length ? [
+                ...r.sections.flatMap(sec => [{ heading: sec }, ...r.items.filter(it => it.sectionId === sec.id).map(it => ({ it }))]),
+                ...(r.items.some(it => !it.sectionId) ? [{ heading: { id: null, label: inFranchise ? 'Albums' : 'Unsectioned' } }, ...r.items.filter(it => !it.sectionId).map(it => ({ it }))] : []),
+            ] : r.items.map(it => ({ it }));
+            rows.forEach(({ it, heading }) => {
+                if (heading) { nodes.push(sectionHead(heading.id ? heading : null, heading.label)); return; }
+                const n = r.items.indexOf(it);
                 if (inFranchise) it.franchiseName = item.title;
-                if (it.section && it.section !== section && inFranchise) nodes.push(h('h3', { class: 'grid-head', text: `${it.section} · ${plural(secCount(it.section), 'album')}`, ...(it.section === 'Albums' ? {} : { title: 'Right-click to rename or remove', oncontextmenu: e => { e.preventDefault(); showMenu(e, ...sectionButtons(item, it.section)); } }) }));
-                if (it.section && it.section !== section && item.playlist.folder === 'series') nodes.push(h('h3', { class: 'grid-head', text: `${it.section} · ${plural(secCount(it.section), it.section === 'Episodes' ? 'season' : 'folder')}` }));
-                section = it.section || section;
+                const label = it.section || (editable && r.sections?.length ? (inFranchise ? 'Albums' : 'Unsectioned') : '');
+                if ((!editable || !r.sections?.length) && label && label !== section && (inFranchise || item.playlist.folder === 'series' || editable)) nodes.push(sectionHead(r.sections?.find(s => s.id === it.sectionId), label));
+                section = label;
                 if (item.playlist.folder === 'album' && it.divider) nodes.push(h('div', { class: 'grid-divider', role: 'separator', 'aria-label': it.divider, text: it.divider, title: 'Right-click to rename or remove', oncontextmenu: e => { e.preventDefault(); showMenu(e, ...dividerButtons(it)); } }));
-                nodes.push(cardFor(it, tracks ? { row: n + 1 } : {}));
+                const card = cardFor(it, tracks ? { row: n + 1 } : {});
+                if (editable) {
+                    const peers = r.items.filter(i => (i.sectionId || null) === (it.sectionId || null));
+                    const controls = h('div', { class: 'section-card-controls' },
+                        h('button', { class: 'section-handle', type: 'button', draggable: 'true', title: 'Drag to reorder', 'aria-label': `Drag ${it.title}`, ondragstart: e => { e.stopPropagation(); e.dataTransfer.setData('text/plain', `member:${memberId(it)}`); } }, '⋮⋮'),
+                        h('button', { class: 'section-control', type: 'button', 'aria-label': `Move ${it.title} up`, disabled: peers[0] === it, onclick: e => { e.stopPropagation(); move(peers, memberId(it), -1, 'reorderMembers', it.sectionId); } }, '↑'),
+                        h('button', { class: 'section-control', type: 'button', 'aria-label': `Move ${it.title} down`, disabled: peers.at(-1) === it, onclick: e => { e.stopPropagation(); move(peers, memberId(it), 1, 'reorderMembers', it.sectionId); } }, '↓'),
+                        h('button', { class: 'section-control', type: 'button', 'aria-label': `Move ${it.title} to section`, onclick: e => { e.stopPropagation(); openSectionDialog('assign', null, [it]); } }, 'Section…'));
+                    controls.ondragover = e => { if (e.dataTransfer.types.includes('text/plain')) e.preventDefault(); };
+                    controls.ondrop = e => {
+                        e.preventDefault(); e.stopPropagation(); const source = e.dataTransfer.getData('text/plain').replace(/^member:/, '');
+                        if (!peers.some(i => memberId(i) === source) || source === memberId(it)) return;
+                        const order = peers.map(memberId); order.splice(order.indexOf(source), 1); order.splice(order.indexOf(memberId(it)), 0, source);
+                        saveSectionEdit({ action: 'reorderMembers', sectionId: it.sectionId, order });
+                    };
+                    card.append(controls);
+                }
+                nodes.push(card);
             });
             $('#grid').replaceChildren(...nodes);
             $('#grid').classList.toggle('audio', soundGrid);
@@ -2362,7 +2457,7 @@
             !['franchise', 'series'].includes(item.group.type) ? h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openGroupEditor([item], 'create'); } }, 'Create parent group…') : null,
             !['franchise', 'series'].includes(item.group.type) ? h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openGroupEditor([item], 'move'); } }, 'Move to group…') : null,
             !['franchise', 'series'].includes(item.group.type) ? h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openGroupEditor([item], 'remove'); } }, 'Remove from parent group') : null,
-            item.group.type === 'album' && item.franchiseName ? h('button', { role: 'menuitem', title: 'File this album under a section of its franchise (Show, Games, Movies...). Only a heading in this panel.', onclick: () => { closeCardMenu(); openMoveDialog(item, 'section'); } }, 'Move to section…') : null,
+            item.group.type === 'album' && item.franchiseName ? h('button', { role: 'menuitem', title: 'File this album under a section of its franchise. Only a heading in this panel.', onclick: () => { closeCardMenu(); item.group.stable ? openSectionDialog('assign', null, [item]) : openMoveDialog(item, 'section'); } }, 'Move to section…') : null,
             item.group.franchise && ['series', 'season', 'franchise'].includes(item.group.type) ? h('button', { role: 'menuitem', title: 'The short tag this franchise puts on its songs, albums and videos.', onclick: () => { closeCardMenu(); openMoveDialog(item, 'tag'); } }, 'Franchise tag…') : null,
             h('button', { role: 'menuitem', title: 'Takes this card apart: its videos, tracks or sounds become single files again. Nothing on disk changes.', onclick: async () => { closeCardMenu(); try { await api.ungroup(item.key); toast('Ungrouped.', 'ok'); leavePlaylistView(); runSearch(true); } catch (err) { toast(err.message, 'err'); } } }, 'Ungroup'),
             canUndo ? h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); undoGroupEdit(); } }, 'Undo last group edit') : null,

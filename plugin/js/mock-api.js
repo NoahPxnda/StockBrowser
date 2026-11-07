@@ -272,6 +272,7 @@
         ungroup: async () => true,
         groupEditChoices: async () => ({ revision: 1, canUndo: false, groups: [] }),
         editGroups: async () => true,
+        editSections: async () => true,
         undoOrganization: async () => true,
         setVideoKind: async () => true,
         setFranchise: async () => true,

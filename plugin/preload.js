@@ -94,7 +94,15 @@ contextBridge.exposeInMainWorld('stockAPI', {
     aiApprove: () => call('stock:aiApprove'),
     aiRetagAll: () => call('stock:aiRetagAll'),
     log: (level, message) => ipcRenderer.send('stock:log', level, String(message).slice(0, 800)),
+    rendererError: payload => {
+        if (!payload || !['error', 'rejection', 'console'].includes(payload.kind)) return;
+        ipcRenderer.send('stock:log', { kind: payload.kind,
+            message: typeof payload.message === 'string' ? payload.message.slice(0, 800) : '',
+            stack: typeof payload.stack === 'string' ? payload.stack.slice(0, 24000) : '' });
+    },
     openLog: () => call('stock:openLog'),
+    diagnosticsStatus: () => call('stock:diagnosticsStatus'),
+    openReport: () => call('stock:openReport'),
     aiRetag: key => call('stock:aiRetag', key),
     tagAdd: (key, name) => call('stock:tagAdd', key, name),
     tagRemove: (key, name) => call('stock:tagRemove', key, name),

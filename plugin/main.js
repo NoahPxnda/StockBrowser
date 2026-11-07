@@ -4,6 +4,16 @@
 const { app, BrowserWindow, ipcMain, shell, dialog, nativeImage, clipboard, session, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
+const { DevLog } = require('./core/devlog');
+const VERSION = require('./package.json').version;
+// Capture startup failures before settings, migrations and services are loaded.
+const devlog = new DevLog(path.join(app.getPath('userData'), 'logs'));
+devlog.start({ version: VERSION, electron: process.versions.electron, node: process.versions.node,
+    chrome: process.versions.chrome, platform: process.platform, arch: process.arch, release: os.release(), packaged: app.isPackaged },
+    path.join(process.env.APPDATA || path.join(os.homedir(), '.config'), 'StockBrowser', 'diagnostics.json'));
+process.on('uncaughtException', error => devlog.error('app', 'uncaught exception', { event: 'process.uncaught', error }));
+process.on('unhandledRejection', error => devlog.error('app', 'unhandled rejection', { event: 'process.rejection', error }));
 const { Settings } = require('./core/settings');
 const { Searcher, sourceInfo, resolveAsset, applyNewSourceDefaults, SOURCES, KEY_SETTING } = require('./core/search');
 const { Library, migrateIndex, saveGroup, SAVE_DIRS } = require('./core/library');
@@ -38,10 +48,7 @@ const { Tagger } = require('./core/tagger');
 const { MusicInfo } = require('./core/musicinfo');
 const { ModelFiles } = require('./core/aimodels');
 const ai = require('./core/ai');
-const { DevLog } = require('./core/devlog');
 const { Assistant } = require('./core/assistant');
-const VERSION = require('./package.json').version;
-const os = require('os');
 
 const PLUGIN_ID = 'com.noahp.stockbrowser';
 const PREVIEW_MAX_BYTES = 30 * 1024 * 1024; // bigger previews (long Archive recordings) play without levelling
@@ -52,6 +59,8 @@ try {
 } catch {
     // Not inside Resolve (or the module is missing): standalone mode.
 }
+devlog.environment.resolve = !!WorkflowIntegration;
+devlog.info('app', 'integration discovery', { event: 'dependency.resolve', available: !!WorkflowIntegration });
 
 const settings = new Settings();
 
@@ -96,10 +105,6 @@ const localMedia = new LocalMedia(settings, () => normalizer.ffmpeg(), nativeIma
 // Music tags (album, genre, year) of your own files: cached ones are used at once, loose tracks are read in the background.
 folderSource.setTagsReader(f => localMedia.cachedTags(f));
 searcher.readTags = f => localMedia.tags(f);
-// Developer log (core/devlog.js): errors, slow calls and memory, in <userData>/logs/dev.log.
-const devlog = new DevLog(path.join(app.getPath('userData'), 'logs'));
-process.on('uncaughtException', e => devlog.error('app', `uncaught: ${e && e.stack || e}`));
-process.on('unhandledRejection', e => devlog.error('app', `unhandled rejection: ${e && e.stack || e}`));
 devlog.checks = settings.get('devMode') == null ? !app.isPackaged : !!settings.get('devMode');
 const musicInfo = new MusicInfo({ cacheFile: path.join(app.getPath('userData'), 'music-info.json'), getKey: () => settings.get('lastfmKey') || '' });
 const tagger = new Tagger({
@@ -557,30 +562,42 @@ async function setCategory(key, category) {
 }
 
 function wrap(fn) {
-    return async (event, ...args) => {
-        try {
-            return { ok: true, value: await fn(...args) };
-        } catch (e) {
-            return { ok: false, error: e.message || String(e) };
-        }
-    };
+    return devlog.wrap(fn);
+}
+
+function diagnosticsStatus() {
+    return { recording: !devlog.storageError, dir: devlog.dir, lastWrite: devlog.lastWrite, storageError: devlog.storageError };
 }
 
 function registerHandlers() {
-    // Every panel call is timed: failures and slow ones (> 0.8 s) go to the developer log, with the call's name only (never its arguments).
+    // Keep the operation context outside wrap, which preserves the existing IPC result shape.
     const handle = ipcMain.handle.bind(ipcMain);
-    ipcMain.handle = (channel, fn) => handle(channel, async (...a) => {
-        const t0 = Date.now();
-        const r = await fn(...a);
-        const ms = Date.now() - t0;
-        if (r && r.ok === false) devlog.error('ipc', `${channel}: ${r.error}`, { ms });
-        else if (ms >= 800) devlog.perf('ipc', `${channel} was slow`, ms);
-        return r;
+    ipcMain.handle = (channel, fn) => handle(channel, (...args) => devlog.time('ipc', channel, () => fn(...args)));
+    ipcMain.on('stock:log', (event, payload) => {
+        if (!mainWindow || event.sender !== mainWindow.webContents || !event.senderFrame || event.senderFrame !== mainWindow.webContents.mainFrame) return;
+        if (payload && typeof payload === 'object' && ['error', 'rejection', 'console'].includes(payload.kind)) {
+            devlog.renderer({ kind: payload.kind, message: typeof payload.message === 'string' ? payload.message.slice(0, 800) : '',
+                stack: typeof payload.stack === 'string' ? payload.stack.slice(0, 24000) : '' });
+        } else if (typeof payload === 'string' && ['info', 'warn', 'error'].includes(payload)) {
+            devlog.write(payload, 'ui', 'renderer notice', { event: 'renderer.notice' });
+        }
     });
-    ipcMain.on('stock:log', (e, lvl, msg) => devlog.write(['warn', 'error'].includes(lvl) ? lvl : 'info', 'ui', String(msg)));
     ipcMain.handle('stock:openLog', wrap(() => { fs.mkdirSync(devlog.dir, { recursive: true }); return shell.openPath(devlog.dir); }));
+    ipcMain.handle('stock:diagnosticsStatus', wrap(() => diagnosticsStatus()));
+    ipcMain.handle('stock:openReport', wrap(async () => {
+        devlog.flush(true);
+        const file = devlog.latestReport();
+        if (!file) throw new Error('No incident report has been recorded yet.');
+        try {
+            if (!fs.statSync(file).isFile()) throw new Error('Not a file');
+            fs.accessSync(file, fs.constants.R_OK);
+        } catch { throw new Error('The latest incident report could not be read.'); }
+        const error = await shell.openPath(file);
+        if (error) throw new Error('The latest incident report could not be opened.');
+    }));
     ipcMain.handle('stock:state', wrap(async () => ({
         settings: settings.all(),
+        diagnostics: diagnosticsStatus(),
         sources: sourceInfo(),
         resolve: await statusWithConversions(),
         inResolve: !!WorkflowIntegration,
@@ -1063,7 +1080,9 @@ function registerHandlers() {
     ipcMain.handle('stock:toolStatus', wrap(async () => {
         normalizer.bin = null;
         ytdlp.bin = null;
-        return { ffmpeg: await normalizer.status(), ytdlp: await ytdlp.status() };
+        const status = { ffmpeg: await normalizer.status(), ytdlp: await ytdlp.status() };
+        for (const tool of ['ffmpeg', 'ytdlp']) devlog.info('app', 'tool discovery', { event: 'dependency.tool', tool, available: !!status[tool].ok });
+        return status;
     }));
 
     ipcMain.handle('stock:updateYtdlp', wrap(() => ytdlp.update()));
@@ -1150,10 +1169,12 @@ function createWindow() {
     mainWindow.webContents.on('did-finish-load', () => { lastScale = 0; applyUiScale(); });
     mainWindow.on('resize', rescale);
     mainWindow.on('moved', rescale);
-    mainWindow.webContents.on('render-process-gone', (e, d) => devlog.error('app', `panel process gone: ${d.reason}`));
-    mainWindow.webContents.on('unresponsive', () => devlog.warn('app', 'panel stopped responding'));
+    mainWindow.webContents.on('render-process-gone', (e, d) => devlog.error('app', 'panel process gone', { event: 'renderer.gone', reason: d.reason, exitCode: d.exitCode }));
+    mainWindow.webContents.on('unresponsive', () => devlog.error('app', 'panel stopped responding', { event: 'renderer.unresponsive' }));
+    mainWindow.webContents.on('responsive', () => devlog.info('app', 'panel responding', { event: 'renderer.responsive' }));
     mainWindow.webContents.on('console-message', (e, level, message, line, source) => {
-        if (level >= 2) devlog.write(level >= 3 ? 'error' : 'warn', 'ui', `${message} (${String(source).split('/').pop()}:${line})`);
+        if (level >= 3) devlog.renderer({ kind: 'console', message: String(message).slice(0, 800) });
+        else if (level >= 2) devlog.warn('ui', 'console warning', { event: 'renderer.warning' });
     });
     if (settings.get('alwaysOnTop')) mainWindow.setAlwaysOnTop(true, 'floating'); // the top bar's pin: stays above Resolve
     mainWindow.on('close', () => app.quit());
@@ -1172,9 +1193,8 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
-    devlog.info('app', `start v${VERSION}`, { electron: process.versions.electron, platform: process.platform });
     devlog.snapshot();
-    setInterval(() => devlog.snapshot(), 5 * 60 * 1000).unref();
+    devlog.monitor();
     youtube.existingFiles(settings); // start looking for earlier yt-dlp downloads right away
     registerHandlers();
     createWindow();
@@ -1189,10 +1209,15 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => app.quit());
+app.on('child-process-gone', (event, details) => devlog.error('app', 'child process gone', {
+    event: 'process.childGone', kind: details.type, reason: details.reason, exitCode: details.exitCode,
+}));
 
 app.on('before-quit', () => {
-    ytdlp.killAll(); // no yt-dlp left running after the panel closes
-    if (WorkflowIntegration && bridge.resolve) {
-        try { WorkflowIntegration.CleanUp(); } catch { /* quitting anyway */ }
-    }
+    try {
+        ytdlp.killAll(); // no yt-dlp left running after the panel closes
+        if (WorkflowIntegration && bridge.resolve) {
+            try { WorkflowIntegration.CleanUp(); } catch { /* quitting anyway */ }
+        }
+    } finally { devlog.close(); }
 });

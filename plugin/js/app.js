@@ -1,6 +1,11 @@
 // Stock Browser panel (renderer). Talks to the main process only through window.stockAPI.
 (() => {
     const api = window.stockAPI;
+    // Register before renderer startup so initialization failures retain a safe stack.
+    window.addEventListener('error', event => api.rendererError({ kind: 'error', message: event.message,
+        stack: event.error && event.error.stack }));
+    window.addEventListener('unhandledrejection', event => api.rendererError({ kind: 'rejection',
+        stack: event.reason && event.reason.stack }));
     const $ = sel => document.querySelector(sel);
 
     const SITE_LABEL = {
@@ -3853,9 +3858,7 @@
     });
     $('#aiStatusPause').addEventListener('click', () => AiTagger.setPaused(!AiTagger.isPaused()));
     $('#devLogOpen').addEventListener('click', () => api.openLog().catch(e => toast(e.message, 'err')));
-    // Errors in the panel itself go to the developer log too.
-    window.addEventListener('error', e => api.log('error', `${e.message} (${String(e.filename).split('/').pop()}:${e.lineno})`));
-    window.addEventListener('unhandledrejection', e => api.log('error', `unhandled: ${e.reason && (e.reason.stack || e.reason.message) || e.reason}`));
+    $('#devReportOpen').addEventListener('click', () => api.openReport().catch(e => toast(e.message, 'err')));
     $('#aiTidy').addEventListener('click', async () => {
         try {
             const plan = await api.tagTidy(false);
@@ -4363,7 +4366,18 @@
         else if (e.key === 'ArrowUp') { e.preventDefault(); (i > 0 ? bs[i - 1] : $('#setSearch')).focus(); }
     });
 
+    function refreshDiagnostics() {
+        const status = $('#devRecording');
+        status.textContent = 'Checking recording status…';
+        api.diagnosticsStatus().then(value => {
+            status.textContent = value.storageError ? 'Recording unavailable: local storage could not be written.' : 'Recording local diagnostics';
+            $('#devLogPath').textContent = value.dir;
+            $('#devLastWrite').textContent = value.lastWrite ? `Last successful write: ${new Date(value.lastWrite).toLocaleString()}` : 'No successful write yet.';
+        }).catch(() => { status.textContent = 'Recording status unavailable.'; });
+    }
+
     function openSettings(page) {
+        refreshDiagnostics();
         $('#setSearch').value = '';
         searchSettings('');
         fillSettings();

@@ -12,7 +12,7 @@ Use the tools to look things up. To change anything (collections, tags, sites, s
 Sounds can only be matched by title, folder and tags: you cannot listen to them. Keep answers short and plain. Types are: video, image, texture, gif, audio (sound effects), music.
 TV episodes: for "the episode where ..." call find_episode, then say which show, season and episode fit best (and that the info is from TVmaze). It only knows shows whose folders were opened in the panel.
 Grouping songs into albums: look at the song names, folders and tags (search_library, kind music), then propose create_collection named after the album, one per album. One show or series is ONE collection (episodes of the same show, even across seasons, never split into several unless the user asks for it); one album is one collection; check list_collections first and use add_to_collection when it already exists. That is a suggestion the user confirms; you never move, rename or delete files and have no tool that could.
-Groups on the Folders tab: call list_groups, then edit_group to propose rename, merge (into a group of the same type, by its exact name), ungroup, or join (a season under another show, an album into a music franchise). One call per change. It only changes the panel's grouping; files never move.
+Groups on the Folders tab: call list_groups, then edit_group to propose rename, merge (into a group of the same type, by its targetId from list_groups in the same division), ungroup, or join (a season under another show, an album into a music franchise). One call per change. It only changes the panel's grouping; files never move.
 For "how do I get a key for <site>": call list_sites, then open_key_page, and give 2 or 3 short steps.`;
 
 const obj = (properties, required = []) => ({ type: 'object', properties, required });
@@ -29,10 +29,10 @@ const TOOLS = [
     { name: 'tag_items', description: 'Propose adding your own tags to items.', schema: obj({ keys: keysArg, tags: { type: 'array', items: { type: 'string' } } }, ['keys', 'tags']) },
     { name: 'find_episode', description: 'Find a TV episode from plain words ("the one where ... happens") among the shows whose folders the user has opened. Returns show, season, episode, title and summary. Read-only.',
         schema: obj({ description: { type: 'string' } }, ['description']) },
-    { name: 'list_groups', description: 'Groups on the Folders tab (shows, seasons, albums, sound packs, music franchises) with id, type, name, count and 3 example file names. Read-only.',
+    { name: 'list_groups', description: 'Groups on the Folders tab (shows, seasons, albums, sound packs, music franchises) with id, division, revision, type, name, artist, count and 3 example file names. Read-only.',
         schema: obj({ type: { type: 'string', description: 'series, season, album, pack or franchise (optional)' }, query: { type: 'string', description: 'words in the name (optional)' } }) },
-    { name: 'edit_group', description: 'Propose changing how the panel groups files: rename a group, merge it into another group of the same type (by its exact name), ungroup it (its files become single files), or join (a season goes under another show, an album into a music franchise). Only the panel\'s grouping changes; files on disk never do.',
-        schema: obj({ action: { type: 'string', enum: ['rename', 'merge', 'ungroup', 'join'] }, group: { type: 'string', description: 'id from list_groups' }, name: { type: 'string', description: 'new name (rename), the other group\'s name (merge), the show or franchise (join)' }, artist: { type: 'string', description: 'album artist (rename an album, optional)' } }, ['action', 'group']) },
+    { name: 'edit_group', description: 'Propose changing how the panel groups files: rename a group, merge it into another group of the same type (by its targetId from list_groups in the same division), ungroup it (its files become single files), or join (a season goes under another show, an album into a music franchise). Only the panel\'s grouping changes; files on disk never do.',
+        schema: obj({ action: { type: 'string', enum: ['rename', 'merge', 'ungroup', 'join'] }, group: { type: 'string', description: 'id from list_groups' }, name: { type: 'string', description: 'new name (rename)' }, targetId: { type: 'string', description: 'destination id from list_groups (merge or join), in the same division' }, artist: { type: 'string', description: 'album artist (rename an album, optional)' } }, ['action', 'group']) },
     { name: 'toggle_site', description: 'Propose switching a site on or off.', schema: obj({ site: { type: 'string' }, enabled: { type: 'boolean' } }, ['site', 'enabled']) },
     { name: 'open_key_page', description: 'Propose opening the page where the user gets a free key for a site.', schema: obj({ site: { type: 'string' } }, ['site']) },
     { name: 'set_search', description: 'Propose running a search in the panel.', schema: obj({ query: { type: 'string' }, kind: { type: 'string' }, site: { type: 'string', description: 'site name, or "all"' } }, ['query']) },
@@ -93,31 +93,35 @@ class Assistant {
         const name = clean(a.name);
         const artist = clean(a.artist);
         const word = { series: 'show', season: 'season', album: 'album', pack: 'sound pack', franchise: 'music franchise' }[g.type];
-        let act = action, summary;
-        if (action === 'rename' || action === 'merge') {
-            if (g.type === 'season') throw new Error('Rename or merge the show, not one season.');
+        if (!g.division || !Number.isInteger(g.revision)) throw new Error('Group state is unavailable. Refresh list_groups.');
+        let summary;
+        let target;
+        if (action === 'merge' || action === 'join') {
+            target = list.find(x => x.id === a.targetId);
+            if (!target || target.id === g.id) throw new Error('Choose another targetId from list_groups.');
+            if (target.division !== g.division) throw new Error('Groups must be in the same division.');
+            const targetType = action === 'merge' ? g.type : { season: 'series', album: 'franchise' }[g.type];
+            if (!targetType || target.type !== targetType) throw new Error('The target group type is incompatible.');
+        }
+        if (action === 'rename') {
+            if (g.type === 'season') throw new Error('Rename the show, not one season.');
             if (!name) throw new Error('A name is needed.');
-            const target = list.find(x => x.id !== g.id && x.type === g.type && same(x.name, name));
-            if (action === 'merge' && !target) throw new Error(`No ${word} called "${name}" to merge into. Use list_groups for exact names.`);
             if (same(name, g.name) && !artist) throw new Error('The name is unchanged.');
-            act = target ? 'merge' : 'rename';
-            summary = act === 'merge' ? `Merge ${word} “${g.name}” into “${target.name}”` : `Rename ${word} “${g.name}” to “${name}”`;
+            summary = `Rename ${word} “${g.name}” to “${name}”`;
+        } else if (action === 'merge') {
+            if (g.type === 'season') throw new Error('Merge the show, not one season.');
+            summary = `Merge ${word} “${g.name}” into “${target.name}”`;
         } else if (action === 'ungroup') {
             if (g.type === 'season') throw new Error('Ungroup the whole show instead of one season.');
             summary = g.type === 'album' ? `Ungroup album “${g.name}”: its ${g.count} tracks become single files` : `Ungroup ${word} “${g.name}”: its ${g.count} files become single files`;
         } else if (action === 'join') {
-            if (!name) throw new Error('A name is needed.');
-            if (g.type === 'season') {
-                const show = list.find(x => x.type === 'series' && same(x.name, name));
-                if (!show) throw new Error(`No show called "${name}". Use list_groups for exact names.`);
-                if (same(show.name, g.show)) throw new Error('That season is already in this show.');
-                summary = `Put “${g.show} · ${g.name}” (${g.count} videos) under “${show.name}”`;
-            } else if (g.type === 'album') {
-                const fr = list.find(x => x.type === 'franchise' && same(x.name, name));
-                summary = `Add album “${g.name}” to ${fr ? 'the' : 'a new'} franchise “${fr ? fr.name : name}”`;
-            } else throw new Error('Only a season or an album can join another group.');
+            if (g.parentId === target.id) throw new Error('That group is already in this parent.');
+            summary = g.type === 'season'
+                ? `Put “${g.show} · ${g.name}” (${g.count} videos) under “${target.name}”`
+                : `Add album “${g.name}” to the franchise “${target.name}”`;
         } else throw new Error('Unknown action.');
-        return propose({ type: 'edit_group', action: act, id: g.id, gtype: g.type, gname: g.name, name, artist,
+        return propose({ type: 'edit_group', action, id: g.id, gtype: g.type, gname: g.name, name, artist,
+            division: g.division, expectedRevision: g.revision, targetId: target ? target.id : null,
             view: { type: 'edit_group', summary, note: 'Only the grouping in the panel changes. No file is moved or renamed.', items: g.examples.map(t => ({ title: t })) } });
     }
 
@@ -256,7 +260,7 @@ class Assistant {
                 return { ok: true, note: `${p.site} is ${p.enabled ? 'on' : 'off'}.` };
             }
             case 'edit_group':
-                return { ok: true, note: 'Regrouped.', ui: { regroup: { action: p.action, id: p.id, type: p.gtype, title: p.gname, name: p.name, artist: p.artist } } };
+                return { ok: true, note: 'Regrouped.', ui: { regroup: { action: p.action, id: p.id, type: p.gtype, title: p.gname, name: p.name, artist: p.artist, division: p.division, expectedRevision: p.expectedRevision, targetId: p.targetId } } };
             case 'open_key_page':
                 return { ok: true, note: 'Opened.', ui: { open: p.url } };
             case 'set_search':

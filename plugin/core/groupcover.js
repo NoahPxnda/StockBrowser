@@ -4,6 +4,18 @@
 const fs = require('fs');
 const path = require('path');
 
+function resolveGroupCover(group, covers = {}, migration = {}) {
+    if (!group) return undefined;
+    if (Object.prototype.hasOwnProperty.call(covers, group.id)) return covers[group.id];
+    const prefix = `${group.division}:`;
+    for (const [key, id] of Object.entries(migration.groupIds || {})) {
+        if (id !== group.id || !key.startsWith(prefix)) continue;
+        const oldId = key.slice(prefix.length);
+        if (Object.prototype.hasOwnProperty.call(covers, oldId)) return covers[oldId];
+    }
+    return group.firstAlbumId ? covers[group.firstAlbumId] : undefined;
+}
+
 async function setGroupCover(g, how, arg, { settings, dir, dialog, clipboard, parent, coverHosts, fetchFn, folderCover }) {
     if (!g || !g.id) throw new Error('Only albums, series and seasons have a cover.');
     const all = { ...(settings.get('coverOverrides') || {}) };
@@ -35,10 +47,11 @@ async function setGroupCover(g, how, arg, { settings, dir, dialog, clipboard, pa
         out = path.join(dir, `${g.id}-${Date.now()}.png`);
         fs.writeFileSync(out, img.toPNG());
     }
-    if (all[g.id]) fs.rmSync(all[g.id], { force: true });
-    if (out) all[g.id] = out; else delete all[g.id];
+    const previous = all[g.id];
+    all[g.id] = out;
+    if (previous && previous !== out && !Object.values(all).includes(previous)) fs.rmSync(previous, { force: true });
     settings.update({ coverOverrides: all });
     return how === 'clear' ? await folderCover(g).catch(() => null) : out;
 }
 
-module.exports = { setGroupCover };
+module.exports = { setGroupCover, resolveGroupCover };

@@ -1,10 +1,10 @@
-const { mapOrganize, sortOrganize, fixAlbums, cleanList, applyProposal, askRefine, refinePlan, WHAT_IS_SENT } = require('./organize');
+const { mapOrganize, sortOrganize, fixAlbums, cleanList, askRefine, refinePlan, WHAT_IS_SENT } = require('./organize');
 const { throwIfCancelled } = require('./cancel');
 const { randomUUID } = require('node:crypto');
 const SCOPE_KEYS = { video: ['shows', 'clips', 'kinds', 'episodeSeasons', 'seasons'], music: ['albums', 'packs', 'franchise'], all: ['shows', 'clips', 'kinds', 'episodeSeasons', 'seasons', 'albums', 'packs', 'franchise'] };
 
 // One owner for the full run, including independent work while the Franchise list is edited.
-function createOrganizeRun({ settings, folderSource, ai, musicInfo, albumExists, tags, tv, searcher, progressTo }) {
+function createOrganizeRun({ settings, folderSource, organization, ai, musicInfo, albumExists, tags, tv, searcher, progressTo }) {
     // Step 1 only asks and PROPOSES (nothing changes); step 2 (organizeApply) writes the ticked proposals.
     const organizePlans = new Map();
     let organizeCtl = null;
@@ -33,10 +33,11 @@ function createOrganizeRun({ settings, folderSource, ai, musicInfo, albumExists,
         const client = new ai.AiClient(ai.connection(settings));
         const input = await folderSource.organizeInput(settings, { fresh: redo, forget: SCOPE_KEYS[scope], unsingle, scope });
         throwIfCancelled(organizeCtl.signal);
+        const expectedRevision = input.revision;
         const map = await mapOrganize(client, input, { scope, notes, rules, signal: organizeCtl.signal, checkAlbum: checkAlbumOf, onProgress: progressTo });
         const id = randomUUID();
         organizePlans.clear();
-        organizePlans.set(id, { map, redo, scope, notes, unsingled: input.unsingled || [], series: input.series, seasonDirs: input.seasonDirs });
+        organizePlans.set(id, { map, expectedRevision, redo, scope, notes, unsingled: input.unsingled || [], series: input.series, seasonDirs: input.seasonDirs });
         const list = map.list.map(e => ({ id: e.id, name: e.name, aliases: e.aliases || [], tag: e.tag || '', kind: e.kind || 'franchise', existing: !!e.existing, count: e.lines.size, examples: [...e.lines].slice(0, 3).map(i => map.lines[i].title) }));
         return { id, list, lines: map.lines.length, autoAudio: input.autoAudio || [], sent: WHAT_IS_SENT };
     }
@@ -56,10 +57,11 @@ function createOrganizeRun({ settings, folderSource, ai, musicInfo, albumExists,
         const client = new ai.AiClient(ai.connection(settings));
         const input = await folderSource.organizeInput(settings, { scope: 'music' });
         throwIfCancelled(organizeCtl.signal);
+        const expectedRevision = input.revision;
         const r = await fixAlbums(client, input, { notes, rules, signal: organizeCtl.signal, onProgress: progressTo });
         const id = randomUUID();
         organizePlans.clear();
-        organizePlans.set(id, { proposals: r.proposals, redo: false, scope: 'music', notes, unsingled: [], series: [], seasonDirs: input.seasonDirs, themeFiles: {} });
+        organizePlans.set(id, { proposals: r.proposals, expectedRevision, redo: false, scope: 'music', notes, unsingled: [], series: [], seasonDirs: input.seasonDirs, themeFiles: {} });
         return { id, proposals: lightOf(r.proposals), unsure: 0, themes: {}, skipped: 0, left: r.left, autoAudio: [], sent: WHAT_IS_SENT };
     }
 
@@ -81,28 +83,23 @@ function createOrganizeRun({ settings, folderSource, ai, musicInfo, albumExists,
         return { proposals: lightOf(r.proposals), applied: r.applied, skipped: r.skipped, reasons: r.reasons };
     }
 
-    // picks: [{ id, name }] (the ticked proposals, with the name as the user left it). redo forgets that scope's earlier answers first.
+    // picks: [{ id, name }] (the ticked proposals, with the name as the user left it). Commit before optional side effects.
     function organizeApply({ id, picks = [], themeTags = [] } = {}) {
         if (busy) throw new Error('Organize is already running.');
         const plan = organizePlans.get(id);
         if (!plan || !plan.proposals) throw new Error('That list is out of date. Run Organize again.');
-        const old = { ...(settings.get('groupOverrides') || {}) };
-        if (plan.redo) for (const k of SCOPE_KEYS[plan.scope]) delete old[k];
-        // Start over gives every ungrouped file back to the folder layout; a plain run only frees the files it places (applyProposal).
-        if (plan.redo && plan.unsingled && plan.unsingled.length) { old.single = { ...old.single }; for (const p of plan.unsingled) delete old.single[p]; }
-        const next = { ...old, shows: { ...(old.shows || {}) }, seasons: { ...(old.seasons || {}) }, clips: { ...(old.clips || {}) }, kinds: { ...(old.kinds || {}) }, episodeSeasons: { ...(old.episodeSeasons || {}) }, albums: { ...(old.albums || {}) }, packs: { ...(old.packs || {}) }, franchise: { ...(old.franchise || {}) }, groupMeta: { ...(old.groupMeta || {}) } };
+        if (!organization || !Number.isInteger(plan.expectedRevision)) throw new Error('Organization state is unavailable. Run Organize again.');
         const byId = new Map(plan.proposals.map(p => [p.id, p]));
+        if (!Array.isArray(picks) || picks.some(pick => !pick || !byId.has(pick.id)) || new Set(picks.map(pick => pick.id)).size !== picks.length) throw new Error('Unknown or duplicate proposal. Run Organize again.');
+        organization.applyProposals(plan.proposals, picks, { expectedRevision: plan.expectedRevision, redo: plan.redo, scope: plan.scope });
         const done = { shows: 0, clips: 0, albums: 0, packs: 0, franchises: 0, tagged: 0, regrouped: 0 };
         for (const pick of picks) {
             const p = byId.get(pick.id);
-            if (!p) continue;
-            applyProposal(next, p, pick.name);
             if (p.type === 'franchise') { done.franchises += 1; done.clips += p.clips.length; done.shows += p.series.length ? 1 : 0; } else if (p.type === 'album') { done.albums += p.tracks.length; if (p.regroup) done.regrouped += 1; } else done.packs += p.sounds.length;
         }
         // Themes ("Footsteps") the user ticked become ordinary tags on those sounds.
         for (const name of themeTags) for (const p of (plan.themeFiles && plan.themeFiles[name]) || []) { tags.add(folderSource.soundKeyOf(p), name); done.tagged += 1; }
         if (plan.redo && plan.scope !== 'music') for (const s of plan.series) tv.forget(s.title);
-        settings.update({ groupOverrides: next });
         searcher.cache.clear();
         cancel();
         return done;

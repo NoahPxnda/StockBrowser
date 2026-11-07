@@ -1214,26 +1214,37 @@
             h('button', { class: 'btn', title: 'Joins the picked groups into one (pick its name).', onclick: () => openMergeMany([...groupSel]) }, 'Merge into…'),
             h('button', { class: 'btn', onclick: clearGroupSel }, 'Clear'));
     }
-    // One name for all picked groups; each is moved into it (as "Merge into…" does for one card).
-    function openMergeMany(keys) {
+    // Pick one stable destination and commit the selected groups together.
+    async function openMergeMany(keys) {
         const first = itemByKey(keys[0]);
-        if (!first) return;
+        if (!first || !first.group) return;
         const dlg = $('#moveDlg'), input = $('#moveName'), list = $('#moveNames');
+        let names;
+        try {
+            const r = await api.groupNames(first.key);
+            names = r.names || [];
+            if (!names.some(n => n.id === first.group.id)) names.unshift({ id: first.group.id, division: first.group.division, name: first.group.name || first.title, artist: first.group.artist || '', revision: first.group.revision });
+        } catch (err) { toast(err.message, 'err'); return; }
         $('#moveTitle').textContent = `Merge ${keys.length} groups into…`;
-        $('#moveHint').textContent = 'Type a name, or pick an existing group. All picked groups end up in it. Nothing on disk changes.';
+        $('#moveHint').textContent = 'Pick an existing group. All picked groups join it. Nothing on disk changes.';
         input.value = first.group.name || first.title || '';
         list.replaceChildren();
-        api.groupNames(first.key).then(r => { for (const n of (r.names || [])) list.append(h('option', { value: n.name, label: n.artist ? `${n.name} · ${n.artist}` : n.name })); }).catch(() => {});
+        for (const n of names) list.append(h('option', { value: n.name, label: n.artist ? `${n.name} · ${n.artist}` : n.name }));
         $('#moveOk').textContent = 'Merge';
         dlg.showModal(); input.focus(); input.select();
         $('#moveOk').onclick = async () => {
             const name = input.value.trim();
-            if (!name) return;
-            let failed = 0;
-            for (const k of keys) { try { await api.moveCard(k, name, ''); } catch { failed++; } }
-            dlg.close();
-            toast(failed ? `Merged ${keys.length - failed} of ${keys.length} into “${name}”.` : `Merged ${keys.length} into “${name}”.`, failed ? 'err' : 'ok');
-            clearGroupSel(); leavePlaylistView(); runSearch(true);
+            const matches = names.filter(n => n.name.toLowerCase() === name.toLowerCase());
+            if (matches.length !== 1) return toast('Pick one unambiguous existing group.', 'err');
+            const target = matches[0];
+            const sourceIds = keys.map(k => itemByKey(k)?.group?.id).filter(id => id !== target.id);
+            if (sourceIds.some(id => !id) || !sourceIds.length) return toast('Refresh and select the groups again.', 'err');
+            try {
+                await api.mergeGroups(sourceIds, target.id, first.group.revision);
+                dlg.close();
+                toast(`Merged ${keys.length} groups into “${name}”.`, 'ok');
+                clearGroupSel(); leavePlaylistView(); runSearch(true);
+            } catch (err) { toast(err.message, 'err'); }
         };
     }
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && groupSel.size && !document.querySelector('dialog[open]')) clearGroupSel(); });
@@ -2630,10 +2641,13 @@
         await orgStep('Checking your albums…', () => api.organizeFixAlbums({ notes: orgNotesGet(), rules: orgRulesGet() }), plan => renderOrgPlan(plan, {}));
     });
     $('#folderOrganizeAgain').addEventListener('click', () => organizeFolders(true));
+    $('#folderGroupReset').title = 'Remove only AI-owned organization in this scope. Preserve manual and legacy groups.';
     $('#folderGroupReset').addEventListener('click', async () => {
-        await api.resetGrouping($('#folderScope').value).catch(() => {});
-        toast('Back to grouping by folder and file names.', 'ok');
-        if (state.site === 'folders') runSearch(true);
+        try {
+            await api.resetGrouping($('#folderScope').value);
+            toast('Removed AI-owned organization in this scope. Manual and legacy groups stay.', 'ok');
+            if (state.site === 'folders') runSearch(true);
+        } catch (err) { toast(err.message, 'err'); }
     });
 
     // Cover editor: the picture sits in a square frame; drag to centre, slider to zoom. The saved cover is the visible square.
@@ -2713,7 +2727,7 @@
     // win over the folder layout and the AI; no file is touched.
     const MOVE_MODES = {
         rename: { title: i => `Rename “${i.title}”`, ok: 'Rename', hint: 'Type the new name of this group. Nothing is renamed on disk.', start: i => cardTitle(i) },
-        merge: { title: i => `Merge “${i.title}” into…`, ok: 'Merge', hint: 'Pick or type the name of the group to join. The two become one card.', start: () => '' },
+        merge: { title: i => `Merge “${i.title}” into…`, ok: 'Merge', hint: 'Pick an existing group to join. The two become one card.', start: () => '' },
         franchise: { title: i => `Add “${i.title}” to a franchise`, ok: 'Add', hint: 'Type a franchise name, such as the game or anime. Leave it empty to take it out of its franchise.', start: () => '' },
         tag: { title: i => `Franchise tag of “${i.title}”`, ok: 'Save', hint: 'A short tag such as JOJO. Leave empty to use the franchise name.', start: i => (i.group && i.group.tag) || '' },
         divider: { title: i => i.divider ? `Rename the divider “${i.divider}”` : `Divider before “${i.title}”`, ok: 'Save', hint: 'A short label such as Disc 2, Part 2 or Act II. It is only a line in this panel: nothing changes in Resolve or on disk.', start: i => i.divider || nextDiscLabel(i) },
@@ -2733,8 +2747,8 @@
         if (mode === 'section') names = [...new Set(state.items.map(i => i.section).filter(s => s && s !== 'Albums'))].map(name => ({ name }));
         else if (mode !== 'divider' && mode !== 'renameSection') try {
             const r = await api.groupNames(item.key);
-            names = mode === 'tag' ? [] : mode === 'franchise' ? (r.franchises || []).map(name => ({ name })) : (r.names || []);
-        } catch { /* suggestions are optional */ }
+            names = mode === 'tag' ? [] : mode === 'franchise' ? (r.franchises || []) : (r.names || []);
+        } catch (err) { toast(err.message, 'err'); return; }
         for (const n of names) list.append(h('option', { value: n.name, label: n.artist ? `${n.name} · ${n.artist}` : n.name }));
         dlg.showModal();
         input.focus();
@@ -2743,7 +2757,12 @@
         $('#moveOk').onclick = async () => {
             const name = input.value.trim();
             if (!name && !['franchise', 'tag', 'section'].includes(mode)) return;
-            const artist = (names.find(n => n.name.toLowerCase() === name.toLowerCase()) || {}).artist || '';
+            const matches = names.filter(n => n.name.toLowerCase() === name.toLowerCase());
+            if (['merge', 'franchise', 'videos', 'file'].includes(mode) && (matches.length > 1 || (mode === 'merge' && matches.length !== 1))) return toast('Pick one unambiguous existing group.', 'err');
+            const target = matches[0];
+            const artist = mode === 'rename' ? (item.group?.artist || item.author || '') : (target?.artist || '');
+            const destination = target ? target.id : name;
+            const revision = item.group?.revision ?? target?.revision;
             try {
                 if (mode === 'divider') {
                     await api.setDivider(item.key, name);
@@ -2760,11 +2779,12 @@
                     await reopenAlbum();
                     return;
                 }
-                if (mode === 'franchise') await api.setFranchise(item.key, name);
+                if (mode === 'franchise') await api.setFranchise(item.key, destination, revision);
                 else if (mode === 'tag') await api.setFranchiseTag(item.key, name);
-                else if (mode === 'videos') await api.moveVideos([item.key], name, null, true);
-                else if (mode === 'file') await api.moveVideos([item.key], name, null, false);
-                else await api.moveCard(item.key, name, artist);
+                else if (mode === 'videos') await api.moveVideos([item.key], destination, null, true, revision);
+                else if (mode === 'file') await api.moveVideos([item.key], destination, null, false, revision);
+                else if (mode === 'merge') await api.mergeGroup(item.group.id, target.id, revision);
+                else await api.moveCard(item.key, name, artist, revision);
                 dlg.close();
                 toast(mode === 'tag' ? (name ? `Tag: “${name}”.` : 'Using the franchise name.') : name ? `Done: “${name}”.` : 'Taken out of its franchise.', 'ok');
                 leavePlaylistView();

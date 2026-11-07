@@ -1,0 +1,225 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const { tempDir } = require('./helpers');
+const folders = require('../plugin/core/sources/folders');
+const { LibraryOrganization } = require('../plugin/core/libraryorganization');
+
+function fixture(downloads = []) {
+    const dir = tempDir();
+    const roots = ['music-a', 'music-b', 'video'].map(name => path.join(dir, name));
+    const file = (root, name, kind) => {
+        const full = path.join(root, 'JoJo', name);
+        fs.mkdirSync(path.dirname(full), { recursive: true });
+        fs.writeFileSync(full, name);
+        return { path: full, top: root, root, name, rel: `JoJo/${name}`, kind };
+    };
+    const songs = roots.slice(0, 2).map(root => file(root, 'track.mp3', 'audio'));
+    const videos = [file(roots[2], 'S01E01.mkv', 'video'), file(roots[2], 'S01E02.mkv', 'video')];
+    const albums = songs.map(f => ({ type: 'album', title: 'JoJo', artist: 'Artist', kind: 'audio', dir: path.dirname(f.path), top: f.top, files: [f] }));
+    const season = { type: 'season', title: 'Season 1', number: 1, group: 'Episodes', kind: 'video', dir: path.dirname(videos[0].path), top: roots[2], files: videos };
+    const series = { type: 'series', title: 'JoJo', kind: 'video', dir: season.dir, top: roots[2], files: videos, seasons: [season] };
+    season.series = series;
+    const values = { localFolders: roots, folderTypes: Object.fromEntries(roots.map((root, i) => [root, i === 2 ? 'video' : 'music'])), groupOverrides: {}, coverOverrides: {} };
+    const settings = { get: key => values[key], update: patch => Object.assign(values, patch) };
+    const files = [...songs, ...videos];
+    const groups = [...albums, series];
+    const makeAsset = f => folders.asset(f, f.kind === 'audio' ? 'music' : 'video');
+    const org = new LibraryOrganization({ file: path.join(dir, 'organization.json'), downloads: () => downloads });
+    const refresh = (nextFiles = files, nextGroups = groups) => org.refresh(nextFiles, settings, nextGroups, makeAsset);
+    return { dir, roots, songs, videos, files, groups, settings, org, refresh, makeAsset };
+}
+
+test('facade migration keeps same-name groups scoped across roots and divisions through reopen', () => {
+    const f = fixture();
+    const projection = f.refresh();
+    assert.equal(projection.groups.filter(g => g.title === 'JoJo').length, 3);
+    const ids = projection.groups.map(g => g.id);
+    assert.equal(new Set(ids).size, 3);
+    for (const g of projection.groups) assert.ok(g.files.every(file => (g.division === 'music') === (file.kind === 'audio')));
+    const originalKeys = f.files.map(folders.fileKey);
+    assert.deepEqual(f.org.doc.state.assets.map(a => a.key), originalKeys);
+    assert.equal(f.org.context(originalKeys[0]), 'JoJo');
+    const reopened = new LibraryOrganization({ file: f.org.store.file });
+    const again = reopened.refresh(f.files, f.settings, f.groups, f.makeAsset);
+    assert.deepEqual(again.groups.map(g => g.id), ids);
+    assert.equal(reopened.doc.revision, 0);
+    for (const file of f.files) assert.equal(fs.readFileSync(file.path, 'utf8'), file.name);
+});
+
+test('stable group tags reach music and video members without mixing their groups', () => {
+    const f = fixture();
+    const albums = f.refresh().groups.filter(g => g.division === 'music');
+    f.org.join(albums[0].id, 'JoJo', f.org.doc.revision);
+    const music = f.org.project(f.files).groups.find(g => g.type === 'franchise');
+    f.org.join(albums[1].id, music.id, f.org.doc.revision);
+    f.org.metadata(music.id, 'tag', 'JOJO', f.org.doc.revision);
+    const projected = f.org.project(f.files);
+    const video = projected.groups.find(g => g.division === 'video');
+    assert.equal(video.franchise, true);
+    assert.equal(video.music, 2);
+    assert.equal(projected.tagByKey.get(folders.fileKey(f.songs[0])), 'JOJO');
+    assert.equal(projected.tagByKey.get(folders.fileKey(f.videos[0])), 'JOJO');
+    assert.ok(projected.groups.every(g => g.files.every(file => (g.division === 'music') === (file.kind === 'audio'))));
+});
+
+test('rename keeps identity, explicit merge retains target, stale edits are atomic', () => {
+    const f = fixture();
+    const albums = f.refresh().groups.filter(g => g.division === 'music');
+    f.org.rename(albums[0].id, albums[1].title, 'New artist', 0);
+    assert.equal(f.org.doc.state.groups.filter(g => g.division === 'music').length, 2);
+    assert.equal(f.org.doc.state.groups.find(g => g.id === albums[0].id).metadata.value.artist, 'New artist');
+    const before = fs.readFileSync(f.org.store.file, 'utf8');
+    assert.throws(() => f.org.merge(albums[0].id, albums[1].id, 0), /Stale/);
+    assert.equal(fs.readFileSync(f.org.store.file, 'utf8'), before);
+    const video = f.org.doc.state.groups.find(g => g.division === 'video' && g.role === 'set');
+    assert.throws(() => f.org.merge(albums[0].id, video.id, 1), /same division/);
+    f.org.merge(albums[0].id, albums[1].id, 1);
+    assert.equal(f.org.doc.state.groups.filter(g => g.division === 'music').length, 1);
+    assert.deepEqual(new Set(f.org.keys(f.org.doc.state, albums[1].id)), new Set(f.songs.map(folders.fileKey)));
+    f.refresh();
+    assert.equal(f.org.doc.state.groups.filter(g => g.division === 'music').length, 1);
+});
+
+test('missing members and empty cards survive; undo also keeps newly discovered inventory', () => {
+    const f = fixture();
+    const album = f.refresh().groups.find(g => g.division === 'music');
+    f.org.rename(album.id, 'Kept name', undefined, 0);
+    const projection = f.refresh([], []);
+    const missing = projection.byId.get(album.id);
+    assert.equal(missing.files.length, 0);
+    assert.equal(missing.memberKeys.length, 1);
+    assert.equal(folders.groupAsset(missing).playlist.count, 0);
+    const extra = { ...f.songs[0], path: path.join(path.dirname(f.songs[0].path), 'new.mp3'), name: 'new.mp3', rel: 'JoJo/new.mp3' };
+    const groups = structuredClone(f.groups);
+    groups[0].files.push(extra);
+    f.refresh([...f.files, extra], groups);
+    const doc = f.org.store.undo(f.org.doc.revision);
+    assert.equal(doc.state.groups.find(g => g.id === album.id).label.value, 'JoJo');
+    assert.ok(doc.state.assets.some(a => a.key === folders.fileKey(extra)));
+    assert.equal(doc.state.placements.find(p => p.assetKey === folders.fileKey(extra)).groupId.value, album.id);
+});
+
+test('download projection preserves original asset keys, paths and import metadata', () => {
+    const downloads = [];
+    const f = fixture(downloads);
+    const localFile = path.join(f.dir, 'download.mp3');
+    fs.writeFileSync(localFile, 'original');
+    const downloaded = { key: 'provider:audio:original', source: 'provider', id: 'original', kind: 'audio', category: 'music', title: 'Downloaded song', localFile, license: 'CC0', variants: [{ quality: 'original', url: 'https://example.test/song' }] };
+    downloads.push(downloaded);
+    const album = f.refresh().groups.find(g => g.division === 'music');
+    f.org.change(s => { s.placements.find(p => p.assetKey === downloaded.key).groupId = { value: album.id, origin: 'manual' }; });
+    const projection = f.refresh();
+    const raw = projection.byId.get(album.id).files.find(x => folders.fileKey(x) === downloaded.key);
+    assert.deepEqual(folders.asset(raw), downloaded);
+    assert.ok(f.org.keys(f.org.doc.state, album.id).includes(downloaded.key));
+    assert.equal(fs.readFileSync(localFile, 'utf8'), 'original');
+});
+
+test('join, section edits and divider adapters preserve explicit decisions', () => {
+    const f = fixture();
+    const album = f.refresh().groups.find(g => g.division === 'music');
+    f.org.join(album.id, 'Collection', 0);
+    const parentId = f.org.doc.state.groups.find(g => g.id === album.id).parent.value;
+    f.org.section(album.id, 'Soundtracks', 1);
+    f.org.editSection(parentId, 'Soundtracks', 'Scores', 2);
+    assert.equal(f.refresh().byId.get(album.id).section, 'Scores');
+    f.org.divider(folders.fileKey(f.songs[0]), 'Disc A', 3);
+    assert.equal(f.org.doc.state.assets.find(a => a.key === folders.fileKey(f.songs[0])).legacy.value.dividers, 'Disc A');
+    f.org.editSection(parentId, 'Scores', null, 4);
+    assert.equal(f.org.doc.state.groups.find(g => g.id === album.id).section.value, null);
+    f.org.join(album.id, null, 5);
+    assert.equal(f.org.doc.state.groups.find(g => g.id === album.id).parent.value, null);
+    assert.ok(f.org.doc.state.exclusions.some(e => e.assetKey === folders.fileKey(f.songs[0]) && e.kind === 'noUmbrella'));
+});
+
+test('video adapter moves a batch into one newly named group atomically', () => {
+    const f = fixture();
+    f.refresh();
+    f.org.videos(f.videos.map(folders.fileKey), 'New show', 'clip', false, 0);
+    const show = f.org.doc.state.groups.find(g => g.label.value === 'New show');
+    assert.deepEqual(new Set(f.org.keys(f.org.doc.state, show.id)), new Set(f.videos.map(folders.fileKey)));
+    assert.equal(f.org.doc.revision, 1);
+    assert.ok(f.org.doc.state.assets.filter(a => a.kind === 'video').every(a => a.legacy.value.kinds === 'clip'));
+    assert.throws(() => f.org.videos([folders.fileKey(f.songs[0])], show.id, 'clip', false, 1), /Video changed/);
+    assert.equal(f.org.current().revision, 1);
+});
+
+test('reset clears AI placements only in scope while preserving manual and legacy groups', () => {
+    const f = fixture();
+    f.refresh();
+    f.org.change(s => {
+        const music = s.groups.find(g => g.division === 'music');
+        music.label.origin = 'legacy';
+        const aiMusic = f.org.target(s, 'AI music', 'music', 'set', 'ai');
+        const aiVideo = f.org.target(s, 'AI video', 'video', 'set', 'ai');
+        s.placements.find(p => p.assetKey === folders.fileKey(f.songs[1])).groupId = { value: aiMusic.id, origin: 'ai' };
+        s.placements.find(p => p.assetKey === folders.fileKey(f.videos[0])).groupId = { value: aiVideo.id, origin: 'ai' };
+    });
+    const protectedGroup = structuredClone(f.org.doc.state.groups.find(g => g.label.origin === 'legacy'));
+    f.org.reset('music', 1);
+    assert.deepEqual(f.org.doc.state.groups.find(g => g.id === protectedGroup.id), protectedGroup);
+    assert.ok(!f.org.doc.state.groups.some(g => g.label.value === 'AI music'));
+    assert.ok(f.org.doc.state.groups.some(g => g.label.value === 'AI video'));
+    assert.equal(f.org.doc.state.placements.find(p => p.assetKey === folders.fileKey(f.songs[1])).groupId.value, null);
+});
+
+test('live folders search and open keep media divisions and manual album title', async () => {
+    const f = fixture();
+    folders.setOrganization(f.org);
+    try {
+        const music = await folders.search({ query: '', kind: 'audio', division: 'music', page: 1, perPage: 100, groups: true }, { settings: f.settings });
+        assert.ok(music.items.length > 0);
+        assert.ok(music.items.every(a => a.kind === 'audio' && a.category === 'music'));
+        const album = music.items.find(a => a.group?.type === 'album');
+        assert.ok(album);
+        f.org.rename(album.group.id, 'Manual album', undefined, f.org.doc.revision);
+        const opened = await folders.openGroup(album.key, { settings: f.settings, readTags: async () => ({ album: 'Embedded title', artist: 'Embedded artist', title: 'Track title' }) });
+        assert.equal(opened.title, 'Manual album');
+        assert.ok(opened.items.every(a => f.songs.some(song => folders.fileKey(song) === a.key)));
+        const matching = await folders.search({ query: 'Manual album', kind: 'audio', division: 'music', page: 1, perPage: 100, groups: true }, { settings: f.settings });
+        assert.ok(matching.items.length > 0);
+        assert.ok(matching.items.every(a => !a.group));
+        const sound = await folders.search({ query: '', kind: 'audio', division: 'sfx', page: 1, perPage: 100, groups: true }, { settings: f.settings });
+        assert.equal(sound.total, 0);
+    } finally {
+        folders.setOrganization(null);
+    }
+});
+
+test('organizer input uses current stable groups and captures their revision', async () => {
+    const f = fixture();
+    folders.setOrganization(f.org);
+    try {
+        const album = f.refresh().groups.find(g => g.division === 'music');
+        f.org.rename(album.id, 'Edited album', undefined, f.org.doc.revision);
+        const input = await folders.organizeInput(f.settings, { scope: 'music' });
+        assert.equal(input.revision, f.org.doc.revision);
+        assert.ok(input.albums.some(a => a.title === 'Edited album'));
+        assert.equal(input.series[0].keys[0], f.org.project(f.files).groups.find(g => g.division === 'video').id);
+    } finally {
+        folders.setOrganization(null);
+    }
+});
+
+test('accepted legacy organizer proposal commits against the captured revision', () => {
+    const f = fixture();
+    f.refresh();
+    const key = folders.fileKey(f.songs[0]);
+    f.org.applyProposals([{ id: 'proposal', type: 'album', name: 'New album', tracks: [{ path: f.songs[0].path }] }], [{ id: 'proposal', name: 'New album' }], { expectedRevision: 0, scope: 'music' });
+    assert.equal(f.org.context(key), 'New album');
+    assert.throws(() => f.org.applyProposals([], [], { expectedRevision: 0, scope: 'music' }), /Stale/);
+});
+
+test('reset preserves a manual section whose parent link was assigned by AI', () => {
+    const f = fixture();
+    const album = f.refresh().groups.find(g => g.division === 'music');
+    f.org.join(album.id, 'Collection', 0);
+    f.org.section(album.id, 'Manual section', 1);
+    f.org.change(s => { s.groups.find(g => g.id === album.id).parent.origin = 'ai'; });
+    const section = structuredClone(f.org.doc.state.groups.find(g => g.id === album.id).section);
+    f.org.reset('music', 3);
+    assert.deepEqual(f.org.doc.state.groups.find(g => g.id === album.id).section, section);
+    assert.equal(f.refresh().byId.get(album.id).section, 'Manual section');
+});

@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { assetKey } = require('./common');
-const { groupFiles, discOfFolder, dividersOf, seriesKey, showKey, franchiseInfo } = require('../foldergroups');
+const { groupFiles, discOfFolder, dividersOf, seriesKey, showKey, franchiseInfo, seasonDirsOf } = require('../foldergroups');
 const { videoIdFromName } = require('../ytdlp');
 
 const NAME = 'folders';
@@ -160,6 +160,7 @@ function sourcePage(f) {
 }
 
 function asset(f, type = 'auto') {
+    if (f.asset) return { ...f.asset };
     const id = idOf(f.path);
     const title = f.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ');
     const meta = f.kind === 'audio' && tagsReader ? tagsReader(f.path) : null;
@@ -192,26 +193,35 @@ function seriesParts(g) {
 }
 const franchiseOf = g => { const s = g.type === 'season' && g.series ? g.series : g; return { franchise: !!s.franchise, tag: s.tag || '', music: s.music || 0 }; };
 function groupAsset(g) {
-    const id = `g${idOf(`${g.type}|${g.dir}${g.virtual ? `|${g.type === 'season' ? `${g.series.title}|` : ''}${g.title}` : ''}`)}`;
+    const id = g.id || `g${idOf(`${g.type}|${g.dir}${g.virtual ? `|${g.type === 'season' ? `${g.series.title}|` : ''}${g.title}` : ''}`)}`;
     const count = g.type === 'series' ? g.seasons.length : g.type === 'franchise' ? g.albums.length : g.files.length;
     return {
         key: assetKey(NAME, g.kind, id), source: NAME, id, kind: g.kind,
         ...(g.type === 'album' || g.type === 'franchise' ? { category: 'music' } : g.type === 'pack' ? { category: 'sfx' } : {}),
         title: g.type === 'season' ? `${g.series.title} · ${g.title}` : g.title,
         tags: words(path.relative(path.dirname(g.top), g.dir)),
+        ...(g.stable ? { division: g.division, revision: g.revision } : {}),
         author: g.type === 'album' ? g.artist : g.type === 'series' ? `${g.files.length} videos` : g.type === 'franchise' ? `${g.files.length} tracks` : '',
         authorUrl: '', pageUrl: '', thumb: '', localThumb: null, preview: '', previewLarge: '',
         duration: 0, width: 0, height: 0, license: 'Your file', licenseUrl: '', credit: false, nc: false, variants: [],
         playlist: { count, unit: g.type === 'season' ? SEASON_UNIT[g.group || 'Episodes'] || 'episode' : UNIT[g.type], folder: g.type, ...(g.type === 'series' ? { parts: seriesParts(g) } : {}) },
         ...(g.type === 'season' ? { section: g.group || 'Episodes', show: g.series.title } : {}), // the sub-group a season is listed under
-        group: { ...franchiseOf(g), id, virtual: !!g.virtual && g.type !== 'franchise', type: g.type, dir: g.dir, first: g.files[0] ? g.files[0].path : null, album: g.type === 'franchise' ? g.albums[0].title : g.title, artist: (g.type === 'franchise' ? g.albums[0].artist : g.artist) || '', ...(g.type === 'franchise' ? { firstAlbumId: groupAsset(g.albums[0]).id } : {}), seriesDir: g.series ? (g.series.coverDir || g.series.dir) : (g.coverDir || null), clip: !!g.clip, ai: !!(g.ai || (g.series && g.series.ai)), mine: !!(g.mine || (g.series && g.series.mine)) },
+        group: { ...franchiseOf(g), id, stable: !!g.stable, division: g.division, revision: g.revision, virtual: !!g.virtual && g.type !== 'franchise', type: g.type, dir: g.dir, first: g.files[0] ? g.files[0].path : null, album: g.type === 'franchise' ? g.albums[0]?.title || g.title : g.title, artist: (g.type === 'franchise' ? g.albums[0]?.artist : g.artist) || '', ...(g.type === 'franchise' && g.albums[0] ? { firstAlbumId: groupAsset(g.albums[0]).id } : {}), seriesDir: g.series ? (g.series.coverDir || g.series.dir) : (g.coverDir || null), clip: !!g.clip, ai: !!(g.ai || (g.series && g.series.ai)), mine: !!(g.mine || (g.series && g.series.mine)) },
     };
 }
 
 // Groups for the current index and folder types, worked out once per scan.
 let tagEpoch = 0;
 let grouped = { files: null, sig: '', groups: [], member: new Map(), byId: new Map(), tagByKey: new Map() };
+let organization = null;
+function setOrganization(value) { organization = value; }
 function groupsOf(files, settings) {
+    if (organization) {
+        const over = settings.get('groupOverrides') || {};
+        const legacy = groupFiles(files, typeFor(settings), tagsReader && (p => tagsReader(p)), over);
+        grouped = organization.refresh(files, settings, legacy.groups, f => asset(f, typeFor(settings)(f)));
+        return grouped;
+    }
     const sig = JSON.stringify([settings.get('folderTypes') || {}, settings.get('groupOverrides') || {}, tagEpoch]);
     if (grouped.files === files && grouped.sig === sig) return grouped;
     const over = settings.get('groupOverrides') || {};
@@ -249,28 +259,30 @@ function groupsOf(files, settings) {
 // by themselves when the search names them.
 // tagsOf(key) (optional): the file's tag names (AI and own), searched like its name;
 // tag: only files (and albums / series with a file) that have this tag.
-async function search({ query, kind, page, perPage, groups = false, tag = '' }, { settings, tagsOf = null, readTags = null }) {
+async function search({ query, kind, division, page, perPage, groups = false, tag = '' }, { settings, tagsOf = null, readTags = null }) {
     const folders = (settings.get('localFolders') || []).filter(Boolean);
-    if (!folders.length) return { items: [], total: 0, hasMore: false, noFolders: true };
+    if (!folders.length && !organization) return { items: [], total: 0, hasMore: false, noFolders: true };
     const files = visible(await index.get(folders, settings.get('libraryDir'), settings.get('scanExclude')));
     const want = kind === 'texture' ? 'image' : kind;
     const q = words(query || '').split(/\s+/).filter(Boolean);
     const typeOf = typeFor(settings);
-    const fits = f => f.kind === want && (!TYPE_KIND[typeOf(f)] || TYPE_KIND[typeOf(f)] === f.kind);
+    const current = organization ? groupsOf(files, settings) : null;
+    const eligible = f => !division || (organization?.doc.state.assets.find(a => a.key === fileKey(f))?.division || CATEGORY[typeOf(f)] || f.kind) === (division === 'audio' ? 'sfx' : division);
+    const fits = f => f.kind === want && (!TYPE_KIND[typeOf(f)] || TYPE_KIND[typeOf(f)] === f.kind) && eligible(f);
     const tagText = f => (tagsOf ? tagsOf(fileKey(f)).join(' ') : '');
-    const matches = (text, f) => q.every(w => words(text).includes(w) || (f && words(tagText(f)).includes(w)));
+    const matches = (text, f) => q.every(w => words(text).includes(w) || (f && words(`${tagText(f)} ${organization?.context(fileKey(f)) || ''}`).includes(w)));
     const low = String(tag || '').toLowerCase();
     if (low && !groups) groupsOf(files, settings); // the franchise tags are worked out with the groups
     const tagged = f => !low || (tagsOf && tagsOf(fileKey(f)).some(t => t.toLowerCase() === low));
     let list;
     if (groups) {
         if (want === 'audio') readLooseTags(files, settings, readTags);
-        const g = groupsOf(files, settings);
-        list = g.groups.filter(x => x.kind === want && matches(x.type === 'franchise' ? `${x.title} ${x.albums.map(a => a.title).join(' ')}` : x.virtual ? x.title : path.relative(path.dirname(x.top), x.dir)) && (!low || x.files.some(tagged)))
+        const g = current || groupsOf(files, settings);
+        list = g.groups.filter(x => (!organization || (!q.length && !low)) && (!division || x.division === (division === 'audio' ? 'sfx' : division) || (!organization && x.kind === want)) && x.kind === want && matches(x.type === 'franchise' ? `${x.title} ${x.albums.map(a => a.title).join(' ')}` : x.virtual ? x.title : path.relative(path.dirname(x.top), x.dir)) && (!low || x.files.some(tagged)))
             .map(x => () => groupAsset(x));
-        list.push(...files.filter(f => fits(f) && (q.length || low || !g.member.has(f.path)) && matches(f.rel, f) && tagged(f)).map(f => () => asset(f, typeOf(f))));
+        list.push(...files.filter(f => fits(f) && (q.length || low || !g.member.has(f.path)) && matches(f.rel, f) && tagged(f)).map(f => () => organization ? organization.asset(asset(f, typeOf(f))) : asset(f, typeOf(f))));
     } else {
-        list = files.filter(f => fits(f) && matches(f.rel, f) && tagged(f)).map(f => () => asset(f, typeOf(f)));
+        list = files.filter(f => fits(f) && matches(f.rel, f) && tagged(f)).map(f => () => organization ? organization.asset(asset(f, typeOf(f))) : asset(f, typeOf(f)));
     }
     const start = (page - 1) * perPage;
     return { items: list.slice(start, start + perPage).map(make => make()), total: list.length, hasMore: start + perPage < list.length };
@@ -294,16 +306,16 @@ async function openGroup(key, { settings, readTags = null }) {
     }
     const typeOf = typeFor(settings);
     // An album's tracks open as music, also a game OST that lies in a Sound folder.
-    const items = g.files.map(f => asset(f, g.type === 'album' ? 'music' : typeOf(f)));
+    const items = g.files.map(f => organization ? organization.asset(asset(f, g.type === 'album' ? 'music' : typeOf(f))) : asset(f, g.type === 'album' ? 'music' : typeOf(f)));
     let title = g.title;
     if (g.type === 'album') {
         // Disc per track when the tags have none: the Organize answer, else a "CD 2" folder.
-        const over = settings.get('groupOverrides') || {};
+        const over = organization ? organization.legacyMetadata() : settings.get('groupOverrides') || {};
         const fallback = g.files.map(f => {
             const o = Number(((over.albums || {})[String(f.path).toLowerCase()] || {}).disc);
             return o > 0 ? o : (path.dirname(f.path) !== g.dir ? discOfFolder(path.basename(path.dirname(f.path))) : 0);
         });
-        if (readTags) title = await tagTracks(g, items, readTags, fallback) || title;
+        if (readTags) { const enriched = await tagTracks(g, items, readTags, fallback); if (!g.stable) title = enriched || title; }
         else if (fallback.some(Boolean)) {
             const idx = new Map(items.map((a, i) => [a, i]));
             items.forEach((a, i) => { a.disc = fallback[i]; });
@@ -313,6 +325,7 @@ async function openGroup(key, { settings, readTags = null }) {
         items.forEach((a, i) => { if (labels[i]) a.divider = labels[i]; });
     }
     if (g.type === 'season') items.forEach(a => { a.author = g.series.title; });
+    if (g.stable) { const rank = new Map(g.files.map((f, i) => [fileKey(f), i])); items.sort((a, b) => rank.get(a.key) - rank.get(b.key)); }
     return { title, group: groupAsset(g), items, ...(g.type === 'season' && (g.group || 'Episodes') === 'Episodes' && !g.loose ? { showName: g.series.title, seasonNumber: g.number } : {}) };
 }
 
@@ -335,7 +348,7 @@ async function tagTracks(g, items, readTags, fallback = []) {
 
 // Tags of an album's first track: the card's album and artist names, folder names as fallback.
 function withTags(item, t) {
-    if (!t || !item.group || item.group.type !== 'album') return item;
+    if (!t || !item.group || item.group.stable || item.group.type !== 'album') return item;
     return { ...item, title: t.album || item.title, author: t.album_artist || t.artist || item.author };
 }
 
@@ -358,12 +371,12 @@ function readLooseTags(files, settings, readTags) {
     })().finally(() => { tagging = null; });
 }
 
-const fileKey = f => assetKey(NAME, f.kind, idOf(f.path));
+const fileKey = f => f.key || f.asset?.key || assetKey(NAME, f.kind, idOf(f.path));
 
 // Every file in your folders as a card, newest first, with its date (for AI tagging).
 async function allFiles(settings) {
     const folders = (settings.get('localFolders') || []).filter(Boolean);
-    if (!folders.length) return [];
+    if (!folders.length && !organization) return [];
     const files = visible(await index.get(folders, settings.get('libraryDir'), settings.get('scanExclude')));
     const typeOf = typeFor(settings);
     return files.filter(f => !TYPE_KIND[typeOf(f)] || TYPE_KIND[typeOf(f)] === f.kind)
@@ -376,6 +389,11 @@ async function allFiles(settings) {
 // scope 'video' -> videos, 'music' -> audio, 'all' -> both. Organize leaves them out unless you tick "ask again".
 const SCOPE_KINDS = { video: ['video'], music: ['audio'], all: ['video', 'audio'] };
 async function ungroupedFiles(settings, scope = 'all') {
+    if (organization) {
+        const kinds = SCOPE_KINDS[scope] || SCOPE_KINDS.all;
+        const keys = new Set(organization.doc?.state.exclusions.filter(e => e.kind === 'ungrouped').map(e => e.assetKey));
+        return organization.doc?.state.assets.filter(a => keys.has(a.key) && kinds.includes(a.kind) && a.path).map(a => a.path.toLowerCase()) || [];
+    }
     const over = settings.get('groupOverrides') || {};
     const single = over.single || {};
     if (!Object.keys(single).length) return [];
@@ -397,10 +415,13 @@ async function organizeInput(settings, { fresh = false, forget = ['shows', 'clip
     const out = new Set(unsingle ? [] : ungrouped);
     // Start over: the files you ungrouped become visible to the folder layout again.
     if (fresh && unsingled.length) { keep.single = { ...keep.single }; for (const p of unsingled) delete keep.single[p]; }
-    const { groups, member, seasonDirs } = groupFiles(files, typeOf, tagsReader && (p => tagsReader(p)), keep);
+    const projected = organization ? groupsOf(files, settings) : null;
+    const { groups, member, seasonDirs } = projected
+        ? { ...projected, seasonDirs: seasonDirsOf(files.filter(f => f.kind === 'video')) }
+        : groupFiles(files, typeOf, tagsReader && (p => tagsReader(p)), keep);
     const folderOf = f => path.relative(f.top, path.dirname(f.path)) || path.basename(f.top);
     const series = groups.filter(g => g.type === 'series' && !g.files.every(f => f.kind !== 'video'))
-        .map(g => ({ title: g.title, count: g.files.length, keys: g.parts || [seriesKey(g)], folder: folderOf(g.files[0]) }))
+        .map(g => ({ title: g.title, count: g.files.length, keys: organization ? [g.id] : (g.parts || [seriesKey(g)]), folder: folderOf(g.files[0]) }))
         .map(s => ({ ...s, franchise: (s.keys.map(k => (keep.shows || {})[k]).find(Boolean)) || '' })); // already filed by hand or by an earlier run
     const loose = f => !member.has(f.path) && !out.has(f.path.toLowerCase());
     // Every album, also those already in a music franchise: titles, artists and a few track titles go to the AI.
@@ -415,14 +436,15 @@ async function organizeInput(settings, { fresh = false, forget = ['shows', 'clip
     };
     const albums = [];
     for (const g of groups) {
-        if (g.type === 'album') albums.push(albumOf(g, ''));
-        else if (g.type === 'franchise') for (const a of g.albums || []) albums.push(albumOf(a, g.title));
+        if (g.type === 'album' && g.files.length) albums.push(albumOf(g, ''));
+        else if (g.type === 'franchise') for (const a of g.albums || []) if (a.files.length) albums.push(albumOf(a, g.title));
     }
     // Audio in folders left on "Auto" is neither music nor sound to Organize: say so instead of an empty result.
     const autoAudio = {};
     if (scope !== 'video') for (const f of files) if (f.kind === 'audio' && typeOf(f) === 'auto') autoAudio[f.top] = (autoAudio[f.top] || 0) + 1;
     return {
         autoAudio: Object.entries(autoAudio).map(([folder, count]) => ({ folder, count })),
+        revision: organization?.doc.revision,
         series, albums, franchises: groups.filter(g => g.type === 'franchise').map(g => g.title), seasonDirs, unsingled,
         clips: files.filter(f => f.kind === 'video' && ['auto', 'video'].includes(typeOf(f)) && loose(f)).map(f => ({ path: f.path, name: f.name.replace(/\.[^.]+$/, ''), folder: folderOf(f), top: f.top })),
         tracks: files.filter(f => f.kind === 'audio' && typeOf(f) === 'music' && loose(f)).map(f => {
@@ -461,7 +483,7 @@ function editTargets(key, { whole = true } = {}) {
     if (!g) return null;
     const paths = g.files.map(f => f.path.toLowerCase());
     const kinds = g.type === 'season' ? Object.fromEntries(paths.map(p => [p, KIND_OF_GROUP[g.group || 'Episodes']])) : {};
-    return { type: g.type, title: g.title, showKeys: g.type === 'series' ? (g.parts || [seriesKey(g)]) : [], paths, artist: g.artist || '', kinds };
+    return { id: g.id, division: g.division, revision: g.revision, type: g.type, title: g.title, showKeys: g.type === 'series' ? (g.parts || [seriesKey(g)]) : [], paths, artist: g.artist || '', kinds };
 }
 const KIND_OF_GROUP = { Episodes: 'episode', 'OVA & Movies': 'ova', Clips: 'clip' };
 
@@ -470,9 +492,9 @@ function fileTargets(keys) {
     const want = new Set(keys.map(k => String(k).split(':').pop()));
     const out = [];
     for (const f of grouped.files || []) {
-        if (!want.has(idOf(f.path))) continue;
+        if (!want.has(idOf(f.path)) && !keys.includes(fileKey(f))) continue;
         const m = grouped.member.get(f.path);
-        out.push({ path: f.path, kind: f.kind, show: m && m.type === 'season' ? m.series.title : '', now: m && m.type === 'season' ? KIND_OF_GROUP[m.group || 'Episodes'] : '' });
+        out.push({ key: fileKey(f), path: f.path, kind: f.kind, show: m && m.type === 'season' ? m.series.title : '', now: m && m.type === 'season' ? KIND_OF_GROUP[m.group || 'Episodes'] : '' });
     }
     return out;
 }
@@ -480,14 +502,15 @@ function fileTargets(keys) {
 // The names a card can be merged into: other groups of the same family. [{ name, artist }]
 function groupNames(key) {
     const g = grouped.byId.get(String(key).split(':').pop());
-    if (!g) return grouped.groups.filter(x => x.type === 'series').map(x => ({ name: x.title, artist: '' })); // a single video: the franchises it can join
+    if (!g) return grouped.groups.filter(x => x.type === 'series').map(x => ({ id: x.id, division: x.division, revision: x.revision, name: x.title, artist: '' })); // a single video: the franchises it can join
     const family = x => x.type === 'series' || x.type === 'season' ? 'video' : x.type;
     const base = g.type === 'season' ? g.series : g;
-    return grouped.groups.filter(x => family(x) === family(base) && x !== base).map(x => ({ name: x.title, artist: x.artist || '' }));
+    return grouped.groups.filter(x => family(x) === family(base) && x !== base).map(x => ({ id: x.id, division: x.division, revision: x.revision, name: x.title, artist: x.artist || '' }));
 }
 
 // Names of music franchises, for "Add to franchise...".
 function franchiseNames() {
+    if (organization) return grouped.groups.filter(x => x.type === 'franchise').map(x => ({ id: x.id, name: x.title, division: x.division, revision: x.revision, artist: x.artist || '' }));
     const seen = new Set();
     return grouped.groups.filter(x => x.type === 'franchise' || x.franchise).map(x => x.title).filter(t => { const k = showKey(t); if (seen.has(k)) return false; seen.add(k); return true; });
 }
@@ -495,10 +518,10 @@ function franchiseNames() {
 // Also refreshes the scan so editTargets works right after.
 async function groupList(settings) {
     const folders = (settings.get('localFolders') || []).filter(Boolean);
-    if (!folders.length) return [];
+    if (!folders.length && !organization) return [];
     const files = visible(await index.get(folders, settings.get('libraryDir'), settings.get('scanExclude')));
     const out = [];
-    const entry = (x, extra) => ({ id: groupAsset(x).id, type: x.type, name: x.title, artist: x.artist || '', ...extra, count: x.files.length, examples: x.files.slice(0, 3).map(f => path.basename(f.path).replace(/\.[^.]+$/, '').slice(0, 60)) });
+    const entry = (x, extra) => ({ id: groupAsset(x).id, division: x.division, revision: x.revision, parentId: x.parentId, type: x.type, name: x.title, artist: x.artist || '', ...extra, count: x.files.length, examples: x.files.slice(0, 3).map(f => path.basename(f.path).replace(/\.[^.]+$/, '').slice(0, 60)) });
     for (const g of groupsOf(files, settings).groups) {
         out.push(entry(g, {}));
         for (const s of g.seasons || []) out.push(entry(s, { show: g.title, section: s.group || 'Episodes' }));
@@ -521,7 +544,7 @@ const soundKeyOf = p => assetKey(NAME, 'audio', idOf(p));
 // Keys of the files inside an album, series or season card (from the last scan).
 function memberKeys(key) {
     const g = grouped.byId.get(String(key).split(':').pop());
-    return g ? g.files.map(fileKey) : [];
+    return g ? g.memberKeys || g.files.map(fileKey) : [];
 }
 
-module.exports = { NAME, KINDS, TYPES, setTagsReader, visible, search, asset, openGroup, withTags, rescan, allFiles, memberKeys, soundKeyOf, ungroupTargets, editTargets, fileTargets, groupNames, franchiseNames, groupList, franchiseTagOf, franchiseTagCounts, organizeInput, ungroupedFiles, albumIdOf, showNameOf, FolderIndex, makeExcluder, groupAsset, fileKey, label: 'Your folders', keyUrl: '' };
+module.exports = { setOrganization, groupsOf, NAME, KINDS, TYPES, setTagsReader, visible, search, asset, openGroup, withTags, rescan, allFiles, memberKeys, soundKeyOf, ungroupTargets, editTargets, fileTargets, groupNames, franchiseNames, groupList, franchiseTagOf, franchiseTagCounts, organizeInput, ungroupedFiles, albumIdOf, showNameOf, FolderIndex, makeExcluder, groupAsset, fileKey, label: 'Your folders', keyUrl: '' };

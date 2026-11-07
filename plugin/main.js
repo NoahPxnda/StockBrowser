@@ -69,6 +69,11 @@ if (!settings.get('klipyCustomer')) settings.update({ klipyCustomer: require('cr
 
 const searcher = new Searcher(settings);
 const library = new Library(settings);
+const { LibraryOrganization } = require('./core/libraryorganization');
+const { resolveGroupCover } = require('./core/groupcover');
+const organization = new LibraryOrganization({ file: path.join(path.dirname(settings.file), 'organization.json'), downloads: () => library.list({ organization: null }) });
+folderSource.setOrganization(organization);
+library.organization = organization;
 // Your music / sound effect corrections win over what the sites say, in every search.
 searcher.categoryOverrides = () => library.categoryOverrides();
 // AI and own tags (Settings → AI): searched like names, and the Tag filter, in the Library and your folders.
@@ -189,9 +194,9 @@ function poolIds() {
 
 // A track inside an album wears the cover chosen for that album, on every page (search, collections, the album itself).
 function trackCover(a, covers) {
-    if (!(a.source === 'folders' && a.kind === 'audio' && !a.playlist && a.localFile)) return null;
+    if (!(a.kind === 'audio' && !a.playlist && a.localFile)) return null;
     const id = folderSource.albumIdOf(a.localFile);
-    const c = id && covers[id];
+    const c = id && resolveGroupCover({ id, division: 'music' }, covers, organization.doc?.migration);
     return c && fs.existsSync(c) ? { localThumb: c, thumbIsArt: true } : null;
 }
 
@@ -398,7 +403,7 @@ async function playlistFolderReady(plKey, folder) {
 // An album, series or season from your folders: covers come from the folder, the first track,
 // or (when switched on) MusicBrainz.
 function folderCover(group) {
-    return groupCover(group, { localMedia, online: !!settings.get('onlineCovers'), fetchFn: fetch, cacheDir: localMedia.cacheDir(), custom: g => { const c = settings.get('coverOverrides') || {}; return c[g.id] || (g.firstAlbumId && c[g.firstAlbumId]); } });
+    return groupCover(group, { localMedia, online: !!settings.get('onlineCovers'), fetchFn: fetch, cacheDir: localMedia.cacheDir(), custom: g => { const c = settings.get('coverOverrides') || {}; return resolveGroupCover(g, c, organization.doc?.migration); } });
 }
 
 // The picture behind "Find covers online", "Choose a picture" or "Paste" as a data address, so the cover editor can
@@ -454,68 +459,34 @@ async function folderCards(items) {
 // and the cards are built from them. No file is touched. redo: forget the earlier answers and ask again.
 // scope: 'all' | 'video' (franchises, OVAs, clips) | 'music' (albums, sound packs). With redo, only that scope's
 // earlier answers are forgotten; the other scope stays as it is.
-const organizeRun = createOrganizeRun({ settings, folderSource, ai, musicInfo, albumExists, tags, tv, searcher,
+const organizeRun = createOrganizeRun({ settings, organization, folderSource, ai, musicInfo, albumExists, tags, tv, searcher,
     progressTo: p => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:organizeProgress', p); },
 });
 
 // Editing by hand (Rename / Merge into..., Ungroup, Move videos, Make this a clip, Add to franchise): every answer is
 // kept in groupOverrides, so it wins over the folder layout and the AI. No file is touched.
-function editOverrides(change) {
-    settings.update({ groupOverrides: change(settings.get('groupOverrides') || {}) });
-    searcher.cache.clear();
-    return true;
-}
-function cardTarget(key, opts) {
-    const t = folderSource.editTargets(key, opts);
-    if (!t) throw new Error('That card is out of date. Scan again.');
-    return t;
-}
-// "Ungroup": the card's files are single files again.
-const ungroupCard = key => { const t = cardTarget(key); return editOverrides(o => groupEdit.ungroup(o, t)); };
-// "Rename group" and "Merge into...": the card (a season stands for its show) now has this name; the same name is the same group.
-const moveCard = (key, name, artist) => { const t = cardTarget(key); return editOverrides(o => groupEdit.rename(o, t, name, artist)); };
-// "Move these videos to...": a season's videos (or single videos) go under a show; kind: episode | ova | movie | special | clip.
-function moveVideos(keys, name, kind, wholeSeason) {
-    const items = wholeSeason ? (() => { const t = cardTarget(keys[0], { whole: false }); return t.paths.map(path => ({ path, kind: t.kinds[path] })); })()
-        : folderSource.fileTargets(keys).filter(f => f.kind === 'video');
-    if (!items.length) throw new Error('Those videos are out of date. Scan again.');
-    return editOverrides(o => groupEdit.placeVideos(o, items, name, kind));
-}
-// "Make this a clip / OVA / episode".
-function setVideoKind(keys, kind) {
-    const items = folderSource.fileTargets(keys).filter(f => f.kind === 'video');
-    if (!items.length) throw new Error('Those videos are out of date. Scan again.');
-    return editOverrides(o => groupEdit.setKind(o, items, kind));
-}
-// A group edit the Ask AI assistant proposed and the user confirmed. The group is found again by id, else by type and name
-// (a renamed virtual group gets a new id). Only groupOverrides change.
+function organizationEdit(action) { const result = action(); searcher.cache.clear(); return result; }
+const ungroupCard = (key, revision) => organizationEdit(() => organization.ungroup(key, revision));
+const moveCard = (key, name, artist, revision) => organizationEdit(() => organization.rename(key, name, artist, revision));
+const moveVideos = (keys, target, kind, whole, revision) => organizationEdit(() => organization.videos(keys, target, kind, whole, revision));
+const setVideoKind = (keys, kind) => organizationEdit(() => organization.videos(keys, null, kind, false));
 async function regroupFromAssistant(e) {
-    const list = await folderSource.groupList(settings);
-    const low = String(e.title || '').toLowerCase();
-    const g = list.find(x => x.id === e.id) || list.find(x => x.type === e.type && x.name.toLowerCase() === low);
-    if (!g) throw new Error('That group has changed since the AI looked. Ask again.');
-    const t = cardTarget(g.id, { whole: false });
-    return editOverrides(o => groupEdit.applyEdit(o, e, t));
+    await folderSource.groupList(settings);
+    const g = organization.group(organization.doc.state, e.id);
+    if (g.division !== e.division) throw new Error('Group division changed. Ask again.');
+    if (e.action === 'rename') return moveCard(e.id, e.name, e.artist, e.expectedRevision);
+    if (e.action === 'merge') return organizationEdit(() => organization.merge(e.id, e.targetId, e.expectedRevision));
+    if (e.action === 'join') return organizationEdit(() => organization.join(e.id, e.targetId, e.expectedRevision));
+    if (e.action === 'ungroup') return ungroupCard(e.id, e.expectedRevision);
+    throw new Error('Unsupported group edit.');
 }
-// An album card joins a music franchise (empty name: leaves it).
-const setAlbumFranchise = (key, name) => {
-    const t = folderSource.editTargets(key) || { paths: folderSource.fileTargets([key]).filter(f => f.kind === 'audio').map(f => f.path.toLowerCase()) };
-    if (!t.paths.length) throw new Error('That card is out of date. Scan again.');
-    return editOverrides(o => groupEdit.setFranchise(o, t.paths, name));
-};
-// Sections inside a music franchise (panel only, never bins): move an album, rename or remove a section.
-const setAlbumSection = (key, franchise, name) => {
-    const t = folderSource.editTargets(key) || { paths: folderSource.fileTargets([key]).filter(f => f.kind === 'audio').map(f => f.path.toLowerCase()) };
-    if (!t.paths.length) throw new Error('That card is out of date. Scan again.');
-    return editOverrides(o => groupEdit.setSection(o, t.paths, franchise, name));
-};
-const renameFranchiseSection = (key, from, to) => { const t = cardTarget(key); return editOverrides(o => groupEdit.renameSection(o, t.title, t.paths, from, to)); };
-const removeFranchiseSection = (key, name) => { const t = cardTarget(key); return editOverrides(o => groupEdit.removeSection(o, t.title, t.paths, name)); };
-// A group is a Franchise or a regular group; the franchise tag its songs, albums and videos wear (a season stands for its show).
-const setGroupType = (key, type) => { const t = cardTarget(key); return editOverrides(o => groupEdit.setGroupType(o, t.title, type)); };
-const setFranchiseTag = (key, tag) => { const t = cardTarget(key); return editOverrides(o => groupEdit.setFranchiseTag(o, t.title, tag)); };
-// A divider line ("Disc 2") before this track in its open album; '' hides it. Only the panel shows it: never a bin or folder.
-const setDivider = (key, label) => { const f = folderSource.fileTargets([key]).find(x => x.kind === 'audio'); if (!f) throw new Error('That track is out of date. Scan again.'); return editOverrides(o => groupEdit.setDivider(o, f.path, label)); };
+const setAlbumFranchise = (key, target, revision) => organizationEdit(() => organization.join(key, target, revision));
+const setAlbumSection = (key, _franchise, name) => organizationEdit(() => organization.section(key, name));
+const renameFranchiseSection = (key, from, to) => organizationEdit(() => organization.editSection(key, from, to));
+const removeFranchiseSection = (key, name) => organizationEdit(() => organization.editSection(key, name, null));
+const setGroupType = (key, type) => { if (type !== null && !['franchise', 'group'].includes(type)) throw new Error('Unknown group type.'); return organizationEdit(() => organization.metadata(key, 'typeHint', type)); };
+const setFranchiseTag = (key, tag) => organizationEdit(() => organization.metadata(key, 'tag', groupEdit.clean(tag).slice(0, 24)));
+const setDivider = (key, label) => organizationEdit(() => organization.divider(key, label));
 
 // What an album / series / season holds, as normal cards (an album's tracks wear its cover).
 async function openFolderGroup(key) {
@@ -716,8 +687,10 @@ function registerHandlers() {
     };
     ipcMain.handle('stock:projectList', wrap(() => library.projects()));
     const libraryItems = async params => {
+        await folderSource.groupList(settings);
         const project = params.project === 'current' ? ((await currentProject()) || {}).id || '-none-' : params.project || 'all';
-        return applyFilters(library.list({ ...params, project, tagsOf: tagNames }), params.filters);
+        const files = applyFilters(library.list({ ...params, project, tagsOf: tagNames }), params.filters);
+        return !params.query && !params.tag ? organization.groupItems(files) : files;
     };
     ipcMain.handle('stock:library', wrap(async params => {
         const items = await libraryItems(params);
@@ -916,10 +889,10 @@ function registerHandlers() {
     ipcMain.handle('stock:organizeApply', wrap(opts => organizeRun.apply(opts || {})));
     ipcMain.handle('stock:organizeCancel', wrap(() => { organizeRun.cancel(); return true; }));
     ipcMain.handle('stock:ungroup', wrap(key => ungroupCard(key)));
-    ipcMain.handle('stock:moveCard', wrap((key, name, artist) => moveCard(key, name, artist)));
-    ipcMain.handle('stock:moveVideos', wrap((keys, name, kind, whole) => moveVideos(keys, name, kind, !!whole)));
+    ipcMain.handle('stock:moveCard', wrap((key, name, artist, revision) => moveCard(key, name, artist, revision)));
+    ipcMain.handle('stock:moveVideos', wrap((keys, name, kind, whole, revision) => moveVideos(keys, name, kind, !!whole, revision)));
     ipcMain.handle('stock:setVideoKind', wrap((keys, kind) => setVideoKind(keys, kind)));
-    ipcMain.handle('stock:setFranchise', wrap((key, name) => setAlbumFranchise(key, name)));
+    ipcMain.handle('stock:setFranchise', wrap((key, name, revision) => setAlbumFranchise(key, name, revision)));
     ipcMain.handle('stock:setGroupType', wrap((key, type) => setGroupType(key, type)));
     ipcMain.handle('stock:setSection', wrap((key, franchise, name) => setAlbumSection(key, franchise, name)));
     ipcMain.handle('stock:renameSection', wrap((key, from, to) => renameFranchiseSection(key, from, to)));
@@ -927,14 +900,10 @@ function registerHandlers() {
     ipcMain.handle('stock:setDivider', wrap((key, label) => setDivider(key, label)));
     ipcMain.handle('stock:setFranchiseTag', wrap((key, tag) => setFranchiseTag(key, tag)));
     ipcMain.handle('stock:groupNames', wrap(key => ({ names: folderSource.groupNames(key), franchises: folderSource.franchiseNames() })));
-    ipcMain.handle('stock:resetGrouping', wrap((scope = 'all') => {
-        const over = { ...(settings.get('groupOverrides') || {}) };
-        for (const k of SCOPE_KEYS[scope] || SCOPE_KEYS.all) delete over[k];
-        if ((scope || 'all') === 'all' && over.groupMeta) over.groupMeta = Object.fromEntries(Object.entries(over.groupMeta).filter(([, m]) => m && m.mine));
-        settings.update({ groupOverrides: over });
-        searcher.cache.clear();
-        return true;
-    }));
+    ipcMain.handle('stock:mergeGroup', wrap((source, target, revision) => organizationEdit(() => organization.merge(source, target, revision))));
+    ipcMain.handle('stock:mergeGroups', wrap((sources, target, revision) => organizationEdit(() => organization.change(s => { for (const source of sources) if (String(source).split(':').pop() !== String(target).split(':').pop()) organization.mergeState(s, source, target); }, revision))));
+    ipcMain.handle('stock:undoOrganization', wrap(revision => organizationEdit(() => { organization.doc = organization.store.undo(revision); return organization.doc; })));
+    ipcMain.handle('stock:resetGrouping', wrap((scope = 'all') => organizationEdit(() => organization.reset(scope))));
     // A show's information is asked for again (TVmaze, and the AI when the name finds nothing).
     ipcMain.handle('stock:lookupAgain', wrap(key => { const name = folderSource.showNameOf(key); if (name) tv.forget(name); searcher.cache.clear(); return !!name; }));
     // Pictures to choose from: MusicBrainz for albums, TVmaze for series and seasons.

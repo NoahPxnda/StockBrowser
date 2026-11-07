@@ -106,7 +106,7 @@ class Searcher {
         const lists = site === 'youtube' && !forAll && this.settings.get('youtubePlaylists') !== false;
         const settled = await Promise.all(run.map(async n => {
             try {
-                const own = { ...(n === 'openverse' ? extra : {}), ...(n === 'youtube' ? { playlists: lists } : {}), ...(n === 'folders' ? { groups: site === 'folders' && !forAll } : {}) };
+                const own = { ...(n === 'openverse' ? extra : {}), ...(n === 'youtube' ? { playlists: lists } : {}), ...(n === 'folders' ? { groups: site === 'folders' && !forAll, division: kind } : {}) };
                 return { name: n, ...(await this.searchOne(n, { ...params, ...own, query, ...ask })) };
             } catch (e) {
                 return { name: n, items: [], hasMore: false, error: { source: n, message: e.message, needsKey: !!e.needsKey } };

@@ -7,7 +7,7 @@
 // sig: the file's size and date when it was tagged: a changed file is tagged again, nothing else is.
 const fs = require('fs');
 const path = require('path');
-const { tidy } = require('./aivocab');
+const { tidy, tagKey } = require('./aivocab');
 const { readJson } = require('./jsonfile');
 
 const FILE = 'tags.json';
@@ -76,7 +76,7 @@ class Tags {
         if (!t) return this.shown(key);
         return this.mutate(d => {
             const e = d.items[key] || (d.items[key] = { ai: [], own: [], removed: [] });
-            e.removed = (e.removed || []).filter(r => r !== t.toLowerCase());
+            e.removed = (e.removed || []).filter(r => tagKey(r) !== tagKey(t));
             if (!has(e.ai, t) && !has(e.own, t)) e.own = [...(e.own || []), t];
             return shownOf(e);
         });
@@ -84,12 +84,12 @@ class Tags {
 
     // Takes a tag off: an own tag is dropped, an AI tag is remembered as removed.
     remove(key, name) {
-        const low = String(name).toLowerCase();
+        const low = tagKey(name);
         return this.mutate(d => {
             const e = d.items[key];
             if (!e) return [];
-            e.own = (e.own || []).filter(t => t.toLowerCase() !== low);
-            if (has(e.ai, name) && !(e.removed || []).includes(low)) e.removed = [...(e.removed || []), low];
+            e.own = (e.own || []).filter(t => tagKey(t) !== low);
+            if (has(e.ai, name) && !(e.removed || []).some(r => tagKey(r) === low)) e.removed = [...(e.removed || []), low];
             return shownOf(e);
         });
     }
@@ -118,11 +118,12 @@ class Tags {
     }
 
     // [{ name, count, ai }] over everything, most used first: the Tag filter's list.
-    counts() {
+    counts(include = () => true) {
         const map = new Map();
-        for (const e of Object.values(this.read().items)) {
+        for (const [key, e] of Object.entries(this.read().items)) {
             for (const t of shownOf(e)) {
-                const k = t.name.toLowerCase();
+                if (!include(key, t)) continue;
+                const k = tagKey(t.name);
                 const c = map.get(k) || { name: t.name, count: 0, ai: true };
                 c.count++;
                 c.ai = c.ai && t.ai;
@@ -170,8 +171,8 @@ class Tags {
 
     // Does this key show this tag (case ignored)?
     hasTag(key, name) {
-        const low = String(name).toLowerCase();
-        return this.shown(key).some(t => t.name.toLowerCase() === low);
+        const low = tagKey(name);
+        return this.shown(key).some(t => tagKey(t.name) === low);
     }
 }
 
@@ -182,20 +183,20 @@ function family(lower) {
 }
 
 function has(list, name) {
-    const low = String(name).toLowerCase();
-    return (list || []).some(t => t.toLowerCase() === low);
+    const low = tagKey(name);
+    return (list || []).some(t => tagKey(t) === low);
 }
 
 function uniq(list) {
     const seen = new Set();
-    return list.filter(t => !seen.has(t.toLowerCase()) && seen.add(t.toLowerCase()));
+    return list.filter(t => !seen.has(tagKey(t)) && seen.add(tagKey(t)));
 }
 
 function shownOf(e) {
     if (!e) return [];
-    const removed = new Set(e.removed || []);
+    const removed = new Set((e.removed || []).map(tagKey));
     const own = (e.own || []).map(name => ({ name, ai: false }));
-    const ai = (e.ai || []).filter(t => !removed.has(t.toLowerCase()) && !has(e.own, t)).map(name => ({ name, ai: true }));
+    const ai = (e.ai || []).filter(t => !removed.has(tagKey(t)) && !has(e.own, t)).map(name => ({ name, ai: true }));
     return [...own, ...ai];
 }
 

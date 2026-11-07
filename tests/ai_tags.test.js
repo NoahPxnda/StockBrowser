@@ -49,6 +49,21 @@ test('a tag removed by hand stays removed when the file is tagged again', () => 
     assert.equal(tags.done('pexels:video:1', 'b'), false, 'a changed file is tagged again');
 });
 
+test('tag aliases normalize for comparison without changing saved own names or removals', () => {
+    const tags = new Tags(tempSettings());
+    tags.setAi('music:1', ['Happy', 'Dramatic', 'Sci-fi'], { by: 'local' });
+    tags.add('music:1', '  JOJO   Theme  ');
+    assert.equal(tags.hasTag('music:1', 'feel good'), true);
+    assert.equal(tags.hasTag('music:1', 'scifi'), true);
+    assert.equal(tags.hasTag('music:1', 'jojo theme'), true);
+    tags.remove('music:1', 'theatrical');
+    tags.forget();
+    tags.setAi('music:1', ['Dramatic', 'Happy'], { by: 'local' });
+    assert.deepEqual(names(tags.shown('music:1')), ['JOJO Theme', 'Happy*']);
+    assert.equal(tags.entry('music:1').own[0], 'JOJO Theme');
+    assert.deepEqual(tags.counts((_, tag) => !tag.ai || tag.name !== 'Happy').map(t => t.name), ['JOJO Theme']);
+});
+
 test('tags are picked by score: sure ones, not far behind the best, at most five', () => {
     const labels = ['Anime', 'Cartoon', 'City', 'Rain', 'Dog', 'Cat'];
     assert.deepEqual(pickTags([0.30, 0.29, 0.20, 0.19, 0.18, 0.18], labels), ['Anime', 'Cartoon']);
@@ -228,7 +243,7 @@ test('model files: only Hugging Face model files, downloaded once', async () => 
     assert.ok(m.size() >= 10);
 });
 
-test('the Tag filter in the Library and your folders (albums count by their tracks)', async () => {
+test('the Tag filter in the Library and your folders returns matching files', async () => {
     const own = tempDir();
     const music = path.join(own, 'Music');
     const t1 = touch(music, 'Artist', 'Album', '01 one.mp3');
@@ -244,7 +259,7 @@ test('the Tag filter in the Library and your folders (albums count by their trac
     tags.setAi(track.key, ['Upbeat', 'Pop'], { by: 'local' });
     const find = (q, tag) => folders.search({ query: q, kind: 'audio', page: 1, perPage: 50, groups: true, tag }, { settings, tagsOf });
     const byTag = await find('', 'upbeat');
-    assert.deepEqual(byTag.items.map(i => i.playlist ? 'album' : i.title).sort(), ['01 one', 'album'], 'the album (it has the track) and the track itself');
+    assert.deepEqual(byTag.items.map(i => i.title), ['01 one'], 'tag filtering returns each matching file directly');
     assert.equal((await find('', 'Rock')).items.length, 0);
     assert.ok((await find('pop', '')).items.some(i => i.key === track.key), 'tags are searched like names');
     const album = (await find('', '')).items.find(i => i.playlist);
@@ -254,12 +269,20 @@ test('the Tag filter in the Library and your folders (albums count by their trac
     tags.setAi('pexels:video:a', ['Anime'], { by: 'local' });
     assert.deepEqual(lib.list({ kind: 'video', tag: 'anime', tagsOf }).map(a => a.key), ['pexels:video:a']);
     assert.deepEqual(lib.list({ kind: 'video', query: 'anime', tagsOf }).map(a => a.key), ['pexels:video:a']);
+    tags.setAi('pexels:video:b', ['Happy'], { by: 'local' });
+    assert.deepEqual(lib.list({ kind: 'video', query: 'feel good', tagsOf }).map(a => a.key), ['pexels:video:b']);
+    assert.deepEqual(lib.list({ kind: 'video', tag: 'happiness', tagsOf }).map(a => a.key), ['pexels:video:b']);
+    lib.organization = { asset: a => ({ ...a, organizationPath: a.key.endsWith(':a') ? 'JoJo / Stone OST' : '' }), context: key => key.endsWith(':a') ? 'JoJo / Stone OST / Stardust' : '' };
+    assert.deepEqual(lib.list({ kind: 'video', query: 'Stardust', tagsOf }).map(a => a.key), ['pexels:video:a']);
+    assert.equal(lib.list({ kind: 'video', query: 'Stardust', tagsOf })[0].organizationPath, 'JoJo / Stone OST');
     assert.equal(lib.list({ kind: 'video', tagsOf }).length, 2);
 });
 
 test('chunk 30: closed vocabulary, one tag per family, small cap, tidy', async () => {
     const { closeTags, detailOf } = require('../plugin/core/aivocab');
     const labels = labelsFor('visual', extraWords('VHS'));
+    assert.deepEqual(closeTags(['  sci   FI ', 'Forest'], labels), ['Sci-fi', 'Forest']);
+    assert.deepEqual(closeTags(['feel good', 'theatrical'], labelsFor('music')), ['Happy', 'Dramatic']);
     assert.deepEqual(closeTags(['Nature', 'Forest', 'Golden hour', 'trees', 'vhs', 'Misty'], labels, 3), ['Forest', 'Trees', 'VHS'], 'invented words dropped, Nature covered by Forest');
     assert.deepEqual(closeTags(['Forest', 'Sky', 'Sunset', 'Fog', 'Rain'], labels, 2), ['Forest', 'Sunset'], 'cap respected');
     assert.equal(detailOf('lots').max, 5);

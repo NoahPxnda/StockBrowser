@@ -5,6 +5,7 @@ const path = require('path');
 const { tempDir } = require('./helpers');
 const folders = require('../plugin/core/sources/folders');
 const { LibraryOrganization } = require('../plugin/core/libraryorganization');
+const { Tags } = require('../plugin/core/tags');
 const { compile } = require('../plugin/core/organizationproposals');
 
 function fixture(downloads = []) {
@@ -326,6 +327,59 @@ test('live folders search and open keep media divisions and manual album title',
         assert.ok(matching.items.every(a => !a.group));
         const sound = await folders.search({ query: '', kind: 'audio', division: 'sfx', page: 1, perPage: 100, groups: true }, { settings: f.settings });
         assert.equal(sound.total, 0);
+    } finally {
+        folders.setOrganization(null);
+    }
+});
+
+test('group title and alias searches return direct files once with scoped location and page counts', async () => {
+    const f = fixture();
+    folders.setOrganization(f.org);
+    try {
+        const musicGroup = f.refresh().groups.find(g => g.division === 'music');
+        f.org.change(s => { s.groups.find(g => g.id === musicGroup.id).aliases = { value: ['Stardust Crusaders'], origin: 'manual' }; });
+        const find = (query, division, page = 1, perPage = 20) => folders.search({ query, kind: division === 'music' ? 'audio' : 'video', division, page, perPage, groups: true }, { settings: f.settings });
+        const alias = await find('stardust crusaders', 'music');
+        assert.equal(alias.total, 1);
+        assert.deepEqual(alias.items.map(a => a.key), [folders.fileKey(f.songs[0])]);
+        assert.equal(alias.items[0].organizationPath, 'JoJo');
+        const music = await find('JoJo', 'music', 1, 1);
+        assert.equal(music.total, 2);
+        assert.equal(music.hasMore, true);
+        assert.equal((await find('JoJo', 'music', 2, 1)).items.length, 1);
+        const video = await find('JoJo', 'video');
+        assert.equal(video.total, 2);
+        assert.ok(video.items.every(a => a.kind === 'video' && !a.playlist));
+        assert.equal((await find('stardust crusaders', 'video')).total, 0);
+    } finally {
+        folders.setOrganization(null);
+    }
+});
+
+test('music moods stay searchable through groups and survive organization removal', async () => {
+    const f = fixture();
+    f.settings.update({ libraryDir: path.join(f.dir, 'saved') });
+    const tags = new Tags(f.settings);
+    const first = folders.fileKey(f.songs[0]);
+    const second = folders.fileKey(f.songs[1]);
+    tags.setAi(first, ['Happy', 'Dramatic'], { by: 'local' });
+    tags.setAi(second, ['Sad'], { by: 'local' });
+    folders.setOrganization(f.org);
+    try {
+        const find = (query, tag = '') => folders.search({ query, tag, kind: 'audio', division: 'music', page: 1, perPage: 10, groups: true }, { settings: f.settings, tagsOf: key => tags.shown(key).map(t => t.name) });
+        assert.deepEqual((await find('feel good')).items.map(a => a.key), [first]);
+        assert.deepEqual((await find('theatrical')).items.map(a => a.key), [first]);
+        assert.deepEqual((await find('melancholy')).items.map(a => a.key), [second]);
+        assert.deepEqual((await find('', 'sad')).items.map(a => a.key), [second]);
+        f.org.change(s => {
+            const aiGroup = f.org.target(s, 'AI music', 'music', 'set', 'ai');
+            s.placements.find(p => p.assetKey === first).groupId = { value: aiGroup.id, origin: 'ai' };
+        });
+        const input = f.org.proposalInput('music');
+        const result = f.org.candidate(input, [], [{ id: 'remove-scope' }], { mode: 'remove' });
+        f.org.commitCandidate(input, result.state, 'manual');
+        assert.deepEqual((await find('happy')).items.map(a => a.key), [first]);
+        assert.deepEqual(tags.shown(second).map(t => t.name), ['Sad']);
     } finally {
         folders.setOrganization(null);
     }

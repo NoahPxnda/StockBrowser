@@ -165,11 +165,11 @@ test('franchise: a series is a Franchise once music is linked to its name, a reg
     assert.equal(cardOf(v, 'Trigun').group.franchise, false);
     const au = await search(settings, 'audio');
     assert.equal(cardOf(au, 'Stone OST').group.tag, NAME, 'the album wears the franchise tag');
-    // the tag filter finds the series and the album, through the tag lookup main.js wires up
+    // A tag match reaches the member files directly, once each.
     const tagsOf = k => [folders.franchiseTagOf(k)].filter(Boolean);
     const withTag = kind => folders.search({ query: '', kind, page: 1, perPage: 100, groups: true, tag: NAME }, { settings, tagsOf });
-    assert.ok(titles(await withTag('video')).includes(NAME));
-    assert.ok(titles(await withTag('audio')).includes('Stone OST'));
+    assert.equal((await withTag('video')).items.filter(i => !i.playlist).length, 3);
+    assert.equal((await withTag('audio')).items.filter(i => !i.playlist).length, 3);
     assert.equal(folders.franchiseTagCounts().find(t => t.name === NAME).count, 6);
     assert.ok(folders.franchiseNames().includes(NAME));
 });

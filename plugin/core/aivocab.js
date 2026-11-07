@@ -41,6 +41,7 @@ const MUSIC = [
 
 // The mood words of the music list: never taken from a title (a "Happy" track can be sad).
 const MOODS = new Set(MUSIC.slice(0, 22).map(x => x.toLowerCase()));
+const { moodOf } = require('./moodmap');
 
 const LISTS = { visual: VISUAL, sound: SOUND, music: MUSIC };
 
@@ -66,6 +67,7 @@ function tidy(s) {
     const t = String(s || '').replace(/\s+/g, ' ').trim().slice(0, 40);
     return t ? t.charAt(0).toUpperCase() + t.slice(1) : '';
 }
+const tagKey = s => (moodOf(s) || tidy(s)).toLowerCase().replace(/[^a-z0-9]/g, '');
 
 // [{ name, prompt }] for one list plus the user's words (no doubles, case ignored).
 function labelsFor(list, extra = []) {
@@ -73,8 +75,8 @@ function labelsFor(list, extra = []) {
     const out = [];
     for (const e of [...LISTS[list], ...extra]) {
         const [name, prompt] = Array.isArray(e) ? e : [e, PROMPT[list](e)];
-        if (seen.has(name.toLowerCase())) continue;
-        seen.add(name.toLowerCase());
+        if (seen.has(tagKey(name))) continue;
+        seen.add(tagKey(name));
         out.push({ name, prompt });
     }
     return out;
@@ -102,14 +104,14 @@ const parentsOf = n => { const out = []; for (let p = PARENT[n]; p && !out.inclu
 // Only words from the vocabulary (the user's own words included) survive; the general tag goes when a
 // more specific one of its family is there; at most `max`. Order is kept (title words come first).
 function closeTags(names, labels, max = 3) {
-    const canon = new Map(labels.map(l => [l.name.toLowerCase(), l.name]));
+    const canon = new Map(labels.map(l => [tagKey(l.name), l.name]));
     const kept = [];
     for (const n of names) {
-        const c = canon.get(String(n || '').trim().toLowerCase());
+        const c = canon.get(tagKey(n));
         if (c && !kept.includes(c)) kept.push(c);
     }
     const covered = new Set(kept.flatMap(parentsOf));
     return kept.filter(n => !covered.has(n)).slice(0, max);
 }
 
-module.exports = { MOODS, LISTS, listFor, labelsFor, extraWords, tidy, DETAIL, detailOf, closeTags, PARENT };
+module.exports = { MOODS, LISTS, listFor, labelsFor, extraWords, tidy, tagKey, DETAIL, detailOf, closeTags, PARENT };

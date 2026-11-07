@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const { assetKey } = require('./common');
 const { groupFiles, discOfFolder, dividersOf, seriesKey, showKey, franchiseInfo, seasonDirsOf } = require('../foldergroups');
 const { videoIdFromName } = require('../ytdlp');
+const { tagKey } = require('../aivocab');
 
 const NAME = 'folders';
 const KINDS = ['video', 'image', 'audio', 'music', 'texture']; // your sounds show under Sound and Music
@@ -272,17 +273,16 @@ async function search({ query, kind, division, page, perPage, groups = false, ta
     const eligible = f => !division || (organization?.doc.state.assets.find(a => a.key === fileKey(f))?.division || CATEGORY[typeOf(f)] || f.kind) === (division === 'audio' ? 'sfx' : division);
     const fits = f => f.kind === want && (!TYPE_KIND[typeOf(f)] || TYPE_KIND[typeOf(f)] === f.kind) && eligible(f);
     const tagText = f => (tagsOf ? tagsOf(fileKey(f)).join(' ') : '');
-    const matches = (text, f) => q.every(w => words(text).includes(w) || (f && words(`${tagText(f)} ${organization?.context(fileKey(f)) || ''}`).includes(w)));
-    const low = String(tag || '').toLowerCase();
-    if (low && !groups) groupsOf(files, settings); // the franchise tags are worked out with the groups
-    const tagged = f => !low || (tagsOf && tagsOf(fileKey(f)).some(t => t.toLowerCase() === low));
+    const matches = (text, f) => q.every(w => words(text).includes(w) || (f && words(`${tagText(f)} ${organization?.context(fileKey(f)) || ''}`).includes(w))) || (f && q.length && tagsOf && tagsOf(fileKey(f)).some(t => tagKey(t) === tagKey(query)));
+    const low = tagKey(tag);
+    const tagged = f => !low || (tagsOf && tagsOf(fileKey(f)).some(t => tagKey(t) === low));
     let list;
     if (groups) {
         if (want === 'audio') readLooseTags(files, settings, readTags);
         const g = current || groupsOf(files, settings);
-        list = g.groups.filter(x => (!organization || (!q.length && !low)) && (!division || x.division === (division === 'audio' ? 'sfx' : division) || (!organization && x.kind === want)) && x.kind === want && matches(x.type === 'franchise' ? `${x.title} ${x.albums.map(a => a.title).join(' ')}` : x.virtual ? x.title : path.relative(path.dirname(x.top), x.dir)) && (!low || x.files.some(tagged)))
+        list = g.groups.filter(x => !q.length && !low && (!division || x.division === (division === 'audio' ? 'sfx' : division) || (!organization && x.kind === want)) && x.kind === want)
             .map(x => () => groupAsset(x));
-        list.push(...files.filter(f => fits(f) && (q.length || low || !g.member.has(f.path)) && matches(f.rel, f) && tagged(f)).map(f => () => organization ? organization.asset(asset(f, typeOf(f))) : asset(f, typeOf(f))));
+        list.push(...files.filter(f => fits(f) && (q.length || low || !g.member.has(f.path)) && matches(organization ? f.name : f.rel, f) && tagged(f)).map(f => () => organization ? organization.asset(asset(f, typeOf(f))) : asset(f, typeOf(f))));
     } else {
         list = files.filter(f => fits(f) && matches(f.rel, f) && tagged(f)).map(f => () => organization ? organization.asset(asset(f, typeOf(f))) : asset(f, typeOf(f)));
     }

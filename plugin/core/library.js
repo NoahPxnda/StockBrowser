@@ -420,11 +420,12 @@ class Library {
     // The Library tab: downloaded assets, newest use first, as search-result shaped objects.
     // tagsOf(key) (optional): the item's tag names (AI and own), searched too; tag: only items with it.
     list({ query = '', kind, tag = '', tagsOf = null, project = 'all', organization = this.organization } = {}) {
+        const { tagKey } = require('./aivocab');
         const idx = this.readIndex();
         const overrides = idx.overrides || {};
         const words = query.toLowerCase().split(/\s+/).filter(Boolean);
         const tagNames = key => (tagsOf ? tagsOf(key) : []);
-        const low = String(tag || '').toLowerCase();
+        const low = tagKey(tag);
         return Object.entries(idx.items)
             .map(([key, e]) => ({ key, e, files: this.presentFiles(e) }))
             .map(x => (overrides[x.key] && x.e.asset ? { ...x, e: { ...x.e, asset: { ...x.e.asset, category: overrides[x.key] } } } : x))
@@ -433,10 +434,10 @@ class Library {
             .map(x => ({ ...x, files: x.e.used ? x.files : x.files.filter(f => !/@\d/.test(f.quality)) }))
             .filter(({ e, files }) => files.length && e.asset && kindMatches(e.asset, kind))
             .filter(({ e }) => project === 'all' || !!(e.projects && e.projects[project]))
-            .filter(({ key }) => !low || tagNames(key).some(t => t.toLowerCase() === low))
+            .filter(({ key }) => !low || tagNames(key).some(t => tagKey(t) === low))
             .filter(({ key, e }) => {
-                const hay = `${e.asset.title} ${e.asset.tags} ${e.asset.author} ${tagNames(key).join(' ')} ${organization?.context(key) || ''}`.toLowerCase();
-                return words.every(w => hay.includes(w));
+                const hay = `${e.asset.title} ${e.asset.source === 'folders' && organization ? '' : e.asset.tags} ${e.asset.author} ${tagNames(key).join(' ')} ${organization?.context(key) || ''}`.toLowerCase();
+                return words.every(w => hay.includes(w)) || (!!words.length && tagNames(key).some(t => tagKey(t) === tagKey(query)));
             })
             .sort((a, b) => String(b.e.lastUsedAt).localeCompare(String(a.e.lastUsedAt)))
             .map(({ e, files }) => ({

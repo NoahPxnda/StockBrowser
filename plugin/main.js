@@ -33,6 +33,7 @@ const { isLink, resolveLink } = require('./core/links');
 const { downloadPlaylist: playlistDownload, listTracks, trackStem } = require('./core/playlist');
 const { Updater } = require('./core/updater');
 const { Tags } = require('./core/tags');
+const { tagKey } = require('./core/aivocab');
 const { Tagger } = require('./core/tagger');
 const { MusicInfo } = require('./core/musicinfo');
 const { ModelFiles } = require('./core/aimodels');
@@ -78,12 +79,9 @@ library.organization = organization;
 searcher.categoryOverrides = () => library.categoryOverrides();
 // AI and own tags (Settings → AI): searched like names, and the Tag filter, in the Library and your folders.
 const tags = new Tags(settings);
-const tagNames = key => {
-    const names = tags.shown(key).map(t => t.name);
-    const f = folderSource.franchiseTagOf(key); // the franchise tag is worked out from the groups, never stored
-    if (f && !names.some(n => n.toLowerCase() === f.toLowerCase())) names.push(f);
-    return names;
-};
+const descriptive = (key, tag) => !tag.ai || !organization.context(key).split(' / ').some(name => tagKey(name) === tagKey(tag.name));
+const descriptiveTags = key => tags.shown(key).filter(t => descriptive(key, t));
+const tagNames = key => descriptiveTags(key).map(t => t.name);
 const { TvInfo } = require('./core/tvinfo');
 const { episodeNumber } = require('./core/foldergroups');
 const tv = new TvInfo({ cacheDir: () => localMedia.cacheDir(), fetchFn: (...a) => fetch(...a) });
@@ -201,17 +199,11 @@ function trackCover(a, covers) {
 }
 
 // The tags a card shows: its own, or for an album / series card the ones most of its files have.
-function tagsFor(a) {
-    const fr = a.source === 'folders' ? (a.group ? a.group.tag : folderSource.franchiseTagOf(a.key)) : '';
-    const first = fr ? [{ name: fr, ai: false, franchise: true }] : [];
-    const rest = tagsForOwn(a).filter(t => !fr || t.name.toLowerCase() !== fr.toLowerCase());
-    return [...first, ...rest];
-}
 function tagsForOwn(a) {
-    if (!(a.group && a.source === 'folders')) return tags.shown(a.key);
+    if (!(a.group && a.source === 'folders')) return descriptiveTags(a.key);
     const count = new Map();
     for (const k of folderSource.memberKeys(a.key)) {
-        for (const t of tags.shown(k)) {
+        for (const t of descriptiveTags(k)) {
             const c = count.get(t.name.toLowerCase()) || { ...t, n: 0 };
             c.n++;
             c.ai = c.ai && t.ai;
@@ -232,7 +224,7 @@ async function decorate(items) {
     return items.map(a => {
         const s = status[a.key];
         return {
-            ...a, downloaded: s ? s.quality : null, ready: !!(s && s.usePath), aiTags: tagsFor(a),
+            ...a, downloaded: s ? s.quality : null, ready: !!(s && s.usePath), aiTags: tagsForOwn(a),
             ...(fixes[a.key] ? { category: fixes[a.key] } : {}),
             ...(trackCover(a, covers) || {}),
             // Downloaded: the player plays the file on disk instead of streaming the preview.
@@ -987,14 +979,7 @@ function registerHandlers() {
     ipcMain.handle('stock:aiRetag', wrap(key => { tags.forget([key]); tagger.refresh(); return tags.shown(key); }));
     ipcMain.handle('stock:tagAdd', wrap((key, name) => tags.add(key, name)));
     ipcMain.handle('stock:tagRemove', wrap((key, name) => tags.remove(key, name)));
-    ipcMain.handle('stock:tagList', wrap(() => {
-        const list = tags.counts().map(t => ({ ...t }));
-        for (const f of folderSource.franchiseTagCounts()) {
-            const same = list.find(t => t.name.toLowerCase() === f.name.toLowerCase());
-            if (same) { same.count += f.count; same.franchise = true; } else list.push(f);
-        }
-        return list;
-    }));
+    ipcMain.handle('stock:tagList', wrap(() => tags.counts(descriptive)));
     ipcMain.handle('stock:tagTidy', wrap(apply => tags.tidy(new Set(tagger.vocabNames().map(n => n.toLowerCase())), { apply: !!apply })));
     // "Ask AI" (Settings → AI): the answer plus proposals; nothing changes until aiApply.
     ipcMain.handle('stock:aiAsk', wrap(text => assistant.ask(new ai.AiClient(ai.connection(settings)), text)));

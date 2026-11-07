@@ -128,17 +128,17 @@ class LibraryOrganization {
         return { files: [...raw.values()], groups, byId, member, tagByKey };
     }
 
-    context(key) {
+    context(key, aliases = true) {
         if (!this.doc) return '';
         const p = this.doc.state.placements.find(x => x.assetKey === key);
         const g = this.doc.state.groups.find(x => x.id === p?.groupId.value);
         const parent = g && this.doc.state.groups.find(x => x.id === g.parent?.value);
-        return [parent, g].filter(Boolean).flatMap(x => [x.label.value, ...(x.aliases?.value || [])]).join(' / ');
+        return [parent, g].filter(Boolean).flatMap(x => [x.label.value, ...(aliases ? x.aliases?.value || [] : [])]).join(' / ');
     }
 
     asset(a) {
         const stored = this.doc?.state.assets.find(x => x.key === a.key);
-        return { ...a, ...(stored?.division && a.kind === 'audio' ? { category: stored.division } : {}), ...(this.context(a.key) ? { organizationPath: this.context(a.key) } : {}) };
+        return { ...a, ...(stored?.division && a.kind === 'audio' ? { category: stored.division } : {}), ...(this.context(a.key) ? { organizationPath: this.context(a.key, false) } : {}) };
     }
 
     legacyMetadata() {

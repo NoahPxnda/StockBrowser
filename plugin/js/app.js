@@ -1069,6 +1069,7 @@
         if (item.source === 'link' && item.site) sub.append(` · ${item.site}`);
         // Library and "Your folders" show both kinds together: say which one it is.
         if (item.kind === 'audio' && !item.playlist && (['library', 'collections'].includes(state.site) || item.source === 'folders') && item.category) sub.append(item.category === 'music' ? ' · music' : ' · sound effect');
+        if (!item.playlist && item.organizationPath && (state.site === 'library' || state.site === 'folders') && (state.query || state.filters.tag)) sub.append(' · ', h('span', { class: 'credit', text: item.organizationPath, title: `In ${item.organizationPath}` }));
         if (item.group && (item.group.ai || item.group.mine)) sub.append(' · ', h('span', { class: 'credit', text: item.group.ai ? 'Grouped by AI' : 'Edited by you', title: 'Right-click for Rename, Merge into…, Move or Ungroup.' }));
         if (item.kind === 'video' && res) sub.append(` · ${res}`);
         if (item.kind === 'video' && !item.playlist) sub.append(h('span', { class: 'shape-txt', text: cardShape(item.width, item.height) ? ` · ${cardShape(item.width, item.height)}` : '' }));

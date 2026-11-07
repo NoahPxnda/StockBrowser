@@ -487,6 +487,12 @@ button.link:hover { text-decoration: underline; }
 .cover-btn:hover { border-color: var(--accent); }
 .list-bar .list-cover.changeable { cursor: pointer; }
 
+/* Local groups keep a subtle stack without the tall folder decoration. */
+.card.is-folder-group { margin-top: 4px; }
+.card.is-folder-group::before { top: -3px; height: 5px; }
+.card.is-folder-group::after { display: none; }
+.card.is-folder-group .actions { flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.card.is-folder-group .group-edit { flex: none; font-size: 11px; padding: 3px 6px; }
 /* Albums, series and seasons in the Music view (a 4:1 strip would stretch the cover): a compact card, cover on the left. */
 .grid.audio .card.is-playlist {
     display: grid; grid-template-columns: var(--group-cover) minmax(0, 1fr); grid-template-rows: auto auto 1fr; align-items: start; margin-top: 8px; overflow: hidden;
@@ -1109,3 +1115,12 @@ html.hide-help .help, html.hide-help .explain, html.hide-help .set-hint { displa
     *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* Keep local group actions discoverable and counts visible, including XS and touch. */
+.grid.audio .card.is-folder-group { margin-top: 4px; }
+.grid.audio .card.is-folder-group .info { padding: 6px 8px; }
+#grid .card.is-folder-group .info { grid-template-areas: "title" "line" "actions"; }
+#grid .card.is-folder-group .info > .actions { grid-area: actions; visibility: visible; opacity: 1; flex-wrap: wrap; }
+#grid .card.is-folder-group .info > .sub { visibility: visible; }
+#grid[data-size=xs] .card.is-folder-group .info > .title { grid-area: title; visibility: visible; }
+#grid[data-size=xs] .card.is-folder-group .info > .sub { display: block; }

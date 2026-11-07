@@ -14,7 +14,7 @@ test('clampStep / stepFor', () => {
 test('vars per group', () => {
     assert.deepStrictEqual([C.vars('video', 2)['--card-min'], C.vars('video', 2)['--grid-gap']], ['230px', '12px']);
     assert.strictEqual(C.vars('music', 2)['--card-min'], '200px');
-    assert.strictEqual(C.vars('music', 2)['--group-cover'], '96px');
+    assert.strictEqual(C.vars('music', 2)['--group-cover'], '64px');
     assert.strictEqual(C.vars('audio', 4)['--card-min'], '400px');
     assert.strictEqual(C.vars('coll', 0)['--card-min'], '140px');
 });

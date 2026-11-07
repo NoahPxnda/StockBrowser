@@ -7,7 +7,7 @@
     const LABELS = ['XS', 'S', 'M', 'L', 'XL'];
     const DEFAULT_STEP = 2;
     const GAPS = [6, 8, 12, 16, 20];
-    const COVERS = [64, 80, 96, 120, 150];
+    const COVERS = [48, 56, 64, 80, 96];
     const STEPS = {
         visual: { min: [140, 180, 230, 320, 440], gap: GAPS, cover: [96, 96, 96, 96, 96] },
         audio: { min: [170, 200, 230, 300, 400], gap: GAPS, cover: COVERS },

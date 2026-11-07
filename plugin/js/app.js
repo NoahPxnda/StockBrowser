@@ -1080,12 +1080,12 @@
             item.playlist
                 ? h('button', { class: 'btn add', 'data-act': 'openlist', title: isFolderGroup(item) ? `See the ${listUnit(item)}s in this ${groupWord(item)}` : 'See the videos in this playlist, pick some or download all' }, icon('stack'), h('span', { class: 'lbl', text: `Open ${openWord(item)}` }))
                 : h('button', { class: 'btn add', 'data-act': 'add', title: hasSound(item) ? 'Add at the playhead in the current timeline (right-click: only video or only audio)' : 'Add at the playhead in the current timeline' }, icon('plus'), h('span', { class: 'lbl', text: 'Add to timeline' })),
-            isFolderGroup(item) ? null : item.playlist ? h('button', { class: 'btn icon', 'data-act': 'playlist', title: 'Download all: every video into a folder named after the playlist', 'aria-label': 'Download all' }, icon('down'))
+            isFolderGroup(item) ? h('button', { class: 'btn group-edit', type: 'button', 'data-act': 'edit-group', title: 'Edit group', 'aria-label': 'Edit group' }, 'Edit group') : item.playlist ? h('button', { class: 'btn icon', 'data-act': 'playlist', title: 'Download all: every video into a folder named after the playlist', 'aria-label': 'Download all' }, icon('down'))
                 : item.source === 'folders' ? null : h('button', { class: 'btn icon', 'data-act': 'download', title: 'Download to library', 'aria-label': 'Download' }, icon('down')),
             isFolderGroup(item) ? null : h('button', { class: 'btn icon', 'data-act': 'open', title: 'Preview', 'aria-label': 'Preview' }, icon('expand')));
 
         const card = h('div', {
-            class: `card kind-${item.kind}${opts.row ? ' row' : ''}${item.playlist ? ' is-playlist' : ''}${groupSel.has(item.key) ? ' picked' : ''}${item.playlist && item.playlist.folder ? ` is-${item.playlist.folder}` : ''}${item.height > item.width * 1.05 ? ' tall' : ''}`, tabindex: '0', 'data-key': item.key,
+            class: `card kind-${item.kind}${opts.row ? ' row' : ''}${item.playlist ? ' is-playlist' : ''}${isFolderGroup(item) ? ' is-folder-group' : ''}${groupSel.has(item.key) ? ' picked' : ''}${item.playlist && item.playlist.folder ? ` is-${item.playlist.folder}` : ''}${item.height > item.width * 1.05 ? ' tall' : ''}`, tabindex: '0', 'data-key': item.key,
         },
         opts.row ? h('span', { class: 'trk-num', text: String(opts.row) }) : null,
         media,
@@ -1109,6 +1109,7 @@
         const addBtn = card.querySelector('.btn.add');
         if (addBtn && canConvert(item)) addBtn.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); openAddMenu(e, item, () => ({})); });
         card.addEventListener('keydown', e => {
+            if (e.target !== card) return; // Buttons handle their own keyboard activation.
             if (e.key === 'Enter') return item.playlist ? openPlaylistView(item.key) : openPlayer(item.key);
         });
         return card;
@@ -1155,6 +1156,7 @@
         if (act === 'download') return doAction('download', key);
         if (act === 'playlist') return downloadAll(key);
         if (act === 'openlist') return openPlaylistView(key);
+        if (act === 'edit-group') return coverMenu(e, itemByKey(key));
         if (act === 'cancel') return cancelDownload(key);
         if (act === 'star') return openStarMenu(e, itemByKey(key));
         if (act === 'open') return openPlayer(key);
@@ -2156,6 +2158,7 @@
     // A card's tags (AI ones dashed): the first two, then "+N" (opens Edit tags); a click on a tag shows everything with it.
     const CARD_TAGS = 2;
     function tagRow(item) {
+        if (state.site === 'library' || state.site === 'folders' || item.source === 'folders') return null;
         const list = item.aiTags || [];
         const genres = (item.albumInfo && item.albumInfo.genres) || [];   // album cards: genres from the album cache
         if (!list.length && genres.length) {

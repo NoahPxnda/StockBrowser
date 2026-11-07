@@ -29,7 +29,7 @@ function createOrganizeRun({ settings, organization, ai, searcher, progressTo = 
         const covered = new Set(plan.proposals.flatMap(p => p.evidence || []).filter(key => plan.input.keys.has(key)));
         return { id: plan.id, mode: plan.mode, scope: plan.scope,
             proposals: units.map(p => ({ ...p, type: 'proposal', status: p.status || 'changed', checked: true })),
-            outcomes: { changed: units.length, unchanged: 0, uncertain: plan.mode === 'remove' ? 0 : Math.max(0, plan.input.files.length - covered.size), skipped: 0, failed: 0, ...candidate.outcomes } };
+            outcomes: { changed: units.length, unchanged: 0, uncertain: plan.mode === 'remove' ? 0 : Math.max(0, plan.input.files.length - covered.size), failed: 0, ...candidate.outcomes, skipped: plan.proposals.skipped || 0 } };
     };
     async function preview({ mode = 'organize', scope, target = null, includeProtected = false, notes = '', rules = null } = {}) {
         return exclusive(async token => {

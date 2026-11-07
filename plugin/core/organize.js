@@ -52,6 +52,7 @@ async function proposeOrganization(client, input, { signal = null, notes = '', o
     const { compile } = require('./organizationproposals');
     const bounded = limited(client, notes, signal);
     const proposals = [];
+    proposals.skipped = 0;
     const divisions = [...new Set(input.files.map(f => f.division || (f.kind === 'audio' ? 'audio' : f.kind)))];
     for (const division of divisions) {
         const files = input.files.filter(f => (f.division || (f.kind === 'audio' ? 'audio' : f.kind)) === division);
@@ -79,6 +80,13 @@ async function proposeOrganization(client, input, { signal = null, notes = '', o
                 row.create = row.create?.map(c => ({ ...c, parent: decode(c.parent), groupId: decode(c.groupId) }));
                 row.changes = row.changes?.map(c => ({ ...c, id: decode(c.id), before: decode(c.before), after: decode(c.after) }));
             }
+            const baseline = input.proposalState || input.state;
+            const valid = parsed.proposals.filter(row => !row.changes?.some(c => {
+                const item = baseline[`${c.kind}s`]?.find(x => (x.assetKey || x.key || x.id) === c.id);
+                return ['manual', 'legacy'].includes(item?.[c.field]?.origin);
+            }));
+            proposals.skipped += parsed.proposals.length - valid.length;
+            parsed.proposals = valid;
             const batchInput = { ...input, keys: new Set(batch.map(f => f.id)), allowedDivisions: division === 'audio' ? input.allowedDivisions.filter(d => ['music', 'sfx'].includes(d)) : [division] };
             proposals.push(...compile(batchInput, parsed, input.proposalState || input.state));
         }

@@ -20,7 +20,8 @@ class LibraryOrganization {
 
     refresh(files, settings, legacyGroups, makeAsset) {
         const inventory = files.map(f => ({ ...makeAsset(f), path: f.path }));
-        for (const a of this.downloads()) if (!inventory.some(x => x.key === a.key)) inventory.push(a);
+        const known = new Set(inventory.map(a => a.key));
+        for (const a of this.downloads()) if (!known.has(a.key)) { inventory.push(a); known.add(a.key); }
         this.inventory = new Map(inventory.map(a => [a.key, a]));
         const input = { inventory, groups: legacyGroups, groupOverrides: settings.get('groupOverrides') || {}, coverOverrides: settings.get('coverOverrides') || {} };
         this.doc = this.store.reconcile(input);
@@ -87,6 +88,21 @@ class LibraryOrganization {
         const sections = new Map(state.sections.map(s => [s.id, s.label.value]));
         const byId = new Map();
         const member = new Map();
+        const childrenByParent = new Map();
+        const placementsByGroup = new Map();
+        const sectionsByGroup = new Map();
+        for (const g of state.groups) if (g.parent?.value) {
+            if (!childrenByParent.has(g.parent.value)) childrenByParent.set(g.parent.value, []);
+            childrenByParent.get(g.parent.value).push(g.id);
+        }
+        for (const p of state.placements) {
+            if (!placementsByGroup.has(p.groupId.value)) placementsByGroup.set(p.groupId.value, []);
+            placementsByGroup.get(p.groupId.value).push(p);
+        }
+        for (const s of state.sections) {
+            if (!sectionsByGroup.has(s.groupId)) sectionsByGroup.set(s.groupId, []);
+            sectionsByGroup.get(s.groupId).push(s);
+        }
         const natural = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true });
         const rank = (a, b) => (a.order?.value ?? Infinity) - (b.order?.value ?? Infinity) || natural(a.label.value, b.label.value) || natural(a.id, b.id);
         const memberRank = (a, b) => {
@@ -100,16 +116,18 @@ class LibraryOrganization {
         };
         for (const g of [...state.groups].sort(rank)) {
             const meta = g.metadata?.value || {};
-            const keys = this.keys(state, g.id);
-            const placements = state.placements.filter(p => keys.includes(p.assetKey)).sort(memberRank);
+            const selectedPlacements = [g.id, ...(childrenByParent.get(g.id) || [])]
+                .flatMap(id => placementsByGroup.get(id) || []);
+            const keys = selectedPlacements.map(p => p.assetKey);
+            const placements = selectedPlacements.sort(memberRank);
             const available = placements.map(p => raw.get(p.assetKey)).filter(Boolean);
             const type = meta.legacyType || (g.division === 'music' ? g.role === 'umbrella' ? 'franchise' : 'album' : g.division === 'sfx' ? 'pack' : g.role === 'umbrella' ? 'series' : 'season');
             const first = available[0];
-            const out = { ...meta, id: g.id, stable: true, division: g.division, revision, role: g.role, aliases: g.aliases?.value || [], type, title: g.label.value, kind: ['music', 'sfx'].includes(g.division) ? 'audio' : g.division, files: available, memberKeys: keys, dir: first ? path.dirname(first.path) : '', top: first?.top || '', virtual: true, artist: meta.artist || '', group: meta.group || '', section: g.section ? sections.get(g.section.value) || '' : '', sectionId: g.section?.value || null, mine: g.label.origin === 'manual', ai: g.label.origin === 'ai', parentId: g.parent?.value, sections: state.sections.filter(s => s.groupId === g.id).sort(rank).map(s => ({ id: s.id, label: s.label.value })) };
+            const out = { ...meta, id: g.id, stable: true, division: g.division, revision, role: g.role, aliases: g.aliases?.value || [], type, title: g.label.value, kind: ['music', 'sfx'].includes(g.division) ? 'audio' : g.division, files: available, memberKeys: keys, dir: first ? path.dirname(first.path) : '', top: first?.top || '', virtual: true, artist: meta.artist || '', group: meta.group || '', section: g.section ? sections.get(g.section.value) || '' : '', sectionId: g.section?.value || null, mine: g.label.origin === 'manual', ai: g.label.origin === 'ai', parentId: g.parent?.value, sections: (sectionsByGroup.get(g.id) || []).sort(rank).map(s => ({ id: s.id, label: s.label.value })) };
             byId.set(g.id, out);
         }
         for (const g of byId.values()) {
-            const children = [...byId.values()].filter(x => x.parentId === g.id);
+            const children = (childrenByParent.get(g.id) || []).map(id => byId.get(id)).filter(Boolean);
             const sectionRank = child => child.sectionId ? g.sections.findIndex(s => s.id === child.sectionId) : g.sections.length;
             const ordered = children.sort((a, b) => {
                 const left = state.groups.find(x => x.id === a.id)?.order, right = state.groups.find(x => x.id === b.id)?.order;

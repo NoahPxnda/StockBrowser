@@ -141,7 +141,7 @@ function clearScope(state, input, { mode, includeProtected = false, keys = input
     const removedKeys = new Set();
     for (const p of next.placements) {
         if (!keys.has(p.assetKey)) continue;
-        if (removable(p.groupId, mode, includeProtected) && !protectedOrigin(p.section?.origin)) {
+        if (removable(p.groupId, mode, includeProtected) && (includeProtected || !protectedOrigin(p.section?.origin))) {
             if (p.groupId.value !== null) removedKeys.add(p.assetKey);
             p.groupId = { value: null, origin: mode === 'remove' ? 'manual' : 'ai' };
             if (removable(p.section, mode, includeProtected)) delete p.section;

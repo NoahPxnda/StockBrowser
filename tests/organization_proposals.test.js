@@ -62,6 +62,24 @@ test('Auto audio is presented without a root rewrite and malformed AI output fai
     assert.equal(state.assets[0].division, null);
 });
 
+test('one protected AI suggestion does not fail an otherwise valid preview', async () => {
+    const { state } = fixture();
+    state.placements[0].groupId.origin = 'manual';
+    const input = proposalInput({ revision: 0, state }, new Map(), 'music');
+    const change = (id, before, after) => ({ kind: 'placement', id, field: 'groupId', before, after });
+    const proposals = await proposeOrganization({ ask: async prompt => {
+        const listed = JSON.parse(prompt.slice(prompt.indexOf('{"files":')));
+        const [a, b] = listed.files;
+        return JSON.stringify({ proposals: [
+            { name: 'Protected', evidence: [a.id], create: [], changes: [change(a.id, a.groupId, b.groupId)] },
+            { name: 'Allowed', evidence: [b.id], create: [], changes: [change(b.id, b.groupId, a.groupId)] },
+        ] });
+    } }, input);
+    assert.equal(proposals.length, 1);
+    assert.equal(proposals[0].name, 'Allowed');
+    assert.equal(proposals.skipped, 1);
+});
+
 test('Auto audio can resolve to Music and enter an album in one atomic unit', () => {
     const { state } = fixture();
     state.assets[0].division = null;
@@ -114,6 +132,17 @@ test('group scope includes descendants and protected decisions survive default r
     const explicit = candidate(input, [], [{ id: 'remove-scope' }], { mode: 'remove', includeProtected: true }).state;
     assert.equal(explicit.placements[1].groupId.value, null);
     assert.ok(explicit.exclusions.some(e => e.assetKey === 'b' && e.kind === 'ungrouped'));
+});
+
+test('explicit removal clears a manual section and its placement together', () => {
+    const { state } = fixture();
+    state.sections.push({ id: 'section-a', groupId: 'album-a', label: decision('Manual', 'manual') });
+    state.placements[0].groupId.origin = 'manual';
+    state.placements[0].section = decision('section-a', 'manual');
+    const input = proposalInput({ revision: 1, state }, new Map(), 'music', { assetKeys: ['a'] });
+    const removed = candidate(input, [], [{ id: 'remove-scope' }], { mode: 'remove', includeProtected: true }).state;
+    assert.equal(removed.placements[0].groupId.value, null);
+    assert.equal(removed.placements[0].section, undefined);
 });
 
 test('rebuild baseline clears AI choices, keeps manual ones, and rejected review is pure', () => {

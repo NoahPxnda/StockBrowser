@@ -9,7 +9,7 @@ const { stemFiles, removeLeftovers } = require('../plugin/core/ytdlp');
 const folders = require('../plugin/core/sources/folders');
 const youtube = require('../plugin/core/sources/youtube');
 const { Searcher } = require('../plugin/core/search');
-const { tempSettings, tempDir } = require('./helpers');
+const { tempSettings, tempDir, fakeFetch } = require('./helpers');
 
 const asset = () => ({
     key: 'pexels:video:7', source: 'pexels', id: '7', kind: 'video', title: 'slow file', tags: '', author: 'A', thumb: '',
@@ -53,6 +53,36 @@ test('cancel: a running download stops, its half file is removed, nothing goes i
     const pre = new AbortController(); pre.abort();
     await assert.rejects(lib2.ensure({ ...asset(), key: 'pexels:video:8', id: '8' }, { signal: pre.signal }), e => e.cancelled);
     assert.equal(asked, 0);
+});
+
+test('cancel: thumbnail fetch stops and does not index the completed media file', { timeout: 2000 }, async () => {
+    const settings = tempSettings();
+    const ctl = new AbortController();
+    let thumbnailStarted;
+    const started = new Promise(resolve => { thumbnailStarted = resolve; });
+    const mediaFetch = fakeFetch({ 'https://x/slow.mp4': Buffer.from('video') });
+    const lib = new Library(settings, async (url, { signal } = {}) => {
+        if (url.endsWith('.jpg')) {
+            let reads = 0;
+            return {
+                ok: true, status: 200, headers: { get: () => null },
+                body: { getReader: () => ({ read: () => reads++ === 0
+                    ? Promise.resolve({ done: false, value: Buffer.from('partial thumbnail') })
+                    : (thumbnailStarted(), new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true }))) }) },
+            };
+        }
+        return mediaFetch(url, { signal });
+    });
+    const item = { ...asset(), thumb: 'https://x/preview.jpg' };
+    const job = lib.ensure(item, { signal: ctl.signal });
+    await started;
+    ctl.abort();
+    await assert.rejects(job, e => e.cancelled === true);
+    assert.deepEqual(lib.status([item.key]), {});
+    assert.deepEqual(lib.readIndex().items, {});
+    assert.deepEqual(fs.readdirSync(path.join(settings.get('libraryDir'), 'Videos', 'pexels')), []);
+    const thumbs = path.join(settings.get('libraryDir'), '.thumbs');
+    assert.deepEqual(fs.existsSync(thumbs) ? fs.readdirSync(thumbs, { recursive: true }) : [], []);
 });
 
 test('cancel: yt-dlp leftovers of this run are removed, files from before stay', () => {

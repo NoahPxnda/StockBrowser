@@ -63,6 +63,30 @@ test('unzip finds and inflates the colour map', () => {
     assert.throws(() => extractMatching(zip, '_Nope\\.jpg$', path.join(dir, 'x.jpg')), /colour map/);
 });
 
+test('unzip refuses oversized archives, entry counts and expanded sizes', () => {
+    const dir = tempDir();
+    const zip = path.join(dir, 'oversized.zip');
+    const handle = fs.openSync(zip, 'w');
+    try { fs.ftruncateSync(handle, 256 * 1024 * 1024 + 1); }
+    finally { fs.closeSync(handle); }
+    assert.throws(() => extractMatching(zip, 'x', path.join(dir, 'x')), /compressed size limit/);
+    fs.writeFileSync(zip, makeZip(Array.from({ length: 2001 }, (_, i) => ({ name: `${i}.jpg`, data: Buffer.from('x') }))));
+    assert.throws(() => extractMatching(zip, 'x', path.join(dir, 'x')), /entry limit/);
+    const inflated = makeZip([{ name: 'x.jpg', data: Buffer.from('x'), deflate: true }]);
+    const central = inflated.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+    inflated.writeUInt32LE(512 * 1024 * 1024 + 1, central + 24);
+    fs.writeFileSync(zip, inflated);
+    assert.throws(() => extractMatching(zip, 'x', path.join(dir, 'x')), /expanded size limit/);
+});
+
+test('unzip accepts an empty deflated entry', () => {
+    const dir = tempDir();
+    const zip = path.join(dir, 'empty.zip');
+    fs.writeFileSync(zip, makeZip([{ name: 'x.jpg', data: Buffer.alloc(0), deflate: true }]));
+    extractMatching(zip, 'x.jpg', path.join(dir, 'x.jpg'));
+    assert.equal(fs.statSync(path.join(dir, 'x.jpg')).size, 0);
+});
+
 const ACG = {
     assetId: 'Wood096', displayName: 'Wood 096', tags: ['wood', 'grain'], displayCategory: 'Wood', shortLink: 'https://ambientcg.com/a/Wood096',
     previewImage: { '256-PNG': 'https://x/256/Wood096.png', '1024-PNG': 'https://x/1024/Wood096.png' },

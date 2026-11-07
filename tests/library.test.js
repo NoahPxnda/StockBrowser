@@ -132,6 +132,22 @@ test('failed download leaves nothing behind', async () => {
     assert.equal(lib.inflight.size, 0);
 });
 
+test('empty successful response leaves no file or index entry and can be retried', async () => {
+    const settings = tempSettings();
+    let empty = true;
+    const fetchFn = fakeFetch({ [FILE_1080]: () => empty ? Buffer.alloc(0) : Buffer.from('video') });
+    const lib = new Library(settings, fetchFn);
+    const item = { ...skyAsset(), thumb: '' };
+    await assert.rejects(lib.ensure(item), /empty/);
+    assert.deepEqual(lib.status([item.key]), {});
+    const dir = path.join(settings.get('libraryDir'), 'Videos', 'pexels');
+    assert.deepEqual(fs.readdirSync(dir), []);
+    empty = false;
+    const result = await lib.ensure(item);
+    assert.equal(fs.readFileSync(result.path, 'utf8'), 'video');
+    assert.equal(fetchFn.count(FILE_1080), 2);
+});
+
 test('disk write error rejects a download', async () => {
     const settings = tempSettings();
     const original = fs.createWriteStream;
@@ -165,6 +181,36 @@ test('failed category move leaves completed files indexed and can be retried', (
     assert.equal(lib.readIndex().items[asset.key].asset.category, 'music');
 });
 
+test('category move checks media and credit collisions before moving, then retries', () => {
+    for (const conflict of ['file', 'sidecar']) {
+        const settings = tempSettings();
+        const lib = new Library(settings);
+        const asset = { key: 'freesound:audio:collision', source: 'freesound', kind: 'audio', category: 'sfx' };
+        const oldDir = path.join(lib.saveDir(asset), asset.source);
+        const newDir = path.join(lib.saveDir({ ...asset, category: 'music' }), asset.source);
+        fs.mkdirSync(oldDir, { recursive: true });
+        fs.mkdirSync(newDir, { recursive: true });
+        const first = path.join(oldDir, 'first.mp3');
+        const second = path.join(oldDir, 'second.wav');
+        fs.writeFileSync(first, 'first');
+        fs.writeFileSync(second, 'second');
+        fs.writeFileSync(path.join(oldDir, 'second.txt'), 'credit');
+        const occupied = path.join(newDir, conflict === 'file' ? 'second.wav' : 'second.txt');
+        fs.writeFileSync(occupied, 'someone else');
+        lib.mutate(idx => { idx.items[asset.key] = { asset, files: { mp3: { file: lib.ref(first) }, wav: { file: lib.ref(second) } } }; });
+        assert.throws(() => lib.setCategory(asset.key, 'music'), /target already exists/);
+        assert.equal(lib.readIndex().items[asset.key].asset.category, 'sfx');
+        assert.equal(fs.readFileSync(occupied, 'utf8'), 'someone else');
+        assert.ok(fs.existsSync(first) && fs.existsSync(second));
+        assert.ok(!fs.existsSync(path.join(newDir, 'first.mp3')));
+        fs.rmSync(occupied);
+        const result = lib.setCategory(asset.key, 'music');
+        assert.equal(result.moved, true);
+        assert.equal(lib.readIndex().items[asset.key].asset.category, 'music');
+        assert.equal(fs.readFileSync(path.join(newDir, 'second.txt'), 'utf8'), 'credit');
+    }
+});
+
 test('library list, thumbnails and credits', async () => {
     const settings = tempSettings();
     const lib = new Library(settings, fakeFetch({ ...routes(), 'https://fs.example/boom.mp3': Buffer.from('mp3') }));
@@ -182,6 +228,19 @@ test('library list, thumbnails and credits', async () => {
     const credits = lib.credits();
     assert.match(credits, /"Boom" by bob/);
     assert.doesNotMatch(credits, /blue sky/, 'Pexels needs no credit');
+});
+
+test('thumbnail cache name cannot escape through a site ID', async () => {
+    const settings = tempSettings();
+    const item = { ...skyAsset(), id: '../../outside', key: 'pexels:video:../../outside' };
+    const lib = new Library(settings, fakeFetch(routes()));
+    await lib.ensure(item);
+    const thumb = lib.thumbPath(item.key);
+    assert.ok(thumb);
+    assert.equal(path.dirname(thumb), path.join(settings.get('libraryDir'), '.thumbs'));
+    assert.match(path.basename(thumb), /^[0-9a-f]{64}\.jpg$/);
+    assert.equal(fs.readFileSync(thumb, 'utf8'), 'jpg');
+    assert.equal(lib.list({ kind: 'video' })[0].key, item.key);
 });
 
 test('Freesound original needs a login, otherwise the MP3 is used', async () => {

@@ -39,16 +39,16 @@ function saveGroup(a) {
     return isMusic(a) ? 'music' : 'sfx';
 }
 
-// Moves a file, also across drives. Leaves it where it is if the target is taken.
+// Moves a file, also across drives. Never overwrites a target.
 function moveFile(from, to) {
     if (path.resolve(from).toLowerCase() === path.resolve(to).toLowerCase()) return from;
-    if (fs.existsSync(to)) return from;
+    if (fs.existsSync(to)) throw new Error(`Cannot move file: target already exists (${to}).`);
     fs.mkdirSync(path.dirname(to), { recursive: true });
     try {
         fs.renameSync(from, to);
     } catch (e) {
         if (e.code !== 'EXDEV') throw e;
-        fs.copyFileSync(from, to);
+        fs.copyFileSync(from, to, fs.constants.COPYFILE_EXCL);
         fs.rmSync(from, { force: true });
     }
     return to;
@@ -269,7 +269,14 @@ class Library {
         } else {
             bytes = await this.downloadWithFallback(asset, variant, dest, headers, onProgress, signal);
         }
-        const thumbRel = await this.saveThumb(asset);
+        let thumbRel;
+        try {
+            thumbRel = await this.saveThumb(asset, signal);
+            throwIfCancelled(signal);
+        } catch (e) {
+            if (signal?.aborted) fs.rmSync(dest, { force: true });
+            throw e;
+        }
 
         this.mutate(idx => {
             const prev = idx.items[asset.key] || { files: {} };
@@ -346,6 +353,7 @@ class Library {
             out.end();
             await complete;
             if (total && done !== total) throw new Error('Download was cut off. Try again.');
+            if (!done) throw new Error('Download was empty. Try again.');
             fs.renameSync(part, dest);
         } catch (e) {
             out.destroy();
@@ -357,16 +365,17 @@ class Library {
         return done;
     }
 
-    async saveThumb(asset) {
+    async saveThumb(asset, signal) {
         const url = asset.thumbLarge || asset.thumb;
         if (!url) return null;
         const ext = /\.png(\?|$)/i.test(url) ? 'png' : 'jpg';
-        const rel = path.join('.thumbs', asset.source, `${asset.kind}_${asset.id}.${ext}`);
+        const rel = path.join('.thumbs', `${crypto.createHash('sha256').update(asset.key).digest('hex')}.${ext}`);
         if (this.exists(rel)) return rel;
         try {
-            await this.download(url, this.abs(rel), {});
+            await this.download(url, this.abs(rel), {}, null, signal);
             return rel;
         } catch {
+            throwIfCancelled(signal);
             return null; // a missing thumbnail is not worth failing the download for
         }
     }
@@ -430,6 +439,15 @@ class Library {
             const rel = path.relative(oldDir, file);
             return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? path.join(newDir, rel) : path.join(newDir, oldAsset.source, path.basename(file));
         };
+        const filesToMove = [...new Set([...Object.values(before.files || {}), ...Object.values(before.derived || {})]
+            .map(f => f.file))].filter(file => this.exists(file)).map(file => this.abs(file));
+        for (const from of filesToMove) {
+            const to = target(from);
+            if (from === to) continue;
+            if (fs.existsSync(to) || (fs.existsSync(sidecarPath(from)) && fs.existsSync(sidecarPath(to)))) {
+                throw new Error(`Cannot move file: target already exists (${to}).`);
+            }
+        }
         const moved = new Map(); // old ref -> new ref
         for (const f of [...Object.values(before.files || {}), ...Object.values(before.derived || {})]) {
             if (!this.exists(f.file) || moved.has(f.file)) continue;

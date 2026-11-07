@@ -7,7 +7,9 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { extractAll } = require('./unzip');
+const { once } = require('events');
+const { finished } = require('stream/promises');
+const { extractAll, MAX_ZIP_BYTES } = require('./unzip');
 
 const DAY = 24 * 3600 * 1000;
 const KEEP = new Set(['workflowintegration.node']);
@@ -65,52 +67,69 @@ class Updater {
         if (!info.available) return { updated: false, version: info.current };
         fs.mkdirSync(this.workDir, { recursive: true });
         const zip = path.join(this.workDir, `StockBrowser-${info.version}.zip`);
-        const res = await this.fetchFn(info.zip, { redirect: 'follow' });
-        if (!res.ok) throw new Error(`Downloading the update failed (HTTP ${res.status}).`);
-        const total = Number(res.headers.get('content-length')) || 0;
-        const chunks = [];
-        let got = 0;
-        const reader = res.body.getReader();
-        for (;;) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            chunks.push(Buffer.from(value));
-            got += value.length;
-            if (total) onProgress(got / total);
-        }
-        const buf = Buffer.concat(chunks);
-        if (crypto.createHash('sha256').update(buf).digest('hex').toLowerCase() !== info.sha256.toLowerCase()) {
-            throw new Error('The update download is damaged (checksum mismatch). Nothing was changed.');
-        }
-        fs.writeFileSync(zip, buf);
-        // Unpacked next to the panel first, then copied over, so a broken archive changes nothing.
         const staging = path.join(this.workDir, `staging-${info.version}`);
         fs.rmSync(staging, { recursive: true, force: true });
-        const files = extractAll(zip, staging);
-        if (!files.some(f => /[\\/]main\.js$/i.test(f)) || !files.some(f => /[\\/]manifest\.xml$/i.test(f))) {
-            throw new Error('The update download doesn\'t look like Stock Browser. Nothing was changed.');
-        }
-        // main.js and manifest.xml go last; if any copy fails, the files already replaced are put back.
-        const last = f => /^(main\.js|manifest\.xml)$/i.test(path.relative(staging, f));
-        const ordered = [...files.filter(f => !last(f)), ...files.filter(last)];
-        const undo = [];
         try {
-            for (const f of ordered) {
-                const rel = path.relative(staging, f);
-                if (KEEP.has(path.basename(rel).toLowerCase())) continue;
-                const dest = path.join(this.pluginDir, rel);
-                fs.mkdirSync(path.dirname(dest), { recursive: true });
-                undo.push([dest, fs.existsSync(dest) ? fs.readFileSync(dest) : null]);
-                fs.copyFileSync(f, dest);
+            const res = await this.fetchFn(info.zip, { redirect: 'follow', signal: AbortSignal.timeout(5 * 60_000) });
+            if (!res.ok) throw new Error(`Downloading the update failed (HTTP ${res.status}).`);
+            const total = Number(res.headers.get('content-length')) || 0;
+            if (total > MAX_ZIP_BYTES) throw new Error('ZIP compressed size limit exceeded.');
+            const hash = crypto.createHash('sha256');
+            const out = fs.createWriteStream(zip);
+            const complete = finished(out);
+            complete.catch(() => {});
+            let reader;
+            let got = 0;
+            try {
+                reader = res.body.getReader();
+                for (;;) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    got += value.length;
+                    if (got > MAX_ZIP_BYTES) throw new Error('ZIP compressed size limit exceeded.');
+                    hash.update(value);
+                    if (!out.write(Buffer.from(value))) await Promise.race([once(out, 'drain'), complete]);
+                    if (total) onProgress(got / total);
+                }
+                out.end();
+                await complete;
+            } catch (error) {
+                reader?.cancel?.().catch(() => {});
+                out.destroy();
+                await complete.catch(() => {});
+                throw error;
             }
-        } catch (e) {
-            for (const [dest, old] of undo.reverse()) { try { if (old) fs.writeFileSync(dest, old); else fs.rmSync(dest, { force: true }); } catch { /* best effort */ } }
-            throw new Error(`The update could not be copied (${e.message}). The old version was put back.`);
+            if (hash.digest('hex').toLowerCase() !== info.sha256.toLowerCase()) {
+                throw new Error('The update download is damaged (checksum mismatch). Nothing was changed.');
+            }
+            // Unpacked next to the panel first, then copied over, so a broken archive changes nothing.
+            const files = extractAll(zip, staging);
+            if (!files.some(f => /[\\/]main\.js$/i.test(f)) || !files.some(f => /[\\/]manifest\.xml$/i.test(f))) {
+                throw new Error('The update download doesn\'t look like Stock Browser. Nothing was changed.');
+            }
+            // main.js and manifest.xml go last; if any copy fails, the files already replaced are put back.
+            const last = f => /^(main\.js|manifest\.xml)$/i.test(path.relative(staging, f));
+            const ordered = [...files.filter(f => !last(f)), ...files.filter(last)];
+            const undo = [];
+            try {
+                for (const f of ordered) {
+                    const rel = path.relative(staging, f);
+                    if (KEEP.has(path.basename(rel).toLowerCase())) continue;
+                    const dest = path.join(this.pluginDir, rel);
+                    fs.mkdirSync(path.dirname(dest), { recursive: true });
+                    undo.push([dest, fs.existsSync(dest) ? fs.readFileSync(dest) : null]);
+                    fs.copyFileSync(f, dest);
+                }
+            } catch (e) {
+                for (const [dest, old] of undo.reverse()) { try { if (old) fs.writeFileSync(dest, old); else fs.rmSync(dest, { force: true }); } catch { /* best effort */ } }
+                throw new Error(`The update could not be copied (${e.message}). The old version was put back.`);
+            }
+            this.settings.update({ updateLatest: null });
+            return { updated: true, version: info.version };
+        } finally {
+            fs.rmSync(staging, { recursive: true, force: true });
+            fs.rmSync(zip, { force: true });
         }
-        fs.rmSync(staging, { recursive: true, force: true });
-        fs.rmSync(zip, { force: true });
-        this.settings.update({ updateLatest: null });
-        return { updated: true, version: info.version };
     }
 }
 

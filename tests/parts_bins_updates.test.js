@@ -148,6 +148,31 @@ test('updates: newer version found, downloaded, checked and copied over; Resolve
     assert.equal((await new Updater(tempSettings(), { current: '1.1.0', pluginDir: dir, feed: '', workDir: tempDir(), fetchFn }).check()).available, false);
 });
 
+test('updates: oversized download is refused before reading and leaves no staging files', async () => {
+    const dir = path.join(tempDir(), 'Workflow Integration Plugins', 'com.noahp.stockbrowser');
+    const workDir = tempDir();
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'main.js'), 'old');
+    const feed = { version: '1.2.0', zip: 'https://example.com/update.zip', sha256: 'a'.repeat(64) };
+    let signal;
+    let reportedSize = true;
+    const fetchFn = async (url, options = {}) => {
+        if (url.endsWith('latest.json')) return { ok: true, json: async () => feed };
+        signal = options.signal;
+        return reportedSize
+            ? { ok: true, headers: { get: () => String(256 * 1024 * 1024 + 1) }, body: { getReader: () => { throw new Error('body read'); } } }
+            : { ok: true, headers: { get: () => null }, body: { getReader: () => ({ read: async () => ({ done: false, value: { length: 256 * 1024 * 1024 + 1 } }), cancel: async () => {} }) } };
+    };
+    const updater = new Updater(tempSettings(), { current: '1.1.0', pluginDir: dir, feed: 'https://example.com/latest.json', workDir, fetchFn });
+    await assert.rejects(updater.install(), /compressed size limit/);
+    assert.ok(signal instanceof AbortSignal);
+    assert.deepEqual(fs.readdirSync(workDir), []);
+    reportedSize = false;
+    await assert.rejects(updater.install(), /compressed size limit/);
+    assert.deepEqual(fs.readdirSync(workDir), []);
+    assert.equal(fs.readFileSync(path.join(dir, 'main.js'), 'utf8'), 'old');
+});
+
 test('updates: a feed without a checksum or with a bad version is refused; a zip with ../ paths is refused; a failed copy is rolled back', async () => {
     const dir = path.join(tempDir(), 'Workflow Integration Plugins', 'com.noahp.stockbrowser');
     fs.mkdirSync(dir, { recursive: true });

@@ -332,6 +332,44 @@ test('live folders search and open keep media divisions and manual album title',
     }
 });
 
+test('folder projection is reused until inventory or organization changes', async () => {
+    const f = fixture();
+    const saved = path.join(f.dir, 'saved');
+    fs.mkdirSync(saved);
+    f.settings.update({ libraryDir: saved, localFolders: f.roots.slice(0, 2) });
+    let refreshes = 0;
+    const refresh = f.org.refresh.bind(f.org);
+    f.org.refresh = (...args) => { refreshes++; return refresh(...args); };
+    folders.setOrganization(f.org);
+    try {
+        await folders.groupList(f.settings);
+        await folders.groupList(f.settings);
+        assert.equal(refreshes, 1);
+
+        const album = f.org.doc.state.groups.find(g => g.division === 'music');
+        f.org.rename(album.id, 'Renamed album', undefined, f.org.doc.revision);
+        assert.ok((await folders.groupList(f.settings)).some(g => g.name === 'Renamed album'));
+        assert.equal(refreshes, 2);
+
+        const external = new LibraryOrganization({ file: f.org.store.file });
+        external.current();
+        external.rename(album.id, 'External album', undefined, external.doc.revision);
+        assert.ok((await folders.groupList(f.settings)).some(g => g.name === 'External album'));
+        assert.equal(refreshes, 3);
+
+        fs.writeFileSync(path.join(f.roots[0], 'JoJo', 'new.mp3'), 'new');
+        folders.rescan();
+        await folders.groupList(f.settings);
+        assert.equal(refreshes, 4);
+
+        fs.writeFileSync(path.join(saved, 'library.json'), JSON.stringify({ version: 1, items: { changed: { asset: { key: 'changed', kind: 'image', title: 'Changed' } } } }));
+        await folders.groupList(f.settings);
+        assert.equal(refreshes, 5);
+    } finally {
+        folders.setOrganization(null);
+    }
+});
+
 test('group title and alias searches return direct files once with scoped location and page counts', async () => {
     const f = fixture();
     folders.setOrganization(f.org);

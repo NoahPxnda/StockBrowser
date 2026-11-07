@@ -129,7 +129,7 @@ const index = new FolderIndex();
 // Music tags of a file if they were read before: set by main.js (localMedia.cachedTags). The
 // background reader below fills them in for loose tracks of Music folders.
 let tagsReader = null;
-function setTagsReader(fn) { tagsReader = fn; }
+function setTagsReader(fn) { tagsReader = fn; grouped.sourceFiles = null; }
 
 // The "YouTube" folder the panel creates inside its save folders is the Library's business, not
 // "your folders": it stays out of this tab (a folder you chose yourself is never hidden).
@@ -217,12 +217,24 @@ function groupAsset(g) {
 let tagEpoch = 0;
 let grouped = { files: null, sig: '', groups: [], member: new Map(), byId: new Map(), tagByKey: new Map() };
 let organization = null;
-function setOrganization(value) { organization = value; }
+function setOrganization(value) { organization = value; grouped.sourceFiles = null; grouped.files = null; }
+const fileStamp = file => {
+    try { const stat = fs.statSync(file, { bigint: true }); return `${stat.mtimeNs}:${stat.size}`; }
+    catch { return ''; }
+};
 function groupsOf(files, settings) {
     if (organization) {
+        const signature = () => JSON.stringify([
+            settings.get('libraryDir'), settings.get('folderTypes') || {}, settings.get('groupOverrides') || {}, settings.get('coverOverrides') || {}, tagEpoch,
+            fileStamp(path.join(settings.get('libraryDir') || '', 'library.json')),
+            fileStamp(organization.store.file), organization.doc?.revision,
+        ]);
+        if (grouped.sourceFiles === files && grouped.sig === signature()) return grouped;
         const over = settings.get('groupOverrides') || {};
         const legacy = groupFiles(files, typeFor(settings), tagsReader && (p => tagsReader(p)), over);
         grouped = organization.refresh(files, settings, legacy.groups, f => asset(f, typeFor(settings)(f)));
+        grouped.sourceFiles = files;
+        grouped.sig = signature();
         return grouped;
     }
     const sig = JSON.stringify([settings.get('folderTypes') || {}, settings.get('groupOverrides') || {}, tagEpoch]);
@@ -529,8 +541,8 @@ async function groupList(settings) {
     const entry = (x, extra) => ({ id: groupAsset(x).id, division: x.division, revision: x.revision, parentId: x.parentId, type: x.type, name: x.title, artist: x.artist || '', ...extra, count: x.files.length, examples: x.files.slice(0, 3).map(f => path.basename(f.path).replace(/\.[^.]+$/, '').slice(0, 60)) });
     for (const g of groupsOf(files, settings).groups) {
         out.push(entry(g, {}));
-        for (const s of g.seasons || []) out.push(entry(s, { show: g.title, section: s.group || 'Episodes' }));
-        for (const a of g.albums || []) out.push(entry(a, { franchise: g.title }));
+        for (const s of Array.isArray(g.seasons) ? g.seasons : []) out.push(entry(s, { show: g.title, section: s.group || 'Episodes' }));
+        for (const a of Array.isArray(g.albums) ? g.albums : []) out.push(entry(a, { franchise: g.title }));
     }
     return out;
 }

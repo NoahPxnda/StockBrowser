@@ -524,4 +524,4 @@ function memberKeys(key) {
     return g ? g.files.map(fileKey) : [];
 }
 
-module.exports = { NAME, KINDS, TYPES, setTagsReader, visible, search, asset, openGroup, withTags, rescan, allFiles, memberKeys, soundKeyOf, ungroupTargets, editTargets, fileTargets, groupNames, franchiseNames, groupList, franchiseTagOf, franchiseTagCounts, organizeInput, ungroupedFiles, albumIdOf, showNameOf, FolderIndex, makeExcluder, label: 'Your folders', keyUrl: '' };
+module.exports = { NAME, KINDS, TYPES, setTagsReader, visible, search, asset, openGroup, withTags, rescan, allFiles, memberKeys, soundKeyOf, ungroupTargets, editTargets, fileTargets, groupNames, franchiseNames, groupList, franchiseTagOf, franchiseTagCounts, organizeInput, ungroupedFiles, albumIdOf, showNameOf, FolderIndex, makeExcluder, groupAsset, fileKey, label: 'Your folders', keyUrl: '' };

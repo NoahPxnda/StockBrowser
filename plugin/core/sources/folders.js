@@ -480,14 +480,6 @@ function albumIdOf(filePath) {
     return g && g.type === 'album' ? groupAsset(g).id : '';
 }
 
-// What "Ungroup this" takes back for a card (a season counts as its show): { showKeys, paths } for removeFromOverrides.
-function ungroupTargets(key) {
-    let g = grouped.byId.get(String(key).split(':').pop());
-    if (g && g.type === 'season') g = g.series;
-    if (!g) return null;
-    return { showKeys: g.type === 'series' ? (g.parts || [seriesKey(g)]) : [], paths: g.files.map(f => f.path.toLowerCase()) };
-}
-
 // What a hand edit touches for a card: { type, title, showKeys, paths, artist }. A season stands for its show.
 // whole: false keeps a season as the season (its own videos, for "Move these videos to...").
 function editTargets(key, { whole = true } = {}) {
@@ -560,4 +552,4 @@ function memberKeys(key) {
     return g ? g.memberKeys || g.files.map(fileKey) : [];
 }
 
-module.exports = { setOrganization, groupsOf, NAME, KINDS, TYPES, setTagsReader, visible, search, asset, openGroup, withTags, rescan, allFiles, memberKeys, soundKeyOf, ungroupTargets, editTargets, fileTargets, groupNames, franchiseNames, groupList, franchiseTagOf, franchiseTagCounts, organizeInput, ungroupedFiles, albumIdOf, showNameOf, FolderIndex, makeExcluder, groupAsset, fileKey, label: 'Your folders', keyUrl: '' };
+module.exports = { setOrganization, groupsOf, NAME, KINDS, TYPES, setTagsReader, visible, search, asset, openGroup, withTags, rescan, allFiles, memberKeys, soundKeyOf, editTargets, fileTargets, groupNames, franchiseNames, groupList, franchiseTagOf, franchiseTagCounts, organizeInput, ungroupedFiles, albumIdOf, showNameOf, FolderIndex, makeExcluder, groupAsset, fileKey, label: 'Your folders', keyUrl: '' };

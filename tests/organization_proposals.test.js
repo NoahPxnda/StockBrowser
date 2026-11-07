@@ -1,8 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { proposalInput, compile, apply } = require('../plugin/core/organizationproposals');
+const { proposalInput, compile, apply, clearScope, candidate } = require('../plugin/core/organizationproposals');
 const { proposeOrganization } = require('../plugin/core/organize');
-const { createOrganizeRun } = require('../plugin/core/organizerun');
 
 const decision = (value, origin = 'source') => ({ value, origin });
 function fixture() {
@@ -78,38 +77,71 @@ test('Auto audio can resolve to Music and enter an album in one atomic unit', ()
     assert.ok(state.groups.find(g => g.id === state.placements[0].groupId.value));
 });
 
-test('dialog map, sort, and accept keep canonical IDs and selected changes', async () => {
-    const { state, input } = fixture();
-    const saved = structuredClone(state);
-    let accepted = 0;
-    const run = createOrganizeRun({
-        settings: { get: key => key === 'aiProvider' ? 'fake' : null },
-        organization: { proposalInput: () => input, applyCanonicalProposals: (snapshot, proposals, picks) => { assert.equal(snapshot.revision, 3); apply(state, snapshot, proposals, picks); accepted++; } },
-        ai: { connection: () => ({}), AiClient: class { ask(prompt) { const listed = JSON.parse(prompt.slice(prompt.lastIndexOf('\n') + 1)); return JSON.stringify({ proposals: [{ name: 'JoJo', why: 'Both albums share a work', evidence: listed.files.map(f => f.id), create: [{ token: 'new0', kind: 'group', division: 'music', role: 'umbrella', label: 'JoJo' }], changes: [
-            { kind: 'group', id: listed.groups[0].id, field: 'parent', before: null, after: 'new0' },
-            { kind: 'group', id: listed.groups[1].id, field: 'parent', before: null, after: 'new0' },
-        ] }] }); } } },
-        progressTo() {}, searcher: { cache: { clear() {} } },
-    });
-    const mapped = await run.map({ scope: 'music' });
-    assert.equal(mapped.canonical, true);
-    assert.deepEqual(state, saved);
-    const sorted = await run.sort({ id: mapped.id, list: mapped.list });
-    assert.equal(sorted.proposals.length, 1);
-    assert.equal(sorted.proposals[0].tree[0].items.length, 2);
-    run.apply({ id: mapped.id, picks: [{ id: sorted.proposals[0].id, name: 'JoJo' }] });
-    assert.equal(accepted, 1);
-    assert.equal(state.groups.find(g => g.id === 'album-a').parent.value, state.groups.find(g => g.id === 'album-b').parent.value);
-    assert.throws(() => run.apply({ id: mapped.id }), /out of date/);
+test('scoped removal previews exact selected members and preserves same-name video groups', () => {
+    const { state } = fixture();
+    state.groups[0].label.value = 'JoJo';
+    state.groups[2].label.value = 'JoJo';
+    state.placements[0].groupId.origin = 'ai';
+    state.placements[1].groupId.origin = 'manual';
+    const input = proposalInput({ revision: 1, state }, new Map(), 'music', { assetKeys: ['a'] });
+    const preview = candidate(input, [], [], { mode: 'remove' });
+    assert.deepEqual(preview.state, state);
+    assert.equal(preview.units[0].id, 'remove-scope');
+    assert.ok(preview.units[0].before.some(x => x.kind === 'placement' && x.id === 'a' && x.field === 'groupId' && x.value === 'album-a'));
+    assert.ok(preview.units[0].before.some(x => x.display.includes('JoJo')));
+    const accepted = candidate(input, [], [{ id: 'remove-scope' }], { mode: 'remove' }).state;
+    assert.equal(accepted.placements[0].groupId.value, null);
+    assert.equal(accepted.placements[1].groupId.value, 'album-b');
+    assert.equal(accepted.placements[2].groupId.value, 'video-jojo');
+    assert.ok(accepted.exclusions.some(e => e.assetKey === 'a' && e.kind === 'ungrouped'));
+    assert.deepEqual(state.groups, fixture().state.groups.map((g, i) => ({ ...g, label: { ...g.label, value: i === 0 || i === 2 ? 'JoJo' : g.label.value } })));
 });
 
-test('Fix albums rejects a sound-pack proposal before review', async () => {
-    const { input } = fixture();
-    const run = createOrganizeRun({
-        settings: { get: key => key === 'aiProvider' ? 'fake' : null },
-        organization: { proposalInput: () => input, applyCanonicalProposals: () => { throw new Error('must not save'); } },
-        ai: { connection: () => ({}), AiClient: class { ask(prompt) { const listed = JSON.parse(prompt.match(/\n(\{"files":.*\})/)[1]); return JSON.stringify({ proposals: [{ name: 'Sounds', evidence: [listed.files[0].id], create: [{ token: 'new0', kind: 'group', division: 'sfx', role: 'set', label: 'Sounds' }], changes: [] }] }); } } },
-        progressTo() {}, searcher: { cache: { clear() {} } },
-    });
-    await assert.rejects(run.fixAlbums(), /Fix albums may change music albums only/);
+test('group scope includes descendants and protected decisions survive default removal', () => {
+    const { state } = fixture();
+    state.groups.push({ id: 'music-parent', division: 'music', role: 'umbrella', label: decision('JoJo', 'ai') });
+    state.groups[0].parent = decision('music-parent', 'ai');
+    state.groups[1].parent = decision('music-parent', 'manual');
+    state.placements[0].groupId.origin = 'ai';
+    state.placements[1].groupId.origin = 'manual';
+    const input = proposalInput({ revision: 1, state }, new Map(), 'music', { groupId: 'music-parent' });
+    assert.deepEqual(new Set(input.keys), new Set(['a', 'b']));
+    const result = candidate(input, [], [{ id: 'remove-scope' }], { mode: 'remove' }).state;
+    assert.equal(result.placements[0].groupId.value, null);
+    assert.equal(result.placements[1].groupId.value, 'album-b');
+    assert.equal(result.groups.find(g => g.id === 'album-b').parent.value, 'music-parent');
+    assert.equal(result.placements[2].groupId.value, 'video-jojo');
+    const explicit = candidate(input, [], [{ id: 'remove-scope' }], { mode: 'remove', includeProtected: true }).state;
+    assert.equal(explicit.placements[1].groupId.value, null);
+    assert.ok(explicit.exclusions.some(e => e.assetKey === 'b' && e.kind === 'ungrouped'));
+});
+
+test('rebuild baseline clears AI choices, keeps manual ones, and rejected review is pure', () => {
+    const { state } = fixture();
+    state.placements[0].groupId.origin = 'ai';
+    state.placements[1].groupId.origin = 'manual';
+    const input = proposalInput({ revision: 1, state }, new Map(), 'music');
+    input.proposalState = clearScope(state, input, { mode: 'rebuild' });
+    assert.equal(input.proposalState.placements[0].groupId.value, null);
+    assert.equal(input.proposalState.placements[1].groupId.value, 'album-b');
+    const rejected = candidate(input, [], [], { mode: 'rebuild' });
+    assert.deepEqual(rejected.state, state);
+    assert.deepEqual(state.placements[0].groupId, decision('album-a', 'ai'));
+});
+
+test('rebuild unit preview equals selected candidate and keeps skipped AI placement', () => {
+    const { state } = fixture();
+    state.placements[0].groupId.origin = 'ai';
+    state.placements[1].groupId.origin = 'ai';
+    const input = proposalInput({ revision: 1, state }, new Map(), 'music');
+    input.proposalState = clearScope(state, input, { mode: 'rebuild' });
+    const proposals = compile(input, { proposals: [{ name: 'Rebuilt album', evidence: ['a'], create: [{ kind: 'group', token: 'new0', division: 'music', role: 'set', label: 'Rebuilt album' }], changes: [
+        { kind: 'placement', id: 'a', field: 'groupId', before: null, after: 'new0' },
+    ] }] }, input.proposalState);
+    const selected = candidate(input, proposals, [{ id: proposals[0].id }], { mode: 'rebuild' });
+    const unit = selected.units[0];
+    assert.ok(unit.before.some(x => x.kind === 'placement' && x.id === 'a' && x.value === 'album-a'));
+    assert.ok(unit.after.some(x => x.kind === 'placement' && x.id === 'a' && x.displayValue === 'Rebuilt album'));
+    assert.equal(selected.state.placements[1].groupId.value, 'album-b');
+    assert.deepEqual(candidate(input, proposals, [], { mode: 'rebuild' }).state, state);
 });

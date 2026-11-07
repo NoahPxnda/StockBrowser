@@ -4,7 +4,6 @@ const fs = require('fs');
 const path = require('path');
 const folders = require('../plugin/core/sources/folders');
 const edit = require('../plugin/core/groupedit');
-const { planOrganize, applyProposal } = require('../plugin/core/organize');
 const { tempSettings, tempDir } = require('./helpers');
 
 function make(root, rels) {
@@ -135,22 +134,6 @@ test('rename an album from its own card (folder album), and ungroup it', async (
     r = await search(settings, 'audio');
     assert.equal(r.items.filter(i => i.playlist).length, 0);
     assert.equal(r.items.length, 2, 'the two tracks are single files');
-});
-
-test('the AI can propose music franchises (titles only); a lone album is not a franchise', async () => {
-    const asked = [];
-    const client = { ask: async t => { asked.push(t); return JSON.stringify({ franchises: [{ name: 'Persona', lines: [1, 2, 3] }, { name: 'Pair', lines: [4, 5] }, { name: 'Solo', lines: [6] }] }); } };
-    const mk = (title, n) => ({ title, artist: 'Meguro', paths: [`/m/${n}-a.mp3`, `/m/${n}-b.mp3`] });
-    const input = { series: [], clips: [], tracks: [], sounds: [], albums: [mk('P3', 1), mk('P4', 2), mk('P5', 3), mk('X', 4), mk('Y', 5), mk('Z', 6)] };
-    const { proposals } = await planOrganize(client, input, { scope: 'music' });
-    assert.deepEqual(proposals.map(p => p.name).sort(), ['Pair', 'Persona']);
-    const persona = proposals.find(p => p.name === 'Persona');
-    assert.equal(persona.type, 'franchise');
-    assert.equal(persona.count, 3);
-    assert.ok(!/\/m\//.test(asked[0]), 'no file paths are sent, only titles');
-    const over = applyProposal({ shows: {}, clips: {}, kinds: {}, albums: {}, packs: {} }, persona, 'Persona Series');
-    assert.equal(Object.keys(over.franchise).length, 6);
-    assert.equal(over.franchise['/m/1-a.mp3'], 'Persona Series');
 });
 
 // ---- Franchise groups vs regular groups (chunk 45)

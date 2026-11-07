@@ -13,10 +13,13 @@ const fields = { group: new Set(['label', 'aliases', 'parent', 'section', 'order
 function proposalInput(doc, inventory, scope = 'all', target = null) {
     assert(doc && doc.state && Number.isInteger(doc.revision), 'organization unavailable');
     const state = validateState(doc.state);
-    const allowedDivisions = scope === 'all' ? ['video', 'music', 'sfx'] : scope === 'audio' ? ['music', 'sfx'] : [scope];
+    const allowedDivisions = scope === 'all' ? [...divisions] : scope === 'audio' ? ['music', 'sfx'] : [scope];
     assert(allowedDivisions.every(d => divisions.has(d)), 'scope');
-    const groupIds = target?.groupId ? new Set([target.groupId, ...state.groups.filter(g => g.parent?.value === target.groupId).map(g => g.id)]) : null;
-    if (groupIds) assert(state.groups.some(g => g.id === target.groupId), 'group scope');
+    assert(!target || (!target.groupId !== !target.assetKeys), 'target');
+    const root = target?.groupId && state.groups.find(g => g.id === target.groupId);
+    if (target?.groupId) assert(root && allowedDivisions.includes(root.division), 'group scope');
+    const groupIds = root ? new Set([root.id, ...state.groups.filter(g => g.parent?.value === root.id).map(g => g.id)]) : null;
+    if (target?.assetKeys) assert(Array.isArray(target.assetKeys) && target.assetKeys.length > 0 && new Set(target.assetKeys).size === target.assetKeys.length, 'asset scope');
     const selected = target?.assetKeys ? new Set(target.assetKeys) : null;
     const placements = new Map(state.placements.map(p => [p.assetKey, p]));
     const assets = state.assets.filter(a => {
@@ -33,7 +36,7 @@ function proposalInput(doc, inventory, scope = 'all', target = null) {
     });
     const groups = state.groups.filter(g => allowedDivisions.includes(g.division)).map(g => ({ id: g.id, division: g.division, role: g.role, label: g.label.value, aliases: g.aliases?.value || [], parentId: g.parent?.value || null, sectionId: g.section?.value || null, origins: Object.fromEntries(Object.entries(g).filter(([,v]) => v?.origin).map(([k,v]) => [k,v.origin])) }));
     const sections = state.sections.filter(s => groups.some(g => g.id === s.groupId)).map(s => ({ id: s.id, groupId: s.groupId, label: s.label.value }));
-    return { revision: doc.revision, scope, allowedDivisions, keys, writableGroups: groupIds, files, groups, sections, state };
+    return { revision: doc.revision, scope, allowedDivisions, keys, writableGroups: groupIds, selectedItems: !!selected, targetGroupId: root?.id || null, files, groups, sections, state };
 }
 
 // The model names only bounded, known tokens. New IDs are allocated by the host.
@@ -74,6 +77,7 @@ function compile(input, raw, state) {
         return { id, name: label(row.name) ? row.name.trim() : create[0]?.label || 'Group changes', create, changes, evidence, affected: [...affected], why: String(row.why || '').slice(0, 300), status: 'changed' };
     });
     apply(state, input, proposals, proposals.map(p => ({ id: p.id, name: p.name })), false);
+    for (const proposal of proposals) apply(state, input, proposals, [{ id: proposal.id }], false);
     return proposals;
 }
 
@@ -127,4 +131,123 @@ function apply(state, input, proposals, picks, mutate = true) {
     return { changed: changed.size, unchanged: picks.length - selected.length };
 }
 
-module.exports = { proposalInput, compile, apply };
+const protectedOrigin = origin => origin === 'manual' || origin === 'legacy';
+const removable = (field, mode, includeProtected) => field && (mode === 'rebuild' ? field.origin === 'ai' : includeProtected || !protectedOrigin(field.origin));
+
+function clearScope(state, input, { mode, includeProtected = false, keys = input.keys, groupIds = null } = {}) {
+    assert(mode === 'remove' || mode === 'rebuild', 'candidate mode');
+    const next = clone(state);
+    const writable = groupIds || (input.selectedItems ? new Set() : input.writableGroups || new Set(next.groups.filter(g => input.allowedDivisions.includes(g.division)).map(g => g.id)));
+    const removedKeys = new Set();
+    for (const p of next.placements) {
+        if (!keys.has(p.assetKey)) continue;
+        if (removable(p.groupId, mode, includeProtected) && !protectedOrigin(p.section?.origin)) {
+            if (p.groupId.value !== null) removedKeys.add(p.assetKey);
+            p.groupId = { value: null, origin: mode === 'remove' ? 'manual' : 'ai' };
+            if (removable(p.section, mode, includeProtected)) delete p.section;
+        }
+        if (removable(p.order, mode, includeProtected)) delete p.order;
+    }
+    if (mode === 'remove') {
+        for (const key of removedKeys) {
+            const existing = next.exclusions.find(e => e.assetKey === key && e.kind === 'ungrouped');
+            if (existing) existing.decision = { value: true, origin: 'manual' };
+            else next.exclusions.push({ assetKey: key, kind: 'ungrouped', decision: { value: true, origin: 'manual' } });
+        }
+    }
+    next.exclusions = next.exclusions.filter(e => !keys.has(e.assetKey) || e.kind === 'ungrouped' || !removable(e.decision, mode, includeProtected));
+    for (const g of next.groups) {
+        if (!writable.has(g.id)) continue;
+        for (const field of ['aliases', 'metadata', 'order']) if (removable(g[field], mode, includeProtected)) delete g[field];
+        if (removable(g.section, mode, includeProtected)) delete g.section;
+        if (g.parent?.value && removable(g.parent, mode, includeProtected) && !g.section?.value) g.parent = { value: null, origin: mode === 'remove' ? 'manual' : 'ai' };
+    }
+    for (const s of next.sections) if (writable.has(s.groupId) && removable(s.order, mode, includeProtected)) delete s.order;
+    let changed;
+    do {
+        changed = false;
+        const used = new Set([...next.placements.map(p => p.groupId.value), ...next.groups.map(g => g.parent?.value)]);
+        const deleted = new Set(next.groups.filter(g => writable.has(g.id) && (mode !== 'rebuild' || g.id !== input.targetGroupId) && !used.has(g.id) && removable(g.label, mode, includeProtected)
+            && (includeProtected || !Object.values(state.groups.find(x => x.id === g.id) || g).some(v => v?.origin && protectedOrigin(v.origin)))).map(g => g.id));
+        if (deleted.size) {
+            next.groups = next.groups.filter(g => !deleted.has(g.id));
+            next.sections = next.sections.filter(s => !deleted.has(s.groupId));
+            changed = true;
+        }
+    } while (changed);
+    next.sections = next.sections.filter(s => next.groups.some(g => g.id === s.groupId)
+        && (next.groups.some(g => g.section?.value === s.id) || !writable.has(s.groupId) || !removable(s.label, mode, includeProtected)
+            || !includeProtected && Object.values(s).some(v => v?.origin && protectedOrigin(v.origin))));
+    validateState(next);
+    return next;
+}
+
+function stateDiff(before, after) {
+    const changes = [];
+    for (const [kind, key] of [['group', 'id'], ['section', 'id'], ['placement', 'assetKey'], ['exclusion', 'assetKey']]) {
+        const prior = new Map(before[`${kind}s`].map(x => [x[key] + (kind === 'exclusion' ? `:${x.kind}` : ''), x]));
+        const next = new Map(after[`${kind}s`].map(x => [x[key] + (kind === 'exclusion' ? `:${x.kind}` : ''), x]));
+        for (const id of new Set([...prior.keys(), ...next.keys()])) {
+            const a = prior.get(id), b = next.get(id);
+            for (const field of new Set([...Object.keys(a || {}), ...Object.keys(b || {})])) {
+                if (JSON.stringify(a?.[field]) === JSON.stringify(b?.[field])) continue;
+                const entry = value => ({ kind, id, field, value: value?.value ?? value ?? null, origin: value?.origin || null });
+                changes.push({ before: entry(a?.[field]), after: entry(b?.[field]) });
+            }
+        }
+    }
+    return changes;
+}
+
+function displayDiff(diff, input, before, after) {
+    const namesOf = state => new Map([...input.files.map(f => [f.id, f.name || f.path || f.id]),
+        ...state.groups.map(g => [g.id, g.label.value]), ...state.sections.map(s => [s.id, s.label.value])]);
+    const beforeNames = namesOf(before), afterNames = namesOf(after);
+    const decorate = (row, names) => {
+        const subject = names.get(row.id.split(':')[0]) || row.id;
+        const value = row.value === null ? 'None' : typeof row.value === 'string' ? names.get(row.value) || row.value
+            : Array.isArray(row.value) ? row.value.join(', ') : typeof row.value === 'object' ? JSON.stringify(row.value) : String(row.value);
+        return { ...row, subject, displayValue: value, display: `${subject} · ${row.field}: ${value}` };
+    };
+    return { before: diff.map(x => decorate(x.before, beforeNames)), after: diff.map(x => decorate(x.after, afterNames)) };
+}
+
+function candidate(input, proposals, picks, { mode = 'organize', includeProtected = false } = {}) {
+    assert(['organize', 'rebuild', 'remove'].includes(mode), 'candidate mode');
+    assert(Array.isArray(proposals) && Array.isArray(picks), 'candidate selection');
+    const original = input.state;
+    if (mode === 'remove') {
+        assert(proposals.length === 0 && picks.length <= 1 && (!picks.length || picks[0].id === 'remove-scope'), 'removal selection');
+        const removed = clearScope(original, input, { mode, includeProtected });
+        const diff = stateDiff(original, removed);
+        const display = displayDiff(diff, input, original, removed);
+        const retained = removed.placements.filter(p => input.keys.has(p.assetKey) && p.groupId.value).map(p => p.assetKey);
+        const unit = { id: 'remove-scope', name: 'Remove organization', status: diff.length ? 'changed' : 'unchanged',
+            ...display, affected: [...input.keys], evidence: [...input.keys],
+            retained, why: retained.length ? 'Protected placements remain' : 'Scoped organization removal' };
+        return { state: picks.length ? removed : clone(original), units: [unit], outcomes: { changed: diff.length ? 1 : 0, unchanged: diff.length ? 0 : 1, uncertain: 0, skipped: 0, failed: 0 } };
+    }
+    const selected = new Set(picks.map(p => p.id));
+    assert(selected.size === picks.length && picks.every(p => proposals.some(x => x.id === p.id)), 'unknown or duplicate selection');
+    if (mode === 'rebuild') assert(input.proposalState, 'rebuild baseline');
+    const build = selections => {
+        const chosen = proposals.filter(p => selections.has(p.id));
+        const keys = new Set(chosen.flatMap(p => p.evidence.filter(id => input.keys.has(id))));
+        const groupIds = new Set(chosen.flatMap(p => p.changes.filter(c => c.kind === 'group').map(c => c.id)));
+        for (const p of original.placements) if (keys.has(p.assetKey) && p.groupId.value) groupIds.add(p.groupId.value);
+        const next = mode === 'organize' ? clone(original) : clearScope(original, input, { mode, keys, groupIds });
+        if (chosen.length) apply(next, input, proposals, chosen.map(p => ({ id: p.id })));
+        return next;
+    };
+    const units = proposals.map(p => {
+        const local = build(new Set([p.id]));
+        const diff = stateDiff(original, local);
+        return { ...p, ...displayDiff(diff, input, original, local), affected: [...new Set([...p.affected, ...diff.map(x => x.after.id)])], status: diff.length ? 'changed' : 'unchanged' };
+    });
+    const state = build(selected);
+    validateState(state);
+    return { state, units, outcomes: { changed: units.filter(x => x.status === 'changed').length,
+        unchanged: units.filter(x => x.status === 'unchanged').length, uncertain: 0, skipped: 0, failed: 0 } };
+}
+
+module.exports = { proposalInput, compile, apply, clearScope, candidate };

@@ -1205,6 +1205,11 @@
             h('button', { class: 'btn', onclick: () => openGroupEditor(selected(), 'move') }, 'Move to…'),
             h('button', { class: 'btn', onclick: () => openGroupEditor(selected(), 'remove') }, 'Remove from group'),
             h('button', { class: 'btn', onclick: () => openGroupEditor(selected(), 'merge') }, 'Merge into…'),
+            h('button', { class: 'btn', onclick: () => {
+                const items = selected();
+                if (items.length !== 1) return toast('Pick one group to review.', 'err');
+                organizeFolders({ scope: orgDivision(items[0]), target: { groupId: items[0].group.id } });
+            } }, 'Review organization…'),
             listView?.item?.group?.stable ? h('button', { class: 'btn', onclick: () => openSectionDialog('assign', null, selected()) }, 'Move to section…') : null,
             h('button', { class: 'btn', onclick: clearGroupSel }, 'Clear'));
     }
@@ -1865,6 +1870,11 @@
                 btn('Create group', null, { disabled: !items.every(i => i.source === 'folders' || i.downloaded), onclick: () => openGroupEditor(items, 'create') }),
                 btn('Move to…', null, { disabled: !items.every(i => i.source === 'folders' || i.downloaded), onclick: () => openGroupEditor(items, 'move') }),
                 btn('Remove from group', null, { disabled: !items.every(i => i.source === 'folders' || i.downloaded), onclick: () => openGroupEditor(items, 'remove') }),
+                btn('Review organization…', null, { disabled: !items.every(i => i.source === 'folders' || i.downloaded), onclick: () => {
+                    const divisions = new Set(items.map(orgDivision));
+                    if (divisions.size !== 1) return toast('Pick files in one media division.', 'err');
+                    organizeFolders({ scope: [...divisions][0], target: { assetKeys: items.map(i => i.key) } });
+                } }),
                 h('button', { type: 'button', class: 'btn icon', title: 'Star them into a collection', 'aria-label': 'Add to collection', onclick: openBasketCollectMenu }, icon('star')),
                 h('button', { type: 'button', class: 'btn ghost', title: 'Empty the basket (Esc)', onclick: clearBasket }, 'Clear'),
             ]));
@@ -2461,314 +2471,218 @@
             item.group.franchise && ['series', 'season', 'franchise'].includes(item.group.type) ? h('button', { role: 'menuitem', title: 'The short tag this franchise puts on its songs, albums and videos.', onclick: () => { closeCardMenu(); openMoveDialog(item, 'tag'); } }, 'Franchise tag…') : null,
             h('button', { role: 'menuitem', title: 'Takes this card apart: its videos, tracks or sounds become single files again. Nothing on disk changes.', onclick: async () => { closeCardMenu(); try { await api.ungroup(item.key); toast('Ungrouped.', 'ok'); leavePlaylistView(); runSearch(true); } catch (err) { toast(err.message, 'err'); } } }, 'Ungroup'),
             canUndo ? h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); undoGroupEdit(); } }, 'Undo last group edit') : null,
-            h('button', { role: 'menuitem', title: 'Asks your AI to put each franchise (seasons, OVAs, movies, clips) in one card, tracks on albums and sounds in packs. Nothing is moved or renamed.', onclick: () => { closeCardMenu(); organizeFolders(true); } }, 'Organize again with AI…'));
+            h('button', { role: 'menuitem', title: 'Review this group in its exact media division. No file moves.', onclick: () => { closeCardMenu(); organizeFolders({ scope: orgDivision(item), target: orgTarget(item) }); } }, 'Review organization…'));
     }
 
-    // Organize with AI (Library toolbar, Settings → Library, a card's menu): the AI is asked first and the dialog
-    // lists what it would group, with tick boxes and editable names. Only the ticked ones are applied.
+    // A run owns one exact scope. The host keeps the candidate until explicit acceptance.
     let orgBusy = false;
+    let orgMutation = false;
     let orgProgress = () => {};
-    const ORG_KIND = { franchise: 'Franchise', album: 'Album', pack: 'Sound pack', proposal: 'Organization change' };
+    let orgSession = 0;
     const orgNotesGet = () => { try { return localStorage.getItem('orgNotes') || ''; } catch { return ''; } };
     const orgNotesSet = v => { try { localStorage.setItem('orgNotes', v); } catch { /* not saved */ } };
-    const ORG_RULES = [['map', 'Franchise list'], ['videos', 'Seasons and kinds'], ['tracks', 'Music tracks'], ['sounds', 'Sound effects']];
-    const orgExplainGet = () => { try { return localStorage.getItem('orgExplain') !== '0'; } catch { return true; } };
-    const orgExplainSet = v => { try { localStorage.setItem('orgExplain', v ? '1' : '0'); } catch { /* not saved */ } };
     const orgRulesGet = () => { try { return JSON.parse(localStorage.getItem('orgRules') || '{}') || {}; } catch { return {}; } };
     const orgRulesSet = v => { try { localStorage.setItem('orgRules', JSON.stringify(v)); } catch { /* not saved */ } };
-    // The review list is split by type: what each group will look like, then the choice to tick it.
-    const ORG_SECTIONS = [['Proposals', ['proposal']], ['Franchises', ['franchise']], ['Albums', ['album'], false], ['Album fixes', ['album'], true], ['Sound packs', ['pack']]];
-    async function organizeFolders(redo) {
-        const dlg = $('#orgDlg'), body = $('#orgBody'), accept = $('#orgAccept');
+    const orgDivision = item => item.division || (item.kind === 'audio' ? item.category === 'music' ? 'music' : 'sfx' : item.kind);
+    const orgScopeLabel = { video: 'Video', music: 'Music', sfx: 'Sound', image: 'Image', texture: 'Texture', gif: 'GIF', all: 'whole library' };
+    const orgReadable = value => {
+        if (value == null) return 'None';
+        if (typeof value === 'string' || typeof value === 'number') return String(value);
+        if (Array.isArray(value)) return value.map(orgReadable).join(' · ') || 'None';
+        if (value.display) return value.display;
+        return Object.entries(value).map(([key, part]) => key + ': ' + orgReadable(part)).join(' · ') || 'None';
+    };
+    const orgOutcomes = outcomes => ['changed', 'unchanged', 'uncertain', 'skipped', 'failed']
+        .map(key => h('span', { class: 'org-outcome', text: key + ': ' + (outcomes?.[key] || 0) }));
+    const orgTarget = item => item.group?.stable ? { groupId: item.group.id } : { assetKeys: [item.key] };
+
+    async function organizeFolders(options = {}) {
+        if (typeof options === 'boolean') options = {};
+        const dlg = $('#orgDlg'), body = $('#orgBody'), accept = $('#orgAccept'), reject = $('#orgReject');
         if (orgBusy) { if (!dlg.open) dlg.showModal(); return; }
-        accept.hidden = true;
+        const session = ++orgSession;
+        accept.hidden = reject.hidden = true;
         $('#orgCancel').textContent = 'Cancel';
-        // Before anything is sent: what goes to the AI, the instructions it gets, and a box for the user's own.
-        const scope = $('#folderScope').value;
-        const info = await api.organizeInfo(scope).catch(() => null);
-        const defaults = (info && info.rules) || {};
-        const mine = orgRulesGet();
-        const shown = ORG_RULES.filter(([k]) => defaults[k] && (k === 'map' ? true : k === 'videos' ? scope !== 'music' : scope !== 'video'));
-        const notes = h('textarea', { rows: '3', spellcheck: 'true', placeholder: 'Optional: your own instructions, for example “Group Marvel films under Marvel Cinematic Universe” or “Ignore anything in the Downloads folder”.' });
+        const fixed = options.target && options.scope;
+        const scope = h('select', { 'aria-label': 'Exact organization scope' },
+            h('option', { value: '', text: 'Choose exact scope…' }),
+            ...Object.entries(orgScopeLabel).map(([value, label]) => h('option', { value, text: label === 'whole library' ? 'Whole library' : label })));
+        scope.value = options.scope || $('#folderScope').value || '';
+        scope.disabled = !!fixed;
+        const mode = h('select', { 'aria-label': 'Organization action' },
+            h('option', { value: 'organize', text: 'Review and organize' }),
+            h('option', { value: 'rebuild', text: 'Rebuild AI organization' }),
+            h('option', { value: 'remove', text: 'Remove organization' }));
+        mode.value = options.mode || 'organize';
+        const protectedBox = h('input', { type: 'checkbox' });
+        const protectedRow = h('label', { class: 'org-protected' }, protectedBox, ' Include manual and preserved legacy decisions');
+        const notes = h('textarea', { rows: '3', spellcheck: 'true', placeholder: 'Optional instructions for the AI' });
         notes.value = orgNotesGet();
-        // Each default instruction can be changed (double-click it) and put back with the red Reset button.
-        const areas = {};
-        const blocks = shown.map(([k, t]) => {
-            const area = h('textarea', { class: 'org-rule', rows: '7', readonly: '', spellcheck: 'false', title: 'Double-click to edit' });
-            area.value = (mine[k] || '').trim() ? mine[k] : defaults[k];
-            areas[k] = area;
-            const edited = h('span', { class: 'org-edited', text: ' · edited' });
-            const reset = h('button', { type: 'button', class: 'btn danger small', text: 'Reset to default', title: 'Put the original instructions back' });
-            const sync = () => { const changed = area.value.trim() !== defaults[k].trim(); edited.hidden = reset.hidden = !changed; };
-            const summary = h('summary', { title: 'Double-click to edit these instructions' }, `Default instructions: ${t}`, edited);
-            const det = h('details', { class: 'org-instr' }, summary, area,
-                h('div', { class: 'org-rule-foot' }, h('span', { class: 'org-note', text: 'Double-click to edit. The answer format and your file names are added automatically.' }), reset));
-            const edit = () => { det.open = true; area.readOnly = false; area.focus(); };
-            summary.addEventListener('dblclick', e => { e.preventDefault(); edit(); });
-            area.addEventListener('dblclick', edit);
-            area.addEventListener('blur', () => { area.readOnly = true; });
-            area.addEventListener('input', sync);
-            reset.addEventListener('click', () => { area.value = defaults[k]; area.readOnly = true; sync(); });
-            sync();
-            return det;
-        });
-        // Files you once ungrouped stay out of Organize unless this is ticked (plain runs and Start over alike).
-        const unsingleBox = h('input', { type: 'checkbox', checked: '' });
-        const ungrouped = info && info.ungrouped > 0 ? info.ungrouped : 0;
-        const unsingleRow = ungrouped ? h('label', { class: 'org-note' }, unsingleBox, ` Also ask again about ${ungrouped} file${ungrouped === 1 ? '' : 's'} you ungrouped`) : null;
-        const explain = h('details', { class: 'org-instr org-explain' },
-            h('summary', { text: 'How Organize works' }),
-            h('ul', {},
-                h('li', {}, h('b', { text: 'Franchise: ' }), 'one work (anime, game, show, film series) with all its seasons, OVAs, films, clips and soundtrack albums.'),
-                h('li', {}, h('b', { text: 'Group: ' }), 'a collection that is not a franchise (a channel, your own videos) or a franchise with only one part.'),
-                h('li', {}, h('b', { text: 'Album: ' }), 'tracks of one record. ', h('b', { text: 'Sound pack: ' }), 'sounds from one pack or game. ', h('b', { text: 'Tag: ' }), 'sounds that only share a theme (“Footsteps”).'),
-                h('li', {}, h('b', { text: 'Steps: ' }), '1) your AI proposes changes from file and group evidence, 2) you review the list, 3) you tick what to keep. Media files stay unchanged.'),
-                h('li', {}, h('b', { text: 'Fix albums (▾ menu): ' }), 'fixes album names and discs; it never makes franchises.')));
-        explain.open = orgExplainGet();
-        explain.addEventListener('toggle', () => orgExplainSet(explain.open));
+        const ruleArea = h('textarea', { rows: '5', spellcheck: 'true', 'aria-label': 'Default AI instructions' });
+        const ruleDetails = h('details', { class: 'org-instr' }, h('summary', { text: 'AI instructions' }), ruleArea);
+        const ruleInfo = h('p', { class: 'org-note', text: 'Loading instructions…' });
+        const info = await api.organizeInfo(scope.value || 'all').catch(() => null);
+        if (session !== orgSession) return;
+        const defaults = info?.rules || {};
+        const mine = orgRulesGet();
+        ruleArea.value = mine.instructions || Object.values(defaults).filter(Boolean).join('\n\n');
+        ruleInfo.textContent = info?.sent || 'AI receives file names, folder names and group labels. Media files are not uploaded or moved.';
+        const refresh = () => {
+            protectedRow.hidden = mode.value !== 'remove';
+            notes.disabled = ruleArea.disabled = ruleDetails.hidden = mode.value === 'remove';
+            accept.disabled = !scope.value;
+            $('#orgTitle').textContent = mode.value === 'remove' ? 'Remove organization' : mode.value === 'rebuild' ? 'Rebuild organization' : 'Review organization';
+        };
+        mode.addEventListener('change', refresh);
+        scope.addEventListener('change', refresh);
         body.replaceChildren(
-            explain,
-            h('p', { class: 'org-note' }, 'Your AI reviews current groups and ungrouped files. ', h('span', { class: 'help', tabindex: '0', 'data-tip': info ? info.sent : '' }, '?')),
-            ...(unsingleRow ? [unsingleRow] : []),
-            h('label', { class: 'org-note', text: 'Your instructions (added to the ones below)' }), notes,
-            ...blocks);
+            h('p', { class: 'org-note', text: fixed ? 'This review is limited to the selected ' + (options.target.groupId ? 'group and its descendants.' : 'items.') : 'Choose one exact media division or explicitly select the whole library.' }),
+            h('div', { class: 'org-pickers' }, h('label', {}, 'Scope', scope), h('label', {}, 'Action', mode)),
+            protectedRow,
+            h('p', { class: 'org-note', text: 'Remove is a preview. Files, tags, collections and project references stay intact. Protected decisions remain unless you include them.' }),
+            ruleInfo,
+            h('label', { class: 'org-note' }, 'Your instructions', notes), ruleDetails);
         if (!dlg.open) dlg.showModal();
-        const go = await new Promise(res => { accept.textContent = 'Start'; accept.disabled = false; accept.hidden = false; accept.onclick = () => res(true); dlg.addEventListener('close', () => res(false), { once: true }); });
-        if (!go) return;
-        orgNotesSet(notes.value);
-        // Only instructions that differ from the default are sent / kept; an empty entry means "use the default".
-        const rules = {};
-        for (const [k, area] of Object.entries(areas)) rules[k] = area.value.trim() !== (defaults[k] || '').trim() ? area.value.trim() : '';
-        orgRulesSet({ ...mine, ...rules });
-        await runOrgMap({ redo, scope, unsingle: !!unsingleRow && unsingleBox.checked, notes: notes.value, rules: { ...mine, ...rules } });
+        refresh();
+        accept.textContent = 'Preview';
+        accept.hidden = false;
+        accept.onclick = async () => {
+            if (!scope.value) { scope.focus(); return; }
+            const selectedScope = scope.value, selectedMode = mode.value;
+            orgNotesSet(notes.value);
+            orgRulesSet({ ...mine, instructions: ruleArea.value });
+            await orgStep(selectedMode === 'remove' ? 'Preparing removal preview…' : 'Reviewing organization…',
+                () => api.organizePreview({ mode: selectedMode, scope: selectedScope, ...(fixed ? { target: options.target } : {}),
+                    includeProtected: selectedMode === 'remove' && protectedBox.checked, notes: notes.value,
+                    rules: { instructions: ruleArea.value } }),
+                plan => renderOrgPlan(plan, selectedMode, { scope: selectedScope, target: options.target, includeProtected: protectedBox.checked, notes: notes.value, rules: { instructions: ruleArea.value } }));
+        };
     }
     api.onOrganizeProgress(p => orgProgress(p));
 
-    // Runs one AI step with a progress bar, then calls show(result). Errors close the dialog (a cancel is silent).
-    async function orgStep(first, call, show) {
-        const dlg = $('#orgDlg'), body = $('#orgBody'), accept = $('#orgAccept');
-        accept.hidden = true;
-        $('#orgCancel').textContent = 'Cancel';
+    async function orgStep(labelText, call, show) {
+        const dlg = $('#orgDlg'), body = $('#orgBody'), accept = $('#orgAccept'), reject = $('#orgReject');
+        const session = orgSession;
         orgBusy = true;
-        const bar = h('i'), label = h('p', { class: 'org-note', text: first });
-        body.replaceChildren(label, h('div', { class: 'org-progress' }, bar), h('p', { class: 'org-note', text: 'This sends a few requests to your AI provider. Cancel stops before the next one.' }));
-        orgProgress = p => { label.textContent = p.label ? `${p.label}…` : first; bar.style.width = `${Math.round(100 * (p.step / Math.max(1, p.steps)))}%`; };
-        try {
-            const res = await call();
-            orgBusy = false;
-            if (dlg.open) show(res);
-        } catch (err) {
-            orgBusy = false;
-            if (dlg.open) dlg.close();
-            if (!/cancel/i.test(err.message)) toast(err.message, 'err');
-        }
-    }
-    const runOrgMap = opts => orgStep('Reviewing Library groups…', () => api.organizeMap(opts), res => renderOrgList(res, opts));
-    const runOrgSort = (res, list, opts) => orgStep(res.canonical ? 'Preparing proposed changes…' : `Sorting into ${plural(list.filter(r => !r.removed).length, 'franchise')}…`, () => api.organizeSort({ id: res.id, list }), plan => renderOrgPlan(plan, opts));
-
-    // The franchise list the AI made: rename, Franchise/Group, remove, add. Nothing is sorted before "Sort into these".
-    function renderOrgList(res, opts) {
-        const body = $('#orgBody'), accept = $('#orgAccept');
+        accept.hidden = reject.hidden = true;
         $('#orgCancel').textContent = 'Cancel';
-        accept.hidden = true;
-        if (!res.list.length && res.autoAudio && res.autoAudio.length) { renderOrgPlan({ proposals: [], autoAudio: res.autoAudio }, opts); return; }
+        const bar = h('i'), label = h('p', { class: 'org-note', text: labelText });
+        body.replaceChildren(label, h('div', { class: 'org-progress' }, bar));
+        orgProgress = p => { label.textContent = p?.label || labelText; bar.style.width = (Math.round(100 * ((p?.step || 0) / Math.max(1, p?.steps || 1)))) + '%'; };
+        try {
+            const result = await call();
+            if (session === orgSession) orgBusy = false;
+            if (session === orgSession && dlg.open) show(result);
+        } catch (err) {
+            if (session === orgSession && dlg.open) {
+                body.replaceChildren(h('p', { class: 'org-note', text: 'Preview failed: ' + err.message }));
+                $('#orgCancel').textContent = 'Close';
+            }
+            if (!/cancel/i.test(err.message)) toast(err.message, 'err');
+        } finally { if (session === orgSession) orgBusy = false; }
+    }
+
+    function renderOrgPlan(plan, mode, options) {
+        const body = $('#orgBody'), accept = $('#orgAccept'), reject = $('#orgReject');
+        const proposals = plan.proposals || [];
+        const failures = plan.outcomes?.failed || 0;
+        const summary = h('div', { class: 'org-outcomes', role: 'status', 'aria-label': 'Review outcomes' }, ...orgOutcomes(plan.outcomes));
         const rows = [];
-        const box = h('div', { class: 'org-list' });
-        const update = () => { accept.disabled = rows.some(r => !r.removed && !r.name.value.trim()); };
-        const addRow = (e, focus) => {
-            const name = h('input', { type: 'text', value: e ? e.name : '', spellcheck: 'false', 'aria-label': 'Franchise name', placeholder: 'Name' });
-            if (e && (e.existing || res.canonical && !e.editable)) name.readOnly = true;
-            const kind = h('select', { 'aria-label': 'Kind' }, h('option', { value: 'franchise', text: 'Franchise' }), h('option', { value: 'group', text: 'Group' }));
-            kind.value = e && e.kind === 'group' ? 'group' : 'franchise';
-            const alias = h('input', { type: 'text', placeholder: 'Other names, comma separated', spellcheck: 'false', 'aria-label': 'Other names', value: e ? (e.aliases || []).join(', ') : '' });
-            const info = h('div', { class: 'org-list-info' },
-                e && e.existing ? h('span', { class: 'org-badge', text: 'in your library' }) : null,
-                e ? h('details', {}, h('summary', { text: plural(e.count, 'line') }), h('ul', {}, ...e.examples.map(t => h('li', { text: t })))) : null);
-            const del = h('button', { type: 'button', class: 'btn small ghost', text: '✕', title: 'Remove: its files stay loose', 'aria-label': 'Remove' });
-            const row = { e, name, kind, alias, removed: false };
-            const el = h('div', { class: 'org-list-row' }, name, ...(res.canonical ? [] : [kind]), info, del);
-            del.addEventListener('click', () => { row.removed = !row.removed; el.classList.toggle('removed', row.removed); del.textContent = row.removed ? 'Undo' : '✕'; update(); });
-            name.addEventListener('input', update);
-            rows.push(row);
-            box.append(el, ...(e ? [] : [h('div', { class: 'org-list-alias' }, alias)]));
-            if (focus) name.focus();
-            update();
+        const list = h('div', { class: 'org-groups' });
+        const update = () => {
+            const n = rows.filter(r => r.check.checked).length;
+            accept.textContent = 'Accept selected (' + n + ')';
+            accept.disabled = !n || !!failures || orgBusy;
         };
-        res.list.forEach(e => addRow(e));
-        const add = h('button', { type: 'button', class: 'btn small', text: '+ Add franchise' });
-        add.addEventListener('click', () => addRow(null, true));
+        for (const proposal of proposals) {
+            const check = h('input', { type: 'checkbox', checked: !proposal.status || proposal.status === 'changed', disabled: proposal.status && proposal.status !== 'changed',
+                'aria-label': 'Accept ' + proposal.name });
+            const name = h('input', { type: 'text', value: proposal.name || '', spellcheck: 'false', 'aria-label': 'Proposed name' });
+            if (mode === 'remove' || !proposal.create?.some(group => group.kind === 'group')) name.readOnly = true;
+            const details = h('details', { class: 'org-tree' }, h('summary', { text: 'Affected files, groups and evidence' }));
+            for (const section of proposal.tree || [{ label: 'Affected IDs', items: proposal.affected || proposal.evidence || [] }]) details.append(h('div', { class: 'org-sec' },
+                h('strong', { text: section.label || 'Affected' }),
+                h('ul', {}, ...(section.items || []).map(item => h('li', { text: orgReadable(item) })),
+                    section.more ? h('li', { text: '+' + section.more + ' more' }) : null)));
+            const row = h('div', { class: 'org-prop' },
+                h('label', { class: 'org-row-head' }, check, name),
+                h('div', { class: 'org-kind', text: (proposal.status || 'changed') + ' · ' + (proposal.count || proposal.affected?.length || 0) + ' affected' }),
+                h('div', { class: 'org-diff' },
+                    h('div', {}, h('strong', { text: 'Before' }), h('span', { text: orgReadable(proposal.before) })),
+                    h('div', {}, h('strong', { text: 'After' }), h('span', { text: orgReadable(proposal.after) }))),
+                proposal.why ? h('p', { class: 'org-why', text: orgReadable(proposal.why) }) : null, details);
+            check.addEventListener('change', update);
+            rows.push({ proposal, check, name });
+            list.append(row);
+        }
+        const note = h('p', { class: 'org-note', text: failures
+            ? 'A generation step failed. This review cannot be accepted. Close and refresh it.'
+            : proposals.length ? 'Choose each change to accept or reject. No change is saved until acceptance.'
+                : 'No changes proposed for the evaluated scope. Unchanged, uncertain and skipped counts are separate; this does not certify existing grouping.' });
+        const ask = h('input', { type: 'text', class: 'org-ask', maxlength: '1000', placeholder: 'Ask for a change to this preview…', 'aria-label': 'Refine preview' });
+        const send = h('button', { type: 'button', class: 'btn small', text: 'Refine' });
+        const said = h('p', { class: 'org-note', role: 'status' });
+        if (mode !== 'remove') {
+            send.onclick = async () => {
+                if (!ask.value.trim() || orgBusy) return;
+                const names = Object.fromEntries(rows.filter(r => r.name.value.trim() && r.name.value.trim() !== r.proposal.name)
+                    .map(r => [r.proposal.id, r.name.value.trim()]));
+                orgBusy = true; send.disabled = accept.disabled = true;
+                try {
+                    const result = await api.organizeRefine({ id: plan.id, text: ask.value.trim(), names });
+                    if (!$('#orgDlg').open) return;
+                    renderOrgPlan({ ...plan, proposals: result.proposals }, mode, options);
+                    toast(result.applied ? result.applied + ' changes refined.' : 'No changes refined.', result.applied ? 'ok' : '');
+                } catch (err) { if (!/cancel/i.test(err.message)) said.textContent = err.message; }
+                finally { orgBusy = false; send.disabled = false; update(); }
+            };
+            ask.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); send.click(); } });
+        }
         body.replaceChildren(
-            h('p', { class: 'org-note', text: res.canonical ? `${plural(res.list.length, 'change')} proposed. Remove any you do not want, then review details.` : `${plural(res.list.length, 'franchise')} found in ${plural(res.lines, 'line')}. Rename, remove or add before everything is sorted into them. Two rows with the same name are merged.` }),
-            box, ...(res.canonical ? [] : [h('div', {}, add)]));
-        accept.textContent = res.canonical ? 'Review changes' : 'Sort into these';
-        accept.hidden = false;
-        accept.onclick = () => {
-            const list = rows.map(r => ({ ...(r.e ? { id: r.e.id } : {}), name: r.name.value.trim(), kind: r.kind.value, aliases: r.alias.value.split(',').map(x => x.trim()).filter(Boolean), removed: r.removed }));
-            runOrgSort(res, list, opts);
+            h('p', { class: 'org-note', text: (orgScopeLabel[options.scope] || options.scope) + ' · ' + mode + (options.target ? ' · selected target' : '') }),
+            summary, note, list,
+            ...(mode === 'remove' ? [h('p', { class: 'org-note', text: options.includeProtected ? 'Manual and preserved legacy organization is included in this removal preview.' : 'Manual and preserved legacy organization remains protected.' })]
+                : [h('div', { class: 'org-reply' }, ask, send), said]));
+        if (mode === 'remove') {
+            const include = h('input', { type: 'checkbox', checked: !!options.includeProtected });
+            include.addEventListener('change', () => orgStep('Updating removal preview…',
+                () => api.organizePreview({ mode, scope: options.scope, ...(options.target ? { target: options.target } : {}), includeProtected: include.checked }),
+                next => renderOrgPlan(next, mode, { ...options, includeProtected: include.checked })));
+            body.insertBefore(h('label', { class: 'org-protected' }, include, ' Include manual and preserved legacy decisions'), summary);
+        }
+        $('#orgCancel').textContent = 'Close';
+        reject.hidden = !proposals.length;
+        reject.onclick = () => $('#orgDlg').close();
+        accept.hidden = !proposals.length;
+        accept.onclick = async () => {
+            const picks = rows.filter(r => r.check.checked).map(r => ({ id: r.proposal.id, ...(r.name.value.trim() && r.name.value.trim() !== r.proposal.name ? { name: r.name.value.trim() } : {}) }));
+            if (!picks.length || failures) return;
+            orgBusy = orgMutation = true; accept.disabled = reject.disabled = $('#orgCancel').disabled = $('#orgDlg header button').disabled = true;
+            try {
+                const result = await api.organizeApply({ id: plan.id, picks });
+                orgMutation = false;
+                $('#orgDlg').close();
+                toast(result?.changes ? result.changes + ' organization changes saved.' : picks.length + ' organization changes saved.', 'ok');
+                if (state.site === 'folders') runSearch(true);
+            } catch (err) {
+                orgBusy = orgMutation = false; reject.disabled = $('#orgCancel').disabled = $('#orgDlg header button').disabled = false; update();
+                body.prepend(h('p', { class: 'org-note', role: 'alert', text: 'Nothing saved: ' + err.message }));
+            }
         };
         update();
     }
-
-    // Why a group looks the way it does, from counts the plan already has (no extra AI call).
-    function orgWhy(p) {
-        const w = p.why;
-        if (!w) return '';
-        if (typeof w === 'string') return w;
-        if (p.type === 'franchise') {
-            const k = w.kinds || {};
-            const kinds = [k.episode && plural(k.episode, 'episode'), k.ova && plural(k.ova, 'OVA'), k.movie && plural(k.movie, 'movie'), k.clip && plural(k.clip, 'clip')].filter(Boolean).join(', ');
-            return [w.ai && `AI placed ${w.ai}`, w.name && `${w.name} joined by the name`, w.folder && `${w.folder} by their folder`, kinds, p.albums && plural(p.albums, 'album'), p.existing && 'adds to a franchise you already have'].filter(Boolean).join(' · ');
-        }
-        if (p.type === 'album') return [p.regroup ? `AI regrouped ${plural(w.ai, 'track')}${p.from && p.from.length > 1 ? ` from ${p.from.length} albums` : ''}` : `AI placed ${plural(w.ai, 'track')}`, p.checked === true ? 'found on MusicBrainz' : p.checked === false ? 'not found on MusicBrainz' : ''].filter(Boolean).join(' · ');
-        if (p.type === 'pack') return `AI placed ${plural(w.ai, 'sound')}`;
-        return `AI grouped ${plural(w.ai, 'album')}${p.existing ? ' · adds to a franchise you already have' : ''}`;
-    }
-
-    // What a run checked and left alone (so a re-run is never a silent empty result).
-    function orgLeftText(plan) {
-        const l = plan.left;
-        if (!l) return '';
-        const bits = [];
-        if (l.albumsChecked) bits.push(`${plural(l.albumsChecked, 'album')} checked, ${l.albumsKept} already fine`);
-        if (l.albumsMine) bits.push(`${plural(l.albumsMine, 'album')} you set by hand ${l.albumsMine === 1 ? 'was' : 'were'} left alone`);
-        if (l.albumsOver) bits.push(`${plural(l.albumsOver, 'more album')} over the limit of 600 per run`);
-        return bits.length ? `${bits.join('; ')}.` : '';
-    }
-
-    // One review row per proposal. keep: Map(id -> { checked, name }) of the rows before a reply, so ticks and names stay.
-    function orgRow(p, keep) {
-        const was = keep && keep.get(p.id);
-        const check = h('input', { type: 'checkbox', checked: was ? was.checked : !p.low, 'aria-label': `Group ${p.name}` });
-        const name = h('input', { type: 'text', value: p.name, spellcheck: 'false', 'aria-label': 'Name' });
-        if (p.type === 'proposal' && !p.editable) name.readOnly = true;
-        const unit = p.type === 'album' ? 'track' : p.type === 'pack' ? 'sound' : 'item';
-        const secs = p.tree && p.tree.length ? p.tree : [{ label: 'Contents', count: p.count, items: p.items, more: p.more }];
-        const tree = h('details', { class: 'org-tree' },
-            h('summary', { text: `How it will be organized: ${secs.map(s => `${s.label} ${s.count}`).join(' · ')}` }),
-            ...secs.map(s => h('div', { class: 'org-sec' }, h('div', { class: 'org-sec-head', text: `${s.label} · ${s.count}` }),
-                h('ul', {}, ...s.items.map(t => h('li', { text: t })), s.more ? h('li', { class: 'muted', text: `+${s.more} more` }) : null))));
-        const why = orgWhy(p);
-        const row = h('div', { class: 'org-prop' }, check, name,
-            h('div', { class: 'org-kind', text: `${p.type === 'franchise' && p.kind === 'group' ? 'Group' : p.type === 'album' && p.regroup ? 'Album fix' : p.type === 'franchise' && p.existing ? 'Franchise · adds to existing' : ORG_KIND[p.type]}${p.tag ? ` · ${p.tag}` : ''}${p.artist ? ` · ${p.artist}` : ''} · ${p.type === 'franchise' && p.already ? `${p.count} new · ${p.already} already there` : `${p.count} ${unit}${p.count === 1 ? '' : 's'}`}${p.big ? ' · very large group, check it' : p.low ? ' · not sure, check it' : ''}` }),
-            ...(why ? [h('div', { class: 'org-why', text: why })] : []),
-            h('div', { class: 'org-tree-wrap' }, tree));
-        return { p, check, name, row };
-    }
-
-    function renderOrgPlan(plan, opts = {}) {
-        const body = $('#orgBody'), accept = $('#orgAccept');
-        $('#orgCancel').textContent = 'Close';
-        accept.hidden = true;
-        if (!plan.proposals.length && plan.autoAudio && plan.autoAudio.length) {
-            // Audio in a folder left on "Auto" is neither music nor sound to Organize: offer the one-click fix.
-            const fix = plan.autoAudio.map(a => {
-                const btn = h('button', { type: 'button', class: 'btn small', text: `Set to Music and ask again` });
-                btn.addEventListener('click', async () => {
-                    btn.disabled = true;
-                    try {
-                        state.settings = await api.saveSettings({ folderTypes: { ...(state.settings.folderTypes || {}), [a.folder]: 'music' } });
-                        runOrgMap({ scope: opts.scope, notes: opts.notes, rules: opts.rules });
-                    } catch (e) { btn.disabled = false; toast(e.message, 'err'); }
-                });
-                return h('div', { class: 'org-note' }, h('code', { text: a.folder }), ` has ${plural(a.count, 'audio file')} but is set to Auto, so Organize skips it. `, btn);
-            });
-            body.replaceChildren(h('p', { class: 'org-note', text: 'Nothing to organize yet: your audio is not marked as music.' }), ...fix);
-            return;
-        }
-        if (!plan.proposals.length) {
-            const leftText = orgLeftText(plan);
-            body.replaceChildren(h('p', { class: 'org-note', text: plan.canonical ? `No valid changes proposed. ${plural(plan.outcomes?.uncertain || 0, 'file')} had no proposal; current groups stay as they are.` : plan.unsure ? `Nothing to group: the AI was unsure about ${plural(plan.unsure, 'video')}, so they stay where they are.` : `Nothing to change. Every line is already in its franchise or the AI left it out. Use ▾ Start over to sort again from scratch.${leftText ? ` ${leftText}` : ''}` }));
-            return;
-        }
-        let rows = [];
-        const groups = h('div', { class: 'org-groups' });
-        const update = () => { const n = rows.filter(r => r.check.checked).length; accept.textContent = n ? `Group ${n} ticked` : 'Nothing ticked'; accept.disabled = !n; };
-        // Only the rows are rebuilt after a reply; notes, themes and the reply box stay as they are.
-        const renderOrgRows = (proposals, keep) => {
-            rows = proposals.map(p => orgRow(p, keep));
-            groups.replaceChildren(...ORG_SECTIONS.flatMap(([title, types, fix]) => {
-                const mine = rows.filter(r => types.includes(r.p.type) && (fix === undefined || !!r.p.regroup === fix));
-                return mine.length ? [h('h3', { class: 'org-h', text: `${title} · ${plural(mine.length, 'group')}` }), ...mine.map(r => r.row)] : [];
-            }));
-            for (const r of rows) r.check.addEventListener('change', update);
-            update();
-        };
-        renderOrgRows(plan.proposals, null);
-        const themes = Object.entries(plan.themes || {});
-        const themeRows = themes.map(([n, c]) => ({ n, check: h('input', { type: 'checkbox', checked: true, 'aria-label': `Tag ${n}` }), c }));
-        // The reply box: ask the AI to change the result before anything is written.
-        const ask = h('input', { type: 'text', class: 'org-ask', spellcheck: 'true', maxlength: '1000', placeholder: 'Ask for changes… e.g. move the OVAs into Naruto, split Part 6 out of JoJo', 'aria-label': 'Ask for changes' });
-        const send = h('button', { type: 'button', class: 'btn small', text: 'Send' });
-        const said = h('p', { class: 'org-note', hidden: '' });
-        const reply = async () => {
-            const text = ask.value.trim();
-            if (!text) { ask.focus(); return; }
-            orgBusy = true;
-            accept.disabled = true;
-            ask.disabled = send.disabled = true;
-            send.textContent = 'Asking…';
-            const keep = new Map(rows.map(r => [r.p.id, { checked: r.check.checked, name: r.name.value.trim() }]));
-            const names = Object.fromEntries(rows.filter(r => r.name.value.trim() && r.name.value.trim() !== r.p.name).map(r => [r.p.id, r.name.value.trim()]));
-            try {
-                const r = await api.organizeRefine({ id: plan.id, text, names });
-                if (!$('#orgDlg').open) return;
-                renderOrgRows(r.proposals, keep);
-                said.textContent = r.applied || r.skipped
-                    ? `Applied ${plural(r.applied, 'change')}${r.skipped ? `, skipped ${r.skipped} (${r.reasons.slice(0, 3).join('; ')})` : ''}.`
-                    : 'The AI found nothing to change. Try naming the group and what should move.';
-                said.hidden = false;
-                ask.value = '';
-            } catch (err) { if (!/cancel/i.test(err.message)) toast(err.message, 'err'); }
-            finally {
-                orgBusy = false;
-                accept.disabled = false;
-                ask.disabled = send.disabled = false;
-                send.textContent = 'Send';
-            }
-        };
-        send.addEventListener('click', reply);
-        ask.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); reply(); } });
-        body.replaceChildren(
-            h('p', { class: 'org-note', text: plan.canonical ? 'Tick the changes to keep. Current manual decisions stay protected.' : 'Tick what you want grouped and rename it if the AI got the name wrong. Groups made by AI have a right-click “Ungroup this”.' }),
-            ...(plan.canonical && plan.outcomes?.uncertain ? [h('p', { class: 'org-note', text: `${plural(plan.outcomes.uncertain, 'file')} had no proposal. That does not confirm their current grouping.` })] : []),
-            groups,
-            h('div', { class: 'org-reply' }, ask, send), said,
-            ...(orgLeftText(plan) ? [h('p', { class: 'org-note', text: `Left alone: ${orgLeftText(plan)}` })] : []),
-            ...(plan.unsure ? [h('p', { class: 'org-note', text: `${plural(plan.unsure, 'video')} ${plan.unsure === 1 ? 'was' : 'were'} left out because the AI was unsure.` })] : []),
-            ...(plan.skipped ? [h('p', { class: 'org-note', text: `${plural(plan.skipped, 'more file')} ${plan.skipped === 1 ? 'was' : 'were'} not asked about this time (180 per type per run). Run Organize again after accepting to continue with the rest.` })] : []),
-            ...(themeRows.length ? [h('h3', { class: 'org-h', text: 'Sound effects · tags' }), h('p', { class: 'org-note', text: 'Not packs, just themes (3 or more sounds each). Tick one to add it as a tag on those sounds:' }), ...themeRows.map(t => h('label', { class: 'inline' }, t.check, ` ${t.n} (${t.c})`))] : []));
-        accept.hidden = false;
-        accept.onclick = async () => {
-            accept.disabled = true;
-            try {
-                const d = await api.organizeApply({ id: plan.id, picks: rows.filter(r => r.check.checked).map(r => ({ id: r.p.id, name: r.name.value.trim() || r.p.name })), themeTags: themeRows.filter(t => t.check.checked).map(t => t.n) });
-                $('#orgDlg').close();
-                const parts = [d.changes && `${plural(d.changes, 'organization change')} accepted`, d.regrouped && `${d.regrouped} album${d.regrouped === 1 ? '' : 's'} fixed`, d.shows && `${d.shows} show${d.shows === 1 ? '' : 's'} put together`, d.clips && `${d.clips} video${d.clips === 1 ? '' : 's'} sorted into franchises`, d.albums && `${d.albums} track${d.albums === 1 ? '' : 's'} placed on albums`, d.packs && `${d.packs} sound${d.packs === 1 ? '' : 's'} in packs`, d.franchises && `${d.franchises} album${d.franchises === 1 ? '' : 's'} put in franchises`, d.tagged && `${d.tagged} tag${d.tagged === 1 ? '' : 's'} added`].filter(Boolean);
-                toast(parts.length ? `${parts.join(', ')}.` : 'Nothing changed.', 'ok');
-                if (state.site === 'folders') runSearch(true);
-            } catch (err) { accept.disabled = false; toast(err.message, 'err'); }
-        };
-    }
-    $('#orgCancel').addEventListener('click', () => { $('#orgDlg').close(); });
-    $('#orgDlg').addEventListener('close', () => { api.organizeCancel().catch(() => {}); });
-    $('#orgMore').addEventListener('click', e => { if (e.target.closest('.more-pop button')) $('#orgMore').open = false; });
-    $('#folderOrganize').addEventListener('click', () => organizeFolders(false));
-    $('#folderFixAlbums').addEventListener('click', async () => {
-        const dlg = $('#orgDlg');
-        if (orgBusy) { if (!dlg.open) dlg.showModal(); return; }
-        if (!dlg.open) dlg.showModal();
-        await orgStep('Checking your albums…', () => api.organizeFixAlbums({ notes: orgNotesGet(), rules: orgRulesGet() }), plan => renderOrgPlan(plan, {}));
+    $('#orgCancel').addEventListener('click', () => { if (!orgMutation) $('#orgDlg').close(); });
+    $('#orgDlg').addEventListener('cancel', e => { if (orgMutation) e.preventDefault(); });
+    $('#orgDlg').addEventListener('close', () => {
+        ++orgSession;
+        orgBusy = false;
+        orgMutation = false;
+        $('#orgCancel').disabled = false;
+        $('#orgDlg header button').disabled = false;
+        $('#orgReject').disabled = false;
+        api.organizeCancel().catch(() => {});
     });
-    $('#folderOrganizeAgain').addEventListener('click', () => organizeFolders(true));
-    $('#folderGroupReset').title = 'Remove only AI-owned organization in this scope. Preserve manual and legacy groups.';
-    $('#folderGroupReset').addEventListener('click', async () => {
-        try {
-            await api.resetGrouping($('#folderScope').value);
-            toast('Removed AI-owned organization in this scope. Manual and legacy groups stay.', 'ok');
-            if (state.site === 'folders') runSearch(true);
-        } catch (err) { toast(err.message, 'err'); }
-    });
-
+    $('#folderOrganize').addEventListener('click', () => organizeFolders());
     // Cover editor: the picture sits in a square frame; drag to centre, slider to zoom. The saved cover is the visible square.
     async function openCoverEditor(item, applyHow, how, arg) {
         let src;

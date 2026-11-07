@@ -299,8 +299,10 @@ test('reset clears AI placements only in scope while preserving manual and legac
         s.placements.find(p => p.assetKey === folders.fileKey(f.videos[0])).groupId = { value: aiVideo.id, origin: 'ai' };
     });
     const protectedGroup = structuredClone(f.org.doc.state.groups.find(g => g.label.origin === 'legacy'));
-    f.org.reset('music', 1);
-    assert.deepEqual(f.org.doc.state.groups.find(g => g.id === protectedGroup.id), protectedGroup);
+    const input = f.org.proposalInput('music');
+    const result = f.org.candidate(input, [], [{ id: 'remove-scope' }], { mode: 'remove' });
+    f.org.commitCandidate(input, result.state, 'manual');
+    assert.deepEqual(f.org.doc.state.groups.find(g => g.id === protectedGroup.id).label, protectedGroup.label);
     assert.ok(!f.org.doc.state.groups.some(g => g.label.value === 'AI music'));
     assert.ok(f.org.doc.state.groups.some(g => g.label.value === 'AI video'));
     assert.equal(f.org.doc.state.placements.find(p => p.assetKey === folders.fileKey(f.songs[1])).groupId.value, null);
@@ -344,13 +346,15 @@ test('organizer input uses current stable groups and captures their revision', a
     }
 });
 
-test('accepted legacy organizer proposal commits against the captured revision', () => {
+test('accepted canonical candidate commits against the captured revision', () => {
     const f = fixture();
     f.refresh();
     const key = folders.fileKey(f.songs[0]);
-    f.org.applyProposals([{ id: 'proposal', type: 'album', name: 'New album', tracks: [{ path: f.songs[0].path }] }], [{ id: 'proposal', name: 'New album' }], { expectedRevision: 0, scope: 'music' });
-    assert.equal(f.org.context(key), 'New album');
-    assert.throws(() => f.org.applyProposals([], [], { expectedRevision: 0, scope: 'music' }), /Stale/);
+    const input = f.org.proposalInput('music', { assetKeys: [key] });
+    const preview = f.org.candidate(input, [], [{ id: 'remove-scope' }], { mode: 'remove' });
+    f.org.commitCandidate(input, preview.state, 'manual');
+    assert.equal(f.org.context(key), '');
+    assert.throws(() => f.org.commitCandidate(input, preview.state, 'manual'), /Stale/);
 });
 
 test('canonical organizer accepts scoped stable IDs atomically and rejects a stale selection', () => {
@@ -363,10 +367,11 @@ test('canonical organizer accepts scoped stable IDs atomically and rejects a sta
         { kind: 'group', id: b.id, field: 'parent', before: null, after: 'new0' },
     ] }] }, input.state);
     const bytes = f.files.map(x => fs.readFileSync(x.path));
-    f.org.applyCanonicalProposals(input, proposals, [{ id: proposals[0].id }]);
+    const result = f.org.candidate(input, proposals, [{ id: proposals[0].id }], { mode: 'organize' });
+    f.org.commitCandidate(input, result.state, 'ai');
     assert.equal(f.org.doc.revision, input.revision + 1);
     assert.equal(f.org.doc.state.groups.find(g => g.id === a.id).parent.value, f.org.doc.state.groups.find(g => g.id === b.id).parent.value);
-    assert.throws(() => f.org.applyCanonicalProposals(input, proposals, [{ id: proposals[0].id }]), /Stale/);
+    assert.throws(() => f.org.commitCandidate(input, result.state, 'ai'), /Stale/);
     assert.deepEqual(f.files.map(x => fs.readFileSync(x.path)), bytes);
 });
 
@@ -377,7 +382,40 @@ test('reset preserves a manual section whose parent link was assigned by AI', ()
     f.org.section(album.id, 'Manual section', 1);
     f.org.change(s => { s.groups.find(g => g.id === album.id).parent.origin = 'ai'; });
     const section = structuredClone(f.org.doc.state.groups.find(g => g.id === album.id).section);
-    f.org.reset('music', 3);
+    const input = f.org.proposalInput('music');
+    const result = f.org.candidate(input, [], [{ id: 'remove-scope' }], { mode: 'remove' });
+    f.org.commitCandidate(input, result.state, 'manual');
     assert.deepEqual(f.org.doc.state.groups.find(g => g.id === album.id).section, section);
     assert.equal(f.refresh().byId.get(album.id).section, 'Manual section');
+});
+
+test('accepted Music removal survives rescan and restart; durable undo keeps new assets', () => {
+    const f = fixture();
+    f.refresh();
+    const before = structuredClone(f.org.doc.state);
+    const settings = JSON.stringify({ groupOverrides: f.settings.get('groupOverrides'), coverOverrides: f.settings.get('coverOverrides') });
+    const bytes = f.files.map(x => fs.readFileSync(x.path));
+    const input = f.org.proposalInput('music');
+    const preview = f.org.candidate(input, [], [], { mode: 'remove' });
+    const accepted = f.org.candidate(input, [], [{ id: preview.units[0].id }], { mode: 'remove' });
+    assert.ok(preview.units[0].before.length);
+    assert.deepEqual(preview.units[0].after, accepted.units[0].after);
+    f.org.commitCandidate(input, accepted.state, 'manual');
+    const video = before.groups.filter(g => g.division === 'video');
+    assert.deepEqual(f.org.doc.state.groups.filter(g => g.division === 'video'), video);
+    assert.ok(f.org.doc.state.placements.filter(p => f.songs.some(s => folders.fileKey(s) === p.assetKey)).every(p => p.groupId.value === null));
+    f.refresh();
+    const reopened = new LibraryOrganization({ file: f.org.store.file });
+    reopened.refresh(f.files, f.settings, f.groups, f.makeAsset);
+    assert.ok(reopened.doc.state.placements.filter(p => f.songs.some(s => folders.fileKey(s) === p.assetKey)).every(p => p.groupId.value === null));
+    const extra = { ...f.songs[0], path: path.join(path.dirname(f.songs[0].path), 'new.mp3'), name: 'new.mp3', rel: 'JoJo/new.mp3' };
+    fs.writeFileSync(extra.path, 'new');
+    const groups = structuredClone(f.groups);
+    groups[0].files.push(extra);
+    reopened.refresh([...f.files, extra], f.settings, groups, f.makeAsset);
+    const restored = reopened.store.undo(reopened.doc.revision);
+    for (const p of before.placements) assert.deepEqual(restored.state.placements.find(x => x.assetKey === p.assetKey), p);
+    assert.ok(restored.state.assets.some(a => a.key === folders.fileKey(extra)));
+    assert.equal(JSON.stringify({ groupOverrides: f.settings.get('groupOverrides'), coverOverrides: f.settings.get('coverOverrides') }), settings);
+    assert.deepEqual(f.files.map(x => fs.readFileSync(x.path)), bytes);
 });

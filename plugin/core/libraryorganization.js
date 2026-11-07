@@ -34,12 +34,30 @@ class LibraryOrganization {
         return doc;
     }
 
-    proposalInput(scope = 'all', target = null) {
-        return organizationProposals.proposalInput(this.current(), this.inventory, scope, target);
+    proposalInput(scope = 'all', target = null, mode = 'organize') {
+        const doc = this.current();
+        const input = organizationProposals.proposalInput(doc, this.inventory, scope, target);
+        input.inventoryFingerprint = JSON.stringify([...this.inventory].map(([key, a]) => [key, a.path, a.kind, divisionOf(a)]).sort((a, b) => a[0].localeCompare(b[0])));
+        if (mode === 'rebuild') {
+            const baseline = organizationProposals.clearScope(input.state, input, { mode: 'rebuild' });
+            const view = organizationProposals.proposalInput({ ...doc, state: baseline }, this.inventory, scope);
+            input.proposalState = baseline;
+            input.files = view.files.filter(f => input.keys.has(f.id));
+            input.groups = view.groups;
+            input.sections = view.sections;
+        } else if (mode !== 'organize' && mode !== 'remove') throw new Error('Invalid organization mode');
+        return input;
     }
 
-    applyCanonicalProposals(input, proposals, picks) {
-        return this.change(state => organizationProposals.apply(state, input, proposals, picks), input.revision, 'ai');
+    candidate(input, proposals, picks, options) {
+        return organizationProposals.candidate(input, proposals, picks, options);
+    }
+
+    commitCandidate(input, state, origin = 'ai') {
+        const fingerprint = JSON.stringify([...this.inventory].map(([key, a]) => [key, a.path, a.kind, divisionOf(a)]).sort((a, b) => a[0].localeCompare(b[0])));
+        if (fingerprint !== input.inventoryFingerprint) throw new Error('Library inventory changed. Refresh and try again.');
+        if (JSON.stringify(state) === JSON.stringify(input.state)) throw new Error('Nothing selected to change.');
+        return this.change(next => Object.assign(next, state), input.revision, origin);
     }
 
     change(action, expectedRevision = this.doc?.revision, origin = 'manual') {
@@ -328,108 +346,7 @@ class LibraryOrganization {
         }, revision);
     }
 
-    reset(scope, revision) {
-        return this.change(s => this.resetState(s, scope), revision);
-    }
 
-    resetState(s, scope) {
-        const divisions = scope === 'music' ? ['music', 'sfx'] : scope === 'video' ? ['video'] : ['video', 'music', 'sfx', 'image', 'texture', 'gif'];
-        const eligible = new Set(s.groups.filter(g => divisions.includes(g.division)).map(g => g.id));
-        for (const p of s.placements) if (eligible.has(p.groupId.value) && p.groupId.origin === 'ai') { p.groupId = decision(null); delete p.section; this.exclude(s, p.assetKey, 'ungrouped'); }
-        for (const g of s.groups) if (eligible.has(g.id)) for (const field of ['parent', 'section', 'order', 'aliases', 'metadata']) if (g[field]?.origin === 'ai') {
-            if (field === 'parent') { if (g.section && ['manual', 'legacy'].includes(g.section.origin)) continue; g.parent = decision(null); delete g.section; }
-            else delete g[field];
-        }
-        const used = new Set([...s.placements.map(p => p.groupId.value), ...s.groups.map(g => g.parent?.value)]);
-        const removed = new Set(s.groups.filter(g => eligible.has(g.id) && g.label.origin === 'ai' && !used.has(g.id)).map(g => g.id));
-        s.groups = s.groups.filter(g => !removed.has(g.id));
-        s.sections = s.sections.filter(x => !removed.has(x.groupId));
-    }
-
-    applyProposals(proposals, picks, { expectedRevision, redo = false, scope = 'all' }) {
-        return this.change(s => {
-            if (redo) this.resetState(s, scope);
-            const byId = new Map(proposals.map(p => [p.id, p]));
-            const seen = new Set();
-            const known = (name, division, role, type) => {
-                const matches = s.groups.filter(g => g.division === division && g.role === role && (lower(g.label.value) === lower(name) || (g.aliases?.value || []).some(x => lower(x) === lower(name))));
-                if (matches.length > 1) throw new Error('Ambiguous organizer target. Refresh and choose a unique group.');
-                return matches[0] || this.target(s, name, division, role, 'ai', type);
-            };
-            const asset = p => {
-                const matches = s.assets.filter(a => lower(a.path) === lower(p));
-                if (matches.length !== 1) throw new Error('Organizer file is missing or ambiguous. Refresh and try again.');
-                return matches[0];
-            };
-            const place = (a, g) => {
-                if (s.exclusions.some(e => e.assetKey === a.key && ['manual', 'legacy'].includes(e.decision.origin))) throw new Error('Organizer cannot replace a manual or legacy exclusion.');
-                a.division = g.division;
-                const p = s.placements.find(p => p.assetKey === a.key);
-                if (!p) throw new Error('Organizer placement is missing.');
-                if (p.groupId.value !== g.id) { p.groupId = decision(g.id, 'ai'); delete p.section; }
-            };
-            for (const pick of picks) {
-                const p = byId.get(pick.id);
-                if (!p || seen.has(pick.id)) throw new Error('Organizer proposal changed. Run Organize again.');
-                seen.add(pick.id);
-                const name = clean(pick.name || p.name);
-                if (!name) throw new Error('Organizer group needs a name.');
-                if (p.type === 'album' || p.type === 'pack') {
-                    const division = p.type === 'album' ? 'music' : 'sfx';
-                    if (scope === 'video') throw new Error('Organizer proposal crosses the selected division.');
-                    const g = known(name, division, 'set', p.type);
-                    for (const entry of p.type === 'album' ? p.tracks || [] : (p.sounds || []).map(path => ({ path }))) {
-                        const a = asset(entry.path);
-                        if (a.kind !== 'audio') throw new Error('Organizer audio proposal contains another media kind.');
-                        place(a, g);
-                        if (entry.disc) a.legacy = decision({ ...a.legacy?.value, albums: { album: name, artist: entry.artist || '', disc: entry.disc } }, 'ai');
-                    }
-                } else if (p.type === 'franchise') {
-                    if ((p.shows?.length || p.clips?.length) && scope === 'music') throw new Error('Organizer proposal crosses the selected division.');
-                    if (p.paths?.length && scope === 'video') throw new Error('Organizer proposal crosses the selected division.');
-                    if (p.paths?.length) {
-                        const parent = known(name, 'music', 'umbrella', 'franchise');
-                        for (const raw of p.paths) {
-                            const a = asset(raw), placement = s.placements.find(x => x.assetKey === a.key);
-                            const child = s.groups.find(g => g.id === placement?.groupId.value);
-                            if (!child || child.role !== 'set' || child.division !== 'music') throw new Error('Organizer album target changed.');
-                            if (s.exclusions.some(e => e.assetKey === a.key && ['manual', 'legacy'].includes(e.decision.origin))) throw new Error('Organizer cannot replace an exclusion.');
-                            if (child.parent?.value !== parent.id) { child.parent = decision(parent.id, 'ai'); delete child.section; }
-                        }
-                    }
-                    if (p.shows?.length || p.clips?.length) {
-                        const parent = known(name, 'video', 'umbrella', 'series');
-                        for (const key of p.shows || []) {
-                            const source = this.group(s, key);
-                            if (source.division !== 'video' || source.role !== 'umbrella') throw new Error('Organizer show target changed.');
-                            if (source.id === parent.id) continue;
-                            for (const g of s.groups.filter(g => g.parent?.value === source.id)) { g.parent = decision(parent.id, 'ai'); delete g.section; }
-                            for (const placement of s.placements.filter(x => x.groupId.value === source.id)) placement.groupId = decision(parent.id, 'ai');
-                            s.sections = s.sections.filter(x => x.groupId !== source.id);
-                            s.groups = s.groups.filter(g => g.id !== source.id);
-                        }
-                        for (const clip of p.clips || []) {
-                            const a = asset(clip.path);
-                            if (a.kind !== 'video') throw new Error('Organizer video proposal contains another media kind.');
-                            const label = clip.kind === 'clip' ? 'Clips' : clip.kind === 'episode' ? 'Episodes' : 'OVA & Movies';
-                            let child = s.groups.find(g => g.parent?.value === parent.id && g.metadata?.value.group === label);
-                            if (!child) { child = { id: randomUUID(), division: 'video', role: 'set', label: decision(label, 'ai'), parent: decision(parent.id, 'ai'), metadata: decision({ legacyType: 'season', group: label, number: clip.season?.n ?? null }, 'ai') }; s.groups.push(child); }
-                            place(a, child);
-                        }
-                    }
-                } else throw new Error('Unsupported organizer proposal.');
-            }
-            const original = new Set(this.doc.state.groups.map(g => g.id));
-            for (const g of [...s.groups]) if (!original.has(g.id) && g.role === 'umbrella') {
-                const children = s.groups.filter(c => c.parent?.value === g.id);
-                if (children.length < 2 && !s.placements.some(p => p.groupId.value === g.id)) {
-                    for (const child of children) { child.parent = decision(null, 'ai'); delete child.section; }
-                    s.groups = s.groups.filter(x => x.id !== g.id);
-                    s.sections = s.sections.filter(x => x.groupId !== g.id);
-                }
-            }
-        }, expectedRevision, 'ai');
-    }
 }
 
 module.exports = { LibraryOrganization, divisionOf };

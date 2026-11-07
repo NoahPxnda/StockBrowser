@@ -11,7 +11,7 @@ const { tempSettings } = require('./helpers');
 const core = f => path.join(__dirname, '..', 'plugin', 'core', f);
 const read = f => fs.readFileSync(core(f), 'utf8');
 
-// ---- The hard rule: the AI only TAGS. No file or folder is moved, renamed, copied, written or deleted from AI output. ----
+// AI organization can propose Library state, but must never write or move media files.
 
 // Everything that sends to or reads from an AI, or turns its answer into tags. (aimodels.js only
 // downloads the panel's OWN model files into its model folder; it never sees user files.)

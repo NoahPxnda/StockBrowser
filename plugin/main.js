@@ -26,7 +26,7 @@ const { testKey } = require('./core/keytest');
 const { LocalMedia } = require('./core/localmedia');
 const { groupCover, coverCandidates, albumExists } = require('./core/covers');
 const { organizeInfo } = require('./core/organize');
-const { createOrganizeRun, SCOPE_KEYS } = require('./core/organizerun');
+const { createOrganizeRun } = require('./core/organizerun');
 const groupEdit = require('./core/groupedit');
 const { PreviewCache } = require('./core/previewcache');
 const { isLink, resolveLink } = require('./core/links');
@@ -454,12 +454,8 @@ async function folderCards(items) {
     }));
 }
 
-// "Organize with AI": which series are one show, which loose videos are clips of a show, which loose tracks are on
-// one album, which sounds form a pack. The AI answers with names only; they are kept in settings (groupOverrides)
-// and the cards are built from them. No file is touched. redo: forget the earlier answers and ask again.
-// scope: 'all' | 'video' (franchises, OVAs, clips) | 'music' (albums, sound packs). With redo, only that scope's
-// earlier answers are forgotten; the other scope stays as it is.
-const organizeRun = createOrganizeRun({ settings, organization, folderSource, ai, musicInfo, albumExists, tags, tv, searcher,
+// Reviewed organization commits once to the stable store. Media remains untouched.
+const organizeRun = createOrganizeRun({ settings, organization, ai, searcher,
     readMetadata: file => localMedia.tags(file),
     progressTo: p => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:organizeProgress', p); },
 });
@@ -881,9 +877,7 @@ function registerHandlers() {
     ipcMain.handle('stock:setCover', wrap((key, how, arg) => setGroupCover(key, how, arg)));
     ipcMain.handle('stock:organizeInfo', wrap(async () => ({ ...organizeInfo(true), ungrouped: 0 })));
     ipcMain.handle('stock:organizeRefine', wrap(opts => organizeRun.refine(opts || {})));
-    ipcMain.handle('stock:organizeMap', wrap(opts => organizeRun.map(opts || {})));
-    ipcMain.handle('stock:organizeSort', wrap(opts => organizeRun.sort(opts || {})));
-    ipcMain.handle('stock:organizeFixAlbums', wrap(opts => organizeRun.fixAlbums(opts || {})));
+    ipcMain.handle('stock:organizePreview', wrap(opts => organizeRun.preview(opts || {})));
     ipcMain.handle('stock:organizeApply', wrap(opts => organizeRun.apply(opts || {})));
     ipcMain.handle('stock:organizeCancel', wrap(() => { organizeRun.cancel(); return true; }));
     ipcMain.handle('stock:ungroup', wrap(key => ungroupCard(key)));
@@ -902,7 +896,6 @@ function registerHandlers() {
     ipcMain.handle('stock:editGroups', wrap(edit => organizationEdit(() => organization.edit(edit))));
     ipcMain.handle('stock:editSections', wrap(edit => organizationEdit(() => organization.editSections(edit))));
     ipcMain.handle('stock:undoOrganization', wrap(revision => organizationEdit(() => { organization.doc = organization.store.undo(revision); return organization.doc; })));
-    ipcMain.handle('stock:resetGrouping', wrap((scope = 'all') => organizationEdit(() => organization.reset(scope))));
     // A show's information is asked for again (TVmaze, and the AI when the name finds nothing).
     ipcMain.handle('stock:lookupAgain', wrap(key => { const name = folderSource.showNameOf(key); if (name) tv.forget(name); searcher.cache.clear(); return !!name; }));
     // Pictures to choose from: MusicBrainz for albums, TVmaze for series and seasons.

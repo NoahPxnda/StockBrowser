@@ -252,22 +252,22 @@
         coverImage: async () => undefined,
         coverChoices: async () => [],
         coverSearch: async () => [],
-        organizeInfo: async () => ({ ungrouped: 4, sent: 'Only file names and folder names (without your user name) go to your AI. Nothing is moved, renamed or uploaded.', rules: { map: 'Franchise list rule', videos: '[mock instructions]', tracks: 'Tracks rule', sounds: 'Sounds rule' } }),
-        organizeMap: async () => { await wait(500); return { id: 'mock', lines: 42, autoAudio: [], sent: 'File and folder names, cached media metadata, and group labels go to your AI without your user name. Media content is not uploaded. Nothing is moved or renamed.', list: [
-            { id: 'f1', name: "JoJo's Bizarre Adventure", aliases: ['JoJo'], tag: '', kind: 'franchise', existing: true, count: 14, examples: ['JoJo S1E01', 'Stone Ocean OP', 'JoJo ASBR OST'] },
-            { id: 'f2', name: 'My own videos', aliases: [], tag: '', kind: 'group', existing: false, count: 6, examples: ['Holiday 2019', 'Birthday', 'Concert'] },
-            { id: 'f3', name: 'Danganronpa', aliases: [], tag: '', kind: 'franchise', existing: false, count: 9, examples: ['Danganronpa 2 OST', 'Kill Command', 'Beautiful Dead'] }] }; },
-        organizeFixAlbums: async () => { await wait(500); return { id: 'mock', unsure: 0, themes: {}, left: { albumsChecked: 12, albumsKept: 11, albumsMine: 0, albumsOver: 0 }, proposals: [
-            { id: 'album:ost', type: 'album', name: 'Danganronpa 2 OST', artist: 'Masafumi Takada', regroup: true, from: ['OST Disc 1', 'OST Disc 2'], items: ['Kill Command', 'Beautiful Dead'], more: 0, count: 2, checked: true, why: { ai: 2, name: 0, folder: 0 } }] }; },
-        organizeSort: async () => { await wait(600); return { id: 'mock', sent: 'Only file names and folder names (without your user name) go to your AI. Nothing is moved, renamed or uploaded.', unsure: 2, themes: { Footsteps: 3 }, left: { albumsChecked: 12, albumsKept: 9, albumsMine: 1, albumsOver: 0 }, proposals: [
-            { id: 'franchise:jojo', type: 'franchise', kind: 'franchise', albums: 2, existing: true, already: 30, name: "JoJo's Bizarre Adventure", items: ['JoJo (3 videos)', 'Stone Ocean OP (clip)', 'JoJo OVA 1 (ova)', 'JoJo ASBR OST', 'Golden Wind OST'], more: 4, count: 9, why: { ai: 6, name: 3, folder: 0, kinds: { episode: 3, ova: 1, movie: 0, clip: 3 } } },
-            { id: 'album:ost', type: 'album', name: 'Danganronpa 2 OST', artist: 'Masafumi Takada', items: ['Kill Command', 'Beautiful Dead'], more: 0, count: 2, checked: true, why: { ai: 2, name: 0, folder: 0 } },
-            { id: 'pack:sf', type: 'pack', name: 'Sci-fi UI Kit', items: ['beep 1', 'beep 2', 'swipe'], more: 0, count: 3, why: { ai: 3, name: 0, folder: 0 } }] }; },
-        // Fake reply: renames the first group to the text after "rename to", otherwise skips.
-        organizeRefine: async ({ text }) => { await wait(400); const m = /rename to (.+)/i.exec(text || ''); return { applied: m ? 1 : 0, skipped: m ? 0 : 1, reasons: m ? [] : ['no group 9'], proposals: [
-            { id: 'franchise:jojo', type: 'franchise', kind: 'franchise', albums: 2, existing: false, name: m ? m[1] : "JoJo's Bizarre Adventure", items: ['JoJo (3 videos)', 'Stone Ocean OP (clip)', 'JoJo ASBR OST'], more: 4, count: 9, why: { ai: 6, name: 3, folder: 0, kinds: { episode: 3, ova: 1, movie: 0, clip: 3 } } },
-            { id: 'album:ost', type: 'album', name: 'Danganronpa 2 OST', artist: 'Masafumi Takada', items: ['Kill Command', 'Beautiful Dead'], more: 0, count: 2, checked: true, why: { ai: 2, name: 0, folder: 0 } }] }; },
-        organizeApply: async ({ picks }) => ({ franchises: picks.length, shows: picks.length, clips: 2, albums: 0, packs: 0 }),
+        organizeInfo: async () => ({ sent: 'File names, folder names, cached metadata and group labels go to your AI. Media files stay on disk.', rules: { instructions: 'Use clear names and keep manual decisions.' } }),
+        organizePreview: async ({ mode, scope, includeProtected }) => {
+            await wait(mode === 'remove' ? 100 : 400);
+            const changed = mode === 'remove' ? 'Remove AI organization' : mode === 'rebuild' ? 'Rebuild AI organization' : 'Group related items';
+            return { id: 'mock-preview', outcomes: { changed: 1, unchanged: 2, uncertain: 1, skipped: includeProtected ? 0 : 1, failed: 0 },
+                proposals: [{ id: mode === 'remove' ? 'remove-scope' : 'mock-change', name: changed, type: 'proposal', status: 'changed', editable: mode !== 'remove',
+                    count: 2, why: mode === 'remove' ? 'AI-owned decisions in this scope' : 'Names and current group evidence',
+                    before: { division: scope, group: 'Loose files', section: 'None', order: 'File order', aliases: 'None' },
+                    after: { division: scope, group: mode === 'remove' ? 'Ungrouped' : 'Example group', section: 'Main', order: 1, aliases: 'None' },
+                    tree: [{ label: 'Affected files', items: ['Example 01', 'Example 02'], more: 0 }] }] };
+        },
+        organizeRefine: async ({ text }) => ({ applied: text ? 1 : 0, skipped: 0, reasons: [], proposals: [{
+            id: 'mock-change', name: 'Refined group', type: 'proposal', status: 'changed', editable: true, count: 2,
+            why: 'Updated from your instruction', before: { group: 'Loose files' }, after: { group: 'Refined group' },
+            tree: [{ label: 'Affected files', items: ['Example 01', 'Example 02'] }] }] }),
+        organizeApply: async ({ picks }) => ({ changes: picks.length }),
         organizeCancel: async () => true,
         ungroup: async () => true,
         groupEditChoices: async () => ({ revision: 1, canUndo: false, groups: [] }),
@@ -283,7 +283,6 @@
         setDivider: async () => true,
         groupNames: async () => ({ names: [{ id: 'group:jojo', division: 'video', name: "JoJo's Bizarre Adventure", artist: '', revision: 1 }, { id: 'group:bebop', division: 'video', name: 'Cowboy Bebop', artist: '', revision: 1 }], franchises: [{ id: 'group:danganronpa', division: 'music', name: 'Danganronpa', artist: '', revision: 1 }] }),
         onOrganizeProgress: () => {},
-        resetGrouping: async () => true,
         lookupAgain: async () => true,
         previewWave: async () => null,
         previewLevel: async () => null,

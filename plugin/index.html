@@ -545,18 +545,11 @@
                             <p class="set-hint">Edit a card's tags with a right-click → <b>Edit tags…</b>. AI tags look <span class="tag ai sample">like this</span>, your own <span class="tag sample">like this</span>. A tag you remove stays removed.</p>
                         </section>
                         <section>
-                            <h3>Organize with AI <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Asks your connected AI (Settings → AI) to propose changes to Library groups from file names, folders, cached metadata and current group labels. Auto audio can be identified as Music or Sound. Your user name is removed from paths. No media content is uploaded and no media file is moved or renamed. Review and tick changes before they are saved. Manual decisions stay protected.">?</span></h3>
+                            <h3>Library organization <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Choose an exact scope, then preview organization, a rebuild, or removal. AI proposals use file names, folders, cached metadata and current group labels. No media file is moved or renamed. Review changes before saving. Manual decisions stay protected by default; removal can include them only when you deliberately choose it.">?</span></h3>
                             <div class="set-row">
                                 <div class="set-text"><span class="set-title" id="sl23">What to organize</span></div>
-                                <div class="set-ctl"><select aria-labelledby="sl23" id="folderScope"><option value="all">Everything</option><option value="video">Videos only</option><option value="music">Music and sounds only</option></select>
-                                <button class="btn primary" type="button" id="folderOrganize">Organize</button>
-                                <details class="more-menu menu-inline" id="orgMore"><summary class="btn" aria-label="More organize options">▾</summary>
-                                    <div class="more-pop">
-                                        <button class="btn" type="button" id="folderFixAlbums" title="Ask the AI to fix album names, merge discs and split mixed albums">Fix albums…</button>
-                                        <button class="btn" type="button" id="folderOrganizeAgain" title="Ask the AI to review current groups again">Review again</button>
-                                        <button class="btn" type="button" id="folderGroupReset" title="Go back to grouping by folder and file names">Forget grouping</button>
-                                    </div>
-                                </details></div>
+                                <div class="set-ctl"><select aria-labelledby="sl23" id="folderScope"><option value="" selected>Choose exact scope…</option><option value="video">Video</option><option value="music">Music</option><option value="sfx">Sound</option><option value="image">Image</option><option value="texture">Texture</option><option value="gif">GIF</option><option value="all">Whole library</option></select>
+                                <button class="btn primary" type="button" id="folderOrganize">Review organization…</button></div>
                             </div>
                         </section>
                         <section class="ai-ask" id="aiAskBox" hidden>
@@ -681,7 +674,7 @@
         <form method="dialog">
             <header role="none"><h2 id="orgTitle">Organize with AI</h2><button class="btn icon" value="cancel" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
             <div class="org-body" id="orgBody"></div>
-            <footer><button class="btn" type="button" id="orgCancel">Cancel</button><button class="btn primary" type="button" id="orgAccept" hidden>Group the ticked ones</button></footer>
+            <footer><button class="btn" type="button" id="orgCancel">Cancel</button><button class="btn ghost" type="button" id="orgReject" hidden>Reject all</button><button class="btn primary" type="button" id="orgAccept" hidden>Accept selected</button></footer>
         </form>
     </dialog>
     <dialog id="moveDlg" class="settings tags-dlg">

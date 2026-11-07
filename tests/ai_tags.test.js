@@ -243,6 +243,15 @@ test('model files: only Hugging Face model files, downloaded once', async () => 
     assert.ok(m.size() >= 10);
 });
 
+test('a failed model stream leaves no cached or partial file', async () => {
+    const dir = tempDir();
+    const url = 'https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/main/onnx/vision_model_quantized.onnx';
+    const model = new ModelFiles(dir, async () => ({ ok: true, status: 200, headers: { get: () => null }, body: (async function* () { yield Buffer.from('partial'); throw new Error('network failed'); })() }));
+    await assert.rejects(model.get(url), /network failed/);
+    assert.equal(fs.existsSync(model.pathFor(url)), false);
+    assert.equal(fs.existsSync(`${model.pathFor(url)}.part`), false);
+});
+
 test('the Tag filter in the Library and your folders returns matching files', async () => {
     const own = tempDir();
     const music = path.join(own, 'Music');

@@ -2,6 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
+const { spawn } = require('child_process');
+const { Writable } = require('stream');
 const { Library } = require('../plugin/core/library');
 const { tempSettings, fakeFetch, tempDir } = require('./helpers');
 
@@ -62,6 +64,21 @@ test('double click shares one download', async () => {
     assert.equal(fetchFn.count(FILE_1080), 1);
 });
 
+test('two processes keep every library index write', async () => {
+    const root = path.join(tempDir(), 'lib');
+    const modulePath = require.resolve('../plugin/core/library');
+    const script = `const { Library } = require(process.argv[1]); const lib = new Library({ get: () => process.argv[2] }); for (let i = 0; i < 30; i++) lib.mutate(idx => { idx.items[process.argv[3] + i] = { files: {} }; });`;
+    const run = id => new Promise((resolve, reject) => {
+        const child = spawn(process.execPath, ['-e', script, modulePath, root, id]);
+        let error = '';
+        child.stderr.on('data', chunk => { error += chunk; });
+        child.on('error', reject);
+        child.on('close', code => code === 0 ? resolve() : reject(new Error(error)));
+    });
+    await Promise.all([run('a'), run('b')]);
+    assert.equal(Object.keys(new Library({ get: () => root }).readIndex().items).length, 60);
+});
+
 test('file deleted from disk -> downloads again', async () => {
     const settings = tempSettings();
     const fetchFn = fakeFetch(routes());
@@ -113,6 +130,39 @@ test('failed download leaves nothing behind', async () => {
     await assert.rejects(lib.ensure(skyAsset()), /HTTP 404/);
     assert.deepEqual(lib.status([skyAsset().key]), {});
     assert.equal(lib.inflight.size, 0);
+});
+
+test('disk write error rejects a download', async () => {
+    const settings = tempSettings();
+    const original = fs.createWriteStream;
+    fs.createWriteStream = () => new Writable({ write(chunk, encoding, done) { done(new Error('disk full')); } });
+    try {
+        const lib = new Library(settings, fakeFetch(routes()));
+        await assert.rejects(lib.ensure({ ...skyAsset(), thumb: '' }), /disk full/);
+        assert.deepEqual(lib.status([skyAsset().key]), {});
+    } finally { fs.createWriteStream = original; }
+});
+
+test('failed category move leaves completed files indexed and can be retried', () => {
+    const settings = tempSettings();
+    const lib = new Library(settings);
+    const asset = { key: 'freesound:audio:move', source: 'freesound', kind: 'audio', category: 'sfx' };
+    const oldDir = path.join(lib.saveDir(asset), asset.source);
+    fs.mkdirSync(oldDir, { recursive: true });
+    const first = path.join(oldDir, 'first.mp3');
+    const second = path.join(oldDir, 'second.wav');
+    fs.writeFileSync(first, 'first');
+    fs.writeFileSync(second, 'second');
+    lib.mutate(idx => { idx.items[asset.key] = { asset, files: { mp3: { file: lib.ref(first) }, wav: { file: lib.ref(second) } } }; });
+    const rename = fs.renameSync;
+    fs.renameSync = (from, to) => { if (from === second) throw new Error('move failed'); return rename(from, to); };
+    try { assert.throws(() => lib.setCategory(asset.key, 'music'), /move failed/); }
+    finally { fs.renameSync = rename; }
+    assert.equal(lib.readIndex().items[asset.key].asset.category, 'sfx');
+    assert.equal(lib.presentFiles(lib.readIndex().items[asset.key]).length, 2);
+    lib.setCategory(asset.key, 'music');
+    assert.equal(lib.presentFiles(lib.readIndex().items[asset.key]).length, 2);
+    assert.equal(lib.readIndex().items[asset.key].asset.category, 'music');
 });
 
 test('library list, thumbnails and credits', async () => {

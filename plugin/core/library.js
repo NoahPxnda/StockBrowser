@@ -10,6 +10,9 @@
 // elsewhere are stored with their full path.
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
+const { once } = require('events');
+const { finished } = require('stream/promises');
 const { pickVideoVariant, QUALITY_ORDER, isMusic } = require('./sources/common');
 const { extractMatching } = require('./unzip');
 const { throwIfCancelled } = require('./cancel');
@@ -87,12 +90,36 @@ class Library {
     // Read-modify-write so a second running copy (standalone app + Resolve panel) doesn't get overwritten.
     mutate(fn) {
         fs.mkdirSync(this.root, { recursive: true });
-        const idx = this.readIndex();
-        const out = fn(idx);
-        const tmp = this.abs(INDEX + '.tmp');
-        fs.writeFileSync(tmp, JSON.stringify(idx, null, 1));
-        fs.renameSync(tmp, this.abs(INDEX));
-        return out;
+        const lock = this.abs(INDEX + '.lock');
+        const until = Date.now() + 5000;
+        let handle;
+        for (;;) {
+            try { handle = fs.openSync(lock, 'wx'); break; }
+            catch (error) {
+                if (error.code !== 'EEXIST') throw error;
+                if (Date.now() >= until) throw new Error('Library is busy. Try again.');
+                // shortcut: synchronous index writes should finish within 30 seconds; use an owner-checked lease if that changes.
+                try {
+                    const age = Date.now() - fs.statSync(lock).mtimeMs;
+                    if (age > 30000) { fs.rmSync(lock); continue; }
+                } catch (readError) { if (readError.code !== 'ENOENT') throw readError; }
+                Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+            }
+        }
+        const tmp = this.abs(`${INDEX}.${crypto.randomUUID()}.tmp`);
+        try {
+            const idx = this.readIndex();
+            const out = fn(idx);
+            fs.writeFileSync(tmp, JSON.stringify(idx, null, 1));
+            fs.renameSync(tmp, this.abs(INDEX));
+            return out;
+        } finally {
+            try { fs.rmSync(tmp, { force: true }); }
+            finally {
+                try { fs.closeSync(handle); }
+                finally { fs.rmSync(lock, { force: true }); }
+            }
+        }
     }
 
     exists(rel) {
@@ -300,21 +327,24 @@ class Library {
         const labelledHtml = (res.headers.get('content-type') || '').startsWith('text/html');
         const total = Number(res.headers.get('content-length')) || 0;
         fs.mkdirSync(path.dirname(dest), { recursive: true });
-        const part = dest + '.part';
+        const part = `${dest}.${crypto.randomUUID()}.part`;
         const out = fs.createWriteStream(part);
+        const complete = finished(out);
+        complete.catch(() => {});
         let done = 0;
         try {
             const reader = res.body.getReader();
             for (;;) {
                 throwIfCancelled(signal);
-                const { done: end, value } = await reader.read();
+                const { done: end, value } = await Promise.race([reader.read(), complete]);
                 if (end) break;
                 if (labelledHtml && done === 0 && looksLikeHtml(value)) { reader.cancel().catch(() => {}); throw pageError(); }
                 done += value.length;
-                if (!out.write(Buffer.from(value))) await new Promise(r => out.once('drain', r));
+                if (!out.write(Buffer.from(value))) await Promise.race([once(out, 'drain'), complete]);
                 if (onProgress) onProgress(total ? done / total : null, done);
             }
-            await new Promise((r, j) => out.end(e => (e ? j(e) : r())));
+            out.end();
+            await complete;
             if (total && done !== total) throw new Error('Download was cut off. Try again.');
             fs.renameSync(part, dest);
         } catch (e) {
@@ -381,20 +411,22 @@ class Library {
     // it (`inUse` also covers the open project). Returns { downloaded, moved, inUse, path }.
     setCategory(key, category, { inUse = false } = {}) {
         const before = this.readIndex().items[key];
-        this.mutate(idx => {
+        const saveCategory = () => this.mutate(idx => {
             idx.overrides = { ...(idx.overrides || {}), [key]: category };
             const e = idx.items[key];
             if (e && e.asset) e.asset = { ...e.asset, category };
         });
         const files = this.presentFiles(before);
-        if (!before || !before.asset || !files.length) return { downloaded: false, moved: false, inUse: false };
+        if (!before || !before.asset || !files.length) { saveCategory(); return { downloaded: false, moved: false, inUse: false }; }
         const oldAsset = before.asset;
         const newAsset = { ...oldAsset, category };
-        if (saveGroup(oldAsset) === saveGroup(newAsset)) return { downloaded: true, moved: false, inUse: false, path: files[0].path };
-        if (inUse || before.used) return { downloaded: true, moved: false, inUse: true, path: files[0].path };
+        if (saveGroup(oldAsset) === saveGroup(newAsset)) { saveCategory(); return { downloaded: true, moved: false, inUse: false, path: files[0].path }; }
+        if (inUse || before.used) { saveCategory(); return { downloaded: true, moved: false, inUse: true, path: files[0].path }; }
         const oldDir = this.saveDir(oldAsset);
         const newDir = this.saveDir(newAsset);
         const target = file => {
+            const already = path.relative(newDir, file);
+            if (already && !already.startsWith('..') && !path.isAbsolute(already)) return file;
             const rel = path.relative(oldDir, file);
             return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? path.join(newDir, rel) : path.join(newDir, oldAsset.source, path.basename(file));
         };
@@ -405,15 +437,16 @@ class Library {
             const to = moveFile(from, target(from));
             if (to !== from) {
                 moved.set(f.file, this.ref(to));
+                this.mutate(idx => {
+                    const e = idx.items[key];
+                    if (!e) return;
+                    for (const item of [...Object.values(e.files || {}), ...Object.values(e.derived || {})]) if (item.file === f.file) item.file = this.ref(to);
+                });
                 // The usage .txt goes along with its file.
                 if (fs.existsSync(sidecarPath(from))) moveFile(sidecarPath(from), sidecarPath(to));
             }
         }
-        this.mutate(idx => {
-            const e = idx.items[key];
-            if (!e) return;
-            for (const f of [...Object.values(e.files || {}), ...Object.values(e.derived || {})]) if (moved.has(f.file)) f.file = moved.get(f.file);
-        });
+        saveCategory();
         return { downloaded: true, moved: moved.size > 0, inUse: false, path: this.presentFiles(this.readIndex().items[key])[0]?.path };
     }
 

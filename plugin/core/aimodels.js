@@ -3,6 +3,8 @@
 // talks to the internet itself and nothing is downloaded twice.
 const fs = require('fs');
 const path = require('path');
+const { Readable, Transform } = require('stream');
+const { pipeline } = require('stream/promises');
 
 const { MODELS } = require('./aiengine');
 
@@ -45,20 +47,23 @@ class ModelFiles {
         if (!res.ok) throw new Error(`The AI model could not be downloaded (${res.status}).`);
         const total = Number(res.headers.get('content-length')) || 0;
         const file = path.basename(p);
-        const chunks = [];
         let loaded = 0;
         let shown = 0;
-        for await (const chunk of res.body) {
-            chunks.push(chunk);
-            loaded += chunk.length;
-            if (loaded - shown > 2e6) { shown = loaded; progress({ file, loaded, total }); }
-        }
-        const bytes = Buffer.concat(chunks.map(c => Buffer.from(c)));
         fs.mkdirSync(path.dirname(p), { recursive: true });
-        fs.writeFileSync(`${p}.part`, bytes);
-        fs.renameSync(`${p}.part`, p);
+        const part = `${p}.part`;
+        try {
+            await pipeline(Readable.from(res.body), new Transform({ transform(chunk, encoding, done) {
+                loaded += chunk.length;
+                if (loaded - shown > 2e6) { shown = loaded; progress({ file, loaded, total }); }
+                done(null, chunk);
+            } }), fs.createWriteStream(part));
+            fs.renameSync(part, p);
+        } catch (error) {
+            fs.rmSync(part, { force: true });
+            throw error;
+        }
         progress({ file, loaded, total, done: true });
-        return { status: 200, bytes };
+        return { status: 200, bytes: fs.readFileSync(p) };
     }
 
     // Already downloaded (both models)? Bytes on disk, for Settings.

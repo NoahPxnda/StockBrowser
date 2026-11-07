@@ -460,6 +460,7 @@ async function folderCards(items) {
 // scope: 'all' | 'video' (franchises, OVAs, clips) | 'music' (albums, sound packs). With redo, only that scope's
 // earlier answers are forgotten; the other scope stays as it is.
 const organizeRun = createOrganizeRun({ settings, organization, folderSource, ai, musicInfo, albumExists, tags, tv, searcher,
+    readMetadata: file => localMedia.tags(file),
     progressTo: p => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:organizeProgress', p); },
 });
 
@@ -878,7 +879,7 @@ function registerHandlers() {
 
     ipcMain.handle('stock:coverImage', wrap((how, arg) => coverImage(how, arg)));
     ipcMain.handle('stock:setCover', wrap((key, how, arg) => setGroupCover(key, how, arg)));
-    ipcMain.handle('stock:organizeInfo', wrap(async scope => ({ ...organizeInfo(), ungrouped: (await folderSource.ungroupedFiles(settings, scope || 'all')).length })));
+    ipcMain.handle('stock:organizeInfo', wrap(async () => ({ ...organizeInfo(true), ungrouped: 0 })));
     ipcMain.handle('stock:organizeRefine', wrap(opts => organizeRun.refine(opts || {})));
     ipcMain.handle('stock:organizeMap', wrap(opts => organizeRun.map(opts || {})));
     ipcMain.handle('stock:organizeSort', wrap(opts => organizeRun.sort(opts || {})));

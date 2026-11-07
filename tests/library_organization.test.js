@@ -5,6 +5,7 @@ const path = require('path');
 const { tempDir } = require('./helpers');
 const folders = require('../plugin/core/sources/folders');
 const { LibraryOrganization } = require('../plugin/core/libraryorganization');
+const { compile } = require('../plugin/core/organizationproposals');
 
 function fixture(downloads = []) {
     const dir = tempDir();
@@ -350,6 +351,23 @@ test('accepted legacy organizer proposal commits against the captured revision',
     f.org.applyProposals([{ id: 'proposal', type: 'album', name: 'New album', tracks: [{ path: f.songs[0].path }] }], [{ id: 'proposal', name: 'New album' }], { expectedRevision: 0, scope: 'music' });
     assert.equal(f.org.context(key), 'New album');
     assert.throws(() => f.org.applyProposals([], [], { expectedRevision: 0, scope: 'music' }), /Stale/);
+});
+
+test('canonical organizer accepts scoped stable IDs atomically and rejects a stale selection', () => {
+    const f = fixture();
+    f.refresh();
+    const input = f.org.proposalInput('audio');
+    const [a, b] = input.groups.filter(g => g.role === 'set');
+    const proposals = compile(input, { proposals: [{ name: 'JoJo music', evidence: input.files.map(x => x.id), create: [{ token: 'new0', kind: 'group', division: 'music', role: 'umbrella', label: 'JoJo music' }], changes: [
+        { kind: 'group', id: a.id, field: 'parent', before: null, after: 'new0' },
+        { kind: 'group', id: b.id, field: 'parent', before: null, after: 'new0' },
+    ] }] }, input.state);
+    const bytes = f.files.map(x => fs.readFileSync(x.path));
+    f.org.applyCanonicalProposals(input, proposals, [{ id: proposals[0].id }]);
+    assert.equal(f.org.doc.revision, input.revision + 1);
+    assert.equal(f.org.doc.state.groups.find(g => g.id === a.id).parent.value, f.org.doc.state.groups.find(g => g.id === b.id).parent.value);
+    assert.throws(() => f.org.applyCanonicalProposals(input, proposals, [{ id: proposals[0].id }]), /Stale/);
+    assert.deepEqual(f.files.map(x => fs.readFileSync(x.path)), bytes);
 });
 
 test('reset preserves a manual section whose parent link was assigned by AI', () => {

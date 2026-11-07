@@ -167,6 +167,8 @@ function asset(f, type = 'auto') {
     return {
         ...(meta && meta.genre ? { genre: meta.genre } : {}),
         ...(meta && meta.album ? { album: meta.album } : {}),
+        ...(meta && meta.disc ? { disc: meta.disc } : {}),
+        ...(meta && meta.track ? { track: meta.track } : {}),
         ...(meta && (meta.date || meta.year) ? { year: String(meta.date || meta.year).slice(0, 4) } : {}),
         key: assetKey(NAME, f.kind, id), source: NAME, id, kind: f.kind,
         ...(f.kind === 'audio' && CATEGORY[type] ? { category: CATEGORY[type] } : {}),

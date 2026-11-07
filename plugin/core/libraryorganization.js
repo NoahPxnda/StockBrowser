@@ -3,6 +3,7 @@ const { randomUUID } = require('crypto');
 const { OrganizationStore } = require('./organizationstore');
 const { clean, KINDS } = require('./groupedit');
 const { franchiseInfo, showKey, episodeNumber } = require('./foldergroups');
+const organizationProposals = require('./organizationproposals');
 const decision = (value, origin = 'manual') => ({ value, origin });
 const idOf = key => String(key).split(':').pop();
 const lower = value => String(value || '').toLowerCase();
@@ -31,6 +32,14 @@ class LibraryOrganization {
         if (!doc) throw new Error('Scan the Library before editing groups.');
         this.doc = doc;
         return doc;
+    }
+
+    proposalInput(scope = 'all', target = null) {
+        return organizationProposals.proposalInput(this.current(), this.inventory, scope, target);
+    }
+
+    applyCanonicalProposals(input, proposals, picks) {
+        return this.change(state => organizationProposals.apply(state, input, proposals, picks), input.revision, 'ai');
     }
 
     change(action, expectedRevision = this.doc?.revision, origin = 'manual') {

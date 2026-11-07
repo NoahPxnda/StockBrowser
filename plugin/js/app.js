@@ -2468,7 +2468,7 @@
     // lists what it would group, with tick boxes and editable names. Only the ticked ones are applied.
     let orgBusy = false;
     let orgProgress = () => {};
-    const ORG_KIND = { franchise: 'Franchise', album: 'Album', pack: 'Sound pack' };
+    const ORG_KIND = { franchise: 'Franchise', album: 'Album', pack: 'Sound pack', proposal: 'Organization change' };
     const orgNotesGet = () => { try { return localStorage.getItem('orgNotes') || ''; } catch { return ''; } };
     const orgNotesSet = v => { try { localStorage.setItem('orgNotes', v); } catch { /* not saved */ } };
     const ORG_RULES = [['map', 'Franchise list'], ['videos', 'Seasons and kinds'], ['tracks', 'Music tracks'], ['sounds', 'Sound effects']];
@@ -2477,7 +2477,7 @@
     const orgRulesGet = () => { try { return JSON.parse(localStorage.getItem('orgRules') || '{}') || {}; } catch { return {}; } };
     const orgRulesSet = v => { try { localStorage.setItem('orgRules', JSON.stringify(v)); } catch { /* not saved */ } };
     // The review list is split by type: what each group will look like, then the choice to tick it.
-    const ORG_SECTIONS = [['Franchises', ['franchise']], ['Albums', ['album'], false], ['Album fixes', ['album'], true], ['Sound packs', ['pack']]];
+    const ORG_SECTIONS = [['Proposals', ['proposal']], ['Franchises', ['franchise']], ['Albums', ['album'], false], ['Album fixes', ['album'], true], ['Sound packs', ['pack']]];
     async function organizeFolders(redo) {
         const dlg = $('#orgDlg'), body = $('#orgBody'), accept = $('#orgAccept');
         if (orgBusy) { if (!dlg.open) dlg.showModal(); return; }
@@ -2522,13 +2522,13 @@
                 h('li', {}, h('b', { text: 'Franchise: ' }), 'one work (anime, game, show, film series) with all its seasons, OVAs, films, clips and soundtrack albums.'),
                 h('li', {}, h('b', { text: 'Group: ' }), 'a collection that is not a franchise (a channel, your own videos) or a franchise with only one part.'),
                 h('li', {}, h('b', { text: 'Album: ' }), 'tracks of one record. ', h('b', { text: 'Sound pack: ' }), 'sounds from one pack or game. ', h('b', { text: 'Tag: ' }), 'sounds that only share a theme (“Footsteps”).'),
-                h('li', {}, h('b', { text: 'Steps: ' }), '1) your AI makes the franchise list, 2) you fix it, 3) everything is sorted into it, 4) you tick what to keep. Nothing on disk changes.'),
+                h('li', {}, h('b', { text: 'Steps: ' }), '1) your AI proposes changes from file and group evidence, 2) you review the list, 3) you tick what to keep. Media files stay unchanged.'),
                 h('li', {}, h('b', { text: 'Fix albums (▾ menu): ' }), 'fixes album names and discs; it never makes franchises.')));
         explain.open = orgExplainGet();
         explain.addEventListener('toggle', () => orgExplainSet(explain.open));
         body.replaceChildren(
             explain,
-            h('p', { class: 'org-note' }, 'Your AI groups what is not sorted yet. ', h('span', { class: 'help', tabindex: '0', 'data-tip': info ? info.sent : '' }, '?')),
+            h('p', { class: 'org-note' }, 'Your AI reviews current groups and ungrouped files. ', h('span', { class: 'help', tabindex: '0', 'data-tip': info ? info.sent : '' }, '?')),
             ...(unsingleRow ? [unsingleRow] : []),
             h('label', { class: 'org-note', text: 'Your instructions (added to the ones below)' }), notes,
             ...blocks);
@@ -2563,8 +2563,8 @@
             if (!/cancel/i.test(err.message)) toast(err.message, 'err');
         }
     }
-    const runOrgMap = opts => orgStep('Making the franchise list…', () => api.organizeMap(opts), res => renderOrgList(res, opts));
-    const runOrgSort = (res, list, opts) => orgStep(`Sorting into ${plural(list.filter(r => !r.removed).length, 'franchise')}…`, () => api.organizeSort({ id: res.id, list }), plan => renderOrgPlan(plan, opts));
+    const runOrgMap = opts => orgStep('Reviewing Library groups…', () => api.organizeMap(opts), res => renderOrgList(res, opts));
+    const runOrgSort = (res, list, opts) => orgStep(res.canonical ? 'Preparing proposed changes…' : `Sorting into ${plural(list.filter(r => !r.removed).length, 'franchise')}…`, () => api.organizeSort({ id: res.id, list }), plan => renderOrgPlan(plan, opts));
 
     // The franchise list the AI made: rename, Franchise/Group, remove, add. Nothing is sorted before "Sort into these".
     function renderOrgList(res, opts) {
@@ -2577,7 +2577,7 @@
         const update = () => { accept.disabled = rows.some(r => !r.removed && !r.name.value.trim()); };
         const addRow = (e, focus) => {
             const name = h('input', { type: 'text', value: e ? e.name : '', spellcheck: 'false', 'aria-label': 'Franchise name', placeholder: 'Name' });
-            if (e && e.existing) name.readOnly = true;
+            if (e && (e.existing || res.canonical && !e.editable)) name.readOnly = true;
             const kind = h('select', { 'aria-label': 'Kind' }, h('option', { value: 'franchise', text: 'Franchise' }), h('option', { value: 'group', text: 'Group' }));
             kind.value = e && e.kind === 'group' ? 'group' : 'franchise';
             const alias = h('input', { type: 'text', placeholder: 'Other names, comma separated', spellcheck: 'false', 'aria-label': 'Other names', value: e ? (e.aliases || []).join(', ') : '' });
@@ -2586,7 +2586,7 @@
                 e ? h('details', {}, h('summary', { text: plural(e.count, 'line') }), h('ul', {}, ...e.examples.map(t => h('li', { text: t })))) : null);
             const del = h('button', { type: 'button', class: 'btn small ghost', text: '✕', title: 'Remove: its files stay loose', 'aria-label': 'Remove' });
             const row = { e, name, kind, alias, removed: false };
-            const el = h('div', { class: 'org-list-row' }, name, kind, info, del);
+            const el = h('div', { class: 'org-list-row' }, name, ...(res.canonical ? [] : [kind]), info, del);
             del.addEventListener('click', () => { row.removed = !row.removed; el.classList.toggle('removed', row.removed); del.textContent = row.removed ? 'Undo' : '✕'; update(); });
             name.addEventListener('input', update);
             rows.push(row);
@@ -2598,9 +2598,9 @@
         const add = h('button', { type: 'button', class: 'btn small', text: '+ Add franchise' });
         add.addEventListener('click', () => addRow(null, true));
         body.replaceChildren(
-            h('p', { class: 'org-note', text: `${plural(res.list.length, 'franchise')} found in ${plural(res.lines, 'line')}. Rename, remove or add before everything is sorted into them. Two rows with the same name are merged.` }),
-            box, h('div', {}, add));
-        accept.textContent = 'Sort into these';
+            h('p', { class: 'org-note', text: res.canonical ? `${plural(res.list.length, 'change')} proposed. Remove any you do not want, then review details.` : `${plural(res.list.length, 'franchise')} found in ${plural(res.lines, 'line')}. Rename, remove or add before everything is sorted into them. Two rows with the same name are merged.` }),
+            box, ...(res.canonical ? [] : [h('div', {}, add)]));
+        accept.textContent = res.canonical ? 'Review changes' : 'Sort into these';
         accept.hidden = false;
         accept.onclick = () => {
             const list = rows.map(r => ({ ...(r.e ? { id: r.e.id } : {}), name: r.name.value.trim(), kind: r.kind.value, aliases: r.alias.value.split(',').map(x => x.trim()).filter(Boolean), removed: r.removed }));
@@ -2613,6 +2613,7 @@
     function orgWhy(p) {
         const w = p.why;
         if (!w) return '';
+        if (typeof w === 'string') return w;
         if (p.type === 'franchise') {
             const k = w.kinds || {};
             const kinds = [k.episode && plural(k.episode, 'episode'), k.ova && plural(k.ova, 'OVA'), k.movie && plural(k.movie, 'movie'), k.clip && plural(k.clip, 'clip')].filter(Boolean).join(', ');
@@ -2639,6 +2640,7 @@
         const was = keep && keep.get(p.id);
         const check = h('input', { type: 'checkbox', checked: was ? was.checked : !p.low, 'aria-label': `Group ${p.name}` });
         const name = h('input', { type: 'text', value: p.name, spellcheck: 'false', 'aria-label': 'Name' });
+        if (p.type === 'proposal' && !p.editable) name.readOnly = true;
         const unit = p.type === 'album' ? 'track' : p.type === 'pack' ? 'sound' : 'item';
         const secs = p.tree && p.tree.length ? p.tree : [{ label: 'Contents', count: p.count, items: p.items, more: p.more }];
         const tree = h('details', { class: 'org-tree' },
@@ -2675,7 +2677,7 @@
         }
         if (!plan.proposals.length) {
             const leftText = orgLeftText(plan);
-            body.replaceChildren(h('p', { class: 'org-note', text: plan.unsure ? `Nothing to group: the AI was unsure about ${plural(plan.unsure, 'video')}, so they stay where they are.` : `Nothing to change. Every line is already in its franchise or the AI left it out. Use ▾ Start over to sort again from scratch.${leftText ? ` ${leftText}` : ''}` }));
+            body.replaceChildren(h('p', { class: 'org-note', text: plan.canonical ? `No valid changes proposed. ${plural(plan.outcomes?.uncertain || 0, 'file')} had no proposal; current groups stay as they are.` : plan.unsure ? `Nothing to group: the AI was unsure about ${plural(plan.unsure, 'video')}, so they stay where they are.` : `Nothing to change. Every line is already in its franchise or the AI left it out. Use ▾ Start over to sort again from scratch.${leftText ? ` ${leftText}` : ''}` }));
             return;
         }
         let rows = [];
@@ -2727,7 +2729,8 @@
         send.addEventListener('click', reply);
         ask.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); reply(); } });
         body.replaceChildren(
-            h('p', { class: 'org-note', text: 'Tick what you want grouped and rename it if the AI got the name wrong. Groups made by AI have a right-click “Ungroup this”.' }),
+            h('p', { class: 'org-note', text: plan.canonical ? 'Tick the changes to keep. Current manual decisions stay protected.' : 'Tick what you want grouped and rename it if the AI got the name wrong. Groups made by AI have a right-click “Ungroup this”.' }),
+            ...(plan.canonical && plan.outcomes?.uncertain ? [h('p', { class: 'org-note', text: `${plural(plan.outcomes.uncertain, 'file')} had no proposal. That does not confirm their current grouping.` })] : []),
             groups,
             h('div', { class: 'org-reply' }, ask, send), said,
             ...(orgLeftText(plan) ? [h('p', { class: 'org-note', text: `Left alone: ${orgLeftText(plan)}` })] : []),
@@ -2740,7 +2743,7 @@
             try {
                 const d = await api.organizeApply({ id: plan.id, picks: rows.filter(r => r.check.checked).map(r => ({ id: r.p.id, name: r.name.value.trim() || r.p.name })), themeTags: themeRows.filter(t => t.check.checked).map(t => t.n) });
                 $('#orgDlg').close();
-                const parts = [d.regrouped && `${d.regrouped} album${d.regrouped === 1 ? '' : 's'} fixed`, d.shows && `${d.shows} show${d.shows === 1 ? '' : 's'} put together`, d.clips && `${d.clips} video${d.clips === 1 ? '' : 's'} sorted into franchises`, d.albums && `${d.albums} track${d.albums === 1 ? '' : 's'} placed on albums`, d.packs && `${d.packs} sound${d.packs === 1 ? '' : 's'} in packs`, d.franchises && `${d.franchises} album${d.franchises === 1 ? '' : 's'} put in franchises`, d.tagged && `${d.tagged} tag${d.tagged === 1 ? '' : 's'} added`].filter(Boolean);
+                const parts = [d.changes && `${plural(d.changes, 'organization change')} accepted`, d.regrouped && `${d.regrouped} album${d.regrouped === 1 ? '' : 's'} fixed`, d.shows && `${d.shows} show${d.shows === 1 ? '' : 's'} put together`, d.clips && `${d.clips} video${d.clips === 1 ? '' : 's'} sorted into franchises`, d.albums && `${d.albums} track${d.albums === 1 ? '' : 's'} placed on albums`, d.packs && `${d.packs} sound${d.packs === 1 ? '' : 's'} in packs`, d.franchises && `${d.franchises} album${d.franchises === 1 ? '' : 's'} put in franchises`, d.tagged && `${d.tagged} tag${d.tagged === 1 ? '' : 's'} added`].filter(Boolean);
                 toast(parts.length ? `${parts.join(', ')}.` : 'Nothing changed.', 'ok');
                 if (state.site === 'folders') runSearch(true);
             } catch (err) { accept.disabled = false; toast(err.message, 'err'); }

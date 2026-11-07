@@ -15,7 +15,7 @@ const read = f => fs.readFileSync(core(f), 'utf8');
 
 // Everything that sends to or reads from an AI, or turns its answer into tags. (aimodels.js only
 // downloads the panel's OWN model files into its model folder; it never sees user files.)
-const AI_CODE = ['organize.js', 'ai.js', 'aiengine.js', 'aiscore.js', 'aivocab.js', 'tagger.js', 'titletags.js', 'assistant.js'];
+const AI_CODE = ['organize.js', 'organizationproposals.js', 'organizerun.js', 'ai.js', 'aiengine.js', 'aiscore.js', 'aivocab.js', 'tagger.js', 'titletags.js', 'assistant.js'];
 const FS_WRITES = /\bfs\.(rename|unlink|rm|rmdir|copyFile|cp|write|append|mkdir|truncate|symlink|link|chmod|utimes|createWriteStream)\w*/;
 const LIBRARY_MOVES = /\.(moveFile|setCategory|relocate|moveTo|rename(File|Folder)?|trash|remove(File|Item)|deleteFile|ensureDerived|ensure)\s*\(/;
 

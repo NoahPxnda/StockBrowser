@@ -253,7 +253,7 @@
         coverChoices: async () => [],
         coverSearch: async () => [],
         organizeInfo: async () => ({ ungrouped: 4, sent: 'Only file names and folder names (without your user name) go to your AI. Nothing is moved, renamed or uploaded.', rules: { map: 'Franchise list rule', videos: '[mock instructions]', tracks: 'Tracks rule', sounds: 'Sounds rule' } }),
-        organizeMap: async () => { await wait(500); return { id: 'mock', lines: 42, autoAudio: [], sent: 'Only file names and folder names (without your user name) go to your AI. Nothing is moved, renamed or uploaded.', list: [
+        organizeMap: async () => { await wait(500); return { id: 'mock', lines: 42, autoAudio: [], sent: 'File and folder names, cached media metadata, and group labels go to your AI without your user name. Media content is not uploaded. Nothing is moved or renamed.', list: [
             { id: 'f1', name: "JoJo's Bizarre Adventure", aliases: ['JoJo'], tag: '', kind: 'franchise', existing: true, count: 14, examples: ['JoJo S1E01', 'Stone Ocean OP', 'JoJo ASBR OST'] },
             { id: 'f2', name: 'My own videos', aliases: [], tag: '', kind: 'group', existing: false, count: 6, examples: ['Holiday 2019', 'Birthday', 'Concert'] },
             { id: 'f3', name: 'Danganronpa', aliases: [], tag: '', kind: 'franchise', existing: false, count: 9, examples: ['Danganronpa 2 OST', 'Kill Command', 'Beautiful Dead'] }] }; },

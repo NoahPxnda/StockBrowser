@@ -1198,54 +1198,65 @@
         if (!groupSel.size) { if (bar) bar.remove(); return; }
         if (!bar) { bar = h('div', { id: 'groupBar', class: 'group-bar', role: 'toolbar', 'aria-label': 'Picked groups' }); document.body.append(bar); }
         const n = groupSel.size;
-        const each = async fn => {
-            const keys = [...groupSel];
-            let failed = 0;
-            for (const k of keys) { try { await fn(k); } catch { failed++; } }
-            return failed;
-        };
+        const selected = () => [...groupSel].map(itemByKey).filter(Boolean);
         bar.replaceChildren(
             h('span', { class: 'group-bar-n', text: `${n} group${n === 1 ? '' : 's'} picked` }),
-            h('button', { class: 'btn danger', title: 'Takes every picked card apart: its videos, tracks or sounds become single files again. Nothing on disk changes.', onclick: async () => {
-                const failed = await each(k => api.ungroup(k));
-                toast(failed ? `Ungrouped ${n - failed} of ${n}.` : `Ungrouped ${n}.`, failed ? 'err' : 'ok');
-                clearGroupSel(); leavePlaylistView(); runSearch(true);
-            } }, 'Ungroup'),
-            h('button', { class: 'btn', title: 'Joins the picked groups into one (pick its name).', onclick: () => openMergeMany([...groupSel]) }, 'Merge into…'),
+            h('button', { class: 'btn', onclick: () => openGroupEditor(selected(), 'create') }, 'Create group'),
+            h('button', { class: 'btn', onclick: () => openGroupEditor(selected(), 'move') }, 'Move to…'),
+            h('button', { class: 'btn', onclick: () => openGroupEditor(selected(), 'remove') }, 'Remove from group'),
+            h('button', { class: 'btn', onclick: () => openGroupEditor(selected(), 'merge') }, 'Merge into…'),
             h('button', { class: 'btn', onclick: clearGroupSel }, 'Clear'));
     }
-    // Pick one stable destination and commit the selected groups together.
-    async function openMergeMany(keys) {
-        const first = itemByKey(keys[0]);
-        if (!first || !first.group) return;
-        const dlg = $('#moveDlg'), input = $('#moveName'), list = $('#moveNames');
-        let names;
+    async function undoGroupEdit() {
         try {
-            const r = await api.groupNames(first.key);
-            names = r.names || [];
-            if (!names.some(n => n.id === first.group.id)) names.unshift({ id: first.group.id, division: first.group.division, name: first.group.name || first.title, artist: first.group.artist || '', revision: first.group.revision });
-        } catch (err) { toast(err.message, 'err'); return; }
-        $('#moveTitle').textContent = `Merge ${keys.length} groups into…`;
-        $('#moveHint').textContent = 'Pick an existing group. All picked groups join it. Nothing on disk changes.';
-        input.value = first.group.name || first.title || '';
-        list.replaceChildren();
-        for (const n of names) list.append(h('option', { value: n.name, label: n.artist ? `${n.name} · ${n.artist}` : n.name }));
-        $('#moveOk').textContent = 'Merge';
-        dlg.showModal(); input.focus(); input.select();
-        $('#moveOk').onclick = async () => {
-            const name = input.value.trim();
-            const matches = names.filter(n => n.name.toLowerCase() === name.toLowerCase());
-            if (matches.length !== 1) return toast('Pick one unambiguous existing group.', 'err');
-            const target = matches[0];
-            const sourceIds = keys.map(k => itemByKey(k)?.group?.id).filter(id => id !== target.id);
-            if (sourceIds.some(id => !id) || !sourceIds.length) return toast('Refresh and select the groups again.', 'err');
-            try {
-                await api.mergeGroups(sourceIds, target.id, first.group.revision);
-                dlg.close();
-                toast(`Merged ${keys.length} groups into “${name}”.`, 'ok');
-                clearGroupSel(); leavePlaylistView(); runSearch(true);
-            } catch (err) { toast(err.message, 'err'); }
-        };
+            const { revision, canUndo } = await api.groupEditChoices();
+            if (!canUndo) return toast('No group edit to undo.', 'err');
+            await api.undoOrganization(revision);
+            clearGroupSel(); clearBasket(); leavePlaylistView(); runSearch(true);
+            toast('Group edit undone.', 'ok');
+        } catch (err) { toast(err.message, 'err'); }
+    }
+
+    async function openGroupEditor(items, action) {
+        if (!items.length) return toast('Select groups or local files first.', 'err');
+        try {
+            const { revision, groups } = await api.groupEditChoices();
+            const selectedGroups = items.every(i => i.group?.stable);
+            if (!selectedGroups && items.some(i => i.group || (i.source !== 'folders' && !i.downloaded))) throw new Error('Select groups or downloaded files, not both.');
+            const keys = selectedGroups ? items.map(i => i.group.id) : items.map(i => i.key);
+            const selected = selectedGroups ? keys.map(key => groups.find(g => g.id === key)) : [];
+            if (selected.some(g => !g)) throw new Error('A selected group changed. Refresh and try again.');
+            const division = selectedGroups ? selected[0].division : (items[0].division || items[0].category || items[0].kind);
+            const role = selectedGroups ? selected[0].role : 'set';
+            if (items.some((i, index) => (selectedGroups ? selected[index].division : (i.division || i.category || i.kind)) !== division)) throw new Error('Select one media division.');
+            if (selectedGroups && ['create', 'move', 'remove'].includes(action) && role !== 'set') throw new Error('Select leaf groups for this action.');
+            if (action === 'rename' && keys.length !== 1) throw new Error('Select one group to rename.');
+            const targets = groups.filter(g => g.division === division && g.role === (action === 'merge' ? role : selectedGroups ? 'umbrella' : 'set') && !keys.includes(g.id));
+            if (['move', 'merge'].includes(action) && !targets.length) throw new Error('No compatible target group exists.');
+            const dlg = h('dialog', { class: 'settings tags-dlg group-editor', 'aria-label': 'Edit grouping' });
+            const title = { create: 'Create group', move: 'Move to group', remove: 'Remove from group', rename: 'Rename group', merge: 'Merge groups' }[action];
+            const name = h('input', { 'aria-label': 'Group name', placeholder: 'Group name', autocomplete: 'off' });
+            if (action === 'rename') name.value = selected[0].name;
+            const target = h('select', { 'aria-label': 'Target group' }, ...targets.map(g => h('option', { value: g.id, text: g.name })));
+            const save = async () => {
+                const submit = dlg.querySelector('button[type="submit"]');
+                submit.disabled = true;
+                try {
+                    await api.editGroups({ action, keys, expectedRevision: revision, ...(['create', 'rename'].includes(action) ? { label: name.value } : {}), ...(['move', 'merge'].includes(action) ? { targetId: target.value } : {}) });
+                    dlg.close(); clearGroupSel(); clearBasket(); leavePlaylistView(); runSearch(true);
+                    toast('Group edit saved. Undo is available from Edit group.', 'ok');
+                } catch (err) { submit.disabled = false; toast(err.message, 'err'); }
+            };
+            dlg.append(h('form', { method: 'dialog', onsubmit: e => { e.preventDefault(); save(); } },
+                h('header', {}, h('h2', { text: title }), h('button', { class: 'btn icon', type: 'button', 'aria-label': 'Close', onclick: () => dlg.close() }, icon('close'))),
+                ['create', 'rename'].includes(action) ? h('div', { class: 'row' }, name) : null,
+                ['move', 'merge'].includes(action) ? h('div', { class: 'row' }, target) : null,
+                h('p', { class: 'muted small', text: 'Nothing changes on disk.' }),
+                h('footer', {}, h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, 'Cancel'), h('button', { class: 'btn primary', type: 'submit' }, action === 'remove' ? 'Remove' : 'Save'))));
+            dlg.addEventListener('close', () => dlg.remove(), { once: true });
+            document.body.append(dlg); dlg.showModal();
+            (['create', 'rename'].includes(action) ? name : ['move', 'merge'].includes(action) ? target : dlg.querySelector('footer button:last-child')).focus();
+        } catch (err) { toast(err.message, 'err'); }
     }
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && groupSel.size && !document.querySelector('dialog[open]')) clearGroupSel(); });
     // Seeks the card's playing hover preview to the clicked spot: an audio card's waveform, or a
@@ -1814,6 +1825,9 @@
                 btn(`Download ${fetchable}`, 'down', { disabled: !fetchable, title: fetchable < n ? 'Your own files are skipped: they\'re already on this PC' : 'Download to your library', onclick: () => runBasket('download') }),
                 btn(`Add ${n} to timeline`, 'plus', { class: 'btn primary', disabled: !connected, title: connected ? 'Place them at the playhead' : 'Open this panel from Resolve to add to the timeline', onclick: askAddBasket }),
                 btn(`Import ${n}`, 'pool', { disabled: !connected, title: connected ? 'Into the Media Pool, not on the timeline' : 'Open this panel from Resolve to import', onclick: () => runBasket('import') }),
+                btn('Create group', null, { disabled: !items.every(i => i.source === 'folders' || i.downloaded), onclick: () => openGroupEditor(items, 'create') }),
+                btn('Move to…', null, { disabled: !items.every(i => i.source === 'folders' || i.downloaded), onclick: () => openGroupEditor(items, 'move') }),
+                btn('Remove from group', null, { disabled: !items.every(i => i.source === 'folders' || i.downloaded), onclick: () => openGroupEditor(items, 'remove') }),
                 h('button', { type: 'button', class: 'btn icon', title: 'Star them into a collection', 'aria-label': 'Add to collection', onclick: openBasketCollectMenu }, icon('star')),
                 h('button', { type: 'button', class: 'btn ghost', title: 'Empty the basket (Esc)', onclick: clearBasket }, 'Clear'),
             ]));
@@ -2237,15 +2251,20 @@
         toast(state.settings.aiTagging ? 'It gets new AI tags in a moment (your own edits stay).' : 'Switch on AI tags under Settings → AI → Tagging to tag it.');
     });
 
-    function openCardMenu(e, item) {
+    async function openCardMenu(e, item) {
+        const canUndo = (item.source === 'folders' || item.downloaded) && (await api.groupEditChoices().catch(() => ({ canUndo: false }))).canUndo;
         const music = item.category === 'music';
         const opt = (cat, label) => h('button', { role: 'menuitemradio', 'aria-checked': String((cat === 'music') === music), onclick: () => { closeCardMenu(); setCategory(item, cat); } }, label);
         const sound = item.kind === 'audio' ? [h('div', { class: 'menu-head', text: 'This is…' }), opt('sfx', 'A sound effect'), opt('music', 'Music'), h('div', { class: 'menu-sep' })] : [];
         const tagItem = h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openTags(item); } }, 'Edit tags…');
         const site = item.key ? [h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); api.showInFolder(item.key).catch(e => toast(e.message, 'err')); } }, 'Open in Explorer'), h('div', { class: 'menu-sep' })] : [];
+        const grouping = (item.source === 'folders' || item.downloaded) && !item.playlist ? [
+            h('div', { class: 'menu-head', text: 'Grouping' }),
+            ...[['create', 'Create group…'], ['move', 'Move to group…'], ['remove', 'Remove from group']].map(([action, label]) => h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openGroupEditor([item], action); } }, label)),
+            canUndo ? h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); undoGroupEdit(); } }, 'Undo last group edit') : null,
+            h('div', { class: 'menu-sep' })] : [];
         const mine = item.source === 'folders' && item.kind === 'video' && !item.playlist ? [
             h('div', { class: 'menu-head', text: 'Group' }),
-            h('button', { role: 'menuitem', title: 'Put this video in a group (a show, anime or film series).', onclick: () => { closeCardMenu(); openMoveDialog(item, 'file'); } }, 'Move to group…'),
             ...[['episode', 'An episode'], ['ova', 'An OVA / movie'], ['clip', 'A clip']].map(([k, label]) => h('button', { role: 'menuitem', title: 'Keep it in its franchise, in this sub-group.', onclick: async () => { closeCardMenu(); try { await api.setVideoKind([item.key], k); toast(`Now ${label.toLowerCase()}.`, 'ok'); runSearch(true); } catch (err) { toast(err.message, 'err'); } } }, `Make this ${label.toLowerCase()}`)),
             h('div', { class: 'menu-sep' })] : [];
         const song = item.source === 'folders' && item.kind === 'audio' && !item.playlist ? [
@@ -2254,7 +2273,7 @@
             h('div', { class: 'menu-sep' })] : [];
         const inAlbum = !!(listView && listView.item.playlist && listView.item.playlist.folder === 'album' && item.source === 'folders' && item.kind === 'audio' && !item.playlist);
         const divider = inAlbum ? [h('div', { class: 'menu-head', text: 'Divider' }), ...dividerButtons(item), h('div', { class: 'menu-sep' })] : [];
-        showMenu(e, ...sound, tagItem, h('div', { class: 'menu-sep' }), ...mine, ...song, ...divider, ...site, ...collectionMenuItems(item));
+        showMenu(e, ...sound, tagItem, h('div', { class: 'menu-sep' }), ...grouping, ...mine, ...song, ...divider, ...site, ...collectionMenuItems(item));
     }
 
     // Disc / part divider lines inside an opened album (panel only: never a bin or folder in Resolve).
@@ -2308,9 +2327,10 @@
     }
 
     // "Change cover" on an album / series card (or a click on its cover in the opened view).
-    function coverMenu(e, item) {
+    async function coverMenu(e, item) {
         if (!item || !item.group) return;
         e.stopPropagation();
+        const canUndo = (await api.groupEditChoices().catch(() => ({ canUndo: false }))).canUndo;
         const go = (how, arg) => async () => {
             closeCardMenu();
             try {
@@ -2337,14 +2357,15 @@
                 : null,
             h('div', { class: 'menu-sep' }),
             h('div', { class: 'menu-head', text: 'Edit this group' }),
-            h('button', { role: 'menuitem', title: 'Give this group another name. Nothing is renamed on disk.', onclick: () => { closeCardMenu(); openMoveDialog(item, 'rename'); } }, 'Rename group…'),
-            h('button', { role: 'menuitem', title: 'Join this group to another one (pick its name).', onclick: () => { closeCardMenu(); openMoveDialog(item, 'merge'); } }, 'Merge into…'),
-            item.group.type === 'album' ? h('button', { role: 'menuitem', title: 'Make this album part of a music franchise, such as a game or anime soundtrack series.', onclick: () => { closeCardMenu(); openMoveDialog(item, 'franchise'); } }, 'Add to franchise…') : null,
+            h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openGroupEditor([item], 'rename'); } }, 'Rename group…'),
+            h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openGroupEditor([item], 'merge'); } }, 'Merge into…'),
+            !['franchise', 'series'].includes(item.group.type) ? h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openGroupEditor([item], 'create'); } }, 'Create parent group…') : null,
+            !['franchise', 'series'].includes(item.group.type) ? h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openGroupEditor([item], 'move'); } }, 'Move to group…') : null,
+            !['franchise', 'series'].includes(item.group.type) ? h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openGroupEditor([item], 'remove'); } }, 'Remove from parent group') : null,
             item.group.type === 'album' && item.franchiseName ? h('button', { role: 'menuitem', title: 'File this album under a section of its franchise (Show, Games, Movies...). Only a heading in this panel.', onclick: () => { closeCardMenu(); openMoveDialog(item, 'section'); } }, 'Move to section…') : null,
-            ['series', 'season'].includes(item.group.type) ? h('button', { role: 'menuitem', title: 'A franchise links a show with its music and wears a tag; a regular group is just the videos.', onclick: async () => { closeCardMenu(); const to = item.group.franchise ? 'group' : 'franchise'; try { await api.setGroupType(item.key, to); toast(to === 'franchise' ? 'Now a franchise.' : 'Now a regular group.', 'ok'); leavePlaylistView(); runSearch(true); } catch (err) { toast(err.message, 'err'); } } }, item.group.franchise ? 'Make this a regular group' : 'Make this a franchise') : null,
             item.group.franchise && ['series', 'season', 'franchise'].includes(item.group.type) ? h('button', { role: 'menuitem', title: 'The short tag this franchise puts on its songs, albums and videos.', onclick: () => { closeCardMenu(); openMoveDialog(item, 'tag'); } }, 'Franchise tag…') : null,
-            item.group.type === 'season' ? h('button', { role: 'menuitem', title: 'Send the videos of this season to another franchise.', onclick: () => { closeCardMenu(); openMoveDialog(item, 'videos'); } }, 'Move these videos to…') : null,
             h('button', { role: 'menuitem', title: 'Takes this card apart: its videos, tracks or sounds become single files again. Nothing on disk changes.', onclick: async () => { closeCardMenu(); try { await api.ungroup(item.key); toast('Ungrouped.', 'ok'); leavePlaylistView(); runSearch(true); } catch (err) { toast(err.message, 'err'); } } }, 'Ungroup'),
+            canUndo ? h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); undoGroupEdit(); } }, 'Undo last group edit') : null,
             h('button', { role: 'menuitem', title: 'Asks your AI to put each franchise (seasons, OVAs, movies, clips) in one card, tracks on albums and sounds in packs. Nothing is moved or renamed.', onclick: () => { closeCardMenu(); organizeFolders(true); } }, 'Organize again with AI…'));
     }
 
@@ -2723,20 +2744,15 @@
         try { show(await api.coverChoices(item.key)); } catch (err) { box.replaceChildren(h('p', { class: 'muted', text: err.message })); }
     }
 
-    // Rename / merge / franchise / move videos: one small dialog with a name box. Your answers are kept as settings and
-    // win over the folder layout and the AI; no file is touched.
+    // Metadata and older video-kind actions share a small name dialog. No media file is touched.
     const MOVE_MODES = {
-        rename: { title: i => `Rename “${i.title}”`, ok: 'Rename', hint: 'Type the new name of this group. Nothing is renamed on disk.', start: i => cardTitle(i) },
-        merge: { title: i => `Merge “${i.title}” into…`, ok: 'Merge', hint: 'Pick an existing group to join. The two become one card.', start: () => '' },
         franchise: { title: i => `Add “${i.title}” to a franchise`, ok: 'Add', hint: 'Type a franchise name, such as the game or anime. Leave it empty to take it out of its franchise.', start: () => '' },
         tag: { title: i => `Franchise tag of “${i.title}”`, ok: 'Save', hint: 'A short tag such as JOJO. Leave empty to use the franchise name.', start: i => (i.group && i.group.tag) || '' },
         divider: { title: i => i.divider ? `Rename the divider “${i.divider}”` : `Divider before “${i.title}”`, ok: 'Save', hint: 'A short label such as Disc 2, Part 2 or Act II. It is only a line in this panel: nothing changes in Resolve or on disk.', start: i => i.divider || nextDiscLabel(i) },
         section: { title: i => `Section of “${i.title}”`, ok: 'Move', hint: 'Pick or type a section name (Show, Games, Movies...). Leave it empty to take the album out of its section. Only a heading in this panel.', start: i => (i.section && i.section !== 'Albums' ? i.section : '') },
         renameSection: { title: i => `Rename the section “${i.title}”`, ok: 'Rename', hint: 'Type the new name. A name that already exists joins the two sections.', start: i => i.title },
-        videos: { title: i => `Move the videos of “${i.title}” to…`, ok: 'Move', hint: 'Pick or type the name of the franchise these videos belong to.', start: () => '' },
-        file: { title: i => `Move “${i.title}” to a franchise`, ok: 'Move', hint: 'Pick or type the name of the franchise this video belongs to. Then use “Make this a clip / OVA / episode” if needed.', start: () => '' },
     };
-    async function openMoveDialog(item, mode = 'merge') {
+    async function openMoveDialog(item, mode) {
         const dlg = $('#moveDlg'), input = $('#moveName'), spec = MOVE_MODES[mode];
         $('#moveTitle').textContent = spec.title(item);
         $('#moveHint').textContent = spec.hint;
@@ -2758,9 +2774,8 @@
             const name = input.value.trim();
             if (!name && !['franchise', 'tag', 'section'].includes(mode)) return;
             const matches = names.filter(n => n.name.toLowerCase() === name.toLowerCase());
-            if (['merge', 'franchise', 'videos', 'file'].includes(mode) && (matches.length > 1 || (mode === 'merge' && matches.length !== 1))) return toast('Pick one unambiguous existing group.', 'err');
+            if (mode === 'franchise' && matches.length > 1) return toast('Pick one unambiguous existing group.', 'err');
             const target = matches[0];
-            const artist = mode === 'rename' ? (item.group?.artist || item.author || '') : (target?.artist || '');
             const destination = target ? target.id : name;
             const revision = item.group?.revision ?? target?.revision;
             try {
@@ -2781,10 +2796,7 @@
                 }
                 if (mode === 'franchise') await api.setFranchise(item.key, destination, revision);
                 else if (mode === 'tag') await api.setFranchiseTag(item.key, name);
-                else if (mode === 'videos') await api.moveVideos([item.key], destination, null, true, revision);
-                else if (mode === 'file') await api.moveVideos([item.key], destination, null, false, revision);
-                else if (mode === 'merge') await api.mergeGroup(item.group.id, target.id, revision);
-                else await api.moveCard(item.key, name, artist, revision);
+                else throw new Error('Unknown edit action.');
                 dlg.close();
                 toast(mode === 'tag' ? (name ? `Tag: “${name}”.` : 'Using the franchise name.') : name ? `Done: “${name}”.` : 'Taken out of its franchise.', 'ok');
                 leavePlaylistView();

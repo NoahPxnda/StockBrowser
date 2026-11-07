@@ -48,6 +48,67 @@ test('facade migration keeps same-name groups scoped across roots and divisions 
     for (const file of f.files) assert.equal(fs.readFileSync(file.path, 'utf8'), file.name);
 });
 
+test('manual group edits preserve album identity, division, restart, undo, and files', () => {
+    const f = fixture();
+    const music = f.refresh().groups.filter(g => g.division === 'music');
+    const ids = music.map(g => g.id);
+    const videoId = f.org.doc.state.groups.find(g => g.division === 'video' && g.role === 'umbrella').id;
+    const original = new Map(f.files.map(file => [file.path, fs.readFileSync(file.path, 'utf8')]));
+    const edit = (action, keys, other = {}) => f.org.edit({ action, keys, expectedRevision: f.org.doc.revision, ...other });
+    edit('create', ids, { label: 'Danganronpa' });
+    const parent = f.org.doc.state.groups.find(g => g.label.value === 'Danganronpa');
+    assert.equal(parent.role, 'umbrella');
+    assert.deepEqual(f.org.doc.state.groups.filter(g => ids.includes(g.id)).map(g => g.parent.value), [parent.id, parent.id]);
+    assert.equal(f.org.doc.state.groups.find(g => g.id === videoId).label.value, 'JoJo');
+    assert.deepEqual(f.org.project(f.files).groups.find(g => g.id === parent.id).albums.map(a => a.id), ids);
+    assert.throws(() => f.org.change(s => { s.groups.find(g => g.id === parent.id).label = { value: 'AI replacement', origin: 'ai' }; }, f.org.doc.revision, 'ai'), /protected/);
+    edit('remove', [ids[0]]);
+    assert.equal(f.org.doc.state.groups.find(g => g.id === ids[0]).parent.value, null);
+    edit('move', [ids[0]], { targetId: parent.id });
+    edit('rename', [ids[0]], { label: music[1].title });
+    assert.equal(f.org.doc.state.groups.filter(g => ids.includes(g.id)).length, 2, 'same name does not merge');
+    const beforeMerge = f.org.doc.revision;
+    edit('merge', [ids[0]], { targetId: ids[1] });
+    assert.ok(f.org.doc.state.groups.some(g => g.id === ids[1]));
+    assert.ok(!f.org.doc.state.groups.some(g => g.id === ids[0]));
+    assert.ok(f.org.doc.state.groups.some(g => g.id === parent.id), 'explicit parent survives one child');
+    assert.equal(f.org.doc.revision, beforeMerge + 1);
+    const reopened = new LibraryOrganization({ file: f.org.store.file });
+    reopened.refresh(f.files, f.settings, f.groups, f.makeAsset);
+    assert.ok(reopened.doc.state.groups.some(g => g.id === ids[1]));
+    reopened.doc = reopened.store.undo(reopened.doc.revision);
+    assert.ok(reopened.doc.state.groups.some(g => g.id === ids[0]));
+    assert.ok(reopened.doc.state.groups.some(g => g.id === parent.id));
+    for (const [file, content] of original) assert.equal(fs.readFileSync(file, 'utf8'), content);
+});
+
+test('manual batches reject stale, duplicate, missing and cross-division keys atomically', () => {
+    const f = fixture();
+    const groups = f.refresh().groups;
+    const albums = groups.filter(g => g.division === 'music');
+    const video = groups.find(g => g.division === 'video');
+    const key = folders.fileKey(f.songs[0]);
+    const edit = (keys, other = {}) => f.org.edit({ action: 'create', keys, label: 'New', expectedRevision: 0, ...other });
+    const before = fs.readFileSync(f.org.store.file, 'utf8');
+    assert.throws(() => edit([albums[0].id, video.id]), /division/);
+    assert.throws(() => edit([albums[0].id, key]), /groups or files/);
+    assert.throws(() => edit([key, 'missing']), /changed/);
+    assert.throws(() => edit([key, key]), /distinct/);
+    assert.throws(() => edit([key], { label: ' ' }), /name/);
+    assert.throws(() => edit([key], { expectedRevision: 5 }), /Stale/);
+    assert.equal(fs.readFileSync(f.org.store.file, 'utf8'), before);
+});
+
+test('moving one file clears only its ungrouped suppression', () => {
+    const f = fixture();
+    const albums = f.refresh().groups.filter(g => g.division === 'music');
+    const [first, second] = f.songs.map(folders.fileKey);
+    f.org.edit({ action: 'remove', keys: [first, second], expectedRevision: 0 });
+    f.org.edit({ action: 'move', keys: [first], targetId: albums[0].id, expectedRevision: 1 });
+    assert.ok(!f.org.doc.state.exclusions.some(e => e.assetKey === first && e.kind === 'ungrouped'));
+    assert.ok(f.org.doc.state.exclusions.some(e => e.assetKey === second && e.kind === 'ungrouped'));
+});
+
 test('stable group tags reach music and video members without mixing their groups', () => {
     const f = fixture();
     const albums = f.refresh().groups.filter(g => g.division === 'music');

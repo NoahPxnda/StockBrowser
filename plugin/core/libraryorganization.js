@@ -137,6 +137,60 @@ class LibraryOrganization {
         return this.change(s => this.mergeState(s, source, target), revision);
     }
 
+    edit({ action, keys = [], targetId, label, artist, expectedRevision }) {
+        if (!Array.isArray(keys) || !keys.length || new Set(keys).size !== keys.length) throw new Error('Select distinct groups or files first.');
+        return this.change(s => {
+            const groups = keys.map(key => s.groups.find(g => g.id === idOf(key)));
+            const groupSelection = groups.every(Boolean);
+            if (!groupSelection && groups.some(Boolean)) throw new Error('Select groups or files, not both.');
+            const assets = groupSelection ? [] : keys.map(key => s.assets.find(a => a.key === key));
+            if (assets.some(a => !a)) throw new Error('A selected file changed. Refresh and try again.');
+            const division = groupSelection ? groups[0].division : divisionOf(assets[0]);
+            if (!division || (groupSelection ? groups.some(g => g.division !== division || g.role !== groups[0].role) : assets.some(a => divisionOf(a) !== division))) throw new Error('Select one compatible media division.');
+            const role = groupSelection ? groups[0].role : 'set';
+            if (action === 'rename') {
+                if (!groupSelection || groups.length !== 1 || !clean(label)) throw new Error('Select one group and type a name.');
+                groups[0].label = decision(clean(label));
+                if (artist !== undefined) groups[0].metadata = decision({ ...groups[0].metadata?.value, artist: clean(artist) });
+            } else if (action === 'merge') {
+                if (!groupSelection || !targetId || keys.includes(targetId)) throw new Error('Choose a separate target group.');
+                for (const g of groups) this.mergeState(s, g.id, targetId);
+            } else if (action === 'create' || action === 'move') {
+                if (groupSelection && role !== 'set') throw new Error('Only leaf groups can move under a parent.');
+                if (action === 'create' && !clean(label)) throw new Error('Type a group name first.');
+                const target = action === 'create' ? {
+                    id: randomUUID(), division, role: groupSelection ? 'umbrella' : 'set', label: decision(clean(label)), parent: decision(null), metadata: decision({})
+                } : this.group(s, targetId);
+                if (action === 'create') s.groups.push(target);
+                if (target.division !== division || target.role !== (groupSelection ? 'umbrella' : 'set')) throw new Error('Choose a compatible group in the same division.');
+                if (groupSelection) for (const g of groups) { if (g.id === target.id) throw new Error('A group cannot contain itself.'); g.parent = decision(target.id); delete g.section; }
+                else for (const a of assets) {
+                    const p = s.placements.find(p => p.assetKey === a.key);
+                    if (!p) throw new Error('A selected file has no placement. Refresh and try again.');
+                    p.groupId = decision(target.id); delete p.section;
+                    s.exclusions = s.exclusions.filter(e => e.assetKey !== a.key || e.kind !== 'ungrouped');
+                }
+            } else if (action === 'remove') {
+                if (groupSelection) {
+                    if (groups.some(g => g.role !== 'set')) throw new Error('Select leaf groups to remove from their parent.');
+                    for (const g of groups) { g.parent = decision(null); delete g.section; for (const key of this.keys(s, g.id)) this.exclude(s, key, 'noUmbrella'); }
+                } else for (const a of assets) {
+                    const p = s.placements.find(p => p.assetKey === a.key);
+                    if (!p) throw new Error('A selected file has no placement. Refresh and try again.');
+                    p.groupId = decision(null); delete p.section; this.exclude(s, a.key, 'ungrouped');
+                }
+            } else if (action === 'ungroup') {
+                if (!groupSelection || groups.length !== 1) throw new Error('Select one group to ungroup.');
+                const g = groups[0];
+                if (g.role === 'umbrella') for (const c of s.groups.filter(c => c.parent?.value === g.id)) { c.parent = decision(null); delete c.section; }
+                for (const p of s.placements.filter(p => p.groupId.value === g.id)) { p.groupId = decision(null); delete p.section; this.exclude(s, p.assetKey, 'ungrouped'); }
+                if (g.role === 'umbrella') for (const key of this.keys(this.doc.state, g.id)) this.exclude(s, key, 'noUmbrella');
+                s.sections = s.sections.filter(x => x.groupId !== g.id);
+                s.groups = s.groups.filter(x => x.id !== g.id);
+            } else throw new Error('Unknown group edit.');
+        }, expectedRevision);
+    }
+
     mergeState(s, source, target) {
         const from = this.group(s, source), to = this.group(s, target);
         if (from.id === to.id || from.division !== to.division || from.role !== to.role) throw new Error('Choose a different compatible group in the same division.');
@@ -158,14 +212,7 @@ class LibraryOrganization {
     }
 
     ungroup(key, revision) {
-        return this.change(s => {
-            const g = this.group(s, key);
-            if (g.role === 'umbrella') for (const c of s.groups.filter(c => c.parent?.value === g.id)) { c.parent = decision(null); delete c.section; }
-            for (const p of s.placements.filter(p => p.groupId.value === g.id)) { p.groupId = decision(null); delete p.section; this.exclude(s, p.assetKey, 'ungrouped'); }
-            if (g.role === 'umbrella') for (const key of this.keys(this.doc.state, g.id)) this.exclude(s, key, 'noUmbrella');
-            s.sections = s.sections.filter(x => x.groupId !== g.id);
-            s.groups = s.groups.filter(x => x.id !== g.id);
-        }, revision);
+        return this.edit({ action: 'ungroup', keys: [key], expectedRevision: revision });
     }
 
     exclude(s, key, kind) {

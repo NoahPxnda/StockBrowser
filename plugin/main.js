@@ -463,20 +463,18 @@ const organizeRun = createOrganizeRun({ settings, organization, folderSource, ai
     progressTo: p => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:organizeProgress', p); },
 });
 
-// Editing by hand (Rename / Merge into..., Ungroup, Move videos, Make this a clip, Add to franchise): every answer is
-// kept in groupOverrides, so it wins over the folder layout and the AI. No file is touched.
+// Manual edits commit to the stable organization store. No media file is touched.
 function organizationEdit(action) { const result = action(); searcher.cache.clear(); return result; }
 const ungroupCard = (key, revision) => organizationEdit(() => organization.ungroup(key, revision));
-const moveCard = (key, name, artist, revision) => organizationEdit(() => organization.rename(key, name, artist, revision));
-const moveVideos = (keys, target, kind, whole, revision) => organizationEdit(() => organization.videos(keys, target, kind, whole, revision));
+const moveCard = (key, name, artist, revision) => organizationEdit(() => organization.edit({ action: 'rename', keys: [key], label: name, artist, expectedRevision: revision }));
 const setVideoKind = (keys, kind) => organizationEdit(() => organization.videos(keys, null, kind, false));
 async function regroupFromAssistant(e) {
     await folderSource.groupList(settings);
     const g = organization.group(organization.doc.state, e.id);
     if (g.division !== e.division) throw new Error('Group division changed. Ask again.');
     if (e.action === 'rename') return moveCard(e.id, e.name, e.artist, e.expectedRevision);
-    if (e.action === 'merge') return organizationEdit(() => organization.merge(e.id, e.targetId, e.expectedRevision));
-    if (e.action === 'join') return organizationEdit(() => organization.join(e.id, e.targetId, e.expectedRevision));
+    if (e.action === 'merge') return organizationEdit(() => organization.edit({ action: 'merge', keys: [e.id], targetId: e.targetId, expectedRevision: e.expectedRevision }));
+    if (e.action === 'join') return organizationEdit(() => organization.edit({ action: e.targetId ? 'move' : 'remove', keys: [e.id], targetId: e.targetId, expectedRevision: e.expectedRevision }));
     if (e.action === 'ungroup') return ungroupCard(e.id, e.expectedRevision);
     throw new Error('Unsupported group edit.');
 }
@@ -484,7 +482,6 @@ const setAlbumFranchise = (key, target, revision) => organizationEdit(() => orga
 const setAlbumSection = (key, _franchise, name) => organizationEdit(() => organization.section(key, name));
 const renameFranchiseSection = (key, from, to) => organizationEdit(() => organization.editSection(key, from, to));
 const removeFranchiseSection = (key, name) => organizationEdit(() => organization.editSection(key, name, null));
-const setGroupType = (key, type) => { if (type !== null && !['franchise', 'group'].includes(type)) throw new Error('Unknown group type.'); return organizationEdit(() => organization.metadata(key, 'typeHint', type)); };
 const setFranchiseTag = (key, tag) => organizationEdit(() => organization.metadata(key, 'tag', groupEdit.clean(tag).slice(0, 24)));
 const setDivider = (key, label) => organizationEdit(() => organization.divider(key, label));
 
@@ -889,19 +886,19 @@ function registerHandlers() {
     ipcMain.handle('stock:organizeApply', wrap(opts => organizeRun.apply(opts || {})));
     ipcMain.handle('stock:organizeCancel', wrap(() => { organizeRun.cancel(); return true; }));
     ipcMain.handle('stock:ungroup', wrap(key => ungroupCard(key)));
-    ipcMain.handle('stock:moveCard', wrap((key, name, artist, revision) => moveCard(key, name, artist, revision)));
-    ipcMain.handle('stock:moveVideos', wrap((keys, name, kind, whole, revision) => moveVideos(keys, name, kind, !!whole, revision)));
     ipcMain.handle('stock:setVideoKind', wrap((keys, kind) => setVideoKind(keys, kind)));
     ipcMain.handle('stock:setFranchise', wrap((key, name, revision) => setAlbumFranchise(key, name, revision)));
-    ipcMain.handle('stock:setGroupType', wrap((key, type) => setGroupType(key, type)));
     ipcMain.handle('stock:setSection', wrap((key, franchise, name) => setAlbumSection(key, franchise, name)));
     ipcMain.handle('stock:renameSection', wrap((key, from, to) => renameFranchiseSection(key, from, to)));
     ipcMain.handle('stock:removeSection', wrap((key, name) => removeFranchiseSection(key, name)));
     ipcMain.handle('stock:setDivider', wrap((key, label) => setDivider(key, label)));
     ipcMain.handle('stock:setFranchiseTag', wrap((key, tag) => setFranchiseTag(key, tag)));
     ipcMain.handle('stock:groupNames', wrap(key => ({ names: folderSource.groupNames(key), franchises: folderSource.franchiseNames() })));
-    ipcMain.handle('stock:mergeGroup', wrap((source, target, revision) => organizationEdit(() => organization.merge(source, target, revision))));
-    ipcMain.handle('stock:mergeGroups', wrap((sources, target, revision) => organizationEdit(() => organization.change(s => { for (const source of sources) if (String(source).split(':').pop() !== String(target).split(':').pop()) organization.mergeState(s, source, target); }, revision))));
+    ipcMain.handle('stock:groupEditChoices', wrap(() => {
+        const doc = organization.current();
+        return { revision: doc.revision, canUndo: !!doc.undo, groups: doc.state.groups.map(g => ({ id: g.id, name: g.label.value, division: g.division, role: g.role, parentId: g.parent?.value || null })) };
+    }));
+    ipcMain.handle('stock:editGroups', wrap(edit => organizationEdit(() => organization.edit(edit))));
     ipcMain.handle('stock:undoOrganization', wrap(revision => organizationEdit(() => { organization.doc = organization.store.undo(revision); return organization.doc; })));
     ipcMain.handle('stock:resetGrouping', wrap((scope = 'all') => organizationEdit(() => organization.reset(scope))));
     // A show's information is asked for again (TVmaze, and the AI when the name finds nothing).

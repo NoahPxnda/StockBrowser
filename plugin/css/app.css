@@ -811,11 +811,11 @@ body[data-music-layout=grid] .grid.audio .card.is-playlist .info { padding: 8px 
 .org-dlg { width: min(720px, calc(100vw - 32px)); }
 .org-body { padding: 0 16px 8px; max-height: 60vh; overflow: auto; display: grid; gap: 8px; }
 .org-body .org-note { color: var(--muted); font-size: 13px; }
-.org-prop { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; padding: 10px; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--r-ctl); }
+.org-prop { display: grid; gap: 4px 10px; padding: 10px; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--r-ctl); }
 .org-prop input[type=text] { min-width: 0; font: inherit; font-weight: 600; color: var(--text); background: transparent; border: 1px solid transparent; border-radius: var(--r-ctl); padding: 2px 6px; }
 .org-prop input[type=text]:hover, .org-prop input[type=text]:focus { border-color: var(--line); background: var(--panel); }
-.org-prop .org-kind { grid-column: 2; font-size: 12px; color: var(--muted); }
-.org-prop .org-why { grid-column: 2; font-size: 12px; color: var(--muted); opacity: .85; }
+.org-prop .org-kind { font-size: 12px; color: var(--muted); }
+.org-prop .org-why { font-size: 12px; color: var(--muted); opacity: .85; }
 .org-groups { display: grid; gap: 8px; }
 .org-reply { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
 .org-reply .org-ask { flex: 1; min-width: 0; font: inherit; font-size: 13px; color: var(--text); background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--r-ctl); padding: 7px 10px; }
@@ -1109,6 +1109,9 @@ html.hide-help .help, html.hide-help .explain, html.hide-help .set-hint { displa
 
 .org-explain ul { margin: 8px 0 2px; padding-left: 18px; display: grid; gap: 4px; color: var(--muted); }
 .org-pickers, .org-outcomes { display: flex; flex-wrap: wrap; gap: 8px; }
+.organization-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); }
+.organization-actions .rb-lbl { margin-right: 4px; }
+.org-prop .org-diff, .org-prop .org-tree { grid-column: 1 / -1; }
 .org-pickers label { display: grid; gap: 4px; min-width: 140px; flex: 1; }
 .org-pickers select { width: 100%; }
 .org-protected { display: flex; align-items: center; gap: 8px; padding: 8px; border: 1px solid var(--accent); border-radius: var(--r-ctl); }

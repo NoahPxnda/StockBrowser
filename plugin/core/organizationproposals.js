@@ -222,9 +222,16 @@ function candidate(input, proposals, picks, { mode = 'organize', includeProtecte
         const diff = stateDiff(original, removed);
         const display = displayDiff(diff, input, original, removed);
         const retained = removed.placements.filter(p => input.keys.has(p.assetKey) && p.groupId.value).map(p => p.assetKey);
-        const unit = { id: 'remove-scope', name: 'Remove organization', status: diff.length ? 'changed' : 'unchanged',
+        const placed = new Set(removed.placements.filter(p => p.groupId.value).map(p => p.assetKey));
+        const ungrouped = original.placements.filter(p => input.keys.has(p.assetKey) && p.groupId.value && !placed.has(p.assetKey)).length;
+        const counts = { items: input.keys.size, ungrouped, groups: original.groups.length - removed.groups.length,
+            sections: original.sections.length - removed.sections.length, retained: retained.length };
+        const fileNames = new Map(input.files.map(f => [f.id, f.name || f.path || f.id]));
+        const names = keys => keys.map(key => fileNames.get(key) || key);
+        const unit = { id: 'remove-scope', name: 'Reset organization', status: diff.length ? 'changed' : 'unchanged', counts,
             ...display, affected: [...input.keys], evidence: [...input.keys],
-            retained, why: retained.length ? 'Protected placements remain' : 'Scoped organization removal' };
+            tree: [{ label: 'Scoped files', items: names([...input.keys]) }, { label: 'Retained protected placements', items: names(retained) }],
+            retained, why: `${counts.items} items in scope; ${ungrouped} become ungrouped; ${counts.groups} groups and ${counts.sections} sections removed; ${retained.length} protected placements retained.` };
         return { state: picks.length ? removed : clone(original), units: [unit], outcomes: { changed: diff.length ? 1 : 0, unchanged: diff.length ? 0 : 1, uncertain: 0, skipped: 0, failed: 0 } };
     }
     const selected = new Set(picks.map(p => p.id));
@@ -236,6 +243,12 @@ function candidate(input, proposals, picks, { mode = 'organize', includeProtecte
         const groupIds = new Set(chosen.flatMap(p => p.changes.filter(c => c.kind === 'group').map(c => c.id)));
         for (const p of original.placements) if (keys.has(p.assetKey) && p.groupId.value) groupIds.add(p.groupId.value);
         const next = mode === 'organize' ? clone(original) : clearScope(original, input, { mode, keys, groupIds });
+        if (mode === 'organize' && input.reviewUngrouped?.size) {
+            const released = new Set(chosen.flatMap(p => p.changes.filter(c => c.kind === 'placement' && c.field === 'groupId'
+                && c.before === null && c.after !== null && input.reviewUngrouped.has(c.id)).map(c => c.id)));
+            for (const p of next.placements) if (released.has(p.assetKey)) p.groupId = decision(null);
+            next.exclusions = next.exclusions.filter(e => e.kind !== 'ungrouped' || !released.has(e.assetKey));
+        }
         if (chosen.length) apply(next, input, proposals, chosen.map(p => ({ id: p.id })));
         return next;
     };

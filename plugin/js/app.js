@@ -242,6 +242,7 @@
         const show = filterShow();
         for (const el of document.querySelectorAll('#filtersPanel [data-for], #resultsBar [data-for]')) el.hidden = !show[el.dataset.for];
         $('#collBar').hidden = !coll;
+        $('#organizationActions').hidden = state.site !== 'folders';
         if (coll) paintCollBar();
         $('#grid').classList.toggle('audio', audio && !coll);
         paintMusicLayout();
@@ -784,6 +785,7 @@
 
         if (req !== state.reqId) return; // a newer search started meanwhile
         state.loading = false;
+        if (state.site === 'folders') refreshOrganizationActions();
         clearSkeletons();
         state.exhausted = agg.exhausted;
         state.hasMore = agg.hasMore;
@@ -1226,6 +1228,7 @@
             await api.undoOrganization(revision);
             clearGroupSel(); clearBasket(); leavePlaylistView(); runSearch(true);
             toast('Group edit undone.', 'ok');
+            refreshOrganizationActions();
         } catch (err) { toast(err.message, 'err'); }
     }
 
@@ -2485,6 +2488,15 @@
     let orgMutation = false;
     let orgProgress = () => {};
     let orgSession = 0;
+    let orgOpener = null;
+    async function refreshOrganizationActions() {
+        const choices = await api.groupEditChoices().catch(() => null);
+        $('#organizationUndo').disabled = !choices?.canUndo;
+    }
+    const browsingOrganizationScope = () => state.kind === 'audio' ? 'sfx' : state.kind === 'all' ? '' : state.kind;
+    $('#organizationReview').addEventListener('click', () => organizeFolders({ scope: browsingOrganizationScope() }));
+    $('#organizationReset').addEventListener('click', () => organizeFolders({ mode: 'remove', scope: browsingOrganizationScope() }));
+    $('#organizationUndo').addEventListener('click', undoGroupEdit);
     const orgNotesGet = () => { try { return localStorage.getItem('orgNotes') || ''; } catch { return ''; } };
     const orgNotesSet = v => { try { localStorage.setItem('orgNotes', v); } catch { /* not saved */ } };
     const orgRulesGet = () => { try { return JSON.parse(localStorage.getItem('orgRules') || '{}') || {}; } catch { return {}; } };
@@ -2506,6 +2518,7 @@
         if (typeof options === 'boolean') options = {};
         const dlg = $('#orgDlg'), body = $('#orgBody'), accept = $('#orgAccept'), reject = $('#orgReject');
         if (orgBusy) { if (!dlg.open) dlg.showModal(); return; }
+        if (!dlg.open) orgOpener = document.activeElement;
         const session = ++orgSession;
         accept.hidden = reject.hidden = true;
         $('#orgCancel').textContent = 'Cancel';
@@ -2513,15 +2526,15 @@
         const scope = h('select', { 'aria-label': 'Exact organization scope' },
             h('option', { value: '', text: 'Choose exact scope…' }),
             ...Object.entries(orgScopeLabel).map(([value, label]) => h('option', { value, text: label === 'whole library' ? 'Whole library' : label })));
-        scope.value = options.scope || $('#folderScope').value || '';
+        scope.value = options.scope ?? $('#folderScope').value ?? '';
         scope.disabled = !!fixed;
         const mode = h('select', { 'aria-label': 'Organization action' },
             h('option', { value: 'organize', text: 'Review and organize' }),
             h('option', { value: 'rebuild', text: 'Rebuild AI organization' }),
-            h('option', { value: 'remove', text: 'Remove organization' }));
+            h('option', { value: 'remove', text: 'Reset organization' }));
         mode.value = options.mode || 'organize';
         const protectedBox = h('input', { type: 'checkbox' });
-        const protectedRow = h('label', { class: 'org-protected' }, protectedBox, ' Include manual and preserved legacy decisions');
+        const protectedRow = h('label', { class: 'check org-protected' }, protectedBox, ' Include manual and preserved legacy decisions');
         const notes = h('textarea', { rows: '3', spellcheck: 'true', placeholder: 'Optional instructions for the AI' });
         notes.value = orgNotesGet();
         const ruleArea = h('textarea', { rows: '5', spellcheck: 'true', 'aria-label': 'Default AI instructions' });
@@ -2537,7 +2550,8 @@
             protectedRow.hidden = mode.value !== 'remove';
             notes.disabled = ruleArea.disabled = ruleDetails.hidden = mode.value === 'remove';
             accept.disabled = !scope.value;
-            $('#orgTitle').textContent = mode.value === 'remove' ? 'Remove organization' : mode.value === 'rebuild' ? 'Rebuild organization' : 'Review organization';
+            $('#orgTitle').textContent = mode.value === 'remove' ? 'Reset organization' : mode.value === 'rebuild' ? 'Rebuild organization' : 'Review organization';
+            ruleInfo.hidden = mode.value === 'remove';
         };
         mode.addEventListener('change', refresh);
         scope.addEventListener('change', refresh);
@@ -2545,13 +2559,15 @@
             h('p', { class: 'org-note', text: fixed ? 'This review is limited to the selected ' + (options.target.groupId ? 'group and its descendants.' : 'items.') : 'Choose one exact media division or explicitly select the whole library.' }),
             h('div', { class: 'org-pickers' }, h('label', {}, 'Scope', scope), h('label', {}, 'Action', mode)),
             protectedRow,
-            h('p', { class: 'org-note', text: 'Remove is a preview. Files, tags, collections and project references stay intact. Protected decisions remain unless you include them.' }),
+            h('p', { class: 'org-note', text: 'Reset is previewed before saving. Files, downloads, download history and queue, tags, collections, project references, media types and covers stay intact. For a full fresh start, include manual and preserved legacy organization.' }),
+            h('p', { class: 'org-note', text: 'Undo restores the last accepted organization edit. Accepting another edit replaces that single snapshot. AI review can suggest placements for ungrouped items; only accepted placements release their protection.' }),
             ruleInfo,
             h('label', { class: 'org-note' }, 'Your instructions', notes), ruleDetails);
         if (!dlg.open) dlg.showModal();
         refresh();
         accept.textContent = 'Preview';
         accept.hidden = false;
+        accept.focus();
         accept.onclick = async () => {
             if (!scope.value) { scope.focus(); return; }
             const selectedScope = scope.value, selectedMode = mode.value;
@@ -2597,7 +2613,7 @@
         const list = h('div', { class: 'org-groups' });
         const update = () => {
             const n = rows.filter(r => r.check.checked).length;
-            accept.textContent = 'Accept selected (' + n + ')';
+            accept.textContent = mode === 'remove' ? 'Apply reset' : 'Accept selected (' + n + ')';
             accept.disabled = !n || !!failures || orgBusy;
         };
         for (const proposal of proposals) {
@@ -2611,7 +2627,7 @@
                 h('ul', {}, ...(section.items || []).map(item => h('li', { text: orgReadable(item) })),
                     section.more ? h('li', { text: '+' + section.more + ' more' }) : null)));
             const row = h('div', { class: 'org-prop' },
-                h('label', { class: 'org-row-head' }, check, name),
+                h('label', { class: 'check org-row-head' }, check, name),
                 h('div', { class: 'org-kind', text: (proposal.status || 'changed') + ' · ' + (proposal.count || proposal.affected?.length || 0) + ' affected' }),
                 h('div', { class: 'org-diff' },
                     h('div', {}, h('strong', { text: 'Before' }), h('span', { text: orgReadable(proposal.before) })),
@@ -2649,12 +2665,17 @@
             summary, note, list,
             ...(mode === 'remove' ? [h('p', { class: 'org-note', text: options.includeProtected ? 'Manual and preserved legacy organization is included in this removal preview.' : 'Manual and preserved legacy organization remains protected.' })]
                 : [h('div', { class: 'org-reply' }, ask, send), said]));
+        if (plan.suppressed?.length) body.insertBefore(h('details', { class: 'org-tree' },
+            h('summary', { text: plan.suppressed.length + ' protected ungrouped items included in this explicit AI review' }),
+            h('p', { class: 'org-note', text: 'Only accepted placements clear their ungrouped protection. Rejected, uncertain and failed items stay ungrouped.' }),
+            h('ul', {}, ...plan.suppressed.map(item => h('li', { text: item.name })))), summary);
         if (mode === 'remove') {
+            body.append(h('p', { class: 'org-note', text: 'Files, downloads, history, queue, tags, collections, project references, media types and covers stay intact. Undo is available until another edit is accepted.' }));
             const include = h('input', { type: 'checkbox', checked: !!options.includeProtected });
             include.addEventListener('change', () => orgStep('Updating removal preview…',
                 () => api.organizePreview({ mode, scope: options.scope, ...(options.target ? { target: options.target } : {}), includeProtected: include.checked }),
                 next => renderOrgPlan(next, mode, { ...options, includeProtected: include.checked })));
-            body.insertBefore(h('label', { class: 'org-protected' }, include, ' Include manual and preserved legacy decisions'), summary);
+            body.insertBefore(h('label', { class: 'check org-protected' }, include, ' Include manual and preserved legacy decisions'), summary);
         }
         $('#orgCancel').textContent = 'Close';
         reject.hidden = !proposals.length;
@@ -2666,9 +2687,20 @@
             orgBusy = orgMutation = true; accept.disabled = reject.disabled = $('#orgCancel').disabled = $('#orgDlg header button').disabled = true;
             try {
                 const result = await api.organizeApply({ id: plan.id, picks });
-                orgMutation = false;
-                $('#orgDlg').close();
+                orgBusy = orgMutation = false;
+                reject.disabled = $('#orgCancel').disabled = $('#orgDlg header button').disabled = false;
+                if (mode === 'remove') {
+                    accept.hidden = reject.hidden = true;
+                    $('#orgCancel').textContent = 'Done';
+                    const review = h('button', { type: 'button', class: 'btn primary', text: 'Review with AI…', onclick: () => organizeFolders({ scope: options.scope,
+                        ...(options.target ? { target: { assetKeys: proposals.flatMap(p => p.evidence || []) } } : {}) }) });
+                    body.replaceChildren(h('p', { class: 'org-note', role: 'status', text: 'Organization reset for ' + orgScopeLabel[options.scope] + '. Media and download records are unchanged.' }),
+                        h('p', { class: 'org-note', text: 'Review with AI when ready. Nothing runs automatically. Accepting new placements replaces the reset undo snapshot.' }),
+                        h('div', { class: 'org-reply' }, review, h('button', { type: 'button', class: 'btn', text: 'Undo reset', onclick: async () => { $('#orgDlg').close(); await undoGroupEdit(); } })));
+                    review.focus();
+                } else $('#orgDlg').close();
                 toast(result?.changes ? result.changes + ' organization changes saved.' : picks.length + ' organization changes saved.', 'ok');
+                refreshOrganizationActions();
                 if (state.site === 'folders') runSearch(true);
             } catch (err) {
                 orgBusy = orgMutation = false; reject.disabled = $('#orgCancel').disabled = $('#orgDlg header button').disabled = false; update();
@@ -2676,6 +2708,7 @@
             }
         };
         update();
+        accept.focus();
     }
     $('#orgCancel').addEventListener('click', () => { if (!orgMutation) $('#orgDlg').close(); });
     $('#orgDlg').addEventListener('cancel', e => { if (orgMutation) e.preventDefault(); });
@@ -2687,6 +2720,7 @@
         $('#orgDlg header button').disabled = false;
         $('#orgReject').disabled = false;
         api.organizeCancel().catch(() => {});
+        orgOpener?.focus();
     });
     $('#folderOrganize').addEventListener('click', () => organizeFolders());
     // Cover editor: the picture sits in a square frame; drag to centre, slider to zoom. The saved cover is the visible square.

@@ -2,6 +2,7 @@
 // Never loaded inside the plugin: boot.js only pulls it in when the real bridge is missing.
 (() => {
     const COLORS = ['#3b6e9e', '#8a5a3c', '#4f7d4a', '#6b4f8a', '#9e3b55', '#3c8a85'];
+    let organizationReset = false, organizationUndo = null, organizationMode = 'organize';
     // ?resolve=off: in Resolve, no project. ?resolve=solo: standalone.
     const mockResolve = new URLSearchParams(location.search).get('resolve');
     const mockResolveInfo = () => mockResolve === 'off' ? { connected: true, project: null } : mockResolve === 'solo' ? { connected: false } : { connected: true, project: 'Mock Project', projectId: 'P1', timeline: 'Timeline 1' };
@@ -255,25 +256,27 @@
         organizeInfo: async () => ({ sent: 'File names, folder names, cached metadata and group labels go to your AI. Media files stay on disk.', rules: { instructions: 'Use clear names and keep manual decisions.' } }),
         organizePreview: async ({ mode, scope, includeProtected }) => {
             await wait(mode === 'remove' ? 100 : 400);
-            const changed = mode === 'remove' ? 'Remove AI organization' : mode === 'rebuild' ? 'Rebuild AI organization' : 'Group related items';
-            return { id: 'mock-preview', outcomes: { changed: 1, unchanged: 2, uncertain: 1, skipped: includeProtected ? 0 : 1, failed: 0 },
+            organizationMode = mode;
+            const changed = mode === 'remove' ? 'Reset organization' : mode === 'rebuild' ? 'Rebuild AI organization' : 'Group related items';
+            return { id: 'mock-preview', suppressed: organizationReset && mode === 'organize' ? [{ id: 'example-01', name: 'Example 01' }, { id: 'example-02', name: 'Example 02' }] : [],
+                outcomes: { changed: 1, unchanged: 0, uncertain: 0, skipped: 0, failed: 0 },
                 proposals: [{ id: mode === 'remove' ? 'remove-scope' : 'mock-change', name: changed, type: 'proposal', status: 'changed', editable: mode !== 'remove',
-                    count: 2, why: mode === 'remove' ? 'AI-owned decisions in this scope' : 'Names and current group evidence',
-                    before: { division: scope, group: 'Loose files', section: 'None', order: 'File order', aliases: 'None' },
-                    after: { division: scope, group: mode === 'remove' ? 'Ungrouped' : 'Example group', section: 'Main', order: 1, aliases: 'None' },
+                    count: 2, evidence: ['example-01', 'example-02'], why: mode === 'remove' ? `2 items in scope; ${includeProtected ? 2 : 1} become ungrouped; 1 group and 0 sections removed; ${includeProtected ? 0 : 1} protected placements retained.` : 'Names and current group evidence',
+                    before: { division: scope, group: mode === 'remove' ? 'Example group' : 'Ungrouped', section: 'None', order: 'File order', aliases: 'None' },
+                    after: { division: scope, group: mode === 'remove' ? includeProtected ? 'Ungrouped' : '1 ungrouped, 1 protected placement retained' : 'Example group', section: 'None', order: 'File order', aliases: 'None' },
                     tree: [{ label: 'Affected files', items: ['Example 01', 'Example 02'], more: 0 }] }] };
         },
         organizeRefine: async ({ text }) => ({ applied: text ? 1 : 0, skipped: 0, reasons: [], proposals: [{
             id: 'mock-change', name: 'Refined group', type: 'proposal', status: 'changed', editable: true, count: 2,
             why: 'Updated from your instruction', before: { group: 'Loose files' }, after: { group: 'Refined group' },
             tree: [{ label: 'Affected files', items: ['Example 01', 'Example 02'] }] }] }),
-        organizeApply: async ({ picks }) => ({ changes: picks.length }),
+        organizeApply: async ({ picks }) => { organizationUndo = organizationReset; organizationReset = organizationMode === 'remove'; return { changes: picks.length }; },
         organizeCancel: async () => true,
         ungroup: async () => true,
-        groupEditChoices: async () => ({ revision: 1, canUndo: false, groups: [] }),
+        groupEditChoices: async () => ({ revision: 1, canUndo: organizationUndo !== null, groups: [] }),
         editGroups: async () => true,
         editSections: async () => true,
-        undoOrganization: async () => true,
+        undoOrganization: async () => { organizationReset = organizationUndo ?? organizationReset; organizationUndo = null; return true; },
         setVideoKind: async () => true,
         setFranchise: async () => true,
         setFranchiseTag: async () => true,

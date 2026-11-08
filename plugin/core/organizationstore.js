@@ -148,13 +148,13 @@ class OrganizationStore {
         });
     }
 
-    commit(expectedRevision, candidateState, origin) {
+    commit(expectedRevision, candidateState, origin, reviewUngrouped = new Set()) {
         return this.withLock(() => {
             const current = this.load();
             if (!current) throw new Error('Organization store is uninitialized');
             if (current.revision !== expectedRevision) throw new Error('Stale organization revision');
             const state = validateState(candidateState);
-            enforceOrigin(current.state, state, origin);
+            enforceOrigin(current.state, state, origin, reviewUngrouped);
             const next = { ...current, revision: current.revision + 1, state, undo: current.state };
             this.write(next);
             return clone(next);

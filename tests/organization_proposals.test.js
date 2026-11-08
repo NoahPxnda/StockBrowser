@@ -132,6 +132,8 @@ test('group scope includes descendants and protected decisions survive default r
     const explicit = candidate(input, [], [{ id: 'remove-scope' }], { mode: 'remove', includeProtected: true }).state;
     assert.equal(explicit.placements[1].groupId.value, null);
     assert.ok(explicit.exclusions.some(e => e.assetKey === 'b' && e.kind === 'ungrouped'));
+    const review = candidate(input, [], [], { mode: 'remove' });
+    assert.deepEqual(review.units[0].counts, { items: 2, ungrouped: 1, groups: 1, sections: 0, retained: 1 });
 });
 
 test('explicit removal clears a manual section and its placement together', () => {

@@ -88,10 +88,17 @@ function validateState(state) {
     return clone(state);
 }
 
-function enforceOrigin(before, after, origin) {
+function enforceOrigin(before, after, origin, reviewUngrouped = new Set()) {
     check(ORIGINS.has(origin) && origin !== 'legacy', 'mutation origin');
     if (origin === 'manual') return;
     if (origin === 'ai') check(JSON.stringify(before.pending) === JSON.stringify(after.pending), 'protected pending legacy records');
+    const ungrouped = state => new Set(state.exclusions.filter(e => e.kind === 'ungrouped').map(e => e.assetKey));
+    const beforeUngrouped = ungrouped(before), afterUngrouped = ungrouped(after);
+    const placed = new Set(after.placements.filter(p => p.groupId.origin === 'ai' && p.groupId.value !== null).map(p => p.assetKey));
+    // Explicit review releases only a manual ungrouped choice replaced by an accepted AI placement.
+    const released = new Set(before.placements.filter(p => origin === 'ai' && reviewUngrouped.has(p.assetKey)
+        && p.groupId.origin === 'manual' && p.groupId.value === null
+        && beforeUngrouped.has(p.assetKey) && placed.has(p.assetKey) && !afterUngrouped.has(p.assetKey)).map(p => p.assetKey));
     const by = (xs, key) => new Map(xs.map(x => [key(x), x]));
     for (const [name, key] of [['groups', x => x.id], ['sections', x => x.id], ['assets', x => x.key], ['placements', x => x.assetKey], ['exclusions', x => `${x.assetKey}|${x.kind}`]]) {
         const previous = by(before[name], key);
@@ -100,6 +107,8 @@ function enforceOrigin(before, after, origin) {
             const fresh = next.get(key(old));
             for (const [field, value] of Object.entries(old)) {
                 if (!record(value) || !ORIGINS.has(value.origin) || !PROTECTED.has(value.origin)) continue;
+                if (released.has(old.assetKey) && (name === 'placements' && field === 'groupId'
+                    || name === 'exclusions' && old.kind === 'ungrouped')) continue;
                 check(fresh && JSON.stringify(fresh[field]) === JSON.stringify(value), `protected ${name}.${field}`);
             }
         }

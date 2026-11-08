@@ -39,8 +39,17 @@ class LibraryOrganization {
         const doc = this.current();
         const input = organizationProposals.proposalInput(doc, this.inventory, scope, target);
         input.inventoryFingerprint = JSON.stringify([...this.inventory].map(([key, a]) => [key, a.path, a.kind, divisionOf(a)]).sort((a, b) => a[0].localeCompare(b[0])));
-        if (mode === 'rebuild') {
-            const baseline = organizationProposals.clearScope(input.state, input, { mode: 'rebuild' });
+        if (mode === 'organize') {
+            input.reviewUngrouped = new Set(input.files.filter(f => !f.groupId && f.groupOrigin === 'manual'
+                && f.excluded.some(e => e.kind === 'ungrouped')).map(f => f.id));
+            input.suppressed = input.files.filter(f => input.reviewUngrouped.has(f.id)).map(f => ({ id: f.id, name: f.name || f.path || f.id }));
+        }
+        if (mode === 'rebuild' || input.reviewUngrouped?.size) {
+            const baseline = mode === 'rebuild' ? organizationProposals.clearScope(input.state, input, { mode: 'rebuild' }) : structuredClone(input.state);
+            if (mode === 'organize') {
+                for (const p of baseline.placements) if (input.reviewUngrouped.has(p.assetKey)) p.groupId = decision(null, 'ai');
+                baseline.exclusions = baseline.exclusions.filter(e => e.kind !== 'ungrouped' || !input.reviewUngrouped.has(e.assetKey));
+            }
             const view = organizationProposals.proposalInput({ ...doc, state: baseline }, this.inventory, scope);
             input.proposalState = baseline;
             input.files = view.files.filter(f => input.keys.has(f.id));
@@ -58,15 +67,15 @@ class LibraryOrganization {
         const fingerprint = JSON.stringify([...this.inventory].map(([key, a]) => [key, a.path, a.kind, divisionOf(a)]).sort((a, b) => a[0].localeCompare(b[0])));
         if (fingerprint !== input.inventoryFingerprint) throw new Error('Library inventory changed. Refresh and try again.');
         if (JSON.stringify(state) === JSON.stringify(input.state)) throw new Error('Nothing selected to change.');
-        return this.change(next => Object.assign(next, state), input.revision, origin);
+        return this.change(next => Object.assign(next, state), input.revision, origin, input.reviewUngrouped);
     }
 
-    change(action, expectedRevision = this.doc?.revision, origin = 'manual') {
+    change(action, expectedRevision = this.doc?.revision, origin = 'manual', reviewUngrouped = new Set()) {
         const doc = this.current();
         if (expectedRevision !== doc.revision) throw new Error('Stale organization revision. Refresh and try again.');
         const state = structuredClone(doc.state);
         action(state);
-        this.doc = this.store.commit(expectedRevision, state, origin);
+        this.doc = this.store.commit(expectedRevision, state, origin, reviewUngrouped);
         return this.doc;
     }
 

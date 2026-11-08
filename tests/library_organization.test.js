@@ -7,6 +7,8 @@ const folders = require('../plugin/core/sources/folders');
 const { LibraryOrganization } = require('../plugin/core/libraryorganization');
 const { Tags } = require('../plugin/core/tags');
 const { compile } = require('../plugin/core/organizationproposals');
+const { createOrganizeRun } = require('../plugin/core/organizerun');
+const { Library } = require('../plugin/core/library');
 
 function fixture(downloads = []) {
     const dir = tempDir();
@@ -32,6 +34,102 @@ function fixture(downloads = []) {
     const refresh = (nextFiles = files, nextGroups = groups) => org.refresh(nextFiles, settings, nextGroups, makeAsset);
     return { dir, roots, songs, videos, files, groups, settings, org, refresh, makeAsset };
 }
+
+test('reset then explicit AI review releases only accepted ungrouped placements durably', async () => {
+    const f = fixture();
+    f.settings.update({ libraryDir: f.dir, unrelatedSetting: 'kept', coverOverrides: { unmatched: 'custom-cover.jpg' } });
+    const library = new Library(f.settings, () => { throw Error('No live downloads'); });
+    const download = { key: 'youtube:video:fixture', kind: 'video', source: 'youtube', title: 'Fixture download' };
+    library.mutate(idx => { idx.items[download.key] = { asset: download, file: f.videos[0].path, at: '2026-11-08', used: true, projects: { fixture: 'Fixture project' } }; });
+    const collection = library.createCollection('Fixture collection');
+    library.addToCollection(collection, download);
+    const tags = new Tags(f.settings);
+    tags.setAi(folders.fileKey(f.songs[0]), ['Happy'], { by: 'local' });
+    f.refresh();
+    const settingsBefore = JSON.stringify(['libraryDir', 'unrelatedSetting', 'groupOverrides', 'coverOverrides'].map(k => f.settings.get(k)));
+    const protectedFiles = [...f.files.map(file => file.path), path.join(f.dir, 'library.json'), tags.file];
+    const protectedBytes = protectedFiles.map(file => fs.readFileSync(file));
+    const original = structuredClone(f.org.doc.state);
+    let failAI = false;
+    const run = createOrganizeRun({ settings: { get: () => 'fixture' }, organization: f.org,
+        ai: { connection: () => ({}), AiClient: class { async ask(prompt) {
+            if (failAI) throw Error('Fixture AI unavailable');
+            const { files } = JSON.parse(prompt.slice(prompt.indexOf('{"files":')));
+            return JSON.stringify({ proposals: files.map(file => ({ name: file.name, evidence: [file.id],
+                create: [{ token: 'new0', kind: 'group', division: 'music', role: 'set', label: 'Reviewed album' }],
+                changes: [{ kind: 'placement', id: file.id, field: 'groupId', before: null, after: 'new0' }] })) });
+        } } } });
+    const empty = await run.preview({ mode: 'remove', scope: 'sfx' });
+    assert.equal(empty.outcomes.changed, 0);
+    assert.throws(() => run.apply({ id: empty.id, picks: [{ id: 'remove-scope' }] }), /Nothing selected/);
+    assert.deepEqual(f.org.doc.state, original);
+    const reset = await run.preview({ mode: 'remove', scope: 'music', includeProtected: true });
+    run.apply({ id: reset.id, picks: [{ id: 'remove-scope' }] });
+    f.refresh();
+    const resetState = structuredClone(f.org.doc.state);
+    assert.deepEqual(protectedFiles.map(file => fs.readFileSync(file)), protectedBytes);
+    assert.equal(JSON.stringify(['libraryDir', 'unrelatedSetting', 'groupOverrides', 'coverOverrides'].map(k => f.settings.get(k))), settingsBefore);
+    assert.deepEqual(resetState.assets, original.assets, 'media types and file metadata stay intact');
+    failAI = true;
+    await assert.rejects(run.preview({ mode: 'organize', scope: 'music' }), /Fixture AI unavailable/);
+    assert.deepEqual(f.org.doc.state, resetState, 'failed AI never releases suppression');
+    failAI = false;
+    const review = await run.preview({ mode: 'organize', scope: 'music' });
+    assert.equal(review.proposals.length, 2);
+    assert.equal(review.suppressed.length, 2);
+    assert.deepEqual(f.org.doc.state, resetState, 'preview never releases suppression');
+    run.cancel();
+    assert.deepEqual(f.org.doc.state, resetState, 'cancel keeps every suppression');
+    const accepted = await run.preview({ mode: 'organize', scope: 'music' });
+    const selected = accepted.proposals[0];
+    const key = selected.evidence[0];
+    run.apply({ id: accepted.id, picks: [{ id: selected.id }] });
+    const reopened = new LibraryOrganization({ file: f.org.store.file });
+    reopened.refresh(f.files, f.settings, f.groups, f.makeAsset);
+    assert.ok(reopened.doc.state.placements.find(p => p.assetKey === key).groupId.value);
+    assert.ok(!reopened.doc.state.exclusions.some(e => e.assetKey === key));
+    const rejected = f.songs.map(folders.fileKey).find(k => k !== key);
+    assert.equal(reopened.doc.state.placements.find(p => p.assetKey === rejected).groupId.value, null);
+    assert.ok(reopened.doc.state.exclusions.some(e => e.assetKey === rejected && e.kind === 'ungrouped'));
+    assert.deepEqual(reopened.doc.state.groups.filter(g => g.division === 'video'), original.groups.filter(g => g.division === 'video'));
+    reopened.doc = reopened.store.undo(reopened.doc.revision);
+    assert.deepEqual(reopened.doc.state, resetState, 'accepted edit replaces the single undo snapshot');
+    assert.deepEqual(protectedFiles.map(file => fs.readFileSync(file)), protectedBytes);
+});
+
+test('explicit ungrouped review cannot release other manual choices or bypass stale inventory', () => {
+    const f = fixture();
+    f.refresh();
+    const video = f.org.doc.state.groups.find(g => g.division === 'video');
+    f.org.rename(video.id, 'Manual video title', undefined, f.org.doc.revision);
+    const input = f.org.proposalInput('music', null, 'remove');
+    const reset = f.org.candidate(input, [], [{ id: 'remove-scope' }], { mode: 'remove', includeProtected: true });
+    f.org.commitCandidate(input, reset.state, 'manual');
+    const review = f.org.proposalInput('music');
+    const key = review.files[0].id;
+    const proposals = compile(review, { proposals: [{ name: 'Reviewed', evidence: [key],
+        create: [{ token: 'new0', kind: 'group', division: 'music', role: 'set', label: 'Reviewed' }],
+        changes: [{ kind: 'placement', id: key, field: 'groupId', before: null, after: 'new0' }] }] }, review.proposalState);
+    const accepted = f.org.candidate(review, proposals, [{ id: proposals[0].id }]);
+    const bytes = fs.readFileSync(f.org.store.file);
+    assert.throws(() => f.org.store.commit(review.revision, accepted.state, 'ai'), /protected/);
+    const malicious = structuredClone(accepted.state);
+    malicious.groups.find(g => g.division === 'video').label = { value: 'Unexpected rename', origin: 'ai' };
+    assert.throws(() => f.org.commitCandidate(review, malicious), /protected/);
+    f.org.inventory.set('new', { key: 'new', path: '/new.mp3', kind: 'audio', division: 'music' });
+    assert.throws(() => f.org.commitCandidate(review, accepted.state), /inventory changed/);
+    assert.deepEqual(fs.readFileSync(f.org.store.file), bytes);
+});
+
+test('group rebuild keeps its scoped files after clearing AI membership in the proposal baseline', () => {
+    const f = fixture();
+    const album = f.refresh().groups.find(g => g.division === 'music');
+    const key = folders.fileKey(album.files[0]);
+    f.org.change(state => { state.placements.find(p => p.assetKey === key).groupId.origin = 'ai'; });
+    const input = f.org.proposalInput('music', { groupId: album.id }, 'rebuild');
+    assert.deepEqual(input.files.map(file => file.id), [key]);
+    assert.equal(input.files[0].groupId, null);
+});
 
 test('facade migration keeps same-name groups scoped across roots and divisions through reopen', () => {
     const f = fixture();

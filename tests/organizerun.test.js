@@ -18,7 +18,7 @@ function fixture({ answer = async () => '{"proposals":[]}', commit = () => {}, i
     };
     const run = createOrganizeRun({ settings: { get: () => provider }, organization,
         refreshInventory: refreshInventory && (() => { calls.push(['refresh']); return refreshInventory(snapshot); }),
-        ai: { connection: () => ({}), AiClient: class { ask(...args) { return answer(...args); } } },
+        ai: { connection: () => { calls.push(['connection']); return {}; }, AiClient: class { constructor() { calls.push(['client']); } ask(...args) { return answer(...args); } } },
         searcher: { cache: { clear: () => calls.push(['cache']) } } });
     return { run, calls };
 }
@@ -27,6 +27,7 @@ test('remove needs no AI, previews one unit, and accepts it once', async () => {
     const { run, calls } = fixture({ answer: () => { throw Error('AI called'); } });
     const plan = await run.preview({ mode: 'remove', scope: 'music', includeProtected: true });
     assert.equal(plan.proposals[0].id, 'remove-scope');
+    assert.equal(calls.some(c => ['connection', 'client'].includes(c[0])), false);
     assert.throws(() => run.apply({ id: plan.id, picks: [{ id: 'wrong' }] }), /Unknown/);
     assert.equal(calls.filter(c => c[0] === 'commit').length, 0);
     run.apply({ id: plan.id, picks: [{ id: 'remove-scope' }] });

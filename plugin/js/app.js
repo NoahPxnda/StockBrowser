@@ -2735,13 +2735,12 @@
             ...Object.entries(orgScopeLabel).map(([value, label]) => h('option', { value, text: label === 'whole library' ? 'Whole library' : label })));
         scope.value = options.scope ?? $('#folderScope').value ?? '';
         scope.disabled = !!fixed;
+        if (options.mode === 'remove') return renderOrganizationReset(options, scope, session);
         const mode = h('select', { 'aria-label': 'Organization action' },
             h('option', { value: 'organize', text: 'Review and organize' }),
             h('option', { value: 'rebuild', text: 'Rebuild AI organization' }),
             h('option', { value: 'remove', text: 'Reset organization' }));
         mode.value = options.mode || 'organize';
-        const protectedBox = h('input', { type: 'checkbox' });
-        const protectedRow = h('label', { class: 'check org-protected' }, protectedBox, ' Include manual and preserved legacy decisions');
         const notes = h('textarea', { rows: '3', spellcheck: 'true', placeholder: 'Optional instructions for the AI' });
         notes.value = orgNotesGet();
         const ruleArea = h('textarea', { rows: '5', spellcheck: 'true', 'aria-label': 'Default AI instructions' });
@@ -2754,19 +2753,15 @@
         ruleArea.value = mine.instructions || Object.values(defaults).filter(Boolean).join('\n\n');
         ruleInfo.textContent = info?.sent || 'AI receives file names, folder names and group labels. Media files are not uploaded or moved.';
         const refresh = () => {
-            protectedRow.hidden = mode.value !== 'remove';
-            notes.disabled = ruleArea.disabled = ruleDetails.hidden = mode.value === 'remove';
             accept.disabled = !scope.value;
             $('#orgTitle').textContent = mode.value === 'remove' ? 'Reset organization' : mode.value === 'rebuild' ? 'Rebuild organization' : 'Review organization';
-            ruleInfo.hidden = mode.value === 'remove';
         };
-        mode.addEventListener('change', refresh);
+        mode.addEventListener('change', () => mode.value === 'remove'
+            ? organizeFolders({ ...options, mode: 'remove', scope: scope.value }) : refresh());
         scope.addEventListener('change', refresh);
         body.replaceChildren(
             h('p', { class: 'org-note', text: fixed ? 'This review is limited to the selected ' + (options.target.groupId ? 'group and its descendants.' : 'items.') : 'Choose one exact media division or explicitly select the whole library.' }),
             h('div', { class: 'org-pickers' }, h('label', {}, 'Scope', scope), h('label', {}, 'Action', mode)),
-            protectedRow,
-            h('p', { class: 'org-note', text: 'Reset is previewed before saving. Files, downloads, download history and queue, tags, collections, project references, media types and covers stay intact. For a full fresh start, include manual and preserved legacy organization.' }),
             h('p', { class: 'org-note', text: 'Undo restores the last accepted organization edit. Accepting another edit replaces that single snapshot. AI review can suggest placements for ungrouped items; only accepted placements release their protection.' }),
             ruleInfo,
             h('label', { class: 'org-note' }, 'Your instructions', notes), ruleDetails);
@@ -2780,14 +2775,115 @@
             const selectedScope = scope.value, selectedMode = mode.value;
             orgNotesSet(notes.value);
             orgRulesSet({ ...mine, instructions: ruleArea.value });
-            await orgStep(selectedMode === 'remove' ? 'Preparing removal preview…' : 'Reviewing organization…',
+            await orgStep('Reviewing organization…',
                 () => api.organizePreview({ mode: selectedMode, scope: selectedScope, ...(fixed ? { target: options.target } : {}),
-                    includeProtected: selectedMode === 'remove' && protectedBox.checked, notes: notes.value,
+                    notes: notes.value,
                     rules: { instructions: ruleArea.value } }),
-                plan => renderOrgPlan(plan, selectedMode, { scope: selectedScope, target: options.target, setup: options.setup, includeProtected: protectedBox.checked, notes: notes.value, rules: { instructions: ruleArea.value } }));
+                plan => renderOrgPlan(plan, selectedMode, { scope: selectedScope, target: options.target, setup: options.setup, notes: notes.value, rules: { instructions: ruleArea.value } }));
         };
     }
     api.onOrganizeProgress(p => orgProgress(p));
+
+    async function renderOrganizationReset(options, scope, session) {
+        const dlg = $('#orgDlg'), body = $('#orgBody'), accept = $('#orgAccept'), reject = $('#orgReject');
+        const target = options.target ? { ...options.target, ...(options.target.assetKeys ? { assetKeys: [...options.target.assetKeys] } : {}) } : null;
+        const include = h('input', { type: 'checkbox' });
+        const status = h('p', { class: 'org-note', role: 'status' });
+        const error = h('p', { class: 'org-note', role: 'alert' });
+        const retry = h('button', { type: 'button', class: 'btn small', text: 'Retry', hidden: true });
+        const helpText = 'Manual and preserved legacy organization stays protected unless included. Reset prevents automatic regrouping after scans and restarts. Undo restores the last accepted organization edit; accepting another edit replaces that snapshot.';
+        let prepared = null;
+        const current = () => session === orgSession && dlg.open;
+        const controls = busy => {
+            scope.disabled = busy || !!target;
+            include.disabled = busy;
+            retry.disabled = busy;
+            accept.disabled = busy || !prepared;
+        };
+        const prepare = async () => {
+            if (orgBusy || !current()) return;
+            prepared = null;
+            error.textContent = '';
+            retry.hidden = true;
+            controls(true);
+            if (!scope.value) { status.textContent = 'Choose an exact scope to reset.'; controls(false); return; }
+            const confirmed = { scope: scope.value, target, includeProtected: include.checked };
+            orgBusy = true;
+            status.textContent = 'Checking organization…';
+            try {
+                const plan = await api.organizePreview({ mode: 'remove', ...confirmed });
+                if (!current()) return;
+                if (plan.outcomes?.failed) throw new Error('Organization could not be checked. Retry before resetting.');
+                const removal = plan.proposals?.find(p => p.id === 'remove-scope' && p.status === 'changed');
+                if (removal && !plan.outcomes?.failed) prepared = { ...confirmed, id: plan.id, evidence: [...(removal.evidence || [])] };
+                status.textContent = prepared
+                    ? 'Reset ' + orgScopeLabel[confirmed.scope] + (target ? ' · selected target' : '') + '? ' + (confirmed.includeProtected
+                        ? 'Manual and preserved legacy organization will also be cleared.' : 'Manual and preserved legacy organization stays protected.')
+                    : 'Nothing to reset in this scope with these options.';
+            } catch (err) {
+                if (!current()) return;
+                status.textContent = '';
+                error.textContent = 'Could not prepare reset: ' + err.message;
+                retry.hidden = false;
+            } finally {
+                if (current()) { orgBusy = false; controls(false); }
+            }
+        };
+        scope.addEventListener('change', prepare);
+        include.addEventListener('change', prepare);
+        retry.addEventListener('click', prepare);
+        $('#orgTitle').textContent = 'Reset organization';
+        body.replaceChildren(
+            h('p', { class: 'org-note', text: target ? 'Reset only the selected group and its descendants, or selected items.' : 'Choose one exact media division or explicitly select the whole library.' }),
+            h('div', { class: 'org-pickers' }, h('label', {}, 'Scope', scope)),
+            h('label', { class: 'check org-protected' }, include, ' Include manual and preserved legacy decisions'),
+            h('p', { class: 'org-note', text: 'Clears grouping, sections, ordering and organization labels in the selected scope. Media files, downloads, history, queue, tags, collections, project references, media types and covers stay intact.' }),
+            h('button', { type: 'button', class: 'help', 'data-tip': helpText, 'aria-label': 'Help: ' + helpText, text: '?' }),
+            status, error, retry);
+        accept.textContent = 'Reset organization';
+        accept.hidden = false;
+        reject.hidden = true;
+        accept.onclick = async () => {
+            if (orgBusy || orgMutation || !prepared || !current()) return;
+            const confirmed = prepared;
+            prepared = null;
+            orgBusy = orgMutation = true;
+            controls(true);
+            $('#orgCancel').disabled = $('#orgDlg header button').disabled = true;
+            try {
+                const result = await api.organizeApply({ id: confirmed.id, picks: [{ id: 'remove-scope' }] });
+                if (!current()) return;
+                accept.hidden = reject.hidden = true;
+                $('#orgCancel').textContent = 'Done';
+                const review = h('button', { type: 'button', class: 'btn primary', text: 'Review with AI…',
+                    disabled: !!target && !confirmed.evidence.length,
+                    onclick: () => organizeFolders({ scope: confirmed.scope, ...(target ? { target: { assetKeys: confirmed.evidence } } : {}) }) });
+                body.replaceChildren(
+                    h('p', { class: 'org-note', role: 'status', text: 'Organization reset for ' + orgScopeLabel[confirmed.scope] + '. Media and download records are unchanged.' }),
+                    h('p', { class: 'org-note', text: 'Review with AI when ready. Nothing runs automatically. Accepting new placements replaces the reset undo snapshot.' }),
+                    h('div', { class: 'org-reply' }, review, h('button', { type: 'button', class: 'btn', text: 'Undo reset', onclick: async () => { $('#orgDlg').close(); await undoGroupEdit(); } })));
+                review.focus();
+                toast(result?.changes + ' organization changes saved.', 'ok');
+                refreshOrganizationActions();
+                if (state.site === 'folders') runSearch(true);
+            } catch (err) {
+                if (!current()) return;
+                orgBusy = orgMutation = false;
+                $('#orgCancel').disabled = $('#orgDlg header button').disabled = false;
+                await prepare();
+                if (current()) error.textContent = 'Nothing saved: ' + err.message + '. Check the refreshed scope and confirm again.';
+            } finally {
+                if (current()) {
+                    orgBusy = orgMutation = false;
+                    $('#orgCancel').disabled = $('#orgDlg header button').disabled = false;
+                    controls(false);
+                }
+            }
+        };
+        if (!dlg.open) dlg.showModal();
+        (target ? include : scope).focus();
+        await prepare();
+    }
 
     async function orgStep(labelText, call, show) {
         const dlg = $('#orgDlg'), body = $('#orgBody'), accept = $('#orgAccept'), reject = $('#orgReject');
@@ -2820,14 +2916,14 @@
         const list = h('div', { class: 'org-groups' });
         const update = () => {
             const n = rows.filter(r => r.check.checked).length;
-            accept.textContent = mode === 'remove' ? 'Apply reset' : 'Accept selected (' + n + ')';
+            accept.textContent = 'Accept selected (' + n + ')';
             accept.disabled = !n || !!failures || orgBusy;
         };
         for (const proposal of proposals) {
             const check = h('input', { type: 'checkbox', checked: !proposal.status || proposal.status === 'changed', disabled: proposal.status && proposal.status !== 'changed',
                 'aria-label': 'Accept ' + proposal.name });
             const name = h('input', { type: 'text', value: proposal.name || '', spellcheck: 'false', 'aria-label': 'Proposed name' });
-            if (mode === 'remove' || !proposal.create?.some(group => group.kind === 'group')) name.readOnly = true;
+            if (!proposal.create?.some(group => group.kind === 'group')) name.readOnly = true;
             const details = h('details', { class: 'org-tree' }, h('summary', { text: 'Affected files, groups and evidence' }));
             for (const section of proposal.tree || [{ label: 'Affected IDs', items: proposal.affected || proposal.evidence || [] }]) details.append(h('div', { class: 'org-sec' },
                 h('strong', { text: section.label || 'Affected' }),
@@ -2851,65 +2947,45 @@
         const ask = h('input', { type: 'text', class: 'org-ask', maxlength: '1000', placeholder: 'Ask for a change to this preview…', 'aria-label': 'Refine preview' });
         const send = h('button', { type: 'button', class: 'btn small', text: 'Refine' });
         const said = h('p', { class: 'org-note', role: 'status' });
-        if (mode !== 'remove') {
-            send.onclick = async () => {
-                if (!ask.value.trim() || orgBusy) return;
-                const names = Object.fromEntries(rows.filter(r => r.name.value.trim() && r.name.value.trim() !== r.proposal.name)
-                    .map(r => [r.proposal.id, r.name.value.trim()]));
-                orgBusy = true; send.disabled = accept.disabled = true;
-                try {
-                    const result = await api.organizeRefine({ id: plan.id, text: ask.value.trim(), names });
-                    if (!$('#orgDlg').open) return;
-                    renderOrgPlan({ ...plan, proposals: result.proposals }, mode, options);
-                    toast(result.applied ? result.applied + ' changes refined.' : 'No changes refined.', result.applied ? 'ok' : '');
-                } catch (err) { if (!/cancel/i.test(err.message)) said.textContent = err.message; }
-                finally { orgBusy = false; send.disabled = false; update(); }
-            };
-            ask.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); send.click(); } });
-        }
+        send.onclick = async () => {
+            if (!ask.value.trim() || orgBusy) return;
+            const names = Object.fromEntries(rows.filter(r => r.name.value.trim() && r.name.value.trim() !== r.proposal.name)
+                .map(r => [r.proposal.id, r.name.value.trim()]));
+            orgBusy = true; send.disabled = accept.disabled = true;
+            try {
+                const result = await api.organizeRefine({ id: plan.id, text: ask.value.trim(), names });
+                if (!$('#orgDlg').open) return;
+                renderOrgPlan({ ...plan, proposals: result.proposals }, mode, options);
+                toast(result.applied ? result.applied + ' changes refined.' : 'No changes refined.', result.applied ? 'ok' : '');
+            } catch (err) { if (!/cancel/i.test(err.message)) said.textContent = err.message; }
+            finally { orgBusy = false; send.disabled = false; update(); }
+        };
+        ask.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); send.click(); } });
         body.replaceChildren(
             h('p', { class: 'org-note', text: (orgScopeLabel[options.scope] || options.scope) + ' · ' + mode + (options.target ? ' · selected target' : '') }),
             summary, note, list,
-            ...(mode === 'remove' ? [h('p', { class: 'org-note', text: options.includeProtected ? 'Manual and preserved legacy organization is included in this removal preview.' : 'Manual and preserved legacy organization remains protected.' })]
-                : [h('div', { class: 'org-reply' }, ask, send), said]));
+            h('div', { class: 'org-reply' }, ask, send), said);
         if (plan.suppressed?.length) body.insertBefore(h('details', { class: 'org-tree' },
             h('summary', { text: plan.suppressed.length + ' protected ungrouped items included in this explicit AI review' }),
             h('p', { class: 'org-note', text: 'Only accepted placements clear their ungrouped protection. Rejected, uncertain and failed items stay ungrouped.' }),
             h('ul', {}, ...plan.suppressed.map(item => h('li', { text: item.name })))), summary);
-        if (mode === 'remove') {
-            body.append(h('p', { class: 'org-note', text: 'Files, downloads, history, queue, tags, collections, project references, media types and covers stay intact. Undo is available until another edit is accepted.' }));
-            const include = h('input', { type: 'checkbox', checked: !!options.includeProtected });
-            include.addEventListener('change', () => orgStep('Updating removal preview…',
-                () => api.organizePreview({ mode, scope: options.scope, ...(options.target ? { target: options.target } : {}), includeProtected: include.checked }),
-                next => renderOrgPlan(next, mode, { ...options, includeProtected: include.checked })));
-            body.insertBefore(h('label', { class: 'check org-protected' }, include, ' Include manual and preserved legacy decisions'), summary);
-        }
         $('#orgCancel').textContent = 'Close';
         reject.hidden = !proposals.length;
         reject.onclick = () => $('#orgDlg').close();
         accept.hidden = !proposals.length;
         accept.onclick = async () => {
             const picks = rows.filter(r => r.check.checked).map(r => ({ id: r.proposal.id, ...(r.name.value.trim() && r.name.value.trim() !== r.proposal.name ? { name: r.name.value.trim() } : {}) }));
-            if (!picks.length || failures) return;
+            if (orgBusy || orgMutation || !picks.length || failures) return;
             orgBusy = orgMutation = true; accept.disabled = reject.disabled = $('#orgCancel').disabled = $('#orgDlg header button').disabled = true;
             try {
                 const result = await api.organizeApply({ id: plan.id, picks });
-                if (options.setup && mode !== 'remove') {
+                if (options.setup) {
                     try { await saveLibrarySetup('completed'); }
                     catch (err) { toast('Organization saved, but setup completion could not be saved: ' + err.message + '. Undo remains available.', 'err'); }
                 }
                 orgBusy = orgMutation = false;
                 reject.disabled = $('#orgCancel').disabled = $('#orgDlg header button').disabled = false;
-                if (mode === 'remove') {
-                    accept.hidden = reject.hidden = true;
-                    $('#orgCancel').textContent = 'Done';
-                    const review = h('button', { type: 'button', class: 'btn primary', text: 'Review with AI…', onclick: () => organizeFolders({ scope: options.scope,
-                        ...(options.target ? { target: { assetKeys: proposals.flatMap(p => p.evidence || []) } } : {}) }) });
-                    body.replaceChildren(h('p', { class: 'org-note', role: 'status', text: 'Organization reset for ' + orgScopeLabel[options.scope] + '. Media and download records are unchanged.' }),
-                        h('p', { class: 'org-note', text: 'Review with AI when ready. Nothing runs automatically. Accepting new placements replaces the reset undo snapshot.' }),
-                        h('div', { class: 'org-reply' }, review, h('button', { type: 'button', class: 'btn', text: 'Undo reset', onclick: async () => { $('#orgDlg').close(); await undoGroupEdit(); } })));
-                    review.focus();
-                } else $('#orgDlg').close();
+                $('#orgDlg').close();
                 toast(result?.changes ? result.changes + ' organization changes saved.' : picks.length + ' organization changes saved.', 'ok');
                 refreshOrganizationActions();
                 if (state.site === 'folders') runSearch(true);

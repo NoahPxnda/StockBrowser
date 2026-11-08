@@ -689,16 +689,17 @@ function registerHandlers() {
         return st && st.projectId ? { id: st.projectId, name: st.project } : null;
     };
     ipcMain.handle('stock:projectList', wrap(() => library.projects()));
+    const libraryStage = (phase, fn) => devlog.checks ? devlog.time('library', `entry.${phase}`, fn) : fn();
     const libraryItems = async params => {
-        await folderSource.groupList(settings);
-        const project = params.project === 'current' ? ((await currentProject()) || {}).id || '-none-' : params.project || 'all';
-        const files = applyFilters(library.list({ ...params, project, tagsOf: tagNames }), params.filters);
-        return !params.query && !params.tag ? organization.groupItems(files) : files;
+        await libraryStage('inventory', () => folderSource.groupList(settings));
+        const project = params.project === 'current' ? ((await libraryStage('project', currentProject)) || {}).id || '-none-' : params.project || 'all';
+        const files = await libraryStage('list', () => applyFilters(library.list({ ...params, project, tagsOf: tagNames }), params.filters));
+        return !params.query && !params.tag ? libraryStage('groups', () => organization.groupItems(files)) : files;
     };
     ipcMain.handle('stock:library', wrap(async params => {
         const items = await libraryItems(params);
         remember(items);
-        return { items: await decorate(items), errors: [], hasMore: false, exhausted: [] };
+        return { items: await libraryStage('decorate', () => decorate(items)), errors: [], hasMore: false, exhausted: [] };
     }));
 
     // Collections: starred results. The panel only sends keys; the assets come from what it was shown.

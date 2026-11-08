@@ -146,16 +146,29 @@ class LibraryOrganization {
         return { files: [...raw.values()], groups, byId, member, tagByKey };
     }
 
+    index() {
+        // Organization writes and reloads replace the document, including edits from another panel.
+        if (this.indexed?.doc !== this.doc) {
+            const { assets, placements, groups } = this.doc.state;
+            this.indexed = { doc: this.doc,
+                assets: new Map(assets.map(a => [a.key, a])),
+                placements: new Map(placements.map(p => [p.assetKey, p])),
+                groups: new Map(groups.map(g => [g.id, g])) };
+        }
+        return this.indexed;
+    }
+
     context(key, aliases = true) {
         if (!this.doc) return '';
-        const p = this.doc.state.placements.find(x => x.assetKey === key);
-        const g = this.doc.state.groups.find(x => x.id === p?.groupId.value);
-        const parent = g && this.doc.state.groups.find(x => x.id === g.parent?.value);
+        const { placements, groups } = this.index();
+        const p = placements.get(key);
+        const g = groups.get(p?.groupId.value);
+        const parent = g && groups.get(g.parent?.value);
         return [parent, g].filter(Boolean).flatMap(x => [x.label.value, ...(aliases ? x.aliases?.value || [] : [])]).join(' / ');
     }
 
     asset(a) {
-        const stored = this.doc?.state.assets.find(x => x.key === a.key);
+        const stored = this.doc && this.index().assets.get(a.key);
         return { ...a, ...(stored?.division && a.kind === 'audio' ? { category: stored.division } : {}), ...(this.context(a.key) ? { organizationPath: this.context(a.key, false) } : {}) };
     }
 

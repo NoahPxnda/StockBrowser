@@ -50,6 +50,35 @@ test('facade migration keeps same-name groups scoped across roots and divisions 
     for (const file of f.files) assert.equal(fs.readFileSync(file.path, 'utf8'), file.name);
 });
 
+test('warmed organization lookups follow edits, undo, external reload and new inventory', () => {
+    const downloads = [];
+    const f = fixture(downloads);
+    const album = f.refresh().groups.find(g => g.division === 'music');
+    const file = album.files[0];
+    const asset = f.makeAsset(file);
+    assert.equal(f.org.context(asset.key), 'JoJo');
+    assert.equal(f.org.asset(asset).category, 'music');
+    f.org.rename(album.id, 'Edited album', undefined, f.org.doc.revision);
+    assert.equal(f.org.asset(asset).organizationPath, 'Edited album');
+    f.org.doc = f.org.store.undo(f.org.doc.revision);
+    assert.equal(f.org.context(asset.key), 'JoJo');
+    const external = new LibraryOrganization({ file: f.org.store.file });
+    external.current();
+    external.rename(album.id, 'External album', undefined, external.doc.revision);
+    f.org.current();
+    assert.equal(f.org.context(asset.key), 'External album');
+    f.org.change(s => { s.groups.find(g => g.id === album.id).aliases = { value: ['Search alias'], origin: 'manual' }; });
+    assert.equal(f.org.context(asset.key), 'External album / Search alias');
+    assert.equal(f.org.asset(asset).organizationPath, 'External album');
+    const sound = path.join(f.dir, 'new-sound.wav');
+    fs.writeFileSync(sound, 'fixture');
+    downloads.push({ key: 'download:audio:new', kind: 'audio', category: 'sfx', title: 'New sound', localFile: sound });
+    f.refresh();
+    assert.equal(f.org.asset({ key: 'download:audio:new', kind: 'audio' }).category, 'sfx');
+    assert.equal(f.org.context(asset.key), 'External album / Search alias');
+    assert.equal(f.org.context('missing'), '');
+});
+
 test('manual group edits preserve album identity, division, restart, undo, and files', () => {
     const f = fixture();
     const music = f.refresh().groups.filter(g => g.division === 'music');

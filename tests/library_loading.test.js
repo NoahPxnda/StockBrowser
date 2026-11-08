@@ -1,0 +1,105 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const { performance } = require('perf_hooks');
+const { Library } = require('../plugin/core/library');
+const { LibraryOrganization } = require('../plugin/core/libraryorganization');
+const { tempDir } = require('./helpers');
+
+// Synthetic downloads isolate the request path from scanning and Resolve; no user media or network.
+function fixture(t, count) {
+    const dir = tempDir();
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const file = path.join(dir, 'sample.mp4');
+    fs.writeFileSync(file, 'fixture');
+    const settings = { get: key => key === 'libraryDir' ? dir : undefined };
+    const library = new Library(settings);
+    const organization = new LibraryOrganization({ file: path.join(dir, 'organization.json') });
+    const items = {}, assets = [], placements = [];
+    for (let i = 0; i < count; i++) {
+        const key = `fixture:video:${i}`;
+        const asset = { key, source: 'fixture', kind: i % 2 ? 'audio' : 'video', category: i % 2 ? 'music' : undefined, title: `Item ${i}`, tags: '', author: '' };
+        items[key] = { asset, files: { original: { file } }, projects: { sample: 'Sample' } };
+        assets.push({ key, division: i % 2 ? 'music' : 'video' });
+        placements.push({ assetKey: key, groupId: { value: i % 2 ? 'music' : 'video' } });
+    }
+    fs.writeFileSync(path.join(dir, 'library.json'), JSON.stringify({ version: 1, items }));
+    organization.doc = { revision: 0, state: { assets, placements, groups: [
+        { id: 'video', label: { value: 'Videos' }, aliases: { value: ['Moving pictures'] } },
+        { id: 'music', label: { value: 'Music' }, aliases: { value: ['Tracks'] } },
+    ], sections: [] } };
+    library.organization = organization;
+    return { library, organization, settings };
+}
+
+test('Library listing keeps organization lookup work linear at 1k and 10k items', t => {
+    const scans = [];
+    for (const count of [1000, 10000]) {
+        const { library, organization } = fixture(t, count);
+        let visits = 0;
+        let presentFilesMs = 0;
+        const presentFiles = library.presentFiles.bind(library);
+        library.presentFiles = entry => {
+            const start = performance.now();
+            try { return presentFiles(entry); } finally { presentFilesMs += performance.now() - start; }
+        };
+        for (const rows of [organization.doc.state.assets, organization.doc.state.placements, organization.doc.state.groups]) {
+            rows.find = predicate => { visits++; return Array.prototype.find.call(rows, predicate); };
+        }
+        const start = performance.now();
+        const all = library.list();
+        const cold = performance.now() - start;
+        const warmStart = performance.now();
+        assert.equal(library.list({ kind: 'video' }).length, count / 2);
+        const warm = performance.now() - warmStart;
+        const searchStart = performance.now();
+        assert.equal(library.list({ query: 'Moving pictures' }).length, count / 2);
+        const search = performance.now() - searchStart;
+        assert.equal(library.list({ kind: 'music' }).length, count / 2);
+        assert.equal(library.list({ kind: 'video', project: 'sample' }).length, count / 2);
+        assert.equal(library.list({ project: '-none-' }).length, 0);
+        assert.equal(all.length, count);
+        assert.equal(all[0].organizationPath, 'Videos');
+        t.diagnostic(JSON.stringify({ count, coldMs: Math.round(cold), warmMs: Math.round(warm), searchMs: Math.round(search), presentFilesMs: Math.round(presentFilesMs), visits }));
+        scans.push(visits);
+    }
+    assert.ok(scans.every(n => n <= 6), `per-item linear searches of inventory: ${scans.join(', ')}`);
+});
+
+test('Library IPC waits for inventory and the actual current project; unavailable Resolve matches nothing', async t => {
+    const { library, settings } = fixture(t, 1000);
+    const handlers = new Map();
+    let release;
+    const project = new Promise(resolve => { release = resolve; });
+    let scanDone;
+    const inventory = new Promise(resolve => { scanDone = resolve; });
+    let projectCalls = 0;
+    const source = fs.readFileSync(path.join(__dirname, '../plugin/main.js'), 'utf8');
+    const stages = [];
+    const context = { library, organization: { groupItems: items => items }, settings,
+        folderSource: { groupList: () => inventory }, bridge: { status: () => { projectCalls++; return project; } },
+        applyFilters: items => items, tagNames: () => [], remember() {}, decorate: async items => items,
+        wrap: fn => fn, devlog: { checks: true, time: async (area, name, fn) => {
+            const start = performance.now();
+            try { return await fn(); } finally { stages.push({ name, ms: Math.round(performance.now() - start) }); }
+        } },
+        ipcMain: { handle: (name, fn) => handlers.set(name, fn) } };
+    vm.runInNewContext(source.slice(source.indexOf('    const currentProject = async'), source.indexOf('    // Collections: starred results')), context);
+    let settled = false;
+    const pending = handlers.get('stock:library')({ project: 'current', query: 'Item' }).then(result => { settled = true; return result; });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(settled, false, 'Do not publish an empty Library while the inventory is loading');
+    assert.equal(projectCalls, 0);
+    scanDone([]);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(settled, false, 'This project must await its real identity');
+    release({ projectId: 'sample', project: 'Sample' });
+    assert.equal((await pending).items.length, 1000);
+    context.bridge.status = async () => { throw new Error('Resolve unavailable'); };
+    assert.equal((await handlers.get('stock:library')({ project: 'current' })).items.length, 0);
+    assert.equal((await handlers.get('stock:library')({ project: 'all' })).items.length, 1000);
+    assert.deepEqual(stages.slice(0, 4).map(s => s.name), ['entry.inventory', 'entry.project', 'entry.list', 'entry.decorate']);
+    t.diagnostic(JSON.stringify({ stages }));
+});

@@ -8,7 +8,7 @@ test('visible reset previews, cancels, restores focus and offers AI only after a
     const source = fs.readFileSync(path.join(__dirname, '../plugin/js/app.js'), 'utf8');
     const html = fs.readFileSync(path.join(__dirname, '../plugin/index.html'), 'utf8');
     assert.match(html, /id="organizationActions"[^>]*aria-label="Library organization"/);
-    assert.match(source, /\$\('#organizationActions'\).hidden = state.site !== 'folders'/);
+    assert.match(source, /\$\('#organizationActions'\).hidden = !\['folders', 'library'\].includes\(state.site\)/);
     const document = { activeElement: null };
     class Element {
         constructor(tag, attrs = {}, children = []) {

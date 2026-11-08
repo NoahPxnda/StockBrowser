@@ -172,10 +172,13 @@
 
     <div id="organizationActions" class="organization-actions" hidden role="toolbar" aria-label="Library organization">
         <span class="rb-lbl">Organization</span>
+        <button class="btn small" type="button" id="organizationToggle" aria-pressed="false" aria-controls="manualOrganization">Organize</button>
         <button class="btn small" type="button" id="organizationReview">Review with AI…</button>
         <button class="btn small" type="button" id="organizationReset">Reset organization…</button>
         <button class="btn small ghost" type="button" id="organizationUndo" disabled title="Undo the last accepted organization edit. A new accepted edit replaces this snapshot.">Undo</button>
     </div>
+
+    <div id="manualOrganization" class="organization-actions manual-organization" hidden role="toolbar" aria-label="Manual organization"></div>
 
     <div id="listBar" class="list-bar" hidden role="toolbar" aria-label="Opened playlist"></div>
 

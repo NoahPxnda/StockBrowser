@@ -1111,6 +1111,21 @@ html.hide-help .help, html.hide-help .explain, html.hide-help .set-hint { displa
 .org-pickers, .org-outcomes { display: flex; flex-wrap: wrap; gap: 8px; }
 .organization-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); }
 .organization-actions .rb-lbl { margin-right: 4px; }
+.manual-organization { align-items: center; border-top: 0; }
+.manual-count { font-weight: 600; }
+.manual-reason { flex-basis: 100%; }
+.organization-pick { display: flex; align-items: center; gap: 6px; padding: 6px 9px; cursor: pointer; font-size: 12px; }
+.organization-pick input { accent-color: var(--accent); width: 16px; height: 16px; }
+.organizing .card > .organization-pick { grid-column: 1 / -1; }
+.organizing .grid.audio .card.is-playlist > .organization-pick { grid-row: 1; }
+.organizing .grid.audio .card.is-playlist .media { grid-row: 2 / 5; }
+.organizing .grid.audio .card.is-playlist .info { grid-row: 2; }
+.organizing .grid.audio .card.is-playlist .tags-wrap { grid-row: 3; }
+.organizing .card .pick { display: none; }
+#organizationToggle[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.group-action-list { display: flex; flex-wrap: wrap; gap: 8px; padding: 16px; }
+.section-toolbar, .section-head, .section-card-controls, .list-bar { flex-wrap: wrap; }
+.list-bar .list-head { flex: 1 1 160px; }
 .org-prop .org-diff, .org-prop .org-tree { grid-column: 1 / -1; }
 .org-pickers label { display: grid; gap: 4px; min-width: 140px; flex: 1; }
 .org-pickers select { width: 100%; }

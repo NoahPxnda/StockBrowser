@@ -242,7 +242,8 @@
         const show = filterShow();
         for (const el of document.querySelectorAll('#filtersPanel [data-for], #resultsBar [data-for]')) el.hidden = !show[el.dataset.for];
         $('#collBar').hidden = !coll;
-        $('#organizationActions').hidden = state.site !== 'folders';
+        $('#organizationActions').hidden = !['folders', 'library'].includes(state.site);
+        syncOrganizeScope();
         if (coll) paintCollBar();
         $('#grid').classList.toggle('audio', audio && !coll);
         paintMusicLayout();
@@ -785,7 +786,7 @@
 
         if (req !== state.reqId) return; // a newer search started meanwhile
         state.loading = false;
-        if (state.site === 'folders') refreshOrganizationActions();
+        if (['folders', 'library'].includes(state.site)) refreshOrganizationActions();
         clearSkeletons();
         state.exhausted = agg.exhausted;
         state.hasMore = agg.hasMore;
@@ -1102,6 +1103,11 @@
         opts.row ? h('span', { class: 'trk-dur', text: item.duration ? fmtDuration(item.duration, item.kind) : '' }) : null,
         opts.row ? actions : null);
 
+        if (organizationEligible(item)) {
+            const checkbox = h('input', { type: 'checkbox', 'data-act': 'organize-pick', 'aria-label': 'Select ' + item.title });
+            checkbox.checked = groupSel.has(item.key) || basket.items.has(item.key);
+            card.prepend(h('label', { class: 'organization-pick', 'data-act': 'organize-pick', hidden: !organizeMode }, checkbox, 'Select'));
+        }
         paintFlags(card, item);
         if (basket.items.has(item.key)) { basket.items.set(item.key, item); card.classList.add('picked'); }
         card.addEventListener('mouseenter', () => { startHover(card, item); if (marks.has(item.key)) paintCardMark(card, item); });
@@ -1164,7 +1170,8 @@
         if (act === 'download') return doAction('download', key);
         if (act === 'playlist') return downloadAll(key);
         if (act === 'openlist') return openPlaylistView(key);
-        if (act === 'edit-group') return coverMenu(e, itemByKey(key));
+        if (act === 'edit-group') return openGroupActions(itemByKey(key));
+        if (act === 'organize-pick') { if (e.target.tagName !== 'INPUT') e.preventDefault(); return toggleOrganizationItem(key); }
         if (act === 'cancel') return cancelDownload(key);
         if (act === 'star') return openStarMenu(e, itemByKey(key));
         if (act === 'open') return openPlayer(key);
@@ -1175,8 +1182,9 @@
         // Playlists aren't picked: a click opens them (their videos can be picked).
         if (!item) return;
         // Group cards (albums, shows, packs): Ctrl / Shift-click, the tick, or any click while some are picked, selects them for Ungroup / Merge.
-        if (item.group && (e.ctrlKey || e.metaKey || e.shiftKey || act === 'pick' || groupSel.size)) return pickGroup(key, e.shiftKey);
+        if (!organizeMode && item.group && (e.ctrlKey || e.metaKey || e.shiftKey || act === 'pick' || groupSel.size)) return pickGroup(key, e.shiftKey);
         if (item.playlist) return openPlaylistView(key);
+        if (organizeMode) return openPlayer(key);
         const ctrl = e.ctrlKey || e.metaKey || act === 'pick';
         // A plain click on a playing hover preview moves its playhead there (also in selection mode).
         if (!ctrl && !e.shiftKey && seekHover(e, card, item)) return;
@@ -1188,6 +1196,113 @@
     // ---------- picked group cards (Ungroup / Merge several at once) ----------
     const groupSel = new Set();
     let groupAnchor = null;
+    let organizeMode = false, organizeScope = '', manualChoices = null;
+    const organizationEligible = item => ['folders', 'library'].includes(state.site) &&
+        (item.group?.stable || (!item.playlist && (item.source === 'folders' || !!item.downloaded)));
+    const manualSelection = () => [...groupSel].map(itemByKey).filter(Boolean).concat(basketItems());
+    function clearOrganizationSelection() { groupSel.clear(); groupAnchor = null; setBasket(Sel.empty()); paintGroupSel(); }
+    function syncOrganizeScope() {
+        const scope = state.site + ':' + state.kind;
+        if (organizeScope === scope) return;
+        organizeScope = scope;
+        if (!organizeMode) return;
+        if (!['folders', 'library'].includes(state.site)) organizeMode = false;
+        clearOrganizationSelection(); paintManualOrganization();
+    }
+    async function setOrganizeMode(enabled) {
+        organizeMode = enabled && ['folders', 'library'].includes(state.site) && !basket.run;
+        organizeScope = state.site + ':' + state.kind;
+        clearOrganizationSelection(); paintManualOrganization();
+        if (organizeMode) {
+            manualChoices = await api.groupEditChoices().catch(() => null);
+            paintManualOrganization();
+        }
+    }
+    function toggleOrganizationItem(key) {
+        const item = itemByKey(key);
+        if (!organizeMode || !item || !organizationEligible(item)) return;
+        if (item.group) pickGroup(key, false);
+        else { const visible = state.items.filter(organizationEligible).map(i => i.key); setBasket(Sel.click(basket.sel, key, { ctrl: true }, visible)); }
+        paintManualOrganization();
+    }
+    function manualActionReason(items, action, choices = manualChoices) {
+        if (!items.length) return 'Select local files or groups.';
+        const groups = items.every(i => i.group?.stable);
+        if (!groups && items.some(i => i.group || !organizationEligible(i))) return 'Select groups or files, not both.';
+        const division = i => i.group?.division || i.division || i.category || i.kind;
+        if (items.some(i => division(i) !== division(items[0]))) return 'Select one media division.';
+        if (groups && items.some(i => i.group.role !== items[0].group.role)) return 'Select groups with the same role.';
+        if (['rename', 'merge', 'ungroup'].includes(action) && !groups) return 'Select groups for this action.';
+        if (['rename', 'ungroup'].includes(action) && items.length !== 1) return 'Select one group.';
+        if (groups && ['create', 'move', 'remove'].includes(action) && items[0].group.role !== 'set') return 'Select leaf groups for this action.';
+        if (['move', 'merge'].includes(action)) {
+            if (!choices) return 'Group choices are unavailable. Reopen Organize to refresh.';
+            const role = action === 'merge' ? items[0].group.role : groups ? 'umbrella' : 'set';
+            if (!choices.groups.some(g => g.division === division(items[0]) && g.role === role && (action === 'merge' && items.length > 1 || !items.some(i => i.group?.id === g.id)))) return 'No compatible target group exists.';
+        }
+        return '';
+    }
+    function paintManualOrganization() {
+        const toggle = $('#organizationToggle');
+        toggle.setAttribute('aria-pressed', String(organizeMode)); toggle.disabled = !!basket.run;
+        document.body.classList.toggle('organizing', organizeMode);
+        const bar = $('#manualOrganization'); bar.hidden = !organizeMode;
+        for (const card of document.querySelectorAll('#grid .card')) {
+            if (organizeMode) card.classList.toggle('picked', groupSel.has(card.dataset.key) || basket.items.has(card.dataset.key));
+            const label = card.querySelector('.organization-pick');
+            if (label) { label.hidden = !organizeMode; label.querySelector('input').checked = groupSel.has(card.dataset.key) || basket.items.has(card.dataset.key); }
+        }
+        if (!organizeMode) return;
+        const items = manualSelection();
+        const reasons = new Set();
+        const controls = [['create', 'Create group'], ['move', 'Move to group'], ['remove', 'Remove from group'], ['rename', 'Rename'], ['merge', 'Merge']].map(([action, label]) => {
+            const reason = manualActionReason(items, action); if (reason) reasons.add(reason);
+            return h('button', { type: 'button', class: 'btn small', disabled: !!reason, title: reason || label, onclick: () => openGroupEditor(manualSelection(), action) }, label);
+        });
+        bar.replaceChildren(...[h('span', { class: 'manual-count', text: items.length + ' selected', 'aria-live': 'polite' }), ...controls,
+            listView?.item?.group?.stable ? h('button', { type: 'button', class: 'btn small', disabled: !items.length || !!manualActionReason(items, 'remove'), onclick: () => openSectionDialog('assign', null, manualSelection()) }, 'Move to section') : null,
+            h('button', { type: 'button', class: 'btn small ghost', onclick: clearOrganizationSelection }, 'Clear'),
+            h('span', { class: 'manual-reason muted small', role: 'status', text: [...reasons].join(' ') })].filter(Boolean));
+    }
+    $('#organizationToggle').addEventListener('click', () => setOrganizeMode(!organizeMode));
+    async function refreshManualView() {
+        const top = $('#scroller').scrollTop;
+        const selected = organizeMode ? manualSelection() : [];
+        const choices = await api.groupEditChoices().catch(() => null);
+        if (listView?.item?.group?.stable && choices?.groups.some(g => g.id === listView.item.group.id)) {
+            listView.saved.organizationDirty = true;
+            for (const parent of listStack) parent.saved.organizationDirty = true;
+            await reopenAlbum();
+        } else { if (listView) leavePlaylistView(); await runSearch(true); }
+        if (organizeMode) {
+            groupSel.clear();
+            const files = [];
+            for (const old of selected) {
+                const item = state.items.find(i => i.key === old.key);
+                if (!item || !organizationEligible(item)) continue;
+                if (item.group) groupSel.add(item.key); else files.push(item.key);
+            }
+            setBasket({ keys: files, anchor: files[0] || null });
+        }
+        if (document.activeElement === document.body || !document.activeElement?.isConnected) $('#organizationToggle').focus({ preventScroll: true });
+        $('#scroller').scrollTop = top;
+        manualChoices = await api.groupEditChoices().catch(() => null);
+        refreshOrganizationActions(); paintManualOrganization();
+    }
+    async function openGroupActions(item) {
+        if (!item?.group?.stable) return;
+        const opener = document.activeElement;
+        const choices = await api.groupEditChoices().catch(() => null);
+        const dlg = h('dialog', { class: 'settings tags-dlg group-editor', 'aria-label': 'Group actions' });
+        const buttons = [['rename', 'Rename'], ['create', 'Create parent group'], ['move', 'Move to group'], ['remove', 'Remove from group'], ['merge', 'Merge'], ['ungroup', 'Ungroup']].map(([action, label]) => {
+            const reason = manualActionReason([item], action, choices);
+            return h('button', { type: 'button', class: 'btn', disabled: !!reason, title: reason || label, onclick: () => { dlg.close(); openGroupEditor([item], action); } }, label);
+        });
+        dlg.append(h('header', {}, h('h2', { text: 'Edit ' + item.title })), h('div', { class: 'group-action-list' }, ...buttons, h('p', { class: 'muted small' }, ...[...new Set(buttons.filter(b => b.disabled).map(b => b.title))].map(text => h('span', { text: text + ' ' })))),
+            h('footer', {}, h('button', { type: 'button', class: 'btn', onclick: () => dlg.close() }, 'Close')));
+        dlg.addEventListener('close', () => { dlg.remove(); opener?.focus({ preventScroll: true }); }, { once: true });
+        document.body.append(dlg); dlg.showModal();
+    }
     function pickGroup(key, range) {
         const keys = [...document.querySelectorAll('#grid .card')].filter(c => itemByKey(c.dataset.key)?.group).map(c => c.dataset.key);
         if (range && groupAnchor && keys.includes(groupAnchor) && keys.includes(key)) {
@@ -1201,6 +1316,7 @@
     }
     function clearGroupSel() { groupSel.clear(); groupAnchor = null; paintGroupSel(); }
     function paintGroupSel() {
+        if (organizeMode) { $('#groupBar')?.remove(); paintManualOrganization(); return; }
         for (const c of document.querySelectorAll('#grid .card')) c.classList.toggle('picked', groupSel.has(c.dataset.key) || (!itemByKey(c.dataset.key)?.group && c.classList.contains('picked')));
         let bar = $('#groupBar');
         if (!groupSel.size) { if (bar) bar.remove(); return; }
@@ -1226,7 +1342,7 @@
             const { revision, canUndo } = await api.groupEditChoices();
             if (!canUndo) return toast('No group edit to undo.', 'err');
             await api.undoOrganization(revision);
-            clearGroupSel(); clearBasket(); leavePlaylistView(); runSearch(true);
+            clearOrganizationSelection(); await refreshManualView();
             toast('Group edit undone.', 'ok');
             refreshOrganizationActions();
         } catch (err) { toast(err.message, 'err'); }
@@ -1237,41 +1353,57 @@
             const owner = listView?.item?.group;
             if (!owner?.stable) throw new Error('Open a local group first.');
             await api.editSections({ ...edit, groupId: owner.id, expectedRevision: owner.revision });
-            clearGroupSel();
-            await reopenAlbum();
-            toast('Section edit saved. Undo is available from Edit group.', 'ok');
-        } catch (err) { toast(err.message, 'err'); }
+            if (!organizeMode) clearGroupSel();
+            await refreshManualView();
+            toast('Section edit saved. Undo is available from Organization.', 'ok');
+        } catch (err) { if (/stale|changed|refresh/i.test(err.message)) await refreshManualView(); toast(err.message, 'err'); }
     }
     function openSectionDialog(action, section = null, selected = []) {
-        const owner = listView?.item?.group;
+        let owner = listView?.item?.group;
+        const opener = document.activeElement;
         if (!owner?.stable) return toast('Open a local group first.', 'err');
-        const sections = listView.sections || [];
+        let sections = listView.sections || [];
         const dlg = h('dialog', { class: 'settings tags-dlg group-editor', 'aria-label': 'Edit section' });
         const name = h('input', { 'aria-label': 'Section name', autocomplete: 'off', placeholder: 'Section name' });
         name.value = action === 'rename' ? section.label : '';
         const destination = h('select', { 'aria-label': 'Destination section' }, h('option', { value: '', text: 'Unsectioned' }), ...sections.filter(s => s.id !== section?.id).map(s => h('option', { value: s.id, text: s.label })));
         const titles = { create: 'Create section', rename: 'Rename section', remove: 'Remove section', assign: 'Move to section' };
+        const error = h('p', { class: 'muted small', role: 'alert' });
         const submit = async () => {
             const button = dlg.querySelector('button[type="submit"]'); button.disabled = true;
             const keys = selected.map(i => i.group?.stable ? i.group.id : i.key);
             try {
                 await api.editSections({ action, groupId: owner.id, sectionId: section?.id, label: name.value, destinationId: destination.value || null, keys, expectedRevision: owner.revision });
-                dlg.close(); clearGroupSel(); await reopenAlbum(); toast('Section edit saved. Undo is available from Edit group.', 'ok');
-            } catch (err) { button.disabled = false; toast(err.message, 'err'); }
+                dlg.close(); if (!organizeMode) { clearGroupSel(); clearBasket(); } await refreshManualView(); toast('Section edit saved. Undo is available from Organization.', 'ok');
+            } catch (err) {
+                button.disabled = false;
+                if (/stale|changed|refresh/i.test(err.message)) {
+                    try {
+                        const fresh = await api.openPlaylist(listView.item.key, { category: listView.item.category });
+                        owner = fresh.group?.group; sections = fresh.sections || [];
+                        destination.replaceChildren(h('option', { value: '', text: 'Unsectioned' }), ...sections.filter(s => s.id !== section?.id).map(s => h('option', { value: s.id, text: s.label })));
+                        button.disabled = !owner?.stable || (!!section && !sections.some(s => s.id === section.id));
+                    } catch { button.disabled = true; }
+                }
+                error.textContent = err.message + ' Check the refreshed choices and submit again.';
+                toast(err.message, 'err');
+            }
         };
-        dlg.append(h('form', { method: 'dialog', onsubmit: e => { e.preventDefault(); submit(); } },
+        dlg.append(h('form', { method: 'dialog', onsubmit: e => { e.preventDefault(); return submit(); } },
             h('header', {}, h('h2', { text: titles[action] }), h('button', { class: 'btn icon', type: 'button', 'aria-label': 'Close', onclick: () => dlg.close() }, icon('close'))),
+            error,
             ['create', 'rename'].includes(action) ? h('div', { class: 'row' }, name) : h('div', { class: 'row' }, destination),
             h('p', { class: 'muted small', text: action === 'remove' ? 'Members move to the selected destination. Nothing changes on disk.' : 'Nothing changes on disk.' }),
             h('footer', {}, h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, 'Cancel'), h('button', { class: 'btn primary', type: 'submit' }, 'Save'))));
-        dlg.addEventListener('close', () => dlg.remove(), { once: true });
+        dlg.addEventListener('close', () => { dlg.remove(); opener?.focus({ preventScroll: true }); }, { once: true });
         document.body.append(dlg); dlg.showModal(); (['create', 'rename'].includes(action) ? name : destination).focus();
     }
 
     async function openGroupEditor(items, action) {
         if (!items.length) return toast('Select groups or local files first.', 'err');
         try {
-            const { revision, groups } = await api.groupEditChoices();
+            const opener = document.activeElement;
+            let { revision, groups } = await api.groupEditChoices();
             const selectedGroups = items.every(i => i.group?.stable);
             if (!selectedGroups && items.some(i => i.group || (i.source !== 'folders' && !i.downloaded))) throw new Error('Select groups or downloaded files, not both.');
             const keys = selectedGroups ? items.map(i => i.group.id) : items.map(i => i.key);
@@ -1282,34 +1414,52 @@
             if (items.some((i, index) => (selectedGroups ? selected[index].division : (i.division || i.category || i.kind)) !== division)) throw new Error('Select one media division.');
             if (selectedGroups && ['create', 'move', 'remove'].includes(action) && role !== 'set') throw new Error('Select leaf groups for this action.');
             if (action === 'rename' && keys.length !== 1) throw new Error('Select one group to rename.');
-            const targets = groups.filter(g => g.division === division && g.role === (action === 'merge' ? role : selectedGroups ? 'umbrella' : 'set') && !keys.includes(g.id));
+            let targets = groups.filter(g => g.division === division && g.role === (action === 'merge' ? role : selectedGroups ? 'umbrella' : 'set') && (action === 'merge' && keys.length > 1 || !keys.includes(g.id)));
             if (['move', 'merge'].includes(action) && !targets.length) throw new Error('No compatible target group exists.');
+            if (selectedGroups && selected.some(g => g.role !== role)) throw new Error('Select groups with the same role.');
             const dlg = h('dialog', { class: 'settings tags-dlg group-editor', 'aria-label': 'Edit grouping' });
-            const title = { create: 'Create group', move: 'Move to group', remove: 'Remove from group', rename: 'Rename group', merge: 'Merge groups' }[action];
+            const title = { create: 'Create group', move: 'Move to group', remove: 'Remove from group', rename: 'Rename group', merge: 'Merge groups', ungroup: 'Ungroup' }[action];
             const name = h('input', { 'aria-label': 'Group name', placeholder: 'Group name', autocomplete: 'off' });
             if (action === 'rename') name.value = selected[0].name;
             const target = h('select', { 'aria-label': 'Target group' }, ...targets.map(g => h('option', { value: g.id, text: g.name })));
+            const error = h('p', { class: 'muted small', role: 'alert' });
             const save = async () => {
                 const submit = dlg.querySelector('button[type="submit"]');
                 submit.disabled = true;
                 try {
-                    await api.editGroups({ action, keys, expectedRevision: revision, ...(['create', 'rename'].includes(action) ? { label: name.value } : {}), ...(['move', 'merge'].includes(action) ? { targetId: target.value } : {}) });
-                    dlg.close(); clearGroupSel(); clearBasket(); leavePlaylistView(); runSearch(true);
-                    toast('Group edit saved. Undo is available from Edit group.', 'ok');
-                } catch (err) { submit.disabled = false; toast(err.message, 'err'); }
+                    await api.editGroups({ action, keys: action === 'merge' ? keys.filter(key => key !== target.value) : keys, expectedRevision: revision, ...(['create', 'rename'].includes(action) ? { label: name.value } : {}), ...(['move', 'merge'].includes(action) ? { targetId: target.value } : {}) });
+                    dlg.close(); if (!organizeMode) { clearGroupSel(); clearBasket(); } await refreshManualView();
+                    toast('Group edit saved. Undo is available from Organization.', 'ok');
+                } catch (err) {
+                    if (/stale|changed|refresh/i.test(err.message)) {
+                        try {
+                            const fresh = await api.groupEditChoices(); revision = fresh.revision; groups = fresh.groups;
+                            targets = groups.filter(g => g.division === division && g.role === (action === 'merge' ? role : selectedGroups ? 'umbrella' : 'set') && (action === 'merge' && keys.length > 1 || !keys.includes(g.id)));
+                            target.replaceChildren(...targets.map(g => h('option', { value: g.id, text: g.name })));
+                            submit.disabled = selectedGroups && keys.some(key => !groups.some(g => g.id === key)) || (['move', 'merge'].includes(action) && !targets.length);
+                        } catch { submit.disabled = true; }
+                    } else submit.disabled = false;
+                    error.textContent = err.message + ' Check the refreshed choices and submit again.';
+                    toast(err.message, 'err');
+                }
             };
-            dlg.append(h('form', { method: 'dialog', onsubmit: e => { e.preventDefault(); save(); } },
+            dlg.append(h('form', { method: 'dialog', onsubmit: e => { e.preventDefault(); return save(); } },
                 h('header', {}, h('h2', { text: title }), h('button', { class: 'btn icon', type: 'button', 'aria-label': 'Close', onclick: () => dlg.close() }, icon('close'))),
+                error,
                 ['create', 'rename'].includes(action) ? h('div', { class: 'row' }, name) : null,
                 ['move', 'merge'].includes(action) ? h('div', { class: 'row' }, target) : null,
                 h('p', { class: 'muted small', text: 'Nothing changes on disk.' }),
                 h('footer', {}, h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, 'Cancel'), h('button', { class: 'btn primary', type: 'submit' }, action === 'remove' ? 'Remove' : 'Save'))));
-            dlg.addEventListener('close', () => dlg.remove(), { once: true });
+            dlg.addEventListener('close', () => { dlg.remove(); opener?.focus({ preventScroll: true }); }, { once: true });
             document.body.append(dlg); dlg.showModal();
             (['create', 'rename'].includes(action) ? name : ['move', 'merge'].includes(action) ? target : dlg.querySelector('footer button:last-child')).focus();
         } catch (err) { toast(err.message, 'err'); }
     }
-    document.addEventListener('keydown', e => { if (e.key === 'Escape' && groupSel.size && !document.querySelector('dialog[open]')) clearGroupSel(); });
+    document.addEventListener('keydown', e => {
+        if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+        if (organizeMode) { e.preventDefault(); setOrganizeMode(false); $('#organizationToggle').focus(); }
+        else if (groupSel.size) clearGroupSel();
+    });
     // Seeks the card's playing hover preview to the clicked spot: an audio card's waveform, or a
     // video's picture (it stays silent). False when the click wasn't on a playing preview.
     function seekHover(e, card, item) {
@@ -1831,6 +1981,7 @@
             document.querySelector(`.card[data-key="${CSS.escape(k)}"]`)?.classList.toggle('picked', now.has(k));
         }
         paintBasket();
+        if (organizeMode) paintManualOrganization();
     }
 
     function pick(key, mods) {
@@ -1858,7 +2009,7 @@
         const items = basketItems();
         const n = items.length;
         const bar = $('#basket');
-        bar.hidden = !n && !basket.run;
+        bar.hidden = organizeMode || (!n && !basket.run);
         document.body.classList.toggle('has-basket', !bar.hidden);
         if (bar.hidden) { $('#basketList').hidden = true; return; }
         const run = basket.run;
@@ -2066,6 +2217,7 @@
 
     function openPlaylistView(key) {
         const item = itemByKey(key);
+        if (organizeMode) clearOrganizationSelection();
         if (!item || !item.playlist) return Promise.resolve();
         return openListView(item, () => api.openPlaylist(key, { category: item.category }));
     }
@@ -2140,7 +2292,7 @@
                 }
                 return head;
             };
-            if (editable) nodes.push(h('div', { class: 'grid-head section-toolbar' }, h('button', { class: 'btn', type: 'button', onclick: () => openSectionDialog('create') }, 'New section')));
+            if (editable) nodes.push(h('div', { class: 'grid-head section-toolbar', 'aria-label': 'Manage sections' }, h('span', { text: 'Manage sections' }), h('button', { class: 'btn', type: 'button', onclick: () => openSectionDialog('create') }, 'New section')));
             const rows = editable && r.sections?.length ? [
                 ...r.sections.flatMap(sec => [{ heading: sec }, ...r.items.filter(it => it.sectionId === sec.id).map(it => ({ it }))]),
                 ...(r.items.some(it => !it.sectionId) ? [{ heading: { id: null, label: inFranchise ? 'Albums' : 'Unsectioned' } }, ...r.items.filter(it => !it.sectionId).map(it => ({ it }))] : []),
@@ -2183,12 +2335,13 @@
             $('#resultInfo').replaceChildren('');
             showEmpty(item.random ? "Couldn't pick random items" : `Couldn't open the ${groupWord(item)}`, e.message);
         } finally {
-            if (req === state.reqId && listView) { state.loading = false; listView.loading = false; paintListBar(); }
+            if (req === state.reqId && listView) { state.loading = false; listView.loading = false; paintListBar(); paintManualOrganization(); }
         }
     }
 
     // Back to the results the playlist was opened from (restore: false = a new search replaces them).
     function leavePlaylistView(restore = false) {
+        if (organizeMode) clearOrganizationSelection();
         if (!listView) return;
         const { saved, item } = listView;
         listView = restore ? listStack.pop() || null : null;
@@ -2211,7 +2364,11 @@
         fetchAllAhead(state.items, true);
         // Videos downloaded inside the playlist may be in these results too.
         refreshAllFlags();
-        paintListBar();
+        paintListBar(); paintManualOrganization();
+        if (saved.organizationDirty) {
+            const refresh = listView?.item?.group?.stable ? reopenAlbum() : runSearch(true);
+            refresh.then(() => { $('#scroller').scrollTop = saved.scroll; });
+        }
         document.querySelector(`.card[data-key="${CSS.escape(item.key)}"]`)?.focus({ preventScroll: true });
     }
 
@@ -2239,6 +2396,7 @@
             h('button', { class: 'btn', title: 'Back to the results (Esc)', onclick: () => leavePlaylistView(true) }, icon('back'), 'Back'),
             cover ? h('img', { class: `list-cover${item.group && ['album', 'pack'].includes(item.group.type) ? ' square' : ''}${item.group && item.group.id ? ' changeable' : ''}`, src: cover, alt: '', draggable: 'false', title: item.group && item.group.id ? 'Click (or right-click the card) to change the cover' : '', onclick: e => { if (item.group && item.group.id) coverMenu(e, item); } }) : null,
             h('div', { class: 'list-head' }, h('div', { class: 'list-title', text: item.show ? cardTitle(item) : listView.title }), h('div', { class: 'list-sub', text: sub })),
+            folder ? h('button', { class: 'btn', onclick: () => openGroupActions(item) }, 'Edit group') : null,
             pickable ? h('button', { class: 'btn', disabled: listView.loading || !state.items.length || !!basket.run, title: `Pick every ${what} shown here`, onclick: pickAllShown }, icon('check'), 'Pick all') : null,
             folder ? null : busy
                 ? h('button', { class: 'btn', title: 'Stop downloading the playlist (finished videos stay)', onclick: () => cancelDownload(item.key) }, icon('close'), f != null ? `Stop · ${Math.round(f * 100)}%` : 'Stop')
@@ -2250,6 +2408,15 @@
 
     function pickAllShown() {
         if (basket.run) return;
+        if (organizeMode) {
+            let sel = basket.sel;
+            const shown = state.items.filter(organizationEligible);
+            for (const item of shown) {
+                if (item.group) groupSel.add(item.key);
+                else if (!sel.keys.includes(item.key)) sel = Sel.click(sel, item.key, { ctrl: true }, shown.map(i => i.key));
+            }
+            setBasket(sel); paintManualOrganization(); return;
+        }
         const shown = state.items.map(i => i.key);
         let sel = basket.sel;
         for (const k of shown) if (!sel.keys.includes(k)) sel = Sel.click(sel, k, { ctrl: true }, shown);
@@ -2901,7 +3068,7 @@
     let dragJustHappened = false;
 
     function armDrag(e, el, getItem) {
-        if (e.button !== 0 || e.target.closest('button, input, select, a, iframe, audio, video[controls]')) return;
+        if (e.button !== 0 || e.target.closest('button, input, select, a, iframe, audio, video[controls], .organization-pick')) return;
         drag = { x: e.clientX, y: e.clientY, el, getItem, asked: false };
     }
 

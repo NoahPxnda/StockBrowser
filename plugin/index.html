@@ -494,14 +494,14 @@
 
                     <div class="set-page" data-page="ai" role="tabpanel" hidden>
                         <section>
-                            <h3>Tagging <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Optional. Adds tags such as “Anime”, “Rain” or “Upbeat” to your library and folder files, so you can filter by them.">?</span></h3>
+                            <h3>Tagging <span class="help" tabindex="0" role="button" aria-label="Help: Tagging" data-tip="Optional tags help you filter library and folder files. Right-click a card and choose Edit tags to change them. AI tags have their own style; a tag you remove stays removed.">?</span></h3>
                             <label class="set-row">
-                                <span class="set-text"><span class="set-title">Tag my library and folders in the background</span> <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="It only works while you're not using the panel, and it tags each file once. It starts when you press Done.">?</span></span>
+                                <span class="set-text"><span class="set-title">Tag my library and folders in the background</span> <span class="help" tabindex="0" role="button" aria-label="Help: Background tagging" data-tip="It only works while you're not using the panel, and it tags each file once. It starts when you press Done.">?</span></span>
                                 <span class="set-ctl"><input type="checkbox" class="switch" name="aiTagging"></span>
                             </label>
                             <div class="set-row">
                                 <div class="set-text"><span class="set-title" id="sl19">Tag with</span>
-                                    <span class="set-hint" id="aiEngineHint"></span></div>
+                                    <span class="set-note" id="aiEngineHint"></span></div>
                                 <div class="set-ctl"><select aria-labelledby="sl19" name="aiEngine">
                                     <option value="local">Panel's own models (Recommended)</option>
                                     <option value="hybrid">Local first, cloud when unsure</option>
@@ -509,7 +509,7 @@
                                 </select></div>
                             </div>
                             <div class="set-row" id="aiProviderRow" hidden>
-                                <div class="set-text"><span class="set-title">Which AI</span> <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Use your own key (you pay that company), or a free AI running on this computer. Add its key under AI connections at the bottom of this tab. It stays on this computer with your other keys and is only sent to that AI.">?</span></div>
+                                <div class="set-text"><span class="set-title">Which AI</span> <span class="help" tabindex="0" role="button" aria-label="Help: AI provider" data-tip="Use your own key (you pay that company), or a free AI running on this computer. Add its key under AI connections at the bottom of this tab. It stays on this computer with your other keys and is only sent to that AI.">?</span></div>
                                 <div class="set-ctl"><select name="aiProvider" id="aiProvider">
                                     <option value="">Choose an AI…</option>
                                     <option value="anthropic">Claude (Anthropic)</option>
@@ -521,7 +521,7 @@
                                 </select></div>
                             </div>
                             <div class="set-row">
-                                <div class="set-text"><span class="set-title" id="sl20">Tag detail</span> <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="How many tags a file gets at most: Few 2, Normal 3, Lots 5. Fewer tags are used more often, which makes filtering useful. Applies to files tagged from now on; use “Tag everything again” for the rest.">?</span></div>
+                                <div class="set-text"><span class="set-title" id="sl20">Tag detail</span> <span class="help" tabindex="0" role="button" aria-label="Help: Tag detail" data-tip="How many tags a file gets at most: Few 2, Normal 3, Lots 5. Fewer tags are used more often, which makes filtering useful. Applies to files tagged from now on; use “Tag everything again” for the rest.">?</span></div>
                                 <div class="set-ctl"><select aria-labelledby="sl20" name="aiTagDetail">
                                     <option value="few">Few (2 per file)</option>
                                     <option value="normal">Normal (3 per file)</option>
@@ -529,18 +529,19 @@
                                 </select></div>
                             </div>
                             <label class="set-row">
-                                <span class="set-text"><span class="set-title">Also files in Library folders</span> <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Your folder files are tagged after the library is done.">?</span></span>
+                                <span class="set-text"><span class="set-title">Also files in Library folders</span> <span class="help" tabindex="0" role="button" aria-label="Help: Local file tagging" data-tip="Your folder files are tagged after the library is done.">?</span></span>
                                 <span class="set-ctl"><input type="checkbox" class="switch" name="aiTagFolders"></span>
                             </label>
                             <div class="set-row">
-                                <div class="set-text"><span class="set-title" id="sl21">My own tag words</span> <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Words the AI is allowed to pick as well, for example “VHS, Meme, Intro”.">?</span></div>
+                                <div class="set-text"><span class="set-title" id="sl21">My own tag words</span> <span class="help" tabindex="0" role="button" aria-label="Help: Custom tag words" data-tip="Words the AI is allowed to pick as well, for example “VHS, Meme, Intro”.">?</span></div>
                                 <div class="set-ctl"><input aria-labelledby="sl21" name="aiExtraTags" autocomplete="off" spellcheck="false" placeholder="VHS, Meme, Intro"></div>
                             </div>
                             <div class="set-row">
-                                <div class="set-text"><span class="set-title" id="sl22">Monthly budget</span> <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Pauses AI tagging with your AI when this many tokens (in thousands) have been used this month. 0 = no limit. About 100 pictures use 12 thousand tokens.">?</span>
+                                <div class="set-text"><span class="set-title" id="sl22">Monthly budget</span> <span class="help" tabindex="0" role="button" aria-label="Help: Monthly budget" data-tip="The budget counts tokens, in thousands, used by background AI tagging this month. About 100 pictures use 12 thousand tokens; actual use varies.">?</span>
                                     <span class="set-note" id="aiSpendNote"></span></div>
                                 <div class="set-ctl"><input aria-labelledby="sl22" name="aiBudgetK" type="number" min="0" step="50" placeholder="0 = no limit"></div>
                             </div>
+                            <p class="set-note">Monthly budget pauses background AI tagging at the chosen token limit; 0 means no limit.</p>
                             <div class="set-actions ai-cost" id="aiCost" hidden><span id="aiCostText"></span>
                                 <button class="btn" type="button" id="aiCostStart">Start</button>
                                 <button class="btn ghost" type="button" id="aiCostCancel">Cancel</button></div>
@@ -548,11 +549,10 @@
                                 <button class="btn" type="button" id="aiPause">Pause</button>
                                 <button class="btn ghost" type="button" id="aiTidy" title="Removes AI tags that are used only once and merges spellings of the same tag; your own tags stay">Tidy tags</button>
                                 <button class="btn ghost" type="button" id="aiRetagAll" title="Deletes the AI's old tags and tags everything fresh; the tags you added yourself stay">Tag everything again</button></div>
-                            <p class="set-hint">Edit a card's tags with a right-click → <b>Edit tags…</b>. AI tags look <span class="tag ai sample">like this</span>, your own <span class="tag sample">like this</span>. A tag you remove stays removed.</p>
                         </section>
                         <section>
-                            <p class="set-hint">Return here to retry or rebuild organization whenever you need. Review changes before saving; undo remains available.</p>
-                            <h3>Library organization <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Choose an exact scope, then preview organization, a rebuild, or removal. AI proposals use file names, folders, cached metadata and current group labels. No media file is moved or renamed. Review changes before saving. Manual decisions stay protected by default; removal can include them only when you deliberately choose it.">?</span></h3>
+                            <p class="set-note">Review AI changes before saving. Accepting changes or resetting replaces the previous undo. AI review sends file names, folders, cached metadata and group labels to your AI; media files stay in place.</p>
+                            <h3>Library organization <span class="help" tabindex="0" role="button" aria-label="Help: Library organization" data-tip="Return here to retry or rebuild organization. Review AI proposals before saving; reset uses direct confirmation without an AI call. Manual decisions stay protected unless deliberately included in reset.">?</span></h3>
                             <div class="set-row">
                                 <div class="set-text"><span class="set-title" id="sl23">What to organize</span></div>
                                 <div class="set-ctl"><select aria-labelledby="sl23" id="folderScope"><option value="" selected>Choose exact scope…</option><option value="video">Video</option><option value="music">Music</option><option value="sfx">Sound</option><option value="image">Image</option><option value="texture">Texture</option><option value="gif">GIF</option><option value="all">Whole library</option></select>
@@ -560,7 +560,7 @@
                             </div>
                         </section>
                         <section class="ai-ask" id="aiAskBox" hidden>
-                            <h3>Ask AI <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Ask it to organize your library, help you get set up, or find things. It only suggests changes and nothing happens until you confirm. It sees your item titles and tags, never your keys, and it can't delete files.">?</span></h3>
+                            <h3>Ask AI <span class="help" tabindex="0" role="button" aria-label="Help: Ask AI" data-tip="Ask it to organize your library, help you get set up, or find things. It only suggests changes and nothing happens until you confirm. It sees your item titles and tags, never your keys, and it can't delete files.">?</span></h3>
                             <div id="aiAskLog" class="ask-log set-block" aria-live="polite"></div>
                             <div class="set-actions ask-row">
                                 <input id="aiAskInput" aria-label="Ask the assistant" autocomplete="off" placeholder="e.g. make a collection of all my explosion sounds…">
@@ -569,7 +569,8 @@
                             </div>
                         </section>
                         <section class="ai-conn">
-                            <h3>AI connections <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Add a key for every AI you want to use. Which one the app uses is chosen under Tagging → Tag with. Keys stay on this computer and are only sent to their own AI.">?</span></h3>
+                            <h3>AI connections <span class="help" tabindex="0" role="button" aria-label="Help: AI connections" data-tip="Add a key for every AI you want to use. Which one the app uses is chosen under Tagging → Tag with. Keys stay on this computer and are only sent to their own AI.">?</span></h3>
+                            <p class="set-note">Cloud AI uses your key and may charge for requests. Keys stay on this computer and are sent only to their own AI.</p>
                             <div id="aiConnList" class="ai-list set-block"></div>
                         </section>
                     </div>
@@ -604,7 +605,7 @@
                         <section>
                             <h3>Help</h3>
                             <label class="set-row">
-                                <span class="set-text"><span class="set-title">Hide help</span><span class="set-note">No explanations and no blue question marks.</span></span>
+                                <span class="set-text"><span class="set-title">Hide help</span><span class="set-note">Hides optional explanations and blue question marks. Purple developer notes follow Developer notices independently.</span></span>
                                 <span class="set-ctl"><input type="checkbox" class="switch" name="hideHelp"></span>
                             </label>
                         </section>
@@ -634,7 +635,7 @@
                             <p class="muted small" id="devLastWrite"></p>
                             <div class="set-actions"><button class="btn" type="button" id="devLogOpen">Show developer log</button><button class="btn" type="button" id="devReportOpen">Open latest incident report</button></div>
                             <label class="set-row">
-                                <span class="set-text"><span class="set-title">Developer notices</span> <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Shows extra pop-up messages that help while testing, like the one when Normalize is switched on or off. A developer log of what the panel does (errors, slow steps) is always written to the panel's data folder.">?</span></span>
+                                <span class="set-text"><span class="set-title">Developer notices</span> <span class="help" tabindex="0" role="button" aria-label="Help: Developer notices" data-tip="Shows purple developer notes and extra test messages, independently of Hide help. Developer logs remain available regardless of this setting.">?</span></span>
                                 <span class="set-ctl"><input type="checkbox" class="switch" name="devMode"></span>
                             </label>
                         </section>
@@ -689,7 +690,8 @@
             <header role="none"><h2 id="librarySetupTitle">Set up your library</h2><button class="btn icon" type="button" id="librarySetupClose" aria-label="Close setup"><svg class="ico"><use href="#i-close"/></svg></button></header>
             <div class="org-body">
                 <p>Add folders of media you already have. Your files stay in place; nothing is downloaded again.</p>
-                <p class="set-hint">Existing managed downloads are already included. AI is optional: you can browse without it, or review organization later in Settings → AI.</p>
+                <p class="set-note">AI is optional: browse without it, or review organization later in Settings → AI.</p>
+                <button type="button" class="help" aria-label="Help: Included library files" data-tip="Existing managed downloads are already included. Add folders to browse your other media alongside them.">?</button>
                 <ul id="librarySetupFolders" class="set-block" aria-label="Included folders" aria-live="polite"></ul>
                 <div class="set-actions"><button class="btn" type="button" id="librarySetupAdd">Add existing folders…</button></div>
             </div>

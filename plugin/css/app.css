@@ -903,14 +903,18 @@ body[data-music-layout=grid] .grid.audio .card.is-playlist .info { padding: 8px 
     font-family: inherit; font-weight: 600; font-size: 12px; line-height: 1; cursor: help; vertical-align: middle; align-self: center; flex: none; user-select: none;
 }
 .help:hover, .help:focus-visible { background: rgba(91,155,255,.3); color: var(--text); border-color: var(--info); outline: 2px solid var(--info); outline-offset: 1px; }
+.help.dev-note { border-color: #9c75c9; background: rgba(165,119,219,.15); color: #c9a4f5; }
+.help.dev-note:hover, .help.dev-note:focus-visible { background: rgba(165,119,219,.3); border-color: #c9a4f5; outline-color: #c9a4f5; }
+html:not(.dev-mode) .help.dev-note { display: none !important; }
 .help-tip {
-    position: fixed; z-index: 1000; max-width: 340px; padding: 12px 14px; border-radius: var(--r-card); pointer-events: none;
+    position: fixed; z-index: 1000; max-width: min(340px, calc(100vw - 16px)); padding: 12px 14px; border-radius: var(--r-card);
     background: var(--panel-2); color: var(--text); border: 1px solid var(--line); box-shadow: 0 6px 20px rgba(0,0,0,.45);
     font-size: 12.5px; line-height: 1.6; font-weight: 400; white-space: pre-line;
 }
 .help-tip[hidden] { display: none; }
+.help-tip.dev-note { border-color: #9c75c9; }
 .opt-rec { color: var(--accent); }
-html.hide-help .help, html.hide-help .explain, html.hide-help .set-hint { display: none !important; }
+html.hide-help .help:not(.dev-note), html.hide-help .explain, html.hide-help .set-hint { display: none !important; }
 
 /* Settings dialog: sidebar + page */
 #settings { width: min(760px, calc(100vw - 32px)); }

@@ -130,3 +130,42 @@ test('Chunk 74: mock accepted review can persist completion and duplicate picker
     await api.saveSettings({ librarySetup: 'completed' });
     assert.strictEqual((await mockSetup('?setup=fresh', stored).state()).settings.librarySetup, 'completed');
 });
+
+test('help visibility follows saved developer override, default and independent Hide help', () => {
+    const source = fs.readFileSync(path.join(root, 'js/app.js'), 'utf8');
+    const classes = new Set(); let syncs = 0;
+    const context = vm.createContext({ state: { settings: {} },
+        document: { documentElement: { classList: { toggle: (name, on) => on ? classes.add(name) : classes.delete(name) } } },
+        window: { StockHelp: { sync: () => syncs++ } } });
+    vm.runInContext(source.match(/    function devOn\(\) \{[^\n]+/)[0], context);
+    vm.runInContext(source.slice(source.indexOf('    function paintHelp()'), source.indexOf('    // Live zoom factor')), context);
+    for (const devDefault of [false, true]) for (const devMode of [undefined, false, true]) for (const hideHelp of [false, true]) {
+        context.state.devDefault = devDefault;
+        context.state.settings = { devMode, hideHelp };
+        vm.runInContext('paintHelp()', context);
+        assert.strictEqual(classes.has('dev-mode'), devMode ?? devDefault);
+        assert.strictEqual(classes.has('hide-help'), hideHelp);
+    }
+    assert.strictEqual(syncs, 12, 'every saved visibility change synchronizes the current tooltip');
+});
+
+test('initial help paint sees developer default before any developer marker is exposed', async () => {
+    const source = fs.readFileSync(path.join(root, 'js/app.js'), 'utf8');
+    const start = source.indexOf('            const s = await api.state();', source.indexOf('    async function init()'));
+    const end = source.indexOf('            for (const src', start);
+    let firstPaint;
+    const state = { settings: {} };
+    const context = vm.createContext({ state, api: { state: async () => ({ settings: {}, sources: [], devDefault: true }) },
+        paintHelp: () => { firstPaint = state.settings.devMode ?? !!state.devDefault; } });
+    await vm.runInContext('(async () => {' + source.slice(start, end) + '})()', context);
+    assert.strictEqual(firstPaint, true);
+});
+
+test('touched screens retain essential consent, costs and undo text with Hide help', () => {
+    assert.match(html, /<span class="set-note" id="aiEngineHint">/);
+    assert.match(html, /<p class="set-note">[^<]*AI is optional[^<]*Settings → AI/);
+    assert.match(html, /<p class="set-note">[^<]*Cloud AI[^<]*charg/);
+    assert.match(html, /<p class="set-note">[^<]*0 means no limit/);
+    assert.match(html, /aria-label="Help: Library organization"/);
+    assert.match(html, /direct confirmation/);
+});

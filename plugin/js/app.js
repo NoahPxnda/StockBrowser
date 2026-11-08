@@ -2762,7 +2762,9 @@
         body.replaceChildren(
             h('p', { class: 'org-note', text: fixed ? 'This review is limited to the selected ' + (options.target.groupId ? 'group and its descendants.' : 'items.') : 'Choose one exact media division or explicitly select the whole library.' }),
             h('div', { class: 'org-pickers' }, h('label', {}, 'Scope', scope), h('label', {}, 'Action', mode)),
-            h('p', { class: 'org-note', text: 'Undo restores the last accepted organization edit. Accepting another edit replaces that single snapshot. AI review can suggest placements for ungrouped items; only accepted placements release their protection.' }),
+            h('p', { class: 'org-note', text: 'Review changes before saving. Accepting changes replaces the previous undo.' }),
+            h('div', { class: 'org-reply' }, h('button', { type: 'button', class: 'help', 'aria-label': 'Help: Organization review', 'data-tip': 'AI can suggest placements for ungrouped items. Only accepted placements release their protection; rejected and uncertain items stay ungrouped.', text: '?' }),
+            h('button', { type: 'button', class: 'help dev-note', 'aria-label': 'Developer note: Organization snapshots', 'data-tip': 'Review captures exact scope, targets, revision and inventory. Acceptance validates that snapshot before committing any changes.', text: '?' })),
             ruleInfo,
             h('label', { class: 'org-note' }, 'Your instructions', notes), ruleDetails);
         if (!dlg.open) dlg.showModal();
@@ -2791,7 +2793,7 @@
         const status = h('p', { class: 'org-note', role: 'status' });
         const error = h('p', { class: 'org-note', role: 'alert' });
         const retry = h('button', { type: 'button', class: 'btn small', text: 'Retry', hidden: true });
-        const helpText = 'Manual and preserved legacy organization stays protected unless included. Reset prevents automatic regrouping after scans and restarts. Undo restores the last accepted organization edit; accepting another edit replaces that snapshot.';
+        const helpText = 'Scans and restarts keep reset items ungrouped. You can explicitly review with AI later; nothing runs automatically.';
         let prepared = null;
         const current = () => session === orgSession && dlg.open;
         const controls = busy => {
@@ -2838,7 +2840,9 @@
             h('div', { class: 'org-pickers' }, h('label', {}, 'Scope', scope)),
             h('label', { class: 'check org-protected' }, include, ' Include manual and preserved legacy decisions'),
             h('p', { class: 'org-note', text: 'Clears grouping, sections, ordering and organization labels in the selected scope. Media files, downloads, history, queue, tags, collections, project references, media types and covers stay intact.' }),
-            h('button', { type: 'button', class: 'help', 'data-tip': helpText, 'aria-label': 'Help: ' + helpText, text: '?' }),
+            h('p', { class: 'org-note', text: 'Reset replaces the previous undo. You can undo this reset until another organization edit is accepted.' }),
+            h('div', { class: 'org-reply' }, h('button', { type: 'button', class: 'help', 'data-tip': helpText, 'aria-label': 'Help: Reset organization', text: '?' }),
+            h('button', { type: 'button', class: 'help dev-note', 'aria-label': 'Developer note: Prepared reset', 'data-tip': 'Reset prepares a transaction without AI. Acceptance checks the captured revision and inventory; a stale snapshot requires a new confirmation. Selected-target follow-up uses captured asset evidence after groups are removed.', text: '?' })),
             status, error, retry);
         accept.textContent = 'Reset organization';
         accept.hidden = false;
@@ -2860,7 +2864,7 @@
                     onclick: () => organizeFolders({ scope: confirmed.scope, ...(target ? { target: { assetKeys: confirmed.evidence } } : {}) }) });
                 body.replaceChildren(
                     h('p', { class: 'org-note', role: 'status', text: 'Organization reset for ' + orgScopeLabel[confirmed.scope] + '. Media and download records are unchanged.' }),
-                    h('p', { class: 'org-note', text: 'Review with AI when ready. Nothing runs automatically. Accepting new placements replaces the reset undo snapshot.' }),
+                    h('p', { class: 'org-note', text: 'Review with AI when ready. Nothing runs automatically. Accepting new placements replaces Undo reset.' }),
                     h('div', { class: 'org-reply' }, review, h('button', { type: 'button', class: 'btn', text: 'Undo reset', onclick: async () => { $('#orgDlg').close(); await undoGroupEdit(); } })));
                 review.focus();
                 toast(result?.changes + ' organization changes saved.', 'ok');
@@ -2963,7 +2967,8 @@
         ask.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); send.click(); } });
         body.replaceChildren(
             h('p', { class: 'org-note', text: (orgScopeLabel[options.scope] || options.scope) + ' · ' + mode + (options.target ? ' · selected target' : '') }),
-            summary, note, list,
+            summary, note,
+            h('p', { class: 'org-note', text: 'Accepting changes replaces the previous undo.' }), list,
             h('div', { class: 'org-reply' }, ask, send), said);
         if (plan.suppressed?.length) body.insertBefore(h('details', { class: 'org-tree' },
             h('summary', { text: plan.suppressed.length + ' protected ungrouped items included in this explicit AI review' }),
@@ -3988,7 +3993,11 @@
         applySettings();
     });
 
-    function paintHelp() { document.documentElement.classList.toggle('hide-help', !!state.settings.hideHelp); }
+    function paintHelp() {
+        document.documentElement.classList.toggle('hide-help', !!state.settings.hideHelp);
+        document.documentElement.classList.toggle('dev-mode', devOn());
+        window.StockHelp?.sync();
+    }
     // Live zoom factor from the main process (Electron page zoom, chunk 48).
     function paintUiScaleNow() { const el = document.getElementById('uiScaleNow'); if (el) el.textContent = state.uiScale ? 'Now ' + Math.round(state.uiScale * 100) + '%' : ''; }
     api.onUiScale?.(f => { state.uiScale = f; paintUiScaleNow(); });
@@ -5223,9 +5232,9 @@
         try {
             const s = await api.state();
             state.settings = s.settings;
+            state.devDefault = s.devDefault;
             paintHelp();
             state.sources = s.sources;
-            state.devDefault = s.devDefault;
             for (const src of state.sources) if (src.paid) { src.label += ' (PAID)'; SITE_LABEL[src.name] = src.label; }
             state.resolve = s.resolve;
             state.inResolve = s.inResolve;

@@ -63,6 +63,9 @@ test('reset prepares directly, cancels without mutation and applies once before 
     assert.equal($('#orgTitle').textContent, 'Reset organization');
     assert.equal(scope().value, 'music');
     assert.equal(checkbox().checked, false);
+    assert.ok(descendants($('#orgBody')).some(e => e.attrs['aria-label'] === 'Help: Reset organization' && e.type === 'button'));
+    assert.ok(descendants($('#orgBody')).some(e => e.attrs['aria-label'] === 'Developer note: Prepared reset' && e.type === 'button'));
+    assert.match(descendants($('#orgBody')).map(e => e.textContent).join(' '), /Reset replaces the previous undo/);
     assert.equal($('#orgAccept').textContent, 'Reset organization');
     assert.equal(calls.filter(c => c[0] === 'preview').length, 1);
     assert.equal(calls.filter(c => c[0] === 'info').length, 0, 'reset does not load AI instructions');
@@ -80,6 +83,8 @@ test('reset prepares directly, cancels without mutation and applies once before 
     await descendants($('#orgBody')).find(e => e.textContent === 'Review with AI…').emit('click');
     assert.equal(scope().value, 'music');
     assert.equal(descendants($('#orgBody')).find(e => e.attrs['aria-label'] === 'Organization action').value, 'organize');
+    assert.ok(descendants($('#orgBody')).some(e => e.attrs['aria-label'] === 'Help: Organization review'));
+    assert.match(descendants($('#orgBody')).map(e => e.textContent).join(' '), /Accepting changes replaces the previous undo/);
     assert.equal(calls.filter(c => c[0] === 'preview').length, 2, 'follow-up must not call AI automatically');
     await $('#orgAccept').onclick();
     assert.ok(descendants($('#orgBody')).some(e => e.attrs['aria-label'] === 'Proposed name'), 'AI retains proposal review');

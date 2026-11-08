@@ -178,6 +178,7 @@ class Tagger {
         const same = x => x.key !== c.key && listFor(withCategory(x.asset)) === list;
         const size = list === 'visual' ? IMAGE_BATCH : SOUND_BATCH;
         const batch = [c, ...(await this.pending(size - 1, same))];
+        const finish = this.log?.begin?.('ai', 'tagger.batch', { provider: client.conn.id, model: client.conn.model, batchCount: batch.length, kind: list });
         for (const b of batch) this.inFlight.add(b.key);
         try {
             if (list === 'music') for (const b of batch) await this.lookupMood(b);
@@ -214,10 +215,10 @@ class Tagger {
         } catch (e) {
             // A connection problem (bad key, server off) stops the run instead of failing every file.
             this.lastError = e.message || String(e);
-            if (this.log) this.log.error('ai', `tagging failed (${this.engine()}): ${this.lastError}`, { files: batch.length });
+            finish?.(e, { files: batch.length });
             for (const b of batch) this.inFlight.delete(b.key);
             return { error: this.lastError };
-        }
+        } finally { finish?.(); }
     }
 
     // Records the connection's real token use (and returns the running total) so it can be compared with the estimate.
@@ -231,6 +232,7 @@ class Tagger {
     checkTokens(pictures, got) {
         if (!this.log || !pictures || !got.input) return;
         const est = estimate({ pictures }, { vocabWords: this.vocabNames().length, max: this.detail().max });
+        this.log.info?.('ai', 'estimate', { event: 'ai.estimate', outcome: 'success', pictures, estIn: est.input, actIn: got.input, estOut: est.output, actOut: got.output });
         this.log.check('tokens', { pictures, estIn: est.input, actIn: got.input, estOut: est.output, actOut: got.output });
     }
 
@@ -337,14 +339,15 @@ class Tagger {
         }
         let out = {};
         let error = '';
+        const finish = this.log?.begin?.('ai', 'tagger.hybrid', { provider: client.conn.id, model: client.conn.model, batchCount: items.length });
         try {
             if (items.length) out = await client.tagImages(items, items[0].labels, this.detail().max);
             this.checkTokens(items.length, got);
             this.lastError = '';
         } catch (e) {
             error = this.lastError = e.message || String(e);
-            if (this.log) this.log.error('ai', `cloud tagging of unsure pictures failed: ${error}`, { files: items.length });
-        }
+            finish?.(e, { files: items.length });
+        } finally { finish?.(); }
         const tagged = held.map(([key, local]) => {
             const cloud = out[key] && out[key].length ? out[key] : null;
             this.save(key, cloud || local, cloud ? `ai:${client.conn.id}` : 'local');

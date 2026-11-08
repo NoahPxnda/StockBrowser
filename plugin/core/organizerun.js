@@ -2,7 +2,7 @@ const { randomUUID } = require('node:crypto');
 const { proposeOrganization } = require('./organize');
 const { throwIfCancelled } = require('./cancel');
 
-function createOrganizeRun({ settings, organization, ai, searcher, progressTo = () => {}, readMetadata = null }) {
+function createOrganizeRun({ settings, organization, ai, searcher, progressTo = () => {}, readMetadata = null, log = null }) {
     let controller = null;
     let review = null;
     let busy = false;
@@ -45,7 +45,7 @@ function createOrganizeRun({ settings, organization, ai, searcher, progressTo = 
                     const worker = async () => { for (let f = pending.shift(); f; f = pending.shift()) { owned(null, token); const meta = await readMetadata(f.path).catch(() => null); owned(null, token); if (meta) Object.assign(f, { album: meta.album || f.album, artist: meta.album_artist || meta.artist || f.artist, track: meta.track || f.track, disc: meta.disc || f.disc }); } };
                     await Promise.all(Array.from({ length: Math.min(4, pending.length) }, worker));
                 }
-                proposals = await proposeOrganization(new ai.AiClient(ai.connection(settings)), input, { signal: token.signal, notes: [notes, ...Object.values(rules || {})].filter(Boolean).join('\n'), onProgress: progressTo });
+                proposals = await proposeOrganization(new ai.AiClient(ai.connection(settings), null, log), input, { signal: token.signal, notes: [notes, ...Object.values(rules || {})].filter(Boolean).join('\n'), onProgress: progressTo });
                 owned(null, token);
             }
             const plan = { id: randomUUID(), mode, scope, target, includeProtected: !!includeProtected, input, proposals, notes };
@@ -63,7 +63,7 @@ function createOrganizeRun({ settings, organization, ai, searcher, progressTo = 
             if (!ask) throw new Error('Type what you want changed first.');
             const renamed = Object.entries(names || {}).filter(([key, value]) => plan.proposals.some(p => p.id === key) && typeof value === 'string' && value.trim().length > 0 && value.trim().length <= 120);
             if (Object.keys(names || {}).length !== renamed.length) throw new Error('Invalid proposal name edit.');
-            const proposed = await proposeOrganization(new ai.AiClient(ai.connection(settings)), plan.input, { signal: token.signal, notes: `${plan.notes}\nCurrent proposed names: ${JSON.stringify(Object.fromEntries(renamed))}\nUser request: ${ask}`, onProgress: progressTo });
+            const proposed = await proposeOrganization(new ai.AiClient(ai.connection(settings), null, log), plan.input, { signal: token.signal, notes: `${plan.notes}\nCurrent proposed names: ${JSON.stringify(Object.fromEntries(renamed))}\nUser request: ${ask}`, onProgress: progressTo });
             owned(id, token);
             const changed = { ...plan, proposals: proposed };
             const result = show(changed);

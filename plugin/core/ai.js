@@ -38,10 +38,11 @@ function connection(settings, only = '') {
 
 class AiClient {
     // conn: from connection(); sdk: { Anthropic, OpenAI } (tests pass fakes).
-    constructor(conn, sdk = null) {
+    constructor(conn, sdk = null, log = null) {
         if (!conn) throw new Error('Choose an AI under Settings → AI first.');
         if (conn.key && !conn.apiKey) throw new Error(`Paste your ${conn.label} key under Settings → Sites & keys first.`);
         this.conn = conn;
+        this.log = log;
         const { Anthropic, OpenAI } = sdk || loadSdks();
         const common = { timeout: 60000, maxRetries: 2 };
         this.client = conn.id === 'anthropic'
@@ -51,9 +52,11 @@ class AiClient {
 
     // Model names the key / server offers, best guess for tagging first.
     async models() {
-        const ids = [];
-        for await (const m of this.client.models.list()) ids.push(String(m.id).replace(/^models\//, ''));
-        return rankModels(ids, this.conn.prefer);
+        return this.request(async () => {
+            const ids = [];
+            for await (const m of this.client.models.list()) ids.push(String(m.id).replace(/^models\//, ''));
+            return rankModels(ids, this.conn.prefer);
+        }, { phase: 'models' });
     }
 
     // OpenAI's newer models refuse max_tokens (they want max_completion_tokens, which also pays for their thinking, so more room);
@@ -80,6 +83,22 @@ class AiClient {
         return this.conn.model;
     }
 
+    async request(send, detail = {}) {
+        const finish = this.log?.begin?.('ai', 'ai.request', { provider: this.conn.id, model: this.conn.model, ...detail });
+        try {
+            const result = await send();
+            const usage = result.usage || {};
+            finish?.(null, { inputTokens: usage.input_tokens ?? usage.prompt_tokens, outputTokens: usage.output_tokens ?? usage.completion_tokens,
+                resultCount: Array.isArray(result) ? result.length : undefined });
+            return result;
+        } catch (error) {
+            const reason = error.status === 429 ? 'rate-limit' : [401, 403].includes(error.status) ? 'authentication'
+                : /Connection|Timeout/.test(error.name || '') || /^E(?:CONN|TIMEDOUT|NET|HOST|AI_)/.test(error.code || '') ? 'network'
+                    : error.name === 'SyntaxError' ? 'decode' : 'request-failure';
+            finish?.(error, { reason }); throw error;
+        }
+    }
+
     // One question, the answer as text. image: JPEG bytes, or a list of them (optional).
     // opts.system: fixed instructions sent as the system prompt (Claude caches it; OpenAI and Gemini cache a repeated prefix themselves),
     // so a long word list isn't paid for in full on every call. Token counts are reported to this.onUsage({ input, output }).
@@ -95,7 +114,7 @@ class AiClient {
             content.push({ type: 'text', text });
             const q = { model: this.model(), max_tokens: maxTokens, messages: [{ role: 'user', content }] };
             if (opts.system) q.system = [{ type: 'text', text: opts.system, cache_control: { type: 'ephemeral' } }];
-            const r = await this.client.messages.create(q, opts.timeout ? { timeout: opts.timeout } : undefined);
+            const r = await this.request(() => this.client.messages.create(q, opts.timeout ? { timeout: opts.timeout } : undefined), { batchCount: opts.batchCount || Math.max(1, images.length) });
             this.used(r.usage && r.usage.input_tokens, r.usage && r.usage.output_tokens);
             return (r.content || []).filter(c => c.type === 'text').map(c => c.text).join('');
         }
@@ -113,14 +132,14 @@ class AiClient {
         messages.push({ role: 'user', content });
         const body = { model: this.model(), ...this.limit(maxTokens), messages };
         const extra = this.effortParams(opts.effort);
-        const send = b => this.client.chat.completions.create(b, opts.timeout ? { timeout: opts.timeout } : undefined);
+        const send = (b, retries) => this.request(() => this.client.chat.completions.create(b, opts.timeout ? { timeout: opts.timeout } : undefined), { batchCount: opts.batchCount || Math.max(1, images.length), retries });
         let r;
         try { r = await send(extra ? { ...body, ...extra } : body); } catch (e) {
             // The server refuses the parameter (a 400 that names it): ask again without it, and remember that for this model.
             const named = extra && Object.keys(extra).some(k => String(e && e.message).includes(k));
             if (!named || (e.status && e.status !== 400)) throw e;
             AiClient.noEffort.add(this.modelKey());
-            r = await send(body);
+            r = await send(body, 1);
         }
         this.used(r.usage && r.usage.prompt_tokens, r.usage && r.usage.completion_tokens);
         return (r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content) || '';
@@ -152,10 +171,10 @@ class AiClient {
                     else messages.push({ role: 'user', content: [block] });
                 }
             }
-            const r = await this.client.messages.create({
+            const r = await this.request(() => this.client.messages.create({
                 model: this.model(), max_tokens: 1500, system, messages,
                 tools: tools.map(t => ({ name: t.name, description: t.description, input_schema: t.schema })),
-            });
+            }), { batchCount: 1, phase: 'chat' });
             const parts = r.content || [];
             return {
                 text: parts.filter(c => c.type === 'text').map(c => c.text).join(''),
@@ -171,10 +190,10 @@ class AiClient {
                 messages.push(msg);
             } else messages.push({ role: 'tool', tool_call_id: m.id, content: JSON.stringify(m.result) });
         }
-        const r = await this.client.chat.completions.create({
+        const r = await this.request(() => this.client.chat.completions.create({
             model: this.model(), ...this.limit(1500), messages,
             tools: tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.schema } })),
-        });
+        }), { batchCount: 1, phase: 'chat' });
         const msg = (r.choices && r.choices[0] && r.choices[0].message) || {};
         return {
             text: msg.content || '',
@@ -222,7 +241,7 @@ class AiClient {
             : `These are sound effects in a video editor's library:\n${list}\n\n` +
               `For each one give 1 to ${max} tags for what it sounds like, judged by its name, folder and tags. ` + words +
               'Answer with a JSON object only, mapping each number to an array of strings, like {"1":["Rain","Ambience"]}.';
-        const map = parseObject(await this.ask(text, null, 900));
+        const map = parseObject(await this.ask(text, null, 900, { batchCount: items.length }));
         const out = {};
         items.forEach((s, i) => { out[s.key] = cleanTags(map[String(i + 1)] || []); });
         return out;
@@ -258,8 +277,8 @@ function cleanTags(list) {
 }
 
 // Settings → AI → Test: does the key / server answer, and which models are there.
-async function testConnection(settings, sdk = null, id = '') {
-    const c = new AiClient(connection(settings, id), sdk);
+async function testConnection(settings, sdk = null, id = '', log = null) {
+    const c = new AiClient(connection(settings, id), sdk, log);
     const models = await c.models();
     return { ok: true, models };
 }

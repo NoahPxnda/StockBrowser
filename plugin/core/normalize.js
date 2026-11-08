@@ -49,16 +49,44 @@ function run(bin, args) {
     return new Promise((resolve, reject) => {
         execFile(bin, args, { windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
             if (err && err.code === 'ENOENT') return reject(Object.assign(new Error('ffmpeg not found'), { code: 'ENOENT' }));
-            if (err) return reject(new Error(`ffmpeg failed: ${String(stderr).trim().split('\n').pop()}`));
+            if (err) return reject(Object.assign(new Error(`ffmpeg failed: ${String(stderr).trim().split('\n').pop()}`), {
+                code: err.code, signal: err.signal, killed: err.killed, errorExcerpt: toolFailure(stderr),
+            }));
             resolve({ stdout: String(stdout), stderr: String(stderr) });
         });
     });
 }
 
+function toolFailure(text) {
+    const value = String(text || '').slice(0, 16000);
+    return /unauthorized|forbidden|sign.?in|authentication|login required/i.test(value) ? 'authentication'
+        : /429|rate.limit|too many requests/i.test(value) ? 'rate-limit'
+        : /timed? ?out|network|connection|ENOTFOUND|ECONN/i.test(value) ? 'network'
+        : /decode|invalid data|invalid.+codec|unsupported codec/i.test(value) ? 'decode' : 'tool-failure';
+}
+
 class Normalizer {
-    constructor(settings, runFn = run) {
+    constructor(settings, runFn = run, log = null) {
         this.settings = settings;
-        this.run = runFn;
+        this.run = !log?.begin ? runFn : async (bin, args) => {
+            const discovery = args.includes('-version');
+            const finish = log.begin('tool', 'ffmpeg.run', { tool: 'ffmpeg', phase: discovery ? 'discovery' : 'execute',
+                ...(!discovery && this.version ? { version: this.version } : {}) });
+            try {
+                const result = await runFn(bin, args);
+                const version = discovery && /^ffmpeg version n?(\d+(?:\.\d+){1,3})(?:[-+\s]|$)/.exec(String(result.stdout));
+                if (discovery) this.version = version ? version[1] : null;
+                finish(null, { exitCode: 0, ...(discovery ? { available: true, ...(version ? { version: version[1] } : {}) } : {}) });
+                return result;
+            } catch (error) {
+                finish(error, { ...(typeof error?.code === 'number' ? { exitCode: error.code } : {}),
+                    ...(/^SIG(?:ABRT|ALRM|BUS|FPE|HUP|ILL|INT|KILL|PIPE|QUIT|SEGV|TERM|TRAP|XCPU|XFSZ)$/.test(error?.signal) ? { signal: error.signal } : {}),
+                    timeout: error?.code === 'ETIMEDOUT', cancelled: error?.cancelled === true || error?.name === 'AbortError' || ['CANCELLED', 'ABORT_ERR'].includes(error?.code),
+                    errorExcerpt: ['authentication', 'rate-limit', 'network', 'decode', 'tool-failure'].includes(error?.errorExcerpt) ? error.errorExcerpt : toolFailure(error?.stderr || error?.message),
+                    ...(discovery ? { available: false } : {}) });
+                throw error;
+            }
+        };
         this.bin = null;
     }
 

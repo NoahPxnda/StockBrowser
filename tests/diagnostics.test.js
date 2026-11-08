@@ -24,6 +24,39 @@ test('persistence omits private payloads and keeps bounded app-relative stack fr
     assert.ok(Buffer.byteLength(text) < 16384);
     log.close();
 });
+test('slow IPC operations retain performance outcome without changing result', async t => {
+    const log = new DevLog(temp());
+    let now = 0;
+    t.mock.method(performance, 'now', () => now);
+    assert.equal(await log.time('ipc', 'stock:slow', () => { now = 1000; return 7; }), 7);
+    log.flush();
+    const event = rows(log.dir).find(r => r.event === 'stock:slow');
+    assert.equal(event.lvl, 'perf');
+    assert.equal(event.ms, 1000);
+    log.close();
+});
+
+test('stages link context, aggregate success totals and preserve slow/failure/cancellation outcomes', async () => {
+    const dir = temp(), log = new DevLog(dir);
+    await log.time('ipc', 'stock:search', async () => {
+        for (let i = 0; i < 10; i++) log.begin('search', 'provider.search', { provider: 'pexels', kind: 'video' })(null, { resultCount: 2 });
+        const done = log.begin('tool', 'ffmpeg.run', { tool: 'ffmpeg' });
+        done(Object.assign(new Error('private /home/Alice/file.mov token=abc'), { code: 'EIO' }));
+        done(null);
+    });
+    log.flush(true);
+    const events = rows(dir), summary = events.find(r => r.event === 'provider.search');
+    assert.equal(summary.count, 10);
+    assert.equal(summary.resultCount, 20);
+    assert.equal(summary.outcome, 'success');
+    assert.equal(events.filter(r => r.event === 'ffmpeg.run').length, 1);
+    assert.ok(summary.operationId);
+    assert.equal(events.find(r => r.event === 'ffmpeg.run').operationId, summary.operationId);
+    const report = JSON.parse(fs.readFileSync(log.latestReport(), 'utf8'));
+    assert.ok(report.operations.some(r => r.event === 'provider.search' && r.resultCount === 2));
+    assert.doesNotMatch(JSON.stringify(events), /Alice|file.mov|token=abc/);
+    log.close();
+});
 
 test('torn session marker is reported and repaired without preventing locator discovery', () => {
     const dir = temp(), locator = path.join(temp(), 'diagnostics.json');

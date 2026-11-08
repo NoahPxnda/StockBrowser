@@ -77,8 +77,8 @@ if (path.resolve(settings.get('libraryDir')).toLowerCase() === OLD_LIBRARY.toLow
 applyNewSourceDefaults(settings);
 if (!settings.get('klipyCustomer')) settings.update({ klipyCustomer: require('crypto').randomUUID() });
 
-const searcher = new Searcher(settings);
-const library = new Library(settings);
+const searcher = new Searcher(settings, fetch, devlog);
+const library = new Library(settings, fetch, devlog);
 const { LibraryOrganization } = require('./core/libraryorganization');
 const { resolveGroupCover } = require('./core/groupcover');
 const organization = new LibraryOrganization({ file: path.join(path.dirname(settings.file), 'organization.json'), downloads: () => library.list({ organization: null }) });
@@ -97,10 +97,10 @@ const tv = new TvInfo({ cacheDir: () => localMedia.cacheDir(), fetchFn: (...a) =
 const assistant = new Assistant({ library, tags, settings, groups: () => folderSource.groupList(settings), sources: () => sourceInfo(), tv });
 searcher.tagsOf = tagNames;
 const bridge = new ResolveBridge(WorkflowIntegration, PLUGIN_ID);
-const normalizer = new Normalizer(settings);
+const normalizer = new Normalizer(settings, undefined, devlog);
 const converter = new Converter(normalizer, () => path.join(settings.get('libraryDir')));
 const conversions = new Conversions(() => path.join(settings.get('libraryDir')));
-const ytdlp = new YtDlp(settings, () => normalizer.ffmpeg().catch(() => null));
+const ytdlp = new YtDlp(settings, () => normalizer.ffmpeg().catch(() => null), devlog);
 const localMedia = new LocalMedia(settings, () => normalizer.ffmpeg(), nativeImage);
 // Music tags (album, genre, year) of your own files: cached ones are used at once, loose tracks are read in the background.
 folderSource.setTagsReader(f => localMedia.cachedTags(f));
@@ -110,7 +110,7 @@ const musicInfo = new MusicInfo({ cacheFile: path.join(app.getPath('userData'), 
 const tagger = new Tagger({
     log: devlog,
     settings, library, tags, localMedia, folderSource, nativeImage,
-    makeClient: () => new ai.AiClient(ai.connection(settings)),
+    makeClient: () => new ai.AiClient(ai.connection(settings), null, devlog),
     musicInfo,
 });
 const modelFiles = new ModelFiles(path.join(app.getPath('userData'), 'ai-models'));
@@ -452,7 +452,7 @@ async function folderCards(items) {
 }
 
 // Reviewed organization commits once to the stable store. Media remains untouched.
-const organizeRun = createOrganizeRun({ settings, organization, ai, searcher,
+const organizeRun = createOrganizeRun({ settings, organization, ai, searcher, log: devlog,
     readMetadata: file => localMedia.tags(file),
     progressTo: p => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:organizeProgress', p); },
 });
@@ -500,7 +500,7 @@ async function episodeInfo(items, showName, seasonNumber) {
     const suggest = async raw => {
         if (!settings.get('aiProvider')) return '';
         const names = items.slice(0, 5).map(a => path.basename(a.localFile || '')).join('; ');
-        const answer = await new ai.AiClient(ai.connection(settings)).ask(`A folder of TV episodes or anime is called "${raw}" (files: ${names}). Answer with the show's usual English title only, no other words.`);
+        const answer = await new ai.AiClient(ai.connection(settings), null, devlog).ask(`A folder of TV episodes or anime is called "${raw}" (files: ${names}). Answer with the show's usual English title only, no other words.`);
         return String(answer).split('\n')[0].replace(/["*]/g, '').slice(0, 80);
     };
     const show = await tv.show(showName, { suggest }).catch(() => null);
@@ -999,7 +999,7 @@ function registerHandlers() {
     ipcMain.handle('stock:tagList', wrap(() => tags.counts(descriptive)));
     ipcMain.handle('stock:tagTidy', wrap(apply => tags.tidy(new Set(tagger.vocabNames().map(n => n.toLowerCase())), { apply: !!apply })));
     // "Ask AI" (Settings → AI): the answer plus proposals; nothing changes until aiApply.
-    ipcMain.handle('stock:aiAsk', wrap(text => assistant.ask(new ai.AiClient(ai.connection(settings)), text)));
+    ipcMain.handle('stock:aiAsk', wrap(text => assistant.ask(new ai.AiClient(ai.connection(settings), null, devlog), text)));
     ipcMain.handle('stock:aiApply', wrap(async id => {
         const r = assistant.apply(id);
         if (r.ui && r.ui.open) { shell.openExternal(r.ui.open); delete r.ui; }
@@ -1008,7 +1008,7 @@ function registerHandlers() {
     }));
     ipcMain.handle('stock:aiDismiss', wrap(id => assistant.dismiss(id)));
     ipcMain.handle('stock:aiAskReset', wrap(() => assistant.reset()));
-    ipcMain.handle('stock:aiTest', wrap(id => ai.testConnection(settings, null, String(id || ''))));
+    ipcMain.handle('stock:aiTest', wrap(id => ai.testConnection(settings, null, String(id || ''), devlog)));
     ipcMain.handle('stock:aiModelsSize', wrap(() => modelFiles.size()));
     // A model file for the panel's worker (only Hugging Face model files; downloaded once).
     ipcMain.handle('stock:aiModelFile', wrap(async url => {

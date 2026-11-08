@@ -59,9 +59,10 @@ function slug(s) {
 }
 
 class Library {
-    constructor(settings, fetchFn = fetch) {
+    constructor(settings, fetchFn = fetch, log = null) {
         this.settings = settings;
         this.fetchFn = fetchFn;
+        this.log = log;
         this.inflight = new Map(); // key -> Promise, so double clicks share one download
     }
 
@@ -89,36 +90,47 @@ class Library {
 
     // Read-modify-write so a second running copy (standalone app + Resolve panel) doesn't get overwritten.
     mutate(fn) {
-        fs.mkdirSync(this.root, { recursive: true });
-        const lock = this.abs(INDEX + '.lock');
-        const until = Date.now() + 5000;
-        let handle;
-        for (;;) {
-            try { handle = fs.openSync(lock, 'wx'); break; }
-            catch (error) {
-                if (error.code !== 'EEXIST') throw error;
-                if (Date.now() >= until) throw new Error('Library is busy. Try again.');
-                // shortcut: synchronous index writes should finish within 30 seconds; use an owner-checked lease if that changes.
-                try {
-                    const age = Date.now() - fs.statSync(lock).mtimeMs;
-                    if (age > 30000) { fs.rmSync(lock); continue; }
-                } catch (readError) { if (readError.code !== 'ENOENT') throw readError; }
-                Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
-            }
-        }
-        const tmp = this.abs(`${INDEX}.${crypto.randomUUID()}.tmp`);
+        const finish = this.log?.begin?.('library', 'write', { phase: 'write' });
+        let entryCount;
         try {
-            const idx = this.readIndex();
-            const out = fn(idx);
-            fs.writeFileSync(tmp, JSON.stringify(idx, null, 1));
-            fs.renameSync(tmp, this.abs(INDEX));
-            return out;
-        } finally {
-            try { fs.rmSync(tmp, { force: true }); }
-            finally {
-                try { fs.closeSync(handle); }
-                finally { fs.rmSync(lock, { force: true }); }
+            fs.mkdirSync(this.root, { recursive: true });
+            const lock = this.abs(INDEX + '.lock');
+            const until = Date.now() + 5000;
+            let handle;
+            for (;;) {
+                try { handle = fs.openSync(lock, 'wx'); break; }
+                catch (error) {
+                    if (error.code !== 'EEXIST') throw error;
+                    if (Date.now() >= until) throw new Error('Library is busy. Try again.');
+                    // shortcut: synchronous index writes should finish within 30 seconds; use an owner-checked lease if that changes.
+                    try {
+                        const age = Date.now() - fs.statSync(lock).mtimeMs;
+                        if (age > 30000) { fs.rmSync(lock); continue; }
+                    } catch (readError) { if (readError.code !== 'ENOENT') throw readError; }
+                    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+                }
             }
+            const tmp = this.abs(`${INDEX}.${crypto.randomUUID()}.tmp`);
+            try {
+                const idx = this.readIndex();
+                entryCount = Object.keys(idx.items).length;
+                const out = fn(idx);
+                entryCount = Object.keys(idx.items).length;
+                fs.writeFileSync(tmp, JSON.stringify(idx, null, 1));
+                fs.renameSync(tmp, this.abs(INDEX));
+                return out;
+            } finally {
+                try { fs.rmSync(tmp, { force: true }); }
+                finally {
+                    try { fs.closeSync(handle); }
+                    finally { fs.rmSync(lock, { force: true }); }
+                }
+            }
+        } catch (error) {
+            finish?.(error, { entryCount });
+            throw error;
+        } finally {
+            finish?.(null, { entryCount });
         }
     }
 
@@ -187,19 +199,31 @@ class Library {
     }
 
     async _ensureDerived(key, base, mode, makeFn) {
-        const slot = `${base.quality}:${mode}`;
-        const known = ((this.readIndex().items[key] || {}).derived || {})[slot];
-        if (known && this.exists(known.file)) return { path: this.abs(known.file), reused: true };
-        const stem = base.path.replace(/\.[^.\\/]+$/, '');
-        const target = mode === 'compat' ? `${stem}_resolve` : `${stem}_norm-${mode}.wav`;
-        const info = (await makeFn(base.path, target)) || {};
-        const made = info.path || target;
-        this.mutate(idx => {
-            const e = idx.items[key];
-            if (!e) return;
-            e.derived = { ...(e.derived || {}), [slot]: { file: this.ref(made), gainDb: info.gainDb != null ? Number(info.gainDb.toFixed(2)) : null } };
-        });
-        return { path: made, reused: false };
+        const finish = this.log?.begin?.('library', 'derived', { phase: 'derive' });
+        let cacheHit = false;
+        try {
+            const slot = `${base.quality}:${mode}`;
+            const known = ((this.readIndex().items[key] || {}).derived || {})[slot];
+            if (known && this.exists(known.file)) {
+                cacheHit = true;
+                finish?.(null, { cacheHit, files: 1 });
+                return { path: this.abs(known.file), reused: true };
+            }
+            const stem = base.path.replace(/\.[^.\\/]+$/, '');
+            const target = mode === 'compat' ? `${stem}_resolve` : `${stem}_norm-${mode}.wav`;
+            const info = (await makeFn(base.path, target)) || {};
+            const made = info.path || target;
+            this.mutate(idx => {
+                const e = idx.items[key];
+                if (!e) return;
+                e.derived = { ...(e.derived || {}), [slot]: { file: this.ref(made), gainDb: info.gainDb != null ? Number(info.gainDb.toFixed(2)) : null } };
+            });
+            finish?.(null, { cacheHit, files: 1 });
+            return { path: made, reused: false };
+        } catch (error) {
+            finish?.(error, { cacheHit });
+            throw error;
+        }
     }
 
     // The file to use for this asset without downloading, or null.
@@ -227,70 +251,80 @@ class Library {
 
     // stem: where to save, without the extension (playlists: "<folder>/<title> [ID]"); default below.
     async _ensure(asset, { onProgress, authToken, beforeDownload, externalDownload, licenseDownload, stem: wantedStem, signal }) {
-        let variant = this.chooseVariant(asset, { hasFreesoundLogin: !!authToken });
-        const existing = this.findExisting(asset, variant);
-        if (existing) {
-            this.touch(asset.key);
-            this.keepUsage(asset, existing.path);
-            return { path: existing.path, quality: existing.quality, reused: true };
-        }
-        if (!variant) throw new Error('No downloadable file for this item.');
-
-        const stem = wantedStem || path.join(this.saveDir(asset), asset.source,
-            `${slug(asset.title)}_${String(asset.id).replace(/[^\w-]/g, '').slice(0, 40)}_${variant.quality.replace(/[^\w-]/g, '-')}`);
-        let dest = `${stem}.${variant.ext || 'bin'}`;
-        const headers = variant.auth === 'freesound-oauth' ? { Authorization: `Bearer ${authToken}` } : {};
-        if (variant.paid) {
-            // Paid: the licence is bought only now (nothing on disk, user confirmed) and gives the file's address.
-            if (!licenseDownload) throw new Error('This item has to be licensed, which is not available here.');
-            const lic = await licenseDownload(asset, variant);
-            variant = { ...variant, url: lic.url, ext: lic.ext || variant.ext };
-            dest = `${stem}.${variant.ext || 'bin'}`;
-        }
-        if (beforeDownload) await beforeDownload(asset, variant).catch(() => {});
-        throwIfCancelled(signal);
-        let bytes;
-        if (variant.downloader) {
-            // yt-dlp picks the final extension itself.
-            if (!externalDownload) throw new Error('This item needs yt-dlp, which isn\'t available here.');
-            fs.mkdirSync(path.dirname(stem), { recursive: true });
-            dest = await externalDownload(variant, stem, onProgress, signal);
-            bytes = fs.statSync(dest).size;
-        } else if (variant.extract) {
-            // ambientCG: the file is a ZIP of all maps; keep only the one we want.
-            const zip = dest + '.zip';
-            try {
-                await this.download(variant.url, zip, headers, onProgress, signal);
-                extractMatching(zip, variant.extract, dest);
-                bytes = fs.statSync(dest).size;
-            } finally {
-                fs.rmSync(zip, { force: true });
-            }
-        } else {
-            bytes = await this.downloadWithFallback(asset, variant, dest, headers, onProgress, signal);
-        }
-        let thumbRel;
+        const finish = this.log?.begin?.('library', 'ensure', { phase: 'save' });
+        let cacheHit = false;
         try {
-            thumbRel = await this.saveThumb(asset, signal);
-            throwIfCancelled(signal);
-        } catch (e) {
-            if (signal?.aborted) fs.rmSync(dest, { force: true });
-            throw e;
-        }
+            let variant = this.chooseVariant(asset, { hasFreesoundLogin: !!authToken });
+            const existing = this.findExisting(asset, variant);
+            if (existing) {
+                cacheHit = true;
+                this.touch(asset.key);
+                this.keepUsage(asset, existing.path);
+                finish?.(null, { cacheHit, files: 1 });
+                return { path: existing.path, quality: existing.quality, reused: true };
+            }
+            if (!variant) throw new Error('No downloadable file for this item.');
 
-        this.mutate(idx => {
-            const prev = idx.items[asset.key] || { files: {} };
-            const meta = { ...asset, usage: usageText(asset) };
-            idx.items[asset.key] = {
-                ...prev,
-                asset: meta,
-                thumb: thumbRel || prev.thumb || null,
-                files: { ...prev.files, [variant.quality]: { file: this.ref(dest), bytes, width: variant.width || null, height: variant.height || null, downloadedAt: new Date().toISOString() } },
-                lastUsedAt: new Date().toISOString(),
-            };
-        });
-        writeSidecar(dest, asset);
-        return { path: dest, quality: variant.quality, reused: false };
+            const stem = wantedStem || path.join(this.saveDir(asset), asset.source,
+                `${slug(asset.title)}_${String(asset.id).replace(/[^\w-]/g, '').slice(0, 40)}_${variant.quality.replace(/[^\w-]/g, '-')}`);
+            let dest = `${stem}.${variant.ext || 'bin'}`;
+            const headers = variant.auth === 'freesound-oauth' ? { Authorization: `Bearer ${authToken}` } : {};
+            if (variant.paid) {
+                // Paid: the licence is bought only now (nothing on disk, user confirmed) and gives the file's address.
+                if (!licenseDownload) throw new Error('This item has to be licensed, which is not available here.');
+                const lic = await licenseDownload(asset, variant);
+                variant = { ...variant, url: lic.url, ext: lic.ext || variant.ext };
+                dest = `${stem}.${variant.ext || 'bin'}`;
+            }
+            if (beforeDownload) await beforeDownload(asset, variant).catch(() => {});
+            throwIfCancelled(signal);
+            let bytes;
+            if (variant.downloader) {
+                // yt-dlp picks the final extension itself.
+                if (!externalDownload) throw new Error('This item needs yt-dlp, which isn\'t available here.');
+                fs.mkdirSync(path.dirname(stem), { recursive: true });
+                dest = await externalDownload(variant, stem, onProgress, signal);
+                bytes = fs.statSync(dest).size;
+            } else if (variant.extract) {
+                // ambientCG: the file is a ZIP of all maps; keep only the one we want.
+                const zip = dest + '.zip';
+                try {
+                    await this.download(variant.url, zip, headers, onProgress, signal);
+                    extractMatching(zip, variant.extract, dest);
+                    bytes = fs.statSync(dest).size;
+                } finally {
+                    fs.rmSync(zip, { force: true });
+                }
+            } else {
+                bytes = await this.downloadWithFallback(asset, variant, dest, headers, onProgress, signal);
+            }
+            let thumbRel;
+            try {
+                thumbRel = await this.saveThumb(asset, signal);
+                throwIfCancelled(signal);
+            } catch (e) {
+                if (signal?.aborted) fs.rmSync(dest, { force: true });
+                throw e;
+            }
+
+            this.mutate(idx => {
+                const prev = idx.items[asset.key] || { files: {} };
+                const meta = { ...asset, usage: usageText(asset) };
+                idx.items[asset.key] = {
+                    ...prev,
+                    asset: meta,
+                    thumb: thumbRel || prev.thumb || null,
+                    files: { ...prev.files, [variant.quality]: { file: this.ref(dest), bytes, width: variant.width || null, height: variant.height || null, downloadedAt: new Date().toISOString() } },
+                    lastUsedAt: new Date().toISOString(),
+                };
+            });
+            writeSidecar(dest, asset);
+            finish?.(null, { cacheHit, files: 1 });
+            return { path: dest, quality: variant.quality, reused: false };
+        } catch (error) {
+            finish?.(error, { cacheHit });
+            throw error;
+        }
     }
 
     // Older downloads (from before usage texts were kept): add the text and the .txt on next use.
@@ -471,32 +505,42 @@ class Library {
     // The Library tab: downloaded assets, newest use first, as search-result shaped objects.
     // tagsOf(key) (optional): the item's tag names (AI and own), searched too; tag: only items with it.
     list({ query = '', kind, tag = '', tagsOf = null, project = 'all', organization = this.organization } = {}) {
-        const { tagKey } = require('./aivocab');
-        const idx = this.readIndex();
-        const overrides = idx.overrides || {};
-        const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-        const tagNames = key => (tagsOf ? tagsOf(key) : []);
-        const low = tagKey(tag);
-        return Object.entries(idx.items)
-            .map(([key, e]) => ({ key, e, files: this.presentFiles(e) }))
-            .map(x => (overrides[x.key] && x.e.asset ? { ...x, e: { ...x.e, asset: { ...x.e.asset, category: overrides[x.key] } } } : x))
-            .map(x => organization && x.e.asset ? { ...x, e: { ...x.e, asset: organization.asset(x.e.asset) } } : x)
-            // A marked In / Out part ("quality@10-20") belongs to the library only once it was added to a project.
-            .map(x => ({ ...x, files: x.e.used ? x.files : x.files.filter(f => !/@\d/.test(f.quality)) }))
-            .filter(({ e, files }) => files.length && e.asset && kindMatches(e.asset, kind))
-            .filter(({ e }) => project === 'all' || !!(e.projects && e.projects[project]))
-            .filter(({ key }) => !low || tagNames(key).some(t => tagKey(t) === low))
-            .filter(({ key, e }) => {
-                const hay = `${e.asset.title} ${e.asset.source === 'folders' && organization ? '' : e.asset.tags} ${e.asset.author} ${tagNames(key).join(' ')} ${organization?.context(key) || ''}`.toLowerCase();
-                return words.every(w => hay.includes(w)) || (!!words.length && tagNames(key).some(t => tagKey(t) === tagKey(query)));
-            })
-            .sort((a, b) => String(b.e.lastUsedAt).localeCompare(String(a.e.lastUsedAt)))
-            .map(({ e, files }) => ({
-                ...e.asset,
-                localThumb: e.thumb && this.exists(e.thumb) ? this.abs(e.thumb) : null,
-                localFile: files[0].path,
-                localQuality: files[0].quality,
-            }));
+        const finish = this.log?.begin?.('library', 'list', { phase: 'list' });
+        let entryCount;
+        try {
+            const { tagKey } = require('./aivocab');
+            const idx = this.readIndex();
+            entryCount = Object.keys(idx.items).length;
+            const overrides = idx.overrides || {};
+            const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+            const tagNames = key => (tagsOf ? tagsOf(key) : []);
+            const low = tagKey(tag);
+            const result = Object.entries(idx.items)
+                .map(([key, e]) => ({ key, e, files: this.presentFiles(e) }))
+                .map(x => (overrides[x.key] && x.e.asset ? { ...x, e: { ...x.e, asset: { ...x.e.asset, category: overrides[x.key] } } } : x))
+                .map(x => organization && x.e.asset ? { ...x, e: { ...x.e, asset: organization.asset(x.e.asset) } } : x)
+                // A marked In / Out part ("quality@10-20") belongs to the library only once it was added to a project.
+                .map(x => ({ ...x, files: x.e.used ? x.files : x.files.filter(f => !/@\d/.test(f.quality)) }))
+                .filter(({ e, files }) => files.length && e.asset && kindMatches(e.asset, kind))
+                .filter(({ e }) => project === 'all' || !!(e.projects && e.projects[project]))
+                .filter(({ key }) => !low || tagNames(key).some(t => tagKey(t) === low))
+                .filter(({ key, e }) => {
+                    const hay = `${e.asset.title} ${e.asset.source === 'folders' && organization ? '' : e.asset.tags} ${e.asset.author} ${tagNames(key).join(' ')} ${organization?.context(key) || ''}`.toLowerCase();
+                    return words.every(w => hay.includes(w)) || (!!words.length && tagNames(key).some(t => tagKey(t) === tagKey(query)));
+                })
+                .sort((a, b) => String(b.e.lastUsedAt).localeCompare(String(a.e.lastUsedAt)))
+                .map(({ e, files }) => ({
+                    ...e.asset,
+                    localThumb: e.thumb && this.exists(e.thumb) ? this.abs(e.thumb) : null,
+                    localFile: files[0].path,
+                    localQuality: files[0].quality,
+                }));
+            finish?.(null, { entryCount, resultCount: result.length });
+            return result;
+        } catch (error) {
+            finish?.(error, { entryCount });
+            throw error;
+        }
     }
 
     // ---------- collections ----------

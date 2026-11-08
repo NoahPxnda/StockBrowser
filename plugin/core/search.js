@@ -42,9 +42,10 @@ const CACHE_MS = 30 * 60 * 1000; // Pixabay asks for results to be cached; it al
 const PER_PAGE = 30;
 
 class Searcher {
-    constructor(settings, fetchFn = fetch) {
+    constructor(settings, fetchFn = fetch, log = null) {
         this.settings = settings;
         this.fetchFn = fetchFn;
+        this.log = log;
         this.cache = new Map();
     }
 
@@ -71,17 +72,32 @@ class Searcher {
     }
 
     async searchOne(name, params) {
-        const keyState = KEY_SETTING[name] ? (this.settings.get(KEY_SETTING[name]) ? 1 : 0) : 'free';
-        const cacheKey = JSON.stringify([name, params, keyState]);
-        const hit = name !== 'folders' && this.cache.get(cacheKey); // folders have their own index
-        if (hit && Date.now() - hit.at < CACHE_MS) return hit.result;
-        const result = await SOURCES[name].search({ ...params, perPage: params.perPage || PER_PAGE }, {
-            key: KEY_SETTING[name] ? this.settings.get(KEY_SETTING[name]) : null, fetchFn: this.fetchFn, settings: this.settings,
-            tagsOf: this.tagsOf || null, readTags: this.readTags || null,
+        const finish = this.log?.begin?.('search', 'provider', {
+            provider: Object.hasOwn(SOURCES, name) ? name : 'unknown',
+            kind: ['video', 'image', 'texture', 'audio', 'music', 'gif'].includes(params.kind) ? params.kind : 'unknown',
         });
-        this.cache.set(cacheKey, { at: Date.now(), result });
-        if (this.cache.size > 300) this.cache.delete(this.cache.keys().next().value);
-        return result;
+        let cacheHit = false;
+        try {
+            const keyState = KEY_SETTING[name] ? (this.settings.get(KEY_SETTING[name]) ? 1 : 0) : 'free';
+            const cacheKey = JSON.stringify([name, params, keyState]);
+            const hit = name !== 'folders' && this.cache.get(cacheKey); // folders have their own index
+            if (hit && Date.now() - hit.at < CACHE_MS) {
+                cacheHit = true;
+                finish?.(null, { cacheHit, resultCount: hit.result.items.length, ...(Number.isFinite(hit.result.retries) ? { retries: hit.result.retries } : {}) });
+                return hit.result;
+            }
+            const result = await SOURCES[name].search({ ...params, perPage: params.perPage || PER_PAGE }, {
+                key: KEY_SETTING[name] ? this.settings.get(KEY_SETTING[name]) : null, fetchFn: this.fetchFn, settings: this.settings,
+                tagsOf: this.tagsOf || null, readTags: this.readTags || null,
+            });
+            this.cache.set(cacheKey, { at: Date.now(), result });
+            if (this.cache.size > 300) this.cache.delete(this.cache.keys().next().value);
+            finish?.(null, { cacheHit, resultCount: result.items.length, ...(Number.isFinite(result.retries) ? { retries: result.retries } : {}) });
+            return result;
+        } catch (error) {
+            finish?.(error, { cacheHit, ...(Number.isFinite(error?.retries) ? { retries: error.retries } : {}) });
+            throw error;
+        }
     }
 
     // params: { query, site, kind, orientation, minQuality, sort, page, maxDuration, cc0Only, commercialOnly, gifType }

@@ -8,7 +8,7 @@ const MAX_BYTES = 5 * 1024 * 1024;
 const MAX_EVENT = 16 * 1024;
 const SLOW_MS = 800;
 const ROOT = path.resolve(__dirname, '..').replace(/\\/g, '/');
-const NUMBERS = new Set('ms duration count files n pictures estIn actIn estOut actOut inputTokens outputTokens retries status exitCode rssMB heapMB upMin delayMs queueMs resultCount entryCount dropped web kept titleDropped batchCount estimate samples maxRssMB maxDelayMs'.split(' '));
+const NUMBERS = new Set('ms maxMs totalMs duration count files n pictures estIn actIn estOut actOut inputTokens outputTokens retries status exitCode rssMB heapMB upMin delayMs queueMs resultCount entryCount dropped web kept titleDropped batchCount estimate samples maxRssMB maxDelayMs'.split(' '));
 const LABELS = new Set('event operationId parentId provider model kind phase outcome code signal reason version electron node chrome platform arch release by tool cache'.split(' '));
 const BOOLEANS = new Set(['packaged', 'resolve', 'available', 'cacheHit', 'timeout', 'cancelled']);
 function isCancelled(error) { return error?.cancelled === true || error?.name === 'AbortError' || error?.code === 'CANCELLED' || error?.code === 'ABORT_ERR' || error?.message === 'Cancelled'; }
@@ -47,6 +47,7 @@ function safeDetails(data, depth = 0) {
         if (NUMBERS.has(key) && Number.isFinite(value)) out[key] = value;
         else if (LABELS.has(key)) out[key] = label(value);
         else if (BOOLEANS.has(key) && typeof value === 'boolean') out[key] = value;
+        else if (key === 'errorExcerpt' && ['authentication', 'rate-limit', 'network', 'decode', 'tool-failure'].includes(value)) out[key] = value;
         else if (key === 'detail' || key === 'environment') out[key] = safeDetails(value, depth + 1);
     }
     const error = data.error;
@@ -87,6 +88,7 @@ class DevLog {
         this.storageError = null;
         this.breadcrumbs = [];
         this.repeats = new Map();
+        this.summaries = new Map();
         this.incidents = new Map();
         this.environment = {};
         this.reportPending = false;
@@ -122,6 +124,16 @@ class DevLog {
                     this.enqueue(row);
                     this.flush();
                 }
+            } else if (row.outcome === 'success' && lvl !== 'perf') {
+                const key = `${row.area}|${row.event}|${row.provider || ''}|${row.model || ''}|${row.kind || ''}|${row.phase || ''}|${row.cacheHit ?? ''}`;
+                const old = this.summaries.get(key);
+                const summary = { ...row, count: (old?.count || 0) + 1, firstTime: old?.firstTime || row.t, lastTime: row.t,
+                    totalMs: (old?.totalMs || 0) + (row.ms || 0), maxMs: Math.max(old?.maxMs || 0, row.ms || 0) };
+                for (const field of ['resultCount', 'entryCount', 'files', 'inputTokens', 'outputTokens', 'retries', 'estimate', 'queueMs', 'pictures', 'estIn', 'actIn', 'estOut', 'actOut', 'batchCount']) {
+                    if (Number.isFinite(row[field])) summary[field] = (old?.[field] || 0) + row[field];
+                }
+                if (!old && this.summaries.size >= 128) { const first = this.summaries.keys().next().value; this.enqueue(this.summaries.get(first)); this.summaries.delete(first); }
+                this.summaries.set(key, summary);
             } else this.enqueue(row);
             if (!this.timer) { this.timer = setTimeout(() => { this.timer = null; this.flush(); }, 1000); this.timer.unref(); }
         } catch { /* diagnostics must not change operation behavior */ }
@@ -136,6 +148,8 @@ class DevLog {
     flush(forceReport = false) {
         try {
             fs.mkdirSync(this.dir, { recursive: true });
+            for (const summary of this.summaries.values()) this.enqueue({ ...summary, ms: Math.round(summary.totalMs / summary.count) });
+            this.summaries.clear();
             for (const r of this.repeats.values()) if (r.count) {
                 this.enqueue({ ...r, t: r.lastTime }); r.count = 0;
             }
@@ -255,6 +269,20 @@ class DevLog {
     warn(area, msg, extra) { this.write('warn', area, msg, extra); }
     error(area, msg, extra) { this.write('error', area, msg, extra); }
     perf(area, msg, ms, extra) { this.write('perf', area, msg, { ms: Math.round(ms), ...extra }); }
+    begin(area, event, detail = {}) {
+        const start = performance.now(), operationId = this.context.getStore()?.operationId || randomUUID();
+        const safe = safeDetails(detail);
+        this.breadcrumbs.push({ ...safe, area: label(area), event: `${label(event)}.start`, operationId, sessionId: this.sessionId, t: new Date().toISOString() });
+        if (this.breadcrumbs.length > 100) this.breadcrumbs.shift();
+        let finished = false;
+        return (error = null, extra = {}) => {
+            if (finished) return;
+            finished = true;
+            const ms = Math.round(performance.now() - start), cancelled = isCancelled(error) || extra.cancelled === true;
+            this.write(error && !cancelled ? 'error' : ms >= SLOW_MS && !cancelled ? 'perf' : 'info', area, event,
+                { ...safe, ...extra, event, operationId, error, ms, outcome: cancelled ? 'cancelled' : error ? 'failure' : 'success' });
+        };
+    }
     wrap(fn) {
         return async (event, ...args) => {
             try { return { ok: true, value: await fn(...args) }; }
@@ -279,8 +307,9 @@ class DevLog {
                 const error = thrown || context.error;
                 const failed = !!error || result?.ok === false;
                 const cancelled = isCancelled(error) || (result?.ok === false && result.error === 'Cancelled');
-                this.write(failed && !cancelled ? 'error' : 'info', area, name, { ...detail, event: name,
-                    parentId, error, ms: Math.round(performance.now() - start),
+                const ms = Math.round(performance.now() - start);
+                this.write(failed && !cancelled ? 'error' : ms >= SLOW_MS && !cancelled ? 'perf' : 'info', area, name, { ...detail, event: name,
+                    parentId, error, ms,
                     outcome: cancelled ? 'cancelled' : failed ? 'failure' : 'success' });
             }
         });

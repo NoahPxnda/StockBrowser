@@ -453,6 +453,7 @@ async function folderCards(items) {
 
 // Reviewed organization commits once to the stable store. Media remains untouched.
 const organizeRun = createOrganizeRun({ settings, organization, ai, searcher, log: devlog,
+    refreshInventory: () => folderSource.groupList(settings),
     readMetadata: file => localMedia.tags(file),
     progressTo: p => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:organizeProgress', p); },
 });

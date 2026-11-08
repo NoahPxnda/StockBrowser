@@ -493,10 +493,6 @@
                     </div>
 
                     <div class="set-page" data-page="ai" role="tabpanel" hidden>
-                        <section class="ai-conn">
-                            <h3>AI connections <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Add a key for every AI you want to use. Which one the app uses is chosen under Tagging → Tag with. Keys stay on this computer and are only sent to their own AI.">?</span></h3>
-                            <div id="aiConnList" class="ai-list set-block"></div>
-                        </section>
                         <section>
                             <h3>Tagging <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Optional. Adds tags such as “Anime”, “Rain” or “Upbeat” to your library and folder files, so you can filter by them.">?</span></h3>
                             <label class="set-row">
@@ -513,7 +509,7 @@
                                 </select></div>
                             </div>
                             <div class="set-row" id="aiProviderRow" hidden>
-                                <div class="set-text"><span class="set-title">Which AI</span> <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Use your own key (you pay that company), or a free AI running on this computer. Add its key under AI connections above. It stays on this computer with your other keys and is only sent to that AI.">?</span></div>
+                                <div class="set-text"><span class="set-title">Which AI</span> <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Use your own key (you pay that company), or a free AI running on this computer. Add its key under AI connections at the bottom of this tab. It stays on this computer with your other keys and is only sent to that AI.">?</span></div>
                                 <div class="set-ctl"><select name="aiProvider" id="aiProvider">
                                     <option value="">Choose an AI…</option>
                                     <option value="anthropic">Claude (Anthropic)</option>
@@ -555,6 +551,7 @@
                             <p class="set-hint">Edit a card's tags with a right-click → <b>Edit tags…</b>. AI tags look <span class="tag ai sample">like this</span>, your own <span class="tag sample">like this</span>. A tag you remove stays removed.</p>
                         </section>
                         <section>
+                            <p class="set-hint">Return here to retry or rebuild organization whenever you need. Review changes before saving; undo remains available.</p>
                             <h3>Library organization <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Choose an exact scope, then preview organization, a rebuild, or removal. AI proposals use file names, folders, cached metadata and current group labels. No media file is moved or renamed. Review changes before saving. Manual decisions stay protected by default; removal can include them only when you deliberately choose it.">?</span></h3>
                             <div class="set-row">
                                 <div class="set-text"><span class="set-title" id="sl23">What to organize</span></div>
@@ -570,6 +567,10 @@
                                 <button class="btn primary" type="button" id="aiAskSend">Ask</button>
                                 <button class="btn ghost" type="button" id="aiAskClear" title="Forget this conversation">Clear</button>
                             </div>
+                        </section>
+                        <section class="ai-conn">
+                            <h3>AI connections <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Add a key for every AI you want to use. Which one the app uses is chosen under Tagging → Tag with. Keys stay on this computer and are only sent to their own AI.">?</span></h3>
+                            <div id="aiConnList" class="ai-list set-block"></div>
                         </section>
                     </div>
 
@@ -683,6 +684,18 @@
         </form>
     </dialog>
 
+    <dialog id="librarySetupDlg" class="settings org-dlg" aria-labelledby="librarySetupTitle">
+        <form method="dialog">
+            <header role="none"><h2 id="librarySetupTitle">Set up your library</h2><button class="btn icon" type="button" id="librarySetupClose" aria-label="Close setup"><svg class="ico"><use href="#i-close"/></svg></button></header>
+            <div class="org-body">
+                <p>Add folders of media you already have. Your files stay in place; nothing is downloaded again.</p>
+                <p class="set-hint">Existing managed downloads are already included. AI is optional: you can browse without it, or review organization later in Settings → AI.</p>
+                <ul id="librarySetupFolders" class="set-block" aria-label="Included folders" aria-live="polite"></ul>
+                <div class="set-actions"><button class="btn" type="button" id="librarySetupAdd">Add existing folders…</button></div>
+            </div>
+            <footer><button class="btn ghost" type="button" id="librarySetupSkip">Skip</button><button class="btn primary" type="button" id="librarySetupReview">Review organization…</button></footer>
+        </form>
+    </dialog>
     <dialog id="orgDlg" class="settings org-dlg">
         <form method="dialog">
             <header role="none"><h2 id="orgTitle">Organize with AI</h2><button class="btn icon" value="cancel" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>

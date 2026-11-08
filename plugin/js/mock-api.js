@@ -4,7 +4,14 @@
     const COLORS = ['#3b6e9e', '#8a5a3c', '#4f7d4a', '#6b4f8a', '#9e3b55', '#3c8a85'];
     let organizationReset = false, organizationUndo = null, organizationMode = 'organize';
     // ?resolve=off: in Resolve, no project. ?resolve=solo: standalone.
-    const mockResolve = new URLSearchParams(location.search).get('resolve');
+    const mockParams = new URLSearchParams(location.search);
+    const mockResolve = mockParams.get('resolve');
+    // Explicit setup fixtures keep only onboarding state and folder registration across reloads.
+    const mockSetup = mockParams.get('setup');
+    const setupStorage = mockSetup === 'fresh' || mockSetup === 'existing' ? `stock-browser:setup:${mockSetup}` : null;
+    const persistSetup = () => {
+        if (setupStorage) localStorage.setItem(setupStorage, JSON.stringify({ librarySetup: settings.librarySetup, localFolders: settings.localFolders }));
+    };
     const mockResolveInfo = () => mockResolve === 'off' ? { connected: true, project: null } : mockResolve === 'solo' ? { connected: false } : { connected: true, project: 'Mock Project', projectId: 'P1', timeline: 'Timeline 1' };
     const SOURCES = [
         { name: 'pexels', label: 'Pexels', kinds: ['video', 'image'], keyUrl: 'https://www.pexels.com/api/new/', needsKey: true, keySetting: 'pexelsKey' },
@@ -29,6 +36,7 @@
         { name: 'folders', label: 'Your folders', kinds: ['video', 'image', 'audio', 'music', 'texture'], keyUrl: '' },
     ];
     const settings = {
+        librarySetup: mockSetup === 'fresh' ? 'pending' : 'legacy',
         uiScale: 'auto',
         pexelsKey: '', pixabayKey: 'x', freesoundKey: 'x', freesoundClientId: '', freesoundToken: null,
         libraryDir: 'C:\\Users\\you\\Videos\\Stock Library', saveDirs: { video: '', sfx: 'D:\\SFX', music: '', image: '' },
@@ -36,6 +44,14 @@
         soundQuality: 'hq-mp3', reuseAnyQuality: true, movePlayhead: true, hoverVolume: 0.5, lastSite: 'all', lastKind: 'video', cardSize: {},
         disabledSources: ['unsplash', 'cleveland', 'shutterstock', 'wikimedia', 'met'], knownSources: [], levelPreviews: true, normalizeSounds: 'off', ffmpegPath: '', textureQuality: '2k', localFolders: ['C:/Textures/Texturelabs', 'D:/Music', 'D:/Anime'], folderTypes: { 'D:/Music': 'music' }, onlineCovers: false, filters: { hideAi: true, minQuality: '', maxLength: 0, sort: 'popular', exclude: '' },
     };
+    if (mockSetup === 'fresh') settings.localFolders = [];
+    if (setupStorage) {
+        try {
+            const saved = JSON.parse(localStorage.getItem(setupStorage));
+            if (saved && ['pending', 'offered', 'skipped', 'completed', 'legacy'].includes(saved.librarySetup)) settings.librarySetup = saved.librarySetup;
+            if (Array.isArray(saved?.localFolders) && saved.localFolders.every(folder => typeof folder === 'string')) settings.localFolders = saved.localFolders;
+        } catch { /* An unavailable or stale browser fixture starts from its defaults. */ }
+    }
     const library = new Map(); // key -> quality
     const mockTags = new Map(); // key -> [{ name, ai }]
     const inProject = new Set();
@@ -198,7 +214,12 @@
             return collList();
         },
         refreshFlags: async keys => keys.map(k => ({ key: k, downloaded: library.get(k) || null, ready: library.has(k), inProject: inProject.has(k) })),
-        saveSettings: async patch => Object.assign(settings, patch) && { ...settings },
+        saveSettings: async patch => {
+            if (patch.librarySetup && (mockParams.get('setupSave') === 'failed' || (mockParams.get('setupSave') === 'completed-failed' && patch.librarySetup === 'completed'))) throw new Error('Mock setup save failed.');
+            Object.assign(settings, patch);
+            persistSetup();
+            return { ...settings };
+        },
         download: fakeDownload,
         cancelDownload: async key => { cancelled.add(key); return true; },
         addToTimeline: async key => {
@@ -216,8 +237,15 @@
         showInFolder: async () => {},
         openExternal: async url => console.log('openExternal', url),
         chooseLibraryDir: async () => ({ ...settings }),
-        addLocalFolder: async () => { settings.localFolders = [...settings.localFolders, 'C:/Packs/Overlays']; return { ...settings }; },
+        addLocalFolder: async () => {
+            if (mockParams.get('setupPicker') === 'cancel') return { ...settings };
+            const folder = mockParams.get('setupPicker') === 'duplicate' ? settings.localFolders[0] || 'C:/Packs/Overlays' : 'C:/Packs/Overlays';
+            if (!settings.localFolders.includes(folder)) settings.localFolders = [...settings.localFolders, folder];
+            persistSetup();
+            return { ...settings };
+        },
         rescanFolders: async () => {},
+        diagnosticsStatus: async () => ({ storageError: false, dir: 'Sample diagnostics (mock)', lastWrite: 0 }),
         addKnownFolder: async () => { settings.youtubeFolders = [...settings.youtubeFolders, 'D:/Old downloads/SFX']; return { ...settings }; },
         knownDownloads: async () => Object.fromEntries([...settings.localFolders, ...settings.youtubeFolders].map((f, i) => [f, i * 7])),
         openLibraryFolder: async () => {},
@@ -256,6 +284,8 @@
         organizeInfo: async () => ({ sent: 'File names, folder names, cached metadata and group labels go to your AI. Media files stay on disk.', rules: { instructions: 'Use clear names and keep manual decisions.' } }),
         organizePreview: async ({ mode, scope, includeProtected }) => {
             await wait(mode === 'remove' ? 100 : 400);
+            if (mockParams.get('setupReview') === 'failed') throw new Error('Mock organization failed.');
+            if (mockParams.get('setupReview') === 'cancelled') throw new Error('Organization cancelled.');
             organizationMode = mode;
             const changed = mode === 'remove' ? 'Reset organization' : mode === 'rebuild' ? 'Rebuild AI organization' : 'Group related items';
             return { id: 'mock-preview', suppressed: organizationReset && mode === 'organize' ? [{ id: 'example-01', name: 'Example 01' }, { id: 'example-02', name: 'Example 02' }] : [],

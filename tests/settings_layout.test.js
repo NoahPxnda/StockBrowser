@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
+const vm = require('node:vm');
 
 const root = path.join(__dirname, '../plugin');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
@@ -45,4 +46,87 @@ test('Chunk 38: no old page names left in user-facing text', () => {
         assert.doesNotMatch(text, /under Your folders/);
         assert.doesNotMatch(text, /AI tagging\)/);
     }
+});
+
+test('Chunk 74: AI connections follow everyday features and Settings offers retries', () => {
+    const ai = dlg.slice(dlg.indexOf('data-page="ai"'), dlg.indexOf('data-page="general"'));
+    const positions = ['<h3>Tagging', '<h3>Library organization', '<h3>Ask AI', '<section class="ai-conn">'].map(text => ai.indexOf(text));
+    assert.ok(positions.every((position, i) => position >= 0 && (!i || position > positions[i - 1])));
+    assert.match(ai, /AI connections at the bottom/);
+    assert.doesNotMatch(ai, /connections above/);
+    assert.match(ai, /retry or rebuild/i);
+    assert.match(ai, /id="folderScope"/);
+    assert.match(ai, /id="folderOrganize"/);
+});
+
+test('Chunk 74: optional library setup has labelled, non-submitting controls', () => {
+    const setup = html.slice(html.indexOf('<dialog id="librarySetupDlg"'), html.indexOf('<dialog id="orgDlg"'));
+    assert.match(setup, /class="settings org-dlg" aria-labelledby="librarySetupTitle"/);
+    assert.match(setup, /id="librarySetupTitle"/);
+    assert.match(setup, /id="librarySetupFolders"/);
+    for (const id of ['librarySetupAdd', 'librarySetupReview', 'librarySetupSkip', 'librarySetupClose']) {
+        assert.match(setup, new RegExp(`<button[^>]*type="button"[^>]*id="${id}"`));
+    }
+    assert.match(setup, /files stay in place/i);
+    assert.match(setup, /AI is optional/);
+    assert.match(setup, /Settings → AI/);
+});
+
+function mockSetup(search, stored = new Map()) {
+    const context = vm.createContext({
+        window: {}, location: { search }, URL: { createObjectURL: () => 'blob:mock' }, URLSearchParams, Blob,
+        localStorage: { getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value) },
+        setTimeout: callback => callback(), console,
+    });
+    vm.runInContext(fs.readFileSync(path.join(root, 'js/mock-api.js'), 'utf8'), context);
+    return context.window.stockAPI;
+}
+
+test('Chunk 74: mock fresh/existing fixtures persist setup and folder registration across reload', async () => {
+    const stored = new Map();
+    const fresh = mockSetup('?setup=fresh', stored);
+    assert.strictEqual((await fresh.state()).settings.librarySetup, 'pending');
+    assert.strictEqual((await fresh.state()).settings.localFolders.length, 0);
+    await fresh.saveSettings({ librarySetup: 'skipped' });
+    await fresh.addLocalFolder();
+    await fresh.addLocalFolder();
+    const reloaded = (await mockSetup('?setup=fresh', stored).state()).settings;
+    assert.strictEqual(reloaded.librarySetup, 'skipped');
+    assert.strictEqual(reloaded.localFolders.length, 1);
+    const existing = (await mockSetup('?setup=existing', stored).state()).settings;
+    assert.strictEqual(existing.librarySetup, 'legacy');
+    assert.strictEqual(existing.localFolders.length, 3);
+    assert.strictEqual((await mockSetup('', stored).state()).settings.librarySetup, 'legacy');
+});
+
+test('Chunk 74: mock cancellation and failures leave setup retryable', async () => {
+    const picker = mockSetup('?setup=fresh&setupPicker=cancel');
+    assert.strictEqual((await picker.addLocalFolder()).librarySetup, 'pending');
+    assert.strictEqual((await picker.state()).settings.localFolders.length, 0);
+    const failed = mockSetup('?setup=fresh&setupReview=failed');
+    await assert.rejects(failed.organizePreview({ mode: 'organize', scope: 'all' }), /Mock organization failed/);
+    const cancelled = mockSetup('?setup=fresh&setupReview=cancelled');
+    await assert.rejects(cancelled.organizePreview({ mode: 'organize', scope: 'all' }), /cancelled/);
+    const saveFailed = mockSetup('?setup=fresh&setupSave=completed-failed');
+    await saveFailed.saveSettings({ librarySetup: 'offered' });
+    await assert.rejects(saveFailed.saveSettings({ librarySetup: 'completed' }), /Mock setup save failed/);
+    assert.strictEqual((await saveFailed.state()).settings.librarySetup, 'offered');
+});
+
+test('Chunk 74: mock supplies recording status needed to open Settings', async () => {
+    const status = await mockSetup('?setup=existing').diagnosticsStatus();
+    assert.strictEqual(status.storageError, false);
+    assert.strictEqual(typeof status.dir, 'string');
+});
+
+test('Chunk 74: mock accepted review can persist completion and duplicate pickers stay deduplicated', async () => {
+    const stored = new Map();
+    const api = mockSetup('?setup=fresh&setupReview=success&setupPicker=duplicate', stored);
+    await api.addLocalFolder();
+    await api.addLocalFolder();
+    assert.strictEqual((await api.state()).settings.localFolders.length, 1);
+    const preview = await api.organizePreview({ mode: 'organize', scope: 'all' });
+    assert.strictEqual((await api.organizeApply({ picks: preview.proposals })).changes, 1);
+    await api.saveSettings({ librarySetup: 'completed' });
+    assert.strictEqual((await mockSetup('?setup=fresh', stored).state()).settings.librarySetup, 'completed');
 });

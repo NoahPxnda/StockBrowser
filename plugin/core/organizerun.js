@@ -2,7 +2,7 @@ const { randomUUID } = require('node:crypto');
 const { proposeOrganization } = require('./organize');
 const { throwIfCancelled } = require('./cancel');
 
-function createOrganizeRun({ settings, organization, ai, searcher, progressTo = () => {}, readMetadata = null, log = null }) {
+function createOrganizeRun({ settings, organization, ai, searcher, refreshInventory = async () => {}, progressTo = () => {}, readMetadata = null, log = null }) {
     let controller = null;
     let review = null;
     let busy = false;
@@ -36,11 +36,13 @@ function createOrganizeRun({ settings, organization, ai, searcher, progressTo = 
         return exclusive(async token => {
             if (!['organize', 'rebuild', 'remove'].includes(mode)) throw new Error('Unknown organization mode.');
             if (!['video', 'music', 'sfx', 'image', 'texture', 'gif', 'all'].includes(scope)) throw new Error('Choose an exact organization scope.');
+            await refreshInventory();
+            owned(null, token);
             const input = organization.proposalInput(scope, target, mode);
             owned(null, token);
             let proposals = [];
             if (mode !== 'remove') {
-                if (!settings.get('aiProvider')) throw new Error('Connect an AI first (Settings → AI tagging).');
+                if (!settings.get('aiProvider')) throw new Error('Connect an AI first using AI connections at the bottom of Settings → AI.');
                 if (readMetadata) {
                     const pending = input.files.filter(f => f.kind === 'audio' && f.path && !f.album);
                     const worker = async () => { for (let f = pending.shift(); f; f = pending.shift()) { owned(null, token); const meta = await readMetadata(f.path).catch(() => null); owned(null, token); if (meta) Object.assign(f, { album: meta.album || f.album, artist: meta.album_artist || meta.artist || f.artist, track: meta.track || f.track, disc: meta.disc || f.disc }); } };

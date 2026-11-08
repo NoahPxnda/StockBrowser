@@ -54,6 +54,7 @@ const DEFAULTS = {
     embedCovers: true,
     keyReminder: true,
     setupDone: false,          // the first-run checklist (Resolve, ffmpeg, yt-dlp, keys) was dismissed
+    librarySetup: 'pending',   // pending | offered | skipped | completed | legacy: optional first-use organization
     // Media Pool bins per type ('' = the default "Stock Library/..." one), or the bin open in the Media Pool;
     // projectBins: { <project id>: { bins, current } } for projects that have their own.
     poolBins: { video: '', sfx: '', music: '', image: '', gif: '' },
@@ -107,8 +108,11 @@ function defaultSettingsPath() {
 class Settings {
     constructor(file = defaultSettingsPath()) {
         this.file = file;
+        const existing = fs.existsSync(file);
+        const saved = readJson(file, {});
         this.data = { ...DEFAULTS };
-        Object.assign(this.data, readJson(file, {}));
+        Object.assign(this.data, saved);
+        if (existing && !['pending', 'offered', 'skipped', 'completed', 'legacy'].includes(saved?.librarySetup)) this.data.librarySetup = 'legacy';
     }
 
     get(key) { return this.data[key]; }

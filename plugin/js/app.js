@@ -2650,6 +2650,46 @@
             h('button', { role: 'menuitem', title: 'Review this group in its exact media division. No file moves.', onclick: () => { closeCardMenu(); organizeFolders({ scope: orgDivision(item), target: orgTarget(item) }); } }, 'Review organization…'));
     }
 
+    // Optional first-use library setup.
+    let librarySetupOpener = null;
+    let librarySetupSaving = false;
+    async function saveLibrarySetup(value) {
+        const next = await api.saveSettings({ librarySetup: value });
+        state.settings = next;
+    }
+    function paintLibrarySetupFolders() {
+        $('#librarySetupFolders').replaceChildren(...(state.settings.localFolders || []).map(folder => h('li', { text: folder })));
+    }
+    async function offerLibrarySetup() {
+        if (state.settings.librarySetup !== 'pending' || librarySetupSaving) return;
+        librarySetupSaving = true;
+        try {
+            await saveLibrarySetup('offered');
+            librarySetupOpener = document.activeElement;
+            paintLibrarySetupFolders();
+            $('#librarySetupDlg').showModal();
+            $('#librarySetupAdd').focus();
+        } catch (err) { toast('Could not save library setup: ' + err.message, 'err'); }
+        finally { librarySetupSaving = false; }
+    }
+    async function skipLibrarySetup() {
+        if (librarySetupSaving) return;
+        librarySetupSaving = true;
+        try { await saveLibrarySetup('skipped'); }
+        catch (err) { toast('Could not save library setup dismissal: ' + err.message, 'err'); }
+        finally { librarySetupSaving = false; $('#librarySetupDlg').close(); }
+    }
+    $('#librarySetupAdd').addEventListener('click', addFolder);
+    $('#librarySetupSkip').addEventListener('click', skipLibrarySetup);
+    $('#librarySetupClose').addEventListener('click', skipLibrarySetup);
+    $('#librarySetupDlg').addEventListener('cancel', e => { e.preventDefault(); return skipLibrarySetup(); });
+    $('#librarySetupDlg').addEventListener('close', () => librarySetupOpener?.focus());
+    $('#librarySetupReview').addEventListener('click', () => {
+        if (librarySetupSaving) return;
+        $('#librarySetupDlg').close();
+        return organizeFolders({ scope: 'all', setup: true });
+    });
+
     // A run owns one exact scope. The host keeps the candidate until explicit acceptance.
     let orgBusy = false;
     let orgMutation = false;
@@ -2744,7 +2784,7 @@
                 () => api.organizePreview({ mode: selectedMode, scope: selectedScope, ...(fixed ? { target: options.target } : {}),
                     includeProtected: selectedMode === 'remove' && protectedBox.checked, notes: notes.value,
                     rules: { instructions: ruleArea.value } }),
-                plan => renderOrgPlan(plan, selectedMode, { scope: selectedScope, target: options.target, includeProtected: protectedBox.checked, notes: notes.value, rules: { instructions: ruleArea.value } }));
+                plan => renderOrgPlan(plan, selectedMode, { scope: selectedScope, target: options.target, setup: options.setup, includeProtected: protectedBox.checked, notes: notes.value, rules: { instructions: ruleArea.value } }));
         };
     }
     api.onOrganizeProgress(p => orgProgress(p));
@@ -2854,6 +2894,10 @@
             orgBusy = orgMutation = true; accept.disabled = reject.disabled = $('#orgCancel').disabled = $('#orgDlg header button').disabled = true;
             try {
                 const result = await api.organizeApply({ id: plan.id, picks });
+                if (options.setup && mode !== 'remove') {
+                    try { await saveLibrarySetup('completed'); }
+                    catch (err) { toast('Organization saved, but setup completion could not be saved: ' + err.message + '. Undo remains available.', 'err'); }
+                }
                 orgBusy = orgMutation = false;
                 reject.disabled = $('#orgCancel').disabled = $('#orgDlg header button').disabled = false;
                 if (mode === 'remove') {
@@ -4449,11 +4493,12 @@
             const { folderNote, ...next } = await api.addLocalFolder();
             state.settings = next;
             paintFolders();
+            if ($('#librarySetupDlg').open) paintLibrarySetupFolders();
             const added = (state.settings.localFolders || []).length - before;
             if (added > 0) {
                 syncControls(); runSearch(true);
                 const msg = added === 1 ? 'Folder added.' : `${added} folders added.`;
-                toast(folderNote ? `${msg} ${folderNote}` : msg, 'ok', { label: 'Organize with AI…', run: () => organizeFolders(false) });
+                toast(folderNote ? `${msg} ${folderNote}` : msg, 'ok');
             } else if (folderNote) toast(folderNote);
         } catch (e) { toast(e.message, 'err'); }
     }
@@ -5129,6 +5174,7 @@
         paintResolve();
         $('#creditsBtn').hidden = false;
         runSearch(true);
+        await offerLibrarySetup();
         paintKeyReminder();
         // AI tags in the background, only while the panel isn't being used (Settings → AI).
         AiTagger.start(api, {

@@ -48,8 +48,15 @@ function makeExcluder(list) {
     };
 }
 
+// Folder-level helpers for the per-directory cache: the readdir entry list is the
+// directory stamp; dotfiles and OS noise never take part in it.
+const entfilter = entries => entries.filter(e => !e.name.startsWith('.') && !SKIP_DIRS.has(e.name));
+const readEntrySig = entries => entries.map(e => (e.isDirectory() ? 'd' : 'f') + ':' + e.name).join('|');
+
 // opts: maxDepth (folders below the start folder), withTimes (newest-first sorting needs a
 // stat per file), keep(name) (only index matching files, e.g. names with a YouTube ID).
+// Facts are cached per directory: on a dirty flag or staleness the index revalidates with one
+// readdir per directory and only re-reads files of directories that changed.
 class FolderIndex {
     constructor({ maxDepth = Infinity, withTimes = true, keep = null } = {}) {
         this.maxDepth = maxDepth;
@@ -61,6 +68,8 @@ class FolderIndex {
         this.scanning = null;
         this.watchers = [];
         this.dirty = false;
+        this.dirs = new Map(); // dir path -> { root, top, sig, files: [{ path, rel, root, top, name, kind, mtime? }] }
+        this.capped = false; // a walk stopped at MAX_FILES: rebuild fully next time
     }
 
     // folders: absolute paths; skip: folder to leave out (the library).
@@ -69,7 +78,9 @@ class FolderIndex {
         const fresh = sig === this.sig && !this.dirty && Date.now() - this.at < STALE_MS;
         if (fresh) return this.files;
         if (!this.scanning) {
-            this.scanning = this.scan(folders, skip, exclude).then(files => {
+            // Same folder list and cached directory facts: revalidate per directory, not from zero.
+            const warm = sig === this.sig && !this.capped && this.dirs.size > 0;
+            this.scanning = (warm ? this.revalidate(folders, skip, exclude) : this.scan(folders, skip, exclude)).then(files => {
                 this.files = files; this.sig = sig; this.at = Date.now(); this.dirty = false;
                 this.watch(folders);
                 return files;
@@ -79,34 +90,96 @@ class FolderIndex {
     }
 
     async scan(folders, skip, exclude = []) {
-        const out = [];
         const isExcluded = makeExcluder(exclude);
         const skipNorm = skip ? path.resolve(skip).toLowerCase() : null;
+        this.capped = false;
+        const dirs = new Map();
+        const out = [];
+        const full = () => out.length >= MAX_FILES;
         const walk = async (dir, root, top, depth = 0) => {
-            if (out.length >= MAX_FILES || depth > this.maxDepth) return;
+            if (full()) { this.capped = true; return; }
+            if (depth > this.maxDepth) return;
             if (skipNorm && path.resolve(dir).toLowerCase() === skipNorm) return;
             if (depth > 0 && isExcluded(dir, path.basename(dir))) return;
             let entries;
             try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { return; }
-            for (const e of entries) {
-                if (e.name.startsWith('.') || SKIP_DIRS.has(e.name)) continue;
-                const full = path.join(dir, e.name);
-                if (e.isDirectory()) await walk(full, root, top, depth + 1);
-                else if (e.isFile()) {
-                    const kind = kindOf(e.name);
-                    if (!kind || (this.keep && !this.keep(e.name))) continue;
-                    out.push({ path: full, rel: path.relative(root, full), root, top, kind, name: e.name });
-                    if (out.length >= MAX_FILES) return;
-                }
+            const live = entfilter(entries);
+            const cache = { root, top, sig: readEntrySig(live), files: [] };
+            for (const e of live) {
+                if (!e.isFile()) continue;
+                const kind = kindOf(e.name);
+                if (!kind || (this.keep && !this.keep(e.name))) continue;
+                if (full()) { this.capped = true; break; }
+                cache.files.push({ path: path.join(dir, e.name), rel: path.relative(root, path.join(dir, e.name)), root, top, kind, name: e.name });
+            }
+            dirs.set(dir, cache);
+            out.push(...cache.files);
+            for (const e of live) {
+                if (full()) { this.capped = true; break; }
+                if (e.isDirectory()) await walk(path.join(dir, e.name), root, top, depth + 1);
             }
         };
         for (const f of folders) await walk(f, path.dirname(f), f);
+        this.dirs = dirs;
         if (!this.withTimes) return out;
         // Newest first for an empty search.
         await Promise.all(out.map(async f => {
             try { f.mtime = (await fs.promises.stat(f.path)).mtimeMs; } catch { f.mtime = 0; }
         }));
         out.sort((a, b) => b.mtime - a.mtime);
+        return out;
+    }
+
+    // A dirty flag or staleness: one readdir per directory, cached file facts reused for
+    // directories whose entries did not change, only changed directories re-read their files.
+    async revalidate(folders, skip, exclude = []) {
+        const isExcluded = makeExcluder(exclude);
+        const skipNorm = skip ? path.resolve(skip).toLowerCase() : null;
+        const next = new Map();
+        const out = [];
+        let changed = false;
+        const full = () => out.length >= MAX_FILES;
+        const walk = async (dir, root, top, depth = 0) => {
+            if (full()) { this.capped = true; return; }
+            if (depth > this.maxDepth) return;
+            if (skipNorm && path.resolve(dir).toLowerCase() === skipNorm) return;
+            if (depth > 0 && isExcluded(dir, path.basename(dir))) return;
+            let entries;
+            try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { return; }
+            const live = entfilter(entries);
+            const sig = readEntrySig(live);
+            const cached = next.get(dir) || this.dirs.get(dir);
+            // Same entries and same vantage point (root/top come with a nested folder): reuse facts.
+            if (cached && cached.sig === sig && cached.root === root && cached.top === top) {
+                next.set(dir, cached);
+                out.push(...cached.files);
+            } else {
+                changed = true;
+                const cache = { root, top, sig, files: [] };
+                for (const e of live) {
+                    if (!e.isFile()) continue;
+                    const kind = kindOf(e.name);
+                    if (!kind || (this.keep && !this.keep(e.name))) continue;
+                    if (full()) { this.capped = true; break; }
+                    cache.files.push({ path: path.join(dir, e.name), rel: path.relative(root, path.join(dir, e.name)), root, top, kind, name: e.name });
+                }
+                if (this.withTimes) await Promise.all(cache.files.map(async f => {
+                    try { f.mtime = (await fs.promises.stat(f.path)).mtimeMs; } catch { f.mtime = 0; }
+                }));
+                next.set(dir, cache);
+                out.push(...cache.files);
+            }
+            for (const e of live) {
+                if (full()) { this.capped = true; break; }
+                if (e.isDirectory()) await walk(path.join(dir, e.name), root, top, depth + 1);
+            }
+        };
+        for (const f of folders) await walk(f, path.dirname(f), f);
+        // Unchanged everywhere: hand back the previous array (identity kept for group caches).
+        const unchanged = !changed && !this.capped && next.size === this.dirs.size;
+        this.dirs = next;
+        if (unchanged) return this.files;
+        if (this.withTimes) out.sort((a, b) => b.mtime - a.mtime);
         return out;
     }
 

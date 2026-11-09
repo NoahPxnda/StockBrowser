@@ -606,7 +606,7 @@ function registerHandlers() {
         version: VERSION,
         // Where the running code is and when it last changed, shown in Settings.
         pluginDir: __dirname,
-        changedAt: Math.max(...['main.js', 'js/app.js', 'core/search.js'].map(f => { try { return fs.statSync(path.join(__dirname, f)).mtimeMs; } catch { return 0; } })),
+        changedAt: Math.max(...['main.js', 'js/app.js', 'core/search.js', 'core/library.js'].map(f => { try { return fs.statSync(path.join(__dirname, f)).mtimeMs; } catch { return 0; } })),
     })));
 
     ipcMain.handle('stock:resolveStatus', wrap(() => statusWithConversions()));

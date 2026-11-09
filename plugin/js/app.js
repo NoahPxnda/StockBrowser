@@ -2739,6 +2739,17 @@
     };
     const orgOutcomes = outcomes => ['changed', 'unchanged', 'uncertain', 'skipped', 'failed']
         .map(key => h('span', { class: 'org-outcome', text: key + ': ' + (outcomes?.[key] || 0) }));
+    const orgCoverage = coverage => {
+        if (!coverage || (!coverage.divisions && !coverage.calls)) return null;
+        const parts = [];
+        if (coverage.reviewed || coverage.windows) parts.push(coverage.reviewed + ' groups in ' + coverage.windows + ' window' + (coverage.windows === 1 ? '' : 's'));
+        if (coverage.calls) parts.push(coverage.calls + ' extra call' + (coverage.calls === 1 ? '' : 's'));
+        if (coverage.skippedRelations) parts.push(coverage.skippedRelations + ' relation' + (coverage.skippedRelations === 1 ? '' : 's') + ' skipped');
+        if (coverage.unreviewed) parts.push(coverage.unreviewed + ' unreviewed');
+        if (coverage.estimated?.input) parts.push('~' + Math.max(1, Math.round(coverage.estimated.input / 1024)) + ' KiB review');
+        const tail = coverage.incomplete ? ' (incomplete — first-pass proposals are still shown)' : ' (cross-batch)';
+        return h('p', { class: 'org-note', text: 'Review: ' + (parts.length ? parts.join(', ') + tail : tail) });
+    };
     const orgTarget = item => item.group?.stable ? { groupId: item.group.id } : { assetKeys: [item.key] };
 
     async function organizeFolders(options = {}) {
@@ -2987,7 +2998,7 @@
         ask.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); send.click(); } });
         body.replaceChildren(
             h('p', { class: 'org-note', text: (orgScopeLabel[options.scope] || options.scope) + ' · ' + mode + (options.target ? ' · selected target' : '') }),
-            summary, note,
+            summary, orgCoverage(plan.coverage), note,
             h('p', { class: 'org-note', text: 'Accepting changes replaces the previous undo.' }), list,
             h('div', { class: 'org-reply' }, ask, send), said);
         if (plan.suppressed?.length) body.insertBefore(h('details', { class: 'org-tree' },

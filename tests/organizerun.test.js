@@ -1,8 +1,58 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createOrganizeRun } = require('../plugin/core/organizerun');
+const { proposalInput } = require('../plugin/core/organizationproposals');
 
 const deferred = () => { let resolve; const promise = new Promise(yes => { resolve = yes; }); return { promise, resolve }; };
+const decision = (value, origin = 'source') => ({ value, origin });
+
+// A realistic music snapshot: n ungrouped audio files mapped to albums, in the shape proposalInput
+// returns. Used for pass-2 tests that need a real two-batch, multi-group proposal input.
+function musicSnapshot(n, albumFor) {
+    const assets = [], placements = [], inventory = new Map();
+    for (let i = 0; i < n; i++) {
+        const key = `a${i}`;
+        assets.push({ key, source: 'local', kind: 'audio', path: `C:/x/a${i}.mp3`, division: 'music' });
+        placements.push({ assetKey: key, groupId: decision(null) });
+        inventory.set(key, { title: `t${i}`, album: albumFor(i) });
+    }
+    const state = { groups: [], sections: [], assets, placements, exclusions: [], pending: [] };
+    return proposalInput({ revision: 1, state }, inventory, 'music');
+}
+// Find a JSON object beginning with the given marker, tolerating any trailing text (notes are
+// appended after the payload by the limited() wrapper).
+function extractJson(text, marker) {
+    const start = text.indexOf(marker);
+    if (start < 0) return null;
+    let depth = 0, inString = false, escape = false;
+    for (let i = start; i < text.length; i++) {
+        const ch = text[i];
+        if (inString) { if (escape) escape = false; else if (ch === '\\') escape = true; else if (ch === '"') inString = false; continue; }
+        if (ch === '"') inString = true;
+        else if (ch === '{') depth++;
+        else if (ch === '}') { depth--; if (depth === 0) return JSON.parse(text.slice(start, i + 1)); }
+    }
+    return null;
+}
+
+// Pass 1 groups each batch's files by album; pass 2 delegates to the supplied handler.
+function musicAnswer(pass2 = () => JSON.stringify({ relations: [] })) {
+    return async text => {
+        if (text.startsWith('Suggest organization changes')) {
+            const listed = extractJson(text, '{"files":');
+            const by = new Map();
+            for (const f of listed.files) { if (!f.album) continue; if (!by.has(f.album)) by.set(f.album, []); by.get(f.album).push(f); }
+            const ps = []; let i = 0;
+            for (const [album, fs] of by) {
+                const token = `new${i++}`;
+                ps.push({ name: album, why: 'a', evidence: fs.map(f => f.id), create: [{ token, kind: 'group', division: 'music', role: 'set', label: album }], changes: fs.map(f => ({ kind: 'placement', id: f.id, field: 'groupId', before: f.groupId, after: token })) });
+            }
+            return JSON.stringify({ proposals: ps });
+        }
+        if (text.startsWith('You are reviewing groups')) return pass2(text);
+        throw new Error('unexpected prompt: ' + text.slice(0, 40));
+    };
+}
 function fixture({ answer = async () => '{"proposals":[]}', commit = () => {}, input, refreshInventory, provider = 'fake' } = {}) {
     const calls = [];
     const snapshot = input || { revision: 1, scope: 'video', keys: new Set(), files: [], groups: [], sections: [],
@@ -101,4 +151,42 @@ test('cancellation during inventory refresh prevents input and retains exclusivi
 test('missing provider directs users to connections at bottom of AI settings', async () => {
     const { run } = fixture({ provider: '' });
     await assert.rejects(run.preview({ scope: 'video' }), /connections at the bottom of Settings → AI/);
+});
+
+test('pass 2 coverage reaches the preview and refine results', async () => {
+    const albumFor = i => i < 40 ? 'Naruto A' : i < 80 ? 'Bleach' : i < 160 ? 'Filler' : 'Naruto B';
+    const { run } = fixture({
+        input: musicSnapshot(161, albumFor),
+        answer: musicAnswer(prompt => {
+            const naruto = prompt.split('\n').filter(l => l.startsWith('{"token"')).map(l => JSON.parse(l)).filter(s => s.label.includes('Naruto')).map(s => s.token);
+            return JSON.stringify({ relations: [{ type: 'umbrella', sets: naruto, label: 'Naruto' }] });
+        }),
+    });
+    const plan = await run.preview({ mode: 'organize', scope: 'music' });
+    assert.ok(plan.coverage, 'preview exposes coverage');
+    assert.ok(plan.coverage.calls >= 1, 'pass 2 ran');
+    const refined = await run.refine({ id: plan.id, text: 'keep them together', names: {} });
+    assert.ok(refined.coverage, 'refine exposes coverage');
+    assert.ok(refined.coverage.calls >= 1, 'refine re-runs pass 2');
+});
+
+test('cancellation during pass 2 aborts the preview without committing', async () => {
+    const pending = deferred();
+    let pass2Started = false;
+    const { run, calls } = fixture({
+        input: musicSnapshot(81, () => 'Album A'),
+        answer: async text => {
+            if (text.startsWith('You are reviewing groups')) { pass2Started = true; return pending.promise; }
+            const listed = JSON.parse(text.slice(text.indexOf('{"files":')));
+            const files = listed.files;
+            return JSON.stringify({ proposals: [{ name: 'Album A', why: 'a', evidence: files.map(f => f.id), create: [{ token: 'new0', kind: 'group', division: 'music', role: 'set', label: 'Album A' }], changes: files.map(f => ({ kind: 'placement', id: f.id, field: 'groupId', before: f.groupId, after: 'new0' })) }] });
+        },
+    });
+    const preview = run.preview({ mode: 'organize', scope: 'music' });
+    for (let i = 0; i < 1000 && !pass2Started; i++) await new Promise(r => setImmediate(r));
+    assert.ok(pass2Started, 'pass 2 began before cancellation');
+    run.cancel();
+    pending.resolve('{"relations":[]}');
+    await assert.rejects(preview, /cancel|out of date/i);
+    assert.equal(calls.filter(c => c[0] === 'commit').length, 0);
 });

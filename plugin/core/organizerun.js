@@ -30,6 +30,7 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
         return { id: plan.id, mode: plan.mode, scope: plan.scope,
             suppressed: plan.input.suppressed || [],
             proposals: units.map(p => ({ ...p, type: 'proposal', status: p.status || 'changed', checked: true })),
+            coverage: plan.proposals.coverage || null,
             outcomes: { changed: units.length, unchanged: 0, uncertain: plan.mode === 'remove' ? 0 : Math.max(0, plan.input.files.length - covered.size), failed: 0, ...candidate.outcomes, skipped: plan.proposals.skipped || 0 } };
     };
     async function preview({ mode = 'organize', scope, target = null, includeProtected = false, notes = '', rules = null } = {}) {
@@ -72,7 +73,7 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
             const result = show(changed);
             owned(id, token);
             plan.proposals = proposed;
-            return { proposals: result.proposals, outcomes: result.outcomes, applied: proposed.length, skipped: 0, reasons: [] };
+            return { proposals: result.proposals, outcomes: result.outcomes, coverage: result.coverage, applied: proposed.length, skipped: 0, reasons: [] };
         });
     }
     function apply({ id, picks = [] } = {}) {

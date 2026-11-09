@@ -20,6 +20,11 @@ const { readJson } = require('./jsonfile');
 const { usageText, sidecarPath, writeSidecar } = require('./usage');
 
 const INDEX = 'library.json';
+// One entry in the index = two `statSync` on a big library tab (the file plus its thumbnail);
+// a listing asks for every entry at once. Directory mtimes give a bounded freshness window:
+// within it one listing costs one stat per directory rather than per file. Downloads clear the
+// caches through `mutate`, and any added/renamed/deleted file changes its directory anyway.
+const DIR_WINDOW = 500;
 // Save folders the user can change (Settings → Where files go). Empty = this subfolder of the library.
 // A reply labelled text/html is only refused when it really is a page: Jamendo's file server labels
 // every MP3 as text/html (the body starts with "ID3"), so the label alone can't be trusted.
@@ -30,7 +35,6 @@ function looksLikeHtml(bytes) {
 const pageError = () => Object.assign(new Error('The site sent a web page instead of the file.'), { code: 'HTML_PAGE' });
 
 const SAVE_DIRS = { video: 'Videos', sfx: 'Sound Effects', music: 'Music', image: 'Images' };
-
 // Which save folder an asset goes to. Sounds (and audio-only downloads of videos) go to Music
 // only when they're marked as music; everything else is a sound effect.
 function saveGroup(a) {
@@ -64,6 +68,9 @@ class Library {
         this.fetchFn = fetchFn;
         this.log = log;
         this.inflight = new Map(); // key -> Promise, so double clicks share one download
+        this.presence = new Map(); // directory -> (abs file -> present?)
+        this.dirStamp = new Map(); // directory -> { mtime, at }; checked at most every DIR_WINDOW
+        this.indexCache = null; // { mtime, data } for the parsed index file
     }
 
     get root() { return this.settings.get('libraryDir'); }
@@ -84,8 +91,14 @@ class Library {
     }
 
     readIndex() {
-        const data = readJson(this.abs(INDEX), null);
-        return data && data.items ? data : { version: 1, items: {} };
+        const file = this.abs(INDEX);
+        let mtime = null;
+        try { mtime = fs.statSync(file).mtimeMs; } catch { /* not written yet */ }
+        if (mtime !== null && this.indexCache && this.indexCache.mtime === mtime) return this.indexCache.data;
+        const data = readJson(file, null);
+        if (!data || !data.items) return { version: 1, items: {} };
+        if (mtime !== null) this.indexCache = { mtime, data };
+        return data;
     }
 
     // Read-modify-write so a second running copy (standalone app + Resolve panel) doesn't get overwritten.
@@ -93,6 +106,7 @@ class Library {
         const finish = this.log?.begin?.('library', 'write', { phase: 'write' });
         let entryCount;
         try {
+            this.clearCaches();
             fs.mkdirSync(this.root, { recursive: true });
             const lock = this.abs(INDEX + '.lock');
             const until = Date.now() + 5000;
@@ -134,8 +148,35 @@ class Library {
         }
     }
 
+    // Anything the library itself changes goes through here; a stale presence or index cache
+    // could otherwise hide a just-written file for one directory window.
+    clearCaches() {
+        this.presence.clear();
+        this.dirStamp.clear();
+        this.indexCache = null;
+    }
+
     exists(rel) {
-        try { return fs.statSync(this.abs(rel)).size > 0; } catch { return false; }
+        const abs = this.abs(rel);
+        const dir = path.dirname(abs);
+        const now = Date.now();
+        let stamp = this.dirStamp.get(dir);
+        if (!stamp || now - stamp.at > DIR_WINDOW) {
+            try { stamp = { mtime: fs.statSync(dir).mtimeMs, at: now }; } catch { return false; }
+            const before = this.dirStamp.get(dir);
+            if (!before || before.mtime !== stamp.mtime) this.presence.delete(dir);
+            this.dirStamp.set(dir, stamp);
+        }
+        let byFile = this.presence.get(dir);
+        if (!byFile) this.presence.set(dir, byFile = new Map());
+        let known = byFile.get(abs);
+        if (!known) {
+            let size = 0;
+            try { size = fs.statSync(abs).size; } catch { /* missing or unreadable */ }
+            known = { present: size > 0 };
+            byFile.set(abs, known);
+        }
+        return known.present;
     }
 
     // Files of this entry that are still on disk, best quality first.

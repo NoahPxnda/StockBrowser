@@ -68,6 +68,46 @@ test('Library listing keeps organization lookup work linear at 1k and 10k items'
     assert.ok(scans.every(n => n <= 6), `per-item linear searches of inventory: ${scans.join(', ')}`);
 });
 
+// Warm-up presence: one listing per directory instead of one stat per file (chunk 82).
+// Downloads added through the library and index files rewritten elsewhere must remain visible.
+test('Warm library listings stop re-statting every file; new downloads and external rewrites stay visible', t => {
+    const dir = tempDir();
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const file = name => {
+        const p = path.join(dir, 'media', name);
+        fs.mkdirSync(path.dirname(p), { recursive: true });
+        fs.writeFileSync(p, 'media');
+        return { file: p };
+    };
+    const entries = {};
+    for (let i = 0; i < 60; i++) {
+        const key = `fixture:video:${i}`;
+        entries[key] = { asset: { key, source: 'fixture', kind: 'video', title: `Item ${i}`, tags: '', author: '' }, files: { original: file(`v${i}.mp4`) } };
+    }
+    fs.writeFileSync(path.join(dir, 'library.json'), JSON.stringify({ version: 1, items: entries }));
+    const library = new Library({ get: key => key === 'libraryDir' ? dir : undefined });
+
+    library.list();
+    const realStat = fs.statSync;
+    let statCalls = 0;
+    fs.statSync = (...args) => { statCalls++; return realStat(...args); };
+    try {
+        assert.equal(library.list().length, 60);
+        assert.ok(statCalls < 60, `warm listing still stats per entry: ${statCalls} calls for 60 files`);
+    } finally { fs.statSync = realStat; }
+
+    // a download finished: recorded through the library, listed right away
+    fs.writeFileSync(path.join(dir, 'media', 'new.mp4'), 'media');
+    library.mutate(idx => {
+        idx.items['fixture:video:new'] = { asset: { key: 'fixture:video:new', source: 'fixture', kind: 'video', title: 'Newest', tags: '', author: '' }, files: { original: file('new.mp4') } };
+    });
+    assert.ok(library.list().some(i => i.key === 'fixture:video:new'));
+
+    // an index written by another panel (new mtime) is re-read, not served from cache
+    fs.writeFileSync(path.join(dir, 'library.json'), JSON.stringify({ version: 1, items: entries }));
+    assert.equal(library.list().length, 60);
+});
+
 test('Library IPC waits for inventory and the actual current project; unavailable Resolve matches nothing', async t => {
     const { library, settings } = fixture(t, 1000);
     const handlers = new Map();

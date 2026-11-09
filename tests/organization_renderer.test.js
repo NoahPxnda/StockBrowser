@@ -8,7 +8,8 @@ function fixture(overrides = {}, kind = 'music') {
     const source = fs.readFileSync(path.join(__dirname, '../plugin/js/app.js'), 'utf8');
     const html = fs.readFileSync(path.join(__dirname, '../plugin/index.html'), 'utf8');
     assert.match(html, /id="organizationActions"[^>]*aria-label="Library organization"/);
-    assert.match(source, /\$\('#organizationActions'\).hidden = !\['folders', 'library'\].includes\(state.site\)/);
+    assert.match(source, /\$\('#organizationActions'\)\.hidden = true/);
+    assert.match(source, /id: 'organize-ai'/);
     const document = { activeElement: null };
     class Element {
         constructor(tag, attrs = {}, children = []) {

@@ -158,6 +158,7 @@
         unsplash: 'photos', youtube: 'videos, music, sounds', wikimedia: 'photos, video, audio', met: 'public-domain art', cleveland: 'CC0 art',
         flickr: 'CC photos', smithsonian: 'CC0 museum images', shutterstock: 'paid stock images',
         jamendo: 'music', giphy: 'GIFs, stickers', klipy: 'GIFs, stickers (what Discord uses)',
+        lastfm: 'music moods',
     };
 
     function siteOn(name) {
@@ -242,7 +243,8 @@
         const show = filterShow();
         for (const el of document.querySelectorAll('#filtersPanel [data-for], #resultsBar [data-for]')) el.hidden = !show[el.dataset.for];
         $('#collBar').hidden = !coll;
-        $('#organizationActions').hidden = !['folders', 'library'].includes(state.site);
+        // Organization lives in Ctrl+K (and Settings) now, so the browsing view stays clean.
+        $('#organizationActions').hidden = true;
         syncOrganizeScope();
         if (coll) paintCollBar();
         $('#grid').classList.toggle('audio', audio && !coll);
@@ -1125,6 +1127,11 @@
         card.addEventListener('mouseleave', () => stopHover(card));
         card.addEventListener('dragstart', e => e.preventDefault()); // dragging is handled below (needs a clear move)
         card.addEventListener('pointerdown', e => armDrag(e, card, () => item));
+        card.addEventListener('mousedown', e => {
+            // A mouse click shouldn't leave the card focused: that keeps its "Add to timeline" actions
+            // on screen after the pointer moves on. Tab still focuses it for keyboard users.
+            if (e.button === 0 && !e.target.closest('button, input, select, a, textarea, [data-act]')) e.preventDefault();
+        });
         if (item.kind === 'audio' && !item.playlist) waveObserver.observe(card);
         if (media.querySelector('img.pending')) thumbObserver.observe(card);
         // Right-click: star into collections (sounds: also correct music / sound effect).
@@ -1294,7 +1301,9 @@
             }
             setBasket({ keys: files, anchor: files[0] || null });
         }
-        if (document.activeElement === document.body || !document.activeElement?.isConnected) $('#organizationToggle').focus({ preventScroll: true });
+        if (document.activeElement === document.body || !document.activeElement?.isConnected) {
+            (organizeMode ? document.querySelector('#manualOrganization button') : $('#q'))?.focus({ preventScroll: true });
+        }
         $('#scroller').scrollTop = top;
         manualChoices = await api.groupEditChoices().catch(() => null);
         refreshOrganizationActions(); paintManualOrganization();
@@ -1467,29 +1476,58 @@
     }
     document.addEventListener('keydown', e => {
         if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
-        if (organizeMode) { e.preventDefault(); setOrganizeMode(false); $('#organizationToggle').focus(); }
+        if (organizeMode) { e.preventDefault(); setOrganizeMode(false); $('#q').focus(); }
         else if (groupSel.size) clearGroupSel();
     });
+    // Where a horizontal position sits in the card's playing preview: seconds into the audio or video,
+    // or null when that spot doesn't map to the preview (no preview yet, or an audio cover).
+    function hoverTimeAt(card, item, clientX) {
+        const media = item.kind === 'audio' ? hover.audio : item.kind === 'video' ? hover.video : null;
+        if (!media || !Number.isFinite(media.duration) || !media.duration) return null;
+        const r = (item.kind === 'audio' ? card.querySelector('canvas.wave') || card.querySelector('.media') : card.querySelector('.media')).getBoundingClientRect();
+        if (!r.width || clientX < r.left) return null;
+        const at = Math.min(1, Math.max(0, (clientX - r.left) / r.width));
+        return at * media.duration;
+    }
+    function seekHoverAt(card, item, clientX) {
+        const t = hoverTimeAt(card, item, clientX);
+        if (t == null) return false;
+        const media = item.kind === 'audio' ? hover.audio : hover.video;
+        media.currentTime = t;
+        media.skipTo = null;
+        return true;
+    }
     // Seeks the card's playing hover preview to the clicked spot: an audio card's waveform, or a
     // video's picture (it stays silent). False when the click wasn't on a playing preview.
     function seekHover(e, card, item) {
         if (hover.card !== card || !e.target.closest('.media')) return false;
         if (item.kind === 'audio' && hover.audio) {
-            // Measured on the waveform itself: on cards with a cover it sits beside the cover.
             const r = card.querySelector('canvas.wave').getBoundingClientRect();
             if (e.clientX < r.left) return false; // on the cover: opens the player
-            if (hover.audio.duration) hover.audio.currentTime = Math.min(1, (e.clientX - r.left) / r.width) * hover.audio.duration;
-            hover.audio.skipTo = null;
-            return true;
         }
-        if (item.kind === 'video' && hover.video) {
-            const r = card.querySelector('.media').getBoundingClientRect();
-            const at = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
-            if (Number.isFinite(hover.video.duration)) hover.video.currentTime = at * hover.video.duration;
-            return true;
-        }
-        return false;
+        return seekHoverAt(card, item, e.clientX);
     }
+    // Alt over a playing preview: press it once to jump the playhead to the pointer, or hold it and
+    // move the mouse to drag the playhead. This works without opening the full player.
+    let lastPointerX = 0;
+    const hoveredCard = () => hover.card || document.querySelector('.card:hover');
+    document.addEventListener('pointermove', e => {
+        lastPointerX = e.clientX;
+        if (!e.altKey || cardRangeDrag || !$('#player').hidden || document.querySelector('dialog[open]')) return;
+        const card = hoveredCard();
+        if (!card || card !== hover.card) return;
+        const item = itemByKey(card.dataset.key);
+        if (item) seekHoverAt(card, item, e.clientX);
+    }, { passive: true });
+    document.addEventListener('keydown', e => {
+        if (e.key !== 'Alt' || e.repeat || e.ctrlKey || e.metaKey || e.shiftKey) return;
+        if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+        if (!$('#player').hidden || document.querySelector('dialog[open]')) return;
+        const card = hoveredCard();
+        if (!card || card !== hover.card) return;
+        const item = itemByKey(card.dataset.key);
+        if (item) seekHoverAt(card, item, lastPointerX);
+    });
     // Double-click opens the player (also on a playing preview, and in selection mode).
     $('#grid').addEventListener('dblclick', e => {
         const card = e.target.closest('.card');
@@ -1498,6 +1536,50 @@
     // A click on empty space between the cards clears the basket (with Undo).
     $('#scroller').addEventListener('click', e => {
         if ((e.target === $('#scroller') || e.target === $('#grid')) && basket.sel.keys.length && !basket.run) clearBasket();
+    });
+
+    // Alt + right-click drag across a playing preview sets In and Out, like the player's scrub bar.
+    // A single Alt + right-click (no drag) clears the marks; while dragging, the preview seeks so you
+    // can see the frame each point lands on.
+    let cardRangeDrag = null;
+    $('#grid').addEventListener('pointerdown', e => {
+        if (e.button !== 2 || !e.altKey) return;
+        const card = e.target.closest('.card');
+        if (!card || card !== hover.card || !e.target.closest('.media')) return;
+        const item = itemByKey(card.dataset.key);
+        const from = item && hoverTimeAt(card, item, e.clientX);
+        if (from == null || !canMark(item)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        cardRangeDrag = { card, item, from, moved: false, pointerId: e.pointerId, dur: item.kind === 'audio' ? hover.audio.duration : hover.video.duration };
+        card.setPointerCapture(e.pointerId);
+        card.classList.add('marking');
+    });
+    $('#grid').addEventListener('pointermove', e => {
+        if (!cardRangeDrag) return;
+        const { card, item } = cardRangeDrag;
+        const t = hoverTimeAt(card, item, e.clientX);
+        if (t == null) return;
+        cardRangeDrag.moved = true;
+        seekHoverAt(card, item, e.clientX); // show the frame under the pointer as the range is drawn
+        const fps = markFps(item);
+        const a = Marks.snap(Math.min(t, cardRangeDrag.from), fps);
+        const b = Marks.snap(Math.max(t, cardRangeDrag.from), fps);
+        setMark(item, { in: a, out: b }, cardRangeDrag.dur);
+    });
+    function endCardRange() {
+        if (!cardRangeDrag) return;
+        const { card, item, moved, pointerId } = cardRangeDrag;
+        // A click with no drag clears the marks (a drag already set them in pointermove).
+        if (!moved) setMark(item, null);
+        cardRangeDrag = null;
+        card.classList.remove('marking');
+        if (card.hasPointerCapture?.(pointerId)) card.releasePointerCapture(pointerId);
+    }
+    $('#grid').addEventListener('pointerup', endCardRange);
+    $('#grid').addEventListener('pointercancel', endCardRange);
+    $('#grid').addEventListener('contextmenu', e => {
+        if (cardRangeDrag || (e.altKey && e.target.closest('.card .media'))) e.preventDefault();
     });
 
     // ---------- hover previews ----------
@@ -2039,7 +2121,6 @@
         $('#basketBar').replaceChildren(
             h('button', { type: 'button', class: 'basket-count', 'aria-expanded': String(!$('#basketList').hidden), title: 'See what\'s picked', onclick: toggleBasketList },
                 h('span', { class: 'n', text: String(n) }), 'picked'),
-            ...(run ? [] : [h('span', { class: 'basket-hint', text: 'Picking: a click adds or removes · Esc to clear' })]),
             ...(run ? [
                 h('span', { class: 'basket-progress', text: `${run.label} ${run.done} / ${run.total}…` }),
                 btn(run.stop ? 'Stopping…' : 'Stop', 'close', { disabled: run.stop, onclick: stopBasket }),
@@ -3297,7 +3378,13 @@
         $('#player').hidden = true;
         const key = state.items[state.playerIndex]?.key;
         state.playerIndex = -1;
-        if (key) document.querySelector(`.card[data-key="${CSS.escape(key)}"]`)?.focus();
+        const card = key ? document.querySelector(`.card[data-key="${CSS.escape(key)}"]`) : null;
+        if (card) {
+            // Return focus for keyboard users, without painting a ring after a pointer close.
+            card.classList.add('quiet-focus');
+            card.addEventListener('blur', () => card.classList.remove('quiet-focus'), { once: true });
+            card.focus({ preventScroll: true });
+        }
     }
 
     function stepPlayer(d) {
@@ -3776,7 +3863,8 @@
         $('#pDownload').disabled = !!item.downloaded && item.source !== 'youtube';
         $('#pDownload').hidden = pl || item.source === 'folders';
         $('#pDownload').lastChild.textContent = item.downloaded ? 'In library' : 'Download';
-        $('#pFolder').disabled = !item.downloaded;
+        // Show file only makes sense for a file that is actually on this PC.
+        $('#pFolder').hidden = !(item.localFile || item.source === 'folders' || item.downloaded);
         $('#pPage').disabled = !item.pageUrl;
         $('#pPrev').disabled = state.playerIndex <= 0;
         $('#pNext').disabled = state.playerIndex >= state.items.length - 1;
@@ -3806,6 +3894,43 @@
     $('#player').addEventListener('click', e => { if (e.target.id === 'player') closePlayer(); });
     $('#pPrev').addEventListener('click', () => stepPlayer(-1));
     $('#pNext').addEventListener('click', () => stepPlayer(1));
+
+    // Right-click drag across the player's picture sets In and Out. On a hover preview the same
+    // gesture needs Alt held (see the grid's pointer handlers).
+    let playerRangeDrag = null;
+    const playerTimeAt = e => {
+        const r = $('#pStage').getBoundingClientRect();
+        if (!r.width) return 0;
+        return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * mediaDur();
+    };
+    $('#pStage').addEventListener('pointerdown', e => {
+        if (e.button !== 2) return;
+        const item = current();
+        if (!item || !canMark(item) || !mediaDur()) return;
+        e.preventDefault();
+        playerRangeDrag = { item, from: playerTimeAt(e), pointerId: e.pointerId };
+        $('#pStage').setPointerCapture(e.pointerId);
+        $('#pStage').classList.add('marking');
+    });
+    $('#pStage').addEventListener('pointermove', e => {
+        if (!playerRangeDrag) return;
+        const { item, from } = playerRangeDrag;
+        const t = playerTimeAt(e);
+        const fps = markFps(item);
+        setMark(item, { in: Marks.snap(Math.min(t, from), fps), out: Marks.snap(Math.max(t, from), fps) }, mediaDur());
+    });
+    function endPlayerRange() {
+        if (!playerRangeDrag) return;
+        const { item, pointerId } = playerRangeDrag;
+        if ($('#pStage').hasPointerCapture?.(pointerId)) $('#pStage').releasePointerCapture(pointerId);
+        playerRangeDrag = null;
+        $('#pStage').classList.remove('marking');
+        const m = marks.get(item.key);
+        if (m) seekTo(m.in);
+    }
+    $('#pStage').addEventListener('pointerup', endPlayerRange);
+    $('#pStage').addEventListener('pointercancel', endPlayerRange);
+    $('#pStage').addEventListener('contextmenu', e => e.preventDefault());
     $('#pAdd').addEventListener('click', () => playerAction('add'));
     $('#pAdd').addEventListener('contextmenu', e => {
         const item = current();
@@ -3830,16 +3955,17 @@
         if (e.key === 'Escape') { closePlayer(); return; }
         if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
         const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-        // ↑ ↓ browse. ← → step a frame (Shift: a second) when the panel plays the clip itself,
-        // otherwise they browse too (pictures, YouTube's own player).
-        if (k === 'ArrowDown' || k === 'PageDown' || (!playerMedia && k === 'ArrowRight')) { e.preventDefault(); stepPlayer(1); }
-        else if (k === 'ArrowUp' || k === 'PageUp' || (!playerMedia && k === 'ArrowLeft')) { e.preventDefault(); stepPlayer(-1); }
-        else if (!playerMedia) return;
+        // ↑ ↓ and ← → browse between clips. Shift + ← → steps a frame when the panel plays the
+        // clip itself (pictures and YouTube's own player simply browse).
+        if (k === 'ArrowDown' || k === 'PageDown') { e.preventDefault(); stepPlayer(1); }
+        else if (k === 'ArrowUp' || k === 'PageUp') { e.preventDefault(); stepPlayer(-1); }
         else if (k === 'ArrowRight' || k === 'ArrowLeft') {
             e.preventDefault();
             const d = k === 'ArrowRight' ? 1 : -1;
-            if (e.shiftKey) { setShuttle(0); seekTo(playerMedia.currentTime + d); } else stepFrame(d);
-        } else if (k === 'j' || k === 'k' || k === 'l') { e.preventDefault(); setShuttle(Marks.shuttle(playRate(), k)); }
+            // Left / right move between clips; Shift steps a frame when the panel owns the media.
+            if (playerMedia && e.shiftKey) stepFrame(d); else stepPlayer(d);
+        } else if (!playerMedia) return;
+        else if (k === 'j' || k === 'k' || k === 'l') { e.preventDefault(); setShuttle(Marks.shuttle(playRate(), k)); }
         else if (k === 'Home') { e.preventDefault(); seekTo(0); }
         else if (k === 'End') { e.preventDefault(); seekTo(mediaDur()); }
         else if (k === ' ' && (e.target.tagName !== 'BUTTON' || e.target.id === 'pClose')) { e.preventDefault(); togglePlay(); }
@@ -3918,14 +4044,21 @@
     actions.add({ id: 'list-random', title: ctx => `List random ${Act.noun(ctx.kind, 2)}`, keywords: 'shuffle pick', hint: (ctx, arg) => `${Act.clampCount(arg.count)} shown`, run: (ctx, arg) => listRandom(ctx, arg.count) });
     actions.add({ id: 'random', title: ctx => `Random ${Act.noun(ctx.kind, 1)}`, keywords: 'shuffle pick play', hint: 'opens the player', run: ctx => listRandom(ctx, 25, true) });
     actions.add({ id: 'shuffle-again', title: 'Shuffle again', keywords: 'random new', when: ctx => ctx.randomOpen, run: () => shuffleAgain() });
+    const inOrganizationScope = ctx => ctx.scope === 'folders' || ctx.scope === 'library';
+    actions.add({ id: 'organize-ai', title: 'Organize with AI…', keywords: 'organise organization organise with ai review proposals groups albums', hint: 'library', when: inOrganizationScope, run: () => organizeFolders({ scope: browsingOrganizationScope() }) });
+    actions.add({ id: 'organize-manual', title: () => (organizeMode ? 'Finish organizing manually' : 'Organize manually'), keywords: 'organise organization select groups move', hint: 'library', when: inOrganizationScope, run: () => setOrganizeMode(!organizeMode) });
+    actions.add({ id: 'organize-reset', title: 'Reset organization…', keywords: 'organise organization undo ai groups albums rebuild', hint: 'library', when: inOrganizationScope, run: () => organizeFolders({ mode: 'remove', scope: browsingOrganizationScope() }) });
+    actions.add({ id: 'organize-undo', title: 'Undo last organization edit', keywords: 'organise organization undo revert', hint: 'library', when: ctx => inOrganizationScope(ctx) && !$('#organizationUndo').disabled, run: () => undoGroupEdit() });
     for (const [scope, label] of [['online', 'Online'], ['folders', 'Library'], ['library', 'Project'], ['collections', 'Collections']]) {
         actions.add({ id: `go-${scope}`, title: `Go to ${label}`, keywords: 'open tab section', hint: 'go', when: ctx => ctx.scope !== scope, run: () => goScope(scope) });
     }
     for (const kind of ALL_KINDS) {
         actions.add({ id: `show-${kind}`, title: `Show ${KIND_LABEL[kind]}`, keywords: `type ${kind}`, hint: 'type', when: ctx => ctx.kind !== kind && siteKinds(ctx.site).includes(kind), run: () => $(`#kindChips button[data-kind="${kind}"]`).click() });
     }
-    actions.add({ id: 'settings', title: 'Open settings', keywords: 'preferences options keys', hint: 'settings', run: () => openSettings() });
+    actions.add({ id: 'settings', title: 'Open settings', keywords: 'preferences options keys appearance theme colour', hint: 'settings', run: () => openSettings() });
     actions.add({ id: 'filters', title: 'Open filters', keywords: 'sort orientation quality', hint: 'filters', run: () => setFiltersOpen(true) });
+    actions.add({ id: 'credits', title: 'Credits for this timeline', keywords: 'attribution copy license timeline end card', hint: 'credits', run: () => openCredits() });
+    actions.add({ id: 'help-sites', title: 'Useful sites', keywords: 'help links free music sound images', hint: 'help', run: () => $('#helpDlg').showModal() });
     actions.add({ id: 'hover', title: () => (state.settings.hoverPreviews === false ? 'Turn hover previews on' : 'Turn hover previews off'), keywords: 'hover preview', hint: 'previews', run: () => setHoverPreviews(state.settings.hoverPreviews === false) });
     actions.add({ id: 'mute', title: () => (muted ? 'Unmute previews' : 'Mute previews'), keywords: 'sound volume audio', hint: 'previews', run: () => $('#muteBtn').click() });
 
@@ -4374,6 +4507,7 @@
         flickr: 'Apply for a non-commercial key, then copy the “Key”. Commercial use needs Flickr’s approval.',
         smithsonian: 'Sign up for a free api.data.gov key; it arrives by email.',
         shutterstock: 'Create an app in your Shutterstock developer account, generate a token with the licenses.create and purchases.view scopes, and paste it. Searching and previews are free; each download is licensed on your own API plan and costs money.',
+        lastfm: 'Create an API account, then copy your API key (not the shared secret). Optional — without it, music moods fall back to MusicBrainz and TheAudioDB.',
     };
     const keyResults = new Map(); // site -> { ok, text } of the last check, so it survives redrawing
     const keyTested = new Map();  // site -> the value last checked
@@ -4384,15 +4518,19 @@
         const groups = [...SITE_GROUPS, ['Other', state.sources.map(x => x.name).filter(n => !listed.has(n))]];
         const rows = [];
         for (const [title, names] of groups) {
-            const srcs = names.map(n => state.sources.find(x => x.name === n)).filter(x => x && hasKey(x.name));
+            const srcs = names.map(n => state.sources.find(x => x.name === n)).filter(Boolean);
             if (!srcs.length) continue;
             // The group heading carries the column names, so each block reads on its own.
             rows.push(h('div', { class: 'site-group' }, h('span', { text: title }), h('span', { text: 'On' }), h('span', { text: 'In All' })));
             for (const src of srcs) {
-                rows.push(h('div', { class: 'site-row' },
-                    h('span', {}, src.label, ' ', h('span', { class: 'what', text: SITE_WHAT[src.name] || '' })),
-                    h('input', { type: 'checkbox', 'data-on': src.name, checked: siteOn(src.name), 'aria-label': `${src.label} on` }),
-                    h('input', { type: 'checkbox', 'data-all': src.name, checked: !notInAll.includes(src.name), 'aria-label': `${src.label} in All` })));
+                // A site that needs a key you haven't added is shown but greyed out: it can't be
+                // used until its key is in place, so its toggles are disabled.
+                const needKey = src.needsKey && !(state.settings[src.keySetting] || '').trim();
+                const what = SITE_WHAT[src.name] || '';
+                rows.push(h('div', { class: 'site-row' + (needKey ? ' needs-key' : '') },
+                    h('span', {}, src.label, ' ', h('span', { class: 'what', text: needKey ? (what ? `${what} · needs a key` : 'needs a key') : what })),
+                    h('input', { type: 'checkbox', 'data-on': src.name, checked: siteOn(src.name), disabled: needKey, 'aria-label': `${src.label} on` }),
+                    h('input', { type: 'checkbox', 'data-all': src.name, checked: !notInAll.includes(src.name), disabled: needKey, 'aria-label': `${src.label} in All` })));
             }
         }
         $('#siteToggles').replaceChildren(...rows);
@@ -4416,10 +4554,13 @@
         };
         const have = keyed.filter(x => (s[x.keySetting] || '').trim());
         const missing = keyed.filter(x => !(s[x.keySetting] || '').trim());
+        // Last.fm isn't a search site: its key only fills in music moods, so it sits in its own group.
+        const lastfm = { name: 'lastfm', label: 'Last.fm', keySetting: 'lastfmKey', keyUrl: 'https://www.last.fm/api/account/create', paid: false };
         $('#keyRows').replaceChildren(
             have.length ? h('div', { class: 'key-group' }, h('h4', { text: 'Your keys' }), ...have.map(row)) : '',
             missing.length ? h('div', { class: 'key-group' }, h('h4', { text: 'Add a key to use these sites' }),
-                h('p', { class: 'muted small', text: 'Each site shows up (and is switched on) as soon as its key works.' }), ...missing.map(row)) : '');
+                h('p', { class: 'muted small', text: 'Each site shows up (and is switched on) as soon as its key works.' }), ...missing.map(row)) : '',
+            h('div', { class: 'key-group' }, h('h4', { text: 'Music moods' }), row(lastfm)));
     }
 
     // Keys are checked as soon as they're pasted or typed (when you leave the field or press Enter).
@@ -4433,14 +4574,15 @@
         keyTested.set(site, value);
         if (!value) { keyResults.delete(site); status(out, null, ''); await applySettings(); paintSites(); return; }
         status(out, null, 'Checking…');
-        const wasMissing = !(state.settings[state.sources.find(x => x.name === site).keySetting] || '').trim();
+        const src = state.sources.find(x => x.name === site);
+        const wasMissing = !(state.settings[src ? src.keySetting : 'lastfmKey'] || '').trim();
         await applySettings();
         let r;
         try { r = await api.testKey(site, value); } catch (err) { r = { ok: false, message: err.message }; }
         if (keyTested.get(site) !== value) return; // changed again meanwhile
         keyResults.set(site, { ok: r.ok, text: r.ok ? '✓ Works' : `✗ ${r.message}` });
         status(out, r.ok, keyResults.get(site).text);
-        if (r.ok && wasMissing && !siteOn(site)) {
+        if (r.ok && wasMissing && src && !siteOn(site)) {
             // A new key that works: the site is wanted, so switch it on.
             state.settings = await api.saveSettings({ disabledSources: (state.settings.disabledSources || []).filter(n => n !== site) });
             toast(`${SITE_LABEL[site] || site} is on now.`, 'ok');
@@ -4452,33 +4594,19 @@
         if (!row.contains(document.activeElement)) paintKeys();
         paintKeyReminder();
     }
-    // The Last.fm key isn't a site, so it has its own one-line check.
-    let lastfmTested = null;
-    async function checkLastfm(input) {
-        const value = input.value.trim();
-        const out = $('#lastfmResult');
-        if (lastfmTested === value) return;
-        lastfmTested = value;
-        if (!value) { status(out, null, ''); return; }
-        status(out, null, 'Checking…');
-        let r;
-        try { r = await api.testKey('lastfm', value); } catch (err) { r = { ok: false, message: err.message }; }
-        if (lastfmTested !== value) return;
-        status(out, r.ok, r.ok ? '✓ Works' : `✗ ${r.message}`);
-    }
     form.addEventListener('paste', e => {
         if (e.target.closest('.keyrow input')) setTimeout(() => checkKey(e.target), 0);
-        else if (e.target.name === 'lastfmKey') setTimeout(() => checkLastfm(e.target), 0);
     });
     form.addEventListener('change', e => {
         if (e.target.closest('.keyrow input')) checkKey(e.target);
-        else if (e.target.name === 'lastfmKey') checkLastfm(e.target);
     });
     // Leaving the keys: rows move to "Your keys" / "Add a key" by whether they have one now.
     $('#keyRows').addEventListener('focusout', () => setTimeout(() => {
         if ($('#keyRows').contains(document.activeElement)) return;
         const misplaced = [...document.querySelectorAll('#keyRows .key-group')].some(g => {
-            const isHave = g.querySelector('h4').textContent === 'Your keys';
+            const head = g.querySelector('h4').textContent;
+            if (head !== 'Your keys' && head !== 'Add a key to use these sites') return false; // e.g. the always-shown Music moods group
+            const isHave = head === 'Your keys';
             return [...g.querySelectorAll('.keyrow input')].some(inp => !!inp.value.trim() !== isHave);
         });
         if (misplaced) paintKeys();
@@ -4762,7 +4890,7 @@
             else patch[el.name] = el.value.trim();
         }
         const kept = (list, attr) => {
-            const shown = [...document.querySelectorAll(`#siteToggles [data-${attr}]`)];
+            const shown = [...document.querySelectorAll(`#siteToggles [data-${attr}]`)].filter(i => !i.disabled);
             const names = new Set(shown.map(i => i.dataset[attr]));
             return [...(list || []).filter(n => !names.has(n)), ...shown.filter(i => !i.checked).map(i => i.dataset[attr])];
         };

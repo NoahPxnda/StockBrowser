@@ -56,13 +56,13 @@
                 </label>
                 <button class="btn primary search-go" type="submit" aria-label="Search"><svg class="ico"><use href="#i-search"/></svg><span class="lbl">Search</span></button>
                 <div class="bar-right">
+                    <div class="vol-inline" title="Preview volume">
+                        <button class="btn icon ghost" type="button" id="muteBtn" title="Mute previews" aria-label="Mute previews" aria-pressed="false"><svg class="ico"><use href="#i-volume"/></svg></button>
+                        <input type="range" id="volume" min="0" max="1" step="0.02" aria-label="Preview volume" title="Preview volume">
+                    </div>
                     <div class="menu-wrap">
-                        <button class="btn icon" type="button" id="soundBtn" data-menu="soundMenu" aria-haspopup="true" aria-expanded="false" title="Preview sound" aria-label="Preview sound"><svg class="ico"><use href="#i-volume"/></svg></button>
+                        <button class="btn icon" type="button" id="soundBtn" data-menu="soundMenu" aria-haspopup="true" aria-expanded="false" title="Sound options" aria-label="Sound options"><svg class="ico"><use href="#i-sound"/></svg></button>
                         <div class="menu-panel sound-panel" id="soundMenu" hidden role="group" aria-label="Preview sound">
-                            <div class="vol-row">
-                                <button class="btn icon ghost" type="button" id="muteBtn" title="Mute previews" aria-label="Mute previews" aria-pressed="false"><svg class="ico"><use href="#i-volume"/></svg></button>
-                                <input type="range" id="volume" min="0" max="1" step="0.02" aria-label="Preview volume" title="Preview volume">
-                            </div>
                             <button class="menu-item" type="button" id="normBtn" aria-pressed="true" title="Normalize: every sound you hover or play comes out at the same loudness (only what you hear here; files stay unchanged)"><svg class="ico"><use href="#i-level"/></svg><span>Normalize loudness</span></button>
                             <button class="menu-item" type="button" id="compBtn" aria-pressed="false" title="Compress volume: the loud and quiet parts of a sound come out closer together (only what you hear here; files stay unchanged)"><svg class="ico"><use href="#i-sound"/></svg><span>Compress volume</span></button>
                             <button class="menu-item" type="button" id="skipBtn" aria-pressed="false" title="Skip silence: sounds you hover or play start at the first sound instead of a silent start (only what you hear here; files stay unchanged)"><svg class="ico"><use href="#i-skipsilence"/></svg><span>Skip silence</span></button>
@@ -239,7 +239,7 @@
             </div>
             <div class="pnav">
                 <button class="btn ghost" id="pPrev" aria-label="Previous">‹ Prev</button>
-                <span class="muted small explain" id="pKeys" hidden>↑ ↓ to browse · Space play · J K L speed · ← → frame · I / O in and out · Alt+X clear · Esc close</span>
+                <span class="muted small explain" id="pKeys" hidden>↑ ↓ / ← → to browse · Space play · J K L speed · Shift + ← → frame · I / O in and out · Alt+X clear · Esc close</span>
                 <button class="btn ghost icon explain" id="pKeysBtn" aria-label="Keyboard shortcuts" title="Keyboard shortcuts">?</button>
                 <button class="btn ghost" id="pNext" aria-label="Next">Next ›</button>
             </div>
@@ -279,11 +279,6 @@
                         <section>
                             <h3>API keys <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Each site needs a free key. Sign up once, paste it here, and it's checked right away. Freesound only gives you original files after one login: paste the client ID shown next to your API key, then log in. Without it you get high-quality MP3s.">?</span></h3>
                             <div id="keyRows" class="key-rows set-block"></div>
-                            <div class="set-row">
-                                <div class="set-text"><span class="set-title" id="sl1">Last.fm key (music moods)</span> <a class="key-get" data-href="https://www.last.fm/api/account/create" title="Opens Last.fm's sign-up page in your browser">Get a free key</a> <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Free key from last.fm/api/account/create. A song's mood and genre then come from what listeners tagged it with, never from its title alone. Without a key MusicBrainz and TheAudioDB are used, which know fewer songs.">?</span>
-                                    <span class="status" id="lastfmResult"></span></div>
-                                <div class="set-ctl"><input aria-labelledby="sl1" name="lastfmKey" autocomplete="off" spellcheck="false" placeholder="optional"></div>
-                            </div>
                             <label class="set-row">
                                 <span class="set-text"><span class="set-title">Remind me when sites are waiting for a key</span></span>
                                 <span class="set-ctl"><input type="checkbox" class="switch" name="keyReminder"></span>

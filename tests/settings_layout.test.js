@@ -29,11 +29,13 @@ test('Chunk 38: seven tabs, seven pages, same order', () => {
 test('Chunk 38: every setting name from before is still in the dialog', () => {
     const names = ['aiBudgetK', 'aiEngine', 'aiExtraTags', 'aiProvider', 'aiTagDetail', 'aiTagFolders', 'aiTagging', 'albumTracks', 'cleanConverted',
         'convertAudio', 'convertVideo', 'devMode', 'embedCovers', 'ffmpegPath', 'freesoundClientId', 'hideHelp', 'hoverKey', 'hoverPreviews',
-        'imageQuality', 'keyReminder', 'lastfmKey', 'movePlayhead', 'musicLayout', 'normalizeSounds', 'onlineCovers', 'partOnlyDownload',
+        'imageQuality', 'keyReminder', 'movePlayhead', 'musicLayout', 'normalizeSounds', 'onlineCovers', 'partOnlyDownload',
         'reuseAnyQuality', 'sa.lra', 'sa.lufs', 'sa.peak', 'sa.silenceDb', 'sa.silenceMin', 'sa.truePeak', 'skipSilence', 'soundQuality',
         'textureQuality', 'tvInfo', 'videoQuality', 'youtubeAudioFormat', 'youtubeMaxMinutes', 'youtubeMode', 'youtubePlaylists', 'ytdlpPath'];
     const missing = names.filter(n => !dlg.includes(` name="${n}"`));
     assert.deepStrictEqual(missing, []);
+    // lastfmKey moved into the JS-built key rows (it shares their layout), so check the renderer keeps it.
+    assert.ok(fs.readFileSync(path.join(root, 'js/app.js'), 'utf8').includes("keySetting: 'lastfmKey'"), 'lastfmKey key row');
     for (const id of ['aiProviderRow', 'aiCost', 'aiAskBox', 'ytdlpUpdate', 'aiEngineHint', 'aiSpendNote', 'folderOrganize', 'saveDirs', 'poolBins']) {
         assert.ok(dlg.includes(`id="${id}"`), `#${id}`);
     }

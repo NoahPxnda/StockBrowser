@@ -104,6 +104,8 @@ const ytdlp = new YtDlp(settings, () => normalizer.ffmpeg().catch(() => null), d
 const localMedia = new LocalMedia(settings, () => normalizer.ffmpeg(), nativeImage);
 // Music tags (album, genre, year) of your own files: cached ones are used at once, loose tracks are read in the background.
 folderSource.setTagsReader(f => localMedia.cachedTags(f));
+// Directory facts between launches: a fresh session revalidates from disk instead of a cold scan.
+folderSource.setCacheFile(path.join(app.getPath('userData'), 'folder-index.json'));
 searcher.readTags = f => localMedia.tags(f);
 devlog.checks = settings.get('devMode') == null ? !app.isPackaged : !!settings.get('devMode');
 const musicInfo = new MusicInfo({ cacheFile: path.join(app.getPath('userData'), 'music-info.json'), getKey: () => settings.get('lastfmKey') || '' });
@@ -1051,9 +1053,13 @@ function registerHandlers() {
     // only used when the audio can't be read (no ffmpeg, too big): it differs from the audio, most
     // on steady sounds like rain.
     const previewLevel = async key => {
+        const f = fileOf(key);
         const a = assetFor(key);
-        const url = a.preview || await streamOf(a).catch(() => null);
-        return url ? localMedia.previewWave(key, () => previewCache.bytes(`${key}|preview`, url)) : null;
+        // getBytes is lazy: a file already downloaded is read locally, never refetched from the site.
+        return localMedia.cardWave(key, f && f.file, async () => {
+            const url = a.preview || await streamOf(a).catch(() => null);
+            return url ? previewCache.bytes(`${key}|preview`, url) : null;
+        });
     };
     ipcMain.handle('stock:previewWave', wrap(async key => {
         const decoded = await previewLevel(key).catch(() => null);

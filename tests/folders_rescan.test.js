@@ -88,6 +88,78 @@ test('revalidate keeps newest-first order and mtime facts like a fresh scan', as
     assert.deepStrictEqual(reval.map(f => [f.name, !!f.mtime]), again.map(f => [f.name, !!f.mtime]), 'revalidate order and dates equal a fresh scan');
 });
 
+// Chunk 86: the directory facts are persisted, so a fresh session revalidates from disk instead of
+// walking and statting every file again, and the stats run under a small in-flight pool.
+function trackingStats(root) {
+    const real = fs.promises.stat;
+    let live = 0, max = 0;
+    fs.promises.stat = async p => {
+        if (typeof p !== 'string' || !path.resolve(p).startsWith(root) || !MEDIA.test(p)) return real(p);
+        live += 1;
+        max = Math.max(max, live);
+        try { await new Promise(r => setTimeout(r, 1)); return await real(p); } finally { live -= 1; }
+    };
+    return { max: () => max, restore: () => { fs.promises.stat = real; } };
+}
+
+test('a persisted cache makes a fresh index revalidate instead of statting every media file', async () => {
+    const root = tempDir();
+    const top = build(root);
+    const cacheFile = path.join(root, 'folder-index.json');
+    await new FolderIndex({ cacheFile }).get([top], null, []);
+    assert.ok(fs.existsSync(cacheFile), 'the cache is written after a scan');
+
+    const fresh = new FolderIndex({ cacheFile });
+    const { calls, result } = await countingStats(root, () => fresh.get([top], null, []));
+    assert.deepStrictEqual(sorted(result), ['1.mp4', '2.mp4', '3.mp4', '4.mp4', '5.mp4', 'a.mp3', 'b.mp3', 'c.mp3', 'd.mp3', 'e.mp3']);
+    assert.deepStrictEqual(calls, [], 'loading the cache stats none of the unchanged media files');
+});
+
+test('a persisted cache still detects added and deleted files and folders', async () => {
+    const root = tempDir();
+    const top = build(root);
+    const cacheFile = path.join(root, 'folder-index.json');
+    await new FolderIndex({ cacheFile }).get([top], null, []);
+    fs.writeFileSync(path.join(top, 'A', '6.mp4'), 'x');
+    fs.rmSync(path.join(top, 'B', 'a.mp3'));
+    fs.mkdirSync(path.join(top, 'New'), { recursive: true });
+    fs.writeFileSync(path.join(top, 'New', 'deep.mp4'), 'x');
+
+    const names = sorted(await new FolderIndex({ cacheFile }).get([top], null, []));
+    assert.ok(names.includes('6.mp4') && names.includes('deep.mp4'), `added media found: ${names}`);
+    assert.ok(!names.includes('a.mp3'), 'deleted media gone');
+});
+
+test('a changed folder list ignores the cache and scans again', async () => {
+    const root = tempDir();
+    const top = build(root);
+    const cacheFile = path.join(root, 'folder-index.json');
+    await new FolderIndex({ cacheFile }).get([top], null, []);
+    const names = sorted(await new FolderIndex({ cacheFile }).get([top], null, ['B']));
+    assert.deepStrictEqual(names, ['1.mp4', '2.mp4', '3.mp4', '4.mp4', '5.mp4'], 'the excluded folder is left out');
+});
+
+test('scan stats files with a bounded number in flight and keeps newest-first order', async () => {
+    const root = tempDir();
+    const top = path.join(root, 'Big');
+    fs.mkdirSync(top, { recursive: true });
+    const count = 120;
+    const base = new Date(2020, 0, 1).getTime() / 1000;
+    for (let i = 0; i < count; i++) {
+        const file = path.join(top, `${String(i).padStart(3, '0')}.mp4`);
+        fs.writeFileSync(file, 'x');
+        fs.utimesSync(file, base + i, base + i);
+    }
+    const idx = new FolderIndex();
+    const t = trackingStats(root);
+    let files;
+    try { files = await idx.get([top], null, []); } finally { t.restore(); }
+    assert.ok(t.max() <= 24, `at most 24 stats in flight, saw ${t.max()}`);
+    const expected = Array.from({ length: count }, (_, i) => `${String(count - 1 - i).padStart(3, '0')}.mp4`);
+    assert.deepStrictEqual(files.map(f => f.name), expected, 'newest first');
+    assert.ok(files.every(f => f.mtime > 0), 'every file has its date');
+});
+
 test('withTimes:false index (youtube shape) revalidates without any stats and keeps filtering', async () => {
     const root = tempDir();
     const top = build(root);

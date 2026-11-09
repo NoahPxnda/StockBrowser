@@ -142,6 +142,13 @@ class LocalMedia {
         return p;
     }
 
+    // A card's preview level: a file already on disk reads its own waveform and getBytes (the site
+    // preview fetch) is never touched; anything else fetches its preview as before.
+    cardWave(key, localFile, getBytes) {
+        if (localFile && fs.existsSync(localFile)) return this.wave(localFile);
+        return this.previewWave(key, getBytes);
+    }
+
     // Only the picture, from the site's own waveform image (a few KB): { peaks, gainDb: null }.
     // The loudness is measured from the audio when the sound is actually played.
     async imageWave(key, getPng) {

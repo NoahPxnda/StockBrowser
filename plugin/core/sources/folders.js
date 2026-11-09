@@ -19,6 +19,21 @@ const EXT_KIND = {
 const MAX_FILES = 200000;
 const SKIP_DIRS = new Set(['node_modules', '__pycache__', 'AppData', '$RECYCLE.BIN', 'System Volume Information']);
 const STALE_MS = 10 * 60 * 1000;
+const STAT_LIMIT = 24; // in-flight fs.stat calls: thousands in parallel stall a network drive
+
+// Stat a list of file facts with a bounded number of in-flight stats. Each file's mtime is set in
+// place (0 on failure), exactly as the previous Promise.all did, so the results and the newest-first
+// sort below are unchanged.
+async function statFiles(files) {
+    let next = 0;
+    const run = async () => {
+        while (next < files.length) {
+            const f = files[next++];
+            try { f.mtime = (await fs.promises.stat(f.path)).mtimeMs; } catch { f.mtime = 0; }
+        }
+    };
+    await Promise.all(Array.from({ length: Math.min(STAT_LIMIT, files.length) }, run));
+}
 
 function kindOf(name) {
     for (const [k, re] of Object.entries(EXT_KIND)) if (re.test(name)) return k;
@@ -58,10 +73,12 @@ const readEntrySig = entries => entries.map(e => (e.isDirectory() ? 'd' : 'f') +
 // Facts are cached per directory: on a dirty flag or staleness the index revalidates with one
 // readdir per directory and only re-reads files of directories that changed.
 class FolderIndex {
-    constructor({ maxDepth = Infinity, withTimes = true, keep = null } = {}) {
+    constructor({ maxDepth = Infinity, withTimes = true, keep = null, cacheFile = null } = {}) {
         this.maxDepth = maxDepth;
         this.withTimes = withTimes;
         this.keep = keep;
+        this.cacheFile = cacheFile; // where the directory facts are kept between launches (opt-in)
+        this.loaded = false;
         this.sig = '';
         this.files = [];
         this.at = 0;
@@ -72,9 +89,13 @@ class FolderIndex {
         this.capped = false; // a walk stopped at MAX_FILES: rebuild fully next time
     }
 
+    // Where to keep the directory facts between launches (main.js points this at userData).
+    setCacheFile(file) { this.cacheFile = file || null; }
+
     // folders: absolute paths; skip: folder to leave out (the library).
     async get(folders, skip, exclude = []) {
         const sig = JSON.stringify([folders, skip, exclude]);
+        if (!this.sig && this.dirs.size === 0) this.load(sig);
         const fresh = sig === this.sig && !this.dirty && Date.now() - this.at < STALE_MS;
         if (fresh) return this.files;
         if (!this.scanning) {
@@ -83,10 +104,51 @@ class FolderIndex {
             this.scanning = (warm ? this.revalidate(folders, skip, exclude) : this.scan(folders, skip, exclude)).then(files => {
                 this.files = files; this.sig = sig; this.at = Date.now(); this.dirty = false;
                 this.watch(folders);
+                this.save();
                 return files;
             }).finally(() => { this.scanning = null; });
         }
         return this.scanning;
+    }
+
+    // All files of the cached directory facts, newest first (like a scan with dates).
+    flatten() {
+        const out = [];
+        for (const cache of this.dirs.values()) out.push(...cache.files);
+        if (this.withTimes) out.sort((a, b) => b.mtime - a.mtime);
+        return out;
+    }
+
+    // Read the directory facts of a previous launch when they belong to this folder list: the
+    // ordinary get() then revalidates per directory instead of walking everything again.
+    load(sig) {
+        if (!this.cacheFile || this.loaded) return;
+        this.loaded = true;
+        let data;
+        try { data = JSON.parse(fs.readFileSync(this.cacheFile, 'utf8')); } catch { return; } // no cache yet
+        if (!data || data.sig !== sig || !Array.isArray(data.dirs)) return; // another folder list: scan
+        const dirs = new Map();
+        for (const entry of data.dirs) {
+            const [dir, cache] = Array.isArray(entry) ? entry : [];
+            if (typeof dir !== 'string' || !cache || !Array.isArray(cache.files)) continue;
+            dirs.set(dir, { root: cache.root, top: cache.top, sig: cache.sig, files: cache.files });
+        }
+        if (!dirs.size) return;
+        this.dirs = dirs;
+        this.files = this.flatten();
+        this.sig = sig;
+    }
+
+    // Write the directory facts atomically (temp file + rename), like the preview cache.
+    save() {
+        if (!this.cacheFile || this.capped) return; // a capped walk is rebuilt fully next time
+        try {
+            const dirs = [...this.dirs].map(([dir, c]) => [dir, { root: c.root, top: c.top, sig: c.sig, files: c.files }]);
+            fs.mkdirSync(path.dirname(this.cacheFile), { recursive: true });
+            const tmp = `${this.cacheFile}.${process.pid}.part`;
+            fs.writeFileSync(tmp, JSON.stringify({ sig: this.sig, dirs }));
+            fs.renameSync(tmp, this.cacheFile);
+        } catch { /* a cache that cannot be written only costs the next cold scan */ }
     }
 
     async scan(folders, skip, exclude = []) {
@@ -123,9 +185,7 @@ class FolderIndex {
         this.dirs = dirs;
         if (!this.withTimes) return out;
         // Newest first for an empty search.
-        await Promise.all(out.map(async f => {
-            try { f.mtime = (await fs.promises.stat(f.path)).mtimeMs; } catch { f.mtime = 0; }
-        }));
+        await statFiles(out);
         out.sort((a, b) => b.mtime - a.mtime);
         return out;
     }
@@ -163,9 +223,7 @@ class FolderIndex {
                     if (full()) { this.capped = true; break; }
                     cache.files.push({ path: path.join(dir, e.name), rel: path.relative(root, path.join(dir, e.name)), root, top, kind, name: e.name });
                 }
-                if (this.withTimes) await Promise.all(cache.files.map(async f => {
-                    try { f.mtime = (await fs.promises.stat(f.path)).mtimeMs; } catch { f.mtime = 0; }
-                }));
+                if (this.withTimes) await statFiles(cache.files);
                 next.set(dir, cache);
                 out.push(...cache.files);
             }
@@ -198,6 +256,10 @@ class FolderIndex {
 }
 
 const index = new FolderIndex();
+
+// Point the shared "your folders" index at its cache file (main.js: userData). Left unset in
+// tests and for the youtube index, which then never persists.
+function setCacheFile(file) { index.setCacheFile(file); }
 
 // Music tags of a file if they were read before: set by main.js (localMedia.cachedTags). The
 // background reader below fills them in for loose tracks of Music folders.
@@ -637,4 +699,4 @@ function memberKeys(key) {
     return g ? g.memberKeys || g.files.map(fileKey) : [];
 }
 
-module.exports = { setOrganization, groupsOf, NAME, KINDS, TYPES, setTagsReader, visible, search, asset, openGroup, withTags, rescan, allFiles, memberKeys, soundKeyOf, editTargets, fileTargets, groupNames, franchiseNames, groupList, franchiseTagOf, franchiseTagCounts, organizeInput, ungroupedFiles, albumIdOf, showNameOf, FolderIndex, makeExcluder, groupAsset, fileKey, label: 'Your folders', keyUrl: '' };
+module.exports = { setOrganization, setCacheFile, groupsOf, NAME, KINDS, TYPES, setTagsReader, visible, search, asset, openGroup, withTags, rescan, allFiles, memberKeys, soundKeyOf, editTargets, fileTargets, groupNames, franchiseNames, groupList, franchiseTagOf, franchiseTagCounts, organizeInput, ungroupedFiles, albumIdOf, showNameOf, FolderIndex, makeExcluder, groupAsset, fileKey, label: 'Your folders', keyUrl: '' };

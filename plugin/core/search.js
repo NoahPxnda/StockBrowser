@@ -86,7 +86,7 @@ class Searcher {
                 finish?.(null, { cacheHit, resultCount: hit.result.items.length, ...(Number.isFinite(hit.result.retries) ? { retries: hit.result.retries } : {}) });
                 return hit.result;
             }
-            const result = await SOURCES[name].search({ ...params, perPage: params.perPage || PER_PAGE }, {
+            const result = await SOURCES[name].search({ ...params, page: params.page || 1, perPage: params.perPage || PER_PAGE }, {
                 key: KEY_SETTING[name] ? this.settings.get(KEY_SETTING[name]) : null, fetchFn: this.fetchFn, settings: this.settings,
                 tagsOf: this.tagsOf || null, readTags: this.readTags || null,
             });

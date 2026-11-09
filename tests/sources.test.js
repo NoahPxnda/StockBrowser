@@ -141,3 +141,17 @@ test('pixabay bad key (plain-text 400) is reported as a key problem', async () =
 test('interleave', () => {
     assert.deepEqual(interleave([[1, 2, 3], ['a'], ['x', 'y']]), [1, 'a', 'x', 2, 'y', 3]);
 });
+
+// Feature audit 2026-11-09: sources stringify `page` straight into their query. A caller that
+// omits it used to send "page=undefined" and several sites answered HTTP 400, so default it once.
+test('a provider call without a page still asks for page 1', async () => {
+    const urls = [];
+    const fetchFn = async url => {
+        urls.push(url);
+        return { ok: true, status: 200, json: async () => ({ collection: { items: [], metadata: { total_hits: 0 } } }) };
+    };
+    const s = new Searcher(tempSettings(), fetchFn);
+    await s.searchOne('nasa', { query: 'earth', kind: 'video' });
+    assert.match(urls[0], /[?&]page=1(&|$)/);
+    assert.ok(!urls[0].includes('undefined'), urls[0]);
+});

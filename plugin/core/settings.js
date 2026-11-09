@@ -95,7 +95,6 @@ const DEFAULTS = {
     aiKeys: {},                // provider -> API key
     aiModels: {},              // provider -> model name
     aiBudgetK: 0,              // monthly limit for the AI connection in thousands of tokens (0 = none); tagging pauses when reached
-    aiOrganizeAsked: [],       // lower-case paths Organize with AI already asked about (not asked again until Start over)
     aiSpend: {},               // { month, input, output, calls }: tokens used this month (core/aispend.js)
     aiServers: {},             // ollama / lmstudio -> server address ('' = the default)
 };
@@ -111,7 +110,9 @@ class Settings {
         const existing = fs.existsSync(file);
         const saved = readJson(file, {});
         this.data = { ...DEFAULTS };
-        Object.assign(this.data, saved);
+        // Only keys this version knows are carried forward. Old releases left keys behind
+        // (e.g. aiOrganizeAsked, 1,888 paths) and every later write paid for them.
+        for (const [k, v] of Object.entries(saved)) if (k in DEFAULTS) this.data[k] = v;
         if (existing && !['pending', 'offered', 'skipped', 'completed', 'legacy'].includes(saved?.librarySetup)) this.data.librarySetup = 'legacy';
     }
 

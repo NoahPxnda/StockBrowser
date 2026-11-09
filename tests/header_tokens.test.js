@@ -23,12 +23,14 @@ test('menunav step', () => {
 });
 
 test('header markup: order, menu, dot, types', () => {
-    const order = ['id="scopeTabs"', 'id="scopeSelect"', 'id="q"', 'id="soundBtn"', 'id="moreMenuBtn"', 'id="settingsBtn"', 'id="kindChips"', 'id="siteBtn"'].map(k => header.indexOf(k));
+    const order = ['id="scopeTabs"', 'id="scopeSelect"', 'id="q"', 'id="soundBtn"', 'id="moreMenuBtn"', 'id="settingsBtn"', 'id="kindChips"'].map(k => header.indexOf(k));
     assert.ok(order.every(i => i >= 0));
     assert.deepStrictEqual([...order].sort((a, b) => a - b), order);
     assert.ok(header.indexOf('id="scopeTabs"') < header.indexOf('<form'));
-    assert.match(header, /id="siteTabs"[^>]*role="menu"|role="menu"[^>]*id="siteTabs"/);
-    assert.match(header, /id="siteBtn"[^>]*data-menu="siteTabs"/);
+    // The site selector sits in the filter row (below the header), not in the header itself.
+    assert.ok(html.indexOf('id="siteBtn"') > html.indexOf('</header>'));
+    assert.match(html, /id="siteTabs"[^>]*role="menu"|role="menu"[^>]*id="siteTabs"/);
+    assert.match(html, /id="siteBtn"[^>]*data-menu="siteTabs"/);
     const s = header.indexOf('id="settingsBtn"');
     const dot = header.indexOf('id="resolveDot"');
     assert.ok(dot > s && dot < header.indexOf('</button>', s));

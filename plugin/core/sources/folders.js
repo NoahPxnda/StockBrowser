@@ -449,7 +449,10 @@ async function search({ query, kind, division, page, perPage, groups = false, ta
     // The persisted division per asset key, looked up once: `eligible` used to scan every asset for
     // every file (and recompute the file's SHA1 key inside that scan), which froze Library searches.
     const divisionOf = organization ? new Map(organization.doc.state.assets.map(a => [a.key, a.division])) : null;
-    const eligible = f => !division || (divisionOf.get(fileKey(f)) || CATEGORY[typeOf(f)] || f.kind) === (division === 'audio' ? 'sfx' : division);
+    // Without a migrated document (legacy library, or boot before setOrganization) fall back to the
+    // folder type and the file's own kind; the persisted division simply isn't available yet.
+    const ownDivision = f => (divisionOf ? divisionOf.get(fileKey(f)) : '') || CATEGORY[typeOf(f)] || (f.kind === 'audio' ? 'sfx' : f.kind);
+    const eligible = f => !division || ownDivision(f) === (division === 'audio' ? 'sfx' : division);
     const fits = f => f.kind === want && (!TYPE_KIND[typeOf(f)] || TYPE_KIND[typeOf(f)] === f.kind) && eligible(f);
     const tagText = f => (tagsOf ? tagsOf(fileKey(f)).join(' ') : '');
     const matches = (text, f) => q.every(w => words(text).includes(w) || (f && words(`${tagText(f)} ${organization?.context(fileKey(f)) || ''}`).includes(w))) || (f && q.length && tagsOf && tagsOf(fileKey(f)).some(t => tagKey(t) === tagKey(query)));

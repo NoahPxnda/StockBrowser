@@ -243,6 +243,31 @@ test('thumbnail cache name cannot escape through a site ID', async () => {
     assert.equal(lib.list({ kind: 'video' })[0].key, item.key);
 });
 
+test('YouTube av-1080p ranks above audio-mp3 so the video plays, not the audio', () => {
+    const settings = tempSettings();
+    const lib = new Library(settings);
+    const key = 'youtube:video:abc';
+    const dir = path.join(settings.get('libraryDir'), 'Videos', 'youtube');
+    fs.mkdirSync(dir, { recursive: true });
+    const mp3 = path.join(dir, 'clip_abc_audio-mp3.mp3');
+    const mp4 = path.join(dir, 'clip_abc_av-1080p.mp4');
+    fs.writeFileSync(mp3, 'audio');
+    fs.writeFileSync(mp4, 'video');
+    // Audio listed first: a broken ranking would hand back the MP3.
+    lib.mutate(idx => {
+        idx.items[key] = {
+            asset: { key, source: 'youtube', id: 'abc', kind: 'video', title: 'clip' },
+            files: {
+                'audio-mp3': { file: lib.ref(mp3) },
+                'av-1080p': { file: lib.ref(mp4) },
+            },
+        };
+    });
+    const s = lib.status([key])[key];
+    assert.equal(s.quality, 'av-1080p');
+    assert.ok(s.usePath.endsWith('.mp4'), `player should get the video, got ${s.usePath}`);
+});
+
 test('Freesound original needs a login, otherwise the MP3 is used', async () => {
     const settings = tempSettings({ soundQuality: 'original' });
     const lib = new Library(settings, fakeFetch({}));

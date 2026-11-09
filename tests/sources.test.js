@@ -1,11 +1,13 @@
 const test = require('node:test');
 const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
 const pexels = require('../plugin/core/sources/pexels');
 const pixabay = require('../plugin/core/sources/pixabay');
 const freesound = require('../plugin/core/sources/freesound');
 const { pickVideoVariant, qualityLabel } = require('../plugin/core/sources/common');
 const { Searcher, interleave } = require('../plugin/core/search');
-const { tempSettings, fakeFetch } = require('./helpers');
+const { tempSettings, fakeFetch, tempDir } = require('./helpers');
 
 // Trimmed copies of the documented response shapes.
 const PEXELS_VIDEOS = {
@@ -136,6 +138,17 @@ test('pixabay bad key (plain-text 400) is reported as a key problem', async () =
     const s = new Searcher(settings, async () => ({ ok: false, status: 400, text: async () => '[ERROR 400] Invalid or missing API key', json: async () => ({}) }));
     const r = await s.search({ site: 'pixabay', kind: 'video', query: 'sky', page: 1 });
     assert.equal(r.errors[0].needsKey, true);
+});
+
+test('folder searches are never cached', async () => {
+    const settings = tempSettings();
+    const top = path.join(tempDir(), 'Lib');
+    fs.mkdirSync(top, { recursive: true });
+    fs.writeFileSync(path.join(top, 'a.mp4'), 'x');
+    settings.update({ localFolders: [top], scanExclude: [] });
+    const s = new Searcher(settings);
+    await s.search({ site: 'folders', kind: 'video', query: '', page: 1 });
+    assert.equal(s.cache.size, 0, 'folder results must not be stored in the search cache');
 });
 
 test('interleave', () => {

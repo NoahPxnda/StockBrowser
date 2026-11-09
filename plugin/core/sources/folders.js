@@ -438,7 +438,7 @@ function groupsOf(files, settings) {
 // by themselves when the search names them.
 // tagsOf(key) (optional): the file's tag names (AI and own), searched like its name;
 // tag: only files (and albums / series with a file) that have this tag.
-async function search({ query, kind, division, page, perPage, groups = false, tag = '' }, { settings, tagsOf = null, readTags = null }) {
+async function search({ query, kind, division, page, perPage, sample = 0, groups = false, tag = '' }, { settings, tagsOf = null, readTags = null }) {
     const folders = (settings.get('localFolders') || []).filter(Boolean);
     if (!folders.length && !organization) return { items: [], total: 0, hasMore: false, noFolders: true };
     const files = visible(await index.get(folders, settings.get('libraryDir'), settings.get('scanExclude')));
@@ -469,7 +469,18 @@ async function search({ query, kind, division, page, perPage, groups = false, ta
         list = files.filter(f => fits(f) && matches(f.rel, f) && tagged(f)).map(f => () => organization ? organization.asset(asset(f, typeOf(f))) : asset(f, typeOf(f)));
     }
     const start = (page - 1) * perPage;
-    return { items: list.slice(start, start + perPage).map(make => make()), total: list.length, hasMore: start + perPage < list.length };
+    const chosen = sample ? sampleThunks(list, Math.min(list.length, sample)) : list.slice(start, start + perPage);
+    return { items: chosen.map(make => make()), total: list.length, hasMore: sample ? false : start + perPage < list.length };
+}
+
+// A partial Fisher-Yates over the (already lazy) thunk list: only the sample is materialized.
+function sampleThunks(list, n) {
+    const a = list.slice();
+    for (let i = 0; i < n; i++) {
+        const j = i + Math.floor(Math.random() * (a.length - i));
+        [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a.slice(0, n);
 }
 
 // What an album, series or season card holds: { title, group, items } (items are cards too:

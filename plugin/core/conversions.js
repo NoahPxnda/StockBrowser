@@ -27,7 +27,9 @@ class Conversions {
 
     write(data) {
         fs.mkdirSync(path.dirname(this.file), { recursive: true });
-        fs.writeFileSync(this.file, JSON.stringify(data));
+        const tmp = `${this.file}.tmp`;
+        fs.writeFileSync(tmp, JSON.stringify(data));
+        fs.renameSync(tmp, this.file);
     }
 
     // out (a converted file) was made from `source` for `project` ({ id, name }; none = no project open, never cleaned up).

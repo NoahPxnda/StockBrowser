@@ -727,12 +727,17 @@ function registerHandlers() {
     // Action palette: N random single items from what a local section would show (never album or series cards).
     ipcMain.handle('stock:random', wrap(async ({ site, kind, query = '', filters = {}, tag = '', project = 'current', collection, count }) => {
         let pool = [];
-        if (site === 'folders') pool = (await searcher.search({ site: 'folders', kind, query, filters, tag, forAll: true, perPage: 1e6 })).items;
-        else if (site === 'library') pool = await libraryItems({ query, kind, filters, tag, project });
-        else if (site === 'collections' && collection) pool = await collectionAll({ id: collection, query, kind, filters });
+        let total = 0;
+        if (site === 'folders') {
+            const n = Actions.clampCount(count);
+            const r = await searcher.search({ site: 'folders', kind, query, filters, tag, forAll: true, sample: n });
+            pool = r.items; total = r.totals.folders || 0;
+        }
+        else if (site === 'library') { pool = await libraryItems({ query, kind, filters, tag, project }); total = pool.length; }
+        else if (site === 'collections' && collection) { pool = await collectionAll({ id: collection, query, kind, filters }); total = pool.length; }
         const items = Actions.sample(pool.filter(i => !i.playlist), Actions.clampCount(count));
         remember(items);
-        return { items: await decorate(items), total: pool.length };
+        return { items: await decorate(items), total };
     }));
     ipcMain.handle('stock:createCollection', wrap((name, key) => {
         const id = library.createCollection(name);

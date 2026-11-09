@@ -2,8 +2,9 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
-const { FolderIndex } = require('../plugin/core/sources/folders');
-const { tempDir } = require('./helpers');
+const folders = require('../plugin/core/sources/folders');
+const { FolderIndex } = folders;
+const { tempDir, tempSettings } = require('./helpers');
 
 // Chunk 85: a dirty or stale folder index must revalidate per directory (readdir per dir,
 // cached per-file facts), not walk + stat every media file again.
@@ -184,6 +185,18 @@ function countingWrites(file) {
     };
     return { writes: () => writes, restore: () => { fs.writeFileSync = real; } };
 }
+
+test('folders search with sample returns at most n items but the full total', async () => {
+    const root = tempDir();
+    const top = path.join(root, 'Lib');
+    fs.mkdirSync(top, { recursive: true });
+    for (let i = 0; i < 10; i++) fs.writeFileSync(path.join(top, `${String(i).padStart(2, '0')}.mp4`), 'x');
+    const settings = tempSettings();
+    settings.update({ localFolders: [top], scanExclude: [] });
+    const r = await folders.search({ query: '', kind: 'video', sample: 3 }, { settings });
+    assert.ok(r.items.length <= 3, `sampled items: ${r.items.length}`);
+    assert.equal(r.total, 10, 'total is the full matching count');
+});
 
 test('an unchanged revalidation does not rewrite the persisted cache', async () => {
     const root = tempDir();

@@ -31,6 +31,15 @@ test('sweep: a copy whose project was last open 31 days ago goes; reopening list
     assert.equal(c.missing('P1').length, 0);
 });
 
+test('write is atomic: a record round-trips with no temp file left behind', () => {
+    const { c, src, out } = setup();
+    c.record(out, { source: src, key: 'k', profile: 'dnxhr' }, { id: 'P1', name: 'Film' });
+    const read = c.read();
+    assert.equal(read.files[out].source, src);
+    assert.equal(read.files[out].key, 'k');
+    assert.deepEqual(fs.readdirSync(path.dirname(c.file)).filter(f => f.includes('.tmp')), []);
+});
+
 test('sweep keeps: recently seen project, other project still using it, missing original, no project', () => {
     const { c, src, out } = setup();
     const t0 = Date.now();

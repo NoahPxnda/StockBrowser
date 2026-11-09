@@ -721,10 +721,14 @@ function findCollection(idx, id) {
 }
 
 function rank(q) {
-    const i = QUALITY_ORDER.indexOf(q);
-    if (i >= 0) return i;
-    if (/^\d+k$/.test(q)) return 20 + parseInt(q, 10); // texture sizes
-    return { original: 10, large: 5, 'hq-mp3': 5 }[q] ?? 0;
+    // YouTube files are stored as av-1080p / video-1080p / audio-mp3; strip the prefix so the
+    // resolution still ranks, and prefer the full av file over a video-only or audio-only one.
+    const m = /^(av|video|audio)-(.+)$/.exec(q);
+    const res = m ? m[2] : q;
+    const i = QUALITY_ORDER.indexOf(res);
+    if (i >= 0) return i + (m ? { av: 0, video: -0.3, audio: -0.6 }[m[1]] : 0);
+    if (/^\d+k$/.test(res)) return 20 + parseInt(res, 10); // texture sizes
+    return { original: 10, large: 5, 'hq-mp3': 5 }[res] ?? 0;
 }
 
 // One-time move of the index from the old default (Documents\StockLibrary) to the new one

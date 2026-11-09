@@ -172,3 +172,37 @@ test('withTimes:false index (youtube shape) revalidates without any stats and ke
     assert.deepStrictEqual(sorted(result), ['1.mp4', '2.mp4', '3.mp4', '4.mp4', '5.mp4', 'extra.mp4']);
     assert.deepStrictEqual(calls, []);
 });
+
+// Chunk 87: a dirty flag that finds no directory change must not rewrite the 3.3 MB cache; a real
+// change still persists the new facts.
+function countingWrites(file) {
+    const real = fs.writeFileSync;
+    let writes = 0;
+    fs.writeFileSync = (target, ...rest) => {
+        if (String(target).startsWith(file)) writes += 1;
+        return real(target, ...rest);
+    };
+    return { writes: () => writes, restore: () => { fs.writeFileSync = real; } };
+}
+
+test('an unchanged revalidation does not rewrite the persisted cache', async () => {
+    const root = tempDir();
+    const top = build(root);
+    const cacheFile = path.join(root, 'folder-index.json');
+    const idx = new FolderIndex({ cacheFile });
+    await idx.get([top], null, []);
+    const before = fs.statSync(cacheFile).mtimeMs;
+    idx.dirty = true;
+    const t = countingWrites(cacheFile);
+    try { await idx.get([top], null, []); } finally { t.restore(); }
+    assert.equal(t.writes(), 0, 'no cache write when nothing changed');
+    assert.equal(fs.statSync(cacheFile).mtimeMs, before, 'the cache file is untouched');
+
+    fs.writeFileSync(path.join(top, 'A', '7.mp4'), 'x');
+    idx.dirty = true;
+    const t2 = countingWrites(cacheFile);
+    let files;
+    try { files = await idx.get([top], null, []); } finally { t2.restore(); }
+    assert.ok(files.some(f => f.name === '7.mp4'));
+    assert.ok(t2.writes() >= 1, 'a changed directory persists the new facts');
+});

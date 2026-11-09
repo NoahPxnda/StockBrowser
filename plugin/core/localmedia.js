@@ -124,8 +124,12 @@ class LocalMedia {
 
     // Same for a site's preview: getBytes() fetches it (only when not cached). Cached by key.
     // The download runs outside the 3-at-a-time limit; only the decoding waits for a turn.
+    previewSig(key) {
+        return crypto.createHash('sha1').update(`preview|${key}`).digest('hex').slice(0, 20);
+    }
+
     async previewWave(key, getBytes) {
-        const sig = crypto.createHash('sha1').update(`preview|${key}`).digest('hex').slice(0, 20);
+        const sig = this.previewSig(key);
         const have = this.cached(sig);
         if (have) return have;
         if (this.jobs.has(sig)) return this.jobs.get(sig);
@@ -142,9 +146,12 @@ class LocalMedia {
         return p;
     }
 
-    // A card's preview level: a file already on disk reads its own waveform and getBytes (the site
-    // preview fetch) is never touched; anything else fetches its preview as before.
+    // A card's preview level: a measurement of the site's preview that already exists is reused
+    // (it is the same sound the player uses); only without one does a file already on disk read
+    // its own waveform, and only without either is the preview fetched.
     cardWave(key, localFile, getBytes) {
+        const have = this.cached(this.previewSig(key));
+        if (have) return have;
         if (localFile && fs.existsSync(localFile)) return this.wave(localFile);
         return this.previewWave(key, getBytes);
     }

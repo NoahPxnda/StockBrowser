@@ -21,6 +21,12 @@ const SKIP_DIRS = new Set(['node_modules', '__pycache__', 'AppData', '$RECYCLE.B
 const STALE_MS = 10 * 60 * 1000;
 const STAT_LIMIT = 24; // in-flight fs.stat calls: thousands in parallel stall a network drive
 
+// Development diagnostics (main.js points this at the dev log): one line per index read/write,
+// so a slow Library open shows which stage paid for it. Silent when nothing is listening.
+let tracer = null;
+function setTrace(fn) { tracer = fn || null; }
+function trace(event, data) { if (tracer) { try { tracer(event, data); } catch { /* diagnostics never change behavior */ } } }
+
 // Stat a list of file facts with a bounded number of in-flight stats. Each file's mtime is set in
 // place (0 on failure), exactly as the previous Promise.all did, so the results and the newest-first
 // sort below are unchanged.
@@ -97,14 +103,19 @@ class FolderIndex {
         const sig = JSON.stringify([folders, skip, exclude]);
         if (!this.sig && this.dirs.size === 0) this.load(sig);
         const fresh = sig === this.sig && !this.dirty && Date.now() - this.at < STALE_MS;
-        if (fresh) return this.files;
+        if (fresh) { trace('index.fresh', { files: this.files.length, dirs: this.dirs.size }); return this.files; }
         if (!this.scanning) {
             // Same folder list and cached directory facts: revalidate per directory, not from zero.
             const warm = sig === this.sig && !this.capped && this.dirs.size > 0;
+            trace('index.get', { warm, dirty: this.dirty, stale: Date.now() - this.at >= STALE_MS, sigMatch: sig === this.sig, dirs: this.dirs.size, files: this.files.length });
+            const started = Date.now();
+            const before = this.files;
             this.scanning = (warm ? this.revalidate(folders, skip, exclude) : this.scan(folders, skip, exclude)).then(files => {
+                const unchanged = files === before;
                 this.files = files; this.sig = sig; this.at = Date.now(); this.dirty = false;
                 this.watch(folders);
-                this.save();
+                if (!unchanged) this.save(); else trace('index.save', { skipped: true });
+                trace('index.done', { mode: warm ? 'revalidate' : 'scan', files: files.length, dirs: this.dirs.size, unchanged, ms: Date.now() - started });
                 return files;
             }).finally(() => { this.scanning = null; });
         }
@@ -124,30 +135,35 @@ class FolderIndex {
     load(sig) {
         if (!this.cacheFile || this.loaded) return;
         this.loaded = true;
+        const started = Date.now();
         let data;
-        try { data = JSON.parse(fs.readFileSync(this.cacheFile, 'utf8')); } catch { return; } // no cache yet
-        if (!data || data.sig !== sig || !Array.isArray(data.dirs)) return; // another folder list: scan
+        try { data = JSON.parse(fs.readFileSync(this.cacheFile, 'utf8')); } catch { trace('index.load', { ok: false, reason: 'missing', ms: Date.now() - started }); return; } // no cache yet
+        if (!data || data.sig !== sig || !Array.isArray(data.dirs)) { trace('index.load', { ok: false, reason: 'other-folder-list', ms: Date.now() - started }); return; } // another folder list: scan
         const dirs = new Map();
         for (const entry of data.dirs) {
             const [dir, cache] = Array.isArray(entry) ? entry : [];
             if (typeof dir !== 'string' || !cache || !Array.isArray(cache.files)) continue;
             dirs.set(dir, { root: cache.root, top: cache.top, sig: cache.sig, files: cache.files });
         }
-        if (!dirs.size) return;
+        if (!dirs.size) { trace('index.load', { ok: false, reason: 'empty', ms: Date.now() - started }); return; }
         this.dirs = dirs;
         this.files = this.flatten();
         this.sig = sig;
+        trace('index.load', { ok: true, files: this.files.length, dirs: dirs.size, ms: Date.now() - started });
     }
 
     // Write the directory facts atomically (temp file + rename), like the preview cache.
     save() {
         if (!this.cacheFile || this.capped) return; // a capped walk is rebuilt fully next time
+        const started = Date.now();
         try {
             const dirs = [...this.dirs].map(([dir, c]) => [dir, { root: c.root, top: c.top, sig: c.sig, files: c.files }]);
             fs.mkdirSync(path.dirname(this.cacheFile), { recursive: true });
             const tmp = `${this.cacheFile}.${process.pid}.part`;
-            fs.writeFileSync(tmp, JSON.stringify({ sig: this.sig, dirs }));
+            const text = JSON.stringify({ sig: this.sig, dirs });
+            fs.writeFileSync(tmp, text);
             fs.renameSync(tmp, this.cacheFile);
+            trace('index.save', { bytes: Buffer.byteLength(text), files: this.files.length, dirs: dirs.length, ms: Date.now() - started });
         } catch { /* a cache that cannot be written only costs the next cold scan */ }
     }
 
@@ -157,6 +173,8 @@ class FolderIndex {
         this.capped = false;
         const dirs = new Map();
         const out = [];
+        const started = Date.now();
+        let readdirs = 0;
         const full = () => out.length >= MAX_FILES;
         const walk = async (dir, root, top, depth = 0) => {
             if (full()) { this.capped = true; return; }
@@ -165,6 +183,7 @@ class FolderIndex {
             if (depth > 0 && isExcluded(dir, path.basename(dir))) return;
             let entries;
             try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { return; }
+            readdirs += 1;
             const live = entfilter(entries);
             const cache = { root, top, sig: readEntrySig(live), files: [] };
             for (const e of live) {
@@ -183,10 +202,11 @@ class FolderIndex {
         };
         for (const f of folders) await walk(f, path.dirname(f), f);
         this.dirs = dirs;
-        if (!this.withTimes) return out;
+        if (!this.withTimes) { trace('index.scan', { files: out.length, dirs: dirs.size, readdirs, ms: Date.now() - started }); return out; }
         // Newest first for an empty search.
         await statFiles(out);
         out.sort((a, b) => b.mtime - a.mtime);
+        trace('index.scan', { files: out.length, dirs: dirs.size, readdirs, stats: out.length, capped: this.capped, ms: Date.now() - started });
         return out;
     }
 
@@ -198,6 +218,8 @@ class FolderIndex {
         const next = new Map();
         const out = [];
         let changed = false;
+        let changedDirs = 0, stats = 0, readdirs = 0;
+        const started = Date.now();
         const full = () => out.length >= MAX_FILES;
         const walk = async (dir, root, top, depth = 0) => {
             if (full()) { this.capped = true; return; }
@@ -206,6 +228,7 @@ class FolderIndex {
             if (depth > 0 && isExcluded(dir, path.basename(dir))) return;
             let entries;
             try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { return; }
+            readdirs += 1;
             const live = entfilter(entries);
             const sig = readEntrySig(live);
             const cached = next.get(dir) || this.dirs.get(dir);
@@ -215,6 +238,7 @@ class FolderIndex {
                 out.push(...cached.files);
             } else {
                 changed = true;
+                changedDirs += 1;
                 const cache = { root, top, sig, files: [] };
                 for (const e of live) {
                     if (!e.isFile()) continue;
@@ -223,7 +247,7 @@ class FolderIndex {
                     if (full()) { this.capped = true; break; }
                     cache.files.push({ path: path.join(dir, e.name), rel: path.relative(root, path.join(dir, e.name)), root, top, kind, name: e.name });
                 }
-                if (this.withTimes) await statFiles(cache.files);
+                if (this.withTimes) { await statFiles(cache.files); stats += cache.files.length; }
                 next.set(dir, cache);
                 out.push(...cache.files);
             }
@@ -236,6 +260,7 @@ class FolderIndex {
         // Unchanged everywhere: hand back the previous array (identity kept for group caches).
         const unchanged = !changed && !this.capped && next.size === this.dirs.size;
         this.dirs = next;
+        trace('index.revalidate', { files: out.length, dirs: next.size, readdirs, changedDirs, stats, unchanged, capped: this.capped, ms: Date.now() - started });
         if (unchanged) return this.files;
         if (this.withTimes) out.sort((a, b) => b.mtime - a.mtime);
         return out;
@@ -364,12 +389,16 @@ function groupsOf(files, settings) {
             fileStamp(path.join(settings.get('libraryDir') || '', 'library.json')),
             fileStamp(organization.store.file), organization.doc?.revision,
         ]);
-        if (grouped.sourceFiles === files && grouped.sig === signature()) return grouped;
+        if (grouped.sourceFiles === files && grouped.sig === signature()) { trace('groups.cached', { files: files.length }); return grouped; }
         const over = settings.get('groupOverrides') || {};
+        const started = Date.now();
         const legacy = groupFiles(files, typeFor(settings), tagsReader && (p => tagsReader(p)), over);
+        const groupMs = Date.now() - started;
+        const refreshAt = Date.now();
         grouped = organization.refresh(files, settings, legacy.groups, f => asset(f, typeFor(settings)(f)));
         grouped.sourceFiles = files;
         grouped.sig = signature();
+        trace('groups.refresh', { files: files.length, groups: grouped.groups.length, groupFilesMs: groupMs, refreshMs: Date.now() - refreshAt, ms: Date.now() - started });
         return grouped;
     }
     const sig = JSON.stringify([settings.get('folderTypes') || {}, settings.get('groupOverrides') || {}, tagEpoch]);
@@ -417,7 +446,10 @@ async function search({ query, kind, division, page, perPage, groups = false, ta
     const q = words(query || '').split(/\s+/).filter(Boolean);
     const typeOf = typeFor(settings);
     const current = organization ? groupsOf(files, settings) : null;
-    const eligible = f => !division || (organization?.doc.state.assets.find(a => a.key === fileKey(f))?.division || CATEGORY[typeOf(f)] || f.kind) === (division === 'audio' ? 'sfx' : division);
+    // The persisted division per asset key, looked up once: `eligible` used to scan every asset for
+    // every file (and recompute the file's SHA1 key inside that scan), which froze Library searches.
+    const divisionOf = organization ? new Map(organization.doc.state.assets.map(a => [a.key, a.division])) : null;
+    const eligible = f => !division || (divisionOf.get(fileKey(f)) || CATEGORY[typeOf(f)] || f.kind) === (division === 'audio' ? 'sfx' : division);
     const fits = f => f.kind === want && (!TYPE_KIND[typeOf(f)] || TYPE_KIND[typeOf(f)] === f.kind) && eligible(f);
     const tagText = f => (tagsOf ? tagsOf(fileKey(f)).join(' ') : '');
     const matches = (text, f) => q.every(w => words(text).includes(w) || (f && words(`${tagText(f)} ${organization?.context(fileKey(f)) || ''}`).includes(w))) || (f && q.length && tagsOf && tagsOf(fileKey(f)).some(t => tagKey(t) === tagKey(query)));
@@ -699,4 +731,4 @@ function memberKeys(key) {
     return g ? g.memberKeys || g.files.map(fileKey) : [];
 }
 
-module.exports = { setOrganization, setCacheFile, groupsOf, NAME, KINDS, TYPES, setTagsReader, visible, search, asset, openGroup, withTags, rescan, allFiles, memberKeys, soundKeyOf, editTargets, fileTargets, groupNames, franchiseNames, groupList, franchiseTagOf, franchiseTagCounts, organizeInput, ungroupedFiles, albumIdOf, showNameOf, FolderIndex, makeExcluder, groupAsset, fileKey, label: 'Your folders', keyUrl: '' };
+module.exports = { setOrganization, setCacheFile, setTrace, groupsOf, NAME, KINDS, TYPES, setTagsReader, visible, search, asset, openGroup, withTags, rescan, allFiles, memberKeys, soundKeyOf, editTargets, fileTargets, groupNames, franchiseNames, groupList, franchiseTagOf, franchiseTagCounts, organizeInput, ungroupedFiles, albumIdOf, showNameOf, FolderIndex, makeExcluder, groupAsset, fileKey, label: 'Your folders', keyUrl: '' };

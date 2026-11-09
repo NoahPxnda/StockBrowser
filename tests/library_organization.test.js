@@ -638,3 +638,50 @@ test('accepted Music removal survives rescan and restart; durable undo keeps new
     assert.equal(JSON.stringify({ groupOverrides: f.settings.get('groupOverrides'), coverOverrides: f.settings.get('coverOverrides') }), settings);
     assert.deepEqual(f.files.map(x => fs.readFileSync(x.path)), bytes);
 });
+
+// Chunk 87: a steady Library open reuses the stored organization instead of rebuilding every
+// asset (and reading every tag file) and re-migrating the whole inventory.
+test('a steady refresh reuses the stored organization without rebuilding assets', () => {
+    const f = fixture();
+    f.settings.update({ libraryDir: f.dir });
+    f.refresh();
+    const revision = f.org.doc.revision;
+    let built = 0;
+    const counting = file => { built += 1; return f.makeAsset(file); };
+    const result = f.org.refresh(f.files, f.settings, f.groups, counting);
+    assert.equal(built, 0, 'no per-file asset rebuild on the fast path');
+    assert.equal(f.org.doc.revision, revision, 'the stored document is not rewritten');
+    assert.ok(result.groups.length >= 1, 'the projection still has its groups');
+
+    // A newly discovered file is not covered by the stored document: it takes the full path.
+    const extra = { ...f.songs[0], path: path.join(path.dirname(f.songs[0].path), 'extra.mp3'), name: 'extra.mp3', rel: 'JoJo/extra.mp3' };
+    fs.writeFileSync(extra.path, 'extra');
+    f.org.refresh([...f.files, extra], f.settings, f.groups, counting);
+    assert.ok(built > 0, 'a new file rebuilds the inventory');
+    assert.ok(f.org.doc.state.assets.some(a => a.key === folders.fileKey(extra)), 'the new file is persisted');
+});
+
+// Chunk 87: the division filter used to scan every persisted asset for every file, recomputing the
+// file's SHA1 key inside that scan. One lookup per file keeps a Library search linear.
+test('a folders search looks up each file division without hashing every asset', async () => {
+    const downloads = Array.from({ length: 12 }, (_, i) => ({ key: `youtube:video:d${i}`, kind: 'video', source: 'youtube', title: `Download ${i}` }));
+    const f = fixture(downloads);
+    f.settings.update({ libraryDir: f.dir });
+    f.refresh();
+    folders.setOrganization(f.org);
+    try {
+        const crypto = require('crypto');
+        const real = crypto.createHash;
+        let hashes = 0;
+        crypto.createHash = (...args) => { hashes += 1; return real(...args); };
+        try {
+            const result = await folders.search({ query: '', kind: 'video', division: 'video', page: 1, perPage: 10, groups: true }, { settings: f.settings });
+            assert.ok(result.items.length >= 1 && result.items.every(a => a.kind === 'video'));
+        } finally {
+            crypto.createHash = real;
+        }
+        assert.ok(hashes < 20, `one key per file, not one per asset: ${hashes} hashes`);
+    } finally {
+        folders.setOrganization(null);
+    }
+});

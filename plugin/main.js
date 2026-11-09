@@ -106,6 +106,9 @@ const localMedia = new LocalMedia(settings, () => normalizer.ffmpeg(), nativeIma
 folderSource.setTagsReader(f => localMedia.cachedTags(f));
 // Directory facts between launches: a fresh session revalidates from disk instead of a cold scan.
 folderSource.setCacheFile(path.join(app.getPath('userData'), 'folder-index.json'));
+// Slow-library diagnostics: one dev-log line per index/organization stage (only when checks are on).
+folderSource.setTrace((event, fields) => { if (devlog.checks) devlog.info('folders', event, { event, ...fields }); });
+organization.setTrace((event, fields) => { if (devlog.checks) devlog.info('organization', event, { event, ...fields }); });
 searcher.readTags = f => localMedia.tags(f);
 devlog.checks = settings.get('devMode') == null ? !app.isPackaged : !!settings.get('devMode');
 const musicInfo = new MusicInfo({ cacheFile: path.join(app.getPath('userData'), 'music-info.json'), getKey: () => settings.get('lastfmKey') || '' });

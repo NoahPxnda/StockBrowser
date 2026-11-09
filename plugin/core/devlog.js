@@ -8,9 +8,9 @@ const MAX_BYTES = 5 * 1024 * 1024;
 const MAX_EVENT = 16 * 1024;
 const SLOW_MS = 800;
 const ROOT = path.resolve(__dirname, '..').replace(/\\/g, '/');
-const NUMBERS = new Set('ms maxMs totalMs duration count files n pictures estIn actIn estOut actOut inputTokens outputTokens retries status exitCode rssMB heapMB upMin delayMs queueMs resultCount entryCount dropped web kept titleDropped batchCount estimate samples maxRssMB maxDelayMs'.split(' '));
+const NUMBERS = new Set('ms maxMs totalMs duration count files n pictures estIn actIn estOut actOut inputTokens outputTokens retries status exitCode rssMB heapMB upMin delayMs queueMs resultCount entryCount dropped web kept titleDropped batchCount estimate samples maxRssMB maxDelayMs readdirs changedDirs stats prepMs reconcileMs projectMs'.split(' '));
 const LABELS = new Set('event operationId parentId provider model kind phase outcome code signal reason version electron node chrome platform arch release by tool cache'.split(' '));
-const BOOLEANS = new Set(['packaged', 'resolve', 'available', 'cacheHit', 'timeout', 'cancelled']);
+const BOOLEANS = new Set(['packaged', 'resolve', 'available', 'cacheHit', 'timeout', 'cancelled', 'fast']);
 function isCancelled(error) { return error?.cancelled === true || error?.name === 'AbortError' || error?.code === 'CANCELLED' || error?.code === 'ABORT_ERR' || error?.message === 'Cancelled'; }
 function label(value, fallback = 'unknown') {
     return typeof value === 'string' && /^[a-zA-Z0-9_:.+-]{1,100}$/.test(value) && !/sk-|AIza|Bearer|token|secret|cookie|password/i.test(value) ? value : fallback;

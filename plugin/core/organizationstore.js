@@ -70,13 +70,20 @@ function validateDocument(doc) {
 class OrganizationStore {
     constructor(file) {
         this.file = file;
+        this.cache = null; // { mtimeMs, size, doc }: the parsed document while the file is unchanged
     }
 
     load() {
+        let stat = null;
+        try { stat = fs.statSync(this.file); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+        if (!stat) { this.cache = null; return null; }
+        if (this.cache && this.cache.mtimeMs === stat.mtimeMs && this.cache.size === stat.size) return this.cache.doc;
         let raw;
         try { raw = fs.readFileSync(this.file, 'utf8'); }
-        catch (error) { if (error.code === 'ENOENT') return null; throw error; }
-        return validateDocument(JSON.parse(raw));
+        catch (error) { if (error.code === 'ENOENT') { this.cache = null; return null; } throw error; }
+        const doc = validateDocument(JSON.parse(raw));
+        this.cache = { mtimeMs: stat.mtimeMs, size: stat.size, doc };
+        return doc;
     }
 
     withLock(action) {
@@ -99,6 +106,7 @@ class OrganizationStore {
             fs.closeSync(handle);
             handle = null;
             fs.renameSync(temporary, this.file);
+            this.cache = null;
         } catch (error) {
             if (handle !== null && handle !== undefined) fs.closeSync(handle);
             try { fs.unlinkSync(temporary); } catch (cleanupError) { if (cleanupError.code !== 'ENOENT') throw cleanupError; }

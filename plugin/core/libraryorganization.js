@@ -16,16 +16,73 @@ class LibraryOrganization {
         this.downloads = downloads;
         this.doc = null;
         this.inventory = new Map();
+        this.trace = null; // development diagnostics: (event, fields) => void
     }
 
-    refresh(files, settings, legacyGroups, makeAsset) {
+    setTrace(fn) { this.trace = fn || null; }
+
+    // The whole inventory with tags (album, artist, track) is only needed to prepare AI proposals
+    // and to fingerprint a commit. A plain Library open only needs asset identities, so the fast
+    // path in refresh() leaves the full build for this call.
+    hydrateInventory() {
+        if (this.inventoryComplete || !this.hydrate) return;
+        const { files, makeAsset } = this.hydrate;
         const inventory = files.map(f => ({ ...makeAsset(f), path: f.path }));
         const known = new Set(inventory.map(a => a.key));
         for (const a of this.downloads()) if (!known.has(a.key)) { inventory.push(a); known.add(a.key); }
         this.inventory = new Map(inventory.map(a => [a.key, a]));
-        const input = { inventory, groups: legacyGroups, groupOverrides: settings.get('groupOverrides') || {}, coverOverrides: settings.get('coverOverrides') || {} };
+        this.inventoryComplete = true;
+        this.hydrate = null;
+    }
+
+    // True when the persisted document already covers this inventory, so rebuilding every asset
+    // and re-migrating 8.7k files would only reproduce the same document.
+    coversInventory(doc, files, downloads, overrides) {
+        if (!doc || !doc.migration?.original) return false;
+        const original = doc.migration.original;
+        if (JSON.stringify(original.groupOverrides || {}) !== JSON.stringify(overrides.groupOverrides)) return false;
+        if (JSON.stringify(original.coverOverrides || {}) !== JSON.stringify(overrides.coverOverrides)) return false;
+        const keys = new Set(doc.state.assets.map(a => a.key));
+        const { fileKey } = require('./sources/folders');
+        for (const f of files) if (!keys.has(fileKey(f))) return false;
+        for (const a of downloads) if (!keys.has(a.key)) return false;
+        return true;
+    }
+
+    refresh(files, settings, legacyGroups, makeAsset) {
+        const started = Date.now();
+        const downloads = this.downloads();
+        const overrides = { groupOverrides: settings.get('groupOverrides') || {}, coverOverrides: settings.get('coverOverrides') || {} };
+        // Steady state (the common Library open): the stored organization already has every asset
+        // and the legacy overrides are unchanged. Project it directly; no per-file tags, no migration.
+        // load() stats the file, so an edit from another panel is picked up without a full migration.
+        const doc = this.store.load();
+        if (this.coversInventory(doc, files, downloads, overrides)) {
+            this.doc = doc;
+            this.inventory = new Map(downloads.map(a => [a.key, a]));
+            this.inventoryComplete = false;
+            this.hydrate = { files, makeAsset };
+            const projectAt = Date.now();
+            const result = this.project(files);
+            if (this.trace) { try { this.trace('organization.refresh', { files: files.length, inventory: downloads.length, groups: result.groups.length, fast: true, projectMs: Date.now() - projectAt, ms: Date.now() - started }); } catch { /* diagnostics only */ } }
+            return result;
+        }
+        const prepAt = Date.now();
+        const inventory = files.map(f => ({ ...makeAsset(f), path: f.path }));
+        const known = new Set(inventory.map(a => a.key));
+        for (const a of downloads) if (!known.has(a.key)) { inventory.push(a); known.add(a.key); }
+        const prepMs = Date.now() - prepAt;
+        this.inventory = new Map(inventory.map(a => [a.key, a]));
+        this.inventoryComplete = true;
+        this.hydrate = null;
+        const input = { inventory, groups: legacyGroups, ...overrides };
+        const reconcileAt = Date.now();
         this.doc = this.store.reconcile(input);
-        return this.project(files);
+        const reconcileMs = Date.now() - reconcileAt;
+        const projectAt = Date.now();
+        const result = this.project(files);
+        if (this.trace) { try { this.trace('organization.refresh', { files: files.length, inventory: inventory.length, groups: result.groups.length, fast: false, prepMs, reconcileMs, projectMs: Date.now() - projectAt, ms: Date.now() - started }); } catch { /* diagnostics only */ } }
+        return result;
     }
 
     current() {
@@ -36,6 +93,7 @@ class LibraryOrganization {
     }
 
     proposalInput(scope = 'all', target = null, mode = 'organize') {
+        this.hydrateInventory();
         const doc = this.current();
         const input = organizationProposals.proposalInput(doc, this.inventory, scope, target);
         input.inventoryFingerprint = JSON.stringify([...this.inventory].map(([key, a]) => [key, a.path, a.kind, divisionOf(a)]).sort((a, b) => a[0].localeCompare(b[0])));
@@ -64,6 +122,7 @@ class LibraryOrganization {
     }
 
     commitCandidate(input, state, origin = 'ai') {
+        this.hydrateInventory();
         const fingerprint = JSON.stringify([...this.inventory].map(([key, a]) => [key, a.path, a.kind, divisionOf(a)]).sort((a, b) => a[0].localeCompare(b[0])));
         if (fingerprint !== input.inventoryFingerprint) throw new Error('Library inventory changed. Refresh and try again.');
         if (JSON.stringify(state) === JSON.stringify(input.state)) throw new Error('Nothing selected to change.');

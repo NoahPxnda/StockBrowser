@@ -696,9 +696,22 @@ function registerHandlers() {
     };
     ipcMain.handle('stock:projectList', wrap(() => library.projects()));
     const libraryStage = (phase, fn) => devlog.checks ? devlog.time('library', `entry.${phase}`, fn) : fn();
+    // The Project tab's "This project" shows the media actually in the open project (Media Pool /
+    // timeline), not only what the panel placed. Reconcile from the cached Media Pool map — a superset
+    // of the timeline, since placing a clip imports it — so library media laid outside the panel shows.
+    const reconcileProject = async project => {
+        const map = await bridge.poolMap().catch(() => null);
+        if (!map || !map.size) return 0;
+        return library.markProject(project, [...map.keys()]);
+    };
     const libraryItems = async params => {
         await libraryStage('inventory', () => folderSource.groupList(settings));
-        const project = params.project === 'current' ? ((await libraryStage('project', currentProject)) || {}).id || '-none-' : params.project || 'all';
+        let project = params.project || 'all';
+        if (project === 'current') {
+            const current = await libraryStage('project', currentProject);
+            project = (current || {}).id || '-none-';
+            if (current) await libraryStage('reconcile', () => reconcileProject(current));
+        }
         const files = await libraryStage('list', () => applyFilters(library.list({ ...params, project, tagsOf: tagNames }), params.filters));
         return !params.query && !params.tag ? libraryStage('groups', () => organization.groupItems(files)) : files;
     };

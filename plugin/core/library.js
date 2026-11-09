@@ -471,6 +471,32 @@ class Library {
         });
     }
 
+    // Reconcile against the open project's actual Media Pool / timeline (the "project scan"):
+    // mark every entry whose file is among `paths` as used by `project`, so the Project tab
+    // shows media the user placed outside the panel too. Additive and idempotent: nothing is
+    // un-marked, and the index is rewritten only when at least one entry changes.
+    markProject(project, paths) {
+        if (!project || !project.id || !paths.length) return 0;
+        const want = new Set(paths.map(p => path.normalize(p).toLowerCase()));
+        const idx = this.readIndex();
+        const touches = Object.keys(idx.items).filter(key => {
+            const e = idx.items[key];
+            if (!e || !e.asset) return false;
+            const refs = [...Object.values(e.files || {}), ...Object.values(e.derived || {})].map(f => f.file);
+            return refs.some(r => want.has(path.normalize(this.abs(r)).toLowerCase()));
+        }).filter(key => !(idx.items[key].projects || {})[project.id]);
+        if (!touches.length) return 0;
+        this.mutate(mutable => {
+            for (const key of touches) {
+                const e = mutable.items[key];
+                if (!e) continue;
+                e.used = true;
+                e.projects = { ...(e.projects || {}), [project.id]: project.name || '' };
+            }
+        });
+        return touches.length;
+    }
+
     // Every project that used something: [{ id, name, count }], busiest first.
     projects() {
         const found = new Map();

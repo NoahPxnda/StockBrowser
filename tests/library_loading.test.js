@@ -119,7 +119,7 @@ test('Library IPC waits for inventory and the actual current project; unavailabl
     const source = fs.readFileSync(path.join(__dirname, '../plugin/main.js'), 'utf8');
     const stages = [];
     const context = { library, organization: { groupItems: items => items }, settings,
-        folderSource: { groupList: () => inventory }, bridge: { status: () => { projectCalls++; return project; } },
+        folderSource: { groupList: () => inventory }, bridge: { status: () => { projectCalls++; return project; }, poolMap: async () => null },
         applyFilters: items => items, tagNames: () => [], remember() {}, decorate: async items => items,
         wrap: fn => fn, devlog: { checks: true, time: async (area, name, fn) => {
             const start = performance.now();
@@ -140,6 +140,6 @@ test('Library IPC waits for inventory and the actual current project; unavailabl
     context.bridge.status = async () => { throw new Error('Resolve unavailable'); };
     assert.equal((await handlers.get('stock:library')({ project: 'current' })).items.length, 0);
     assert.equal((await handlers.get('stock:library')({ project: 'all' })).items.length, 1000);
-    assert.deepEqual(stages.slice(0, 4).map(s => s.name), ['entry.inventory', 'entry.project', 'entry.list', 'entry.decorate']);
+    assert.deepEqual(stages.slice(0, 5).map(s => s.name), ['entry.inventory', 'entry.project', 'entry.reconcile', 'entry.list', 'entry.decorate']);
     t.diagnostic(JSON.stringify({ stages }));
 });

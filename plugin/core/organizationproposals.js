@@ -122,6 +122,26 @@ function apply(state, input, proposals, picks, mutate = true) {
             changed.add(`${c.kind}:${c.id}:${c.field}`);
         }
     }
+    // Moving a placement or reparenting a group strands any section that stays behind (sections are
+    // owned by the old group). The manual editor clears it on move, so the AI path does too — but a
+    // protected (manual/legacy) section is never dropped silently: that edit is rejected.
+    for (const c of selected.flatMap(p => p.changes)) {
+        if (c.kind === 'placement' && c.field === 'groupId') {
+            const placement = lookup('placement', c.id);
+            const orphaned = placement?.section?.value && next.sections.find(s => s.id === placement.section.value)?.groupId !== next.groups.find(g => g.id === placement.groupId.value)?.id;
+            if (orphaned) {
+                assert(!['manual', 'legacy'].includes(placement.section.origin), 'protected section');
+                delete placement.section;
+            }
+        } else if (c.kind === 'group' && c.field === 'parent') {
+            const group = lookup('group', c.id);
+            const orphaned = group?.section?.value && next.sections.find(s => s.id === group.section.value)?.groupId !== next.groups.find(g => g.id === group.parent?.value)?.id;
+            if (orphaned) {
+                assert(!['manual', 'legacy'].includes(group.section.origin), 'protected section');
+                delete group.section;
+            }
+        }
+    }
     validateState(next);
     for (const g of next.groups.filter(g => g.role === 'umbrella' && (selected.some(p => p.create.some(c => c.id === g.id)) || g.label.origin === 'ai' && selected.some(p => p.changes.some(c => c.field === 'parent' && c.before === g.id))))) {
         const children = next.groups.filter(c => c.parent?.value === g.id && next.placements.some(p => p.groupId.value === c.id));

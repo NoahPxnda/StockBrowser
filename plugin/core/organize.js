@@ -83,7 +83,12 @@ async function proposeOrganization(client, input, { signal = null, notes = '', o
             const baseline = input.proposalState || input.state;
             const valid = parsed.proposals.filter(row => !row.changes?.some(c => {
                 const item = baseline[`${c.kind}s`]?.find(x => (x.assetKey || x.key || x.id) === c.id);
-                return ['manual', 'legacy'].includes(item?.[c.field]?.origin);
+                if (['manual', 'legacy'].includes(item?.[c.field]?.origin)) return true;
+                // A move that strands a protected section is a protected edit: skip it rather than
+                // letting compile reject the whole batch.
+                if (c.kind === 'placement' && c.field === 'groupId') return ['manual', 'legacy'].includes(item?.section?.origin);
+                if (c.kind === 'group' && c.field === 'parent') return ['manual', 'legacy'].includes(item?.section?.origin);
+                return false;
             }));
             proposals.skipped += parsed.proposals.length - valid.length;
             parsed.proposals = valid;

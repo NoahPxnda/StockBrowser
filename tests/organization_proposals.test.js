@@ -160,6 +160,50 @@ test('rebuild baseline clears AI choices, keeps manual ones, and rejected review
     assert.deepEqual(state.placements[0].groupId, decision('album-a', 'ai'));
 });
 
+test('moving a placement between groups drops its now-invalid section', () => {
+    const { state } = fixture();
+    state.sections.push({ id: 'disc', groupId: 'album-a', label: decision('Disc 1') });
+    state.placements[0].section = decision('disc');
+    const input = proposalInput({ revision: 0, state }, new Map(), 'music');
+    const proposals = compile(input, { proposals: [{ name: 'Move', evidence: ['a'], create: [], changes: [
+        { kind: 'placement', id: 'a', field: 'groupId', before: 'album-a', after: 'album-b' },
+    ] }] }, state);
+    apply(state, input, proposals, [{ id: proposals[0].id }]);
+    assert.equal(state.placements[0].groupId.value, 'album-b');
+    assert.equal(state.placements[0].section, undefined);
+});
+
+test('reparenting a group drops its now-invalid section', () => {
+    const { state } = fixture();
+    state.groups.push({ id: 'parent-1', division: 'music', role: 'umbrella', label: decision('Franchise 1') });
+    state.groups.push({ id: 'parent-2', division: 'music', role: 'umbrella', label: decision('Franchise 2') });
+    state.groups[0].parent = decision('parent-1');
+    state.groups[0].section = decision('arc');
+    state.sections.push({ id: 'arc', groupId: 'parent-1', label: decision('Arc 1') });
+    const input = proposalInput({ revision: 0, state }, new Map(), 'music');
+    const proposals = compile(input, { proposals: [{ name: 'Reparent', evidence: ['a'], create: [], changes: [
+        { kind: 'group', id: 'album-a', field: 'parent', before: 'parent-1', after: 'parent-2' },
+    ] }] }, state);
+    apply(state, input, proposals, [{ id: proposals[0].id }]);
+    assert.equal(state.groups[0].parent.value, 'parent-2');
+    assert.equal(state.groups[0].section, undefined);
+});
+
+test('a move that strands a protected section is skipped, not applied', async () => {
+    const { state } = fixture();
+    state.sections.push({ id: 'disc', groupId: 'album-a', label: decision('Disc 1', 'manual') });
+    state.placements[0].section = decision('disc', 'manual');
+    const input = proposalInput({ revision: 0, state }, new Map(), 'music');
+    const change = (id, before, after) => ({ kind: 'placement', id, field: 'groupId', before, after });
+    const proposals = await proposeOrganization({ ask: async prompt => {
+        const listed = JSON.parse(prompt.slice(prompt.indexOf('{"files":')));
+        const [a, b] = listed.files;
+        return JSON.stringify({ proposals: [{ name: 'Move', evidence: [a.id], create: [], changes: [change(a.id, a.groupId, b.groupId)] }] });
+    } }, input);
+    assert.equal(proposals.length, 0);
+    assert.equal(proposals.skipped, 1);
+});
+
 test('rebuild unit preview equals selected candidate and keeps skipped AI placement', () => {
     const { state } = fixture();
     state.placements[0].groupId.origin = 'ai';

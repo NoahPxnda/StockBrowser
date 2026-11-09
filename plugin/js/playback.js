@@ -11,6 +11,7 @@
     const cache = new Map(); // key|which -> Promise<{ url, gainDb, peaks } | null>
     const live = new Set();  // { gain, base } of sounds playing right now
     let volume = 1;
+    let compress = false;    // Compress volume: squeeze the loud/quiet range of previews
     let ctx = null;
 
     function context() {
@@ -105,7 +106,19 @@
         lim.ratio.value = 20;
         lim.attack.value = 0.002;
         lim.release.value = 0.15;
-        src.connect(gain).connect(lim).connect(c.destination);
+        if (compress) {
+            // Compress volume: a gentle compressor pulls loud and quiet parts closer together
+            // (only what you hear; files stay unchanged). Runs before the limiter.
+            const comp = c.createDynamicsCompressor();
+            comp.threshold.value = -24;
+            comp.knee.value = 12;
+            comp.ratio.value = 3;
+            comp.attack.value = 0.003;
+            comp.release.value = 0.25;
+            src.connect(gain).connect(comp).connect(lim).connect(c.destination);
+        } else {
+            src.connect(gain).connect(lim).connect(c.destination);
+        }
         live.add(entry);
         el.addEventListener('emptied', () => live.delete(entry), { once: true });
         return entry;
@@ -117,5 +130,10 @@
         for (const e of live) e.gain.gain.value = e.base * volume;
     }
 
-    window.PreviewLevel = { prepare, prepareGiven, attach, setVolume, WAVE_BARS };
+    // Compress volume on/off. Only takes effect on the next sound that starts (Web Audio routing).
+    function setCompress(v) {
+        compress = v;
+    }
+
+    window.PreviewLevel = { prepare, prepareGiven, attach, setVolume, setCompress, WAVE_BARS };
 })();

@@ -123,6 +123,7 @@ button, input, select { font: inherit; color: inherit; }
 }
 .menu-item[hidden] { display: none; }
 .menu-item:hover { background: var(--bg); }
+.menu-item:disabled { opacity: .45; cursor: default; }
 .menu-item .ico { color: var(--muted); }
 .menu-item span { flex: 1; }
 .menu-item[aria-pressed]::after { content: ''; width: 14px; height: 14px; border-radius: var(--r-sm); border: 1px solid var(--line); flex: none; }

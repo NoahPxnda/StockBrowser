@@ -253,6 +253,7 @@
         const gifSites = ['giphy', 'klipy'].filter(n => siteUsable(n) && (state.site === n || (state.site === 'all' && !(state.settings.notInAll || []).includes(n))));
         $('#giphyMark').hidden = state.kind !== 'gif' || !gifSites.length;
         $('#giphyMark').textContent = `Powered by ${gifSites.map(n => SITE_LABEL[n]).join(' · ')}`;
+        paintSoundControls();
         paintPills();
     }
 
@@ -341,8 +342,11 @@
         $('#volume').value = String(state.settings.hoverVolume ?? 0.5);
         const on = state.settings.levelPreviews !== false;
         $('#normBtn').setAttribute('aria-pressed', String(on));
-        $('#skipBtn').setAttribute('aria-checked', String(!!state.settings.skipSilence));
+        $('#compBtn').setAttribute('aria-pressed', String(!!state.settings.compressVolume));
+        $('#skipBtn').setAttribute('aria-pressed', String(!!state.settings.skipSilence));
+        $('#skipBtn').disabled = !isSound(state.site === 'collections' ? (state.collKind || 'audio') : state.kind);
         $('#pinBtn').setAttribute('aria-checked', String(!!state.settings.alwaysOnTop));
+        if (window.PreviewLevel) window.PreviewLevel.setCompress(!!state.settings.compressVolume);
         applyVolume();
     }
 
@@ -360,6 +364,12 @@
         paintSoundControls();
         api.saveSettings({ levelPreviews: state.settings.levelPreviews }).catch(() => {});
         if (devOn()) toast(state.settings.levelPreviews ? 'Normalize on: every sound you hover or play comes out at the same loudness.' : 'Normalize off: sounds play at their own level.');
+    });
+    $('#compBtn').addEventListener('click', () => {
+        state.settings.compressVolume = !state.settings.compressVolume;
+        paintSoundControls();
+        api.saveSettings({ compressVolume: state.settings.compressVolume }).catch(() => {});
+        if (devOn()) toast(state.settings.compressVolume ? 'Compress volume on: loud and quiet parts come out closer together.' : 'Compress volume off: sounds keep their own loudness range.');
     });
     $('#pinBtn').addEventListener('click', () => {
         state.settings.alwaysOnTop = !state.settings.alwaysOnTop;
@@ -1555,7 +1565,7 @@
                 const which = whichFor(item) || 'preview';
                 // Files on disk, and sites' previews already measured (fetched ahead), play levelled from
                 // the start; the rest start quietly and glide to their level once it's measured.
-                const level = which === 'local' || readyAhead(item) ? await quickly(levelFor(item, which)) : knownLevel(item, which);
+                const level = (which === 'local' || readyAhead(item) || state.settings.compressVolume) ? await quickly(levelFor(item, which)) : knownLevel(item, which);
                 if (hover.card !== card) return;
                 const a = trackPreview(new Audio(level ? level.url : src), () => hover.audio === a && hover.card === card);
                 if (level) {
@@ -1706,26 +1716,36 @@
     // A video on disk plays at the normalized level too: its loudness comes from the background
     // measurement (the file itself is not loaded into the panel), applied through Web Audio.
     function levelLocalVideo(item, v, isLocal) {
-        if (!isLocal || state.settings.levelPreviews === false || !window.PreviewLevel) return;
+        if (!isLocal || !window.PreviewLevel) return;
+        const normalize = state.settings.levelPreviews !== false;
+        if (!normalize && !state.settings.compressVolume) return;
         backgroundWave(item, 'local', true).then(w => {
-            if (!w || w.gainDb == null || playerMedia !== v || !v.isConnected) return;
+            if (!w || (normalize && w.gainDb == null) || playerMedia !== v || !v.isConnected) return;
             plainMedia.delete(v);
             v.volume = 1;
-            window.PreviewLevel.attach(v, w.gainDb);
+            window.PreviewLevel.attach(v, normalize ? w.gainDb : 0);
         }).catch(() => {});
     }
 
-    // Levelled preview ({ url, gainDb, peaks }) when Normalize is on, else null.
+    // Levelled preview ({ url, gainDb, peaks }) when Normalize or Compress volume is on, else null.
+    // With only Compress volume on, gainDb is 0 (no levelling) but the URL is still a same-origin blob
+    // so the sound can go through the Web Audio compressor.
     async function levelFor(item, which) {
-        if (state.settings.levelPreviews === false || !window.PreviewLevel) return null;
+        if (!window.PreviewLevel) return null;
+        const normalize = state.settings.levelPreviews !== false;
+        if (!normalize && !state.settings.compressVolume) return null;
         const id = `${item.key}|${which}`;
-        if (levelsKnown.has(id)) return levelsKnown.get(id);
+        if (normalize && levelsKnown.has(id)) return levelsKnown.get(id);
         const r = await measureLevel(item, which);
-        if (r) levelsKnown.set(id, r);
-        return r;
+        if (!r) return null;
+        const out = normalize ? r : { url: r.url, gainDb: 0, peaks: r.peaks };
+        if (normalize) levelsKnown.set(id, out);
+        return out;
     }
 
     async function measureLevel(item, which) {
+        // Compress only: no loudness needed, just the same-origin bytes for Web Audio.
+        if (state.settings.levelPreviews === false) return window.PreviewLevel.prepare(item.key, which);
         // Measured in the background; the panel only fetches the bytes (no decoding here).
         const w = await backgroundWave(item, which, true);
         if (w && w.gainDb != null) return window.PreviewLevel.prepareGiven(item.key, which, w.gainDb);
@@ -3337,7 +3357,7 @@
             const which = item.localFile || item.ready ? 'local' : item.previewLarge ? 'previewLarge' : 'preview';
             (async () => {
                 // Plays at once: files on disk levelled (quick), sites' previews plainly until measured.
-                let level = which === 'local' || readyAhead(item) ? await quickly(levelFor(item, which)) : knownLevel(item, which);
+                let level = (which === 'local' || readyAhead(item) || state.settings.compressVolume) ? await quickly(levelFor(item, which)) : knownLevel(item, which);
                 let plain = local || item.previewLarge || item.preview;
                 if (!level && !plain && item.ytdlp) {
                     note.textContent = 'Getting the audio…';
@@ -3349,7 +3369,7 @@
                 if (level) {
                     me.src = level.url;
                     window.PreviewLevel.attach(me, level.gainDb);
-                    note.textContent = `Normalize: ${fmtGain(level.gainDb)}`;
+                    note.textContent = state.settings.levelPreviews === false ? 'Compress volume' : `Normalize: ${fmtGain(level.gainDb)}`;
                     if (level.peaks) setPeaks(item, level.peaks, true);
                 } else if (plain) {
                     me.src = plain;

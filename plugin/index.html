@@ -64,12 +64,13 @@
                                 <input type="range" id="volume" min="0" max="1" step="0.02" aria-label="Preview volume" title="Preview volume">
                             </div>
                             <button class="menu-item" type="button" id="normBtn" aria-pressed="true" title="Normalize: every sound you hover or play comes out at the same loudness (only what you hear here; files stay unchanged)"><svg class="ico"><use href="#i-level"/></svg><span>Normalize loudness</span></button>
+                            <button class="menu-item" type="button" id="compBtn" aria-pressed="false" title="Compress volume: the loud and quiet parts of a sound come out closer together (only what you hear here; files stay unchanged)"><svg class="ico"><use href="#i-sound"/></svg><span>Compress volume</span></button>
+                            <button class="menu-item" type="button" id="skipBtn" aria-pressed="false" title="Skip silence: sounds you hover or play start at the first sound instead of a silent start (only what you hear here; files stay unchanged)"><svg class="ico"><use href="#i-skipsilence"/></svg><span>Skip silence</span></button>
                         </div>
                     </div>
                     <div class="menu-wrap">
                         <button class="btn icon" type="button" id="moreMenuBtn" data-menu="moreMenu" aria-haspopup="true" aria-expanded="false" title="More" aria-label="More"><svg class="ico"><use href="#i-more"/></svg></button>
                         <div class="menu-panel" id="moreMenu" hidden role="menu">
-                            <button class="menu-item" type="button" id="skipBtn" role="menuitemcheckbox" aria-checked="false" title="Skip silence: sounds you hover or play start at the first sound instead of a silent start (only what you hear here; files stay unchanged)"><svg class="ico"><use href="#i-skipsilence"/></svg><span>Skip silence</span></button>
                             <button class="menu-item" type="button" id="pinBtn" role="menuitemcheckbox" aria-checked="false" title="Always on top: keep the panel above Resolve"><svg class="ico"><use href="#i-pin"/></svg><span>Always on top</span></button>
                             <button class="menu-item" type="button" id="creditsBtn" role="menuitem" hidden><svg class="ico"><use href="#i-link"/></svg><span>Credits</span></button>
                         </div>

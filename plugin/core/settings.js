@@ -75,6 +75,7 @@ const DEFAULTS = {
     hoverKey: 'p',             // the key that switches hover previews on and off
     devMode: null,             // developer notices (e.g. normalize toasts); null = on in the dev build only
     levelPreviews: true,       // even out how loud sound previews play (hover + player)
+    compressVolume: false,     // narrow the loud/quiet range of previews (hover + player; files unchanged)
     skipSilence: false,        // sound previews start at the first sound, not a silent run-up (only what you hear)
     updateChecks: true,        // look for a new version (at most once a day)
     updateCheckedAt: 0,

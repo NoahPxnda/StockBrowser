@@ -45,7 +45,7 @@ function fixture() {
         clearBasket: () => { basket.sel = Sel.empty(); basket.items.clear(); },
         toast: (...args) => calls.push(args), listView: null, listStack: [], refreshOrganizationActions() {},
         runSearch: async () => calls.push('search'), reopenAlbum: async () => calls.push('reopen'),
-        leavePlaylistView() {}, organizeFolders() {}, orgDivision: item => item.category, CSS: { escape: key => key } };
+        leavePlaylistView() {}, paintLibView() {}, organizeFolders() {}, orgDivision: item => item.category, CSS: { escape: key => key } };
     const source = fs.readFileSync(require.resolve('../plugin/js/app.js'), 'utf8');
     vm.createContext(context);
     vm.runInContext(source.slice(source.indexOf('    // ---------- picked group cards'), source.indexOf('    // Seeks the card')), context);

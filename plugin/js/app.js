@@ -729,7 +729,7 @@
     async function runSearch(reset) {
         // A new search (also a tab or type switch) is for what the bar shows now.
         if (reset) state.query = $('#q').value.trim();
-        if (reset) { leavePlaylistView(); if (groupSel.size) clearGroupSel(); }
+        if (reset) { leavePlaylistView(); if (groupSel.size) clearGroupSel(); inlineOpen.clear(); inlineCache.clear(); inlineApplied = false; }
         if (isLink(state.query)) return runLink(state.query);
         const req = ++state.reqId;
         if (reset) {
@@ -797,6 +797,7 @@
             state.hiddenCount += r.hidden || 0;
             updateResultInfo(agg);
             if (fresh.length) $('#empty').hidden = true;
+            paintLibView();
         }).catch(e => {
             agg.pending.delete(c.name);
             if (req !== state.reqId) return;
@@ -848,11 +849,13 @@
         }
         // A short page doesn't fetch the next one by itself (see core/loadmore.js): "Load more" does.
         $('#moreBtn').hidden = !state.hasMore;
+        paintLibView();
     }
 
     // A pasted link: what's behind it, as one or two cards (a YouTube link with a playlist gives both).
     async function runLink(url) {
         leavePlaylistView();
+        inlineOpen.clear(); inlineCache.clear(); inlineApplied = false;
         const req = ++state.reqId;
         state.page = 1; state.items = []; state.keys = new Set(); state.exhausted = []; state.hasMore = false;
         state.dupeCount = 0; state.hiddenCount = 0; state.loading = true;
@@ -941,7 +944,7 @@
     });
 
     function updateResultInfo(result) {
-        const n = state.items.length;
+        const n = state.items.filter(i => !i.inlineOf).length;
         let txt = n ? `${n} ${state.site === 'collections' ? (n === 1 ? 'item' : 'items') : COUNT_LABEL[state.kind] || KIND_LABEL[state.kind]}` : '';
         if (result.totals && state.site === 'all') {
             const parts = Object.entries(result.totals).filter(([, t]) => t).map(([s, t]) => `${SITE_LABEL[s]} ${t.toLocaleString()}`);
@@ -1113,6 +1116,7 @@
         else if (item.credit) sub.append(' · ', h('span', { class: 'credit', text: 'credit needed', title: item.license }));
 
         const actions = h('div', { class: 'actions' },
+            isFolderGroup(item) && state.site === 'folders' ? h('button', { class: 'btn inline-toggle', type: 'button', 'data-act': 'inline-toggle', 'aria-expanded': String(inlineOpen.has(item.key)), title: 'Show what is in it here (Shift+Enter: open)' }, inlineOpen.has(item.key) ? '▾ Collapse' : '▸ Expand') : null,
             item.playlist
                 ? h('button', { class: 'btn add', 'data-act': 'openlist', title: isFolderGroup(item) ? `See the ${listUnit(item)}s in this ${groupWord(item)}` : 'See the videos in this playlist, pick some or download all' }, icon('stack'), h('span', { class: 'lbl', text: `Open ${openWord(item)}` }))
                 : h('button', { class: 'btn add', 'data-act': 'add', title: hasSound(item) ? 'Add at the playhead in the current timeline (right-click: only video or only audio)' : 'Add at the playhead in the current timeline' }, icon('plus'), h('span', { class: 'lbl', text: 'Add to timeline' })),
@@ -1170,6 +1174,7 @@
         if (addBtn && canConvert(item)) addBtn.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); openAddMenu(e, item, () => ({})); });
         card.addEventListener('keydown', e => {
             if (e.target !== card) return; // Buttons handle their own keyboard activation.
+            if (e.key === 'Enter' && item.playlist && inlineActive() && !e.shiftKey) return toggleInline(item.key, card);
             if (e.key === 'Enter') return item.playlist ? openPlaylistView(item.key) : openPlayer(item.key);
         });
         return card;
@@ -1219,6 +1224,7 @@
         if (act === 'convert') return openConvertDialog(itemByKey(key), () => ({}));
         if (act === 'playlist') return downloadAll(key);
         if (act === 'openlist') return openPlaylistView(key);
+        if (act === 'inline-toggle') return toggleInline(key, card);
         if (act === 'edit-group') return openGroupActions(itemByKey(key));
         if (act === 'organize-pick') { if (e.target.tagName !== 'INPUT') e.preventDefault(); return toggleOrganizationItem(key); }
         if (act === 'cancel') return cancelDownload(key);
@@ -1232,7 +1238,7 @@
         if (!item) return;
         // Group cards (albums, shows, packs): Ctrl / Shift-click, the tick, or any click while some are picked, selects them for Ungroup / Merge.
         if (!organizeMode && item.group && (e.ctrlKey || e.metaKey || e.shiftKey || act === 'pick' || groupSel.size)) return pickGroup(key, e.shiftKey);
-        if (item.playlist) return openPlaylistView(key);
+        if (item.playlist) return inlineActive() ? toggleInline(key, card) : openPlaylistView(key);
         if (organizeMode) return openPlayer(key);
         const ctrl = e.ctrlKey || e.metaKey || act === 'pick';
         // A plain click on a playing hover preview moves its playhead there (also in selection mode).
@@ -1264,7 +1270,7 @@
         organizeScope = state.site + ':' + state.kind;
         if (typeof drag !== 'undefined') drag = null;
         if (moveDrag) cancelMoveDrag();
-        clearOrganizationSelection(); paintManualOrganization();
+        clearOrganizationSelection(); paintManualOrganization(); paintLibView();
         if (organizeMode) {
             manualChoices = await api.groupEditChoices().catch(() => null);
             paintManualOrganization();
@@ -2543,78 +2549,7 @@
             for (const i of r.items) state.keys.add(i.key);
             Object.assign(listView, { title: r.title || item.title, count: r.items.length, sections: r.sections || [] });
             if (r.group?.group?.stable) listView.item = r.group;
-            // A franchise lists its seasons under sub-group headings (Episodes / OVA & Movies / Clips).
-            const nodes = [];
-            let section = null;
-            const tracks = !item.random && item.kind === 'audio' && listUnit(item) === 'track' && state.settings.albumTracks !== 'grid';
-            const soundGrid = item.random ? !!r.items.length && r.items.every(i => i.kind === 'audio') : tracks;
-            const secCount = name => r.items.filter(i => i.section === name).length;
-            const inFranchise = item.playlist.folder === 'franchise';
-            const editable = !!r.group?.group?.stable;
-            const memberId = it => it.group?.stable ? it.group.id : it.key;
-            const move = (items, current, step, action, sectionId) => {
-                const order = items.map(memberId), at = order.indexOf(current), next = at + step;
-                if (at < 0 || next < 0 || next >= order.length) return;
-                [order[at], order[next]] = [order[next], order[at]];
-                saveSectionEdit({ action, sectionId, order });
-            };
-            const sectionHead = (sec, name) => {
-                const siblings = r.sections || [], index = siblings.findIndex(s => s.id === sec?.id);
-                const head = h('h3', { class: 'grid-head section-head' }, h('span', { text: `${name} · ${secCount(name)}` }));
-                if (sec && editable) {
-                    const shift = step => {
-                        const order = siblings.map(s => s.id), next = index + step;
-                        if (next < 0 || next >= order.length) return;
-                        [order[index], order[next]] = [order[next], order[index]];
-                        saveSectionEdit({ action: 'reorderSections', order });
-                    };
-                    head.append(h('button', { class: 'section-handle', type: 'button', draggable: 'true', title: 'Drag section', 'aria-label': `Drag ${name}`, ondragstart: e => { e.stopPropagation(); e.dataTransfer.setData('text/plain', `section:${sec.id}`); } }, '⋮⋮'),
-                        h('button', { class: 'section-control', type: 'button', 'aria-label': `Move ${name} up`, disabled: index === 0, onclick: () => shift(-1) }, '↑'),
-                        h('button', { class: 'section-control', type: 'button', 'aria-label': `Move ${name} down`, disabled: index === siblings.length - 1, onclick: () => shift(1) }, '↓'),
-                        h('button', { class: 'section-control', type: 'button', 'aria-label': `Rename ${name}`, onclick: () => openSectionDialog('rename', sec) }, 'Rename'),
-                        h('button', { class: 'section-control', type: 'button', 'aria-label': `Remove ${name}`, onclick: () => openSectionDialog('remove', sec) }, 'Remove'));
-                    head.ondragover = e => { if (e.dataTransfer.types.includes('text/plain')) e.preventDefault(); };
-                    head.ondrop = e => {
-                        e.preventDefault(); const source = e.dataTransfer.getData('text/plain').replace(/^section:/, '');
-                        if (!siblings.some(s => s.id === source) || source === sec.id) return;
-                        const order = siblings.map(s => s.id); order.splice(order.indexOf(source), 1); order.splice(order.indexOf(sec.id), 0, source);
-                        saveSectionEdit({ action: 'reorderSections', order });
-                    };
-                }
-                return head;
-            };
-            if (editable) nodes.push(h('div', { class: 'grid-head section-toolbar', 'aria-label': 'Manage sections' }, h('span', { text: 'Manage sections' }), h('button', { class: 'btn', type: 'button', onclick: () => openSectionDialog('create') }, 'New section')));
-            const rows = editable && r.sections?.length ? [
-                ...r.sections.flatMap(sec => [{ heading: sec }, ...r.items.filter(it => it.sectionId === sec.id).map(it => ({ it }))]),
-                ...(r.items.some(it => !it.sectionId) ? [{ heading: { id: null, label: inFranchise ? 'Albums' : 'Unsectioned' } }, ...r.items.filter(it => !it.sectionId).map(it => ({ it }))] : []),
-            ] : r.items.map(it => ({ it }));
-            rows.forEach(({ it, heading }) => {
-                if (heading) { nodes.push(sectionHead(heading.id ? heading : null, heading.label)); return; }
-                const n = r.items.indexOf(it);
-                if (inFranchise) it.franchiseName = item.title;
-                const label = it.section || (editable && r.sections?.length ? (inFranchise ? 'Albums' : 'Unsectioned') : '');
-                if ((!editable || !r.sections?.length) && label && label !== section && (inFranchise || item.playlist.folder === 'series' || editable)) nodes.push(sectionHead(r.sections?.find(s => s.id === it.sectionId), label));
-                section = label;
-                if (item.playlist.folder === 'album' && it.divider) nodes.push(h('div', { class: 'grid-divider', role: 'separator', 'aria-label': it.divider, text: it.divider, title: 'Right-click to rename or remove', oncontextmenu: e => { e.preventDefault(); showMenu(e, ...dividerButtons(it)); } }));
-                const card = cardFor(it, tracks ? { row: n + 1 } : {});
-                if (editable) {
-                    const peers = r.items.filter(i => (i.sectionId || null) === (it.sectionId || null));
-                    const controls = h('div', { class: 'section-card-controls' },
-                        h('button', { class: 'section-handle', type: 'button', draggable: 'true', title: 'Drag to reorder', 'aria-label': `Drag ${it.title}`, ondragstart: e => { e.stopPropagation(); e.dataTransfer.setData('text/plain', `member:${memberId(it)}`); } }, '⋮⋮'),
-                        h('button', { class: 'section-control', type: 'button', 'aria-label': `Move ${it.title} up`, disabled: peers[0] === it, onclick: e => { e.stopPropagation(); move(peers, memberId(it), -1, 'reorderMembers', it.sectionId); } }, '↑'),
-                        h('button', { class: 'section-control', type: 'button', 'aria-label': `Move ${it.title} down`, disabled: peers.at(-1) === it, onclick: e => { e.stopPropagation(); move(peers, memberId(it), 1, 'reorderMembers', it.sectionId); } }, '↓'),
-                        h('button', { class: 'section-control', type: 'button', 'aria-label': `Move ${it.title} to section`, onclick: e => { e.stopPropagation(); openSectionDialog('assign', null, [it]); } }, 'Section…'));
-                    controls.ondragover = e => { if (e.dataTransfer.types.includes('text/plain')) e.preventDefault(); };
-                    controls.ondrop = e => {
-                        e.preventDefault(); e.stopPropagation(); const source = e.dataTransfer.getData('text/plain').replace(/^member:/, '');
-                        if (!peers.some(i => memberId(i) === source) || source === memberId(it)) return;
-                        const order = peers.map(memberId); order.splice(order.indexOf(source), 1); order.splice(order.indexOf(memberId(it)), 0, source);
-                        saveSectionEdit({ action: 'reorderMembers', sectionId: it.sectionId, order });
-                    };
-                    card.append(controls);
-                }
-                nodes.push(card);
-            });
+            const { nodes, tracks, soundGrid } = listNodes(item, r, { editable: !!r.group?.group?.stable });
             $('#grid').replaceChildren(...nodes);
             $('#grid').classList.toggle('audio', soundGrid);
             $('#grid').classList.toggle('tracklist', tracks);
@@ -2628,6 +2563,242 @@
         } finally {
             if (req === state.reqId && listView) { state.loading = false; listView.loading = false; paintListBar(); paintManualOrganization(); }
         }
+    }
+
+    // The rows of an opened group (section headings, disc dividers, track rows; editing controls when
+    // `editable`). Current / Group rail use it through openListView, Inline with editable: false.
+    function listNodes(item, r, { editable }) {
+        // A franchise lists its seasons under sub-group headings (Episodes / OVA & Movies / Clips).
+        const nodes = [];
+        let section = null;
+        const tracks = !item.random && item.kind === 'audio' && listUnit(item) === 'track' && state.settings.albumTracks !== 'grid';
+        const soundGrid = item.random ? !!r.items.length && r.items.every(i => i.kind === 'audio') : tracks;
+        const secCount = name => r.items.filter(i => i.section === name).length;
+        const inFranchise = item.playlist.folder === 'franchise';
+        const memberId = it => it.group?.stable ? it.group.id : it.key;
+        const move = (items, current, step, action, sectionId) => {
+            const order = items.map(memberId), at = order.indexOf(current), next = at + step;
+            if (at < 0 || next < 0 || next >= order.length) return;
+            [order[at], order[next]] = [order[next], order[at]];
+            saveSectionEdit({ action, sectionId, order });
+        };
+        const sectionHead = (sec, name) => {
+            const siblings = r.sections || [], index = siblings.findIndex(s => s.id === sec?.id);
+            const head = h('h3', { class: 'grid-head section-head' }, h('span', { text: `${name} · ${secCount(name)}` }));
+            if (sec && editable) {
+                const shift = step => {
+                    const order = siblings.map(s => s.id), next = index + step;
+                    if (next < 0 || next >= order.length) return;
+                    [order[index], order[next]] = [order[next], order[index]];
+                    saveSectionEdit({ action: 'reorderSections', order });
+                };
+                head.append(h('button', { class: 'section-handle', type: 'button', draggable: 'true', title: 'Drag section', 'aria-label': `Drag ${name}`, ondragstart: e => { e.stopPropagation(); e.dataTransfer.setData('text/plain', `section:${sec.id}`); } }, '⋮⋮'),
+                    h('button', { class: 'section-control', type: 'button', 'aria-label': `Move ${name} up`, disabled: index === 0, onclick: () => shift(-1) }, '↑'),
+                    h('button', { class: 'section-control', type: 'button', 'aria-label': `Move ${name} down`, disabled: index === siblings.length - 1, onclick: () => shift(1) }, '↓'),
+                    h('button', { class: 'section-control', type: 'button', 'aria-label': `Rename ${name}`, onclick: () => openSectionDialog('rename', sec) }, 'Rename'),
+                    h('button', { class: 'section-control', type: 'button', 'aria-label': `Remove ${name}`, onclick: () => openSectionDialog('remove', sec) }, 'Remove'));
+                head.ondragover = e => { if (e.dataTransfer.types.includes('text/plain')) e.preventDefault(); };
+                head.ondrop = e => {
+                    e.preventDefault(); const source = e.dataTransfer.getData('text/plain').replace(/^section:/, '');
+                    if (!siblings.some(s => s.id === source) || source === sec.id) return;
+                    const order = siblings.map(s => s.id); order.splice(order.indexOf(source), 1); order.splice(order.indexOf(sec.id), 0, source);
+                    saveSectionEdit({ action: 'reorderSections', order });
+                };
+            }
+            return head;
+        };
+        if (editable) nodes.push(h('div', { class: 'grid-head section-toolbar', 'aria-label': 'Manage sections' }, h('span', { text: 'Manage sections' }), h('button', { class: 'btn', type: 'button', onclick: () => openSectionDialog('create') }, 'New section')));
+        const rows = editable && r.sections?.length ? [
+            ...r.sections.flatMap(sec => [{ heading: sec }, ...r.items.filter(it => it.sectionId === sec.id).map(it => ({ it }))]),
+            ...(r.items.some(it => !it.sectionId) ? [{ heading: { id: null, label: inFranchise ? 'Albums' : 'Unsectioned' } }, ...r.items.filter(it => !it.sectionId).map(it => ({ it }))] : []),
+        ] : r.items.map(it => ({ it }));
+        rows.forEach(({ it, heading }) => {
+            if (heading) { nodes.push(sectionHead(heading.id ? heading : null, heading.label)); return; }
+            const n = r.items.indexOf(it);
+            if (inFranchise) it.franchiseName = item.title;
+            const label = it.section || (editable && r.sections?.length ? (inFranchise ? 'Albums' : 'Unsectioned') : '');
+            if ((!editable || !r.sections?.length) && label && label !== section && (inFranchise || item.playlist.folder === 'series' || editable)) nodes.push(sectionHead(r.sections?.find(s => s.id === it.sectionId), label));
+            section = label;
+            if (item.playlist.folder === 'album' && it.divider) nodes.push(h('div', { class: 'grid-divider', role: 'separator', 'aria-label': it.divider, text: it.divider, title: 'Right-click to rename or remove', oncontextmenu: e => { e.preventDefault(); showMenu(e, ...dividerButtons(it)); } }));
+            const card = cardFor(it, tracks ? { row: n + 1 } : {});
+            if (editable) {
+                const peers = r.items.filter(i => (i.sectionId || null) === (it.sectionId || null));
+                const controls = h('div', { class: 'section-card-controls' },
+                    h('button', { class: 'section-handle', type: 'button', draggable: 'true', title: 'Drag to reorder', 'aria-label': `Drag ${it.title}`, ondragstart: e => { e.stopPropagation(); e.dataTransfer.setData('text/plain', `member:${memberId(it)}`); } }, '⋮⋮'),
+                    h('button', { class: 'section-control', type: 'button', 'aria-label': `Move ${it.title} up`, disabled: peers[0] === it, onclick: e => { e.stopPropagation(); move(peers, memberId(it), -1, 'reorderMembers', it.sectionId); } }, '↑'),
+                    h('button', { class: 'section-control', type: 'button', 'aria-label': `Move ${it.title} down`, disabled: peers.at(-1) === it, onclick: e => { e.stopPropagation(); move(peers, memberId(it), 1, 'reorderMembers', it.sectionId); } }, '↓'),
+                    h('button', { class: 'section-control', type: 'button', 'aria-label': `Move ${it.title} to section`, onclick: e => { e.stopPropagation(); openSectionDialog('assign', null, [it]); } }, 'Section…'));
+                controls.ondragover = e => { if (e.dataTransfer.types.includes('text/plain')) e.preventDefault(); };
+                controls.ondrop = e => {
+                    e.preventDefault(); e.stopPropagation(); const source = e.dataTransfer.getData('text/plain').replace(/^member:/, '');
+                    if (!peers.some(i => memberId(i) === source) || source === memberId(it)) return;
+                    const order = peers.map(memberId); order.splice(order.indexOf(source), 1); order.splice(order.indexOf(memberId(it)), 0, source);
+                    saveSectionEdit({ action: 'reorderMembers', sectionId: it.sectionId, order });
+                };
+                card.append(controls);
+            }
+            nodes.push(card);
+        });
+        return { nodes, tracks, soundGrid };
+    }
+
+    // ---------- Library view: Current / Group rail / Inline (chunk 80) ----------
+    // Presentation only. Rail and Inline reuse the result cards, openListView and listNodes; Organize
+    // mode and random picks always show Current (see core/libraryview.js).
+    const LV = StockLibraryView;
+    const inlineOpen = new Set();   // groups expanded inline this session (cleared by a new search)
+    const inlineCache = new Map();  // group key -> its openPlaylist result, until the next search
+    let inlineApplied = false;      // whether the root results currently carry inline expansions
+    const chosenView = () => LV.normalize(state.settings.libraryView);
+    const viewRoot = () => listStack[0] || listView;
+    const shownView = () => {
+        const eff = LV.effective(chosenView(), { site: state.site, organizeMode, random: !!viewRoot()?.item?.random });
+        return eff === 'inline' && listView ? 'current' : eff;
+    };
+    const inlineActive = () => shownView() === 'inline';
+    const blockOf = key => $('#grid').querySelector(`.inline-group[data-of="${CSS.escape(key)}"]`);
+    const libraryRoot = () => viewRoot() ? viewRoot().saved.items : state.items;
+
+    function paintLibView() {
+        const shown = shownView(), lib = state.site === 'folders';
+        document.body.dataset.libView = shown;
+        $('#libView').hidden = !lib;
+        for (const b of $('#libView').querySelectorAll('[data-view]')) {
+            const on = b.dataset.view === chosenView();
+            b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1;
+        }
+        $('#libViewNote').hidden = !(lib && organizeMode && chosenView() !== 'current');
+        if (!listView && (shown === 'inline') !== inlineApplied) applyInline(shown === 'inline');
+        const railRoot = shown === 'rail' && !listView;
+        $('#grid').classList.toggle('rail-root', railRoot);
+        $('#grid').classList.toggle('rail-only', railRoot && !state.loading && !state.items.some(i => !i.playlist));
+        paintRail(shown === 'rail');
+    }
+
+    function paintRail(on) {
+        const rail = $('#libRail');
+        rail.hidden = !on;
+        if (!on) { rail.replaceChildren(); return; }
+        const focused = rail.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+        const openKey = viewRoot()?.item.key || '';
+        const more = viewRoot() ? viewRoot().saved.hasMore : state.hasMore;
+        const row = (key, thumb, title, sub, current, onclick) => h('button', {
+            class: 'rail-row', type: 'button', 'data-key': key, 'aria-current': current ? 'true' : null, title, onclick,
+        }, thumb ? h('img', { class: 'rail-thumb', src: thumb, alt: '', draggable: 'false' }) : h('span', { class: 'rail-thumb' }),
+        h('span', { class: 'rail-text' }, h('span', { class: 'rail-title', text: title }), h('span', { class: 'rail-sub', text: sub })));
+        const rows = LV.railRows(libraryRoot()).map(r => r.ungrouped
+            ? row('', '', 'Ungrouped files', plural(r.count, 'file'), !openKey, railShowRoot)
+            : row(r.key, r.localThumb ? fileUrl(r.localThumb) : r.thumb, cardTitle(r), countText(r) || groupName(r), r.key === openKey, () => railOpen(r.key)));
+        if (!rows.length) rows.push(h('div', { class: 'rail-empty', text: state.loading ? 'Loading…' : 'No groups here.' }));
+        if (more) rows.push(h('button', { class: 'btn ghost rail-more', type: 'button', onclick: railMore }, 'Load more groups'));
+        rail.replaceChildren(...rows);
+        if (focused != null) rail.querySelector(`.rail-row[data-key="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+    }
+    function railShowRoot() { while (listView) leavePlaylistView(true); }
+    function railOpen(key) { railShowRoot(); return openPlaylistView(key); }
+    function railMore() { railShowRoot(); state.page += 1; runSearch(false); }
+    $('#libRail').addEventListener('keydown', e => {
+        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+        const rows = [...$('#libRail').querySelectorAll('button')], at = rows.indexOf(document.activeElement);
+        const next = rows[Math.max(0, Math.min(rows.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)))];
+        if (next) { e.preventDefault(); next.focus(); }
+    });
+
+    // Switching keeps the query, filters, size and picks; an open group stays open (Inline: expanded).
+    function setLibView(view) {
+        view = LV.normalize(view);
+        const before = chosenView();
+        if (view === before) return;
+        const root = viewRoot(), keep = root && !root.item.random ? root.item.key : null;
+        const held = document.activeElement?.closest?.('#grid > .inline-group')?.dataset.of || null;
+        state.settings.libraryView = view;
+        api.saveSettings({ libraryView: view }).catch(() => {});
+        if (before === 'inline') inlineOpen.clear();
+        const toInline = view === 'inline' && keep && LV.effective(view, { site: state.site, organizeMode }) === 'inline';
+        if (toInline) { inlineOpen.add(keep); railShowRoot(); } // the key first: returning to the root expands it
+        paintLibView();
+        if (before === 'inline' && held && state.site === 'folders' && !organizeMode) openPlaylistView(held);
+        else if (toInline) document.querySelector(`#grid > .card[data-key="${CSS.escape(keep)}"]`)?.scrollIntoView({ block: 'start' });
+        else if (!keep) $('#scroller').scrollTop = 0;
+    }
+    $('#libView').addEventListener('click', e => { const b = e.target.closest('[data-view]'); if (b) setLibView(b.dataset.view); });
+    $('#libView').addEventListener('keydown', e => {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        e.preventDefault();
+        const views = LV.VIEWS, next = views[(views.indexOf(chosenView()) + (e.key === 'ArrowRight' ? 1 : views.length - 1)) % views.length];
+        setLibView(next);
+        $('#libView').querySelector(`[data-view="${next}"]`).focus();
+    });
+
+    // Inline: a group's members go into state.items right after it (so hover, the player, picking,
+    // Add to timeline and the card menu work unchanged) and its rows into a block after its card.
+    function applyInline(on) {
+        inlineApplied = on;
+        if (!on) {
+            for (const b of $('#grid').querySelectorAll(':scope > .inline-group')) b.remove();
+            state.items = state.items.filter(i => !i.inlineOf);
+            for (const t of $('#grid').querySelectorAll('.inline-toggle')) paintToggle(t, false);
+            return;
+        }
+        for (const key of inlineOpen) {
+            const card = $('#grid').querySelector(`:scope > .card[data-key="${CSS.escape(key)}"]`);
+            if (card && !blockOf(key)) expandInline(key, card);
+        }
+    }
+    function paintToggle(t, open) {
+        if (!t) return;
+        t.setAttribute('aria-expanded', String(open));
+        t.textContent = open ? '▾ Collapse' : '▸ Expand';
+    }
+    function toggleInline(key, card) {
+        if (blockOf(key)) return collapseInline(key);
+        let depth = 0;
+        for (let el = card.parentElement; el; el = el.parentElement) if (el.classList.contains('inline-group')) depth++;
+        return depth >= 2 ? openPlaylistView(key) : expandInline(key, card);
+    }
+    async function expandInline(key, card) {
+        const item = itemByKey(key);
+        if (!item || !item.playlist) return;
+        inlineOpen.add(key);
+        paintToggle(card.querySelector('.inline-toggle'), true);
+        const grid = h('div', { class: 'grid inline-grid' }, ...Array.from({ length: Math.min(6, item.playlist.count || 6) }, () => h('div', { class: 'skeleton' })));
+        const block = h('div', { class: 'inline-group', 'data-of': key, role: 'group', 'aria-label': cardTitle(item) },
+            h('div', { class: 'inline-head' },
+                h('span', { class: 'inline-title', text: cardTitle(item), title: item.title }),
+                h('span', { class: 'inline-count', text: countText(item) || groupName(item) }),
+                h('button', { class: 'btn', type: 'button', title: 'Open with its sections and editing (Shift+Enter on the card)', onclick: () => openPlaylistView(key) }, `Open ${openWord(item)}`),
+                h('button', { class: 'btn ghost', type: 'button', onclick: () => collapseInline(key) }, 'Collapse')),
+            grid);
+        card.after(block);
+        const req = state.reqId;
+        try {
+            let r = inlineCache.get(key);
+            if (!r) { r = await api.openPlaylist(key, { category: item.category }); inlineCache.set(key, r); }
+            if (req !== state.reqId || !block.isConnected) return;
+            state.items = LV.insertMembers(state.items, key, r.items);
+            const members = state.items.filter(i => i.inlineOf === key);
+            const { nodes, tracks, soundGrid } = listNodes(item, { ...r, items: members }, { editable: false });
+            grid.replaceChildren(...(members.length ? nodes : [h('div', { class: 'inline-note', text: `This ${groupWord(item)} is empty.` })]));
+            grid.classList.toggle('audio', soundGrid);
+            grid.classList.toggle('tracklist', tracks);
+            fetchAllAhead(members);
+            for (const m of members) {
+                const c = inlineOpen.has(m.key) && grid.querySelector(`:scope > .card[data-key="${CSS.escape(m.key)}"]`);
+                if (c) expandInline(m.key, c);
+            }
+        } catch (e) {
+            if (req !== state.reqId || !block.isConnected) return;
+            grid.replaceChildren(h('div', { class: 'inline-note err' }, `Couldn't open the ${groupWord(item)}: ${e.message} `,
+                h('button', { class: 'btn', type: 'button', onclick: () => { collapseInline(key); expandInline(key, card); } }, 'Retry')));
+        }
+    }
+    function collapseInline(key) {
+        inlineOpen.delete(key);
+        const block = blockOf(key);
+        if (block) { for (const b of block.querySelectorAll('.inline-group')) inlineOpen.delete(b.dataset.of); block.remove(); }
+        state.items = LV.removeMembers(state.items, key);
+        const card = $('#grid').querySelector(`.card[data-key="${CSS.escape(key)}"]`);
+        paintToggle(card?.querySelector('.inline-toggle'), false);
     }
 
     // Back to the results the playlist was opened from (restore: false = a new search replaces them).
@@ -2665,6 +2836,7 @@
 
     function paintListBar() {
         const bar = $('#listBar');
+        paintLibView();
         if (!listView) { bar.hidden = true; return; }
         const { item } = listView;
         if (item.random) {

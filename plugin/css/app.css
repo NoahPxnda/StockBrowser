@@ -1206,3 +1206,52 @@ body.moving .card { cursor: grabbing; }
 /* Convert to… dialog */
 .convert-dlg { width: min(420px, calc(100vw - 32px)); }
 .convert-dlg .convert-note { color: var(--muted); font-size: 12px; line-height: 1.4; }
+
+/* Library view switch (chunk 80): Current / Group rail / Inline */
+.lib-view { display: inline-flex; align-items: center; flex: none; gap: var(--s2); }
+.lib-view[hidden] { display: none; }
+.lib-view [data-view] { height: 26px; padding: 0 10px; background: var(--bg); border: 1px solid var(--line); color: var(--muted); font: inherit; cursor: pointer; }
+.lib-view [data-view] + [data-view] { margin-left: calc(-1 * var(--s2) - 1px); }
+.lib-view [data-view]:first-child { border-radius: var(--r-ctl) 0 0 var(--r-ctl); }
+.lib-view [data-view]:nth-child(3) { border-radius: 0 var(--r-ctl) var(--r-ctl) 0; }
+.lib-view [data-view]:hover { color: var(--text); }
+.lib-view [data-view][aria-checked=true] { background: var(--accent-tint); border-color: var(--accent-edge); color: var(--text); position: relative; }
+.lib-view [data-view]:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 1px; position: relative; }
+.lib-view-note { color: var(--muted-2); white-space: nowrap; }
+
+body[data-lib-view=rail] #scroller { display: grid; grid-template-columns: minmax(180px, 26%) minmax(0, 1fr); column-gap: var(--s4); align-items: start; align-content: start; container-type: size; }
+body[data-lib-view=rail] #scroller > :not(#libRail) { grid-column: 2; }
+.lib-rail { grid-column: 1; grid-row: 1 / span 3; position: sticky; top: 0; max-height: calc(100cqh - 2 * var(--s4)); overflow-y: auto;
+    display: flex; flex-direction: column; gap: 2px; padding: var(--s1); background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-card); }
+.lib-rail[hidden] { display: none; }
+.rail-row { display: flex; align-items: center; gap: var(--s2); width: 100%; min-width: 0; padding: 6px 8px; background: transparent; border: 1px solid transparent; border-radius: var(--r-sm); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.rail-row:hover { background: var(--panel-2); }
+.rail-row:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: -2px; }
+.rail-row[aria-current=true] { background: var(--accent-tint); border-color: var(--accent-edge); }
+.rail-thumb { flex: none; width: 32px; height: 32px; border-radius: var(--r-sm); object-fit: cover; background: var(--panel-2); }
+.rail-text { display: flex; flex-direction: column; min-width: 0; }
+.rail-title, .rail-sub { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rail-title { font-size: 13px; }
+.rail-sub { font-size: 11px; color: var(--muted); }
+.rail-empty { padding: var(--s3); color: var(--muted); font-size: 12px; }
+.rail-more { margin-top: var(--s1); }
+#grid.rail-root > .card.is-playlist { display: none; }
+#grid.rail-only::before { content: "Pick a group on the left."; grid-column: 1 / -1; padding: var(--s5) 0; text-align: center; color: var(--muted); }
+@media (max-width: 640px) {
+    body[data-lib-view=rail] #scroller { display: block; container-type: normal; }
+    .lib-rail { position: static; flex-direction: row; max-height: none; overflow-x: auto; margin-bottom: var(--s3); }
+    .rail-row { flex: none; width: auto; max-width: 200px; }
+    #grid.rail-only::before { content: "Pick a group above."; }
+    .lib-view-note { display: none; }
+}
+
+.card .inline-toggle { display: none; }
+body[data-lib-view=inline] #grid .card .inline-toggle { display: inline-flex; }
+body[data-lib-view=inline] #grid .inline-group .inline-group .inline-toggle { display: none; }
+.inline-group { grid-column: 1 / -1; min-width: 0; padding: var(--s2) var(--s3) var(--s3); background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--accent-edge); border-radius: var(--r-card); }
+.inline-head { display: flex; align-items: center; gap: var(--s2); min-width: 0; margin-bottom: var(--s2); }
+.inline-title { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
+.inline-count { flex: none; color: var(--muted); font-size: 12px; margin-right: auto; }
+.inline-head .btn { flex: none; }
+.inline-note { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
+.inline-note.err { color: var(--danger); }

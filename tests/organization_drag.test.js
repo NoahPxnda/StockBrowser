@@ -58,7 +58,7 @@ function fixture() {
         clearBasket: () => { basket.sel = Sel.empty(); basket.items.clear(); },
         toast: (...args) => calls.push(['toast', ...args]), listView: null, listStack: [], refreshOrganizationActions() {},
         runSearch: async () => calls.push('search'), reopenAlbum: async () => calls.push('reopen'),
-        leavePlaylistView() {}, organizeFolders() {}, orgDivision: item => item.category,
+        leavePlaylistView() {}, paintLibView() {}, organizeFolders() {}, orgDivision: item => item.category,
         CSS: { escape: key => key }, failRefresh: () => { failRefresh = true; } };
     const source = fs.readFileSync(require.resolve('../plugin/js/app.js'), 'utf8');
     vm.createContext(context);

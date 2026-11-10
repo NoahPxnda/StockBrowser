@@ -190,6 +190,9 @@
         <span class="rb-spacer"></span>
         <label class="rb-sort" data-for="search"><span class="rb-lbl">Sort</span>
             <select data-f="sort" id="sortSelect" aria-label="Sort by"><option value="popular">Most popular</option><option value="latest">Newest</option></select></label>
+        <div id="libView" class="lib-view" role="radiogroup" aria-label="Library view" hidden>
+            <button type="button" role="radio" data-view="current" aria-checked="true" title="Group cards; open a group to see what is in it">Current</button><button type="button" role="radio" data-view="rail" aria-checked="false" title="Groups in a list on the left, their contents beside it">Group rail</button><button type="button" role="radio" data-view="inline" aria-checked="false" title="Expand groups in place">Inline</button>
+            <span id="libViewNote" class="lib-view-note" hidden>Organize uses the Current view</span></div>
         <label class="size-ctl" title="Result size. Also Ctrl + mouse wheel over the results, Ctrl + = / Ctrl + −, Ctrl + 0 resets">
             <span class="rb-lbl">Size</span>
             <input type="range" id="cardSize" min="0" max="4" step="1" value="2" aria-label="Result size">
@@ -197,6 +200,7 @@
     </div>
 
     <main id="scroller">
+        <nav id="libRail" class="lib-rail" aria-label="Library groups" hidden></nav>
         <div id="grid" class="grid" aria-live="polite"></div>
         <div id="empty" class="empty" hidden></div>
         <div id="sentinel" class="sentinel"><button class="btn" id="moreBtn" hidden>Load more</button></div>
@@ -768,6 +772,7 @@
     <script src="core/menunav.js"></script>
     <script src="core/filterpills.js"></script>
     <script src="core/cardsize.js"></script>
+    <script src="core/libraryview.js"></script>
     <script src="core/aipick.js"></script>
     <script src="core/selection.js"></script>
     <script src="core/actions.js"></script>

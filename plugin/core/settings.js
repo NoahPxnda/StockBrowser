@@ -38,6 +38,7 @@ const DEFAULTS = {
     uiScale: 'auto',           // auto | smaller | larger | fixed: Settings → General → Interface size
     musicLayout: 'list',       // list | grid: Music albums and tracks as compact rows or as cards
     albumTracks: 'list',       // list | grid: the tracks inside an opened album as rows or as cards
+    libraryView: 'current',    // current | rail | inline: how the Library shows its groups (presentation only)
     onlineCovers: false,      // look up missing album covers on MusicBrainz / Cover Art Archive
     soundQuality: 'hq-mp3',    // hq-mp3 | original (needs Freesound login)
     reuseAnyQuality: true,     // already have it in another quality? use that instead of downloading

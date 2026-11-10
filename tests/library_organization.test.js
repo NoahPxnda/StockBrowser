@@ -685,3 +685,63 @@ test('a folders search looks up each file division without hashing every asset',
         folders.setOrganization(null);
     }
 });
+
+// Chunk 77: the drag-and-drop Move destinations reuse edit()'s move/remove. These cover the
+// batches the renderer sends: a multi-file cross-set move and sets moved between umbrellas / to root.
+test('moving a batch of files cross-set keeps manual origins and survives reopen and undo', () => {
+    const f = fixture();
+    f.refresh();
+    const original = new Map(f.files.map(file => [file.path, fs.readFileSync(file.path, 'utf8')]));
+    const video = f.org.doc.state.groups.filter(g => g.division === 'video');
+    const season = video.find(g => g.role === 'set');
+    const videoKeys = f.videos.map(folders.fileKey);
+    const edit = (action, keys, other = {}) => f.org.edit({ action, keys, expectedRevision: f.org.doc.revision, ...other });
+
+    edit('create', videoKeys, { label: 'Season 2' });
+    const second = f.org.doc.state.groups.find(g => g.role === 'set' && g.label.value === 'Season 2');
+    assert.ok(videoKeys.every(k => f.org.doc.state.placements.find(p => p.assetKey === k).groupId.value === second.id));
+    edit('move', videoKeys, { targetId: season.id });
+    for (const key of videoKeys) {
+        const p = f.org.doc.state.placements.find(x => x.assetKey === key);
+        assert.equal(p.groupId.value, season.id);
+        assert.equal(p.groupId.origin, 'manual', 'cross-set move is a manual decision');
+        assert.equal(p.section, undefined, 'move clears the placement section');
+    }
+
+    const reopened = new LibraryOrganization({ file: f.org.store.file });
+    reopened.refresh(f.files, f.settings, f.groups, f.makeAsset);
+    assert.ok(videoKeys.every(k => reopened.doc.state.placements.find(p => p.assetKey === k).groupId.value === season.id));
+    reopened.doc = reopened.store.undo(reopened.doc.revision);
+    assert.ok(videoKeys.every(k => reopened.doc.state.placements.find(p => p.assetKey === k).groupId.value === second.id));
+
+    for (const [file, content] of original) assert.equal(fs.readFileSync(file, 'utf8'), content);
+});
+
+test('sets move between umbrellas and to root, clearing sections, and stale batches preserve bytes', () => {
+    const f = fixture();
+    f.refresh();
+    const original = new Map(f.files.map(file => [file.path, fs.readFileSync(file.path, 'utf8')]));
+    const music = f.org.doc.state.groups.filter(g => g.division === 'music');
+    const edit = (action, keys, other = {}) => f.org.edit({ action, keys, expectedRevision: f.org.doc.revision, ...other });
+
+    edit('create', music.map(g => g.id), { label: 'Music A' });
+    const a = f.org.doc.state.groups.find(g => g.role === 'umbrella' && g.label.value === 'Music A');
+    edit('create', [music[0].id], { label: 'Music B' });
+    const b = f.org.doc.state.groups.find(g => g.role === 'umbrella' && g.label.value === 'Music B');
+    assert.equal(f.org.doc.state.groups.find(g => g.id === music[0].id).parent.value, b.id);
+
+    f.org.editSections({ action: 'create', groupId: a.id, label: 'Favourites', expectedRevision: f.org.doc.revision });
+    const section = f.org.doc.state.sections.find(s => s.groupId === a.id);
+    f.org.editSections({ action: 'assign', groupId: a.id, destinationId: section.id, keys: [music[1].id], expectedRevision: f.org.doc.revision });
+    edit('move', [music[1].id], { targetId: b.id });
+    assert.equal(f.org.doc.state.groups.find(g => g.id === music[1].id).parent.value, b.id);
+    assert.equal(f.org.doc.state.groups.find(g => g.id === music[1].id).section, undefined, 'move clears the section');
+
+    edit('remove', [music[0].id]);
+    assert.equal(f.org.doc.state.groups.find(g => g.id === music[0].id).parent.value, null, 'remove returns a set to root');
+
+    const before = fs.readFileSync(f.org.store.file, 'utf8');
+    assert.throws(() => f.org.edit({ action: 'move', keys: [music[0].id], targetId: a.id, expectedRevision: 0 }), /Stale/);
+    assert.equal(fs.readFileSync(f.org.store.file, 'utf8'), before, 'a stale batch preserves persisted bytes');
+    for (const [file, content] of original) assert.equal(fs.readFileSync(file, 'utf8'), content);
+});

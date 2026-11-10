@@ -145,6 +145,26 @@
     })();
     let all = new Map();
 
+    // Opt-in organization fixture (?orgFixture=repair) for visual drag-and-drop checks: a small
+    // deterministic two-level store (umbrellas, sets, revision and undo) in its own namespace.
+    const orgFixture = mockParams.get('orgFixture') === 'repair';
+    let orgState = null;
+    const resetOrgFixture = () => { orgState = {
+        revision: 1, undo: null,
+        groups: [
+            { id: 'mu1', name: 'Music Library', division: 'music', role: 'umbrella', parentId: null },
+            { id: 'mu2', name: 'Anime Music', division: 'music', role: 'umbrella', parentId: null },
+            { id: 'ms1', name: 'Discovery', division: 'music', role: 'set', parentId: 'mu1' },
+            { id: 'ms2', name: 'Random Access Memories', division: 'music', role: 'set', parentId: 'mu1' },
+            { id: 'ms3', name: 'Cowboy Bebop OST', division: 'music', role: 'set', parentId: 'mu2' },
+            { id: 'vu1', name: 'Cowboy Bebop', division: 'video', role: 'umbrella', parentId: null },
+            { id: 'vu2', name: 'JoJo', division: 'video', role: 'umbrella', parentId: null },
+            { id: 'vs1', name: 'Season 1', division: 'video', role: 'set', parentId: 'vu1' },
+            { id: 'vs2', name: 'Season 2', division: 'video', role: 'set', parentId: 'vu1' },
+        ] };
+    };
+    if (orgFixture) resetOrgFixture();
+
     const cancelled = new Set();
     async function fakeDownload(key) {
         if (library.has(key)) return { quality: library.get(key), reused: true };
@@ -303,10 +323,25 @@
         organizeApply: async ({ picks }) => { organizationUndo = organizationReset; organizationReset = organizationMode === 'remove'; return { changes: picks.length }; },
         organizeCancel: async () => true,
         ungroup: async () => true,
-        groupEditChoices: async () => ({ revision: 1, canUndo: organizationUndo !== null, groups: [] }),
-        editGroups: async () => true,
+        groupEditChoices: async () => orgFixture ? { revision: orgState.revision, canUndo: !!orgState.undo, groups: orgState.groups.map(g => ({ ...g })) } : { revision: 1, canUndo: organizationUndo !== null, groups: [] },
+        editGroups: async edit => {
+            if (!orgFixture) return true;
+            if (edit.expectedRevision !== orgState.revision) throw new Error('Stale organization revision. Refresh and try again.');
+            orgState.undo = orgState.groups.map(g => ({ ...g }));
+            for (const key of edit.keys || []) {
+                const g = orgState.groups.find(x => x.id === key);
+                if (!g) continue;
+                if (edit.action === 'move') g.parentId = edit.targetId;
+                else if (edit.action === 'remove') g.parentId = null;
+            }
+            orgState.revision++;
+            return true;
+        },
         editSections: async () => true,
-        undoOrganization: async () => { organizationReset = organizationUndo ?? organizationReset; organizationUndo = null; return true; },
+        undoOrganization: async () => {
+            if (orgFixture) { if (!orgState.undo) throw new Error('No organization undo available.'); orgState.groups = orgState.undo; orgState.undo = null; orgState.revision++; return true; }
+            organizationReset = organizationUndo ?? organizationReset; organizationUndo = null; return true;
+        },
         setVideoKind: async () => true,
         setFranchise: async () => true,
         setFranchiseTag: async () => true,

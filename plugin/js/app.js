@@ -1119,6 +1119,19 @@
             const checkbox = h('input', { type: 'checkbox', 'data-act': 'organize-pick', 'aria-label': 'Select ' + item.title });
             checkbox.checked = groupSel.has(item.key) || basket.items.has(item.key);
             card.prepend(h('label', { class: 'organization-pick', 'data-act': 'organize-pick', hidden: !organizeMode }, checkbox, 'Select'));
+            if (!item.group || !['franchise', 'series'].includes(item.group.type)) card.prepend(h('button', {
+                class: 'organization-move-handle', type: 'button', draggable: 'true',
+                title: 'Drag to move', 'aria-label': 'Move ' + item.title, hidden: !organizeMode,
+                ondragstart: e => beginMoveDrag(e, item),
+                ondragend: () => { if (moveBusy) clearMoveVisuals(); else cancelMoveDrag(); },
+                onclick: e => { e.stopPropagation(); e.preventDefault(); openGroupEditor([item], 'move'); },
+                onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openGroupEditor([item], 'move'); } },
+            }, icon('grip')));
+        }
+        if (item.group?.stable) {
+            card.addEventListener('dragover', e => moveOver(e, { id: item.group.id }));
+            card.addEventListener('dragleave', e => { e.currentTarget.classList.remove('move-drag-over', 'move-invalid'); });
+            card.addEventListener('drop', e => { e.preventDefault(); e.stopPropagation(); moveSubmit({ id: item.group.id }); });
         }
         paintFlags(card, item);
         if (basket.items.has(item.key)) { basket.items.set(item.key, item); card.classList.add('picked'); }
@@ -1224,11 +1237,14 @@
         organizeScope = scope;
         if (!organizeMode) return;
         if (!['folders', 'library'].includes(state.site)) organizeMode = false;
+        if (moveDrag) cancelMoveDrag();
         clearOrganizationSelection(); paintManualOrganization();
     }
     async function setOrganizeMode(enabled) {
         organizeMode = enabled && ['folders', 'library'].includes(state.site) && !basket.run;
         organizeScope = state.site + ':' + state.kind;
+        if (typeof drag !== 'undefined') drag = null;
+        if (moveDrag) cancelMoveDrag();
         clearOrganizationSelection(); paintManualOrganization();
         if (organizeMode) {
             manualChoices = await api.groupEditChoices().catch(() => null);
@@ -1268,7 +1284,10 @@
             if (organizeMode) card.classList.toggle('picked', groupSel.has(card.dataset.key) || basket.items.has(card.dataset.key));
             const label = card.querySelector('.organization-pick');
             if (label) { label.hidden = !organizeMode; label.querySelector('input').checked = groupSel.has(card.dataset.key) || basket.items.has(card.dataset.key); }
+            const handle = card.querySelector('.organization-move-handle');
+            if (handle) handle.hidden = !organizeMode;
         }
+        paintMoveShelf();
         if (!organizeMode) return;
         const items = manualSelection();
         const reasons = new Set();
@@ -1308,6 +1327,157 @@
         manualChoices = await api.groupEditChoices().catch(() => null);
         refreshOrganizationActions(); paintManualOrganization();
     }
+    // ---------- Move destinations (drag and drop) ----------
+    const MOVE_MIME = 'application/x-stock-browser-organization';
+    let moveDrag = null, moveBusy = false, moveFilter = '', moveShelfBuilt = false;
+    if (typeof window !== 'undefined') window.addEventListener('blur', () => { moveDrag = null; clearMoveVisuals(); });
+
+    function moveSources(item) {
+        if (!item) return [];
+        const picked = item.group ? groupSel.has(item.key) : basket.items.has(item.key);
+        return picked ? manualSelection() : [item];
+    }
+
+    function moveSessionFor(item) {
+        if (!organizeMode || !item) return null;
+        const sources = moveSources(item);
+        if (!sources.length) return null;
+        if (sources.some(i => !organizationEligible(i))) return { error: 'Select local files or groups.' };
+        const groups = sources.every(i => i.group?.stable);
+        if (!groups && sources.some(i => i.group)) return { error: 'Select groups or files, not both.' };
+        const division = i => i.group?.division || i.division || i.category || i.kind;
+        if (sources.some(i => division(i) !== division(sources[0]))) return { error: 'Select one media division.' };
+        if (!manualChoices) return { error: 'Group choices are unavailable. Reopen Organize to refresh.' };
+        let keys, groupSelection;
+        if (groups) {
+            const metas = sources.map(i => manualChoices.groups.find(g => g.id === i.group.id));
+            if (metas.some(m => !m)) return { error: 'A selected group changed. Refresh and try again.' };
+            if (metas.some(m => m.role !== metas[0].role)) return { error: 'Select groups with the same role.' };
+            if (metas[0].role !== 'set') return { error: 'Select leaf groups to move.' };
+            keys = metas.map(m => m.id);
+            groupSelection = true;
+        } else {
+            keys = sources.map(i => i.key);
+            groupSelection = false;
+        }
+        return { sources, keys, groupSelection, division: division(sources[0]), revision: manualChoices.revision, site: state.site, kind: state.kind, reqId: state.reqId, count: sources.length, token: Math.random().toString(36).slice(2) + Date.now().toString(36) };
+    }
+
+    function beginMoveDrag(e, item) {
+        if (!organizeMode) { e.preventDefault(); return; }
+        if (!manualChoices) { e.preventDefault(); toast('Group choices are unavailable. Reopen Organize to refresh.', 'err'); return; }
+        const session = moveSessionFor(item);
+        if (!session || session.error) { e.preventDefault(); if (session?.error) toast(session.error, 'err'); return; }
+        moveDrag = session;
+        e.dataTransfer.setData(MOVE_MIME, session.token);
+        e.dataTransfer.effectAllowed = 'move';
+        document.body.classList.add('moving');
+        e.stopPropagation();
+    }
+
+    function moveTargetReason(target) {
+        if (!moveDrag) return 'No active move.';
+        if (target.root) return '';
+        const g = manualChoices?.groups.find(x => x.id === target.id);
+        if (!g) return 'That destination changed. Refresh and try again.';
+        if (g.division !== moveDrag.division) return 'Different media division.';
+        const need = moveDrag.groupSelection ? 'umbrella' : 'set';
+        if (g.role !== need) return moveDrag.groupSelection ? 'Groups move under an umbrella.' : 'Files move into a set.';
+        return '';
+    }
+
+    function moveOver(e, target) {
+        if (!moveDrag) return;
+        const el = e.currentTarget;
+        const reason = moveTargetReason(target);
+        if (reason) {
+            e.dataTransfer.dropEffect = 'none';
+            el.classList.add('move-invalid');
+            el.classList.remove('move-drag-over');
+            el.title = reason;
+        } else {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            el.classList.add('move-drag-over');
+            el.classList.remove('move-invalid');
+            el.title = '';
+        }
+    }
+
+    function clearMoveVisuals() {
+        document.body.classList.remove('moving');
+        for (const el of document.querySelectorAll('.move-drag-over, .move-invalid')) { el.classList.remove('move-drag-over', 'move-invalid'); el.title = ''; }
+    }
+    function cancelMoveDrag() { moveDrag = null; clearMoveVisuals(); }
+
+    async function moveSubmit(target) {
+        if (!moveDrag || moveBusy) return;
+        if (moveDrag.reqId !== state.reqId || moveDrag.site !== state.site || moveDrag.kind !== state.kind) { cancelMoveDrag(); return; }
+        const reason = moveTargetReason(target);
+        if (reason) { toast(reason, 'err'); return; }
+        const session = moveDrag;
+        const label = target.root ? (session.groupSelection ? 'Root groups' : 'Ungrouped files') : (manualChoices.groups.find(x => x.id === target.id)?.name || 'group');
+        moveBusy = true;
+        try {
+            await api.editGroups({ action: target.root ? 'remove' : 'move', keys: session.keys, expectedRevision: session.revision, ...(target.root ? {} : { targetId: target.id }) });
+            moveDrag = null;
+            clearMoveVisuals();
+            try {
+                await refreshManualView();
+                toast(`Moved ${session.count} ${session.groupSelection ? 'group' : 'file'}${session.count === 1 ? '' : 's'} to ${label}. Undo is available from Organization.`, 'ok');
+            } catch {
+                toast('Move saved. Refresh the view to see it.', 'err', { label: 'Refresh', run: () => refreshManualView() });
+            }
+        } catch (err) {
+            moveDrag = null;
+            clearMoveVisuals();
+            if (/stale|changed|refresh/i.test(err.message)) {
+                try { manualChoices = await api.groupEditChoices().catch(() => null); await refreshManualView(); } catch { /* keep going */ }
+                toast(err.message, 'err');
+            } else {
+                toast(err.message, 'err');
+            }
+        } finally {
+            moveBusy = false;
+        }
+    }
+
+    function moveTargetRow(target, label, roleLabel) {
+        return h('div', {
+            class: 'move-target',
+            ondragover: e => moveOver(e, target),
+            ondragleave: e => e.currentTarget.classList.remove('move-drag-over', 'move-invalid'),
+            ondrop: e => { e.preventDefault(); moveSubmit(target); },
+        }, h('span', { class: 'move-path', text: label }), roleLabel ? h('span', { class: 'move-role muted', text: roleLabel }) : null);
+    }
+
+    function paintMoveShelfList() {
+        const groups = manualChoices?.groups || [];
+        const q = moveFilter.toLowerCase();
+        const filtered = groups.filter(g => !q || g.name.toLowerCase().includes(q) || g.division.toLowerCase().includes(q));
+        const rows = filtered.map(g => {
+            const parent = g.parentId ? groups.find(p => p.id === g.parentId) : null;
+            return moveTargetRow({ id: g.id }, parent ? `${parent.name} / ${g.name}` : g.name, g.role === 'umbrella' ? 'Umbrella' : 'Set');
+        });
+        $('#moveShelfList').replaceChildren(...(rows.length ? rows : [h('p', { class: 'muted small', text: 'No matching destinations.' })]));
+    }
+
+    function paintMoveShelf() {
+        const shelf = $('#moveShelf');
+        shelf.hidden = !organizeMode;
+        if (!organizeMode) return;
+        if (moveShelfBuilt) { paintMoveShelfList(); return; }
+        moveShelfBuilt = true;
+        shelf.replaceChildren(
+            h('div', { class: 'move-shelf-head' },
+                h('input', { class: 'move-filter', type: 'search', placeholder: 'Filter destinations', 'aria-label': 'Filter move destinations', value: moveFilter, oninput: e => { moveFilter = e.target.value; paintMoveShelfList(); } }),
+                h('span', { class: 'move-shelf-hint muted small', text: 'Drop a selection here, or onto a matching group card.' })),
+            moveTargetRow({ root: true }, 'Ungrouped files', 'files'),
+            moveTargetRow({ root: true }, 'Root groups', 'sets'),
+            h('div', { class: 'move-list', id: 'moveShelfList' }));
+        paintMoveShelfList();
+    }
+
     async function openGroupActions(item) {
         if (!item?.group?.stable) return;
         const opener = document.activeElement;
@@ -1476,6 +1646,7 @@
     }
     document.addEventListener('keydown', e => {
         if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+        if (moveDrag) { e.preventDefault(); cancelMoveDrag(); return; }
         if (organizeMode) { e.preventDefault(); setOrganizeMode(false); $('#q').focus(); }
         else if (groupSel.size) clearGroupSel();
     });
@@ -3305,6 +3476,7 @@
     let dragJustHappened = false;
 
     function armDrag(e, el, getItem) {
+        if (organizeMode) return;
         if (e.button !== 0 || e.target.closest('button, input, select, a, iframe, audio, video[controls], .organization-pick')) return;
         drag = { x: e.clientX, y: e.clientY, el, getItem, asked: false };
     }

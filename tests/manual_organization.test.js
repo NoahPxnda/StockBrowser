@@ -150,3 +150,16 @@ test('stale section name survives refreshing destinations without an automatic r
     await form.onsubmit({ preventDefault() {} });
     assert.equal(f.calls.filter(c => c.action === 'create').at(-1).expectedRevision, 2);
 });
+
+test('keyboard Remove sends no targetId, the same payload as a drag to the root', async () => {
+    const f = fixture();
+    await f.run('setOrganizeMode(true)');
+    f.run("toggleOrganizationItem('a'); toggleOrganizationItem('b')");
+    await f.button('Remove from group').onclick();
+    const dlg = f.dialog();
+    await f.walk(dlg).find(e => e.tag === 'form').onsubmit({ preventDefault() {} });
+    const remove = f.calls.find(c => c.action === 'remove');
+    assert.deepEqual(Array.from(remove.keys), ['a', 'b']);
+    assert.equal('targetId' in remove, false);
+    assert.equal(remove.expectedRevision, 1);
+});

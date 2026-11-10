@@ -3542,6 +3542,9 @@
         stopHover();
         state.playerIndex = idx;
         $('#player').hidden = false;
+        // A failed lookup (timeout, pause, dropped) isn't permanent: opening again tries the custom player again.
+        state.items[idx].noVideoStream = false;
+        state.items[idx].srcRetried = false;
         buildStage();
         paintPlayer();
         // Focus the player itself, not the X: Space would press the focused button and close the clip.
@@ -3610,12 +3613,13 @@
             stage.replaceChildren(h('iframe', {
                 src: item.embed, class: 'yt-frame', title: item.title, allow: 'autoplay; encrypted-media; picture-in-picture', allowfullscreen: true,
                 referrerpolicy: 'strict-origin-when-cross-origin',
-            }));
+            }), ytVideo ? h('div', { class: 'level-note muted small', text: 'Playing on YouTube: the panel’s own player could not get this video just now. Reopen it to try again.' }) : '');
         } else if (ytVideo && item.embed && !local && !item.playerSrc) {
             playerMedia = null;
             stage.replaceChildren(item.thumb ? h('img', { src: item.thumb, alt: item.title }) : '', h('div', { class: 'level-note muted small', text: 'Loading the preview…' }));
             (async () => {
-                const url = await quickly(videoStream(item, true), 12000);
+                // One retry: the first ask can lose to a busy queue or a dropped lookup.
+                const url = await quickly(videoStream(item, true), 12000) || await quickly(videoStream(item, true), 12000);
                 if (url) item.playerSrc = url; else item.noVideoStream = true;
                 if (state.items[state.playerIndex] === item && !$('#player').hidden) { buildStage(); paintMarkNote(item); }
             })();
@@ -3629,6 +3633,17 @@
             playPlain(playerMedia);
             levelLocalVideo(item, v, !!local);
             playerMedia.addEventListener('loadedmetadata', () => learnShape(item, v.videoWidth, v.videoHeight));
+            if (ytVideo && item.playerSrc && !local) {
+                // An expired or refused link: look it up once more, else fall back to YouTube's player.
+                v.addEventListener('error', () => {
+                    if (playerMedia !== v) return;
+                    if (item.srcRetried) item.noVideoStream = true;
+                    item.srcRetried = true;
+                    item.playerSrc = null;
+                    videoStreams.delete(item.key);
+                    buildStage();
+                }, { once: true });
+            }
             v.addEventListener('click', togglePlay);
             stage.replaceChildren(playerMedia, buildTransport(item, v, false));
         } else if (item.kind === 'image') {

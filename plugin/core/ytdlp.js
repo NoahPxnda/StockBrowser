@@ -4,6 +4,7 @@ const { execFile, spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const { cancelledError, throwIfCancelled } = require('./cancel');
+const { readJson } = require('./jsonfile');
 
 // Hover previews: the sound, or a small MP4 the panel can play directly (format 18 = 360p with sound;
 // otherwise a small video-only one, hover previews are muted anyway). Never a streaming playlist.
@@ -15,13 +16,26 @@ const STREAM_FORMAT = {
 };
 const STREAM_BATCH = 3; // per yt-dlp run (it looks them up one after another)
 const STREAM_RUNS = 3; // yt-dlp runs at a time
-// After YouTube's "confirm you're not a bot" reply, lookups fetched ahead stop for a while (each one
-// more would only make it worse); hovers and the player still ask.
-const BOT_PAUSE_MS = 5 * 60 * 1000;
+// After YouTube's "confirm you're not a bot" reply, every YouTube yt-dlp run stops for a while (each one
+// more would only make it worse). A new reply soon after a pause ends makes the next pause longer.
+const BOT_PAUSES_MS = [5, 15, 30, 60].map(m => m * 60000);
+const QUIET_MS = 60 * 60000; // this long without a bot reply starts over at the shortest pause
+// Lookups fetched ahead (not hovers or downloads) wait when this many YouTube extractions ran in the window.
+const AHEAD_BUDGET = 15;
+const BUDGET_WINDOW_MS = 10 * 60000;
+const MISS_MS = 15 * 60000; // a lookup that found nothing isn't repeated for this long
 // A download with no output for this long is stuck: killed, so it can't hold a slot forever.
 const STALL_MS = 3 * 60 * 1000;
 const BOT_CHECK = /confirm you.re not a bot|sign in to confirm/i;
-const PAUSED = 'YouTube asked for a bot check, previews are paused for a few minutes.';
+function pausedMessage(until) {
+    const at = new Date(until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    return `Paused: YouTube asked for a bot check. Try again after ${at}.`;
+}
+
+// A bare 11-character video ID, or a youtube.com / youtu.be link.
+function isYouTubeLink(link) {
+    return /^[\w-]{11}$/.test(link) || /^https?:\/\/(?:[\w-]+\.)*(?:youtube\.com|youtu\.be)(?:[/:?#]|$)/i.test(link);
+}
 
 // Video height limits from the "Video quality" setting. -S res: uses the smaller side, so
 // vertical Shorts count the same way as everywhere else in the panel.
@@ -120,6 +134,10 @@ class YtDlp {
         this.children = new Set(); // yt-dlp processes running now
         this.cancelledChildren = new WeakSet();
         this.pausedUntil = 0;
+        this.pauseLevel = 0;
+        this.recent = []; // times of YouTube extractions, for the budget
+        this.misses = new Map(); // "kind|link" -> { until, message }
+        this.now = () => Date.now(); // the tests move this
         this.onBotCheck = null; // (until ms) => void, once per pause
     }
 
@@ -144,7 +162,7 @@ class YtDlp {
 
     // How busy yt-dlp is right now (for the long-run check).
     activity() {
-        return { calls: { ...this.calls }, running: this.children.size, waiting: (this.pending || []).length, lookupsRunning: this.running || 0, paused: this.paused() };
+        return { calls: { ...this.calls }, running: this.children.size, waiting: (this.pending || []).length, lookupsRunning: this.running || 0, paused: this.paused(), pausedUntil: this.pausedUntil, pauseLevel: this.pauseLevel, windowCount: this.windowCount() };
     }
 
     killAll() {
@@ -152,16 +170,55 @@ class YtDlp {
         this.children.clear();
     }
 
-    paused() { return Date.now() < this.pausedUntil; }
+    paused() { return this.now() < this.pausedUntil; }
 
-    // YouTube answered with its bot check (from any run): pause lookups fetched ahead, tell the panel once.
+    // Kept across restarts, so quitting the panel doesn't end a pause.
+    usePauseFile(file) {
+        this.pauseFile = file;
+        const v = readJson(file, null);
+        if (v && Number.isFinite(v.until)) {
+            this.pausedUntil = v.until;
+            this.pauseLevel = Math.max(0, Math.min(BOT_PAUSES_MS.length - 1, Number(v.level) || 0));
+        }
+    }
+
+    savePause() {
+        if (!this.pauseFile) return;
+        try {
+            fs.mkdirSync(path.dirname(this.pauseFile), { recursive: true });
+            fs.writeFileSync(this.pauseFile, JSON.stringify({ until: this.pausedUntil, level: this.pauseLevel }));
+        } catch { /* only a safeguard */ }
+    }
+
+    // YouTube extractions in the budget window (also drops the old ones).
+    windowCount() {
+        const from = this.now() - BUDGET_WINDOW_MS;
+        this.recent = this.recent.filter(t => t > from);
+        return this.recent.length;
+    }
+
+    spend(n) { for (let i = 0; i < n; i++) this.recent.push(this.now()); }
+
+    // YouTube answered with its bot check (from any run): pause every YouTube run, tell the panel.
+    // A reply while already paused changes nothing.
     noteBotCheck(text) {
         if (!BOT_CHECK.test(String(text || ''))) return false;
-        const fresh = !this.paused();
-        this.pausedUntil = Date.now() + BOT_PAUSE_MS;
-        this.dropQueuedStreams(PAUSED);
-        if (fresh && this.onBotCheck) this.onBotCheck(this.pausedUntil);
+        if (this.paused()) return true;
+        const now = this.now();
+        const again = this.pausedUntil > 0 && now - this.pausedUntil <= QUIET_MS;
+        this.pauseLevel = again ? Math.min(this.pauseLevel + 1, BOT_PAUSES_MS.length - 1) : 0;
+        this.pausedUntil = now + BOT_PAUSES_MS[this.pauseLevel];
+        this.savePause();
+        this.dropQueuedStreams(pausedMessage(this.pausedUntil), true);
+        if (this.onBotCheck) this.onBotCheck(this.pausedUntil);
         return true;
+    }
+
+    // Throws while paused (YouTube links only); otherwise counts one extraction.
+    guardYouTube(link) {
+        if (!isYouTubeLink(link)) return;
+        if (this.paused()) throw Object.assign(new Error(pausedMessage(this.pausedUntil)), { botCheck: true });
+        this.spend(1);
     }
 
     async find() {
@@ -192,6 +249,7 @@ class YtDlp {
     // files this run left behind (.part, .ytdl, the separate video/audio streams).
     async download(videoId, stem, opts, onProgress, signal) {
         throwIfCancelled(signal);
+        this.guardYouTube(linkFor(videoId));
         const bin = await this.find();
         const args = ['--no-playlist', '--newline', '--no-mtime', '--no-simulate', '--progress',
             '--print', 'after_move:filepath',
@@ -278,14 +336,31 @@ class YtDlp {
             return known;
         }
         if (known && known.expires > Date.now() + 5 * 60 * 1000) return Promise.resolve(known);
+        const refused = this.refusal(kind, link, urgent);
+        if (refused) return Promise.reject(refused);
         const p = new Promise((resolve, reject) => this.queueStream(kind, link, resolve, reject, urgent));
         this.streams.set(id, p);
         p.then(v => { this.streams.set(id, v); this.saveStreams(); }, () => this.streams.delete(id));
         return p;
     }
 
+    // Why a lookup must not start now (an Error), or null. Nothing here starts a yt-dlp run.
+    refusal(kind, link, urgent) {
+        const key = `${kind}|${link}`;
+        const miss = this.misses.get(key);
+        if (miss) {
+            if (miss.until > this.now()) return new Error(miss.message);
+            this.misses.delete(key);
+        }
+        if (!isYouTubeLink(link)) return null;
+        if (this.paused()) return Object.assign(new Error(pausedMessage(this.pausedUntil)), { botCheck: true });
+        if (!urgent && this.windowCount() + (this.pending || []).length >= AHEAD_BUDGET) {
+            return Object.assign(new Error('Too many YouTube lookups just now; hover the card to load it.'), { deferred: true });
+        }
+        return null;
+    }
+
     queueStream(kind, link, resolve, reject, urgent) {
-        if (!urgent && this.paused()) return reject(Object.assign(new Error(PAUSED), { botCheck: true }));
         this.pending = this.pending || [];
         this.pending.push({ kind, link, resolve, reject, urgent, queuedAt: Date.now() });
         this.schedulePump(urgent);
@@ -299,10 +374,10 @@ class YtDlp {
 
     // Lookups not started yet are dropped (a new search: the old results' links aren't needed now).
     // Urgent ones stay. Their promises reject, so asking again later starts a fresh lookup.
-    dropQueuedStreams(why = 'Dropped by a new search.') {
+    dropQueuedStreams(why = 'Dropped by a new search.', all = false) {
         const keep = [];
         for (const x of this.pending || []) {
-            if (x.urgent) keep.push(x);
+            if (x.urgent && !all) keep.push(x);
             else x.reject(Object.assign(new Error(why), { dropped: true }));
         }
         this.pending = keep;
@@ -340,6 +415,7 @@ class YtDlp {
         const queueMs = queued.length ? Math.max(...queued.map(value => started - value)) : undefined;
         try {
             const bin = await this.find();
+            this.spend(list.filter(x => isYouTubeLink(x.link)).length);
             const args = ['--print', '%(original_url)s\t%(url)s', '-f', STREAM_FORMAT[kind], '--no-playlist', '--no-warnings', '--ignore-errors', ...list.map(x => x.link)];
             [out, err] = await this.run(bin, args, { what: 'lookup', timeout: 30000 + 15000 * list.length, queueMs, batchCount: list.length });
         } catch (e) {
@@ -354,7 +430,9 @@ class YtDlp {
         for (const x of list) {
             const url = found.get(x.link);
             if (!url) {
-                x.reject(new Error(bot || (list.length === 1 && err) ? explain(err).message : kind === 'video' ? 'No preview found for this one.' : 'No audio found for this one.'));
+                const message = bot || (list.length === 1 && err) ? explain(err).message : kind === 'video' ? 'No preview found for this one.' : 'No audio found for this one.';
+                if (!bot) this.misses.set(`${kind}|${x.link}`, { until: this.now() + MISS_MS, message });
+                x.reject(new Error(message));
                 continue;
             }
             // YouTube's links say when they stop working ("expire=<seconds>"); others: a few hours.
@@ -393,6 +471,7 @@ class YtDlp {
     // What's behind a link, without downloading: yt-dlp's JSON. Playlists come back flat
     // (their entries listed, not looked up one by one). Throws in plain words.
     async info(url, { playlist = false } = {}) {
+        this.guardYouTube(linkFor(url));
         const bin = await this.find();
         const args = ['-J', '--no-warnings', playlist ? '--flat-playlist' : '--no-playlist', url];
         const [out, errOut] = await this.run(bin, args, { what: 'info', maxBuffer: 64 * 1024 * 1024, timeout: 90000 });

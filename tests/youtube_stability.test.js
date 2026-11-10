@@ -58,20 +58,98 @@ test('long session: lookups stay bounded and nothing is left running or waiting'
     assert.equal(a.calls.download + a.calls.info, 0);
 });
 
-test('bot check: pauses lookups fetched ahead, tells the panel once, hovers still ask', async () => {
+function pausedYtdlp() {
+    const y = fakeYtdlp({ botAfter: 0 });
+    const clock = { t: 1e12 };
+    y.now = () => clock.t;
+    return { y, clock };
+}
+const MIN = 60000;
+const YT = 'aaaaaaaaaaa';
+
+test('bot check: pauses every YouTube path, tells the panel once, cached links still play', async () => {
     const y = fakeYtdlp({ botAfter: 1 });
     const told = [];
     y.onBotCheck = until => told.push(until);
-    await y.streamUrl('aaaaaaaaaaa', 'audio');
+    const first = await y.streamUrl(YT, 'audio');
     await assert.rejects(y.streamUrl('bbbbbbbbbbb', 'audio'), /bot/);
     assert.ok(y.paused());
+    y.find = async () => { throw new Error('yt-dlp must not start while paused'); };
     const runs = y.calls.lookup;
     await assert.rejects(y.streamUrl('ccccccccccc', 'audio'), e => e.botCheck === true);
+    await assert.rejects(y.streamUrl('ddddddddddd', 'audio', { urgent: true }), e => e.botCheck === true);
+    await assert.rejects(y.download('eeeeeeeeeee', 'x', {}), e => e.botCheck === true);
+    await assert.rejects(y.info('https://www.youtube.com/watch?v=eeeeeeeeeee'), e => e.botCheck === true);
     assert.equal(y.calls.lookup, runs, 'no yt-dlp run while paused');
-    await assert.rejects(y.streamUrl('ddddddddddd', 'audio', { urgent: true }), /bot/);
-    assert.equal(y.calls.lookup, runs + 1, 'a hover still asks');
+    assert.equal((await y.streamUrl(YT, 'audio')).url, first.url, 'a cached link still resolves');
+    await assert.rejects(y.info('https://vimeo.com/1'), /yt-dlp must not start/, 'other sites are not paused');
     assert.equal(told.length, 1);
-    assert.ok(told[0] > Date.now() + 4 * 60 * 1000);
+    assert.ok(told[0] > Date.now() + 4 * MIN);
+});
+
+test('bot check: a reply while paused does not extend the pause', async () => {
+    const { y } = pausedYtdlp();
+    let told = 0;
+    y.onBotCheck = () => told++;
+    y.noteBotCheck('Sign in to confirm you’re not a bot');
+    const until = y.pausedUntil;
+    y.noteBotCheck('Sign in to confirm you’re not a bot');
+    assert.equal(y.pausedUntil, until);
+    assert.equal(y.pauseLevel, 0);
+    assert.equal(told, 1);
+});
+
+test('bot check: pauses grow when it comes back soon, and reset after a quiet hour', () => {
+    const { y, clock } = pausedYtdlp();
+    const bot = () => y.noteBotCheck('Sign in to confirm you’re not a bot');
+    bot();
+    assert.equal(y.pausedUntil - clock.t, 5 * MIN);
+    clock.t += 15 * MIN; // 10 minutes after it ended
+    bot();
+    assert.equal(y.pausedUntil - clock.t, 15 * MIN);
+    clock.t += 15 * MIN + 61 * MIN;
+    bot();
+    assert.equal(y.pausedUntil - clock.t, 5 * MIN);
+});
+
+test('bot check: the pause survives a restart', () => {
+    const file = require('path').join(require('./helpers').tempDir(), 'pause.json');
+    const { y } = pausedYtdlp();
+    y.usePauseFile(file);
+    y.noteBotCheck('Sign in to confirm you’re not a bot');
+    const again = new YtDlp(tempSettings());
+    again.now = y.now;
+    again.usePauseFile(file);
+    assert.ok(again.paused());
+    assert.equal(again.pausedUntil, y.pausedUntil);
+    assert.equal(again.pauseLevel, y.pauseLevel);
+});
+
+test('budget: lookups fetched ahead wait after 15 in 10 minutes, hovers still ask', async () => {
+    const y = fakeYtdlp();
+    const clock = { t: 1e12 };
+    y.now = () => clock.t;
+    for (let i = 0; i < 15; i++) await y.streamUrl(id(1, i), 'audio');
+    await assert.rejects(y.streamUrl(id(1, 15), 'audio'), e => e.deferred === true);
+    const runs = y.calls.lookup;
+    assert.equal(runs, 15, 'asked one by one: one run each, none for the 16th');
+    await y.streamUrl(id(1, 15), 'audio', { urgent: true });
+    clock.t += 11 * MIN;
+    await y.streamUrl(id(1, 16), 'audio');
+});
+
+test('misses: a link with no result is not looked up again for 15 minutes', async () => {
+    const y = fakeYtdlp();
+    const clock = { t: 1e12 };
+    y.now = () => clock.t;
+    y.run = async (bin, args, { what }) => { y.calls[what]++; return ['', '']; };
+    await assert.rejects(y.streamUrl(YT, 'audio'), /No audio/);
+    const runs = y.calls.lookup;
+    await assert.rejects(y.streamUrl(YT, 'audio', { urgent: true }), /No audio/);
+    assert.equal(y.calls.lookup, runs);
+    clock.t += 16 * MIN;
+    await assert.rejects(y.streamUrl(YT, 'audio'), /No audio/);
+    assert.equal(y.calls.lookup, runs + 1);
 });
 
 test('expired links leave memory when saved', async () => {

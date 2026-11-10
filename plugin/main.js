@@ -122,6 +122,7 @@ const modelFiles = new ModelFiles(path.join(app.getPath('userData'), 'ai-models'
 // Previews fetched ahead for every result, on disk for a day (see core/previewcache.js).
 const previewCache = new PreviewCache(path.join(app.getPath('userData'), 'preview-cache'), { maxFileBytes: PREVIEW_MAX_BYTES });
 ytdlp.useStreamFile(path.join(app.getPath('userData'), 'preview-cache', 'links.json'));
+ytdlp.usePauseFile(path.join(app.getPath('userData'), 'preview-cache', 'youtube-pause.json'));
 ytdlp.onBotCheck = until => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:ytdlpNotice', { botCheckUntil: until });
 };
@@ -659,7 +660,8 @@ function registerHandlers() {
     async function streamOf(a, kind = 'audio', urgent = false) {
         if (!a.ytdlp || a.playlist || a.preview) return null;
         if (kind === 'video' && (a.kind !== 'video' || a.source !== 'youtube')) return null;
-        return (await ytdlp.streamUrl(a.ytdlpUrl || a.id, kind, { urgent: !!urgent })).url;
+        // A pause or the lookup budget is expected: no preview, not an error.
+        try { return (await ytdlp.streamUrl(a.ytdlpUrl || a.id, kind, { urgent: !!urgent })).url; } catch (e) { if (e.botCheck || e.deferred) return null; throw e; }
     }
     ipcMain.handle('stock:previewStream', wrap(async (key, kind, urgent) => streamOf(assetFor(key), kind, urgent)));
     ipcMain.on('stock:dropPreviewQueue', () => ytdlp.dropQueuedStreams());
@@ -1197,7 +1199,10 @@ function createWindow() {
     mainWindow.webContents.setVisualZoomLevelLimits(1, 1); // pinch must not change the zoom
     let scaleTimer = null;
     const rescale = () => { clearTimeout(scaleTimer); scaleTimer = setTimeout(applyUiScale, 200); };
-    mainWindow.webContents.on('did-finish-load', () => { lastScale = 0; applyUiScale(); });
+    mainWindow.webContents.on('did-finish-load', () => {
+        lastScale = 0; applyUiScale();
+        if (ytdlp.paused()) mainWindow.webContents.send('stock:ytdlpNotice', { botCheckUntil: ytdlp.pausedUntil, resumed: true });
+    });
     mainWindow.on('resize', rescale);
     mainWindow.on('moved', rescale);
     mainWindow.webContents.on('render-process-gone', (e, d) => devlog.error('app', 'panel process gone', { event: 'renderer.gone', reason: d.reason, exitCode: d.exitCode }));

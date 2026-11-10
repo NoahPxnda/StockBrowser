@@ -922,20 +922,20 @@
         if (Date.now() >= botUntil) return null;
         const at = new Date(botUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
         return h('div', { class: 'notice', 'data-bot': '' },
-            h('span', { text: `YouTube asked for a “not a bot” check (too many requests in a short time). YouTube previews are paused until ${at}; downloads may fail until then too. Updating yt-dlp can help.` }),
+            h('span', { text: `YouTube asked for a “not a bot” check. To avoid making it worse, the panel won't contact YouTube until ${at}: no new YouTube previews or downloads until then. Cached previews and files you already have still work. Updating yt-dlp can help.` }),
             h('button', { class: 'btn', text: 'Update yt-dlp', onclick: async e => {
                 e.target.disabled = true;
                 try { const r = await api.updateYtdlp(); toast(r.message, r.ok ? 'ok' : 'err'); } catch (err) { toast(err.message, 'err'); }
                 e.target.disabled = false;
             } }));
     }
-    api.onYtdlpNotice(({ botCheckUntil }) => {
+    api.onYtdlpNotice(({ botCheckUntil, resumed }) => {
         const fresh = Date.now() >= botUntil;
         botUntil = botCheckUntil;
         $('#notices').querySelector('[data-bot]')?.remove();
         const n = botNotice();
         if (n) $('#notices').prepend(n);
-        if (fresh) toast('YouTube asked for a bot check: YouTube previews are paused for a few minutes.', 'err');
+        if (fresh && !resumed) toast('YouTube asked for a bot check: YouTube previews are paused for a few minutes.', 'err');
         clearTimeout(botNotice.timer);
         botNotice.timer = setTimeout(() => $('#notices').querySelector('[data-bot]')?.remove(), Math.max(0, botUntil - Date.now()));
     });
@@ -1923,7 +1923,7 @@
             if (item && !aheadQueue.includes(item)) aheadQueue.unshift(item);
         }
         pumpAhead();
-    }, { rootMargin: '100% 0px' });
+    }, { rootMargin: '0px 0px 25% 0px' });
 
     // Sounds measured ahead whose preview is in the cache on disk: they play levelled from the start.
     const cachedAhead = new Set();

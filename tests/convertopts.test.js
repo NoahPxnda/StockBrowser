@@ -34,12 +34,11 @@ test('dialog: the form shows only the fields of the chosen format; audio-only of
     assert.deepEqual(O.formatsFor('video').map(f => f[0]), ['dnxhr', 'prores', 'mp4']);
 });
 
-test('dialog markup: a visible Convert to… trigger on cards and the player, Cancel does nothing', () => {
+test('dialog markup: the convert dialog, Cancel does nothing', () => {
     const html = fs.readFileSync(path.join(__dirname, '../plugin/index.html'), 'utf8');
     const app = fs.readFileSync(path.join(__dirname, '../plugin/js/app.js'), 'utf8');
     assert.match(html, /<dialog id="convertDlg"/);
     assert.match(html, /core\/convertopts\.js/);
-    assert.match(app, /data-act': 'convert'/);
     // submit is the only place the dialog calls the API
     const dlg = app.slice(app.indexOf('function openConvertDialog'), app.indexOf('function openAddMenu'));
     assert.equal((dlg.match(/doAction\(/g) || []).length, 1);

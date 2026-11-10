@@ -1120,7 +1120,6 @@
             item.playlist
                 ? h('button', { class: 'btn add', 'data-act': 'openlist', title: isFolderGroup(item) ? `See the ${listUnit(item)}s in this ${groupWord(item)}` : 'See the videos in this playlist, pick some or download all' }, icon('stack'), h('span', { class: 'lbl', text: `Open ${openWord(item)}` }))
                 : h('button', { class: 'btn add', 'data-act': 'add', title: hasSound(item) ? 'Add at the playhead in the current timeline (right-click: only video or only audio)' : 'Add at the playhead in the current timeline' }, icon('plus'), h('span', { class: 'lbl', text: 'Add to timeline' })),
-            canConvert(item) ? h('button', { class: 'btn', type: 'button', 'data-act': 'convert', title: 'Choose a format and settings, then add a converted copy' }, 'Convert to…') : null,
             isFolderGroup(item) ? h('button', { class: 'btn group-edit', type: 'button', 'data-act': 'edit-group', title: 'Edit group', 'aria-label': 'Edit group' }, 'Edit group') : item.playlist ? h('button', { class: 'btn icon', 'data-act': 'playlist', title: 'Download all: every video into a folder named after the playlist', 'aria-label': 'Download all' }, icon('down'))
                 : item.source === 'folders' ? null : h('button', { class: 'btn icon', 'data-act': 'download', title: 'Download to library', 'aria-label': 'Download' }, icon('down')),
             isFolderGroup(item) ? null : h('button', { class: 'btn icon', 'data-act': 'open', title: 'Preview', 'aria-label': 'Preview' }, icon('expand')));
@@ -1194,8 +1193,6 @@
             add.disabled = !state.resolve.connected;
             add.title = state.resolve.connected ? 'Add at the playhead in the current timeline' : 'Open this panel from Resolve (Workspace → Workflow Integrations) to add to the timeline';
         }
-        const conv = card.querySelector('[data-act=convert]');
-        if (conv) conv.disabled = !state.resolve.connected;
         const busy = state.busy.has(item.key);
         card.classList.toggle('busy', busy);
         const prog = card.querySelector('.progress');
@@ -1221,7 +1218,6 @@
         const act = e.target.closest('[data-act]')?.dataset.act;
         if (act === 'add') return doAction('add', key);
         if (act === 'download') return doAction('download', key);
-        if (act === 'convert') return openConvertDialog(itemByKey(key), () => ({}));
         if (act === 'playlist') return downloadAll(key);
         if (act === 'openlist') return openPlaylistView(key);
         if (act === 'inline-toggle') return toggleInline(key, card);

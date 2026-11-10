@@ -186,6 +186,7 @@ button:focus:not(:focus-visible), input:focus:not(:focus-visible), select:focus:
 .filters-panel .check { color: var(--text); }
 .filters-panel .row { display: flex; justify-content: space-between; gap: 8px; }
 .result-info .hidden-note { color: var(--warn); }
+.result-info .pending-note { color: var(--muted); }
 .filters select, .settings select {
     height: 28px; padding: 0 8px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-ctl);
 }

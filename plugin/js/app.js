@@ -769,10 +769,15 @@
             calls = [{ name: state.site, run: () => api.search({ ...params, site: state.site, skip: state.exhausted }) }];
         }
 
+        agg.pending = new Set(state.site === 'all' ? calls.map(c => c.name) : []);
+        agg.started = performance.now();
         let cleared = !reset;
         const clearSkeletons = () => { if (!cleared) { $('#grid').replaceChildren(); cleared = true; } };
 
+        // After the soft budget the result line names the sites still working (nothing is dropped).
+        const budget = setTimeout(() => { if (req === state.reqId) updateResultInfo(agg); }, StockSearchWait.SOFT_BUDGET_MS);
         await Promise.all(calls.map(c => c.run().then(r => {
+            agg.pending.delete(c.name);
             if (req !== state.reqId) return;
             clearSkeletons();
             // Same key from two sites (or two pages) = same clip: shown once.
@@ -793,8 +798,12 @@
             updateResultInfo(agg);
             if (fresh.length) $('#empty').hidden = true;
         }).catch(e => {
-            if (req === state.reqId) agg.errors.push({ source: c.name, message: `${SITE_LABEL[c.name] || c.name}: ${e.message}` });
+            agg.pending.delete(c.name);
+            if (req !== state.reqId) return;
+            agg.errors.push({ source: c.name, message: `${SITE_LABEL[c.name] || c.name}: ${e.message}` });
+            updateResultInfo(agg);
         })));
+        clearTimeout(budget);
 
         if (req !== state.reqId) return; // a newer search started meanwhile
         state.loading = false;
@@ -941,6 +950,12 @@
         $('#resultInfo').replaceChildren(txt);
         if (state.dupeCount) $('#resultInfo').append(' · ', h('span', { title: 'The same clip found on two sites is shown once', text: `${state.dupeCount} duplicate${state.dupeCount === 1 ? '' : 's'} merged` }));
         if (state.hiddenCount) $('#resultInfo').append(' · ', h('span', { class: 'hidden-note', text: `${state.hiddenCount} hidden by filters` }));
+        const wait = StockSearchWait.pendingNote({ site: state.site, pending: [...(result.pending || [])], elapsedMs: performance.now() - (result.started || 0), labels: SITE_LABEL });
+        if (wait) {
+            const line = $('#resultInfo');
+            if (line.textContent) line.append(' · ');
+            line.append(h('span', { class: 'pending-note', text: wait }));
+        }
     }
 
     // Whether this search asks YouTube for its next page (YouTube's tab, or "All" with YouTube in it).

@@ -915,7 +915,7 @@ function registerHandlers() {
 
     ipcMain.handle('stock:coverImage', wrap((how, arg) => coverImage(how, arg)));
     ipcMain.handle('stock:setCover', wrap((key, how, arg) => setGroupCover(key, how, arg)));
-    ipcMain.handle('stock:organizeInfo', wrap(async () => ({ ...organizeInfo(true), ungrouped: 0 })));
+    ipcMain.handle('stock:organizeInfo', wrap(async () => ({ ...organizeInfo(true), enrich: require('./core/enrichment').INFO, ungrouped: 0 })));
     ipcMain.handle('stock:organizeRefine', wrap(opts => organizeRun.refine(opts || {})));
     ipcMain.handle('stock:organizePreview', wrap(opts => organizeRun.preview(opts || {})));
     ipcMain.handle('stock:organizeApply', wrap(opts => organizeRun.apply(opts || {})));

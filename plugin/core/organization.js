@@ -29,6 +29,14 @@ const compatible = (a, division) => {
             : ['image', 'texture', 'gif'].includes(division) ? a.kind === 'image' || a.kind === 'gif' : false;
 };
 
+const exactKeys = (x, keys) => record(x) && Object.keys(x).length === keys.length && keys.every(k => own(x, k));
+const validEvidence = e => exactKeys(e, ['value', 'source', 'supporting', 'keys']) && string(e.value) && e.value.trim() !== '' && e.value.length <= 500
+    && e.source === 'embedded-consensus' && Number.isInteger(e.supporting) && e.supporting >= 1 && e.supporting <= 200
+    && Array.isArray(e.keys) && e.keys.length >= 1 && e.keys.length <= 3 && new Set(e.keys).size === e.keys.length && e.keys.every(id);
+// Host-written provenance for accepted album details. Old documents simply lack it.
+const validEnrichment = v => exactKeys(v, ['version', 'memberHash', 'fields']) && v.version === 1 && string(v.memberHash) && /^[0-9a-f]{64}$/.test(v.memberHash)
+    && record(v.fields) && Object.keys(v.fields).length > 0 && Object.entries(v.fields).every(([k, e]) => ['title', 'artist'].includes(k) && validEvidence(e));
+
 function validateState(state) {
     check(record(state), 'state');
     for (const key of ['groups', 'sections', 'assets', 'placements', 'exclusions', 'pending']) check(Array.isArray(state[key]), key);
@@ -39,6 +47,10 @@ function validateState(state) {
         decision(g.label, x => string(x) && !!x.trim(), 'group label');
         if (g.aliases) decision(g.aliases, x => Array.isArray(x) && x.every(string), 'aliases');
         if (g.metadata) decision(g.metadata, record, 'metadata');
+        if (g.enrichment) {
+            check(g.enrichment.origin === 'ai' && g.division === 'music' && g.role === 'set', 'enrichment owner');
+            decision(g.enrichment, validEnrichment, 'enrichment');
+        }
         if (g.parent) decision(g.parent, nullableId, 'group parent');
         if (g.section) decision(g.section, nullableId, 'group section');
         if (g.order) decision(g.order, optionalOrder, 'group order');

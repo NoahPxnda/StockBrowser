@@ -178,7 +178,8 @@ function clearScope(state, input, { mode, includeProtected = false, keys = input
     next.exclusions = next.exclusions.filter(e => !keys.has(e.assetKey) || e.kind === 'ungrouped' || !removable(e.decision, mode, includeProtected));
     for (const g of next.groups) {
         if (!writable.has(g.id)) continue;
-        for (const field of ['aliases', 'metadata', 'order']) if (removable(g[field], mode, includeProtected)) delete g[field];
+        // Accepted album details (host-written provenance) outlive grouping resets: keep the artist with its owner.
+        for (const field of ['aliases', 'metadata', 'order']) if (removable(g[field], mode, includeProtected) && !(field === 'metadata' && g.enrichment)) delete g[field];
         if (removable(g.section, mode, includeProtected)) delete g.section;
         if (g.parent?.value && removable(g.parent, mode, includeProtected) && !g.section?.value) g.parent = { value: null, origin: mode === 'remove' ? 'manual' : 'ai' };
     }
@@ -187,7 +188,7 @@ function clearScope(state, input, { mode, includeProtected = false, keys = input
     do {
         changed = false;
         const used = new Set([...next.placements.map(p => p.groupId.value), ...next.groups.map(g => g.parent?.value)]);
-        const deleted = new Set(next.groups.filter(g => writable.has(g.id) && (mode !== 'rebuild' || g.id !== input.targetGroupId) && !used.has(g.id) && removable(g.label, mode, includeProtected)
+        const deleted = new Set(next.groups.filter(g => writable.has(g.id) && (mode !== 'rebuild' || g.id !== input.targetGroupId) && !used.has(g.id) && !g.enrichment && removable(g.label, mode, includeProtected)
             && (includeProtected || !Object.values(state.groups.find(x => x.id === g.id) || g).some(v => v?.origin && protectedOrigin(v.origin)))).map(g => g.id));
         if (deleted.size) {
             next.groups = next.groups.filter(g => !deleted.has(g.id));

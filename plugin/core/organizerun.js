@@ -1,8 +1,9 @@
 const { randomUUID } = require('node:crypto');
 const { proposeOrganization } = require('./organize');
 const { throwIfCancelled } = require('./cancel');
+const enrichment = require('./enrichment');
 
-function createOrganizeRun({ settings, organization, ai, searcher, refreshInventory = async () => {}, progressTo = () => {}, readMetadata = null, log = null }) {
+function createOrganizeRun({ settings, organization, ai, searcher, refreshInventory = async () => {}, progressTo = () => {}, readMetadata = null, log = null, stat = require('node:fs').statSync }) {
     let controller = null;
     let review = null;
     let busy = false;
@@ -33,10 +34,32 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
             coverage: plan.proposals.coverage || null,
             outcomes: { changed: units.length, unchanged: 0, uncertain: plan.mode === 'remove' ? 0 : Math.max(0, plan.input.files.length - covered.size), failed: 0, ...candidate.outcomes, skipped: plan.proposals.skipped || 0 } };
     };
+    // Explicit album-details review: embedded-tag consensus for committed Music albums, one AI token pick.
+    async function previewEnrich(token) {
+        const check = () => owned(null, token);
+        if (!settings.get('aiProvider')) throw new Error('Connect an AI first using AI connections at the bottom of Settings → AI.');
+        await refreshInventory();
+        check();
+        const prepared = await enrichment.prepare(organization, { readMetadata, stat, check });
+        let proposals = [], usage = null;
+        if (prepared.candidates.length) {
+            ({ units: proposals, usage } = await enrichment.propose(new ai.AiClient(ai.connection(settings), null, log), prepared, { check, settings }));
+        }
+        check();
+        const plan = { id: randomUUID(), mode: 'enrich', scope: 'music', input: prepared.input, prepared, proposals, includeProtected: false, notes: '' };
+        review = plan;
+        return { id: plan.id, mode: 'enrich', scope: 'music', suppressed: [], coverage: null, usage,
+            proposals: proposals.map(p => ({ ...p, type: 'proposal', checked: true })),
+            outcomes: { changed: proposals.length, unchanged: 0, uncertain: 0, skipped: 0, failed: 0, ...prepared.outcomes } };
+    }
     async function preview({ mode = 'organize', scope, target = null, includeProtected = false, notes = '', rules = null } = {}) {
         return exclusive(async token => {
-            if (!['organize', 'rebuild', 'remove'].includes(mode)) throw new Error('Unknown organization mode.');
+            if (!['organize', 'rebuild', 'remove', 'enrich'].includes(mode)) throw new Error('Unknown organization mode.');
             if (!['video', 'music', 'sfx', 'image', 'texture', 'gif', 'all'].includes(scope)) throw new Error('Choose an exact organization scope.');
+            if (mode === 'enrich') {
+                if (scope !== 'music' && scope !== 'all') throw new Error('Album details apply to Music albums only.');
+                return previewEnrich(token);
+            }
             await refreshInventory();
             owned(null, token);
             const input = organization.proposalInput(scope, target, mode);
@@ -62,7 +85,7 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
     async function refine({ id, text = '', names = {} } = {}) {
         return exclusive(async token => {
             const plan = review;
-            if (!plan || plan.id !== id || plan.mode === 'remove') throw obsolete();
+            if (!plan || plan.id !== id || plan.mode === 'remove' || plan.mode === 'enrich') throw obsolete();
             const ask = String(text).trim();
             if (!ask) throw new Error('Type what you want changed first.');
             const renamed = Object.entries(names || {}).filter(([key, value]) => plan.proposals.some(p => p.id === key) && typeof value === 'string' && value.trim().length > 0 && value.trim().length <= 120);
@@ -83,6 +106,14 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
         if (!Array.isArray(picks) || !picks.length) throw new Error('Select at least one change.');
         const allowed = new Set((plan.mode === 'remove' ? ['remove-scope'] : plan.proposals.map(p => p.id)));
         if (picks.some(p => !p || !allowed.has(p.id)) || new Set(picks.map(p => p.id)).size !== picks.length) throw new Error('Unknown or duplicate proposal. Run Organize again.');
+        if (plan.mode === 'enrich') {
+            enrichment.verify(plan.prepared, plan.proposals.filter(p => picks.some(x => x.id === p.id)), { stat });
+            const candidate = enrichment.candidate(plan.prepared, plan.proposals, picks);
+            organization.commitCandidate(plan.input, candidate.state, 'ai');
+            searcher?.cache?.clear();
+            cancel();
+            return { changes: picks.length };
+        }
         const proposals = plan.proposals.map(p => {
             const picked = picks.find(x => x.id === p.id);
             if (!picked?.name || picked.name === p.name) return p;

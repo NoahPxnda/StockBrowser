@@ -3087,6 +3087,7 @@
         const mode = h('select', { 'aria-label': 'Organization action' },
             h('option', { value: 'organize', text: 'Review and organize' }),
             h('option', { value: 'rebuild', text: 'Rebuild AI organization' }),
+            h('option', { value: 'enrich', text: 'Review album details' }),
             h('option', { value: 'remove', text: 'Reset organization' }));
         mode.value = options.mode || 'organize';
         const notes = h('textarea', { rows: '3', spellcheck: 'true', placeholder: 'Optional instructions for the AI' });
@@ -3099,10 +3100,16 @@
         const defaults = info?.rules || {};
         const mine = orgRulesGet();
         ruleArea.value = mine.instructions || Object.values(defaults).filter(Boolean).join('\n\n');
-        ruleInfo.textContent = info?.sent || 'AI receives file names, folder names and group labels. Media files are not uploaded or moved.';
+        const sentText = info?.sent || 'AI receives file names, folder names and group labels. Media files are not uploaded or moved.';
+        const notesLabel = h('label', { class: 'org-note' }, 'Your instructions', notes);
         const refresh = () => {
-            accept.disabled = !scope.value;
-            $('#orgTitle').textContent = mode.value === 'remove' ? 'Reset organization' : mode.value === 'rebuild' ? 'Rebuild organization' : 'Review organization';
+            const enrich = mode.value === 'enrich';
+            accept.disabled = !scope.value || (enrich && !['music', 'all'].includes(scope.value));
+            notesLabel.hidden = ruleDetails.hidden = enrich;
+            ruleInfo.textContent = enrich
+                ? [info?.enrich?.sent, info?.enrich?.allowance, scope.value === 'all' ? 'The whole-library scope evaluates only Music albums.' : scope.value && scope.value !== 'music' ? 'Choose Music or Whole library for album details.' : ''].filter(Boolean).join(' ')
+                : sentText;
+            $('#orgTitle').textContent = mode.value === 'remove' ? 'Reset organization' : mode.value === 'rebuild' ? 'Rebuild organization' : enrich ? 'Review album details' : 'Review organization';
         };
         mode.addEventListener('change', () => mode.value === 'remove'
             ? organizeFolders({ ...options, mode: 'remove', scope: scope.value }) : refresh());
@@ -3114,7 +3121,7 @@
             h('div', { class: 'org-reply' }, h('button', { type: 'button', class: 'help', 'aria-label': 'Help: Organization review', 'data-tip': 'AI can suggest placements for ungrouped items. Only accepted placements release their protection; rejected and uncertain items stay ungrouped.', text: '?' }),
             h('button', { type: 'button', class: 'help dev-note', 'aria-label': 'Developer note: Organization snapshots', 'data-tip': 'Review captures exact scope, targets, revision and inventory. Acceptance validates that snapshot before committing any changes.', text: '?' })),
             ruleInfo,
-            h('label', { class: 'org-note' }, 'Your instructions', notes), ruleDetails);
+            notesLabel, ruleDetails);
         if (!dlg.open) dlg.showModal();
         refresh();
         accept.textContent = 'Preview';
@@ -3123,6 +3130,11 @@
         accept.onclick = async () => {
             if (!scope.value) { scope.focus(); return; }
             const selectedScope = scope.value, selectedMode = mode.value;
+            if (selectedMode === 'enrich') {
+                await orgStep('Reading album tags…', () => api.organizePreview({ mode: 'enrich', scope: selectedScope }),
+                    plan => renderOrgPlan(plan, 'enrich', { scope: selectedScope }));
+                return;
+            }
             orgNotesSet(notes.value);
             orgRulesSet({ ...mine, instructions: ruleArea.value });
             await orgStep('Reviewing organization…',
@@ -3316,8 +3328,9 @@
         body.replaceChildren(
             h('p', { class: 'org-note', text: (orgScopeLabel[options.scope] || options.scope) + ' · ' + mode + (options.target ? ' · selected target' : '') }),
             summary, orgCoverage(plan.coverage), note,
-            h('p', { class: 'org-note', text: 'Accepting changes replaces the previous undo.' }), list,
-            h('div', { class: 'org-reply' }, ask, send), said);
+            h('p', { class: 'org-note', text: mode === 'enrich' ? 'Accepting album details separately replaces the previous undo, including grouping\'s.' : 'Accepting changes replaces the previous undo.' }), list,
+            mode === 'enrich' ? h('p', { class: 'org-note', text: plan.usage ? 'AI calls: ' + plan.usage.calls + (plan.usage.estimated ? ' (usage not reported)' : ' · ' + (plan.usage.input + plan.usage.output) + ' tokens') : 'No AI call was needed.' })
+                : h('div', { class: 'org-reply' }, ask, send), said);
         if (plan.suppressed?.length) body.insertBefore(h('details', { class: 'org-tree' },
             h('summary', { text: plan.suppressed.length + ' protected ungrouped items included in this explicit AI review' }),
             h('p', { class: 'org-note', text: 'Only accepted placements clear their ungrouped protection. Rejected, uncertain and failed items stay ungrouped.' }),
@@ -4303,6 +4316,7 @@
     const inOrganizationScope = ctx => ctx.scope === 'folders' || ctx.scope === 'library';
     actions.add({ id: 'organize-ai', title: 'Organize with AI…', keywords: 'organise organization organise with ai review proposals groups albums', hint: 'library', when: inOrganizationScope, run: () => organizeFolders({ scope: browsingOrganizationScope() }) });
     actions.add({ id: 'organize-manual', title: () => (organizeMode ? 'Finish organizing manually' : 'Organize manually'), keywords: 'organise organization select groups move', hint: 'library', when: inOrganizationScope, run: () => setOrganizeMode(!organizeMode) });
+    actions.add({ id: 'organize-album-details', title: 'Review album details…', keywords: 'organise album title artist tags metadata review enrich', hint: 'library', when: inOrganizationScope, run: () => organizeFolders({ mode: 'enrich', scope: 'music' }) });
     actions.add({ id: 'organize-reset', title: 'Reset organization…', keywords: 'organise organization undo ai groups albums rebuild', hint: 'library', when: inOrganizationScope, run: () => organizeFolders({ mode: 'remove', scope: browsingOrganizationScope() }) });
     actions.add({ id: 'organize-undo', title: 'Undo last organization edit', keywords: 'organise organization undo revert', hint: 'library', when: ctx => inOrganizationScope(ctx) && !$('#organizationUndo').disabled, run: () => undoGroupEdit() });
     for (const [scope, label] of [['online', 'Online'], ['folders', 'Library'], ['library', 'Project'], ['collections', 'Collections']]) {

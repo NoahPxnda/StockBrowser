@@ -33,9 +33,17 @@ const exactKeys = (x, keys) => record(x) && Object.keys(x).length === keys.lengt
 const validEvidence = e => exactKeys(e, ['value', 'source', 'supporting', 'keys']) && string(e.value) && e.value.trim() !== '' && e.value.length <= 500
     && e.source === 'embedded-consensus' && Number.isInteger(e.supporting) && e.supporting >= 1 && e.supporting <= 200
     && Array.isArray(e.keys) && e.keys.length >= 1 && e.keys.length <= 3 && new Set(e.keys).size === e.keys.length && e.keys.every(id);
-// Host-written provenance for accepted album details. Old documents simply lack it.
-const validEnrichment = v => exactKeys(v, ['version', 'memberHash', 'fields']) && v.version === 1 && string(v.memberHash) && /^[0-9a-f]{64}$/.test(v.memberHash)
-    && record(v.fields) && Object.keys(v.fields).length > 0 && Object.entries(v.fields).every(([k, e]) => ['title', 'artist'].includes(k) && validEvidence(e));
+// Host-written provenance for accepted album details and the optional accepted cover (a content-hash blob name, never a path).
+const SOURCE_IDS = { musicbrainz: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/, itunes: /^\d{1,15}$/, deezer: /^\d{1,15}$/ };
+const shortText = x => string(x) && x.length <= 200;
+const validCover = c => exactKeys(c, ['blob', 'source', 'sourceId', 'album', 'artist', 'candidateId']) && string(c.blob) && /^[0-9a-f]{64}\.(jpg|png|webp)$/.test(c.blob)
+    && string(c.source) && own(SOURCE_IDS, c.source) && string(c.sourceId) && SOURCE_IDS[c.source].test(c.sourceId)
+    && shortText(c.album) && shortText(c.artist) && c.candidateId === `${c.source}:${c.sourceId}`;
+const validEnrichment = v => record(v) && Object.keys(v).every(k => ['version', 'memberHash', 'fields', 'cover'].includes(k)) && ['version', 'memberHash', 'fields'].every(k => own(v, k))
+    && v.version === 1 && string(v.memberHash) && /^[0-9a-f]{64}$/.test(v.memberHash)
+    && record(v.fields) && (Object.keys(v.fields).length > 0 || own(v, 'cover'))
+    && Object.entries(v.fields).every(([k, e]) => ['title', 'artist'].includes(k) && validEvidence(e))
+    && (!own(v, 'cover') || validCover(v.cover));
 
 function validateState(state) {
     check(record(state), 'state');

@@ -82,6 +82,8 @@ const searcher = new Searcher(settings, fetch, devlog);
 const library = new Library(settings, fetch, devlog);
 const { LibraryOrganization } = require('./core/libraryorganization');
 const { resolveGroupCover } = require('./core/groupcover');
+const enrichmentCovers = require('./core/enrichmentcovers');
+const { memberHash } = require('./core/enrichment');
 const organization = new LibraryOrganization({ file: path.join(path.dirname(settings.file), 'organization.json'), downloads: () => library.list({ organization: null }) });
 folderSource.setOrganization(organization);
 library.organization = organization;
@@ -206,7 +208,8 @@ function poolIds() {
 function trackCover(a, covers) {
     if (!(a.kind === 'audio' && !a.playlist && a.localFile)) return null;
     const id = folderSource.albumIdOf(a.localFile);
-    const c = id && resolveGroupCover({ id, division: 'music' }, covers, organization.doc?.migration);
+    const manual = id && resolveGroupCover({ id, division: 'music' }, covers, organization.doc?.migration);
+    const c = manual === undefined ? aiCoverPath(id) : manual; // a deliberate choice (even clearing it) beats accepted AI art
     return c && fs.existsSync(c) ? { localThumb: c, thumbIsArt: true } : null;
 }
 
@@ -404,10 +407,21 @@ async function playlistFolderReady(plKey, folder) {
     if (url && !fs.existsSync(cover)) await library.download(url, cover, {}).catch(() => {});
 }
 
+// Accepted AI cover art: the album's validated blob, only while its member set is the one that was reviewed.
+const AI_COVERS = () => path.join(app.getPath('userData'), 'covers', 'ai');
+function aiCoverPath(groupId) {
+    const state = organization.doc?.state;
+    const cover = state?.groups.find(g => g.id === groupId)?.enrichment?.value;
+    if (!cover?.cover || !enrichmentCovers.BLOB.test(cover.cover.blob)) return null;
+    const keys = state.placements.filter(p => p.groupId.value === groupId).map(p => p.assetKey);
+    const file = path.join(AI_COVERS(), cover.cover.blob);
+    return memberHash(keys) === cover.memberHash && fs.existsSync(file) ? file : null;
+}
+
 // An album, series or season from your folders: covers come from the folder, the first track,
 // or (when switched on) MusicBrainz.
 function folderCover(group) {
-    return groupCover(group, { localMedia, online: !!settings.get('onlineCovers'), fetchFn: fetch, cacheDir: localMedia.cacheDir(), custom: g => { const c = settings.get('coverOverrides') || {}; return resolveGroupCover(g, c, organization.doc?.migration); } });
+    return groupCover(group, { localMedia, online: !!settings.get('onlineCovers'), fetchFn: fetch, cacheDir: localMedia.cacheDir(), custom: g => { const m = resolveGroupCover(g, settings.get('coverOverrides') || {}, organization.doc?.migration); return m === undefined ? aiCoverPath(g.id) : m; } });
 }
 
 // The picture behind "Find covers online", "Choose a picture" or "Paste" as a data address, so the cover editor can
@@ -459,7 +473,14 @@ async function folderCards(items) {
 }
 
 // Reviewed organization commits once to the stable store. Media remains untouched.
-const organizeRun = createOrganizeRun({ settings, organization, ai, searcher, log: devlog,
+const enrichCovers = enrichmentCovers.createCovers({
+    dir: AI_COVERS(), hosts: COVER_HOSTS,
+    decode: buf => { const img = nativeImage.createFromBuffer(buf); return img.isEmpty() ? null : img.getSize(); },
+    preview: file => nativeImage.createFromPath(file).resize({ width: 240 }).toDataURL(),
+    manual: id => resolveGroupCover({ id, division: 'music' }, settings.get('coverOverrides') || {}, organization.doc?.migration),
+    hasArt: async ({ group, path: first }) => !!(aiCoverPath(group.id) || await groupCover({ type: 'album', dir: path.dirname(first), first, album: '', artist: '' }, { localMedia, online: false, cacheDir: localMedia.cacheDir() }).catch(() => null)),
+});
+const organizeRun = createOrganizeRun({ settings, organization, ai, searcher, log: devlog, covers: enrichCovers,
     refreshInventory: () => folderSource.groupList(settings),
     readMetadata: file => localMedia.tags(file),
     progressTo: p => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:organizeProgress', p); },

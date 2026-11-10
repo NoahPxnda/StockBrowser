@@ -234,4 +234,4 @@ async function albumExists({ album, artist }, { fetchFn = fetch } = {}) {
     } catch { return null; }
 }
 
-module.exports = { gameCovers, similarity, gameTitle, bestMatch, packIcon, albumExists, folderPicture, onlineCover, groupCover, coverCandidates, PIC_RE };
+module.exports = { UA, politely, gameCovers, similarity, gameTitle, bestMatch, packIcon, albumExists, folderPicture, onlineCover, groupCover, coverCandidates, PIC_RE };

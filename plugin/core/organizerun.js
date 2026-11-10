@@ -3,7 +3,7 @@ const { proposeOrganization } = require('./organize');
 const { throwIfCancelled } = require('./cancel');
 const enrichment = require('./enrichment');
 
-function createOrganizeRun({ settings, organization, ai, searcher, refreshInventory = async () => {}, progressTo = () => {}, readMetadata = null, log = null, stat = require('node:fs').statSync }) {
+function createOrganizeRun({ settings, organization, ai, searcher, refreshInventory = async () => {}, progressTo = () => {}, readMetadata = null, covers = null, log = null, stat = require('node:fs').statSync }) {
     let controller = null;
     let review = null;
     let busy = false;
@@ -40,10 +40,12 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
         if (!settings.get('aiProvider')) throw new Error('Connect an AI first using AI connections at the bottom of Settings → AI.');
         await refreshInventory();
         check();
-        const prepared = await enrichment.prepare(organization, { readMetadata, stat, check });
+        const prepared = await enrichment.prepare(organization, { readMetadata, stat, check, covers });
+        if (covers) await enrichment.gather(prepared, covers, { check, signal: token.signal });
         let proposals = [], usage = null;
         if (prepared.candidates.length) {
             ({ units: proposals, usage } = await enrichment.propose(new ai.AiClient(ai.connection(settings), null, log), prepared, { check, settings }));
+            if (covers) proposals = await enrichment.stageCovers(prepared, proposals, covers, { check, signal: token.signal });
         }
         check();
         const plan = { id: randomUUID(), mode: 'enrich', scope: 'music', input: prepared.input, prepared, proposals, includeProtected: false, notes: '' };
@@ -108,7 +110,7 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
         if (picks.some(p => !p || !allowed.has(p.id)) || new Set(picks.map(p => p.id)).size !== picks.length) throw new Error('Unknown or duplicate proposal. Run Organize again.');
         if (plan.mode === 'enrich') {
             enrichment.verify(plan.prepared, plan.proposals.filter(p => picks.some(x => x.id === p.id)), { stat });
-            const candidate = enrichment.candidate(plan.prepared, plan.proposals, picks);
+            const candidate = enrichment.candidate(plan.prepared, plan.proposals, picks, { covers });
             organization.commitCandidate(plan.input, candidate.state, 'ai');
             searcher?.cache?.clear();
             cancel();

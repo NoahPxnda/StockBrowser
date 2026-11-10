@@ -3087,7 +3087,7 @@
         const mode = h('select', { 'aria-label': 'Organization action' },
             h('option', { value: 'organize', text: 'Review and organize' }),
             h('option', { value: 'rebuild', text: 'Rebuild AI organization' }),
-            h('option', { value: 'enrich', text: 'Review album details' }),
+            h('option', { value: 'enrich', text: 'Review album details and covers' }),
             h('option', { value: 'remove', text: 'Reset organization' }));
         mode.value = options.mode || 'organize';
         const notes = h('textarea', { rows: '3', spellcheck: 'true', placeholder: 'Optional instructions for the AI' });
@@ -3109,7 +3109,7 @@
             ruleInfo.textContent = enrich
                 ? [info?.enrich?.sent, info?.enrich?.allowance, scope.value === 'all' ? 'The whole-library scope evaluates only Music albums.' : scope.value && scope.value !== 'music' ? 'Choose Music or Whole library for album details.' : ''].filter(Boolean).join(' ')
                 : sentText;
-            $('#orgTitle').textContent = mode.value === 'remove' ? 'Reset organization' : mode.value === 'rebuild' ? 'Rebuild organization' : enrich ? 'Review album details' : 'Review organization';
+            $('#orgTitle').textContent = mode.value === 'remove' ? 'Reset organization' : mode.value === 'rebuild' ? 'Rebuild organization' : enrich ? 'Review album details and covers' : 'Review organization';
         };
         mode.addEventListener('change', () => mode.value === 'remove'
             ? organizeFolders({ ...options, mode: 'remove', scope: scope.value }) : refresh());
@@ -3293,15 +3293,21 @@
                 h('strong', { text: section.label || 'Affected' }),
                 h('ul', {}, ...(section.items || []).map(item => h('li', { text: orgReadable(item) })),
                     section.more ? h('li', { text: '+' + section.more + ' more' }) : null)));
+            // Album-details units may carry a staged cover: the picture and each part can be accepted or rejected on its own.
+            const parts = proposal.cover ? [...(proposal.fields?.length ? [{ fields: proposal.fields.map(f => f.field), text: 'Album details' }] : []), { fields: ['cover'], text: 'Cover from ' + proposal.cover.source }]
+                .map(part => ({ ...part, box: h('input', { type: 'checkbox', checked: true }) })) : [];
+            for (const part of parts) part.box.addEventListener('change', () => { if (!parts.some(x => x.box.checked)) check.checked = false; else check.checked = true; update(); });
             const row = h('div', { class: 'org-prop' },
                 h('label', { class: 'check org-row-head' }, check, name),
+                proposal.cover?.thumb ? h('img', { class: 'org-cover', src: proposal.cover.thumb, alt: 'Proposed cover from ' + proposal.cover.source, width: '96', height: '96' }) : null,
+                parts.length > 1 || proposal.cover ? h('div', { class: 'org-parts' }, ...parts.map(part => h('label', { class: 'check' }, part.box, part.text))) : null,
                 h('div', { class: 'org-kind', text: (proposal.status || 'changed') + ' · ' + (proposal.count || proposal.affected?.length || 0) + ' affected' }),
                 h('div', { class: 'org-diff' },
                     h('div', {}, h('strong', { text: 'Before' }), h('span', { text: orgReadable(proposal.before) })),
                     h('div', {}, h('strong', { text: 'After' }), h('span', { text: orgReadable(proposal.after) }))),
                 proposal.why ? h('p', { class: 'org-why', text: orgReadable(proposal.why) }) : null, details);
             check.addEventListener('change', update);
-            rows.push({ proposal, check, name });
+            rows.push({ proposal, check, name, parts });
             list.append(row);
         }
         const note = h('p', { class: 'org-note', text: failures
@@ -3340,7 +3346,7 @@
         reject.onclick = () => $('#orgDlg').close();
         accept.hidden = !proposals.length;
         accept.onclick = async () => {
-            const picks = rows.filter(r => r.check.checked).map(r => ({ id: r.proposal.id, ...(r.name.value.trim() && r.name.value.trim() !== r.proposal.name ? { name: r.name.value.trim() } : {}) }));
+            const picks = rows.filter(r => r.check.checked).map(r => ({ id: r.proposal.id, ...(r.parts.length ? { fields: r.parts.filter(x => x.box.checked).flatMap(x => x.fields) } : {}), ...(r.name.value.trim() && r.name.value.trim() !== r.proposal.name ? { name: r.name.value.trim() } : {}) }));
             if (orgBusy || orgMutation || !picks.length || failures) return;
             orgBusy = orgMutation = true; accept.disabled = reject.disabled = $('#orgCancel').disabled = $('#orgDlg header button').disabled = true;
             try {

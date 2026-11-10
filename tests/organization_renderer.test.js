@@ -183,7 +183,7 @@ test('apply locks cancellation and rejects rapid duplicate reset clicks', async 
 
 test('album details action is explicit: own mode, disclosure, no freeform refinement, setup untouched', () => {
     const source = fs.readFileSync(path.join(__dirname, '../plugin/js/app.js'), 'utf8');
-    assert.match(source, /value: 'enrich', text: 'Review album details'/);
+    assert.match(source, /value: 'enrich', text: 'Review album details and covers'/);
     assert.match(source, /evaluates only Music albums/);
     assert.match(source, /api\.organizePreview\(\{ mode: 'enrich', scope: selectedScope \}\)/);
     assert.match(source, /mode === 'enrich' \? h\('p', \{ class: 'org-note', text: plan\.usage/, 'enrich review omits Refine');

@@ -302,7 +302,7 @@
         coverChoices: async () => [],
         coverSearch: async () => [],
         organizeInfo: async () => ({ sent: 'File names, folder names, cached metadata and group labels go to your AI. Media files stay on disk.', rules: { instructions: 'Use clear names and keep manual decisions.' },
-            enrich: { sent: 'Review album details sends your AI only each music album\'s group label, the album and album artist its tracks agree on, and opaque tokens. No paths, file names, media, images or credentials.', allowance: 'At most 20 albums, 400 tracks and 2 AI calls. Accepting replaces the previous undo.' } }),
+            enrich: { sent: 'Review album details and covers sends your AI only each music album\'s group label, the album and album artist its tracks agree on, and opaque tokens. No paths, file names, media, images or credentials.', allowance: 'At most 20 albums, 400 tracks and 2 AI calls. Accepting replaces the previous undo.' } }),
         organizePreview: async ({ mode, scope, includeProtected }) => {
             await wait(mode === 'remove' ? 100 : 400);
             if (mode === 'enrich') {
@@ -312,7 +312,7 @@
                 return { id: 'mock-enrich', suppressed: [], coverage: null, usage: { calls: 1, input: 420, output: 30, estimated: false },
                     outcomes: { changed: 2, unchanged: 1, uncertain: 2, skipped: 0, failed: 0 },
                     proposals: [unit('enrich-1', 'Disc One (source label)', 'Album title: Disc One (source label)', 'Album title: Midnight Drive', 12),
-                        unit('enrich-2', 'Compilation Hits', 'Album artist: None', 'Album artist: Various Artists', 18)] };
+                        { ...unit('enrich-2', 'Compilation Hits', 'Album artist: None', 'Album artist: Various Artists', 18), fields: [{ field: 'artist', before: '', after: 'Various Artists' }], before: ['Album artist: None', 'Cover: None'], after: ['Album artist: Various Artists', 'Cover: Compilation Hits · MusicBrainz · 2004'], cover: { source: 'MusicBrainz', thumb: 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 96 96%22%3E%3Crect width=%2296%22 height=%2296%22 fill=%22%23536%22/%3E%3C/svg%3E' } }] };
             }
             if (mockParams.get('setupReview') === 'failed') throw new Error('Mock organization failed.');
             if (mockParams.get('setupReview') === 'cancelled') throw new Error('Organization cancelled.');

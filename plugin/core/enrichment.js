@@ -3,13 +3,14 @@ const crypto = require('node:crypto');
 const { randomUUID } = crypto;
 const { validateState, clone } = require('./organization');
 const { Spend } = require('./aispend');
+const { SOURCES } = require('./enrichmentcovers');
 
 // Evidence-backed album details: the title and album artist that every track's embedded tags agree on.
 // The host builds every candidate and all provenance; the AI only picks listed candidate tokens.
-const LIMITS = { ALBUMS: 20, MEMBERS: 200, TRACKS: 400, CALLS: 2, PER_CALL: 10, OUTPUT_TOKENS: 1200, PROMPT_BYTES: 16 * 1024, READERS: 4, ATTEMPTS: 3 };
+const LIMITS = { ALBUMS: 20, MEMBERS: 200, TRACKS: 400, CALLS: 2, PER_CALL: 10, COVERS: 10, OUTPUT_TOKENS: 1200, PROMPT_BYTES: 16 * 1024, READERS: 4, ATTEMPTS: 3 };
 const INFO = {
-    sent: 'Review album details sends your AI only each music album\'s group label, the album and album artist its tracks agree on, and opaque tokens. No paths, file names, media, images or credentials.',
-    allowance: `At most ${LIMITS.ALBUMS} albums, ${LIMITS.TRACKS} tracks and ${LIMITS.CALLS} AI calls (up to ${LIMITS.PER_CALL} albums and ${LIMITS.OUTPUT_TOKENS} output tokens each, ${LIMITS.PROMPT_BYTES / 1024} KiB prompt). Accepting replaces the previous undo.`,
+    sent: 'Review album details and covers sends your AI only each music album\'s group label, the album and album artist its tracks agree on, matching release names, sources and years, and opaque tokens. No paths, file names, media, images or credentials. For albums with no cover, the album and artist are also searched on MusicBrainz, iTunes and Deezer, and one matching picture is downloaded to this app\'s own folder.',
+    allowance: `At most ${LIMITS.ALBUMS} albums, ${LIMITS.TRACKS} tracks and ${LIMITS.CALLS} AI calls (up to ${LIMITS.PER_CALL} albums and ${LIMITS.OUTPUT_TOKENS} output tokens each, ${LIMITS.PROMPT_BYTES / 1024} KiB prompt). Covers: at most ${LIMITS.COVERS} albums, 3 searches each and one picture of up to 8 MiB each. Accepting replaces the previous undo.`,
 };
 const norm = s => String(s ?? '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 const text = s => String(s ?? '').trim().replace(/\s+/g, ' ');
@@ -23,7 +24,7 @@ function consensus(values) {
     return shown.length && shown.every(v => v && norm(v) === norm(shown[0])) ? shown[0] : null;
 }
 
-async function prepare(organization, { readMetadata, stat = fs.statSync, check = () => {} }) {
+async function prepare(organization, { readMetadata, stat = fs.statSync, check = () => {}, covers = null }) {
     if (!readMetadata) throw new Error('Embedded tags are unavailable, so album details cannot be reviewed.');
     const input = organization.proposalInput('music', null, 'organize');
     const state = input.state;
@@ -37,7 +38,7 @@ async function prepare(organization, { readMetadata, stat = fs.statSync, check =
         .sort((a, b) => a.label.value.localeCompare(b.label.value) || a.id.localeCompare(b.id));
     const outcomes = { unchanged: 0, uncertain: 0, skipped: 0 };
     const candidates = [];
-    let tracks = 0, n = 0;
+    let tracks = 0, n = 0, wants = 0;
     for (const g of sets) {
         const keys = members.get(g.id);
         if (keys.length > LIMITS.MEMBERS || tracks + keys.length > LIMITS.TRACKS) { outcomes.skipped++; continue; }
@@ -60,12 +61,31 @@ async function prepare(organization, { readMetadata, stat = fs.statSync, check =
         const current = { title: g.label.value, artist: g.metadata?.value?.artist || '' };
         const open = { title: !protectedOrigin(g.label.origin), artist: !(g.metadata && protectedOrigin(g.metadata.origin)) };
         const offered = Object.keys(FIELDS).filter(f => found[f] && open[f] && norm(found[f]) !== norm(current[f]));
-        if (!offered.length) { outcomes[Object.values(found).some(Boolean) ? 'unchanged' : 'uncertain']++; continue; }
+        // Cover assistance fills missing art only: a deliberate choice (even clearing it) or any working art is left alone.
+        let want = null;
+        if (covers && found.title && found.artist && covers.manual(g.id) === undefined && !await covers.hasArt({ group: g, keys, path: assets.get(keys[0]).path })) {
+            check();
+            if (wants < LIMITS.COVERS) { wants++; want = { album: found.title, artist: found.artist }; } else outcomes.skipped++;
+        }
+        if (!offered.length && !want) { outcomes[Object.values(found).some(Boolean) ? 'unchanged' : 'uncertain']++; continue; }
         if (candidates.length >= LIMITS.ALBUMS) { outcomes.skipped++; continue; }
-        candidates.push({ groupId: g.id, name: g.label.value, keys, stats: Object.fromEntries(stats), found, current,
+        candidates.push({ groupId: g.id, name: g.label.value, keys, stats: Object.fromEntries(stats), found, current, want,
             fields: offered.map(f => ({ token: `c${++n}`, field: f, before: current[f], after: found[f] })) });
     }
     return { input, candidates, outcomes };
+}
+
+// Look up cover evidence for the albums that want one (at most three searches each); albums left with nothing to offer drop out.
+async function gather(prepared, covers, { check = () => {}, signal } = {}) {
+    let n = 0;
+    for (const c of prepared.candidates) {
+        if (!c.want) continue;
+        check();
+        const found = await covers.evidence(c.want, { signal });
+        check();
+        c.coverOptions = found.options.map(o => ({ ...o, token: `v${++n}` }));
+    }
+    prepared.candidates = prepared.candidates.filter(c => c.fields.length || c.coverOptions?.length || (prepared.outcomes.uncertain++, false));
 }
 
 // Ask the AI which listed tokens to offer. Whole albums only; at most two calls, each within the prompt bound.
@@ -77,8 +97,9 @@ async function propose(client, prepared, { check = () => {}, settings = null } =
     const queue = [...prepared.candidates];
     while (queue.length && usage.calls < LIMITS.CALLS) {
         const batch = queue.splice(0, LIMITS.PER_CALL);
-        const build = rows => `Pick which album detail corrections to offer for review. Each candidate replaces a music album's current title or album artist with the value every track's embedded tags agree on. Pick a token only when the proposed value is clearly the same release's real name. Never invent values. Answer with JSON {"picks":["c1"]} using only the listed tokens; pick none when unsure.\n${JSON.stringify({ candidates: rows })}`;
-        const rowsOf = list => list.flatMap(c => c.fields.map(f => ({ token: f.token, field: f.field, album: c.name.slice(0, 200), current: String(f.before).slice(0, 200), proposed: String(f.after).slice(0, 200) })));
+        const build = rows => `Pick which album detail corrections to offer for review. Each candidate replaces a music album's current title or album artist with the value every track's embedded tags agree on. Pick a token only when the proposed value is clearly the same release's real name. Rows with kind \"cover\" are existing releases whose album and artist exactly match the album's tags: pick one only when it is clearly the same edition. Never invent values. Answer with JSON {"picks":["c1"]} using only the listed tokens; pick none when unsure.\n${JSON.stringify({ candidates: rows })}`;
+        const rowsOf = list => list.flatMap(c => [...c.fields.map(f => ({ token: f.token, field: f.field, album: c.name.slice(0, 200), current: String(f.before).slice(0, 200), proposed: String(f.after).slice(0, 200) })),
+            ...(c.coverOptions || []).map(o => ({ token: o.token, kind: 'cover', album: c.name.slice(0, 200), release: o.album, releaseArtist: o.artist, source: SOURCES[o.source], year: o.date }))]);
         let kept = batch;
         while (kept.length && Buffer.byteLength(build(rowsOf(kept))) > LIMITS.PROMPT_BYTES) kept = kept.slice(0, -1);
         prepared.outcomes.skipped += batch.length - kept.length;
@@ -90,7 +111,7 @@ async function propose(client, prepared, { check = () => {}, settings = null } =
         usage.calls++;
         const answer = await client.ask(prompt, null, LIMITS.OUTPUT_TOKENS, { effort: 'low' });
         check();
-        const tokens = new Set(kept.flatMap(c => c.fields.map(f => f.token)));
+        const tokens = new Set(kept.flatMap(c => [...c.fields, ...(c.coverOptions || [])].map(f => f.token)));
         let parsed;
         try { parsed = JSON.parse(String(answer).match(/\{[\s\S]*\}/)[0]); } catch { throw new Error('Invalid AI answer for album details. Run the review again.'); }
         const list = parsed?.picks;
@@ -101,14 +122,37 @@ async function propose(client, prepared, { check = () => {}, settings = null } =
     const units = [];
     for (const c of prepared.candidates) {
         const fields = c.fields.filter(f => picked.has(f.token));
-        if (!fields.length) { prepared.outcomes.uncertain++; continue; }
+        const pendingCover = (c.coverOptions || []).find(o => picked.has(o.token)) || null;
+        if (!fields.length && !pendingCover) { prepared.outcomes.uncertain++; continue; }
         const label = f => `${FIELDS[f.field]}: ${f.field === 'artist' && !f.before ? 'None' : f.before}`;
-        units.push({ id: randomUUID(), groupId: c.groupId, name: c.name, status: 'changed', count: c.keys.length, affected: [c.groupId], evidence: c.keys,
+        units.push({ id: randomUUID(), pendingCover, groupId: c.groupId, name: c.name, status: 'changed', count: c.keys.length, affected: [c.groupId], evidence: c.keys,
             fields: fields.map(f => ({ field: f.field, before: f.before, after: f.after })),
             before: fields.map(label), after: fields.map(f => `${FIELDS[f.field]}: ${f.after}`),
             why: `All ${c.keys.length} tracks' embedded tags agree.` });
     }
     return { units, usage };
+}
+
+// Download each picked cover (one image per album, host-validated). A cover that cannot be staged is simply not offered.
+async function stageCovers(prepared, units, covers, { check = () => {}, signal } = {}) {
+    const kept = [];
+    for (const u of units) {
+        const { pendingCover: o } = u;
+        delete u.pendingCover;
+        if (o) {
+            check();
+            const staged = await covers.stage(o, { signal });
+            check();
+            if (staged.blob) {
+                u.cover = { blob: staged.blob, source: o.source, sourceId: o.sourceId, album: o.album, artist: o.artist, candidateId: `${o.source}:${o.sourceId}`, thumb: covers.preview(staged.blob) };
+                u.before.push('Cover: None');
+                u.after.push(`Cover: ${o.album} · ${SOURCES[o.source]}${o.date ? ` · ${o.date}` : ''}`);
+                u.why += ` Cover is an exact album and artist match on ${SOURCES[o.source]}.`;
+            } else prepared.outcomes.skipped++;
+        }
+        if (u.fields.length || u.cover) kept.push(u); else prepared.outcomes.uncertain++;
+    }
+    return kept;
 }
 
 // Reject a review whose media changed on disk after it was prepared.
@@ -124,24 +168,37 @@ function verify(prepared, units, { stat = fs.statSync } = {}) {
 }
 
 // Cloned state with the chosen albums' accepted values and provenance. Never touches media or protected decisions.
-function candidate(prepared, units, picks) {
+function candidate(prepared, units, picks, { covers = null } = {}) {
     const state = clone(prepared.input.state);
     for (const pick of picks) {
         const u = units.find(x => x.id === pick.id);
         const c = prepared.candidates.find(x => x.groupId === u.groupId);
         const g = state.groups.find(x => x.id === u.groupId);
         if (!g || g.role !== 'set' || g.division !== 'music') throw new Error('That album changed. Run the review again.');
+        const want = pick.fields === undefined ? null : new Set(pick.fields);
+        const offered = [...u.fields.map(f => f.field), ...(u.cover ? ['cover'] : [])];
+        if (want && (!Array.isArray(pick.fields) || !pick.fields.length || pick.fields.some(f => !offered.includes(f)))) throw new Error('Unknown album detail selection. Run the review again.');
+        const chosen = f => !want || want.has(f);
         const fields = {};
-        for (const f of u.fields) {
+        for (const f of u.fields.filter(x => chosen(x.field))) {
             if (f.field === 'title') { if (protectedOrigin(g.label.origin) || g.label.value !== f.before) throw new Error('That album changed. Run the review again.'); g.label = { value: f.after, origin: 'ai' }; }
             else { if (g.metadata && protectedOrigin(g.metadata.origin) || (g.metadata?.value?.artist || '') !== f.before) throw new Error('That album changed. Run the review again.'); g.metadata = { value: { ...g.metadata?.value, artist: f.after }, origin: 'ai' }; }
             fields[f.field] = { value: f.after, source: 'embedded-consensus', supporting: c.keys.length, keys: [...c.keys].sort().slice(0, 3) };
         }
         const hash = memberHash(c.keys);
-        g.enrichment = { origin: 'ai', value: { version: 1, memberHash: hash, fields: { ...(g.enrichment?.value.memberHash === hash ? g.enrichment.value.fields : {}), ...fields } } };
+        const old = g.enrichment?.value.memberHash === hash ? g.enrichment.value : null;
+        let cover = old?.cover;
+        if (u.cover && chosen('cover')) {
+            // Manual choices (stable, legacy, inherited or cleared) always win; the picture must still be the staged bytes.
+            if (!covers || covers.manual(g.id) !== undefined) throw new Error('That album\'s cover changed. Run the review again.');
+            if (!covers.verify(u.cover.blob)) throw new Error('The cover picture is missing or changed. Run the review again.');
+            const { thumb, ...record } = u.cover;
+            cover = record;
+        }
+        g.enrichment = { origin: 'ai', value: { version: 1, memberHash: hash, fields: { ...old?.fields, ...fields }, ...(cover ? { cover } : {}) } };
     }
     validateState(state);
     return { state, units, outcomes: { changed: units.length, ...prepared.outcomes, failed: 0 } };
 }
 
-module.exports = { prepare, propose, verify, candidate, INFO, LIMITS };
+module.exports = { memberHash, prepare, gather, propose, stageCovers, verify, candidate, INFO, LIMITS };

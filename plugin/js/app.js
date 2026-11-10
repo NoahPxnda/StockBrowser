@@ -3327,7 +3327,7 @@
         ask.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); send.click(); } });
         body.replaceChildren(
             h('p', { class: 'org-note', text: (orgScopeLabel[options.scope] || options.scope) + ' · ' + mode + (options.target ? ' · selected target' : '') }),
-            summary, orgCoverage(plan.coverage), note,
+            summary, orgCoverage(plan.coverage) || '', note,
             h('p', { class: 'org-note', text: mode === 'enrich' ? 'Accepting album details separately replaces the previous undo, including grouping\'s.' : 'Accepting changes replaces the previous undo.' }), list,
             mode === 'enrich' ? h('p', { class: 'org-note', text: plan.usage ? 'AI calls: ' + plan.usage.calls + (plan.usage.estimated ? ' (usage not reported)' : ' · ' + (plan.usage.input + plan.usage.output) + ' tokens') : 'No AI call was needed.' })
                 : h('div', { class: 'org-reply' }, ask, send), said);

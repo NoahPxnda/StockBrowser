@@ -4661,25 +4661,39 @@
             const local = !!AI_LOCAL[id];
             const key = h('input', { type: 'password', autocomplete: 'off', spellcheck: 'false' });
             const server = h('input', { autocomplete: 'off', spellcheck: 'false', placeholder: (AI_LOCAL[id] || [])[0] || '' });
-            const model = h('input', { list: `aiModelList_${id}`, autocomplete: 'off', spellcheck: 'false' });
-            const list = h('datalist', { id: `aiModelList_${id}` });
+            const pick = h('select', {});
+            const model = h('input', { autocomplete: 'off', spellcheck: 'false', placeholder: 'Model name', hidden: true });
+            // Options: the saved model, then the ranked ones from Test, then "Other…" to type one the provider does not list.
+            let ranked = [];
+            const fillPick = (value) => {
+                const ids = ranked.map(m => m.id);
+                if (value && !ids.includes(value)) ranked = [{ id: value, recommended: false }, ...ranked];
+                pick.replaceChildren(
+                    ...(ranked.length ? ranked.map(m => h('option', { value: m.id, text: m.recommended ? `${m.id}  (Recommended)` : m.id }))
+                        : [h('option', { value: '', text: 'Test the connection to list models', disabled: true })]),
+                    h('option', { value: '__other', text: 'Other…' }));
+                pick.value = value;
+                if (pick.selectedIndex < 0) pick.selectedIndex = 0;
+            };
+            fillPick('');
             const out = h('span', { class: 'status' });
             const badge = h('span', { class: 'ai-active', text: 'In use', hidden: true });
-            // A datalist only offers options matching the text already in the box: empty it while it has focus.
-            let kept = '';
-            model.addEventListener('focus', () => { kept = model.value; model.placeholder = kept; model.value = ''; });
-            model.addEventListener('blur', () => { if (!model.value.trim()) model.value = kept; model.placeholder = ''; });
             key.addEventListener('change', () => saveAiField(id, 'aiKeys', key.value));
             server.addEventListener('change', () => saveAiField(id, 'aiServers', server.value));
+            pick.addEventListener('change', () => {
+                model.hidden = pick.value !== '__other';
+                if (!model.hidden) model.focus(); else if (pick.value) saveAiField(id, 'aiModels', pick.value);
+            });
             model.addEventListener('change', () => { if (model.value.trim()) saveAiField(id, 'aiModels', model.value); });
             const test = h('button', { class: 'btn', type: 'button', text: 'Test', onclick: async () => {
                 await applying;
                 status(out, null, 'Checking…');
                 try {
                     const r = await api.aiTest(id);
-                    const ranked = StockAiPick.rank(id, r.models);
-                    list.replaceChildren(...ranked.map(m => h('option', { value: m.id, label: m.recommended ? `${m.id}  (Recommended)` : m.id })));
-                    if (!model.value && ranked[0]) { model.value = ranked[0].id; await saveAiField(id, 'aiModels', ranked[0].id); }
+                    ranked = StockAiPick.rank(id, r.models);
+                    const saved = (state.settings.aiModels || {})[id] || '';
+                    fillPick(saved || (ranked[0] || {}).id || '');
+                    if (!saved && ranked[0]) await saveAiField(id, 'aiModels', ranked[0].id);
                     status(out, true, r.models.length ? `✓ Works · ${r.models.length} models` : '✓ Works, but it has no models yet');
                 } catch (e) { status(out, false, `✗ ${e.message}`); }
             } });
@@ -4688,9 +4702,9 @@
                 h('div', { class: 'ai-card-head' }, h('strong', { text: AI_NAMES[id] }), badge),
                 local ? h('label', { text: 'Server address ' }, server) : h('label', {}, 'API key ', link, key),
                 local ? h('p', { class: 'muted small' }, 'Needs no key. ', link) : null,
-                h('label', { text: 'Model ' }, model, list),
+                h('label', { text: 'Model ' }, pick, model),
                 h('div', { class: 'row' }, test, out));
-            aiCards[id] = { key, server, model, list, out, badge };
+            aiCards[id] = { key, server, model, pick, fillPick, out, badge };
             $('#aiConnList').append(card);
         }
     }
@@ -4712,7 +4726,11 @@
         for (const [id, c] of Object.entries(aiCards)) {
             if (document.activeElement !== c.key) c.key.value = (s.aiKeys || {})[id] || '';
             if (document.activeElement !== c.server) c.server.value = (s.aiServers || {})[id] || '';
-            if (document.activeElement !== c.model) c.model.value = (s.aiModels || {})[id] || '';
+            if (document.activeElement !== c.model && document.activeElement !== c.pick) {
+                const saved = (s.aiModels || {})[id] || '';
+                c.model.value = saved;
+                if (c.pick.value !== saved || (saved && c.pick.value === '__other')) { c.fillPick(saved); c.model.hidden = true; }
+            }
             c.badge.hidden = id !== p;
         }
         $('#aiAskBox').hidden = !p;
@@ -4840,7 +4858,10 @@
         const sp = state.settings.aiSpend || {};
         $('#aiSpendNote').textContent = sp.input || sp.output ? `${Math.round((sp.input + sp.output) / 1000).toLocaleString('en-US')} thousand used this month` : '';
         $('#aiCost').hidden = !(i.on && i.confirm);
-        if (i.confirm) $('#aiCostText').textContent = `${i.confirm.line}. Start?`;
+        if (i.confirm) {
+            $('#aiCostText').textContent = i.confirm.line;
+            $('#aiCostStart').textContent = i.confirm.price ? `Start · ${i.confirm.price}` : 'Start';
+        }
         $('#aiPause').hidden = !i.on;
         $('#aiPause').textContent = i.paused ? 'Resume' : 'Pause';
         $('#aiRetagAll').hidden = !i.on;

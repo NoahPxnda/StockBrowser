@@ -63,11 +63,14 @@ function estimate({ pictures = 0, sounds = 0 }, { model = '', vocabWords = 150, 
 
 const num = n => Math.round(n).toLocaleString('en-US');
 
+// null -> '', 0.004 -> '<$0.01', 0.041 -> '~$0.04'
+const usdLabel = usd => usd == null ? '' : usd < 0.01 ? '<$0.01' : `~$${usd.toFixed(2)}`;
+
 // "1,200 pictures, about 150,000 tokens, ~$0.21 on claude-haiku-5-5"
 function costLine({ pictures = 0, sounds = 0 }, est) {
     const what = [pictures && `${num(pictures)} pictures`, sounds && `${num(sounds)} sounds`].filter(Boolean).join(' and ') || 'Nothing';
-    const usd = est.usd == null ? '' : `, ~$${est.usd < 0.01 ? '<0.01' : est.usd.toFixed(2)}`;
+    const usd = est.usd == null ? '' : `, ${usdLabel(est.usd)}`;
     return `${what}, about ${num(Math.round(est.tokens / 1000) * 1000)} tokens${usd}${est.model ? ` on ${est.model}` : ''}`;
 }
 
-module.exports = { Spend, estimate, costLine, priceOf, monthOf, IMAGE_BATCH, SOUND_BATCH };
+module.exports = { Spend, estimate, costLine, usdLabel, priceOf, monthOf, IMAGE_BATCH, SOUND_BATCH };

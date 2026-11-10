@@ -14,7 +14,7 @@ const { listFor, labelsFor, extraWords, detailOf, closeTags, MOODS } = require('
 const { isMusic } = require('./sources/common');
 const { titleTags, mergeTags } = require('./titletags');
 const { moodsFromTags, judgeTitleMoods, contradicts } = require('./moodmap');
-const { Spend, estimate, costLine, IMAGE_BATCH, SOUND_BATCH } = require('./aispend');
+const { Spend, estimate, costLine, usdLabel, IMAGE_BATCH, SOUND_BATCH } = require('./aispend');
 
 const CANDIDATES_MS = 60 * 1000;
 const SMALL_PX = 256;        // pictures go to the AI connection at this width
@@ -133,7 +133,7 @@ class Tagger {
         }
         const model = (this.settings.get('aiModels') || {})[this.settings.get('aiProvider')] || '';
         const est = estimate({ pictures, sounds }, { model, vocabWords: this.vocabNames().length, max: this.detail().max });
-        return { pictures, sounds, tokens: est.tokens, usd: est.usd, model, line: costLine({ pictures, sounds }, est), used: this.spend.used(), budget: this.spend.budget() };
+        return { pictures, sounds, tokens: est.tokens, usd: est.usd, price: usdLabel(est.usd), model, line: costLine({ pictures, sounds }, est), used: this.spend.used(), budget: this.spend.budget() };
     }
 
     // "Start" on the cost line.

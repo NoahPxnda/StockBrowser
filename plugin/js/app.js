@@ -3108,9 +3108,7 @@
             ? [add({ mode: 'av' }, 'Video and audio'), add({ mode: 'video' }, 'Only video'), add({ mode: 'audio' }, 'Only audio'), h('div', { class: 'menu-sep' })]
             : [];
         const convert = canConvert(item)
-            ? [h('div', { class: 'menu-head', text: 'Convert on add' }),
-                ...CONVERT_CHOICES[item.kind].map(([id, label]) => h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openConvertDialog(item, baseOpts, id); } }, `${label}…`)),
-                add({ convert: 'none' }, 'Leave as is'),
+            ? [h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openConvertDialog(item, baseOpts); } }, 'Convert to…'),
                 h('div', { class: 'menu-sep' })]
             : [];
         showMenu(e, h('div', { class: 'menu-head', text: 'Add to timeline' }), ...modes, ...convert, ...collectionMenuItems(item));
@@ -4301,7 +4299,7 @@
         $('#pOpenList').hidden = !pl;
         $('#pDownloadAll').disabled = state.busy.has(item.key);
         $('#pAdd').disabled = !state.resolve.connected;
-        $('#pAdd').title = !state.resolve.connected ? 'Open this panel from Resolve to add to the timeline' : hasSound(item) ? 'Right-click: only video or only audio' : '';
+        $('#pAdd').title = !state.resolve.connected ? 'Open this panel from Resolve to add to the timeline' : canConvert(item) || hasSound(item) ? 'Right-click for more options: convert, only video or only audio' : '';
         $('#pImport').disabled = !state.resolve.connected;
         $('#pDownload').disabled = !!item.downloaded && item.source !== 'youtube';
         $('#pDownload').hidden = pl || item.source === 'folders';
@@ -4380,10 +4378,6 @@
         if (!item || !canConvert(item) || $('#pAdd').disabled) return;
         e.preventDefault();
         openAddMenu(e, item, () => { const o = playerOpts(item); return o === null ? null : o || {}; });
-    });
-    $('#pConvert').addEventListener('click', () => {
-        const item = current();
-        if (item) openConvertDialog(item, () => { const o = playerOpts(item); return o === null ? null : o || {}; });
     });
     $('#pImport').addEventListener('click', () => playerAction('import'));
     $('#pDownload').addEventListener('click', () => playerAction('download'));

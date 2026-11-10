@@ -37,7 +37,6 @@ test('dialog: the form shows only the fields of the chosen format; audio-only of
 test('dialog markup: a visible Convert to… trigger on cards and the player, Cancel does nothing', () => {
     const html = fs.readFileSync(path.join(__dirname, '../plugin/index.html'), 'utf8');
     const app = fs.readFileSync(path.join(__dirname, '../plugin/js/app.js'), 'utf8');
-    assert.match(html, /id="pConvert"[^>]*>[^<]*(<[^>]+>)*Convert to…/);
     assert.match(html, /<dialog id="convertDlg"/);
     assert.match(html, /core\/convertopts\.js/);
     assert.match(app, /data-act': 'convert'/);

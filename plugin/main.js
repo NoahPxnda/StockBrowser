@@ -19,7 +19,7 @@ const { buildSetup, readSetup } = require('./core/setupfile');
 const { Searcher, sourceInfo, resolveAsset, applyNewSourceDefaults, SOURCES, KEY_SETTING } = require('./core/search');
 const { Library, migrateIndex, saveGroup, SAVE_DIRS } = require('./core/library');
 const { usageText } = require('./core/usage');
-const { uiScale } = require('./core/uiscale');
+const { uiScale, initialSize, fitBounds, MIN } = require('./core/uiscale');
 const { isMusic } = require('./core/sources/common');
 const { ResolveBridge, DEFAULT_BINS } = require('./core/resolve');
 const freesoundAuth = require('./core/freesoundAuth');
@@ -1253,13 +1253,28 @@ function applyUiScale() {
     mainWindow.webContents.send('stock:uiScale', f);
 }
 
+// Keep the window inside its display's work area (chunk 90); lowers the minimum on screens smaller than it.
+function fitWindow(onlyIfLarger) {
+    if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isMinimized() || mainWindow.isMaximized() || mainWindow.isFullScreen()) return;
+    const b = mainWindow.getBounds();
+    const wa = screen.getDisplayMatching(b).workArea;
+    mainWindow.setMinimumSize(Math.min(MIN.width, wa.width), Math.min(MIN.height, wa.height));
+    if (onlyIfLarger && b.width <= wa.width && b.height <= wa.height) return; // a user may park it partly off-screen
+    const f = fitBounds(wa, b);
+    if (f.x !== b.x || f.y !== b.y || f.width !== b.width || f.height !== b.height) mainWindow.setBounds(f);
+    applyUiScale();
+}
+
 function createWindow() {
+    const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()) || screen.getPrimaryDisplay();
+    const init = initialSize(display.workArea);
     mainWindow = new BrowserWindow({
-        width: 1180, height: 800, minWidth: 760, minHeight: 480,
+        width: init.width, height: init.height, x: init.x, y: init.y, minWidth: init.minWidth, minHeight: init.minHeight,
         useContentSize: true, backgroundColor: '#1b1b1d', title: 'Stock Browser',
-        webPreferences: { preload: path.join(__dirname, 'preload.js'), zoomFactor: uiScale({ displayHeightDip: screen.getPrimaryDisplay().size.height, contentW: 1180, contentH: 800, mode: settings.get('uiScale') }) },
+        webPreferences: { preload: path.join(__dirname, 'preload.js'), zoomFactor: uiScale({ displayHeightDip: display.size.height, contentW: init.width, contentH: init.height, mode: settings.get('uiScale') }) },
     });
     mainWindow.setMenu(null);
+    fitWindow(); // corrects the frame estimate with the real one
     mainWindow.webContents.setVisualZoomLevelLimits(1, 1); // pinch must not change the zoom
     let scaleTimer = null;
     const rescale = () => { clearTimeout(scaleTimer); scaleTimer = setTimeout(applyUiScale, 200); };
@@ -1268,7 +1283,7 @@ function createWindow() {
         if (ytdlp.paused()) mainWindow.webContents.send('stock:ytdlpNotice', { botCheckUntil: ytdlp.pausedUntil, resumed: true });
     });
     mainWindow.on('resize', rescale);
-    mainWindow.on('moved', rescale);
+    mainWindow.on('moved', () => { fitWindow(true); rescale(); });
     mainWindow.webContents.on('render-process-gone', (e, d) => devlog.error('app', 'panel process gone', { event: 'renderer.gone', reason: d.reason, exitCode: d.exitCode }));
     mainWindow.webContents.on('unresponsive', () => devlog.error('app', 'panel stopped responding', { event: 'renderer.unresponsive' }));
     mainWindow.webContents.on('responsive', () => devlog.info('app', 'panel responding', { event: 'renderer.responsive' }));
@@ -1298,7 +1313,7 @@ app.whenReady().then(() => {
     youtube.existingFiles(settings); // start looking for earlier yt-dlp downloads right away
     registerHandlers();
     createWindow();
-    for (const ev of ['display-metrics-changed', 'display-added', 'display-removed']) screen.on(ev, applyUiScale);
+    for (const ev of ['display-metrics-changed', 'display-added', 'display-removed']) screen.on(ev, () => { fitWindow(); applyUiScale(); });
     // Previews older than a day go, at start and every hour.
     setTimeout(() => previewCache.sweep(), 5000);
     setInterval(() => previewCache.sweep(), 60 * 60 * 1000).unref();

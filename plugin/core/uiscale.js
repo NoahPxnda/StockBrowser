@@ -32,4 +32,32 @@ function uiScale({ displayHeightDip, contentW, contentH, mode }) {
     return Math.min(1.5, Math.max(0.8, Math.round(x * 20) / 20));
 }
 
-module.exports = { uiScale, MODES };
+const MIN = { width: 760, height: 480 };
+const FRAME = { width: 16, height: 39 }; // outer minus content on Windows; main.js re-fits once the real frame is measured
+const MARGIN = 24;
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+/** Content size, outer position and minimum size for a fresh window, centred in the work area (DIP). */
+function initialSize(workArea, { frame = FRAME } = {}) {
+    const minWidth = Math.min(MIN.width, workArea.width), minHeight = Math.min(MIN.height, workArea.height);
+    const capW = Math.max(minWidth, workArea.width - MARGIN), capH = Math.max(minHeight, workArea.height - MARGIN);
+    const width = Math.round(Math.min(clamp(workArea.width * 0.72, 1180, 1600), capW - frame.width));
+    const height = Math.round(Math.min(clamp(workArea.height * 0.8, 800, 1000), capH - frame.height));
+    return {
+        width, height, minWidth, minHeight,
+        x: Math.round(workArea.x + (workArea.width - width - frame.width) / 2),
+        y: Math.round(workArea.y + (workArea.height - height - frame.height) / 2),
+    };
+}
+
+/** Outer bounds shrunk to the work area and moved fully inside it; same values when nothing needs changing. */
+function fitBounds(workArea, bounds) {
+    const width = Math.min(bounds.width, workArea.width), height = Math.min(bounds.height, workArea.height);
+    return {
+        width, height,
+        x: clamp(bounds.x, workArea.x, workArea.x + workArea.width - width),
+        y: clamp(bounds.y, workArea.y, workArea.y + workArea.height - height),
+    };
+}
+
+module.exports = { uiScale, MODES, initialSize, fitBounds, MIN };

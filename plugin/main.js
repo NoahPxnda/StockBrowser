@@ -25,6 +25,7 @@ const freesoundAuth = require('./core/freesoundAuth');
 const groupcover = require('./core/groupcover');
 const { Normalizer, soundSettings, modeKey } = require('./core/normalize');
 const { Converter, chooseProfile } = require('./core/convert');
+const Opts = require('./core/convertopts');
 const { Conversions } = require('./core/conversions');
 const { applyFilters } = require('./core/filters');
 const Actions = require('./core/actions');
@@ -819,10 +820,11 @@ function registerHandlers() {
         if (r.asset.gif) return r; // stickers keep their transparency
         const id = chooseProfile(kind, opts && opts.convert, settings.all());
         if (!id) return r;
-        const c = await converter.convert(r.path, id);
+        const options = opts && opts.convertOptions;
+        const c = await converter.convert(r.path, id, options);
         if (c.path !== r.path) {
             const st = known || await bridge.status().catch(() => ({}));
-            try { conversions.record(c.path, { source: r.path, key: r.asset.key, profile: id }, { id: st.projectId, name: st.project }); } catch { /* only the clean-up loses track */ }
+            try { conversions.record(c.path, { source: r.path, key: r.asset.key, profile: id, options: options && Opts.normalize(id, options) }, { id: st.projectId, name: st.project }); } catch { /* only the clean-up loses track */ }
         }
         return { ...r, path: c.path };
     }
@@ -849,7 +851,7 @@ function registerHandlers() {
                     if (!m.key) throw new Error('the original is gone');
                     src = (await ensure(m.key, {})).path;
                 }
-                const c = await converter.convert(src, m.profile);
+                const c = await converter.convert(src, m.profile, m.options);
                 if (c.path !== m.out) { fs.mkdirSync(path.dirname(m.out), { recursive: true }); fs.copyFileSync(c.path, m.out); }
                 conversions.restored(m.out);
                 done++;

@@ -2,7 +2,7 @@
 // Resolve's API can't say afterwards, so this is the only record. Old copies of files that still exist can then be
 // deleted, and a project opened again can have them made again ("Restore N files").
 //
-//   <libraryDir>/conversions.json: { files: { <converted path>: { source, key, profile, removed?, projects: { <project id>: { name, lastSeen } } } } }
+//   <libraryDir>/conversions.json: { files: { <converted path>: { source, key, profile, options?, removed?, projects: { <project id>: { name, lastSeen } } } } }
 const fs = require('fs');
 const path = require('path');
 
@@ -33,10 +33,11 @@ class Conversions {
     }
 
     // out (a converted file) was made from `source` for `project` ({ id, name }; none = no project open, never cleaned up).
-    record(out, { source, key = '', profile }, project, now = Date.now()) {
+    record(out, { source, key = '', profile, options }, project, now = Date.now()) {
         const d = this.read();
         const e = d.files[out] || { projects: {} };
         Object.assign(e, { source, key, profile });
+        if (options) e.options = options; else delete e.options;
         delete e.removed;
         if (project && project.id) e.projects[project.id] = { name: project.name || '', lastSeen: now };
         else e.keep = true;
@@ -83,7 +84,7 @@ class Conversions {
         if (!projectId) return [];
         return Object.entries(this.read().files)
             .filter(([out, e]) => e.projects[projectId] && !fs.existsSync(out))
-            .map(([out, e]) => ({ out, source: e.source, key: e.key, profile: e.profile }));
+            .map(([out, e]) => ({ out, source: e.source, key: e.key, profile: e.profile, options: e.options }));
     }
 
     restored(out) {

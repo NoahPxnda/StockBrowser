@@ -59,3 +59,15 @@ test('sweep keeps: recently seen project, other project still using it, missing 
     c4.record(o4, { source: s4, profile: 'dnxhr' }, null, t0 - 40 * DAY);
     assert.deepEqual(c4.sweep(30, t0), [], 'no project known');
 });
+
+test('options: recorded with the copy, returned by missing(); legacy profile-only records have none', () => {
+    const { c, src, out } = setup();
+    const out2 = path.join(path.dirname(out), 'clip_mp4.mp4');
+    c.record(out, { source: src, key: 'k', profile: 'dnxhr' }, { id: 'P1', name: 'Film' });
+    c.record(out2, { source: src, key: 'k', profile: 'mp4', options: { res: '720', fps: 0, crf: 23 } }, { id: 'P1', name: 'Film' });
+    fs.rmSync(out); 
+    const m = Object.fromEntries(c.missing('P1').map(x => [x.out, x]));
+    assert.equal(m[out].options, undefined);
+    fs.writeFileSync(out, 'b'); fs.rmSync(out2, { force: true });
+    assert.deepEqual(c.missing('P1')[0].options, { res: '720', fps: 0, crf: 23 });
+});

@@ -1200,3 +1200,7 @@ body.moving .card { cursor: grabbing; }
 #grid .card.is-folder-group .info > .sub { visibility: visible; }
 #grid[data-size=xs] .card.is-folder-group .info > .title { grid-area: title; visibility: visible; }
 #grid[data-size=xs] .card.is-folder-group .info > .sub { display: block; }
+
+/* Convert to… dialog */
+.convert-dlg { width: min(420px, calc(100vw - 32px)); }
+.convert-dlg .convert-note { color: var(--muted); font-size: 12px; line-height: 1.4; }

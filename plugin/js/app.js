@@ -1116,6 +1116,7 @@
             item.playlist
                 ? h('button', { class: 'btn add', 'data-act': 'openlist', title: isFolderGroup(item) ? `See the ${listUnit(item)}s in this ${groupWord(item)}` : 'See the videos in this playlist, pick some or download all' }, icon('stack'), h('span', { class: 'lbl', text: `Open ${openWord(item)}` }))
                 : h('button', { class: 'btn add', 'data-act': 'add', title: hasSound(item) ? 'Add at the playhead in the current timeline (right-click: only video or only audio)' : 'Add at the playhead in the current timeline' }, icon('plus'), h('span', { class: 'lbl', text: 'Add to timeline' })),
+            canConvert(item) ? h('button', { class: 'btn', type: 'button', 'data-act': 'convert', title: 'Choose a format and settings, then add a converted copy' }, 'Convert to…') : null,
             isFolderGroup(item) ? h('button', { class: 'btn group-edit', type: 'button', 'data-act': 'edit-group', title: 'Edit group', 'aria-label': 'Edit group' }, 'Edit group') : item.playlist ? h('button', { class: 'btn icon', 'data-act': 'playlist', title: 'Download all: every video into a folder named after the playlist', 'aria-label': 'Download all' }, icon('down'))
                 : item.source === 'folders' ? null : h('button', { class: 'btn icon', 'data-act': 'download', title: 'Download to library', 'aria-label': 'Download' }, icon('down')),
             isFolderGroup(item) ? null : h('button', { class: 'btn icon', 'data-act': 'open', title: 'Preview', 'aria-label': 'Preview' }, icon('expand')));
@@ -1188,6 +1189,8 @@
             add.disabled = !state.resolve.connected;
             add.title = state.resolve.connected ? 'Add at the playhead in the current timeline' : 'Open this panel from Resolve (Workspace → Workflow Integrations) to add to the timeline';
         }
+        const conv = card.querySelector('[data-act=convert]');
+        if (conv) conv.disabled = !state.resolve.connected;
         const busy = state.busy.has(item.key);
         card.classList.toggle('busy', busy);
         const prog = card.querySelector('.progress');
@@ -1213,6 +1216,7 @@
         const act = e.target.closest('[data-act]')?.dataset.act;
         if (act === 'add') return doAction('add', key);
         if (act === 'download') return doAction('download', key);
+        if (act === 'convert') return openConvertDialog(itemByKey(key), () => ({}));
         if (act === 'playlist') return downloadAll(key);
         if (act === 'openlist') return openPlaylistView(key);
         if (act === 'edit-group') return openGroupActions(itemByKey(key));
@@ -2874,6 +2878,52 @@
         audio: [['wav', 'WAV 48 kHz']],
     };
 
+    // "Convert to…": format and its settings, then an explicit "Convert and add". preset: the format to start on.
+    // baseOpts: the player's other choices (a part), or {} on cards; null = they don't make sense (the player says why).
+    function openConvertDialog(item, baseOpts, preset) {
+        if (!item || !canConvert(item) || baseOpts() === null) return;
+        const O = StockConvertOpts, dlg = $('#convertDlg'), body = $('#convertBody');
+        const sound = hasSound(item);
+        const mode0 = sound ? (baseOpts() || {}).mode : null;
+        const chosen = { mode: ['av', 'video', 'audio'].includes(mode0) ? mode0 : 'av', format: preset, values: {} };
+        const kindNow = () => (item.kind === 'audio' || chosen.mode === 'audio' ? 'audio' : 'video');
+        const select = (choices, value, onchange) => {
+            const s = h('select', {}, ...choices.map(([v, label]) => h('option', { value: String(v) }, label)));
+            s.value = String(value);
+            s.addEventListener('change', () => onchange(s.value));
+            return s;
+        };
+        const paint = () => {
+            const formats = O.formatsFor(kindNow());
+            if (!formats.some(f => f[0] === chosen.format)) chosen.format = formats[0][0];
+            const rows = [];
+            if (sound) rows.push(h('label', {}, 'Add', select([['av', 'Video and audio'], ['video', 'Only video'], ['audio', 'Only audio']], chosen.mode, v => { chosen.mode = v; paint(); })));
+            rows.push(h('label', {}, 'Format', select(formats.map(f => [f[0], f[1]]), chosen.format, v => { chosen.format = v; paint(); })));
+            for (const k of O.fieldsFor(chosen.format)) {
+                const f = O.FIELDS[k];
+                const cur = chosen.values[k] === undefined ? f.def : chosen.values[k];
+                rows.push(h('label', {}, f.label, select(f.choices, cur, v => { chosen.values[k] = f.choices.find(c => String(c[0]) === v)[0]; })));
+            }
+            const ext = chosen.format === 'mp4' ? '.mp4' : chosen.format === 'wav' ? '.wav' : '.mov';
+            rows.push(h('p', { class: 'convert-note', text: `A converted copy (${ext}) is saved in your library's Converted folder and added to the timeline. The original file is not changed.` }));
+            body.replaceChildren(...rows);
+        };
+        paint();
+        $('#convertGo').disabled = false;
+        $('#convertCancel').onclick = () => dlg.close();
+        $('#convertForm').onsubmit = e => {
+            e.preventDefault();
+            const base = baseOpts();
+            if (base === null) return;
+            const settings = {};
+            for (const k of O.fieldsFor(chosen.format)) settings[k] = chosen.values[k] === undefined ? O.FIELDS[k].def : chosen.values[k];
+            $('#convertGo').disabled = true;
+            dlg.close();
+            doAction('add', item.key, { ...base, ...(sound ? { mode: chosen.mode } : {}), convert: chosen.format, convertOptions: settings });
+        };
+        dlg.showModal();
+    }
+
     // Right-click on "Add to timeline". baseOpts: the player's other choices (a part), or {} on cards;
     // returns null when they don't make sense (the player says why).
     function openAddMenu(e, item, baseOpts) {
@@ -2887,7 +2937,7 @@
             : [];
         const convert = canConvert(item)
             ? [h('div', { class: 'menu-head', text: 'Convert on add' }),
-                ...CONVERT_CHOICES[item.kind].map(([id, label]) => add({ convert: id }, label)),
+                ...CONVERT_CHOICES[item.kind].map(([id, label]) => h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openConvertDialog(item, baseOpts, id); } }, `${label}…`)),
                 add({ convert: 'none' }, 'Leave as is'),
                 h('div', { class: 'menu-sep' })]
             : [];
@@ -3963,7 +4013,7 @@
         const k = e.key.toLowerCase();
         const clear = e.altKey && (k === 'x' || e.code === 'KeyX');
         if (!clear && (e.altKey || (k !== 'i' && k !== 'o'))) return;
-        if ($('#settings').open || $('#creditsDlg').open || $('#helpDlg').open) return;
+        if ($('#settings').open || $('#convertDlg').open || $('#creditsDlg').open || $('#helpDlg').open) return;
         let item; let media;
         if (!$('#player').hidden) { item = current(); media = playerMedia; }
         else {
@@ -4139,6 +4189,10 @@
         if (!item || !canConvert(item) || $('#pAdd').disabled) return;
         e.preventDefault();
         openAddMenu(e, item, () => { const o = playerOpts(item); return o === null ? null : o || {}; });
+    });
+    $('#pConvert').addEventListener('click', () => {
+        const item = current();
+        if (item) openConvertDialog(item, () => { const o = playerOpts(item); return o === null ? null : o || {}; });
     });
     $('#pImport').addEventListener('click', () => playerAction('import'));
     $('#pDownload').addEventListener('click', () => playerAction('download'));

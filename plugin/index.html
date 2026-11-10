@@ -369,12 +369,18 @@
                                 <button class="btn" type="button" id="folderAdd">Add folder…</button>
                                 <button class="btn" type="button" id="folderRescan">Scan again</button>
                             </div>
-                            <h4 class="set-sub">Do not include <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Subfolders the scan skips. Type a folder name or pattern (“Samples”, “*backup*”, matched anywhere in your folders) or a full path (“D:\Music\Old”). Files already found there disappear from the library.">?</span></h4>
+                        </section>
+                        <section>
+                            <h3>Do not include <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Subfolders the scan skips. Pick a folder, or type a folder name or pattern (“Samples”, “*backup*”, matched anywhere in your folders) or a full path (“D:\Music\Old”). Files already found there disappear from the library.">?</span></h3>
                             <div id="excludeList" class="folder-list set-block"></div>
                             <div class="set-actions">
                                 <input type="text" id="excludeInput" class="folder-type" placeholder="Folder name, pattern or path" aria-label="Folder to leave out">
                                 <button class="btn" type="button" id="excludeAdd">Add</button>
+                                <button class="btn" type="button" id="excludePick">Add folder…</button>
                             </div>
+                        </section>
+                        <section>
+                            <h3>Online lookups</h3>
                             <label class="set-row">
                                 <span class="set-text"><span class="set-title">Show episode names and summaries for series folders</span> <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Looked up on TVmaze, which is free and needs no key. Only the show's name is sent, and the answers are saved on this computer.">?</span></span>
                                 <span class="set-ctl"><input type="checkbox" class="switch" name="tvInfo"></span>
@@ -641,6 +647,13 @@
                                 <span class="set-text"><span class="set-title">Developer notices</span> <span class="help" tabindex="0" role="button" aria-label="Help: Developer notices" data-tip="Shows purple developer notes and extra test messages, independently of Hide help. Developer logs remain available regardless of this setting.">?</span></span>
                                 <span class="set-ctl"><input type="checkbox" class="switch" name="devMode"></span>
                             </label>
+                        </section>
+                        <section>
+                            <h3>Backup <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Export saves all your settings to one file. Import loads such a file back; settings missing from the file stay as they are. API keys are only included if you choose so when exporting.">?</span></h3>
+                            <div class="set-actions">
+                                <button class="btn" type="button" id="setupExport">Export Setup…</button>
+                                <button class="btn" type="button" id="setupImport">Import Setup…</button>
+                            </div>
                         </section>
                     </div>
                 </div>

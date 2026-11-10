@@ -15,6 +15,7 @@ devlog.start({ version: VERSION, electron: process.versions.electron, node: proc
 process.on('uncaughtException', error => devlog.error('app', 'uncaught exception', { event: 'process.uncaught', error }));
 process.on('unhandledRejection', error => devlog.error('app', 'unhandled rejection', { event: 'process.rejection', error }));
 const { Settings } = require('./core/settings');
+const { buildSetup, readSetup } = require('./core/setupfile');
 const { Searcher, sourceInfo, resolveAsset, applyNewSourceDefaults, SOURCES, KEY_SETTING } = require('./core/search');
 const { Library, migrateIndex, saveGroup, SAVE_DIRS } = require('./core/library');
 const { usageText } = require('./core/usage');
@@ -796,15 +797,55 @@ function registerHandlers() {
 
     ipcMain.handle('stock:saveSettings', wrap(patch => {
         if (Object.values(KEY_SETTING).some(k => k in patch && patch[k] !== settings.get(k))) searcher.cache.clear();
+        afterSettingsChange(patch);
+        if ('soundAdvanced' in patch) patch = { ...patch, soundAdvanced: soundSettings(patch.soundAdvanced) };
+        const saved = settings.update(patch);
+        if ('uiScale' in patch) applyUiScale();
+        return saved;
+    }));
+
+    // Rescans and cache resets a settings patch needs; shared by saveSettings, the exclusion picker and Import Setup.
+    function afterSettingsChange(patch) {
         if ('localFolders' in patch || 'youtubeFolders' in patch || 'scanExclude' in patch) { folderSource.rescan(); youtube.rescanExisting(); }
         if ('localFolders' in patch || 'scanExclude' in patch || 'folderTypes' in patch || 'aiTagFolders' in patch || 'libraryDir' in patch) tagger.refresh();
         if ('ffmpegPath' in patch) normalizer.bin = null;
         if ('ytdlpPath' in patch) ytdlp.bin = null;
-        if ('soundAdvanced' in patch) patch = { ...patch, soundAdvanced: soundSettings(patch.soundAdvanced) };
         if ('alwaysOnTop' in patch && mainWindow && !mainWindow.isDestroyed()) mainWindow.setAlwaysOnTop(!!patch.alwaysOnTop, 'floating');
+    }
+
+    ipcMain.handle('stock:addExcludeFolder', wrap(async () => {
+        const first = (settings.get('localFolders') || [])[0];
+        const r = await dialog.showOpenDialog(mainWindow, { title: 'Folder to leave out', defaultPath: first, properties: ['openDirectory', 'multiSelections'] });
+        if (r.canceled || !r.filePaths.length) return settings.all();
+        const list = [...(settings.get('scanExclude') || [])];
+        const norm = p => path.resolve(p).replace(/[\\/]+$/, '').toLowerCase();
+        for (const f of r.filePaths) if (!list.some(x => norm(x) === norm(f))) list.push(f);
+        const patch = { scanExclude: list };
+        afterSettingsChange(patch);
+        return settings.update(patch);
+    }));
+
+    ipcMain.handle('stock:exportSetup', wrap(async () => {
+        const c = await dialog.showMessageBox(mainWindow, { type: 'question', title: 'Export Setup', message: 'Include your API keys in the file?',
+            detail: 'Keys let you restore everything on another computer, but anyone with the file can use them.', buttons: ['Without keys', 'With keys', 'Cancel'], defaultId: 0, cancelId: 2 });
+        if (c.response === 2) return { saved: false };
+        const r = await dialog.showSaveDialog(mainWindow, { title: 'Export Setup', defaultPath: `StockBrowser-setup-${new Date().toISOString().slice(0, 10)}.json`, filters: [{ name: 'Setup file', extensions: ['json'] }] });
+        if (r.canceled || !r.filePath) return { saved: false };
+        const tmp = r.filePath + '.tmp';
+        fs.writeFileSync(tmp, JSON.stringify(buildSetup(settings.all(), { keys: c.response === 1 }), null, 2));
+        fs.renameSync(tmp, r.filePath);
+        return { saved: true, file: r.filePath };
+    }));
+
+    ipcMain.handle('stock:importSetup', wrap(async () => {
+        const r = await dialog.showOpenDialog(mainWindow, { title: 'Import Setup', properties: ['openFile'], filters: [{ name: 'Setup file', extensions: ['json'] }] });
+        if (r.canceled || !r.filePaths[0]) return { imported: false, settings: settings.all() };
+        const patch = readSetup(fs.readFileSync(r.filePaths[0], 'utf8'));
+        if ('soundAdvanced' in patch) patch.soundAdvanced = soundSettings(patch.soundAdvanced);
+        afterSettingsChange(patch);
         const saved = settings.update(patch);
         if ('uiScale' in patch) applyUiScale();
-        return saved;
+        return { imported: true, settings: saved };
     }));
 
     // Cancel a running download (or playlist download). true when something was running.

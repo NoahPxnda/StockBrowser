@@ -5237,6 +5237,27 @@
     $('#folderAdd').addEventListener('click', addFolder);
     $('#knownAdd').addEventListener('click', addKnownFolder);
     $('#excludeAdd').addEventListener('click', addExclude);
+    $('#excludePick').addEventListener('click', async () => {
+        try {
+            state.settings = await api.addExcludeFolder();
+            paintFolders(); runSearch(true);
+        } catch (e) { toast(e.message, 'err'); }
+    });
+    $('#setupExport').addEventListener('click', async () => {
+        try {
+            const r = await api.exportSetup();
+            if (r.saved) toast('Setup saved.', 'ok');
+        } catch (e) { toast(e.message, 'err'); }
+    });
+    $('#setupImport').addEventListener('click', async () => {
+        try {
+            const r = await api.importSetup();
+            if (!r.imported) return;
+            state.settings = r.settings;
+            paintFolders(); syncControls(); runSearch(true);
+            toast('Setup imported.', 'ok');
+        } catch (e) { toast(e.message, 'err'); }
+    });
     $('#excludeInput').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addExclude(); } });
     $('#folderRescan').addEventListener('click', async () => {
         await api.rescanFolders().catch(() => {});

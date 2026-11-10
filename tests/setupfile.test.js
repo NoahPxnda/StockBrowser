@@ -1,0 +1,34 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const { buildSetup, readSetup } = require('../plugin/core/setupfile');
+const { DEFAULTS } = require('../plugin/core/settings');
+
+const all = () => ({ ...DEFAULTS, pexelsKey: 'P', aiKeys: { openai: 'sk' }, freesoundToken: { access_token: 'x' }, freesoundClientId: 'c',
+    shutterstockSubscription: 's', aiSpend: { month: '2026-11' }, klipyCustomer: 'anon', localFolders: ['D:/A'], scanExclude: ['Samples'] });
+const SECRETS = ['pexelsKey', 'aiKeys', 'freesoundToken', 'freesoundClientId', 'shutterstockSubscription'];
+
+test('Chunk 84: export without keys drops secrets, ledger and identity', () => {
+    const s = buildSetup(all(), { keys: false });
+    assert.strictEqual(s.app, 'StockBrowser');
+    for (const k of [...SECRETS, 'aiSpend', 'klipyCustomer']) assert.ok(!(k in s.settings), k);
+    assert.deepStrictEqual(s.settings.localFolders, ['D:/A']);
+    assert.ok(!Object.keys(s.settings).some(k => /Key$/.test(k)));
+});
+
+test('Chunk 84: export with keys includes secrets but never ledger or identity', () => {
+    const s = buildSetup(all(), { keys: true });
+    for (const k of SECRETS) assert.ok(k in s.settings, k);
+    assert.ok(!('aiSpend' in s.settings) && !('klipyCustomer' in s.settings));
+});
+
+test('Chunk 84: round trip returns the same values; unknown keys dropped', () => {
+    const s = buildSetup(all(), { keys: false });
+    assert.deepStrictEqual(readSetup(JSON.stringify(s)), s.settings);
+    s.settings.bogus = 1;
+    assert.ok(!('bogus' in readSetup(JSON.stringify(s))));
+});
+
+test('Chunk 84: readSetup rejects bad JSON and foreign files', () => {
+    assert.throws(() => readSetup('{nope'), /not a valid/i);
+    assert.throws(() => readSetup('{"a":1}'), /Stock Browser/);
+});

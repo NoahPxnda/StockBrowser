@@ -171,3 +171,9 @@ test('touched screens retain essential consent, costs and undo text with Hide he
     assert.match(html, /aria-label="Help: Library organization"/);
     assert.match(html, /direct confirmation/);
 });
+
+test('Chunk 84: Library page has three sections, an exclusion picker, and Backup buttons exist', () => {
+    const lib = dlg.slice(dlg.indexOf('data-page="library"'), dlg.indexOf('data-page="resolve"'));
+    assert.strictEqual(count(lib, /<section>/g), 4, 'folders, do not include, online lookups, already downloaded');
+    for (const id of ['excludePick', 'setupExport', 'setupImport']) assert.ok(dlg.includes(`id="${id}"`), id);
+});

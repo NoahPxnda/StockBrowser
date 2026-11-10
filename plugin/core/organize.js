@@ -460,7 +460,12 @@ async function proposeOrganization(client, input, { signal = null, notes = '', o
             proposals.skipped += parsed.proposals.length - valid.length;
             parsed.proposals = valid;
             const batchInput = { ...input, keys: new Set(batch.map(f => f.id)), allowedDivisions: division === 'audio' ? input.allowedDivisions.filter(d => ['music', 'sfx'].includes(d)) : [division] };
-            const compiled = compile(batchInput, parsed, input.proposalState || input.state);
+            // One malformed model row must not fail the whole preview: compile rows separately and skip bad ones.
+            const compiled = [];
+            for (const row of parsed.proposals) {
+                try { compiled.push(...compile(batchInput, { proposals: [row] }, input.proposalState || input.state)); }
+                catch (error) { if (!/^Invalid organization proposal/.test(error.message)) throw error; proposals.skipped += 1; }
+            }
             for (const p of compiled) p.batch = batchIndex;
             proposals.push(...compiled);
         }

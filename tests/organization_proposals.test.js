@@ -80,6 +80,22 @@ test('one protected AI suggestion does not fail an otherwise valid preview', asy
     assert.equal(proposals.skipped, 1);
 });
 
+test('one malformed AI suggestion is skipped, not fatal to the preview', async () => {
+    const { state } = fixture();
+    const input = proposalInput({ revision: 0, state }, new Map(), 'music');
+    const proposals = await proposeOrganization({ ask: async prompt => {
+        const listed = JSON.parse(prompt.slice(prompt.indexOf('{"files":')));
+        const [a, b] = listed.files;
+        return JSON.stringify({ proposals: [
+            { name: 'Bad field', evidence: [a.id], create: [], changes: [{ kind: 'placement', id: a.id, field: 'title', before: null, after: 'x' }] },
+            { name: 'Allowed', evidence: [b.id], create: [], changes: [{ kind: 'placement', id: b.id, field: 'groupId', before: b.groupId, after: a.groupId }] },
+        ] });
+    } }, input);
+    assert.equal(proposals.length, 1);
+    assert.equal(proposals[0].name, 'Allowed');
+    assert.equal(proposals.skipped, 1);
+});
+
 test('Auto audio can resolve to Music and enter an album in one atomic unit', () => {
     const { state } = fixture();
     state.assets[0].division = null;

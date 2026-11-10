@@ -1167,7 +1167,7 @@
         if (item.kind === 'audio' && !item.playlist) waveObserver.observe(card);
         if (media.querySelector('img.pending')) thumbObserver.observe(card);
         // Right-click: star into collections (sounds: also correct music / sound effect).
-        if (!item.playlist) card.addEventListener('contextmenu', e => { e.preventDefault(); openCardMenu(e, item); });
+        if (!item.playlist) card.addEventListener('contextmenu', e => { e.preventDefault(); if (!e.target.closest('.media')) openCardMenu(e, item); });
         else if (item.group && item.group.id) card.addEventListener('contextmenu', e => { e.preventDefault(); coverMenu(e, item); });
         const addBtn = card.querySelector('.btn.add');
         if (addBtn && canConvert(item)) addBtn.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); openAddMenu(e, item, () => ({})); });

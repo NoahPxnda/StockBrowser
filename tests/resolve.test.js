@@ -140,3 +140,14 @@ test('picture + sound: lowest index free on both V and A; tracks added only when
     assert.equal(r2.track, 2);
     assert.equal(g.log.filter(l => l[0] === 'AddTrack').length, 0);
 });
+
+test('track scan stays logarithmic on a long track', async () => {
+    const { freeTrack } = require('../plugin/core/resolve');
+    const items = Array.from({ length: 1000 }, (_, i) => [i * 100, i * 100 + 90]);
+    const f = fakeResolve({ tracks: { video: [items, []], audio: [[]] } });
+    assert.strictEqual(await freeTrack(f.tl, 'video', 50095, 50099), 1); // in the gap after item 500
+    assert.ok(f.tl.calls <= 25, `calls: ${f.tl.calls}`);
+    f.tl.calls = 0;
+    assert.strictEqual(await freeTrack(f.tl, 'video', 50050, 50060), 2); // on a busy clip
+    assert.ok(f.tl.calls <= 25, `calls: ${f.tl.calls}`);
+});

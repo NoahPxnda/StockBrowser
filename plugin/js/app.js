@@ -2213,7 +2213,7 @@
             opts = withPart(item, opts, true);
             if (opts === null) return;
         }
-        if (!item.downloaded) { state.busy.set(key, null); repaint(key); }
+        if (!item.downloaded || act !== 'download') { state.busy.set(key, null); repaint(key); }
         try {
             if (act === 'download') {
                 const r = await api.download(key, opts);

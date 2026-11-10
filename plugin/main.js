@@ -801,9 +801,9 @@ function registerHandlers() {
     // The Media Pool bin for this clip (Settings -> Where files go): per type, or the bin that's open,
     // for every project or only this one.
     // Groups, seasons and disc dividers never make bins: one bin per type (hard rule, chunk 50).
-    async function binFor(asset) {
+    async function binFor(asset, known) {
         const group = asset.gif ? 'gif' : saveGroup(asset);
-        const st = await bridge.status().catch(() => ({}));
+        const st = known || await bridge.status().catch(() => ({}));
         const own = st.projectId && (settings.get('projectBins') || {})[st.projectId];
         const cfg = own || { bins: settings.get('poolBins') || {}, current: !!settings.get('poolBinsCurrent') };
         if (cfg.current) return '';
@@ -812,14 +812,14 @@ function registerHandlers() {
 
     // "Convert to…": a copy in <library>/Converted goes to Resolve; the file itself stays as it is.
     // Only for what goes into a project (not plain downloads). A picture-only or sound-only pick converts as that kind.
-    async function convertedFor(r, opts) {
+    async function convertedFor(r, opts, known) {
         const kind = resolveKind(r);
         if (r.asset.gif) return r; // stickers keep their transparency
         const id = chooseProfile(kind, opts && opts.convert, settings.all());
         if (!id) return r;
         const c = await converter.convert(r.path, id);
         if (c.path !== r.path) {
-            const st = await bridge.status().catch(() => ({}));
+            const st = known || await bridge.status().catch(() => ({}));
             try { conversions.record(c.path, { source: r.path, key: r.asset.key, profile: id }, { id: st.projectId, name: st.project }); } catch { /* only the clean-up loses track */ }
         }
         return { ...r, path: c.path };
@@ -872,7 +872,8 @@ function registerHandlers() {
 
     ipcMain.handle('stock:addToTimeline', wrap(async (key, opts) => {
         const got = await ensureForPart(key, opts);
-        const r = await convertedFor(got.r, opts);
+        const st = await bridge.status().catch(() => ({})); // one status per add, shared below
+        const r = await convertedFor(got.r, opts, st);
         const part = got.part;
         // Sound effects go on the outermost free audio track; music and video take the first free one.
         const outermost = r.asset.kind === 'audio' && !isMusic(r.asset);
@@ -882,17 +883,18 @@ function registerHandlers() {
         // so the playhead always moves on. Stacked (the basket): every clip at the same playhead, each
         // on the next free track, so it never moves.
         const movePlayhead = opts && opts.stack ? false : !!(opts && opts.sequence) || settings.get('movePlayhead');
-        const placed = await bridge.addToTimeline(r.path, resolveKind(r), r.asset.duration, { movePlayhead, bin: await binFor(r.asset), part, outermost, media });
-        library.markUsed(key, await currentProject());
+        const placed = await bridge.addToTimeline(r.path, resolveKind(r), r.asset.duration, { movePlayhead, bin: await binFor(r.asset, st), part, outermost, media });
+        library.markUsed(key, st.projectId ? { id: st.projectId, name: st.project } : null);
         return { ...placed, reused: r.reused, quality: r.quality, silent: !!r.silent };
     }));
 
     ipcMain.handle('stock:importToPool', wrap(async (key, opts) => {
         const got = await ensureForPart(key, opts);
-        const r = await convertedFor(got.r, opts);
+        const st = await bridge.status().catch(() => ({})); // one status per add, shared below
+        const r = await convertedFor(got.r, opts, st);
         const part = got.part;
-        const placed = await bridge.importOnly(r.path, resolveKind(r), { bin: await binFor(r.asset), part });
-        library.markUsed(key, await currentProject());
+        const placed = await bridge.importOnly(r.path, resolveKind(r), { bin: await binFor(r.asset, st), part });
+        library.markUsed(key, st.projectId ? { id: st.projectId, name: st.project } : null);
         return { ...placed, reused: r.reused, quality: r.quality, silent: !!r.silent };
     }));
 

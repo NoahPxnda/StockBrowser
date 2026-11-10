@@ -313,12 +313,17 @@ async function freeTrack(tl, trackType, start, end, { outermost = false } = {}) 
 
 const addTrack = (tl, trackType) => (trackType === 'audio' ? tl.AddTrack('audio', 'stereo') : tl.AddTrack('video'));
 
+// Clips on one track never overlap and come back in timeline order, so only the last clip starting
+// before `end` can overlap [start, end): binary-search it instead of reading every clip.
 async function trackFree(tl, trackType, i, start, end) {
     if (await tl.GetIsTrackLocked(trackType, i)) return false;
-    for (const it of (await tl.GetItemListInTrack(trackType, i)) || []) {
-        if ((await it.GetStart()) < end && (await it.GetEnd()) > start) return false;
+    const list = (await tl.GetItemListInTrack(trackType, i)) || [];
+    let lo = 0, hi = list.length; // first index whose start >= end
+    while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if ((await list[mid].GetStart()) < end) lo = mid + 1; else hi = mid;
     }
-    return true;
+    return lo === 0 || !((await list[lo - 1].GetEnd()) > start);
 }
 
 // Lowest N where video track N and audio track N are both free in [start, end), for a linked

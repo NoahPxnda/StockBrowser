@@ -12,7 +12,7 @@ function fakeResolve({ clips = [], tracks = { video: [[]], audio: [[]] }, playhe
     const root = mkFolder('Master', clips.map(mkClip));
     let current = root;
     const tl = {
-        tracks, playhead,
+        tracks, playhead, calls: 0,
         GetName: async () => 'Timeline 1',
         GetSettings: async () => ({ timelineFrameRate: String(fps) }),
         GetCurrentTimecode: async () => tl.playhead,
@@ -20,7 +20,7 @@ function fakeResolve({ clips = [], tracks = { video: [[]], audio: [[]] }, playhe
         GetStartFrame: async () => 86400,
         GetTrackCount: async t => tracks[t].length,
         GetIsTrackLocked: async () => false,
-        GetItemListInTrack: async (t, i) => tracks[t][i - 1].map(([s, e]) => ({ GetStart: async () => s, GetEnd: async () => e })),
+        GetItemListInTrack: async (t, i) => tracks[t][i - 1].map(([s, e]) => ({ GetStart: async () => { tl.calls++; return s; }, GetEnd: async () => { tl.calls++; return e; } })),
         AddTrack: async t => { tracks[t].push([]); log.push(['AddTrack', t]); return true; },
     };
     const pool = {

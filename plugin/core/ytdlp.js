@@ -27,6 +27,15 @@ const PAUSED = 'YouTube asked for a bot check, previews are paused for a few min
 // vertical Shorts count the same way as everywhere else in the panel.
 const RES = { sd: 480, '720p': 720, '1080p': 1080, '1440p': 1440, '4k': 2160, best: 99999 };
 
+// yt-dlp.exe starts helpers (its own unpacked copy, ffmpeg) that keep downloading and hold the pipes
+// open when only the parent is killed, so Cancel would seem to do nothing. Windows: kill the whole tree.
+function killTree(p) {
+    try {
+        if (process.platform === 'win32' && p.pid) spawn('taskkill', ['/pid', String(p.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => {});
+        p.kill('SIGKILL');
+    } catch { /* gone */ }
+}
+
 function candidates(custom) {
     const list = [];
     if (custom) list.push(custom);
@@ -139,7 +148,7 @@ class YtDlp {
     }
 
     killAll() {
-        for (const c of this.children) { this.cancelledChildren.add(c); try { c.kill('SIGKILL'); } catch { /* gone */ } }
+        for (const c of this.children) { this.cancelledChildren.add(c); killTree(c); }
         this.children.clear();
     }
 
@@ -189,6 +198,7 @@ class YtDlp {
             '--progress-template', 'download:[sb]%(progress.downloaded_bytes)s/%(progress.total_bytes,progress.total_bytes_estimate)s',
             ...formatArgs(opts), '-o', `${stem}.%(ext)s`];
         const ff = await this.ffmpegPath();
+        throwIfCancelled(signal); // a cancel during the awaits above has no listener yet
         if (ff && path.isAbsolute(ff)) args.push('--ffmpeg-location', ff);
         args.push(linkFor(videoId));
         this.calls.download++;
@@ -200,7 +210,7 @@ class YtDlp {
             catch (error) { finish?.(error, exitDetail(error)); reject(error); return; }
             this.children.add(p);
             let cancelled = false;
-            const onAbort = () => { cancelled = true; try { p.kill('SIGKILL'); } catch { /* gone */ } };
+            const onAbort = () => { cancelled = true; killTree(p); };
             if (signal) signal.addEventListener('abort', onAbort, { once: true });
             let out = '';
             let err = '';
@@ -209,7 +219,7 @@ class YtDlp {
             let watchdog;
             const alive = () => {
                 clearTimeout(watchdog);
-                watchdog = setTimeout(() => { stalled = true; try { p.kill('SIGKILL'); } catch { /* gone */ } }, STALL_MS);
+                watchdog = setTimeout(() => { stalled = true; killTree(p); }, STALL_MS);
             };
             alive();
             p.stderr.on('data', alive);

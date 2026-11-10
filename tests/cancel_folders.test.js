@@ -96,6 +96,17 @@ test('cancel: yt-dlp leftovers of this run are removed, files from before stay',
     assert.deepEqual(fs.readdirSync(dir).sort(), ['Other [zzzzzzzzzzz].mp4', 'Song [abcdefghijk].mp3']);
 });
 
+test('cancel: a cancel pressed while yt-dlp is still being located stops the download before it starts', async () => {
+    const { YtDlp } = require('../plugin/core/ytdlp');
+    const ctl = new AbortController();
+    const tool = new YtDlp(tempSettings());
+    tool.find = async () => { ctl.abort(); return process.execPath; }; // the click lands during the await
+    tool.ffmpegPath = async () => null;
+    await assert.rejects(tool.download('abcdefghijk', path.join(tempDir(), 'x'), { mode: 'video' }, null, ctl.signal), e => e.cancelled === true);
+    assert.equal(tool.calls.download, 0); // yt-dlp never started
+    assert.equal(tool.children.size, 0);
+});
+
 test('cancel: a playlist stops after the running track; finished tracks are kept', async () => {
     const settings = tempSettings();
     const lib = new Library(settings, async () => { throw new Error('no network'); });

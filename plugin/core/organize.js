@@ -22,6 +22,27 @@ function parseObject(text) {
     try { const o = JSON.parse(m[0]); return o && typeof o === 'object' ? o : {}; } catch { return {}; }
 }
 
+// Pass-1 answers can be cut off at the token cap or fenced in prose. Return the proposals that are
+// complete (whole objects inside the "proposals" array), or null if none can be read.
+function parseProposals(text) {
+    const whole = parseObject(text).proposals;
+    if (Array.isArray(whole)) return whole;
+    const src = String(text || '');
+    const at = src.search(/"proposals"\s*:\s*\[/);
+    if (at < 0) return null;
+    const rows = [];
+    let depth = 0, start = -1, inString = false, escaped = false;
+    for (let i = src.indexOf('[', at) + 1; i < src.length; i++) {
+        const ch = src[i];
+        if (inString) { if (escaped) escaped = false; else if (ch === '\\') escaped = true; else if (ch === '"') inString = false; continue; }
+        if (ch === '"') inString = true;
+        else if (ch === '{') { if (depth++ === 0) start = i; }
+        else if (ch === '}' && --depth === 0) { try { rows.push(JSON.parse(src.slice(start, i + 1))); } catch { /* skip the broken row */ } }
+        else if (ch === ']' && depth === 0) break;
+    }
+    return rows;
+}
+
 // Describes the canonical proposal request shown before a run.
 function organizeInfo() {
     return { sent: WHAT_IS_SENT, rules: { map: 'Use file names, folders, embedded metadata and current group decisions as evidence. Preserve real albums and manual choices. Leave uncertain items unchanged. Suggest only changes within the selected media division.' } };
@@ -56,6 +77,7 @@ function limited(inner, notes, signal) {
 // upgrades models, and always stays below a fixed fraction of pass 1's estimated usage.
 
 const { randomUUID } = require('node:crypto');
+const PASS1_TOKENS = 8000; // 80 files per batch plus new groups easily outgrow 3000
 const REVIEW = {
     MAX_SUMMARIES: 128,
     MAX_PROMPT_BYTES: 16 * 1024,
@@ -417,6 +439,7 @@ async function proposeOrganization(client, input, { signal = null, notes = '', o
     const proposals = [];
     proposals.skipped = 0;
     let pass1Estimate = 0;
+    let unreadable = 0, answered = 0;
     const batchesPerDivision = {};
     const divisions = [...new Set(input.files.map(f => f.division || (f.kind === 'audio' ? 'audio' : f.kind)))];
     for (const division of divisions) {
@@ -437,10 +460,12 @@ async function proposeOrganization(client, input, { signal = null, notes = '', o
             };
             const reverse = new Map([...tokens].map(([id, token]) => [token, id]));
             const prompt = `Suggest organization changes from this evidence. Respond as JSON {"proposals":[{"name":"...","why":"...","evidence":["A1"],"create":[{"token":"new0","kind":"group","division":"music","role":"set","label":"..."}],"changes":[{"kind":"placement","id":"A1","field":"groupId","before":null,"after":"new0"}]}]}. Allowed changes: group label/aliases/parent/section/order, section label/order, audio asset division (music/sfx/null), placement groupId/section/order. Use only listed A/G/S tokens and new0..new999. New groups need role set or umbrella. A new umbrella needs two meaningful child groups in this division. Keep real album identities and Character/Disc/Version subdivisions. Related fan works may share a parent across folders. Music and Video groups stay separate. Manual and legacy decisions in origins and exclusions are protected. Do not invent file or group IDs. Return an empty proposals array for uncertainty. Keep each proposal an atomic unit, with all dependent creations and changes together. No tags or file operations. Scope: ${division}. ${notes}\n${JSON.stringify(listed)}`;
-            pass1Estimate += Buffer.byteLength(prompt, 'utf8') + outputReservation(client, 3000);
-            const answer = await bounded.ask(prompt, null, 3000);
-            const parsed = parseObject(answer);
-            if (!Array.isArray(parsed.proposals)) throw new Error('Invalid organization proposal: model response');
+            pass1Estimate += Buffer.byteLength(prompt, 'utf8') + outputReservation(client, PASS1_TOKENS);
+            const answer = await bounded.ask(prompt, null, PASS1_TOKENS);
+            const rows = parseProposals(answer);
+            if (!rows) { unreadable += 1; continue; }
+            answered += 1;
+            const parsed = { proposals: rows };
             const decode = value => reverse.get(value) || value;
             for (const row of parsed.proposals) {
                 row.evidence = row.evidence?.map(decode);
@@ -471,6 +496,9 @@ async function proposeOrganization(client, input, { signal = null, notes = '', o
         }
         batchesPerDivision[division] = batchIndex;
     }
+    // A few unreadable batches are skipped; if none could be read the run has nothing to show.
+    if (unreadable && !answered) throw new Error('Invalid organization proposal: model response');
+    proposals.skipped += unreadable;
     const reviewed = await globalReview(client, input, proposals, { batchesPerDivision, notes, signal, onProgress, bounded, pass1Estimate });
     reviewed.proposals.skipped = proposals.skipped;
     reviewed.proposals.coverage = reviewed.coverage;

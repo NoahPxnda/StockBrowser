@@ -268,3 +268,22 @@ test('prompts carry bounded hints and counts, not complete file lists or private
         for (const line of p.split('\n')) if (line.startsWith('{"token"')) assert.ok(Buffer.byteLength(line, 'utf8') <= 1024);
     }
 });
+
+test('a pass-1 answer cut off mid-JSON keeps its complete proposals instead of failing the preview', async () => {
+    const { client } = fakeClient();
+    const full = client.ask;
+    client.ask = async text => {
+        const raw = await full(text);
+        return '```json\n' + raw.slice(0, raw.lastIndexOf('{"name"') + 20); // second proposal cut off
+    };
+    const { input } = musicInput(10, i => (i < 5 ? 'Album A' : 'Album B'));
+    const proposals = await proposeOrganization(client, input, {});
+    assert.equal(proposals.length, 1, 'the complete first proposal survives');
+});
+
+test('a pass-1 answer that is not JSON at all is skipped, not fatal, unless every batch fails', async () => {
+    const { client } = fakeClient();
+    client.ask = async () => 'Sorry, I cannot do that.';
+    const { input } = musicInput(10, () => 'Album A');
+    await assert.rejects(() => proposeOrganization(client, input, {}), /Invalid organization proposal: model response/);
+});

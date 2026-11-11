@@ -269,6 +269,31 @@ class LibraryOrganization {
         return [...cards, ...items.filter(a => !grouped.has(a.key))];
     }
 
+    // Read-only compact view for the welcome flow: set groups with their file names, per division.
+    overview(perGroup = 40) {
+        const doc = this.current();
+        const { assets, placements, groups } = doc.state;
+        const byKey = new Map(assets.map(a => [a.key, a]));
+        const home = process.env.USERPROFILE || process.env.HOME || '';
+        const shown = p => (home && p.toLowerCase().startsWith(home.toLowerCase()) ? '~' + p.slice(home.length) : p);
+        const members = new Map();
+        for (const p of placements) if (p.groupId.value && byKey.has(p.assetKey)) (members.get(p.groupId.value) || members.set(p.groupId.value, []).get(p.groupId.value)).push(byKey.get(p.assetKey));
+        const divisions = { video: [], music: [], sfx: [] };
+        let organized = 0;
+        for (const g of groups) {
+            if (g.role !== 'set' || !divisions[g.division]) continue;
+            const list = members.get(g.id) || [];
+            organized += list.length;
+            const dirs = [...new Set(list.filter(a => a.path).map(a => path.dirname(a.path)))];
+            const folder = dirs.length === 1 ? shown(dirs[0]) : '';
+            divisions[g.division].push({ key: g.id, id: g.id, name: g.label.value, folder,
+                files: list.slice(0, perGroup).map(a => ({ key: a.key, name: path.basename(a.path || a.key) })), more: Math.max(0, list.length - perGroup) });
+        }
+        const placed = new Set(placements.filter(p => p.groupId.value).map(p => p.assetKey));
+        const ungrouped = assets.filter(a => divisions[divisionOf(a)] && !placed.has(a.key)).length;
+        return { revision: doc.revision, canUndo: !!doc.undo, organized, ungrouped, divisions };
+    }
+
     rename(key, name, artist, revision) {
         if (!clean(name)) throw new Error('Type a name first.');
         return this.change(s => { const g = this.group(s, key); g.label = decision(clean(name)); if (artist !== undefined) g.metadata = decision({ ...g.metadata?.value, artist: clean(artist) }); }, revision);

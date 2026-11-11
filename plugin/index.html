@@ -185,7 +185,7 @@
     <div id="listBar" class="list-bar" hidden role="toolbar" aria-label="Opened playlist"></div>
 
     <div class="results-bar" id="resultsBar" role="region" aria-label="Results">
-        <span id="resultInfo" class="result-info"></span><span id="giphyMark" class="giphy-mark" hidden>Powered by GIPHY</span>
+        <span id="resultInfo" class="result-info"></span><span id="libraryLine" class="result-info" hidden></span><button type="button" class="btn small ghost" id="searchMoreBtn" hidden>Search stock sites for more</button><span id="giphyMark" class="giphy-mark" hidden>Powered by GIPHY</span>
         <span class="rb-spacer"></span>
         <label class="rb-sort" data-for="search"><span class="rb-lbl">Sort</span>
             <select data-f="sort" id="sortSelect" aria-label="Sort by"><option value="popular">Most popular</option><option value="latest">Newest</option></select></label>
@@ -827,7 +827,6 @@
                 <div class="rows" id="welcomeFolders" aria-live="polite"></div>
                 <div class="row add" id="welcomeAddFolder" role="button" tabindex="0">+ Add a folder…</div>
                 <p class="set-note">AI is optional: browse without it, or review organization later in Settings → AI.</p>
-                <p class="small" id="welcomeOrgNote" hidden>Want them grouped into albums, series and packs? <button type="button" class="link" id="welcomeReview">Review organization…</button></p>
             </div>
             <div class="wstep" id="welcomeStep-grouping">
                 <h2>How your library is grouped</h2>
@@ -866,6 +865,21 @@
                 <h2>Connect an AI</h2>
                 <p>AI providers bill per request on your own account. The monthly limit is a safety cap: Stock Browser estimates this month's use and stops at the limit. 0 means no limit, and local models are free.</p>
                 <div class="rows" id="welcomeAi"></div>
+            </div>
+            <div class="wstep" id="welcomeStep-first">
+                <h2>Your first organization</h2>
+                <p id="welcomeFirstText"></p>
+                <p class="set-note" id="welcomeSpend" hidden></p>
+                <div id="welcomeRun" hidden><p class="set-note" id="welcomeRunLabel" role="status"></p><div class="org-progress"><i id="welcomeRunBar"></i></div></div>
+                <p class="set-note" id="welcomeFirstErr" role="alert" hidden></p>
+                <div class="wprops" id="welcomeProposals" hidden></div>
+                <div id="welcomeMini" hidden>
+                    <div class="wtabs" id="welcomeMiniTabs" role="tablist" aria-label="Media type"></div>
+                    <div class="wgroups" id="welcomeMiniGroups" role="tabpanel"></div>
+                    <p class="set-note" id="welcomeMiniStatus" role="status" aria-live="polite"></p>
+                    <p class="small">Edits beat the AI and can be changed later: rename, merge, split, move, Ask AI. Drag a file onto a group, or click a file and then a group.</p>
+                    <button type="button" class="btn small" id="welcomeUndo" disabled>Undo</button>
+                </div>
             </div>
             <div class="wstep" id="welcomeStep-covers">
                 <h2>Covers and music info <small class="opt-tag">optional</small></h2>

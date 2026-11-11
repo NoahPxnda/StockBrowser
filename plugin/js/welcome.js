@@ -10,6 +10,7 @@
         { id: 'organizing', title: 'How organizing works', dot: 5 },
         { id: 'organize', title: 'Organize your library', dot: 5 },
         { id: 'ai', title: 'Connect an AI', dot: 5 },
+        { id: 'first', title: 'Your first organization', dot: 5 },
         { id: 'covers', title: 'Covers and music info', dot: 5 },
         { id: 'tagging', title: 'Tagging', dot: 5 },
         { id: 'ready', title: "You're all set", dot: 5 },
@@ -19,15 +20,25 @@
     // choice (from the Organize step): 'ai' | 'folders' | 'later'. Only the Organize step branches; the rest is linear.
     function nextStep(i, choice) {
         const id = STEPS[i].id;
-        if (id === 'organize') return idx(choice === 'ai' ? 'ai' : choice === 'later' ? 'tagging' : 'covers');
+        if (id === 'organize') return idx(choice === 'ai' ? 'ai' : choice === 'later' ? 'tagging' : 'first');
         return Math.min(STEPS.length - 1, i + 1);
     }
     function prevStep(i, choice) {
         const id = STEPS[i].id;
-        if (id === 'covers' && choice !== 'ai') return idx('organize');
+        if (id === 'first' && choice !== 'ai') return idx('organize');
         if (id === 'tagging') return idx(choice === 'later' ? 'organize' : 'covers');
         return Math.max(0, i - 1);
     }
+
+    // The footer button of the first-organization step. phase: idle | running | review | done; n = checked proposals.
+    function firstButton(phase, mode, n = 0) {
+        if (phase === 'idle') return { label: mode === 'ai' ? 'Start organizing' : 'Continue', disabled: false };
+        if (phase === 'running') return { label: 'Organizing…', disabled: true };
+        if (phase === 'review') return { label: 'Accept (' + n + ')', disabled: n < 1 };
+        return { label: 'Continue', disabled: false };
+    }
+    const TAB_LABELS = { video: 'Video', music: 'Music', sfx: 'Sound' };
+    const miniTabs = o => Object.keys(TAB_LABELS).filter(d => o.divisions?.[d]?.length).map(d => ({ id: d, label: TAB_LABELS[d] }));
 
     // Draft how-tos; the key pages are the ones the app already links to in Settings → Sites.
     const KEY_HOWTO = {
@@ -107,6 +118,6 @@
         return { run, stop };
     }
 
-    const api = { STEPS, DOTS, nextStep, prevStep, keyHowTo, replayView, createDemo, tagDemo };
+    const api = { STEPS, DOTS, nextStep, prevStep, firstButton, miniTabs, keyHowTo, replayView, createDemo, tagDemo };
     if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Welcome = api;
 })(typeof window !== 'undefined' ? window : globalThis);

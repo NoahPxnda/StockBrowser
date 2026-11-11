@@ -21,6 +21,7 @@ function fixture(saved = 'pending') {
         showModal() { this.open = true; }
         close() { this.open = false; return this.emit('close'); }
         focus() { document.activeElement = this; }
+        select() {}
     }
     const elements = new Map();
     const $ = id => { if (!elements.has(id)) elements.set(id, new Element('div')); return elements.get(id); };
@@ -34,9 +35,11 @@ function fixture(saved = 'pending') {
         organizePreview: async () => { calls.push(['preview']); if (failPreview) throw Error('preview failed'); return { id: 'p', proposals: [{ id: 'one', name: 'Album', status: 'changed' }] }; },
         organizeApply: async () => { calls.push(['apply']); if (failApply) throw Error('apply failed'); return { changes: 1 }; },
         groupEditChoices: async () => ({ canUndo: true }), toolStatus: async () => ({}),
+        organizationOverview: async () => ({ revision: 'r1', canUndo: true, organized: 2, ungrouped: 0, divisions: { video: [], music: [{ key: 'g1', id: 'g1', name: 'Album', folder: '~/Music', files: [{ key: 'a', name: 'a.mp3' }], more: 0 }, { key: 'g2', id: 'g2', name: 'Other', folder: '', files: [{ key: 'b', name: 'b.mp3' }], more: 0 }], sfx: [] } }),
+        editGroups: async e => { calls.push(['edit', e.action, e.keys[0], e.targetId || e.label]); }, undoOrganization: async rev => { calls.push(['undo', rev]); },
     };
-    const context = { $, document, Welcome, paintWelcomeSites() {}, paintWelcomeChips() {}, runWelcomeDemo() {}, stopWelcomeDemo() {}, state, api, h: (tag, attrs, ...children) => new Element(tag, attrs, children),
-        toast: (...args) => calls.push(['toast', ...args]), paintFolders() {}, syncControls() {}, runSearch() {}, undoGroupEdit() {},
+    const context = { $, document, Welcome, paintWelcomeSites() {}, paintWelcomeChips() {}, paintWelcomeChoice() {}, paintWelcomeAi() {}, paintWelcomeLastfm() {}, paintWelcomeTagging() {}, welcomeTagDemo: { run() {}, stop() {} }, aiPending: false, aiSwapped: false, AiTagger: { settingsChanged() {} }, runWelcomeDemo() {}, stopWelcomeDemo() {}, state, api, h: (tag, attrs, ...children) => new Element(tag, attrs, children),
+        toast: (...args) => calls.push(['toast', ...args]), goScope() {}, paintFolders() {}, syncControls() {}, runSearch() {}, undoGroupEdit() {},
         localStorage: { getItem: () => null, setItem() {} } };
     vm.createContext(context);
     vm.runInContext(source.slice(source.indexOf('    async function addFolder()'), source.indexOf('    async function setFolderType')), context);
@@ -44,6 +47,7 @@ function fixture(saved = 'pending') {
     return { $, state, calls, context, saved: () => persisted, failSave: value => failSave = value,
         failApply: value => failApply = value, failPreview: value => failPreview = value, picker: value => picker = value,
         offer: () => vm.runInContext('offerWelcome()', context), replay: () => vm.runInContext('openWelcome(true)', context),
+        choose: value => vm.runInContext(`welcomeChoice = '${value}'`, context),
         next: async n => { for (let i = 0; i < n; i++) await $('#welcomeNext').emit('click'); } };
 }
 
@@ -74,8 +78,7 @@ test('Escape dismisses setup and restores focus; failed preview does not complet
     assert.equal(f.saved(), 'skipped');
     assert.equal(f.context.document.activeElement, opener);
     const failed = fixture(); await failed.offer(); failed.failPreview(true);
-    await failed.next(4); await failed.$('#welcomeReview').emit('click');
-    await failed.$('#orgAccept').onclick();
+    failed.choose('ai'); await failed.next(10);
     assert.equal(failed.saved(), 'offered');
     assert.equal(failed.calls.filter(c => c[0] === 'apply').length, 0);
 });
@@ -92,14 +95,13 @@ test('old installations and offered state suppress setup; persistence failure pr
 test('setup review completes only after accepted organization; completion save failure retains undo', async () => {
     for (const failure of ['', 'apply', 'completion']) {
         const f = fixture(); await f.offer();
-        await f.next(4); await f.$('#welcomeReview').emit('click');
-        assert.ok(!f.$('#welcomeDlg').open);
+        f.choose('ai'); await f.next(10);
+        assert.equal(f.$('#welcomeNext').textContent, 'Accept (1)');
         assert.equal(f.saved(), 'offered');
         if (failure === 'apply') f.failApply(true);
         if (failure === 'completion') f.failSave('completed');
-        await f.$('#orgAccept').onclick();
-        await f.$('#orgAccept').onclick();
-        assert.equal(f.saved(), failure ? 'offered' : 'completed');
+        await f.next(1);
+        assert.equal(f.saved(), failure === 'completion' || failure === 'apply' ? 'offered' : 'completed');
         if (failure === 'completion') {
             assert.ok(f.calls.some(c => c[0] === 'toast' && /saved.*setup|setup.*saved/i.test(c[1])));
             await new Promise(resolve => setImmediate(resolve));
@@ -109,8 +111,8 @@ test('setup review completes only after accepted organization; completion save f
 });
 
 test('abandoned setup review remains offered and Settings retry does not complete it', async () => {
-    const f = fixture(); await f.offer(); await f.next(4); await f.$('#welcomeReview').emit('click');
-    await f.$('#orgCancel').emit('click');
+    const f = fixture(); await f.offer(); f.choose('ai'); await f.next(9);
+    await f.$('#welcomeBack').emit('click');
     assert.equal(f.saved(), 'offered');
     await f.$('#folderOrganize').emit('click');
     f.$('#folderScope').value = 'all';
@@ -123,7 +125,7 @@ test('abandoned setup review remains offered and Settings retry does not complet
 test('finishing the last step saves completed once and closes; Back never goes below the first step', async () => {
     const f = fixture(); await f.offer();
     await f.$('#welcomeBack').emit('click');
-    await f.next(Welcome.STEPS.length - 1);
+    await f.next(11); // the folders path skips the AI step
     assert.equal(f.$('#welcomeDlg').open, true);
     assert.equal(f.saved(), 'offered');
     await f.next(1);
@@ -152,4 +154,40 @@ test('replay opens for any saved state, saves no librarySetup, and still lets fo
         assert.equal(f.calls.filter(c => c[0] === 'save').length, 0);
         assert.equal(f.saved(), saved);
     }
+});
+
+test('first organization: AI runs preview, accepts, edits and undoes; folders skip the run; replay changes nothing', async () => {
+    const ai = fixture(); await ai.offer(); ai.choose('ai'); await ai.next(9);
+    assert.equal(ai.$('#welcomeNext').textContent, 'Start organizing');
+    assert.equal(ai.calls.filter(c => c[0] === 'preview').length, 0);
+    await ai.next(1);
+    assert.equal(ai.calls.filter(c => c[0] === 'preview').length, 1);
+    assert.equal(ai.$('#welcomeNext').textContent, 'Accept (1)');
+    await ai.next(1);
+    assert.deepEqual(ai.calls.filter(c => c[0] === 'apply').length, 1);
+    assert.equal(ai.saved(), 'completed');
+    assert.equal(ai.$('#welcomeNext').textContent, 'Continue');
+    assert.equal(ai.$('#welcomeMiniGroups').children.length, 2);
+    // rename and move are real group edits
+    ai.$('#welcomeMiniGroups').children[0].children[0].children[1].onclick({ stopPropagation() {} });
+    const input = ai.$('#welcomeMiniGroups').children[0].children[0].children[0];
+    input.value = 'Renamed'; await input.listeners.keydown({ key: 'Enter' });
+    assert.deepEqual(ai.calls.find(c => c[0] === 'edit'), ['edit', 'rename', 'g1', 'Renamed']);
+    const chip = ai.$('#welcomeMiniGroups').children[0].children.at(-1).children[0];
+    await chip.onclick({ stopPropagation() {} });
+    await ai.$('#welcomeMiniGroups').children[1].emit('click');
+    assert.deepEqual(ai.calls.filter(c => c[0] === 'edit').at(-1), ['edit', 'move', 'a', 'g2']);
+    await ai.$('#welcomeUndo').emit('click');
+    assert.deepEqual(ai.calls.find(c => c[0] === 'undo'), ['undo', 'r1']);
+
+    const folders = fixture(); await folders.offer(); folders.choose('folders'); await folders.next(8);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(folders.$('#welcomeNext').textContent, 'Continue');
+    assert.equal(folders.calls.filter(c => c[0] === 'preview').length, 0);
+    assert.equal(folders.$('#welcomeMiniGroups').children.length, 2);
+
+    const replay = fixture('completed'); await replay.replay(); replay.choose('ai'); await replay.next(9);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(replay.$('#welcomeNext').textContent, 'Continue');
+    assert.equal(replay.calls.filter(c => ['preview', 'apply', 'edit', 'save'].includes(c[0])).length, 0);
 });

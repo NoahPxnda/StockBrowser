@@ -1,0 +1,45 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { STEPS, DOTS, nextStep, prevStep, replayView, keyHowTo } = require('../plugin/js/welcome.js');
+
+test('step order and dots', () => {
+    assert.deepEqual(STEPS.map(s => s.id), ['welcome', 'searching', 'sites', 'credits', 'folders', 'ready']);
+    assert.equal(DOTS, 5);
+    assert.deepEqual(STEPS.map(s => s.dot), [0, 1, 2, 3, 4, 4]);
+});
+
+test('nextStep and prevStep stay within bounds', () => {
+    assert.equal(nextStep(0), 1);
+    assert.equal(nextStep(STEPS.length - 1), STEPS.length - 1);
+    assert.equal(prevStep(3), 2);
+    assert.equal(prevStep(0), 0);
+});
+
+test('replayView reflects current settings without changing them', () => {
+    const settings = { disabledSources: ['nasa'], pexelsKey: 'abc', localFolders: ['D:/Music'] };
+    const sources = [{ name: 'nasa', label: 'NASA' }, { name: 'archive', label: 'Internet Archive' },
+        { name: 'pexels', label: 'Pexels', needsKey: true, keySetting: 'pexelsKey' }, { name: 'pixabay', label: 'Pixabay', needsKey: true, keySetting: 'pixabayKey' }];
+    const before = JSON.stringify(settings);
+    const v = replayView({ settings, sources, keyResults: new Map([['pexels', { ok: true, text: '✓ Works' }]]), tools: { ytdlp: { ok: true, version: '2026.11.01' } } });
+    assert.deepEqual(v.free.map(s => [s.name, s.on]), [['nasa', false], ['archive', true]]);
+    assert.deepEqual(v.keyed.map(s => [s.name, s.hasKey, s.test]), [['pexels', true, 'works'], ['pixabay', false, 'none']]);
+    assert.deepEqual(v.folders, ['D:/Music']);
+    assert.deepEqual(v.ytdlp, { found: true, version: '2026.11.01' });
+    assert.equal(JSON.stringify(settings), before);
+});
+
+test('failed key test is reported and unknown ytdlp is not found', () => {
+    const sources = [{ name: 'pexels', label: 'Pexels', needsKey: true, keySetting: 'pexelsKey' }];
+    const v = replayView({ settings: { pexelsKey: 'x' }, sources, keyResults: new Map([['pexels', { ok: false, text: '✗ no' }]]), tools: {} });
+    assert.equal(v.keyed[0].test, 'fails');
+    assert.deepEqual(v.ytdlp, { found: false, version: '' });
+});
+
+test('every key site has numbered how-to steps and an https key page', () => {
+    for (const site of ['pexels', 'pixabay', 'unsplash', 'flickr', 'smithsonian', 'shutterstock', 'giphy', 'klipy', 'jamendo', 'freesound', 'youtube', 'lastfm']) {
+        const k = keyHowTo(site);
+        assert.ok(k.steps.length >= 3, site);
+        assert.match(k.url, /^https:\/\//, site);
+    }
+    assert.equal(keyHowTo('nope'), null);
+});

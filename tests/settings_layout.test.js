@@ -61,18 +61,15 @@ test('Chunk 74: AI connections follow everyday features and Settings offers retr
     assert.match(ai, /id="folderOrganize"/);
 });
 
-test('Chunk 74: optional library setup has labelled, non-submitting controls', () => {
-    const setup = html.slice(html.indexOf('<dialog id="librarySetupDlg"'), html.indexOf('<dialog id="orgDlg"'));
-    assert.match(setup, /class="settings org-dlg" aria-labelledby="librarySetupTitle"/);
-    assert.match(setup, /id="librarySetupTitle"/);
-    assert.match(setup, /id="librarySetupFolders"/);
-    for (const id of ['librarySetupAdd', 'librarySetupReview', 'librarySetupSkip', 'librarySetupClose']) {
-        assert.match(setup, new RegExp(`<button[^>]*type="button"[^>]*id="${id}"`));
-    }
-    assert.match(setup, /files stay in place/i);
-    assert.match(setup, /AI is optional/);
-    assert.match(setup, /Settings → AI/);
+test('Chunk 94: welcome dialog has non-submitting controls, five dots and one panel per step', () => {
+    const w = html.slice(html.indexOf('<dialog id="welcomeDlg"'), html.indexOf('<dialog id="orgDlg"'));
+    assert.match(w, /aria-labelledby="welcomeTitle"/);
+    for (const id of ['welcomeBack', 'welcomeSkip', 'welcomeNext', 'welcomeReview']) assert.match(w, new RegExp('<button[^>]*type="button"[^>]*id="' + id + '"'));
+    for (const id of ['welcome', 'searching', 'sites', 'credits', 'folders', 'ready']) assert.match(w, new RegExp('id="welcomeStep-' + id + '"'));
+    assert.equal(count(w.slice(w.indexOf('id="welcomeDots"'), w.indexOf('</div>', w.indexOf('id="welcomeDots"'))), /<i><\/i>/g), 5);
+    assert.match(html, /id="welcomeReplay"/);
 });
+
 
 function mockSetup(search, stored = new Map()) {
     const context = vm.createContext({

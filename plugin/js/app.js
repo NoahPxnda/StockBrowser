@@ -3162,45 +3162,80 @@
             h('button', { role: 'menuitem', title: 'Review this group in its exact media division. No file moves.', onclick: () => { closeCardMenu(); organizeFolders({ scope: orgDivision(item), target: orgTarget(item) }); } }, 'Review organization…'));
     }
 
-    // Optional first-use library setup.
-    let librarySetupOpener = null;
-    let librarySetupSaving = false;
+    // Welcome flow: shown once on a fresh install (librarySetup 'pending'), replayable from Settings → General → Help and Ctrl+K.
+    // Replay never touches librarySetup; only what the user edits inside a step is saved.
+    let welcomeOpener = null;
+    let welcomeSaving = false;
+    let welcomeAt = 0;
+    let welcomeReplay = false;
+    let welcomeTools = {};
     async function saveLibrarySetup(value) {
         const next = await api.saveSettings({ librarySetup: value });
         state.settings = next;
     }
-    function paintLibrarySetupFolders() {
-        $('#librarySetupFolders').replaceChildren(...(state.settings.localFolders || []).map(folder => h('li', { text: folder })));
+    function paintWelcomeFolders() {
+        const folders = state.settings.localFolders || [];
+        $('#welcomeFolders').replaceChildren(...folders.map(folder => h('div', { class: 'row' }, h('div', { class: 'ico', text: '▣' }), h('div', { class: 't' }, h('b', { text: folder })))));
+        $('#welcomeOrgNote').hidden = !folders.length;
     }
-    async function offerLibrarySetup() {
-        if (state.settings.librarySetup !== 'pending' || librarySetupSaving) return;
-        librarySetupSaving = true;
+    function showWelcomeStep(i) {
+        stopWelcomeDemo();
+        welcomeAt = i;
+        const last = Welcome.STEPS.length - 1, step = Welcome.STEPS[i];
+        Welcome.STEPS.forEach((st, k) => { $('#welcomeStep-' + st.id).className = k === i ? 'wstep on' : 'wstep'; });
+        [...$('#welcomeDots').children].forEach((d, k) => { d.className = k === step.dot ? 'on' : k < step.dot ? 'done' : ''; });
+        $('#welcomeBack').hidden = i === 0;
+        $('#welcomeSkip').hidden = i === last;
+        $('#welcomeNext').textContent = i === 0 ? 'Get started' : i === last ? (welcomeReplay ? 'Close' : 'Start searching') : 'Continue';
+        $('#welcomeDlg .wcard').scrollTop = 0;
+        if (step.id === 'welcome') paintWelcomeChips();
+        if (step.id === 'sites') paintWelcomeSites();
+        if (step.id === 'folders') paintWelcomeFolders();
+        if (step.id === 'searching') runWelcomeDemo(0);
+    }
+    function openWelcome(replay) {
+        welcomeReplay = !!replay;
+        welcomeOpener = document.activeElement;
+        $('#welcomeReplayTag').hidden = !welcomeReplay;
+        api.toolStatus().then(t => { welcomeTools = t || {}; if (welcomeAt === 0) paintWelcomeChips(); if (Welcome.STEPS[welcomeAt].id === 'sites') paintWelcomeSites(); }).catch(() => {});
+        showWelcomeStep(0);
+        $('#welcomeDlg').showModal();
+        $('#welcomeNext').focus();
+    }
+    async function offerWelcome() {
+        if (state.settings.librarySetup !== 'pending' || welcomeSaving) return;
+        welcomeSaving = true;
         try {
             await saveLibrarySetup('offered');
-            librarySetupOpener = document.activeElement;
-            paintLibrarySetupFolders();
-            $('#librarySetupDlg').showModal();
-            $('#librarySetupAdd').focus();
+            openWelcome(false);
         } catch (err) { toast('Could not save library setup: ' + err.message, 'err'); }
-        finally { librarySetupSaving = false; }
+        finally { welcomeSaving = false; }
     }
-    async function skipLibrarySetup() {
-        if (librarySetupSaving) return;
-        librarySetupSaving = true;
-        try { await saveLibrarySetup('skipped'); }
-        catch (err) { toast('Could not save library setup dismissal: ' + err.message, 'err'); }
-        finally { librarySetupSaving = false; $('#librarySetupDlg').close(); }
+    // value: 'skipped' or 'completed'. A failed save still closes the flow; the state stays 'offered' so it is not shown again.
+    async function endWelcome(value) {
+        if (welcomeSaving) return;
+        welcomeSaving = true;
+        try { if (!welcomeReplay) await saveLibrarySetup(value); }
+        catch (err) { toast('Could not save library setup: ' + err.message, 'err'); }
+        finally { welcomeSaving = false; $('#welcomeDlg').close(); }
     }
-    $('#librarySetupAdd').addEventListener('click', addFolder);
-    $('#librarySetupSkip').addEventListener('click', skipLibrarySetup);
-    $('#librarySetupClose').addEventListener('click', skipLibrarySetup);
-    $('#librarySetupDlg').addEventListener('cancel', e => { e.preventDefault(); return skipLibrarySetup(); });
-    $('#librarySetupDlg').addEventListener('close', () => librarySetupOpener?.focus());
-    $('#librarySetupReview').addEventListener('click', () => {
-        if (librarySetupSaving) return;
-        $('#librarySetupDlg').close();
-        return organizeFolders({ scope: 'all', setup: true });
+    $('#welcomeAddFolder').addEventListener('click', addFolder);
+    $('#welcomeAddFolder').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); addFolder(); } });
+    $('#welcomeSkip').addEventListener('click', () => endWelcome('skipped'));
+    $('#welcomeBack').addEventListener('click', () => showWelcomeStep(Welcome.prevStep(welcomeAt)));
+    $('#welcomeNext').addEventListener('click', () => {
+        if (welcomeAt === Welcome.STEPS.length - 1) return endWelcome('completed');
+        showWelcomeStep(Welcome.nextStep(welcomeAt));
     });
+    $('#welcomeDlg').addEventListener('cancel', e => { e.preventDefault(); return endWelcome('skipped'); });
+    $('#welcomeDlg').addEventListener('close', () => { stopWelcomeDemo(); welcomeOpener?.focus(); });
+    $('#welcomeReview').addEventListener('click', () => {
+        if (welcomeSaving) return;
+        const setup = !welcomeReplay;
+        $('#welcomeDlg').close();
+        return organizeFolders({ scope: 'all', setup });
+    });
+    $('#welcomeReplay').addEventListener('click', () => { $('#settings').close(); openWelcome(true); });
 
     // A run owns one exact scope. The host keeps the candidate until explicit acceptance.
     let orgBusy = false;
@@ -4521,6 +4556,7 @@
     actions.add({ id: 'settings', title: 'Open settings', keywords: 'preferences options keys appearance theme colour', hint: 'settings', run: () => openSettings() });
     actions.add({ id: 'filters', title: 'Open filters', keywords: 'sort orientation quality', hint: 'filters', run: () => setFiltersOpen(true) });
     actions.add({ id: 'credits', title: 'Credits for this timeline', keywords: 'attribution copy license timeline end card', hint: 'credits', run: () => openCredits() });
+    actions.add({ id: 'welcome', title: 'Show welcome again', keywords: 'tutorial intro setup tour help', hint: 'help', run: () => openWelcome(true) });
     actions.add({ id: 'help-sites', title: 'Useful sites', keywords: 'help links free music sound images', hint: 'help', run: () => $('#helpDlg').showModal() });
     actions.add({ id: 'hover', title: () => (state.settings.hoverPreviews === false ? 'Turn hover previews on' : 'Turn hover previews off'), keywords: 'hover preview', hint: 'previews', run: () => setHoverPreviews(state.settings.hoverPreviews === false) });
     actions.add({ id: 'mute', title: () => (muted ? 'Unmute previews' : 'Mute previews'), keywords: 'sound volume audio', hint: 'previews', run: () => $('#muteBtn').click() });
@@ -5067,6 +5103,88 @@
             h('div', { class: 'key-group' }, h('h4', { text: 'Music moods' }), row(lastfm)));
     }
 
+    // The key check Settings and the welcome flow share: test, remember the result, switch a newly working site on.
+    async function runKeyTest(site, value, wasMissing) {
+        const src = state.sources.find(x => x.name === site);
+        let r;
+        try { r = await api.testKey(site, value); } catch (err) { r = { ok: false, message: err.message }; }
+        if (keyTested.get(site) !== value) return null;
+        const res = { ok: r.ok, text: r.ok ? '✓ Works' : `✗ ${r.message}` };
+        keyResults.set(site, res);
+        if (r.ok && wasMissing && src && !siteOn(site)) {
+            // A new key that works: the site is wanted, so switch it on.
+            state.settings = await api.saveSettings({ disabledSources: (state.settings.disabledSources || []).filter(n => n !== site) });
+            toast(`${SITE_LABEL[site] || site} is on now.`, 'ok');
+            syncControls();
+            runSearch(true);
+        }
+        return res;
+    }
+
+    // ---------- welcome flow: sites step ----------
+    const welcomeIco = label => h('div', { class: 'ico', text: (label || '?')[0] });
+    function welcomeBadge(kind, text) { return h('span', { class: 'wst' + (kind ? ' ' + kind : ''), text }); }
+    function welcomeHelp(site, label) {
+        const how = Welcome.keyHowTo(site);
+        if (!how) return null;
+        const src = state.sources.find(x => x.name === site);
+        const url = (src && src.keyUrl) || how.url;
+        return h('span', { class: 'whelp' },
+            h('button', { class: 'q', type: 'button', 'aria-label': `How to get your ${label} key` }, '?'),
+            h('span', { class: 'pop' }, h('div', {}, h('div', { class: 'pt', text: `How to get your ${label} key` }),
+                h('ol', {}, ...how.steps.map(t => h('li', { text: t }))),
+                h('a', { 'data-href': url }, `Open ${new URL(url).hostname.replace(/^www\./, '')} ↗`))));
+    }
+    function paintWelcomeChips() {
+        const v = Welcome.replayView({ settings: state.settings, sources: state.sources, keyResults, tools: welcomeTools });
+        const chip = (ok, text) => h('span', { class: 'chip' + (ok ? '' : ' warn'), text });
+        $('#welcomeChips').replaceChildren(
+            ...(state.inResolve ? [chip(!!state.resolve.project, state.resolve.project ? 'Resolve project open' : 'No Resolve project open')] : []),
+            chip(!!(welcomeTools.ffmpeg && welcomeTools.ffmpeg.ok), welcomeTools.ffmpeg && welcomeTools.ffmpeg.ok ? 'ffmpeg found' : 'ffmpeg not found'),
+            chip(v.ytdlp.found, v.ytdlp.found ? 'yt-dlp found' : 'yt-dlp not found'));
+    }
+    function paintWelcomeSites() {
+        const v = Welcome.replayView({ settings: state.settings, sources: state.sources, keyResults, tools: welcomeTools });
+        $('#welcomeFree').replaceChildren(...v.free.filter(s => s.name !== 'youtube').map(s => h('label', { class: 'row' }, welcomeIco(s.label),
+            h('div', { class: 't' }, h('b', { text: s.label }), h('span', { text: SITE_WHAT[s.name] || '' })),
+            welcomeBadge(s.on ? 'on' : '', s.on ? 'Included' : 'Off'),
+            h('input', { type: 'checkbox', checked: s.on, 'aria-label': `${s.label} on`, onchange: async e => {
+                const off = (state.settings.disabledSources || []).filter(n => n !== s.name);
+                try { state.settings = await api.saveSettings({ disabledSources: e.target.checked ? off : [...off, s.name] }); } catch (err) { toast(err.message, 'err'); }
+                setWelcomeBadge(e.target.closest('.row').querySelector('.wst'), e.target.checked ? 'on' : '', e.target.checked ? 'Included' : 'Off');
+                syncControls(); runSearch(true);
+            } }))));
+        $('#welcomeYt').replaceChildren(welcomeIco('yt-dlp'),
+            h('div', { class: 't' }, h('b', { text: 'yt-dlp' }), h('span', { text: v.ytdlp.found ? `Found${v.ytdlp.version ? ' version ' + v.ytdlp.version : ''} on this computer. YouTube is ready.` : 'Not installed yet. YouTube search and downloads need this free tool (see Settings → YouTube).' })),
+            v.ytdlp.found ? welcomeBadge('ok', '✓ Installed') : welcomeBadge('', 'Not installed'));
+        $('#welcomeKeys').replaceChildren(...v.keyed.map(k => {
+            const src = state.sources.find(x => x.name === k.name);
+            const out = welcomeBadge(k.test === 'works' ? 'ok' : k.test === 'fails' ? 'bad' : '', k.test === 'works' ? 'Works' : k.test === 'fails' ? "Doesn't work" : k.hasKey ? 'Key saved' : 'No key');
+            const input = h('input', { class: 'key', type: 'password', placeholder: 'Paste key', autocomplete: 'off', spellcheck: 'false', 'aria-label': `${k.label} key`, value: state.settings[src.keySetting] || '' });
+            const check = () => checkWelcomeKey(src, input, out);
+            input.addEventListener('change', check);
+            input.addEventListener('paste', () => setTimeout(check, 0));
+            return h('div', { class: 'row' }, welcomeIco(k.label), h('div', { class: 't' }, h('b', { text: k.label }), h('span', { text: SITE_WHAT[k.name] || '' })), input, welcomeHelp(k.name, k.label), out);
+        }));
+    }
+    function setWelcomeBadge(out, kind, text) { out.className = 'wst' + (kind ? ' ' + kind : ''); out.textContent = text; }
+    async function checkWelcomeKey(src, input, out) {
+        const value = input.value.trim();
+        if (keyTested.get(src.name) === value) return;
+        keyTested.set(src.name, value);
+        const wasMissing = !hasKey(src.name);
+        try { state.settings = await api.saveSettings({ [src.keySetting]: value }); } catch (err) { toast(err.message, 'err'); return; }
+        if (!value) { keyResults.delete(src.name); setWelcomeBadge(out, '', 'No key'); syncControls(); paintSites(); paintKeyReminder(); runSearch(true); return; }
+        setWelcomeBadge(out, 'busy', 'Testing');
+        const res = await runKeyTest(src.name, value, wasMissing);
+        if (!res) return;
+        setWelcomeBadge(out, res.ok ? 'ok' : 'bad', res.ok ? 'Works' : "Doesn't work");
+        syncControls(); paintSites(); paintKeyReminder(); runSearch(true);
+    }
+    let welcomeDemo = null;
+    function runWelcomeDemo(k) { (welcomeDemo ||= Welcome.createDemo($('#welcomeScene'), $('#welcomeStep-searching'))).run(k); }
+    function stopWelcomeDemo() { if (welcomeDemo) welcomeDemo.stop(); }
+
     // Keys are checked as soon as they're pasted or typed (when you leave the field or press Enter).
     async function checkKey(input) {
         const row = input.closest('.keyrow');
@@ -5081,18 +5199,9 @@
         const src = state.sources.find(x => x.name === site);
         const wasMissing = !(state.settings[src ? src.keySetting : 'lastfmKey'] || '').trim();
         await applySettings();
-        let r;
-        try { r = await api.testKey(site, value); } catch (err) { r = { ok: false, message: err.message }; }
-        if (keyTested.get(site) !== value) return; // changed again meanwhile
-        keyResults.set(site, { ok: r.ok, text: r.ok ? '✓ Works' : `✗ ${r.message}` });
-        status(out, r.ok, keyResults.get(site).text);
-        if (r.ok && wasMissing && src && !siteOn(site)) {
-            // A new key that works: the site is wanted, so switch it on.
-            state.settings = await api.saveSettings({ disabledSources: (state.settings.disabledSources || []).filter(n => n !== site) });
-            toast(`${SITE_LABEL[site] || site} is on now.`, 'ok');
-            syncControls();
-            runSearch(true);
-        }
+        const res = await runKeyTest(site, value, wasMissing);
+        if (!res) return; // changed again meanwhile
+        status(out, res.ok, res.text);
         paintSites();
         // Move the row to "Your keys" (or back) once you're done with it.
         if (!row.contains(document.activeElement)) paintKeys();
@@ -5122,7 +5231,7 @@
     // closing one shows the next.
     const noticeRank = n => n.hasAttribute('data-bot') ? 0
         : n.closest('#notices') && !n.classList.contains('soft') ? 1
-        : n.closest('#firstRun') ? 2 : n.closest('#updateNotice') ? 3 : n.closest('#resolveNotice') ? 4 : n.closest('#keyReminder') ? 5 : 6;
+        : n.closest('#updateNotice') ? 3 : n.closest('#resolveNotice') ? 4 : n.closest('#keyReminder') ? 5 : 6;
     function arbitrateNotices() {
         const all = [...document.querySelectorAll('#noticeSlot .notice')].sort((a, b) => noticeRank(a) - noticeRank(b));
         all.forEach((n, i) => {
@@ -5132,28 +5241,8 @@
     }
     new MutationObserver(arbitrateNotices).observe($('#noticeSlot'), { childList: true, subtree: true });
 
-    // A fresh install (no site key yet): what the panel needs, instead of the key reminder.
-    async function paintFirstRun() {
-        const box = $('#firstRun');
-        if (state.settings.setupDone || state.sources.some(x => x.needsKey && hasKey(x.name))) { box.replaceChildren(); return; }
-        const t = await api.toolStatus().catch(() => ({}));
-        const items = [
-            ...(state.inResolve ? [[!!state.resolve.project, 'Resolve project open']] : []),
-            [!!(t.ffmpeg && t.ffmpeg.ok), 'ffmpeg'], [!!(t.ytdlp && t.ytdlp.ok), 'yt-dlp'], [false, 'a free site key'],
-        ];
-        box.replaceChildren(h('div', { class: 'notice soft checklist' },
-            h('span', { class: 'checklist-items' }, h('b', { text: 'Getting started' }),
-                ...items.map(([ok, label]) => h('span', { class: ok ? 'ok' : 'todo', text: `${ok ? '✓' : '○'} ${label}` }))),
-            h('button', { class: 'btn', type: 'button', text: 'Open settings', onclick: () => openSettings('sites') }),
-            h('button', { class: 'btn ghost', type: 'button', text: 'Got it', onclick: async () => {
-                state.settings = await api.saveSettings({ setupDone: true }).catch(() => state.settings);
-                box.replaceChildren();
-            } })));
-    }
-
     let reminderHidden = false;
     function paintKeyReminder() {
-        paintFirstRun();
         const box = $('#keyReminder');
         const missing = state.sources.filter(x => x.needsKey && !hasKey(x.name));
         if (reminderHidden || state.settings.keyReminder === false || !missing.length) { box.replaceChildren(); return; }
@@ -5241,7 +5330,7 @@
             const { folderNote, ...next } = await api.addLocalFolder();
             state.settings = next;
             paintFolders();
-            if ($('#librarySetupDlg').open) paintLibrarySetupFolders();
+            if ($('#welcomeDlg').open) paintWelcomeFolders();
             const added = (state.settings.localFolders || []).length - before;
             if (added > 0) {
                 syncControls(); runSearch(true);
@@ -5954,7 +6043,7 @@
         paintResolve();
         $('#creditsBtn').hidden = false;
         runSearch(true);
-        await offerLibrarySetup();
+        await offerWelcome();
         paintKeyReminder();
         // AI tags in the background, only while the panel isn't being used (Settings → AI).
         AiTagger.start(api, {

@@ -56,7 +56,8 @@ function candidates(custom) {
     if (custom) list.push(custom);
     list.push('yt-dlp');
     if (process.env.LOCALAPPDATA) list.push(path.join(process.env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links', 'yt-dlp.exe'));
-    list.push(path.join(appDir(), 'yt-dlp.exe')); // the copy installed from the app
+    list.push(path.join(appDir(), 'yt-dlp', 'yt-dlp.exe')); // the folder build installed from the app (starts faster)
+    list.push(path.join(appDir(), 'yt-dlp.exe')); // older single-file copy
     return list;
 }
 

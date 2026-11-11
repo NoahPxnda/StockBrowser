@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { execFile } = require('child_process');
+const { extractAll } = require('./unzip');
 
 const BASE = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/';
 
@@ -31,23 +32,39 @@ async function setUserPath(dir) {
     if (next) await reg(['add', 'HKCU\\Environment', '/v', 'Path', '/t', 'REG_EXPAND_SZ', '/d', next, '/f']);
 }
 
-// detect() -> { version, path } of any yt-dlp already on this computer, or null. Never overwrites one.
+const folderBin = dir => path.join(dir, 'yt-dlp', 'yt-dlp.exe');
+
+// detect() -> { version, path } of any yt-dlp already on this computer, or null. Never overwrites one outside `dir`;
+// the app's own copy (the old single exe or the folder build) is replaced by the faster folder build.
 async function install({ dir, detect, fetch: get = httpGet, setPath = setUserPath }) {
     const existing = await detect();
-    if (existing) return { found: true, version: existing.version, path: existing.path };
-    const [bin, sums] = await Promise.all([get(BASE + 'yt-dlp.exe'), get(BASE + 'SHA2-256SUMS')]);
-    const want = (/^([0-9a-f]{64})\s+\*?yt-dlp\.exe\s*$/im.exec(String(sums)) || [])[1];
-    if (!want || want !== crypto.createHash('sha256').update(bin).digest('hex')) throw new Error('The yt-dlp download failed its checksum check, so nothing was installed.');
+    const own = existing && [path.join(dir, 'yt-dlp.exe'), folderBin(dir)].some(p => path.resolve(p).toLowerCase() === path.resolve(existing.path).toLowerCase());
+    if (existing && !own) return { found: true, version: existing.version, path: existing.path };
+    const [zip, sums] = await Promise.all([get(BASE + 'yt-dlp_win.zip'), get(BASE + 'SHA2-256SUMS')]);
+    const want = (/^([0-9a-f]{64})\s+\*?yt-dlp_win\.zip\s*$/im.exec(String(sums)) || [])[1];
+    if (!want || want !== crypto.createHash('sha256').update(zip).digest('hex')) throw new Error('The yt-dlp download failed its checksum check, so nothing was installed.');
     fs.mkdirSync(dir, { recursive: true });
-    const target = path.join(dir, 'yt-dlp.exe');
-    const tmp = target + '.part';
-    fs.writeFileSync(tmp, bin);
-    fs.renameSync(tmp, target);
-    await setPath(dir);
-    return { installed: true, path: target };
+    const part = path.join(dir, 'yt-dlp_win.zip.part'), fresh = path.join(dir, 'yt-dlp.new'), target = path.join(dir, 'yt-dlp'), old = path.join(dir, 'yt-dlp.old');
+    try {
+        fs.rmSync(fresh, { recursive: true, force: true });
+        fs.writeFileSync(part, zip);
+        extractAll(part, fresh);
+        if (!fs.existsSync(path.join(fresh, 'yt-dlp.exe'))) throw new Error('The yt-dlp download did not contain yt-dlp.exe, so nothing was installed.');
+        fs.rmSync(old, { recursive: true, force: true });
+        const hadOld = fs.existsSync(target);
+        if (hadOld) fs.renameSync(target, old);
+        try { fs.renameSync(fresh, target); } catch (e) { if (hadOld) fs.renameSync(old, target); throw e; } // rollback
+        fs.rmSync(old, { recursive: true, force: true });
+    } finally {
+        fs.rmSync(part, { force: true });
+        fs.rmSync(fresh, { recursive: true, force: true });
+    }
+    fs.rmSync(path.join(dir, 'yt-dlp.exe'), { force: true }); // the old single-file build
+    await setPath(target);
+    return { installed: true, path: folderBin(dir) };
 }
 
 // The app's own copy lives here; ytdlp.js looks in it too.
 const appDir = () => path.join(process.env.LOCALAPPDATA || require('os').homedir(), 'StockBrowser', 'bin');
 
-module.exports = { install, addToPath, appDir };
+module.exports = { install, addToPath, appDir, folderBin };

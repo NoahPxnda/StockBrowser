@@ -1188,6 +1188,7 @@ body.moving .card { cursor: grabbing; }
 .org-row-head input[type=text] { min-width: 0; flex: 1; }
 .org-diff { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .org-diff > div { display: grid; gap: 3px; min-width: 0; padding: 8px; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--r-ctl); overflow-wrap: anywhere; }
+.org-diff ul { margin: 0; padding-left: 16px; display: grid; gap: 2px; }
 .org-diff strong { font-size: 11px; color: var(--muted); }
 @media (max-width: 560px) { .org-diff { grid-template-columns: 1fr; } }
 .org-list { display: grid; gap: 6px; }

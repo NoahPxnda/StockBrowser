@@ -413,7 +413,7 @@ async function globalReview(client, input, proposals, { batchesPerDivision = {},
             budget.remaining -= inputBytes + outputAllowance;
             coverage.estimated.input += inputBytes;
             coverage.estimated.output += outputAllowance;
-            onProgress({ label: `Global review: ${division}`, step: wi, steps: windows.length });
+            onProgress({ label: `Global review: ${division} (window ${wi + 1} of ${windows.length})`, step: wi, steps: windows.length, phase: 2 });
             let raw;
             try { raw = await bounded.ask(prompt, null, REVIEW.OUTPUT_TOKENS); }
             catch (error) { coverage.incomplete = true; break; }
@@ -466,10 +466,14 @@ async function proposeOrganization(client, input, { signal = null, notes = '', o
     const bounded = limited(client, notes, signal);
     const proposals = [];
     proposals.skipped = 0;
+    const why = { protected: 0, invalid: 0, unreadable: 0, dropped: 0 };
     let pass1Estimate = 0;
     let unreadable = 0, answered = 0;
     const batchesPerDivision = {};
     const divisions = [...new Set(input.files.map(f => f.division || (f.kind === 'audio' ? 'audio' : f.kind)))];
+    const divisionOf = f => f.division || (f.kind === 'audio' ? 'audio' : f.kind);
+    const totalBatches = divisions.reduce((n, d) => n + chunk(input.files.filter(f => divisionOf(f) === d)).length, 0);
+    let doneBatches = 0;
     for (const division of divisions) {
         const files = input.files.filter(f => (f.division || (f.kind === 'audio' ? 'audio' : f.kind)) === division);
         const groups = input.groups.filter(g => division === 'audio' ? ['music', 'sfx'].includes(g.division) : g.division === division);
@@ -478,7 +482,8 @@ async function proposeOrganization(client, input, { signal = null, notes = '', o
         for (const batch of chunk(files)) {
             batchIndex += 1;
             throwIfCancelled(signal);
-            onProgress({ label: `Groups: ${division}`, step: proposals.length, steps: 0 });
+            onProgress({ label: `Groups: ${division} (batch ${doneBatches + 1} of ${totalBatches})`, step: doneBatches, steps: totalBatches, phase: 1 });
+            doneBatches += 1;
             const tokens = new Map();
             const named = (id, prefix) => { if (!tokens.has(id)) tokens.set(id, `${prefix}${tokens.size + 1}`); return tokens.get(id); };
             const listed = {
@@ -491,7 +496,7 @@ async function proposeOrganization(client, input, { signal = null, notes = '', o
             pass1Estimate += Buffer.byteLength(prompt, 'utf8') + outputReservation(client, PASS1_TOKENS);
             const answer = await bounded.ask(prompt, null, PASS1_TOKENS);
             const rows = parseProposals(answer);
-            if (!rows) { unreadable += 1; continue; }
+            if (!rows) { unreadable += 1; why.unreadable += 1; continue; }
             answered += 1;
             const parsed = { proposals: rows };
             const decode = value => reverse.get(value) || value;
@@ -511,13 +516,14 @@ async function proposeOrganization(client, input, { signal = null, notes = '', o
                 return false;
             }));
             proposals.skipped += parsed.proposals.length - valid.length;
+            why.protected += parsed.proposals.length - valid.length;
             parsed.proposals = valid;
             const batchInput = { ...input, keys: new Set(batch.map(f => f.id)), allowedDivisions: division === 'audio' ? input.allowedDivisions.filter(d => ['music', 'sfx'].includes(d)) : [division] };
             // One malformed model row must not fail the whole preview: compile rows separately and skip bad ones.
             const compiled = [];
             for (const row of parsed.proposals) {
                 try { compiled.push(...compile(batchInput, { proposals: [row] }, input.proposalState || input.state)); }
-                catch (error) { if (!/^Invalid organization proposal/.test(error.message)) throw error; proposals.skipped += 1; }
+                catch (error) { if (!/^Invalid organization proposal/.test(error.message)) throw error; proposals.skipped += 1; why.invalid += 1; }
             }
             for (const p of compiled) p.batch = batchIndex;
             proposals.push(...compiled);
@@ -527,9 +533,11 @@ async function proposeOrganization(client, input, { signal = null, notes = '', o
     // A few unreadable batches are skipped; if none could be read the run has nothing to show.
     if (unreadable && !answered) throw new Error('Invalid organization proposal: model response');
     proposals.skipped += unreadable;
+    onProgress({ label: 'Groups done', step: totalBatches, steps: totalBatches, phase: 1 });
     const reviewed = await globalReview(client, input, proposals, { batchesPerDivision, notes, signal, onProgress, bounded, pass1Estimate });
     reviewed.proposals = compatibleProposals(input, reviewed.proposals);
     reviewed.proposals.skipped = proposals.skipped + (reviewed.proposals.dropped || 0);
+    reviewed.proposals.skippedWhy = { ...why, dropped: reviewed.proposals.dropped || 0 };
     reviewed.proposals.coverage = reviewed.coverage;
     return reviewed.proposals;
 }

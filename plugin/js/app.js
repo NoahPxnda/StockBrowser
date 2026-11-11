@@ -3292,7 +3292,8 @@
         const f = welcomeFirst, token = ++f.token;
         f.phase = 'running'; welcomeFirstFail(''); paintWelcomeFirst();
         $('#welcomeRunLabel').textContent = 'Reviewing organization…'; $('#welcomeRunBar').style.width = '0';
-        orgProgress = p => { if (token !== f.token) return; $('#welcomeRunLabel').textContent = p?.label || 'Reviewing organization…'; $('#welcomeRunBar').style.width = Math.round(100 * ((p?.step || 0) / Math.max(1, p?.steps || 1))) + '%'; };
+        const percent = orgPercent();
+        orgProgress = p => { if (token !== f.token) return; $('#welcomeRunLabel').textContent = p?.label || 'Reviewing organization…'; $('#welcomeRunBar').style.width = percent(p) + '%'; };
         try {
             const rules = orgRulesGet();
             const plan = await api.organizePreview({ mode: 'organize', scope: 'all', notes: orgNotesGet(), ...(useFixes ? { useFixes: true } : {}), ...(rules.instructions ? { rules: { instructions: rules.instructions } } : {}) });
@@ -3383,6 +3384,12 @@
     let orgBusy = false;
     let orgMutation = false;
     let orgProgress = () => {};
+    // Bar share: group suggestions fill 0-70%, the global review 70-100%; callers without a phase keep the plain ratio. Never goes backwards.
+    const orgPercent = () => { let last = 0; return p => {
+        const ratio = Math.min(1, (p?.step || 0) / Math.max(1, p?.steps || 1));
+        const pct = p?.phase === 1 ? 70 * ratio : p?.phase === 2 ? 70 + 30 * ratio : 100 * ratio;
+        return last = Math.max(last, Math.round(pct));
+    }; };
     let orgSession = 0;
     let orgOpener = null;
     async function refreshOrganizationActions() {
@@ -3416,6 +3423,14 @@
     };
     const orgOutcomes = outcomes => ['changed', 'unchanged', 'uncertain', 'skipped', 'failed']
         .map(key => h('span', { class: 'org-outcome', text: key + ': ' + (outcomes?.[key] || 0) }));
+    const orgSide = (title, lines, raw, empty) => h('div', {}, h('strong', { text: title }),
+        lines ? (lines.length ? h('ul', { class: 'org-lines' }, ...lines.map(line => h('li', { text: line }))) : h('span', { text: empty })) : h('span', { text: orgReadable(raw) }));
+    const orgSkipped = (n, why) => {
+        if (!n) return null;
+        const parts = [[why?.protected, 'would change your own edits'], [why?.invalid, 'were invalid AI answers'], [why?.unreadable, 'AI answers were unreadable'], [why?.dropped, 'clashed with other changes']]
+            .filter(([count]) => count).map(([count, text]) => count + ' ' + text);
+        return h('p', { class: 'org-note', text: 'Skipped ' + n + (parts.length ? ': ' + parts.join(', ') + '.' : '.') });
+    };
     const orgCoverage = coverage => {
         if (!coverage || (!coverage.divisions && !coverage.calls)) return null;
         const parts = [];
@@ -3621,7 +3636,8 @@
         $('#orgCancel').textContent = 'Cancel';
         const bar = h('i'), label = h('p', { class: 'org-note', text: labelText });
         body.replaceChildren(label, h('div', { class: 'org-progress' }, bar));
-        orgProgress = p => { label.textContent = p?.label || labelText; bar.style.width = (Math.round(100 * ((p?.step || 0) / Math.max(1, p?.steps || 1)))) + '%'; };
+        const percent = orgPercent();
+        orgProgress = p => { label.textContent = p?.label || labelText; bar.style.width = percent(p) + '%'; };
         try {
             const result = await call();
             if (session === orgSession) orgBusy = false;
@@ -3667,8 +3683,8 @@
                 parts.length > 1 || proposal.cover ? h('div', { class: 'org-parts' }, ...parts.map(part => h('label', { class: 'check' }, part.box, part.text))) : null,
                 h('div', { class: 'org-kind', text: (proposal.status || 'changed') + ' · ' + (proposal.count || proposal.affected?.length || 0) + ' affected' }),
                 h('div', { class: 'org-diff' },
-                    h('div', {}, h('strong', { text: 'Before' }), h('span', { text: orgReadable(proposal.before) })),
-                    h('div', {}, h('strong', { text: 'After' }), h('span', { text: orgReadable(proposal.after) }))),
+                    orgSide('Before', proposal.beforeLines, proposal.before, 'Nothing yet'),
+                    orgSide('After', proposal.afterLines, proposal.after, 'No change')),
                 proposal.why ? h('p', { class: 'org-why', text: orgReadable(proposal.why) }) : null, details);
             check.addEventListener('change', update);
             rows.push({ proposal, check, name, parts });
@@ -3697,7 +3713,7 @@
         ask.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); send.click(); } });
         body.replaceChildren(
             h('p', { class: 'org-note', text: (orgScopeLabel[options.scope] || options.scope) + ' · ' + mode + (options.target ? ' · selected target' : '') }),
-            summary, orgCoverage(plan.coverage) || '', note,
+            summary, orgSkipped(plan.outcomes?.skipped, plan.outcomes?.skippedWhy) || '', orgCoverage(plan.coverage) || '', note,
             h('p', { class: 'org-note', text: mode === 'enrich' ? 'Accepting album details separately replaces the previous undo, including grouping\'s.' : 'Accepting changes replaces the previous undo.' }), list,
             mode === 'enrich' ? h('p', { class: 'org-note', text: plan.usage ? 'AI calls: ' + plan.usage.calls + (plan.usage.estimated ? ' (usage not reported)' : ' · ' + (plan.usage.input + plan.usage.output) + ' tokens') : 'No AI call was needed.' })
                 : h('div', { class: 'org-reply' }, ask, send), said);

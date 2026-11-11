@@ -308,3 +308,27 @@ test('proposals from different batches that clash when combined are filtered so 
     assert.equal(proposals.skipped, 1);
     assert.doesNotThrow(() => apply(state, input, proposals, proposals.map(p => ({ id: p.id })), false));
 });
+
+test('progress reports real batch counts that never go backwards', async () => {
+    const albumFor = i => (i < 80 ? 'Album A' : 'Album B');
+    const { input } = musicInput(161, albumFor);
+    const calls = [];
+    await proposeOrganization(fakeClient().client, input, { onProgress: p => calls.push(p) });
+    const one = calls.filter(p => p.phase === 1);
+    assert.ok(one.length > 0);
+    assert.ok(one.every(p => p.steps > 0));
+    for (let i = 1; i < one.length; i++) assert.ok(one[i].step >= one[i - 1].step);
+    assert.equal(one.at(-1).step, one.at(-1).steps);
+});
+
+test('skipped proposals say why', async () => {
+    const { state } = musicInput(2, () => 'A');
+    state.placements[0].groupId.origin = 'manual';
+    const protectedInput = proposalInput({ revision: 0, state }, new Map(), 'music');
+    const proposals = await proposeOrganization({ ask: async prompt => {
+        const [a, b] = JSON.parse(prompt.slice(prompt.indexOf('{"files":'))).files;
+        return JSON.stringify({ proposals: [{ name: 'P', evidence: [a.id], create: [], changes: [{ kind: 'placement', id: a.id, field: 'groupId', before: a.groupId, after: b.groupId }] }] });
+    } }, protectedInput);
+    assert.equal(proposals.skipped, 1);
+    assert.equal(proposals.skippedWhy.protected, 1);
+});

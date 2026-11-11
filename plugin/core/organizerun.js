@@ -45,7 +45,7 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
             suppressed: plan.input.suppressed || [],
             proposals: units.map(p => ({ ...p, type: 'proposal', status: p.status || 'changed', checked: true })),
             coverage: plan.proposals.coverage || null,
-            outcomes: { changed: units.length, unchanged: 0, uncertain: plan.mode === 'remove' ? 0 : Math.max(0, plan.input.files.length - covered.size), failed: 0, ...candidate.outcomes, skipped: plan.proposals.skipped || 0 } };
+            outcomes: { changed: units.length, unchanged: 0, uncertain: plan.mode === 'remove' ? 0 : Math.max(0, plan.input.files.length - covered.size), failed: 0, ...candidate.outcomes, skipped: plan.proposals.skipped || 0, skippedWhy: plan.proposals.skippedWhy || null } };
     };
     // Explicit album-details review: embedded-tag consensus for committed Music albums, one AI token pick.
     async function previewEnrich(token) {

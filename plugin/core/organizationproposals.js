@@ -212,7 +212,7 @@ function stateDiff(before, after) {
             const a = prior.get(id), b = next.get(id);
             for (const field of new Set([...Object.keys(a || {}), ...Object.keys(b || {})])) {
                 if (JSON.stringify(a?.[field]) === JSON.stringify(b?.[field])) continue;
-                const entry = value => ({ kind, id, field, value: value?.value ?? value ?? null, origin: value?.origin || null });
+                const entry = value => ({ kind, id, field, value: value && typeof value === 'object' && !Array.isArray(value) && 'value' in value ? value.value ?? null : value ?? null, origin: value?.origin || null });
                 changes.push({ before: entry(a?.[field]), after: entry(b?.[field]) });
             }
         }
@@ -230,7 +230,41 @@ function displayDiff(diff, input, before, after) {
             : Array.isArray(row.value) ? row.value.join(', ') : typeof row.value === 'object' ? JSON.stringify(row.value) : String(row.value);
         return { ...row, subject, displayValue: value, display: `${subject} · ${row.field}: ${value}` };
     };
-    return { before: diff.map(x => decorate(x.before, beforeNames)), after: diff.map(x => decorate(x.after, afterNames)) };
+    const rows = { before: diff.map(x => decorate(x.before, beforeNames)), after: diff.map(x => decorate(x.after, afterNames)) };
+    return { ...rows, ...readableChanges(rows) };
+}
+
+// Plain-language lines for the review dialog: no ids, no "None", no origins or JSON.
+function readableChanges({ before, after }) {
+    const quote = name => '“' + name + '”', fileList = names => names.slice(0, 3).join(', ') + (names.length > 3 ? ' and ' + (names.length - 3) + ' more' : '');
+    const plural = n => n + (n === 1 ? ' file' : ' files');
+    const beforeLines = [], afterLines = [], moves = new Map();
+    const clean = text => String(text).replace(/None/g, 'nothing');
+    before.forEach((b, i) => {
+        const a = after[i];
+        if (b.kind === 'group' && b.field === 'label') {
+            if (b.value === null) afterLines.push('New group ' + quote(a.displayValue));
+            else if (a.value === null) beforeLines.push('Removes group ' + quote(b.displayValue));
+            else { beforeLines.push(quote(b.displayValue)); afterLines.push('Renames ' + quote(b.displayValue) + ' to ' + quote(a.displayValue)); }
+        } else if (b.kind === 'placement' && b.field === 'groupId') {
+            const key = a.value ?? '';
+            if (!moves.has(key)) moves.set(key, { to: a.value === null ? 'Not in a group' : quote(a.displayValue), from: new Map() });
+            const from = b.value === null ? 'Not in a group' : quote(b.displayValue);
+            if (!moves.get(key).from.has(from)) moves.get(key).from.set(from, []);
+            moves.get(key).from.get(from).push(b.subject);
+        } else if (b.kind === 'group' && b.value === null && ['id', 'division', 'role'].includes(b.field)) {
+            // part of a new group: its label line says it all
+        } else {
+            beforeLines.push(clean(b.subject + ' · ' + b.field + ': ' + b.displayValue));
+            afterLines.push(clean(a.subject + ' · ' + a.field + ': ' + a.displayValue));
+        }
+    });
+    for (const { to, from } of moves.values()) {
+        const total = [...from.values()].reduce((n, names) => n + names.length, 0);
+        afterLines.push((to === 'Not in a group' ? 'Takes ' + plural(total) + ' out of their groups' : 'Moves ' + plural(total) + ' into ' + to) + ' (from: ' + [...from.keys()].join(', ') + ')');
+        for (const [name, names] of from) beforeLines.push(name + ': ' + fileList(names));
+    }
+    return { beforeLines, afterLines };
 }
 
 function candidate(input, proposals, picks, { mode = 'organize', includeProtected = false } = {}) {

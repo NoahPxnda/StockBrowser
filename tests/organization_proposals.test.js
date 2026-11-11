@@ -236,3 +236,19 @@ test('rebuild unit preview equals selected candidate and keeps skipped AI placem
     assert.equal(selected.state.placements[1].groupId.value, 'album-b');
     assert.deepEqual(candidate(input, proposals, [], { mode: 'rebuild' }).state, state);
 });
+
+test('preview of a new group reads as plain lines, not raw state dumps', () => {
+    const state = { groups: [], sections: [], assets: [], placements: [], exclusions: [], pending: [] };
+    for (const k of ['w', 'x', 'y', 'z']) {
+        state.assets.push({ key: k, source: 'local', kind: 'audio', path: `/m/${k}.mp3`, division: 'music' });
+        state.placements.push({ assetKey: k, groupId: decision(null) });
+    }
+    const input = proposalInput({ revision: 0, state }, new Map(), 'music');
+    const proposals = compile(input, { proposals: [{ name: 'Fresh', evidence: ['w', 'x', 'y', 'z'],
+        create: [{ token: 'new0', kind: 'group', division: 'music', role: 'set', label: 'Fresh' }],
+        changes: ['w', 'x', 'y', 'z'].map(id => ({ kind: 'placement', id, field: 'groupId', before: null, after: 'new0' })) }] }, state);
+    const [unit] = candidate(input, proposals, [{ id: proposals[0].id }]).units;
+    assert.ok(unit.afterLines.includes('New group “Fresh”'), unit.afterLines.join('|'));
+    assert.ok(unit.afterLines.includes('Moves 4 files into “Fresh” (from: Not in a group)'), unit.afterLines.join('|'));
+    for (const line of [...unit.beforeLines, ...unit.afterLines]) assert.ok(!/None|id:|[{}]|origin/.test(line), line);
+});

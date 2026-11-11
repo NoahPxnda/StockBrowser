@@ -44,6 +44,7 @@ for (const cells of rows) {
   if (!head || head[1] !== num) problems.push(`chunk ${num}: ${rel} heading has a different number`);
   const st = /\*\*Status:\*\*\s*(\w+)/.exec(text);
   if (!st || st[1] !== status) problems.push(`chunk ${num}: status in file (${st ? st[1] : 'none'}) differs from table (${status})`);
+  if (!/^## Summary\s*\n\s*\S/m.test(text)) problems.push(`chunk ${num}: no "## Summary" (2-3 sentences on what the chunk is)`);
   if (status === 'planned' || status === 'building') {
     const plan = text.split(/^## Plan\s*$/m)[1];
     if (plan === undefined) problems.push(`chunk ${num}: ${status} but no "## Plan"`);

@@ -125,7 +125,7 @@ Stock Browser checks for a new version at most once a day and offers to update. 
 
 ## For developers
 
-Open work is in [ROADMAP.md](ROADMAP.md), finished work in [CHANGELOG.md](CHANGELOG.md), and working rules in [CLAUDE.md](CLAUDE.md).
+Open work is in [ROADMAP.md](ROADMAP.md), finished work in [CHANGELOG.md](CHANGELOG.md), and working rules in [WORKFLOW.md](WORKFLOW.md).
 
 **Install from source** (links the folder instead of copying it):
 

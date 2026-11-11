@@ -159,7 +159,6 @@
     </div>
 
     <div id="noticeSlot" class="notices" role="region" aria-label="Notices">
-        <div id="firstRun"></div>
         <div id="notices"></div>
         <div id="updateNotice"></div>
         <div id="resolveNotice"></div>
@@ -620,6 +619,13 @@
 
                     <div class="set-page" data-page="general" role="tabpanel" hidden>
                         <section>
+                            <h3>Help</h3>
+                            <div class="set-row">
+                                <div class="set-text"><span class="set-title">Tutorial and setup</span> <span class="set-note">Replays the welcome tour. It shows what you have now and changes nothing unless you edit it.</span></div>
+                                <div class="set-ctl"><button class="btn" type="button" id="welcomeReplay">Watch the tutorial and setup again</button></div>
+                            </div>
+                        </section>
+                        <section>
                             <h3>Previews</h3>
                             <label class="set-row">
                                 <span class="set-text"><span class="set-title">Play a preview when I hover a card</span></span>
@@ -746,18 +752,81 @@
         </form>
     </dialog>
 
-    <dialog id="librarySetupDlg" class="settings org-dlg" aria-labelledby="librarySetupTitle">
-        <form method="dialog">
-            <header role="none"><h2 id="librarySetupTitle">Set up your library</h2><button class="btn icon" type="button" id="librarySetupClose" aria-label="Close setup"><svg class="ico"><use href="#i-close"/></svg></button></header>
-            <div class="org-body">
-                <p>Add folders of media you already have. Your files stay in place; nothing is downloaded again.</p>
-                <p class="set-note">AI is optional: browse without it, or review organization later in Settings → AI.</p>
-                <button type="button" class="help" aria-label="Help: Included library files" data-tip="Existing managed downloads are already included. Add folders to browse your other media alongside them.">?</button>
-                <ul id="librarySetupFolders" class="set-block" aria-label="Included folders" aria-live="polite"></ul>
-                <div class="set-actions"><button class="btn" type="button" id="librarySetupAdd">Add existing folders…</button></div>
+    <dialog id="welcomeDlg" aria-labelledby="welcomeTitle">
+        <div class="wcard">
+            <div class="wdots" id="welcomeDots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+            <div class="wstep on" id="welcomeStep-welcome">
+                <div class="mark"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></div>
+                <h1 id="welcomeTitle">Welcome to Stock Browser<span class="tag-replay" id="welcomeReplayTag" hidden>Replay: nothing changes unless you edit it</span></h1>
+                <p class="lead">Search free stock footage, photos, sounds, music and YouTube in one tab, right inside DaVinci Resolve. Preview, drag to your timeline, and anything you already own is never downloaded twice.</p>
+                <div class="feat">
+                    <div><b>One search</b><span>Pexels, Pixabay, Freesound, YouTube and more at once.</span></div>
+                    <div><b>To the timeline</b><span>Hover to preview, drag in. Credits are kept for you.</span></div>
+                    <div><b>Your library</b><span>Your own files, searchable too.</span></div>
+                </div>
+                <p style="margin-bottom:6px">Quick check of your setup:</p>
+                <div class="chips" id="welcomeChips"></div>
             </div>
-            <footer><button class="btn ghost" type="button" id="librarySetupSkip">Skip</button><button class="btn primary" type="button" id="librarySetupReview">Review organization…</button></footer>
-        </form>
+            <div class="wstep" id="welcomeStep-searching">
+                <h2>How searching works</h2>
+                <p>This is the Browse tab. Type once and results from every site you switch on appear together. Use the pills to narrow by site or type. Pick one below to see it in action.</p>
+                <div class="scene" id="welcomeScene" aria-hidden="true">
+                    <div class="lib">
+                        <div class="wt">Stock Browser panel</div>
+                        <div class="bar"><span class="fake">🔍 &nbsp;ocean waves</span><span><span class="pill on">All</span><span class="pill">Pexels</span><span class="pill">YouTube</span><span class="pill">NASA</span></span></div>
+                        <div class="tiles"><i><em>Pexels</em><b class="pv">▶ Preview</b><s class="sh"></s></i><i><em>YouTube</em><b class="pv">▶ Preview</b><s class="sh"></s></i><i><em>NASA</em><b class="pv">▶ Preview</b><s class="sh"></s></i><i><em>Pixabay</em><b class="pv">▶ Preview</b><s class="sh"></s></i></div>
+                        <div class="player"><div class="pv-top"><b>NASA · Ocean waves</b><span>0:09 / 0:20</span></div><div class="pv-vid">❚❚</div><div class="pv-ctl"><div class="scrub"><s class="rng"></s><i></i><u class="mk mi">I</u><u class="mk mo">O</u></div><span class="pv-add">Add to timeline</span></div></div>
+                    </div>
+                    <div class="lib res">
+                        <div class="wt">DaVinci Resolve · your timeline</div>
+                        <div class="tl2"><span>V1</span><div class="track"><i></i><div class="slot"></div></div></div>
+                    </div>
+                    <div class="ghost"></div>
+                    <svg class="cur" viewBox="0 0 24 24"><path d="M4 2l15 9-6.5 1.8L9.5 19z" fill="#fff" stroke="#111" stroke-width="1.5" stroke-linejoin="round"/></svg>
+                </div>
+                <div class="chips"><button type="button" class="chip act" data-demo="0">Hover to preview</button><button type="button" class="chip" data-demo="1">Double-click for the big player</button><button type="button" class="chip" data-demo="2">Drag to your Resolve timeline</button></div>
+                <div class="kbs"><span class="t">Handy shortcuts</span><span><kbd>Space</kbd> play / pause</span><span><kbd>I</kbd> <kbd>O</kbd> set In and Out</span><span><kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd> speed</span><span><kbd>Shift</kbd>+<kbd>←</kbd><kbd>→</kbd> one frame</span><span><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> next / previous result</span><span><kbd>Alt</kbd>+<kbd>X</kbd> clear marks</span><span><kbd>Esc</kbd> close</span><span><kbd>Ctrl</kbd>+<kbd>K</kbd> search anything</span></div>
+            </div>
+            <div class="wstep" id="welcomeStep-sites">
+                <h2>Choose your sites</h2>
+                <p>Some sites work right away; others use a free key if you want that site. Everything below is optional. Add a key for any site you want to search; the <b>?</b> shows step by step how to get it. Paste it and the app checks that it works.</p>
+                <div class="grp">Already included, no key needed</div>
+                <div class="rows" id="welcomeFree"></div>
+                <div class="grp">YouTube</div>
+                <div class="rows"><div class="row" id="welcomeYt"></div></div>
+                <div class="grp">Add a key for more sites</div>
+                <div class="rows" id="welcomeKeys"></div>
+                <div class="note">You can also add keys later in Settings → Sites.</div>
+            </div>
+            <div class="wstep" id="welcomeStep-credits">
+                <h2>Credits are kept for you</h2>
+                <p>Some clips, songs and sounds are free only if you credit the creator. The app remembers where every download came from, so you never have to hunt for it.</p>
+                <div class="cdemo" aria-hidden="true">
+                    <div class="tl"><i class="c1">ocean.mp4<u>Pexels</u></i><i class="c2">whoosh.wav<u>Freesound · needs credit</u></i><i class="c3">song.mp3<u>Jamendo · needs credit</u></i></div>
+                    <div class="cl">
+                        <p class="h">Credits for this timeline</p>
+                        <p class="r r1">“whoosh” by Alex_K, Freesound (CC BY 4.0)</p>
+                        <p class="r r2">“Sunrise Walk” by Marlo, Jamendo (CC BY 3.0)</p>
+                        <p class="btnrow"><i class="cb"><u class="t1">Copy credits</u><u class="t2">Copied ✓</u></i><em>Paste into your video description</em></p>
+                    </div>
+                </div>
+                <div class="chips"><span class="chip">Only clips that need credit are listed</span><span class="chip">Per project timeline</span><span class="chip">Ready to paste</span></div>
+            </div>
+            <div class="wstep" id="welcomeStep-folders">
+                <h2>Add your own files <small class="opt-tag">optional</small></h2>
+                <p>Pick folders you already keep media in. They show up in your Library, and anything in them is never downloaded again. Files stay where they are.</p>
+                <div class="rows" id="welcomeFolders" aria-live="polite"></div>
+                <div class="row add" id="welcomeAddFolder" role="button" tabindex="0">+ Add a folder…</div>
+                <p class="set-note">AI is optional: browse without it, or review organization later in Settings → AI.</p>
+                <p class="small" id="welcomeOrgNote" hidden>Want them grouped into albums, series and packs? <button type="button" class="link" id="welcomeReview">Review organization…</button></p>
+            </div>
+            <div class="wstep" id="welcomeStep-ready">
+                <div class="mark" style="color:var(--ok);background:rgba(76,191,122,.14);border-color:rgba(76,191,122,.5)"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+                <h2>You're all set</h2>
+                <p>Start by searching. Your Library is one tab over. To see this tutorial and setup again any time, go to <b>Settings → Help → Watch the tutorial and setup again</b>, or press <kbd>Ctrl</kbd>+<kbd>K</kbd> and pick "Show welcome again". Your current setup stays as it is.</p>
+            </div>
+            <div class="nav"><button type="button" class="btn" id="welcomeBack">Back</button><span><button type="button" class="link" id="welcomeSkip">Skip</button> &nbsp; <button type="button" class="btn primary" id="welcomeNext">Get started</button></span></div>
+        </div>
     </dialog>
     <dialog id="orgDlg" class="settings org-dlg">
         <form method="dialog">
@@ -814,6 +883,7 @@
     <script src="js/loudness.js"></script>
     <script src="js/playback.js"></script>
     <script src="js/marks.js"></script>
+    <script src="js/welcome.js"></script>
     <script src="core/credits.js"></script>
     <script src="core/appearance.js"></script>
     <script src="core/loadmore.js"></script>

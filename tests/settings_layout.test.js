@@ -19,10 +19,10 @@ test('Chunk 38: the settings dialog is well formed and its footer is outside eve
     assert.match(dlg.slice(dlg.lastIndexOf('data-page='), dlg.indexOf('<footer>')), /^[\s\S]*<\/div>\s*<\/div>\s*<\/div>\s*$/);
 });
 
-test('Chunk 38: seven tabs, seven pages, same order', () => {
+test('Chunk 38: eight tabs, eight pages, same order', () => {
     const tabs = [...dlg.matchAll(/data-tab="([^"]+)"/g)].map(m => m[1]);
     const pages = [...dlg.matchAll(/data-page="([^"]+)"/g)].map(m => m[1]);
-    assert.deepStrictEqual(tabs, ['sites', 'downloads', 'library', 'resolve', 'sound', 'ai', 'general']);
+    assert.deepStrictEqual(tabs, ['sites', 'downloads', 'library', 'resolve', 'sound', 'ai', 'appearance', 'general']);
     assert.deepStrictEqual(pages, tabs);
 });
 
@@ -158,7 +158,7 @@ test('initial help paint sees developer default before any developer marker is e
     let firstPaint;
     const state = { settings: {} };
     const context = vm.createContext({ state, api: { state: async () => ({ settings: {}, sources: [], devDefault: true }) },
-        paintHelp: () => { firstPaint = state.settings.devMode ?? !!state.devDefault; } });
+        paintAppearance: () => {}, paintHelp: () => { firstPaint = state.settings.devMode ?? !!state.devDefault; } });
     await vm.runInContext('(async () => {' + source.slice(start, end) + '})()', context);
     assert.strictEqual(firstPaint, true);
 });

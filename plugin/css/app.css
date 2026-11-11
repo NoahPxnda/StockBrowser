@@ -272,7 +272,7 @@ main { flex: 1; overflow-y: auto; padding: var(--s4); }
 .card.kind-audio .media img.art { object-fit: cover; opacity: .55; filter: blur(1px); }
 .card .media .wave-fallback { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); }
 .card .media .wave-fallback .ico { width: 28px; height: 28px; }
-.card .playline { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); left: 0; display: none; pointer-events: none; }
+.card .playline { position: absolute; top: 0; bottom: 0; width: var(--ph-w, 2px); background: var(--ph-color, var(--accent)); left: 0; display: none; pointer-events: none; }
 .card.playing .playline { display: block; }
 .card.marking, #pStage.marking { cursor: crosshair; }
 #pStage.marking { user-select: none; }
@@ -400,7 +400,7 @@ main { flex: 1; overflow-y: auto; padding: var(--s4); }
 .badge.src.folders { color: #e6e6e8; }
 
 /* ---------- preview volume + normalize (top bar) ---------- */
-.btn.toggle[aria-pressed="true"] { background: rgba(224,112,60,.16); border-color: var(--accent); color: var(--text); }
+.btn.toggle[aria-pressed="true"] { background: var(--accent-tint); border-color: var(--accent); color: var(--text); }
 .btn.toggle[aria-pressed="false"] { color: var(--muted); }
 .btn.ghost[aria-pressed="true"] { color: var(--warn); }
 
@@ -580,10 +580,10 @@ button.link:hover { text-decoration: underline; }
 .scrub canvas.thumbs { opacity: .7; }
 .scrub canvas.wave { color: #c8c8d0; }
 .scrub .playline {
-    position: absolute; top: -3px; bottom: -3px; left: 0; width: 2px; margin-left: -1px;
-    background: var(--accent); box-shadow: 0 0 0 1px rgba(0,0,0,.45); pointer-events: none; z-index: 2;
+    position: absolute; top: -3px; bottom: -3px; left: 0; width: var(--ph-w, 2px); margin-left: calc(var(--ph-w, 2px) / -2);
+    background: var(--ph-color, var(--accent)); box-shadow: 0 0 0 1px rgba(0,0,0,.45); pointer-events: none; z-index: 2;
 }
-.scrub .mark-range { position: absolute; top: 0; bottom: 0; background: rgba(224,112,60,.18); pointer-events: none; }
+.scrub .mark-range { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--accent) 18%, transparent); pointer-events: none; }
 /* The handles look like Resolve's in / out brackets: [ at the in, ] at the out. */
 .scrub .handle { position: absolute; top: -4px; bottom: -4px; width: 14px; cursor: ew-resize; z-index: 3; }
 .scrub .h-out { margin-left: -14px; }
@@ -610,7 +610,7 @@ button.link:hover { text-decoration: underline; }
 /* The marked part on a card: a strip along a video's bottom, or shaded across a waveform. */
 .card .mark-band { position: absolute; bottom: 0; height: 4px; background: var(--accent); pointer-events: none; z-index: 1; }
 .card .mark-band.on-wave {
-    top: 8px; bottom: 8px; height: auto; background: rgba(224,112,60,.2);
+    top: 8px; bottom: 8px; height: auto; background: color-mix(in srgb, var(--accent) 20%, transparent);
     border-left: 2px solid var(--accent); border-right: 2px solid var(--accent);
 }
 .badge.src.klipy { color: #ffd166; }
@@ -672,7 +672,7 @@ button.link:hover { text-decoration: underline; }
 }
 
 /* ---------- picking & the basket ---------- */
-.card.picked { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 0 0 4px rgba(224,112,60,.18); }
+.card.picked { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent); }
 .card .pick {
     position: absolute; top: 6px; left: 6px; z-index: 2; width: 22px; height: 22px; padding: 0;
     display: grid; place-items: center; border-radius: 50%; cursor: pointer;
@@ -729,7 +729,7 @@ body.has-basket main { padding-bottom: 70px; }
 .card .tags .tag.more { flex: none; border-style: solid; color: var(--muted); }
 .tag {
     flex: none; font: inherit; font-size: 12px; line-height: 16px; padding: 0 7px; border-radius: 999px; cursor: pointer;
-    color: var(--text); background: rgba(224,112,60,.14); border: 1px solid rgba(224,112,60,.55);
+    color: var(--text); background: color-mix(in srgb, var(--accent) 14%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
 }
 .tag.franchise { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; letter-spacing: .02em; }
 .tag.ai { background: transparent; border: 1px dashed rgba(154,154,162,.65); color: var(--muted); }
@@ -813,7 +813,7 @@ body[data-music-layout=grid] .grid.audio .card.is-playlist .info { padding: 8px 
 .card.row .info { padding: 0; }
 .card.row .info .sub, .card.row .tags-wrap, .card.row .flags, .card.row .badge.src, .card.row .badge.dur { display: none; }
 .card.row .actions { padding: 0; }
-.card.row.picked { background: rgba(224,112,60,.1); }
+.card.row.picked { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .card.row .pick { left: 3px; top: 50%; transform: translateY(-50%); }
 /* Counts sit under the title, never on the picture. */
 .card .sub .shape-txt:empty { display: none; }
@@ -1255,3 +1255,8 @@ body[data-lib-view=inline] #grid .inline-group .inline-group .inline-toggle { di
 .inline-head .btn { flex: none; }
 .inline-note { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
 .inline-note.err { color: var(--danger); }
+
+/* Appearance (Settings → Appearance): playhead styles; --ph-* set by paintAppearance */
+html[data-ph="glow"] .card .playline, html[data-ph="glow"] .scrub .playline { box-shadow: 0 0 6px 1px var(--ph-color, var(--accent)); }
+html[data-ph="capsule"] .card .playline, html[data-ph="capsule"] .scrub .playline { border-radius: 999px; }
+.settings input[type=color].color-pick { width: 44px; height: 28px; padding: 2px; cursor: pointer; }

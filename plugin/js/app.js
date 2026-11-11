@@ -4595,6 +4595,25 @@
         applySettings();
     });
 
+    // Settings → Appearance: only non-default choices set a CSS variable, so the stock look is untouched.
+    let paintedVars = [];
+    function paintAppearance() {
+        const A = window.StockAppearance;
+        if (!A) return;
+        const { vars, playhead } = A.appearance(state.settings);
+        const root = document.documentElement;
+        for (const k of paintedVars) if (!(k in vars)) root.style.removeProperty(k);
+        for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v);
+        paintedVars = Object.keys(vars);
+        if (playhead === 'line') delete root.dataset.ph; else root.dataset.ph = playhead;
+    }
+    for (const el of form.querySelectorAll('input[type=color]')) el.addEventListener('input', () => { el.dataset.touched = '1'; });
+    $('#appearanceReset').addEventListener('click', async () => {
+        try { state.settings = await api.saveSettings({ ...window.StockAppearance.DEFAULTS }); } catch (e) { toast(e.message, 'err'); return; }
+        flashSaved();
+        fillSettings();
+    });
+
     function paintHelp() {
         document.documentElement.classList.toggle('hide-help', !!state.settings.hideHelp);
         document.documentElement.classList.toggle('dev-mode', devOn());
@@ -4606,12 +4625,13 @@
 
     function fillSettings() {
         const s = state.settings;
-        paintHelp();
+        paintHelp(); paintAppearance();
         paintKeys();
         for (const el of form.elements) {
             if (!el.name || !(el.name in s)) continue;
             if (el.name === 'devMode') { el.checked = devOn(); continue; }
             if (el.type === 'checkbox') el.checked = !!s[el.name];
+            else if (el.type === 'color') { el.value = s[el.name] || '#e0703c'; delete el.dataset.touched; } // a colour input can't be empty; '' = stock orange
             else el.value = s[el.name] ?? '';
         }
         paintSoundAdvanced();
@@ -5366,6 +5386,7 @@
             if (el.tagName === 'BUTTON') continue;
             if (el.name.startsWith('sa.')) { (patch.soundAdvanced ||= {})[el.name.slice(3)] = el.value === '' ? '' : Number(el.value); continue; }
             if (el.type === 'checkbox') patch[el.name] = el.checked;
+            else if (el.type === 'color') patch[el.name] = el.dataset.touched ? el.value : (state.settings[el.name] ?? ''); // untouched stays '' so the playhead keeps following the accent
             else if (el.type === 'range' || el.type === 'number') patch[el.name] = Number(el.value) || 0;
             else patch[el.name] = el.value.trim();
         }
@@ -5402,7 +5423,7 @@
                 return;
             }
             flashSaved();
-            paintHelp();
+            paintHelp(); paintAppearance();
             const changed = k => JSON.stringify(before[k]) !== JSON.stringify(state.settings[k]);
             const keysChanged = state.sources.filter(x => x.keySetting).map(x => x.keySetting).some(changed);
             const sitesChanged = ['disabledSources', 'notInAll', 'localFolders'].some(changed);
@@ -5872,7 +5893,7 @@
             const s = await api.state();
             state.settings = s.settings;
             state.devDefault = s.devDefault;
-            paintHelp();
+            paintHelp(); paintAppearance();
             state.sources = s.sources;
             for (const src of state.sources) if (src.paid) { src.label += ' (PAID)'; SITE_LABEL[src.name] = src.label; }
             state.resolve = s.resolve;

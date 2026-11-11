@@ -3,6 +3,7 @@ const { proposeOrganization } = require('./organize');
 const { throwIfCancelled } = require('./cancel');
 const enrichment = require('./enrichment');
 const { Spend, budgetNote } = require('./aispend');
+const { siblingMoves, confidentProposals } = require('./autofile');
 
 function createOrganizeRun({ settings, organization, ai, searcher, refreshInventory = async () => {}, progressTo = () => {}, readMetadata = null, covers = null, log = null, stat = require('node:fs').statSync }) {
     let controller = null;
@@ -145,9 +146,53 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
         organization.commitCandidate(plan.input, candidate.state, plan.mode === 'remove' ? 'manual' : 'ai');
         searcher?.cache?.clear();
         cancel();
+        drain();
         return { changes: picks.length };
     }
-    return { preview, refine, apply, cancel };
+    // New downloads: rules first (folder siblings), then a scoped AI run that may only place into existing groups.
+    const queued = new Set();
+    let draining = false;
+    const drain = () => {
+        if (draining || !queued.size || busy || review) return;
+        draining = true;
+        setImmediate(() => { draining = false; const keys = [...queued]; queued.clear(); autoFile(keys).catch(e => log?.info?.('autofile', e.message)); });
+    };
+    async function autoFile(keys) {
+        keys.forEach(k => queued.add(k));
+        if (busy || review || settings.get('autoFileNew') === false) return { queued: true };
+        const todo = [...queued]; queued.clear();
+        const filed = [];
+        const labelOf = (state, key) => { const id = state.placements.find(p => p.assetKey === key)?.groupId.value; return state.groups.find(g => g.id === id)?.label.value || ''; };
+        organization.hydrateInventory();
+        const doc = organization.current();
+        const { moves, rest } = siblingMoves(doc.state, organization.inventory, todo.filter(k => doc.state.placements.some(p => p.assetKey === k)));
+        if (moves.length) {
+            const after = organization.change(s => { for (const m of moves) s.placements.find(p => p.assetKey === m.key).groupId = { value: m.groupId, origin: 'ai' }; }, undefined, 'ai').state;
+            for (const m of moves) filed.push({ key: m.key, label: labelOf(after, m.key) });
+        }
+        let left = rest.length;
+        if (rest.length && settings.get('aiProvider') && !spend.over()) {
+            try {
+                await exclusive(async token => {
+                    const input = organization.proposalInput('all', { assetKeys: rest }, 'organize');
+                    const proposals = await proposeOrganization(client(token), input, { signal: token.signal, notes: 'Place each new file into an existing group only when it clearly belongs there. Do not create, rename or nest groups.' });
+                    owned(null, token);
+                    const kept = confidentProposals(proposals, input.state);
+                    if (!kept.length) return;
+                    const candidate = organization.candidate(input, kept, kept.map(p => ({ id: p.id })), { mode: 'organize' });
+                    const after = organization.commitCandidate(input, candidate.state, 'ai').state;
+                    for (const key of rest) {
+                        const was = input.state.placements.find(p => p.assetKey === key)?.groupId.value;
+                        const now = after.placements.find(p => p.assetKey === key)?.groupId.value;
+                        if (now && now !== was) { filed.push({ key, label: labelOf(after, key) }); left--; }
+                    }
+                }, true);
+            } catch (e) { log?.info?.('autofile', e.message); } finally { cancel(); }
+        }
+        drain();
+        return { filed, left };
+    }
+    return { preview, refine, apply, cancel: () => { cancel(); drain(); }, autoFile };
 }
 
 module.exports = { createOrganizeRun };

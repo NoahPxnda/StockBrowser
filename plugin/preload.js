@@ -71,6 +71,7 @@ contextBridge.exposeInMainWorld('stockAPI', {
     setDivider: (key, label) => call('stock:setDivider', key, label),
     setFranchiseTag: (key, tag) => call('stock:setFranchiseTag', key, tag),
     groupNames: key => call('stock:groupNames', key),
+    onAutoFiled: fn => ipcRenderer.on('stock:autoFiled', (e, data) => fn(data)),
     onOrganizeProgress: fn => ipcRenderer.on('stock:organizeProgress', (e, data) => fn(data)),
     lookupAgain: key => call('stock:lookupAgain', key),
     chooseLibraryDir: () => call('stock:chooseLibraryDir'),

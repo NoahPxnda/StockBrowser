@@ -808,3 +808,18 @@ test('a sound pack linked to a franchise by metadata carries its tag; undo remov
     f.org.doc = f.org.store.undo(f.org.doc.revision);
     assert.equal(f.org.project(f.files).tagByKey.get(key), undefined);
 });
+
+test('refresh reports exactly the newly added keys; first scan and fast path report none', () => {
+    const f = fixture();
+    const seen = [];
+    f.org.onNewAssets = keys => seen.push(keys);
+    f.refresh();
+    assert.deepEqual(seen, []);
+    f.refresh();
+    assert.deepEqual(seen, []);
+    const extra = path.join(f.roots[2], 'JoJo', 'S01E03.mkv');
+    fs.writeFileSync(extra, 'x');
+    const added = { path: extra, top: f.roots[2], root: f.roots[2], name: 'S01E03.mkv', rel: 'JoJo/S01E03.mkv', kind: 'video' };
+    f.refresh([...f.files, added]);
+    assert.deepEqual(seen, [[folders.fileKey(added)]]);
+});

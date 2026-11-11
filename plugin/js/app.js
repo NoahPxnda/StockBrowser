@@ -3508,6 +3508,7 @@
         };
     }
     api.onOrganizeProgress(p => orgProgress(p));
+    api.onAutoFiled(({ count, label }) => toast(`Filed ${count} new file${count === 1 ? '' : 's'} into ${label}`, 'ok', { label: 'Undo', run: undoGroupEdit }));
 
     async function renderOrganizationReset(options, scope, session) {
         const dlg = $('#orgDlg'), body = $('#orgBody'), accept = $('#orgAccept'), reject = $('#orgReject');

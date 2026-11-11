@@ -878,7 +878,7 @@
                         <p>Stock Browser scans your files and shows a preview. Nothing moves until you press <b>Accept</b>. Then it says “Organized”, and Undo is always there.</p></div>
                     <div><p class="oh"><i>2</i> New files after that</p>
                         <div class="obar two" aria-hidden="true"><u></u></div>
-                        <p>New files are grouped by the folder they arrive in. You can run Organize on them any time.</p></div>
+                        <p>New files go into the group they belong to by themselves. Anything unclear stays grouped by its folder, ready for Organize.</p></div>
                 </div>
             </div>
             <div class="wstep" id="welcomeStep-organize">
@@ -924,6 +924,7 @@
                     <small class="tgnote">Dashed = AI tag · solid = your tag · a removed tag stays removed</small>
                 </div>
                 <div class="rows">
+                    <label class="row"><div class="t"><b>File new downloads into their group</b><span>Only into groups that already exist; Undo is always there.</span></div><input type="checkbox" name="autoFileNew"></label>
                     <label class="row"><div class="t"><b>Tag my library and folders in the background</b><span>Only while you aren't using the panel.</span></div><input type="checkbox" name="aiTagging"></label>
                     <div class="row"><div class="t"><b>Tag with</b></div><select name="aiEngine">
                         <option value="local">Panel's own models (Recommended)</option>

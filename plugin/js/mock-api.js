@@ -366,6 +366,7 @@
         setDivider: async () => true,
         groupNames: async () => ({ names: [{ id: 'group:jojo', division: 'video', name: "JoJo's Bizarre Adventure", artist: '', revision: 1 }, { id: 'group:bebop', division: 'video', name: 'Cowboy Bebop', artist: '', revision: 1 }], franchises: [{ id: 'group:danganronpa', division: 'music', name: 'Danganronpa', artist: '', revision: 1 }] }),
         onOrganizeProgress: () => {},
+        onAutoFiled: () => {},
         lookupAgain: async () => true,
         previewWave: async () => null,
         previewLevel: async () => null,

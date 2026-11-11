@@ -505,6 +505,21 @@ const organizeRun = createOrganizeRun({ settings, organization, ai, searcher, lo
     progressTo: p => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:organizeProgress', p); },
 });
 
+// New files are filed into existing groups a few seconds after a scan finds them (batched, never a dialog).
+{
+    let pending = [], timer = null;
+    organization.onNewAssets = keys => {
+        pending.push(...keys); clearTimeout(timer);
+        timer = setTimeout(async () => {
+            const batch = [...new Set(pending)]; pending = [];
+            try {
+                const r = await organizeRun.autoFile(batch);
+                if (r.filed?.length) { searcher.cache.clear(); if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:autoFiled', { count: r.filed.length, label: r.filed[0].label }); }
+            } catch (e) { devlog.info('autofile', e.message); }
+        }, 5000);
+    };
+}
+
 // Manual edits commit to the stable organization store. No media file is touched.
 function organizationEdit(action) { const result = action(); searcher.cache.clear(); return result; }
 const ungroupCard = (key, revision) => organizationEdit(() => organization.ungroup(key, revision));

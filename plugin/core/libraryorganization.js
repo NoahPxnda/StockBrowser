@@ -80,12 +80,22 @@ class LibraryOrganization {
         this.hydrate = null;
         const input = { inventory, groups: legacyGroups, ...overrides };
         const reconcileAt = Date.now();
+        const before = this.store.load();
         this.doc = this.store.reconcile(input);
+        this.reportNew(before);
         const reconcileMs = Date.now() - reconcileAt;
         const projectAt = Date.now();
         const result = this.project(files);
         if (this.trace) { try { this.trace('organization.refresh', { files: files.length, inventory: inventory.length, groups: result.groups.length, fast: false, prepMs, reconcileMs, projectMs: Date.now() - projectAt, ms: Date.now() - started }); } catch { /* diagnostics only */ } }
         return result;
+    }
+
+    // A first scan (nothing stored yet) counts nothing as new.
+    reportNew(before) {
+        if (!before || !this.onNewAssets) return;
+        const known = new Set(before.state.assets.map(a => a.key));
+        const added = this.doc.state.assets.map(a => a.key).filter(k => !known.has(k));
+        if (added.length) { try { this.onNewAssets(added); } catch { /* diagnostics only */ } }
     }
 
     current() {

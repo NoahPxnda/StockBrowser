@@ -90,6 +90,7 @@ const DEFAULTS = {
     lastCollection: '',        // the collection open on the Collections tab
     creditsStyle: 'youtube',   // youtube | endcard | lines: how the Credits dialog copies
     // AI (Settings → AI): optional, everything works without it.
+    autoFileNew: true,         // file new downloads into an existing group by themselves
     aiTagging: false,          // tag the library and your folders in the background
     aiEngine: 'local',         // local (the panel's own models) | provider (the AI connection below)
     aiTagFolders: true,        // also your folders, after the library

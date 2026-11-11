@@ -23,10 +23,11 @@ const linked = new Set();
 const open = new Set(rows.map((c) => c[0]));
 const seen = new Set();
 let next = null;
-// Columns: # | Chunk (link) | Status | Needs | Plan with | Build with
+// Columns: # | Chunk (link) | Status | Needs | Plan with | Build with | Summary
 for (const cells of rows) {
-  const [num, chunk, status, needs, planWith, buildWith] = cells;
-  if (cells.length !== 6) { problems.push(`chunk ${num}: expected 6 columns, got ${cells.length}`); continue; }
+  const [num, chunk, status, needs, planWith, buildWith, summary] = cells;
+  if (cells.length !== 7) { problems.push(`chunk ${num}: expected 7 columns, got ${cells.length}`); continue; }
+  if (!summary) problems.push(`chunk ${num}: the row needs a one-line Summary`);
   if (seen.has(num)) problems.push(`chunk ${num} listed twice`);
   seen.add(num);
   if (!STATUSES.has(status)) problems.push(`chunk ${num}: bad status "${status}"`);

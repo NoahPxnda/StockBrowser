@@ -5248,6 +5248,31 @@
         shutterstock: 'Create an app in your Shutterstock developer account, generate a token with the licenses.create and purchases.view scopes, and paste it. Searching and previews are free; each download is licensed on your own API plan and costs money.',
         lastfm: 'Create an API account, then copy your API key (not the shared secret). Optional — without it, music moods fall back to MusicBrainz and TheAudioDB.',
     };
+    // Key sites by what they offer (Settings and the welcome step share this). The recommended ones are free,
+    // instant and need no approval; they lead their group and carry a tag.
+    const KEY_GROUPS = [
+        ['Video & photos', ['pixabay', 'youtube', 'pexels', 'unsplash', 'flickr', 'smithsonian']],
+        ['Sound & music', ['freesound', 'jamendo']],
+        ['GIFs', ['giphy', 'klipy']],
+        ['Paid (your own account)', ['shutterstock']],
+    ];
+    const KEY_RECOMMENDED = new Set(['youtube', 'pixabay', 'freesound', 'giphy']);
+    const recTag = name => KEY_RECOMMENDED.has(name) ? h('span', { class: 'rec', text: 'Recommended' }) : null;
+    // Sites with keys, grouped; a group starts open when it holds a recommended site or one still without a key.
+    function keyGroupBlocks(items, nameOf, rowOf, hasKey) {
+        const by = new Map(items.map(x => [nameOf(x), x]));
+        const listed = new Set(KEY_GROUPS.flatMap(([, n]) => n));
+        const groups = [...KEY_GROUPS, ['More', [...by.keys()].filter(n => !listed.has(n))]];
+        return groups.map(([title, names]) => {
+            const rows = names.filter(n => by.has(n)).map(n => by.get(n));
+            if (!rows.length) return null;
+            const open = rows.some(x => KEY_RECOMMENDED.has(nameOf(x)) && !hasKey(x));
+            const left = rows.filter(x => !hasKey(x)).length;
+            return h('details', { class: 'kgrp', open }, h('summary', {}, h('span', { text: title }),
+                h('small', { text: `${rows.length} site${rows.length > 1 ? 's' : ''}${left ? '' : ' · all set'}${rows.some(x => KEY_RECOMMENDED.has(nameOf(x)) && !hasKey(x)) ? ' · has recommended' : ''}` })),
+                h('div', { class: 'kgrp-rows' }, ...rows.map(rowOf)));
+        }).filter(Boolean);
+    }
     const keyResults = new Map(); // site -> { ok, text } of the last check, so it survives redrawing
     const keyTested = new Map();  // site -> the value last checked
 
@@ -5284,21 +5309,19 @@
             if (r) status(out, r.ok, r.text);
             return h('div', { class: 'keyrow', 'data-site': src.name },
                 h('div', { class: 'key-head' },
-                    h('span', { class: 'key-name' }, src.label, ' ', h('span', { class: 'what', text: SITE_WHAT[src.name] || '' })),
+                    h('span', { class: 'key-name' }, src.label, ' ', recTag(src.name), ' ', h('span', { class: 'what', text: SITE_WHAT[src.name] || '' })),
                     src.keyUrl ? h('a', { class: 'key-get', 'data-href': src.keyUrl, title: `Opens ${src.label}'s sign-up page in your browser` }, src.paid ? 'Get a token' : 'Get a free key', icon('link')) : null),
                 KEY_HINT[src.name] ? h('span', { class: 'muted small key-hint', text: KEY_HINT[src.name] }) : null,
                 h('label', { class: 'key-field', 'aria-label': `${src.label} key` },
                     h('input', { name: src.keySetting, type: 'password', autocomplete: 'off', spellcheck: 'false', value: s[src.keySetting] || '' })),
                 out);
         };
-        const have = keyed.filter(x => (s[x.keySetting] || '').trim());
-        const missing = keyed.filter(x => !(s[x.keySetting] || '').trim());
+        const hasKey = x => !!(s[x.keySetting] || '').trim();
         // Last.fm isn't a search site: its key only fills in music moods, so it sits in its own group.
         const lastfm = { name: 'lastfm', label: 'Last.fm', keySetting: 'lastfmKey', keyUrl: 'https://www.last.fm/api/account/create', paid: false };
         $('#keyRows').replaceChildren(
-            have.length ? h('div', { class: 'key-group' }, h('h4', { text: 'Your keys' }), ...have.map(row)) : '',
-            missing.length ? h('div', { class: 'key-group' }, h('h4', { text: 'Add a key to use these sites' }),
-                h('p', { class: 'muted small', text: 'Each site shows up (and is switched on) as soon as its key works.' }), ...missing.map(row)) : '',
+            h('p', { class: 'muted small', text: 'Short on time? The sites tagged Recommended are free, instant and cover most projects. A site switches on as soon as its key works.' }),
+            ...keyGroupBlocks(keyed, x => x.name, row, hasKey),
             h('div', { class: 'key-group' }, h('h4', { text: 'Music moods' }), row(lastfm)));
     }
 
@@ -5356,15 +5379,18 @@
         $('#welcomeYt').replaceChildren(welcomeIco('yt-dlp'),
             h('div', { class: 't' }, h('b', { text: 'yt-dlp' }), h('span', { text: v.ytdlp.found ? `Found${v.ytdlp.version ? ' version ' + v.ytdlp.version : ''} on this computer. YouTube is ready.` : 'Not installed yet. YouTube search and downloads need this free tool. One click installs it.' })),
             v.ytdlp.found ? welcomeBadge('ok', '✓ Installed') : h('button', { class: 'btn', type: 'button', text: 'Install yt-dlp', onclick: e => installYtdlp(e.currentTarget) }));
-        $('#welcomeKeys').replaceChildren(...v.keyed.map(k => {
+        const wRow = k => {
             const src = state.sources.find(x => x.name === k.name);
             const out = welcomeBadge(k.test === 'works' ? 'ok' : k.test === 'fails' ? 'bad' : '', k.test === 'works' ? 'Works' : k.test === 'fails' ? "Doesn't work" : k.hasKey ? 'Key saved' : 'No key');
             const input = h('input', { class: 'key', type: 'password', placeholder: 'Paste key', autocomplete: 'off', spellcheck: 'false', 'aria-label': `${k.label} key`, value: state.settings[src.keySetting] || '' });
             const check = () => checkWelcomeKey(src, input, out);
             input.addEventListener('change', check);
             input.addEventListener('paste', () => setTimeout(check, 0));
-            return h('div', { class: 'row' }, welcomeIco(k.label), h('div', { class: 't' }, h('b', { text: k.label }), h('span', { text: SITE_WHAT[k.name] || '' })), input, welcomeHelp(k.name, k.label), out);
-        }));
+            return h('div', { class: 'row' }, welcomeIco(k.label), h('div', { class: 't' }, h('b', {}, k.label, ' ', recTag(k.name)), h('span', { text: SITE_WHAT[k.name] || '' })), input, welcomeHelp(k.name, k.label), out);
+        };
+        $('#welcomeKeys').replaceChildren(
+            h('p', { class: 'recnote', text: 'Short on time? The sites tagged Recommended are free, instant and cover most projects.' }),
+            ...keyGroupBlocks(v.keyed, k => k.name, wRow, k => k.hasKey));
     }
     function setWelcomeBadge(out, kind, text) { out.className = 'wst' + (kind ? ' ' + kind : ''); out.textContent = text; }
     async function checkWelcomeKey(src, input, out) {
@@ -5484,18 +5510,6 @@
     form.addEventListener('change', e => {
         if (e.target.closest('.keyrow input')) checkKey(e.target);
     });
-    // Leaving the keys: rows move to "Your keys" / "Add a key" by whether they have one now.
-    $('#keyRows').addEventListener('focusout', () => setTimeout(() => {
-        if ($('#keyRows').contains(document.activeElement)) return;
-        const misplaced = [...document.querySelectorAll('#keyRows .key-group')].some(g => {
-            const head = g.querySelector('h4').textContent;
-            if (head !== 'Your keys' && head !== 'Add a key to use these sites') return false; // e.g. the always-shown Music moods group
-            const isHave = head === 'Your keys';
-            return [...g.querySelectorAll('.keyrow input')].some(inp => !!inp.value.trim() !== isHave);
-        });
-        if (misplaced) paintKeys();
-    }, 0));
-
     // A reminder above the results while sites wait for a key, until "Don't remind me again".
     // One notice at a time: errors and the YouTube bot check first, then the first-run checklist, the update,
     // the key reminder, and last the "also searching X needs a key" hint. Every notice can be closed with ×;

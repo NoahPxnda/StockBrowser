@@ -1497,3 +1497,16 @@ html[data-ph="capsule"] .card .playline, html[data-ph="capsule"] .scrub .playlin
 #welcomeDlg .wchip.picked { border-color:var(--accent); background:var(--accent-tint); }
 #settings .sc-key { min-width: 64px; text-align: center; font: inherit; font-size: 12px; padding: 4px 10px; }
 #settings kbd.sc-key { display: inline-block; border: 1px solid var(--field-line); border-bottom-width: 2px; border-radius: 5px; background: var(--field-bg); color: var(--muted); }
+
+/* Key groups (Settings and the welcome step) and the Recommended tag */
+.rec { display:inline-block; margin-left:4px; padding:1px 8px; border-radius:99px; font-size:10.5px; font-weight:600; letter-spacing:.03em; background:var(--accent-tint); border:1px solid var(--accent-edge); color:var(--accent); vertical-align:1px; }
+.recnote { font-size:12.5px; color:var(--muted); margin:0 0 10px; }
+.kgrp { margin-bottom:8px; }
+.kgrp > summary { display:flex; justify-content:space-between; align-items:center; gap:8px; cursor:pointer; padding:9px 12px; border:1px solid var(--line); border-radius:10px; background:var(--panel-2); font-weight:600; list-style:none; }
+.kgrp > summary::-webkit-details-marker { display:none; }
+.kgrp > summary::before { content:"▸"; color:var(--muted); }
+.kgrp[open] > summary::before { content:"▾"; }
+.kgrp > summary span { flex:1; }
+.kgrp > summary small { font-weight:400; color:var(--muted); }
+.kgrp-rows { display:grid; gap:10px; padding-top:10px; }
+#welcomeDlg .kgrp-rows { gap:0; padding-top:0; }

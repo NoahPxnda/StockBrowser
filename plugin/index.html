@@ -716,6 +716,7 @@
                             <h3>Library health <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Looks for missing files, drives that are offline and Media Pool clips pointing to moved files. It only reads; nothing changes until you pick a fix, and your files are never deleted.">?</span></h3>
                             <div class="set-actions">
                                 <button class="btn" type="button" id="healthOpen">Check library health…</button>
+                                <button class="btn" type="button" id="dupOpen">Find duplicates…</button>
                             </div>
                         </section>
                     </div>
@@ -759,6 +760,13 @@
         <form method="dialog">
             <header role="none"><h2 id="healthTitle">Library health</h2></header>
             <section id="healthBody"></section>
+            <footer><button class="btn primary" value="close">Close</button></footer>
+        </form>
+    </dialog>
+    <dialog id="dupDlg" class="settings" aria-labelledby="dupTitle">
+        <form method="dialog">
+            <header role="none"><h2 id="dupTitle">Find duplicates</h2></header>
+            <section id="dupBody"></section>
             <footer><button class="btn primary" value="close">Close</button></footer>
         </form>
     </dialog>

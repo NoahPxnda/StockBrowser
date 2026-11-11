@@ -5698,6 +5698,45 @@
         }
         body.replaceChildren(...(rows.length ? rows : [h('p', {}, 'Everything looks fine: no missing files, offline drives or broken links.')]));
     }
+    // Find duplicates: shows groups side by side; nothing moves until the group's own confirm.
+    async function dupCheck() {
+        const dlg = $('#dupDlg'), body = $('#dupBody');
+        body.replaceChildren(h('p', {}, 'Looking for duplicates… this can take a while the first time.'));
+        if (!dlg.open) dlg.showModal();
+        let r;
+        try { r = await api.dupScan(); } catch (e) { body.replaceChildren(h('p', {}, e.message)); return; }
+        const size = b => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`);
+        const picks = {};
+        const rows = r.groups.map(g => {
+            picks[g.id] = { keep: g.suggest.keep, remove: [...g.suggest.remove] };
+            const act = h('div', { class: 'set-actions' });
+            const paint = () => {
+                const p = picks[g.id];
+                const gone = g.copies.filter(c => p.keep && c.key !== p.keep && !c.used.length);
+                const bytes = gone.reduce((n, c) => n + c.bytes, 0);
+                const doIt = h('button', { class: 'btn', type: 'button', disabled: !gone.length, onclick: () => {
+                    const ok = h('button', { class: 'btn primary', type: 'button', onclick: async () => {
+                        try {
+                            const out = await api.dupApply({ groupId: g.id, keep: p.keep, remove: gone.map(c => c.key) });
+                            toast(`Moved ${out.removed} to the Recycle Bin (${size(out.bytes)}).`, 'ok');
+                            dupCheck(); runSearch(true);
+                        } catch (e) { toast(e.message, 'err'); dupCheck(); }
+                    } }, 'Move to Recycle Bin');
+                    act.replaceChildren(h('span', { class: 'muted small' }, `Move ${gone.length} ${gone.length === 1 ? 'file' : 'files'} (${size(bytes)}) to the Recycle Bin? Their tags and links go to the copy you keep. Restore from the Recycle Bin to undo.`), ok,
+                        h('button', { class: 'btn', type: 'button', onclick: paint }, 'Cancel'));
+                } }, `Remove ${gone.length} ${gone.length === 1 ? 'copy' : 'copies'}`);
+                act.replaceChildren(doIt);
+            };
+            paint();
+            const copies = g.copies.map(c => h('label', { class: 'set-row' },
+                c.thumb ? h('img', { src: c.thumb, alt: '', width: 80 }) : '',
+                h('input', { type: 'radio', name: `keep-${g.id}`, checked: c.key === picks[g.id].keep, disabled: false, onchange: () => { picks[g.id].keep = c.key; paint(); } }),
+                h('span', {}, `${c.title} · ${c.source} · ${c.quality} · ${size(c.bytes)}${c.used.length ? ` · Used in ${c.used.join(', ')}` : ''}`)));
+            return h('div', { class: 'set-row' }, h('p', { class: 'muted small' }, `${g.kind === 'exact' ? 'Identical files' : 'Look the same'}. ${g.suggest.reason}`), ...copies, act);
+        });
+        body.replaceChildren(...(rows.length ? [h('p', { class: 'muted small' }, `${rows.length} group${rows.length === 1 ? '' : 's'} found.${r.poolChecked ? '' : ' Resolve is not connected, so Media Pool use was not checked.'}`), ...rows] : [h('p', {}, 'No duplicates found.')]));
+    }
+    $('#dupOpen').addEventListener('click', dupCheck);
     $('#healthOpen').addEventListener('click', healthCheck);
     $('#setupExport').addEventListener('click', async () => {
         try {

@@ -23,6 +23,7 @@ const { uiScale, initialSize, fitBounds, MIN } = require('./core/uiscale');
 const { isMusic } = require('./core/sources/common');
 const { ResolveBridge, DEFAULT_BINS } = require('./core/resolve');
 const { scanHealth, findMoved } = require('./core/libraryhealth');
+const dup = require('./core/duplicates');
 const freesoundAuth = require('./core/freesoundAuth');
 const groupcover = require('./core/groupcover');
 const { Normalizer, soundSettings, modeKey } = require('./core/normalize');
@@ -755,6 +756,68 @@ function registerHandlers() {
             if (hit) { library.relinkEntry(k, hit); done++; }
         }
         return { done, failed: keys.length - done };
+    }));
+    // Duplicate finder: dupScan only reads; dupApply re-checks the group, then moves copies to the Recycle Bin.
+    const dupFp = new Map(); // file -> { sig, fp, thumb }
+    const dupHash = f => {
+        const h = require('crypto').createHash('sha256'), buf = Buffer.alloc(1 << 20), fd = fs.openSync(f, 'r');
+        try { for (let n; (n = fs.readSync(fd, buf, 0, buf.length, null)) > 0;) h.update(buf.subarray(0, n)); } finally { fs.closeSync(fd); }
+        return h.digest('hex');
+    };
+    // 8x8 grey average hash (64 bits) of a file's thumbnail, remembered per file size + date.
+    const dupPrepare = async items => {
+        for (const e of Object.values(items)) {
+            const kind = e.asset && e.asset.kind;
+            if (kind !== 'video' && kind !== 'image') continue;
+            for (const f of Object.values(e.files || {})) {
+                const file = library.abs(f.file);
+                let st; try { st = fs.statSync(file); } catch { continue; }
+                const sig = `${st.size}:${st.mtimeMs}`;
+                if (dupFp.get(file)?.sig === sig) continue;
+                const jpg = await localMedia.thumb(file, kind).catch(() => null);
+                let fp = null;
+                if (jpg) {
+                    const img = nativeImage.createFromPath(jpg);
+                    if (!img.isEmpty()) {
+                        const px = img.resize({ width: 8, height: 8 }).toBitmap();
+                        const grey = []; for (let i = 0; i + 2 < px.length; i += 4) grey.push((px[i] + px[i + 1] + px[i + 2]) / 3);
+                        const mean = grey.reduce((a, b) => a + b, 0) / grey.length;
+                        fp = grey.reduce((acc, g, i) => (g > mean ? acc | (1n << BigInt(i)) : acc), 0n);
+                    }
+                }
+                dupFp.set(file, { sig, fp, thumb: jpg });
+            }
+        }
+    };
+    const dupCtx = async () => {
+        const placements = (() => {
+            try { return organization.current().state.placements.filter(p => p.groupId.origin === 'manual').map(p => p.assetKey); } catch { return []; }
+        })();
+        const poolPaths = (await bridge.poolFiles().catch(() => [])).map(c => c.path);
+        await dupPrepare(library.readIndex().items);
+        return { lib: library, tags, poolPaths, placements, trashItem: f => shell.trashItem(f), sizeOf: f => fs.statSync(f).size, hashOf: dupHash, fingerprint: f => dupFp.get(f)?.fp ?? null };
+    };
+    ipcMain.handle('stock:dupScan', wrap(async () => {
+        const ctx = await dupCtx();
+        const items = library.readIndex().items;
+        const groups = dup.findDuplicates({ items, libraryDir: library.root, abs: r => library.abs(r), sizeOf: ctx.sizeOf, hashOf: ctx.hashOf, fingerprint: ctx.fingerprint, durationOf: e => e.asset.duration });
+        const use = { items, collections: library.collections(), poolPaths: ctx.poolPaths, placements: ctx.placements };
+        return {
+            groups: groups.map(g => {
+                const copies = g.copies.map(c => {
+                    const jpg = dupFp.get(c.files[0])?.thumb;
+                    const img = jpg && nativeImage.createFromPath(jpg);
+                    return { ...c, used: dup.usageOf(c, use), thumb: img && !img.isEmpty() ? img.resize({ width: 160 }).toDataURL() : '' };
+                });
+                return { ...g, copies, suggest: dup.suggest(g, Object.fromEntries(copies.map(c => [c.key, c.used]))) };
+            }),
+            poolChecked: ctx.poolPaths.length > 0,
+        };
+    }));
+    ipcMain.handle('stock:dupApply', wrap(async ({ groupId, keep, remove } = {}) => {
+        const r = await dup.applyGroup(await dupCtx(), { group: { id: groupId }, keep, remove });
+        devlog.info('library', 'duplicates removed', { group: groupId, kept: keep, removed: remove.length, bytes: r.bytes });
+        return r;
     }));
     ipcMain.handle('stock:downloadPlaylist', wrap(downloadPlaylist));
     ipcMain.handle('stock:openPlaylist', wrap(openPlaylist));

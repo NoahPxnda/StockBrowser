@@ -386,6 +386,16 @@
             offline: [{ root: 'E:\\Footage', keys: ['a', 'b', 'c'] }],
             poolBroken: [{ path: 'D:\\Old\\beach.mp4', name: 'beach.mp4' }],
         }),
+        dupScan: async () => {
+            const copy = (key, source, quality, used = []) => ({ key, title: 'Beach at dusk', source, quality, bytes: 90e6, used, thumb: '' });
+            const g1 = { id: 'x|y', kind: 'exact', copies: [copy('pexels:video:1', 'pexels', '1280x720'), copy('pixabay:video:2', 'pixabay', '1280x720', ['Media Pool'])] };
+            const g2 = { id: 'p|q', kind: 'near', copies: [copy('pexels:video:3', 'pexels', '1920x1080'), copy('coverr:video:4', 'coverr', '1280x720')] };
+            return { poolChecked: true, groups: [
+                { ...g1, suggest: { keep: 'pixabay:video:2', remove: ['pexels:video:1'], reason: 'Same quality: keeps the oldest download.' } },
+                { ...g2, suggest: { keep: null, remove: [], reason: 'Different quality: choose which to keep.' } },
+            ] };
+        },
+        dupApply: async ({ remove = [] } = {}) => ({ removed: remove.length, bytes: remove.length * 90e6 }),
         healthFix: async ({ keys = [], paths = [] } = {}) => ({ done: keys.length || paths.length }),
         setCategory: async (key, category) => {
             const i = all.get(key);

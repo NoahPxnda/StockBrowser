@@ -517,6 +517,19 @@ class Library {
         this.mutate(idx => { delete idx.items[key]; });
     }
 
+    // Duplicate cleanup: stores the kept entry's merged form, re-points collections at it and drops
+    // the removed entries (index only; the caller has already dealt with their files).
+    mergeEntries(keepKey, removeKeys, mergedEntry) {
+        this.mutate(idx => {
+            idx.items[keepKey] = mergedEntry;
+            for (const c of idx.collections || []) {
+                const seen = new Set();
+                c.items = c.items.map(i => (removeKeys.includes(i.key) ? { ...i, key: keepKey } : i)).filter(i => !seen.has(i.key) && seen.add(i.key));
+            }
+            for (const k of removeKeys) delete idx.items[k];
+        });
+    }
+
     // Points an entry's files at a found file (relink after a move).
     relinkEntry(key, file) {
         this.mutate(idx => {

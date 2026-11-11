@@ -82,6 +82,16 @@ class Tags {
         });
     }
 
+    // Folds the `from` keys' tags into `keepKey` (duplicate cleanup) and deletes theirs.
+    merge(keepKey, fromKeys) {
+        return this.mutate(d => {
+            const kept = d.items[keepKey];
+            const merged = unionTags([kept, ...fromKeys.map(k => d.items[k])]);
+            d.items[keepKey] = { ...(kept || {}), ...merged };
+            for (const k of fromKeys) delete d.items[k];
+        });
+    }
+
     // Takes a tag off: an own tag is dropped, an AI tag is remembered as removed.
     remove(key, name) {
         const low = tagKey(name);
@@ -200,4 +210,14 @@ function shownOf(e) {
     return [...own, ...ai];
 }
 
-module.exports = { Tags, shownOf };
+// One tags entry from several (kept first): lists are unions, case-insensitive, first spelling wins.
+function unionTags(entries) {
+    const out = { ai: [], own: [], removed: [] };
+    for (const field of Object.keys(out)) {
+        const seen = new Set();
+        for (const e of entries) for (const t of (e && e[field]) || []) if (!seen.has(tagKey(t))) { seen.add(tagKey(t)); out[field].push(t); }
+    }
+    return out;
+}
+
+module.exports = { Tags, shownOf, unionTags };

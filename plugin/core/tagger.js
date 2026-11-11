@@ -14,7 +14,7 @@ const { listFor, labelsFor, extraWords, detailOf, closeTags, MOODS } = require('
 const { isMusic } = require('./sources/common');
 const { titleTags, mergeTags } = require('./titletags');
 const { moodsFromTags, judgeTitleMoods, contradicts } = require('./moodmap');
-const { Spend, estimate, costLine, usdLabel, IMAGE_BATCH, SOUND_BATCH } = require('./aispend');
+const { Spend, budgetNote, estimate, costLine, usdLabel, IMAGE_BATCH, SOUND_BATCH } = require('./aispend');
 
 const CANDIDATES_MS = 60 * 1000;
 const SMALL_PX = 256;        // pictures go to the AI connection at this width
@@ -118,10 +118,7 @@ class Tagger {
         return this.stepProvider(next);
     }
 
-    budgetNote() {
-        const b = this.spend.budget();
-        return `The monthly AI budget (${Math.round(b / 1000).toLocaleString('en-US')},000 tokens) is used up. Tagging goes on next month, or raise it under Settings → AI.`;
-    }
+    budgetNote() { return budgetNote(this.spend); }
 
     // What is still to tag with the AI connection and what it would cost: { pictures, sounds, tokens, usd, line }.
     async plan() {

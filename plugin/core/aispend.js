@@ -44,6 +44,10 @@ class Spend {
     over(now) { const b = this.budget(); return b > 0 && this.used(now) >= b; }
 }
 
+// The sentence shown when the monthly budget is used up; `what` is the work that stops ("Tagging", "Organize").
+const budgetNote = (spend, what = 'Tagging') =>
+    `The monthly AI budget (${Math.round(spend.budget() / 1000).toLocaleString('en-US')},000 tokens) is used up. ${what} goes on next month, or raise it under Settings → AI.`;
+
 function priceOf(model) {
     const hit = PRICES.find(([re]) => re.test(String(model || '')));
     return hit ? { input: hit[1], output: hit[2] } : null;
@@ -73,4 +77,4 @@ function costLine({ pictures = 0, sounds = 0 }, est) {
     return `${what}, about ${num(Math.round(est.tokens / 1000) * 1000)} tokens${usd}${est.model ? ` on ${est.model}` : ''}`;
 }
 
-module.exports = { Spend, estimate, costLine, usdLabel, priceOf, monthOf, IMAGE_BATCH, SOUND_BATCH };
+module.exports = { Spend, budgetNote, estimate, costLine, usdLabel, priceOf, monthOf, IMAGE_BATCH, SOUND_BATCH };

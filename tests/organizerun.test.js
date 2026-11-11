@@ -53,7 +53,7 @@ function musicAnswer(pass2 = () => JSON.stringify({ relations: [] })) {
         throw new Error('unexpected prompt: ' + text.slice(0, 40));
     };
 }
-function fixture({ answer = async () => '{"proposals":[]}', commit = () => {}, input, refreshInventory, provider = 'fake' } = {}) {
+function fixture({ answer = async () => '{"proposals":[]}', commit = () => {}, input, refreshInventory, provider = 'fake', store = {}, usage = null } = {}) {
     const calls = [];
     const snapshot = input || { revision: 1, scope: 'video', keys: new Set(), files: [], groups: [], sections: [],
         state: { groups: [], sections: [], assets: [], placements: [], exclusions: [], pending: [] } };
@@ -66,11 +66,12 @@ function fixture({ answer = async () => '{"proposals":[]}', commit = () => {}, i
         },
         commitCandidate: (source, state, origin) => { calls.push(['commit', state, origin]); commit(); },
     };
-    const run = createOrganizeRun({ settings: { get: () => provider }, organization,
+    const settings = { get: k => k === 'aiProvider' ? provider : store[k], update: patch => Object.assign(store, patch) };
+    const run = createOrganizeRun({ settings, organization,
         refreshInventory: refreshInventory && (() => { calls.push(['refresh']); return refreshInventory(snapshot); }),
-        ai: { connection: () => { calls.push(['connection']); return {}; }, AiClient: class { constructor() { calls.push(['client']); } ask(...args) { return answer(...args); } } },
+        ai: { connection: () => { calls.push(['connection']); return {}; }, AiClient: class { constructor() { calls.push(['client']); } ask(...args) { calls.push(['ask']); if (usage) this.onUsage?.(usage); return answer(...args); } } },
         searcher: { cache: { clear: () => calls.push(['cache']) } } });
-    return { run, calls };
+    return { run, calls, store };
 }
 
 test('remove needs no AI, previews one unit, and accepts it once', async () => {
@@ -189,4 +190,21 @@ test('cancellation during pass 2 aborts the preview without committing', async (
     pending.resolve('{"relations":[]}');
     await assert.rejects(preview, /cancel|out of date/i);
     assert.equal(calls.filter(c => c[0] === 'commit').length, 0);
+});
+
+const oneFile = { revision: 1, scope: 'video', keys: new Set(['a']), files: [{ id: 'a', kind: 'video', division: 'video', name: 'A' }], groups: [], sections: [],
+    state: { groups: [], sections: [], assets: [], placements: [], exclusions: [], pending: [] } };
+const thisMonth = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+
+test('preview refuses to start when the monthly AI limit is already used', async () => {
+    const { run, calls } = fixture({ input: oneFile, store: { aiBudgetK: 1, aiSpend: { month: thisMonth(), input: 1000, output: 0, calls: 1 } } });
+    await assert.rejects(run.preview({ mode: 'organize', scope: 'video' }), /monthly AI budget/);
+    assert.equal(calls.some(c => c[0] === 'ask'), false);
+});
+
+test('a run that crosses the limit is recorded, stops, and commits nothing', async () => {
+    const { run, calls, store } = fixture({ input: oneFile, usage: { input: 2000, output: 0 }, store: { aiBudgetK: 1 } });
+    await assert.rejects(run.preview({ mode: 'organize', scope: 'video' }), /monthly AI budget/);
+    assert.equal(store.aiSpend.input, 2000);
+    assert.equal(calls.some(c => c[0] === 'commit'), false);
 });

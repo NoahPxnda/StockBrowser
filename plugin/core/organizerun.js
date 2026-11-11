@@ -2,11 +2,22 @@ const { randomUUID } = require('node:crypto');
 const { proposeOrganization } = require('./organize');
 const { throwIfCancelled } = require('./cancel');
 const enrichment = require('./enrichment');
+const { Spend, budgetNote } = require('./aispend');
 
 function createOrganizeRun({ settings, organization, ai, searcher, refreshInventory = async () => {}, progressTo = () => {}, readMetadata = null, covers = null, log = null, stat = require('node:fs').statSync }) {
     let controller = null;
     let review = null;
     let busy = false;
+    let stopped = false;
+    const spend = new Spend(settings);
+    const budgetError = () => new Error(budgetNote(spend, 'Organize'));
+    const needBudget = () => { if (spend.over()) throw budgetError(); };
+    // An AI client that adds every answer's tokens to the monthly ledger and aborts the run once the limit is crossed.
+    const client = token => {
+        const c = new ai.AiClient(ai.connection(settings), null, log);
+        c.onUsage = u => { spend.record(u); if (spend.over()) { stopped = true; token.abort(); } };
+        return c;
+    };
     const obsolete = () => new Error('That review is out of date. Run Organize again.');
     const cancel = () => { controller?.abort(); controller = null; review = null; };
     const owned = (id, token) => {
@@ -15,12 +26,12 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
     };
     const exclusive = async (work, start = false) => {
         if (busy) throw new Error('Organize is already running.');
-        if (start) { cancel(); controller = new AbortController(); }
+        if (start) { cancel(); controller = new AbortController(); stopped = false; }
         const token = controller;
         if (!token || token.signal.aborted) throw obsolete();
         busy = true;
         try { const result = await work(token); owned(null, token); return result; }
-        catch (error) { if (start && controller === token) cancel(); throw error; }
+        catch (error) { if (start && controller === token) cancel(); throw stopped ? budgetError() : error; }
         finally { busy = false; }
     };
     const show = plan => {
@@ -38,6 +49,7 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
     async function previewEnrich(token) {
         const check = () => owned(null, token);
         if (!settings.get('aiProvider')) throw new Error('Connect an AI first using AI connections at the bottom of Settings → AI.');
+        needBudget();
         await refreshInventory();
         check();
         const prepared = await enrichment.prepare(organization, { readMetadata, stat, check, covers });
@@ -69,12 +81,13 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
             let proposals = [];
             if (mode !== 'remove') {
                 if (!settings.get('aiProvider')) throw new Error('Connect an AI first using AI connections at the bottom of Settings → AI.');
+                needBudget();
                 if (readMetadata) {
                     const pending = input.files.filter(f => f.kind === 'audio' && f.path && !f.album);
                     const worker = async () => { for (let f = pending.shift(); f; f = pending.shift()) { owned(null, token); const meta = await readMetadata(f.path).catch(() => null); owned(null, token); if (meta) Object.assign(f, { album: meta.album || f.album, artist: meta.album_artist || meta.artist || f.artist, track: meta.track || f.track, disc: meta.disc || f.disc }); } };
                     await Promise.all(Array.from({ length: Math.min(4, pending.length) }, worker));
                 }
-                proposals = await proposeOrganization(new ai.AiClient(ai.connection(settings), null, log), input, { signal: token.signal, notes: [notes, ...Object.values(rules || {})].filter(Boolean).join('\n'), onProgress: progressTo });
+                proposals = await proposeOrganization(client(token), input, { signal: token.signal, notes: [notes, ...Object.values(rules || {})].filter(Boolean).join('\n'), onProgress: progressTo });
                 owned(null, token);
             }
             const plan = { id: randomUUID(), mode, scope, target, includeProtected: !!includeProtected, input, proposals, notes };
@@ -92,7 +105,8 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
             if (!ask) throw new Error('Type what you want changed first.');
             const renamed = Object.entries(names || {}).filter(([key, value]) => plan.proposals.some(p => p.id === key) && typeof value === 'string' && value.trim().length > 0 && value.trim().length <= 120);
             if (Object.keys(names || {}).length !== renamed.length) throw new Error('Invalid proposal name edit.');
-            const proposed = await proposeOrganization(new ai.AiClient(ai.connection(settings), null, log), plan.input, { signal: token.signal, notes: `${plan.notes}\nCurrent proposed names: ${JSON.stringify(Object.fromEntries(renamed))}\nUser request: ${ask}`, onProgress: progressTo });
+            needBudget();
+            const proposed = await proposeOrganization(client(token), plan.input, { signal: token.signal, notes: `${plan.notes}\nCurrent proposed names: ${JSON.stringify(Object.fromEntries(renamed))}\nUser request: ${ask}`, onProgress: progressTo });
             owned(id, token);
             const changed = { ...plan, proposals: proposed };
             const result = show(changed);

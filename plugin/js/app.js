@@ -3364,7 +3364,6 @@
         $('#welcomeMiniGroups').replaceChildren(...cards);
     }
     $('#welcomeUndo').addEventListener('click', () => { const rev = welcomeFirst.overview?.revision; if (rev != null) welcomeEdit(() => api.undoOrganization(rev), 'Undone.'); });
-    $('#searchMoreBtn').addEventListener('click', () => goScope('online'));
     $('#welcomeReplay').addEventListener('click', () => { $('#settings').close(); openWelcome(true); });
 
     // A run owns one exact scope. The host keeps the candidate until explicit acceptance.
@@ -3382,7 +3381,7 @@
     let libraryOverview = null;
     function paintLibraryLine() {
         const o = libraryOverview, show = state.site === 'folders' && !!o?.organized;
-        $('#libraryLine').hidden = $('#searchMoreBtn').hidden = !show;
+        $('#libraryLine').hidden = !show;
         if (show) $('#libraryLine').textContent = ` · ${o.organized.toLocaleString('en-US')} files organized · ${o.ungrouped.toLocaleString('en-US')} need review`;
     }
     const browsingOrganizationScope = () => state.kind === 'audio' ? 'sfx' : state.kind === 'all' ? '' : state.kind;

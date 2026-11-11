@@ -3001,12 +3001,22 @@
         toast(state.settings.aiTagging ? 'It gets new AI tags in a moment (your own edits stay).' : 'Switch on AI tags under Settings → AI → Tagging to tag it.');
     });
 
+    function findSimilar(item) {
+        const q = Similar.similarQuery(item);
+        if (!q) { toast('Nothing to compare this with.'); return; }
+        if (!$('#player').hidden) closePlayer();
+        $('#q').value = q;
+        state.query = q;
+        runSearch(true);
+    }
+
     async function openCardMenu(e, item) {
         const canUndo = (item.source === 'folders' || item.downloaded) && (await api.groupEditChoices().catch(() => ({ canUndo: false }))).canUndo;
         const music = item.category === 'music';
         const opt = (cat, label) => h('button', { role: 'menuitemradio', 'aria-checked': String((cat === 'music') === music), onclick: () => { closeCardMenu(); setCategory(item, cat); } }, label);
         const sound = item.kind === 'audio' ? [h('div', { class: 'menu-head', text: 'This is…' }), opt('sfx', 'A sound effect'), opt('music', 'Music'), h('div', { class: 'menu-sep' })] : [];
         const tagItem = h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openTags(item); } }, 'Edit tags…');
+        const similar = item.playlist ? null : h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); findSimilar(item); } }, 'Find similar');
         const site = item.key ? [h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); api.showInFolder(item.key).catch(e => toast(e.message, 'err')); } }, 'Open in Explorer'), h('div', { class: 'menu-sep' })] : [];
         const grouping = (item.source === 'folders' || item.downloaded) && !item.playlist ? [
             h('div', { class: 'menu-head', text: 'Grouping' }),
@@ -3023,7 +3033,7 @@
             h('div', { class: 'menu-sep' })] : [];
         const inAlbum = !!(listView && listView.item.playlist && listView.item.playlist.folder === 'album' && item.source === 'folders' && item.kind === 'audio' && !item.playlist);
         const divider = inAlbum ? [h('div', { class: 'menu-head', text: 'Divider' }), ...dividerButtons(item), h('div', { class: 'menu-sep' })] : [];
-        showMenu(e, ...sound, tagItem, h('div', { class: 'menu-sep' }), ...grouping, ...mine, ...song, ...divider, ...site, ...collectionMenuItems(item));
+        showMenu(e, ...sound, tagItem, similar, h('div', { class: 'menu-sep' }), ...grouping, ...mine, ...song, ...divider, ...site, ...collectionMenuItems(item));
     }
 
     // Disc / part divider lines inside an opened album (panel only: never a bin or folder in Resolve).
@@ -4486,7 +4496,7 @@
         }
 
         const pl = !!item.playlist;
-        for (const id of ['#pAdd', '#pImport', '#pDownload', '#pFolder', '#pDrag']) $(id).hidden = pl;
+        for (const id of ['#pAdd', '#pImport', '#pDownload', '#pFolder', '#pDrag', '#pSimilar']) $(id).hidden = pl;
         $('#pDownloadAll').hidden = !pl;
         $('#pOpenList').hidden = !pl;
         $('#pDownloadAll').disabled = state.busy.has(item.key);
@@ -4572,6 +4582,7 @@
         e.preventDefault();
         openAddMenu(e, item, () => { const o = playerOpts(item); return o === null ? null : o || {}; });
     });
+    $('#pSimilar').addEventListener('click', () => { const item = current(); if (item) findSimilar(item); });
     $('#pImport').addEventListener('click', () => playerAction('import'));
     $('#pDownload').addEventListener('click', () => playerAction('download'));
     $('#pOpenList').addEventListener('click', () => { const item = current(); if (item) openPlaylistView(item.key); });

@@ -290,6 +290,7 @@
         },
         testKey: async (site, key) => (key && key.length > 3 ? { ok: true, message: 'Works' } : { ok: false, message: key ? 'Key not accepted. Check that you copied all of it (no spaces).' : 'Paste a key first.' }),
         toolStatus: async () => ({ ffmpeg: { ok: true, message: 'ffmpeg found' }, ytdlp: { ok: true, message: 'yt-dlp found (version 2026.08.19)' } }),
+        installYtdlp: async () => ({ installed: true, path: 'C:/Users/me/AppData/Local/StockBrowser/bin/yt-dlp.exe' }),
         updateYtdlp: async () => ({ ok: false, message: 'yt-dlp was installed with winget. Update it with: winget upgrade yt-dlp' }),
         timelineCredits: async () => ({ timeline: 'Timeline 1', otherClips: 3, list: [
             { title: 'Thunder 01', author: 'Jo', site: 'Wikimedia Commons', license: 'CC BY-SA 4.0', link: 'https://commons.wikimedia.org/', credit: true, onTimeline: true },

@@ -5005,10 +5005,24 @@
             status($('#ffmpegState'), t.ffmpeg.ok, t.ffmpeg.ok ? 'ffmpeg found' : t.ffmpeg.message);
             status($('#ytdlpState'), t.ytdlp.ok, t.ytdlp.message);
             $('#ytdlpUpdate').hidden = !t.ytdlp.ok;
+            $('#ytdlpInstall').hidden = !!t.ytdlp.ok;
         } catch (e) {
             status($('#ffmpegState'), false, e.message);
         }
     }
+
+    // Installs yt-dlp (never over an existing one), then refreshes both places that show it.
+    async function installYtdlp(btn) {
+        btn.disabled = true; btn.textContent = 'Installing…';
+        try {
+            const r = await api.installYtdlp();
+            toast(r.found ? `yt-dlp is already installed (version ${r.version}).` : 'yt-dlp installed. New terminals can use it too.');
+        } catch (e) { toast(e.message, 'err'); }
+        btn.disabled = false; btn.textContent = 'Install yt-dlp';
+        paintTools();
+        welcomeTools = await api.toolStatus().catch(() => welcomeTools); paintWelcomeSites();
+    }
+    $('#ytdlpInstall').addEventListener('click', e => installYtdlp(e.currentTarget));
 
     $('#ytdlpUpdate').addEventListener('click', async () => {
         status($('#ytdlpState'), null, 'Updating yt-dlp…');
@@ -5155,8 +5169,8 @@
                 syncControls(); runSearch(true);
             } }))));
         $('#welcomeYt').replaceChildren(welcomeIco('yt-dlp'),
-            h('div', { class: 't' }, h('b', { text: 'yt-dlp' }), h('span', { text: v.ytdlp.found ? `Found${v.ytdlp.version ? ' version ' + v.ytdlp.version : ''} on this computer. YouTube is ready.` : 'Not installed yet. YouTube search and downloads need this free tool (see Settings → YouTube).' })),
-            v.ytdlp.found ? welcomeBadge('ok', '✓ Installed') : welcomeBadge('', 'Not installed'));
+            h('div', { class: 't' }, h('b', { text: 'yt-dlp' }), h('span', { text: v.ytdlp.found ? `Found${v.ytdlp.version ? ' version ' + v.ytdlp.version : ''} on this computer. YouTube is ready.` : 'Not installed yet. YouTube search and downloads need this free tool. One click installs it.' })),
+            v.ytdlp.found ? welcomeBadge('ok', '✓ Installed') : h('button', { class: 'btn', type: 'button', text: 'Install yt-dlp', onclick: e => installYtdlp(e.currentTarget) }));
         $('#welcomeKeys').replaceChildren(...v.keyed.map(k => {
             const src = state.sources.find(x => x.name === k.name);
             const out = welcomeBadge(k.test === 'works' ? 'ok' : k.test === 'fails' ? 'bad' : '', k.test === 'works' ? 'Works' : k.test === 'fails' ? "Doesn't work" : k.hasKey ? 'Key saved' : 'No key');

@@ -74,7 +74,7 @@ function compile(input, raw, state) {
         assert(evidence.every(x => known.has(x) || create.some(g => g.id === x)), 'foreign evidence');
         assert(changes.length || create.length, 'empty unit');
         assert(evidence.some(x => input.keys.has(x) || affected.has(x)), 'unrelated evidence');
-        return { id, name: label(row.name) ? row.name.trim() : create[0]?.label || 'Group changes', create, changes, evidence, affected: [...affected], why: String(row.why || '').slice(0, 300), status: 'changed' };
+        return { id, name: label(row.name) ? row.name.trim() : create[0]?.label || 'Group changes', create, changes, evidence, affected: [...affected], why: String(row.why || '').slice(0, 300), status: 'changed', fromFix: row.fromFix === true };
     });
     apply(state, input, proposals, proposals.map(p => ({ id: p.id, name: p.name })), false);
     for (const proposal of proposals) apply(state, input, proposals, [{ id: proposal.id }], false);

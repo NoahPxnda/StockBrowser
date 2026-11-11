@@ -448,7 +448,20 @@ function compatibleProposals(input, proposals) {
     return Object.assign(kept, { coverage: proposals.coverage, dropped: proposals.length - kept.length });
 }
 
-async function proposeOrganization(client, input, { signal = null, notes = '', onProgress = () => {} } = {}) {
+const EXAMPLES_MAX = 2048;
+function examplesNote(examples, division) {
+    const mine = (examples || []).filter(e => e.division === division || (division === 'audio' && ['music', 'sfx'].includes(e.division)));
+    const head = 'The user fixed these by hand (before → after). Apply the same kind of correction to other files in this batch that are clearly similar, and mark those proposals "fromFix": true. Do not repeat or undo these fixes:';
+    let text = head;
+    for (const { revision, at, ...rest } of mine.slice(0, 20)) {
+        const line = '\n' + JSON.stringify(rest);
+        if (Buffer.byteLength(text + line, 'utf8') > EXAMPLES_MAX) break;
+        text += line;
+    }
+    return text === head ? '' : text;
+}
+
+async function proposeOrganization(client, input, { signal = null, notes = '', onProgress = () => {}, examples = [] } = {}) {
     const { compile } = require('./organizationproposals');
     const bounded = limited(client, notes, signal);
     const proposals = [];
@@ -474,7 +487,7 @@ async function proposeOrganization(client, input, { signal = null, notes = '', o
                 sections: sections.map(s => ({ ...s, id: named(s.id, 'S'), groupId: named(s.groupId, 'G') })),
             };
             const reverse = new Map([...tokens].map(([id, token]) => [token, id]));
-            const prompt = `Suggest organization changes from this evidence. Respond as JSON {"proposals":[{"name":"...","why":"...","evidence":["A1"],"create":[{"token":"new0","kind":"group","division":"music","role":"set","label":"..."}],"changes":[{"kind":"placement","id":"A1","field":"groupId","before":null,"after":"new0"}]}]}. Allowed changes: group label/aliases/parent/section/order, section label/order, audio asset division (music/sfx/null), placement groupId/section/order. Use only listed A/G/S tokens and new0..new999. New groups need role set or umbrella. A new umbrella needs two meaningful child groups in this division. Keep real album identities and Character/Disc/Version subdivisions. Related fan works may share a parent across folders. Music and Video groups stay separate. Manual and legacy decisions in origins and exclusions are protected. Do not invent file or group IDs. Return an empty proposals array for uncertainty. Keep each proposal an atomic unit, with all dependent creations and changes together. No tags or file operations. Scope: ${division}. ${notes}\n${JSON.stringify(listed)}`;
+            const prompt = `Suggest organization changes from this evidence. Respond as JSON {"proposals":[{"name":"...","why":"...","evidence":["A1"],"create":[{"token":"new0","kind":"group","division":"music","role":"set","label":"..."}],"changes":[{"kind":"placement","id":"A1","field":"groupId","before":null,"after":"new0"}]}]}. Allowed changes: group label/aliases/parent/section/order, section label/order, audio asset division (music/sfx/null), placement groupId/section/order. Use only listed A/G/S tokens and new0..new999. New groups need role set or umbrella. A new umbrella needs two meaningful child groups in this division. Keep real album identities and Character/Disc/Version subdivisions. Related fan works may share a parent across folders. Music and Video groups stay separate. Manual and legacy decisions in origins and exclusions are protected. Do not invent file or group IDs. Return an empty proposals array for uncertainty. Keep each proposal an atomic unit, with all dependent creations and changes together. No tags or file operations. Scope: ${division}. ${notes}${examplesNote(examples, division) ? `\n${examplesNote(examples, division)}` : ''}\n${JSON.stringify(listed)}`;
             pass1Estimate += Buffer.byteLength(prompt, 'utf8') + outputReservation(client, PASS1_TOKENS);
             const answer = await bounded.ask(prompt, null, PASS1_TOKENS);
             const rows = parseProposals(answer);
@@ -521,4 +534,4 @@ async function proposeOrganization(client, input, { signal = null, notes = '', o
     return reviewed.proposals;
 }
 
-module.exports = { organizeInfo, proposeOrganization, stripProfile, WHAT_IS_SENT };
+module.exports = { examplesNote, organizeInfo, proposeOrganization, stripProfile, WHAT_IS_SENT };

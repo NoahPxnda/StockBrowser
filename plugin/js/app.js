@@ -3267,7 +3267,7 @@
         const f = welcomeFirst, ai = welcomeMode() === 'ai';
         $('#welcomeFirstText').textContent = f.phase === 'done'
             ? (ai ? 'Organized. Fix anything by hand below; Undo takes it all back.' : 'Your folders became these groups. Fix anything by hand below.')
-            : f.phase === 'review' ? 'Nothing changes until you press Accept. Untick anything you do not want.'
+            : f.phase === 'review' ? 'Nothing changes until you press Accept. Untick anything you do not want.' + (f.fixedNote ? ' ' + f.fixedNote + '.' : '')
             : f.phase === 'running' ? 'The AI is looking at file names and folders. Media files are not uploaded or moved.'
             : 'Stock Browser will propose Series, Albums and Packs from your file and folder names, and you review the result before anything changes.';
         const sp = state.settings.aiSpend || {}, month = new Date().toISOString().slice(0, 7);
@@ -3288,19 +3288,20 @@
         paintWelcomeFirst();
     }
     function welcomeFirstFail(message) { const e = $('#welcomeFirstErr'); e.textContent = message; e.hidden = !message; }
-    async function startWelcomeFirst() {
+    async function startWelcomeFirst(useFixes = false) {
         const f = welcomeFirst, token = ++f.token;
         f.phase = 'running'; welcomeFirstFail(''); paintWelcomeFirst();
         $('#welcomeRunLabel').textContent = 'Reviewing organization…'; $('#welcomeRunBar').style.width = '0';
         orgProgress = p => { if (token !== f.token) return; $('#welcomeRunLabel').textContent = p?.label || 'Reviewing organization…'; $('#welcomeRunBar').style.width = Math.round(100 * ((p?.step || 0) / Math.max(1, p?.steps || 1))) + '%'; };
         try {
             const rules = orgRulesGet();
-            const plan = await api.organizePreview({ mode: 'organize', scope: 'all', notes: orgNotesGet(), ...(rules.instructions ? { rules: { instructions: rules.instructions } } : {}) });
+            const plan = await api.organizePreview({ mode: 'organize', scope: 'all', notes: orgNotesGet(), ...(useFixes ? { useFixes: true } : {}), ...(rules.instructions ? { rules: { instructions: rules.instructions } } : {}) });
             if (token !== f.token) return;
             f.plan = plan; f.phase = 'review';
             f.rows = (plan.proposals || []).map(p => ({ proposal: p, check: h('input', { type: 'checkbox', checked: !p.status || p.status === 'changed', disabled: !!p.status && p.status !== 'changed', 'aria-label': 'Accept ' + p.name }) }));
             for (const r of f.rows) r.check.addEventListener('change', paintWelcomeFirstButton);
             $('#welcomeProposals').replaceChildren(...(f.rows.length ? f.rows.map(({ proposal: p, check }) => h('label', {}, check, h('b', { text: p.name || 'Group' }), h('small', { text: orgReadable(p.after) }))) : [h('p', { class: 'set-note', text: 'Nothing to change: your files are already grouped as well as the AI can tell.' })]));
+            if (plan.fixed) f.fixedNote = 'Applied your fixes to ' + plan.fixed + ' more files';
             if (plan.outcomes?.failed) welcomeFirstFail('A generation step failed, so this review cannot be accepted. Press Back and try again.');
         } catch (err) {
             if (token !== f.token) return;
@@ -3332,7 +3333,7 @@
         paintWelcomeMini(status);
     }
     async function welcomeEdit(call, status) {
-        try { await call(); await loadWelcomeMini(status); refreshOrganizationActions(); if (state.site === 'folders') runSearch(true); }
+        try { await call(); welcomeFirst.edited = true; await loadWelcomeMini(status); refreshOrganizationActions(); if (state.site === 'folders') runSearch(true); }
         catch (err) { await loadWelcomeMini('Not saved: ' + err.message); }
     }
     function paintWelcomeMini(status = '') {
@@ -3341,6 +3342,7 @@
         if (!tabs.some(t => t.id === f.tab)) f.tab = tabs[0]?.id || null;
         $('#welcomeMiniStatus').textContent = status || (o ? `${o.organized} files in groups${o.ungrouped ? ` · ${o.ungrouped} not grouped` : ''}` : '');
         $('#welcomeUndo').disabled = !o?.canUndo;
+        $('#welcomeReorg').hidden = !(welcomeMode() === 'ai' && f.edited && f.phase === 'done');
         $('#welcomeMiniTabs').replaceChildren(...tabs.map(t => h('button', { type: 'button', role: 'tab', 'aria-selected': String(t.id === f.tab), text: t.label, onclick: () => { f.tab = t.id; f.picked = null; paintWelcomeMini(); } })));
         if (!o || !tabs.length) { $('#welcomeMiniGroups').replaceChildren(h('p', { class: 'set-note', text: o ? 'No groups yet. Add a folder with media in an earlier step.' : '' })); return; }
         const move = (fileKey, group) => welcomeEdit(() => api.editGroups({ action: 'move', keys: [fileKey], targetId: group.id, expectedRevision: o.revision }), 'Moved to ' + group.name + '.');
@@ -3373,6 +3375,7 @@
         });
         $('#welcomeMiniGroups').replaceChildren(...cards);
     }
+    $('#welcomeReorg').addEventListener('click', () => { welcomeFirst.fixedNote = ''; startWelcomeFirst(true); });
     $('#welcomeUndo').addEventListener('click', () => { const rev = welcomeFirst.overview?.revision; if (rev != null) welcomeEdit(() => api.undoOrganization(rev), 'Undone.'); });
     $('#welcomeReplay').addEventListener('click', () => { $('#settings').close(); openWelcome(true); });
 
@@ -3458,11 +3461,14 @@
         const mine = orgRulesGet();
         ruleArea.value = mine.instructions || Object.values(defaults).filter(Boolean).join('\n\n');
         const sentText = info?.sent || 'AI receives file names, folder names and group labels. Media files are not uploaded or moved.';
+        const useFixes = h('input', { type: 'checkbox', checked: true });
+        const fixesLabel = h('label', { class: 'org-note' }, useFixes, ` Use my recent fixes (${info?.fixes || 0})`);
         const notesLabel = h('label', { class: 'org-note' }, 'Your instructions', notes);
         const refresh = () => {
             const enrich = mode.value === 'enrich';
             accept.disabled = !scope.value || (enrich && !['music', 'all'].includes(scope.value));
             notesLabel.hidden = ruleDetails.hidden = enrich;
+            fixesLabel.hidden = !(info?.fixes > 0) || mode.value !== 'organize';
             ruleInfo.textContent = enrich
                 ? [info?.enrich?.sent, info?.enrich?.allowance, scope.value === 'all' ? 'The whole-library scope evaluates only Music albums.' : scope.value && scope.value !== 'music' ? 'Choose Music or Whole library for album details.' : ''].filter(Boolean).join(' ')
                 : sentText;
@@ -3478,7 +3484,7 @@
             h('div', { class: 'org-reply' }, h('button', { type: 'button', class: 'help', 'aria-label': 'Help: Organization review', 'data-tip': 'AI can suggest placements for ungrouped items. Only accepted placements release their protection; rejected and uncertain items stay ungrouped.', text: '?' }),
             h('button', { type: 'button', class: 'help dev-note', 'aria-label': 'Developer note: Organization snapshots', 'data-tip': 'Review captures exact scope, targets, revision and inventory. Acceptance validates that snapshot before committing any changes.', text: '?' })),
             ruleInfo,
-            notesLabel, ruleDetails);
+            fixesLabel, notesLabel, ruleDetails);
         if (!dlg.open) dlg.showModal();
         refresh();
         accept.textContent = 'Preview';
@@ -3496,7 +3502,7 @@
             orgRulesSet({ ...mine, instructions: ruleArea.value });
             await orgStep('Reviewing organization…',
                 () => api.organizePreview({ mode: selectedMode, scope: selectedScope, ...(fixed ? { target: options.target } : {}),
-                    notes: notes.value,
+                    notes: notes.value, ...(selectedMode === 'organize' && info?.fixes > 0 && useFixes.checked ? { useFixes: true } : {}),
                     rules: { instructions: ruleArea.value } }),
                 plan => renderOrgPlan(plan, selectedMode, { scope: selectedScope, target: options.target, setup: options.setup, notes: notes.value, rules: { instructions: ruleArea.value } }));
         };
@@ -3632,7 +3638,7 @@
         const body = $('#orgBody'), accept = $('#orgAccept'), reject = $('#orgReject');
         const proposals = plan.proposals || [];
         const failures = plan.outcomes?.failed || 0;
-        const summary = h('div', { class: 'org-outcomes', role: 'status', 'aria-label': 'Review outcomes' }, ...orgOutcomes(plan.outcomes));
+        const summary = h('div', { class: 'org-outcomes', role: 'status', 'aria-label': 'Review outcomes' }, ...orgOutcomes(plan.outcomes), ...(plan.fixed > 0 ? [h('span', { text: 'Applied your fixes to ' + plan.fixed + ' more files' })] : []));
         const rows = [];
         const list = h('div', { class: 'org-groups' });
         const update = () => {

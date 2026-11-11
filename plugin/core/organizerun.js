@@ -39,7 +39,8 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
         const candidate = organization.candidate(plan.input, plan.proposals, selected, { mode: plan.mode, includeProtected: plan.includeProtected });
         const units = candidate.units || plan.proposals;
         const covered = new Set(plan.proposals.flatMap(p => p.evidence || []).filter(key => plan.input.keys.has(key)));
-        return { id: plan.id, mode: plan.mode, scope: plan.scope,
+        const fixed = new Set(plan.proposals.filter(p => p.fromFix).flatMap(p => p.changes.filter(c => c.kind === 'placement' && c.field === 'groupId').map(c => c.id)));
+        return { id: plan.id, mode: plan.mode, scope: plan.scope, fixed: fixed.size,
             suppressed: plan.input.suppressed || [],
             proposals: units.map(p => ({ ...p, type: 'proposal', status: p.status || 'changed', checked: true })),
             coverage: plan.proposals.coverage || null,
@@ -66,7 +67,7 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
             proposals: proposals.map(p => ({ ...p, type: 'proposal', checked: true })),
             outcomes: { changed: proposals.length, unchanged: 0, uncertain: 0, skipped: 0, failed: 0, ...prepared.outcomes } };
     }
-    async function preview({ mode = 'organize', scope, target = null, includeProtected = false, notes = '', rules = null } = {}) {
+    async function preview({ mode = 'organize', scope, target = null, includeProtected = false, notes = '', rules = null, useFixes = false } = {}) {
         return exclusive(async token => {
             if (!['organize', 'rebuild', 'remove', 'enrich'].includes(mode)) throw new Error('Unknown organization mode.');
             if (!['video', 'music', 'sfx', 'image', 'texture', 'gif', 'all'].includes(scope)) throw new Error('Choose an exact organization scope.');
@@ -79,6 +80,7 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
             const input = organization.proposalInput(scope, target, mode);
             owned(null, token);
             let proposals = [];
+            const examples = useFixes && mode === 'organize' ? organization.fixes.recent(20) : [];
             if (mode !== 'remove') {
                 if (!settings.get('aiProvider')) throw new Error('Connect an AI first using AI connections at the bottom of Settings → AI.');
                 needBudget();
@@ -87,10 +89,10 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
                     const worker = async () => { for (let f = pending.shift(); f; f = pending.shift()) { owned(null, token); const meta = await readMetadata(f.path).catch(() => null); owned(null, token); if (meta) Object.assign(f, { album: meta.album || f.album, artist: meta.album_artist || meta.artist || f.artist, track: meta.track || f.track, disc: meta.disc || f.disc }); } };
                     await Promise.all(Array.from({ length: Math.min(4, pending.length) }, worker));
                 }
-                proposals = await proposeOrganization(client(token), input, { signal: token.signal, notes: [notes, ...Object.values(rules || {})].filter(Boolean).join('\n'), onProgress: progressTo });
+                proposals = await proposeOrganization(client(token), input, { signal: token.signal, notes: [notes, ...Object.values(rules || {})].filter(Boolean).join('\n'), onProgress: progressTo, examples });
                 owned(null, token);
             }
-            const plan = { id: randomUUID(), mode, scope, target, includeProtected: !!includeProtected, input, proposals, notes };
+            const plan = { id: randomUUID(), mode, scope, target, includeProtected: !!includeProtected, input, proposals, notes, examples };
             const result = show(plan);
             owned(null, token);
             review = plan;
@@ -106,7 +108,7 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
             const renamed = Object.entries(names || {}).filter(([key, value]) => plan.proposals.some(p => p.id === key) && typeof value === 'string' && value.trim().length > 0 && value.trim().length <= 120);
             if (Object.keys(names || {}).length !== renamed.length) throw new Error('Invalid proposal name edit.');
             needBudget();
-            const proposed = await proposeOrganization(client(token), plan.input, { signal: token.signal, notes: `${plan.notes}\nCurrent proposed names: ${JSON.stringify(Object.fromEntries(renamed))}\nUser request: ${ask}`, onProgress: progressTo });
+            const proposed = await proposeOrganization(client(token), plan.input, { signal: token.signal, notes: `${plan.notes}\nCurrent proposed names: ${JSON.stringify(Object.fromEntries(renamed))}\nUser request: ${ask}`, onProgress: progressTo, examples: plan.examples });
             owned(id, token);
             const changed = { ...plan, proposals: proposed };
             const result = show(changed);

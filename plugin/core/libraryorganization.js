@@ -4,6 +4,8 @@ const { OrganizationStore } = require('./organizationstore');
 const { clean, KINDS } = require('./groupedit');
 const { franchiseInfo, showKey, episodeNumber } = require('./foldergroups');
 const organizationProposals = require('./organizationproposals');
+const { fixExamples, FixLog } = require('./organizationfixes');
+const { stripProfile } = require('./organize');
 const decision = (value, origin = 'manual') => ({ value, origin });
 const idOf = key => String(key).split(':').pop();
 const lower = value => String(value || '').toLowerCase();
@@ -13,6 +15,7 @@ const divisionOf = a => a.division || a.category || (a.kind === 'audio' ? null :
 class LibraryOrganization {
     constructor({ file, downloads = () => [] }) {
         this.store = new OrganizationStore(file);
+        this.fixes = new FixLog(path.join(path.dirname(file), 'organization-fixes.json'));
         this.downloads = downloads;
         this.doc = null;
         this.inventory = new Map();
@@ -134,7 +137,29 @@ class LibraryOrganization {
         if (expectedRevision !== doc.revision) throw new Error('Stale organization revision. Refresh and try again.');
         const state = structuredClone(doc.state);
         action(state);
+        const before = doc.state;
         this.doc = this.store.commit(expectedRevision, state, origin, reviewUngrouped);
+        if (origin === 'manual') this.recordFixes(before);
+        return this.doc;
+    }
+
+    // Hand edits become before/after examples for Organize. A failed log never fails the edit.
+    recordFixes(before) {
+        try {
+            const nameOf = key => {
+                this.hydrateInventory();
+                const a = this.inventory.get(key);
+                const full = stripProfile(a?.path || '');
+                const parts = path.dirname(full).split(/[\\/]/).filter(Boolean).slice(-2);
+                return { name: String(a?.title || path.basename(full) || String(key).split(':').pop()).slice(0, 80), folder: parts.join('/').slice(0, 80) };
+            };
+            this.fixes.record(fixExamples(before, this.doc.state, nameOf), this.doc.revision);
+        } catch { /* examples are optional */ }
+    }
+
+    undo(revision) {
+        this.doc = this.store.undo(revision);
+        try { this.fixes.dropRevision(revision); } catch { /* optional */ }
         return this.doc;
     }
 

@@ -1114,7 +1114,7 @@ function registerHandlers() {
 
     ipcMain.handle('stock:coverImage', wrap((how, arg) => coverImage(how, arg)));
     ipcMain.handle('stock:setCover', wrap((key, how, arg) => setGroupCover(key, how, arg)));
-    ipcMain.handle('stock:organizeInfo', wrap(async () => ({ ...organizeInfo(true), enrich: require('./core/enrichment').INFO, ungrouped: 0 })));
+    ipcMain.handle('stock:organizeInfo', wrap(async () => ({ ...organizeInfo(true), enrich: require('./core/enrichment').INFO, ungrouped: 0, fixes: organization.fixes.count() })));
     ipcMain.handle('stock:organizeRefine', wrap(opts => organizeRun.refine(opts || {})));
     ipcMain.handle('stock:organizePreview', wrap(opts => organizeRun.preview(opts || {})));
     ipcMain.handle('stock:organizeApply', wrap(opts => organizeRun.apply(opts || {})));
@@ -1135,7 +1135,7 @@ function registerHandlers() {
     ipcMain.handle('stock:organizationOverview', wrap(() => organization.overview()));
     ipcMain.handle('stock:editGroups', wrap(edit => organizationEdit(() => organization.edit(edit))));
     ipcMain.handle('stock:editSections', wrap(edit => organizationEdit(() => organization.editSections(edit))));
-    ipcMain.handle('stock:undoOrganization', wrap(revision => organizationEdit(() => { organization.doc = organization.store.undo(revision); return organization.doc; })));
+    ipcMain.handle('stock:undoOrganization', wrap(revision => organizationEdit(() => organization.undo(revision))));
     // A show's information is asked for again (TVmaze, and the AI when the name finds nothing).
     ipcMain.handle('stock:lookupAgain', wrap(key => { const name = folderSource.showNameOf(key); if (name) tv.forget(name); searcher.cache.clear(); return !!name; }));
     // Pictures to choose from: MusicBrainz for albums, TVmaze for series and seasons.

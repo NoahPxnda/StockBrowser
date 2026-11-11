@@ -306,9 +306,9 @@
         coverImage: async () => undefined,
         coverChoices: async () => [],
         coverSearch: async () => [],
-        organizeInfo: async () => ({ sent: 'File names, folder names, cached metadata and group labels go to your AI. Media files stay on disk.', rules: { instructions: 'Use clear names and keep manual decisions.' },
+        organizeInfo: async () => ({ fixes: 2, sent: 'File names, folder names, cached metadata and group labels go to your AI. Media files stay on disk.', rules: { instructions: 'Use clear names and keep manual decisions.' },
             enrich: { sent: 'Review album details and covers sends your AI only each music album\'s group label, the album and album artist its tracks agree on, and opaque tokens. No paths, file names, media, images or credentials.', allowance: 'At most 20 albums, 400 tracks and 2 AI calls. Accepting replaces the previous undo.' } }),
-        organizePreview: async ({ mode, scope, includeProtected }) => {
+        organizePreview: async ({ mode, scope, includeProtected, useFixes }) => {
             await wait(mode === 'remove' ? 100 : 400);
             if (mode === 'enrich') {
                 if (mockParams.get('setupReview') === 'failed') throw new Error('Mock organization failed.');
@@ -323,7 +323,7 @@
             if (mockParams.get('setupReview') === 'cancelled') throw new Error('Organization cancelled.');
             organizationMode = mode;
             const changed = mode === 'remove' ? 'Reset organization' : mode === 'rebuild' ? 'Rebuild AI organization' : 'Group related items';
-            return { id: 'mock-preview', suppressed: organizationReset && mode === 'organize' ? [{ id: 'example-01', name: 'Example 01' }, { id: 'example-02', name: 'Example 02' }] : [],
+            return { id: 'mock-preview', fixed: useFixes ? 3 : 0, suppressed: organizationReset && mode === 'organize' ? [{ id: 'example-01', name: 'Example 01' }, { id: 'example-02', name: 'Example 02' }] : [],
                 outcomes: { changed: 1, unchanged: 0, uncertain: 0, skipped: 0, failed: 0 },
                 proposals: [{ id: mode === 'remove' ? 'remove-scope' : 'mock-change', name: changed, type: 'proposal', status: 'changed', editable: mode !== 'remove',
                     count: 2, evidence: ['example-01', 'example-02'], why: mode === 'remove' ? `2 items in scope; ${includeProtected ? 2 : 1} become ungrouped; 1 group and 0 sections removed; ${includeProtected ? 0 : 1} protected placements retained.` : 'Names and current group evidence',

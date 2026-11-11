@@ -788,3 +788,23 @@ test('overview counts a removed file as ungrouped', () => {
     assert.equal(after.ungrouped, 1);
     assert.equal(after.organized, 3);
 });
+
+test('a sound pack linked to a franchise by metadata carries its tag; undo removes it', () => {
+    const f = fixture();
+    const albums = f.refresh().groups.filter(g => g.division === 'music');
+    f.org.join(albums[0].id, 'JoJo', f.org.doc.revision);
+    const key = folders.fileKey(f.songs[1]);
+    const pack = f.org.doc.state.groups.find(g => g.id === albums[1].id);
+    f.org.change(s => {
+        const g = s.groups.find(x => x.id === pack.id);
+        g.division = 'sfx';
+        g.label = { ...g.label, value: 'Hits' };
+        g.metadata = { value: { ...g.metadata.value, legacyType: 'pack' }, origin: 'manual' };
+        s.assets.find(a => a.key === key).division = 'sfx';
+    });
+    assert.equal(f.org.project(f.files).tagByKey.get(key), undefined);
+    f.org.metadata(pack.id, 'franchise', 'JoJo', f.org.doc.revision);
+    assert.equal(f.org.project(f.files).tagByKey.get(key), 'JoJo');
+    f.org.doc = f.org.store.undo(f.org.doc.revision);
+    assert.equal(f.org.project(f.files).tagByKey.get(key), undefined);
+});

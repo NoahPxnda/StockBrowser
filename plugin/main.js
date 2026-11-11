@@ -514,7 +514,14 @@ async function regroupFromAssistant(e) {
     if (e.action === 'ungroup') return ungroupCard(e.id, e.expectedRevision);
     throw new Error('Unsupported group edit.');
 }
-const setAlbumFranchise = (key, target, revision) => organizationEdit(() => organization.join(key, target, revision));
+// A sound Pack links to a Franchise by name (metadata.franchise); everything else joins it.
+const setAlbumFranchise = (key, target, revision) => organizationEdit(() => {
+    const g = organization.current().state.groups.find(x => x.id === key);
+    if (g?.division !== 'sfx') return organization.join(key, target, revision);
+    const f = target ? folderSource.franchiseNames().find(x => x.id === target || x.name === target) : null;
+    if (target && !f) throw new Error('Choose an existing franchise.');
+    return organization.metadata(key, 'franchise', f ? f.name : '', revision);
+});
 const setAlbumSection = (key, _franchise, name) => organizationEdit(() => organization.section(key, name));
 const renameFranchiseSection = (key, from, to) => organizationEdit(() => organization.editSection(key, from, to));
 const removeFranchiseSection = (key, name) => organizationEdit(() => organization.editSection(key, name, null));

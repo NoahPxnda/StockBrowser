@@ -591,6 +591,15 @@ function franchiseInfo(groups, over = {}) {
             g.tag = tagOf(k, g.title);
             g.music = musicCount.get(k) || 0;
             for (const f of g.files) tagByPath.set(lower(f.path), g.tag);
+        } else if (g.type === 'pack') {
+            // Sound Packs link by hand (metadata.franchise, '' = unlinked) or by exact name minus a trailing sound word.
+            const meta = metaOf(showKey(g.title));
+            const name = meta && meta.franchise != null ? meta.franchise : String(g.title).replace(/[\s_-]*(sound effects|sfx|sounds|se)\s*$/i, '');
+            const k = showKey(name);
+            if (!k || !musicKeys.has(k)) continue;
+            const title = (groups.find(x => x.type === 'franchise' && showKey(x.title) === k) || {}).title || name;
+            g.tag = tagOf(k, title);
+            for (const f of g.files) tagByPath.set(lower(f.path), g.tag);
         }
     }
     return { tagByPath, musicCount };

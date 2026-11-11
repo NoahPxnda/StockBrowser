@@ -207,7 +207,7 @@ class LibraryOrganization {
         }
         for (const p of state.placements) { const f = raw.get(p.assetKey), g = byId.get(p.groupId.value); if (f && g) member.set(f.path, g); }
         const groups = [...byId.values()].filter(g => !g.parentId);
-        const groupMeta = Object.fromEntries(state.groups.map(g => [showKey(g.label.value), { tag: g.metadata?.value?.tag, type: g.metadata?.value?.typeHint }]));
+        const groupMeta = Object.fromEntries(state.groups.map(g => [showKey(g.label.value), { tag: g.metadata?.value?.tag, type: g.metadata?.value?.typeHint, franchise: g.metadata?.value?.franchise }]));
         const franchise = Object.fromEntries(state.assets.filter(a => a.path && a.legacy?.value?.franchise).map(a => [lower(a.path), a.legacy.value.franchise]));
         const { tagByPath } = franchiseInfo(groups, { groupMeta, franchise });
         const tagByKey = new Map([...raw].filter(([, f]) => tagByPath.has(lower(f.path))).map(([key, f]) => [key, tagByPath.get(lower(f.path))]));

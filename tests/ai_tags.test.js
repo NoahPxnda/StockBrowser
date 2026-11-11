@@ -318,6 +318,19 @@ test('chunk 30: closed vocabulary, one tag per family, small cap, tidy', async (
     assert.deepEqual(names(tags.shown('a')), ['Mine once', 'Forest*', 'Sci-fi*'], 'singleton removed, spelling merged, own tag kept');
 });
 
+test('chunk 104: tidy drops AI tags used by fewer files than the minimum', () => {
+    const tags = new Tags(tempSettings({}));
+    tags.setAi('a', ['Forest', 'Pair', 'Vocab'], { by: 'x' });
+    tags.setAi('b', ['Forest', 'Pair'], { by: 'x' });
+    tags.setAi('c', ['Forest'], { by: 'x' });
+    tags.add('a', 'Mine once');
+    const keep = new Set(['vocab']);
+    assert.equal(tags.tidy(keep, { apply: false, min: 3 }).removed, 1, 'Pair is used by 2 files');
+    assert.equal(tags.tidy(keep, { apply: false, min: 2 }).removed, 0, 'kept with min 2; vocabulary exempt');
+    tags.tidy(keep, { min: 3 });
+    assert.deepEqual(names(tags.shown('a')), ['Mine once', 'Forest*', 'Vocab*'], 'own and vocabulary tags stay');
+});
+
 test('100 pictures cost about 10 requests, the word list goes once per request, and a repeat run asks nothing', async () => {
     const settings = tempSettings({ aiTagging: true, aiEngine: 'provider', aiTagFolders: false, aiProvider: 'anthropic', aiModels: { anthropic: 'claude-haiku-5-5' } });
     const library = libraryWith(settings, Array.from({ length: 100 }, (_, i) => ({ key: `pexels:video:p${i}`, kind: 'video', at: `2026-11-03T00:${String(i % 60).padStart(2, '0')}:00Z`, title: `pic ${i}` })));

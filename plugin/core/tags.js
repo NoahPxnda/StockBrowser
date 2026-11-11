@@ -136,14 +136,14 @@ class Tags {
     // "Tidy tags": AI tags that aren't in the vocabulary (`keep`, lower-case names) and are used once
     // go; spellings of one tag ("Sci-fi" / "Scifi", "Tree" / "Trees") become the most used one.
     // Your own tags are never touched. apply=false only counts.
-    tidy(keep, { apply = true } = {}) {
+    tidy(keep, { apply = true, min = 2 } = {}) {
         const plan = (d) => {
             const count = new Map(); // lower name -> { name, n } over AI tags
             for (const e of Object.values(d.items)) for (const t of e.ai || []) {
                 const c = count.get(t.toLowerCase()) || { name: t, n: 0 };
                 c.n++; count.set(t.toLowerCase(), c);
             }
-            const rare = new Set([...count].filter(([k, c]) => c.n === 1 && !keep.has(k)).map(([k]) => k));
+            const rare = new Set([...count].filter(([k, c]) => c.n < min && !keep.has(k)).map(([k]) => k));
             const groups = new Map();
             for (const [k, c] of count) if (!rare.has(k)) {
                 const g = groups.get(family(k)) || [];

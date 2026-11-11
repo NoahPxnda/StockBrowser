@@ -1079,7 +1079,17 @@ function registerHandlers() {
 
     // ---------- AI tags (Settings → AI) ----------
     // The panel runs the background loop: one step at a time while the user is idle.
-    ipcMain.handle('stock:aiStep', wrap(() => tagger.step()));
+    const tidyTags = apply => {
+        const min = Number(settings.get('aiTagMinFiles'));
+        return tags.tidy(new Set(tagger.vocabNames().map(n => n.toLowerCase())), { apply: !!apply, min: [2, 3, 5, 10].includes(min) ? min : 3 });
+    };
+    let tidiedIdle = false; // run the minimum-files tidy once per idle stretch, not on every poll
+    ipcMain.handle('stock:aiStep', wrap(async () => {
+        const r = await tagger.step();
+        if (!r.idle) tidiedIdle = false;
+        else if (!tidiedIdle) { tidiedIdle = true; tidyTags(true); }
+        return r;
+    }));
     ipcMain.handle('stock:aiSave', wrap((key, names, p) => tagger.saveLocal(key, names, p)));
     ipcMain.handle('stock:aiFail', wrap((key, why) => tagger.failKey(key, why)));
     ipcMain.handle('stock:aiRelease', wrap(key => tagger.release(key)));
@@ -1091,7 +1101,7 @@ function registerHandlers() {
     ipcMain.handle('stock:tagAdd', wrap((key, name) => tags.add(key, name)));
     ipcMain.handle('stock:tagRemove', wrap((key, name) => tags.remove(key, name)));
     ipcMain.handle('stock:tagList', wrap(() => tags.counts(descriptive)));
-    ipcMain.handle('stock:tagTidy', wrap(apply => tags.tidy(new Set(tagger.vocabNames().map(n => n.toLowerCase())), { apply: !!apply })));
+    ipcMain.handle('stock:tagTidy', wrap(apply => tidyTags(apply)));
     // "Ask AI" (Settings → AI): the answer plus proposals; nothing changes until aiApply.
     ipcMain.handle('stock:aiAsk', wrap(text => assistant.ask(new ai.AiClient(ai.connection(settings), null, devlog), text)));
     ipcMain.handle('stock:aiApply', wrap(async id => {

@@ -144,7 +144,7 @@ class YtDlp {
     }
 
     // Runs yt-dlp to the end: [stdout, stderr]. Never rejects; a timeout kills it.
-    run(bin, args, { what = 'other', timeout = 120000, maxBuffer = 16 * 1024 * 1024, queueMs, batchCount } = {}) {
+    run(bin, args, { what = 'other', timeout = 120000, maxBuffer = 16 * 1024 * 1024, queueMs, batchCount, onLine } = {}) {
         this.calls[what] = (this.calls[what] || 0) + 1;
         const phase = ['lookup', 'download', 'info', 'other'].includes(what) ? what : 'other';
         const finish = this.log?.begin?.('tool', 'ytdlp.run', { tool: 'ytdlp', phase, ...versionDetail(this.version),
@@ -158,6 +158,15 @@ class YtDlp {
                     res([String(so || ''), String(se || (e && e.message) || '')]);
                 });
                 this.children.add(child);
+                if (onLine && child.stdout) {
+                    let buf = '';
+                    child.stdout.on('data', d => {
+                        buf += d;
+                        const lines = buf.split(/\r?\n/);
+                        buf = lines.pop();
+                        for (const l of lines) { try { onLine(l); } catch { /* the full output is still parsed at the end */ } }
+                    });
+                }
             } catch (error) { finish?.(error, exitDetail(error)); throw error; }
         });
     }
@@ -398,7 +407,7 @@ class YtDlp {
             // Urgent first; a run holds one kind of link, and urgent ones run apart so they stay quick.
             const first = pending.find(x => x.urgent) || pending[0];
             const list = [];
-            for (let i = 0; i < pending.length && list.length < STREAM_BATCH;) {
+            for (let i = 0; i < pending.length && list.length < (first.urgent ? 1 : STREAM_BATCH);) {
                 const x = pending[i];
                 if (x.kind === first.kind && x.urgent === first.urgent) list.push(...pending.splice(i, 1));
                 else i++;
@@ -415,31 +424,34 @@ class YtDlp {
         const started = Date.now();
         const queued = list.map(x => x.queuedAt).filter(value => Number.isFinite(value) && value >= 0 && value <= started);
         const queueMs = queued.length ? Math.max(...queued.map(value => started - value)) : undefined;
+        // A link is handed back the moment yt-dlp prints it, not when the whole run ends.
+        const settled = new Set();
+        const settle = (x, url) => {
+            if (settled.has(x)) return;
+            settled.add(x);
+            // YouTube's links say when they stop working ("expire=<seconds>"); others: a few hours.
+            const exp = Number((/[?&]expire=(\d+)/.exec(url) || [])[1]) * 1000 || Date.now() + 3 * 3600 * 1000;
+            x.resolve({ url, expires: exp });
+        };
+        const onLine = line => {
+            const [from, url] = line.trim().split('\t');
+            if (from && /^https?:\/\//.test(url || '')) for (const x of list) if (x.link === from) settle(x, url);
+        };
         try {
             const bin = await this.find();
             this.spend(list.filter(x => isYouTubeLink(x.link)).length);
             const args = ['--print', '%(original_url)s\t%(url)s', '-f', STREAM_FORMAT[kind], '--no-playlist', '--no-warnings', '--ignore-errors', ...list.map(x => x.link)];
-            [out, err] = await this.run(bin, args, { what: 'lookup', timeout: 30000 + 15000 * list.length, queueMs, batchCount: list.length });
+            [out, err] = await this.run(bin, args, { what: 'lookup', timeout: 30000 + 15000 * list.length, queueMs, batchCount: list.length, onLine });
         } catch (e) {
             err = e.message;
         }
         const bot = this.noteBotCheck(err);
-        const found = new Map();
-        for (const line of out.split(/\r?\n/)) {
-            const [from, url] = line.trim().split('\t');
-            if (from && /^https?:\/\//.test(url || '')) found.set(from, url);
-        }
+        for (const line of out.split(/\r?\n/)) onLine(line);
         for (const x of list) {
-            const url = found.get(x.link);
-            if (!url) {
-                const message = bot || (list.length === 1 && err) ? explain(err).message : kind === 'video' ? 'No preview found for this one.' : 'No audio found for this one.';
-                if (!bot) this.misses.set(`${kind}|${x.link}`, { until: this.now() + MISS_MS, message });
-                x.reject(new Error(message));
-                continue;
-            }
-            // YouTube's links say when they stop working ("expire=<seconds>"); others: a few hours.
-            const exp = Number((/[?&]expire=(\d+)/.exec(url) || [])[1]) * 1000 || Date.now() + 3 * 3600 * 1000;
-            x.resolve({ url, expires: exp });
+            if (settled.has(x)) continue;
+            const message = bot || (list.length === 1 && err) ? explain(err).message : kind === 'video' ? 'No preview found for this one.' : 'No audio found for this one.';
+            if (!bot) this.misses.set(`${kind}|${x.link}`, { until: this.now() + MISS_MS, message });
+            x.reject(new Error(message));
         }
     }
 

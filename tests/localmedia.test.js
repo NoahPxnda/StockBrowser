@@ -58,3 +58,32 @@ test('no ffmpeg: no waveform, no crash', async () => {
     fs.writeFileSync(f, 'not audio');
     assert.equal(await lm.wave(f), null);
 });
+
+test('tags read earlier come back from one file after a restart', () => {
+    const settings = tempSettings();
+    const dir = tempDir();
+    const files = Array.from({ length: 50 }, (_, i) => { const f = path.join(dir, `s${i}.wav`); fs.writeFileSync(f, `x${i}`); return f; });
+    const never = async () => { throw new Error('no ffmpeg'); };
+    const first = new LocalMedia(settings, never, null);
+    // Legacy cache: one <sig>.tags.json per sound (also covers migration).
+    const cache = first.cacheDir();
+    const crypto = require('crypto');
+    for (const f of files) {
+        const st = fs.statSync(f);
+        const sig = crypto.createHash('sha1').update(`${f.toLowerCase()}|${st.size}|${st.mtimeMs}`).digest('hex').slice(0, 20);
+        fs.writeFileSync(path.join(cache, `${sig}.tags.json`), JSON.stringify({ title: path.basename(f) }));
+    }
+    const reads = (lm) => {
+        const orig = fs.readFileSync; let n = 0;
+        fs.readFileSync = function (...a) { n++; return orig.apply(this, a); };
+        try { return { out: files.map(f => lm.cachedTags(f)), n: () => n }; } finally { fs.readFileSync = orig; }
+    };
+    const a = reads(first);
+    a.out.forEach((t, i) => assert.equal(t.title, `s${i}.wav`));
+    first.flushTags();
+    for (const n of fs.readdirSync(cache)) if (n.endsWith('.tags.json')) fs.unlinkSync(path.join(cache, n));
+    const second = new LocalMedia(settings, never, null);
+    const b = reads(second);
+    assert.deepEqual(b.out, a.out);
+    assert.ok(b.n() <= 1, `read ${b.n()} files`);
+});

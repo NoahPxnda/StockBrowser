@@ -1204,7 +1204,8 @@ function registerHandlers() {
     ipcMain.handle('stock:toolStatus', wrap(async () => {
         normalizer.bin = null;
         ytdlp.bin = null;
-        const status = { ffmpeg: await normalizer.status(), ytdlp: await ytdlp.status() };
+        const [ffmpeg, yt] = await Promise.all([normalizer.status(), ytdlp.status()]);
+        const status = { ffmpeg, ytdlp: yt };
         for (const tool of ['ffmpeg', 'ytdlp']) devlog.info('app', 'tool discovery', { event: 'dependency.tool', tool, available: !!status[tool].ok });
         return status;
     }));
@@ -1364,6 +1365,7 @@ app.on('child-process-gone', (event, details) => devlog.error('app', 'child proc
 app.on('before-quit', () => {
     try {
         ytdlp.killAll(); // no yt-dlp left running after the panel closes
+        localMedia.flushTags();
         if (WorkflowIntegration && bridge.resolve) {
             try { WorkflowIntegration.CleanUp(); } catch { /* quitting anyway */ }
         }

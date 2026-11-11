@@ -10,7 +10,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 class PreviewCache {
     // dir: the cache folder. maxFileBytes: bigger previews aren't fetched (they play straight from the site).
-    constructor(dir, { maxAgeMs = DAY_MS, maxBytes = 2 * 1024 ** 3, maxFileBytes = 30 * 1024 ** 2, fetchFn = fetch } = {}) {
+    constructor(dir, { maxAgeMs = DAY_MS, maxBytes = 2 * 1024 ** 3, maxFileBytes = 30 * 1024 ** 2, fetchFn = fetch, stallMs = 10000 } = {}) {
+        this.stallMs = stallMs;
         this.dir = dir;
         this.maxAgeMs = maxAgeMs;
         this.maxBytes = maxBytes;
@@ -45,11 +46,30 @@ class PreviewCache {
     async download(url, file) {
         // YouTube slows down plain downloads of its streams to playback speed; one ranged request isn't.
         const headers = /googlevideo\.com\//.test(url) ? { Range: 'bytes=0-' } : {};
-        const res = await this.fetchFn(url, { headers, signal: AbortSignal.timeout(60000) });
-        if (!res.ok) return null;
-        if (Number(res.headers.get('content-length')) > this.maxFileBytes) return null;
-        const buf = Buffer.from(await res.arrayBuffer());
-        if (!buf.length || buf.length > this.maxFileBytes) return null;
+        // The 60 s cap stays, but a download that stops sending gives up after stallMs.
+        const controller = new AbortController();
+        let stall;
+        const arm = () => { clearTimeout(stall); stall = setTimeout(() => controller.abort(), this.stallMs); };
+        let buf;
+        try {
+            arm();
+            const res = await this.fetchFn(url, { headers, signal: AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]) });
+            if (!res.ok) return null;
+            if (Number(res.headers.get('content-length')) > this.maxFileBytes) return null;
+            const reader = res.body.getReader();
+            const chunks = [];
+            let total = 0;
+            for (;;) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                arm();
+                total += value.length;
+                if (total > this.maxFileBytes) { reader.cancel?.().catch(() => {}); return null; }
+                chunks.push(value);
+            }
+            buf = Buffer.concat(chunks);
+        } finally { clearTimeout(stall); }
+        if (!buf.length) return null;
         fs.mkdirSync(this.dir, { recursive: true });
         const tmp = `${file}.${process.pid}.part`;
         await fs.promises.writeFile(tmp, buf);

@@ -194,8 +194,10 @@ class LocalMedia {
     // or null without ffmpeg.
     async tags(file) {
         const sig = fileSig(file);
-        const disk = path.join(this.cacheDir(), `${sig}.tags.json`);
-        try { return JSON.parse(fs.readFileSync(disk, 'utf8')); } catch { /* not read yet */ }
+        this.loadTagIndex();
+        if (this.tagMemo.get(sig)) return this.tagMemo.get(sig);
+        const legacy = this.readLegacyTags(sig);
+        if (legacy) return legacy;
         return this.once(`g${sig}`, async () => {
             let ff;
             try { ff = await this.ffmpegPath(); } catch { return null; }
@@ -207,20 +209,59 @@ class LocalMedia {
                 p.on('error', () => res(''));
             });
             const t = parseMetadata(text);
-            fs.writeFileSync(disk, JSON.stringify(t));
-            this.tagMemo.set(sig, t);
+            this.learnTags(sig, t);
             return t;
         });
+    }
+
+    // All read tags live in one file (tags-index.json), loaded once: one read per start, not one per sound.
+    loadTagIndex() {
+        if (this.tagIndexLoaded) return;
+        this.tagIndexLoaded = true;
+        try {
+            for (const [sig, t] of Object.entries(JSON.parse(fs.readFileSync(path.join(this.cacheDir(), 'tags-index.json'), 'utf8')))) {
+                if (t && !this.tagMemo.get(sig)) this.tagMemo.set(sig, t);
+            }
+        } catch { /* none yet, or unreadable: start empty */ }
+    }
+
+    // Older caches kept one <sig>.tags.json per sound; a hit moves into the combined file.
+    readLegacyTags(sig) {
+        let t = null;
+        try { t = JSON.parse(fs.readFileSync(path.join(this.cacheDir(), `${sig}.tags.json`), 'utf8')); } catch { /* not read yet */ }
+        if (t) this.learnTags(sig, t);
+        return t;
+    }
+
+    learnTags(sig, t) {
+        this.tagMemo.set(sig, t);
+        if (!t) return;
+        this.tagsDirty = true;
+        clearTimeout(this.tagTimer);
+        this.tagTimer = setTimeout(() => this.flushTags(), 2000);
+        this.tagTimer.unref?.();
+    }
+
+    // Writes the combined tags file now (also called when the app quits).
+    flushTags() {
+        clearTimeout(this.tagTimer);
+        if (!this.tagsDirty) return;
+        this.tagsDirty = false;
+        const all = {};
+        for (const [sig, t] of this.tagMemo) if (t) all[sig] = t;
+        const file = path.join(this.cacheDir(), 'tags-index.json');
+        const tmp = `${file}.${process.pid}.tmp`;
+        try { fs.writeFileSync(tmp, JSON.stringify(all)); fs.renameSync(tmp, file); } catch { this.tagsDirty = true; }
     }
 
     // The tags if they were read before (no ffmpeg run, no waiting), else null.
     cachedTags(file) {
         let sig;
         try { sig = fileSig(file); } catch { return null; }
+        this.loadTagIndex();
         if (this.tagMemo.has(sig)) return this.tagMemo.get(sig);
-        let t = null;
-        try { t = JSON.parse(fs.readFileSync(path.join(this.cacheDir(), `${sig}.tags.json`), 'utf8')); } catch { /* not read yet */ }
-        this.tagMemo.set(sig, t);
+        const t = this.readLegacyTags(sig);
+        if (!t) this.tagMemo.set(sig, null);
         return t;
     }
 

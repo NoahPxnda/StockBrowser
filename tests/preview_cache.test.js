@@ -88,10 +88,46 @@ test('YouTube links: a hover skips the queue, a new search drops lookups not sta
     release();
     assert.match((await hovered).url, /v14/);
     assert.match((await fresh).url, /new/);
-    assert.deepEqual(runs[3], ['v14', 'new']);
+    assert.deepEqual(runs.slice(3), [['v14'], ['new']]); // hovers run alone
     const settled = await Promise.allSettled(ahead);
     assert.equal(settled.filter(s => s.status === 'rejected').length, 5); // v09..v13 dropped
-    assert.equal(runs.length, 4);
+    assert.equal(runs.length, 5);
     // A dropped one is looked up again when asked again.
     assert.match((await y.streamUrl('v10')).url, /v10/);
+});
+
+test('YouTube links: each link is handed back as yt-dlp prints it', async () => {
+    const y = new YtDlp({ get: () => null });
+    y.find = async () => 'yt-dlp';
+    let release;
+    const gate = new Promise(r => { release = r; });
+    y.run = async (bin, args, opts) => {
+        opts.onLine('https://yt/1\thttps://media/1');
+        await gate;
+        return ['https://yt/1\thttps://media/1\nhttps://yt/2\thttps://media/2\n', ''];
+    };
+    const first = y.streamUrl('https://yt/1');
+    const second = y.streamUrl('https://yt/2');
+    assert.match((await first).url, /media\/1/); // while run is still pending
+    let secondDone = false;
+    second.then(() => { secondDone = true; });
+    await new Promise(r => setTimeout(r, 30));
+    assert.equal(secondDone, false);
+    release();
+    assert.match((await second).url, /media\/2/);
+});
+
+test('preview cache: a download that stops sending gives up after stallMs', async () => {
+    const dir = tempDir();
+    const fetchFn = async (url, { signal }) => new Response(new ReadableStream({
+        start(c) {
+            c.enqueue(new Uint8Array([1, 2, 3]));
+            signal.addEventListener('abort', () => c.error(new Error('aborted')));
+        },
+    }));
+    const cache = new PreviewCache(dir, { fetchFn, stallMs: 50 });
+    const t = Date.now();
+    assert.equal(await cache.file('x', 'https://x/stuck'), null);
+    assert.ok(Date.now() - t < 1000);
+    assert.deepEqual(fs.readdirSync(dir).filter(n => n.endsWith('.part')), []);
 });

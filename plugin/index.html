@@ -705,13 +705,14 @@
     <dialog id="creditsDlg" class="settings credits">
         <form method="dialog">
             <header role="none"><h2 id="creditsTitle">Credits</h2><button class="btn icon" value="close" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
+            <p id="creditsNote" class="muted small credits-note"></p>
             <section id="creditsBody"></section>
+            <details class="credits-preview"><summary id="creditsPreviewHead"></summary><pre id="creditsPreview"></pre></details>
             <footer>
-                <span id="creditsNote" class="muted small"></span>
-                <label class="credits-style">Copy as <select id="creditsStyle"></select></label>
-                <button class="btn" type="button" id="creditsCopyAll">Copy all</button>
-                <button class="btn" type="button" id="creditsCopyTimeline" title="Only the clips on the current timeline that need a credit">Copy credits for timeline</button>
                 <button class="btn primary" type="button" id="creditsCopy">Copy credits needed</button>
+                <button class="btn" type="button" id="creditsCopyTimeline" title="Only the clips on the current timeline that need a credit">Copy credits for timeline</button>
+                <button class="btn ghost" type="button" id="creditsCopyAll">Copy all</button>
+                <label class="credits-style">Copy as <select id="creditsStyle"></select></label>
             </footer>
         </form>
     </dialog>

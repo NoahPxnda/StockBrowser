@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { Library } = require('../plugin/core/library');
-const { format, STYLES } = require('../plugin/core/credits');
+const { format, STYLES, groupCredits } = require('../plugin/core/credits');
 const { tempSettings } = require('./helpers');
 
 const CLIPS = [
@@ -70,4 +70,27 @@ test('collections: create, star, rename, remove and delete, kept in the library 
 
     // A second copy of the panel (same library folder) sees the same collections.
     assert.deepStrictEqual(new Library(lib.settings).collections(), lib.collections());
+});
+
+test('groupCredits: timeline clips first, needs before free, counts per section', () => {
+    const list = [
+        { title: 'a', credit: false, onTimeline: false },
+        { title: 'b', credit: true, onTimeline: true },
+        { title: 'c', credit: false, onTimeline: true },
+        { title: 'd', credit: true, onTimeline: false },
+    ];
+    const g = groupCredits(list);
+    assert.strictEqual(g.hasTimeline, true);
+    assert.deepStrictEqual(g.timeline.needs.map(c => c.title), ['b']);
+    assert.deepStrictEqual(g.timeline.free.map(c => c.title), ['c']);
+    assert.deepStrictEqual(g.rest.needs.map(c => c.title), ['d']);
+    assert.deepStrictEqual(g.rest.free.map(c => c.title), ['a']);
+});
+
+test('groupCredits: no timeline clips gives hasTimeline false; empty list gives empty sections', () => {
+    const g = groupCredits([{ title: 'a', credit: true }]);
+    assert.strictEqual(g.hasTimeline, false);
+    assert.strictEqual(g.rest.needs.length, 1);
+    const e = groupCredits([]);
+    assert.deepStrictEqual([e.hasTimeline, e.timeline.needs, e.timeline.free, e.rest.needs, e.rest.free], [false, [], [], [], []]);
 });

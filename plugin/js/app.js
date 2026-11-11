@@ -5756,18 +5756,28 @@
             if (!r.list.length) {
                 body.replaceChildren(h('p', { text: 'Nothing downloaded from Stock Browser yet.' }));
             } else {
-                body.replaceChildren(h('ul', { class: 'credit-list' }, ...r.list.map(c => h('li', { class: c.credit ? 'needs' : '' },
+                const row = c => h('li', { class: c.credit ? 'needs' : '' },
                     h('div', { class: 'c-head' }, h('div', { class: 'c-title', text: c.title }),
                         h('button', {
                             class: 'btn c-copy', type: 'button', text: 'Copy', title: c.usage ? "Copy the site's credit text" : 'Copy this credit line',
                             onclick: async () => { await api.copyText(c.usage || Credits.plainLine(c)); toast(`Copied the credit for “${c.title}”.`, 'ok'); },
                         })),
-                    h('div', { class: 'c-meta' }, `${c.author ? `${c.author} · ` : ''}${c.site} · ${c.license}`,
-                        h('span', { class: c.credit ? 'tag warn' : 'tag', text: c.credit ? 'credit needed' : 'no credit needed' }),
-                        c.onTimeline ? h('span', { class: 'tag on-tl', text: 'on timeline' }) : null),
-                    c.usage ? h('div', { class: 'c-usage', title: 'The site\'s own credit text, used instead of the line above when copying', text: c.usage }) : null,
-                    c.link ? h('a', { class: 'c-link', text: c.link, onclick: () => api.openExternal(c.link) }) : null))),
-                h('details', { class: 'credits-preview' }, h('summary', { id: 'creditsPreviewHead' }), h('pre', { id: 'creditsPreview' })));
+                    h('div', { class: 'c-meta', text: [c.author, c.site, c.license].filter(Boolean).join(' · ') }),
+                    c.usage ? h('div', { class: 'c-usage', title: "The site's own credit text, used instead of the line above when copying", text: c.usage }) : null,
+                    c.link ? h('a', { class: 'c-link', text: c.link, onclick: () => api.openExternal(c.link) }) : null);
+                const list = items => h('ul', { class: 'credit-list' }, ...items.map(row));
+                const section = (name, g) => {
+                    const total = g.needs.length + g.free.length;
+                    if (!total) return [];
+                    return [name ? h('h3', { class: 'credits-h', text: `${name} (${total})` }) : null,
+                        g.needs.length ? h('h4', { class: 'credits-h2', text: `Needs credit (${g.needs.length})` }) : null,
+                        g.needs.length ? list(g.needs) : null,
+                        g.free.length ? h('details', { class: 'credits-free' }, h('summary', { text: `No credit needed (${g.free.length})` }), list(g.free)) : null];
+                };
+                const g = Credits.groupCredits(r.list);
+                body.replaceChildren(...(g.hasTimeline
+                    ? [...section('On this timeline', g.timeline), ...section('Rest of your library', g.rest)]
+                    : section('', g.rest)).filter(Boolean));
                 paintCreditPreview();
             }
             const n = r.list.filter(c => c.credit).length;

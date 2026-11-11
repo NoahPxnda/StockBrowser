@@ -455,7 +455,12 @@ button.link:hover { text-decoration: underline; }
 .credit-list .tag.warn { color: var(--warn); background: rgba(232,184,74,.12); }
 .credit-list .c-link { color: var(--info); font-size: 12px; cursor: pointer; overflow-wrap: anywhere; }
 .credits footer { gap: 8px; }
-.credits footer #creditsNote { margin-right: auto; }
+.credits .credits-note { margin: 0 0 8px; }
+.credits-h { margin: 12px 0 4px; font-size: 14px; }
+.credits-h2 { margin: 8px 0 4px; font-size: 12px; color: var(--warn); font-weight: 600; }
+.credits-free { margin-top: 8px; }
+.credits-free summary { cursor: pointer; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+.credits footer .btn { flex: 1 1 auto; }
 
 .toast { display: flex; gap: 10px; align-items: center; }
 .toast .btn { height: 24px; font-size: 12px; flex: none; }
@@ -1266,3 +1271,4 @@ body[data-lib-view=inline] #grid .inline-group .inline-group .inline-toggle { di
 html[data-ph="glow"] .card .playline, html[data-ph="glow"] .scrub .playline { box-shadow: 0 0 6px 1px var(--ph-color, var(--accent)); }
 html[data-ph="capsule"] .card .playline, html[data-ph="capsule"] .scrub .playline { border-radius: 999px; }
 .settings input[type=color].color-pick { width: 44px; height: 28px; padding: 2px; cursor: pointer; }
+.credits-preview:has(#creditsPreviewHead:empty) { display: none; }

@@ -58,5 +58,13 @@
         return ['Credits', '', blocks.join('\n\n')].join('\n');
     }
 
-    return { STYLES, format, plainLine };
+    // Dialog sections: clips on the timeline first, each split into needs-credit and free.
+    function groupCredits(list) {
+        const split = items => ({ needs: items.filter(c => c.credit), free: items.filter(c => !c.credit) });
+        list = (list || []).filter(Boolean);
+        const on = list.filter(c => c.onTimeline);
+        return { hasTimeline: on.length > 0, timeline: split(on), rest: split(list.filter(c => !c.onTimeline)) };
+    }
+
+    return { STYLES, format, plainLine, groupCredits };
 });

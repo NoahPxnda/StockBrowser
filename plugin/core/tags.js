@@ -70,6 +70,24 @@ class Tags {
         });
     }
 
+    // Tags from the site's own tags (already vocabulary names). Only the `site` list changes.
+    setSite(key, names) { return this.setSiteMany({ [key]: names }); }
+
+    setSiteMany(map) {
+        return this.mutate(d => {
+            for (const [key, names] of Object.entries(map)) {
+                const e = d.items[key] || (d.items[key] = { ai: [], own: [], removed: [] });
+                e.site = uniq(names.map(tidy).filter(Boolean));
+            }
+        });
+    }
+
+    // Keys whose entry has no `site` field yet (for the one-time backfill).
+    missingSite(keys) {
+        const items = this.read().items;
+        return keys.filter(k => !items[k] || !items[k].site);
+    }
+
     // Adds a tag by hand (also brings back an AI tag that was removed).
     add(key, name) {
         const t = tidy(name);
@@ -77,7 +95,7 @@ class Tags {
         return this.mutate(d => {
             const e = d.items[key] || (d.items[key] = { ai: [], own: [], removed: [] });
             e.removed = (e.removed || []).filter(r => tagKey(r) !== tagKey(t));
-            if (!has(e.ai, t) && !has(e.own, t)) e.own = [...(e.own || []), t];
+            if (!has(e.ai, t) && !has(e.site, t) && !has(e.own, t)) e.own = [...(e.own || []), t];
             return shownOf(e);
         });
     }
@@ -99,7 +117,7 @@ class Tags {
             const e = d.items[key];
             if (!e) return [];
             e.own = (e.own || []).filter(t => tagKey(t) !== low);
-            if (has(e.ai, name) && !(e.removed || []).some(r => tagKey(r) === low)) e.removed = [...(e.removed || []), low];
+            if ((has(e.ai, name) || has(e.site, name)) && !(e.removed || []).some(r => tagKey(r) === low)) e.removed = [...(e.removed || []), low];
             return shownOf(e);
         });
     }
@@ -111,7 +129,7 @@ class Tags {
             for (const [k, e] of Object.entries(d.items)) {
                 if (keys && !keys.includes(k)) continue;
                 delete e.by; delete e.sig; delete e.failed;
-                if (clear) { e.ai = []; e.removed = []; }
+                if (clear) { e.ai = []; e.site = []; e.removed = []; }
             }
         });
     }
@@ -149,7 +167,7 @@ class Tags {
     tidy(keep, { apply = true, min = 2 } = {}) {
         const plan = (d) => {
             const count = new Map(); // lower name -> { name, n } over AI tags
-            for (const e of Object.values(d.items)) for (const t of e.ai || []) {
+            for (const e of Object.values(d.items)) for (const t of [...(e.ai || []), ...(e.site || [])]) {
                 const c = count.get(t.toLowerCase()) || { name: t, n: 0 };
                 c.n++; count.set(t.toLowerCase(), c);
             }
@@ -171,8 +189,10 @@ class Tags {
         const run = d => {
             const { rare, merge } = plan(d);
             if (apply) for (const e of Object.values(d.items)) {
-                if (!e.ai || !e.ai.length) continue;
-                e.ai = uniq(e.ai.filter(t => !rare.has(t.toLowerCase())).map(t => merge.get(t.toLowerCase()) || t));
+                for (const f of ['ai', 'site']) {
+                    if (!e[f] || !e[f].length) continue;
+                    e[f] = uniq(e[f].filter(t => !rare.has(t.toLowerCase())).map(t => merge.get(t.toLowerCase()) || t));
+                }
             }
             return { removed: rare.size, merged: merge.size, rare: [...rare], merges: [...merge].map(([from, to]) => ({ from, to })) };
         };
@@ -206,13 +226,13 @@ function shownOf(e) {
     if (!e) return [];
     const removed = new Set((e.removed || []).map(tagKey));
     const own = (e.own || []).map(name => ({ name, ai: false }));
-    const ai = (e.ai || []).filter(t => !removed.has(tagKey(t)) && !has(e.own, t)).map(name => ({ name, ai: true }));
+    const ai = uniq([...(e.ai || []), ...(e.site || [])]).filter(t => !removed.has(tagKey(t)) && !has(e.own, t)).map(name => ({ name, ai: true }));
     return [...own, ...ai];
 }
 
 // One tags entry from several (kept first): lists are unions, case-insensitive, first spelling wins.
 function unionTags(entries) {
-    const out = { ai: [], own: [], removed: [] };
+    const out = { ai: [], site: [], own: [], removed: [] };
     for (const field of Object.keys(out)) {
         const seen = new Set();
         for (const e of entries) for (const t of (e && e[field]) || []) if (!seen.has(tagKey(t))) { seen.add(tagKey(t)); out[field].push(t); }

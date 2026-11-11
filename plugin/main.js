@@ -49,7 +49,8 @@ const { isLink, resolveLink } = require('./core/links');
 const { downloadPlaylist: playlistDownload, listTracks, trackStem } = require('./core/playlist');
 const { Updater } = require('./core/updater');
 const { Tags } = require('./core/tags');
-const { tagKey } = require('./core/aivocab');
+const { tagKey, labelsFor, listFor, extraWords } = require('./core/aivocab');
+const { providerTags } = require('./core/titletags');
 const { Tagger } = require('./core/tagger');
 const { MusicInfo } = require('./core/musicinfo');
 const { ModelFiles } = require('./core/aimodels');
@@ -347,6 +348,8 @@ function ensure(key, opts) {
     return cancellable(key, signal => ensureFile(key, opts, signal));
 }
 
+const siteTagsFor = asset => providerTags(asset, labelsFor(listFor(withCategory(asset)), extraWords(settings.get('aiExtraTags'))));
+
 async function ensureFile(key, opts, signal) {
     opts = opts || {};
     let asset = withCategory(await fullAsset(key));
@@ -404,6 +407,7 @@ async function ensureFile(key, opts, signal) {
     // A fresh video that should have sound but doesn't: the panel says so, so it isn't taken for a broken download.
     const wantsSound = asset.kind === 'video' && !asset.audioOnly && !asset.gif && !(asset.ytdlp && asset.variants[0].opts.mode === 'video');
     if (!result.reused && wantsSound && await normalizer.hasAudio(result.path) === false) result.silent = true;
+    if (!result.reused && asset.tags) { try { tags.setSite(asset.key, siteTagsFor(asset)); } catch (e) { devlog.info('tags', 'site tags failed', { key, error: e.message }); } }
     tagger.refresh(); // new downloads are tagged first
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:progress', { key, fraction: 1, done: true, quality: result.quality });
     return { asset, ...result };
@@ -849,7 +853,20 @@ function registerHandlers() {
         if (!map || !map.size) return 0;
         return library.markProject(project, [...map.keys()]);
     };
+    let siteBackfilled = false; // once per session: library entries from before site tags get theirs
+    const backfillSiteTags = () => {
+        siteBackfilled = true;
+        try {
+            const items = library.readIndex().items;
+            const withTags = items.filter(i => i.asset && i.asset.tags);
+            const todo = new Set(tags.missingSite(withTags.map(i => i.key)));
+            const map = {};
+            for (const i of withTags) if (todo.has(i.key)) map[i.key] = siteTagsFor(withCategory(i.asset));
+            if (todo.size) tags.setSiteMany(map);
+        } catch (e) { devlog.info('tags', 'site tag backfill failed', { error: e.message }); }
+    };
     const libraryItems = async params => {
+        if (!siteBackfilled) backfillSiteTags();
         await libraryStage('inventory', () => folderSource.groupList(settings));
         let project = params.project || 'all';
         if (project === 'current') {

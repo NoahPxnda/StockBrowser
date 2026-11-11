@@ -16,12 +16,18 @@ const ALIASES = {
     'Light leak': ['light leaks', 'lightleak'],
     'Black and white': ['b&w', 'monochrome'],
     'EDM': ['dance music'],
-    'Aerial': ['drone shot', 'drone footage'],
+    'Aerial': ['drone shot', 'drone footage', 'drone'],
     'Explosion': ['explosions', 'explode', 'blast'],
     'Footsteps': ['footstep'],
     'UI': ['interface'],
     'Soundtrack': ['ost'],
     'Instrumental': ['no vocals'],
+    'Ocean': ['sea', 'waves', 'seascape'],
+    'Cat': ['kitten', 'kitty'],
+    'Dog': ['puppy'],
+    'City': ['urban', 'metropolis', 'downtown'],
+    'Forest': ['woods', 'woodland'],
+    'Rain': ['raining', 'rainfall'],
 };
 
 const words = s => String(s || '').toLowerCase().replace(/&/g, ' and ').split(/[^a-z0-9]+/).filter(Boolean);
@@ -59,10 +65,23 @@ function titleTags(asset, labels = [], { max = 6, skip = null } = {}) {
     return out;
 }
 
+// A site's own tags (string with commas, or array) as vocabulary names, vocabulary order, at most `max`.
+// A phrase only counts when it is a vocabulary word or alias: site names, licences, "4k" never are.
+function providerTags(asset, labels = [], { max = 6 } = {}) {
+    const raw = Array.isArray(asset.tags) ? asset.tags : String(asset.tags || '').split(/[,;]+/);
+    const phrases = raw.map(words).filter(w => w.length);
+    const out = [];
+    for (const { name } of labels) {
+        if (out.length >= max) break;
+        if (phrases.some(p => [name, ...(ALIASES[name] || [])].some(s => occurs(p, s)))) out.push(name);
+    }
+    return out;
+}
+
 // Title words first, then what the model found (no doubles, case ignored), at most `max` in all.
 function mergeTags(fromTitle, fromModel, max = 7) {
     const seen = new Set();
     return [...fromTitle, ...fromModel].filter(t => t && !seen.has(String(t).toLowerCase()) && seen.add(String(t).toLowerCase())).slice(0, max);
 }
 
-module.exports = { ALIASES, titleTags, mergeTags };
+module.exports = { ALIASES, providerTags, titleTags, mergeTags };

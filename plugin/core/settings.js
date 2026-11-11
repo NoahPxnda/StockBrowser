@@ -75,7 +75,8 @@ const DEFAULTS = {
     filters: { hideAi: true, minQuality: '', maxLength: 0, sort: 'popular', exclude: '', gifType: 'gifs' },
     hoverVolume: 0.5,
     hoverPreviews: true,       // hover previews on/off (also toggled by the hover key)
-    hoverKey: 'p',             // the key that switches hover previews on and off
+    shortcuts: {},             // keys the user changed: action id -> chord (core/shortcuts.js); missing = default
+    hoverKey: 'p',            // the key that switches hover previews on and off
     devMode: null,             // developer notices (e.g. normalize toasts); null = on in the dev build only
     levelPreviews: true,       // even out how loud sound previews play (hover + player)
     compressVolume: false,     // narrow the loud/quiet range of previews (hover + player; files unchanged)

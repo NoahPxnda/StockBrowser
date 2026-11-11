@@ -1036,7 +1036,7 @@
     document.addEventListener('keydown', e => {
         if (e.target.matches && e.target.matches('input:not([type=range]):not([type=checkbox]), textarea, select, [contenteditable]')) return;
         if (!$('#player').hidden || document.querySelector('dialog[open]')) return;
-        const k = StockCardSize.keyStep(e);
+        const k = { 'card.bigger': 1, 'card.smaller': -1, 'card.reset': 'reset' }[Shortcuts.actionFor(e, state.settings, ['card.bigger', 'card.smaller', 'card.reset'])];
         if (!k) return;
         e.preventDefault();
         setCardSize(k === 'reset' ? StockCardSize.DEFAULT_STEP : currentStep() + k);
@@ -4582,14 +4582,18 @@
     $('#pStar').addEventListener('click', e => { const item = current(); if (item) openStarMenu(e, item); });
     $('#pDrag').addEventListener('pointerdown', e => armDrag(e, $('#pDrag'), current));
 
+    const PLAYER_ACTS = ['player.play', 'player.back', 'player.pause', 'player.fwd', 'player.start', 'player.end'];
+    const PLAYER_SHUTTLE = { 'player.back': 'j', 'player.pause': 'k', 'player.fwd': 'l' };
     document.addEventListener('keydown', e => {
         if ($('#player').hidden || $('#settings').open || $('#creditsDlg').open || $('#helpDlg').open || $('#actionDlg').open) {
             if (e.key === '/' && document.activeElement !== $('#q')) { e.preventDefault(); $('#q').focus(); }
             return;
         }
         if (e.key === 'Escape') { closePlayer(); return; }
-        if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
-        const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+        if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
+        const act = Shortcuts.actionFor(e, state.settings, PLAYER_ACTS);
+        if (!act && (e.ctrlKey || e.metaKey || e.altKey)) return;
+        const k = e.key;
         // ↑ ↓ and ← → browse between clips. Shift + ← → steps a frame when the panel plays the
         // clip itself (pictures and YouTube's own player simply browse).
         if (k === 'ArrowDown' || k === 'PageDown') { e.preventDefault(); stepPlayer(1); }
@@ -4600,10 +4604,10 @@
             // Left / right move between clips; Shift steps a frame when the panel owns the media.
             if (playerMedia && e.shiftKey) stepFrame(d); else stepPlayer(d);
         } else if (!playerMedia) return;
-        else if (k === 'j' || k === 'k' || k === 'l') { e.preventDefault(); setShuttle(Marks.shuttle(playRate(), k)); }
-        else if (k === 'Home') { e.preventDefault(); seekTo(0); }
-        else if (k === 'End') { e.preventDefault(); seekTo(mediaDur()); }
-        else if (k === ' ' && (e.target.tagName !== 'BUTTON' || e.target.id === 'pClose')) { e.preventDefault(); togglePlay(); }
+        else if (act === 'player.back' || act === 'player.pause' || act === 'player.fwd') { e.preventDefault(); setShuttle(Marks.shuttle(playRate(), PLAYER_SHUTTLE[act])); }
+        else if (act === 'player.start') { e.preventDefault(); seekTo(0); }
+        else if (act === 'player.end') { e.preventDefault(); seekTo(mediaDur()); }
+        else if (act === 'player.play' && (e.target.tagName !== 'BUTTON' || e.target.id === 'pClose')) { e.preventDefault(); togglePlay(); }
     });
 
     // The hover key switches hover previews on and off (rebindable in Settings → General).
@@ -4749,7 +4753,7 @@
     });
     $('#actionDlg').addEventListener('click', e => { if (e.target === $('#actionDlg')) $('#actionDlg').close(); });
     document.addEventListener('keydown', e => {
-        if (e.key.toLowerCase() !== 'k' || !(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+        if (Shortcuts.actionFor(e, state.settings, ['palette']) !== 'palette') return;
         e.preventDefault();
         e.stopPropagation();
         if ($('#actionDlg').open) $('#actionDlg').close();
@@ -4758,6 +4762,48 @@
 
     // ---------- settings ----------
     const form = $('#settingsForm');
+    // Settings → General → Keyboard shortcuts: one row per action; click the key, press a new one.
+    const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+    function paintShortcuts() {
+        const fixed = (label, key, note) => `<div class="set-row"><div class="set-text"><span class="set-title">${esc(label)}</span></div><div class="set-ctl">${note || ''}<kbd class="sc-key">${esc(key)}</kbd></div></div>`;
+        let group = '';
+        const parts = [];
+        for (const a of Shortcuts.ACTIONS) {
+            if (a.group !== group) { group = a.group; parts.push(`<h4 class="set-sub">${esc(group)}</h4>`); }
+            const key = Shortcuts.binding(state.settings, a.id);
+            parts.push(`<div class="set-row"><div class="set-text"><span class="set-title">${esc(a.label)}</span></div><div class="set-ctl">`
+                + (key !== a.def ? `<button class="btn ghost" type="button" data-sc-reset="${a.id}" title="Back to ${esc(a.def)}">Reset</button>` : '')
+                + `<button class="btn sc-key" type="button" data-sc="${a.id}" title="Click, then press a key">${esc(key)}</button></div></div>`);
+        }
+        parts.push('<h4 class="set-sub">Fixed keys</h4>');
+        for (const f of Shortcuts.FIXED) parts.push(fixed(f.label, f.chord));
+        parts.push(fixed('Turn hover previews on / off', String(state.settings.hoverKey || 'p').toUpperCase(), '<span class="muted small">change it under Display</span>'));
+        $('#shortcutList').innerHTML = parts.join('');
+    }
+    async function saveShortcuts(next) {
+        try { state.settings = await api.saveSettings({ shortcuts: next }); flashSaved(); } catch (err) { toast(err.message, 'err'); }
+        paintShortcuts();
+    }
+    $('#shortcutList').addEventListener('click', e => {
+        const reset = e.target.closest('[data-sc-reset]');
+        if (reset) { saveShortcuts(Shortcuts.setBinding(state.settings.shortcuts, reset.dataset.scReset, Shortcuts.ACTIONS.find(a => a.id === reset.dataset.scReset).def)); return; }
+        const btn = e.target.closest('[data-sc]');
+        if (btn) { btn.textContent = 'Press a key…'; btn.dataset.waiting = '1'; btn.focus(); }
+    });
+    $('#shortcutList').addEventListener('keydown', e => {
+        const btn = e.target.closest('[data-sc]');
+        if (!btn || !btn.dataset.waiting || e.key === 'Tab') return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.key === 'Escape') { paintShortcuts(); return; }
+        const c = Shortcuts.chord(e);
+        if (!c) return; // a modifier on its own: wait for the key
+        const clash = Shortcuts.conflict(state.settings, btn.dataset.sc, c);
+        if (clash) { toast(`“${c}” is already used for “${clash.label}”. Pick another key.`, 'err'); paintShortcuts(); return; }
+        saveShortcuts(Shortcuts.setBinding(state.settings.shortcuts, btn.dataset.sc, c));
+    });
+    $('#shortcutsReset').addEventListener('click', () => saveShortcuts({}));
+
     $('#hoverKey').addEventListener('keydown', e => {
         if (e.key === 'Tab' || e.key === 'Escape') return;
         e.preventDefault();
@@ -4826,6 +4872,7 @@
     function fillSettings() {
         const s = state.settings;
         paintHelp(); paintAppearance();
+        paintShortcuts();
         paintKeys();
         for (const el of form.elements) {
             if (!el.name || !(el.name in s)) continue;

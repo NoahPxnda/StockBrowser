@@ -1496,3 +1496,5 @@ html[data-ph="capsule"] .card .playline, html[data-ph="capsule"] .scrub .playlin
 #welcomeDlg .wchip { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:2px 8px; border-radius:6px; border:1px solid var(--line); background:var(--field-bg); color:var(--text); font:inherit; font-size:12px; cursor:grab; }
 #welcomeDlg .wchip.picked { border-color:var(--accent); background:var(--accent-tint); }
 #searchMoreBtn { margin-left:8px; }
+#settings .sc-key { min-width: 64px; text-align: center; font: inherit; font-size: 12px; padding: 4px 10px; }
+#settings kbd.sc-key { display: inline-block; border: 1px solid var(--field-line); border-bottom-width: 2px; border-radius: 5px; background: var(--field-bg); color: var(--muted); }

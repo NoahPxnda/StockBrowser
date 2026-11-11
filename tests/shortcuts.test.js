@@ -1,0 +1,60 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const S = require('../plugin/core/shortcuts');
+const { DEFAULTS } = require('../plugin/core/settings');
+
+test('chord names a key press', () => {
+    assert.strictEqual(S.chord({ key: 'k', ctrlKey: true }), 'Ctrl+K');
+    assert.strictEqual(S.chord({ key: 'j' }), 'J');
+    assert.strictEqual(S.chord({ key: ' ' }), 'Space');
+    assert.strictEqual(S.chord({ key: 'Home' }), 'Home');
+    assert.strictEqual(S.chord({ key: 'L', shiftKey: true, altKey: true, metaKey: true }), 'Ctrl+Alt+Shift+L');
+    // zoom keys: + is Shift+=, numpad keys count too
+    assert.strictEqual(S.chord({ key: '+', ctrlKey: true, shiftKey: true }), 'Ctrl+=');
+    assert.strictEqual(S.chord({ key: '+', code: 'NumpadAdd', ctrlKey: true }), 'Ctrl+=');
+    assert.strictEqual(S.chord({ key: '-', code: 'NumpadSubtract', ctrlKey: true }), 'Ctrl+-');
+    assert.strictEqual(S.chord({ key: '0', code: 'Numpad0', ctrlKey: true }), 'Ctrl+0');
+    assert.strictEqual(S.chord({ key: 'Control', ctrlKey: true }), null); // a lone modifier is not a shortcut
+});
+
+test('defaults match today\'s keys; overrides win; junk overrides are ignored', () => {
+    assert.strictEqual(S.binding({}, 'palette'), 'Ctrl+K');
+    assert.strictEqual(S.binding({}, 'player.play'), 'Space');
+    assert.strictEqual(S.binding({ shortcuts: { palette: 'Ctrl+J' } }, 'palette'), 'Ctrl+J');
+    assert.strictEqual(S.binding({ shortcuts: { palette: 42 } }, 'palette'), 'Ctrl+K');
+    assert.strictEqual(S.binding({ shortcuts: { nope: 'X' } }, 'nope'), null);
+});
+
+test('actionFor finds the action a key press triggers, within a set', () => {
+    const e = { key: 'l' };
+    assert.strictEqual(S.actionFor(e, {}), 'player.fwd');
+    assert.strictEqual(S.actionFor(e, {}, ['card.bigger']), null);
+    assert.strictEqual(S.actionFor({ key: 'l' }, { shortcuts: { 'player.fwd': 'M' } }), null);
+    assert.strictEqual(S.actionFor({ key: 'm' }, { shortcuts: { 'player.fwd': 'M' } }), 'player.fwd');
+    assert.strictEqual(S.actionFor({ key: '=', ctrlKey: true }, {}), 'card.bigger');
+});
+
+test('conflict: another action or a fixed key already uses the chord', () => {
+    assert.strictEqual(S.conflict({}, 'palette', 'Ctrl+=').label, 'Bigger results');
+    assert.strictEqual(S.conflict({}, 'palette', 'Ctrl+K'), null); // own current binding is fine
+    assert.match(S.conflict({}, 'player.fwd', 'I').label, /in point/i); // fixed key
+    assert.strictEqual(S.conflict({}, 'player.fwd', 'M'), null);
+    assert.match(S.conflict({ hoverKey: 'm' }, 'player.fwd', 'M').label, /hover/i);
+});
+
+test('setBinding / reset keep only real overrides', () => {
+    let sc = S.setBinding({}, 'palette', 'Ctrl+J');
+    assert.deepStrictEqual(sc, { palette: 'Ctrl+J' });
+    assert.deepStrictEqual(S.setBinding(sc, 'palette', 'Ctrl+K'), {}); // back to default = no override
+    assert.deepStrictEqual(S.setBinding(sc, 'player.fwd', 'M'), { palette: 'Ctrl+J', 'player.fwd': 'M' });
+});
+
+test('settings default, general page list, and wiring', () => {
+    assert.deepStrictEqual(DEFAULTS.shortcuts, {});
+    const html = fs.readFileSync(path.join(__dirname, '../plugin/index.html'), 'utf8');
+    assert.ok(html.includes('id="shortcutList"') && html.includes('core/shortcuts.js'));
+    const app = fs.readFileSync(path.join(__dirname, '../plugin/js/app.js'), 'utf8');
+    assert.ok(app.includes("Shortcuts.actionFor"));
+});

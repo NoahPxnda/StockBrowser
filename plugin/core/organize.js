@@ -433,6 +433,21 @@ async function globalReview(client, input, proposals, { batchesPerDivision = {},
     return { proposals: replacement, coverage };
 }
 
+// Each proposal was checked alone (or with its own batch). Two from different batches can still clash
+// once combined (same group given two parents, a parent that is not an umbrella...). Keep the ones that
+// apply together, in order, instead of letting the whole preview fail.
+function compatibleProposals(input, proposals) {
+    const { apply } = require('./organizationproposals');
+    const baseline = input.proposalState || input.state;
+    const together = list => { apply(baseline, input, list, list.map(p => ({ id: p.id })), false); };
+    try { together(proposals); return proposals; } catch (error) { if (!/^Invalid organization/.test(error.message)) throw error; }
+    const kept = [];
+    for (const p of proposals) {
+        try { together([...kept, p]); kept.push(p); } catch (error) { if (!/^Invalid organization/.test(error.message)) throw error; }
+    }
+    return Object.assign(kept, { coverage: proposals.coverage, dropped: proposals.length - kept.length });
+}
+
 async function proposeOrganization(client, input, { signal = null, notes = '', onProgress = () => {} } = {}) {
     const { compile } = require('./organizationproposals');
     const bounded = limited(client, notes, signal);
@@ -500,7 +515,8 @@ async function proposeOrganization(client, input, { signal = null, notes = '', o
     if (unreadable && !answered) throw new Error('Invalid organization proposal: model response');
     proposals.skipped += unreadable;
     const reviewed = await globalReview(client, input, proposals, { batchesPerDivision, notes, signal, onProgress, bounded, pass1Estimate });
-    reviewed.proposals.skipped = proposals.skipped;
+    reviewed.proposals = compatibleProposals(input, reviewed.proposals);
+    reviewed.proposals.skipped = proposals.skipped + (reviewed.proposals.dropped || 0);
     reviewed.proposals.coverage = reviewed.coverage;
     return reviewed.proposals;
 }

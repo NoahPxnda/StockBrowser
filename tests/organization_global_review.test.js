@@ -287,3 +287,24 @@ test('a pass-1 answer that is not JSON at all is skipped, not fatal, unless ever
     const { input } = musicInput(10, () => 'Album A');
     await assert.rejects(() => proposeOrganization(client, input, {}), /Invalid organization proposal: model response/);
 });
+
+test('proposals from different batches that clash when combined are filtered so the preview never throws', async () => {
+    const groups = [
+        { id: 'S1', division: 'music', role: 'set', label: decision('Set One') },
+        { id: 'U1', division: 'music', role: 'umbrella', label: decision('Umbrella One') },
+        { id: 'U2', division: 'music', role: 'umbrella', label: decision('Umbrella Two') },
+    ];
+    const { state, input } = musicInput(81, () => '', groups);
+    const client = { conn: { id: 'anthropic' }, ask: async text => {
+        if (!text.startsWith('Suggest organization changes')) return '{"relations":[]}';
+        const listed = JSON.parse(text.slice(text.indexOf('{"files":')));
+        const tok = label => listed.groups.find(g => g.label.value === label || g.label === label).id;
+        const target = listed.files.length > 1 ? 'Umbrella One' : 'Umbrella Two'; // each batch picks a different parent for Set One
+        return JSON.stringify({ proposals: [{ name: 'Nest', why: 'x', evidence: [listed.files[0].id], create: [],
+            changes: [{ kind: 'group', id: tok('Set One'), field: 'parent', before: null, after: tok(target) }] }] });
+    } };
+    const proposals = await proposeOrganization(client, input, {});
+    assert.equal(proposals.length, 1, 'the second clashing proposal is dropped');
+    assert.equal(proposals.skipped, 1);
+    assert.doesNotThrow(() => apply(state, input, proposals, proposals.map(p => ({ id: p.id })), false));
+});

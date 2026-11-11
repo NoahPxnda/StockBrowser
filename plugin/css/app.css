@@ -356,7 +356,13 @@ main { flex: 1; overflow-y: auto; padding: var(--s4); }
 .facts { display: grid; grid-template-columns: auto 1fr; gap: 3px 14px; margin: 0; font-size: 12px; }
 .facts dt { color: var(--muted); }
 .facts dd { margin: 0; }
-.facts .warn { color: var(--warn); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.chip { padding: 2px 9px; border-radius: 999px; background: var(--surface-2, rgba(128,128,128,.16)); font-size: 12px; }
+.chip.warn { color: var(--warn); }
+.chip.ok { color: var(--ok); }
+.facts dd { overflow-wrap: anywhere; }
+.facts .status-dot { position: static; display: inline-block; margin-right: 6px; box-shadow: none; }
+.facts .about.clamp { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .pactions { display: flex; flex-direction: column; gap: 6px; width: 210px; }
 .pactions .btn { justify-content: flex-start; }
 .drag-handle {

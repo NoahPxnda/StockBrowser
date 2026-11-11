@@ -44,3 +44,14 @@ test('marked part: frame-accurate on the timeline, In / Out on "Media Pool only"
     await b.importOnly('C:/Lib/x.mp4', 'video', {});
     assert.equal(f.log.filter(l => l[0] === 'MarkInOut').length, 1, 'no marks: nothing set');
 });
+
+test('player facts: chips lead, rows keep the long facts (source check, app.js is not importable)', () => {
+    const fs = require('node:fs');
+    const src = fs.readFileSync(require.resolve('../plugin/js/app.js'), 'utf8');
+    const html = fs.readFileSync(require.resolve('../plugin/index.html'), 'utf8');
+    assert.match(html, /id="pChips"/);
+    for (const t of ["'Credit needed'", "'No credit needed'", "'Show'", "'About'", "'Saved to'", "'Library'", "'This project'", 'Not downloaded yet', 'will be reused', 'will be used'])
+        assert.ok(src.includes(t), `paintPlayer still has ${t}`);
+    for (const dropped of ["['Type',", "['Length',", "['Shape',", "['Size',", "['License',"])
+        assert.ok(!src.includes(dropped), `${dropped} is a chip now, not a row`);
+});

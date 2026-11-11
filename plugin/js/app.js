@@ -4272,22 +4272,37 @@
         by.append(item.authorUrl ? h('a', { text: item.author || 'unknown', onclick: () => api.openExternal(item.authorUrl) }) : (item.author || 'unknown'));
         by.append(` on ${SITE_LABEL[item.source]}`);
 
-        const facts = [
-            ['Type', item.playlist ? `Playlist${item.playlist.count ? ` · ${item.playlist.count} videos` : ''}` : item.texture ? 'Texture' : item.gif ? (item.sticker ? 'Sticker (see-through background)' : 'GIF (downloads as MP4)') : { video: 'Video', image: 'Image', audio: item.category === 'music' ? 'Music' : 'Sound effect' }[item.kind]],
+        const typeLong = item.playlist ? `Playlist${item.playlist.count ? ` · ${item.playlist.count} videos` : ''}` : item.texture ? 'Texture' : item.gif ? (item.sticker ? 'Sticker (see-through background)' : 'GIF (downloads as MP4)') : { video: 'Video', image: 'Image', audio: item.category === 'music' ? 'Music' : 'Sound effect' }[item.kind];
+        const typeShort = item.playlist ? 'Playlist' : item.texture ? 'Texture' : item.gif ? (item.sticker ? 'Sticker' : 'GIF') : typeLong;
+        const shape = item.kind === 'video' ? (shapeText(item.width, item.height) || 'shown once the video loads') : '';
+        const size = item.width && item.height && !item.sizeIsShape ? `${item.width} × ${item.height}` : '';
+        const chips = [
+            [typeShort, typeLong],
+            item.duration ? [fmtDuration(item.duration, item.kind), 'Length'] : null,
+            shape ? [shape, 'Shape'] : null,
+            size ? [size, 'Size in pixels'] : null,
+            item.license ? [item.license, 'License'] : null,
+            [item.credit ? 'Credit needed' : 'No credit needed', item.credit ? 'Credit the author' : 'No credit needed', item.credit ? 'warn' : 'ok'],
+        ].filter(Boolean);
+        $('#pChips').replaceChildren(...chips.map(([text, title, tone]) => h('span', { class: `chip${tone ? ` ${tone}` : ''}`, title, text })));
+
+        const dot = h('span', { class: `status-dot ${item.downloaded ? 'on' : 'off'}` });
+        const rows = [
             item.show ? ['Show', `${item.show} · season ${item.season}${item.episode != null ? `, episode ${item.episode}` : ''}${item.epTitle ? ` · ${item.epTitle}` : ''}`] : null,
-            item.summary ? ['About', item.summary, 'from TVmaze'] : null,
-            item.duration ? ['Length', fmtDuration(item.duration, item.kind)] : null,
-            item.kind === 'video' ? ['Shape', shapeText(item.width, item.height) || 'shown once the video loads'] : null,
-            item.width && item.height && !item.sizeIsShape ? ['Size', `${item.width} × ${item.height}`] : null,
-            ['License', item.license, item.credit ? 'Credit the author' : 'No credit needed'],
-            item.playlist ? ['Saved to', `${playlistFolder(item)}\\${item.title}`, 'tracks you already have are skipped']
-                : ['Library', item.downloaded === 'your file' ? 'Found in your yt-dlp folder, will be used' : item.downloaded ? `Downloaded (${qualityText(item.downloaded)}), will be reused` : 'Not downloaded yet'],
+            item.summary ? ['About', h('span', { class: 'about' }, item.summary), 'from TVmaze'] : null,
+            item.playlist ? ['Saved to', `${playlistFolder(item)}\${item.title}`, 'tracks you already have are skipped']
+                : ['Library', h('span', {}, dot, item.downloaded === 'your file' ? 'Found in your folder, will be used' : item.downloaded ? `Downloaded (${qualityText(item.downloaded)}), will be reused` : 'Not downloaded yet')],
             state.resolve.connected && !item.playlist ? ['This project', item.inProject ? 'Already in the Media Pool' : 'Not in the Media Pool yet'] : null,
         ].filter(Boolean);
-        $('#pFacts').replaceChildren(...facts.flatMap(([k, v, note]) => [
+        $('#pFacts').replaceChildren(...rows.flatMap(([k, v, note]) => [
             h('dt', { text: k }),
-            h('dd', {}, v, note ? h('span', { class: item.credit ? 'warn' : 'muted', text: ` · ${note}` }) : null),
+            h('dd', {}, v, note ? h('span', { class: 'muted', text: ` · ${note}` }) : null),
         ]));
+        const about = $('#pFacts .about');
+        if (about && item.summary.length > 280) {
+            about.classList.add('clamp');
+            about.after(h('button', { class: 'link', text: ' More', onclick: e => { e.currentTarget.remove(); about.classList.remove('clamp'); } }));
+        }
 
         const pl = !!item.playlist;
         for (const id of ['#pAdd', '#pImport', '#pDownload', '#pFolder', '#pDrag']) $(id).hidden = pl;

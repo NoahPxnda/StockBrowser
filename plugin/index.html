@@ -536,6 +536,15 @@
                                     <option value="lots">Lots (5 per file)</option>
                                 </select></div>
                             </div>
+                            <div class="set-row">
+                                <div class="set-text"><span class="set-title" id="sl20b">A tag needs at least this many files</span> <span class="help" tabindex="0" role="button" aria-label="Help: Minimum files per tag" data-tip="After tagging, AI tags used by fewer files than this are removed so the tag list stays useful. Your own tags are never removed.">?</span></div>
+                                <div class="set-ctl"><select aria-labelledby="sl20b" name="aiTagMinFiles">
+                                    <option value="2">2 files</option>
+                                    <option value="3">3 files</option>
+                                    <option value="5">5 files</option>
+                                    <option value="10">10 files</option>
+                                </select></div>
+                            </div>
                             <label class="set-row">
                                 <span class="set-text"><span class="set-title">Also files in Library folders</span> <span class="help" tabindex="0" role="button" aria-label="Help: Local file tagging" data-tip="Your folder files are tagged after the library is done.">?</span></span>
                                 <span class="set-ctl"><input type="checkbox" class="switch" name="aiTagFolders"></span>
@@ -555,7 +564,7 @@
                                 <button class="btn ghost" type="button" id="aiCostCancel">Cancel</button></div>
                             <div class="set-actions ai-run"><span id="aiState" class="status"></span>
                                 <button class="btn" type="button" id="aiPause">Pause</button>
-                                <button class="btn ghost" type="button" id="aiTidy" title="Removes AI tags that are used only once and merges spellings of the same tag; your own tags stay">Tidy tags</button>
+                                <button class="btn ghost" type="button" id="aiTidy" title="Removes AI tags used by fewer files than the minimum above and merges spellings of the same tag; your own tags stay">Tidy tags</button>
                                 <button class="btn ghost" type="button" id="aiRetagAll" title="Deletes the AI's old tags and tags everything fresh; the tags you added yourself stay">Tag everything again</button></div>
                         </section>
                         <section>

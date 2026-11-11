@@ -81,6 +81,7 @@ contextBridge.exposeInMainWorld('stockAPI', {
     testKey: (site, key) => call('stock:testKey', site, key),
     toolStatus: () => call('stock:toolStatus'),
     updateYtdlp: () => call('stock:updateYtdlp'),
+    installYtdlp: () => call('stock:installYtdlp'),
     timelineCredits: () => call('stock:timelineCredits'),
     copyText: text => call('stock:copyText', text),
     checkUpdate: force => call('stock:checkUpdate', force),

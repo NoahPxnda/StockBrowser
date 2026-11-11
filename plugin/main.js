@@ -32,6 +32,7 @@ const { applyFilters } = require('./core/filters');
 const Actions = require('./core/actions');
 const folderSource = require('./core/sources/folders');
 const youtube = require('./core/sources/youtube');
+const { install: installYtdlp, appDir } = require('./core/ytdlpinstall');
 const { YtDlp, qualityLabel, videoIdFromName, youtubeStem, isVideoOnlyName } = require('./core/ytdlp');
 const { throwIfCancelled, cancelledError } = require('./core/cancel');
 const { testKey } = require('./core/keytest');
@@ -1183,6 +1184,12 @@ function registerHandlers() {
     }));
 
     ipcMain.handle('stock:updateYtdlp', wrap(() => ytdlp.update()));
+    // Installs yt-dlp unless one is already there (then reports it and changes nothing).
+    ipcMain.handle('stock:installYtdlp', wrap(async () => {
+        const r = await installYtdlp({ dir: appDir(), detect: async () => { ytdlp.bin = null; try { await ytdlp.find(); return { version: ytdlp.version, path: ytdlp.bin }; } catch { return null; } } });
+        ytdlp.bin = null;
+        return r;
+    }));
 
     // Credits for the clips on the current Resolve timeline that came from this panel.
     ipcMain.handle('stock:timelineCredits', wrap(async () => {

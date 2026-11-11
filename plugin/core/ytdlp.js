@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { cancelledError, throwIfCancelled } = require('./cancel');
 const { readJson } = require('./jsonfile');
+const { appDir } = require('./ytdlpinstall');
 
 // Hover previews: the sound, or a small MP4 the panel can play directly (format 18 = 360p with sound;
 // otherwise a small video-only one, hover previews are muted anyway). Never a streaming playlist.
@@ -55,6 +56,7 @@ function candidates(custom) {
     if (custom) list.push(custom);
     list.push('yt-dlp');
     if (process.env.LOCALAPPDATA) list.push(path.join(process.env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links', 'yt-dlp.exe'));
+    list.push(path.join(appDir(), 'yt-dlp.exe')); // the copy installed from the app
     return list;
 }
 
@@ -241,7 +243,7 @@ class YtDlp {
     }
 
     async status() {
-        try { await this.find(); return { ok: true, message: `yt-dlp found (version ${this.version})` }; } catch (e) { return { ok: false, message: e.message }; }
+        try { await this.find(); return { ok: true, version: this.version, message: `yt-dlp found (version ${this.version})` }; } catch (e) { return { ok: false, message: e.message }; }
     }
 
     // Downloads to `<stem>.<ext>` and returns the final path. onProgress(fraction|null).

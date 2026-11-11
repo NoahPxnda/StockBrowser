@@ -22,6 +22,7 @@ const { usageText } = require('./core/usage');
 const { uiScale, initialSize, fitBounds, MIN } = require('./core/uiscale');
 const { isMusic } = require('./core/sources/common');
 const { ResolveBridge, DEFAULT_BINS } = require('./core/resolve');
+const { scanHealth, findMoved } = require('./core/libraryhealth');
 const freesoundAuth = require('./core/freesoundAuth');
 const groupcover = require('./core/groupcover');
 const { Normalizer, soundSettings, modeKey } = require('./core/normalize');
@@ -718,6 +719,43 @@ function registerHandlers() {
     }));
 
     ipcMain.handle('stock:setCategory', wrap(setCategory));
+
+    // Library health: the scan only reads; nothing changes until healthFix is called.
+    ipcMain.handle('stock:healthScan', wrap(async () => {
+        const poolPaths = (await bridge.poolFiles().catch(() => [])).map(c => c.path);
+        const roots = [...(settings.get('localFolders') || []), library.root];
+        return scanHealth({ items: library.readIndex().items, roots, exists: ref => library.exists(ref), poolPaths });
+    }));
+    // action: 'relink' (keys + folder), 'remove' (keys), 'redownload' (keys), 'relinkPool' (paths + folder).
+    ipcMain.handle('stock:healthFix', wrap(async ({ action, keys = [], paths = [], folder } = {}) => {
+        const items = library.readIndex().items;
+        if (action === 'remove') { keys.forEach(k => library.removeEntry(k)); return { done: keys.length }; }
+        if (action === 'redownload') {
+            let done = 0;
+            for (const k of keys) {
+                const a = items[k] && items[k].asset;
+                if (!a || a.source === 'folders') continue;
+                assets.set(k, a);
+                try { await ensure(k); done++; } catch { /* reported as not done */ }
+            }
+            return { done, failed: keys.length - done };
+        }
+        if (action !== 'relink' && action !== 'relinkPool') throw new Error('Unknown fix.');
+        if (!folder) {
+            const r = await dialog.showOpenDialog(mainWindow, { title: 'Folder where the files are now', properties: ['openDirectory'] });
+            if (r.canceled || !r.filePaths.length) return { done: 0, canceled: true };
+            folder = r.filePaths[0];
+        }
+        if (action === 'relinkPool') return { done: await bridge.relinkPool(paths, folder) };
+        let done = 0;
+        for (const k of keys) {
+            const f = Object.values((items[k] || {}).files || {})[0];
+            if (!f) continue;
+            const hit = findMoved(folder, path.basename(f.file), f.bytes);
+            if (hit) { library.relinkEntry(k, hit); done++; }
+        }
+        return { done, failed: keys.length - done };
+    }));
     ipcMain.handle('stock:downloadPlaylist', wrap(downloadPlaylist));
     ipcMain.handle('stock:openPlaylist', wrap(openPlaylist));
     ipcMain.handle('stock:openPlaylistFolder', wrap(key => {

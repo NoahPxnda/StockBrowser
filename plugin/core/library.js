@@ -512,6 +512,20 @@ class Library {
     }
 
     // The user's music / sound effect corrections, by key. They win over what a site says.
+    // Drops the index entry only; files on disk are never touched.
+    removeEntry(key) {
+        this.mutate(idx => { delete idx.items[key]; });
+    }
+
+    // Points an entry's files at a found file (relink after a move).
+    relinkEntry(key, file) {
+        this.mutate(idx => {
+            const e = idx.items[key];
+            if (!e) return;
+            for (const f of Object.values(e.files || {})) f.file = this.ref(file);
+        });
+    }
+
     categoryOverrides() {
         return this.readIndex().overrides || {};
     }

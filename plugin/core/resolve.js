@@ -97,6 +97,31 @@ class ResolveBridge {
         return map;
     }
 
+    // Every Media Pool clip with its file path, uncached (the health check wants the live state).
+    async poolFiles() {
+        const project = await this.project();
+        if (!project) return [];
+        const out = [];
+        const walk = async folder => {
+            for (const clip of (await folder.GetClipList()) || []) {
+                const p = await clip.GetClipProperty('File Path');
+                if (p) out.push({ clip, path: p });
+            }
+            for (const sub of (await folder.GetSubFolderList()) || []) await walk(sub);
+        };
+        await walk(await (await project.GetMediaPool()).GetRootFolder());
+        return out;
+    }
+
+    // One scripting call (= one undo step) for all clips that now live in `folder`.
+    async relinkPool(paths, folder) {
+        const want = new Set(paths.map(p => path.normalize(p).toLowerCase()));
+        const clips = (await this.poolFiles()).filter(c => want.has(path.normalize(c.path).toLowerCase())).map(c => c.clip);
+        if (!clips.length) return 0;
+        const project = await this.project();
+        return (await (await project.GetMediaPool()).RelinkClips(clips, folder)) ? clips.length : 0;
+    }
+
     // The cached map right away (null while the first walk runs); a stale one triggers a refresh.
     // onFresh() is called when a new walk finishes, so badges can be updated then.
     async poolMap({ onFresh } = {}) {

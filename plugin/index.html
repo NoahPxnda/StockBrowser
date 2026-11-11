@@ -712,6 +712,12 @@
                                 <button class="btn" type="button" id="setupImport">Import Setup…</button>
                             </div>
                         </section>
+                        <section>
+                            <h3>Library health <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Looks for missing files, drives that are offline and Media Pool clips pointing to moved files. It only reads; nothing changes until you pick a fix, and your files are never deleted.">?</span></h3>
+                            <div class="set-actions">
+                                <button class="btn" type="button" id="healthOpen">Check library health…</button>
+                            </div>
+                        </section>
                     </div>
                 </div>
             </div>
@@ -747,6 +753,13 @@
                 <button class="btn" type="button" id="convertCancel">Cancel</button>
                 <button class="btn primary" type="submit" id="convertGo">Convert and add</button>
             </footer>
+        </form>
+    </dialog>
+    <dialog id="healthDlg" class="settings" aria-labelledby="healthTitle">
+        <form method="dialog">
+            <header role="none"><h2 id="healthTitle">Library health</h2></header>
+            <section id="healthBody"></section>
+            <footer><button class="btn primary" value="close">Close</button></footer>
         </form>
     </dialog>
     <dialog id="actionDlg" class="action-dlg" aria-label="Actions">

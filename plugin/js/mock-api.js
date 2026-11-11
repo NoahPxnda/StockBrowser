@@ -381,6 +381,12 @@
             for (const it of items) all.set(it.key, it);
             return { items };
         },
+        healthScan: async () => ({
+            missing: [{ key: 'pexels:video:42', title: 'Blue sky clouds', file: 'Videos/pexels/sky.mp4' }],
+            offline: [{ root: 'E:\\Footage', keys: ['a', 'b', 'c'] }],
+            poolBroken: [{ path: 'D:\\Old\\beach.mp4', name: 'beach.mp4' }],
+        }),
+        healthFix: async ({ keys = [], paths = [] } = {}) => ({ done: keys.length || paths.length }),
         setCategory: async (key, category) => {
             const i = all.get(key);
             if (i) i.category = category;

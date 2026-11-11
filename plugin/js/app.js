@@ -5666,6 +5666,39 @@
             paintFolders(); runSearch(true);
         } catch (e) { toast(e.message, 'err'); }
     });
+    async function healthCheck() {
+        const dlg = $('#healthDlg'), body = $('#healthBody');
+        body.replaceChildren(h('p', {}, 'Checking…'));
+        if (!dlg.open) dlg.showModal();
+        let r;
+        try { r = await api.healthScan(); } catch (e) { body.replaceChildren(h('p', {}, e.message)); return; }
+        const rows = [];
+        const group = (text, buttons) => rows.push(h('div', { class: 'set-row' }, h('p', {}, text), h('div', { class: 'set-actions' }, ...buttons)));
+        const fix = (label, opts) => h('button', { class: 'btn', type: 'button', onclick: async () => {
+            try {
+                const out = await api.healthFix(opts);
+                if (out.canceled) return;
+                toast(`${out.done} done${out.failed ? `, ${out.failed} not found` : ''}.`, out.failed ? '' : 'ok');
+                healthCheck(); runSearch(true);
+            } catch (e) { toast(e.message, 'err'); }
+        } }, label);
+        const n = (c, one, many) => `${c} ${c === 1 ? one : many}`;
+        if (r.missing.length) {
+            const keys = r.missing.map(m => m.key);
+            group(`${n(r.missing.length, 'file is', 'files are')} missing: ${r.missing.slice(0, 3).map(m => m.title).join(', ')}${r.missing.length > 3 ? '…' : ''}`,
+                [fix('Find them in a folder…', { action: 'relink', keys }), fix('Download again', { action: 'redownload', keys }), fix('Remove from library', { action: 'remove', keys })]);
+        }
+        for (const o of r.offline) {
+            group(`${o.root} seems to be offline: ${n(o.keys.length, 'file', 'files')}. Reconnect it, or point to where the files are now.`,
+                [fix('Find them in a folder…', { action: 'relink', keys: o.keys }), fix('Remove from library', { action: 'remove', keys: o.keys })]);
+        }
+        if (r.poolBroken.length) {
+            group(`${n(r.poolBroken.length, 'Media Pool clip points', 'Media Pool clips point')} to a file that moved: ${r.poolBroken.slice(0, 3).map(p => p.name).join(', ')}${r.poolBroken.length > 3 ? '…' : ''}`,
+                [fix('Relink to a folder…', { action: 'relinkPool', paths: r.poolBroken.map(p => p.path) })]);
+        }
+        body.replaceChildren(...(rows.length ? rows : [h('p', {}, 'Everything looks fine: no missing files, offline drives or broken links.')]));
+    }
+    $('#healthOpen').addEventListener('click', healthCheck);
     $('#setupExport').addEventListener('click', async () => {
         try {
             const r = await api.exportSetup();

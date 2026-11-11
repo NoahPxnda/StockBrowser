@@ -1101,7 +1101,7 @@ function registerHandlers() {
         // so the playhead always moves on. Stacked (the basket): every clip at the same playhead, each
         // on the next free track, so it never moves.
         const movePlayhead = opts && opts.stack ? false : !!(opts && opts.sequence) || settings.get('movePlayhead');
-        const placed = await bridge.addToTimeline(r.path, resolveKind(r), r.asset.duration, { movePlayhead, bin: await binFor(r.asset, st), part, outermost, media });
+        const placed = await bridge.addToTimeline(r.path, resolveKind(r), r.asset.duration, { movePlayhead, bin: await binFor(r.asset, st), part, outermost, media, status: st });
         library.markUsed(key, st.projectId ? { id: st.projectId, name: st.project } : null);
         return { ...placed, reused: r.reused, quality: r.quality, silent: !!r.silent };
     }));

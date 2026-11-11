@@ -124,8 +124,8 @@ class ResolveBridge {
 
     // The cached map right away (null while the first walk runs); a stale one triggers a refresh.
     // onFresh() is called when a new walk finishes, so badges can be updated then.
-    async poolMap({ onFresh } = {}) {
-        const project = await this.project();
+    async poolMap({ onFresh, project: known } = {}) {
+        const project = known || (await this.project());
         if (!project) return null;
         const projectId = await project.GetUniqueId();
         const c = this.pathCache && this.pathCache.projectId === projectId ? this.pathCache : null;
@@ -157,11 +157,11 @@ class ResolveBridge {
 
     // The Media Pool clip for this file: the existing one if the project has it (wherever it is),
     // otherwise a new import into `binPath`.
-    async mediaPoolItem(filePath, kind, binPath = DEFAULT_BINS[kind === 'audio' ? 'sfx' : kind] || DEFAULT_BINS.video) {
-        const project = await this.project();
+    async mediaPoolItem(filePath, kind, binPath = DEFAULT_BINS[kind === 'audio' ? 'sfx' : kind] || DEFAULT_BINS.video, known = null) {
+        const project = known || (await this.project());
         if (!project) throw new Error('No project is open in Resolve.');
         const key = path.normalize(filePath).toLowerCase();
-        let map = await this.poolMap();
+        let map = await this.poolMap({ project });
         if (!map && this.walking) map = await this.walking; // first use in this project: wait once
         const existing = map && map.get(key);
         if (existing) return { item: existing, imported: false };
@@ -229,10 +229,10 @@ class ResolveBridge {
     // 'video' picture only, 'audio' sound only.
     // part: { start, end } in seconds of the clip: only that part goes on the timeline (the whole file
     // stays in the Media Pool).
-    async addToTimeline(filePath, kind, durationSec, { movePlayhead = true, bin, part = null, outermost = false, media = 'av' } = {}) {
+    async addToTimeline(filePath, kind, durationSec, { movePlayhead = true, bin, part = null, outermost = false, media = 'av', status = null } = {}) {
         const project = await this.project();
         if (!project) throw new Error('No project is open in Resolve.');
-        const { item, imported } = await this.mediaPoolItem(filePath, kind, bin);
+        const { item, imported } = await this.mediaPoolItem(filePath, kind, bin, project);
         const pool = await project.GetMediaPool();
 
         let tl = await project.GetCurrentTimeline();
@@ -275,7 +275,7 @@ class ResolveBridge {
         }
         const end = newItem.GetEnd ? await newItem.GetEnd() : playhead + length;
         if (movePlayhead) await tl.SetCurrentTimecode(framesToTimecode(end, fps));
-        return { imported, track, trackType, audioTrack, timeline: await tl.GetName() };
+        return { imported, track, trackType, audioTrack, timeline: status && status.timeline ? status.timeline : await tl.GetName() };
     }
 }
 

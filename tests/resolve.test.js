@@ -151,3 +151,23 @@ test('track scan stays logarithmic on a long track', async () => {
     assert.strictEqual(await freeTrack(f.tl, 'video', 50050, 50060), 2); // on a busy clip
     assert.ok(f.tl.calls <= 25, `calls: ${f.tl.calls}`);
 });
+
+// Every Resolve scripting call costs real time: count them through a proxy on a 20-clip timeline.
+function counted(obj, n) {
+    return new Proxy(obj, {
+        get(t, k) {
+            const v = t[k];
+            if (typeof v !== 'function') return v;
+            return async (...a) => { n.count++; const r = await v.apply(t, a); return r && typeof r === 'object' && !Array.isArray(r) && !('path' in r) ? counted(r, n) : r; };
+        },
+    });
+}
+
+test('adding one clip to a busy timeline stays under the Resolve call budget', async () => {
+    const busy = Array.from({ length: 20 }, (_, i) => [i * 100, i * 100 + 90]);
+    const f = fakeResolve({ clips: ['C:\Lib\a.mp4'], tracks: { video: [busy.map(c => c.map(x => x + 1e6))], audio: [[]] } });
+    const n = { count: 0 };
+    const b = new ResolveBridge(counted(f.wi, n), 'id');
+    await b.addToTimeline('C:\Lib\a.mp4', 'video', 10, { status: { timeline: 'Timeline 1' } });
+    assert.ok(n.count <= 21, `Resolve calls: ${n.count}`);
+});

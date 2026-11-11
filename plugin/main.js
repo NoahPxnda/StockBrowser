@@ -32,6 +32,7 @@ const { applyFilters } = require('./core/filters');
 const Actions = require('./core/actions');
 const folderSource = require('./core/sources/folders');
 const youtube = require('./core/sources/youtube');
+const freesound = require('./core/sources/freesound');
 const { install: installYtdlp, appDir } = require('./core/ytdlpinstall');
 const { YtDlp, qualityLabel, videoIdFromName, youtubeStem, isVideoOnlyName } = require('./core/ytdlp');
 const { throwIfCancelled, cancelledError } = require('./core/cancel');
@@ -159,6 +160,8 @@ function assetFor(key) {
 // `ready` means the file that goes into Resolve exists (for sounds with normalizing on: the normalized copy).
 // Files from your own folders count as "on disk" where they are; they never go into the library.
 // YouTube videos found in your yt-dlp folders count as "your file" (never downloaded again).
+let fsEarlier = new Map(); // Freesound id -> earlier files (see freesound.existingFiles)
+const fsUsers = new Map(); // freesound key -> uploader of the latest result seen
 function libraryStatus(keys) {
     const out = library.status(keys.filter(k => !k.startsWith('folders:')), { normalize: modeKey(settings.get('normalizeSounds'), settings.get('soundAdvanced')) });
     for (const k of keys) {
@@ -168,6 +171,10 @@ function libraryStatus(keys) {
         // never picks a silent video-only file that Download would have skipped.
         const earlier = !out[k] && k.startsWith('youtube:') && earlierFile(k, settings.get('youtubeMode'));
         if (earlier) out[k] = { quality: 'your file', path: earlier, usePath: earlier };
+        // Freesound: an earlier by-hand download counts when its name's uploader is this result's uploader.
+        const fsId = !out[k] && /^freesound:audio:/.test(k) && k.split(':')[2];
+        const fsFile = fsId && freesound.earlierFile(fsEarlier, fsId, fsUsers.get(k));
+        if (fsFile) out[k] = { quality: 'your file', path: fsFile, usePath: fsFile };
     }
     return out;
 }
@@ -232,6 +239,10 @@ function tagsForOwn(a) {
 
 async function decorate(items) {
     if (items.some(a => a.source === 'youtube')) ytEarlier = youtube.existingFiles(settings, poolFresh);
+    if (items.some(a => a.source === 'freesound')) {
+        fsEarlier = freesound.existingFiles(settings, poolFresh);
+        for (const a of items) if (a.source === 'freesound') fsUsers.set(a.key, a.author);
+    }
     const status = libraryStatus(items.map(a => a.key));
     const paths = Object.values(status).map(s => s.usePath).filter(Boolean);
     // From the cached Media Pool map only; when a fresh one is ready the panel is told to update its badges.
@@ -807,7 +818,7 @@ function registerHandlers() {
 
     // Rescans and cache resets a settings patch needs; shared by saveSettings, the exclusion picker and Import Setup.
     function afterSettingsChange(patch) {
-        if ('localFolders' in patch || 'youtubeFolders' in patch || 'scanExclude' in patch) { folderSource.rescan(); youtube.rescanExisting(); }
+        if ('localFolders' in patch || 'youtubeFolders' in patch || 'scanExclude' in patch) { folderSource.rescan(); youtube.rescanExisting(); freesound.rescanExisting(); }
         if ('localFolders' in patch || 'scanExclude' in patch || 'folderTypes' in patch || 'aiTagFolders' in patch || 'libraryDir' in patch) tagger.refresh();
         if ('ffmpegPath' in patch) normalizer.bin = null;
         if ('ytdlpPath' in patch) ytdlp.bin = null;
@@ -1072,11 +1083,15 @@ function registerHandlers() {
     ipcMain.handle('stock:addKnownFolder', addFolderTo('youtubeFolders', 'Add a folder of earlier yt-dlp downloads'));
     // { folder: number of recognised files } for both folder lists, after a fresh scan.
     ipcMain.handle('stock:knownDownloads', wrap(async () => {
-        youtube.rescanExisting();
-        return youtube.countByFolder(settings, await youtube.existingFilesNow(settings));
+        youtube.rescanExisting(); freesound.rescanExisting();
+        const yt = youtube.countByFolder(settings, await youtube.existingFilesNow(settings));
+        const fsMap = await freesound.existingFilesNow(settings);
+        const fsCounts = youtube.countByFolder(settings, fsMap);
+        for (const f of Object.keys(yt)) yt[f] += fsCounts[f] || 0;
+        return { ...yt, unmatchedFreesound: freesound.unmatchedCount(fsMap, new Map([...fsUsers].map(([k, u]) => [k.split(':')[2], u]))) };
     }));
 
-    ipcMain.handle('stock:rescanFolders', wrap(() => { folderSource.rescan(); youtube.rescanExisting(); tagger.refresh(); }));
+    ipcMain.handle('stock:rescanFolders', wrap(() => { folderSource.rescan(); youtube.rescanExisting(); freesound.rescanExisting(); tagger.refresh(); }));
 
     // ---------- AI tags (Settings → AI) ----------
     // The panel runs the background loop: one step at a time while the user is idle.

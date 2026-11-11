@@ -5526,6 +5526,9 @@
 
     async function countKnown() {
         knownCounts = await api.knownDownloads().catch(() => knownCounts);
+        const n = knownCounts.unmatchedFreesound || 0;
+        const note = $('#freesoundNote');
+        if (note) { note.textContent = n ? `${n} look like Freesound files but did not match; not linked.` : ''; note.hidden = !n; }
         paintFolders();
     }
 

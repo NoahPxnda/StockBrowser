@@ -317,7 +317,9 @@ const idOf = s => crypto.createHash('sha1').update(String(s).toLowerCase()).dige
 function sourcePage(f) {
     if (f.kind === 'image') return '';
     const id = videoIdFromName(f.name);
-    return id ? `https://www.youtube.com/watch?v=${id}` : '';
+    if (id) return `https://www.youtube.com/watch?v=${id}`;
+    const snd = f.kind === 'audio' && require('./freesound').freesoundFromName(f.name); // lazy: freesound.js needs this file
+    return snd ? `https://freesound.org/s/${snd.id}/` : '';
 }
 
 function asset(f, type = 'auto') {

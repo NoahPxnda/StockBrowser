@@ -1,7 +1,10 @@
 // Freesound: sound effects. https://freesound.org/docs/api/
 // Searching and the HQ MP3 previews only need the API key. The original file
 // (WAV/FLAC/...) needs a one-time OAuth login, see freesoundAuth.js.
+const fs = require('fs');
 const { assetKey, SourceError, getJson, licenseInfo } = require('./common');
+const { FolderIndex } = require('./folders');
+const { scanFolders } = require('./youtube');
 
 const NAME = 'freesound';
 const KINDS = ['audio'];
@@ -48,4 +51,69 @@ async function search({ query, page, perPage, maxDuration, cc0Only, commercialOn
     return { items, total: data.count || 0, hasMore: !!data.next };
 }
 
-module.exports = { NAME, KINDS, search, soundAsset, licenseInfo, label: 'Freesound', keyUrl: 'https://freesound.org/apiv2/apply/' };
+// Earlier downloads from freesound.org are named "<id>__<username>__<original name>.<ext>".
+function freesoundFromName(name) {
+    const m = /^(\d{1,9})__([^_].*?)__.+$/.exec(name);
+    return m ? { id: m[1], user: m[2] } : null;
+}
+
+// Same background-scan pattern as YouTube's earlier downloads (see youtube.js existingFiles).
+const index = new FolderIndex({ withTimes: false, keep: name => !!freesoundFromName(name) });
+let byId = new Map(); // id -> [{ path, user }]
+let byIdSig = '';
+let scanning = null;
+
+async function rebuild(settings) {
+    const folders = scanFolders(settings);
+    const map = new Map();
+    for (const f of folders.length ? await index.get(folders, null) : []) {
+        if (f.kind !== 'audio') continue;
+        const n = freesoundFromName(f.name);
+        if (!n) continue;
+        if (!map.has(n.id)) map.set(n.id, []);
+        map.get(n.id).push({ path: f.path, user: n.user });
+    }
+    return map;
+}
+
+function existingFiles(settings, onFresh) {
+    if (!scanning) {
+        scanning = rebuild(settings)
+            .then(map => {
+                const sig = [...map].map(([id, l]) => id + l.map(f => f.path).join('|')).sort().join(';');
+                const changed = sig !== byIdSig;
+                byId = map; byIdSig = sig;
+                if (onFresh && changed) onFresh();
+            })
+            .catch(() => {})
+            .finally(() => { scanning = null; });
+    }
+    return byId;
+}
+
+async function existingFilesNow(settings) {
+    existingFiles(settings);
+    if (scanning) await scanning;
+    return byId;
+}
+
+function rescanExisting() { index.dirty = true; }
+
+// Freesound slugs usernames (spaces become dashes); compare that way, case-insensitive.
+const slug = u => String(u || '').toLowerCase().replace(/[ _]+/g, '-');
+
+// A file for this sound whose name's uploader is the search result's uploader, else null.
+function earlierFile(map, id, username) {
+    if (!username) return null;
+    const f = (map.get(String(id)) || []).find(x => slug(x.user) === slug(username) && fs.existsSync(x.path));
+    return f ? f.path : null;
+}
+
+// Files that look like Freesound downloads of a result in `seen` (id -> username) but whose uploader differs.
+function unmatchedCount(map, seen) {
+    let n = 0;
+    for (const [id, user] of seen) for (const f of map.get(id) || []) if (slug(f.user) !== slug(user)) n++;
+    return n;
+}
+
+module.exports = { NAME, KINDS, search, soundAsset, licenseInfo, freesoundFromName, existingFiles, existingFilesNow, rescanExisting, earlierFile, unmatchedCount, label: 'Freesound', keyUrl: 'https://freesound.org/apiv2/apply/' };

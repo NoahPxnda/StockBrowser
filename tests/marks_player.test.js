@@ -55,3 +55,13 @@ test('player facts: chips lead, rows keep the long facts (source check, app.js i
     for (const dropped of ["['Type',", "['Length',", "['Shape',", "['Size',", "['License',"])
         assert.ok(!src.includes(dropped), `${dropped} is a chip now, not a row`);
 });
+
+test('chunk 93: no mark note, player volume slider, right-drag blocks the context menu', () => {
+    const fs = require('node:fs');
+    const app = fs.readFileSync(require.resolve('../plugin/js/app.js'), 'utf8');
+    const html = fs.readFileSync(require.resolve('../plugin/index.html'), 'utf8');
+    assert.ok(!/pMarkNote|paintMarkNote/.test(app + html), 'the long mark note is gone');
+    assert.match(app, /id: 'pVolume'/);
+    assert.match(app, /querySelectorAll\('\.pvol input'\)/, 'applyVolume keeps the player slider in sync');
+    assert.match(app, /performance\.now\(\) < markMenuBlockUntil \|\| cardRangeDrag \|\| playerRangeDrag/);
+});

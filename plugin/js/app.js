@@ -311,6 +311,8 @@
         $('#muteBtn').querySelector('use').setAttribute('href', muted || !v ? '#i-mute' : '#i-volume');
         $('#muteBtn').title = muted ? 'Unmute previews' : 'Mute previews';
         $('#soundBtn').querySelector('use').setAttribute('href', muted || !v ? '#i-mute' : '#i-volume');
+        for (const r of document.querySelectorAll('.pvol input')) r.value = String(state.settings.hoverVolume ?? 0.5);
+        for (const b of document.querySelectorAll('.pvol button use')) b.setAttribute('href', muted || !v ? '#i-mute' : '#i-volume');
     }
 
     // A sound that turned out too loud is turned down while it plays (turning up needs Web Audio,
@@ -353,13 +355,14 @@
     }
 
     let volSave = 0;
-    $('#volume').addEventListener('input', e => {
-        state.settings.hoverVolume = Number(e.target.value);
+    function setVolumeFromUi(v) {
+        state.settings.hoverVolume = v;
         if (muted && state.settings.hoverVolume > 0) muted = false;
         applyVolume();
         clearTimeout(volSave);
         volSave = setTimeout(() => api.saveSettings({ hoverVolume: state.settings.hoverVolume }).catch(() => {}), 400);
-    });
+    }
+    $('#volume').addEventListener('input', e => setVolumeFromUi(Number(e.target.value)));
     $('#muteBtn').addEventListener('click', () => { muted = !muted; applyVolume(); });
     $('#normBtn').addEventListener('click', () => {
         state.settings.levelPreviews = state.settings.levelPreviews === false;
@@ -1734,6 +1737,11 @@
     // A single Alt + right-click (no drag) clears the marks; while dragging, the preview seeks so you
     // can see the frame each point lands on.
     let cardRangeDrag = null;
+    // The context menu opens on mouse-up, after the drag already ended: block it for a moment, and while a drag is on.
+    let markMenuBlockUntil = 0;
+    document.addEventListener('contextmenu', e => {
+        if (performance.now() < markMenuBlockUntil || cardRangeDrag || playerRangeDrag) { e.preventDefault(); e.stopPropagation(); }
+    }, true);
     $('#grid').addEventListener('pointerdown', e => {
         if (e.button !== 2 || !e.altKey) return;
         const card = e.target.closest('.card');
@@ -1762,6 +1770,7 @@
     function endCardRange() {
         if (!cardRangeDrag) return;
         const { card, item, moved, pointerId } = cardRangeDrag;
+        markMenuBlockUntil = performance.now() + 500;
         // A click with no drag clears the marks (a drag already set them in pointermove).
         if (!moved) setMark(item, null);
         cardRangeDrag = null;
@@ -3856,7 +3865,7 @@
                 // One retry: the first ask can lose to a busy queue or a dropped lookup.
                 const url = await quickly(videoStream(item, true), 12000) || await quickly(videoStream(item, true), 12000);
                 if (url) item.playerSrc = url; else item.noVideoStream = true;
-                if (state.items[state.playerIndex] === item && !$('#player').hidden) { buildStage(); paintMarkNote(item); }
+                if (state.items[state.playerIndex] === item && !$('#player').hidden) { buildStage(); }
             })();
         } else if (item.kind === 'video' && !local && !item.playerSrc && !item.previewLarge && !item.preview) {
             // A pasted link (yt-dlp): no preview before downloading, just its picture.
@@ -3880,7 +3889,7 @@
                 }, { once: true });
             }
             v.addEventListener('click', togglePlay);
-            stage.replaceChildren(playerMedia, buildTransport(item, v, false));
+            stage.replaceChildren(playerMedia, buildTransport(item, v, false)); applyVolume();
         } else if (item.kind === 'image') {
             playerMedia = null;
             stage.replaceChildren(h('img', { src: local || item.previewLarge || item.preview || item.thumb, alt: item.title }),
@@ -3916,7 +3925,7 @@
                 }
                 if (me.src) { skipLeadingSilence(me, item); me.play().catch(() => {}); }
             })();
-            stage.replaceChildren(buildTransport(item, me, true), note);
+            stage.replaceChildren(buildTransport(item, me, true), note); applyVolume();
         }
         paintYtRow(item);
         paintPlayerMarks(item);
@@ -3951,7 +3960,10 @@
                 h('button', { class: 'btn icon tplay', type: 'button', 'aria-label': 'Play or pause (Space)', onclick: togglePlay }, icon('pause')),
                 h('span', { class: 'tc' }),
                 h('span', { class: 'speed' }),
-                h('span', { class: 'marks' }, chip('in', 'in'), chip('out', 'out'), h('span', { class: 'mark-len muted' }),
+                h('span', { class: 'pvol' },
+                    h('button', { class: 'btn icon ghost', type: 'button', 'aria-label': 'Mute', title: 'Mute', onclick: () => { muted = !muted; applyVolume(); } }, icon('volume')),
+                    h('input', { id: 'pVolume', type: 'range', min: 0, max: 1, step: 0.01, value: String(state.settings.hoverVolume ?? 0.5), 'aria-label': 'Volume', oninput: e => setVolumeFromUi(Number(e.target.value)) })),
+                h('span', { class: 'marks', title: 'Mark In / Out with I and O, or right-drag on the picture' }, chip('in', 'in'), chip('out', 'out'), h('span', { class: 'mark-len muted' }),
                     h('button', { class: 'btn ghost small', type: 'button', 'data-clear': '', title: 'Clear in and out (Alt+X)', onclick: () => setMark(item, null) }, 'Clear'))));
 
         // Drag on the bar: scrub. On a handle: move that mark. Shift-drag: mark the dragged range.
@@ -4190,8 +4202,6 @@
         band.hidden = false;
     }
 
-    function paintMarkNote(item) { $('#pMarkNote').hidden = !playerMedia || !canMark(item); }
-
     // I, O and Alt+X: in the player, or on the card the pointer is over (at its preview's playhead).
     document.addEventListener('keydown', e => {
         if (e.ctrlKey || e.metaKey || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
@@ -4227,7 +4237,6 @@
             $('#pYtMode').disabled = audioOnly;
         }
         paintSaveAs(item);
-        paintMarkNote(item);
     }
 
     // "Save as: sound effect / music": for sounds, and audio-only downloads of videos and playlists.
@@ -4374,6 +4383,7 @@
     function endPlayerRange() {
         if (!playerRangeDrag) return;
         const { item, pointerId } = playerRangeDrag;
+        markMenuBlockUntil = performance.now() + 500;
         if ($('#pStage').hasPointerCapture?.(pointerId)) $('#pStage').releasePointerCapture(pointerId);
         playerRangeDrag = null;
         $('#pStage').classList.remove('marking');

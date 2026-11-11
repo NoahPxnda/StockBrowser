@@ -335,18 +335,19 @@ main { flex: 1; overflow-y: auto; padding: var(--s4); }
 .skeleton::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255,255,255,.04), transparent); animation: slide 1.3s linear infinite; }
 
 /* ---------- player ---------- */
-.player { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.72); display: grid; place-items: center; padding: 24px; }
+.player { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,.72); display: grid; place-items: center; padding: 16px; }
 .player[hidden] { display: none; }
 .player-card {
-    position: relative; width: min(1100px, 100%); max-height: 100%; overflow: auto;
+    position: relative; width: min(1600px, 100%); max-height: 100%; overflow: auto;
     background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-dlg);
     display: flex; flex-direction: column;
 }
 .player .close { position: absolute; top: 10px; right: 10px; z-index: 2; background: rgba(0,0,0,.5); }
 /* flex: none keeps the stage from being squeezed by the card's max-height (the video then spilled over the info). */
-.stage { flex: none; background: #000; display: grid; place-items: center; min-height: 200px; }
-.stage video, .stage img { display: block; max-width: 100%; max-height: max(200px, min(62vh, calc(100vh - 370px))); }
-.stage video { max-height: max(180px, min(56vh, calc(100vh - 450px))); cursor: pointer; }
+.stage { flex: none; background: #000; display: grid; place-items: center; min-height: 200px; width: min(100%, calc((100vh - 340px) * 16 / 9)); margin: 0 auto; }
+/* A 16:9 frame by default; other shapes letterbox inside it. */
+.stage video, .stage img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; }
+.stage video { cursor: pointer; }
 .stage.audio { background: #121215; padding: 54px 24px 14px; gap: 10px; } /* top room for the close button */
 .pinfo { display: grid; grid-template-columns: 1fr auto; gap: 20px; padding: 16px 18px; }
 .pmeta h2 { margin: 0 0 2px; font-size: 16px; text-transform: capitalize; }
@@ -435,7 +436,7 @@ button.link:hover { text-decoration: underline; }
 .card.tall .media { background: #050506; }
 
 /* ---------- player ---------- */
-.stage .yt-frame { width: min(100%, calc((100vh - 370px) * 16 / 9)); aspect-ratio: 16 / 9; border: 0; display: block; }
+.stage .yt-frame { width: 100%; aspect-ratio: 16 / 9; border: 0; display: block; }
 .pmeta h2 { display: flex; align-items: center; gap: 10px; }
 .pmeta h2 .p-cover { width: 44px; height: 44px; border-radius: var(--r-ctl); object-fit: cover; flex: none; box-shadow: 0 2px 8px rgba(0,0,0,.4); }
 .yt-options { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--line); border-radius: var(--r-ctl); margin-bottom: 2px; }
@@ -617,7 +618,8 @@ button.link:hover { text-decoration: underline; }
 }
 .mark-chip:hover { border-color: var(--accent); }
 .tbar .mark-len { font-size: 12px; white-space: nowrap; }
-.mark-note { margin: 0; line-height: 1.35; }
+.tbar .pvol { display: flex; align-items: center; gap: 4px; }
+.tbar .pvol input { width: 90px; }
 /* The marked part on a card: a strip along a video's bottom, or shaded across a waveform. */
 .card .mark-band { position: absolute; bottom: 0; height: 4px; background: var(--accent); pointer-events: none; z-index: 1; }
 .card .mark-band.on-wave {

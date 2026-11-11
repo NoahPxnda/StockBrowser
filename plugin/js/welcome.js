@@ -6,11 +6,28 @@
         { id: 'sites', title: 'Choose your sites', dot: 2 },
         { id: 'credits', title: 'Credits are kept for you', dot: 3 },
         { id: 'folders', title: 'Add your own files', dot: 4 },
-        { id: 'ready', title: "You're all set", dot: 4 },
+        { id: 'grouping', title: 'How your library is grouped', dot: 5 },
+        { id: 'organizing', title: 'How organizing works', dot: 5 },
+        { id: 'organize', title: 'Organize your library', dot: 5 },
+        { id: 'ai', title: 'Connect an AI', dot: 5 },
+        { id: 'covers', title: 'Covers and music info', dot: 5 },
+        { id: 'tagging', title: 'Tagging', dot: 5 },
+        { id: 'ready', title: "You're all set", dot: 5 },
     ];
-    const DOTS = 5;
-    const nextStep = i => Math.min(STEPS.length - 1, i + 1);
-    const prevStep = i => Math.max(0, i - 1);
+    const DOTS = 6;
+    const idx = id => STEPS.findIndex(s => s.id === id);
+    // choice (from the Organize step): 'ai' | 'folders' | 'later'. Only the Organize step branches; the rest is linear.
+    function nextStep(i, choice) {
+        const id = STEPS[i].id;
+        if (id === 'organize') return idx(choice === 'ai' ? 'ai' : choice === 'later' ? 'tagging' : 'covers');
+        return Math.min(STEPS.length - 1, i + 1);
+    }
+    function prevStep(i, choice) {
+        const id = STEPS[i].id;
+        if (id === 'covers' && choice !== 'ai') return idx('organize');
+        if (id === 'tagging') return idx(choice === 'later' ? 'organize' : 'covers');
+        return Math.max(0, i - 1);
+    }
 
     // Draft how-tos; the key pages are the ones the app already links to in Settings → Sites.
     const KEY_HOWTO = {
@@ -72,6 +89,24 @@
         return { run, stop };
     }
 
-    const api = { STEPS, DOTS, nextStep, prevStep, keyHowTo, replayView, createDemo };
+    // "Tagging": a dashed AI tag appears, then an own tag, then one AI tag is removed and stays removed.
+    function tagDemo(scene) {
+        const tag = n => scene.querySelector('.tg' + n);
+        const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+        let timers = [];
+        const later = (f, ms) => timers.push(setTimeout(f, ms));
+        function stop() { timers.forEach(clearTimeout); timers = []; }
+        function run() {
+            stop();
+            [1, 2, 3].forEach(n => tag(n).classList.remove('show', 'gone'));
+            const steps = [() => tag(1).classList.add('show'), () => tag(2).classList.add('show'), () => tag(3).classList.add('show'), () => tag(3).classList.add('gone')];
+            if (calm) { steps.forEach(f => f()); return; }
+            steps.forEach((f, k) => later(f, 500 + k * 1100));
+            later(run, 6200);
+        }
+        return { run, stop };
+    }
+
+    const api = { STEPS, DOTS, nextStep, prevStep, keyHowTo, replayView, createDemo, tagDemo };
     if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Welcome = api;
 })(typeof window !== 'undefined' ? window : globalThis);

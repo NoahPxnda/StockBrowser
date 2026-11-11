@@ -763,7 +763,7 @@
 
     <dialog id="welcomeDlg" aria-labelledby="welcomeTitle">
         <div class="wcard">
-            <div class="wdots" id="welcomeDots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+            <div class="wdots" id="welcomeDots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
             <div class="wstep on" id="welcomeStep-welcome">
                 <div class="mark"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></div>
                 <h1 id="welcomeTitle">Welcome to Stock Browser<span class="tag-replay" id="welcomeReplayTag" hidden>Replay: nothing changes unless you edit it</span></h1>
@@ -828,6 +828,70 @@
                 <div class="row add" id="welcomeAddFolder" role="button" tabindex="0">+ Add a folder…</div>
                 <p class="set-note">AI is optional: browse without it, or review organization later in Settings → AI.</p>
                 <p class="small" id="welcomeOrgNote" hidden>Want them grouped into albums, series and packs? <button type="button" class="link" id="welcomeReview">Review organization…</button></p>
+            </div>
+            <div class="wstep" id="welcomeStep-grouping">
+                <h2>How your library is grouped</h2>
+                <p>It's all just groups, and some groups are special.</p>
+                <div class="gscene" aria-hidden="true">
+                    <div class="gcol"><b>Video</b><div class="gbox"><span class="gf f1">▶</span><span class="gf f2">▶</span><span class="gf f3">▶</span><em>Series</em><u class="gtag">Franchise</u></div></div>
+                    <div class="gcol"><b>Music</b><div class="gbox"><span class="gf f1">♪</span><span class="gf f2">♪</span><span class="gf f3">♪</span><em>Album</em><u class="gtag">Franchise</u></div></div>
+                    <div class="gcol"><b>Sound</b><div class="gbox"><span class="gf f1">≋</span><span class="gf f2">≋</span><span class="gf f3">≋</span><em>Pack</em></div></div>
+                </div>
+                <ul class="glist">
+                    <li><b>Series</b> holds video, <b>Album</b> holds music, <b>Pack</b> holds sounds, <b>Playlist</b> holds YouTube videos.</li>
+                    <li><b>Franchise</b> is special: a Series and an Album that share a Franchise tag belong together. A Series with no music stays plain.</li>
+                </ul>
+            </div>
+            <div class="wstep" id="welcomeStep-organizing">
+                <h2>How organizing works</h2>
+                <div class="ocols">
+                    <div><p class="oh"><i>1</i> First organization</p>
+                        <div class="obar" aria-hidden="true"><u></u></div>
+                        <p>Stock Browser scans your files and shows a preview. Nothing moves until you press <b>Accept</b>. Then it says “Organized”, and Undo is always there.</p></div>
+                    <div><p class="oh"><i>2</i> New files after that</p>
+                        <div class="obar two" aria-hidden="true"><u></u></div>
+                        <p>New files are grouped by the folder they arrive in. You can run Organize on them any time.</p></div>
+                </div>
+            </div>
+            <div class="wstep" id="welcomeStep-organize">
+                <h2>Organize your library</h2>
+                <p>How should your files be grouped into Series, Albums and Packs?</p>
+                <div class="rows" id="welcomeChoices" role="radiogroup" aria-label="Organize your library">
+                    <div class="row choice" role="radio" tabindex="0" data-choice="ai"><div class="t"><b>With AI</b><span>An AI looks at names and folders and proposes groups and clean names. You review before anything changes.</span></div></div>
+                    <div class="row choice" role="radio" tabindex="0" data-choice="folders"><div class="t"><b>Use my folder structure</b><span>Each folder becomes a group. File names stay untouched. No AI.</span></div></div>
+                    <div class="row choice" role="radio" tabindex="0" data-choice="later"><div class="t"><b>Not now</b><span>Skip this. You can organize later from Settings → AI.</span></div></div>
+                </div>
+            </div>
+            <div class="wstep" id="welcomeStep-ai">
+                <h2>Connect an AI</h2>
+                <p>AI providers bill per request on your own account. The monthly limit is a safety cap: Stock Browser estimates this month's use and stops at the limit. 0 means no limit, and local models are free.</p>
+                <div class="rows" id="welcomeAi"></div>
+            </div>
+            <div class="wstep" id="welcomeStep-covers">
+                <h2>Covers and music info <small class="opt-tag">optional</small></h2>
+                <p>Covers fill in by themselves: from the folder, the first track, or an online database. A free Last.fm key adds music tags and moods from real data.</p>
+                <div class="rows" id="welcomeLastfm"></div>
+            </div>
+            <div class="wstep" id="welcomeStep-tagging">
+                <h2>Tagging <small class="opt-tag">optional</small></h2>
+                <div class="tgscene" id="welcomeTagScene" aria-hidden="true">
+                    <span class="tgfile">sunrise-walk.mp3</span>
+                    <u class="tg tg1">calm</u><u class="tg tg2 own">my favourite</u><u class="tg tg3">loud<s></s></u>
+                    <small class="tgnote">Dashed = AI tag · solid = your tag · a removed tag stays removed</small>
+                </div>
+                <div class="rows">
+                    <label class="row"><div class="t"><b>Tag my library and folders in the background</b><span>Only while you aren't using the panel.</span></div><input type="checkbox" name="aiTagging"></label>
+                    <div class="row"><div class="t"><b>Tag with</b></div><select name="aiEngine">
+                        <option value="local">Panel's own models (Recommended)</option>
+                        <option value="hybrid">Local first, cloud when unsure</option>
+                        <option value="provider">My own AI</option></select></div>
+                    <div class="row"><div class="t"><b>Tag detail</b></div><select name="aiTagDetail">
+                        <option value="few">Few (2 per file)</option>
+                        <option value="normal">Normal (3 per file)</option>
+                        <option value="lots">Lots (5 per file)</option></select></div>
+                    <label class="row"><div class="t"><b>Also files in Library folders</b></div><input type="checkbox" name="aiTagFolders"></label>
+                </div>
+                <p class="small">Right-click any card and choose <b>Edit tags</b> to change tags by hand. These are the same settings as Settings → AI.</p>
             </div>
             <div class="wstep" id="welcomeStep-ready">
                 <div class="mark" style="color:var(--ok);background:rgba(76,191,122,.14);border-color:rgba(76,191,122,.5)"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>

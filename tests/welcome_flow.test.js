@@ -3,9 +3,25 @@ const assert = require('node:assert/strict');
 const { STEPS, DOTS, nextStep, prevStep, replayView, keyHowTo } = require('../plugin/js/welcome.js');
 
 test('step order and dots', () => {
-    assert.deepEqual(STEPS.map(s => s.id), ['welcome', 'searching', 'sites', 'credits', 'folders', 'ready']);
-    assert.equal(DOTS, 5);
-    assert.deepEqual(STEPS.map(s => s.dot), [0, 1, 2, 3, 4, 4]);
+    assert.deepEqual(STEPS.map(s => s.id), ['welcome', 'searching', 'sites', 'credits', 'folders', 'grouping', 'organizing', 'organize', 'ai', 'covers', 'tagging', 'ready']);
+    assert.equal(DOTS, 6);
+    assert.deepEqual(STEPS.map(s => s.dot), [0, 1, 2, 3, 4, 5, 5, 5, 5, 5, 5, 5]);
+});
+
+const id = i => STEPS[i].id, at = n => STEPS.findIndex(s => s.id === n);
+
+test('organize choice branches', () => {
+    assert.equal(id(nextStep(at('organize'), 'ai')), 'ai');
+    assert.equal(id(nextStep(at('ai'), 'ai')), 'covers');
+    assert.equal(id(nextStep(at('covers'), 'ai')), 'tagging');
+    assert.equal(id(nextStep(at('tagging'), 'ai')), 'ready');
+    assert.equal(id(nextStep(at('organize'), 'folders')), 'covers');
+    assert.equal(id(nextStep(at('organize'), 'later')), 'tagging');
+    assert.equal(id(prevStep(at('tagging'), 'later')), 'organize');
+    assert.equal(id(prevStep(at('tagging'), 'ai')), 'covers');
+    assert.equal(id(prevStep(at('covers'), 'ai')), 'ai');
+    assert.equal(id(prevStep(at('covers'), 'folders')), 'organize');
+    assert.equal(id(prevStep(at('ai'), 'ai')), 'organize');
 });
 
 test('nextStep and prevStep stay within bounds', () => {
@@ -13,6 +29,18 @@ test('nextStep and prevStep stay within bounds', () => {
     assert.equal(nextStep(STEPS.length - 1), STEPS.length - 1);
     assert.equal(prevStep(3), 2);
     assert.equal(prevStep(0), 0);
+});
+
+test('tagging step only binds existing settings', () => {
+    const fs = require('node:fs'), path = require('node:path');
+    const html = fs.readFileSync(path.join(__dirname, '../plugin/index.html'), 'utf8');
+    const i = html.indexOf('id="welcomeStep-tagging"');
+    assert.ok(i > 0);
+    const j = html.indexOf('class="wstep"', i);
+    const names = [...html.slice(i, j < 0 ? undefined : j).matchAll(/name="(\w+)"/g)].map(m => m[1]);
+    assert.ok(names.length >= 4);
+    const defaults = require('../plugin/core/settings.js');
+    for (const n of names) assert.ok(n in (defaults.DEFAULTS || defaults.defaults || defaults), n);
 });
 
 test('replayView reflects current settings without changing them', () => {

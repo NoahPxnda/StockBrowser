@@ -3167,6 +3167,7 @@
     let welcomeOpener = null;
     let welcomeSaving = false;
     let welcomeAt = 0;
+    let welcomeChoice = 'folders'; // the Organize step's pick: ai | folders | later
     let welcomeReplay = false;
     let welcomeTools = {};
     async function saveLibrarySetup(value) {
@@ -3192,6 +3193,10 @@
         if (step.id === 'sites') paintWelcomeSites();
         if (step.id === 'folders') paintWelcomeFolders();
         if (step.id === 'searching') runWelcomeDemo(0);
+        if (step.id === 'organize') paintWelcomeChoice();
+        if (step.id === 'ai') paintWelcomeAi();
+        if (step.id === 'covers') paintWelcomeLastfm();
+        if (step.id === 'tagging') { paintWelcomeTagging(); (welcomeTagDemo ||= Welcome.tagDemo($('#welcomeTagScene'))).run(); }
     }
     function openWelcome(replay) {
         welcomeReplay = !!replay;
@@ -3217,15 +3222,15 @@
         welcomeSaving = true;
         try { if (!welcomeReplay) await saveLibrarySetup(value); }
         catch (err) { toast('Could not save library setup: ' + err.message, 'err'); }
-        finally { welcomeSaving = false; $('#welcomeDlg').close(); }
+        finally { welcomeSaving = false; $('#welcomeDlg').close(); if (aiPending) { aiPending = aiSwapped = false; AiTagger.settingsChanged(); } }
     }
     $('#welcomeAddFolder').addEventListener('click', addFolder);
     $('#welcomeAddFolder').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); addFolder(); } });
     $('#welcomeSkip').addEventListener('click', () => endWelcome('skipped'));
-    $('#welcomeBack').addEventListener('click', () => showWelcomeStep(Welcome.prevStep(welcomeAt)));
+    $('#welcomeBack').addEventListener('click', () => showWelcomeStep(Welcome.prevStep(welcomeAt, welcomeChoice)));
     $('#welcomeNext').addEventListener('click', () => {
         if (welcomeAt === Welcome.STEPS.length - 1) return endWelcome('completed');
-        showWelcomeStep(Welcome.nextStep(welcomeAt));
+        showWelcomeStep(Welcome.nextStep(welcomeAt, welcomeChoice));
     });
     $('#welcomeDlg').addEventListener('cancel', e => { e.preventDefault(); return endWelcome('skipped'); });
     $('#welcomeDlg').addEventListener('close', () => { stopWelcomeDemo(); welcomeOpener?.focus(); });
@@ -5195,9 +5200,81 @@
         setWelcomeBadge(out, res.ok ? 'ok' : 'bad', res.ok ? 'Works' : "Doesn't work");
         syncControls(); paintSites(); paintKeyReminder(); runSearch(true);
     }
-    let welcomeDemo = null;
+    let welcomeDemo = null, welcomeTagDemo = null;
+    function paintWelcomeChoice() {
+        for (const r of $('#welcomeChoices').children) r.setAttribute('aria-checked', String(r.dataset.choice === welcomeChoice));
+    }
+    for (const r of $('#welcomeChoices').children) {
+        const pick = () => { welcomeChoice = r.dataset.choice; paintWelcomeChoice(); };
+        r.addEventListener('click', pick);
+        r.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
+    }
+    // The same settings as Settings → AI, saved straight away; replay shows what is there and changes nothing until edited.
+    async function welcomeSave(patch) {
+        try { state.settings = await api.saveSettings(patch); aiPending = true; if ('aiEngine' in patch || 'aiProvider' in patch) aiSwapped = true; } catch (err) { toast(err.message, 'err'); }
+    }
+    function paintWelcomeAi() {
+        const s = state.settings, p = s.aiProvider || '', local = !!AI_LOCAL[p];
+        const sel = h('select', { 'aria-label': 'Which AI', onchange: async e => { const v = e.target.value; await welcomeSave({ aiProvider: v, ...(v && state.settings.aiEngine === 'local' ? { aiEngine: 'provider' } : {}) }); paintWelcomeAi(); } },
+            h('option', { value: '', text: 'Choose an AI…' }), ...Object.entries(AI_NAMES).map(([id, n]) => h('option', { value: id, text: n })));
+        sel.value = p;
+        const rows = [h('div', { class: 'row' }, h('div', { class: 't' }, h('b', { text: 'Which AI' })), sel)];
+        if (p) {
+            if (!Object.keys(aiCards).length) buildAiCards();
+            const out = welcomeBadge('', '');
+            const key = h('input', { class: 'key', type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: local ? 'No key needed' : 'Paste key', disabled: local, 'aria-label': 'API key', value: (s.aiKeys || {})[p] || '' });
+            const model = h('select', { 'aria-label': 'Model' });
+            const saved = (s.aiModels || {})[p] || '';
+            model.append(h('option', { value: saved, text: saved || 'Test to list models' }));
+            model.addEventListener('change', () => saveAiField(p, 'aiModels', model.value));
+            const test = async () => {
+                setWelcomeBadge(out, 'busy', 'Testing');
+                if (!local) await saveAiField(p, 'aiKeys', key.value);
+                try {
+                    const r = await api.aiTest(p), ranked = StockAiPick.rank(p, r.models), cur = (state.settings.aiModels || {})[p] || '';
+                    model.replaceChildren(...ranked.map(m => h('option', { value: m.id, text: m.recommended ? `${m.id}  (Recommended)` : m.id })));
+                    model.value = cur || (ranked[0] || {}).id || '';
+                    if (!cur && ranked[0]) await saveAiField(p, 'aiModels', ranked[0].id);
+                    setWelcomeBadge(out, 'ok', 'Works');
+                } catch (err) { setWelcomeBadge(out, 'bad', "Doesn't work"); out.title = err.message; }
+            };
+            key.addEventListener('change', test);
+            key.addEventListener('paste', () => setTimeout(test, 0));
+            rows.push(h('div', { class: 'row' }, h('div', { class: 't' }, h('b', { text: local ? 'Server' : 'Key' }), h('span', { text: local ? 'Runs on this computer. Start it first.' : 'Kept on this computer, sent only to that AI.' })),
+                key, h('a', { class: 'key-get', 'data-href': AI_KEYS[p] || (AI_LOCAL[p] || [])[1] || '', text: local ? 'Download' : 'Get a key' }), local ? h('button', { class: 'btn', type: 'button', text: 'Test', onclick: test }) : null, out),
+                h('div', { class: 'row' }, h('div', { class: 't' }, h('b', { text: 'Model' })), model));
+        }
+        const budget = h('input', { type: 'number', min: 0, step: 50, placeholder: '0 = no limit', 'aria-label': 'Monthly limit in thousands of tokens', value: s.aiBudgetK || '', onchange: e => welcomeSave({ aiBudgetK: Math.max(0, Number(e.target.value) || 0) }) });
+        rows.push(h('div', { class: 'row' }, h('div', { class: 't' }, h('b', { text: 'Monthly limit' }), h('span', { text: 'In thousands of tokens. About 100 pictures use 12 thousand; real use varies.' })), budget));
+        $('#welcomeAi').replaceChildren(...rows);
+    }
+    function paintWelcomeLastfm() {
+        const out = welcomeBadge('', state.settings.lastfmKey ? 'Key saved' : 'No key');
+        const input = h('input', { class: 'key', type: 'password', placeholder: 'Paste key', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Last.fm key', value: state.settings.lastfmKey || '' });
+        const check = async () => {
+            const value = input.value.trim();
+            try { state.settings = await api.saveSettings({ lastfmKey: value }); } catch (err) { toast(err.message, 'err'); return; }
+            if (!value) return setWelcomeBadge(out, '', 'No key');
+            setWelcomeBadge(out, 'busy', 'Testing');
+            let r; try { r = await api.testKey('lastfm', value); } catch (err) { r = { ok: false }; }
+            setWelcomeBadge(out, r.ok ? 'ok' : 'bad', r.ok ? 'Works' : "Doesn't work");
+        };
+        input.addEventListener('change', check);
+        input.addEventListener('paste', () => setTimeout(check, 0));
+        $('#welcomeLastfm').replaceChildren(h('div', { class: 'row' }, welcomeIco('Last.fm'), h('div', { class: 't' }, h('b', { text: 'Last.fm' }), h('span', { text: 'Music tags and moods. Free.' })), input, welcomeHelp('lastfm', 'Last.fm'), out));
+    }
+    function paintWelcomeTagging() {
+        for (const el of $('#welcomeStep-tagging').querySelectorAll('[name]')) {
+            const v = state.settings[el.name];
+            if (el.type === 'checkbox') el.checked = !!v; else el.value = v;
+        }
+    }
+    $('#welcomeStep-tagging').addEventListener('change', e => {
+        const el = e.target;
+        if (el.name) welcomeSave({ [el.name]: el.type === 'checkbox' ? el.checked : el.value });
+    });
     function runWelcomeDemo(k) { (welcomeDemo ||= Welcome.createDemo($('#welcomeScene'), $('#welcomeStep-searching'))).run(k); }
-    function stopWelcomeDemo() { if (welcomeDemo) welcomeDemo.stop(); }
+    function stopWelcomeDemo() { if (welcomeDemo) welcomeDemo.stop(); if (welcomeTagDemo) welcomeTagDemo.stop(); }
 
     // Keys are checked as soon as they're pasted or typed (when you leave the field or press Enter).
     async function checkKey(input) {

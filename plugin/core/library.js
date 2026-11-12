@@ -756,9 +756,10 @@ function kindMatches(a, kind) {
     if (!kind || kind === 'any') return true;
     if (kind === 'texture') return !!a.texture;
     if (kind === 'gif') return !!a.gif;
+    if (kind === 'illustration') return !!a.illustration;
     if (kind === 'music') return a.kind === 'audio' && isMusic(a);
     if (kind === 'audio') return a.kind === 'audio' && !isMusic(a);
-    return a.kind === kind && !a.texture && !a.gif;
+    return a.kind === kind && !a.texture && !a.gif && !a.illustration;
 }
 
 function collectionName(name) {

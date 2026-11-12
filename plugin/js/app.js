@@ -28,9 +28,9 @@
         jamendo: 'Creative Commons music; most tracks are not for commercial use', giphy: 'GIFs and stickers; check the rights yourself', klipy: 'GIFs and stickers (what Discord uses); check the rights yourself',
     };
     const ORIGIN_LABEL = { jamendo: 'Jamendo', wikimedia: 'Wikimedia', wikimedia_audio: 'Wikimedia', flickr: 'Flickr', ccmixter: 'ccMixter', freesound: 'Freesound' };
-    const KIND_LABEL = { video: 'videos', image: 'images', texture: 'textures', gif: 'GIFs', audio: 'sound effects', music: 'music' };
+    const KIND_LABEL = { video: 'videos', image: 'images', illustration: 'illustrations', texture: 'textures', gif: 'GIFs', audio: 'sound effects', music: 'music' };
     const COUNT_LABEL = { music: 'tracks' };
-    const ALL_KINDS = ['video', 'image', 'texture', 'gif', 'audio', 'music'];
+    const ALL_KINDS = ['video', 'image', 'illustration', 'texture', 'gif', 'audio', 'music'];
     const DEFAULT_FILTERS = {
         hideAi: true, commercialOnly: false, hideShortForm: false, orientation: '', minQuality: '', maxLength: 0,
         sort: 'popular', cc0Only: false, exclude: '', gifType: 'gifs', tag: '', project: 'current', libShow: '',

@@ -123,3 +123,65 @@ test('key tests: Flickr (error in the body) and Smithsonian (403)', async () => 
     assert.equal((await testKey('smithsonian', 'k', reply(200, {}))).ok, true);
     assert.equal((await testKey('smithsonian', 'k', reply(403, { error: { code: 'API_KEY_INVALID' } }))).ok, false);
 });
+
+// Chunk 116: Illustrations type. Sources get { kind: 'image', illustration: true } (see ASK in search.js).
+const pixabay = require('../plugin/core/sources/pixabay');
+const wikimedia = require('../plugin/core/sources/wikimedia');
+const { kindLabel } = require('../plugin/core/search');
+const recorder = body => {
+    const seen = [];
+    const f = async url => { seen.push(new URL(url)); return { ok: true, status: 200, json: async () => (typeof body === 'function' ? body(new URL(url)) : body) }; };
+    f.seen = seen;
+    return f;
+};
+const hit = (id, extra = {}) => ({ id, tags: 'a, b', user: 'u', user_id: 1, pageURL: 'https://pixabay.com/x', webformatURL: `https://p/${id}_640.png`, largeImageURL: `https://p/${id}_1280.png`, imageWidth: 100, imageHeight: 80, ...extra });
+
+test('Pixabay illustrations: illustration + vector requests, interleaved, vectorURL becomes an SVG variant', async () => {
+    const f = recorder(u => u.searchParams.get('image_type') === 'vector'
+        ? { totalHits: 5, hits: [hit(10, { vectorURL: 'https://p/10.svg' }), hit(11)] }
+        : { totalHits: 100, hits: [hit(1), hit(2)] });
+    const r = await pixabay.search({ query: 'cat', kind: 'image', illustration: true, page: 1, perPage: 30 }, { key: 'K', fetchFn: f });
+    assert.deepEqual(f.seen.map(u => u.searchParams.get('image_type')).sort(), ['illustration', 'vector']);
+    assert.equal(f.seen[0].searchParams.get('per_page'), '15');
+    assert.deepEqual(r.items.map(a => a.id), ['1', '10', '2', '11']);
+    assert.equal(r.total, 105);
+    assert.equal(r.hasMore, true);
+    const vec = r.items[1];
+    assert.ok(vec.illustration && vec.tags.includes('vector') && vec.kind === 'image');
+    assert.ok(vec.variants.some(v => v.ext === 'svg'));
+    assert.ok(r.items[3].variants.every(v => v.ext !== 'svg') && r.items[3].variants.some(v => v.url.endsWith('11_1280.png')));
+});
+
+test('Pixabay photos still ask for photo only', async () => {
+    const f = recorder({ totalHits: 1, hits: [hit(1)] });
+    await pixabay.search({ query: 'cat', kind: 'image', page: 1, perPage: 30 }, { key: 'K', fetchFn: f });
+    assert.equal(f.seen.length, 1);
+    assert.equal(f.seen[0].searchParams.get('image_type'), 'photo');
+});
+
+test('Openverse illustrations ask for category=illustration and keep licence fields', async () => {
+    const f = recorder({ result_count: 1, page_count: 1, results: [{ id: 'o1', title: 'Fox', url: 'https://o/fox.png', thumbnail: 'https://o/t.png', license: 'by', license_url: 'https://creativecommons.org/licenses/by/4.0/', creator: 'Ann', attribution: 'Fox by Ann' }] });
+    const r = await openverse.search({ query: 'fox', kind: 'image', illustration: true, page: 1, perPage: 30 }, { fetchFn: f });
+    assert.equal(f.seen[0].pathname, '/v1/images/');
+    assert.equal(f.seen[0].searchParams.get('category'), 'illustration');
+    assert.equal(r.items[0].credit, true);
+    assert.ok(r.items[0].illustration && r.items[0].license);
+});
+
+test('Wikimedia illustrations search drawings, keep SVG, keep licence text', async () => {
+    const f = recorder({ query: { pages: { 1: { pageid: 1, index: 1, title: 'File:Owl.svg', imageinfo: [{ url: 'https://w/Owl.svg', thumburl: 'https://w/t.png', width: 10, height: 10, extmetadata: { LicenseShortName: { value: 'CC BY-SA 4.0' }, LicenseUrl: { value: 'https://creativecommons.org/licenses/by-sa/4.0/' } } }] } } } });
+    const r = await wikimedia.search({ query: 'owl', kind: 'image', illustration: true, page: 1, perPage: 30 }, { fetchFn: f });
+    assert.match(f.seen[0].searchParams.get('gsrsearch'), /filetype:drawing/);
+    assert.equal(r.items.length, 1);
+    assert.equal(r.items[0].license, 'CC BY-SA 4.0');
+    assert.ok(r.items[0].illustration);
+});
+
+test('Searcher: illustration type only asks sources that list it', async () => {
+    const f = recorder({ totalHits: 0, hits: [] });
+    const s = new Searcher(tempSettings({ pixabayKey: 'K' }), f);
+    assert.deepEqual(s.sourcesFor('all', 'illustration').sort(), ['openverse', 'pixabay']); // Wikimedia starts switched off
+    assert.deepEqual(s.sourcesFor('wikimedia', 'illustration'), ['wikimedia']);
+    assert.ok(!s.sourcesFor('all', 'illustration').includes('pexels'));
+    assert.equal(kindLabel('illustration'), 'no illustrations');
+});

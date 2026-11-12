@@ -4,7 +4,7 @@
 const { assetKey, SourceError, getJson, licenseInfo, extFromUrl } = require('./common');
 
 const NAME = 'wikimedia';
-const KINDS = ['video', 'image', 'audio'];
+const KINDS = ['video', 'image', 'audio', 'illustration'];
 const DEFAULT_OFF = true;
 const HEADERS = { 'User-Agent': 'StockBrowser/1.0 (DaVinci Resolve panel)' };
 const FILETYPE = { video: 'video', image: 'bitmap', audio: 'audio' };
@@ -36,18 +36,20 @@ function asset(page, kind) {
     };
 }
 
-async function search({ query, kind, page, perPage }, { fetchFn }) {
-    if (!KINDS.includes(kind)) throw new SourceError(NAME, 'Wikimedia Commons has no such media.');
+async function search({ query, kind, illustration, page, perPage }, { fetchFn }) {
+    if (!['video', 'image', 'audio'].includes(kind)) throw new SourceError(NAME, 'Wikimedia Commons has no such media.');
     const p = new URLSearchParams({
         action: 'query', format: 'json', generator: 'search', gsrnamespace: '6',
-        gsrsearch: `${query || 'nature'} filetype:${FILETYPE[kind]}`, gsrlimit: String(Math.min(50, perPage)), gsroffset: String((page - 1) * perPage),
+        gsrsearch: `${query || 'nature'} filetype:${illustration ? 'drawing' : FILETYPE[kind]}`, gsrlimit: String(Math.min(50, perPage)), gsroffset: String((page - 1) * perPage),
         prop: 'imageinfo', iiprop: 'url|size|mime|extmetadata', iiurlwidth: '480',
         iiextmetadatafilter: 'LicenseShortName|LicenseUrl|Artist|AttributionRequired|ImageDescription',
     });
     const data = await getJson(fetchFn, 'Wikimedia Commons', `https://commons.wikimedia.org/w/api.php?${p}`, HEADERS);
     const pages = Object.values((data.query || {}).pages || {}).sort((a, b) => (a.index || 0) - (b.index || 0));
-    // GIFs and SVGs don't belong on a Resolve timeline.
-    const items = pages.map(pg => asset(pg, kind)).filter(a => a.variants.length && !/\.(gif|svg|pdf|djvu|tiff?)$/i.test(a.variants[0].url));
+    // GIFs and SVGs don't belong on a Resolve timeline, except in Illustrations where SVG is the point.
+    const bad = illustration ? /\.(gif|pdf|djvu|tiff?)$/i : /\.(gif|svg|pdf|djvu|tiff?)$/i;
+    const items = pages.map(pg => asset(pg, kind)).filter(a => a.variants.length && !bad.test(a.variants[0].url))
+        .map(a => (illustration ? { ...a, illustration: true } : a));
     return { items, total: (data.query || {}).searchinfo?.totalhits || items.length, hasMore: !!data.continue };
 }
 

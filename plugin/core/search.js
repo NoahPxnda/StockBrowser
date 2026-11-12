@@ -32,6 +32,7 @@ const KEY_SETTING = { pexels: 'pexelsKey', pixabay: 'pixabayKey', freesound: 'fr
 const ASK = {
     audio: { kind: 'audio', audioCategory: 'sound_effect' },
     music: { kind: 'audio', audioCategory: 'music' },
+    illustration: { kind: 'image', illustration: true },
 };
 function fitsType(a, kind) {
     if (kind === 'music') return isMusic(a) || !a.category; // sites that can't tell show under both
@@ -74,7 +75,7 @@ class Searcher {
     async searchOne(name, params) {
         const finish = this.log?.begin?.('search', 'provider', {
             provider: Object.hasOwn(SOURCES, name) ? name : 'unknown',
-            kind: ['video', 'image', 'texture', 'audio', 'music', 'gif'].includes(params.kind) ? params.kind : 'unknown',
+            kind: ['video', 'image', 'illustration', 'texture', 'audio', 'music', 'gif'].includes(params.kind) ? params.kind : 'unknown',
         });
         let cacheHit = false;
         try {
@@ -170,7 +171,7 @@ function dedupe(names, lists) {
 }
 
 function kindLabel(kind) {
-    return { video: 'no videos', image: 'no images', audio: 'no sound effects', music: 'no music', texture: 'no textures', gif: 'no GIFs' }[kind] || 'nothing';
+    return { video: 'no videos', image: 'no images', illustration: 'no illustrations', audio: 'no sound effects', music: 'no music', texture: 'no textures', gif: 'no GIFs' }[kind] || 'nothing';
 }
 
 function interleave(lists) {
@@ -208,4 +209,4 @@ function applyNewSourceDefaults(settings) {
     return true;
 }
 
-module.exports = { tooLongForSound, Searcher, interleave, dedupe, resolveAsset, sourceInfo, applyNewSourceDefaults, fitsType, SOURCES, KEY_SETTING };
+module.exports = { tooLongForSound, Searcher, interleave, dedupe, resolveAsset, sourceInfo, applyNewSourceDefaults, fitsType, kindLabel, SOURCES, KEY_SETTING };

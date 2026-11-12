@@ -15,7 +15,7 @@
     const mockResolveInfo = () => mockResolve === 'off' ? { connected: true, project: null } : mockResolve === 'solo' ? { connected: false } : { connected: true, project: 'Mock Project', projectId: 'P1', timeline: 'Timeline 1' };
     const SOURCES = [
         { name: 'pexels', label: 'Pexels', kinds: ['video', 'image'], keyUrl: 'https://www.pexels.com/api/new/', needsKey: true, keySetting: 'pexelsKey' },
-        { name: 'pixabay', label: 'Pixabay', kinds: ['video', 'image'], keyUrl: 'https://pixabay.com/api/docs/', needsKey: true, keySetting: 'pixabayKey' },
+        { name: 'pixabay', label: 'Pixabay', kinds: ['video', 'image', 'illustration'], keyUrl: 'https://pixabay.com/api/docs/', needsKey: true, keySetting: 'pixabayKey' },
         { name: 'unsplash', label: 'Unsplash', kinds: ['image'], keyUrl: 'https://unsplash.com/oauth/applications', needsKey: true, keySetting: 'unsplashKey' },
         { name: 'flickr', label: 'Flickr', kinds: ['image'], keyUrl: 'https://www.flickr.com/services/apps/create/apply/', needsKey: true, keySetting: 'flickrKey' },
         { name: 'smithsonian', label: 'Smithsonian', kinds: ['image'], keyUrl: 'https://api.data.gov/signup/', needsKey: true, keySetting: 'smithsonianKey' },
@@ -28,10 +28,10 @@
         { name: 'youtube', label: 'YouTube', kinds: ['video', 'audio', 'music'], keyUrl: 'https://console.cloud.google.com/apis/library/youtube.googleapis.com', needsKey: true, keySetting: 'youtubeKey' },
         { name: 'nasa', label: 'NASA', kinds: ['video', 'image'], keyUrl: '' },
         { name: 'archive', label: 'Internet Archive', kinds: ['video', 'audio', 'music'], keyUrl: '' },
-        { name: 'openverse', label: 'Openverse', kinds: ['image', 'audio', 'music'], keyUrl: '' },
+        { name: 'openverse', label: 'Openverse', kinds: ['image', 'audio', 'music', 'illustration'], keyUrl: '' },
         { name: 'polyhaven', label: 'Poly Haven', kinds: ['texture'], keyUrl: '' },
         { name: 'ambientcg', label: 'ambientCG', kinds: ['texture'], keyUrl: '' },
-        { name: 'wikimedia', label: 'Wikimedia Commons', kinds: ['video', 'image', 'audio'], keyUrl: '' },
+        { name: 'wikimedia', label: 'Wikimedia Commons', kinds: ['video', 'image', 'audio', 'illustration'], keyUrl: '' },
         { name: 'met', label: 'The Met', kinds: ['image'], keyUrl: '' },
         { name: 'folders', label: 'Your folders', kinds: ['video', 'image', 'audio', 'music', 'texture'], keyUrl: '' },
     ];
@@ -75,7 +75,8 @@
         const texture = asKind === 'texture';
         const gif = asKind === 'gif';
         const music = asKind === 'music';
-        const kind = texture ? 'image' : gif ? 'video' : music ? 'audio' : asKind;
+        const illustration = asKind === 'illustration';
+        const kind = texture || illustration ? 'image' : gif ? 'video' : music ? 'audio' : asKind;
         const q = query || 'popular';
         return Array.from({ length: n }, (_, j) => {
             const i = (page - 1) * n + j;
@@ -91,7 +92,7 @@
                 width: kind === 'audio' ? 0 : vertical ? 1080 : 3840, height: kind === 'audio' ? 0 : vertical ? 1920 : 2160,
                 license: site === 'freesound' ? (i % 3 ? 'CC0' : 'CC BY') : `${site === 'pexels' ? 'Pexels' : 'Pixabay Content'} License`,
                 credit: site === 'freesound' && i % 3 === 0,
-                texture, ...(site === 'shutterstock' ? { paid: true, license: 'Shutterstock licence (paid)' } : {}), ...(site === 'folders' ? { localFile: 'C:/Textures/x.jpg' } : {}),
+                texture, ...(illustration ? { illustration: true, tags: `${q}, ${i % 2 ? 'vector' : 'illustration'}` } : {}), ...(site === 'shutterstock' ? { paid: true, license: 'Shutterstock licence (paid)' } : {}), ...(site === 'folders' ? { localFile: 'C:/Textures/x.jpg' } : {}),
                 ...(site === 'youtube' ? { embed: 'https://www.youtube-nocookie.com/embed/jNQXAC9IVRw', thumbIsArt: kind === 'audio', preview: '' } : {}),
                 ...(site === 'archive' && kind === 'audio' ? { thumbIsArt: true, thumb: thumb('cover', i, 'video') } : {}),
                 ...(kind === 'audio' ? { category: music ? 'music' : 'sfx' } : {}),

@@ -4,7 +4,7 @@
 const { assetKey, extFromUrl, SourceError, getJson, licenseInfo, canonicalKey } = require('./common');
 
 const NAME = 'openverse';
-const KINDS = ['image', 'audio', 'music'];
+const KINDS = ['image', 'audio', 'music', 'illustration'];
 const MAX_PAGE = 20;
 const ASPECT = { landscape: 'wide', portrait: 'tall', square: 'square' };
 
@@ -60,8 +60,8 @@ function imageAsset(r) {
 }
 
 // hasNative: sources searched directly (so Openverse leaves them out, no duplicates).
-async function search({ query, kind, orientation, page, perPage, cc0Only, commercialOnly, audioCategory, maxDuration, hasNative = [] }, { fetchFn }) {
-    if (!KINDS.includes(kind)) throw new SourceError(NAME, 'Openverse has no videos.');
+async function search({ query, kind, orientation, page, perPage, cc0Only, commercialOnly, audioCategory, illustration, maxDuration, hasNative = [] }, { fetchFn }) {
+    if (!['image', 'audio', 'music'].includes(kind)) throw new SourceError(NAME, 'Openverse has no videos.');
     const p = new URLSearchParams({ page: String(page), page_size: String(Math.min(MAX_PAGE, perPage)) });
     p.set('q', query || (kind === 'audio' ? 'sound' : 'nature'));
     if (cc0Only) p.set('license', 'cc0,pdm');
@@ -71,11 +71,14 @@ async function search({ query, kind, orientation, page, perPage, cc0Only, commer
         if (audioCategory) p.set('category', audioCategory);
         // Openverse length buckets aren't "up to" (short = 30 s to 2 min), so only the first one helps.
         if (maxDuration && maxDuration <= 30) p.set('length', 'shortest');
+    } else if (illustration) {
+        p.set('category', 'illustration');
+        if (ASPECT[orientation]) p.set('aspect_ratio', ASPECT[orientation]);
     } else if (ASPECT[orientation]) {
         p.set('aspect_ratio', ASPECT[orientation]);
     }
     const data = await getJson(fetchFn, 'Openverse', `https://api.openverse.org/v1/${kind === 'audio' ? 'audio' : 'images'}/?${p}`);
-    const items = (data.results || []).map(kind === 'audio' ? audioAsset : imageAsset).filter(a => a.variants.length);
+    const items = (data.results || []).map(kind === 'audio' ? audioAsset : r => (illustration ? { ...imageAsset(r), illustration: true } : imageAsset(r))).filter(a => a.variants.length);
     return { items, total: data.result_count || 0, hasMore: page < (data.page_count || 0) };
 }
 

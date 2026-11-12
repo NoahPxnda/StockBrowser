@@ -778,10 +778,36 @@ function registerHandlers() {
     }));
     // Duplicate finder: dupScan only reads; dupApply re-checks the group, then moves copies to the Recycle Bin.
     const dupFp = new Map(); // file -> { sig, fp, thumb }
+    // sha256 streamed off the main thread, remembered per path + size + date; dupPrepare fills it, dupHash only reads it.
+    const dupHashes = new Map(); // file -> { sig, hash }
+    const dupSig = st => `${st.size}:${st.mtimeMs}`;
+    const hashFile = f => new Promise((resolve, reject) => {
+        const h = require('crypto').createHash('sha256');
+        fs.createReadStream(f).on('data', d => h.update(d)).on('end', () => resolve(h.digest('hex'))).on('error', reject);
+    });
     const dupHash = f => {
-        const h = require('crypto').createHash('sha256'), buf = Buffer.alloc(1 << 20), fd = fs.openSync(f, 'r');
-        try { for (let n; (n = fs.readSync(fd, buf, 0, buf.length, null)) > 0;) h.update(buf.subarray(0, n)); } finally { fs.closeSync(fd); }
-        return h.digest('hex');
+        const c = dupHashes.get(f);
+        if (!c) throw new Error('not hashed');
+        return c.hash;
+    };
+    // Hash only files whose size collides with another library file.
+    const dupPrepareHashes = async items => {
+        const bySize = new Map();
+        for (const e of Object.values(items)) {
+            if (!e.asset || e.asset.source === 'folders') continue;
+            for (const f of Object.values(e.files || {})) {
+                const file = library.abs(f.file);
+                let st; try { st = await fs.promises.stat(file); } catch { continue; }
+                (bySize.get(st.size) || bySize.set(st.size, []).get(st.size)).push({ file, sig: dupSig(st) });
+            }
+        }
+        for (const same of bySize.values()) {
+            if (same.length < 2) continue;
+            for (const { file, sig } of same) {
+                if (dupHashes.get(file)?.sig === sig) continue;
+                try { dupHashes.set(file, { sig, hash: await hashFile(file) }); } catch { dupHashes.delete(file); }
+            }
+        }
     };
     // 8x8 grey average hash (64 bits) of a file's thumbnail, remembered per file size + date.
     const dupPrepare = async items => {
@@ -814,6 +840,7 @@ function registerHandlers() {
         })();
         const poolPaths = (await bridge.poolFiles().catch(() => [])).map(c => c.path);
         await dupPrepare(library.readIndex().items);
+        await dupPrepareHashes(library.readIndex().items);
         return { lib: library, tags, poolPaths, placements, trashItem: f => shell.trashItem(f), sizeOf: f => fs.statSync(f).size, hashOf: dupHash, fingerprint: f => dupFp.get(f)?.fp ?? null };
     };
     ipcMain.handle('stock:dupScan', wrap(async () => {

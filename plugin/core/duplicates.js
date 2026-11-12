@@ -63,18 +63,26 @@ function findDuplicates(env) {
         for (const [h, list] of byHash) if (list.length > 1) list.forEach(c => { exact.set(c.key, h); union(c.key, list[0].key); });
     }
 
-    // 2. near: same kind, close duration, matching fingerprint (audio: same title words)
+    // 2. near: same kind, close duration, matching fingerprint (audio: same title words).
+    // Per-kind lists sorted by duration; each item is only compared with the next ones within DURATION_SLACK.
     const fps = new Map();
-    const fp = c => { if (!fps.has(c.key)) { let v = null; try { v = env.fingerprint(c.main, c.kind); } catch { /* none */ } fps.set(c.key, v); } return fps.get(c.key); };
-    for (let i = 0; i < cands.length; i++) {
-        for (let j = i + 1; j < cands.length; j++) {
-            const a = cands[i], b = cands[j];
-            if (a.kind !== b.kind || find(a.key) === find(b.key)) continue;
-            if (Math.abs(a.duration - b.duration) > DURATION_SLACK) continue;
-            let same;
-            if (a.kind === 'audio') same = !!titleKey(a.title) && titleKey(a.title) === titleKey(b.title);
-            else { const x = fp(a), y = fp(b); same = x != null && y != null && popcount(BigInt(x) ^ BigInt(y)) <= HAMMING_MAX; }
-            if (same) union(a.key, b.key);
+    const fp = c => { if (!fps.has(c.key)) { let v = null; try { const r = env.fingerprint(c.main, c.kind); v = r == null ? null : BigInt(r); } catch { /* none */ } fps.set(c.key, v); } return fps.get(c.key); };
+    const tkeys = new Map(cands.filter(c => c.kind === 'audio').map(c => [c.key, titleKey(c.title)]));
+    const byKind = new Map();
+    for (const c of cands) (byKind.get(c.kind) || byKind.set(c.kind, []).get(c.kind)).push(c);
+    for (const list of byKind.values()) {
+        list.sort((a, b) => a.duration - b.duration);
+        for (let i = 0; i < list.length; i++) {
+            const a = list[i];
+            for (let j = i + 1; j < list.length && list[j].duration - a.duration <= DURATION_SLACK; j++) {
+                const b = list[j];
+                if (find(a.key) === find(b.key)) continue;
+                if (env.stats) env.stats.compares++;
+                let same;
+                if (a.kind === 'audio') same = !!tkeys.get(a.key) && tkeys.get(a.key) === tkeys.get(b.key);
+                else { const x = fp(a), y = fp(b); same = x != null && y != null && popcount(x ^ y) <= HAMMING_MAX; }
+                if (same) union(a.key, b.key);
+            }
         }
     }
 
@@ -155,9 +163,11 @@ function mergeInto(kept, removed, tagsEntries) {
 async function applyGroup(ctx, { group, keep, remove }) {
     const { lib } = ctx;
     const items = lib.readIndex().items;
+    const ids = new Set([...String(group.id || '').split('|'), keep, ...remove]);
+    const scoped = Object.fromEntries(Object.entries(items).filter(([k]) => ids.has(k))); // re-verify only this group
     const changed = () => new Error('This group changed. Scan again.');
     const live = findDuplicates({
-        items, libraryDir: lib.root, abs: r => lib.abs(r), sizeOf: ctx.sizeOf, hashOf: ctx.hashOf,
+        items: scoped, libraryDir: lib.root, abs: r => lib.abs(r), sizeOf: ctx.sizeOf, hashOf: ctx.hashOf,
         fingerprint: ctx.fingerprint, durationOf: ctx.durationOf || (e => e.asset.duration),
     }).find(g => g.id.split('|').includes(keep) && remove.every(k => g.copies.some(c => c.key === k)));
     if (!live || !remove.length || remove.includes(keep)) throw changed();

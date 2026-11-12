@@ -87,3 +87,12 @@ test('tags read earlier come back from one file after a restart', () => {
     assert.deepEqual(b.out, a.out);
     assert.ok(b.n() <= 1, `read ${b.n()} files`);
 });
+
+test('cachedTags stats a file once however often it is asked', () => {
+    const lm = new LocalMedia(tempSettings(), async () => { throw new Error('no ffmpeg'); }, null);
+    const dir = tempDir(); const f = path.join(dir, 'a.wav'); fs.writeFileSync(f, 'x');
+    const orig = fs.statSync; let n = 0;
+    fs.statSync = function (p, ...a) { if (p === f) n++; return orig.call(this, p, ...a); };
+    try { lm.cachedTags(f); lm.cachedTags(f); lm.cachedTags(f); } finally { fs.statSync = orig; }
+    assert.equal(n, 1);
+});

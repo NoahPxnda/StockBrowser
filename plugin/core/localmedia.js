@@ -58,12 +58,13 @@ class LocalMedia {
         this.nativeImage = nativeImage;
         this.waves = new Map();
         this.jobs = new Map();
+        this.sigMemo = new Map(); // path -> file signature (cachedTags)
         this.tagMemo = new Map(); // file signature -> tags read earlier (or null)
     }
 
     cacheDir() {
         const d = path.join(this.settings.get('libraryDir'), '.thumbs', 'local');
-        fs.mkdirSync(d, { recursive: true });
+        if (this.madeDir !== d) { fs.mkdirSync(d, { recursive: true }); this.madeDir = d; }
         return d;
     }
 
@@ -257,7 +258,9 @@ class LocalMedia {
     // The tags if they were read before (no ffmpeg run, no waiting), else null.
     cachedTags(file) {
         let sig;
-        try { sig = fileSig(file); } catch { return null; }
+        // shortcut: one stat per path per session; an edited file keeps its tags until restart
+        sig = this.sigMemo.get(file);
+        if (!sig) { try { sig = fileSig(file); } catch { return null; } this.sigMemo.set(file, sig); }
         this.loadTagIndex();
         if (this.tagMemo.has(sig)) return this.tagMemo.get(sig);
         const t = this.readLegacyTags(sig);

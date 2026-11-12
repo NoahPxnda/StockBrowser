@@ -152,9 +152,24 @@ class FolderIndex {
         trace('index.load', { ok: true, files: this.files.length, dirs: dirs.size, ms: Date.now() - started });
     }
 
-    // Write the directory facts atomically (temp file + rename), like the preview cache.
+    // Writes are debounced 2 s (a watched folder can dirty the index often) and flush() forces one.
     save() {
         if (!this.cacheFile || this.capped) return; // a capped walk is rebuilt fully next time
+        this.saveDirty = true;
+        if (this.saveTimer) return;
+        this.saveTimer = setTimeout(() => { this.saveTimer = null; this.writeNow(); }, 2000);
+        this.saveTimer.unref?.();
+    }
+
+    flush() {
+        clearTimeout(this.saveTimer); this.saveTimer = null;
+        if (this.saveDirty) this.writeNow();
+    }
+
+    // Write the directory facts atomically (temp file + rename), like the preview cache.
+    writeNow() {
+        this.saveDirty = false;
+        if (!this.cacheFile || this.capped) return;
         const started = Date.now();
         try {
             const dirs = [...this.dirs].map(([dir, c]) => [dir, { root: c.root, top: c.top, sig: c.sig, files: c.files }]);
@@ -280,7 +295,8 @@ class FolderIndex {
     }
 }
 
-const index = new FolderIndex();
+let index = new FolderIndex();
+function __setIndex(i) { index = i; } // tests only
 
 // Point the shared "your folders" index at its cache file (main.js: userData). Left unset in
 // tests and for the youtube index, which then never persists.
@@ -440,6 +456,14 @@ function groupsOf(files, settings) {
 // by themselves when the search names them.
 // tagsOf(key) (optional): the file's tag names (AI and own), searched like its name;
 // tag: only files (and albums / series with a file) that have this tag.
+// Rebuilt only when the organization document changes revision, not on every search.
+let divisions = { doc: null, rev: -1, map: null };
+function divisionMap() {
+    const doc = organization.doc;
+    if (divisions.doc !== doc || divisions.rev !== doc.revision) divisions = { doc, rev: doc.revision, map: new Map(doc.state.assets.map(a => [a.key, a.division])) };
+    return divisions.map;
+}
+
 async function search({ query, kind, division, page, perPage, sample = 0, groups = false, tag = '' }, { settings, tagsOf = null, readTags = null }) {
     const folders = (settings.get('localFolders') || []).filter(Boolean);
     if (!folders.length && !organization) return { items: [], total: 0, hasMore: false, noFolders: true };
@@ -450,14 +474,14 @@ async function search({ query, kind, division, page, perPage, sample = 0, groups
     const current = organization ? groupsOf(files, settings) : null;
     // The persisted division per asset key, looked up once: `eligible` used to scan every asset for
     // every file (and recompute the file's SHA1 key inside that scan), which froze Library searches.
-    const divisionOf = organization ? new Map(organization.doc.state.assets.map(a => [a.key, a.division])) : null;
+    const divisionOf = organization ? divisionMap() : null;
     // Without a migrated document (legacy library, or boot before setOrganization) fall back to the
     // folder type and the file's own kind; the persisted division simply isn't available yet.
     const ownDivision = f => (divisionOf ? divisionOf.get(fileKey(f)) : '') || CATEGORY[typeOf(f)] || (f.kind === 'audio' ? 'sfx' : f.kind);
     const eligible = f => !division || ownDivision(f) === (division === 'audio' ? 'sfx' : division);
     const fits = f => f.kind === want && (!TYPE_KIND[typeOf(f)] || TYPE_KIND[typeOf(f)] === f.kind) && eligible(f);
     const tagText = f => (tagsOf ? tagsOf(fileKey(f)).join(' ') : '');
-    const matches = (text, f) => q.every(w => words(text).includes(w) || (f && words(`${tagText(f)} ${organization?.context(fileKey(f)) || ''}`).includes(w))) || (f && q.length && tagsOf && tagsOf(fileKey(f)).some(t => tagKey(t) === tagKey(query)));
+    const matches = (text, f) => { const own = words(text); let extra; return q.every(w => own.includes(w) || (f && (extra ||= words(`${tagText(f)} ${organization?.context(fileKey(f)) || ''}`)).includes(w))) || !!(f && q.length && tagsOf && tagsOf(fileKey(f)).some(t => tagKey(t) === tagKey(query))); };
     const low = tagKey(tag);
     const tagged = f => !low || (tagsOf && tagsOf(fileKey(f)).some(t => tagKey(t) === low));
     let list;
@@ -579,7 +603,14 @@ function readLooseTags(files, settings, readTags) {
     })().finally(() => { tagging = null; });
 }
 
-const fileKey = f => f.key || f.asset?.key || assetKey(NAME, f.kind, idOf(f.path));
+// Hashed once per file object (a WeakMap, so the key never reaches the persisted cache file).
+const keyMemo = new WeakMap();
+function fileKey(f) {
+    if (f.key || f.asset?.key) return f.key || f.asset.key;
+    let k = keyMemo.get(f);
+    if (!k) { k = assetKey(NAME, f.kind, idOf(f.path)); keyMemo.set(f, k); }
+    return k;
+}
 
 // Every file in your folders as a card, newest first, with its date (for AI tagging).
 async function allFiles(settings) {
@@ -747,4 +778,4 @@ function memberKeys(key) {
     return g ? g.memberKeys || g.files.map(fileKey) : [];
 }
 
-module.exports = { setOrganization, setCacheFile, setTrace, groupsOf, NAME, KINDS, TYPES, setTagsReader, visible, search, asset, openGroup, withTags, rescan, allFiles, memberKeys, soundKeyOf, editTargets, fileTargets, groupNames, franchiseNames, groupList, franchiseTagOf, franchiseTagCounts, organizeInput, ungroupedFiles, albumIdOf, showNameOf, FolderIndex, makeExcluder, groupAsset, fileKey, label: 'Your folders', keyUrl: '' };
+module.exports = { setOrganization, setCacheFile, setTrace, groupsOf, NAME, KINDS, TYPES, setTagsReader, visible, search, asset, openGroup, withTags, rescan, allFiles, memberKeys, soundKeyOf, editTargets, fileTargets, groupNames, franchiseNames, groupList, franchiseTagOf, franchiseTagCounts, organizeInput, ungroupedFiles, albumIdOf, showNameOf, FolderIndex, makeExcluder, groupAsset, fileKey, __setIndex, flush: () => index.flush(), label: 'Your folders', keyUrl: '' };

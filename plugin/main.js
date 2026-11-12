@@ -1517,6 +1517,7 @@ app.on('before-quit', () => {
         require('./core/normalize').killAll(); require('./core/localmedia').killAll();
         ytdlp.killAll(); // no yt-dlp left running after the panel closes
         localMedia.flushTags();
+        require('./core/sources/folders').flush();
         if (WorkflowIntegration && bridge.resolve) {
             try { WorkflowIntegration.CleanUp(); } catch { /* quitting anyway */ }
         }

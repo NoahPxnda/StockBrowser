@@ -107,7 +107,7 @@ test('a persisted cache makes a fresh index revalidate instead of statting every
     const root = tempDir();
     const top = build(root);
     const cacheFile = path.join(root, 'folder-index.json');
-    await new FolderIndex({ cacheFile }).get([top], null, []);
+    const first = new FolderIndex({ cacheFile }); await first.get([top], null, []); first.flush();
     assert.ok(fs.existsSync(cacheFile), 'the cache is written after a scan');
 
     const fresh = new FolderIndex({ cacheFile });
@@ -120,7 +120,7 @@ test('a persisted cache still detects added and deleted files and folders', asyn
     const root = tempDir();
     const top = build(root);
     const cacheFile = path.join(root, 'folder-index.json');
-    await new FolderIndex({ cacheFile }).get([top], null, []);
+    const first = new FolderIndex({ cacheFile }); await first.get([top], null, []); first.flush();
     fs.writeFileSync(path.join(top, 'A', '6.mp4'), 'x');
     fs.rmSync(path.join(top, 'B', 'a.mp3'));
     fs.mkdirSync(path.join(top, 'New'), { recursive: true });
@@ -135,7 +135,7 @@ test('a changed folder list ignores the cache and scans again', async () => {
     const root = tempDir();
     const top = build(root);
     const cacheFile = path.join(root, 'folder-index.json');
-    await new FolderIndex({ cacheFile }).get([top], null, []);
+    const first = new FolderIndex({ cacheFile }); await first.get([top], null, []); first.flush();
     const names = sorted(await new FolderIndex({ cacheFile }).get([top], null, ['B']));
     assert.deepStrictEqual(names, ['1.mp4', '2.mp4', '3.mp4', '4.mp4', '5.mp4'], 'the excluded folder is left out');
 });
@@ -154,7 +154,7 @@ test('scan stats files with a bounded number in flight and keeps newest-first or
     const idx = new FolderIndex();
     const t = trackingStats(root);
     let files;
-    try { files = await idx.get([top], null, []); } finally { t.restore(); }
+    try { files = await idx.get([top], null, []); idx.flush(); } finally { t.restore(); }
     assert.ok(t.max() <= 24, `at most 24 stats in flight, saw ${t.max()}`);
     const expected = Array.from({ length: count }, (_, i) => `${String(count - 1 - i).padStart(3, '0')}.mp4`);
     assert.deepStrictEqual(files.map(f => f.name), expected, 'newest first');
@@ -203,7 +203,7 @@ test('an unchanged revalidation does not rewrite the persisted cache', async () 
     const top = build(root);
     const cacheFile = path.join(root, 'folder-index.json');
     const idx = new FolderIndex({ cacheFile });
-    await idx.get([top], null, []);
+    await idx.get([top], null, []); idx.flush();
     const before = fs.statSync(cacheFile).mtimeMs;
     idx.dirty = true;
     const t = countingWrites(cacheFile);
@@ -215,7 +215,7 @@ test('an unchanged revalidation does not rewrite the persisted cache', async () 
     idx.dirty = true;
     const t2 = countingWrites(cacheFile);
     let files;
-    try { files = await idx.get([top], null, []); } finally { t2.restore(); }
+    try { files = await idx.get([top], null, []); idx.flush(); } finally { t2.restore(); }
     assert.ok(files.some(f => f.name === '7.mp4'));
     assert.ok(t2.writes() >= 1, 'a changed directory persists the new facts');
 });

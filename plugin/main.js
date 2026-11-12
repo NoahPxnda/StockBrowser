@@ -382,7 +382,7 @@ async function ensureFile(key, opts, signal) {
     const token = needsLogin ? await freesoundToken() : null;
     const src = SOURCES[asset.source];
     // Paid items: ask once before spending money, but only when the library doesn't already have the file.
-    if (asset.paid && !library.findExisting(asset, library.chooseVariant(asset)) && !(await confirmPaid(asset))) throw cancelledError();
+    if (asset.paid && !library.licence(asset.key) && !library.findExisting(asset, library.chooseVariant(asset)) && !(await confirmPaid(asset))) throw cancelledError();
     const result = await library.ensure(asset, {
         licenseDownload: src && src.license ? (a, v) => src.license(a, { key: settings.get(KEY_SETTING[a.source]), fetchFn: fetch, settings }, v) : null,
         onProgress: progressSender(key), authToken: token, stem, signal,

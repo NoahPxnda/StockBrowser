@@ -301,6 +301,7 @@ class Library {
     async _ensure(asset, { onProgress, authToken, beforeDownload, externalDownload, licenseDownload, stem: wantedStem, signal }) {
         const finish = this.log?.begin?.('library', 'ensure', { phase: 'save' });
         let cacheHit = false;
+        let paidUrl = false;
         try {
             let variant = this.chooseVariant(asset, { hasFreesoundLogin: !!authToken });
             const existing = this.findExisting(asset, variant);
@@ -320,9 +321,16 @@ class Library {
             if (variant.paid || variant.signed) {
                 // Paid: the licence is bought only now (nothing on disk, user confirmed) and gives the file's address.
                 if (!licenseDownload) throw new Error('This item has to be licensed, which is not available here.');
-                const lic = await licenseDownload(asset, variant);
+                // A stored licence is reused: asking again would be paid again.
+                let lic = this.licence(asset.key);
+                if (!lic) {
+                    lic = await licenseDownload(asset, variant);
+                    const rec = { url: lic.url, ext: lic.ext, extract: lic.extract, at: new Date().toISOString() };
+                    this.mutate(idx => { (idx.licences ||= {})[asset.key] = rec; });
+                }
                 variant = { ...variant, url: lic.url, ext: lic.ext || variant.ext, extract: lic.extract };
                 dest = `${stem}.${variant.ext || 'bin'}`;
+                paidUrl = true;
             }
             if (beforeDownload) await beforeDownload(asset, variant).catch(() => {});
             throwIfCancelled(signal);
@@ -371,9 +379,15 @@ class Library {
             return { path: dest, quality: variant.quality, reused: false };
         } catch (error) {
             finish?.(error, { cacheHit });
+            if (paidUrl && [401, 403, 404, 410].includes(error.status)) {
+                throw new Error('Your licence for this image is already paid. The download link expired: download it from your Shutterstock account (Licence history).');
+            }
             throw error;
         }
     }
+
+    // The stored result of a bought licence ({ url, ext }), or undefined.
+    licence(key) { return (this.readIndex().licences || {})[key]; }
 
     // Older downloads (from before usage texts were kept): add the text and the .txt on next use.
     keepUsage(asset, file) {
@@ -424,7 +438,7 @@ class Library {
         }
         if (!res.ok) {
             if (res.status === 401) throw new Error('Freesound login expired. Log in again in Settings.');
-            throw new Error(`Download failed (HTTP ${res.status})`);
+            throw Object.assign(new Error(`Download failed (HTTP ${res.status})`), { status: res.status });
         }
         const labelledHtml = (res.headers.get('content-type') || '').startsWith('text/html');
         const total = Number(res.headers.get('content-length')) || 0;

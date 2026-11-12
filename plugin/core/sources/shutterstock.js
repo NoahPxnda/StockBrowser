@@ -64,7 +64,12 @@ async function license(a, { key, fetchFn, settings }) {
             signal: AbortSignal.timeout(30000),
         });
     } catch (e) {
-        throw new SourceError(NAME, `Can't reach Shutterstock (${e.message}). Nothing was charged.`);
+        if (e.name === 'TimeoutError' || e.name === 'AbortError') {
+            throw new SourceError(NAME, 'Shutterstock did not answer in time. The licence may have been bought: check your Shutterstock account before trying again.');
+        }
+        // Nothing was sent only when the connection never opened.
+        const unsent = ['ENOTFOUND', 'ECONNREFUSED'].includes(e.cause?.code);
+        throw new SourceError(NAME, `Can't reach Shutterstock (${e.message}).${unsent ? ' Nothing was charged.' : ' Check your Shutterstock account before trying again: the licence may have been bought.'}`);
     }
     const out = await res.json().catch(() => ({}));
     if (res.status === 401 || res.status === 403) {

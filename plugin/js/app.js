@@ -198,9 +198,12 @@
     function buildTabs() {
         const tab = (site, label, tip) => h('button', { type: 'button', class: 'menu-item', role: 'menuitemradio', 'aria-checked': 'false', 'data-site': site, title: tip || null, text: label });
         const sites = state.sources.filter(s => s.name !== 'folders');
-        $('#siteTabs').replaceChildren(
-            tab('all', 'All'),
-            ...sites.map(s => tab(s.name, TAB_LABEL[s.name] || s.label, TAB_TIP[s.name])));
+        const byName = Object.fromEntries(sites.map(s => [s.name, s]));
+        const { inAll, others } = StockSiteSplit.splitByAll(sites.map(s => s.name), state.settings.notInAll);
+        const row = n => tab(n, TAB_LABEL[n] || byName[n].label, TAB_TIP[n]);
+        // A plain untitled line between the sites searched under All and the rest; syncControls hides it when it has no neighbours.
+        const divider = inAll.length && others.length ? [h('div', { class: 'menu-sep', role: 'separator', 'data-site-divider': '' })] : [];
+        $('#siteTabs').replaceChildren(tab('all', 'All'), ...inAll.map(row), ...divider, ...others.map(row));
     }
 
     // Scopes (where to look) are not sites: Online has the site tabs, the other three are views of your own stuff.
@@ -238,6 +241,10 @@
             // Only sites that are on, have their key and have the chosen type get a tab, so the row stays short.
             b.hidden = b.dataset.site !== 'all' && (!siteUsable(b.dataset.site) || !siteKinds(b.dataset.site).includes(state.kind));
         }
+        // The divider only shows when a visible site sits on both sides of it.
+        const kids = [...$('#siteTabs').children];
+        const div = kids.find(c => c.hasAttribute('data-site-divider'));
+        if (div) { const at = kids.indexOf(div); div.hidden = !kids.slice(0, at).some(c => !c.hidden) || !kids.slice(at + 1).some(c => !c.hidden); }
         if (!$('#siteTabs').hidden && $('#siteTabs button[aria-checked="true"]')?.hidden) closeMenus();
         // Collections hold every type: the type chips there are an optional filter (click the lit one again to see all).
         const coll = state.site === 'collections';
@@ -5943,7 +5950,7 @@
             const keysChanged = state.sources.filter(x => x.keySetting).map(x => x.keySetting).some(changed);
             const sitesChanged = ['disabledSources', 'notInAll', 'localFolders'].some(changed);
             if (sitesChanged || keysChanged) {
-                syncControls(); // a new key or a switched-on site brings its tab back
+                buildTabs(); syncControls(); // a new key or a switched-on site brings its tab back, and notInAll moves sites across the divider
                 paintKeyReminder();
             }
             if (changed('musicLayout')) paintMusicLayout();

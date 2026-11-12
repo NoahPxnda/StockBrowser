@@ -664,7 +664,7 @@ button.link:hover { text-decoration: underline; }
 .coll-actions { display: flex; gap: 6px; flex: none; }
 
 /* Menus: collections ticks, a name box, a dividing line, a red "delete". */
-.card-menu .menu-sep { height: 1px; margin: 4px 2px; background: var(--line); }
+.card-menu .menu-sep, .site-menu .menu-sep { height: 1px; margin: 4px 2px; background: var(--line); }
 .card-menu .menu-note { font-size: 12px; color: var(--muted); padding: 2px 8px 6px; max-width: 220px; }
 .card-menu .menu-new { display: flex; align-items: center; gap: 6px; padding-left: 8px; color: var(--muted); }
 .card-menu .menu-new .ico { width: 13px; height: 13px; }

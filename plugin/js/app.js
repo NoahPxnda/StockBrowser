@@ -786,10 +786,10 @@
             agg.missingKeys = names.filter(n => !hasKey(n));
             agg.exhausted.push(...agg.missingKeys);
             calls = names.filter(n => !agg.missingKeys.includes(n))
-                .map(n => ({ name: n, run: () => api.search({ ...params, site: n, forAll: true }) }));
+                .map(n => ({ name: n, run: () => api.search({ ...params, site: n, forAll: true, gen: req }) }));
             if (!calls.length && !agg.missingKeys.length) agg.unsupported = `None of the sites offer ${KIND_LABEL[state.kind]}.`;
         } else {
-            calls = [{ name: state.site, run: () => api.search({ ...params, site: state.site, skip: state.exhausted }) }];
+            calls = [{ name: state.site, run: () => api.search({ ...params, site: state.site, skip: state.exhausted, gen: req }) }];
         }
 
         agg.pending = new Set(state.site === 'all' ? calls.map(c => c.name) : []);

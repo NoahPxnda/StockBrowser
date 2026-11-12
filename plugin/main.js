@@ -846,8 +846,16 @@ function registerHandlers() {
         return shell.openPath(f);
     }));
 
-    ipcMain.handle('stock:search', wrap(async params => {
-        const result = await searcher.search(params);
+    // A newer search generation aborts the older one's site requests; calls without `gen` are never cancelled.
+    const searchGen = { id: 0, ctl: new AbortController() };
+    ipcMain.handle('stock:search', wrap(async ({ gen, ...params }) => {
+        let signal;
+        if (Number.isFinite(gen)) {
+            if (gen > searchGen.id) { searchGen.ctl.abort(); searchGen.id = gen; searchGen.ctl = new AbortController(); }
+            signal = gen < searchGen.id ? AbortSignal.abort() : searchGen.ctl.signal;
+        }
+        const result = await searcher.search({ ...params, signal });
+        if (result.cancelled) return { items: [], errors: [], hasMore: false, cancelled: true };
         if (params.site === 'folders') result.items = await folderCards(result.items);
         remember(result.items);
         return { ...result, items: await decorate(result.items) };

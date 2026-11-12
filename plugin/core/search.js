@@ -50,6 +50,8 @@ function fitsType(a, kind) {
 const CACHE_MS = 30 * 60 * 1000; // Pixabay asks for results to be cached; it also saves rate limit.
 const PER_PAGE = 30;
 
+const CANCELLED = { items: [], hasMore: false, cancelled: true };
+
 class Searcher {
     constructor(settings, fetchFn = fetch, log = null) {
         this.settings = settings;
@@ -81,7 +83,12 @@ class Searcher {
         return this.settings.get('freesoundKey') && !off.includes('freesound') ? ['freesound'] : [];
     }
 
-    async searchOne(name, params) {
+    // The site fetch with the search's cancel signal added to whatever signal (timeout) the caller sets.
+    abortable(signal) {
+        return (url, opts = {}) => this.fetchFn(url, { ...opts, signal: opts.signal ? AbortSignal.any([signal, opts.signal]) : signal });
+    }
+
+    async searchOne(name, params, { signal } = {}) {
         const finish = this.log?.begin?.('search', 'provider', {
             provider: Object.hasOwn(SOURCES, name) ? name : 'unknown',
             kind: ['video', 'image', 'illustration', 'texture', 'audio', 'music', 'gif'].includes(params.kind) ? params.kind : 'unknown',
@@ -97,14 +104,16 @@ class Searcher {
                 return hit.result;
             }
             const result = await SOURCES[name].search({ ...params, page: params.page || 1, perPage: params.perPage || PER_PAGE }, {
-                key: KEY_SETTING[name] ? this.settings.get(KEY_SETTING[name]) : null, fetchFn: this.fetchFn, settings: this.settings,
+                key: KEY_SETTING[name] ? this.settings.get(KEY_SETTING[name]) : null, fetchFn: signal ? this.abortable(signal) : this.fetchFn, settings: this.settings,
                 tagsOf: this.tagsOf || null, readTags: this.readTags || null,
             });
+            if (signal?.aborted) { finish?.(null, { cacheHit, resultCount: 0 }); return CANCELLED; }
             if (name !== 'folders') this.cache.set(cacheKey, { at: Date.now(), result });
             if (this.cache.size > 300) this.cache.delete(this.cache.keys().next().value);
             finish?.(null, { cacheHit, resultCount: result.items.length, ...(Number.isFinite(result.retries) ? { retries: result.retries } : {}) });
             return result;
         } catch (error) {
+            if (signal?.aborted) { finish?.(null, { cacheHit, resultCount: 0 }); return CANCELLED; }
             finish?.(error, { cacheHit, ...(Number.isFinite(error?.retries) ? { retries: error.retries } : {}) });
             throw error;
         }
@@ -116,7 +125,7 @@ class Searcher {
     // `skip` lists sources already exhausted on earlier pages.
     // `this.categoryOverrides()` (set by main.js): the user's music / sound effect corrections by key.
     // `this.tagsOf(key)` (set by main.js): a file's tag names, for "Your folders" (search and the Tag filter).
-    async search({ site = 'all', kind = 'video', skip = [], filters = {}, forAll = false, ...params }) {
+    async search({ site = 'all', kind = 'video', skip = [], filters = {}, forAll = false, signal, ...params }) {
         const names = this.sourcesFor(site, kind);
         if (!names.length) {
             const which = site === 'all' ? 'None of the sites' : SOURCES[site]?.label || site;
@@ -133,11 +142,12 @@ class Searcher {
         const settled = await Promise.all(run.map(async n => {
             try {
                 const own = { ...(n === 'openverse' ? extra : {}), ...(n === 'youtube' ? { playlists: lists } : {}), ...(n === 'folders' ? { groups: site === 'folders' && !forAll, division: kind } : {}) };
-                return { name: n, ...(await this.searchOne(n, { ...params, ...own, query, ...ask })) };
+                return { name: n, ...(await this.searchOne(n, { ...params, ...own, query, ...ask }, { signal })) };
             } catch (e) {
                 return { name: n, items: [], hasMore: false, error: { source: n, message: e.message, needsKey: !!e.needsKey } };
             }
         }));
+        if (signal?.aborted) return { ...CANCELLED, items: [], errors: [] };
         const fixes = this.categoryOverrides ? this.categoryOverrides() : {};
         const fixed = r => r.items.map(a => (fixes[a.key] ? { ...a, category: fixes[a.key] } : a));
         // Music under Sound (and the other way round) is sorted out, not "hidden by filters".

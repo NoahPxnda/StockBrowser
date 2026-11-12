@@ -172,5 +172,5 @@ test('Texture tab searches the texture sites and your folders only', async () =>
     const f = async url => { hosts.add(new URL(url).hostname); return { ok: true, status: 200, json: async () => ({}) }; };
     polyhaven._reset();
     await new Searcher(tempSettings({ pexelsKey: 'P' }), f).search({ site: 'all', kind: 'texture', query: 'wood', page: 1 });
-    assert.deepEqual([...hosts].sort(), ['ambientcg.com', 'api.polyhaven.com']);
+    assert.deepEqual([...hosts].sort(), ['ambientcg.com', 'api.matlib.gpuopen.com', 'api.polyhaven.com']); // 3DTexel has no key here, so it is not called
 });

@@ -16,6 +16,8 @@ const CHECKS = {
     shutterstock: key => ({ url: 'https://api.shutterstock.com/v2/user/subscriptions', headers: { Authorization: `Bearer ${key}` } }),
     // Coverr: one small list call (counts against the 50/hour demo limit).
     coverr: key => ({ url: 'https://api.coverr.co/videos?page_size=1', headers: { 'x-api-key': key } }),
+    // 3DTexel: /me needs only a valid key (no credits spent).
+    texel3d: key => ({ url: 'https://3dtexel.com/wp-json/3dtexel-api/v1/me', headers: { Authorization: `Bearer ${key}` } }),
     europeana: key => ({ url: `https://api.europeana.eu/record/v2/search.json?query=film&rows=1&wskey=${encodeURIComponent(key)}` }),
     // KLIPY: the key is part of the address; a wrong one is "not found".
     klipy: key => ({ url: `https://api.klipy.com/api/v1/${encodeURIComponent(key)}/gifs/trending?per_page=8` }),

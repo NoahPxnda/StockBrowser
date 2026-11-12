@@ -50,6 +50,7 @@
         shutterstock: ['https://www.shutterstock.com/developers/apps', ['Sign in to a Shutterstock account (a paid plan is needed).', 'Open the developer Apps page and click Create new app.', 'Name it and accept the terms.', 'Copy the access token and paste it here.']],
         coverr: ['https://coverr.co/developers', ['Sign in or sign up at coverr.co.', 'Open the developers page (the link below) and create an API app.', 'Copy the API key and paste it here. New keys allow about 50 searches an hour.']],
         europeana: ['https://pro.europeana.eu/pages/get-api', ['Sign in or sign up for a free Europeana account.', 'Open the API keys page (the link below) and accept the terms.', 'Copy the key and paste it here.']],
+        texel3d: ['https://3dtexel.com/', ['Sign up for a free account at 3dtexel.com.', 'Open your account page and create an API key (free CC0 downloads cost no credits).', 'Copy the key and paste it here.']],
         giphy: ['https://developers.giphy.com/dashboard/', ['Sign in at developers.giphy.com.', 'Click Create an App and choose API.', 'Name it and accept the terms.', 'Copy the API key and paste it here.']],
         klipy: ['https://partner.klipy.com/', ['Open partner.klipy.com and sign up.', 'Create a new app or API key in the dashboard.', 'Copy the key and paste it here.']],
         jamendo: ['https://devportal.jamendo.com/', ['Sign in at devportal.jamendo.com.', 'Create a new application and fill in its name and description.', 'Open the application and find its Client ID.', 'Copy the Client ID and paste it here.']],

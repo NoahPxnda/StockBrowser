@@ -34,6 +34,8 @@
         { name: 'archive', label: 'Internet Archive', kinds: ['video', 'audio', 'music'], keyUrl: '' },
         { name: 'openverse', label: 'Openverse', kinds: ['image', 'audio', 'music', 'illustration'], keyUrl: '' },
         { name: 'polyhaven', label: 'Poly Haven', kinds: ['texture'], keyUrl: '' },
+        { name: 'texel3d', label: '3DTexel', kinds: ['texture'], keyUrl: 'https://3dtexel.com/', needsKey: true, paid: false, keySetting: 'texel3dKey' },
+        { name: 'matlib', label: 'GPUOpen MatLib', kinds: ['texture'], keyUrl: '', needsKey: false, paid: false, keySetting: null },
         { name: 'ambientcg', label: 'ambientCG', kinds: ['texture'], keyUrl: '' },
         { name: 'wikimedia', label: 'Wikimedia Commons', kinds: ['video', 'image', 'audio', 'illustration'], keyUrl: '' },
         { name: 'met', label: 'The Met', kinds: ['image'], keyUrl: '' },

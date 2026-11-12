@@ -24,6 +24,7 @@ const DEFAULTS = {
     shutterstockSandbox: false,   // test against api-sandbox.shutterstock.com (no real licences)
     coverrKey: '',             // Coverr API key (free)
     europeanaKey: '',          // Europeana API key (free)
+    texel3dKey: '',            // 3DTexel API key (free account; needed to download)
     klipyCustomer: '',         // anonymous ID for this install, which KLIPY asks for (made on first start)
     libraryDir: path.join(os.homedir(), 'Videos', 'Stock Library'),
     saveDirs: { video: '', sfx: '', music: '', image: '' }, // '' = a subfolder of the library folder

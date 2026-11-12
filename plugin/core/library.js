@@ -310,11 +310,11 @@ class Library {
                 `${slug(asset.title)}_${String(asset.id).replace(/[^\w-]/g, '').slice(0, 40)}_${variant.quality.replace(/[^\w-]/g, '-')}`);
             let dest = `${stem}.${variant.ext || 'bin'}`;
             const headers = variant.auth === 'freesound-oauth' ? { Authorization: `Bearer ${authToken}` } : {};
-            if (variant.paid) {
+            if (variant.paid || variant.signed) {
                 // Paid: the licence is bought only now (nothing on disk, user confirmed) and gives the file's address.
                 if (!licenseDownload) throw new Error('This item has to be licensed, which is not available here.');
                 const lic = await licenseDownload(asset, variant);
-                variant = { ...variant, url: lic.url, ext: lic.ext || variant.ext };
+                variant = { ...variant, url: lic.url, ext: lic.ext || variant.ext, extract: lic.extract };
                 dest = `${stem}.${variant.ext || 'bin'}`;
             }
             if (beforeDownload) await beforeDownload(asset, variant).catch(() => {});

@@ -1111,7 +1111,7 @@
         // In the Library scope your own files need no "Library" label. Counts and shape go under the title, not on the picture.
         if (isFolderGroup(item)) media.append(h('span', { class: `badge src ${item.source}`, text: groupName(item) }));
         else if (!(state.site === 'library' && item.source === 'folders')) media.append(h('span', { class: `badge src ${item.source}`, text: SITE_LABEL[item.source] || item.source }));
-        if (!item.playlist && item.duration) media.append(h('span', { class: 'badge dur', text: fmtDuration(item.duration, item.kind) }));
+        if (!item.playlist && item.duration) media.append(h('span', { class: 'badge dur', text: StockDuration.roughDuration(item.duration), title: fmtDuration(item.duration, item.kind) }));
         media.append(h('div', { class: 'flags' }));
         if (!item.playlist) media.append(starButton(item));
         if (!item.playlist) media.append(h('button', { class: 'pick', 'data-act': 'pick', title: 'Pick (or Ctrl-click the card; Shift-click: a range). While anything is picked, a click adds or removes; Esc ends', 'aria-label': 'Pick' }, icon('check')));
@@ -2218,7 +2218,7 @@
             Object.assign(item, await api.resolvePreview(item.key));
             const card = document.querySelector(`.card[data-key="${CSS.escape(item.key)}"]`);
             const dur = card && card.querySelector('.badge.dur');
-            if (card && item.duration && !dur) card.querySelector('.media').append(h('span', { class: 'badge dur', text: fmtDuration(item.duration, item.kind) }));
+            if (card && item.duration && !dur) card.querySelector('.media').append(h('span', { class: 'badge dur', text: StockDuration.roughDuration(item.duration), title: fmtDuration(item.duration, item.kind) }));
             return true;
         } catch (e) {
             if (!quiet) toast(e.message, 'err');
@@ -4506,7 +4506,7 @@
         const size = item.width && item.height && !item.sizeIsShape ? `${item.width} × ${item.height}` : '';
         const chips = [
             [typeShort, typeLong],
-            item.duration ? [fmtDuration(item.duration, item.kind), 'Length'] : null,
+            item.duration ? [StockDuration.roughDuration(item.duration), `Length ${fmtDuration(item.duration, item.kind)}`] : null,
             shape ? [shape, 'Shape'] : null,
             size ? [size, 'Size in pixels'] : null,
             item.license ? [item.license, 'License'] : null,

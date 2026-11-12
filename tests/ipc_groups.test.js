@@ -1,0 +1,55 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+
+const dir = path.join(__dirname, '../plugin/core/ipc');
+const channelsIn = file => [...fs.readFileSync(path.join(dir, file), 'utf8').matchAll(/'(stock:\w+)'/g)].map(m => m[1]).sort();
+const registered = (name, deps) => {
+    const handlers = new Map();
+    require(path.join(dir, name)).register({ handle: (c, fn) => handlers.set(c, fn) }, { wrap: fn => fn, ...deps });
+    return handlers;
+};
+
+test('Chunk 140: main.js registers the organization, cover and AI groups through core/ipc modules, once each', () => {
+    const main = fs.readFileSync(path.join(__dirname, '../plugin/main.js'), 'utf8');
+    for (const name of ['organization', 'cover', 'ai']) {
+        assert.ok(main.includes(`core/ipc/${name}').register(`));
+    }
+    const all = ['organization.js', 'cover.js', 'ai.js'].flatMap(channelsIn);
+    assert.equal(new Set(all).size, all.length, 'no channel in two modules');
+    for (const c of all) assert.ok(!main.includes(`ipcMain.handle('${c}'`), `${c} still registered in main.js`);
+    assert.ok(all.length >= 40);
+});
+
+test('organization IPC forwards to the organizer and the edit helpers', async () => {
+    const calls = [];
+    const h = registered('organization', {
+        organization: { overview: () => 'ov', current: () => ({ revision: 3, undo: null, state: { groups: [{ id: 'g', label: { value: 'N' }, division: 'd', role: 'r' }] } }), fixes: { count: () => 0 } },
+        organizeRun: { cancel: () => calls.push('cancel'), preview: o => ['p', o] },
+        organizationEdit: fn => fn(), folderSource: {}, ungroupCard: k => ['u', k],
+    });
+    assert.equal(h.get('stock:organizationOverview')(), 'ov');
+    assert.deepEqual(h.get('stock:organizePreview')(undefined), ['p', {}]);
+    assert.equal(h.get('stock:organizeCancel')(), true);
+    assert.deepEqual(calls, ['cancel']);
+    assert.deepEqual(h.get('stock:groupEditChoices')(), { revision: 3, canUndo: false, groups: [{ id: 'g', name: 'N', division: 'd', role: 'r', parentId: null }] });
+    assert.deepEqual(h.get('stock:ungroup')('k'), ['u', 'k']);
+});
+
+test('cover IPC: an empty cover search asks no source', async () => {
+    const h = registered('cover', { youtube: { search() { throw new Error('no'); } }, coverCandidates() { throw new Error('no'); }, settings: {} });
+    assert.deepEqual(await h.get('stock:coverSearch')('  ', 'youtube'), []);
+});
+
+test('AI IPC: the minimum-files tidy runs once per idle stretch', async () => {
+    let tidies = 0, idle = true;
+    const h = registered('ai', {
+        settings: { get: () => 3 }, tags: { tidy: () => { tidies++; } },
+        tagger: { vocabNames: () => [], step: async () => ({ idle }) },
+    });
+    await h.get('stock:aiStep')(); await h.get('stock:aiStep')();
+    assert.equal(tidies, 1);
+    idle = false; await h.get('stock:aiStep')(); idle = true; await h.get('stock:aiStep')();
+    assert.equal(tidies, 2);
+});

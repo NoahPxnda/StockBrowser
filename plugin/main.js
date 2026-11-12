@@ -1105,56 +1105,9 @@ function registerHandlers() {
         return shell.openExternal(url);
     }));
 
-    ipcMain.handle('stock:coverImage', wrap((how, arg) => coverImage(how, arg)));
-    ipcMain.handle('stock:setCover', wrap((key, how, arg) => setGroupCover(key, how, arg)));
-    ipcMain.handle('stock:organizeInfo', wrap(async () => ({ ...organizeInfo(true), enrich: require('./core/enrichment').INFO, ungrouped: 0, fixes: organization.fixes.count() })));
-    ipcMain.handle('stock:organizeRefine', wrap(opts => organizeRun.refine(opts || {})));
-    ipcMain.handle('stock:organizePreview', wrap(opts => organizeRun.preview(opts || {})));
-    ipcMain.handle('stock:organizeApply', wrap(opts => organizeRun.apply(opts || {})));
-    ipcMain.handle('stock:organizeCancel', wrap(() => { organizeRun.cancel(); return true; }));
-    ipcMain.handle('stock:ungroup', wrap(key => ungroupCard(key)));
-    ipcMain.handle('stock:setVideoKind', wrap((keys, kind) => setVideoKind(keys, kind)));
-    ipcMain.handle('stock:setFranchise', wrap((key, name, revision) => setAlbumFranchise(key, name, revision)));
-    ipcMain.handle('stock:setSection', wrap((key, franchise, name) => setAlbumSection(key, franchise, name)));
-    ipcMain.handle('stock:renameSection', wrap((key, from, to) => renameFranchiseSection(key, from, to)));
-    ipcMain.handle('stock:removeSection', wrap((key, name) => removeFranchiseSection(key, name)));
-    ipcMain.handle('stock:setDivider', wrap((key, label) => setDivider(key, label)));
-    ipcMain.handle('stock:setFranchiseTag', wrap((key, tag) => setFranchiseTag(key, tag)));
-    ipcMain.handle('stock:groupNames', wrap(key => ({ names: folderSource.groupNames(key), franchises: folderSource.franchiseNames() })));
-    ipcMain.handle('stock:groupEditChoices', wrap(() => {
-        const doc = organization.current();
-        return { revision: doc.revision, canUndo: !!doc.undo, groups: doc.state.groups.map(g => ({ id: g.id, name: g.label.value, division: g.division, role: g.role, parentId: g.parent?.value || null })) };
-    }));
-    ipcMain.handle('stock:organizationOverview', wrap(() => organization.overview()));
-    ipcMain.handle('stock:editGroups', wrap(edit => organizationEdit(() => organization.edit(edit))));
-    ipcMain.handle('stock:editSections', wrap(edit => organizationEdit(() => organization.editSections(edit))));
-    ipcMain.handle('stock:undoOrganization', wrap(revision => organizationEdit(() => organization.undo(revision))));
-    // A show's information is asked for again (TVmaze, and the AI when the name finds nothing).
-    ipcMain.handle('stock:lookupAgain', wrap(key => { const name = folderSource.showNameOf(key); if (name) tv.forget(name); searcher.cache.clear(); return !!name; }));
-    // Pictures to choose from: MusicBrainz for albums, TVmaze for series and seasons.
-    ipcMain.handle('stock:coverChoices', wrap(async key => {
-        const g = assetFor(key).group;
-        if (!g) return [];
-        if (g.type === 'album') {
-            const t = await localMedia.tags(g.first).catch(() => null) || {};
-            const album = t.album || g.album, artist = t.album_artist || t.artist || g.artist;
-            const known = musicInfo.albumCached(artist, album);   // cached cover first, no new lookup
-            const list = await coverCandidates({ album, artist }, { fetchFn: fetch });
-            return known && known.cover && !list.some(c => c.url === known.cover) ? [{ label: [album, artist, known.year || '', 'Last.fm'].filter(Boolean).join(' · '), thumb: known.cover, url: known.cover }, ...list] : list;
-        }
-        const show = await tv.show(g.type === 'season' ? path.basename(g.seriesDir || g.dir) : path.basename(g.dir)).catch(() => null);
-        return show && show.image ? [{ label: show.name, thumb: show.image, url: show.image.replace(/medium_portrait|medium/, 'original_untouched') }] : [];
-    }));
-    // The cover dialog's own search: albums (MusicBrainz + iTunes + Deezer) or YouTube thumbnails (needs the user's YouTube key).
-    ipcMain.handle('stock:coverSearch', wrap(async (query, source) => {
-        const q = String(query || '').trim().slice(0, 200);
-        if (!q) return [];
-        if (source === 'youtube') {
-            const r = await youtube.search({ query: q, kind: 'video', page: 1, perPage: 12 }, { key: settings.get('youtubeKey'), fetchFn: fetch });
-            return r.items.filter(a => a.thumb).map(a => ({ label: a.title, thumb: a.thumb, url: a.thumbLarge || a.thumb }));
-        }
-        return coverCandidates({ album: q, artist: '' }, { fetchFn: fetch, limit: 10 });
-    }));
+    require('./core/ipc/organization').register(ipcMain, { organization, organizeInfo, organizeRun, ungroupCard, setVideoKind, setAlbumFranchise, setAlbumSection, renameFranchiseSection, removeFranchiseSection, setDivider, setFranchiseTag, folderSource, organizationEdit, tv, searcher, wrap });
+    require('./core/ipc/cover').register(ipcMain, { coverImage, setGroupCover, assetFor, localMedia, musicInfo, coverCandidates, tv, youtube, settings, wrap });
+    require('./core/ipc/ai').register(ipcMain, { tagger, tags, settings, descriptive, assistant, ai, devlog, shell, library, regroupFromAssistant, modelFiles, getMainWindow: () => mainWindow, wrap });
     ipcMain.handle('stock:chooseLibraryDir', wrap(async () => {
         const r = await dialog.showOpenDialog(mainWindow, {
             title: 'Choose the stock library folder', defaultPath: settings.get('libraryDir'),
@@ -1211,48 +1164,6 @@ function registerHandlers() {
 
     ipcMain.handle('stock:rescanFolders', wrap(() => { folderSource.rescan(); youtube.rescanExisting(); freesound.rescanExisting(); tagger.refresh(); }));
 
-    // ---------- AI tags (Settings → AI) ----------
-    // The panel runs the background loop: one step at a time while the user is idle.
-    const tidyTags = apply => {
-        const min = Number(settings.get('aiTagMinFiles'));
-        return tags.tidy(new Set(tagger.vocabNames().map(n => n.toLowerCase())), { apply: !!apply, min: [2, 3, 5, 10].includes(min) ? min : 3 });
-    };
-    let tidiedIdle = false; // run the minimum-files tidy once per idle stretch, not on every poll
-    ipcMain.handle('stock:aiStep', wrap(async () => {
-        const r = await tagger.step();
-        if (!r.idle) tidiedIdle = false;
-        else if (!tidiedIdle) { tidiedIdle = true; tidyTags(true); }
-        return r;
-    }));
-    ipcMain.handle('stock:aiSave', wrap((key, names, p) => tagger.saveLocal(key, names, p)));
-    ipcMain.handle('stock:aiFail', wrap((key, why) => tagger.failKey(key, why)));
-    ipcMain.handle('stock:aiRelease', wrap(key => tagger.release(key)));
-    ipcMain.handle('stock:aiProgress', wrap(() => tagger.progress()));
-    ipcMain.handle('stock:aiApprove', wrap(() => tagger.approve()));
-    ipcMain.handle('stock:aiRetagAll', wrap(() => { tags.forget(null, { clear: true }); tagger.refresh(); return tagger.progress(); }));
-    ipcMain.handle('stock:aiRetag', wrap(key => { tags.forget([key]); tagger.refresh(); return tags.shown(key); }));
-    ipcMain.handle('stock:tagAdd', wrap((key, name) => tags.add(key, name)));
-    ipcMain.handle('stock:tagRemove', wrap((key, name) => tags.remove(key, name)));
-    ipcMain.handle('stock:tagList', wrap(() => tags.counts(descriptive)));
-    ipcMain.handle('stock:tagTidy', wrap(apply => tidyTags(apply)));
-    // "Ask AI" (Settings → AI): the answer plus proposals; nothing changes until aiApply.
-    ipcMain.handle('stock:aiAsk', wrap(text => assistant.ask(new ai.AiClient(ai.connection(settings), null, devlog), text)));
-    ipcMain.handle('stock:aiApply', wrap(async id => {
-        const r = assistant.apply(id);
-        if (r.ui && r.ui.open) { shell.openExternal(r.ui.open); delete r.ui; }
-        if (r.ui && r.ui.regroup) { await regroupFromAssistant(r.ui.regroup); delete r.ui; r.regrouped = true; }
-        return { ...r, collections: library.collections(), settings: settings.all() };
-    }));
-    ipcMain.handle('stock:aiDismiss', wrap(id => assistant.dismiss(id)));
-    ipcMain.handle('stock:aiAskReset', wrap(() => assistant.reset()));
-    ipcMain.handle('stock:aiTest', wrap(id => ai.testConnection(settings, null, String(id || ''), devlog)));
-    // A model file for the panel's worker (only Hugging Face model files; downloaded once).
-    ipcMain.handle('stock:aiModelFile', wrap(async url => {
-        const r = await modelFiles.get(url, p => {
-            if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:aiDownload', p);
-        });
-        return { status: r.status, bytes: r.bytes ? new Uint8Array(r.bytes) : null };
-    }));
 
     // Where files go (Settings). group: video | sfx | music | image; null path = back to the default.
     ipcMain.handle('stock:chooseSaveDir', wrap(async (group, reset) => {

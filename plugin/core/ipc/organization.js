@@ -1,0 +1,31 @@
+// Organization IPC: the organizer run, group/section edits and undo, franchise and divider names.
+// Called once from main.js with the main process' own services; tests call it with fakes.
+const { INFO: ENRICH_INFO } = require('../enrichment');
+function register(ipcMain, { organization, organizeInfo, organizeRun, ungroupCard, setVideoKind, setAlbumFranchise, setAlbumSection, renameFranchiseSection, removeFranchiseSection, setDivider, setFranchiseTag, folderSource, organizationEdit, tv, searcher, wrap }) {
+    ipcMain.handle('stock:organizeInfo', wrap(async () => ({ ...organizeInfo(true), enrich: ENRICH_INFO, ungrouped: 0, fixes: organization.fixes.count() })));
+    ipcMain.handle('stock:organizeRefine', wrap(opts => organizeRun.refine(opts || {})));
+    ipcMain.handle('stock:organizePreview', wrap(opts => organizeRun.preview(opts || {})));
+    ipcMain.handle('stock:organizeApply', wrap(opts => organizeRun.apply(opts || {})));
+    ipcMain.handle('stock:organizeCancel', wrap(() => { organizeRun.cancel(); return true; }));
+    ipcMain.handle('stock:ungroup', wrap(key => ungroupCard(key)));
+    ipcMain.handle('stock:setVideoKind', wrap((keys, kind) => setVideoKind(keys, kind)));
+    ipcMain.handle('stock:setFranchise', wrap((key, name, revision) => setAlbumFranchise(key, name, revision)));
+    ipcMain.handle('stock:setSection', wrap((key, franchise, name) => setAlbumSection(key, franchise, name)));
+    ipcMain.handle('stock:renameSection', wrap((key, from, to) => renameFranchiseSection(key, from, to)));
+    ipcMain.handle('stock:removeSection', wrap((key, name) => removeFranchiseSection(key, name)));
+    ipcMain.handle('stock:setDivider', wrap((key, label) => setDivider(key, label)));
+    ipcMain.handle('stock:setFranchiseTag', wrap((key, tag) => setFranchiseTag(key, tag)));
+    ipcMain.handle('stock:groupNames', wrap(key => ({ names: folderSource.groupNames(key), franchises: folderSource.franchiseNames() })));
+    ipcMain.handle('stock:groupEditChoices', wrap(() => {
+        const doc = organization.current();
+        return { revision: doc.revision, canUndo: !!doc.undo, groups: doc.state.groups.map(g => ({ id: g.id, name: g.label.value, division: g.division, role: g.role, parentId: g.parent?.value || null })) };
+    }));
+    ipcMain.handle('stock:organizationOverview', wrap(() => organization.overview()));
+    ipcMain.handle('stock:editGroups', wrap(edit => organizationEdit(() => organization.edit(edit))));
+    ipcMain.handle('stock:editSections', wrap(edit => organizationEdit(() => organization.editSections(edit))));
+    ipcMain.handle('stock:undoOrganization', wrap(revision => organizationEdit(() => organization.undo(revision))));
+    // A show's information is asked for again (TVmaze, and the AI when the name finds nothing).
+    ipcMain.handle('stock:lookupAgain', wrap(key => { const name = folderSource.showNameOf(key); if (name) tv.forget(name); searcher.cache.clear(); return !!name; }));
+}
+
+module.exports = { register };

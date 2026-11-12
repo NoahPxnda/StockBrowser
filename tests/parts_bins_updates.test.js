@@ -203,5 +203,5 @@ test('JSON stores: a file that will not parse is kept as .bad, never overwritten
     assert.deepEqual(readJson(f, { x: 1 }), { x: 1 });
     fs.writeFileSync(f, '{broken');
     assert.deepEqual(readJson(f, { x: 1 }), { x: 1 });
-    assert.equal(fs.readFileSync(`${f}.bad`, 'utf8'), '{broken');
+    assert.equal(fs.readFileSync(path.join(path.dirname(f), fs.readdirSync(path.dirname(f)).find(n => n.startsWith('s.json.bad-'))), 'utf8'), '{broken');
 });

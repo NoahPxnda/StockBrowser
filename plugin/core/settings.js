@@ -120,7 +120,8 @@ class Settings {
     constructor(file = defaultSettingsPath()) {
         this.file = file;
         const existing = fs.existsSync(file);
-        const saved = readJson(file, {});
+        let saved = {};
+        try { saved = readJson(file, {}); } catch { /* locked: start with defaults; update() re-reads and refuses to overwrite */ }
         this.data = { ...DEFAULTS };
         // Only keys this version knows are carried forward. Old releases left keys behind
         // (e.g. aiOrganizeAsked, 1,888 paths) and every later write paid for them.
@@ -133,11 +134,17 @@ class Settings {
     all() { return { ...this.data }; }
 
     update(patch) {
-        for (const [k, v] of Object.entries(patch)) {
-            if (k in DEFAULTS) this.data[k] = v;
-        }
+        // Re-read so keys saved meanwhile by another running copy are kept.
+        const disk = readJson(this.file, {});
+        const known = {};
+        for (const [k, v] of Object.entries(disk)) if (k in DEFAULTS) known[k] = v;
+        const mine = {};
+        for (const [k, v] of Object.entries(patch)) if (k in DEFAULTS) mine[k] = v;
+        const valid = ['pending', 'offered', 'skipped', 'completed', 'legacy'];
+        if (!valid.includes(known.librarySetup)) delete known.librarySetup; // keep the grandfathered state
+        this.data = { ...this.data, ...known, ...mine };
         fs.mkdirSync(path.dirname(this.file), { recursive: true });
-        const tmp = this.file + '.tmp';
+        const tmp = `${this.file}.${process.pid}.${Date.now()}.tmp`;
         fs.writeFileSync(tmp, JSON.stringify(this.data, null, 2));
         fs.renameSync(tmp, this.file);
         return this.all();

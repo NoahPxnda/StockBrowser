@@ -5,6 +5,7 @@
 //   <libraryDir>/conversions.json: { files: { <converted path>: { source, key, profile, options?, removed?, projects: { <project id>: { name, lastSeen } } } } }
 const fs = require('fs');
 const path = require('path');
+const { readJson } = require('./jsonfile');
 
 const DAY = 24 * 60 * 60 * 1000;
 const SEEN_EVERY = 60 * 60 * 1000; // a project's "last seen" is written at most this often
@@ -18,16 +19,14 @@ class Conversions {
     get file() { return path.join(this.libraryDir(), 'conversions.json'); }
 
     read() {
-        try {
-            const d = JSON.parse(fs.readFileSync(this.file, 'utf8'));
-            if (d && d.files) return d;
-        } catch { /* none yet */ }
+        const d = readJson(this.file, null);
+        if (d && d.files) return d;
         return { version: 1, files: {} };
     }
 
     write(data) {
         fs.mkdirSync(path.dirname(this.file), { recursive: true });
-        const tmp = `${this.file}.tmp`;
+        const tmp = `${this.file}.${process.pid}.${Date.now()}.tmp`;
         fs.writeFileSync(tmp, JSON.stringify(data));
         fs.renameSync(tmp, this.file);
     }

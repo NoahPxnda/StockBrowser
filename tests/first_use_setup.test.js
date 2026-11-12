@@ -37,5 +37,5 @@ test('malformed existing settings keep their backup and suppress setup', t => {
     const file = settingsFile(t);
     fs.writeFileSync(file, '{broken');
     assert.equal(new Settings(file).get('librarySetup'), 'legacy');
-    assert.equal(fs.readFileSync(`${file}.bad`, 'utf8'), '{broken');
+    assert.equal(fs.readFileSync(path.join(path.dirname(file), fs.readdirSync(path.dirname(file)).find(n => n.startsWith('settings.json.bad-'))), 'utf8'), '{broken');
 });

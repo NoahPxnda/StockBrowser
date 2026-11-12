@@ -127,6 +127,11 @@ class Library {
             const tmp = this.abs(`${INDEX}.${crypto.randomUUID()}.tmp`);
             try {
                 const idx = this.readIndex();
+                if (!Object.keys(idx.items).length && Object.keys(idx).every(k => k === 'version' || k === 'items')) {
+                    let size = 0;
+                    try { size = fs.statSync(this.abs(INDEX)).size; } catch { /* not written yet */ }
+                    if (size > 64) throw new Error('Library index could not be read. Nothing was changed.');
+                }
                 entryCount = Object.keys(idx.items).length;
                 const out = fn(idx);
                 entryCount = Object.keys(idx.items).length;

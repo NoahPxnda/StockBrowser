@@ -187,7 +187,8 @@ class YtDlp {
     // Kept across restarts, so quitting the panel doesn't end a pause.
     usePauseFile(file) {
         this.pauseFile = file;
-        const v = readJson(file, null);
+        let v = null;
+        try { v = readJson(file, null); } catch { /* unreadable pause file: start unpaused */ }
         if (v && Number.isFinite(v.until)) {
             this.pausedUntil = v.until;
             this.pauseLevel = Math.max(0, Math.min(BOT_PAUSES_MS.length - 1, Number(v.level) || 0));

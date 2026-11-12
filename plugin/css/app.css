@@ -1222,15 +1222,6 @@ body.moving .card { cursor: grabbing; }
 .convert-dlg .convert-note { color: var(--muted); font-size: 12px; line-height: 1.4; }
 
 /* Library view switch (chunk 80): Current / Group rail / Inline */
-.lib-view { display: inline-flex; align-items: center; flex: none; gap: var(--s2); }
-.lib-view[hidden] { display: none; }
-.lib-view [data-view] { height: 26px; padding: 0 10px; background: var(--bg); border: 1px solid var(--line); color: var(--muted); font: inherit; cursor: pointer; }
-.lib-view [data-view] + [data-view] { margin-left: calc(-1 * var(--s2) - 1px); }
-.lib-view [data-view]:first-child { border-radius: var(--r-ctl) 0 0 var(--r-ctl); }
-.lib-view [data-view]:nth-child(3) { border-radius: 0 var(--r-ctl) var(--r-ctl) 0; }
-.lib-view [data-view]:hover { color: var(--text); }
-.lib-view [data-view][aria-checked=true] { background: var(--accent-tint); border-color: var(--accent-edge); color: var(--text); position: relative; }
-.lib-view [data-view]:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 1px; position: relative; }
 .lib-view-note { color: var(--muted-2); white-space: nowrap; }
 
 body[data-lib-view=rail] #scroller { display: grid; grid-template-columns: minmax(180px, 26%) minmax(0, 1fr); column-gap: var(--s4); align-items: start; align-content: start; container-type: size; }

@@ -2678,11 +2678,6 @@
     function paintLibView() {
         const shown = shownView(), lib = state.site === 'folders';
         document.body.dataset.libView = shown;
-        $('#libView').hidden = !lib;
-        for (const b of $('#libView').querySelectorAll('[data-view]')) {
-            const on = b.dataset.view === chosenView();
-            b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1;
-        }
         $('#libViewNote').hidden = !(lib && organizeMode && chosenView() !== 'current');
         if (!listView && (shown === 'inline') !== inlineApplied) applyInline(shown === 'inline');
         const railRoot = shown === 'rail' && !listView;
@@ -2720,15 +2715,12 @@
         if (next) { e.preventDefault(); next.focus(); }
     });
 
-    // Switching keeps the query, filters, size and picks; an open group stays open (Inline: expanded).
-    function setLibView(view) {
-        view = LV.normalize(view);
-        const before = chosenView();
+    // Switching (in Settings, already saved) keeps the query, filters, size and picks; an open group stays open (Inline: expanded).
+    function applyLibView(before) {
+        const view = chosenView();
         if (view === before) return;
         const root = viewRoot(), keep = root && !root.item.random ? root.item.key : null;
         const held = document.activeElement?.closest?.('#grid > .inline-group')?.dataset.of || null;
-        state.settings.libraryView = view;
-        api.saveSettings({ libraryView: view }).catch(() => {});
         if (before === 'inline') inlineOpen.clear();
         const toInline = view === 'inline' && keep && LV.effective(view, { site: state.site, organizeMode }) === 'inline';
         if (toInline) { inlineOpen.add(keep); railShowRoot(); } // the key first: returning to the root expands it
@@ -2737,14 +2729,6 @@
         else if (toInline) document.querySelector(`#grid > .card[data-key="${CSS.escape(keep)}"]`)?.scrollIntoView({ block: 'start' });
         else if (!keep) $('#scroller').scrollTop = 0;
     }
-    $('#libView').addEventListener('click', e => { const b = e.target.closest('[data-view]'); if (b) setLibView(b.dataset.view); });
-    $('#libView').addEventListener('keydown', e => {
-        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-        e.preventDefault();
-        const views = LV.VIEWS, next = views[(views.indexOf(chosenView()) + (e.key === 'ArrowRight' ? 1 : views.length - 1)) % views.length];
-        setLibView(next);
-        $('#libView').querySelector(`[data-view="${next}"]`).focus();
-    });
 
     // Inline: a group's members go into state.items right after it (so hover, the player, picking,
     // Add to timeline and the card menu work unchanged) and its rows into a block after its card.
@@ -5950,6 +5934,7 @@
                 paintKeyReminder();
             }
             if (changed('musicLayout')) paintMusicLayout();
+            if (changed('libraryView')) applyLibView(LV.normalize(before.libraryView));
             if (changed('keyReminder')) { reminderHidden = false; paintKeyReminder(); }
             if (['aiTagging', 'aiEngine', 'aiTagFolders', 'aiExtraTags', 'aiProvider', 'aiModels'].some(changed)) {
                 // Tagging only starts once Settings is closed with Done. A different AI means the old tags are replaced then.

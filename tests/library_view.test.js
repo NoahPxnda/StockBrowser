@@ -58,6 +58,13 @@ test('Chunk 80: one shared list builder and the module is loaded by the panel', 
     assert.match(open, /listNodes\(/, 'openListView builds rows with listNodes');
     assert.strictEqual((app.match(/function listNodes\(/g) || []).length, 1);
     assert.match(html, /<script src="core\/libraryview\.js"><\/script>/);
-    assert.match(html, /id="libView"[^>]*role="radiogroup"/);
     assert.match(fs.readFileSync(path.join(__dirname, '../plugin/core/settings.js'), 'utf8'), /libraryView: 'current'/);
+});
+
+test('view modes are a Settings > Appearance select, not a toolbar control', () => {
+    const html = fs.readFileSync(path.join(__dirname, '../plugin/index.html'), 'utf8');
+    const m = html.match(/<select[^>]*name="libraryView"[^>]*>(.*?)<\/select>/s);
+    assert.ok(m, 'select[name=libraryView] exists');
+    assert.deepStrictEqual([...m[1].matchAll(/value="(\w+)"/g)].map(x => x[1]), [...LV.VIEWS]);
+    assert.ok(!html.includes('id="libView"'));
 });

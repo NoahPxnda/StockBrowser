@@ -189,9 +189,7 @@
         <span class="rb-spacer"></span>
         <label class="rb-sort" data-for="search"><span class="rb-lbl">Sort</span>
             <select data-f="sort" id="sortSelect" aria-label="Sort by"><option value="popular">Most popular</option><option value="latest">Newest</option></select></label>
-        <div id="libView" class="lib-view" role="radiogroup" aria-label="Library view" hidden>
-            <button type="button" role="radio" data-view="current" aria-checked="true" title="Group cards; open a group to see what is in it">Current</button><button type="button" role="radio" data-view="rail" aria-checked="false" title="Groups in a list on the left, their contents beside it">Group rail</button><button type="button" role="radio" data-view="inline" aria-checked="false" title="Expand groups in place">Inline</button>
-            <span id="libViewNote" class="lib-view-note" hidden>Organize uses the Current view</span></div>
+        <span id="libViewNote" class="lib-view-note" hidden>Organize uses the Current view</span>
         <label class="size-ctl" title="Result size. Also Ctrl + mouse wheel over the results, Ctrl + = / Ctrl + −, Ctrl + 0 resets">
             <span class="rb-lbl">Size</span>
             <input type="range" id="cardSize" min="0" max="4" step="1" value="2" aria-label="Result size">
@@ -608,6 +606,10 @@
                             <div class="set-row">
                                 <div class="set-text"><span class="set-title" id="ap3">Card corners</span></div>
                                 <div class="set-ctl"><input type="range" aria-labelledby="ap3" name="cardRound" min="4" max="18" step="1"></div>
+                            </div>
+                            <div class="set-row">
+                                <div class="set-text"><span class="set-title" id="ap4">Library view</span> <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Current: group cards; open a group to see what is in it. Group rail: groups in a list on the left, their contents beside it. Inline: expand groups in place. Organize always uses Current.">?</span></div>
+                                <div class="set-ctl"><select aria-labelledby="ap4" name="libraryView"><option value="current">Current</option><option value="rail">Group rail</option><option value="inline">Inline</option></select></div>
                             </div>
                         </section>
                         <section>

@@ -121,7 +121,7 @@ test('Library IPC waits for inventory and the actual current project; unavailabl
     const context = { library, organization: { groupItems: items => items }, settings,
         folderSource: { groupList: () => inventory }, bridge: { status: () => { projectCalls++; return project; }, poolMap: async () => null },
         applyFilters: items => items, tagNames: () => [], remember() {}, decorate: async items => items,
-        wrap: fn => fn, devlog: { checks: true, time: async (area, name, fn) => {
+        wrap: fn => fn, tags: { missingSite: () => [], setSiteMany() {} }, siteTagsFor: () => [], devlog: { checks: true, info() {}, time: async (area, name, fn) => {
             const start = performance.now();
             try { return await fn(); } finally { stages.push({ name, ms: Math.round(performance.now() - start) }); }
         } },

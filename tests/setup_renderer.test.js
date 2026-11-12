@@ -33,7 +33,7 @@ function fixture(saved = 'pending') {
         addLocalFolder: async () => { calls.push(['picker']); return { ...state.settings, localFolders: picker ? [picker] : state.settings.localFolders }; },
         organizeInfo: async () => ({ rules: {} }), onOrganizeProgress() {}, organizeCancel: async () => {},
         organizePreview: async () => { calls.push(['preview']); if (failPreview) throw Error('preview failed'); return { id: 'p', proposals: [{ id: 'one', name: 'Album', status: 'changed' }] }; },
-        organizeApply: async () => { calls.push(['apply']); if (failApply) throw Error('apply failed'); return { changes: 1 }; },
+        onAutoFiled() {}, organizeApply: async () => { calls.push(['apply']); if (failApply) throw Error('apply failed'); return { changes: 1 }; },
         groupEditChoices: async () => ({ canUndo: true }), toolStatus: async () => ({}),
         organizationOverview: async () => ({ revision: 'r1', canUndo: true, organized: 2, ungrouped: 0, divisions: { video: [], music: [{ key: 'g1', id: 'g1', name: 'Album', folder: '~/Music', files: [{ key: 'a', name: 'a.mp3' }], more: 0 }, { key: 'g2', id: 'g2', name: 'Other', folder: '', files: [{ key: 'b', name: 'b.mp3' }], more: 0 }], sfx: [] } }),
         editGroups: async e => { calls.push(['edit', e.action, e.keys[0], e.targetId || e.label]); }, undoOrganization: async rev => { calls.push(['undo', rev]); },

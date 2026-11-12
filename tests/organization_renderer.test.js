@@ -39,7 +39,7 @@ function fixture(overrides = {}, kind = 'music') {
     const calls = [];
     let canUndo = false;
     const api = {
-        organizeInfo: async () => { calls.push(['info']); return { rules: {} }; }, onOrganizeProgress() {},
+        organizeInfo: async () => { calls.push(['info']); return { rules: {} }; }, onOrganizeProgress() {}, onAutoFiled() {}, organizationOverview: async () => null,
         organizePreview: async options => {
             calls.push(['preview', options]);
             return { id: 'review', proposals: [{ id: 'remove-scope', name: 'Reset organization', status: 'changed', before: [], after: [], evidence: ['a'] }] };

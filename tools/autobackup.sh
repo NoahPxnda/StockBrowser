@@ -14,6 +14,7 @@ done
 # Push when there is a remote and something to send.
 if git remote get-url origin >/dev/null 2>&1; then
     if [ -n "$(git log '@{u}..HEAD' --oneline 2>/dev/null)" ] || ! git rev-parse '@{u}' >/dev/null 2>&1; then
+        if ! timeout 300 node --test "tests/*.test.js" >/dev/null 2>&1; then say "skipped push: tests failing"; exit 0; fi
         if timeout 60 git push -q -u origin HEAD >/dev/null 2>&1; then say "pushed"; else say "push failed (offline?), will try next time"; fi
     fi
 fi

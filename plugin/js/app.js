@@ -668,7 +668,7 @@
         const names = common.map(t => t.name);
         if (cur && !names.some(n => n.toLowerCase() === cur.toLowerCase())) names.unshift(cur);
         const opts = names.map(n => { const t = list.find(x => x.name === n); return h('option', { value: n, text: t ? `${n} (${t.count})` : n }); });
-        if (!q && !rareTags && common.length < list.length) opts.push(h('option', { value: ' more', text: `More tags… (${list.length - common.length} used once)` }));
+        if (!q && !rareTags && common.length < list.length) opts.push(h('option', { value: '\0more', text: `More tags… (${list.length - common.length} used once)` }));
         sel.replaceChildren(h('option', { value: '', text: list.length ? 'Any' : 'Any (no tags yet: see Settings → AI → Tagging)' }), ...opts);
         sel.value = cur;
     }
@@ -705,7 +705,7 @@
         const el = e.target.closest('[data-f]');
         if (!el) return;
         const k = el.dataset.f;
-        if (k === 'tag' && el.value === ' more') { rareTags = true; el.value = state.filters.tag || ''; fillTagOptions(); return; }
+        if (k === 'tag' && el.value === '\0more') { rareTags = true; el.value = state.filters.tag || ''; fillTagOptions(); return; }
         state.filters[k] = el.type === 'checkbox' ? el.checked : k === 'maxLength' ? Number(el.value) : el.value;
         filtersChanged();
     }

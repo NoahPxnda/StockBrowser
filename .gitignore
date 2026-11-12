@@ -3,3 +3,4 @@ plugin/WorkflowIntegration.node
 dist/
 .claude/worktrees/
 .chunk58-temp/
+.handoffs/

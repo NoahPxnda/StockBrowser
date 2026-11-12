@@ -434,7 +434,6 @@
         // AI tags: a small in-memory store; no models run here.
         aiStep: async () => (settings.aiTagging ? { idle: true, total: 41, done: 41 } : { off: true }),
         aiSave: async () => ({ shown: [] }), aiFail: async () => {}, aiRelease: async () => {},
-        aiPlan: async () => ({ pictures: 1200, sounds: 0, tokens: 190000, usd: 0.21, model: 'claude-haiku-5-5', line: '1,200 pictures, about 190,000 tokens, ~$0.21 on claude-haiku-5-5' }),
         aiApprove: async () => true,
         aiProgress: async () => ({ total: 41, done: 41, engine: settings.aiEngine || 'local', error: '' }),
         aiRetagAll: async () => ({ total: 41, done: 0 }),
@@ -448,7 +447,6 @@
         tagTidy: async apply => ({ removed: 83, merged: 4, rare: [], merges: [] }),
         tagList: async () => [{ name: 'Nature', count: 12, ai: true }, { name: 'Anime', count: 5, ai: true }, { name: 'Intro', count: 2, ai: false }],
         aiTest: async () => { await wait(400); return { ok: true, models: ['claude-haiku-5-5', 'claude-sonnet-5-5'] }; },
-        aiModelsSize: async () => 0,
         aiAsk: async text => { await wait(500); if (/group/i.test(text)) return { text: 'Here is what I would do.', proposals: [{ id: 'p2', type: 'edit_group', summary: 'Merge show “Trigun” into “Bebop”', note: 'Only the grouping in the panel changes. No file is moved or renamed.', items: [{ title: 'Trigun 01' }, { title: 'Trigun 02' }, { title: 'Trigun 03' }] }] }; return { text: 'Here is what I would do.', proposals: [{ id: 'p1', type: 'create_collection', summary: 'Make a collection “' + text.slice(0, 20) + '” with 2 items', items: [] }] }; },
         aiApply: async id => ({ ok: true, note: 'Done (mock).', ...(id === 'p2' ? { regrouped: true } : {}) }),
         aiDismiss: async () => {},

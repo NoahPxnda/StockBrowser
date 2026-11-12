@@ -16,23 +16,39 @@ function resolveGroupCover(group, covers = {}, migration = {}) {
     return group.firstAlbumId ? covers[group.firstAlbumId] : undefined;
 }
 
+// One cover picture as bytes: how = 'pick' (file dialog) | 'paste' (clipboard) | 'url' (an allowed cover host).
+// undefined = the dialog was cancelled.
+async function readCover(how, arg, { dialog, clipboard, parent, coverHosts, fetchFn }) {
+    if (how === 'pick') {
+        const r = await dialog.showOpenDialog(parent, { title: 'Choose a cover picture', properties: ['openFile'], filters: [{ name: 'Pictures', extensions: ['jpg', 'jpeg', 'png', 'webp'] }] });
+        if (r.canceled || !r.filePaths[0]) return undefined;
+        const ext = path.extname(r.filePaths[0]).slice(1).toLowerCase();
+        return { buf: fs.readFileSync(r.filePaths[0]), type: ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg', ext };
+    }
+    if (how === 'paste') {
+        const img = clipboard.readImage();
+        if (img.isEmpty()) throw new Error('There is no picture on the clipboard. Copy one first.');
+        return { buf: img.toPNG(), type: 'image/png', ext: 'png' };
+    }
+    if (how === 'url') {
+        if (!coverHosts.test(String(arg))) throw new Error('That is not a cover address.');
+        const res = await fetchFn(arg, { signal: AbortSignal.timeout(20000) });
+        if (!res.ok) throw new Error('That cover could not be downloaded.');
+        return { buf: Buffer.from(await res.arrayBuffer()), type: (res.headers.get('content-type') || 'image/jpeg').split(';')[0], ext: 'jpg' };
+    }
+    throw new Error('Unknown cover source.');
+}
+
 async function setGroupCover(g, how, arg, { settings, dir, dialog, clipboard, parent, coverHosts, fetchFn, folderCover }) {
     if (!g || !g.id) throw new Error('Only albums, series and seasons have a cover.');
     const all = { ...(settings.get('coverOverrides') || {}) };
     let out = null;
-    if (how === 'pick') {
-        const r = await dialog.showOpenDialog(parent, { title: 'Choose a cover picture', properties: ['openFile'], filters: [{ name: 'Pictures', extensions: ['jpg', 'jpeg', 'png', 'webp'] }] });
-        if (r.canceled || !r.filePaths[0]) return undefined;
+    if (how === 'pick' || how === 'url') {
+        const c = await readCover(how, arg, { dialog, clipboard, parent, coverHosts, fetchFn });
+        if (!c) return undefined;
         fs.mkdirSync(dir, { recursive: true });
-        out = path.join(dir, `${g.id}-${Date.now()}${path.extname(r.filePaths[0]).toLowerCase()}`);
-        fs.copyFileSync(r.filePaths[0], out);
-    } else if (how === 'url') {
-        if (!coverHosts.test(String(arg))) throw new Error('That is not a cover address.');
-        const res = await fetchFn(arg, { signal: AbortSignal.timeout(20000) });
-        if (!res.ok) throw new Error('That cover could not be downloaded.');
-        fs.mkdirSync(dir, { recursive: true });
-        out = path.join(dir, `${g.id}-${Date.now()}.jpg`);
-        fs.writeFileSync(out, Buffer.from(await res.arrayBuffer()));
+        out = path.join(dir, `${g.id}-${Date.now()}.${how === 'pick' ? c.ext : 'jpg'}`);
+        fs.writeFileSync(out, c.buf);
     } else if (how === 'data') {
         // A picture already cropped in the cover editor (a PNG / JPEG data address).
         const m = /^data:image\/(png|jpeg);base64,([A-Za-z0-9+/=]+)$/.exec(String(arg));
@@ -41,11 +57,10 @@ async function setGroupCover(g, how, arg, { settings, dir, dialog, clipboard, pa
         out = path.join(dir, `${g.id}-${Date.now()}.${m[1] === 'png' ? 'png' : 'jpg'}`);
         fs.writeFileSync(out, Buffer.from(m[2], 'base64'));
     } else if (how === 'paste') {
-        const img = clipboard.readImage();
-        if (img.isEmpty()) throw new Error('There is no picture on the clipboard. Copy one first.');
+        const c = await readCover(how, arg, { dialog, clipboard, parent, coverHosts, fetchFn });
         fs.mkdirSync(dir, { recursive: true });
         out = path.join(dir, `${g.id}-${Date.now()}.png`);
-        fs.writeFileSync(out, img.toPNG());
+        fs.writeFileSync(out, c.buf);
     }
     const previous = all[g.id];
     all[g.id] = out;
@@ -54,4 +69,4 @@ async function setGroupCover(g, how, arg, { settings, dir, dialog, clipboard, pa
     return how === 'clear' ? await folderCover(g).catch(() => null) : out;
 }
 
-module.exports = { setGroupCover, resolveGroupCover };
+module.exports = { readCover, setGroupCover, resolveGroupCover };

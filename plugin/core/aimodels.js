@@ -65,21 +65,6 @@ class ModelFiles {
         progress({ file, loaded, total, done: true });
         return { status: 200, bytes: fs.readFileSync(p) };
     }
-
-    // Already downloaded (both models)? Bytes on disk, for Settings.
-    size() {
-        let n = 0;
-        const walk = d => {
-            let list = [];
-            try { list = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
-            for (const e of list) {
-                const f = path.join(d, e.name);
-                if (e.isDirectory()) walk(f); else n += fs.statSync(f).size;
-            }
-        };
-        walk(this.dir);
-        return n;
-    }
 }
 
 module.exports = { ModelFiles, MODELS, HOST };

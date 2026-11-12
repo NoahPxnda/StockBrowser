@@ -240,7 +240,6 @@ test('model files: only Hugging Face model files, downloaded once', async () => 
     assert.equal((await m.get(url)).bytes.toString(), 'onnx-bytes');
     assert.equal(calls, 1, 'one download, then from disk');
     assert.equal((await m.get('https://huggingface.co/Xenova/clap-htsat-unfused/resolve/main/missing.json')).status, 404);
-    assert.ok(m.size() >= 10);
 });
 
 test('a failed model stream leaves no cached or partial file', async () => {

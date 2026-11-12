@@ -47,4 +47,25 @@ function response(status, buf, type) {
     };
 }
 
-module.exports = { tempDir, tempSettings, fakeFetch };
+// A renderer `api` built from plugin/preload.js itself, so a new api.* call never breaks a test that did not
+// mention it. `on*` names return a no-op unsubscribe, every other name resolves undefined; `overrides` win.
+function fakeApi(overrides = {}) {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'plugin', 'preload.js'), 'utf8');
+    const body = src.slice(src.indexOf("exposeInMainWorld('stockAPI', {"));
+    const names = [...body.slice(0, body.search(/^\}\)/m)).matchAll(/^ {4}(\w+):/gm)].map(m => m[1]);
+    if (names.length < 50) throw new Error('fakeApi could not read plugin/preload.js');
+    const api = {};
+    for (const n of names) api[n] = /^on[A-Z]/.test(n) ? () => () => {} : async () => undefined;
+    return Object.assign(api, overrides);
+}
+
+// A DevLog whose every method is a no-op (time() just runs the function).
+function fakeDevlog(overrides = {}) {
+    const { DevLog } = require('../plugin/core/devlog');
+    const log = { checks: false };
+    for (const n of Object.getOwnPropertyNames(DevLog.prototype)) if (n !== 'constructor') log[n] = () => {};
+    log.time = async (area, name, fn) => fn();
+    return Object.assign(log, overrides);
+}
+
+module.exports = { tempDir, tempSettings, fakeFetch, fakeApi, fakeDevlog };

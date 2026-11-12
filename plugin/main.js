@@ -446,25 +446,8 @@ function folderCover(group) {
 // crop it (a picture from another site could not be drawn onto a canvas). how: 'pick' | 'paste' | 'url'. undefined = cancelled.
 const COVER_HOSTS = /^https:\/\/(coverartarchive\.org|archive\.org|[\w.-]+\.archive\.org|static\.tvmaze\.com|(i|img)\.ytimg\.com|[\w-]+\.mzstatic\.com|[\w-]+\.dzcdn\.net|[\w-]+\.steamstatic\.com|[\w-]+\.theaudiodb\.com|lastfm\.freetls\.fastly\.net|lastfm[\w-]*\.akamaized\.net)\//i;
 async function coverImage(how, arg) {
-    let buf, type = 'image/jpeg';
-    if (how === 'pick') {
-        const r = await dialog.showOpenDialog(mainWindow, { title: 'Choose a cover picture', properties: ['openFile'], filters: [{ name: 'Pictures', extensions: ['jpg', 'jpeg', 'png', 'webp'] }] });
-        if (r.canceled || !r.filePaths[0]) return undefined;
-        const ext = path.extname(r.filePaths[0]).slice(1).toLowerCase();
-        type = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
-        buf = fs.readFileSync(r.filePaths[0]);
-    } else if (how === 'paste') {
-        const img = clipboard.readImage();
-        if (img.isEmpty()) throw new Error('There is no picture on the clipboard. Copy one first.');
-        buf = img.toPNG(); type = 'image/png';
-    } else if (how === 'url') {
-        if (!COVER_HOSTS.test(String(arg))) throw new Error('That is not a cover address.');
-        const res = await fetch(arg, { signal: AbortSignal.timeout(20000) });
-        if (!res.ok) throw new Error('That cover could not be downloaded.');
-        type = (res.headers.get('content-type') || 'image/jpeg').split(';')[0];
-        buf = Buffer.from(await res.arrayBuffer());
-    } else throw new Error('Unknown cover source.');
-    return `data:${type};base64,${buf.toString('base64')}`;
+    const c = await groupcover.readCover(how, arg, { dialog, clipboard, parent: mainWindow, coverHosts: COVER_HOSTS, fetchFn: fetch });
+    return c && `data:${c.type};base64,${c.buf.toString('base64')}`;
 }
 
 // "Change cover" on an album / series card (the work is in core/groupcover.js).
@@ -1294,7 +1277,6 @@ function registerHandlers() {
     ipcMain.handle('stock:aiFail', wrap((key, why) => tagger.failKey(key, why)));
     ipcMain.handle('stock:aiRelease', wrap(key => tagger.release(key)));
     ipcMain.handle('stock:aiProgress', wrap(() => tagger.progress()));
-    ipcMain.handle('stock:aiPlan', wrap(() => tagger.plan()));
     ipcMain.handle('stock:aiApprove', wrap(() => tagger.approve()));
     ipcMain.handle('stock:aiRetagAll', wrap(() => { tags.forget(null, { clear: true }); tagger.refresh(); return tagger.progress(); }));
     ipcMain.handle('stock:aiRetag', wrap(key => { tags.forget([key]); tagger.refresh(); return tags.shown(key); }));
@@ -1313,7 +1295,6 @@ function registerHandlers() {
     ipcMain.handle('stock:aiDismiss', wrap(id => assistant.dismiss(id)));
     ipcMain.handle('stock:aiAskReset', wrap(() => assistant.reset()));
     ipcMain.handle('stock:aiTest', wrap(id => ai.testConnection(settings, null, String(id || ''), devlog)));
-    ipcMain.handle('stock:aiModelsSize', wrap(() => modelFiles.size()));
     // A model file for the panel's worker (only Hugging Face model files; downloaded once).
     ipcMain.handle('stock:aiModelFile', wrap(async url => {
         const r = await modelFiles.get(url, p => {
@@ -1421,9 +1402,7 @@ function registerHandlers() {
     }));
 
     ipcMain.handle('stock:checkUpdate', wrap(force => updater.check({ force: !!force })));
-    ipcMain.handle('stock:installUpdate', wrap(() => updater.install(f => {
-        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:updateProgress', f);
-    })));
+    ipcMain.handle('stock:installUpdate', wrap(() => updater.install()));
 
     ipcMain.handle('stock:copyText', wrap(text => { clipboard.writeText(String(text)); }));
 

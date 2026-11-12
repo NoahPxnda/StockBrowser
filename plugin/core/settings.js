@@ -60,7 +60,6 @@ const DEFAULTS = {
     hideHelp: false,           // hide the blue ? tips and the explanatory notes
     embedCovers: true,
     keyReminder: true,
-    setupDone: false,          // the first-run checklist (Resolve, ffmpeg, yt-dlp, keys) was dismissed
     librarySetup: 'pending',   // pending | offered | skipped | completed | legacy: optional first-use organization
     // Media Pool bins per type ('' = the default "Stock Library/..." one), or the bin open in the Media Pool;
     // projectBins: { <project id>: { bins, current } } for projects that have their own.

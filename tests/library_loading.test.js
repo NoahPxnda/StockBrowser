@@ -1,4 +1,5 @@
 const test = require('node:test');
+const { fakeDevlog } = require('./helpers');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
@@ -122,10 +123,10 @@ test('Library IPC waits for inventory and the actual current project; unavailabl
     const context = { pageOf, ListCache, indexEntries, JSON, library, organization: { groupItems: items => items }, settings,
         folderSource: { groupList: () => inventory }, bridge: { status: () => { projectCalls++; return project; }, poolMap: async () => null },
         applyFilters: items => items, tagNames: () => [], remember() {}, decorate: async items => items,
-        wrap: fn => fn, tags: { missingSite: () => [], setSiteMany() {} }, siteTagsFor: () => [], devlog: { checks: true, info() {}, time: async (area, name, fn) => {
+        wrap: fn => fn, tags: { missingSite: () => [], setSiteMany() {} }, siteTagsFor: () => [], devlog: fakeDevlog({ checks: true, time: async (area, name, fn) => {
             const start = performance.now();
             try { return await fn(); } finally { stages.push({ name, ms: Math.round(performance.now() - start) }); }
-        } },
+        } }),
         ipcMain: { handle: (name, fn) => handlers.set(name, fn) } };
     vm.runInNewContext(source.slice(source.indexOf('    const currentProject = async'), source.indexOf('    // Collections: starred results')), context);
     let settled = false;

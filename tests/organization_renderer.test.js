@@ -1,4 +1,5 @@
 const test = require('node:test');
+const { fakeApi } = require('./helpers');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -38,7 +39,7 @@ function fixture(overrides = {}, kind = 'music') {
     const scope = () => descendants($('#orgBody')).find(e => e.attrs['aria-label'] === 'Exact organization scope');
     const calls = [];
     let canUndo = false;
-    const api = {
+    const api = fakeApi({
         organizeInfo: async () => { calls.push(['info']); return { rules: {} }; }, onOrganizeProgress() {}, onAutoFiled() {}, organizationOverview: async () => null,
         organizePreview: async options => {
             calls.push(['preview', options]);
@@ -48,7 +49,7 @@ function fixture(overrides = {}, kind = 'music') {
         organizeCancel: async () => { calls.push(['cancel']); },
         groupEditChoices: async () => ({ canUndo }),
         ...overrides,
-    };
+    });
     const context = { $, h, document, api, state: { site: 'folders', kind },
         localStorage: { getItem: () => null, setItem() {} }, toast() {}, runSearch() {}, undoGroupEdit() {} };
     vm.runInNewContext(source.slice(source.indexOf('    let orgBusy = false;'), source.indexOf('    // Cover editor:')), context);

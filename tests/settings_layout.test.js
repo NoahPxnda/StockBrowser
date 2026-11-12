@@ -35,14 +35,14 @@ test('Chunk 38: every setting name from before is still in the dialog', () => {
     const missing = names.filter(n => !dlg.includes(` name="${n}"`));
     assert.deepStrictEqual(missing, []);
     // lastfmKey moved into the JS-built key rows (it shares their layout), so check the renderer keeps it.
-    assert.ok(fs.readFileSync(path.join(root, 'js/app.js'), 'utf8').includes("keySetting: 'lastfmKey'"), 'lastfmKey key row');
+    assert.ok(fs.readFileSync(path.join(root, 'js/settings.js'), 'utf8').includes("keySetting: 'lastfmKey'"), 'lastfmKey key row');
     for (const id of ['aiProviderRow', 'aiCost', 'aiAskBox', 'ytdlpUpdate', 'aiEngineHint', 'aiSpendNote', 'folderOrganize', 'saveDirs', 'poolBins']) {
         assert.ok(dlg.includes(`id="${id}"`), `#${id}`);
     }
 });
 
 test('Chunk 38: no old page names left in user-facing text', () => {
-    const files = ['index.html', 'js/app.js', 'core/ai.js'].map(f => fs.readFileSync(path.join(root, f), 'utf8'));
+    const files = ['index.html', 'js/app.js', 'js/settings.js', 'core/ai.js'].map(f => fs.readFileSync(path.join(root, f), 'utf8'));
     for (const text of files) {
         assert.doesNotMatch(text, /Settings (→|->|>) (Your folders|AI tagging)/);
         assert.doesNotMatch(text, /under Your folders/);
@@ -137,7 +137,8 @@ test('help visibility follows saved developer override, default and independent 
         document: { documentElement: { classList: { toggle: (name, on) => on ? classes.add(name) : classes.delete(name) } } },
         window: { StockHelp: { sync: () => syncs++ } } });
     vm.runInContext(source.match(/    function devOn\(\) \{[^\n]+/)[0], context);
-    vm.runInContext(source.slice(source.indexOf('    function paintHelp()'), source.indexOf('    // Live zoom factor')), context);
+    const settingsSource = fs.readFileSync(path.join(root, 'js/settings.js'), 'utf8');
+    vm.runInContext(settingsSource.slice(settingsSource.indexOf('    function paintHelp()'), settingsSource.indexOf('    // Live zoom factor')), context);
     for (const devDefault of [false, true]) for (const devMode of [undefined, false, true]) for (const hideHelp of [false, true]) {
         context.state.devDefault = devDefault;
         context.state.settings = { devMode, hideHelp };

@@ -3,7 +3,6 @@ const { fakeDevlog } = require('./helpers');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const vm = require('vm');
 const { performance } = require('perf_hooks');
 const { Library } = require('../plugin/core/library');
 const { LibraryOrganization } = require('../plugin/core/libraryorganization');
@@ -117,18 +116,16 @@ test('Library IPC waits for inventory and the actual current project; unavailabl
     let scanDone;
     const inventory = new Promise(resolve => { scanDone = resolve; });
     let projectCalls = 0;
-    const source = fs.readFileSync(path.join(__dirname, '../plugin/main.js'), 'utf8');
     const stages = [];
-    const { pageOf, ListCache, indexEntries } = require('../plugin/core/librarypage');
-    const context = { pageOf, ListCache, indexEntries, JSON, library, organization: { groupItems: items => items }, settings,
-        folderSource: { groupList: () => inventory }, bridge: { status: () => { projectCalls++; return project; }, poolMap: async () => null },
+    const bridge = { status: () => { projectCalls++; return project; }, poolMap: async () => null };
+    const { register } = require('../plugin/core/ipc/library');
+    register({ handle: (name, fn) => handlers.set(name, fn) }, { library, organization: { groupItems: items => items }, settings,
+        folderSource: { groupList: () => inventory }, bridge,
         applyFilters: items => items, tagNames: () => [], remember() {}, decorate: async items => items,
-        wrap: fn => fn, tags: { missingSite: () => [], setSiteMany() {} }, siteTagsFor: () => [], devlog: fakeDevlog({ checks: true, time: async (area, name, fn) => {
+        wrap: fn => fn, tags: { missingSite: () => [], setSiteMany() {} }, siteTagsFor: () => [], withCategory: asset => asset, devlog: fakeDevlog({ checks: true, time: async (area, name, fn) => {
             const start = performance.now();
             try { return await fn(); } finally { stages.push({ name, ms: Math.round(performance.now() - start) }); }
-        } }),
-        ipcMain: { handle: (name, fn) => handlers.set(name, fn) } };
-    vm.runInNewContext(source.slice(source.indexOf('    const currentProject = async'), source.indexOf('    // Collections: starred results')), context);
+        } }) });
     let settled = false;
     const pending = handlers.get('stock:library')({ project: 'current', query: 'Item' }).then(result => { settled = true; return result; });
     await new Promise(resolve => setImmediate(resolve));
@@ -139,7 +136,7 @@ test('Library IPC waits for inventory and the actual current project; unavailabl
     assert.equal(settled, false, 'This project must await its real identity');
     release({ projectId: 'sample', project: 'Sample' });
     assert.equal((await pending).items.length, 120);
-    context.bridge.status = async () => { throw new Error('Resolve unavailable'); };
+    bridge.status = async () => { throw new Error('Resolve unavailable'); };
     assert.equal((await handlers.get('stock:library')({ project: 'current' })).items.length, 0);
     assert.equal((await handlers.get('stock:library')({ project: 'all' })).items.length, 120);
     assert.deepEqual(stages.slice(0, 5).map(s => s.name), ['entry.inventory', 'entry.project', 'entry.reconcile', 'entry.list', 'entry.decorate']);

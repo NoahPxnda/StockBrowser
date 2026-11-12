@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync(require('node:path').join(__dirname, '../plugin/js/app.js'), 'utf8');
+const settingsSource = fs.readFileSync(require('node:path').join(__dirname, '../plugin/js/settings.js'), 'utf8');
 const Welcome = require('../plugin/js/welcome.js');
 
 function fixture(saved = 'pending') {
@@ -39,16 +40,16 @@ function fixture(saved = 'pending') {
         organizationOverview: async () => ({ revision: 'r1', canUndo: true, organized: 2, ungrouped: 0, divisions: { video: [], music: [{ key: 'g1', id: 'g1', name: 'Album', folder: '~/Music', files: [{ key: 'a', name: 'a.mp3' }], more: 0 }, { key: 'g2', id: 'g2', name: 'Other', folder: '', files: [{ key: 'b', name: 'b.mp3' }], more: 0 }], sfx: [] } }),
         editGroups: async e => { calls.push(['edit', e.action, e.keys[0], e.targetId || e.label]); }, undoOrganization: async rev => { calls.push(['undo', rev]); },
     };
-    const context = { $, document, Welcome, paintWelcomeSites() {}, paintWelcomeChips() {}, paintWelcomeChoice() {}, paintWelcomeAi() {}, paintWelcomeLastfm() {}, paintWelcomeTagging() {}, welcomeTagDemo: { run() {}, stop() {} }, aiPending: false, aiSwapped: false, AiTagger: { settingsChanged() {} }, runWelcomeDemo() {}, stopWelcomeDemo() {}, state, api, h: (tag, attrs, ...children) => new Element(tag, attrs, children),
+    const context = { $, document, Welcome, paintWelcomeSites() {}, paintWelcomeChips() {}, paintWelcomeChoice() {}, paintWelcomeAi() {}, paintWelcomeLastfm() {}, paintWelcomeTagging() {}, runWelcomeTagDemo() {}, ui: { welcomeChoice: 'folders', welcomeTools: {}, aiPending: false, aiSwapped: false }, AiTagger: { settingsChanged() {} }, runWelcomeDemo() {}, stopWelcomeDemo() {}, state, api, h: (tag, attrs, ...children) => new Element(tag, attrs, children),
         toast: (...args) => calls.push(['toast', ...args]), goScope() {}, paintFolders() {}, syncControls() {}, runSearch() {}, undoGroupEdit() {},
         localStorage: { getItem: () => null, setItem() {} } };
     vm.createContext(context);
-    vm.runInContext(source.slice(source.indexOf('    async function addFolder()'), source.indexOf('    async function setFolderType')), context);
+    vm.runInContext(settingsSource.slice(settingsSource.indexOf('    async function addFolder()'), settingsSource.indexOf('    async function setFolderType')), context);
     vm.runInContext(source.slice(source.indexOf('    // Welcome flow: shown once'), source.indexOf('    // Cover editor:')), context);
     return { $, state, calls, context, saved: () => persisted, failSave: value => failSave = value,
         failApply: value => failApply = value, failPreview: value => failPreview = value, picker: value => picker = value,
         offer: () => vm.runInContext('offerWelcome()', context), replay: () => vm.runInContext('openWelcome(true)', context),
-        choose: value => vm.runInContext(`welcomeChoice = '${value}'`, context),
+        choose: value => vm.runInContext(`ui.welcomeChoice = '${value}'`, context),
         next: async n => { for (let i = 0; i < n; i++) await $('#welcomeNext').emit('click'); } };
 }
 

@@ -172,7 +172,7 @@ test('run: a real process is tracked while it runs and gone after', async () => 
 });
 
 test('player: a failed YouTube video lookup retries, explains the iframe fallback and is not permanent', () => {
-    const src = require('fs').readFileSync(require('path').join(__dirname, '../plugin/js/app.js'), 'latin1');
+    const src = require('fs').readFileSync(require('path').join(__dirname, '../plugin/js/player.js'), 'latin1');
     assert.match(src, /state\.items\[idx\]\.noVideoStream = false/);
     assert.match(src, /videoStream\(item, true\), 12000\) \|\| await quickly\(videoStream\(item, true\), 12000\)/);
     assert.match(src, /Playing on YouTube: the panel/);

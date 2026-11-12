@@ -55,7 +55,7 @@ test('marked part: frame-accurate on the timeline, In / Out on "Media Pool only"
 
 test('player facts: chips lead, rows keep the long facts (source check, app.js is not importable)', () => {
     const fs = require('node:fs');
-    const src = fs.readFileSync(require.resolve('../plugin/js/app.js'), 'utf8');
+    const src = ['app', 'player'].map(f => fs.readFileSync(require.resolve('../plugin/js/' + f + '.js'), 'utf8')).join(' ');
     const html = fs.readFileSync(require.resolve('../plugin/index.html'), 'utf8');
     assert.match(html, /id="pChips"/);
     for (const t of ["'Credit needed'", "'No credit needed'", "'Show'", "'About'", "'Saved to'", "'Library'", "'This project'", 'Not downloaded yet', 'will be reused', 'will be used'])
@@ -66,10 +66,10 @@ test('player facts: chips lead, rows keep the long facts (source check, app.js i
 
 test('chunk 93: no mark note, player volume slider, right-drag blocks the context menu', () => {
     const fs = require('node:fs');
-    const app = fs.readFileSync(require.resolve('../plugin/js/app.js'), 'utf8');
+    const app = ['app', 'player'].map(f => fs.readFileSync(require.resolve('../plugin/js/' + f + '.js'), 'utf8')).join(' ');
     const html = fs.readFileSync(require.resolve('../plugin/index.html'), 'utf8');
     assert.ok(!/pMarkNote|paintMarkNote/.test(app + html), 'the long mark note is gone');
     assert.match(app, /id: 'pVolume'/);
     assert.match(app, /querySelectorAll\('\.pvol input'\)/, 'applyVolume keeps the player slider in sync');
-    assert.match(app, /performance\.now\(\) < markMenuBlockUntil \|\| cardRangeDrag \|\| playerRangeDrag/);
+    assert.match(app, /performance\.now\(\) < ui\.markMenuBlockUntil \|\| cardRangeDrag \|\| player\.rangeDragging\(\)/);
 });

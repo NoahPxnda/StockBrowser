@@ -45,7 +45,7 @@ function fixture(saved = 'pending') {
         localStorage: { getItem: () => null, setItem() {} } };
     vm.createContext(context);
     vm.runInContext(settingsSource.slice(settingsSource.indexOf('    async function addFolder()'), settingsSource.indexOf('    async function setFolderType')), context);
-    vm.runInContext(source.slice(source.indexOf('    // Welcome flow: shown once'), source.indexOf('    // Cover editor:')), context);
+    vm.runInContext(source.slice(source.indexOf('    // Welcome flow: shown once'), source.indexOf('    // Metadata and older video-kind')), context);
     return { $, state, calls, context, saved: () => persisted, failSave: value => failSave = value,
         failApply: value => failApply = value, failPreview: value => failPreview = value, picker: value => picker = value,
         offer: () => vm.runInContext('offerWelcome()', context), replay: () => vm.runInContext('openWelcome(true)', context),

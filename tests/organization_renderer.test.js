@@ -52,7 +52,7 @@ function fixture(overrides = {}, kind = 'music') {
     });
     const context = { $, h, document, api, state: { site: 'folders', kind },
         localStorage: { getItem: () => null, setItem() {} }, toast() {}, runSearch() {}, undoGroupEdit() {} };
-    vm.runInNewContext(source.slice(source.indexOf('    let orgBusy = false;'), source.indexOf('    // Cover editor:')), context);
+    vm.runInNewContext(source.slice(source.indexOf('    let orgBusy = false;'), source.indexOf('    // Metadata and older video-kind')), context);
     return { $, calls, scope, descendants, context, reset: $('#organizationReset'), checkbox: () => descendants($('#orgBody')).find(e => e.tag === 'input' && e.type === 'checkbox') };
 }
 const flush = () => new Promise(resolve => setImmediate(resolve));

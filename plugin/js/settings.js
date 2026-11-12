@@ -1,7 +1,7 @@
 // The Settings dialog (all its pages, search, the key checks) and the welcome flow's Sites / Organize / AI steps that share its painters.
 // app.js creates it once with the panel's helpers; `ui` holds the few values both files change (see its declaration in app.js).
 window.StockSettings = function createSettings(ctx) {
-    const { api, $, ui, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, savePrefs, buildTabs, syncControls, paintMusicLayout, ctl, runSearch, hover, pick, LV, applyLibView, leavePlaylistView, setTags, paintWelcomeFolders, current, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags } = ctx;
+    const { api, $, ui, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, savePrefs, buildTabs, syncControls, paintMusicLayout, ctl, runSearch, hover, pick, LV, applyLibView, leavePlaylistView, setTags, paintWelcomeFolders, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags } = ctx;
 
     // ---------- settings ----------
     const form = $('#settingsForm');

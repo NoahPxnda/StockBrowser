@@ -1,6 +1,7 @@
 // "Organize with AI" proposes changes to stable Library groups. Acceptance writes only organization state.
 
 const { throwIfCancelled } = require('./cancel');
+const { showKey } = require('./foldergroups');
 
 // File and folder PATHS go to the AI, and they can hold the user's name: C:\Users\Name\x -> ~\x
 const stripProfile = s => String(s || '').replace(/^(?:[A-Za-z]:)?[\\/](?:Users|home)[\\/][^\\/]+/i, '~');
@@ -13,6 +14,76 @@ const SLOW = 240000;
 function chunk(list, n = 80) {
     const out = [];
     for (let i = 0; i < list.length; i += n) out.push(list.slice(i, i + n));
+    return out;
+}
+
+// Music: an album never straddles a batch cut (unless it alone is bigger than a batch).
+const albumKey = f => f.album ? `${showKey(f.album)}|${String(f.artist || '').toLowerCase()}` : `dir|${String(f.folder || '').toLowerCase()}`;
+function albumBatches(files, n = 80) {
+    const byKey = new Map();
+    for (const f of files) { const k = albumKey(f); if (!byKey.has(k)) byKey.set(k, []); byKey.get(k).push(f); }
+    const out = [];
+    let cur = [];
+    for (const [, list] of [...byKey].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))) {
+        if (cur.length && cur.length + list.length > n) { out.push(cur); cur = []; }
+        if (list.length > n) { for (const part of chunk(list, n)) out.push(part); } else cur.push(...list);
+    }
+    if (cur.length) out.push(cur);
+    return out;
+}
+
+// Labels of Video series and Music franchises, so Music albums can be put under a matching umbrella.
+function knownFranchises(input) {
+    const seen = new Map();
+    for (const g of input.state?.groups || []) {
+        const name = g.label?.value;
+        if (g.role === 'umbrella' && (g.division === 'video' || g.division === 'music') && name && name.length <= 80 && !seen.has(showKey(name))) seen.set(showKey(name), name);
+    }
+    return [...seen.values()].slice(0, 60);
+}
+const franchiseLine = input => {
+    const names = knownFranchises(input);
+    return names.length ? `Known franchises and series in this library: ${JSON.stringify(names)}. When albums belong to one of them, put them under a Music umbrella with exactly that label (one album is enough for a known franchise).` : '';
+};
+
+// Every track of an album ends in the group that already holds most of it (unless placed by hand).
+function completeAlbums(input, proposals) {
+    const { apply } = require('./organizationproposals');
+    const baseline = input.proposalState || input.state;
+    const combined = structuredClone(baseline);
+    apply(combined, input, proposals, proposals.map(p => ({ id: p.id })), true);
+    const placed = new Map(combined.placements.map(p => [p.assetKey, p]));
+    const before = new Map(baseline.placements.map(p => [p.assetKey, p.groupId.value]));
+    const excluded = new Set(combined.exclusions.map(e => e.assetKey));
+    const sets = new Map(combined.groups.filter(g => g.division === 'music' && g.role === 'set').map(g => [g.id, g]));
+    const albums = new Map();
+    for (const f of input.files) {
+        if (!f.album || (f.division || 'music') !== 'music') continue;
+        const k = albumKey(f);
+        if (!albums.has(k)) albums.set(k, []);
+        albums.get(k).push(f.id);
+    }
+    const protectedOrigin = o => o === 'manual' || o === 'legacy';
+    let out = proposals.map(p => ({ ...p, changes: [...p.changes], evidence: [...p.evidence], affected: [...p.affected] }));
+    for (const keys of albums.values()) {
+        if (keys.length < 2) continue;
+        const count = new Map();
+        for (const k of keys) { const g = placed.get(k)?.groupId.value; if (g && sets.has(g)) count.set(g, (count.get(g) || 0) + 1); }
+        const best = [...count].sort((a, b) => b[1] - a[1])[0]?.[0];
+        if (!best) continue;
+        const left = keys.filter(k => {
+            const p = placed.get(k);
+            return p && p.groupId.value !== best && !protectedOrigin(p.groupId.origin) && !protectedOrigin(p.section?.origin) && !excluded.has(k);
+        });
+        if (!left.length) continue;
+        const gone = new Set(left);
+        // A leftover moved elsewhere by another proposal is taken out of it and moved here instead.
+        out = out.map(p => ({ ...p, changes: p.changes.filter(c => !(c.kind === 'placement' && c.field === 'groupId' && gone.has(c.id))) })).filter(p => p.changes.length || p.create.length);
+        const changes = left.map(id => ({ kind: 'placement', id, field: 'groupId', before: before.get(id) ?? null, after: best }));
+        const owner = out.find(p => p.create.some(c => c.id === best));
+        if (owner) { owner.changes.push(...changes); owner.evidence.push(...left); owner.affected.push(...left); }
+        else out.push({ id: randomUUID(), name: `Complete album: ${sets.get(best).label.value}`.slice(0, 120), create: [], changes, evidence: left, affected: left, why: 'Same album tag as the other tracks', status: 'changed' });
+    }
     return out;
 }
 
@@ -179,7 +250,7 @@ function buildSummaries(input, proposals, combined) {
     return summaries;
 }
 
-function buildReviewPrompt(division, summaries) {
+function buildReviewPrompt(division, summaries, franchises = '') {
     const lines = serializeSummaries(summaries);
     return `You are reviewing groups that an earlier pass proposed across separate batches of a media library.
 Below are summaries of groups in the ${division} division. Each group has an opaque token (R1, R2, ...), a role, a label, aliases, a parent token, a member count, representative hints, the batches it appeared in, and whether it is protected.
@@ -187,7 +258,8 @@ Suggest only these corrections, and answer with JSON {"relations":[...]}:
 - "merge": two or more groups that are really the same album, season or pack, split across batches. Merge them into one. Use "sets" for the tokens and an optional "label".
 - "umbrella": two or more DISTINCT but related groups that should share a parent franchise or series. Use "sets" for the tokens, an optional "label" for a new umbrella, or "under" naming an existing group token.
 - "rename": a group whose label should match its siblings. Use "group" for the token and the new "label".
-Rules: use only the listed tokens; never invent IDs; never merge distinct albums, discs, versions, seasons or packs; never touch protected groups; return {"relations":[]} when unsure.
+Rules: use only the listed tokens; never invent IDs; never merge distinct albums, discs, versions, seasons or packs; never touch protected groups; return {"relations":[]} when unsure.${franchises ? `
+${franchises}` : ''}
 Summaries:
 ${lines.join('\n')}`;
 }
@@ -365,17 +437,18 @@ async function globalReview(client, input, proposals, { batchesPerDivision = {},
     const originalOnUsage = client && client.onUsage;
     if (client) client.onUsage = u => { coverage.usage.input += u.input || 0; coverage.usage.output += u.output || 0; if (originalOnUsage) originalOnUsage(u); };
 
+    const reviewFranchises = division => division === 'music' ? franchiseLine(input) : '';
     const budget = { remaining: Math.floor(pass1Estimate * REVIEW.BUDGET_FRACTION) };
     let replacement = proposals;
 
     for (const [division, sums] of byDivision) {
         const newInDivision = sums.filter(s => s.created);
-        if ((batchesPerDivision[division] || 0) < 2) continue;   // need >=2 pass-1 batches
+        if ((batchesPerDivision[division] || 0) < 2 && division !== 'music') continue;   // need >=2 pass-1 batches (Music always: franchises)
         if (newInDivision.length < 2) continue;                   // need >=2 new candidate groups
         coverage.divisions += 1;
 
         let windows;
-        const small = sums.length <= REVIEW.MAX_SUMMARIES && Buffer.byteLength(buildReviewPrompt(division, sums), 'utf8') <= REVIEW.MAX_PROMPT_BYTES;
+        const small = sums.length <= REVIEW.MAX_SUMMARIES && Buffer.byteLength(buildReviewPrompt(division, sums, reviewFranchises(division)), 'utf8') <= REVIEW.MAX_PROMPT_BYTES;
         if (small) {
             windows = [{ groups: sums }];
         } else {
@@ -404,7 +477,7 @@ async function globalReview(client, input, proposals, { batchesPerDivision = {},
         for (let wi = 0; wi < windows.length && coverage.calls < REVIEW.MAX_CALLS; wi++) {
             throwIfCancelled(signal);
             const win = windows[wi];
-            const prompt = buildReviewPrompt(division, win.groups);
+            const prompt = buildReviewPrompt(division, win.groups, reviewFranchises(division));
             const inputBytes = Buffer.byteLength(prompt, 'utf8');
             const outputAllowance = outputReservation(client, REVIEW.OUTPUT_TOKENS);
             if (inputBytes > REVIEW.MAX_PROMPT_BYTES || inputBytes + outputAllowance > budget.remaining) {
@@ -479,15 +552,16 @@ async function proposeOrganization(client, input, { signal = null, notes = '', o
     let unreadable = 0, answered = 0;
     const batchesPerDivision = {};
     const divisions = [...new Set(input.files.map(f => f.division || (f.kind === 'audio' ? 'audio' : f.kind)))];
+    const batchesOf = (d, list) => d === 'music' || d === 'audio' ? albumBatches(list) : chunk(list);
     const divisionOf = f => f.division || (f.kind === 'audio' ? 'audio' : f.kind);
-    const totalBatches = divisions.reduce((n, d) => n + chunk(input.files.filter(f => divisionOf(f) === d)).length, 0);
+    const totalBatches = divisions.reduce((n, d) => n + batchesOf(d, input.files.filter(f => divisionOf(f) === d)).length, 0);
     let doneBatches = 0;
     for (const division of divisions) {
         const files = input.files.filter(f => (f.division || (f.kind === 'audio' ? 'audio' : f.kind)) === division);
         const groups = input.groups.filter(g => division === 'audio' ? ['music', 'sfx'].includes(g.division) : g.division === division);
         const sections = input.sections.filter(s => groups.some(g => g.id === s.groupId));
         let batchIndex = 0;
-        for (const batch of chunk(files)) {
+        for (const batch of batchesOf(division, files)) {
             batchIndex += 1;
             throwIfCancelled(signal);
             onProgress({ label: `Groups: ${division} (batch ${doneBatches + 1} of ${totalBatches})`, step: doneBatches, steps: totalBatches, phase: 1 });
@@ -500,7 +574,7 @@ async function proposeOrganization(client, input, { signal = null, notes = '', o
                 sections: sections.map(s => ({ ...s, id: named(s.id, 'S'), groupId: named(s.groupId, 'G') })),
             };
             const reverse = new Map([...tokens].map(([id, token]) => [token, id]));
-            const prompt = `Suggest organization changes from this evidence. Respond as JSON {"proposals":[{"name":"...","why":"...","evidence":["A1"],"create":[{"token":"new0","kind":"group","division":"music","role":"set","label":"..."}],"changes":[{"kind":"placement","id":"A1","field":"groupId","before":null,"after":"new0"}]}]}. Allowed changes: group label/aliases/parent/section/order, section label/order, audio asset division (music/sfx/null), placement groupId/section/order. Use only listed A/G/S tokens and new0..new999. New groups need role set or umbrella. A new umbrella needs two meaningful child groups in this division. Keep real album identities and Character/Disc/Version subdivisions. Related fan works may share a parent across folders. Music and Video groups stay separate. Manual and legacy decisions in origins and exclusions are protected. Do not invent file or group IDs. Return an empty proposals array for uncertainty. Keep each proposal an atomic unit, with all dependent creations and changes together. No tags or file operations. Scope: ${division}. ${notes}${examplesNote(examples, division) ? `\n${examplesNote(examples, division)}` : ''}\n${JSON.stringify(listed)}`;
+            const prompt = `Suggest organization changes from this evidence. Respond as JSON {"proposals":[{"name":"...","why":"...","evidence":["A1"],"create":[{"token":"new0","kind":"group","division":"music","role":"set","label":"..."}],"changes":[{"kind":"placement","id":"A1","field":"groupId","before":null,"after":"new0"}]}]}. Allowed changes: group label/aliases/parent/section/order, section label/order, audio asset division (music/sfx/null), placement groupId/section/order. Use only listed A/G/S tokens and new0..new999. New groups need role set or umbrella. A new umbrella needs two meaningful child groups in this division. Keep real album identities and Character/Disc/Version subdivisions. Related fan works may share a parent across folders. Music and Video groups stay separate. Manual and legacy decisions in origins and exclusions are protected. Do not invent file or group IDs. Return an empty proposals array for uncertainty. Keep each proposal an atomic unit, with all dependent creations and changes together. No tags or file operations. Scope: ${division}.${division === 'music' || division === 'audio' ? ` ${franchiseLine(input)}` : ''} ${notes}${examplesNote(examples, division) ? `\n${examplesNote(examples, division)}` : ''}\n${JSON.stringify(listed)}`;
             pass1Estimate += Buffer.byteLength(prompt, 'utf8') + outputReservation(client, PASS1_TOKENS);
             const t0 = Date.now();
             const answer = await bounded.ask(prompt, null, PASS1_TOKENS);
@@ -547,7 +621,9 @@ async function proposeOrganization(client, input, { signal = null, notes = '', o
     proposals.skipped += unreadable;
     onProgress({ label: 'Groups done', step: totalBatches, steps: totalBatches, phase: 1 });
     const reviewed = await globalReview(client, input, proposals, { batchesPerDivision, notes, signal, onProgress, bounded, pass1Estimate, trace });
-    reviewed.proposals = compatibleProposals(input, reviewed.proposals);
+    const compat = compatibleProposals(input, reviewed.proposals);
+    const completed = compatibleProposals(input, completeAlbums(input, [...compat]));
+    reviewed.proposals = Object.assign(completed, { dropped: (compat.dropped || 0) + (completed.dropped || 0) });
     if (reviewed.proposals.dropped) trace('organize.skip', { why: 'dropped', count: reviewed.proposals.dropped });
     reviewed.proposals.skipped = proposals.skipped + (reviewed.proposals.dropped || 0);
     reviewed.proposals.skippedWhy = { ...why, dropped: reviewed.proposals.dropped || 0 };
@@ -555,4 +631,4 @@ async function proposeOrganization(client, input, { signal = null, notes = '', o
     return reviewed.proposals;
 }
 
-module.exports = { examplesNote, organizeInfo, proposeOrganization, stripProfile, WHAT_IS_SENT };
+module.exports = { albumBatches, completeAlbums, examplesNote, organizeInfo, proposeOrganization, stripProfile, WHAT_IS_SENT };

@@ -1,6 +1,6 @@
 const { randomUUID } = require('node:crypto');
 const { validateState, clone } = require('./organization');
-const { episodeNumber } = require('./foldergroups');
+const { episodeNumber, showKey } = require('./foldergroups');
 
 const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 const fail = message => { throw new Error(`Invalid organization proposal: ${message}`); };
@@ -145,7 +145,8 @@ function apply(state, input, proposals, picks, mutate = true) {
     validateState(next);
     for (const g of next.groups.filter(g => g.role === 'umbrella' && (selected.some(p => p.create.some(c => c.id === g.id)) || g.label.origin === 'ai' && selected.some(p => p.changes.some(c => c.field === 'parent' && c.before === g.id))))) {
         const children = next.groups.filter(c => c.parent?.value === g.id && next.placements.some(p => p.groupId.value === c.id));
-        assert(children.length >= 2, 'single-child umbrella');
+        const franchise = g.division === 'music' && next.groups.some(v => v.division === 'video' && v.role === 'umbrella' && showKey(v.label.value) === showKey(g.label.value));
+        assert(children.length >= 2 || (franchise && children.length === 1), 'single-child umbrella');
     }
     if (mutate) Object.assign(state, next);
     return { changed: changed.size, unchanged: picks.length - selected.length };

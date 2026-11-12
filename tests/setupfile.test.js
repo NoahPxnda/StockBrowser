@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { buildSetup, readSetup } = require('../plugin/core/setupfile');
+const { buildSetup, readSetup, LOCAL_ONLY } = require('../plugin/core/setupfile');
 const { DEFAULTS } = require('../plugin/core/settings');
 
 const all = () => ({ ...DEFAULTS, pexelsKey: 'P', aiKeys: { openai: 'sk' }, freesoundToken: { access_token: 'x' }, freesoundClientId: 'c',
@@ -23,7 +23,8 @@ test('Chunk 84: export with keys includes secrets but never ledger or identity',
 
 test('Chunk 84: round trip returns the same values; unknown keys dropped', () => {
     const s = buildSetup(all(), { keys: false });
-    assert.deepStrictEqual(readSetup(JSON.stringify(s)), s.settings);
+    const want = { ...s.settings }; for (const k of LOCAL_ONLY) delete want[k];
+    assert.deepStrictEqual(readSetup(JSON.stringify(s)), want);
     s.settings.bogus = 1;
     assert.ok(!('bogus' in readSetup(JSON.stringify(s))));
 });
@@ -31,4 +32,9 @@ test('Chunk 84: round trip returns the same values; unknown keys dropped', () =>
 test('Chunk 84: readSetup rejects bad JSON and foreign files', () => {
     assert.throws(() => readSetup('{nope'), /not a valid/i);
     assert.throws(() => readSetup('{"a":1}'), /Stock Browser/);
+});
+
+test('Chunk 128: import never takes programs, feeds, servers or library folder', () => {
+    const text = JSON.stringify({ app: 'StockBrowser', settings: { ffmpegPath: 'C:/x.exe', ytdlpPath: 'C:/y.exe', updateFeed: 'http://evil', aiServers: [{}], libraryDir: 'D:/L', soundQuality: 'high' } });
+    assert.deepStrictEqual(readSetup(text), { soundQuality: 'high' });
 });

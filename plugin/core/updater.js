@@ -51,6 +51,7 @@ class Updater {
             const known = this.settings.get('updateLatest');
             return known && newer(known.version, current) ? { available: true, current, ...known } : { available: false, current };
         }
+        if (new URL(this.feed).protocol !== 'https:') throw new Error('Update feed must use https.');
         const res = await this.fetchFn(this.feed, { signal: AbortSignal.timeout(15000), headers: { 'Cache-Control': 'no-cache' } });
         if (!res.ok) throw new Error(`Couldn't check for updates (HTTP ${res.status}).`);
         const feed = await res.json();

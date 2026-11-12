@@ -2,6 +2,8 @@
 const { DEFAULTS } = require('./settings');
 
 const ALWAYS_DROPPED = new Set(['aiSpend', 'klipyCustomer']); // this install's ledger and identity
+// Programs, feeds and servers belong to this computer: exported for backups, never imported.
+const LOCAL_ONLY = new Set(['ffmpegPath', 'ytdlpPath', 'updateFeed', 'aiServers', 'libraryDir']);
 const EXTRA_SECRETS = new Set(['aiKeys', 'freesoundToken', 'freesoundClientId', 'shutterstockSubscription']);
 const isSecret = k => /Key$/.test(k) || EXTRA_SECRETS.has(k);
 
@@ -19,8 +21,8 @@ function readSetup(text) {
     try { data = JSON.parse(text); } catch { throw new Error('That file is not a valid setup file.'); }
     if (!data || data.app !== 'StockBrowser' || typeof data.settings !== 'object' || !data.settings) throw new Error('That file is not a Stock Browser setup file.');
     const patch = {};
-    for (const [k, v] of Object.entries(data.settings)) if (k in DEFAULTS && !ALWAYS_DROPPED.has(k)) patch[k] = v;
+    for (const [k, v] of Object.entries(data.settings)) if (k in DEFAULTS && !ALWAYS_DROPPED.has(k) && !LOCAL_ONLY.has(k)) patch[k] = v;
     return patch;
 }
 
-module.exports = { buildSetup, readSetup };
+module.exports = { buildSetup, readSetup, LOCAL_ONLY };

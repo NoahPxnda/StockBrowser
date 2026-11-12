@@ -99,3 +99,13 @@ test('addToPath keeps the old value and adds the folder once', () => {
     assert.equal(addToPath('C:/a;C:/X/', 'C:/x'), null);
     assert.equal(addToPath('', 'C:/x'), 'C:/x');
 });
+
+test('Chunk 128: a failed PATH query writes nothing; a missing PATH is created', async () => {
+    const { setUserPath } = require('../plugin/core/ytdlpinstall');
+    const calls = [];
+    await assert.rejects(setUserPath('C:\d', async a => { calls.push(a[0]); throw new Error('Access is denied'); }));
+    assert.deepStrictEqual(calls, ['query']);
+    calls.length = 0;
+    await setUserPath('C:\d', async a => { calls.push(a[0]); if (a[0] === 'query') throw new Error('ERROR: The system was unable to find the specified registry key or value.'); return ''; });
+    assert.deepStrictEqual(calls, ['query', 'add']);
+});

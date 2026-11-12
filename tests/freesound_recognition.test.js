@@ -34,3 +34,9 @@ test('earlierFile owns only when the uploader matches', async () => {
     assert.strictEqual(fsound.earlierFile(map, '1', 'nobody'), null);
     assert.strictEqual(fsound.unmatchedCount(map, new Map([['316920', 'nobody']])), 2);
 });
+
+test('Chunk 128: lookalike hosts are not Freesound', () => {
+    const { errorFromUrl } = require('../plugin/core/freesoundAuth');
+    assert.strictEqual(errorFromUrl('https://freesound.org.evil.example/?error=x'), null);
+    assert.ok(errorFromUrl('https://freesound.org/?error=x'));
+});

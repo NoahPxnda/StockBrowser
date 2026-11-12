@@ -5,6 +5,8 @@
 
 const TOKEN_URL = 'https://freesound.org/apiv2/oauth2/access_token/';
 
+const isFs = h => h === 'freesound.org' || h.endsWith('.freesound.org');
+
 function authorizeUrl(clientId, state) {
     const p = new URLSearchParams({ client_id: clientId, response_type: 'code', state });
     return `https://freesound.org/apiv2/oauth2/authorize/?${p}`;
@@ -16,7 +18,7 @@ function codeFromUrl(url, state) {
         const u = new URL(url);
         // Freesound's own "permission granted" page, or the app's own callback URL if one is set on Freesound.
         if (state && u.searchParams.has('state') && u.searchParams.get('state') !== state) return null;
-        if (u.searchParams.get('code') && (u.hostname.endsWith('freesound.org') || u.searchParams.get('state'))) return u.searchParams.get('code');
+        if (u.searchParams.get('code') && (isFs(u.hostname) || u.searchParams.get('state'))) return u.searchParams.get('code');
     } catch { /* not a URL */ }
     return null;
 }
@@ -25,7 +27,7 @@ function codeFromUrl(url, state) {
 function errorFromUrl(url) {
     try {
         const u = new URL(url);
-        const e = u.hostname.endsWith('freesound.org') && u.searchParams.get('error');
+        const e = isFs(u.hostname) && u.searchParams.get('error');
         if (!e) return null;
         return e === 'access_denied' ? 'Login cancelled: Freesound wasn\'t given access.' : `Freesound refused the login (${e}). Check the client ID in Settings.`;
     } catch { return null; }
@@ -43,6 +45,7 @@ async function tokenRequest(fetchFn, body) {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams(body).toString(),
+        signal: AbortSignal.timeout(20000),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data.access_token) throw new Error(data.error_description || data.error || `Freesound login failed (HTTP ${res.status})`);

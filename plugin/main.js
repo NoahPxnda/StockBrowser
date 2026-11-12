@@ -16,6 +16,7 @@ process.on('uncaughtException', error => devlog.error('app', 'uncaught exception
 process.on('unhandledRejection', error => devlog.error('app', 'unhandled rejection', { event: 'process.rejection', error }));
 const { Settings } = require('./core/settings');
 const { buildSetup, readSetup } = require('./core/setupfile');
+const { toolPathOk } = require('./core/toolpath');
 const { Searcher, sourceInfo, resolveAsset, applyNewSourceDefaults, SOURCES, KEY_SETTING } = require('./core/search');
 const { Library, migrateIndex, saveGroup, SAVE_DIRS } = require('./core/library');
 const { usageText } = require('./core/usage');
@@ -949,6 +950,9 @@ function registerHandlers() {
     }));
 
     ipcMain.handle('stock:saveSettings', wrap(patch => {
+        patch = { ...patch };
+        delete patch.updateFeed; // only the installer sets the feed
+        for (const k of ['ffmpegPath', 'ytdlpPath']) if (k in patch && !toolPathOk(k, patch[k])) throw new Error('That is not an ' + (k === 'ffmpegPath' ? 'ffmpeg' : 'yt-dlp') + ' program.');
         if (Object.values(KEY_SETTING).some(k => k in patch && patch[k] !== settings.get(k))) searcher.cache.clear();
         afterSettingsChange(patch);
         if ('soundAdvanced' in patch) patch = { ...patch, soundAdvanced: soundSettings(patch.soundAdvanced) };
@@ -1446,9 +1450,10 @@ function createWindow() {
     mainWindow = new BrowserWindow({
         width: init.width, height: init.height, x: init.x, y: init.y, minWidth: init.minWidth, minHeight: init.minHeight,
         useContentSize: true, backgroundColor: '#1b1b1d', title: 'Stock Browser',
-        webPreferences: { preload: path.join(__dirname, 'preload.js'), zoomFactor: uiScale({ displayHeightDip: display.size.height, contentW: init.width, contentH: init.height, mode: settings.get('uiScale') }) },
+        webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: path.join(__dirname, 'preload.js'), zoomFactor: uiScale({ displayHeightDip: display.size.height, contentW: init.width, contentH: init.height, mode: settings.get('uiScale') }) },
     });
     mainWindow.setMenu(null);
+    mainWindow.webContents.session.setPermissionRequestHandler((wc, perm, cb) => cb(perm === 'clipboard-sanitized-write'));
     fitWindow(); // corrects the frame estimate with the real one
     mainWindow.webContents.setVisualZoomLevelLimits(1, 1); // pinch must not change the zoom
     let scaleTimer = null;

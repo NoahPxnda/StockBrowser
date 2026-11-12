@@ -21,13 +21,13 @@ function addToPath(current, dir) {
     return [...parts, dir].join(';');
 }
 
-const reg = args => new Promise((res, rej) => execFile('reg', args, { windowsHide: true }, (e, out) => e ? rej(e) : res(String(out))));
+const defaultReg = args => new Promise((res, rej) => execFile('reg', args, { windowsHide: true }, (e, out) => e ? rej(e) : res(String(out))));
 
 // shortcut: writes HKCU\Environment directly without broadcasting WM_SETTINGCHANGE, so an already-open Explorer
 // hands the new PATH only to terminals opened after the next sign-in; upgrade to a broadcast if that bites.
-async function setUserPath(dir) {
+async function setUserPath(dir, reg = defaultReg) {
     let current = '';
-    try { current = (/Path\s+REG_(?:EXPAND_)?SZ\s+(.*)/i.exec(await reg(['query', 'HKCU\\Environment', '/v', 'Path'])) || [])[1] || ''; } catch { /* no user PATH yet */ }
+    try { current = (/Path\s+REG_(?:EXPAND_)?SZ\s+(.*)/i.exec(await reg(['query', 'HKCU\\Environment', '/v', 'Path'])) || [])[1] || ''; } catch (e) { if (!/unable to find/i.test(String(e.message) + String(e.stderr))) throw e; /* no user PATH yet */ }
     const next = addToPath(current.trim(), dir);
     if (next) await reg(['add', 'HKCU\\Environment', '/v', 'Path', '/t', 'REG_EXPAND_SZ', '/d', next, '/f']);
 }
@@ -67,4 +67,4 @@ async function install({ dir, detect, fetch: get = httpGet, setPath = setUserPat
 // The app's own copy lives here; ytdlp.js looks in it too.
 const appDir = () => path.join(process.env.LOCALAPPDATA || require('os').homedir(), 'StockBrowser', 'bin');
 
-module.exports = { install, addToPath, appDir, folderBin };
+module.exports = { install, addToPath, setUserPath, appDir, folderBin };

@@ -15,7 +15,7 @@ const { once } = require('events');
 const { finished } = require('stream/promises');
 const { pickVideoVariant, QUALITY_ORDER, isMusic } = require('./sources/common');
 const { extractMatching } = require('./unzip');
-const { throwIfCancelled } = require('./cancel');
+const { throwIfCancelled, cancelledError } = require('./cancel');
 const { readJson } = require('./jsonfile');
 const { usageText, sidecarPath, writeSidecar } = require('./usage');
 
@@ -67,6 +67,7 @@ class Library {
         this.settings = settings;
         this.fetchFn = fetchFn;
         this.log = log;
+        this.stallMs = 60000; // a download that sends no data for this long fails
         this.inflight = new Map(); // key -> Promise, so double clicks share one download
         this.presence = new Map(); // directory -> (abs file -> present?)
         this.dirStamp = new Map(); // directory -> { mtime, at }; checked at most every DIR_WINDOW
@@ -289,9 +290,10 @@ class Library {
     // externalDownload(variant, destWithoutExt, onProgress, signal) -> final path (yt-dlp).
     // signal (AbortSignal): cancels the download; the half-written file is removed.
     ensure(asset, opts = {}) {
-        if (this.inflight.has(asset.key)) return this.inflight.get(asset.key);
-        const job = this._ensure(asset, opts).finally(() => this.inflight.delete(asset.key));
-        this.inflight.set(asset.key, job);
+        const id = `${asset.key}|${opts.stem || ''}`;
+        if (this.inflight.has(id)) return this.inflight.get(id);
+        const job = this._ensure(asset, opts).finally(() => this.inflight.delete(id));
+        this.inflight.set(id, job);
         return job;
     }
 
@@ -399,13 +401,26 @@ class Library {
         }
     }
 
-    async download(url, dest, headers, onProgress, signal) {
+    async download(url, dest, headers, onProgress, userSignal) {
+        // Own switch: aborts when the user cancels, or when no data arrives for stallMs (also while connecting).
+        const stall = new AbortController();
+        let timer;
+        const arm = () => { clearTimeout(timer); timer = setTimeout(() => stall.abort(), this.stallMs); };
+        const signal = userSignal ? AbortSignal.any([userSignal, stall.signal]) : stall.signal;
+        const stalled = () => stall.signal.aborted && !userSignal?.aborted ? new Error('Download stalled (no data for 60 s). Try again.') : null;
+        arm();
+        try {
+            return await this._download(url, dest, headers, onProgress, signal, arm, stalled, userSignal);
+        } finally { clearTimeout(timer); }
+    }
+
+    async _download(url, dest, headers, onProgress, signal, arm, stalled, userSignal) {
         let res;
         try {
             res = await this.fetchFn(url, { headers, redirect: 'follow', signal });
         } catch (e) {
-            throwIfCancelled(signal);
-            throw e;
+            throwIfCancelled(userSignal);
+            throw stalled() || e;
         }
         if (!res.ok) {
             if (res.status === 401) throw new Error('Freesound login expired. Log in again in Settings.');
@@ -421,9 +436,12 @@ class Library {
         let done = 0;
         try {
             const reader = res.body.getReader();
+            const aborted = new Promise((_, rej) => signal.addEventListener('abort', () => rej(stalled() || cancelledError()), { once: true }));
+            aborted.catch(() => {});
             for (;;) {
-                throwIfCancelled(signal);
-                const { done: end, value } = await Promise.race([reader.read(), complete]);
+                throwIfCancelled(userSignal);
+                const { done: end, value } = await Promise.race([reader.read(), complete, aborted]);
+                arm();
                 if (end) break;
                 if (labelledHtml && done === 0 && looksLikeHtml(value)) { reader.cancel().catch(() => {}); throw pageError(); }
                 done += value.length;
@@ -439,7 +457,7 @@ class Library {
             out.destroy();
             if (!out.closed) await new Promise(r => out.once('close', r)); // Windows can't delete an open file
             fs.rmSync(part, { force: true });
-            throwIfCancelled(signal);
+            throwIfCancelled(userSignal);
             throw e;
         }
         return done;

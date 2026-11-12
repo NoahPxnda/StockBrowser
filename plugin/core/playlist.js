@@ -7,8 +7,9 @@ const path = require('path');
 const crypto = require('crypto');
 
 // Windows-safe file and folder names.
-function safeName(s) {
-    return String(s || '').replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '').slice(0, 120) || 'untitled';
+function safeName(s, max = 120) {
+    const n = String(s || '').replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max).replace(/[. ]+$/, '') || 'untitled';
+    return /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(n.split('.')[0]) ? n + '_' : n;
 }
 
 // One video of a playlist as a normal result (the same key a search would give it, so the

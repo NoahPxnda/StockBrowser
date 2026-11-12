@@ -6,6 +6,7 @@ const path = require('path');
 const { cancelledError, throwIfCancelled } = require('./cancel');
 const { readJson } = require('./jsonfile');
 const { appDir } = require('./ytdlpinstall');
+const { safeName } = require('./playlist');
 
 // Hover previews: the sound, or a small MP4 the panel can play directly (format 18 = 360p with sound;
 // otherwise a small video-only one, hover previews are muted anyway). Never a streaming playlist.
@@ -267,7 +268,7 @@ class YtDlp {
         const args = ['--no-playlist', '--newline', '--no-mtime', '--no-simulate', '--progress',
             '--print', 'after_move:filepath',
             '--progress-template', 'download:[sb]%(progress.downloaded_bytes)s/%(progress.total_bytes,progress.total_bytes_estimate)s',
-            ...formatArgs(opts), '-o', `${stem}.%(ext)s`];
+            ...formatArgs(opts), '-o', `${stem.replace(/%/g, '%%')}.%(ext)s`];
         const ff = await this.ffmpegPath();
         throwIfCancelled(signal); // a cancel during the awaits above has no listener yet
         if (ff && path.isAbsolute(ff)) args.push('--ffmpeg-location', ff);
@@ -320,10 +321,12 @@ class YtDlp {
                 if (out.trim() && fs.existsSync(out.trim())) finalPath = out.trim();
                 if (code === 0 && finalPath) { finish?.(null, { exitCode: 0, timeout: false, cancelled: false }); return resolve(finalPath); }
                 if (stalled) {
+                    removeLeftovers(stem, before);
                     const error = new Error('The download stopped making progress and was stopped. Try again.');
                     finish?.(error, { ...exitDetail({ code, signal: signalName }, err), timeout: true });
                     return reject(error);
                 }
+                removeLeftovers(stem, before); // a failed run leaves .part/.ytdl files behind
                 this.noteBotCheck(err);
                 const why = explain(err || out);
                 const error = Object.assign(new Error(why.message), { updateYtdlp: why.update });
@@ -564,7 +567,7 @@ function removeLeftovers(stem, before) {
 }
 
 function youtubeStem(dir, asset, opts) {
-    const title = String(asset.title || '').replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '').slice(0, 100) || 'untitled';
+    const title = safeName(asset.title, 100);
     if (opts.section) return path.join(dir, `${title} (${asset.id} clip ${Math.round(opts.section.start)}-${Math.round(opts.section.end)}s)`);
     const res = opts.quality === 'sd' ? '480p' : opts.quality || '1080p';
     const what = opts.mode === 'audio' ? '' : opts.mode === 'video' ? ` ${res} video only` : ` ${res}`;

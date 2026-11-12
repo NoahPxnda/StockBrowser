@@ -45,15 +45,22 @@ function candidates(custom) {
     return list;
 }
 
-function run(bin, args) {
+// Running ffmpeg children, so quitting the panel doesn't leave them behind.
+const running = new Set();
+function killAll() { for (const c of running) c.kill(); running.clear(); }
+
+function run(bin, args, signal) {
     return new Promise((resolve, reject) => {
-        execFile(bin, args, { windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
+        const child = execFile(bin, args, { windowsHide: true, maxBuffer: 16 * 1024 * 1024, signal }, (err, stdout, stderr) => {
+            running.delete(child);
+            if (err && err.name === 'AbortError') return reject(Object.assign(new Error('Cancelled'), { code: 'ABORT_ERR', cancelled: true }));
             if (err && err.code === 'ENOENT') return reject(Object.assign(new Error('ffmpeg not found'), { code: 'ENOENT' }));
             if (err) return reject(Object.assign(new Error(`ffmpeg failed: ${String(stderr).trim().split('\n').pop()}`), {
                 code: err.code, signal: err.signal, killed: err.killed, errorExcerpt: toolFailure(stderr),
             }));
             resolve({ stdout: String(stdout), stderr: String(stderr) });
         });
+        running.add(child);
     });
 }
 
@@ -68,12 +75,12 @@ function toolFailure(text) {
 class Normalizer {
     constructor(settings, runFn = run, log = null) {
         this.settings = settings;
-        this.run = !log?.begin ? runFn : async (bin, args) => {
+        this.run = !log?.begin ? runFn : async (bin, args, signal) => {
             const discovery = args.includes('-version');
             const finish = log.begin('tool', 'ffmpeg.run', { tool: 'ffmpeg', phase: discovery ? 'discovery' : 'execute',
                 ...(!discovery && this.version ? { version: this.version } : {}) });
             try {
-                const result = await runFn(bin, args);
+                const result = await runFn(bin, args, signal);
                 const version = discovery && /^ffmpeg version n?(\d+(?:\.\d+){1,3})(?:[-+\s]|$)/.exec(String(result.stdout));
                 if (discovery) this.version = version ? version[1] : null;
                 finish(null, { exitCode: 0, ...(discovery ? { available: true, ...(version ? { version: version[1] } : {}) } : {}) });
@@ -123,18 +130,18 @@ class Normalizer {
         }
     }
 
-    async maxVolume(bin, input) {
-        const { stderr } = await this.run(bin, ['-hide_banner', '-nostats', '-i', input, '-af', 'volumedetect', '-f', 'null', '-']);
+    async maxVolume(bin, input, signal) {
+        const { stderr } = await this.run(bin, ['-hide_banner', '-nostats', '-i', input, '-af', 'volumedetect', '-f', 'null', '-'], signal);
         const m = /max_volume:\s*(-?[\d.]+|-inf) dB/.exec(stderr);
         return m && m[1] !== '-inf' ? Number(m[1]) : null;
     }
 
     sound() { return soundSettings(this.settings.get('soundAdvanced')); }
 
-    async loudness(bin, input) {
+    async loudness(bin, input, signal) {
         const s = this.sound();
         const { stderr } = await this.run(bin, ['-hide_banner', '-nostats', '-i', input,
-            '-af', `loudnorm=I=${s.lufs}:TP=${s.truePeak}:LRA=${s.lra}:print_format=json`, '-f', 'null', '-']);
+            '-af', `loudnorm=I=${s.lufs}:TP=${s.truePeak}:LRA=${s.lra}:print_format=json`, '-f', 'null', '-'], signal);
         const json = stderr.slice(stderr.lastIndexOf('{'), stderr.lastIndexOf('}') + 1);
         try {
             const m = JSON.parse(json);
@@ -146,27 +153,27 @@ class Normalizer {
     }
 
     // Writes `output` (WAV). Returns { gainDb } or { gainDb: 0, silent: true } for silent files.
-    async normalize(input, output, mode) {
+    async normalize(input, output, mode, signal) {
         const bin = await this.ffmpeg();
         const s = this.sound();
         let filter;
         let gainDb = 0;
-        const m = mode === 'loudness' ? await this.loudness(bin, input) : null;
+        const m = mode === 'loudness' ? await this.loudness(bin, input, signal) : null;
         if (m) {
             filter = `loudnorm=I=${s.lufs}:TP=${s.truePeak}:LRA=${s.lra}:measured_I=${m.input_i}:measured_TP=${m.input_tp}`
                 + `:measured_LRA=${m.input_lra}:measured_thresh=${m.input_thresh}:offset=${m.target_offset}:linear=true`;
             gainDb = s.lufs - Number(m.input_i);
         } else {
             // Peak mode, and the fallback for clips too short or quiet for a loudness measurement.
-            const max = await this.maxVolume(bin, input);
-            if (max == null) return this.copyAsWav(bin, input, output, { silent: true });
+            const max = await this.maxVolume(bin, input, signal);
+            if (max == null) return this.copyAsWav(bin, input, output, { silent: true }, signal);
             gainDb = s.peak - max;
             filter = `volume=${gainDb.toFixed(2)}dB`;
         }
         const part = output + '.part.wav';
         try {
             // loudnorm resamples to 192 kHz internally, so set the rate back explicitly.
-            await this.run(bin, ['-hide_banner', '-y', '-i', input, '-vn', '-af', filter, '-ar', '48000', '-c:a', 'pcm_s24le', part]);
+            await this.run(bin, ['-hide_banner', '-y', '-i', input, '-vn', '-af', filter, '-ar', '48000', '-c:a', 'pcm_s24le', part], signal);
             fs.renameSync(part, output);
         } finally {
             fs.rmSync(part, { force: true });
@@ -176,7 +183,7 @@ class Normalizer {
 
     // WebM/Ogg (Wikimedia Commons) -> MP4 (H.264 + AAC) or WAV, which Resolve opens.
     // `stem` is the output path without extension. Returns { path }.
-    async convertForResolve(input, stem, kind) {
+    async convertForResolve(input, stem, kind, signal) {
         let bin;
         try {
             bin = await this.ffmpeg();
@@ -194,7 +201,7 @@ class Normalizer {
                 ? ['-hide_banner', '-y', '-i', input, '-c:v', 'libx264', '-preset', 'fast', '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', part]
                 : ['-hide_banner', '-y', '-i', input, '-vn', '-ar', '48000', '-c:a', 'pcm_s24le', part];
         try {
-            await this.run(bin, args);
+            await this.run(bin, args, signal);
             fs.renameSync(part, out);
         } finally {
             fs.rmSync(part, { force: true });
@@ -230,10 +237,10 @@ class Normalizer {
         }
     }
 
-    async copyAsWav(bin, input, output, extra) {
-        await this.run(bin, ['-hide_banner', '-y', '-i', input, '-vn', '-ar', '48000', '-c:a', 'pcm_s24le', output]);
+    async copyAsWav(bin, input, output, extra, signal) {
+        await this.run(bin, ['-hide_banner', '-y', '-i', input, '-vn', '-ar', '48000', '-c:a', 'pcm_s24le', output], signal);
         return { gainDb: 0, ...extra };
     }
 }
 
-module.exports = { Normalizer, PEAK_TARGET, LUFS_TARGET, SOUND_DEFAULTS, soundSettings, modeKey };
+module.exports = { killAll, Normalizer, PEAK_TARGET, LUFS_TARGET, SOUND_DEFAULTS, soundSettings, modeKey };

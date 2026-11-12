@@ -22,8 +22,8 @@ function fileSig(p) {
 function decodeSmall(ffmpeg, input) {
     return new Promise((resolve, reject) => {
         const piped = Buffer.isBuffer(input);
-        const p = spawn(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-t', String(MAX_SECONDS), '-i', piped ? 'pipe:0' : input,
-            '-vn', '-ac', '1', '-ar', String(RATE), '-f', 'f32le', '-'], { windowsHide: true });
+        const p = track(spawn(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-t', String(MAX_SECONDS), '-i', piped ? 'pipe:0' : input,
+            '-vn', '-ac', '1', '-ar', String(RATE), '-f', 'f32le', '-'], { windowsHide: true }));
         const chunks = [];
         p.stdout.on('data', d => chunks.push(d));
         p.on('error', reject);
@@ -185,7 +185,7 @@ class LocalMedia {
             const args = ['-hide_banner', '-loglevel', 'error', '-y'];
             if (kind === 'video') args.push('-ss', '1');
             args.push('-i', file, '-frames:v', '1', '-vf', 'scale=480:-2', '-q:v', '4', out);
-            await new Promise(res => { const p = spawn(ff, args, { windowsHide: true }); p.on('close', res); p.on('error', res); });
+            await new Promise(res => { const p = track(spawn(ff, args, { windowsHide: true })); p.on('close', res); p.on('error', res); });
             return fs.existsSync(out) ? out : null;
         });
     }
@@ -203,7 +203,7 @@ class LocalMedia {
             try { ff = await this.ffmpegPath(); } catch { return null; }
             const text = await new Promise(res => {
                 const chunks = [];
-                const p = spawn(ff, ['-hide_banner', '-loglevel', 'error', '-i', file, '-f', 'ffmetadata', '-'], { windowsHide: true });
+                const p = track(spawn(ff, ['-hide_banner', '-loglevel', 'error', '-i', file, '-f', 'ffmetadata', '-'], { windowsHide: true }));
                 p.stdout.on('data', d => chunks.push(d));
                 p.on('close', () => res(Buffer.concat(chunks).toString('utf8')));
                 p.on('error', () => res(''));
@@ -271,8 +271,8 @@ class LocalMedia {
         let ff;
         try { ff = await this.ffmpegPath(); } catch { return null; }
         const read = start => new Promise(resolve => {
-            const p = spawn(ff, ['-hide_banner', '-loglevel', 'error', ...(start ? ['-ss', String(start)] : []), '-t', String(seconds), '-i', file,
-                '-vn', '-ac', '1', '-ar', String(rate), '-f', 'f32le', '-'], { windowsHide: true });
+            const p = track(spawn(ff, ['-hide_banner', '-loglevel', 'error', ...(start ? ['-ss', String(start)] : []), '-t', String(seconds), '-i', file,
+                '-vn', '-ac', '1', '-ar', String(rate), '-f', 'f32le', '-'], { windowsHide: true }));
             const chunks = [];
             p.stdout.on('data', d => chunks.push(d));
             p.on('error', () => resolve(Buffer.alloc(0)));
@@ -295,7 +295,7 @@ class LocalMedia {
             let ff;
             try { ff = await this.ffmpegPath(); } catch { return null; }
             const args = ['-hide_banner', '-loglevel', 'error', '-y', '-i', file, '-map', '0:v:0', '-frames:v', '1', '-vf', 'scale=480:-2', '-q:v', '4', out];
-            await new Promise(res => { const p = spawn(ff, args, { windowsHide: true }); p.on('close', res); p.on('error', res); });
+            await new Promise(res => { const p = track(spawn(ff, args, { windowsHide: true })); p.on('close', res); p.on('error', res); });
             if (fs.existsSync(out)) return out;
             fs.writeFileSync(none, '');
             return null;
@@ -318,4 +318,9 @@ function parseMetadata(text) {
     return out;
 }
 
-module.exports = { LocalMedia, peaksOf, parseMetadata, WAVE_BARS };
+// Running ffmpeg children, killed on quit.
+const running = new Set();
+function track(p) { running.add(p); p.on('close', () => running.delete(p)); return p; }
+function killAll() { for (const p of running) p.kill(); running.clear(); }
+
+module.exports = { killAll, LocalMedia, peaksOf, parseMetadata, WAVE_BARS };

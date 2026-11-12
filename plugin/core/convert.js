@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const Opts = require('./convertopts');
+const { safeName } = require('./playlist');
 
 // id -> { kind it applies to, file extension, label }; the ffmpeg arguments come from buildArgs.
 const PROFILES = {
@@ -54,7 +55,7 @@ class Converter {
     // or the same file with other settings, never share a copy.
     outputPath(input, id, options) {
         const p = PROFILES[id];
-        const name = path.basename(input, path.extname(input)).replace(/[<>:"/\|?*]+/g, '_');
+        const name = safeName(path.basename(input, path.extname(input)), 100);
         const identity = JSON.stringify([path.resolve(input).toLowerCase(), id, Opts.normalize(id, options)]);
         const tag = crypto.createHash('sha1').update(identity).digest('hex').slice(0, 8);
         return path.join(this.libraryDir(), 'Converted', `${name}_${id}_${tag}${p.ext}`);

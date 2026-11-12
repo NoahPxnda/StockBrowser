@@ -345,8 +345,10 @@ async function confirmPaid(asset) {
 }
 
 // opts: { mode, section } from the player (yt-dlp downloads only).
+// Each variant (audio only vs video, a clip section) is its own job, so one never answers for the other.
+const jobKey = (key, opts) => opts && (opts.mode || opts.section) ? `${key}|${opts.mode || ''}|${JSON.stringify(opts.section || null)}` : key;
 function ensure(key, opts) {
-    return cancellable(key, signal => ensureFile(key, opts, signal));
+    return cancellable(jobKey(key, opts), signal => ensureFile(key, opts, signal));
 }
 
 const siteTagsFor = asset => providerTags(asset, labelsFor(listFor(withCategory(asset)), extraWords(settings.get('aiExtraTags'))));
@@ -394,14 +396,14 @@ async function ensureFile(key, opts, signal) {
     }
     if (COMPAT_EXT.test(result.path)) {
         progressSender(key)(null); // converting: show the bar as busy
-        const conv = await library.ensureDerived(key, result, 'compat', (input, stem) => normalizer.convertForResolve(input, stem, asset.kind));
+        const conv = await library.ensureDerived(key, result, 'compat', (input, stem) => normalizer.convertForResolve(input, stem, asset.kind, signal));
         result.path = conv.path;
     }
     const mode = settings.get('normalizeSounds');
     if (asset.kind === 'audio' && mode && mode !== 'off') {
         progressSender(key)(null); // normalizing: show the bar as busy
         // Other Advanced numbers make their own copy; copies made with earlier numbers stay for those.
-        const norm = await library.ensureDerived(key, result, modeKey(mode, settings.get('soundAdvanced')), (input, output) => normalizer.normalize(input, output, mode));
+        const norm = await library.ensureDerived(key, result, modeKey(mode, settings.get('soundAdvanced')), (input, output) => normalizer.normalize(input, output, mode, signal));
         result.path = norm.path;
         result.normalized = mode;
     }
@@ -1007,9 +1009,9 @@ function registerHandlers() {
 
     // Cancel a running download (or playlist download). true when something was running.
     ipcMain.handle('stock:cancel', wrap(key => {
-        const ctl = cancels.get(key);
-        if (ctl) ctl.abort();
-        return !!ctl;
+        let any = false;
+        for (const [k, ctl] of cancels) if (k === key || k.startsWith(key + '|')) { ctl.abort(); any = true; }
+        return any;
     }));
 
     ipcMain.handle('stock:download', wrap(async (key, opts) => {
@@ -1510,6 +1512,7 @@ app.on('child-process-gone', (event, details) => devlog.error('app', 'child proc
 
 app.on('before-quit', () => {
     try {
+        require('./core/normalize').killAll(); require('./core/localmedia').killAll();
         ytdlp.killAll(); // no yt-dlp left running after the panel closes
         localMedia.flushTags();
         if (WorkflowIntegration && bridge.resolve) {

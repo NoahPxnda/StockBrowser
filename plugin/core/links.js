@@ -146,7 +146,8 @@ function youtubeFromYtdlp(d, kind) {
 function fileAsset(u, kind, category) {
     const name = decodeURIComponent(path.basename(u.pathname));
     const id = hash(u.href);
-    const ext = path.extname(name).slice(1).toLowerCase();
+    const raw = path.extname(name).slice(1).toLowerCase();
+    const ext = /^[a-z0-9]{1,5}$/.test(raw) ? raw : 'bin';
     return {
         key: `link:${kind}:${id}`, source: 'link', id, kind,
         title: name.replace(/\.[^.]+$/, '').replace(/[_+]/g, ' ') || u.hostname, tags: '',

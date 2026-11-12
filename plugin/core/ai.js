@@ -280,6 +280,8 @@ function cleanTags(list) {
 async function testConnection(settings, sdk = null, id = '', log = null) {
     const c = new AiClient(connection(settings, id), sdk, log);
     const models = await c.models();
+    // Kept so the model pop-up lists them again next time, without another Test.
+    if (models.length) settings.update({ aiModelLists: { ...(settings.get('aiModelLists') || {}), [c.conn.id]: models } });
     return { ok: true, models };
 }
 

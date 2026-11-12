@@ -4970,6 +4970,7 @@
             // Options: the saved model, then the ranked ones from Test, then "Other…" to type one the provider does not list.
             let ranked = [];
             const fillPick = (value) => {
+                ranked = StockAiPick.rank(id, (state.settings.aiModelLists || {})[id]); // the last Test's list
                 const ids = ranked.map(m => m.id);
                 if (value && !ids.includes(value)) ranked = [{ id: value, recommended: false }, ...ranked];
                 pick.replaceChildren(
@@ -4994,9 +4995,9 @@
                 status(out, null, 'Checking…');
                 try {
                     const r = await api.aiTest(id);
-                    ranked = StockAiPick.rank(id, r.models);
+                    state.settings.aiModelLists = { ...(state.settings.aiModelLists || {}), [id]: r.models };
                     const saved = (state.settings.aiModels || {})[id] || '';
-                    fillPick(saved || (ranked[0] || {}).id || '');
+                    fillPick(saved || (StockAiPick.rank(id, r.models)[0] || {}).id || '');
                     if (!saved && ranked[0]) await saveAiField(id, 'aiModels', ranked[0].id);
                     status(out, true, r.models.length ? `✓ Works · ${r.models.length} models` : '✓ Works, but it has no models yet');
                 } catch (e) { status(out, false, `✗ ${e.message}`); }
@@ -5479,7 +5480,11 @@
             const key = h('input', { class: 'key', type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: local ? 'No key needed' : 'Paste key', disabled: local, 'aria-label': 'API key', value: (s.aiKeys || {})[p] || '' });
             const model = h('select', { 'aria-label': 'Model' });
             const saved = (s.aiModels || {})[p] || '';
-            model.append(h('option', { value: saved, text: saved || 'Test to list models' }));
+            const known = StockAiPick.rank(p, (s.aiModelLists || {})[p]);
+            if (saved && !known.some(m => m.id === saved)) known.unshift({ id: saved });
+            if (known.length) model.append(...known.map(m => h('option', { value: m.id, text: m.recommended ? `${m.id}  (Recommended)` : m.id })));
+            else model.append(h('option', { value: saved, text: saved || 'Test to list models' }));
+            model.value = saved;
             model.addEventListener('change', () => saveAiField(p, 'aiModels', model.value));
             const test = async () => {
                 setWelcomeBadge(out, 'busy', 'Testing');

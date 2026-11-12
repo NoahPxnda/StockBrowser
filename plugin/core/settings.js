@@ -101,6 +101,7 @@ const DEFAULTS = {
     aiProvider: '',            // '' | anthropic | openai | gemini | deepseek | ollama | lmstudio
     aiKeys: {},                // provider -> API key
     aiModels: {},              // provider -> model name
+    aiModelLists: {},          // provider -> model names from its last Test (fills the model pop-up)
     aiBudgetK: 0,              // monthly limit for the AI connection in thousands of tokens (0 = none); tagging pauses when reached
     aiSpend: {},               // { month, input, output, calls }: tokens used this month (core/aispend.js)
     aiServers: {},             // ollama / lmstudio -> server address ('' = the default)

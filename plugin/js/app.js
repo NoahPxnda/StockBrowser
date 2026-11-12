@@ -4147,11 +4147,11 @@
         const canvas = h('canvas', { class: isWave ? 'wave' : 'thumbs' });
         const bar = h('div', { class: `scrub${isWave ? ' wave-box' : ''}` }, canvas,
             h('div', { class: 'mark-range', hidden: true }),
-            h('div', { class: 'handle h-in unset', title: 'In (I) · drag to move it' }),
-            h('div', { class: 'handle h-out unset', title: 'Out (O) · drag to move it' }),
+            h('div', { class: 'handle h-in unset', title: 'In (I) · drag to move it · double right-click to remove' }),
+            h('div', { class: 'handle h-out unset', title: 'Out (O) · drag to move it · double right-click to remove' }),
             h('div', { class: 'playline' }));
         const chip = (which, label) => h('button', {
-            class: 'mark-chip', type: 'button', 'data-mark': which, title: `Go to the ${label} point`,
+            class: 'mark-chip', type: 'button', 'data-mark': which, title: `Go to the ${label} point · double right-click to remove`,
             onclick: () => { const m = marks.get(item.key); if (m && m[which] != null) seekTo(m[which]); },
         });
         const el = h('div', { class: 'transport' }, bar,
@@ -4164,6 +4164,19 @@
                     h('input', { id: 'pVolume', type: 'range', min: 0, max: 1, step: 0.01, value: String(state.settings.hoverVolume ?? 0.5), 'aria-label': 'Volume', oninput: e => setVolumeFromUi(Number(e.target.value)) })),
                 h('span', { class: 'marks', title: 'Mark In / Out with I and O, or right-drag on the picture' }, chip('in', 'in'), chip('out', 'out'), h('span', { class: 'mark-len muted' }),
                     h('button', { class: 'btn ghost small', type: 'button', 'data-clear': '', title: 'Clear in and out (Alt+X)', onclick: () => setMark(item, null) }, 'Clear'))));
+
+        // Two right-clicks within 400 ms on a handle or chip remove that one point.
+        const clearOnDoubleRightClick = (target, which) => {
+            let last = 0;
+            target.addEventListener('contextmenu', e => {
+                e.preventDefault();
+                const now = performance.now();
+                if (now - last < 400) { last = 0; setMark(item, Marks.clearOne(marks.get(item.key), which), mediaDur()); } else last = now;
+            });
+        };
+        clearOnDoubleRightClick(bar.querySelector('.h-in'), 'in');
+        clearOnDoubleRightClick(bar.querySelector('.h-out'), 'out');
+        el.querySelectorAll('.mark-chip').forEach(c => clearOnDoubleRightClick(c, c.dataset.mark));
 
         // Drag on the bar: scrub. On a handle: move that mark. Shift-drag: mark the dragged range.
         const at = e => { const r = bar.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * mediaDur(); };

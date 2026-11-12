@@ -34,6 +34,9 @@
 
     const isSet = mark => !!mark && (mark.in != null || mark.out != null);
 
+    // Drops just one point ('in' or 'out'); the other stays.
+    const clearOne = (mark, which) => ({ in: null, out: null, ...(mark || {}), [which]: null });
+
     // The part for the timeline: { start, end } in seconds; a missing in is the clip's start, a missing
     // out its end. undefined when nothing (or the whole clip) is marked; null when it can't make a
     // part (an in-only mark on a clip of unknown length).
@@ -90,5 +93,5 @@
         return h ? `${h}:${pad(m)}:${rest}` : `${m}:${rest}`;
     }
 
-    return { snap, setIn, setOut, isSet, toPart, guessFps, shuttle, timecode, MAX_SHUTTLE };
+    return { snap, setIn, setOut, isSet, clearOne, toPart, guessFps, shuttle, timecode, MAX_SHUTTLE };
 });

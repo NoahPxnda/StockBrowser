@@ -19,6 +19,14 @@ test('in / out: on frames, the other mark dropped when crossed, whole clip = no 
     assert.equal(Marks.toPart(null, 20), undefined);
 });
 
+test('clearOne removes just that point', () => {
+    assert.deepEqual(Marks.clearOne({ in: 2, out: 5 }, 'in'), { in: null, out: 5 });
+    assert.deepEqual(Marks.clearOne({ in: 2, out: 5 }, 'out'), { in: 2, out: null });
+    assert.equal(Marks.isSet(Marks.clearOne({ in: 2, out: null }, 'in')), false, 'only mark: nothing left');
+    assert.deepEqual(Marks.clearOne({ in: 2, out: null }, 'out'), { in: 2, out: null }, 'missing mark ignored');
+    assert.equal(Marks.isSet(Marks.clearOne(null, 'in')), false);
+});
+
 test('J K L shuttle, frame rate guess and timecode', () => {
     assert.deepEqual([0, 1, 2, 4, 8].map(r => Marks.shuttle(r, 'l')), [1, 2, 4, 8, 8]);
     assert.deepEqual([0, 2, -1, -4].map(r => Marks.shuttle(r, 'j')), [-1, -1, -2, -8]);

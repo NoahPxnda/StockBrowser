@@ -75,6 +75,13 @@ show('list query', await time(() => lib.list({ kind: 'video', query: 'sky 500', 
 const keys = lib.list({ kind: 'video', tagsOf: () => [] }).map(i => i.key);
 show('status', await time(() => lib.status(keys, { normalize: 'off' })));
 
+// chunk 131: the IPC returns one page, not the whole list
+const { pageOf } = require('../plugin/core/librarypage');
+const full = lib.list({ kind: 'video', tagsOf: () => [] });
+const page = pageOf(full, 1);
+console.log(`
+JSON full list: ${(JSON.stringify(full).length / 1024).toFixed(0)} KB, page 1 (${page.items.length}): ${(JSON.stringify(page.items).length / 1024).toFixed(0)} KB`);
+
 // verdict: the interactive budget for one Enter press is ~250 ms for list + status
 const worst = (await time(() => lib.list({ kind: 'video', tagsOf: () => [] }))).at(-1);
 

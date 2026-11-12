@@ -11,7 +11,7 @@
 })(typeof self !== 'undefined' ? self : this, () => {
     const AHEAD_SCREENS = 1.5; // the end is at most half a screen below what's shown
     const YOUTUBE_AUTO_PAGES = 2; // pages fetched without the button (page 1 included)
-    const NO_PAGING = ['library', 'collections'];
+    const NO_PAGING = ['collections'];
 
     // s: { loading, hasMore, site, page, byScroll, sentinelTop, viewport, youtube }
     function shouldLoad(s) {

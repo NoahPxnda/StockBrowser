@@ -15,7 +15,7 @@ test('next page: only a real scroll near the end, YouTube page 2 at most', () =>
     // YouTube: page 3 and on only with "Load more"; other sites keep scrolling.
     assert.equal(shouldLoad({ ...at, page: 2, byScroll: true, sentinelTop: 300 }), false);
     assert.equal(shouldLoad({ ...at, site: 'pexels', youtube: false, page: 5, byScroll: true, sentinelTop: 300 }), true);
-    assert.equal(shouldLoad({ ...at, site: 'library', youtube: false, byScroll: true, sentinelTop: 300 }), false);
+    assert.equal(shouldLoad({ ...at, site: 'collections', youtube: false, byScroll: true, sentinelTop: 300 }), false);
     assert.equal(shouldLoad({ ...at, loading: true, byScroll: true, sentinelTop: 300 }), false);
     assert.equal(filteredRetries(true), 1);
 });

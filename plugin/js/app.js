@@ -157,8 +157,10 @@
     }
 
     // Picked clips (the basket) can come from earlier searches, so they're found there too.
+    let byKeyCache = { arr: null, len: -1, map: new Map() }; // rebuilt when state.items is replaced or grows/shrinks
     function itemByKey(key) {
-        return state.items.find(i => i.key === key) || basket.items.get(key) || (listView && listView.item.key === key ? listView.item : undefined);
+        if (byKeyCache.arr !== state.items || byKeyCache.len !== state.items.length) byKeyCache = { arr: state.items, len: state.items.length, map: new Map(state.items.map(i => [i.key, i])) };
+        return byKeyCache.map.get(key) || basket.items.get(key) || (listView && listView.item.key === key ? listView.item : undefined);
     }
 
     const SITE_WHAT = {
@@ -777,7 +779,7 @@
         if (state.site === 'collections') {
             calls = currentCollection() ? [{ name: 'collections', run: () => api.collectionItems({ id: state.collection, query: state.query, kind: state.collKind, filters }) }] : [];
         } else if (state.site === 'library') {
-            calls = [{ name: 'library', run: () => api.library({ query: state.query, kind: state.kind, filters, tag: params.tag, project: state.filters.project || 'current' }) }];
+            calls = [{ name: 'library', run: () => api.library({ query: state.query, kind: state.kind, filters, tag: params.tag, project: state.filters.project || 'current', page: state.page }) }];
         } else if (state.site === 'all') {
             const inAll = n => !(state.settings.notInAll || []).includes(n);
             const names = state.sources.filter(src => siteOn(src.name) && inAll(src.name) && src.kinds.includes(state.kind) && !state.exhausted.includes(src.name)).map(src => src.name);

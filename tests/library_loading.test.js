@@ -118,7 +118,8 @@ test('Library IPC waits for inventory and the actual current project; unavailabl
     let projectCalls = 0;
     const source = fs.readFileSync(path.join(__dirname, '../plugin/main.js'), 'utf8');
     const stages = [];
-    const context = { library, organization: { groupItems: items => items }, settings,
+    const { pageOf, ListCache, indexEntries } = require('../plugin/core/librarypage');
+    const context = { pageOf, ListCache, indexEntries, JSON, library, organization: { groupItems: items => items }, settings,
         folderSource: { groupList: () => inventory }, bridge: { status: () => { projectCalls++; return project; }, poolMap: async () => null },
         applyFilters: items => items, tagNames: () => [], remember() {}, decorate: async items => items,
         wrap: fn => fn, tags: { missingSite: () => [], setSiteMany() {} }, siteTagsFor: () => [], devlog: { checks: true, info() {}, time: async (area, name, fn) => {
@@ -136,10 +137,10 @@ test('Library IPC waits for inventory and the actual current project; unavailabl
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(settled, false, 'This project must await its real identity');
     release({ projectId: 'sample', project: 'Sample' });
-    assert.equal((await pending).items.length, 1000);
+    assert.equal((await pending).items.length, 120);
     context.bridge.status = async () => { throw new Error('Resolve unavailable'); };
     assert.equal((await handlers.get('stock:library')({ project: 'current' })).items.length, 0);
-    assert.equal((await handlers.get('stock:library')({ project: 'all' })).items.length, 1000);
+    assert.equal((await handlers.get('stock:library')({ project: 'all' })).items.length, 120);
     assert.deepEqual(stages.slice(0, 5).map(s => s.name), ['entry.inventory', 'entry.project', 'entry.reconcile', 'entry.list', 'entry.decorate']);
     t.diagnostic(JSON.stringify({ stages }));
 });

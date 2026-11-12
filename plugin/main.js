@@ -32,6 +32,7 @@ const { Converter, chooseProfile } = require('./core/convert');
 const Opts = require('./core/convertopts');
 const { Conversions } = require('./core/conversions');
 const { applyFilters } = require('./core/filters');
+const { pageOf, remember: rememberAssets, ListCache, indexEntries } = require('./core/librarypage');
 const Actions = require('./core/actions');
 const folderSource = require('./core/sources/folders');
 const youtube = require('./core/sources/youtube');
@@ -147,12 +148,7 @@ let ytEarlier = new Map(); // video ID -> files from earlier yt-dlp downloads (r
 const assets = new Map();
 let mainWindow = null;
 
-function remember(items) {
-    for (const a of items) assets.set(a.key, a);
-    if (assets.size > 5000) {
-        for (const k of [...assets.keys()].slice(0, 1000)) assets.delete(k);
-    }
-}
+function remember(items) { rememberAssets(assets, items); }
 
 function assetFor(key) {
     const a = assets.get(key);
@@ -876,7 +872,7 @@ function registerHandlers() {
     const backfillSiteTags = () => {
         siteBackfilled = true;
         try {
-            const items = library.readIndex().items;
+            const items = indexEntries(library.readIndex().items);
             const withTags = items.filter(i => i.asset && i.asset.tags);
             const todo = new Set(tags.missingSite(withTags.map(i => i.key)));
             const map = {};
@@ -886,6 +882,7 @@ function registerHandlers() {
     };
     const libraryItems = async params => {
         if (!siteBackfilled) backfillSiteTags();
+        // Kept: groupList also refreshes the folder scan that organization.groupItems below reads.
         await libraryStage('inventory', () => folderSource.groupList(settings));
         let project = params.project || 'all';
         if (project === 'current') {
@@ -896,10 +893,15 @@ function registerHandlers() {
         const files = await libraryStage('list', () => applyFilters(library.list({ ...params, project, tagsOf: tagNames }), params.filters));
         return !params.query && !params.tag ? libraryStage('groups', () => organization.groupItems(files)) : files;
     };
+    const libraryList = new ListCache(30000);
     ipcMain.handle('stock:library', wrap(async params => {
-        const items = await libraryItems(params);
+        const { page = 1, ...rest } = params;
+        // Page 1 always recomputes (the library may have changed); later pages reuse that list.
+        if (page === 1) libraryList.key = null;
+        const all = await libraryList.getAsync(JSON.stringify(rest), () => libraryItems(rest));
+        const { items, hasMore } = pageOf(all, page);
         remember(items);
-        return { items: await libraryStage('decorate', () => decorate(items)), errors: [], hasMore: false, exhausted: [] };
+        return { items: await libraryStage('decorate', () => decorate(items)), errors: [], hasMore, exhausted: [] };
     }));
 
     // Collections: starred results. The panel only sends keys; the assets come from what it was shown.

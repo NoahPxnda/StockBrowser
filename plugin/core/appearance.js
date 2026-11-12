@@ -21,16 +21,47 @@ function derive(hex) {
     return { accent: h, accentText: lum > 0.35 ? '#1a0d06' : '#ffffff', tint: a(0.16), edge: a(0.6), ring: a(0.28) };
 }
 
+// Preset swatches for the main and playhead colours (first = the stock orange).
+const PRESETS = ['#e0703c', '#e5484d', '#e5a23c', '#4cae6a', '#2fa7a0', '#4c8be0', '#8b6be0', '#d65fa0'];
+const dist = (a, b) => [1, 3, 5].reduce((n, i) => n + (parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16)) ** 2, 0);
+// Any saved colour → the closest preset ('' and bad input stay '').
+function nearestPreset(hex) {
+    const d = derive(hex);
+    return d ? PRESETS.reduce((best, p) => (dist(d.accent, p) < dist(d.accent, best) ? p : best)) : '';
+}
+
+// Style choices shown as small preview images (inline SVG, drawn in the current theme colours).
+const CHOICES = { panelTone: ['charcoal', 'warm', 'slate'], playheadStyle: PLAYHEAD_STYLES, libraryView: ['current', 'rail', 'inline'] };
+const TONE_FILL = { charcoal: { bg: '#18181a', panel: '#212124', line: '#313137' }, warm: TONES.warm, slate: TONES.slate };
+const svg = body => `<svg viewBox="0 0 64 40" aria-hidden="true">${body}</svg>`;
+const box = (x, y, w, h, f = 'var(--panel-2)') => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="2" fill="${f}"/>`;
+function preview(name, value) {
+    if (name === 'panelTone') {
+        const t = TONE_FILL[value] || TONE_FILL.charcoal;
+        return svg(`<rect width="64" height="40" fill="${t.bg}"/><rect x="6" y="6" width="52" height="28" rx="3" fill="${t.panel}" stroke="${t.line}"/><rect x="12" y="12" width="24" height="4" rx="2" fill="${t.line}"/><rect x="12" y="20" width="40" height="4" rx="2" fill="${t.line}"/>`);
+    }
+    if (name === 'playheadStyle') {
+        const bar = box(4, 17, 56, 6, 'var(--panel-2)');
+        if (value === 'glow') return svg(`${bar}<rect x="30" y="4" width="4" height="32" fill="var(--accent)" opacity=".3"/><rect x="31" y="4" width="2" height="32" fill="var(--accent)"/>`);
+        if (value === 'capsule') return svg(`${bar}<rect x="29" y="4" width="6" height="32" rx="3" fill="var(--accent)"/>`);
+        return svg(`${bar}<rect x="31" y="4" width="2" height="32" fill="var(--accent)"/>`);
+    }
+    const cards = (x, y, c, r) => Array.from({ length: c * r }, (_, i) => box(x + (i % c) * 14, y + Math.floor(i / c) * 14, 12, 12)).join('');
+    if (value === 'rail') return svg(`${box(3, 3, 16, 34, 'var(--panel)')}${box(5, 6, 12, 4, 'var(--accent)')}${box(5, 13, 12, 4)}${box(5, 20, 12, 4)}${cards(23, 5, 3, 2)}`);
+    if (value === 'inline') return svg(`${box(4, 4, 56, 6, 'var(--accent)')}${cards(4, 13, 4, 1)}${box(4, 29, 56, 6, 'var(--accent)')}`);
+    return svg(cards(5, 5, 4, 2));
+}
+
 const tone = name => TONES[name] || null;
 
 // Every setting → what to paint: CSS variables to set (the rest are cleared) and the data-* attributes.
 function appearance(s) {
     const vars = {};
-    const d = derive(s.accent);
+    const d = derive(nearestPreset(s.accent));
     if (d) Object.assign(vars, { '--accent': d.accent, '--accent-text': d.accentText, '--accent-tint': d.tint, '--accent-edge': d.edge, '--accent-ring': d.ring });
     const t = tone(s.panelTone);
     if (t) Object.assign(vars, { '--bg': t.bg, '--panel': t.panel, '--panel-2': t.panel2, '--line': t.line });
-    const ph = derive(s.playheadColor);
+    const ph = derive(nearestPreset(s.playheadColor));
     if (ph) vars['--ph-color'] = ph.accent;
     const w = Math.round(Number(s.playheadWidth));
     if (w >= 1 && w <= 6 && w !== 2) vars['--ph-w'] = w + 'px';
@@ -41,6 +72,6 @@ function appearance(s) {
 
 const KEYS = ['accent', 'playheadColor', 'playheadStyle', 'playheadWidth', 'panelTone', 'cardRound'];
 const DEFAULTS = { accent: '', playheadColor: '', playheadStyle: 'line', playheadWidth: 2, panelTone: 'charcoal', cardRound: 10 };
-const api = { derive, DEFAULTS, tone, appearance, KEYS, TONES };
+const api = { PRESETS, nearestPreset, CHOICES, preview, derive, DEFAULTS, tone, appearance, KEYS, TONES };
 if (typeof module !== 'undefined') module.exports = api;
 else window.StockAppearance = api;

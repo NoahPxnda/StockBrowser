@@ -598,11 +598,11 @@
                             <h3>Colour</h3>
                             <div class="set-row">
                                 <div class="set-text"><span class="set-title" id="ap1">Main colour</span></div>
-                                <div class="set-ctl"><input type="color" class="color-pick" aria-labelledby="ap1" name="accent" value="#e0703c"></div>
+                                <div class="set-ctl"><div class="choices" data-choices="accent" role="radiogroup" aria-labelledby="ap1"></div><input type="hidden" name="accent"></div>
                             </div>
                             <div class="set-row">
                                 <div class="set-text"><span class="set-title" id="ap2">Panel background</span></div>
-                                <div class="set-ctl"><select aria-labelledby="ap2" name="panelTone"><option value="charcoal">Charcoal</option><option value="warm">Warm black</option><option value="slate">Cool slate</option></select></div>
+                                <div class="set-ctl"><div class="choices previews" data-choices="panelTone" role="radiogroup"></div><select hidden aria-labelledby="ap2" name="panelTone"><option value="charcoal">Charcoal</option><option value="warm">Warm black</option><option value="slate">Cool slate</option></select></div>
                             </div>
                             <div class="set-row">
                                 <div class="set-text"><span class="set-title" id="ap3">Card corners</span></div>
@@ -610,18 +610,18 @@
                             </div>
                             <div class="set-row">
                                 <div class="set-text"><span class="set-title" id="ap4">Library view</span> <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Current: group cards; open a group to see what is in it. Group rail: groups in a list on the left, their contents beside it. Inline: expand groups in place. Organize always uses Current.">?</span></div>
-                                <div class="set-ctl"><select aria-labelledby="ap4" name="libraryView"><option value="current">Current</option><option value="rail">Group rail</option><option value="inline">Inline</option></select></div>
+                                <div class="set-ctl"><div class="choices previews" data-choices="libraryView" role="radiogroup"></div><select hidden aria-labelledby="ap4" name="libraryView"><option value="current">Current</option><option value="rail">Group rail</option><option value="inline">Inline</option></select></div>
                             </div>
                         </section>
                         <section>
                             <h3>Playhead</h3>
                             <div class="set-row">
-                                <div class="set-text"><span class="set-title" id="ap4">Colour</span></div>
-                                <div class="set-ctl"><input type="color" class="color-pick" aria-labelledby="ap4" name="playheadColor" value="#e0703c"></div>
+                                <div class="set-text"><span class="set-title" id="ap4b">Colour</span></div>
+                                <div class="set-ctl"><div class="choices" data-choices="playheadColor" role="radiogroup" aria-labelledby="ap4b"></div><input type="hidden" name="playheadColor"></div>
                             </div>
                             <div class="set-row">
                                 <div class="set-text"><span class="set-title" id="ap5">Style</span></div>
-                                <div class="set-ctl"><select aria-labelledby="ap5" name="playheadStyle"><option value="line">Line</option><option value="glow">Glow</option><option value="capsule">Capsule</option></select></div>
+                                <div class="set-ctl"><div class="choices previews" data-choices="playheadStyle" role="radiogroup"></div><select hidden aria-labelledby="ap5" name="playheadStyle"><option value="line">Line</option><option value="glow">Glow</option><option value="capsule">Capsule</option></select></div>
                             </div>
                             <div class="set-row">
                                 <div class="set-text"><span class="set-title" id="ap6">Thickness</span></div>

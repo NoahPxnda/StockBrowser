@@ -21,10 +21,10 @@ test('Chunk 89: default choices add no override (the stock look is unchanged)', 
 });
 
 test('Chunk 89: choices become CSS variables', () => {
-    const { vars, playhead } = appearance({ accent: '#203060', playheadColor: '#ffd84a', playheadStyle: 'capsule', playheadWidth: 4, panelTone: 'slate', cardRound: 16 });
-    assert.strictEqual(vars['--accent'], '#203060');
+    const { vars, playhead } = appearance({ accent: '#4c8be0', playheadColor: '#e5a23c', playheadStyle: 'capsule', playheadWidth: 4, panelTone: 'slate', cardRound: 16 });
+    assert.strictEqual(vars['--accent'], '#4c8be0');
     assert.strictEqual(vars['--accent-text'], '#ffffff');
-    assert.strictEqual(vars['--ph-color'], '#ffd84a');
+    assert.strictEqual(vars['--ph-color'], '#e5a23c');
     assert.strictEqual(vars['--ph-w'], '4px');
     assert.strictEqual(vars['--r-card'], '16px');
     assert.ok(vars['--panel']);
@@ -37,4 +37,27 @@ test('Chunk 89: appearance defaults match the saved-settings defaults', () => {
     const html = fs.readFileSync(path.join(__dirname, '../plugin/index.html'), 'utf8');
     const page = html.slice(html.indexOf('data-page="appearance"'), html.indexOf('data-page="general"'));
     for (const k of Object.keys(DEFAULTS)) assert.ok(page.includes(` name="${k}"`), k);
+});
+
+test('Chunk 120: saved custom colours snap to the nearest preset', () => {
+    const A = require('../plugin/core/appearance.js');
+    assert.ok(A.PRESETS.length >= 6 && A.PRESETS.length <= 10);
+    assert.strictEqual(A.nearestPreset('#e1713d'), '#e0703c');
+    assert.ok(A.PRESETS.includes(A.nearestPreset('#123456')));
+    assert.strictEqual(A.nearestPreset(''), '');
+    assert.strictEqual(A.nearestPreset('bad'), '');
+    const custom = A.appearance({ ...DEFAULTS, accent: '#fe0000' }).vars['--accent'];
+    assert.ok(A.PRESETS.includes(custom));
+});
+
+test('Chunk 120: every style choice has a preview image; the page has no free colour picker', () => {
+    const A = require('../plugin/core/appearance.js');
+    const html = fs.readFileSync(path.join(__dirname, '../plugin/index.html'), 'utf8');
+    const page = html.slice(html.indexOf('data-page="appearance"'), html.indexOf('data-page="general"'));
+    assert.ok(!page.includes('type="color"'));
+    for (const [name, values] of Object.entries(A.CHOICES)) {
+        assert.ok(page.includes(`data-choices="${name}"`), name);
+        for (const v of values) assert.match(A.preview(name, v), /^<svg[\s\S]*<\/svg>$/, `${name}/${v}`);
+    }
+    assert.deepStrictEqual(A.CHOICES.libraryView, ['current', 'rail', 'inline']);
 });

@@ -4900,7 +4900,24 @@
         paintedVars = Object.keys(vars);
         if (playhead === 'line') delete root.dataset.ph; else root.dataset.ph = playhead;
     }
-    for (const el of form.querySelectorAll('input[type=color]')) el.addEventListener('input', () => { el.dataset.touched = '1'; });
+    // Appearance pickers: preset swatches and preview cards. The hidden input/select with the same name stays the saved value.
+    const CHOICE_LABEL = { current: 'Current', rail: 'Group rail', inline: 'Inline', charcoal: 'Charcoal', warm: 'Warm black', slate: 'Cool slate', line: 'Line', glow: 'Glow', capsule: 'Capsule' };
+    function paintChoices() {
+        const A = window.StockAppearance;
+        if (!A) return;
+        for (const box of form.querySelectorAll('[data-choices]')) {
+            const name = box.dataset.choices, input = form.elements[name], swatch = !A.CHOICES[name];
+            if (swatch && input.value) input.value = A.nearestPreset(input.value); // an old custom colour shows as its nearest preset
+            const items = swatch ? (name === 'playheadColor' ? ['', ...A.PRESETS] : A.PRESETS) : A.CHOICES[name];
+            box.replaceChildren(...items.map(v => {
+                const label = swatch ? (v || 'Match main colour') : CHOICE_LABEL[v];
+                const b = h('button', { type: 'button', class: swatch ? 'swatch' + (v ? '' : ' none') : 'preview-card', role: 'radio', title: label, 'aria-label': label, 'aria-checked': String(input.value === v) });
+                if (swatch) { if (v) b.style.background = v; } else b.innerHTML = A.preview(name, v) + `<span>${label}</span>`;
+                b.addEventListener('click', () => { input.value = v; paintChoices(); input.dispatchEvent(new Event('change', { bubbles: true })); });
+                return b;
+            }));
+        }
+    }
     $('#appearanceReset').addEventListener('click', async () => {
         try { state.settings = await api.saveSettings({ ...window.StockAppearance.DEFAULTS }); } catch (e) { toast(e.message, 'err'); return; }
         flashSaved();
@@ -4925,9 +4942,9 @@
             if (!el.name || !(el.name in s)) continue;
             if (el.name === 'devMode') { el.checked = devOn(); continue; }
             if (el.type === 'checkbox') el.checked = !!s[el.name];
-            else if (el.type === 'color') { el.value = s[el.name] || '#e0703c'; delete el.dataset.touched; } // a colour input can't be empty; '' = stock orange
             else el.value = s[el.name] ?? '';
         }
+        paintChoices();
         paintSoundAdvanced();
         paintSites();
         // Where files go
@@ -5913,7 +5930,6 @@
             if (el.tagName === 'BUTTON') continue;
             if (el.name.startsWith('sa.')) { (patch.soundAdvanced ||= {})[el.name.slice(3)] = el.value === '' ? '' : Number(el.value); continue; }
             if (el.type === 'checkbox') patch[el.name] = el.checked;
-            else if (el.type === 'color') patch[el.name] = el.dataset.touched ? el.value : (state.settings[el.name] ?? ''); // untouched stays '' so the playhead keeps following the accent
             else if (el.type === 'range' || el.type === 'number') patch[el.name] = Number(el.value) || 0;
             else patch[el.name] = el.value.trim();
         }

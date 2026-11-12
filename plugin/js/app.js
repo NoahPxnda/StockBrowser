@@ -1204,6 +1204,7 @@
         const flags = card.querySelector('.flags');
         flags.replaceChildren();
         if (item.paid && !item.downloaded) flags.append(h('span', { class: 'badge paid', title: 'Paid: the preview is watermarked. Downloading asks first, then licenses it on your own account (once; the file is kept in your library).', text: 'Paid' }));
+        if (item.ai) flags.append(h('span', { class: 'badge', title: 'Every sound on this site is AI generated', text: 'AI only' }));
         if (item.inProject) flags.append(h('span', { class: 'badge inproj', title: 'Already in this project\'s Media Pool, it will be reused', text: 'In project' }));
         // Your own files are on disk by definition, and everything in the Library is: a badge only when a file is missing.
         const inLib = state.site === 'library';
@@ -6449,7 +6450,7 @@
             state.devDefault = s.devDefault;
             paintHelp(); paintAppearance();
             state.sources = s.sources;
-            for (const src of state.sources) if (src.paid) { src.label += ' (PAID)'; SITE_LABEL[src.name] = src.label; }
+            for (const src of state.sources) if (src.paid || src.aiOnly) { src.label += src.paid ? ' (PAID)' : ' (AI only)'; SITE_LABEL[src.name] = src.label; }
             state.resolve = s.resolve;
             state.inResolve = s.inResolve;
             offerRestore();

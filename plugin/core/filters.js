@@ -12,6 +12,7 @@ function tagsOf(a) {
 }
 
 function looksAiGenerated(a) {
+    if (a.ai) return true; // from an AI-only site (see sfxmint.js)
     if (tagsOf(a).some(t => AI_TAG.test(t))) return true;
     return AI_TEXT.test(`${a.title || ''} ${a.tags || ''}`);
 }

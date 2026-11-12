@@ -15,6 +15,7 @@ const CHECKS = {
     // Shutterstock: the subscriptions list needs only a valid token (and is free to call).
     shutterstock: key => ({ url: 'https://api.shutterstock.com/v2/user/subscriptions', headers: { Authorization: `Bearer ${key}` } }),
     // Coverr: one small list call (counts against the 50/hour demo limit).
+    magnific: key => ({ url: 'https://api.magnific.com/v1/music?limit=1', headers: { 'x-magnific-api-key': key } }),
     coverr: key => ({ url: 'https://api.coverr.co/videos?page_size=1', headers: { 'x-api-key': key } }),
     // 3DTexel: /me needs only a valid key (no credits spent).
     texel3d: key => ({ url: 'https://3dtexel.com/wp-json/3dtexel-api/v1/me', headers: { Authorization: `Bearer ${key}` } }),

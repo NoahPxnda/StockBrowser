@@ -21,6 +21,8 @@ const coverr = require('./sources/coverr');
 const europeana = require('./sources/europeana');
 const loc = require('./sources/loc');
 const ccmixter = require('./sources/ccmixter');
+const sfxmint = require('./sources/sfxmint');
+const magnific = require('./sources/magnific');
 const texel3d = require('./sources/texel3d');
 const matlib = require('./sources/matlib');
 const { met, cleveland } = require('./sources/museums');
@@ -29,8 +31,8 @@ const { isMusic } = require('./sources/common');
 
 // Order matters: when the same clip comes back from two sites, the one listed first wins
 // (a site's own result beats the copy an aggregator like Openverse found).
-const SOURCES = { folders, pexels, pixabay, unsplash, giphy, klipy, freesound, jamendo, youtube, polyhaven, ambientcg, texel3d, matlib, nasa, archive, wikimedia, met, cleveland, flickr, smithsonian, shutterstock, coverr, europeana, loc, ccmixter, openverse };
-const KEY_SETTING = { pexels: 'pexelsKey', pixabay: 'pixabayKey', freesound: 'freesoundKey', unsplash: 'unsplashKey', youtube: 'youtubeKey', jamendo: 'jamendoKey', giphy: 'giphyKey', klipy: 'klipyKey', flickr: 'flickrKey', smithsonian: 'smithsonianKey', shutterstock: 'shutterstockKey', coverr: 'coverrKey', europeana: 'europeanaKey', texel3d: 'texel3dKey' };
+const SOURCES = { folders, pexels, pixabay, unsplash, giphy, klipy, freesound, jamendo, youtube, polyhaven, ambientcg, texel3d, matlib, nasa, archive, wikimedia, met, cleveland, flickr, smithsonian, shutterstock, coverr, europeana, loc, ccmixter, sfxmint, magnific, openverse };
+const KEY_SETTING = { pexels: 'pexelsKey', pixabay: 'pixabayKey', freesound: 'freesoundKey', unsplash: 'unsplashKey', youtube: 'youtubeKey', jamendo: 'jamendoKey', giphy: 'giphyKey', klipy: 'klipyKey', flickr: 'flickrKey', smithsonian: 'smithsonianKey', shutterstock: 'shutterstockKey', coverr: 'coverrKey', europeana: 'europeanaKey', texel3d: 'texel3dKey', magnific: 'magnificKey' };
 
 // The panel's types and what the sites are asked for. Sound and Music are both sounds (one
 // library entry, one key); a site that knows the difference is asked for the right one, and
@@ -200,7 +202,7 @@ async function resolveAsset(asset, fetchFn = fetch) {
 
 function sourceInfo() {
     return Object.values(SOURCES).map(s => ({
-        name: s.NAME, label: s.label, kinds: s.KINDS, keyUrl: s.keyUrl, needsKey: !!KEY_SETTING[s.NAME], paid: !!s.PAID, keySetting: KEY_SETTING[s.NAME] || null,
+        name: s.NAME, label: s.label, kinds: s.KINDS, keyUrl: s.keyUrl, needsKey: !!KEY_SETTING[s.NAME], paid: !!s.PAID, aiOnly: !!s.AI_ONLY, keySetting: KEY_SETTING[s.NAME] || null,
     }));
 }
 

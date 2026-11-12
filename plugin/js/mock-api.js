@@ -21,6 +21,8 @@
         { name: 'smithsonian', label: 'Smithsonian', kinds: ['image'], keyUrl: 'https://api.data.gov/signup/', needsKey: true, keySetting: 'smithsonianKey' },
         { name: 'coverr', label: 'Coverr', kinds: ['video', 'music'], keyUrl: 'https://coverr.co/developers', needsKey: true, paid: false, keySetting: 'coverrKey' },
         { name: 'europeana', label: 'Europeana', kinds: ['video'], keyUrl: 'https://pro.europeana.eu/pages/get-api', needsKey: true, paid: false, keySetting: 'europeanaKey' },
+        { name: 'sfxmint', label: 'SFXMint', kinds: ['audio'], keyUrl: '', needsKey: false, paid: false, aiOnly: true, keySetting: null },
+        { name: 'magnific', label: 'Magnific Music', kinds: ['music'], keyUrl: 'https://www.magnific.com/api', needsKey: true, paid: false, keySetting: 'magnificKey' },
         { name: 'ccmixter', label: 'ccMixter', kinds: ['music'], keyUrl: '', needsKey: false, paid: false, keySetting: null },
         { name: 'loc', label: 'Library of Congress', kinds: ['video'], keyUrl: '', needsKey: false, paid: false, keySetting: null },
         { name: 'shutterstock', label: 'Shutterstock', kinds: ['image'], keyUrl: 'https://www.shutterstock.com/developers/apps', needsKey: true, paid: true, keySetting: 'shutterstockKey' },

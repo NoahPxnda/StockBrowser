@@ -22,6 +22,7 @@ const DEFAULTS = {
     shutterstockKey: '',       // Shutterstock API token (their own app + paid API plan)
     shutterstockSubscription: '', // optional: which of their subscriptions to license with
     shutterstockSandbox: false,   // test against api-sandbox.shutterstock.com (no real licences)
+    magnificKey: '',           // Magnific Music API key
     coverrKey: '',             // Coverr API key (free)
     europeanaKey: '',          // Europeana API key (free)
     texel3dKey: '',            // 3DTexel API key (free account; needed to download)

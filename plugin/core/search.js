@@ -20,13 +20,14 @@ const shutterstock = require('./sources/shutterstock');
 const coverr = require('./sources/coverr');
 const europeana = require('./sources/europeana');
 const loc = require('./sources/loc');
+const ccmixter = require('./sources/ccmixter');
 const { met, cleveland } = require('./sources/museums');
 const { applyFilters } = require('./filters');
 const { isMusic } = require('./sources/common');
 
 // Order matters: when the same clip comes back from two sites, the one listed first wins
 // (a site's own result beats the copy an aggregator like Openverse found).
-const SOURCES = { folders, pexels, pixabay, unsplash, giphy, klipy, freesound, jamendo, youtube, polyhaven, ambientcg, nasa, archive, wikimedia, met, cleveland, flickr, smithsonian, shutterstock, coverr, europeana, loc, openverse };
+const SOURCES = { folders, pexels, pixabay, unsplash, giphy, klipy, freesound, jamendo, youtube, polyhaven, ambientcg, nasa, archive, wikimedia, met, cleveland, flickr, smithsonian, shutterstock, coverr, europeana, loc, ccmixter, openverse };
 const KEY_SETTING = { pexels: 'pexelsKey', pixabay: 'pixabayKey', freesound: 'freesoundKey', unsplash: 'unsplashKey', youtube: 'youtubeKey', jamendo: 'jamendoKey', giphy: 'giphyKey', klipy: 'klipyKey', flickr: 'flickrKey', smithsonian: 'smithsonianKey', shutterstock: 'shutterstockKey', coverr: 'coverrKey', europeana: 'europeanaKey' };
 
 // The panel's types and what the sites are asked for. Sound and Music are both sounds (one
@@ -63,7 +64,8 @@ class Searcher {
     sourcesFor(site, kind) {
         const off = [...this.offSources(), ...(this.settings.get('notInAll') || [])];
         const names = site === 'all' ? Object.keys(SOURCES).filter(n => !off.includes(n)) : [site];
-        return names.filter(n => SOURCES[n] && SOURCES[n].KINDS.includes(kind));
+        // A site's NOT_IN_ALL_KINDS (NASA sound: mostly hours of live coverage) are only searched on the site's own tab.
+        return names.filter(n => SOURCES[n] && SOURCES[n].KINDS.includes(kind) && !(site === 'all' && (SOURCES[n].NOT_IN_ALL_KINDS || []).includes(kind)));
     }
 
     // Sites we search directly with a key; Openverse skips their content so it isn't shown twice.

@@ -6,8 +6,10 @@
 const { assetKey, SourceError, getJson, extFromUrl } = require('./common');
 
 const NAME = 'nasa';
-// No audio: NASA's audio library is almost all podcasts and hours of live coverage.
-const KINDS = ['video', 'image'];
+// Sound is mostly launch/mission live coverage (hours long; checked 2026-11: "launch" 117 hits, all kept after the
+// podcast filter; "apollo comms" 13 hits, none kept). So it is searched only on the NASA tab, not in All.
+const KINDS = ['video', 'image', 'audio'];
+const NOT_IN_ALL_KINDS = ['audio'];
 const MEDIA_TYPE = { video: 'video', image: 'image', audio: 'audio' };
 
 // NASA's renditions and their usual sizes (checked against real files: large 1920x1080,
@@ -85,4 +87,4 @@ async function resolve(a, fetchFn) {
     return { ...a, variants, previewLarge: large || orig || a.previewLarge, lazy: false };
 }
 
-module.exports = { NAME, KINDS, search, resolve, asset, label: 'NASA', keyUrl: '' };
+module.exports = { NAME, KINDS, NOT_IN_ALL_KINDS, search, resolve, asset, label: 'NASA', keyUrl: '' };

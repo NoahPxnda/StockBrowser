@@ -10,7 +10,7 @@ const clean = s => String(s || '').replace(/\s+/g, ' ').trim();
 const SITE = {
     pexels: 'Pexels', pixabay: 'Pixabay', unsplash: 'Unsplash', freesound: 'Freesound', jamendo: 'Jamendo',
     archive: 'the Internet Archive', wikimedia: 'Wikimedia Commons', openverse: 'Openverse', youtube: 'YouTube',
-    flickr: 'Flickr', smithsonian: 'the Smithsonian', cleveland: 'the Cleveland Museum of Art', shutterstock: 'Shutterstock', coverr: 'Coverr', europeana: 'Europeana', loc: 'the Library of Congress',
+    flickr: 'Flickr', smithsonian: 'the Smithsonian', cleveland: 'the Cleveland Museum of Art', shutterstock: 'Shutterstock', coverr: 'Coverr', europeana: 'Europeana', loc: 'the Library of Congress', ccmixter: 'ccMixter',
 };
 
 // What kind of thing the site's own wording calls it.

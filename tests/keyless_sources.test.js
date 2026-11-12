@@ -3,9 +3,10 @@ const test = require('node:test');
 const assert = require('node:assert');
 const openverse = require('../plugin/core/sources/openverse');
 const nasa = require('../plugin/core/sources/nasa');
+const ccmixter = require('../plugin/core/sources/ccmixter');
 const archive = require('../plugin/core/sources/archive');
 const { canonicalKey, licenseInfo, pickVideoVariant } = require('../plugin/core/sources/common');
-const { Searcher, dedupe } = require('../plugin/core/search');
+const { Searcher, dedupe, SOURCES } = require('../plugin/core/search');
 const { applyFilters } = require('../plugin/core/filters');
 const { Library } = require('../plugin/core/library');
 const { tempSettings, fakeFetch } = require('./helpers');
@@ -127,7 +128,42 @@ test('nasa: search parsing, podcasts dropped, files looked up later', async () =
     assert.match(full.preview, /~preview\.mp4$/);
     assert.equal(pickVideoVariant(full.variants, '1080p').quality, '1080p');
     assert.equal(pickVideoVariant(full.variants, '4k').quality, 'original');
-    assert.ok(!nasa.KINDS.includes('audio'));
+    assert.ok(nasa.KINDS.includes('audio'), 'NASA sound is a type now');
+});
+
+test('nasa sound stays out of the All tab but is searched on its own tab', () => {
+    const s = new Searcher(tempSettings({ knownSources: Object.keys(SOURCES) }), async () => ({}));
+    assert.ok(!s.sourcesFor('all', 'audio').includes('nasa'));
+    assert.ok(s.sourcesFor('nasa', 'audio').includes('nasa'));
+    assert.ok(s.sourcesFor('all', 'video').includes('nasa'), 'only the sound type is left out');
+});
+
+const CCM = [{
+    upload_id: 71229, upload_name: 'Quiet Piano', user_name: 'matthew_c_wright', user_real_name: 'Matthew', file_page_url: 'https://ccmixter.org/files/matthew_c_wright/71229',
+    artist_page_url: 'https://ccmixter.org/people/matthew_c_wright', license_url: 'https://creativecommons.org/licenses/by/4.0/',
+    upload_extra: { usertags: 'instrumental,calm_piano' },
+    files: [{ file_format_info: { 'media-type': 'audio', 'default-ext': 'flac', ps: '3:29' }, download_url: 'https://ccmixter.org/content/m/q.flac' },
+        { file_format_info: { 'media-type': 'audio', 'default-ext': 'mp3', ps: '3:29' }, download_url: 'https://ccmixter.org/content/m/q.mp3' }],
+}, { upload_id: 2, upload_name: 'NC loop', user_name: 'u', license_url: 'https://creativecommons.org/licenses/by-nc/3.0/', files: [{ file_format_info: { 'media-type': 'audio', 'default-ext': 'mp3', ps: '0:10' }, download_url: 'https://ccmixter.org/content/u/n.mp3' }] },
+{ upload_id: 3, upload_name: 'Zip only', user_name: 'u', license_url: 'https://creativecommons.org/licenses/by/4.0/', files: [{ file_format_info: { 'media-type': 'archive', 'default-ext': 'zip' }, download_url: 'https://ccmixter.org/content/u/z.zip' }] }];
+
+test('ccmixter: music assets with license, mp3 preview and duration; no audio file is dropped', async () => {
+    const urls = [];
+    const f = async url => { urls.push(url); return { ok: true, status: 200, json: async () => CCM }; };
+    const r = await ccmixter.search({ query: 'piano', page: 2, perPage: 20, maxDuration: 60, commercialOnly: false }, { fetchFn: f });
+    assert.deepEqual(r.items.map(a => a.id), ['2'], 'too long and non-audio uploads are dropped');
+    const all = await ccmixter.search({ query: 'piano', page: 1, perPage: 20 }, { fetchFn: f });
+    const a = all.items[0];
+    assert.equal(a.key, 'ccmixter:audio:71229');
+    assert.equal(a.category, 'music');
+    assert.equal(a.duration, 209);
+    assert.equal(a.license, 'CC BY');
+    assert.equal(a.credit, true);
+    assert.equal(a.preview, 'https://ccmixter.org/content/m/q.mp3');
+    assert.deepEqual(a.variants.map(v => v.ext), ['mp3', 'flac']);
+    const com = await ccmixter.search({ query: 'x', page: 1, perPage: 20, commercialOnly: true }, { fetchFn: f });
+    assert.deepEqual(com.items.map(x => x.id), ['71229'], 'commercial-only hides NC');
+    assert.ok(urls.some(u => /offset=20/.test(u) && /search=piano/.test(u)));
 });
 
 test('archive: picks the main file and its renditions', async () => {

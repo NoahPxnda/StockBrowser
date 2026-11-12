@@ -92,7 +92,7 @@ const { LibraryOrganization } = require('./core/libraryorganization');
 const { resolveGroupCover } = require('./core/groupcover');
 const enrichmentCovers = require('./core/enrichmentcovers');
 const { memberHash } = require('./core/enrichment');
-const organization = new LibraryOrganization({ file: path.join(path.dirname(settings.file), 'organization.json'), downloads: () => library.list({ organization: null }) });
+const organization = new LibraryOrganization({ file: path.join(path.dirname(settings.file), 'organization.json'), downloads: () => library.list({ organization: null }), version: () => { library.readIndex(); return library.keysVersion; } });
 folderSource.setOrganization(organization);
 library.organization = organization;
 // Your music / sound effect corrections win over what the sites say, in every search.

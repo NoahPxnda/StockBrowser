@@ -13,10 +13,11 @@ const divisionOf = a => a.division || a.category || (a.kind === 'audio' ? null :
 
 // One projection of persisted organization over the current inventories. Media remains owned by its source.
 class LibraryOrganization {
-    constructor({ file, downloads = () => [] }) {
+    constructor({ file, downloads = () => [], version = null }) {
         this.store = new OrganizationStore(file);
         this.fixes = new FixLog(path.join(path.dirname(file), 'organization-fixes.json'));
         this.downloads = downloads;
+        this.version = version; // () => value that changes when the downloads change; null = unknown
         this.doc = null;
         this.inventory = new Map();
         this.trace = null; // development diagnostics: (event, fields) => void

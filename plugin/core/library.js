@@ -72,6 +72,7 @@ class Library {
         this.presence = new Map(); // directory -> (abs file -> present?)
         this.dirStamp = new Map(); // directory -> { mtime, at }; checked at most every DIR_WINDOW
         this.indexCache = null; // { mtime, data } for the parsed index file
+        this.keysVersion = 0; // changes when entries are added/removed/recategorised, or the other running copy wrote
     }
 
     get root() { return this.settings.get('libraryDir'); }
@@ -98,16 +99,17 @@ class Library {
         if (mtime !== null && this.indexCache && this.indexCache.mtime === mtime) return this.indexCache.data;
         const data = readJson(file, null);
         if (!data || !data.items) return { version: 1, items: {} };
-        if (mtime !== null) this.indexCache = { mtime, data };
+        if (mtime !== null) { this.indexCache = { mtime, data }; this.keysVersion++; }
         return data;
     }
 
     // Read-modify-write so a second running copy (standalone app + Resolve panel) doesn't get overwritten.
-    mutate(fn) {
+    // keepFiles: the change cannot add or remove files on disk (touch, usage marks), so the file-presence caches stay.
+    mutate(fn, { keepFiles = false } = {}) {
         const finish = this.log?.begin?.('library', 'write', { phase: 'write' });
         let entryCount;
         try {
-            this.clearCaches();
+            if (!keepFiles) { this.presence.clear(); this.dirStamp.clear(); }
             fs.mkdirSync(this.root, { recursive: true });
             const lock = this.abs(INDEX + '.lock');
             const until = Date.now() + 5000;
@@ -133,11 +135,15 @@ class Library {
                     try { size = fs.statSync(this.abs(INDEX)).size; } catch { /* not written yet */ }
                     if (size > 64) throw new Error('Library index could not be read. Nothing was changed.');
                 }
-                entryCount = Object.keys(idx.items).length;
+                const before = new Set(Object.keys(idx.items));
+                entryCount = before.size;
                 const out = fn(idx);
-                entryCount = Object.keys(idx.items).length;
-                fs.writeFileSync(tmp, JSON.stringify(idx, null, 1));
+                const after = Object.keys(idx.items);
+                entryCount = after.length;
+                if (after.length !== before.size || after.some(k => !before.has(k))) this.keysVersion++;
+                fs.writeFileSync(tmp, JSON.stringify(idx));
                 fs.renameSync(tmp, this.abs(INDEX));
+                this.indexCache = { mtime: fs.statSync(this.abs(INDEX)).mtimeMs, data: idx };
                 return out;
             } finally {
                 try { fs.rmSync(tmp, { force: true }); }
@@ -152,14 +158,6 @@ class Library {
         } finally {
             finish?.(null, { entryCount });
         }
-    }
-
-    // Anything the library itself changes goes through here; a stale presence or index cache
-    // could otherwise hide a just-written file for one directory window.
-    clearCaches() {
-        this.presence.clear();
-        this.dirStamp.clear();
-        this.indexCache = null;
     }
 
     exists(rel) {
@@ -395,7 +393,7 @@ class Library {
         const stored = e && e.asset;
         const text = usageText(stored && stored.usage ? stored : asset);
         if (!text) return;
-        if (stored && stored.usage !== text) this.mutate(idx => { idx.items[asset.key].asset.usage = text; });
+        if (stored && stored.usage !== text) this.mutate(idx => { idx.items[asset.key].asset.usage = text; }, { keepFiles: true });
         writeSidecar(file, { ...(stored || asset), usage: text });
     }
 
@@ -493,7 +491,7 @@ class Library {
     }
 
     touch(key) {
-        this.mutate(idx => { if (idx.items[key]) idx.items[key].lastUsedAt = new Date().toISOString(); });
+        this.mutate(idx => { if (idx.items[key]) idx.items[key].lastUsedAt = new Date().toISOString(); }, { keepFiles: true });
     }
 
     // Put into a Resolve project (added, imported or dragged): from now on its file is never moved,
@@ -505,7 +503,7 @@ class Library {
             if (!e) return;
             e.used = true;
             if (project && project.id) e.projects = { ...(e.projects || {}), [project.id]: project.name || '' };
-        });
+        }, { keepFiles: true });
     }
 
     // Reconcile against the open project's actual Media Pool / timeline (the "project scan"):
@@ -589,6 +587,7 @@ class Library {
             idx.overrides = { ...(idx.overrides || {}), [key]: category };
             const e = idx.items[key];
             if (e && e.asset) e.asset = { ...e.asset, category };
+            this.keysVersion++; // the folder groups include each download's category
         });
         const files = this.presentFiles(before);
         if (!before || !before.asset || !files.length) { saveCategory(); return { downloaded: false, moved: false, inUse: false }; }

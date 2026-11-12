@@ -388,7 +388,7 @@ function groupsOf(files, settings) {
     if (organization) {
         const signature = () => JSON.stringify([
             settings.get('libraryDir'), settings.get('folderTypes') || {}, settings.get('groupOverrides') || {}, settings.get('coverOverrides') || {}, tagEpoch,
-            fileStamp(path.join(settings.get('libraryDir') || '', 'library.json')),
+            organization.version ? organization.version() : fileStamp(path.join(settings.get('libraryDir') || '', 'library.json')),
             fileStamp(organization.store.file), organization.doc?.revision,
         ]);
         if (grouped.sourceFiles === files && grouped.sig === signature()) { trace('groups.cached', { files: files.length }); return grouped; }

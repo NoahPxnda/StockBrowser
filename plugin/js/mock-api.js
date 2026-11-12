@@ -431,6 +431,7 @@
         aiRetagAll: async () => ({ total: 41, done: 0 }),
         log: () => {},
         openLog: async () => {},
+        organizeLog: async () => [{ t: '2026-01-01T12:00:00.000Z', event: 'organize.batch', batch: 1, kind: 'music', ms: 420, estIn: 5000 }, { t: '2026-01-01T12:00:01.000Z', event: 'organize.reply', batch: 1, why: 'parsed', count: 3 }],
         aiRetag: async key => mockTags.get(key) || [],
         tagAdd: async (key, name) => { const l = (mockTags.get(key) || []).filter(t => t.name !== name); l.unshift({ name, ai: false }); mockTags.set(key, l); return l; },
         tagRemove: async (key, name) => { const l = (mockTags.get(key) || []).filter(t => t.name !== name); mockTags.set(key, l); return l; },

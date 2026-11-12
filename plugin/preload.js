@@ -111,6 +111,7 @@ contextBridge.exposeInMainWorld('stockAPI', {
             stack: typeof payload.stack === 'string' ? payload.stack.slice(0, 24000) : '' });
     },
     openLog: () => call('stock:openLog'),
+    organizeLog: () => call('stock:organizeLog'),
     diagnosticsStatus: () => call('stock:diagnosticsStatus'),
     openReport: () => call('stock:openReport'),
     aiRetag: key => call('stock:aiRetag', key),

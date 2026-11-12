@@ -340,8 +340,11 @@ function composeRelations(proposals, relations, summaries, input) {
     return { proposals: working, skipped };
 }
 
+// Short log code from a human reason: letters, digits and hyphens only.
+const slug = reason => String(reason).toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60);
+
 // The pass-2 driver: eligibility, windowing, budget, requests, validation and composition.
-async function globalReview(client, input, proposals, { batchesPerDivision = {}, notes = '', signal = null, onProgress = () => {}, bounded = null, pass1Estimate = 0 } = {}) {
+async function globalReview(client, input, proposals, { batchesPerDivision = {}, notes = '', signal = null, onProgress = () => {}, bounded = null, pass1Estimate = 0, trace = () => {} } = {}) {
     const { apply } = require('./organizationproposals');
     const coverage = { divisions: 0, reviewed: 0, windows: 0, calls: 0, relations: 0, skippedRelations: 0, unreviewed: 0, estimated: { input: 0, output: 0 }, usage: { input: 0, output: 0 }, incomplete: false };
     const newGroupIds = new Set();
@@ -415,21 +418,26 @@ async function globalReview(client, input, proposals, { batchesPerDivision = {},
             coverage.estimated.output += outputAllowance;
             onProgress({ label: `Global review: ${division} (window ${wi + 1} of ${windows.length})`, step: wi, steps: windows.length, phase: 2 });
             let raw;
+            const t0 = Date.now();
             try { raw = await bounded.ask(prompt, null, REVIEW.OUTPUT_TOKENS); }
             catch (error) { coverage.incomplete = true; break; }
             throwIfCancelled(signal);
             const parsed = parseObject(raw);
             const { valid, skipped } = validateRelations(parsed.relations, sums);
             coverage.skippedRelations += skipped.length;
+            for (const k of skipped) trace('organize.invalid', { why: slug(k.reason) });
             const composed = composeRelations(replacement, valid, sums, input);
             coverage.skippedRelations += composed.skipped.length;
+            for (const k of composed.skipped) trace('organize.combine', { why: slug(k.reason) });
             coverage.relations += valid.length - composed.skipped.length;
+            trace('organize.window', { step: wi + 1, ms: Date.now() - t0, estIn: inputBytes, relations: valid.length, skippedRelations: skipped.length + composed.skipped.length });
             replacement = composed.proposals;
         }
         coverage.reviewed += sums.length - coverage.unreviewed;
     }
 
     if (client) client.onUsage = originalOnUsage;
+    trace('organize.pass2', { windows: coverage.windows, calls: coverage.calls, relations: coverage.relations, skippedRelations: coverage.skippedRelations });
     return { proposals: replacement, coverage };
 }
 
@@ -461,7 +469,7 @@ function examplesNote(examples, division) {
     return text === head ? '' : text;
 }
 
-async function proposeOrganization(client, input, { signal = null, notes = '', onProgress = () => {}, examples = [] } = {}) {
+async function proposeOrganization(client, input, { signal = null, notes = '', onProgress = () => {}, examples = [], trace = () => {} } = {}) {
     const { compile } = require('./organizationproposals');
     const bounded = limited(client, notes, signal);
     const proposals = [];
@@ -494,8 +502,11 @@ async function proposeOrganization(client, input, { signal = null, notes = '', o
             const reverse = new Map([...tokens].map(([id, token]) => [token, id]));
             const prompt = `Suggest organization changes from this evidence. Respond as JSON {"proposals":[{"name":"...","why":"...","evidence":["A1"],"create":[{"token":"new0","kind":"group","division":"music","role":"set","label":"..."}],"changes":[{"kind":"placement","id":"A1","field":"groupId","before":null,"after":"new0"}]}]}. Allowed changes: group label/aliases/parent/section/order, section label/order, audio asset division (music/sfx/null), placement groupId/section/order. Use only listed A/G/S tokens and new0..new999. New groups need role set or umbrella. A new umbrella needs two meaningful child groups in this division. Keep real album identities and Character/Disc/Version subdivisions. Related fan works may share a parent across folders. Music and Video groups stay separate. Manual and legacy decisions in origins and exclusions are protected. Do not invent file or group IDs. Return an empty proposals array for uncertainty. Keep each proposal an atomic unit, with all dependent creations and changes together. No tags or file operations. Scope: ${division}. ${notes}${examplesNote(examples, division) ? `\n${examplesNote(examples, division)}` : ''}\n${JSON.stringify(listed)}`;
             pass1Estimate += Buffer.byteLength(prompt, 'utf8') + outputReservation(client, PASS1_TOKENS);
+            const t0 = Date.now();
             const answer = await bounded.ask(prompt, null, PASS1_TOKENS);
             const rows = parseProposals(answer);
+            trace('organize.batch', { batch: batchIndex, kind: division, ms: Date.now() - t0, estIn: Buffer.byteLength(prompt, 'utf8') });
+            trace('organize.reply', { batch: batchIndex, why: !rows ? 'unreadable' : Array.isArray(parseObject(answer).proposals) ? 'parsed' : 'salvaged', count: rows?.length ?? 0 });
             if (!rows) { unreadable += 1; why.unreadable += 1; continue; }
             answered += 1;
             const parsed = { proposals: rows };
@@ -517,13 +528,14 @@ async function proposeOrganization(client, input, { signal = null, notes = '', o
             }));
             proposals.skipped += parsed.proposals.length - valid.length;
             why.protected += parsed.proposals.length - valid.length;
+            if (parsed.proposals.length > valid.length) trace('organize.skip', { batch: batchIndex, why: 'protected', count: parsed.proposals.length - valid.length });
             parsed.proposals = valid;
             const batchInput = { ...input, keys: new Set(batch.map(f => f.id)), allowedDivisions: division === 'audio' ? input.allowedDivisions.filter(d => ['music', 'sfx'].includes(d)) : [division] };
             // One malformed model row must not fail the whole preview: compile rows separately and skip bad ones.
             const compiled = [];
             for (const row of parsed.proposals) {
                 try { compiled.push(...compile(batchInput, { proposals: [row] }, input.proposalState || input.state)); }
-                catch (error) { if (!/^Invalid organization proposal/.test(error.message)) throw error; proposals.skipped += 1; why.invalid += 1; }
+                catch (error) { if (!/^Invalid organization proposal/.test(error.message)) throw error; proposals.skipped += 1; why.invalid += 1; trace('organize.skip', { batch: batchIndex, why: 'invalid', count: 1 }); }
             }
             for (const p of compiled) p.batch = batchIndex;
             proposals.push(...compiled);
@@ -534,8 +546,9 @@ async function proposeOrganization(client, input, { signal = null, notes = '', o
     if (unreadable && !answered) throw new Error('Invalid organization proposal: model response');
     proposals.skipped += unreadable;
     onProgress({ label: 'Groups done', step: totalBatches, steps: totalBatches, phase: 1 });
-    const reviewed = await globalReview(client, input, proposals, { batchesPerDivision, notes, signal, onProgress, bounded, pass1Estimate });
+    const reviewed = await globalReview(client, input, proposals, { batchesPerDivision, notes, signal, onProgress, bounded, pass1Estimate, trace });
     reviewed.proposals = compatibleProposals(input, reviewed.proposals);
+    if (reviewed.proposals.dropped) trace('organize.skip', { why: 'dropped', count: reviewed.proposals.dropped });
     reviewed.proposals.skipped = proposals.skipped + (reviewed.proposals.dropped || 0);
     reviewed.proposals.skippedWhy = { ...why, dropped: reviewed.proposals.dropped || 0 };
     reviewed.proposals.coverage = reviewed.coverage;

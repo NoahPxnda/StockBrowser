@@ -8,8 +8,8 @@ const MAX_BYTES = 5 * 1024 * 1024;
 const MAX_EVENT = 16 * 1024;
 const SLOW_MS = 800;
 const ROOT = path.resolve(__dirname, '..').replace(/\\/g, '/');
-const NUMBERS = new Set('ms maxMs totalMs duration count files n pictures estIn actIn estOut actOut inputTokens outputTokens retries status exitCode rssMB heapMB upMin delayMs queueMs resultCount entryCount dropped web kept titleDropped batchCount estimate samples maxRssMB maxDelayMs readdirs changedDirs stats prepMs reconcileMs projectMs'.split(' '));
-const LABELS = new Set('event operationId parentId provider model kind phase outcome code signal reason version electron node chrome platform arch release by tool cache'.split(' '));
+const NUMBERS = new Set('ms maxMs totalMs duration count files n pictures estIn actIn estOut actOut inputTokens outputTokens retries status exitCode rssMB heapMB upMin delayMs queueMs resultCount entryCount dropped web kept titleDropped batchCount estimate samples maxRssMB maxDelayMs readdirs changedDirs stats prepMs reconcileMs projectMs batch relations skipped salvaged windows calls skippedRelations'.split(' '));
+const LABELS = new Set('event operationId parentId provider model kind phase outcome code signal reason version electron node chrome platform arch release by tool cache why step'.split(' '));
 const BOOLEANS = new Set(['packaged', 'resolve', 'available', 'cacheHit', 'timeout', 'cancelled', 'fast']);
 function isCancelled(error) { return error?.cancelled === true || error?.name === 'AbortError' || error?.code === 'CANCELLED' || error?.code === 'ABORT_ERR' || error?.message === 'Cancelled'; }
 function label(value, fallback = 'unknown') {
@@ -263,6 +263,17 @@ class DevLog {
         try {
             if (this.marker && JSON.parse(fs.readFileSync(this.marker, 'utf8')).sessionId === this.sessionId) fs.writeFileSync(this.marker, JSON.stringify({ sessionId: this.sessionId, clean: true }));
         } catch { /* leave interruption evidence */ }
+    }
+    // Newest parsed rows of the current dev.log (oldest first); bad lines are skipped.
+    readRecent({ area, limit = 200 } = {}) {
+        this.flush();
+        let text = '';
+        try { text = fs.readFileSync(this.file, 'utf8'); } catch { return []; }
+        const rows = [];
+        for (const line of text.split('\n')) {
+            try { const r = JSON.parse(line); if (!area || r.area === area) rows.push(r); } catch { /* bad line */ }
+        }
+        return rows.slice(-Math.min(Math.max(limit | 0, 1), 300));
     }
     check(name, data = {}) { if (this.checks) { this.write('info', 'check', name, data); this.flush(); } }
     info(area, msg, extra) { this.write('info', area, msg, extra); }

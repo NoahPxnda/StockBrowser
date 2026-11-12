@@ -950,7 +950,14 @@
         <form method="dialog">
             <header role="none"><h2 id="orgTitle">Organize with AI</h2><button class="btn icon" value="cancel" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
             <div class="org-body" id="orgBody"></div>
-            <footer><button class="btn" type="button" id="orgCancel">Cancel</button><button class="btn ghost" type="button" id="orgReject" hidden>Reject all</button><button class="btn primary" type="button" id="orgAccept" hidden>Accept selected</button></footer>
+            <footer><button class="btn dev-only" type="button" id="orgLogBtn" title="Developer log of what Organize did">Log</button><button class="btn" type="button" id="orgCancel">Cancel</button><button class="btn ghost" type="button" id="orgReject" hidden>Reject all</button><button class="btn primary" type="button" id="orgAccept" hidden>Accept selected</button></footer>
+        </form>
+    </dialog>
+    <dialog id="orgLogDlg" class="settings org-dlg">
+        <form method="dialog">
+            <header role="none"><h2>Organize log</h2><button class="btn icon" value="cancel" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
+            <div class="org-body"><pre class="org-log" id="orgLogText" tabindex="0"></pre></div>
+            <footer><button class="btn" type="button" id="orgLogRefresh">Refresh</button><button class="btn primary" type="button" id="orgLogCopy">Copy</button></footer>
         </form>
     </dialog>
     <dialog id="moveDlg" class="settings tags-dlg">

@@ -105,6 +105,16 @@
     // Developer notices: on in the dev build (running from the repo), off for everyone else, unless switched in Settings → General.
     function devOn() { return state.settings.devMode ?? !!state.devDefault; }
 
+    // Dev-mode log of what Organize did (button is hidden by CSS unless dev mode is on).
+    async function showOrganizeLog() {
+        const rows = (await api.organizeLog()) || [];
+        $('#orgLogText').textContent = rows.length ? rows.map(({ t, event, area, lvl, sessionId, schemaVersion, msg, seq, ...f }) => `${String(t || '').slice(11, 23)}  ${event}  ${Object.entries(f).map(([k, v]) => `${k}=${v}`).join(' ')}`).join('\n') : 'No Organize activity logged yet.';
+        const dlg = $('#orgLogDlg'); if (!dlg.open) dlg.showModal();
+    }
+    $('#orgLogBtn').addEventListener('click', () => showOrganizeLog().catch(e => toast(e.message)));
+    $('#orgLogRefresh').addEventListener('click', () => showOrganizeLog().catch(e => toast(e.message)));
+    $('#orgLogCopy').addEventListener('click', () => navigator.clipboard.writeText($('#orgLogText').textContent).then(() => toast('Log copied'), () => toast('Could not copy')));
+
     function toast(msg, kind = '', action = null) {
         const el = h('div', { class: `toast ${kind}` }, h('span', { text: msg }),
             action ? h('button', { class: 'btn', text: action.label, onclick: () => { el.remove(); action.run(); } }) : null);

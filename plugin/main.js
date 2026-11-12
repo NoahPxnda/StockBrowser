@@ -652,6 +652,7 @@ function registerHandlers() {
             devlog.write(payload, 'ui', 'renderer notice', { event: 'renderer.notice' });
         }
     });
+    ipcMain.handle('stock:organizeLog', wrap(() => devlog.readRecent({ area: 'organize', limit: 200 })));
     ipcMain.handle('stock:openLog', wrap(() => { fs.mkdirSync(devlog.dir, { recursive: true }); return shell.openPath(devlog.dir); }));
     ipcMain.handle('stock:diagnosticsStatus', wrap(() => diagnosticsStatus()));
     ipcMain.handle('stock:openReport', wrap(async () => {

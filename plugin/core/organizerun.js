@@ -6,6 +6,7 @@ const { Spend, budgetNote } = require('./aispend');
 const { siblingMoves, confidentProposals } = require('./autofile');
 
 function createOrganizeRun({ settings, organization, ai, searcher, refreshInventory = async () => {}, progressTo = () => {}, readMetadata = null, covers = null, log = null, stat = require('node:fs').statSync }) {
+    const trace = (event, fields) => { if (log?.checks) log.info('organize', event, { event, ...fields }); };
     let controller = null;
     let review = null;
     let busy = false;
@@ -90,7 +91,7 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
                     const worker = async () => { for (let f = pending.shift(); f; f = pending.shift()) { owned(null, token); const meta = await readMetadata(f.path).catch(() => null); owned(null, token); if (meta) Object.assign(f, { album: meta.album || f.album, artist: meta.album_artist || meta.artist || f.artist, track: meta.track || f.track, disc: meta.disc || f.disc }); } };
                     await Promise.all(Array.from({ length: Math.min(4, pending.length) }, worker));
                 }
-                proposals = await proposeOrganization(client(token), input, { signal: token.signal, notes: [notes, ...Object.values(rules || {})].filter(Boolean).join('\n'), onProgress: progressTo, examples });
+                proposals = await proposeOrganization(client(token), input, { signal: token.signal, notes: [notes, ...Object.values(rules || {})].filter(Boolean).join('\n'), onProgress: progressTo, examples, trace });
                 owned(null, token);
             }
             const plan = { id: randomUUID(), mode, scope, target, includeProtected: !!includeProtected, input, proposals, notes, examples };
@@ -109,7 +110,7 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
             const renamed = Object.entries(names || {}).filter(([key, value]) => plan.proposals.some(p => p.id === key) && typeof value === 'string' && value.trim().length > 0 && value.trim().length <= 120);
             if (Object.keys(names || {}).length !== renamed.length) throw new Error('Invalid proposal name edit.');
             needBudget();
-            const proposed = await proposeOrganization(client(token), plan.input, { signal: token.signal, notes: `${plan.notes}\nCurrent proposed names: ${JSON.stringify(Object.fromEntries(renamed))}\nUser request: ${ask}`, onProgress: progressTo, examples: plan.examples });
+            const proposed = await proposeOrganization(client(token), plan.input, { signal: token.signal, notes: `${plan.notes}\nCurrent proposed names: ${JSON.stringify(Object.fromEntries(renamed))}\nUser request: ${ask}`, onProgress: progressTo, examples: plan.examples, trace });
             owned(id, token);
             const changed = { ...plan, proposals: proposed };
             const result = show(changed);

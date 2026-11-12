@@ -22,6 +22,8 @@ const DEFAULTS = {
     shutterstockKey: '',       // Shutterstock API token (their own app + paid API plan)
     shutterstockSubscription: '', // optional: which of their subscriptions to license with
     shutterstockSandbox: false,   // test against api-sandbox.shutterstock.com (no real licences)
+    coverrKey: '',             // Coverr API key (free)
+    europeanaKey: '',          // Europeana API key (free)
     klipyCustomer: '',         // anonymous ID for this install, which KLIPY asks for (made on first start)
     libraryDir: path.join(os.homedir(), 'Videos', 'Stock Library'),
     saveDirs: { video: '', sfx: '', music: '', image: '' }, // '' = a subfolder of the library folder

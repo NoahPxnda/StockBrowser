@@ -105,7 +105,7 @@ test('searcher: All tab skips sites without a key quietly', async () => {
     assert.equal(r.items.length, 1);
     assert.equal(r.items[0].source, 'pexels');
     assert.deepEqual(r.errors, []);
-    assert.deepEqual(r.missingKeys, ['Pixabay']);
+    assert.deepEqual(r.missingKeys, ['Pixabay', 'Coverr', 'Europeana']);
     assert.ok(r.exhausted.includes('pixabay'));
 
     // Asking Pixabay directly still explains the missing key.

@@ -14,6 +14,9 @@ const CHECKS = {
     smithsonian: key => ({ url: `https://api.si.edu/openaccess/api/v1.0/stats?api_key=${encodeURIComponent(key)}` }),
     // Shutterstock: the subscriptions list needs only a valid token (and is free to call).
     shutterstock: key => ({ url: 'https://api.shutterstock.com/v2/user/subscriptions', headers: { Authorization: `Bearer ${key}` } }),
+    // Coverr: one small list call (counts against the 50/hour demo limit).
+    coverr: key => ({ url: 'https://api.coverr.co/videos?page_size=1', headers: { 'x-api-key': key } }),
+    europeana: key => ({ url: `https://api.europeana.eu/record/v2/search.json?query=film&rows=1&wskey=${encodeURIComponent(key)}` }),
     // KLIPY: the key is part of the address; a wrong one is "not found".
     klipy: key => ({ url: `https://api.klipy.com/api/v1/${encodeURIComponent(key)}/gifs/trending?per_page=8` }),
     // Last.fm answers a wrong key with an error in the body (code 10 = invalid key).

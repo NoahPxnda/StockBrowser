@@ -484,6 +484,8 @@ const enrichCovers = enrichmentCovers.createCovers({
 const organizeRun = createOrganizeRun({ settings, organization, ai, searcher, log: devlog, covers: enrichCovers,
     refreshInventory: () => folderSource.groupList(settings),
     readMetadata: file => localMedia.tags(file),
+    inspectAudio: (file, options) => localMedia.inspectAudio(file, options),
+    lookupReleases: (request, options) => enrichmentCovers.releaseEvidence(request, { ...options, fetchFn: fetch }),
     progressTo: p => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:organizeProgress', p); },
 });
 

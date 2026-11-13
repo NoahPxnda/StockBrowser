@@ -7,7 +7,7 @@ const { tempDir } = require('./helpers');
 const folders = require('../plugin/core/sources/folders');
 const { LibraryOrganization } = require('../plugin/core/libraryorganization');
 const { createOrganizeRun } = require('../plugin/core/organizerun');
-const { createCovers, evidence, stage } = require('../plugin/core/enrichmentcovers');
+const { createCovers, evidence, stage, releaseEvidence } = require('../plugin/core/enrichmentcovers');
 
 const HOSTS = /^https:\/\/(coverartarchive\.org|archive\.org|[\w.-]+\.archive\.org|[\w-]+\.mzstatic\.com|[\w-]+\.dzcdn\.net)\//;
 const MBID = '11111111-2222-3333-4444-555555555555', MBID2 = '66666666-2222-3333-4444-555555555555';
@@ -35,6 +35,83 @@ const standard = () => net({
     'https://coverartarchive.org/': image(),
 });
 const now = f => f();
+
+test('release evidence retains competing editions, scoped work credits and unconfirmed image metadata', async () => {
+    const recording = '77777777-2222-3333-4444-555555555555', composer = '88888888-2222-3333-4444-555555555555';
+    const work = '99999999-2222-3333-4444-555555555555';
+    const release = id => ({ id, title: 'Album', 'artist-credit': [{ name: 'Performer', artist: { id: MBID, name: 'Performer' } }],
+        media: [{ position: 1, tracks: [{ position: 1, title: 'Theme', length: 120000, recording: { id: recording,
+            'artist-credit': [], relations: [{ type: 'performance', work: { id: work, relations: [{ type: 'composer', artist: { id: composer, name: 'Composer' } }] } }] } }] }] });
+    const fetchFn = net({
+        'https://musicbrainz.org/ws/2/release/?': json({ releases: [{ id: MBID }, { id: MBID2 }, { id: 'https://evil.example' }] }),
+        [`https://musicbrainz.org/ws/2/release/${MBID}?`]: json(release(MBID)),
+        [`https://musicbrainz.org/ws/2/release/${MBID2}?`]: json(release(MBID2)),
+        'https://coverartarchive.org/': json({ images: [{ id: 42, front: true, approved: true, types: ['Front'], comment: 'Blu-ray package', image: 'https://evil.example/picture.jpg' }] }),
+    });
+    const result = await releaseEvidence({ queries: ['release:"Album"'] }, { fetchFn, politely: now });
+    assert.equal(result.searchState, 'completed');
+    assert.equal(result.releases.length, 2);
+    assert.deepEqual(result.releases[0].tracks[0].composers, [{ id: composer, name: 'Composer' }]);
+    assert.deepEqual(result.releases[0].tracks[0].artists, []);
+    assert.deepEqual(result.releases[0].tracks[0].workIds, [work]);
+    assert.equal(result.releases[0].tracks[0].duration, 120);
+    assert.equal(result.releases[0].artwork[0].comment, 'Blu-ray package');
+    assert.equal(result.releases[0].artwork[0].image, undefined);
+    assert.equal(fetchFn.calls.length, 5);
+    assert.ok(fetchFn.calls.every(url => /^https:\/\/(musicbrainz|coverartarchive)\.org\//.test(url)));
+});
+
+test('release search failure, empty success and exhausted request budget remain distinct', async () => {
+    const empty = await releaseEvidence({ queries: ['release:"Album"'] }, { fetchFn: async () => json({ releases: [] }), politely: now });
+    assert.equal(empty.searchState, 'completed');
+    assert.deepEqual(empty.releases, []);
+    const failed = await releaseEvidence({ queries: ['release:"Album"'] }, { fetchFn: async () => new Response('busy', { status: 503 }), politely: now });
+    assert.equal(failed.searchState, 'incomplete');
+    let calls = 0;
+    const exhausted = await releaseEvidence({ queries: ['release:"Album"'] }, { fetchFn: async () => { calls++; return json({ releases: [{ id: MBID }] }); }, politely: now, budget: { remaining: 1, cache: new Map() } });
+    assert.equal(calls, 1);
+    assert.equal(exhausted.searchState, 'incomplete');
+    assert.deepEqual(exhausted.releases, []);
+});
+
+test('release lookups reject malformed identities and oversized or escaping metadata responses', async () => {
+    for (const reply of [
+        () => json({ releases: [{ id: { toString: 'not callable' } }] }),
+        () => json({ releases: 'not a list' }),
+        () => new Response('{}', { headers: { 'content-length': String(5 * 1024 * 1024) } }),
+        () => new Response(null, { status: 302, headers: { location: 'https://evil.example/metadata' } }),
+    ]) {
+        const calls = [];
+        const result = await releaseEvidence({ queries: ['release:"Album"'] }, { fetchFn: async url => { calls.push(url); return reply(); }, politely: now });
+        assert.deepEqual(result.releases, []);
+        assert.ok(calls.every(url => url.startsWith('https://musicbrainz.org/')));
+    }
+});
+
+test('successful release evidence is reused only through the explicitly shared preview budget', async () => {
+    const fetchFn = net({
+        'https://musicbrainz.org/ws/2/release/?': json({ releases: [{ id: MBID }] }),
+        [`https://musicbrainz.org/ws/2/release/${MBID}?`]: json({ id: MBID, title: 'Album', media: [{ position: 1, tracks: [] }] }),
+        'https://coverartarchive.org/': () => new Response('missing', { status: 404 }),
+    });
+    const budget = { remaining: 32, cache: new Map() };
+    const a = await releaseEvidence({ queries: ['release:"Album"'] }, { fetchFn, politely: now, budget });
+    const b = await releaseEvidence({ queries: ['release:"Album"'] }, { fetchFn, politely: now, budget });
+    assert.deepEqual(b, a);
+    assert.equal(fetchFn.calls.length, 3);
+    assert.equal(budget.remaining, 29);
+    assert.equal(a.releases[0].artworkState, 'completed');
+    assert.deepEqual(a.releases[0].artwork, []);
+});
+
+test('release lookup cancellation propagates and invalid queries never reach a service', async () => {
+    let calls = 0;
+    const controller = new AbortController();
+    controller.abort();
+    await assert.rejects(releaseEvidence({ queries: ['release:"Album"'] }, { signal: controller.signal, fetchFn: async () => { calls++; } }), error => error.cancelled === true);
+    await assert.rejects(releaseEvidence({ queries: ['release:"C:/private/file"'] }, { fetchFn: async () => { calls++; } }), /Invalid album query/);
+    assert.equal(calls, 0);
+});
 
 test('evidence keeps exact album and artist identity only, in at most three searches', async () => {
     const fetchFn = net({

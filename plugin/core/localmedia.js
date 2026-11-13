@@ -60,6 +60,7 @@ class LocalMedia {
         this.jobs = new Map();
         this.sigMemo = new Map(); // path -> file signature (cachedTags)
         this.tagMemo = new Map(); // file signature -> tags read earlier (or null)
+        this.audioHeaders = new Map(); // measured input durations, keyed by the current file signature
     }
 
     cacheDir() {
@@ -189,6 +190,59 @@ class LocalMedia {
             await new Promise(res => { const p = track(spawn(ff, args, { windowsHide: true })); p.on('close', res); p.on('error', res); });
             return fs.existsSync(out) ? out : null;
         });
+    }
+
+    // Input-header evidence only; a failed read is unavailable evidence, not a corrupt-file verdict.
+    async inspectAudio(file, { signal, spawnFn = spawn } = {}) {
+        if (signal?.aborted) return { state: 'unavailable', reason: 'cancelled' };
+        let sig;
+        try {
+            sig = fileSig(file);
+            if (this.audioHeaders.has(sig)) return { ...this.audioHeaders.get(sig) };
+        } catch { return { state: 'unavailable', reason: 'unavailable' }; }
+        if (signal?.aborted) return { state: 'unavailable', reason: 'cancelled' };
+        const result = await new Promise(resolve => {
+            let child;
+            const chunks = [];
+            let bytes = 0, finished = false;
+            const finish = (result, kill = false) => {
+                if (finished) return;
+                finished = true;
+                clearTimeout(timer);
+                signal?.removeEventListener('abort', abort);
+                if (kill) { try { child?.kill(); } catch { /* already exited */ } }
+                resolve(result);
+            };
+            const abort = () => finish({ state: 'unavailable', reason: 'cancelled' }, true);
+            const timer = setTimeout(() => finish({ state: 'unavailable', reason: 'timeout' }, true), 10000);
+            signal?.addEventListener('abort', abort, { once: true });
+            Promise.resolve().then(() => this.ffmpegPath()).then(ff => {
+                if (finished) return;
+                child = track(spawnFn(ff, ['-hide_banner', '-nostdin', '-i', file, '-map', '0:a:0', '-t', '0', '-f', 'null', '-'], { windowsHide: true }));
+                child.stdout.resume();
+                child.stderr.on('data', chunk => {
+                    if (finished) return;
+                    bytes += chunk.length;
+                    if (bytes > 64 * 1024) finish({ state: 'unavailable', reason: 'too-large' }, true);
+                    else chunks.push(Buffer.from(chunk));
+                });
+                child.on('error', () => finish({ state: 'unavailable', reason: 'process' }, true));
+                child.on('close', code => {
+                    const text = Buffer.concat(chunks).toString('utf8').split(/\r?\n(?:Output #|Stream mapping:)/)[0];
+                    const match = /(?:^|\n)Input #0,[\s\S]*?\n {2}Duration: (\d{1,6}):([0-5]\d):([0-5]\d(?:\.\d+)?),/.exec(text);
+                    const duration = match ? Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]) : 0;
+                    finish(code === 0 && duration > 0 && Number.isFinite(duration)
+                        ? { state: 'measured', duration } : { state: 'unavailable', reason: 'header' });
+                });
+            }).catch(() => finish({ state: 'unavailable', reason: 'process' }, true));
+            if (signal?.aborted) abort();
+        });
+        if (result.state === 'measured') {
+            try { if (fileSig(file) !== sig) return { state: 'unavailable', reason: 'changed' }; }
+            catch { return { state: 'unavailable', reason: 'changed' }; }
+            this.audioHeaders.set(sig, result);
+        }
+        return { ...result };
     }
 
     // A file's tags ({ title, artist, album, album_artist, track, disc, ... }, lower-case names),

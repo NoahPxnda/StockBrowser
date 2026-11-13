@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const covers = require('./covers');
+const { throwIfCancelled } = require('./cancel');
 
 // Cover evidence and immutable staging for the album review. The host builds every candidate from typed service
 // fields and every download address from a validated identifier; the AI only ever picks an opaque token.
@@ -59,6 +60,113 @@ async function evidence({ album, artist }, { fetchFn = fetch, politely = covers.
         else options.push(...exact.values());
     }
     return ambiguous ? { options: [], ambiguous } : { options, ambiguous };
+}
+
+const record = x => x !== null && typeof x === 'object' && !Array.isArray(x);
+const mbid = value => typeof value === 'string' && IDS.musicbrainz.test(value);
+const pictureId = value => (typeof value === 'string' || Number.isSafeInteger(value)) && /^\d{1,20}$/.test(String(value)) ? String(value) : null;
+const str = value => typeof value === 'string' ? clip(value) : '';
+const position = value => Number.isInteger(value) && value > 0 && value <= 999 ? value : null;
+function releaseArtists(list) {
+    const byId = new Map();
+    for (const credit of (Array.isArray(list) ? list : []).slice(0, 40)) {
+        const artist = credit?.artist;
+        const name = str(credit?.name) || str(artist?.name);
+        if (record(artist) && mbid(artist.id) && name) byId.set(artist.id, { id: artist.id, name });
+    }
+    return [...byId.values()];
+}
+
+function releaseRecord(raw, id) {
+    if (!record(raw) || raw.id !== id || !str(raw.title) || !Array.isArray(raw.media) || raw.media.length > 100) return null;
+    const tracks = [];
+    for (const medium of raw.media) {
+        if (!record(medium) || !Array.isArray(medium.tracks) || tracks.length + medium.tracks.length > 500) return null;
+        for (const track of medium.tracks) {
+            if (!record(track)) return null;
+            const recording = record(track.recording) ? track.recording : {};
+            const workIds = [], composers = [];
+            for (const relation of (Array.isArray(recording.relations) ? recording.relations : []).slice(0, 100)) {
+                if (relation?.type !== 'performance' || !record(relation.work) || !mbid(relation.work.id)) continue;
+                workIds.push(relation.work.id);
+                for (const credit of (Array.isArray(relation.work.relations) ? relation.work.relations : []).slice(0, 100)) {
+                    if (credit?.type === 'composer') composers.push(...releaseArtists([credit]));
+                }
+            }
+            tracks.push({ disc: position(medium.position), track: position(track.position), title: str(track.title) || str(recording.title),
+                duration: Number.isFinite(track.length) && track.length > 0 ? track.length / 1000 : null,
+                recordingId: mbid(recording.id) ? recording.id : null,
+                artists: releaseArtists(recording['artist-credit']), composers: [...new Map(composers.map(p => [p.id, p])).values()].slice(0, 40),
+                workIds: [...new Set(workIds)].slice(0, 40) });
+        }
+    }
+    return { releaseId: id, releaseGroupId: mbid(raw['release-group']?.id) ? raw['release-group'].id : null,
+        title: str(raw.title), date: str(raw.date), country: str(raw.country), status: str(raw.status), albumArtists: releaseArtists(raw['artist-credit']), tracks };
+}
+
+// Opt-in identity evidence, not cover selection. One preview shares the request budget and successful-response cache.
+async function releaseEvidence({ queries }, { fetchFn = fetch, politely = covers.politely, signal, budget = { remaining: 32, cache: new Map() } } = {}) {
+    throwIfCancelled(signal);
+    if (!Array.isArray(queries) || queries.length < 1 || queries.length > 2
+        || queries.some(q => typeof q !== 'string' || q.length > 500 || !q.startsWith('release:') || /[\\/\r\n]/.test(q))) throw new Error('Invalid album query.');
+    if (!Number.isInteger(budget.remaining) || budget.remaining < 0 || budget.remaining > 32 || !(budget.cache instanceof Map)) throw new Error('Invalid album request budget.');
+    const get = async (address, releaseBody = false) => {
+        throwIfCancelled(signal);
+        if (budget.cache.has(address)) return budget.cache.get(address);
+        if (!budget.remaining) return { state: 'incomplete' };
+        budget.remaining--;
+        const guard = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(LIMITS.LOOKUP_MS)]);
+        const musicbrainz = new URL(address).hostname === 'musicbrainz.org';
+        try {
+            let url = address, response;
+            for (let hops = 0; ; hops++) {
+                throwIfCancelled(signal);
+                const perform = () => fetchFn(url, { redirect: 'manual', headers: { 'User-Agent': covers.UA, Accept: 'application/json' }, signal: guard });
+                response = await (musicbrainz ? politely(perform) : perform());
+                if (!(response.status >= 300 && response.status < 400)) break;
+                if (hops >= LIMITS.REDIRECTS || !response.headers.get('location')) return { state: 'incomplete' };
+                const next = new URL(response.headers.get('location'), url).href;
+                url = usableUrl(next, musicbrainz ? /^https:\/\/musicbrainz\.org\// : /^https:\/\/(coverartarchive\.org|archive\.org|[\w.-]+\.archive\.org)\//);
+                if (!url) return { state: 'incomplete' };
+            }
+            throwIfCancelled(signal);
+            if (response.status === 404 && !musicbrainz) {
+                const result = { state: 'completed', missing: true, data: { images: [] } };
+                budget.cache.set(address, result);
+                return result;
+            }
+            if (!response.ok) return { state: 'incomplete' };
+            const data = JSON.parse((await readCapped(response, releaseBody ? 4 * 1024 * 1024 : LIMITS.JSON_BYTES)).toString('utf8'));
+            throwIfCancelled(signal);
+            if (!record(data)) return { state: 'incomplete' };
+            const result = { state: 'completed', data };
+            budget.cache.set(address, result);
+            return result;
+        } catch { throwIfCancelled(signal); return { state: 'incomplete' }; }
+    };
+    let incomplete = false;
+    const hits = new Set();
+    for (const query of queries) {
+        const found = await get(`https://musicbrainz.org/ws/2/release/?fmt=json&limit=8&query=${encodeURIComponent(query)}`);
+        if (found.state !== 'completed' || !Array.isArray(found.data?.releases)) { incomplete = true; continue; }
+        for (const hit of found.data.releases.slice(0, 8)) if (mbid(hit?.id)) hits.add(hit.id);
+    }
+    const releases = [];
+    for (const id of [...hits].slice(0, 3)) {
+        const found = await get(`https://musicbrainz.org/ws/2/release/${id}?fmt=json&inc=artist-credits+recordings+release-groups+recording-level-rels+work-level-rels+work-rels+artist-rels`, true);
+        const release = found.state === 'completed' ? releaseRecord(found.data, id) : null;
+        if (!release) { incomplete = true; continue; }
+        const art = await get(`https://coverartarchive.org/release/${id}`);
+        const validArt = art.state === 'completed' && Array.isArray(art.data?.images);
+        release.artworkState = validArt ? 'completed' : 'incomplete';
+        release.artwork = validArt ? art.data.images.slice(0, 20).filter(image => record(image) && pictureId(image.id)).map(image => ({
+            imageId: pictureId(image.id), front: image.front === true, approved: image.approved === true,
+            types: Array.isArray(image.types) ? image.types.slice(0, 10).map(str).filter(Boolean) : [], comment: str(image.comment) })) : [];
+        if (!validArt) incomplete = true;
+        releases.push(release);
+    }
+    throwIfCancelled(signal);
+    return { searchState: incomplete ? 'incomplete' : 'completed', releases };
 }
 
 const SIGNATURES = [['jpg', b => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff, 'image/jpeg'], ['png', b => b.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47])), 'image/png'],
@@ -128,4 +236,4 @@ function createCovers({ dir, fetchFn = fetch, decode, hosts, manual, hasArt = as
     };
 }
 
-module.exports = { evidence, stage, createCovers, LIMITS, SOURCES, BLOB };
+module.exports = { evidence, releaseEvidence, stage, createCovers, LIMITS, SOURCES, BLOB };

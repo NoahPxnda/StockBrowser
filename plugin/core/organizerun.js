@@ -5,8 +5,9 @@ const { throwIfCancelled } = require('./cancel');
 const enrichment = require('./enrichment');
 const { Spend, budgetNote } = require('./aispend');
 const { siblingMoves, confidentProposals } = require('./autofile');
+const { prepareAlbumCandidates } = require('./albumcandidates');
 
-function createOrganizeRun({ settings, organization, ai, searcher, refreshInventory = async () => {}, progressTo = () => {}, readMetadata = null, covers = null, log = null, stat = require('node:fs').statSync }) {
+function createOrganizeRun({ settings, organization, ai, searcher, refreshInventory = async () => {}, progressTo = () => {}, readMetadata = null, inspectAudio = null, lookupReleases = null, covers = null, log = null, stat = require('node:fs').statSync }) {
     const devEnabled = () => settings.get('devMode') ?? !!log?.checks;
     const trace = (event, fields) => { if (devEnabled()) log?.info('organize', event, { event, ...fields }); };
     let controller = null;
@@ -218,7 +219,8 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
         stopRequested = true;
         return true;
     };
-    return { preview, refine, apply, stopHere, cancel: () => { cancel(); drain(); }, autoFile };
+    return { preview, refine, apply, stopHere, cancel: () => { cancel(); drain(); }, autoFile,
+        prepareAlbumCandidates: (input, { signal, check } = {}) => prepareAlbumCandidates(input, { readMetadata, inspectAudio, lookup: lookupReleases, stat, signal, check }) };
 }
 
 module.exports = { createOrganizeRun };

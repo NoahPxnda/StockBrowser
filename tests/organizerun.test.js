@@ -6,6 +6,22 @@ const { proposalInput } = require('../plugin/core/organizationproposals');
 const deferred = () => { let resolve; const promise = new Promise(yes => { resolve = yes; }); return { promise, resolve }; };
 const decision = (value, origin = 'source') => ({ value, origin });
 
+test('host album evidence is explicitly invoked and does not replace or commit an organization review', async () => {
+    const input = musicSnapshot(1, () => 'Album');
+    input.state.groups.push({ id: 'album', role: 'set', division: 'music', label: decision('Album') });
+    input.state.placements[0].groupId = decision('album');
+    let lookups = 0, commits = 0;
+    const run = createOrganizeRun({ settings: { get: () => null }, organization: { commitCandidate: () => { commits++; } }, ai: {},
+        readMetadata: async () => ({ title: 'Track', disc: '1', track: '1' }),
+        inspectAudio: async () => ({ state: 'measured', duration: 120 }), stat: () => ({ size: 1, mtimeMs: 1 }),
+        lookupReleases: async () => { lookups++; return { searchState: 'completed', releases: [] }; } });
+    assert.equal(lookups, 0);
+    const result = await run.prepareAlbumCandidates(input);
+    assert.equal(result.collections[0].searchState, 'completed');
+    assert.equal(lookups, 1);
+    assert.equal(commits, 0);
+});
+
 // A realistic music snapshot: n ungrouped audio files mapped to albums, in the shape proposalInput
 // returns. Used for pass-2 tests that need a real two-batch, multi-group proposal input.
 function musicSnapshot(n, albumFor) {

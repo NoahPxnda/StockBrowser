@@ -66,6 +66,18 @@ function applyAll(input, state, proposals) {
     return combined;
 }
 
+test('stop during global review keeps completed proposals and makes no further AI calls', async () => {
+    const { input, state } = musicInput(161, i => 'Album ' + Math.floor(i / 40));
+    let stop = false;
+    const { client, prompts } = fakeClient({ pass2: () => { stop = true; return '{"relations":[]}'; } });
+    const proposals = await proposeOrganization(client, input, { shouldStop: () => stop });
+    assert.equal(prompts.pass2.length, 1);
+    assert.equal(proposals.coverage.stoppedEarly, true);
+    assert.equal(proposals.coverage.incomplete, true);
+    assert.ok(proposals.length > 0);
+    assert.doesNotThrow(() => applyAll(input, state, proposals));
+});
+
 test('related sets in distant batches share one umbrella without collapsing a distinct album', async () => {
     const albumFor = i => i < 40 ? 'Naruto OST Vol 1' : i < 80 ? 'Bleach OST' : i < 160 ? 'Filler' : 'Naruto OST Vol 2';
     const { state, input } = musicInput(162, albumFor);

@@ -14,6 +14,30 @@ function fixture(send) {
     const conn = id => ({ id, ...PROVIDERS[id], apiKey: 'PRIVATE KEY', model: id === 'anthropic' ? 'claude-test' : 'gpt-test' });
     return { dir, log, sdk, conn, rows: () => { log.flush(true); return fs.readFileSync(log.file, 'utf8').trim().split('\n').map(JSON.parse); } };
 }
+
+test('ask reports normalized final response facts while retaining string and usage contracts', async () => {
+    for (const [provider, response, finish, answer] of [
+        ['anthropic', { stop_reason: 'max_tokens', content: [{ type: 'text', text: 'é' }], usage: { input_tokens: 12, output_tokens: 3 } }, 'length', 'é'],
+        ['anthropic', { stop_reason: 'end_turn', content: [] }, 'complete', ''],
+        ['anthropic', { stop_reason: 'refusal', content: [] }, 'refusal', ''],
+        ['openai', { choices: [{ finish_reason: 'length', message: { content: 'é' } }], usage: { prompt_tokens: 12, completion_tokens: 3 } }, 'length', 'é'],
+        ['openai', { choices: [{ finish_reason: 'stop', message: { content: 'ok' } }] }, 'complete', 'ok'],
+        ['openai', { choices: [{ finish_reason: 'stop', message: { refusal: 'PRIVATE REFUSAL' } }] }, 'refusal', ''],
+        ['openai', { choices: [{ finish_reason: 'PRIVATE UNKNOWN', message: {} }] }, 'unknown', ''],
+    ]) {
+        const f = fixture(async () => response), facts = [], usage = [];
+        const client = new AiClient(f.conn(provider), f.sdk, f.log);
+        client.onUsage = u => usage.push(u);
+        assert.equal(await client.ask('PRIVATE PROMPT', null, 300, { onResponse: value => facts.push(value) }), answer);
+        assert.equal(facts.length, 1);
+        assert.equal(facts[0].finish, finish);
+        assert.equal(facts[0].textBytes, Buffer.byteLength(answer));
+        assert.deepEqual(facts[0].usage, response.usage ? { input: 12, output: 3 } : {});
+        assert.equal(usage.length, response.usage ? 1 : 0);
+        assert.doesNotMatch(JSON.stringify(facts), /PRIVATE/);
+        f.log.close();
+    }
+});
 test('AI request success retains packaged usage and linked timing without request/response content', async () => {
     const f = fixture(async () => ({ choices: [{ message: { content: 'PRIVATE RESPONSE' } }], usage: { prompt_tokens: 123, completion_tokens: 9 } }));
     const client = new AiClient(f.conn('openai'), f.sdk, f.log), usage = [];

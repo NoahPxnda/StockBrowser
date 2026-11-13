@@ -3422,7 +3422,29 @@
         return last = Math.max(last, Math.round(pct));
     }; };
     let orgSession = 0;
+    let orgExperiment = { batchSize: 80, maxBatches: 0, globalReview: true };
     let orgOpener = null;
+    const orgLogLine = (row, raw) => {
+        const { t, event, area, lvl, sessionId, schemaVersion, msg, seq, ...fields } = row;
+        const time = String(t || '').slice(11, 23);
+        if (raw) return `${time}  ${event}  ${Object.entries(fields).map(([k, v]) => `${k}=${v}`).join(' ')}`;
+        let text;
+        switch (event) {
+            case 'organize.progress': text = row.label.replace(/^Groups: (\w+) \(batch (\d+) of (\d+)\)$/, 'Reviewing $1 groups · batch $2 of $3'); break;
+            case 'organize.batch': text = `Batch ${row.batch}: Response received for ${orgScopeLabel[row.kind] || row.kind} files in ${(row.ms / 1000).toFixed(1)} seconds.`; break;
+            case 'organize.reply': text = row.why === 'unreadable'
+                ? `Batch ${row.batch}: could not read the AI response — ${{ 'empty-response': 'empty response', 'output-limit': 'output limit reached', refusal: 'provider refusal', 'invalid-format': 'invalid response format; cause unknown' }[row.reason] || 'cause unknown'}.`
+                : `Batch ${row.batch}: read ${row.count} suggestions${row.why === 'salvaged' ? ' from a repaired response' : ''}.`; break;
+            case 'organize.unreadableStop': text = `Stopped after two consecutive unreadable responses. ${row.remainingFiles} files were not reviewed. Try a smaller developer trial and check response diagnostics.`; break;
+            case 'organize.skip': text = `Skipped ${row.count} suggestions: ${{ protected: 'existing decisions are protected', invalid: 'suggestions did not pass validation', dropped: 'removed during the final review' }[row.why] || row.why}.`; break;
+            case 'organize.window': text = `Cross-group review ${row.step}: found ${row.relations} relationships; skipped ${row.skippedRelations}.`; break;
+            case 'organize.pass2': text = `Cross-group review complete: found ${row.relations} relationships; skipped ${row.skippedRelations}.`; break;
+            case 'organize.stopped': text = `Stopped after ${row.completed} of ${row.total} batches. Completed suggestions are ready to review.`; break;
+            case 'organize.invalid': case 'organize.combine': text = `Skipped a group relationship: ${row.why}.`; break;
+            default: text = msg && msg !== event ? msg : String(event || 'Activity').replace(/[._-]/g, ' ');
+        }
+        return `${time}  ${text}`;
+    };
     async function refreshOrganizationActions() {
         const choices = await api.groupEditChoices().catch(() => null);
         $('#organizationUndo').disabled = !choices?.canUndo;
@@ -3463,6 +3485,11 @@
         return h('p', { class: 'org-note', text: 'Skipped ' + n + (parts.length ? ': ' + parts.join(', ') + '.' : '.') });
     };
     const orgCoverage = coverage => {
+        if (coverage && Number.isInteger(coverage.processedFiles)) {
+            const reason = { 'unreadable-responses': coverage.unreadableStop ? 'Stopped after two consecutive unreadable responses. ' : 'Some responses were unreadable. ', 'batch-cap': 'Batch cap reached. ', 'stop-here': 'Stopped early. ' }[coverage.partialReason] || '';
+            return h('p', { class: 'org-note', role: 'status', text: `${reason}${coverage.processedFiles} of ${coverage.totalFiles} files reviewed in ${coverage.completedBatches} of ${coverage.totalBatches} batches. ${coverage.remainingFiles} files were not reviewed${coverage.failedFiles ? ` (${coverage.failedFiles} in failed batches)` : ''}. Cross-batch review: ${coverage.globalReview}${coverage.calls ? ` (${coverage.calls} extra calls)` : ''}. Nothing is saved until you accept.` });
+        }
+        if (coverage?.stoppedEarly) return h('p', { class: 'org-note', role: 'status', text: `Stopped early after ${coverage.completedBatches} of ${coverage.totalBatches} batches. Only completed suggestions are shown; the cross-group review may be incomplete. Nothing is saved until you accept.` });
         if (!coverage || (!coverage.divisions && !coverage.calls)) return null;
         const parts = [];
         if (coverage.reviewed || coverage.windows) parts.push(coverage.reviewed + ' groups in ' + coverage.windows + ' window' + (coverage.windows === 1 ? '' : 's'));
@@ -3481,6 +3508,8 @@
         if (orgBusy) { if (!dlg.open) dlg.showModal(); return; }
         if (!dlg.open) orgOpener = document.activeElement;
         const session = ++orgSession;
+        $('#orgActivity').hidden = true;
+        $('#orgStopHere').hidden = true;
         accept.hidden = reject.hidden = true;
         $('#orgCancel').textContent = 'Cancel';
         const fixed = options.target && options.scope;
@@ -3510,9 +3539,29 @@
         const useFixes = h('input', { type: 'checkbox', checked: true });
         const fixesLabel = h('label', { class: 'org-note' }, useFixes, ` Use my recent fixes (${info?.fixes || 0})`);
         const notesLabel = h('label', { class: 'org-note' }, 'Your instructions', notes);
+        const size = h('input', { type: 'number', min: '20', max: '80', step: '1', value: orgExperiment.batchSize, 'aria-label': 'Files per batch' });
+        const cap = h('input', { type: 'number', min: '0', max: '100', step: '1', value: orgExperiment.maxBatches, 'aria-label': 'Maximum batches' });
+        const crossReview = h('input', { type: 'checkbox', checked: orgExperiment.globalReview });
+        const experimentError = h('p', { class: 'org-note', role: 'alert', hidden: true });
+        const experiments = h('details', { class: 'org-experiments dev-only', hidden: !devOn() || !!options.setup },
+            h('summary', { text: 'Organizer experiments' }),
+            h('p', { class: 'org-note', text: 'Smaller batches may increase calls. Album boundaries can reduce batch size; the actual total appears after preparation.' }),
+            h('div', { class: 'org-pickers' }, h('label', {}, 'Files per batch (20–80)', size), h('label', {}, 'First N batches across this scope', cap)),
+            h('p', { class: 'org-note', text: '0 runs all batches, in division order. Cross-batch review makes separate bounded calls outside this cap. Monthly spending limits still apply.' }),
+            h('label', { class: 'check' }, crossReview, ' Cross-batch review'),
+            h('button', { type: 'button', class: 'btn small', text: 'Try 20 files', onclick: () => {
+                size.value = '20'; cap.value = '1'; crossReview.checked = false; refresh();
+            } }),
+            h('p', { class: 'org-note', text: 'Trial: up to 20 files, one batch, no cross-batch review. Preview below to start a standalone review.' }), experimentError);
         const refresh = () => {
             const enrich = mode.value === 'enrich';
-            accept.disabled = !scope.value || (enrich && !['music', 'all'].includes(scope.value));
+            experiments.hidden = !devOn() || !!options.setup || enrich;
+            const invalid = !experiments.hidden && (!Number.isInteger(Number(size.value)) || Number(size.value) < 20 || Number(size.value) > 80
+                || cap.value === '' || !Number.isInteger(Number(cap.value)) || Number(cap.value) < 0 || Number(cap.value) > 100);
+            experimentError.hidden = !invalid;
+            experimentError.textContent = invalid ? 'Use a whole batch size from 20 to 80 and a whole cap from 0 to 100.' : '';
+            if (!invalid && !experiments.hidden) orgExperiment = { batchSize: Number(size.value), maxBatches: Number(cap.value), globalReview: crossReview.checked };
+            accept.disabled = !scope.value || invalid || (enrich && !['music', 'all'].includes(scope.value));
             notesLabel.hidden = ruleDetails.hidden = enrich;
             fixesLabel.hidden = !(info?.fixes > 0) || mode.value !== 'organize';
             ruleInfo.textContent = enrich
@@ -3523,6 +3572,9 @@
         mode.addEventListener('change', () => mode.value === 'remove'
             ? organizeFolders({ ...options, mode: 'remove', scope: scope.value }) : refresh());
         scope.addEventListener('change', refresh);
+        size.addEventListener('input', refresh);
+        cap.addEventListener('input', refresh);
+        crossReview.addEventListener('change', refresh);
         body.replaceChildren(
             h('p', { class: 'org-note', text: fixed ? 'This review is limited to the selected ' + (options.target.groupId ? 'group and its descendants.' : 'items.') : 'Choose one exact media division or explicitly select the whole library.' }),
             h('div', { class: 'org-pickers' }, h('label', {}, 'Scope', scope), h('label', {}, 'Action', mode)),
@@ -3530,15 +3582,18 @@
             h('div', { class: 'org-reply' }, h('button', { type: 'button', class: 'help', 'aria-label': 'Help: Organization review', 'data-tip': 'AI can suggest placements for ungrouped items. Only accepted placements release their protection; rejected and uncertain items stay ungrouped.', text: '?' }),
             h('button', { type: 'button', class: 'help dev-note', 'aria-label': 'Developer note: Organization snapshots', 'data-tip': 'Review captures exact scope, targets, revision and inventory. Acceptance validates that snapshot before committing any changes.', text: '?' })),
             ruleInfo,
-            fixesLabel, notesLabel, ruleDetails);
+            fixesLabel, notesLabel, ruleDetails, experiments);
         if (!dlg.open) dlg.showModal();
         refresh();
         accept.textContent = 'Preview changes';
         accept.hidden = false;
         accept.focus();
         accept.onclick = async () => {
+            refresh();
+            if (accept.disabled || orgBusy) return;
             if (!scope.value) { scope.focus(); return; }
             const selectedScope = scope.value, selectedMode = mode.value;
+            const experiment = !experiments.hidden ? { ...orgExperiment } : undefined;
             if (selectedMode === 'enrich') {
                 await orgStep('Reading album tags…', () => api.organizePreview({ mode: 'enrich', scope: selectedScope }),
                     plan => renderOrgPlan(plan, 'enrich', { scope: selectedScope }));
@@ -3547,10 +3602,10 @@
             orgNotesSet(notes.value);
             orgRulesSet({ ...mine, instructions: ruleArea.value });
             await orgStep('Reviewing organization…',
-                () => api.organizePreview({ mode: selectedMode, scope: selectedScope, ...(fixed ? { target: options.target } : {}),
+                () => api.organizePreview({ mode: selectedMode, scope: selectedScope, ...(experiment ? { experiment } : {}), ...(fixed ? { target: options.target } : {}),
                     notes: notes.value, ...(selectedMode === 'organize' && info?.fixes > 0 && useFixes.checked ? { useFixes: true } : {}),
                     rules: { instructions: ruleArea.value } }),
-                plan => renderOrgPlan(plan, selectedMode, { scope: selectedScope, target: options.target, setup: options.setup, notes: notes.value, rules: { instructions: ruleArea.value } }));
+                plan => renderOrgPlan(plan, selectedMode, { scope: selectedScope, target: options.target, setup: options.setup, ...(experiment ? { experiment } : {}), notes: notes.value, rules: { instructions: ruleArea.value } }), true);
         };
     }
     api.onOrganizeProgress(p => orgProgress(p));
@@ -3660,7 +3715,7 @@
         await prepare();
     }
 
-    async function orgStep(labelText, call, show) {
+    async function orgStep(labelText, call, show, canStop = false) {
         const dlg = $('#orgDlg'), body = $('#orgBody'), accept = $('#orgAccept'), reject = $('#orgReject');
         const session = orgSession;
         orgBusy = true;
@@ -3669,18 +3724,65 @@
         const bar = h('i'), label = h('p', { class: 'org-note', text: labelText });
         body.replaceChildren(label, h('div', { class: 'org-progress' }, bar));
         const percent = orgPercent();
-        orgProgress = p => { label.textContent = p?.label || labelText; bar.style.width = percent(p) + '%'; };
+        const logging = devOn(), started = Date.now(), progress = [], log = $('#orgActivityText'), mode = $('#orgLogMode'), stop = $('#orgStopHere');
+        let rows = [], fetching = null, logError = '';
+        try { mode.value = localStorage.getItem('orgLogMode') === 'raw' ? 'raw' : 'plain'; } catch { mode.value = 'plain'; }
+        const current = () => session === orgSession && dlg.open;
+        const paintLog = () => {
+            if (!logging || !current()) return;
+            const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 24 || !log.textContent;
+            log.className = 'org-log' + (mode.value === 'raw' ? '' : ' plain');
+            log.textContent = [...progress, ...rows].sort((a, b) => String(a.t).localeCompare(String(b.t))).slice(-200)
+                .map(row => orgLogLine(row, mode.value === 'raw')).join('\n') + (logError ? '\n' + logError : '');
+            if (follow) log.scrollTop = log.scrollHeight;
+        };
+        const addProgress = text => { if (!logging) return; progress.push({ t: new Date().toISOString(), event: 'organize.progress', label: text }); if (progress.length > 200) progress.shift(); paintLog(); };
+        mode.onchange = () => { try { localStorage.setItem('orgLogMode', mode.value); } catch { /* not saved */ } paintLog(); };
+        $('#orgActivity').hidden = !logging;
+        stop.hidden = !logging || !canStop;
+        stop.disabled = false;
+        stop.textContent = 'Stop here';
+        stop.onclick = async () => {
+            if (!devOn() || !canStop || stop.disabled || !current()) return;
+            stop.disabled = true;
+            try {
+                const accepted = await api.organizeStopHere();
+                if (!current()) return;
+                if (accepted) { stop.textContent = 'Stopping…'; addProgress('Stopping after the current batch. Completed suggestions will stay available for review.'); }
+                else { stop.disabled = false; toast('No AI batch is running yet. Try again when batches start.'); }
+            } catch (err) { if (current()) { stop.disabled = false; toast(err.message, 'err'); } }
+        };
+        addProgress(labelText);
+        const refreshLog = () => {
+            if (!logging || !current() || fetching) return fetching;
+            fetching = (async () => {
+                try { rows = ((await api.organizeLog()) || []).filter(row => Date.parse(row.t) >= started); logError = ''; }
+                catch { logError = 'Detailed log unavailable. Progress messages are still shown.'; }
+                finally { fetching = null; paintLog(); }
+            })();
+            return fetching;
+        };
+        const timer = logging ? setInterval(() => { if (current()) refreshLog(); else clearInterval(timer); }, 1000) : null;
+        refreshLog();
+        orgProgress = p => { if (!current()) return; label.textContent = p?.label || labelText; bar.style.width = percent(p) + '%'; addProgress(label.textContent); };
         try {
             const result = await call();
+            addProgress('Review ready. Check the suggestions before accepting.');
             if (session === orgSession) orgBusy = false;
             if (session === orgSession && dlg.open) show(result);
         } catch (err) {
+            addProgress('Review stopped: ' + err.message);
             if (session === orgSession && dlg.open) {
                 body.replaceChildren(h('p', { class: 'org-note', text: 'Preview failed: ' + err.message }));
                 $('#orgCancel').textContent = 'Close';
             }
             if (!/cancel/i.test(err.message)) toast(err.message, 'err');
-        } finally { if (session === orgSession) orgBusy = false; }
+        } finally {
+            clearInterval(timer);
+            await fetching;
+            await refreshLog();
+            if (session === orgSession) { orgBusy = false; orgProgress = () => {}; stop.hidden = true; }
+        }
     }
 
     function renderOrgPlan(plan, mode, options) {
@@ -3737,7 +3839,7 @@
             try {
                 const result = await api.organizeRefine({ id: plan.id, text: ask.value.trim(), names });
                 if (!$('#orgDlg').open) return;
-                renderOrgPlan({ ...plan, proposals: result.proposals }, mode, options);
+                renderOrgPlan({ ...plan, proposals: result.proposals, coverage: result.coverage, outcomes: result.outcomes }, mode, options);
                 toast(result.applied ? 'Updated suggestions: ' + result.applied + '.' : 'No updated suggestions.', result.applied ? 'ok' : '');
             } catch (err) { if (!/cancel/i.test(err.message)) said.textContent = err.message; }
             finally { orgBusy = false; send.disabled = false; update(); }

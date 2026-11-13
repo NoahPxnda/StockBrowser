@@ -44,7 +44,9 @@ function safeDetails(data, depth = 0) {
     if (!data || typeof data !== 'object' || depth > 3) return out;
     for (const key of Object.keys(data).slice(0, 64)) {
         const value = data[key];
-        if (NUMBERS.has(key) && Number.isFinite(value)) out[key] = value;
+        if (['textBytes', 'completedBatches', 'failedBatches', 'remainingFiles'].includes(key) && Number.isFinite(value)) out[key] = value;
+        else if (key === 'finish' && ['complete', 'length', 'refusal', 'unknown'].includes(value)) out[key] = value;
+        else if (NUMBERS.has(key) && Number.isFinite(value)) out[key] = value;
         else if (LABELS.has(key)) out[key] = label(value);
         else if (BOOLEANS.has(key) && typeof value === 'boolean') out[key] = value;
         else if (key === 'errorExcerpt' && ['authentication', 'rate-limit', 'network', 'decode', 'tool-failure'].includes(value)) out[key] = value;

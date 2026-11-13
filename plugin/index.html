@@ -952,11 +952,15 @@
     <dialog id="orgDlg" class="settings org-dlg">
         <form method="dialog">
             <header role="none"><h2 id="orgTitle">Review organization</h2><button class="btn icon" value="cancel" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
+            <section class="org-activity dev-only" id="orgActivity" aria-label="Organization activity" hidden>
+                <div class="org-log-toolbar"><label for="orgLogMode">Activity log</label><select id="orgLogMode" aria-label="Log language"><option value="plain">Plain language</option><option value="raw">Raw log</option></select></div>
+                <pre class="org-log" id="orgActivityText" tabindex="0" aria-label="Live organization log"></pre>
+            </section>
             <div class="org-body" id="orgBody"></div>
-            <footer><button class="btn dev-only" type="button" id="orgLogBtn" title="Developer log of what Organize did">Log</button><button class="btn" type="button" id="orgCancel">Cancel</button><button class="btn ghost" type="button" id="orgReject" hidden>Reject all</button><button class="btn primary" type="button" id="orgAccept" hidden>Accept selected</button></footer>
+            <footer><button class="btn dev-only" type="button" id="orgLogBtn" title="Developer log of what Organize did">Log</button><button class="btn dev-only" type="button" id="orgStopHere" title="Finish the current batch, skip remaining AI calls, and review completed suggestions. Nothing is saved yet." hidden>Stop here</button><button class="btn" type="button" id="orgCancel">Cancel</button><button class="btn ghost" type="button" id="orgReject" hidden>Reject all</button><button class="btn primary" type="button" id="orgAccept" hidden>Accept selected</button></footer>
         </form>
     </dialog>
-    <dialog id="orgLogDlg" class="settings org-dlg">
+    <dialog id="orgLogDlg" class="settings org-dlg dev-theme">
         <form method="dialog">
             <header role="none"><h2>Organize log</h2><button class="btn icon" value="cancel" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
             <div class="org-body"><pre class="org-log" id="orgLogText" tabindex="0"></pre></div>

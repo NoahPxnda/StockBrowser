@@ -15,7 +15,7 @@ function fixture(overrides = {}, kind = 'music') {
     class Element {
         constructor(tag, attrs = {}, children = []) {
             this.tag = tag; this.attrs = attrs; this.children = []; this.listeners = {}; this.style = {}; this.checked = false;
-            Object.assign(this, attrs); this.textContent = attrs.text || ''; this.value = attrs.value || '';
+            Object.assign(this, attrs); this.textContent = attrs.text || ''; this.value = attrs.value == null ? '' : String(attrs.value);
             this.append(...children);
             if (attrs.onclick) this.listeners.click = attrs.onclick;
         }
@@ -24,7 +24,7 @@ function fixture(overrides = {}, kind = 'music') {
         replaceChildren(...children) { this.children = []; this.append(...children); }
         insertBefore(child, next) { this.children.splice(this.children.indexOf(next), 0, child); }
         addEventListener(name, fn) { this.listeners[name] = fn; }
-        async emit(name) { return this.listeners[name]?.({ preventDefault() {} }); }
+        async emit(name) { return (this.listeners[name] || this['on' + name])?.({ preventDefault() {} }); }
         focus() { document.activeElement = this; }
         showModal() { this.open = true; }
         close() { this.open = false; this.emit('close'); }
@@ -50,15 +50,150 @@ function fixture(overrides = {}, kind = 'music') {
         groupEditChoices: async () => ({ canUndo }),
         ...overrides,
     });
-    const context = { $, h, document, api, state: { site: 'folders', kind },
+    const timers = new Set();
+    const context = { $, h, document, api, devOn: () => true, state: { site: 'folders', kind },
+        setInterval(fn) { timers.add(fn); return fn; }, clearInterval(fn) { timers.delete(fn); },
         localStorage: { getItem: () => null, setItem() {} }, toast() {}, runSearch() {}, undoGroupEdit() {} };
     vm.runInNewContext(source.slice(source.indexOf('    // Session-only organization feedback'), source.indexOf('    function cardFor')), context);
     context.refreshManualView = async () => { calls.push(['refresh-view']); };
     vm.runInNewContext(source.slice(source.indexOf('    let orgBusy = false;'), source.indexOf('    // Metadata and older video-kind')), context);
-    return { $, calls, scope, descendants, context, reset: $('#organizationReset'), checkbox: () => descendants($('#orgBody')).find(e => e.tag === 'input' && e.type === 'checkbox') };
+    return { $, calls, scope, descendants, context, timers, reset: $('#organizationReset'), checkbox: () => descendants($('#orgBody')).find(e => e.tag === 'input' && e.type === 'checkbox') };
 }
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const deferred = () => { let resolve; const promise = new Promise(yes => { resolve = yes; }); return { promise, resolve }; };
+
+test('developer trial uses one experiment payload and regular reviews omit it', async () => {
+    const f = fixture();
+    await f.context.organizeFolders({ scope: 'music' });
+    const nodes = f.descendants(f.$('#orgBody'));
+    const experiment = nodes.find(e => e.tag === 'details' && e.class === 'org-experiments dev-only');
+    assert.ok(experiment);
+    assert.ok(!experiment.open, 'experiments start collapsed');
+    const trial = nodes.find(e => e.textContent === 'Try 20 files');
+    await trial.emit('click');
+    await f.$('#orgAccept').emit('click');
+    assert.deepEqual(JSON.parse(JSON.stringify(f.calls.find(c => c[0] === 'preview')[1].experiment)), { batchSize: 20, maxBatches: 1, globalReview: false });
+    const regular = fixture();
+    regular.context.devOn = () => false;
+    await regular.context.organizeFolders({ scope: 'music' });
+    assert.ok(regular.descendants(regular.$('#orgBody')).find(e => e.class === 'org-experiments dev-only').hidden);
+    await regular.$('#orgAccept').emit('click');
+    assert.equal(regular.calls.find(c => c[0] === 'preview')[1].experiment, undefined);
+});
+
+test('partial zero-suggestion coverage names failed and remaining files', () => {
+    const f = fixture();
+    const note = vm.runInNewContext('orgCoverage', f.context)({ completedBatches: 1, totalBatches: 5, processedFiles: 20, totalFiles: 100, remainingFiles: 80,
+        failedFiles: 40, failedBatches: 2, unreadableStop: true, partialReason: 'unreadable-responses', globalReview: 'partial' });
+    assert.match(note.textContent, /two consecutive unreadable/i);
+    assert.match(note.textContent, /20 of 100 files/);
+    assert.match(note.textContent, /80 files.*not reviewed/i);
+    assert.match(note.textContent, /40.*failed/);
+});
+
+test('activity distinguishes response receipt and evidence-based failure categories', () => {
+    const f = fixture();
+    const logLine = vm.runInNewContext('orgLogLine', f.context);
+    assert.match(logLine({ event: 'organize.batch', batch: 1, kind: 'music', ms: 10 }), /Response received/);
+    for (const [reason, text] of [['empty-response', /empty response/], ['output-limit', /output limit reached/], ['refusal', /provider refusal/], ['invalid-format', /invalid response format.*unknown/]]) {
+        assert.match(logLine({ event: 'organize.reply', batch: 1, why: 'unreadable', reason }), text);
+    }
+});
+
+test('experiment input errors recover and setup organization keeps ordinary defaults', async () => {
+    const f = fixture();
+    await f.context.organizeFolders({ scope: 'music' });
+    const size = f.descendants(f.$('#orgBody')).find(e => e.attrs['aria-label'] === 'Files per batch');
+    size.value = '20.5'; await size.emit('input');
+    assert.equal(f.$('#orgAccept').disabled, true);
+    size.value = '40'; await size.emit('input');
+    assert.equal(f.$('#orgAccept').disabled, false);
+    await f.context.organizeFolders({ scope: 'music', setup: true });
+    assert.ok(f.descendants(f.$('#orgBody')).find(e => e.class === 'org-experiments dev-only').hidden);
+    await f.$('#orgAccept').emit('click');
+    assert.equal(f.calls.find(c => c[0] === 'preview')[1].experiment, undefined);
+});
+
+test('mock organizer fixtures provide deterministic capped, partial, and failed diagnostics', async () => {
+    const mock = scenario => {
+        const context = { window: {}, location: { search: '?organizer=' + scenario }, URLSearchParams,
+            URL: { createObjectURL: () => 'blob:fixture' }, Blob, localStorage: { getItem: () => null, setItem() {} }, setTimeout: fn => fn() };
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../plugin/js/mock-api.js'), 'utf8'), context);
+        return context.window.stockAPI;
+    };
+    const api = mock('partial'), events = [];
+    api.onOrganizeProgress(p => events.push(p));
+    const trial = await api.organizePreview({ scope: 'music', experiment: { batchSize: 20, maxBatches: 1, globalReview: false } });
+    assert.equal(trial.coverage.processedFiles, 20);
+    assert.equal(trial.coverage.partialReason, 'batch-cap');
+    const partial = await api.organizePreview({ scope: 'music' });
+    assert.equal(partial.coverage.partialReason, 'unreadable-responses');
+    assert.equal(partial.coverage.failedBatches, 2);
+    assert.equal(events[0].phaseName, 'preparation');
+    assert.equal(events.at(-1).phaseName, 'validation');
+    assert.equal((await api.organizeLog()).filter(r => r.why === 'unreadable').length, 2);
+    await assert.rejects(mock('failed').organizePreview({ scope: 'music' }), /two consecutive/);
+});
+
+test('review shows live inline logs, switches language without another request and stops polling after completion', async () => {
+    let progress;
+    const pending = deferred(), rows = [{ t: '2000-01-01T00:00:00Z', event: 'organize.reply', batch: 99, count: 9 }];
+    const f = fixture({ onOrganizeProgress(fn) { progress = fn; }, organizeLog: async () => rows });
+    await f.context.organizeFolders({ scope: 'music' });
+    const run = f.context.orgStep('Reviewing organization…', () => pending.promise, () => {});
+    progress({ label: 'Groups: music (batch 2 of 5)', step: 2, steps: 5 });
+    rows.push({ t: new Date().toISOString(), event: 'organize.reply', batch: 2, why: 'parsed', count: 3 });
+    await flush();
+    for (const poll of f.timers) await poll();
+    assert.equal(f.$('#orgActivity').hidden, false);
+    assert.match(f.$('#orgActivityText').textContent, /Reviewing music groups.*batch 2 of 5/);
+    assert.match(f.$('#orgActivityText').textContent, /Batch 2: read 3 suggestions/);
+    assert.doesNotMatch(f.$('#orgActivityText').textContent, /(?:batch|Batch) 99/);
+    f.$('#orgLogMode').value = 'raw';
+    await f.$('#orgLogMode').emit('change');
+    assert.match(f.$('#orgActivityText').textContent, /organize.reply  batch=2 why=parsed count=3/);
+    pending.resolve({});
+    await run;
+    assert.equal(f.timers.size, 0);
+    assert.match(f.$('#orgActivityText').textContent, /organize.reply/);
+    await f.context.organizeFolders({ scope: 'music' });
+    assert.equal(f.$('#orgActivity').hidden, true, 'a new setup hides the previous run');
+});
+
+test('regular users have no inline log, stop control or log polling', async () => {
+    let reads = 0;
+    const f = fixture({ organizeLog: async () => { reads++; return []; } });
+    f.context.devOn = () => false;
+    await f.context.organizeFolders({ scope: 'music' });
+    const pending = deferred();
+    const run = f.context.orgStep('Reviewing organization…', () => pending.promise, () => {}, true);
+    assert.equal(f.$('#orgActivity').hidden, true);
+    assert.equal(f.$('#orgStopHere').hidden, true);
+    assert.equal(f.timers.size, 0);
+    pending.resolve({});
+    await run;
+    assert.equal(reads, 0);
+});
+
+test('dev stop disables repeated clicks and leaves the review open; closing stops log polling', async () => {
+    let stops = 0;
+    const f = fixture({ organizeStopHere: async () => { stops++; return true; }, organizeLog: async () => [] });
+    await f.context.organizeFolders({ scope: 'music' });
+    const pending = deferred();
+    const run = f.context.orgStep('Reviewing organization…', () => pending.promise, () => {}, true);
+    const stop = f.$('#orgStopHere');
+    assert.equal(stop.hidden, false);
+    await Promise.all([stop.onclick(), stop.onclick()]);
+    assert.equal(stops, 1);
+    assert.equal(stop.disabled, true);
+    assert.equal(f.$('#orgDlg').open, true);
+    assert.match(f.$('#orgActivityText').textContent, /Stopping after the current batch/);
+    await f.$('#orgCancel').emit('click');
+    for (const poll of f.timers) await poll();
+    assert.equal(f.timers.size, 0);
+    pending.resolve({});
+    await run;
+});
 
 test('reset prepares directly, cancels without mutation and applies once before explicit same-scope AI follow-up', async () => {
     const { $, calls, scope, descendants, context, reset, checkbox } = fixture();

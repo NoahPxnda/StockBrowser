@@ -5,6 +5,8 @@
     let organizationReset = false, organizationUndo = null, organizationMode = 'organize';
     // ?resolve=off: in Resolve, no project. ?resolve=solo: standalone.
     const mockParams = new URLSearchParams(location.search);
+    let organizeProgress = () => {};
+    let organizeRows = [];
     const mockResolve = mockParams.get('resolve');
     // Explicit setup fixtures keep only onboarding state and folder registration across reloads.
     const mockSetup = mockParams.get('setup');
@@ -44,6 +46,7 @@
         { name: 'folders', label: 'Your folders', kinds: ['video', 'image', 'audio', 'music', 'texture'], keyUrl: '' },
     ];
     const settings = {
+        devMode: mockParams.has('organizer'),
         librarySetup: mockSetup === 'fresh' ? 'pending' : 'legacy',
         uiScale: 'auto',
         accent: '', playheadColor: '', playheadStyle: 'line', playheadWidth: 2, panelTone: 'charcoal', cardRound: 10,
@@ -317,7 +320,10 @@
         coverSearch: async () => [],
         organizeInfo: async () => ({ fixes: 2, sent: 'File names, folder names, cached metadata and group labels go to your AI. Media files stay on disk.', rules: { instructions: 'Use clear names and keep manual decisions.' },
             enrich: { sent: 'Review album details and covers sends your AI only each music album\'s group label, the album and album artist its tracks agree on, and opaque tokens. No paths, file names, media, images or credentials.', allowance: 'At most 20 albums, 400 tracks and 2 AI calls. Accepting replaces the previous undo.' } }),
-        organizePreview: async ({ mode, scope, includeProtected, useFixes }) => {
+        organizePreview: async ({ mode, scope, includeProtected, useFixes, experiment }) => {
+            const progress = fields => organizeProgress({ phaseName: 'preparation', label: 'Preparing inventory…', step: 0, steps: 1, ...fields });
+            organizeRows = [];
+            if (mode !== 'remove' && mode !== 'enrich') progress({});
             await wait(mode === 'remove' ? 100 : 400);
             if (mode === 'enrich') {
                 if (mockParams.get('setupReview') === 'failed') throw new Error('Mock organization failed.');
@@ -330,9 +336,33 @@
             }
             if (mockParams.get('setupReview') === 'failed') throw new Error('Mock organization failed.');
             if (mockParams.get('setupReview') === 'cancelled') throw new Error('Organization cancelled.');
+            let coverage;
+            if (mode !== 'remove') {
+                const size = experiment?.batchSize || 80;
+                const failed = mockParams.get('organizer') === 'failed';
+                const partial = mockParams.get('organizer') === 'partial' && (!experiment?.maxBatches || experiment.maxBatches >= 3);
+                const totalFiles = 240, totalBatches = Math.ceil(totalFiles / size);
+                const completedBatches = failed ? 0 : partial ? 1 : Math.min(experiment?.maxBatches || totalBatches, totalBatches);
+                const processedFiles = completedBatches * size;
+                progress({ phaseName: 'grouping', label: `Groups: ${scope} (batch 1 of ${totalBatches})`, phase: 1, division: scope, batch: 1, totalBatches, processedFiles: 0, totalFiles });
+                organizeRows = [{ t: new Date().toISOString(), event: 'organize.batch', batch: 1, kind: scope, ms: 420 },
+                    { t: new Date().toISOString(), event: 'organize.reply', batch: 1, why: failed ? 'unreadable' : 'parsed', count: failed ? 0 : 1, finish: failed ? 'length' : 'complete', reason: failed ? 'output-limit' : undefined, textBytes: failed ? 0 : 500 }];
+                if (partial || failed) {
+                    for (let batch = partial ? 2 : 1; batch <= (partial ? 3 : Math.min(2, experiment?.maxBatches || 2)); batch++) {
+                        progress({ phaseName: 'grouping', label: `Groups: ${scope} (batch ${batch} of ${totalBatches})`, phase: 1, batch, totalBatches });
+                        organizeRows.push({ t: new Date().toISOString(), event: 'organize.reply', batch, why: 'unreadable', finish: 'length', reason: 'output-limit', count: 0, textBytes: 0 });
+                    }
+                }
+                if (failed) throw new Error(experiment?.maxBatches === 1 ? 'Invalid organization proposal: model response. Check response diagnostics and try a smaller developer trial.' : 'Stopped after two consecutive unreadable AI responses. Try “Try 20 files” in developer mode and inspect response diagnostics before running again.');
+                coverage = { completedBatches, totalBatches, attemptedBatches: completedBatches + (partial ? 2 : 0), processedFiles, totalFiles,
+                    remainingFiles: totalFiles - processedFiles, failedFiles: partial ? size * 2 : 0, failedBatches: partial ? 2 : 0, unreadableStop: partial,
+                    partialReason: partial ? 'unreadable-responses' : processedFiles < totalFiles ? 'batch-cap' : null,
+                    globalReview: experiment?.globalReview === false ? 'disabled' : partial ? 'partial' : 'completed', calls: experiment?.globalReview === false || partial ? 0 : 1 };
+                progress({ phaseName: 'validation', label: 'Validating completed suggestions…', step: completedBatches, steps: totalBatches, phase: 1 });
+            }
             organizationMode = mode;
             const changed = mode === 'remove' ? 'Reset organization' : mode === 'rebuild' ? 'Rebuild AI organization' : 'Group related items';
-            return { id: 'mock-preview', fixed: useFixes ? 3 : 0, suppressed: organizationReset && mode === 'organize' ? [{ id: 'example-01', name: 'Example 01' }, { id: 'example-02', name: 'Example 02' }] : [],
+            return { id: 'mock-preview', coverage, fixed: useFixes ? 3 : 0, suppressed: organizationReset && mode === 'organize' ? [{ id: 'example-01', name: 'Example 01' }, { id: 'example-02', name: 'Example 02' }] : [],
                 outcomes: { changed: 1, unchanged: 0, uncertain: 0, skipped: 0, failed: 0 },
                 proposals: [{ id: mode === 'remove' ? 'remove-scope' : 'mock-change', name: changed, type: 'proposal', status: 'changed', editable: mode !== 'remove',
                     count: 2, evidence: ['example-01', 'example-02'], why: mode === 'remove' ? `2 items in scope; ${includeProtected ? 2 : 1} become ungrouped; 1 group and 0 sections removed; ${includeProtected ? 0 : 1} protected placements retained.` : 'Names and current group evidence',
@@ -374,7 +404,7 @@
         removeSection: async () => true,
         setDivider: async () => true,
         groupNames: async () => ({ names: [{ id: 'group:jojo', division: 'video', name: "JoJo's Bizarre Adventure", artist: '', revision: 1 }, { id: 'group:bebop', division: 'video', name: 'Cowboy Bebop', artist: '', revision: 1 }], franchises: [{ id: 'group:danganronpa', division: 'music', name: 'Danganronpa', artist: '', revision: 1 }] }),
-        onOrganizeProgress: () => {},
+        onOrganizeProgress: fn => { organizeProgress = fn; },
         onAutoFiled: () => {},
         lookupAgain: async () => true,
         previewWave: async () => null,
@@ -439,7 +469,8 @@
         aiRetagAll: async () => ({ total: 41, done: 0 }),
         log: () => {},
         openLog: async () => {},
-        organizeLog: async () => [{ t: '2026-01-01T12:00:00.000Z', event: 'organize.batch', batch: 1, kind: 'music', ms: 420, estIn: 5000 }, { t: '2026-01-01T12:00:01.000Z', event: 'organize.reply', batch: 1, why: 'parsed', count: 3 }],
+        organizeStopHere: async () => false,
+        organizeLog: async () => organizeRows,
         aiRetag: async key => mockTags.get(key) || [],
         tagAdd: async (key, name) => { const l = (mockTags.get(key) || []).filter(t => t.name !== name); l.unshift({ name, ai: false }); mockTags.set(key, l); return l; },
         tagRemove: async (key, name) => { const l = (mockTags.get(key) || []).filter(t => t.name !== name); mockTags.set(key, l); return l; },

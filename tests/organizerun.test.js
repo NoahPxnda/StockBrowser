@@ -53,8 +53,9 @@ function musicAnswer(pass2 = () => JSON.stringify({ relations: [] })) {
         throw new Error('unexpected prompt: ' + text.slice(0, 40));
     };
 }
-function fixture({ answer = async () => '{"proposals":[]}', commit = () => {}, input, refreshInventory, provider = 'fake', store = {}, usage = null, realCandidate = false } = {}) {
+function fixture({ answer = async () => '{"proposals":[]}', commit = () => {}, input, refreshInventory, provider = 'fake', store = {}, usage = null, dev = false, realCandidate = false } = {}) {
     const calls = [];
+    const progress = [];
     const snapshot = input || { revision: 1, scope: 'video', keys: new Set(), files: [], groups: [], sections: [],
         state: { groups: [], sections: [], assets: [], placements: [], exclusions: [], pending: [] } };
     const organization = {
@@ -68,12 +69,191 @@ function fixture({ answer = async () => '{"proposals":[]}', commit = () => {}, i
         commitCandidate: (source, state, origin) => { calls.push(['commit', state, origin]); commit(); },
     };
     const settings = { get: k => k === 'aiProvider' ? provider : store[k], update: patch => Object.assign(store, patch) };
-    const run = createOrganizeRun({ settings, organization,
+    const run = createOrganizeRun({ settings, organization, progressTo: p => progress.push(p), log: { checks: dev, info() {} },
         refreshInventory: refreshInventory && (() => { calls.push(['refresh']); return refreshInventory(snapshot); }),
         ai: { connection: () => { calls.push(['connection']); return {}; }, AiClient: class { constructor() { calls.push(['client']); } ask(...args) { calls.push(['ask']); if (usage) this.onUsage?.(usage); return answer(...args); } } },
         searcher: { cache: { clear: () => calls.push(['cache']) } } });
-    return { run, calls, store };
+    return { run, calls, store, progress };
 }
+
+test('two consecutive unusable replies stop paid work with an actionable error', async () => {
+    const f = fixture({ input: musicSnapshot(241, () => 'Album'), answer: async () => 'unreadable' });
+    await assert.rejects(f.run.preview({ scope: 'music' }), /two consecutive.*Try.*20/i);
+    assert.equal(f.calls.filter(c => c[0] === 'ask').length, 2);
+    assert.equal(f.calls.filter(c => c[0] === 'commit').length, 0);
+});
+
+test('batch cap reports usable empty batches and leaves remaining files untouched', async () => {
+    const f = fixture({ dev: true, input: musicSnapshot(161, i => `Album ${i}`) });
+    const plan = await f.run.preview({ scope: 'music', experiment: { batchSize: 40, maxBatches: 1, globalReview: false } });
+    assert.equal(f.calls.filter(c => c[0] === 'ask').length, 1);
+    assert.equal(plan.coverage.completedBatches, 1);
+    assert.equal(plan.coverage.totalBatches, 5);
+    assert.equal(plan.coverage.processedFiles, 40);
+    assert.equal(plan.coverage.remainingFiles, 121);
+    assert.equal(plan.coverage.partialReason, 'batch-cap');
+    assert.equal(plan.coverage.globalReview, 'disabled');
+    assert.equal(f.calls.filter(c => c[0] === 'commit').length, 0);
+});
+
+test('partial rebuild acceptance preserves failed and unattempted assets and their shared group context', async () => {
+    const { clearScope } = require('../plugin/core/organizationproposals');
+    const input = musicSnapshot(321, () => 'Album');
+    input.state.groups.push({ id: 'old', division: 'music', role: 'set', label: decision('Old', 'ai'), aliases: decision(['Alias'], 'ai'), metadata: decision({ artist: 'Artist' }, 'ai') });
+    input.state.placements.forEach(p => { p.groupId = decision('old', 'ai'); });
+    input.proposalState = clearScope(input.state, input, { mode: 'rebuild' });
+    input.files.forEach(f => { f.groupId = null; });
+    input.groups = [];
+    const before = structuredClone(input.state);
+    let n = 0;
+    const f = fixture({ input, realCandidate: true, answer: async text => ++n === 1 ? musicAnswer()(text) : 'unreadable' });
+    const plan = await f.run.preview({ scope: 'music', mode: 'rebuild' });
+    assert.equal(n, 3);
+    assert.equal(plan.coverage.partialReason, 'unreadable-responses');
+    assert.equal(plan.coverage.processedFiles, 80);
+    assert.equal(plan.coverage.failedFiles, 160);
+    assert.equal(plan.coverage.unattemptedFiles, 81);
+    assert.ok(plan.proposals.length);
+    f.run.apply({ id: plan.id, picks: plan.proposals.map(p => ({ id: p.id })) });
+    const after = f.calls.find(c => c[0] === 'commit')[1];
+    assert.deepEqual(after.placements.slice(80), before.placements.slice(80));
+    assert.deepEqual(after.assets, before.assets);
+    assert.deepEqual(after.groups.find(g => g.id === 'old'), before.groups[0]);
+    const { OrganizationStore } = require('../plugin/core/organizationstore');
+    const store = new OrganizationStore(require('node:path').join(require('./helpers').tempDir(), 'partial.json'));
+    store.write({ schemaVersion: 1, revision: input.revision, state: before, undo: null, migration: { version: 1, original: {}, groupIds: {} } });
+    const committed = store.commit(input.revision, after, 'ai');
+    assert.deepEqual(store.undo(committed.revision).state, before, 'durable undo restores the entire original snapshot');
+});
+
+test('usable empty replies reset consecutive failures across batches', async () => {
+    let n = 0;
+    const f = fixture({ input: musicSnapshot(321, () => 'Album'), answer: async () => ++n % 2 ? 'bad' : '{"proposals":[]}' });
+    const plan = await f.run.preview({ scope: 'music' });
+    assert.equal(n, 5);
+    assert.equal(plan.coverage.completedBatches, 2);
+    assert.equal(plan.coverage.failedBatches, 3);
+    assert.equal(plan.coverage.processedFiles, 160);
+});
+
+test('invalid experiments reject before inventory and do not invalidate a prior review', async () => {
+    const f = fixture({ dev: true, refreshInventory: async () => {} });
+    const prior = await f.run.preview({ mode: 'remove', scope: 'music' });
+    const count = f.calls.length;
+    for (const experiment of [null, [], 3, { extra: true }, ...[0, -1, 19, 81, 20.5, '40'].map(batchSize => ({ batchSize })),
+        ...[-1, 101, 1.5, '1'].map(maxBatches => ({ maxBatches })), { globalReview: 1 }]) {
+        await assert.rejects(f.run.preview({ scope: 'music', experiment }), /experiment/i);
+    }
+    for (const mode of ['remove', 'enrich']) await assert.rejects(f.run.preview({ mode, scope: 'music', experiment: {} }), /experiment/i);
+    assert.equal(f.calls.length, count);
+    f.run.apply({ id: prior.id, picks: [{ id: 'remove-scope' }] });
+    const off = fixture({ dev: true, store: { devMode: false } });
+    await assert.rejects(off.run.preview({ scope: 'music', experiment: {} }), /developer mode/);
+    assert.deepEqual(off.calls, []);
+});
+
+test('experimental refinement keeps frozen options and rechecks developer authorization', async () => {
+    const f = fixture({ dev: true, input: musicSnapshot(81, i => `Album ${i}`) });
+    const experiment = { batchSize: 20, maxBatches: 1, globalReview: false };
+    const plan = await f.run.preview({ scope: 'music', experiment });
+    experiment.maxBatches = 100;
+    const refined = await f.run.refine({ id: plan.id, text: 'Check again' });
+    assert.equal(refined.coverage.processedFiles, 20);
+    assert.equal(refined.coverage.globalReview, 'disabled');
+    assert.equal(f.calls.filter(c => c[0] === 'ask').length, 2);
+    f.store.devMode = false;
+    await assert.rejects(f.run.refine({ id: plan.id, text: 'Again' }), /developer mode/);
+    assert.equal(f.calls.filter(c => c[0] === 'ask').length, 2);
+});
+
+test('cap counts batches across divisions and progress uses actual album packing', async () => {
+    const input = musicSnapshot(82, i => i < 21 ? 'One album' : `Single ${i}`);
+    input.files.slice(61).forEach(f => { f.division = 'sfx'; });
+    input.state.assets.slice(61).forEach(a => { a.division = 'sfx'; });
+    input.allowedDivisions = ['music', 'sfx'];
+    const f = fixture({ dev: true, input });
+    const plan = await f.run.preview({ scope: 'all', experiment: { batchSize: 40, maxBatches: 2, globalReview: false } });
+    const grouping = f.progress.filter(p => p.phaseName === 'grouping');
+    assert.deepEqual(grouping.map(p => [p.batch, p.division, p.divisionBatch, p.divisionBatches]), [[1, 'music', 1, 2], [2, 'music', 2, 2]]);
+    assert.ok(grouping.every(p => p.totalBatches === 3));
+    assert.equal(f.progress[0].phaseName, 'preparation');
+    assert.equal(f.progress.at(-1).phaseName, 'validation');
+    assert.equal(plan.coverage.processedFiles, 61);
+    assert.equal(plan.coverage.remainingFiles, 21);
+});
+
+test('capped cross-batch review uses completed assets and keeps extra calls outside the batch cap', async () => {
+    let first = 0, second = 0;
+    const answer = musicAnswer();
+    const f = fixture({ dev: true, realCandidate: true, input: musicSnapshot(161, i => `Album ${String(Math.floor(i / 10)).padStart(2, '0')}`), answer: async text => {
+        if (text.startsWith('Suggest organization changes')) first++; else second++;
+        return answer(text);
+    } });
+    const plan = await f.run.preview({ scope: 'music', experiment: { batchSize: 40, maxBatches: 1, globalReview: true } });
+    assert.equal(first, 1);
+    assert.ok(second > 0 && second <= 8);
+    assert.equal(plan.coverage.calls, second);
+    assert.equal(plan.coverage.globalReview, 'completed');
+    assert.equal(plan.coverage.processedFiles, 40);
+    assert.ok(plan.proposals.flatMap(p => p.evidence).every(k => Number(k.slice(1)) < 40));
+    f.run.apply({ id: plan.id, picks: plan.proposals.map(p => ({ id: p.id })) });
+    assert.deepEqual(f.calls.find(c => c[0] === 'commit')[1].placements.slice(40), musicSnapshot(161, () => '').state.placements.slice(40));
+});
+
+test('transport failures preserve their error and never retry automatically', async () => {
+    const error = new Error('Provider unavailable');
+    const f = fixture({ input: musicSnapshot(161, () => 'Album'), answer: async () => { throw error; } });
+    await assert.rejects(f.run.preview({ scope: 'music' }), e => e === error);
+    assert.equal(f.calls.filter(c => c[0] === 'ask').length, 1);
+});
+
+test('capped previews reject shared group renames that would change untouched files', async () => {
+    const input = musicSnapshot(161, () => 'Album');
+    input.state.groups.push({ id: 'shared', division: 'music', role: 'set', label: decision('Shared', 'ai') });
+    input.state.placements.forEach(p => { p.groupId = decision('shared', 'ai'); });
+    input.files.forEach(f => { f.groupId = 'shared'; });
+    input.groups = [{ id: 'shared', division: 'music', role: 'set', label: 'Shared', origins: { label: 'ai' } }];
+    const f = fixture({ dev: true, input, realCandidate: true, answer: async text => {
+        const listed = extractJson(text, '{"files":');
+        return JSON.stringify({ proposals: [{ name: 'Rename', evidence: listed.files.map(f => f.id), create: [],
+            changes: [{ kind: 'group', id: listed.groups[0].id, field: 'label', before: 'Shared', after: 'Changed' }] }] });
+    } });
+    const plan = await f.run.preview({ scope: 'music', experiment: { batchSize: 40, maxBatches: 1, globalReview: false } });
+    assert.equal(plan.proposals.length, 0);
+    assert.equal(plan.coverage.processedFiles, 40);
+    assert.equal(f.calls.some(c => c[0] === 'commit'), false);
+});
+
+test('dev stop finishes the current batch and keeps an accept-ready partial review without completing untouched album tracks', async () => {
+    const pending = deferred(), entered = deferred();
+    const input = musicSnapshot(161, () => 'Same Album');
+    const f = fixture({ store: { devMode: true }, input, answer: async text => { entered.resolve(); await pending.promise; return musicAnswer()(text); } });
+    const preview = f.run.preview({ scope: 'music' });
+    await entered.promise;
+    assert.equal(f.run.stopHere(), true);
+    pending.resolve();
+    const plan = await preview;
+    assert.equal(f.calls.filter(c => c[0] === 'ask').length, 1);
+    assert.equal(plan.coverage.stoppedEarly, true);
+    assert.equal(plan.coverage.completedBatches, 1);
+    assert.equal(plan.coverage.totalBatches, 3);
+    assert.equal(plan.proposals.flatMap(p => p.evidence).length, 80, 'unprocessed tracks must stay untouched');
+    assert.equal(f.calls.filter(c => c[0] === 'commit').length, 0);
+    f.run.apply({ id: plan.id, picks: plan.proposals.map(p => ({ id: p.id })) });
+    assert.equal(f.calls.filter(c => c[0] === 'commit').length, 1);
+    assert.equal(f.run.stopHere(), false);
+});
+
+test('regular mode rejects stop-here while the batch keeps running', async () => {
+    const pending = deferred(), entered = deferred();
+    const f = fixture({ dev: true, store: { devMode: false }, input: musicSnapshot(81, () => 'Album'), answer: async () => { entered.resolve(); await pending.promise; return '{"proposals":[]}'; } });
+    const preview = f.run.preview({ scope: 'music' });
+    await entered.promise;
+    assert.equal(f.run.stopHere(), false);
+    pending.resolve();
+    await preview;
+    assert.equal(f.calls.filter(c => c[0] === 'ask').length, 2);
+});
 
 test('remove needs no AI, previews one unit, and accepts it once', async () => {
     const { run, calls } = fixture({ answer: () => { throw Error('AI called'); } });

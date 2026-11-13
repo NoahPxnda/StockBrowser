@@ -371,6 +371,11 @@ function candidate(input, proposals, picks, { mode = 'organize', includeProtecte
         const keys = new Set(chosen.flatMap(p => p.evidence.filter(id => input.keys.has(id))));
         const groupIds = new Set(chosen.flatMap(p => p.changes.filter(c => c.kind === 'group').map(c => c.id)));
         for (const p of original.placements) if (keys.has(p.assetKey) && p.groupId.value) groupIds.add(p.groupId.value);
+        // Rebuilding selected files must preserve shared context for every untouched member.
+        const retainedGroups = new Set(original.placements.filter(p => !keys.has(p.assetKey)).map(p => p.groupId.value));
+        let expanded;
+        do { expanded = false; for (const g of original.groups) if (retainedGroups.has(g.id) && g.parent?.value && !retainedGroups.has(g.parent.value)) { retainedGroups.add(g.parent.value); expanded = true; } } while (expanded);
+        for (const id of retainedGroups) groupIds.delete(id);
         const next = mode === 'organize' ? clone(original) : clearScope(original, input, { mode, keys, groupIds });
         if (mode === 'organize' && input.reviewUngrouped?.size) {
             const released = new Set(chosen.flatMap(p => p.changes.filter(c => c.kind === 'placement' && c.field === 'groupId'

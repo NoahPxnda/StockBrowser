@@ -59,3 +59,19 @@ test('with dev mode off nothing is written; readRecent skips bad lines and caps 
     fs.appendFileSync(log.file, 'not json\n' + JSON.stringify({ area: 'organize', event: 'organize.x' }) + '\n');
     assert.equal(log.readRecent({ area: 'organize', limit: 1 }).length, 1);
 });
+
+test('response diagnostics allow only counts and normalized finish categories', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'org-private-'));
+    const log = new DevLog(dir);
+    log.info('organize', 'PRIVATE PROMPT', { event: 'organize.reply', finish: 'length', textBytes: 500, failedBatches: 2,
+        completedBatches: 1, remainingFiles: 80, reason: 'output-limit', prompt: 'PRIVATE PROMPT', response: 'PRIVATE RESPONSE',
+        filename: 'PRIVATE.mp3', path: 'C:/PRIVATE', apiKey: 'sk-PRIVATE', rawReason: 'PRIVATE' });
+    log.info('organize', 'PRIVATE', { event: 'organize.reply', finish: 'PRIVATE' });
+    const rows = log.readRecent({ area: 'organize' });
+    assert.equal(rows[0].finish, 'length');
+    assert.equal(rows[0].textBytes, 500);
+    assert.equal(rows[0].failedBatches, 2);
+    assert.equal(rows[1].finish, undefined);
+    assert.doesNotMatch(JSON.stringify(rows), /PRIVATE/);
+    log.close();
+});

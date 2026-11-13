@@ -7,6 +7,7 @@ function register(ipcMain, { organization, organizeInfo, organizeRun, ungroupCar
     ipcMain.handle('stock:organizePreview', wrap(opts => organizeRun.preview(opts || {})));
     ipcMain.handle('stock:organizeApply', wrap(opts => organizeRun.apply(opts || {})));
     ipcMain.handle('stock:organizeCancel', wrap(() => { organizeRun.cancel(); return true; }));
+    ipcMain.handle('stock:organizeStopHere', wrap(() => organizeRun.stopHere()));
     ipcMain.handle('stock:ungroup', wrap(key => ungroupCard(key)));
     ipcMain.handle('stock:setVideoKind', wrap((keys, kind) => setVideoKind(keys, kind)));
     ipcMain.handle('stock:setFranchise', wrap((key, name, revision) => setAlbumFranchise(key, name, revision)));

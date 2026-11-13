@@ -128,7 +128,7 @@ function parseProposals(text) {
         else if (ch === '}' && --depth === 0) { try { rows.push(JSON.parse(src.slice(start, i + 1))); } catch { /* skip the broken row */ } }
         else if (ch === ']' && depth === 0) break;
     }
-    return rows;
+    return rows.length ? rows : null;
 }
 
 // Describes the canonical proposal request shown before a run.
@@ -450,12 +450,12 @@ function composeRelations(proposals, relations, summaries, input) {
 const slug = reason => String(reason).toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60);
 
 // The pass-2 driver: eligibility, windowing, budget, requests, validation and composition.
-async function globalReview(client, input, proposals, { batchesPerDivision = {}, notes = '', signal = null, onProgress = () => {}, bounded = null, pass1Estimate = 0, trace = () => {} } = {}) {
+async function globalReview(client, input, proposals, { batchesPerDivision = {}, notes = '', signal = null, shouldStop = () => false, onProgress = () => {}, bounded = null, pass1Estimate = 0, trace = () => {} } = {}) {
     const { apply } = require('./organizationproposals');
     const coverage = { divisions: 0, reviewed: 0, windows: 0, calls: 0, relations: 0, skippedRelations: 0, unreviewed: 0, estimated: { input: 0, output: 0 }, usage: { input: 0, output: 0 }, incomplete: false };
     const newGroupIds = new Set();
     for (const p of proposals) for (const c of p.create || []) if (c.kind === 'group') newGroupIds.add(c.id);
-    if (!newGroupIds.size) return { proposals, coverage };
+    if (!newGroupIds.size || shouldStop()) return { proposals, coverage };
 
     let combined;
     try {
@@ -476,6 +476,7 @@ async function globalReview(client, input, proposals, { batchesPerDivision = {},
     let replacement = proposals;
 
     for (const [division, sums] of byDivision) {
+        if (shouldStop()) { coverage.incomplete = true; break; }
         const newInDivision = sums.filter(s => s.created);
         if ((batchesPerDivision[division] || 0) < 2 && division !== 'music') continue;   // need >=2 pass-1 batches (Music always: franchises)
         if (newInDivision.length < 2) continue;                   // need >=2 new candidate groups
@@ -509,6 +510,7 @@ async function globalReview(client, input, proposals, { batchesPerDivision = {},
         }
 
         for (let wi = 0; wi < windows.length && coverage.calls < REVIEW.MAX_CALLS; wi++) {
+            if (shouldStop()) { coverage.incomplete = true; break; }
             throwIfCancelled(signal);
             const win = windows[wi];
             const prompt = buildReviewPrompt(division, win.groups, reviewFranchises(division));
@@ -523,7 +525,8 @@ async function globalReview(client, input, proposals, { batchesPerDivision = {},
             budget.remaining -= inputBytes + outputAllowance;
             coverage.estimated.input += inputBytes;
             coverage.estimated.output += outputAllowance;
-            onProgress({ label: `Global review: ${division} (window ${wi + 1} of ${windows.length})`, step: wi, steps: windows.length, phase: 2 });
+            onProgress({ label: `Global review: ${division} (window ${wi + 1} of ${windows.length})`, step: wi, steps: windows.length, phase: 2,
+                phaseName: 'cross-batch-review', division });
             let raw;
             const t0 = Date.now();
             try { raw = await bounded.ask(prompt, null, REVIEW.OUTPUT_TOKENS); }
@@ -540,7 +543,7 @@ async function globalReview(client, input, proposals, { batchesPerDivision = {},
             trace('organize.window', { step: wi + 1, ms: Date.now() - t0, estIn: inputBytes, relations: valid.length, skippedRelations: skipped.length + composed.skipped.length });
             replacement = composed.proposals;
         }
-        coverage.reviewed += sums.length - coverage.unreviewed;
+        if (!shouldStop()) coverage.reviewed += sums.length - coverage.unreviewed;
     }
 
     if (client) client.onUsage = originalOnUsage;
@@ -610,29 +613,34 @@ function examplesNote(examples, division) {
     return text === head ? '' : text;
 }
 
-async function proposeOrganization(client, input, { signal = null, notes = '', onProgress = () => {}, examples = [], trace = () => {} } = {}) {
+async function proposeOrganization(client, input, { signal = null, shouldStop = () => false, notes = '', onProgress = () => {}, examples = [], trace = () => {}, experiment = null } = {}) {
     const { compile } = require('./organizationproposals');
     const bounded = limited(client, notes, signal);
     const proposals = [];
     proposals.skipped = 0;
     const why = { protected: 0, invalid: 0, unreadable: 0, dropped: 0 };
     let pass1Estimate = 0;
-    let unreadable = 0, answered = 0;
+    let unreadable = 0, answered = 0, consecutive = 0, failedFiles = 0;
+    const processedKeys = new Set();
+    const { batchSize = 80, maxBatches = 0, globalReview: reviewEnabled = true } = experiment || {};
     const batchesPerDivision = {};
     const divisions = [...new Set(input.files.map(f => f.division || (f.kind === 'audio' ? 'audio' : f.kind)))];
-    const batchesOf = (d, list) => d === 'music' || d === 'audio' ? albumBatches(list) : chunk(list);
+    const batchesOf = (d, list) => d === 'music' || d === 'audio' ? albumBatches(list, batchSize) : chunk(list, batchSize);
     const divisionOf = f => f.division || (f.kind === 'audio' ? 'audio' : f.kind);
-    const totalBatches = divisions.reduce((n, d) => n + batchesOf(d, input.files.filter(f => divisionOf(f) === d)).length, 0);
+    const batches = new Map(divisions.map(d => [d, batchesOf(d, input.files.filter(f => divisionOf(f) === d))]));
+    const totalBatches = [...batches.values()].reduce((n, list) => n + list.length, 0);
     let doneBatches = 0;
-    for (const division of divisions) {
-        const files = input.files.filter(f => (f.division || (f.kind === 'audio' ? 'audio' : f.kind)) === division);
+    divisionsLoop: for (const division of divisions) {
         const groups = input.groups.filter(g => division === 'audio' ? ['music', 'sfx'].includes(g.division) : g.division === division);
         const sections = input.sections.filter(s => groups.some(g => g.id === s.groupId));
         let batchIndex = 0;
-        for (const batch of batchesOf(division, files)) {
+        for (const batch of batches.get(division)) {
+            if (shouldStop() || consecutive >= 2 || (maxBatches && doneBatches >= maxBatches)) break divisionsLoop;
             batchIndex += 1;
             throwIfCancelled(signal);
-            onProgress({ label: `Groups: ${division} (batch ${doneBatches + 1} of ${totalBatches})`, step: doneBatches, steps: totalBatches, phase: 1 });
+            onProgress({ label: `Groups: ${division} (batch ${doneBatches + 1} of ${totalBatches})`, step: doneBatches, steps: totalBatches, phase: 1,
+                phaseName: 'grouping', division, divisionBatch: batchIndex, divisionBatches: batches.get(division).length,
+                batch: doneBatches + 1, totalBatches, processedFiles: processedKeys.size, totalFiles: input.files.length });
             doneBatches += 1;
             const tokens = new Map();
             const named = (id, prefix) => { if (!tokens.has(id)) tokens.set(id, `${prefix}${tokens.size + 1}`); return tokens.get(id); };
@@ -645,14 +653,26 @@ async function proposeOrganization(client, input, { signal = null, notes = '', o
             const prompt = `Suggest organization changes from this evidence. Respond as JSON {"proposals":[{"name":"...","why":"...","evidence":["A1"],"create":[{"token":"new0","kind":"group","division":"music","role":"set","label":"..."}],"changes":[{"kind":"placement","id":"A1","field":"groupId","before":null,"after":"new0"}]}]}. Allowed changes: group label/aliases/parent/section/order, section label/order, audio asset division (music/sfx/null), placement groupId/section/order. Use only listed A/G/S tokens and new0..new999. New groups need role set or umbrella. A new umbrella needs two meaningful child groups in this division. Keep real album identities and Character/Disc/Version subdivisions. Related fan works may share a parent across folders. Music and Video groups stay separate. Manual and legacy decisions in origins and exclusions are protected. Do not invent file or group IDs. Return an empty proposals array for uncertainty. Keep each proposal an atomic unit, with all dependent creations and changes together. No tags or file operations. Scope: ${division}.${division === 'music' || division === 'audio' ? ` ${franchiseLine(input)}` : ''} ${notes}${examplesNote(examples, division) ? `\n${examplesNote(examples, division)}` : ''}\n${JSON.stringify(listed)}`;
             pass1Estimate += Buffer.byteLength(prompt, 'utf8') + outputReservation(client, PASS1_TOKENS);
             const t0 = Date.now();
-            const answer = await bounded.ask(prompt, null, PASS1_TOKENS);
+            let facts = {};
+            const answer = await bounded.ask(prompt, null, PASS1_TOKENS, { onResponse: value => { facts = value; } });
             const rows = parseProposals(answer);
-            trace('organize.batch', { batch: batchIndex, kind: division, ms: Date.now() - t0, estIn: Buffer.byteLength(prompt, 'utf8') });
-            trace('organize.reply', { batch: batchIndex, why: !rows ? 'unreadable' : Array.isArray(parseObject(answer).proposals) ? 'parsed' : 'salvaged', count: rows?.length ?? 0 });
-            if (!rows) { unreadable += 1; why.unreadable += 1; continue; }
+            trace('organize.batch', { batch: doneBatches, kind: division, ms: Date.now() - t0, estIn: Buffer.byteLength(prompt, 'utf8') });
+            const finish = ['complete', 'length', 'refusal'].includes(facts.finish) ? facts.finish : 'unknown';
+            const reason = finish === 'length' ? 'output-limit' : finish === 'refusal' ? 'refusal' : !answer ? 'empty-response' : 'invalid-format';
+            trace('organize.reply', { batch: doneBatches, why: !rows ? 'unreadable' : Array.isArray(parseObject(answer).proposals) ? 'parsed' : 'salvaged',
+                count: rows?.length ?? 0, finish, textBytes: Buffer.byteLength(answer || '', 'utf8'), ...(!rows ? { reason } : {}) });
+            if (!rows) { unreadable += 1; why.unreadable += 1; consecutive += 1; failedFiles += batch.length; continue; }
+            consecutive = 0;
             answered += 1;
+            batchesPerDivision[division] = (batchesPerDivision[division] || 0) + 1;
+            batch.forEach(f => processedKeys.add(f.id));
             const parsed = { proposals: rows };
             const decode = value => reverse.get(value) || value;
+            parsed.proposals = parsed.proposals.filter(row => {
+                if (row && typeof row === 'object' && Array.isArray(row.evidence) && Array.isArray(row.create) && Array.isArray(row.changes)
+                    && row.create.every(c => c && typeof c === 'object') && row.changes.every(c => c && typeof c === 'object')) return true;
+                proposals.skipped++; why.invalid++; return false;
+            });
             for (const row of parsed.proposals) {
                 row.evidence = row.evidence?.map(decode);
                 row.create = row.create?.map(c => ({ ...c, parent: decode(c.parent), groupId: decode(c.groupId) }));
@@ -682,15 +702,50 @@ async function proposeOrganization(client, input, { signal = null, notes = '', o
             for (const p of compiled) p.batch = batchIndex;
             proposals.push(...compiled);
         }
-        batchesPerDivision[division] = batchIndex;
     }
     // A few unreadable batches are skipped; if none could be read the run has nothing to show.
-    if (unreadable && !answered) throw new Error('Invalid organization proposal: model response');
+    if (unreadable && !answered) {
+        if (consecutive >= 2) trace('organize.unreadableStop', { failedBatches: unreadable, completedBatches: answered, remainingFiles: input.files.length });
+        throw new Error(consecutive >= 2
+        ? 'Stopped after two consecutive unreadable AI responses. Try “Try 20 files” in developer mode and inspect response diagnostics before running again.'
+        : 'Invalid organization proposal: model response. Check response diagnostics and try a smaller developer trial.');
+    }
     proposals.skipped += unreadable;
-    onProgress({ label: 'Groups done', step: totalBatches, steps: totalBatches, phase: 1 });
-    const reviewed = await globalReview(client, input, proposals, { batchesPerDivision, notes, signal, onProgress, bounded, pass1Estimate, trace });
-    const compat = compatibleProposals(input, reviewed.proposals);
-    const completed = finalProposals(input, completeAlbums(input, [...compat]));
+    const partial = processedKeys.size < input.files.length;
+    onProgress({ label: partial || shouldStop() ? 'Finishing partial review…' : 'Groups done', step: doneBatches, steps: totalBatches, phase: 1 });
+    // Group-wide edits also affect untouched members and their ancestors.
+    const baseline = input.proposalState || input.state;
+    const unsafeGroups = new Set();
+    for (const state of [input.state, baseline]) {
+        for (const p of state.placements) if (!processedKeys.has(p.assetKey) && p.groupId.value) unsafeGroups.add(p.groupId.value);
+        let changed;
+        do { changed = false; for (const g of state.groups) if (unsafeGroups.has(g.id) && g.parent?.value && !unsafeGroups.has(g.parent.value)) { unsafeGroups.add(g.parent.value); changed = true; } } while (changed);
+    }
+    const safe = p => !p.changes.some(c => (['asset', 'placement'].includes(c.kind) && !processedKeys.has(c.id))
+        || (c.kind === 'group' && unsafeGroups.has(c.id))
+        || (c.kind === 'section' && unsafeGroups.has(baseline.sections.find(s => s.id === c.id)?.groupId)));
+    const scoped = partial ? { ...input, keys: processedKeys, files: input.files.filter(f => processedKeys.has(f.id)) } : input;
+    const eligible = partial ? proposals.filter(safe) : proposals;
+    proposals.skipped += proposals.length - eligible.length;
+    why.protected += proposals.length - eligible.length;
+    const reviewed = await globalReview(client, scoped, eligible, { batchesPerDivision, notes, signal,
+        shouldStop: () => !reviewEnabled || consecutive >= 2 || shouldStop(), onProgress, bounded, pass1Estimate, trace });
+    const compat = compatibleProposals(scoped, partial ? reviewed.proposals.filter(safe) : reviewed.proposals);
+    // A partial review must not pull unprocessed tracks into an otherwise completed album.
+    const completed = finalProposals(scoped, partial ? [...compat] : completeAlbums(input, [...compat]));
+    Object.assign(reviewed.coverage, { completedBatches: answered, totalBatches, attemptedBatches: doneBatches, failedBatches: unreadable,
+        processedFiles: processedKeys.size, failedFiles, totalFiles: input.files.length, remainingFiles: input.files.length - processedKeys.size,
+        unattemptedFiles: input.files.length - processedKeys.size - failedFiles, unreadableStop: consecutive >= 2,
+        partialReason: consecutive >= 2 ? 'unreadable-responses' : shouldStop() ? 'stop-here' : maxBatches && doneBatches < totalBatches ? 'batch-cap' : partial ? 'unreadable-responses' : null,
+        globalReview: !reviewEnabled ? 'disabled' : consecutive >= 2 || shouldStop() || reviewed.coverage.incomplete || reviewed.coverage.unreviewed ? 'partial' : reviewed.coverage.calls ? 'completed' : 'not-needed',
+        incomplete: partial || reviewed.coverage.incomplete });
+    onProgress({ label: consecutive >= 2 ? 'Stopped after two consecutive unreadable responses. Remaining files were not reviewed.' : 'Validating completed suggestions…', phaseName: 'validation', step: answered, steps: totalBatches, phase: 1, processedFiles: processedKeys.size, totalFiles: input.files.length });
+    if (consecutive >= 2) trace('organize.unreadableStop', { failedBatches: unreadable, completedBatches: answered, remainingFiles: input.files.length - processedKeys.size });
+    if (shouldStop()) {
+        Object.assign(reviewed.coverage, { incomplete: true, stoppedEarly: true });
+        trace('organize.stopped', { completed: doneBatches, total: totalBatches });
+        onProgress({ label: `Stopped after ${doneBatches} of ${totalBatches} batches. Review completed suggestions.`, step: doneBatches, steps: totalBatches, phase: 1 });
+    }
     reviewed.proposals = Object.assign(completed, { dropped: (compat.dropped || 0) + (completed.dropped || 0) });
     if (reviewed.proposals.dropped) trace('organize.skip', { why: 'dropped', count: reviewed.proposals.dropped });
     reviewed.proposals.skipped = proposals.skipped + (reviewed.proposals.dropped || 0);

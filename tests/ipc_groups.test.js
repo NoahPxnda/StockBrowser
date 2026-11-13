@@ -26,13 +26,15 @@ test('organization IPC forwards to the organizer and the edit helpers', async ()
     const calls = [];
     const h = registered('organization', {
         organization: { overview: () => 'ov', current: () => ({ revision: 3, undo: null, state: { groups: [{ id: 'g', label: { value: 'N' }, division: 'd', role: 'r' }] } }), fixes: { count: () => 0 } },
-        organizeRun: { cancel: () => calls.push('cancel'), preview: o => ['p', o] },
+        organizeRun: { cancel: () => calls.push('cancel'), preview: o => ['p', o], stopHere: () => { calls.push('stop'); return true; } },
         organizationEdit: fn => fn(), folderSource: {}, ungroupCard: k => ['u', k],
     });
     assert.equal(h.get('stock:organizationOverview')(), 'ov');
     assert.deepEqual(h.get('stock:organizePreview')(undefined), ['p', {}]);
     assert.equal(h.get('stock:organizeCancel')(), true);
     assert.deepEqual(calls, ['cancel']);
+    assert.equal(h.get('stock:organizeStopHere')(), true);
+    assert.deepEqual(calls, ['cancel', 'stop']);
     assert.deepEqual(h.get('stock:groupEditChoices')(), { revision: 3, canUndo: false, groups: [{ id: 'g', name: 'N', division: 'd', role: 'r', parentId: null }] });
     assert.deepEqual(h.get('stock:ungroup')('k'), ['u', 'k']);
 });

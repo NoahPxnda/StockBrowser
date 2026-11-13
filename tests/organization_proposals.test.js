@@ -58,7 +58,7 @@ test('Auto audio is presented without a root rewrite and malformed AI output fai
     const input = proposalInput({ revision: 0, state }, new Map(), 'audio');
     assert.equal(input.files.find(f => f.id === 'a').division, null);
     assert.ok(!proposalInput({ revision: 0, state }, new Map(), 'music').files.some(f => f.id === 'a'));
-    await assert.rejects(proposeOrganization({ ask: async () => '{}' }, input), /model response/);
+    await assert.rejects(proposeOrganization({ ask: async () => '{}' }, input), /two consecutive unreadable/);
     assert.equal(state.assets[0].division, null);
 });
 

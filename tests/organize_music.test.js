@@ -23,6 +23,32 @@ function musicInput(n, albumFor, { groups = [], tweak = () => {}, scope = 'music
 
 const SUMMER = i => (i >= 60 && i < 90 ? 'Summer OST' : '');
 
+test('parser distinguishes valid empty JSON, salvaged rows, and unreadable responses', async () => {
+    for (const answer of ['', 'no JSON', '{"proposals":[', '{"proposals":[' + '{"name":"unfinished']) {
+        const { input } = musicInput(2, () => 'Album');
+        await assert.rejects(proposeOrganization({ ask: async () => answer }, input), /model response/);
+    }
+    for (const answer of ['{"proposals":[]}', '```json\n{"proposals":[]}\n```']) {
+        const { input } = musicInput(2, () => 'Album');
+        const result = await proposeOrganization({ ask: async () => answer }, input);
+        assert.equal(result.length, 0);
+        assert.equal(result.coverage.processedFiles, 2);
+        assert.equal(result.coverage.failedBatches, 0);
+    }
+    const row = { name: 'Album', evidence: ['A1', 'A2'], create: [{ token: 'new0', kind: 'group', division: 'music', role: 'set', label: 'Album' }],
+        changes: ['A1', 'A2'].map(id => ({ kind: 'placement', id, field: 'groupId', before: null, after: 'new0' })) };
+    const { input } = musicInput(2, () => 'Album');
+    const rows = [];
+    const result = await proposeOrganization({ ask: async (text, image, tokens, opts) => { opts.onResponse?.({ finish: 'PRIVATE UNKNOWN' }); return '{"proposals":[' + JSON.stringify(row) + ',{"name":'; } }, input, { trace: (event, fields) => rows.push({ event, ...fields }) });
+    assert.equal(result.length, 1);
+    assert.equal(rows.find(r => r.event === 'organize.reply').why, 'salvaged');
+    assert.equal(rows.find(r => r.event === 'organize.reply').finish, 'unknown');
+    assert.doesNotMatch(JSON.stringify(rows), /PRIVATE/);
+    const malformed = await proposeOrganization({ ask: async () => '{"proposals":[null,3,{"evidence":[],"create":[],"changes":[]}]}' }, input);
+    assert.equal(malformed.skippedWhy.invalid, 3);
+    assert.equal(malformed.coverage.completedBatches, 1);
+});
+
 test('albumBatches keeps an album in one batch', () => {
     const files = Array.from({ length: 100 }, (_, i) => ({ id: `a${i}`, album: i >= 60 && i < 90 ? 'Summer OST' : `Single ${i}`, artist: 'A', folder: '/m' }));
     const batches = albumBatches(files);

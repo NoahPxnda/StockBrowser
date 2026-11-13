@@ -7,11 +7,13 @@ const { Spend, budgetNote } = require('./aispend');
 const { siblingMoves, confidentProposals } = require('./autofile');
 
 function createOrganizeRun({ settings, organization, ai, searcher, refreshInventory = async () => {}, progressTo = () => {}, readMetadata = null, covers = null, log = null, stat = require('node:fs').statSync }) {
-    const trace = (event, fields) => { if (log?.checks) log.info('organize', event, { event, ...fields }); };
+    const devEnabled = () => settings.get('devMode') ?? !!log?.checks;
+    const trace = (event, fields) => { if (devEnabled()) log?.info('organize', event, { event, ...fields }); };
     let controller = null;
     let review = null;
     let busy = false;
     let stopped = false;
+    let stopRequested = false, canStop = false;
     const spend = new Spend(settings);
     const budgetError = () => new Error(budgetNote(spend, 'Organize'));
     const needBudget = () => { if (spend.over()) throw budgetError(); };
@@ -29,13 +31,13 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
     };
     const exclusive = async (work, start = false) => {
         if (busy) throw new Error('Organize is already running.');
-        if (start) { cancel(); controller = new AbortController(); stopped = false; }
+        if (start) { cancel(); controller = new AbortController(); stopped = false; stopRequested = false; }
         const token = controller;
         if (!token || token.signal.aborted) throw obsolete();
         busy = true;
         try { const result = await work(token); owned(null, token); return result; }
         catch (error) { if (start && controller === token) cancel(); throw stopped ? budgetError() : error; }
-        finally { busy = false; }
+        finally { busy = false; canStop = false; }
     };
     const show = plan => {
         const selected = plan.mode === 'remove' ? [] : plan.proposals.map(p => ({ id: p.id }));
@@ -70,7 +72,16 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
             proposals: proposals.map(p => ({ ...p, type: 'proposal', checked: true })),
             outcomes: { changed: proposals.length, unchanged: 0, uncertain: 0, skipped: 0, failed: 0, ...prepared.outcomes } };
     }
-    async function preview({ mode = 'organize', scope, target = null, includeProtected = false, notes = '', rules = null, useFixes = false } = {}) {
+    const validateExperiment = (value, mode) => {
+        if (value === undefined) return null;
+        if (!devEnabled() || !['organize', 'rebuild'].includes(mode)) throw new Error('Organizer experiments require developer mode and an organization review.');
+        if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(k => !['batchSize', 'maxBatches', 'globalReview'].includes(k))) throw new Error('Invalid organizer experiment.');
+        const { batchSize = 80, maxBatches = 0, globalReview = true } = value;
+        if (!Number.isInteger(batchSize) || batchSize < 20 || batchSize > 80 || !Number.isInteger(maxBatches) || maxBatches < 0 || maxBatches > 100 || typeof globalReview !== 'boolean') throw new Error('Invalid organizer experiment: size 20–80, cap 0–100, review true or false.');
+        return Object.freeze({ batchSize, maxBatches, globalReview });
+    };
+    async function preview({ mode = 'organize', scope, target = null, includeProtected = false, notes = '', rules = null, useFixes = false, experiment } = {}) {
+        const options = validateExperiment(experiment, mode);
         return exclusive(async token => {
             if (!['organize', 'rebuild', 'remove', 'enrich'].includes(mode)) throw new Error('Unknown organization mode.');
             if (!['video', 'music', 'sfx', 'image', 'texture', 'gif', 'all'].includes(scope)) throw new Error('Choose an exact organization scope.');
@@ -78,6 +89,7 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
                 if (scope !== 'music' && scope !== 'all') throw new Error('Album details apply to Music albums only.');
                 return previewEnrich(token);
             }
+            progressTo({ phaseName: 'preparation', label: 'Preparing inventory…', step: 0, steps: 1 });
             await refreshInventory();
             owned(null, token);
             const input = organization.proposalInput(scope, target, mode);
@@ -89,13 +101,16 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
                 needBudget();
                 if (readMetadata) {
                     const pending = input.files.filter(f => f.kind === 'audio' && f.path && !f.album);
+                    progressTo({ phaseName: 'preparation', label: 'Reading embedded audio tags…', step: 0, steps: 1 });
                     const worker = async () => { for (let f = pending.shift(); f; f = pending.shift()) { owned(null, token); const meta = await readMetadata(f.path).catch(() => null); owned(null, token); if (meta) Object.assign(f, { album: meta.album || f.album, artist: meta.album_artist || meta.artist || f.artist, track: meta.track || f.track, disc: meta.disc || f.disc }); } };
                     await Promise.all(Array.from({ length: Math.min(4, pending.length) }, worker));
                 }
-                proposals = await proposeOrganization(client(token), input, { signal: token.signal, notes: [notes, ...Object.values(rules || {})].filter(Boolean).join('\n'), onProgress: progressTo, examples, trace });
+                canStop = true;
+                proposals = await proposeOrganization(client(token), input, { experiment: options, signal: token.signal, shouldStop: () => stopRequested, notes: [notes, ...Object.values(rules || {})].filter(Boolean).join('\n'), onProgress: progressTo, examples, trace });
+                canStop = false;
                 owned(null, token);
             }
-            const plan = { id: randomUUID(), mode, scope, target, includeProtected: !!includeProtected, input, proposals, notes, examples };
+            const plan = { id: randomUUID(), mode, scope, target, includeProtected: !!includeProtected, input, proposals, notes, examples, experiment: options };
             const result = show(plan);
             owned(null, token);
             review = plan;
@@ -106,12 +121,15 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
         return exclusive(async token => {
             const plan = review;
             if (!plan || plan.id !== id || plan.mode === 'remove' || plan.mode === 'enrich') throw obsolete();
+            if (plan.experiment) validateExperiment(plan.experiment, plan.mode);
             const ask = String(text).trim();
             if (!ask) throw new Error('Type what you want changed first.');
             const renamed = Object.entries(names || {}).filter(([key, value]) => plan.proposals.some(p => p.id === key) && typeof value === 'string' && value.trim().length > 0 && value.trim().length <= 120);
             if (Object.keys(names || {}).length !== renamed.length) throw new Error('Invalid proposal name edit.');
             needBudget();
-            const proposed = await proposeOrganization(client(token), plan.input, { signal: token.signal, notes: `${plan.notes}\nCurrent proposed names: ${JSON.stringify(Object.fromEntries(renamed))}\nUser request: ${ask}`, onProgress: progressTo, examples: plan.examples, trace });
+            canStop = true;
+            stopRequested = false;
+            const proposed = await proposeOrganization(client(token), plan.input, { experiment: plan.experiment, shouldStop: () => stopRequested, signal: token.signal, notes: `${plan.notes}\nCurrent proposed names: ${JSON.stringify(Object.fromEntries(renamed))}\nUser request: ${ask}`, onProgress: progressTo, examples: plan.examples, trace });
             owned(id, token);
             const changed = { ...plan, proposals: proposed };
             const result = show(changed);
@@ -195,7 +213,12 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
         drain();
         return { filed, left };
     }
-    return { preview, refine, apply, cancel: () => { cancel(); drain(); }, autoFile };
+    const stopHere = () => {
+        if (!devEnabled() || !busy || !canStop || !controller || controller.signal.aborted) return false;
+        stopRequested = true;
+        return true;
+    };
+    return { preview, refine, apply, stopHere, cancel: () => { cancel(); drain(); }, autoFile };
 }
 
 module.exports = { createOrganizeRun };

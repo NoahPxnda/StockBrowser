@@ -116,7 +116,9 @@ class AiClient {
             if (opts.system) q.system = [{ type: 'text', text: opts.system, cache_control: { type: 'ephemeral' } }];
             const r = await this.request(() => this.client.messages.create(q, opts.timeout ? { timeout: opts.timeout } : undefined), { batchCount: opts.batchCount || Math.max(1, images.length) });
             this.used(r.usage && r.usage.input_tokens, r.usage && r.usage.output_tokens);
-            return (r.content || []).filter(c => c.type === 'text').map(c => c.text).join('');
+            const answer = (r.content || []).filter(c => c.type === 'text').map(c => c.text).join('');
+            this.responseFacts(opts, answer, { end_turn: 'complete', stop_sequence: 'complete', max_tokens: 'length', refusal: 'refusal' }[r.stop_reason], r.usage?.input_tokens, r.usage?.output_tokens);
+            return answer;
         }
         const content = [];
         if (this.conn.vision !== false) {
@@ -142,7 +144,17 @@ class AiClient {
             r = await send(body, 1);
         }
         this.used(r.usage && r.usage.prompt_tokens, r.usage && r.usage.completion_tokens);
-        return (r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content) || '';
+        const choice = r.choices?.[0];
+        const answer = choice?.message?.content || '';
+        this.responseFacts(opts, answer, choice?.message?.refusal ? 'refusal' : { stop: 'complete', length: 'length', content_filter: 'refusal' }[choice?.finish_reason], r.usage?.prompt_tokens, r.usage?.completion_tokens);
+        return answer;
+    }
+
+    responseFacts(opts, answer, finish, input, output) {
+        const usage = {};
+        if (Number.isFinite(input)) usage.input = input;
+        if (Number.isFinite(output)) usage.output = output;
+        opts.onResponse?.({ finish: finish || 'unknown', textBytes: Buffer.byteLength(answer, 'utf8'), usage });
     }
 
     used(input, output) {

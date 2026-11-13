@@ -1,7 +1,7 @@
 // The Settings dialog (all its pages, search, the key checks) and the welcome flow's Sites / Organize / AI steps that share its painters.
 // app.js creates it once with the panel's helpers; `ui` holds the few values both files change (see its declaration in app.js).
 window.StockSettings = function createSettings(ctx) {
-    const { api, $, ui, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, savePrefs, buildTabs, syncControls, paintMusicLayout, ctl, runSearch, hover, pick, LV, applyLibView, leavePlaylistView, setTags, paintWelcomeFolders, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags } = ctx;
+    const { api, $, ui, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, savePrefs, buildTabs, syncControls, paintMusicLayout, ctl, runSearch, hover, pick, LV, applyLibView, leavePlaylistView, setTags, paintWelcomeFolders, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, clearOrganizationChanges } = ctx;
 
     // ---------- settings ----------
     const form = $('#settingsForm');
@@ -279,7 +279,7 @@ window.StockSettings = function createSettings(ctx) {
                 if (r.settings) { state.settings = r.settings; buildTabs(); syncControls(); fillSettings(); }
                 done(true, `✓ ${r.note}`);
                 if (p.type === 'set_search') runAskSearch(p);
-                else if (r.regrouped) { leavePlaylistView(); if (state.site === 'folders') runSearch(true); }
+                else if (r.regrouped) { clearOrganizationChanges(); leavePlaylistView(); if (state.site === 'folders') runSearch(true); }
                 else if (state.site === 'collections') paintCollBar();
             } catch (e) { done(false, `✗ ${e.message}`); }
         } });

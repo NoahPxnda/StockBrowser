@@ -120,7 +120,7 @@
         const unit = { album: 'track', series: 'season', season: 'episode' }[type];
         return {
             key: `folders:${kind}:g${id}`, source: 'folders', id: `g${id}`, kind, title, author: '', tags: '', thumb: thumb(title, id.length, 'video'),
-            playlist: { count, unit: extra.unit || unit, folder: type, ...(extra.parts ? { parts: extra.parts } : {}) }, group: { type }, license: 'Your file', duration: 0, width: 0, height: 0, variants: [],
+            playlist: { count, unit: extra.unit || unit, folder: type, ...(extra.parts ? { parts: extra.parts } : {}) }, group: { type, id: `mock-group-${id}`, ai: true }, license: 'Your file', duration: 0, width: 0, height: 0, variants: [],
             ...(type === 'album' ? { category: 'music' } : {}), ...extra,
         };
     }
@@ -344,7 +344,7 @@
             id: 'mock-change', name: 'Refined group', type: 'proposal', status: 'changed', editable: true, count: 2,
             why: 'Updated from your instruction', before: { group: 'Loose files' }, after: { group: 'Refined group' },
             tree: [{ label: 'Affected files', items: ['Example 01', 'Example 02'] }] }] }),
-        organizeApply: async ({ picks }) => { organizationUndo = organizationReset; organizationReset = organizationMode === 'remove'; return { changes: picks.length }; },
+        organizeApply: async ({ picks }) => { organizationUndo = organizationReset; organizationReset = organizationMode === 'remove'; return { changes: picks.length, ...(['organize', 'rebuild'].includes(organizationMode) ? { affectedAssetKeys: ['folders:audio:ga1-0', 'folders:audio:ga1-1'], affectedGroupIds: ['mock-group-a1'] } : {}) }; },
         organizeCancel: async () => true,
         ungroup: async () => true,
         groupEditChoices: async () => orgFixture ? { revision: orgState.revision, canUndo: !!orgState.undo, groups: orgState.groups.map(g => ({ ...g })) } : { revision: 1, canUndo: organizationUndo !== null, groups: [] },

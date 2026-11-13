@@ -53,7 +53,7 @@ function musicAnswer(pass2 = () => JSON.stringify({ relations: [] })) {
         throw new Error('unexpected prompt: ' + text.slice(0, 40));
     };
 }
-function fixture({ answer = async () => '{"proposals":[]}', commit = () => {}, input, refreshInventory, provider = 'fake', store = {}, usage = null } = {}) {
+function fixture({ answer = async () => '{"proposals":[]}', commit = () => {}, input, refreshInventory, provider = 'fake', store = {}, usage = null, realCandidate = false } = {}) {
     const calls = [];
     const snapshot = input || { revision: 1, scope: 'video', keys: new Set(), files: [], groups: [], sections: [],
         state: { groups: [], sections: [], assets: [], placements: [], exclusions: [], pending: [] } };
@@ -61,6 +61,7 @@ function fixture({ answer = async () => '{"proposals":[]}', commit = () => {}, i
         proposalInput: (scope, target, mode) => { calls.push(['input', scope, target, mode]); return snapshot; },
         candidate: (source, proposals, picks, opts) => {
             calls.push(['candidate', picks, opts]);
+            if (realCandidate) return require('../plugin/core/organizationproposals').candidate(source, proposals, picks, opts);
             const units = opts.mode === 'remove' ? [{ id: 'remove-scope', name: 'Remove organization', before: [], after: [] }] : proposals;
             return { units, state: { ...source.state, marker: picks.length } };
         },
@@ -207,4 +208,44 @@ test('a run that crosses the limit is recorded, stops, and commits nothing', asy
     await assert.rejects(run.preview({ mode: 'organize', scope: 'video' }), /monthly AI budget/);
     assert.equal(store.aiSpend.input, 2000);
     assert.equal(calls.some(c => c[0] === 'commit'), false);
+});
+
+
+test('affected organization reports committed IDs only and failed commits return no result', async () => {
+    const f = fixture({ realCandidate: true, input: musicSnapshot(4, i => i < 2 ? 'Accepted' : 'Rejected'), answer: musicAnswer() });
+    const plan = await f.run.preview({ scope: 'music' });
+    const result = f.run.apply({ id: plan.id, picks: [{ id: plan.proposals[0].id, name: 'Renamed accepted' }] });
+    const committed = f.calls.find(c => c[0] === 'commit')[1];
+    assert.deepEqual(result.affectedAssetKeys, ['a0', 'a1']);
+    assert.deepEqual(result.affectedGroupIds, committed.groups.map(g => g.id));
+    assert.equal(committed.groups[0].label.value, 'Renamed accepted');
+    assert.equal(committed.groups.length, 1);
+    const failed = fixture({ realCandidate: true, input: musicSnapshot(2, () => 'Album'), answer: musicAnswer(), commit() { throw Error('disk failed'); } });
+    const rejected = await failed.run.preview({ scope: 'music' });
+    assert.throws(() => failed.run.apply({ id: rejected.id, picks: [{ id: rejected.proposals[0].id }] }), /disk failed/);
+});
+
+
+test('affected organization follows placement, inherited label, parent and section changes', () => {
+    const group = (id, role, extra = {}) => ({ id, division: 'music', role, label: decision(id, 'ai'), ...extra });
+    const state = musicSnapshot(2, () => '').state;
+    state.groups = [group('old', 'umbrella'), group('next', 'umbrella'), group('album', 'set', { parent: decision('old', 'ai') }), group('other', 'set', { parent: decision('next', 'ai') })];
+    state.placements[0].groupId = decision('album', 'ai');
+    state.placements[1].groupId = decision('other', 'ai');
+    state.sections = [{ id: 'disc', groupId: 'album', label: decision('Disc 1', 'ai') }];
+    state.placements[0].section = decision('disc', 'ai');
+    const scenarios = [
+        [{ kind: 'placement', id: 'a0', field: 'groupId', before: 'album', after: 'other' }, ['old', 'other', 'next']],
+        [{ kind: 'group', id: 'old', field: 'label', before: 'old', after: 'Renamed parent' }, ['album', 'old']],
+        [{ kind: 'group', id: 'album', field: 'parent', before: 'old', after: 'next' }, ['album', 'old', 'next']],
+        [{ kind: 'section', id: 'disc', field: 'label', before: 'Disc 1', after: 'Disc A' }, ['album', 'old']],
+    ];
+    for (const [change, ids] of scenarios) {
+        const after = structuredClone(state);
+        const row = after[change.kind + 's'].find(r => (r.id || r.assetKey) === change.id);
+        row[change.field] = decision(change.after, 'ai');
+        const result = require('../plugin/core/organizationproposals').affectedGrouping(state, after);
+        assert.deepEqual(result.affectedAssetKeys, ['a0'], change.field);
+        assert.deepEqual(result.affectedGroupIds.sort(), [...new Set(['album', ...ids])].sort(), change.field);
+    }
 });

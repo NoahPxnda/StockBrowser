@@ -173,10 +173,10 @@
 
     <div id="organizationActions" class="organization-actions" hidden role="toolbar" aria-label="Library organization">
         <span class="rb-lbl">Organization</span>
-        <button class="btn small" type="button" id="organizationToggle" aria-pressed="false" aria-controls="manualOrganization">Organize</button>
-        <button class="btn small" type="button" id="organizationReview">Review with AI…</button>
+        <button class="btn small" type="button" id="organizationToggle" aria-pressed="false" aria-controls="manualOrganization">Edit groups</button>
+        <button class="btn small" type="button" id="organizationReview">Review organization…</button>
         <button class="btn small" type="button" id="organizationReset">Reset organization…</button>
-        <button class="btn small ghost" type="button" id="organizationUndo" disabled title="Undo the last accepted organization edit. A new accepted edit replaces this snapshot.">Undo</button>
+        <button class="btn small ghost" type="button" id="organizationUndo" disabled title="Restores the previous organization state. Another accepted edit replaces this undo.">Undo last organization change</button>
     </div>
 
     <div id="manualOrganization" class="organization-actions manual-organization" hidden role="toolbar" aria-label="Manual organization"></div>
@@ -190,7 +190,7 @@
         <span class="rb-spacer"></span>
         <label class="rb-sort" data-for="search"><span class="rb-lbl">Sort</span>
             <select data-f="sort" id="sortSelect" aria-label="Sort by"><option value="popular">Most popular</option><option value="latest">Newest</option></select></label>
-        <span id="libViewNote" class="lib-view-note" hidden>Organize uses the Current view</span>
+        <span id="libViewNote" class="lib-view-note" hidden>Edit groups uses the Current view</span>
         <label class="size-ctl" title="Result size. Also Ctrl + mouse wheel over the results, Ctrl + = / Ctrl + −, Ctrl + 0 resets">
             <span class="rb-lbl">Size</span>
             <input type="range" id="cardSize" min="0" max="4" step="1" value="2" aria-label="Result size">
@@ -569,8 +569,8 @@
                                 <button class="btn ghost" type="button" id="aiRetagAll" title="Deletes the AI's old tags and tags everything fresh; the tags you added yourself stay">Tag everything again</button></div>
                         </section>
                         <section>
-                            <p class="set-note">Review AI changes before saving. Accepting changes or resetting replaces the previous undo. AI review sends file names, folders, cached metadata and group labels to your AI; media files stay in place.</p>
-                            <h3>Library organization <span class="help" tabindex="0" role="button" aria-label="Help: Library organization" data-tip="Return here to retry or rebuild organization. Review AI proposals before saving; reset uses direct confirmation without an AI call. Manual decisions stay protected unless deliberately included in reset.">?</span></h3>
+                            <p class="set-note">Review organization suggests groups and placements in the chosen scope. Manual decisions stay protected. Grouping does not add tags or move/rename files. Accepting changes or resetting replaces the previous undo. AI review sends file names, folders, cached metadata and group labels to your AI; media files stay in place.</p>
+                            <h3>Library organization <span class="help" tabindex="0" role="button" aria-label="Help: Library organization" data-tip="Review organization suggests groups. Rebuild AI organization reconsiders AI groups in the chosen scope. Review album details and covers reviews Music details separately from grouping. Review AI proposals before saving; reset uses direct confirmation without an AI call. Manual decisions stay protected unless deliberately included in reset.">?</span></h3>
                             <div class="set-row">
                                 <div class="set-text"><span class="set-title" id="sl23">What to organize</span></div>
                                 <div class="set-ctl"><select aria-labelledby="sl23" id="folderScope"><option value="" selected>Choose exact scope…</option><option value="video">Video</option><option value="music">Music</option><option value="sfx">Sound</option><option value="image">Image</option><option value="texture">Texture</option><option value="gif">GIF</option><option value="all">Whole library</option></select>
@@ -609,7 +609,7 @@
                                 <div class="set-ctl"><input type="range" aria-labelledby="ap3" name="cardRound" min="4" max="18" step="1"></div>
                             </div>
                             <div class="set-row">
-                                <div class="set-text"><span class="set-title" id="ap4">Library view</span> <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Current: group cards; open a group to see what is in it. Group rail: groups in a list on the left, their contents beside it. Inline: expand groups in place. Organize always uses Current.">?</span></div>
+                                <div class="set-text"><span class="set-title" id="ap4">Library view</span> <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Current: group cards; open a group to see what is in it. Group rail: groups in a list on the left, their contents beside it. Inline: expand groups in place. Edit groups always uses Current.">?</span></div>
                                 <div class="set-ctl"><div class="choices previews" data-choices="libraryView" role="radiogroup"></div><select hidden aria-labelledby="ap4" name="libraryView"><option value="current">Current</option><option value="rail">Group rail</option><option value="inline">Inline</option></select></div>
                             </div>
                         </section>
@@ -878,10 +878,10 @@
                 <div class="ocols">
                     <div><p class="oh"><i>1</i> First organization</p>
                         <div class="obar" aria-hidden="true"><u></u></div>
-                        <p>Stock Browser scans your files and shows a preview. Nothing moves until you press <b>Accept</b>. Then it says “Organized”, and Undo is always there.</p></div>
+                        <p>Review organization suggests groups and placements. Choose <b>Preview changes</b>, then <b>Accept selected</b> to save. Files stay in place; grouping does not add tags. Manual decisions stay protected. Undo last organization change restores the previous state; another accepted edit replaces it.</p></div>
                     <div><p class="oh"><i>2</i> New files after that</p>
                         <div class="obar two" aria-hidden="true"><u></u></div>
-                        <p>New files go into the group they belong to by themselves. Anything unclear stays grouped by its folder, ready for Organize.</p></div>
+                        <p>New files go into the group they belong to by themselves. Anything unclear stays grouped by its folder, ready for Review organization.</p></div>
                 </div>
             </div>
             <div class="wstep" id="welcomeStep-organize">
@@ -951,7 +951,7 @@
     </dialog>
     <dialog id="orgDlg" class="settings org-dlg">
         <form method="dialog">
-            <header role="none"><h2 id="orgTitle">Organize with AI</h2><button class="btn icon" value="cancel" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
+            <header role="none"><h2 id="orgTitle">Review organization</h2><button class="btn icon" value="cancel" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
             <div class="org-body" id="orgBody"></div>
             <footer><button class="btn dev-only" type="button" id="orgLogBtn" title="Developer log of what Organize did">Log</button><button class="btn" type="button" id="orgCancel">Cancel</button><button class="btn ghost" type="button" id="orgReject" hidden>Reject all</button><button class="btn primary" type="button" id="orgAccept" hidden>Accept selected</button></footer>
         </form>

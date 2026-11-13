@@ -56,7 +56,7 @@ test('Chunk 74: AI connections follow everyday features and Settings offers retr
     assert.ok(positions.every((position, i) => position >= 0 && (!i || position > positions[i - 1])));
     assert.match(ai, /AI connections at the bottom/);
     assert.doesNotMatch(ai, /connections above/);
-    assert.match(ai, /retry or rebuild/i);
+    assert.match(ai, /Rebuild AI organization reconsiders/i);
     assert.match(ai, /id="folderScope"/);
     assert.match(ai, /id="folderOrganize"/);
 });

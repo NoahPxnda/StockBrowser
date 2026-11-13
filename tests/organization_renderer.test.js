@@ -11,7 +11,7 @@ function fixture(overrides = {}, kind = 'music') {
     assert.match(html, /id="organizationActions"[^>]*aria-label="Library organization"/);
     assert.match(source, /\$\('#organizationActions'\)\.hidden = true/);
     assert.match(source, /id: 'organize-ai'/);
-    const document = { activeElement: null };
+    const document = { activeElement: null, querySelectorAll: () => [] };
     class Element {
         constructor(tag, attrs = {}, children = []) {
             this.tag = tag; this.attrs = attrs; this.children = []; this.listeners = {}; this.style = {}; this.checked = false;
@@ -52,6 +52,8 @@ function fixture(overrides = {}, kind = 'music') {
     });
     const context = { $, h, document, api, state: { site: 'folders', kind },
         localStorage: { getItem: () => null, setItem() {} }, toast() {}, runSearch() {}, undoGroupEdit() {} };
+    vm.runInNewContext(source.slice(source.indexOf('    // Session-only organization feedback'), source.indexOf('    function cardFor')), context);
+    context.refreshManualView = async () => { calls.push(['refresh-view']); };
     vm.runInNewContext(source.slice(source.indexOf('    let orgBusy = false;'), source.indexOf('    // Metadata and older video-kind')), context);
     return { $, calls, scope, descendants, context, reset: $('#organizationReset'), checkbox: () => descendants($('#orgBody')).find(e => e.tag === 'input' && e.type === 'checkbox') };
 }
@@ -82,7 +84,7 @@ test('reset prepares directly, cancels without mutation and applies once before 
     assert.deepEqual(JSON.parse(JSON.stringify(calls.find(c => c[0] === 'apply')[1])), { id: 'review', picks: [{ id: 'remove-scope' }] });
     assert.ok(calls.filter(c => c[0] === 'preview').every(c => c[1].mode === 'remove' && !c[1].includeProtected));
     assert.equal($('#organizationUndo').disabled, false);
-    await descendants($('#orgBody')).find(e => e.textContent === 'Review with AI…').emit('click');
+    await descendants($('#orgBody')).find(e => e.textContent === 'Review organization…').emit('click');
     assert.equal(scope().value, 'music');
     assert.equal(descendants($('#orgBody')).find(e => e.attrs['aria-label'] === 'Organization action').value, 'organize');
     assert.ok(descendants($('#orgBody')).some(e => e.attrs['aria-label'] === 'Help: Organization review'));
@@ -159,7 +161,7 @@ test('AI action selector enters direct reset and selected group follow-up retain
     assert.equal(f.scope().disabled, true);
     assert.equal(f.calls.at(-1)[1].target.groupId, 'album');
     await f.$('#orgAccept').onclick();
-    await f.descendants(f.$('#orgBody')).find(e => e.textContent === 'Review with AI…').emit('click');
+    await f.descendants(f.$('#orgBody')).find(e => e.textContent === 'Review organization…').emit('click');
     await f.$('#orgAccept').onclick();
     assert.deepEqual(Array.from(f.calls.at(-1)[1].target.assetKeys), ['a']);
 });
@@ -189,4 +191,52 @@ test('album details action is explicit: own mode, disclosure, no freeform refine
     assert.match(source, /api\.organizePreview\(\{ mode: 'enrich', scope: selectedScope \}\)/);
     assert.match(source, /mode === 'enrich' \? h\('p', \{ class: 'org-note', text: plan\.usage/, 'enrich review omits Refine');
     assert.doesNotMatch(source.match(/renderOrgPlan\(plan, 'enrich', \{[^}]*\}/)[0], /setup/);
+});
+
+
+test('accepted organization markers survive refresh and failed edits; reset clears after success only', async () => {
+    const f = fixture({ organizeApply: async () => ({ changes: 1, affectedAssetKeys: ['track'], affectedGroupIds: ['album'] }) });
+    const changed = item => {
+        const classes = new Set(), labels = [];
+        const card = { classList: { add: c => classes.add(c) }, querySelector: () => ({ append: e => labels.push(e.textContent) }) };
+        f.context.paintOrganizationChange(card, item);
+        return { classes, labels };
+    };
+    assert.deepEqual(changed({ key: 'track' }).labels, []);
+    await f.context.organizeFolders({ scope: 'music' });
+    await f.$('#orgAccept').onclick();
+    assert.deepEqual(changed({ key: 'track' }).labels, [], 'preview never marks');
+    await f.$('#orgAccept').onclick();
+    assert.deepEqual(changed({ key: 'track' }).labels, ['Changed this session']);
+    assert.equal(changed({ group: { id: 'album' } }).classes.has('organization-changed'), true);
+    assert.deepEqual(changed({ key: 'unchanged' }).labels, []);
+    assert.deepEqual(changed({ key: 'track' }).labels, ['Changed this session'], 'rerender retains marker');
+    f.context.api.organizeApply = async () => { throw Error('failed'); };
+    await f.reset.emit('click'); await f.$('#orgAccept').onclick();
+    assert.deepEqual(changed({ key: 'track' }).labels, ['Changed this session']);
+    f.context.api.organizeApply = async () => ({ changes: 1 });
+    await f.$('#orgAccept').onclick();
+    assert.deepEqual(changed({ key: 'track' }).labels, []);
+    assert.equal(f.calls.some(c => c[0] === 'refresh-view'), true);
+});
+
+
+test('undo clears session feedback only after a successful mutation and a fresh renderer starts empty', async () => {
+    const f = fixture({ groupEditChoices: async () => ({ canUndo: true, revision: 1 }), undoOrganization: async () => { throw Error('failed'); } });
+    const source = fs.readFileSync(path.join(__dirname, '../plugin/js/app.js'), 'utf8');
+    f.context.clearOrganizationSelection = () => {};
+    vm.runInNewContext(source.slice(source.indexOf('    async function undoGroupEdit()'), source.indexOf('    async function saveSectionEdit')), f.context);
+    const labels = context => {
+        const result = [];
+        context.paintOrganizationChange({ classList: { add() {} }, querySelector: () => ({ append: e => result.push(e.textContent) }) }, { key: 'track' });
+        return result;
+    };
+    f.context.acceptOrganizationResult({ affectedAssetKeys: ['track'] });
+    f.context.acceptOrganizationResult({ affectedAssetKeys: ['other'] }, 'enrich');
+    await f.context.undoGroupEdit();
+    assert.deepEqual(labels(f.context), ['Changed this session']);
+    assert.deepEqual(labels(fixture().context), []);
+    f.context.api.undoOrganization = async () => {};
+    await f.context.undoGroupEdit();
+    assert.deepEqual(labels(f.context), []);
 });

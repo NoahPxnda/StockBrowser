@@ -1088,6 +1088,28 @@
         return pl.count ? plural(pl.count, listUnit(item)) : '';
     }
 
+    // Session-only organization feedback: never persist these IDs or change provenance.
+    const changedOrganizationAssets = new Set(), changedOrganizationGroups = new Set();
+    function clearOrganizationChanges() {
+        changedOrganizationAssets.clear(); changedOrganizationGroups.clear();
+        document.querySelectorAll('.organization-changed').forEach(card => {
+            card.classList.remove('organization-changed'); card.querySelector('.organization-change-note')?.remove();
+        });
+    }
+    function acceptOrganizationResult(result, mode = 'organize') {
+        if (mode === 'remove') return clearOrganizationChanges();
+        if (!['organize', 'rebuild'].includes(mode)) return;
+        for (const key of result?.affectedAssetKeys || []) changedOrganizationAssets.add(key);
+        for (const id of result?.affectedGroupIds || []) changedOrganizationGroups.add(id);
+    }
+    function paintOrganizationChange(card, item) {
+        if (!changedOrganizationAssets.has(item.key) && !changedOrganizationGroups.has(item.group?.id)) return;
+        card.classList.add('organization-changed');
+        card.querySelector('.info').append(h('span', { class: 'organization-change-note', text: 'Changed this session' }));
+    }
+    function refreshOrganizationFeedback() {
+        if (['folders', 'library'].includes(state.site)) refreshManualView().catch(() => toast('Organization saved. Refresh the view to see it.', 'err'));
+    }
     function cardFor(item, opts = {}) {
         const media = h('div', { class: 'media' });
         const thumb = item.localThumb ? fileUrl(item.localThumb) : item.thumb;
@@ -1177,6 +1199,7 @@
             card.addEventListener('dragleave', e => { e.currentTarget.classList.remove('move-drag-over', 'move-invalid'); });
             card.addEventListener('drop', e => { e.preventDefault(); e.stopPropagation(); moveSubmit({ id: item.group.id }); });
         }
+        paintOrganizationChange(card, item);
         paintFlags(card, item);
         if (basket.items.has(item.key)) { basket.items.set(item.key, item); card.classList.add('picked'); }
         card.addEventListener('mouseenter', () => { startHover(card, item); if (marks.has(item.key)) paintCardMark(card, item); });
@@ -1316,7 +1339,7 @@
         if (['rename', 'ungroup'].includes(action) && items.length !== 1) return 'Select one group.';
         if (groups && ['create', 'move', 'remove'].includes(action) && items[0].group.role !== 'set') return 'Select leaf groups for this action.';
         if (['move', 'merge'].includes(action)) {
-            if (!choices) return 'Group choices are unavailable. Reopen Organize to refresh.';
+            if (!choices) return 'Group choices are unavailable. Reopen Edit groups to refresh.';
             const role = action === 'merge' ? items[0].group.role : groups ? 'umbrella' : 'set';
             if (!choices.groups.some(g => g.division === division(items[0]) && g.role === role && (action === 'merge' && items.length > 1 || !items.some(i => i.group?.id === g.id)))) return 'No compatible target group exists.';
         }
@@ -1394,7 +1417,7 @@
         if (!groups && sources.some(i => i.group)) return { error: 'Select groups or files, not both.' };
         const division = i => i.group?.division || i.division || i.category || i.kind;
         if (sources.some(i => division(i) !== division(sources[0]))) return { error: 'Select one media division.' };
-        if (!manualChoices) return { error: 'Group choices are unavailable. Reopen Organize to refresh.' };
+        if (!manualChoices) return { error: 'Group choices are unavailable. Reopen Edit groups to refresh.' };
         let keys, groupSelection;
         if (groups) {
             const metas = sources.map(i => manualChoices.groups.find(g => g.id === i.group.id));
@@ -1412,7 +1435,7 @@
 
     function beginMoveDrag(e, item) {
         if (!organizeMode) { e.preventDefault(); return; }
-        if (!manualChoices) { e.preventDefault(); toast('Group choices are unavailable. Reopen Organize to refresh.', 'err'); return; }
+        if (!manualChoices) { e.preventDefault(); toast('Group choices are unavailable. Reopen Edit groups to refresh.', 'err'); return; }
         const session = moveSessionFor(item);
         if (!session || session.error) { e.preventDefault(); if (session?.error) toast(session.error, 'err'); return; }
         moveDrag = session;
@@ -1467,6 +1490,7 @@
         moveBusy = true;
         try {
             await api.editGroups({ action: target.root ? 'remove' : 'move', keys: session.keys, expectedRevision: session.revision, ...(target.root ? {} : { targetId: target.id }) });
+            clearOrganizationChanges();
             moveDrag = null;
             clearMoveVisuals();
             try {
@@ -1578,6 +1602,7 @@
             const { revision, canUndo } = await api.groupEditChoices();
             if (!canUndo) return toast('No group edit to undo.', 'err');
             await api.undoOrganization(revision);
+            clearOrganizationChanges();
             clearOrganizationSelection(); await refreshManualView();
             toast('Group edit undone.', 'ok');
             refreshOrganizationActions();
@@ -1589,6 +1614,7 @@
             const owner = listView?.item?.group;
             if (!owner?.stable) throw new Error('Open a local group first.');
             await api.editSections({ ...edit, groupId: owner.id, expectedRevision: owner.revision });
+            clearOrganizationChanges();
             if (!organizeMode) clearGroupSel();
             await refreshManualView();
             toast('Section edit saved. Undo is available from Organization.', 'ok');
@@ -1610,6 +1636,7 @@
             const keys = selected.map(i => i.group?.stable ? i.group.id : i.key);
             try {
                 await api.editSections({ action, groupId: owner.id, sectionId: section?.id, label: name.value, destinationId: destination.value || null, keys, expectedRevision: owner.revision });
+                clearOrganizationChanges();
                 dlg.close(); if (!organizeMode) { clearGroupSel(); clearBasket(); } await refreshManualView(); toast('Section edit saved. Undo is available from Organization.', 'ok');
             } catch (err) {
                 button.disabled = false;
@@ -1664,6 +1691,7 @@
                 submit.disabled = true;
                 try {
                     await api.editGroups({ action, keys: action === 'merge' ? keys.filter(key => key !== target.value) : keys, expectedRevision: revision, ...(['create', 'rename'].includes(action) ? { label: name.value } : {}), ...(['move', 'merge'].includes(action) ? { targetId: target.value } : {}) });
+                    clearOrganizationChanges();
                     dlg.close(); if (!organizeMode) { clearGroupSel(); clearBasket(); } await refreshManualView();
                     toast('Group edit saved. Undo is available from Organization.', 'ok');
                 } catch (err) {
@@ -3025,7 +3053,7 @@
         const grouping = (item.source === 'folders' || item.downloaded) && !item.playlist ? [
             h('div', { class: 'menu-head', text: 'Grouping' }),
             ...[['create', 'Create group…'], ['move', 'Move to group…'], ['remove', 'Remove from group']].map(([action, label]) => h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openGroupEditor([item], action); } }, label)),
-            canUndo ? h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); undoGroupEdit(); } }, 'Undo last group edit') : null,
+            canUndo ? h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); undoGroupEdit(); } }, 'Undo last organization change') : null,
             h('div', { class: 'menu-sep' })] : [];
         const mine = item.source === 'folders' && item.kind === 'video' && !item.playlist ? [
             h('div', { class: 'menu-head', text: 'Group' }),
@@ -3045,13 +3073,13 @@
         if (!it.divider) return [h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openMoveDialog(it, 'divider'); } }, 'Start a divider here…')];
         return [
             h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openMoveDialog(it, 'divider'); } }, 'Rename divider…'),
-            h('button', { role: 'menuitem', onclick: async () => { closeCardMenu(); try { await api.setDivider(it.key, ''); await reopenAlbum(); } catch (err) { toast(err.message, 'err'); } } }, 'Remove divider'),
+            h('button', { role: 'menuitem', onclick: async () => { closeCardMenu(); try { await api.setDivider(it.key, ''); clearOrganizationChanges(); await reopenAlbum(); } catch (err) { toast(err.message, 'err'); } } }, 'Remove divider'),
         ];
     }
     // Right-click on a franchise section heading: rename (onto an existing name it merges) or remove (albums stay, unsectioned).
     const sectionButtons = (franchiseItem, name) => [
         h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openMoveDialog({ key: franchiseItem.key, title: name, sectionFrom: name }, 'renameSection'); } }, 'Rename section…'),
-        h('button', { role: 'menuitem', onclick: async () => { closeCardMenu(); try { await api.removeSection(franchiseItem.key, name); await reopenAlbum(); } catch (err) { toast(err.message, 'err'); } } }, 'Remove section'),
+        h('button', { role: 'menuitem', onclick: async () => { closeCardMenu(); try { await api.removeSection(franchiseItem.key, name); clearOrganizationChanges(); await reopenAlbum(); } catch (err) { toast(err.message, 'err'); } } }, 'Remove section'),
     ];
     const nextDiscLabel = it => `Disc ${state.items.slice(0, Math.max(0, state.items.indexOf(it))).filter(x => x.divider).length + (state.items[0] && state.items[0].divider ? 1 : 2)}`;
     // Open the same album again (after a divider edit) and keep the scroll position.
@@ -3172,8 +3200,8 @@
             !['franchise', 'series'].includes(item.group.type) ? h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openGroupEditor([item], 'remove'); } }, 'Remove from parent group') : null,
             item.group.type === 'album' && item.franchiseName ? h('button', { role: 'menuitem', title: 'File this album under a section of its franchise. Only a heading in this panel.', onclick: () => { closeCardMenu(); item.group.stable ? openSectionDialog('assign', null, [item]) : openMoveDialog(item, 'section'); } }, 'Move to section…') : null,
             item.group.franchise && ['series', 'season', 'franchise'].includes(item.group.type) ? h('button', { role: 'menuitem', title: 'The short tag this franchise puts on its songs, albums and videos.', onclick: () => { closeCardMenu(); openMoveDialog(item, 'tag'); } }, 'Franchise tag…') : null,
-            h('button', { role: 'menuitem', title: 'Takes this card apart: its videos, tracks or sounds become single files again. Nothing on disk changes.', onclick: async () => { closeCardMenu(); try { await api.ungroup(item.key); toast('Ungrouped.', 'ok'); leavePlaylistView(); runSearch(true); } catch (err) { toast(err.message, 'err'); } } }, 'Ungroup'),
-            canUndo ? h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); undoGroupEdit(); } }, 'Undo last group edit') : null,
+            h('button', { role: 'menuitem', title: 'Takes this card apart: its videos, tracks or sounds become single files again. Nothing on disk changes.', onclick: async () => { closeCardMenu(); try { await api.ungroup(item.key); clearOrganizationChanges(); toast('Ungrouped.', 'ok'); leavePlaylistView(); runSearch(true); } catch (err) { toast(err.message, 'err'); } } }, 'Ungroup'),
+            canUndo ? h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); undoGroupEdit(); } }, 'Undo last organization change') : null,
             h('button', { role: 'menuitem', title: 'Review this group in its exact media division. No file moves.', onclick: () => { closeCardMenu(); organizeFolders({ scope: orgDivision(item), target: orgTarget(item) }); } }, 'Review organization…'));
     }
 
@@ -3268,7 +3296,7 @@
     function paintWelcomeFirst() {
         const f = welcomeFirst, ai = welcomeMode() === 'ai';
         $('#welcomeFirstText').textContent = f.phase === 'done'
-            ? (ai ? 'Organized. Fix anything by hand below; Undo takes it all back.' : 'Your folders became these groups. Fix anything by hand below.')
+            ? (ai ? 'Organized. Fix anything by hand below; Undo last organization change restores the previous state; another accepted edit replaces it.' : 'Your folders became these groups. Fix anything by hand below.')
             : f.phase === 'review' ? 'Nothing changes until you press Accept. Untick anything you do not want.' + (f.fixedNote ? ' ' + f.fixedNote + '.' : '')
             : f.phase === 'running' ? 'The AI is looking at file names and folders. Media files are not uploaded or moved.'
             : 'Stock Browser will propose Series, Albums and Packs from your file and folder names, and you review the result before anything changes.';
@@ -3318,12 +3346,13 @@
         if (!picks.length || welcomeSaving) return;
         welcomeSaving = true; $('#welcomeNext').disabled = true;
         try {
-            await api.organizeApply({ id: f.plan.id, picks });
+            const result = await api.organizeApply({ id: f.plan.id, picks });
+            acceptOrganizationResult(result);
+            refreshOrganizationFeedback();
             if (!welcomeReplay) { try { await saveLibrarySetup('completed'); } catch (err) { toast('Organization saved, but setup could not be marked complete: ' + err.message, 'err'); } }
             f.phase = 'done'; paintWelcomeFirst();
             await loadWelcomeMini();
             refreshOrganizationActions();
-            if (state.site === 'folders') runSearch(true);
         } catch (err) { welcomeFirstFail('Nothing saved: ' + err.message); paintWelcomeFirst(); }
         finally { welcomeSaving = false; paintWelcomeFirstButton(); }
     }
@@ -3336,7 +3365,7 @@
         paintWelcomeMini(status);
     }
     async function welcomeEdit(call, status) {
-        try { await call(); welcomeFirst.edited = true; await loadWelcomeMini(status); refreshOrganizationActions(); if (state.site === 'folders') runSearch(true); }
+        try { await call(); clearOrganizationChanges(); welcomeFirst.edited = true; await loadWelcomeMini(status); refreshOrganizationActions(); if (state.site === 'folders') runSearch(true); }
         catch (err) { await loadWelcomeMini('Not saved: ' + err.message); }
     }
     function paintWelcomeMini(status = '') {
@@ -3462,7 +3491,7 @@
         scope.disabled = !!fixed;
         if (options.mode === 'remove') return renderOrganizationReset(options, scope, session);
         const mode = h('select', { 'aria-label': 'Organization action' },
-            h('option', { value: 'organize', text: 'Review and organize' }),
+            h('option', { value: 'organize', text: 'Review organization' }),
             h('option', { value: 'rebuild', text: 'Rebuild AI organization' }),
             h('option', { value: 'enrich', text: 'Review album details and covers' }),
             h('option', { value: 'remove', text: 'Reset organization' }));
@@ -3488,8 +3517,8 @@
             fixesLabel.hidden = !(info?.fixes > 0) || mode.value !== 'organize';
             ruleInfo.textContent = enrich
                 ? [info?.enrich?.sent, info?.enrich?.allowance, scope.value === 'all' ? 'The whole-library scope evaluates only Music albums.' : scope.value && scope.value !== 'music' ? 'Choose Music or Whole library for album details.' : ''].filter(Boolean).join(' ')
-                : sentText;
-            $('#orgTitle').textContent = mode.value === 'remove' ? 'Reset organization' : mode.value === 'rebuild' ? 'Rebuild organization' : enrich ? 'Review album details and covers' : 'Review organization';
+                : (mode.value === 'rebuild' ? 'Reconsiders AI organization in the chosen scope. Manual decisions stay protected. Only accepted changes are saved. ' : '') + sentText;
+            $('#orgTitle').textContent = mode.value === 'remove' ? 'Reset organization' : mode.value === 'rebuild' ? 'Rebuild AI organization' : enrich ? 'Review album details and covers' : 'Review organization';
         };
         mode.addEventListener('change', () => mode.value === 'remove'
             ? organizeFolders({ ...options, mode: 'remove', scope: scope.value }) : refresh());
@@ -3497,14 +3526,14 @@
         body.replaceChildren(
             h('p', { class: 'org-note', text: fixed ? 'This review is limited to the selected ' + (options.target.groupId ? 'group and its descendants.' : 'items.') : 'Choose one exact media division or explicitly select the whole library.' }),
             h('div', { class: 'org-pickers' }, h('label', {}, 'Scope', scope), h('label', {}, 'Action', mode)),
-            h('p', { class: 'org-note', text: 'Review changes before saving. Accepting changes replaces the previous undo.' }),
+            h('p', { class: 'org-note', text: 'AI suggests groups and placements in the chosen scope. Review before saving; your manual decisions stay protected. Grouping does not add tags or move/rename files. Accepting changes replaces the previous undo.' }),
             h('div', { class: 'org-reply' }, h('button', { type: 'button', class: 'help', 'aria-label': 'Help: Organization review', 'data-tip': 'AI can suggest placements for ungrouped items. Only accepted placements release their protection; rejected and uncertain items stay ungrouped.', text: '?' }),
             h('button', { type: 'button', class: 'help dev-note', 'aria-label': 'Developer note: Organization snapshots', 'data-tip': 'Review captures exact scope, targets, revision and inventory. Acceptance validates that snapshot before committing any changes.', text: '?' })),
             ruleInfo,
             fixesLabel, notesLabel, ruleDetails);
         if (!dlg.open) dlg.showModal();
         refresh();
-        accept.textContent = 'Preview';
+        accept.textContent = 'Preview changes';
         accept.hidden = false;
         accept.focus();
         accept.onclick = async () => {
@@ -3597,20 +3626,21 @@
             $('#orgCancel').disabled = $('#orgDlg header button').disabled = true;
             try {
                 const result = await api.organizeApply({ id: confirmed.id, picks: [{ id: 'remove-scope' }] });
+                acceptOrganizationResult(result, 'remove');
+                refreshOrganizationFeedback();
                 if (!current()) return;
                 accept.hidden = reject.hidden = true;
                 $('#orgCancel').textContent = 'Done';
-                const review = h('button', { type: 'button', class: 'btn primary', text: 'Review with AI…',
+                const review = h('button', { type: 'button', class: 'btn primary', text: 'Review organization…',
                     disabled: !!target && !confirmed.evidence.length,
                     onclick: () => organizeFolders({ scope: confirmed.scope, ...(target ? { target: { assetKeys: confirmed.evidence } } : {}) }) });
                 body.replaceChildren(
                     h('p', { class: 'org-note', role: 'status', text: 'Organization reset for ' + orgScopeLabel[confirmed.scope] + '. Media and download records are unchanged.' }),
-                    h('p', { class: 'org-note', text: 'Review with AI when ready. Nothing runs automatically. Accepting new placements replaces Undo reset.' }),
+                    h('p', { class: 'org-note', text: 'Review organization when ready. Nothing runs automatically. Accepting new placements replaces Undo reset.' }),
                     h('div', { class: 'org-reply' }, review, h('button', { type: 'button', class: 'btn', text: 'Undo reset', onclick: async () => { $('#orgDlg').close(); await undoGroupEdit(); } })));
                 review.focus();
-                toast(result?.changes + ' organization changes saved.', 'ok');
+                toast('Organization changes saved.', 'ok');
                 refreshOrganizationActions();
-                if (state.site === 'folders') runSearch(true);
             } catch (err) {
                 if (!current()) return;
                 orgBusy = orgMutation = false;
@@ -3708,7 +3738,7 @@
                 const result = await api.organizeRefine({ id: plan.id, text: ask.value.trim(), names });
                 if (!$('#orgDlg').open) return;
                 renderOrgPlan({ ...plan, proposals: result.proposals }, mode, options);
-                toast(result.applied ? result.applied + ' changes refined.' : 'No changes refined.', result.applied ? 'ok' : '');
+                toast(result.applied ? 'Updated suggestions: ' + result.applied + '.' : 'No updated suggestions.', result.applied ? 'ok' : '');
             } catch (err) { if (!/cancel/i.test(err.message)) said.textContent = err.message; }
             finally { orgBusy = false; send.disabled = false; update(); }
         };
@@ -3733,6 +3763,8 @@
             orgBusy = orgMutation = true; accept.disabled = reject.disabled = $('#orgCancel').disabled = $('#orgDlg header button').disabled = true;
             try {
                 const result = await api.organizeApply({ id: plan.id, picks });
+                acceptOrganizationResult(result, mode);
+                refreshOrganizationFeedback();
                 if (options.setup) {
                     try { await saveLibrarySetup('completed'); }
                     catch (err) { toast('Organization saved, but setup completion could not be saved: ' + err.message + '. Undo remains available.', 'err'); }
@@ -3740,9 +3772,8 @@
                 orgBusy = orgMutation = false;
                 reject.disabled = $('#orgCancel').disabled = $('#orgDlg header button').disabled = false;
                 $('#orgDlg').close();
-                toast(result?.changes ? result.changes + ' organization changes saved.' : picks.length + ' organization changes saved.', 'ok');
+                toast('Organization changes saved.', 'ok');
                 refreshOrganizationActions();
-                if (state.site === 'folders') runSearch(true);
             } catch (err) {
                 orgBusy = orgMutation = false; reject.disabled = $('#orgCancel').disabled = $('#orgDlg header button').disabled = false; update();
                 body.prepend(h('p', { class: 'org-note', role: 'alert', text: 'Nothing saved: ' + err.message }));
@@ -3802,6 +3833,7 @@
             try {
                 if (mode === 'divider') {
                     await api.setDivider(item.key, name);
+                    clearOrganizationChanges();
                     dlg.close();
                     toast(`Divider: “${name}”.`, 'ok');
                     await reopenAlbum();
@@ -3810,6 +3842,7 @@
                 if (mode === 'section' || mode === 'renameSection') {
                     if (mode === 'section') await api.setSection(item.key, item.franchiseName, name);
                     else await api.renameSection(item.key, item.sectionFrom, name);
+                    clearOrganizationChanges();
                     dlg.close();
                     toast(name ? `Section: “${name}”.` : 'Taken out of its section.', 'ok');
                     await reopenAlbum();
@@ -3818,6 +3851,7 @@
                 if (mode === 'franchise') await api.setFranchise(item.key, destination, revision);
                 else if (mode === 'tag') await api.setFranchiseTag(item.key, name);
                 else throw new Error('Unknown edit action.');
+                clearOrganizationChanges();
                 dlg.close();
                 toast(mode === 'tag' ? (name ? `Tag: “${name}”.` : 'Using the franchise name.') : name ? `Done: “${name}”.` : 'Taken out of its franchise.', 'ok');
                 leavePlaylistView();
@@ -3986,11 +4020,11 @@
     actions.add({ id: 'random', title: ctx => `Random ${Act.noun(ctx.kind, 1)}`, keywords: 'shuffle pick play', hint: 'opens the player', run: ctx => listRandom(ctx, 25, true) });
     actions.add({ id: 'shuffle-again', title: 'Shuffle again', keywords: 'random new', when: ctx => ctx.randomOpen, run: () => shuffleAgain() });
     const inOrganizationScope = ctx => ctx.scope === 'folders' || ctx.scope === 'library';
-    actions.add({ id: 'organize-ai', title: 'Organize with AI…', keywords: 'organise organization organise with ai review proposals groups albums', hint: 'library', when: inOrganizationScope, run: () => organizeFolders({ scope: browsingOrganizationScope() }) });
-    actions.add({ id: 'organize-manual', title: () => (organizeMode ? 'Finish organizing manually' : 'Organize manually'), keywords: 'organise organization select groups move', hint: 'library', when: inOrganizationScope, run: () => setOrganizeMode(!organizeMode) });
+    actions.add({ id: 'organize-ai', title: 'Review organization…', keywords: 'organise organization organise with ai review proposals groups albums', hint: 'library', when: inOrganizationScope, run: () => organizeFolders({ scope: browsingOrganizationScope() }) });
+    actions.add({ id: 'organize-manual', title: () => (organizeMode ? 'Finish editing groups' : 'Edit groups'), keywords: 'organise organization select groups move', hint: 'library', when: inOrganizationScope, run: () => setOrganizeMode(!organizeMode) });
     actions.add({ id: 'organize-album-details', title: 'Review album details…', keywords: 'organise album title artist tags metadata review enrich', hint: 'library', when: inOrganizationScope, run: () => organizeFolders({ mode: 'enrich', scope: 'music' }) });
     actions.add({ id: 'organize-reset', title: 'Reset organization…', keywords: 'organise organization undo ai groups albums rebuild', hint: 'library', when: inOrganizationScope, run: () => organizeFolders({ mode: 'remove', scope: browsingOrganizationScope() }) });
-    actions.add({ id: 'organize-undo', title: 'Undo last organization edit', keywords: 'organise organization undo revert', hint: 'library', when: ctx => inOrganizationScope(ctx) && !$('#organizationUndo').disabled, run: () => undoGroupEdit() });
+    actions.add({ id: 'organize-undo', title: 'Undo last organization change', keywords: 'organise organization undo revert', hint: 'library', when: ctx => inOrganizationScope(ctx) && !$('#organizationUndo').disabled, run: () => undoGroupEdit() });
     for (const [scope, label] of [['online', 'Online'], ['folders', 'Library'], ['library', 'Project'], ['collections', 'Collections']]) {
         actions.add({ id: `go-${scope}`, title: `Go to ${label}`, keywords: 'open tab section', hint: 'go', when: ctx => ctx.scope !== scope, run: () => goScope(scope) });
     }
@@ -4063,7 +4097,7 @@
     }, true);
 
     // ---------- settings (plugin/js/settings.js) ----------
-    const { form, esc, SAVE_SUB, status, joinPath, paintAppearance, paintHelp, paintAiStatus, paintWelcomeChips, paintWelcomeSites, paintWelcomeChoice, paintWelcomeAi, paintWelcomeLastfm, paintWelcomeTagging, runWelcomeDemo, runWelcomeTagDemo, stopWelcomeDemo, paintKeyReminder, addFolder, plain, openSettings } = window.StockSettings({ api, $, ui, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, savePrefs, buildTabs, syncControls, paintMusicLayout, ctl, runSearch, hover, pick, LV, applyLibView, leavePlaylistView, setTags, paintWelcomeFolders, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags });
+    const { form, esc, SAVE_SUB, status, joinPath, paintAppearance, paintHelp, paintAiStatus, paintWelcomeChips, paintWelcomeSites, paintWelcomeChoice, paintWelcomeAi, paintWelcomeLastfm, paintWelcomeTagging, runWelcomeDemo, runWelcomeTagDemo, stopWelcomeDemo, paintKeyReminder, addFolder, plain, openSettings } = window.StockSettings({ api, $, ui, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, savePrefs, buildTabs, syncControls, paintMusicLayout, ctl, runSearch, hover, pick, LV, applyLibView, leavePlaylistView, setTags, paintWelcomeFolders, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, clearOrganizationChanges });
 
     // ---------- player (plugin/js/player.js) and cover editor (plugin/js/coveredit.js) ----------
     const player = window.StockPlayer({ api, $, ui, SITE_LABEL, state, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, armDrag, SAVE_SUB, joinPath, openStarMenu, paintPlayerStar });

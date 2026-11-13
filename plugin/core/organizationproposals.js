@@ -256,6 +256,44 @@ function stateDiff(before, after) {
     return changes;
 }
 
+// Compare committed grouping context, including inherited names and sections, without exposing paths.
+/** @param {import('./organization').OrganizationState} before
+ * @param {import('./organization').OrganizationState} after
+ * @returns {{affectedAssetKeys: string[], affectedGroupIds: string[]}} */
+function affectedGrouping(before, after) {
+    const assets = new Set(), groups = new Set();
+    const index = state => ({ assets: new Map(state.assets.map(a => [a.key, a])), groups: new Map(state.groups.map(g => [g.id, g])),
+        sections: new Map(state.sections.map(s => [s.id, s])), placements: new Map(state.placements.map(p => [p.assetKey, p])) });
+    const old = index(before), next = index(after);
+    const chain = (view, id) => {
+        const rows = [], seen = new Set();
+        while (id && !seen.has(id)) {
+            seen.add(id);
+            const g = view.groups.get(id);
+            if (!g) break;
+            rows.push(g); id = g.parent?.value;
+        }
+        return rows;
+    };
+    const mark = (view, id) => chain(view, id).forEach(g => groups.add(g.id));
+    const context = (view, key) => {
+        const p = view.placements.get(key);
+        return JSON.stringify([view.assets.get(key)?.division, p, view.sections.get(p?.section?.value), chain(view, p?.groupId.value).map(g =>
+            [g.id, g.label, g.aliases, g.parent, g.section, g.order, view.sections.get(g.section?.value)])]);
+    };
+    for (const key of new Set([...old.placements.keys(), ...next.placements.keys()])) {
+        if (context(old, key) === context(next, key)) continue;
+        assets.add(key); mark(old, old.placements.get(key)?.groupId.value); mark(next, next.placements.get(key)?.groupId.value);
+    }
+    for (const { before: a, after: b } of stateDiff(before, after)) {
+        if (a.kind === 'group') { mark(old, a.id); mark(next, a.id); }
+        if (a.kind === 'section') {
+            mark(old, old.sections.get(a.id)?.groupId); mark(next, next.sections.get(b.id)?.groupId);
+        }
+    }
+    return { affectedAssetKeys: [...assets], affectedGroupIds: [...groups].filter(id => next.groups.has(id)) };
+}
+
 function displayDiff(diff, input, before, after) {
     const namesOf = state => new Map([...input.files.map(f => [f.id, f.name || f.path || f.id]),
         ...state.groups.map(g => [g.id, g.label.value]), ...state.sections.map(s => [s.id, s.label.value])]);
@@ -354,4 +392,4 @@ function candidate(input, proposals, picks, { mode = 'organize', includeProtecte
         unchanged: units.filter(x => x.status === 'unchanged').length, uncertain: 0, skipped: 0, failed: 0 } };
 }
 
-module.exports = { proposalInput, compile, apply, clearScope, candidate, franchiseKey };
+module.exports = { proposalInput, compile, apply, clearScope, candidate, franchiseKey, affectedGrouping };

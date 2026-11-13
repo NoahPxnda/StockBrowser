@@ -1,3 +1,4 @@
+const { affectedGrouping } = require('./organizationproposals');
 const { randomUUID } = require('node:crypto');
 const { proposeOrganization } = require('./organize');
 const { throwIfCancelled } = require('./cancel');
@@ -144,11 +145,12 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
         });
         const candidate = organization.candidate(plan.input, proposals, picks, { mode: plan.mode, includeProtected: plan.includeProtected });
         if (JSON.stringify(candidate.state) === JSON.stringify(plan.input.state)) throw new Error('Nothing selected to change.');
-        organization.commitCandidate(plan.input, candidate.state, plan.mode === 'remove' ? 'manual' : 'ai');
+        const committed = organization.commitCandidate(plan.input, candidate.state, plan.mode === 'remove' ? 'manual' : 'ai');
+        const affected = plan.mode === 'remove' ? {} : affectedGrouping(plan.input.state, committed?.state || candidate.state);
         searcher?.cache?.clear();
         cancel();
         drain();
-        return { changes: picks.length };
+        return { changes: picks.length, ...affected };
     }
     // New downloads: rules first (folder siblings), then a scoped AI run that may only place into existing groups.
     const queued = new Set();

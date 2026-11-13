@@ -37,6 +37,12 @@ function fixture(downloads = []) {
 
 test('reset then explicit AI review releases only accepted ungrouped placements durably', async () => {
     const f = fixture();
+    for (const album of f.groups.filter(g => g.type === 'album')) {
+        const song = { ...album.files[0], name: 'second.mp3', path: path.join(album.dir, 'second.mp3'), rel: 'JoJo/second.mp3' };
+        fs.writeFileSync(song.path, 'second');
+        album.files.push(song);
+        f.files.push(song);
+    }
     f.settings.update({ libraryDir: f.dir, unrelatedSetting: 'kept', coverOverrides: { unmatched: 'custom-cover.jpg' } });
     const library = new Library(f.settings, () => { throw Error('No live downloads'); });
     const download = { key: 'youtube:video:fixture', kind: 'video', source: 'youtube', title: 'Fixture download' };
@@ -55,9 +61,10 @@ test('reset then explicit AI review releases only accepted ungrouped placements 
         ai: { connection: () => ({}), AiClient: class { async ask(prompt) {
             if (failAI) throw Error('Fixture AI unavailable');
             const { files } = JSON.parse(prompt.slice(prompt.indexOf('{"files":')));
-            return JSON.stringify({ proposals: files.map(file => ({ name: file.name, evidence: [file.id],
+            const pairs = [...new Set(files.map(file => file.folder))].map(folder => files.filter(file => file.folder === folder));
+            return JSON.stringify({ proposals: pairs.map(pair => ({ name: pair[0].name, evidence: pair.map(file => file.id),
                 create: [{ token: 'new0', kind: 'group', division: 'music', role: 'set', label: 'Reviewed album' }],
-                changes: [{ kind: 'placement', id: file.id, field: 'groupId', before: null, after: 'new0' }] })) });
+                changes: pair.map(file => ({ kind: 'placement', id: file.id, field: 'groupId', before: null, after: 'new0' })) })) });
         } } } });
     const empty = await run.preview({ mode: 'remove', scope: 'sfx' });
     assert.equal(empty.outcomes.changed, 0);
@@ -76,7 +83,7 @@ test('reset then explicit AI review releases only accepted ungrouped placements 
     failAI = false;
     const review = await run.preview({ mode: 'organize', scope: 'music' });
     assert.equal(review.proposals.length, 2);
-    assert.equal(review.suppressed.length, 2);
+    assert.equal(review.suppressed.length, 4);
     assert.deepEqual(f.org.doc.state, resetState, 'preview never releases suppression');
     run.cancel();
     assert.deepEqual(f.org.doc.state, resetState, 'cancel keeps every suppression');
@@ -106,10 +113,10 @@ test('explicit ungrouped review cannot release other manual choices or bypass st
     const reset = f.org.candidate(input, [], [{ id: 'remove-scope' }], { mode: 'remove', includeProtected: true });
     f.org.commitCandidate(input, reset.state, 'manual');
     const review = f.org.proposalInput('music');
-    const key = review.files[0].id;
-    const proposals = compile(review, { proposals: [{ name: 'Reviewed', evidence: [key],
+    const keys = review.files.map(file => file.id);
+    const proposals = compile(review, { proposals: [{ name: 'Reviewed', evidence: keys,
         create: [{ token: 'new0', kind: 'group', division: 'music', role: 'set', label: 'Reviewed' }],
-        changes: [{ kind: 'placement', id: key, field: 'groupId', before: null, after: 'new0' }] }] }, review.proposalState);
+        changes: keys.map(id => ({ kind: 'placement', id, field: 'groupId', before: null, after: 'new0' })) }] }, review.proposalState);
     const accepted = f.org.candidate(review, proposals, [{ id: proposals[0].id }]);
     const bytes = fs.readFileSync(f.org.store.file);
     assert.throws(() => f.org.store.commit(review.revision, accepted.state, 'ai'), /protected/);

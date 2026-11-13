@@ -222,12 +222,15 @@ test('a move that strands a protected section is skipped, not applied', async ()
 
 test('rebuild unit preview equals selected candidate and keeps skipped AI placement', () => {
     const { state } = fixture();
+    state.assets.push({ ...state.assets[0], key: 'c', path: '/root-one/c.mp3' });
+    state.placements.push({ assetKey: 'c', groupId: decision('album-a', 'ai') });
     state.placements[0].groupId.origin = 'ai';
     state.placements[1].groupId.origin = 'ai';
     const input = proposalInput({ revision: 1, state }, new Map(), 'music');
     input.proposalState = clearScope(state, input, { mode: 'rebuild' });
-    const proposals = compile(input, { proposals: [{ name: 'Rebuilt album', evidence: ['a'], create: [{ kind: 'group', token: 'new0', division: 'music', role: 'set', label: 'Rebuilt album' }], changes: [
+    const proposals = compile(input, { proposals: [{ name: 'Rebuilt album', evidence: ['a', 'c'], create: [{ kind: 'group', token: 'new0', division: 'music', role: 'set', label: 'Rebuilt album' }], changes: [
         { kind: 'placement', id: 'a', field: 'groupId', before: null, after: 'new0' },
+        { kind: 'placement', id: 'c', field: 'groupId', before: null, after: 'new0' },
     ] }] }, input.proposalState);
     const selected = candidate(input, proposals, [{ id: proposals[0].id }], { mode: 'rebuild' });
     const unit = selected.units[0];

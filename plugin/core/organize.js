@@ -2,6 +2,7 @@
 
 const { throwIfCancelled } = require('./cancel');
 const { showKey } = require('./foldergroups');
+const { franchiseKey } = require('./organizationproposals');
 
 // File and folder PATHS go to the AI, and they can hold the user's name: C:\Users\Name\x -> ~\x
 const stripProfile = s => String(s || '').replace(/^(?:[A-Za-z]:)?[\\/](?:Users|home)[\\/][^\\/]+/i, '~');
@@ -18,7 +19,7 @@ function chunk(list, n = 80) {
 }
 
 // Music: an album never straddles a batch cut (unless it alone is bigger than a batch).
-const albumKey = f => f.album ? `${showKey(f.album)}|${String(f.artist || '').toLowerCase()}` : `dir|${String(f.folder || '').toLowerCase()}`;
+const albumKey = f => f.album ? JSON.stringify([franchiseKey(f.album), franchiseKey(f.artist || '')]) : `dir|${String(f.folder || '').toLowerCase()}`;
 function albumBatches(files, n = 80) {
     const byKey = new Map();
     for (const f of files) { const k = albumKey(f); if (!byKey.has(k)) byKey.set(k, []); byKey.get(k).push(f); }
@@ -64,18 +65,34 @@ function completeAlbums(input, proposals) {
         albums.get(k).push(f.id);
     }
     const protectedOrigin = o => o === 'manual' || o === 'legacy';
+    const files = new Map(input.files.map(f => [f.id, f]));
+    const proven = (state, groupId, key) => {
+        const members = state.placements.filter(p => p.groupId.value === groupId);
+        return members.length && members.every(p => {
+            const f = files.get(p.assetKey);
+            return f?.album && f.artist && albumKey(f) === key;
+        });
+    };
     let out = proposals.map(p => ({ ...p, changes: [...p.changes], evidence: [...p.evidence], affected: [...p.affected] }));
-    for (const keys of albums.values()) {
+    for (const [key, keys] of albums) {
         if (keys.length < 2) continue;
         const count = new Map();
         for (const k of keys) { const g = placed.get(k)?.groupId.value; if (g && sets.has(g)) count.set(g, (count.get(g) || 0) + 1); }
-        const best = [...count].sort((a, b) => b[1] - a[1])[0]?.[0];
+        const persisted = baseline.groups.filter(g => sets.has(g.id) && proven(baseline, g.id, key)
+            && (baseline.placements.filter(p => p.groupId.value === g.id).length >= 2 || franchiseKey(g.label.value) === franchiseKey(files.get(keys[0]).album)));
+        // Multiple persisted identities are ambiguous: never merge stored albums automatically.
+        if (persisted.length > 1) continue;
+        const best = persisted.length === 1 ? persisted[0].id
+            : [...count].sort((a, b) => b[1] - a[1])[0]?.[0];
         if (!best) continue;
+        if (count.size > 1 && !proven(combined, best, key)) continue;
         const left = keys.filter(k => {
             const p = placed.get(k);
             return p && p.groupId.value !== best && !protectedOrigin(p.groupId.origin) && !protectedOrigin(p.section?.origin) && !excluded.has(k);
         });
         if (!left.length) continue;
+        const ownerBefore = out.find(p => p.create.some(c => c.id === best));
+        if ((ownerBefore?.changes.length || 0) + left.length > 200) continue;
         const gone = new Set(left);
         // A leftover moved elsewhere by another proposal is taken out of it and moved here instead.
         out = out.map(p => ({ ...p, changes: p.changes.filter(c => !(c.kind === 'placement' && c.field === 'groupId' && gone.has(c.id))) })).filter(p => p.changes.length || p.create.length);
@@ -255,7 +272,7 @@ function buildReviewPrompt(division, summaries, franchises = '') {
     return `You are reviewing groups that an earlier pass proposed across separate batches of a media library.
 Below are summaries of groups in the ${division} division. Each group has an opaque token (R1, R2, ...), a role, a label, aliases, a parent token, a member count, representative hints, the batches it appeared in, and whether it is protected.
 Suggest only these corrections, and answer with JSON {"relations":[...]}:
-- "merge": two or more groups that are really the same album, season or pack, split across batches. Merge them into one. Use "sets" for the tokens and an optional "label".
+- "merge": two or more groups that are really the same album, season, pack, or franchise parent, split across batches. Merge only matching roles. Franchise aliases (such as FNAF and Five Nights at Freddy's) may share one parent; their distinct albums must stay separate. Use "sets" for the tokens and an optional "label".
 - "umbrella": two or more DISTINCT but related groups that should share a parent franchise or series. Use "sets" for the tokens, an optional "label" for a new umbrella, or "under" naming an existing group token.
 - "rename": a group whose label should match its siblings. Use "group" for the token and the new "label".
 Rules: use only the listed tokens; never invent IDs; never merge distinct albums, discs, versions, seasons or packs; never touch protected groups; return {"relations":[]} when unsure.${franchises ? `
@@ -278,6 +295,13 @@ function validateRelations(raw, summaries) {
                 if (ids.length !== (r.sets || []).length) return 'unknown token';
                 if (ids.length < 2) return 'merge needs at least two sets';
                 const groups = ids.map(id => byId.get(id));
+                if (groups.every(g => g.role === 'umbrella')) {
+                    if (new Set(ids).size !== ids.length) return 'duplicate token';
+                    if (groups.some(g => g.division !== groups[0].division)) return 'incompatible division';
+                    if (groups.filter(g => !g.created).length > 1) return 'cannot merge persisted parents';
+                    if (r.label !== undefined && !validLabel(r.label)) return 'invalid label';
+                    return null;
+                }
                 if (groups.some(g => !g?.created)) return 'merge only unpersisted groups';
                 if (groups.some(g => g.protected)) return 'protected group';
                 if (groups.some(g => g.division !== groups[0].division || g.role !== 'set')) return 'incompatible division or role';
@@ -355,6 +379,16 @@ function composeRelations(proposals, relations, summaries, input) {
                 return [...working, { id: randomUUID(), name: relation.label, create: [], changes: [{ kind: 'group', id: target, field: 'label', before: summary.label, after: relation.label }], evidence: [summary.evidence], affected: [target], why: 'Renamed for consistency across batches', status: 'changed' }];
             }
             if (relation.type === 'merge') {
+                const parents = summaries.filter(s => relation.ids.includes(s.id));
+                if (parents.every(s => s.role === 'umbrella')) {
+                    const target = parents.find(s => !s.created) || parents[0];
+                    const name = target.created ? relation.label || target.label : target.label;
+                    const labels = new Set(parents.map(s => franchiseKey(s.label)));
+                    // apply() coalesces matching draft parents for any subset of accepted proposals.
+                    return working.map(p => ({ ...p, create: p.create.map(c => c.kind === 'group'
+                        && c.role === 'umbrella' && c.division === target.division && labels.has(franchiseKey(c.label))
+                        ? { ...c, label: name } : c) }));
+                }
                 const [target, ...merged] = relation.ids;
                 const mergedSet = new Set(merged);
                 const allIds = new Set(relation.ids);
@@ -517,16 +551,50 @@ async function globalReview(client, input, proposals, { batchesPerDivision = {},
 // Each proposal was checked alone (or with its own batch). Two from different batches can still clash
 // once combined (same group given two parents, a parent that is not an umbrella...). Keep the ones that
 // apply together, in order, instead of letting the whole preview fail.
-function compatibleProposals(input, proposals) {
+function compatibleProposals(input, proposals, final = false) {
     const { apply } = require('./organizationproposals');
     const baseline = input.proposalState || input.state;
-    const together = list => { apply(baseline, input, list, list.map(p => ({ id: p.id })), false); };
-    try { together(proposals); return proposals; } catch (error) { if (!/^Invalid organization/.test(error.message)) throw error; }
+    const together = list => { apply(baseline, input, list, list.map(p => ({ id: p.id })), false, final); };
+    try {
+        for (const p of proposals) together([p]);
+        together(proposals);
+        return proposals;
+    } catch (error) { if (!/^Invalid organization/.test(error.message)) throw error; }
     const kept = [];
     for (const p of proposals) {
-        try { together([...kept, p]); kept.push(p); } catch (error) { if (!/^Invalid organization/.test(error.message)) throw error; }
+        try { together([p]); together([...kept, p]); kept.push(p); } catch (error) { if (!/^Invalid organization/.test(error.message)) throw error; }
     }
     return Object.assign(kept, { coverage: proposals.coverage, dropped: proposals.length - kept.length });
+}
+
+// Prune creations stranded by completion before enforcing the final, independently acceptable units.
+function finalProposals(input, proposals) {
+    const { apply } = require('./organizationproposals');
+    const baseline = input.proposalState || input.state;
+    const normalized = proposals.map(p => {
+        const state = structuredClone(baseline);
+        try { apply(state, input, [p], [{ id: p.id }]); }
+        catch (error) {
+            if (!/^Invalid organization/.test(error.message)) throw error;
+            return null;
+        }
+        const used = new Set(state.placements.map(v => v.groupId.value));
+        let changed;
+        do {
+            changed = false;
+            for (const g of state.groups) if (used.has(g.id) && g.parent?.value && !used.has(g.parent.value)) {
+                used.add(g.parent.value); changed = true;
+            }
+        } while (changed);
+        const usedSections = new Set([...state.placements.map(v => v.section?.value), ...state.groups.map(g => g.section?.value)]);
+        const create = p.create.filter(c => c.kind === 'group' ? used.has(c.id)
+            : usedSections.has(c.id) && used.has(p.create.find(g => g.token === c.groupId)?.id || c.groupId));
+        return { ...p, create };
+    });
+    const nonempty = normalized.filter(p => p && (p.create.length || p.changes.length));
+    const out = compatibleProposals(input, nonempty, true);
+    out.dropped = (out.dropped || 0) + normalized.length - nonempty.length;
+    return out;
 }
 
 const EXAMPLES_MAX = 2048;
@@ -622,7 +690,7 @@ async function proposeOrganization(client, input, { signal = null, notes = '', o
     onProgress({ label: 'Groups done', step: totalBatches, steps: totalBatches, phase: 1 });
     const reviewed = await globalReview(client, input, proposals, { batchesPerDivision, notes, signal, onProgress, bounded, pass1Estimate, trace });
     const compat = compatibleProposals(input, reviewed.proposals);
-    const completed = compatibleProposals(input, completeAlbums(input, [...compat]));
+    const completed = finalProposals(input, completeAlbums(input, [...compat]));
     reviewed.proposals = Object.assign(completed, { dropped: (compat.dropped || 0) + (completed.dropped || 0) });
     if (reviewed.proposals.dropped) trace('organize.skip', { why: 'dropped', count: reviewed.proposals.dropped });
     reviewed.proposals.skipped = proposals.skipped + (reviewed.proposals.dropped || 0);

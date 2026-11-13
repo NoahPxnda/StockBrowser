@@ -14,7 +14,7 @@ function musicInput(n, albumFor, groups = []) {
         assets.push({ key, source: 'local', kind: 'audio', path: `C:/Users/noahp/Music/a${i}.mp3`, division: 'music' });
         placements.push({ assetKey: key, groupId: decision(null) });
         const album = albumFor(i);
-        inventory.set(key, { title: `track${i}`, album, artist: album ? `artist-${album}` : '' });
+        inventory.set(key, { title: `track${i}`, album, author: album ? `artist-${album}` : '' });
     }
     const state = { groups, sections: [], assets, placements, exclusions: [], pending: [] };
     const input = proposalInput({ revision: 0, state }, inventory, 'music');
@@ -68,7 +68,7 @@ function applyAll(input, state, proposals) {
 
 test('related sets in distant batches share one umbrella without collapsing a distinct album', async () => {
     const albumFor = i => i < 40 ? 'Naruto OST Vol 1' : i < 80 ? 'Bleach OST' : i < 160 ? 'Filler' : 'Naruto OST Vol 2';
-    const { state, input } = musicInput(161, albumFor);
+    const { state, input } = musicInput(162, albumFor);
     const original = structuredClone(state);
     const { client, prompts } = fakeClient({
         pass2: prompt => {
@@ -100,7 +100,7 @@ test('related sets in distant batches share one umbrella without collapsing a di
 
 test('duplicate sets across batches merge into one set with the exact union and no dangling ids', async () => {
     const albumFor = i => i < 40 ? 'Naruto OST' : i < 80 ? 'Bleach OST' : i < 160 ? 'Filler' : 'Naruto OST';
-    const { state, input } = musicInput(161, albumFor);
+    const { state, input } = musicInput(162, albumFor);
     const { client } = fakeClient({
         pass2: prompt => {
             const dup = parseSummaries(prompt).filter(s => s.label === 'Naruto OST').map(s => s.token);
@@ -112,7 +112,7 @@ test('duplicate sets across batches merge into one set with the exact union and 
     const naruto = combined.groups.filter(g => g.label.value === 'Naruto OST');
     assert.equal(naruto.length, 1, 'duplicate sets collapse to one');
     const members = combined.placements.filter(p => p.groupId.value === naruto[0].id);
-    assert.equal(members.length, 41, 'union of both batches');
+    assert.equal(members.length, 42, 'union of both batches');
     // no dangling ids: every placement points at a real group
     for (const p of combined.placements) if (p.groupId.value) assert.ok(combined.groups.some(g => g.id === p.groupId.value));
     // distinct album remains separate
@@ -122,7 +122,8 @@ test('duplicate sets across batches merge into one set with the exact union and 
 test('two same-label groups in one division are not merged when the AI proposes no relation', async () => {
     // Two batches propose the same label, but the review returns no relation; they must stay separate.
     const albumFor = () => 'Shared Label';
-    const { state, input } = musicInput(81, albumFor); // 80 + 1 => two batches, two same-label groups
+    const { state, input } = musicInput(160, albumFor); // two artists, two batches, same display label
+    for (const f of input.files) f.artist = Number(f.id.slice(1)) < 80 ? 'Artist A' : 'Artist B';
     const { client } = fakeClient({ pass2: () => JSON.stringify({ relations: [] }) });
     const proposals = await proposeOrganization(client, input, {});
     const combined = applyAll(input, state, proposals);
@@ -148,10 +149,10 @@ test('reservation arithmetic includes the OpenAI multiplier and stays within 25%
         return JSON.stringify({ relations: [{ type: 'umbrella', sets: naruto, label: 'Naruto' }] });
     };
     const open = fakeClient({ conn: { id: 'openai' }, pass2 });
-    const openResult = await proposeOrganization(open.client, musicInput(161, albumFor).input, {});
+    const openResult = await proposeOrganization(open.client, musicInput(162, albumFor).input, {});
     assert.equal(openResult.coverage.estimated.output, 1500 * 4 * openResult.coverage.calls, 'OpenAI reserves max_completion_tokens (4x)');
     const plain = fakeClient({ conn: { id: 'anthropic' }, pass2 });
-    const plainResult = await proposeOrganization(plain.client, musicInput(161, albumFor).input, {});
+    const plainResult = await proposeOrganization(plain.client, musicInput(162, albumFor).input, {});
     assert.equal(plainResult.coverage.estimated.output, 1500 * plainResult.coverage.calls, 'non-OpenAI reserves max_tokens (1x)');
     // the sent pass-2 budget stays within 25% of pass 1's estimated input+output allowance
     const pass1Estimate = plain.prompts.pass1.reduce((sum, p) => sum + Buffer.byteLength(p, 'utf8') + 3000, 0);
@@ -198,7 +199,7 @@ test('a many-group library stays bounded: at most eight calls and truthful cover
 test('related sets can be placed under an existing umbrella named by the review', async () => {
     const albumFor = i => i < 40 ? 'Naruto OVA' : i < 80 ? 'Bleach' : i < 160 ? 'Filler' : 'Naruto Movie';
     // An existing (manual) umbrella already owns the franchise; pass 2 must reuse it, not create another.
-    const { state, input } = musicInput(161, albumFor, [{ id: 'series-naruto', division: 'music', role: 'umbrella', label: decision('Naruto', 'manual') }]);
+    const { state, input } = musicInput(162, albumFor, [{ id: 'series-naruto', division: 'music', role: 'umbrella', label: decision('Naruto', 'manual') }]);
     const original = structuredClone(state);
     const { client } = fakeClient({
         pass2: prompt => {
@@ -223,7 +224,7 @@ test('related sets can be placed under an existing umbrella named by the review'
 
 test('deselecting a composed relation unit leaves no dependent creation or placement', async () => {
     const albumFor = i => i < 40 ? 'Naruto OST Vol 1' : i < 80 ? 'Bleach OST' : i < 160 ? 'Filler' : 'Naruto OST Vol 2';
-    const { state, input } = musicInput(161, albumFor);
+    const { state, input } = musicInput(162, albumFor);
     const { client } = fakeClient({
         pass2: prompt => {
             const naruto = parseSummaries(prompt).filter(s => s.label.toLowerCase().includes('naruto')).map(s => s.token);
@@ -243,7 +244,7 @@ test('deselecting a composed relation unit leaves no dependent creation or place
 
 test('pass-2 service failure keeps the valid pass-1 review and marks coverage incomplete', async () => {
     const albumFor = i => i < 40 ? 'Naruto OST Vol 1' : i < 80 ? 'Bleach OST' : i < 160 ? 'Filler' : 'Naruto OST Vol 2';
-    const { state, input } = musicInput(161, albumFor);
+    const { state, input } = musicInput(162, albumFor);
     const { client } = fakeClient({ pass2: () => { throw new Error('pass 2 down'); } });
     const proposals = await proposeOrganization(client, input, {});
     assert.equal(proposals.coverage.incomplete, true);
@@ -256,7 +257,7 @@ test('pass-2 service failure keeps the valid pass-1 review and marks coverage in
 test('prompts carry bounded hints and counts, not complete file lists or private paths', async () => {
     const albumFor = i => i < 40 ? 'Naruto OST Vol 1' : i < 80 ? 'Bleach OST' : i < 160 ? 'Filler' : 'Naruto OST Vol 2';
     const { client, prompts } = fakeClient({ pass2: prompt => { parseSummaries(prompt); return JSON.stringify({ relations: [] }); } });
-    await proposeOrganization(client, musicInput(161, albumFor).input, {});
+    await proposeOrganization(client, musicInput(162, albumFor).input, {});
     assert.ok(prompts.pass2.length >= 1);
     for (const p of prompts.pass2) {
         assert.ok(p.includes('members') && p.includes('hints'), 'summaries include counts and hints');
@@ -311,7 +312,7 @@ test('proposals from different batches that clash when combined are filtered so 
 
 test('progress reports real batch counts that never go backwards', async () => {
     const albumFor = i => (i < 80 ? 'Album A' : 'Album B');
-    const { input } = musicInput(161, albumFor);
+    const { input } = musicInput(162, albumFor);
     const calls = [];
     await proposeOrganization(fakeClient().client, input, { onProgress: p => calls.push(p) });
     const one = calls.filter(p => p.phase === 1);

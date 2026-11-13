@@ -7,6 +7,7 @@ const fail = message => { throw new Error(`Invalid organization proposal: ${mess
 const assert = (condition, message) => { if (!condition) fail(message); };
 const decision = value => ({ value, origin: 'ai' });
 const label = value => typeof value === 'string' && value.trim().length > 0 && value.length <= 120;
+const franchiseKey = value => String(value).trim().toLowerCase().replace(/[’`]/g, "'").replace(/\s+/g, ' ');
 const divisions = new Set(['video', 'music', 'sfx', 'image', 'texture', 'gif']);
 const fields = { group: new Set(['label', 'aliases', 'parent', 'section', 'order']), section: new Set(['label', 'order']), asset: new Set(['division']), placement: new Set(['groupId', 'section', 'order']) };
 
@@ -81,7 +82,7 @@ function compile(input, raw, state) {
     return proposals;
 }
 
-function apply(state, input, proposals, picks, mutate = true) {
+function apply(state, input, proposals, picks, mutate = true, final = false) {
     assert(Array.isArray(picks), 'selection');
     const byId = new Map(proposals.map(p => [p.id, p]));
     const seen = new Set();
@@ -141,6 +142,40 @@ function apply(state, input, proposals, picks, mutate = true) {
                 delete group.section;
             }
         }
+    }
+    validateState(next);
+    const createdGroups = new Set(selected.flatMap(p => p.create.filter(c => c.kind === 'group').map(c => c.id)));
+    if (final) {
+        const used = new Set(next.placements.map(p => p.groupId.value));
+        for (const g of next.groups) if (g.parent?.value) used.add(g.parent.value);
+        for (const g of next.groups) {
+            if (!createdGroups.has(g.id)) continue;
+            assert(used.has(g.id), 'unused draft group');
+            if (g.division === 'music' && g.role === 'set') {
+                assert(new Set(next.placements.filter(p => p.groupId.value === g.id).map(p => p.assetKey)).size >= 2, 'single-track album');
+            }
+        }
+        // Only groups emptied by this transaction are eligible; accepted details and protected fields survive.
+        const emptied = new Set(selected.flatMap(p => p.changes.filter(c => c.kind === 'placement' && c.field === 'groupId' && c.before).map(c => c.before)));
+        const removableGroups = new Set(next.groups.filter(g => emptied.has(g.id) && !used.has(g.id)
+            && input.allowedDivisions.includes(g.division) && (!input.writableGroups || input.writableGroups.has(g.id))
+            && g.label.origin === 'ai' && !g.enrichment && !Object.values(g).some(v => ['manual', 'legacy'].includes(v?.origin))
+            && !next.sections.some(s => s.groupId === g.id && Object.values(s).some(v => ['manual', 'legacy'].includes(v?.origin)))).map(g => g.id));
+        next.groups = next.groups.filter(g => !removableGroups.has(g.id));
+        next.sections = next.sections.filter(s => !removableGroups.has(s.groupId));
+        validateState(next);
+    }
+    // Only collapse draft parents: existing IDs and manual decisions remain authoritative.
+    const parents = new Map();
+    for (const g of [...next.groups].sort((a, b) => Number(createdGroups.has(a.id)) - Number(createdGroups.has(b.id)))) {
+        if (g.role !== 'umbrella') continue;
+        const key = `${g.division}:${franchiseKey(g.label.value)}`;
+        const target = parents.get(key);
+        if (!target) { parents.set(key, g); continue; }
+        if (!createdGroups.has(g.id)) continue;
+        for (const child of next.groups) if (child.parent?.value === g.id) child.parent.value = target.id;
+        for (const section of next.sections) if (section.groupId === g.id) section.groupId = target.id;
+        next.groups = next.groups.filter(v => v.id !== g.id);
     }
     validateState(next);
     for (const g of next.groups.filter(g => g.role === 'umbrella' && (selected.some(p => p.create.some(c => c.id === g.id)) || g.label.origin === 'ai' && selected.some(p => p.changes.some(c => c.field === 'parent' && c.before === g.id))))) {
@@ -305,7 +340,7 @@ function candidate(input, proposals, picks, { mode = 'organize', includeProtecte
             for (const p of next.placements) if (released.has(p.assetKey)) p.groupId = decision(null);
             next.exclusions = next.exclusions.filter(e => e.kind !== 'ungrouped' || !released.has(e.assetKey));
         }
-        if (chosen.length) apply(next, input, proposals, chosen.map(p => ({ id: p.id })));
+        if (chosen.length) apply(next, input, proposals, chosen.map(p => ({ id: p.id })), true, true);
         return next;
     };
     const units = proposals.map(p => {
@@ -319,4 +354,4 @@ function candidate(input, proposals, picks, { mode = 'organize', includeProtecte
         unchanged: units.filter(x => x.status === 'unchanged').length, uncertain: 0, skipped: 0, failed: 0 } };
 }
 
-module.exports = { proposalInput, compile, apply, clearScope, candidate };
+module.exports = { proposalInput, compile, apply, clearScope, candidate, franchiseKey };

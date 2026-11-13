@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { proposalInput, apply } = require('../plugin/core/organizationproposals');
+const { proposalInput, apply, candidate } = require('../plugin/core/organizationproposals');
 const { proposeOrganization, albumBatches, completeAlbums } = require('../plugin/core/organize');
 
 const decision = (value, origin = 'source') => ({ value, origin });
@@ -14,7 +14,7 @@ function musicInput(n, albumFor, { groups = [], tweak = () => {}, scope = 'music
         assets.push({ key, source: 'local', kind, path: `C:/Users/x/Music/a${i}.mp3`, division });
         placements.push({ assetKey: key, groupId: decision(null) });
         const album = albumFor(i);
-        inventory.set(key, { title: `track${i}`, album, artist: album ? 'Artist' : '' });
+        inventory.set(key, { title: `track${i}`, album, author: album ? 'Artist' : '' });
     }
     const state = { groups, sections: [], assets, placements, exclusions: [], pending: [] };
     tweak(state);
@@ -103,4 +103,107 @@ test('end to end: partial per-batch albums still end with every track placed', a
     for (let i = 60; i < 90; i++) groups.add(combined.placements.find(p => p.assetKey === `a${i}`).groupId.value);
     assert.equal(groups.size, 1);
     assert.notEqual([...groups][0], null);
+});
+
+test('album integrity removes empty drafts and leaves isolated tracks ungrouped', async () => {
+    const { input } = musicInput(3, i => i === 0 ? 'Single' : 'Album');
+    const fake = client();
+    const ask = fake.ask;
+    fake.ask = async prompt => {
+        const answer = JSON.parse(await ask(prompt));
+        if (answer.proposals) answer.proposals[0].create.push(
+            { token: 'new9', kind: 'group', division: 'music', role: 'set', label: 'Empty' },
+            { token: 'new8', kind: 'section', groupId: answer.proposals[0].create[0].token, label: 'Unused disc' });
+        return JSON.stringify(answer);
+    };
+    const proposals = await proposeOrganization(fake, input);
+    const result = candidate(input, proposals, proposals.map(p => ({ id: p.id }))).state;
+    assert.deepEqual(result.groups.map(g => g.label.value), ['Album']);
+    assert.equal(result.sections.length, 0);
+    assert.equal(result.placements[0].groupId.value, null);
+    assert.equal(new Set(result.placements.slice(1).map(p => p.groupId.value)).size, 1);
+    assert.equal(proposals.skipped, 1);
+});
+
+test('album integrity completion rescues a provisional singleton and prunes its stranded draft', async () => {
+    const { input } = musicInput(3, () => 'Album');
+    const fake = client(1);
+    const ask = fake.ask;
+    fake.ask = async prompt => {
+        const answer = JSON.parse(await ask(prompt));
+        if (answer.proposals) {
+            answer.proposals.push({ name: 'Stranded', evidence: ['A2'],
+                create: [{ token: 'new8', kind: 'group', division: 'music', role: 'set', label: 'Stranded' }, { token: 'new9', kind: 'section', groupId: 'new8', label: 'Disc' }],
+                changes: [{ kind: 'placement', id: 'A2', field: 'groupId', before: null, after: 'new8' }] });
+        }
+        return JSON.stringify(answer);
+    };
+    const proposals = await proposeOrganization(fake, input);
+    const result = candidate(input, proposals, proposals.map(p => ({ id: p.id }))).state;
+    assert.deepEqual(result.groups.map(g => g.label.value), ['Album']);
+    assert.equal(result.sections.length, 0);
+    assert.ok(result.placements.every(p => p.groupId.value === result.groups[0].id));
+});
+
+test('album integrity rejects selected singleton units even when another unit supplies tracks', () => {
+    const { input } = musicInput(2, () => 'Album');
+    const first = { id: 'p', name: 'Album', affected: [], evidence: ['a0'],
+        create: [{ id: 'g', token: 'new0', kind: 'group', division: 'music', role: 'set', label: 'Album' }],
+        changes: [{ kind: 'placement', id: 'a0', field: 'groupId', before: null, after: 'g' }] };
+    const second = { id: 'q', name: 'More', affected: [], evidence: ['a1'], create: [],
+        changes: [{ kind: 'placement', id: 'a1', field: 'groupId', before: null, after: 'g' }] };
+    assert.throws(() => candidate(input, [first, second], [{ id: 'p' }, { id: 'q' }]), /single-track album/);
+    assert.equal(input.state.groups.length, 0);
+});
+
+test('album integrity reuses proven persisted album identity across repeated runs', async () => {
+    const groups = [{ id: 'old', division: 'music', role: 'set', label: decision('Original', 'ai') }];
+    const { input } = musicInput(4, () => 'Album', { groups, tweak: state => {
+        state.placements[0].groupId = decision('old', 'ai');
+        state.placements[1].groupId = decision('old', 'ai');
+    } });
+    const proposals = await proposeOrganization(client(), input);
+    const result = candidate(input, proposals, proposals.map(p => ({ id: p.id }))).state;
+    assert.deepEqual(result.groups.map(g => g.id), ['old']);
+    assert.ok(result.placements.every(p => p.groupId.value === 'old'));
+    const again = proposalInput({ revision: 1, state: result }, new Map(input.files.map(f => [f.id, { title: f.name, album: f.album, author: f.artist }])), 'music');
+    const next = await proposeOrganization(client(), again);
+    assert.deepEqual(candidate(again, next, next.map(p => ({ id: p.id }))).state.groups.map(g => g.id), ['old']);
+});
+
+test('album integrity only removes scoped AI groups emptied by acceptance', () => {
+    for (const protection of ['none', 'source', 'manual', 'legacy', 'section', 'enrichment']) {
+        const old = { id: 'old', division: 'music', role: 'set', label: decision('Old', ['source', 'manual', 'legacy'].includes(protection) ? protection : 'ai') };
+        if (protection === 'enrichment') old.enrichment = decision({ version: 1, memberHash: 'a'.repeat(64), fields: {
+            title: { value: 'Old', source: 'embedded-consensus', supporting: 1, keys: ['a0'] },
+        } }, 'ai');
+        const { input } = musicInput(3, () => '', { groups: [old, { ...old, id: 'unrelated' }], tweak: state => {
+            state.placements[0].groupId = decision('old', 'ai');
+            if (protection === 'section') state.sections.push({ id: 'section', groupId: 'old', label: decision('Disc', 'manual') });
+        } });
+        const p = { id: 'p', name: 'Album', evidence: ['a0', 'a1', 'a2'], affected: [],
+            create: [{ id: 'new', token: 'new0', kind: 'group', division: 'music', role: 'set', label: 'Album' }],
+            changes: input.files.map(f => ({ kind: 'placement', id: f.id, field: 'groupId', before: f.groupId, after: 'new' })) };
+        const result = candidate(input, [p], [{ id: 'p' }]).state;
+        assert.equal(result.groups.some(g => g.id === 'old'), protection !== 'none', protection);
+        assert.ok(result.groups.some(g => g.id === 'unrelated'));
+        assert.equal(result.sections.length, protection === 'section' ? 1 : 0);
+    }
+});
+
+test('album integrity preserves existing source, manual and legacy singleton albums', () => {
+    for (const origin of ['source', 'manual', 'legacy']) {
+        const { input } = musicInput(1, () => 'Single', { groups: [{ id: 'old', division: 'music', role: 'set', label: decision('Single', origin) }],
+            tweak: state => { state.placements[0].groupId = decision('old', origin); } });
+        assert.deepEqual(candidate(input, [], []).state, input.state);
+    }
+});
+
+test('album integrity keeps numbered and non-Latin album evidence distinct', async () => {
+    for (const albums of [['Album Part 1', 'Album Part 2'], ['音楽', '映画']]) {
+        const { input } = musicInput(4, i => albums[Math.floor(i / 2)]);
+        const proposals = await proposeOrganization(client(), input);
+        const result = candidate(input, proposals, proposals.map(p => ({ id: p.id }))).state;
+        assert.deepEqual(result.groups.map(g => g.label.value).sort(), [...albums].sort());
+    }
 });

@@ -150,7 +150,7 @@ function limited(inner, notes, signal) {
         active += 1;
         try {
             throwIfCancelled(signal);
-            const result = await inner.ask(withNotes(t, notes), img, n, { ...o, timeout: SLOW });
+            const result = await inner.ask(withNotes(t, notes), img, n, { ...o, timeout: SLOW, signal });
             throwIfCancelled(signal);
             return result;
         } finally { active -= 1; const w = waiting.shift(); if (w) w(); }

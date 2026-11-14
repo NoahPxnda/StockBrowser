@@ -95,6 +95,8 @@ const DEFAULTS = {
     creditsStyle: 'youtube',   // youtube | endcard | lines: how the Credits dialog copies
     // AI (Settings → AI): optional, everything works without it.
     autoFileNew: true,         // file new downloads into an existing group by themselves
+    organizationAuthorization: null, // versioned metadata-only consent, written only by explicit Start
+    organizationSpendSettlements: [], // atomic usage acknowledgment for recoverable organization requests
     aiTagging: false,          // tag the library and your folders in the background
     aiEngine: 'local',         // local (the panel's own models) | provider (the AI connection below)
     aiTagFolders: true,        // also your folders, after the library
@@ -134,6 +136,11 @@ class Settings {
     all() { return { ...this.data }; }
 
     update(patch) {
+        if ('organizationAuthorization' in patch && patch.organizationAuthorization !== null) {
+            const a = patch.organizationAuthorization;
+            if (!a || a.version !== 1 || typeof a.provider !== 'string' || a.provider.length > 80
+                || a.policy !== 'metadata-only-v1' || !/^[a-f0-9]{64}$/.test(a.endpoint)) throw new Error('Invalid organization authorization');
+        }
         // Re-read so keys saved meanwhile by another running copy are kept.
         const disk = readJson(this.file, {});
         const known = {};

@@ -87,3 +87,25 @@ test('the folder grouping and group edits are pure: they can only read names, ne
         assert.ok(!/require\(['"]fs['"]\)/.test(src) && !FS_WRITES.test(src), `${f} must not use the file system`);
     }
 });
+
+test('organization cancellation reaches both official SDK request options', async () => {
+    for (const provider of ['openai', 'anthropic']) {
+        let observed;
+        const sdk = { Anthropic: class { constructor() { this.messages = { create: async (body, options) => { observed = options; return { content: [{ type: 'text', text: 'ok' }] }; } }; } },
+            OpenAI: class { constructor() { this.chat = { completions: { create: async (body, options) => { observed = options; return { choices: [{ message: { content: 'ok' } }] }; } } }; } } };
+        const settings = tempSettings({ aiProvider: provider, aiKeys: { [provider]: 'test' }, aiModels: { [provider]: 'test-model' } });
+        const controller = new AbortController();
+        await new ai.AiClient(ai.connection(settings), sdk).ask('test', null, 10, { signal: controller.signal });
+        assert.equal(observed?.signal, controller.signal);
+    }
+});
+
+test('setup backups cannot export or import organization consent or spend settlements', () => {
+    const { buildSetup, readSetup } = require('../plugin/core/setupfile');
+    const consent = { version: 1, provider: 'fake', policy: 'metadata-only-v1', endpoint: 'a'.repeat(64) };
+    const all = { organizationAuthorization: consent, organizationSpendSettlements: ['id'] };
+    assert.equal('organizationAuthorization' in buildSetup(all).settings, false);
+    const restored = readSetup(JSON.stringify({ app: 'StockBrowser', settings: all }));
+    assert.equal('organizationAuthorization' in restored, false);
+    assert.equal('organizationSpendSettlements' in restored, false);
+});

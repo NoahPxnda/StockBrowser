@@ -67,3 +67,20 @@ test('AI IPC: the minimum-files tidy runs once per idle stretch', async () => {
     idle = false; await h.get('stock:aiStep')(); idle = true; await h.get('stock:aiStep')();
     assert.equal(tidies, 2);
 });
+
+test('lifecycle IPC validates narrow payloads and reconnect returns persisted exceptions', async () => {
+    const seen = [];
+    const h = registered('organization', { organizeRun: {
+        start: opts => { seen.push(opts); return { state: 'running' }; },
+        status: opts => ({ state: 'partial', ...(opts.exceptions ? { exceptions: [{ key: 'asset', reason: 'uncertain' }] } : {}) }),
+        pause: () => ({ state: 'paused' }),
+    } });
+    assert.deepEqual(h.get('stock:organizeStart')(), { state: 'running' });
+    assert.deepEqual(seen, [{}]);
+    assert.deepEqual(h.get('stock:organizeStatus')({ exceptions: true }).exceptions, [{ key: 'asset', reason: 'uncertain' }]);
+    assert.equal(h.get('stock:organizePause')().state, 'paused');
+    for (const bad of [null, [], { retry: 1 }, { upload: true }]) assert.throws(() => h.get('stock:organizeStart')(bad), /Invalid organization options/);
+    assert.throws(() => h.get('stock:organizeStatus')({ exceptions: 'yes' }), /Invalid organization options/);
+    const preload = fs.readFileSync(path.join(__dirname, '../plugin/preload.js'), 'utf8');
+    for (const method of ['organizeStart', 'organizeStatus', 'organizePause', 'onOrganizationStatus']) assert.ok(preload.includes(method));
+});

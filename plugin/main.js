@@ -408,6 +408,7 @@ async function ensureFile(key, opts, signal) {
     if (!result.reused && wantsSound && await normalizer.hasAudio(result.path) === false) result.silent = true;
     if (!result.reused && asset.tags) { try { tags.setSite(asset.key, siteTagsFor(asset)); } catch (e) { devlog.info('tags', 'site tags failed', { key, error: e.message }); } }
     tagger.refresh(); // new downloads are tagged first
+    await organizationDiscovery.download(asset.key).catch(e => devlog.info('autofile', e.message));
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:progress', { key, fraction: 1, done: true, quality: result.quality });
     return { asset, ...result };
 }
@@ -489,25 +490,16 @@ const organizeRun = createOrganizeRun({ settings, organization, ai, searcher, lo
     inspectAudio: (file, options) => localMedia.inspectAudio(file, options),
     lookupReleases: (request, options) => enrichmentCovers.releaseEvidence(request, { ...options, fetchFn: fetch }),
     progressTo: p => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:organizeProgress', p); },
+    statusTo: p => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:organizationStatus', p); },
+    taggingStatus: () => !settings.get('aiTagging') || tagger.lastError ? 'unavailable'
+        : tagger.list && tagger.list.every(c => tags.done(c.key, c.sig)) ? 'complete' : 'pending',
 });
 
-// New files are filed into existing groups a few seconds after a scan finds them (batched, never a dialog).
-{
-    let pending = [], timer = null;
-    organization.onNewAssets = keys => {
-        pending.push(...keys); clearTimeout(timer);
-        timer = setTimeout(async () => {
-            const batch = [...new Set(pending)]; pending = [];
-            try {
-                const r = await organizeRun.autoFile(batch);
-                if (r.filed?.length) { searcher.cache.clear(); if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:autoFiled', { count: r.filed.length, label: r.filed[0].label }); }
-            } catch (e) { devlog.info('autofile', e.message); }
-        }, 5000);
-    };
-}
+const organizationDiscovery = require('./core/autofile').organizationDiscovery({ run: organizeRun, refresh: () => folderSource.groupList(settings) });
+organization.onNewAssets = organizationDiscovery.discovered;
 
 // Manual edits commit to the stable organization store. No media file is touched.
-function organizationEdit(action) { const result = action(); searcher.cache.clear(); return result; }
+function organizationEdit(action) { organizeRun.invalidate(); const result = action(); searcher.cache.clear(); return result; }
 const ungroupCard = (key, revision) => organizationEdit(() => organization.ungroup(key, revision));
 const moveCard = (key, name, artist, revision) => organizationEdit(() => organization.edit({ action: 'rename', keys: [key], label: name, artist, expectedRevision: revision }));
 const setVideoKind = (keys, kind) => organizationEdit(() => organization.videos(keys, null, kind, false));
@@ -927,6 +919,7 @@ function registerHandlers() {
     }));
 
     ipcMain.handle('stock:saveSettings', wrap(patch => {
+        delete patch.organizationAuthorization; delete patch.organizationSpendSettlements;
         patch = { ...patch };
         delete patch.updateFeed; // only the installer sets the feed
         for (const k of ['ffmpegPath', 'ytdlpPath']) if (k in patch && !toolPathOk(k, patch[k])) throw new Error('That is not an ' + (k === 'ffmpegPath' ? 'ffmpeg' : 'yt-dlp') + ' program.');
@@ -934,6 +927,7 @@ function registerHandlers() {
         afterSettingsChange(patch);
         if ('soundAdvanced' in patch) patch = { ...patch, soundAdvanced: soundSettings(patch.soundAdvanced) };
         const saved = settings.update(patch);
+        organizationDiscovery.refresh().catch(e => devlog.info('autofile', e.message));
         if ('uiScale' in patch) applyUiScale();
         return saved;
     }));
@@ -1166,7 +1160,7 @@ function registerHandlers() {
         return { ...yt, unmatchedFreesound: freesound.unmatchedCount(fsMap, new Map([...fsUsers].map(([k, u]) => [k.split(':')[2], u]))) };
     }));
 
-    ipcMain.handle('stock:rescanFolders', wrap(() => { folderSource.rescan(); youtube.rescanExisting(); freesound.rescanExisting(); tagger.refresh(); }));
+    ipcMain.handle('stock:rescanFolders', wrap(() => { folderSource.rescan(); youtube.rescanExisting(); freesound.rescanExisting(); tagger.refresh(); return organizationDiscovery.refresh(); }));
 
 
     // Where files go (Settings). group: video | sfx | music | image; null path = back to the default.
@@ -1377,6 +1371,8 @@ app.whenReady().then(() => {
     youtube.existingFiles(settings); // start looking for earlier yt-dlp downloads right away
     registerHandlers();
     createWindow();
+    organizationDiscovery.refresh().catch(e => devlog.info('autofile', e.message));
+    setInterval(() => organizationDiscovery.refresh().catch(e => devlog.info('autofile', e.message)), 60000).unref();
     for (const ev of ['display-metrics-changed', 'display-added', 'display-removed']) screen.on(ev, () => { fitWindow(); applyUiScale(); });
     // Previews older than a day go, at start and every hour.
     setTimeout(() => previewCache.sweep(), 5000);

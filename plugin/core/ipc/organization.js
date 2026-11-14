@@ -3,6 +3,15 @@
 const { INFO: ENRICH_INFO } = require('../enrichment');
 const { INFO: ALBUM_INFO } = require('../albumreview');
 function register(ipcMain, { organization, organizeInfo, organizeRun, ungroupCard, setVideoKind, setAlbumFranchise, setAlbumSection, renameFranchiseSection, removeFranchiseSection, setDivider, setFranchiseTag, folderSource, organizationEdit, tv, searcher, wrap }) {
+    const options = (value, field) => {
+        if (value === undefined) return {};
+        if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(k => k !== field)
+            || field in value && typeof value[field] !== 'boolean') throw new Error('Invalid organization options');
+        return value;
+    };
+    ipcMain.handle('stock:organizeStart', wrap(opts => organizeRun.start(options(opts, 'retry'))));
+    ipcMain.handle('stock:organizeStatus', wrap(opts => organizeRun.status(options(opts, 'exceptions'))));
+    ipcMain.handle('stock:organizePause', wrap(() => organizeRun.pause()));
     ipcMain.handle('stock:organizeInfo', wrap(async () => ({ ...organizeInfo(true), enrich: { sent: ALBUM_INFO.sent, allowance: ALBUM_INFO.allowance + ' ' + ENRICH_INFO.allowance }, ungrouped: 0, fixes: organization.fixes.count() })));
     ipcMain.handle('stock:organizeRefine', wrap(opts => organizeRun.refine(opts || {})));
     ipcMain.handle('stock:organizePreview', wrap(opts => organizeRun.preview(opts || {})));

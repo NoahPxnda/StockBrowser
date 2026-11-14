@@ -128,7 +128,7 @@ class LibraryOrganization {
             input.files = view.files.filter(f => input.keys.has(f.id));
             input.groups = view.groups;
             input.sections = view.sections;
-        } else if (mode !== 'organize' && mode !== 'remove') throw new Error('Invalid organization mode');
+        } else if (!['organize', 'remove', 'automatic'].includes(mode)) throw new Error('Invalid organization mode');
         if (this.tags) for (const file of input.files) {
             file.tags = this.tags.shown(file.id).map(tag => tag.name)
                 .filter(name => typeof name === 'string' && name.trim() && name.trim().length <= 80 && !/[\\/]|^[a-z][a-z0-9+.-]*:/i.test(name.trim()))
@@ -175,6 +175,7 @@ class LibraryOrganization {
     }
 
     undo(revision) {
+        this.onBeforeUndo?.();
         this.doc = this.store.undo(revision);
         try { this.fixes.dropRevision(revision); } catch { /* optional */ }
         return this.doc;

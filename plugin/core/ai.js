@@ -105,6 +105,7 @@ class AiClient {
     async ask(text, image = null, maxTokens = 300, opts = {}) {
         const images = (Array.isArray(image) ? image : image ? [image] : []).filter(Boolean);
         const labels = opts.labels || [];
+        const requestOptions = opts.timeout || opts.signal ? { ...(opts.timeout ? { timeout: opts.timeout } : {}), ...(opts.signal ? { signal: opts.signal } : {}) } : undefined;
         if (this.conn.id === 'anthropic') {
             const content = [];
             images.forEach((img, i) => {
@@ -114,7 +115,7 @@ class AiClient {
             content.push({ type: 'text', text });
             const q = { model: this.model(), max_tokens: maxTokens, messages: [{ role: 'user', content }] };
             if (opts.system) q.system = [{ type: 'text', text: opts.system, cache_control: { type: 'ephemeral' } }];
-            const r = await this.request(() => this.client.messages.create(q, opts.timeout ? { timeout: opts.timeout } : undefined), { batchCount: opts.batchCount || Math.max(1, images.length) });
+            const r = await this.request(() => this.client.messages.create(q, requestOptions), { batchCount: opts.batchCount || Math.max(1, images.length) });
             this.used(r.usage && r.usage.input_tokens, r.usage && r.usage.output_tokens);
             const answer = (r.content || []).filter(c => c.type === 'text').map(c => c.text).join('');
             this.responseFacts(opts, answer, { end_turn: 'complete', stop_sequence: 'complete', max_tokens: 'length', refusal: 'refusal' }[r.stop_reason], r.usage?.input_tokens, r.usage?.output_tokens);
@@ -134,7 +135,7 @@ class AiClient {
         messages.push({ role: 'user', content });
         const body = { model: this.model(), ...this.limit(maxTokens), messages };
         const extra = this.effortParams(opts.effort);
-        const send = (b, retries) => this.request(() => this.client.chat.completions.create(b, opts.timeout ? { timeout: opts.timeout } : undefined), { batchCount: opts.batchCount || Math.max(1, images.length), retries });
+        const send = (b, retries) => this.request(() => this.client.chat.completions.create(b, requestOptions), { batchCount: opts.batchCount || Math.max(1, images.length), retries });
         let r;
         try { r = await send(extra ? { ...body, ...extra } : body); } catch (e) {
             // The server refuses the parameter (a 400 that names it): ask again without it, and remember that for this model.

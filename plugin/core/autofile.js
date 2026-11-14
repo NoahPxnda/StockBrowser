@@ -5,6 +5,7 @@ const folderOf = a => path.dirname(String(a?.path || a?.localFile || '')).toLowe
 // Rule step, no AI: a new file whose not-new folder siblings (at least 2) all sit in one set group moves there.
 function siblingMoves(state, inventory, keys) {
     const fresh = new Set(keys);
+    const assets = new Map((state.assets || []).map(a => [a.key, a]));
     const groupOf = new Map(state.placements.map(p => [p.assetKey, p.groupId]));
     const sets = new Set(state.groups.filter(g => g.role === 'set').map(g => g.id));
     const byFolder = new Map();
@@ -18,14 +19,83 @@ function siblingMoves(state, inventory, keys) {
     for (const key of keys) {
         const own = groupOf.get(key);
         const a = inventory.get(key);
-        if (!own || !a || own.origin === 'manual' || own.origin === 'legacy') continue;
+        if (!own || !a || own.origin === 'manual' || own.origin === 'legacy' || state.exclusions?.some(e => e.assetKey === key)) continue;
         const ids = byFolder.get(folderOf(a)) || [];
         const target = ids[0];
-        if (ids.length >= 2 && target && sets.has(target) && ids.every(id => id === target)) {
+        const division = assets.get(key)?.division || assets.get(key)?.kind;
+        if (ids.length >= 2 && target && sets.has(target) && ids.every(id => id === target)
+            && (!division || state.groups.find(g => g.id === target)?.division === division)) {
             if (own.value !== target) moves.push({ key, groupId: target });
         } else rest.push(key);
     }
     return { moves, rest };
+}
+
+const words = value => String(value || '').toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
+const { labelsFor } = require('./aivocab');
+const descriptiveWords = new Set(['visual', 'sound'].flatMap(kind => labelsFor(kind).flatMap(label => words(label.name))));
+const supported = (label, evidence) => {
+    const tokens = new Set(words(evidence));
+    return words(label).length > 0 && words(label).every(w => tokens.has(w));
+};
+const supportsLabel = (label, f) => {
+    const factual = [f.name, f.album, f.artist, path.basename(f.folder || ''), f.description].join(' ');
+    if (supported(label, factual)) return true;
+    // Generated tags may justify only the built-in descriptive vocabulary, never an inferred identity.
+    return !f.episode?.episode && !f.episode?.season && words(label).every(word => descriptiveWords.has(word)) && supported(label, [factual, ...(f.tags || [])].join(' '));
+};
+
+// Automatic proposals never edit unrelated decisions. New sets need two independently supported members.
+function automaticProposals(proposals, input) {
+    const files = new Map(input.files.map(f => [f.id, f]));
+    const existing = new Map(input.state.groups.map(g => [g.id, g]));
+    return proposals.filter(p => {
+        if (!p.changes.length) return false;
+        const created = new Map(p.create.map(g => [g.id, g]));
+        if (!p.changes.every(c => c.kind === 'placement' && ['groupId', 'section'].includes(c.field) && input.keys.has(c.id)
+            || c.kind === 'group' && created.has(c.id) && c.field === 'parent')) return false;
+        for (const c of p.changes.filter(c => c.kind === 'placement')) {
+            if (c.field === 'section') {
+                const section = created.get(c.after), f = files.get(c.id);
+                if (!section || section.kind !== 'section' || !f) return false;
+                const disc = /^disc\s*(\d+)$/i.exec(section.label);
+                if (disc && f.disc && String(f.disc) !== disc[1]) return false;
+                if (!(disc && String(f.disc) === disc[1]) && !supportsLabel(section.label, f)) return false;
+                continue;
+            }
+            const f = files.get(c.id), g = created.get(c.after) || existing.get(c.after);
+            if (!f || !g || g.role !== 'set' || (f.division || f.kind) !== g.division
+                || ['manual', 'legacy'].includes(f.groupOrigin) || f.excluded.length) return false;
+            if (!created.has(g.id) && !supportsLabel(g.label.value, f)) return false;
+        }
+        for (const g of p.create) {
+            if (g.kind === 'section') {
+                if (![...created.values()].some(parent => parent.kind === 'group' && parent.role === 'set' && (g.groupId === parent.id || g.groupId === parent.token))) return false;
+                continue;
+            }
+            if (g.role === 'umbrella') {
+                const children = p.create.filter(child => child.role === 'set' && (child.parent === g.id || child.parent === g.token
+                    || p.changes.some(c => c.kind === 'group' && c.id === child.id && c.field === 'parent' && c.after === g.id)));
+                if (children.length < 2 || !children.every(c => supported(g.label, c.label))) return false;
+                continue;
+            }
+            const members = p.changes.filter(c => c.kind === 'placement' && c.field === 'groupId' && c.after === g.id).map(c => files.get(c.id));
+            if (members.length < 2 || !members.every(f => p.evidence.includes(f.id))) return false;
+            if (g.division === 'music') {
+                const embedded = members.every(f => f.album && f.artist && supported(g.label, f.album)
+                    && f.album.toLowerCase() === members[0].album.toLowerCase() && f.artist.toLowerCase() === members[0].artist.toLowerCase())
+                    && (new Set(members.map(f => f.folder)).size === 1 || members.every(f => f.disc && /^disc\s*\d+$/i.test(path.basename(f.folder || ''))));
+                const source = members.every(f => !f.album && f.folder && f.folder === members[0].folder
+                    && path.basename(f.folder).toLowerCase() === g.label.toLowerCase());
+                if (!embedded && !source) return false;
+            } else if (!members.every(f => supportsLabel(g.label, f))) return false;
+        }
+        return true;
+    });
+}
+
+function organizationDiscovery({ run, refresh }) {
+    return { discovered: keys => run.enqueue(keys), download: async key => { await refresh(); return run.enqueue([key]); }, refresh: () => run.wake() };
 }
 
 // Only proposals that do nothing but place files into existing set groups are safe to accept unseen.
@@ -35,4 +105,4 @@ function confidentProposals(proposals, state) {
         && p.changes.every(c => c.kind === 'placement' && c.field === 'groupId' && sets.has(c.after)));
 }
 
-module.exports = { siblingMoves, confidentProposals };
+module.exports = { siblingMoves, confidentProposals, automaticProposals, organizationDiscovery };

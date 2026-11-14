@@ -4,11 +4,13 @@ const { proposeOrganization } = require('./organize');
 const { throwIfCancelled } = require('./cancel');
 const enrichment = require('./enrichment');
 const { Spend, budgetNote } = require('./aispend');
-const { siblingMoves, confidentProposals } = require('./autofile');
+const { siblingMoves, automaticProposals } = require('./autofile');
+const { OrganizationJobs, digest, keyOK, withoutPaths } = require('./organizationjobs');
+const path = require('node:path');
 const { prepareAlbumCandidates } = require('./albumcandidates');
 const albumreview = require('./albumreview');
 
-function createOrganizeRun({ settings, organization, ai, searcher, refreshInventory = async () => {}, progressTo = () => {}, readMetadata = null, inspectAudio = null, lookupReleases = null, covers = null, log = null, stat = require('node:fs').statSync }) {
+function createOrganizeRun({ settings, organization, ai, searcher, refreshInventory = async () => {}, progressTo = () => {}, statusTo = () => {}, taggingStatus = () => 'unavailable', readMetadata = null, inspectAudio = null, lookupReleases = null, covers = null, log = null, stat = require('node:fs').statSync }) {
     const devEnabled = () => settings.get('devMode') ?? !!log?.checks;
     const trace = (event, fields) => { if (devEnabled()) log?.info('organize', event, { event, ...fields }); };
     let controller = null;
@@ -39,7 +41,7 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
         busy = true;
         try { const result = await work(token); owned(null, token); return result; }
         catch (error) { if (start && controller === token) cancel(); throw stopped ? budgetError() : error; }
-        finally { busy = false; canStop = false; }
+        finally { busy = false; canStop = false; drain(); }
     };
     const show = plan => {
         const selected = plan.mode === 'remove' ? [] : plan.proposals.map(p => ({ id: p.id }));
@@ -89,6 +91,10 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
     };
     async function preview({ mode = 'organize', scope, target = null, includeProtected = false, notes = '', rules = null, useFixes = false, experiment } = {}) {
         const options = validateExperiment(experiment, mode);
+        if (automatic) {
+            automatic.abort(); await task;
+            if (jobs && jobs.doc.reason === 'invalid-response') { jobs.doc.state = 'idle'; jobs.doc.reason = null; save(); }
+        }
         return exclusive(async token => {
             if (!['organize', 'rebuild', 'remove', 'enrich'].includes(mode)) throw new Error('Unknown organization mode.');
             if (!['video', 'music', 'sfx', 'image', 'texture', 'gif', 'all'].includes(scope)) throw new Error('Choose an exact organization scope.');
@@ -205,55 +211,234 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
         drain();
         return { changes: picks.length, ...affected };
     }
-    // New downloads: rules first (folder siblings), then a scoped AI run that may only place into existing groups.
-    const queued = new Set();
-    let draining = false;
-    const drain = () => {
-        if (draining || !queued.size || busy || review) return;
-        draining = true;
-        setImmediate(() => { draining = false; const keys = [...queued]; queued.clear(); autoFile(keys).catch(e => log?.info?.('autofile', e.message)); });
+    const jobs = organization.store?.file ? new OrganizationJobs(path.join(path.dirname(organization.store.file), 'organization-jobs.json')) : null;
+    let automatic = null, scheduled = null, task = Promise.resolve(), explicit = false, initial = false, followOn = false;
+    const authorization = () => ({ version: 1, provider: String(settings.get('aiProvider') || ''),
+        policy: 'metadata-only-v1', endpoint: digest((settings.get('aiServers') || {})[settings.get('aiProvider')] || '') });
+    const authorized = () => JSON.stringify(settings.get('organizationAuthorization')) === JSON.stringify(authorization());
+    const status = ({ exceptions = false } = {}) => ({ ...(jobs?.snapshot(exceptions) || { state: 'idle', pending: 0 }), tagging: taggingStatus(),
+        ...(jobs?.doc.reason === 'request-unknown' || !automatic && jobs?.doc.requests.some(r => r.state === 'sent') ? { retryNotice: 'Request outcome unknown. Explicit Retry may incur extra cost.' } : {}) });
+    const publish = () => { statusTo(status()); };
+    const save = () => {
+        try { jobs.save(); }
+        catch (e) { jobs.error = e; jobs.doc.state = 'blocked'; jobs.doc.reason = 'store'; publish(); throw e; }
+        publish();
     };
-    async function autoFile(keys) {
-        keys.forEach(k => queued.add(k));
-        if (busy || review || settings.get('autoFileNew') === false) return { queued: true };
-        const todo = [...queued]; queued.clear();
-        const filed = [];
-        const labelOf = (state, key) => { const id = state.placements.find(p => p.assetKey === key)?.groupId.value; return state.groups.find(g => g.id === id)?.label.value || ''; };
+    const block = reason => { jobs.doc.state = 'blocked'; jobs.doc.reason = reason; save(); };
+    const fingerprint = file => {
+        let facts = null;
+        if (file.path) { try { const s = stat(file.path); facts = [s.size, s.mtimeMs]; } catch { facts = 'unavailable'; } }
+        return digest([file.id, file.kind, file.division, file.name, file.album, file.artist, file.track, file.disc, file.description, file.genre, file.tags, facts]);
+    };
+    const inputFingerprint = input => digest([input.inventoryFingerprint, input.files.map(f => [f.id, fingerprint(f)]).sort()]);
+    function reconcile(all = false) {
+        if (!jobs || jobs.error) return;
         organization.hydrateInventory();
-        const doc = organization.current();
-        const { moves, rest } = siblingMoves(doc.state, organization.inventory, todo.filter(k => doc.state.placements.some(p => p.assetKey === k)));
-        if (moves.length) {
-            const after = organization.change(s => { for (const m of moves) s.placements.find(p => p.assetKey === m.key).groupId = { value: m.groupId, origin: 'ai' }; }, undefined, 'ai').state;
-            for (const m of moves) filed.push({ key: m.key, label: labelOf(after, m.key) });
+        const input = organization.proposalInput('all', null, 'automatic');
+        const baseline = new Set(jobs.doc.baseline);
+        for (const f of input.files) {
+            let w = jobs.doc.work.find(w => w.key === f.id);
+            const fp = fingerprint(f);
+            if (!w && (all || authorized() && !baseline.has(f.id))) jobs.doc.work.push({ key: f.id, fingerprint: fp, outcome: 'pending', reason: null });
+            else if (w?.outcome === 'unresolved' && w.fingerprint !== fp) Object.assign(w, { fingerprint: fp, outcome: 'pending', reason: null });
         }
-        let left = rest.length;
-        if (rest.length && settings.get('aiProvider') && !spend.over()) {
-            try {
-                await exclusive(async token => {
-                    const input = organization.proposalInput('all', { assetKeys: rest }, 'organize');
-                    const proposals = await proposeOrganization(client(token), input, { signal: token.signal, notes: 'Place each new file into an existing group only when it clearly belongs there. Do not create, rename or nest groups.' });
-                    owned(null, token);
-                    const kept = confidentProposals(proposals, input.state);
-                    if (!kept.length) return;
-                    const candidate = organization.candidate(input, kept, kept.map(p => ({ id: p.id })), { mode: 'organize' });
-                    const after = organization.commitCandidate(input, candidate.state, 'ai').state;
-                    for (const key of rest) {
-                        const was = input.state.placements.find(p => p.assetKey === key)?.groupId.value;
-                        const now = after.placements.find(p => p.assetKey === key)?.groupId.value;
-                        if (now && now !== was) { filed.push({ key, label: labelOf(after, key) }); left--; }
-                    }
-                }, true);
-            } catch (e) { log?.info?.('autofile', e.message); } finally { cancel(); }
-        }
-        drain();
-        return { filed, left };
+        save();
     }
+    function enqueue(keys) {
+        if (!Array.isArray(keys) || keys.length > 200000 || !keys.every(keyOK)) throw new Error('Invalid organization asset keys');
+        if (!jobs || jobs.error) return status();
+        organization.hydrateInventory();
+        const input = organization.proposalInput('all', null, 'automatic');
+        const files = new Map(input.files.map(f => [f.id, f]));
+        for (const key of new Set(keys)) if (!jobs.doc.work.some(w => w.key === key)) {
+            jobs.doc.work.push({ key, fingerprint: files.has(key) ? fingerprint(files.get(key)) : digest(key), outcome: 'pending', reason: null });
+            if (automatic) followOn = true;
+        }
+        save(); drain(); return status();
+    }
+    function pause(held = false) {
+        automatic?.abort();
+        if (scheduled) { clearImmediate(scheduled); scheduled = null; }
+        if (!jobs || jobs.error) return status();
+        jobs.doc.state = 'paused'; jobs.doc.reason = 'paused';
+        if (held) {
+            for (const w of jobs.doc.work) if (w.outcome === 'pending' || jobs.doc.undoKeys.includes(w.key)) { w.outcome = 'held'; w.reason = 'paused'; }
+            jobs.doc.candidate = null;
+        }
+        save(); return status();
+    }
+    organization.onBeforeUndo = () => pause(true);
+    const invalidate = () => { if (automatic) { automatic.abort(); block('conflict'); } cancel(); };
+    const settlement = r => {
+        if (r.settled) return;
+        const settled = settings.get('organizationSpendSettlements') || [];
+        if (!settled.includes(r.id) && r.usage && (r.usage.input || r.usage.output)) {
+            const l = spend.ledger();
+            settings.update({ aiSpend: { month: l.month, input: l.input + r.usage.input, output: l.output + r.usage.output, calls: l.calls + 1 },
+                organizationSpendSettlements: [...settled, r.id] });
+        }
+        r.settled = true; save();
+    };
+    const checkpointClient = (token, inputHash) => {
+        const c = new ai.AiClient(ai.connection(settings), null, log);
+        return { conn: c.conn, ask: async (text, image, n, options = {}) => {
+            const id = digest([text, image, n, ai.connection(settings), authorization(), inputHash]);
+            let r = jobs.doc.requests.find(r => r.id === id);
+            if (r?.state === 'answered') { settlement(r); options.onResponse?.(r.facts || { finish: 'unknown' }); return r.answer; }
+            if (r) { block('request-unknown'); throw new Error('Request outcome unknown. Explicit Retry may incur extra cost.'); }
+            if (token.signal.aborted) throw new Error('Organization paused');
+            if (!authorized()) { block('authorization'); throw new Error('Organization authorization changed'); }
+            if (spend.over()) { block('budget'); throw budgetError(); }
+            r = { id, state: 'sent', settled: false }; jobs.doc.requests.push(r); save();
+            let usage = { input: 0, output: 0 }, facts = { finish: 'unknown' };
+            c.onUsage = u => { usage = { input: u.input || 0, output: u.output || 0 }; };
+            let answer;
+            try { answer = await c.ask(text, image, n, { ...options, signal: token.signal, onResponse: f => { facts = { finish: f.finish || 'unknown' }; if (f.usage) usage = { input: f.usage.input || 0, output: f.usage.output || 0 }; } }); }
+            catch (e) { if (jobs.doc.state !== 'paused') block('request-unknown'); throw e; }
+            Object.assign(r, { state: 'answered', answer, usage, facts }); save(); settlement(r);
+            options.onResponse?.(facts);
+            return answer;
+        } };
+    };
+    const acknowledge = (keys, changed) => {
+        const input = organization.proposalInput('all', { assetKeys: keys }, 'automatic');
+        for (const w of jobs.doc.work.filter(w => keys.includes(w.key))) {
+            const f = input.files.find(f => f.id === w.key);
+            w.outcome = changed.includes(w.key) ? 'changed' : f && (f.groupId || ['manual', 'legacy'].includes(f.groupOrigin) || f.excluded.length) ? 'unchanged' : 'unresolved';
+            w.reason = w.outcome === 'unresolved' ? 'uncertain' : null;
+            if (f) w.fingerprint = fingerprint(f);
+        }
+        jobs.doc.candidate = null; jobs.doc.requests = [];
+        // Settings and spend settlement IDs are written atomically; prune only after journal acknowledgment.
+        save(); settings.update({ organizationSpendSettlements: [] });
+    };
+    const enrichInput = async (input, check) => {
+        input.inspectionFailures = [];
+        if (readMetadata) for (const f of input.files.filter(f => f.kind === 'audio' && f.path && !f.album)) {
+            const meta = await readMetadata(f.path).catch(() => { input.inspectionFailures.push(f.id); return null; }); check();
+            if (meta) Object.assign(f, { album: meta.album || f.album, artist: meta.album_artist || meta.artist || f.artist, track: meta.track || f.track, disc: meta.disc || f.disc });
+        }
+    };
+    async function recoverCandidate(check) {
+        const c = jobs.doc.candidate;
+        if (!c) return false;
+        const doc = organization.current();
+        if (doc.revision === c.revision + 1 && digest(withoutPaths(doc.state)) === c.digest) {
+            jobs.doc.undoRevision = doc.revision; jobs.doc.undoKeys = c.changed; acknowledge(c.keys, c.changed); return true;
+        }
+        if (doc.revision !== c.revision) { block('conflict'); return true; }
+        const input = organization.proposalInput('all', { assetKeys: c.keys }, 'automatic');
+        await enrichInput(input, check); check();
+        if (inputFingerprint(input) !== c.input) { block('conflict'); return true; }
+        // Candidate passed the compiler before journaling; commitCandidate rechecks revision and inventory.
+        const state = { ...c.state, assets: c.state.assets.map(a => ({ ...a, ...(doc.state.assets.find(x => x.key === a.key)?.path ? { path: doc.state.assets.find(x => x.key === a.key).path } : {}) })) };
+        check();
+        organization.commitCandidate(input, state, 'ai');
+        jobs.doc.undoRevision = c.revision + 1; jobs.doc.undoKeys = c.changed; acknowledge(c.keys, c.changed); return true;
+    }
+    async function execute() {
+        const token = new AbortController(); automatic = token;
+        const check = () => { if (token.signal.aborted || jobs.doc.state === 'paused') throw new Error('Organization paused'); };
+        try {
+            await refreshInventory(); check();
+            if (initial) { organization.hydrateInventory(); jobs.doc.baseline = [...organization.inventory.keys()]; }
+            reconcile(initial); initial = false;
+            if (!authorized()) { block('authorization'); return; }
+            if (await recoverCandidate(check)) {
+                jobs.doc.phase = 'complete';
+                if (jobs.doc.state !== 'blocked') { jobs.doc.state = jobs.doc.work.some(w => ['pending', 'held', 'failed', 'unresolved'].includes(w.outcome)) ? 'partial' : 'completed'; followOn = jobs.doc.work.some(w => w.outcome === 'pending'); }
+                save(); return;
+            }
+            if (jobs.doc.requests.some(r => r.state === 'sent')) { block('request-unknown'); return; }
+            const pending = jobs.doc.work.filter(w => w.outcome === 'pending');
+            if (!pending.length) return;
+            const available = pending.filter(w => {
+                const a = organization.inventory.get(w.key);
+                if (!a) { w.reason = 'unavailable'; return false; }
+                const file = a.path || a.localFile;
+                try { const found = !file || stat(file).isFile?.() !== false; w.reason = found ? null : 'unavailable'; return found; }
+                catch { w.reason = 'unavailable'; return false; }
+            });
+            if (!available.length) { block('unavailable'); return; }
+            jobs.doc.runId = jobs.doc.runId || randomUUID(); jobs.doc.state = 'running'; jobs.doc.phase = 'preparation'; jobs.doc.reason = null; save();
+            const input = organization.proposalInput('all', { assetKeys: available.map(w => w.key) }, 'automatic');
+            await enrichInput(input, check);
+            const fingerprintBefore = inputFingerprint(input);
+            const { moves, rest } = siblingMoves(input.state, organization.inventory, [...input.keys]);
+            const siblings = moves.map(m => ({ id: randomUUID(), create: [], changes: [{ kind: 'placement', id: m.key, field: 'groupId', before: input.state.placements.find(p => p.assetKey === m.key).groupId.value, after: m.groupId }], evidence: [m.key], affected: [m.key] }));
+            let proposals = [];
+            let blockedReason = null;
+            if (rest.length) {
+                if (!settings.get('aiProvider')) blockedReason = 'provider';
+                else if (spend.over()) blockedReason = 'budget';
+                else {
+                    jobs.doc.phase = 'grouping'; save();
+                    const scoped = { ...input, keys: new Set(rest), files: input.files.filter(f => rest.includes(f.id)) };
+                    proposals = automaticProposals(await proposeOrganization(checkpointClient(token, fingerprintBefore), scoped, { signal: token.signal, examples: organization.fixes.recent(20), onProgress: progressTo }), scoped);
+                }
+            }
+            check();
+            if (jobs.doc.state === 'blocked') return;
+            const kept = [...siblings, ...proposals];
+            const candidate = organization.candidate(input, kept, kept.map(p => ({ id: p.id })), { mode: 'organize' });
+            check();
+            // Hydration can change while a model is running; compare fresh factual evidence as well as revisions.
+            const fresh = organization.proposalInput('all', { assetKeys: [...input.keys] }, 'automatic');
+            await enrichInput(fresh, check); check();
+            if (inputFingerprint(fresh) !== fingerprintBefore || fresh.revision !== input.revision) { block('conflict'); return; }
+            if (!authorized()) { block('authorization'); return; }
+            const changed = input.files.filter(f => JSON.stringify(input.state.placements.find(p => p.assetKey === f.id)) !== JSON.stringify(candidate.state.placements.find(p => p.assetKey === f.id))).map(f => f.id);
+            if (JSON.stringify(candidate.state) !== JSON.stringify(input.state)) {
+                const checkpoint = withoutPaths(candidate.state);
+                jobs.doc.phase = 'commit'; jobs.doc.candidate = { revision: input.revision, input: fingerprintBefore, state: checkpoint, digest: digest(checkpoint), keys: [...input.keys], changed }; save();
+                check();
+                const result = organization.commitCandidate(input, candidate.state, 'ai');
+                jobs.doc.undoRevision = result.revision; jobs.doc.undoKeys = changed; searcher?.cache?.clear();
+            }
+            acknowledge([...input.keys], changed);
+            for (const w of jobs.doc.work) if (w.outcome === 'unresolved' && input.inspectionFailures.includes(w.key)) w.reason = 'inspection';
+            if (blockedReason) { for (const w of available.filter(w => !changed.includes(w.key))) { w.outcome = 'pending'; w.reason = blockedReason; } }
+            jobs.doc.phase = 'complete';
+            jobs.doc.state = blockedReason ? 'blocked' : jobs.doc.work.some(w => ['pending', 'unresolved', 'failed'].includes(w.outcome)) ? 'partial' : 'completed';
+            jobs.doc.reason = blockedReason || (jobs.doc.work.some(w => w.outcome === 'pending' && w.reason === 'unavailable') ? 'unavailable' : null); save();
+        } catch (e) {
+            if (!jobs.error && jobs.doc.state !== 'paused' && !['conflict', 'budget', 'authorization'].includes(jobs.doc.reason)) {
+                block(jobs.doc.requests.some(r => r.state === 'sent') ? 'request-unknown' : /revision|inventory/.test(e.message) ? 'conflict' : /AI|key|model/.test(e.message) ? 'provider' : 'invalid-response');
+            }
+            log?.info?.('autofile', e.message);
+        } finally { automatic = null; explicit = false; publish(); if (followOn) { followOn = false; drain(); } }
+    }
+    function drain() {
+        if (!jobs || jobs.error || scheduled || automatic || busy || review || jobs.doc.state === 'paused' || jobs.doc.state === 'blocked'
+            || !explicit && settings.get('autoFileNew') === false || !explicit && !jobs.doc.work.some(w => w.outcome === 'pending') && !jobs.doc.candidate) return;
+        scheduled = setImmediate(() => { scheduled = null; task = execute(); });
+    }
+    function start({ retry = false } = {}) {
+        if (!jobs || jobs.error) return status();
+        if (automatic || busy || review) return status();
+        settings.update({ organizationAuthorization: authorization() });
+        if (!jobs.doc.baseline.length) { organization.hydrateInventory(); jobs.doc.baseline = [...organization.inventory.keys()]; }
+        if (retry) {
+            if (jobs.doc.reason === 'conflict') jobs.doc.candidate = null;
+            jobs.doc.requests = jobs.doc.requests.filter(r => r.state !== 'sent');
+            for (const w of jobs.doc.work) if (['held', 'failed', 'unresolved'].includes(w.outcome)) { w.outcome = 'pending'; w.reason = null; }
+        }
+        jobs.doc.state = 'idle'; jobs.doc.reason = null; explicit = true; initial = !retry;
+        save(); drain(); return status();
+    }
+    async function whenIdle() { do { if (scheduled) await new Promise(resolve => setImmediate(resolve)); await task; } while (scheduled || automatic); return status(); }
+    async function autoFile(keys) { enqueue(keys); if (jobs?.doc.state === 'paused' || busy || review || settings.get('autoFileNew') === false) return { queued: true }; await whenIdle();
+        const doc = organization.current(); return { filed: (jobs?.doc.work || []).filter(w => keys.includes(w.key) && w.outcome === 'changed').map(w => {
+            const id = doc.state.placements.find(p => p.assetKey === w.key)?.groupId.value;
+            return { key: w.key, label: doc.state.groups.find(g => g.id === id)?.label.value || '' };
+        }), left: keys.filter(k => jobs?.doc.work.find(w => w.key === k)?.outcome !== 'changed').length }; }
     const stopHere = () => {
         if (!devEnabled() || !busy || !canStop || !controller || controller.signal.aborted) return false;
         stopRequested = true;
         return true;
     };
-    return { preview, refine, apply, stopHere, cancel: () => { cancel(); drain(); }, autoFile,
+    return { preview, refine, apply, stopHere, cancel: () => { if (automatic || scheduled) pause(); cancel(); drain(); }, autoFile, start, status, enqueue, pause, whenIdle, invalidate,
+        wake: async () => { if (!jobs || jobs.error) return status(); await refreshInventory(); reconcile(); if (jobs.doc.state === 'blocked' && !['request-unknown', 'conflict'].includes(jobs.doc.reason)) { jobs.doc.state = 'idle'; jobs.doc.reason = null; save(); } drain(); return status(); },
         prepareAlbumCandidates: (input, { signal, check } = {}) => prepareAlbumCandidates(input, { readMetadata, inspectAudio, lookup: lookupReleases, stat, signal, check }) };
 }
 

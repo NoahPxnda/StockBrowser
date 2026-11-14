@@ -5,7 +5,9 @@
     let organizationReset = false, organizationUndo = null, organizationMode = 'organize';
     // ?resolve=off: in Resolve, no project. ?resolve=solo: standalone.
     const mockParams = new URLSearchParams(location.search);
-    let organizeProgress = () => {};
+    let organizeProgress = () => {}, organizationStatus = () => {};
+    let organizationJob = { state: 'idle', pending: 0, total: 0, processed: 0 };
+
     let organizeRows = [];
     const mockResolve = mockParams.get('resolve');
     // Explicit setup fixtures keep only onboarding state and folder registration across reloads.
@@ -318,6 +320,11 @@
         coverImage: async () => undefined,
         coverChoices: async () => [],
         coverSearch: async () => [],
+        organizeStatus: async () => ({ ...organizationJob }),
+        organizeStart: async () => { organizationJob = { ...organizationJob, state: 'completed' }; organizationStatus(organizationJob); return { ...organizationJob }; },
+        organizePause: async () => { organizationJob = { ...organizationJob, state: 'paused' }; organizationStatus(organizationJob); return { ...organizationJob }; },
+        onOrganizationStatus: fn => { organizationStatus = fn; },
+        organizationOverview: async () => ({ revision: 1, canUndo: false, organized: 0, ungrouped: 0, divisions: { video: [], music: [], sfx: [], image: [], texture: [], gif: [] } }),
         organizeInfo: async () => ({ fixes: 2, sent: 'File names, folder names, cached metadata and group labels go to your AI. Media files stay on disk.', rules: { instructions: 'Use clear names and keep manual decisions.' },
             enrich: { sent: 'Review album details and covers sends your AI only each music album\'s group label, the album and album artist its tracks agree on, and opaque tokens. No paths, file names, media, images or credentials.', allowance: 'At most 20 albums, 400 tracks and 2 AI calls. Accepting replaces the previous undo.' } }),
         organizePreview: async ({ mode, scope, includeProtected, useFixes, experiment }) => {

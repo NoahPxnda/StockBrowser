@@ -5,40 +5,26 @@
         { id: 'searching', title: 'How searching works', dot: 1 },
         { id: 'sites', title: 'Choose your sites', dot: 2 },
         { id: 'credits', title: 'Credits are kept for you', dot: 3 },
-        { id: 'folders', title: 'Add your own files', dot: 4 },
-        { id: 'grouping', title: 'How your library is grouped', dot: 5 },
-        { id: 'organizing', title: 'How organizing works', dot: 5 },
-        { id: 'organize', title: 'Organize your library', dot: 5 },
-        { id: 'ai', title: 'Connect an AI', dot: 5 },
-        { id: 'first', title: 'Your first organization', dot: 5 },
-        { id: 'covers', title: 'Covers and music info', dot: 5 },
-        { id: 'tagging', title: 'Tagging', dot: 5 },
+        { id: 'first', title: 'Organize library', dot: 4 },
         { id: 'ready', title: "You're all set", dot: 5 },
     ];
     const DOTS = 6;
     const idx = id => STEPS.findIndex(s => s.id === id);
-    // choice (from the Organize step): 'ai' | 'folders' | 'later'. Only the Organize step branches; the rest is linear.
-    function nextStep(i, choice) {
-        const id = STEPS[i].id;
-        if (id === 'organize') return idx(choice === 'ai' ? 'ai' : choice === 'later' ? 'tagging' : 'first');
-        return Math.min(STEPS.length - 1, i + 1);
+    const nextStep = i => Math.min(STEPS.length - 1, i + 1);
+    const prevStep = i => Math.max(0, i - 1);
+    function firstButton(phase) {
+        if (phase === 'loading' || phase === 'running') return { label: phase === 'loading' ? 'Loading…' : 'Organizing…', disabled: true };
+        return { label: phase === 'idle' ? 'Organize library' : 'Continue browsing', disabled: false };
     }
-    function prevStep(i, choice) {
-        const id = STEPS[i].id;
-        if (id === 'first' && choice !== 'ai') return idx('organize');
-        if (id === 'tagging') return idx(choice === 'later' ? 'organize' : 'covers');
-        return Math.max(0, i - 1);
-    }
-
-    // The footer button of the first-organization step. phase: idle | running | review | done; n = checked proposals.
-    function firstButton(phase, mode, n = 0) {
-        if (phase === 'idle') return { label: mode === 'ai' ? 'Start organizing' : 'Continue', disabled: false };
-        if (phase === 'running') return { label: 'Organizing…', disabled: true };
-        if (phase === 'review') return { label: 'Accept (' + n + ')', disabled: n < 1 };
-        return { label: 'Continue', disabled: false };
-    }
-    const TAB_LABELS = { video: 'Video', music: 'Music', sfx: 'Sound' };
+    const TAB_LABELS = { video: 'Video', music: 'Music', sfx: 'Sound', image: 'Images', texture: 'Textures', gif: 'GIFs' };
     const miniTabs = o => Object.keys(TAB_LABELS).filter(d => o.divisions?.[d]?.length).map(d => ({ id: d, label: TAB_LABELS[d] }));
+    function organizationView(status = {}) {
+        const state = status.state || 'idle', pending = status.pending || 0;
+        const labels = { idle: 'Ready to organize', running: 'Organizing library', paused: 'Organization paused', blocked: 'Organization needs attention', partial: 'Library available · work remains', completed: 'Library organized' };
+        const complete = state === 'completed' && !pending && !status.failed;
+        return { title: state === 'completed' && !complete ? labels.partial : labels[state] || labels.blocked, complete, running: state === 'running', resumable: ['paused', 'blocked', 'partial'].includes(state) || state === 'completed' && !complete,
+            counts: `${status.processed || 0} of ${status.total || 0} processed · ${status.changed || 0} changed · ${status.unchanged || 0} unchanged · ${status.unresolved || 0} unresolved · ${status.failed || 0} failed · ${pending} unprocessed`, retryNotice: status.retryNotice || '' };
+    }
 
     // Draft how-tos; the key pages are the ones the app already links to in Settings → Sites.
     const KEY_HOWTO = {
@@ -104,24 +90,6 @@
         return { run, stop };
     }
 
-    // "Tagging": a dashed AI tag appears, then an own tag, then one AI tag is removed and stays removed.
-    function tagDemo(scene) {
-        const tag = n => scene.querySelector('.tg' + n);
-        const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-        let timers = [];
-        const later = (f, ms) => timers.push(setTimeout(f, ms));
-        function stop() { timers.forEach(clearTimeout); timers = []; }
-        function run() {
-            stop();
-            [1, 2, 3].forEach(n => tag(n).classList.remove('show', 'gone'));
-            const steps = [() => tag(1).classList.add('show'), () => tag(2).classList.add('show'), () => tag(3).classList.add('show'), () => tag(3).classList.add('gone')];
-            if (calm) { steps.forEach(f => f()); return; }
-            steps.forEach((f, k) => later(f, 500 + k * 1100));
-            later(run, 6200);
-        }
-        return { run, stop };
-    }
-
-    const api = { STEPS, DOTS, nextStep, prevStep, firstButton, miniTabs, keyHowTo, replayView, createDemo, tagDemo };
+    const api = { STEPS, DOTS, nextStep, prevStep, firstButton, miniTabs, organizationView, keyHowTo, replayView, createDemo };
     if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Welcome = api;
 })(typeof window !== 'undefined' ? window : globalThis);

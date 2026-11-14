@@ -864,3 +864,14 @@ test('all six divisions receive bounded descriptive and factual evidence without
     const invalid = f.org.proposalInput('all').files.find(file => file.id === downloads[0].key);
     for (const field of ['duration', 'width', 'height', 'genre', 'year', 'description']) assert.equal(Object.hasOwn(invalid, field), false, field);
 });
+
+test('overview exposes all six populated divisions, including ungrouped files, without writes', () => {
+    const org = Object.create(LibraryOrganization.prototype);
+    const assets = ['video', 'music', 'sfx', 'image', 'texture', 'gif'].map((division, i) => ({ key: 'fixture-' + i, division, kind: division === 'music' || division === 'sfx' ? 'audio' : division, path: '/fixture/file-' + i }));
+    const doc = { revision: 7, state: { assets, placements: [], groups: [] } };
+    org.current = () => doc;
+    const before = JSON.stringify(doc), o = org.overview();
+    assert.deepEqual(Object.keys(o.divisions), ['video', 'music', 'sfx', 'image', 'texture', 'gif']);
+    assert.ok(Object.values(o.divisions).every(groups => groups.length === 1 && groups[0].unassigned && groups[0].files.length === 1));
+    assert.equal(o.ungrouped, 6); assert.equal(JSON.stringify(doc), before);
+});

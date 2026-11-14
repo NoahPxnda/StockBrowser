@@ -667,18 +667,10 @@ window.StockSettings = function createSettings(ctx) {
         setWelcomeBadge(out, res.ok ? 'ok' : 'bad', res.ok ? 'Works' : "Doesn't work");
         syncControls(); paintSites(); paintKeyReminder(); runSearch(true);
     }
-    let welcomeDemo = null, welcomeTagDemo = null;
-    function paintWelcomeChoice() {
-        for (const r of $('#welcomeChoices').children) r.setAttribute('aria-checked', String(r.dataset.choice === ui.welcomeChoice));
-    }
-    for (const r of $('#welcomeChoices').children) {
-        const pick = () => { ui.welcomeChoice = r.dataset.choice; paintWelcomeChoice(); };
-        r.addEventListener('click', pick);
-        r.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
-    }
+    let welcomeDemo = null;
     // The same settings as Settings → AI, saved straight away; replay shows what is there and changes nothing until edited.
     async function welcomeSave(patch) {
-        try { state.settings = await api.saveSettings(patch); ui.aiPending = true; if ('aiEngine' in patch || 'aiProvider' in patch) ui.aiSwapped = true; } catch (err) { toast(err.message, 'err'); }
+        try { state.settings = await api.saveSettings(patch); ui.aiPending = true; if ('aiEngine' in patch || 'aiProvider' in patch) ui.aiSwapped = true; ctx.paintWelcomeFirst?.(); } catch (err) { toast(err.message, 'err'); }
     }
     function paintWelcomeAi() {
         const s = state.settings, p = s.aiProvider || '', local = !!AI_LOCAL[p];
@@ -712,41 +704,15 @@ window.StockSettings = function createSettings(ctx) {
             key.addEventListener('change', test);
             key.addEventListener('paste', () => setTimeout(test, 0));
             rows.push(h('div', { class: 'row' }, h('div', { class: 't' }, h('b', { text: local ? 'Server' : 'Key' }), h('span', { text: local ? 'Runs on this computer. Start it first.' : 'Kept on this computer, sent only to that AI.' })),
-                key, h('a', { class: 'key-get', 'data-href': AI_KEYS[p] || (AI_LOCAL[p] || [])[1] || '', text: local ? 'Download' : 'Get a key' }), local ? h('button', { class: 'btn', type: 'button', text: 'Test', onclick: test }) : null, out),
+                key, h('a', { class: 'key-get', href: AI_KEYS[p] || (AI_LOCAL[p] || [])[1] || '', 'data-href': AI_KEYS[p] || (AI_LOCAL[p] || [])[1] || '', text: local ? 'Download' : 'Get a key' }), local ? h('button', { class: 'btn', type: 'button', text: 'Test', onclick: test }) : null, out),
                 h('div', { class: 'row' }, h('div', { class: 't' }, h('b', { text: 'Model' })), model));
         }
         const budget = h('input', { type: 'number', min: 0, step: 50, placeholder: '0 = no limit', 'aria-label': 'Monthly limit in thousands of tokens', value: s.aiBudgetK || '', onchange: e => welcomeSave({ aiBudgetK: Math.max(0, Number(e.target.value) || 0) }) });
         rows.push(h('div', { class: 'row' }, h('div', { class: 't' }, h('b', { text: 'Monthly limit' }), h('span', { text: 'In thousands of tokens. About 100 pictures use 12 thousand; real use varies.' })), budget));
         $('#welcomeAi').replaceChildren(...rows);
     }
-    function paintWelcomeLastfm() {
-        const out = welcomeBadge('', state.settings.lastfmKey ? 'Key saved' : 'No key');
-        const input = h('input', { class: 'key', type: 'password', placeholder: 'Paste key', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Last.fm key', value: state.settings.lastfmKey || '' });
-        const check = async () => {
-            const value = input.value.trim();
-            try { state.settings = await api.saveSettings({ lastfmKey: value }); } catch (err) { toast(err.message, 'err'); return; }
-            if (!value) return setWelcomeBadge(out, '', 'No key');
-            setWelcomeBadge(out, 'busy', 'Testing');
-            let r; try { r = await api.testKey('lastfm', value); } catch (err) { r = { ok: false }; }
-            setWelcomeBadge(out, r.ok ? 'ok' : 'bad', r.ok ? 'Works' : "Doesn't work");
-        };
-        input.addEventListener('change', check);
-        input.addEventListener('paste', () => setTimeout(check, 0));
-        $('#welcomeLastfm').replaceChildren(h('div', { class: 'row' }, welcomeIco('Last.fm'), h('div', { class: 't' }, h('b', { text: 'Last.fm' }), h('span', { text: 'Music tags and moods. Free.' })), input, welcomeHelp('lastfm', 'Last.fm'), out));
-    }
-    function paintWelcomeTagging() {
-        for (const el of $('#welcomeStep-tagging').querySelectorAll('[name]')) {
-            const v = state.settings[el.name];
-            if (el.type === 'checkbox') el.checked = !!v; else el.value = v;
-        }
-    }
-    $('#welcomeStep-tagging').addEventListener('change', e => {
-        const el = e.target;
-        if (el.name) welcomeSave({ [el.name]: el.type === 'checkbox' ? el.checked : el.value });
-    });
     function runWelcomeDemo(k) { (welcomeDemo ||= Welcome.createDemo($('#welcomeScene'), $('#welcomeStep-searching'))).run(k); }
-    function runWelcomeTagDemo() { (welcomeTagDemo ||= Welcome.tagDemo($('#welcomeTagScene'))).run(); }
-    function stopWelcomeDemo() { if (welcomeDemo) welcomeDemo.stop(); if (welcomeTagDemo) welcomeTagDemo.stop(); }
+    function stopWelcomeDemo() { if (welcomeDemo) welcomeDemo.stop(); }
 
     // Keys are checked as soon as they're pasted or typed (when you leave the field or press Enter).
     async function checkKey(input) {
@@ -1232,5 +1198,5 @@ window.StockSettings = function createSettings(ctx) {
     });
 
 
-    return { form, esc, SAVE_SUB, status, joinPath, paintAppearance, paintHelp, paintAiStatus, paintWelcomeChips, paintWelcomeSites, paintWelcomeChoice, paintWelcomeAi, paintWelcomeLastfm, paintWelcomeTagging, runWelcomeDemo, runWelcomeTagDemo, stopWelcomeDemo, paintKeyReminder, addFolder, plain, openSettings };
+    return { form, esc, SAVE_SUB, status, joinPath, paintAppearance, paintHelp, paintAiStatus, paintWelcomeChips, paintWelcomeSites, paintWelcomeAi, runWelcomeDemo, stopWelcomeDemo, paintKeyReminder, addFolder, plain, openSettings };
 };

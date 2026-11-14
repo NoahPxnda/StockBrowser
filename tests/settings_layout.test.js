@@ -65,7 +65,7 @@ test('Chunk 94: welcome dialog has non-submitting controls, six dots and one pan
     const w = html.slice(html.indexOf('<dialog id="welcomeDlg"'), html.indexOf('<dialog id="orgDlg"'));
     assert.match(w, /aria-labelledby="welcomeTitle"/);
     for (const id of ['welcomeBack', 'welcomeSkip', 'welcomeNext', 'welcomeUndo']) assert.match(w, new RegExp('<button[^>]*type="button"[^>]*id="' + id + '"'));
-    for (const id of ['welcome', 'searching', 'sites', 'credits', 'folders', 'grouping', 'organizing', 'organize', 'ai', 'covers', 'tagging', 'ready']) assert.match(w, new RegExp('id="welcomeStep-' + id + '"'));
+    for (const id of ['welcome', 'searching', 'sites', 'credits', 'first', 'ready']) assert.match(w, new RegExp('id="welcomeStep-' + id + '"'));
     assert.equal(count(w.slice(w.indexOf('id="welcomeDots"'), w.indexOf('</div>', w.indexOf('id="welcomeDots"'))), /<i><\/i>/g), 6);
     assert.match(html, /id="welcomeReplay"/);
 });
@@ -163,7 +163,8 @@ test('initial help paint sees developer default before any developer marker is e
 
 test('touched screens retain essential consent, costs and undo text with Hide help', () => {
     assert.match(html, /<span class="set-note" id="aiEngineHint">/);
-    assert.match(html, /<p class="set-note">[^<]*AI is optional[^<]*Settings → AI/);
+    assert.match(html, /id="welcomeDisclosure"/);
+    assert.match(html, /id="welcomeSpend"/);
     assert.match(html, /<p class="set-note">[^<]*Cloud AI[^<]*charg/);
     assert.match(html, /<p class="set-note">[^<]*0 means no limit/);
     assert.match(html, /aria-label="Help: Library organization"/);

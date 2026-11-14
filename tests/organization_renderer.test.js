@@ -53,7 +53,7 @@ function fixture(overrides = {}, kind = 'music') {
     const timers = new Set();
     const context = { $, h, document, api, devOn: () => true, state: { site: 'folders', kind },
         setInterval(fn) { timers.add(fn); return fn; }, clearInterval(fn) { timers.delete(fn); },
-        localStorage: { getItem: () => null, setItem() {} }, toast() {}, runSearch() {}, undoGroupEdit() {} };
+        openOrganizationSetup() {}, localStorage: { getItem: () => null, setItem() {} }, toast() {}, runSearch() {}, undoGroupEdit() {} };
     vm.runInNewContext(source.slice(source.indexOf('    // Session-only organization feedback'), source.indexOf('    function cardFor')), context);
     context.refreshManualView = async () => { calls.push(['refresh-view']); };
     vm.runInNewContext(source.slice(source.indexOf('    let orgBusy = false;'), source.indexOf('    // Metadata and older video-kind')), context);

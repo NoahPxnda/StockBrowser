@@ -59,7 +59,7 @@
     // The basket: picked cards, kept across searches and tabs (see core/selection.js).
     const Sel = window.StockSelection;
     // Values the panel, settings.js and player.js both read and change.
-    const ui = { welcomeChoice: 'folders', welcomeTools: {}, rareTags: false, aiPending: false, aiSwapped: false, aiInfo: { on: false }, markMenuBlockUntil: 0, hoverQuietUntil: 0 };
+    const ui = { welcomeTools: {}, rareTags: false, aiPending: false, aiSwapped: false, aiInfo: { on: false }, markMenuBlockUntil: 0, hoverQuietUntil: 0 };
     const basket = { sel: Sel.empty(), items: new Map(), run: null };
 
     // ---------- helpers ----------
@@ -3223,6 +3223,7 @@
         stopWelcomeDemo();
         welcomeAt = i;
         const last = Welcome.STEPS.length - 1, step = Welcome.STEPS[i];
+        $('#welcomeDlg').setAttribute('aria-labelledby', step.id === 'first' ? 'welcomeOrganizationTitle' : 'welcomeTitle');
         Welcome.STEPS.forEach((st, k) => { $('#welcomeStep-' + st.id).className = k === i ? 'wstep on' : 'wstep'; });
         [...$('#welcomeDots').children].forEach((d, k) => { d.className = k === step.dot ? 'on' : k < step.dot ? 'done' : ''; });
         $('#welcomeBack').hidden = i === 0;
@@ -3231,18 +3232,14 @@
         $('#welcomeDlg .wcard').scrollTop = 0;
         if (step.id === 'welcome') paintWelcomeChips();
         if (step.id === 'sites') paintWelcomeSites();
-        if (step.id === 'folders') paintWelcomeFolders();
         if (step.id === 'searching') runWelcomeDemo(0);
-        if (step.id === 'organize') paintWelcomeChoice();
-        if (step.id === 'ai') paintWelcomeAi();
         $('#welcomeNext').disabled = false;
         if (step.id === 'first') enterWelcomeFirst();
-        if (step.id === 'covers') paintWelcomeLastfm();
-        if (step.id === 'tagging') { paintWelcomeTagging(); runWelcomeTagDemo(); }
     }
     function openWelcome(replay) {
         welcomeReplay = !!replay;
-        Object.assign(welcomeFirst, { phase: 'idle', plan: null, overview: null, rows: [], picked: null, token: welcomeFirst.token + 1 });
+        welcomeFirst.token++;
+        welcomeFirst.phase = 'loading';
         welcomeOpener = document.activeElement;
         $('#welcomeReplayTag').hidden = !welcomeReplay;
         api.toolStatus().then(t => { ui.welcomeTools = t || {}; if (welcomeAt === 0) paintWelcomeChips(); if (Welcome.STEPS[welcomeAt].id === 'sites') paintWelcomeSites(); }).catch(() => {});
@@ -3267,148 +3264,145 @@
         catch (err) { toast('Could not save library setup: ' + err.message, 'err'); }
         finally { welcomeSaving = false; $('#welcomeDlg').close(); if (ui.aiPending) { ui.aiPending = ui.aiSwapped = false; AiTagger.settingsChanged(); } }
     }
-    $('#welcomeAddFolder').addEventListener('click', () => addFolder());
-    $('#welcomeAddFolder').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); addFolder(); } });
+    $('#welcomeAddFolder').addEventListener('click', async () => { await addFolder(); paintWelcomeFolders(); });
     $('#welcomeSkip').addEventListener('click', () => endWelcome('skipped'));
-    $('#welcomeBack').addEventListener('click', () => { cancelWelcomeFirst(); showWelcomeStep(Welcome.prevStep(welcomeAt, ui.welcomeChoice)); });
+    $('#welcomeBack').addEventListener('click', () => showWelcomeStep(Welcome.prevStep(welcomeAt)));
     $('#welcomeNext').addEventListener('click', () => {
         if (welcomeAt === Welcome.STEPS.length - 1) return endWelcome('completed');
         if (Welcome.STEPS[welcomeAt].id === 'first') {
-            const f = welcomeFirst;
-            if (f.phase === 'idle' && welcomeMode() === 'ai') return startWelcomeFirst();
-            if (f.phase === 'review') return acceptWelcomeFirst();
+            if (welcomeFirst.phase === 'idle') return startWelcomeFirst();
+            return endWelcome(welcomeFirst.status?.state === 'completed' ? 'completed' : 'skipped');
         }
-        showWelcomeStep(Welcome.nextStep(welcomeAt, ui.welcomeChoice));
+        showWelcomeStep(Welcome.nextStep(welcomeAt));
     });
     $('#welcomeDlg').addEventListener('cancel', e => { e.preventDefault(); return endWelcome('skipped'); });
     $('#welcomeDlg').addEventListener('close', () => { stopWelcomeDemo(); welcomeOpener?.focus(); });
-    // ---------- welcome flow: your first organization ----------
-    // phase: idle | running | review | done. AI mode runs the real preview/apply; folder mode shows the groups the scan already made.
-    const welcomeFirst = { phase: 'idle', plan: null, overview: null, tab: null, picked: null, token: 0, rows: [] };
-    const welcomeMode = () => ui.welcomeChoice === 'ai' ? 'ai' : 'folders';
+    // The host owns authorization, work and recovery; navigation only reads its current state.
+    const welcomeFirst = { phase: 'loading', status: null, overview: null, tab: null, picked: null, token: 0, starting: false };
+    function openOrganizationSetup() {
+        if ($('#settings').open) $('#settings').close();
+        openWelcome(true);
+        showWelcomeStep(Welcome.STEPS.findIndex(s => s.id === 'first'));
+    }
     function paintWelcomeFirstButton() {
-        const f = welcomeFirst, n = f.rows.filter(r => r.check.checked).length;
-        const b = Welcome.firstButton(f.phase, welcomeMode(), n);
-        const failed = f.phase === 'review' && f.plan?.outcomes?.failed;
+        const b = Welcome.firstButton(welcomeFirst.phase);
         $('#welcomeNext').textContent = b.label;
-        $('#welcomeNext').disabled = b.disabled || !!failed;
+        $('#welcomeNext').disabled = b.disabled || welcomeFirst.starting;
     }
     function paintWelcomeFirst() {
-        const f = welcomeFirst, ai = welcomeMode() === 'ai';
-        $('#welcomeFirstText').textContent = f.phase === 'done'
-            ? (ai ? 'Organized. Fix anything by hand below; Undo last organization change restores the previous state; another accepted edit replaces it.' : 'Your folders became these groups. Fix anything by hand below.')
-            : f.phase === 'review' ? 'Nothing changes until you press Accept. Untick anything you do not want.' + (f.fixedNote ? ' ' + f.fixedNote + '.' : '')
-            : f.phase === 'running' ? 'The AI is looking at file names and folders. Media files are not uploaded or moved.'
-            : 'Stock Browser will propose Series, Albums and Packs from your file and folder names, and you review the result before anything changes.';
-        const sp = state.settings.aiSpend || {}, month = new Date().toISOString().slice(0, 7);
-        const used = sp.month === month ? (sp.input || 0) + (sp.output || 0) : 0, budget = Math.max(0, Number(state.settings.aiBudgetK) || 0) * 1000;
-        $('#welcomeSpend').hidden = !(ai && f.phase === 'idle');
-        $('#welcomeSpend').textContent = `This month: about ${Math.round(used / 1000).toLocaleString('en-US')} thousand tokens used` + (budget ? ` of your ${Math.round(budget / 1000).toLocaleString('en-US')} thousand limit.` : ' (no monthly limit set).');
-        $('#welcomeRun').hidden = f.phase !== 'running';
-        $('#welcomeProposals').hidden = f.phase !== 'review';
-        $('#welcomeMini').hidden = f.phase !== 'done';
+        const f = welcomeFirst, status = f.status || {}, v = Welcome.organizationView(status);
+        $('#welcomeOrganizationTitle').textContent = f.phase === 'loading' ? 'Loading organization…' : v.title;
+        $('#welcomeSetup').hidden = !['idle', 'blocked'].includes(f.phase);
+        $('#welcomeFirstText').textContent = f.phase === 'idle' ? (state.settings.aiProvider ? 'Organize saves supported groups automatically. Unclear items remain available for optional review.' : 'Browse your folders without AI, or connect an AI for automatic grouping.') : v.counts;
+        const provider = state.settings.aiProvider || '';
+        $('#welcomeConnection').textContent = provider ? 'Grouping AI: ' + provider : 'No grouping AI connected. Folder browsing remains available.';
+        $('#welcomeConnect').hidden = !!provider && !status.reasons?.includes('provider');
+        const local = ['ollama', 'lmstudio'].includes(provider);
+        $('#welcomeSpend').textContent = !provider ? 'Connect a grouping AI before starting automatic organization.' : local ? 'Uses your configured local AI server. Start it and download its model separately if needed; this action installs nothing.' : `Provider requests are billed to your account. Monthly budget: ${state.settings.aiBudgetK ? state.settings.aiBudgetK + ' thousand tokens' : 'no limit configured'}.`;
+        $('#welcomeRun').hidden = !v.running;
+        $('#welcomeBrowse').hidden = !v.running;
+        $('#welcomeRunLabel').textContent = ({ preparation: 'Reading library evidence…', grouping: 'Grouping files…', commit: 'Saving supported changes…' })[status.phase] || 'Organizing…';
+        $('#welcomeTagging').textContent = status.tagging && !['off', 'unavailable'].includes(status.tagging) && v.running ? 'Background tagging: ' + status.tagging + '. Separate media-upload approval still applies.' : '';
+        $('#welcomeResume').hidden = !v.resumable;
+        $('#welcomeResume').disabled = f.starting;
+        $('#welcomeResume').textContent = status.retryNotice ? 'Retry · possible additional provider cost' : 'Resume organization';
+        $('#welcomeExceptions').hidden = !(status.unresolved || status.failed);
+        $('#welcomeMini').hidden = !f.overview || f.phase === 'idle';
+        const reasons = { provider: 'Connect an AI to continue.', budget: 'Monthly budget reached. Change the budget in Advanced settings or resume next month.', authorization: 'Provider or disclosure changed. Review setup before authorizing again.', unavailable: 'Some files are unavailable.', store: 'Organization recovery data could not be read. No work was restarted.', conflict: 'Library changed. Resume to refresh its evidence.', inspection: 'Some files could not be inspected.', 'invalid-response': 'Provider response could not be used.', review: 'An advanced review is open.', uncertain: 'Some items need optional review.' };
+        welcomeFirstFail([...(status.reasons || []).map(r => reasons[r] || ''), v.retryNotice].filter(Boolean).join(' '));
         paintWelcomeFirstButton();
+        paintWelcomeMini();
     }
     async function enterWelcomeFirst() {
-        const f = welcomeFirst;
-        welcomeFirstFail('');
-        if (f.phase === 'running') return paintWelcomeFirst();
-        if (welcomeReplay || welcomeMode() === 'folders') { f.phase = 'done'; paintWelcomeFirst(); return loadWelcomeMini(); }
-        if (f.phase === 'done') loadWelcomeMini();
-        paintWelcomeFirst();
+        const token = ++welcomeFirst.token;
+        welcomeFirst.phase = 'loading'; paintWelcomeFirstButton();
+        paintWelcomeFolders(); paintWelcomeAi();
+        try {
+            const [status, info] = await Promise.all([api.organizeStatus(), api.organizeInfo()]);
+            if (token !== welcomeFirst.token) return;
+            $('#welcomeDisclosure').textContent = (info.sent || 'Grouping receives file names, folder information, bounded tags and metadata.') + (state.settings.autoFileNew === false ? ' Automatic handling of future files is currently off; starting preserves that preference.' : ' Future downloads and newly discovered files will be organized automatically after you start.') + ' Source files stay untouched. Tagging media uploads are separate and require approval.';
+            await updateWelcomeOrganization(status);
+        } catch (err) { welcomeFirst.phase = 'loading'; welcomeFirstFail('Could not load organization status: ' + err.message); paintWelcomeFirstButton(); }
     }
     function welcomeFirstFail(message) { const e = $('#welcomeFirstErr'); e.textContent = message; e.hidden = !message; }
-    async function startWelcomeFirst(useFixes = false) {
-        const f = welcomeFirst, token = ++f.token;
-        f.phase = 'running'; welcomeFirstFail(''); paintWelcomeFirst();
-        $('#welcomeRunLabel').textContent = 'Reviewing organization…'; $('#welcomeRunBar').style.width = '0';
-        const percent = orgPercent();
-        orgProgress = p => { if (token !== f.token) return; $('#welcomeRunLabel').textContent = p?.label || 'Reviewing organization…'; $('#welcomeRunBar').style.width = percent(p) + '%'; };
+    async function updateWelcomeOrganization(status) {
+        const sequence = welcomeFirst.refresh = (welcomeFirst.refresh || 0) + 1;
         try {
-            const rules = orgRulesGet();
-            const plan = await api.organizePreview({ mode: 'organize', scope: 'all', notes: orgNotesGet(), ...(useFixes ? { useFixes: true } : {}), ...(rules.instructions ? { rules: { instructions: rules.instructions } } : {}) });
-            if (token !== f.token) return;
-            f.plan = plan; f.phase = 'review';
-            f.rows = (plan.proposals || []).map(p => ({ proposal: p, check: h('input', { type: 'checkbox', checked: !p.status || p.status === 'changed', disabled: !!p.status && p.status !== 'changed', 'aria-label': 'Accept ' + p.name }) }));
-            for (const r of f.rows) r.check.addEventListener('change', paintWelcomeFirstButton);
-            $('#welcomeProposals').replaceChildren(...(f.rows.length ? f.rows.map(({ proposal: p, check }) => h('label', {}, check, h('b', { text: p.name || 'Group' }), h('small', { text: orgReadable(p.after) }))) : [h('p', { class: 'set-note', text: 'Nothing to change: your files are already grouped as well as the AI can tell.' })]));
-            if (plan.fixed) f.fixedNote = 'Applied your fixes to ' + plan.fixed + ' more files';
-            if (plan.outcomes?.failed) welcomeFirstFail('A generation step failed, so this review cannot be accepted. Press Back and try again.');
-        } catch (err) {
-            if (token !== f.token) return;
-            f.phase = 'idle';
-            if (!/cancel/i.test(err.message)) welcomeFirstFail('Could not organize: ' + err.message);
-        }
-        paintWelcomeFirst();
+            const overview = await api.organizationOverview();
+            if (sequence !== welcomeFirst.refresh) return;
+            welcomeFirst.status = status; welcomeFirst.phase = status.state; welcomeFirst.overview = overview;
+            paintWelcomeFirst();
+        } catch (err) { welcomeFirstFail('Could not refresh library: ' + err.message); }
     }
-    async function acceptWelcomeFirst() {
-        const f = welcomeFirst, picks = f.rows.filter(r => r.check.checked).map(r => ({ id: r.proposal.id }));
-        if (!picks.length || welcomeSaving) return;
-        welcomeSaving = true; $('#welcomeNext').disabled = true;
-        try {
-            const result = await api.organizeApply({ id: f.plan.id, picks });
-            acceptOrganizationResult(result);
-            refreshOrganizationFeedback();
-            if (!welcomeReplay) { try { await saveLibrarySetup('completed'); } catch (err) { toast('Organization saved, but setup could not be marked complete: ' + err.message, 'err'); } }
-            f.phase = 'done'; paintWelcomeFirst();
-            await loadWelcomeMini();
-            refreshOrganizationActions();
-        } catch (err) { welcomeFirstFail('Nothing saved: ' + err.message); paintWelcomeFirst(); }
-        finally { welcomeSaving = false; paintWelcomeFirstButton(); }
-    }
-    function cancelWelcomeFirst() { if (welcomeFirst.phase !== 'running') return; welcomeFirst.token++; welcomeFirst.phase = 'idle'; api.organizeCancel().catch(() => {}); paintWelcomeFirst(); }
-    async function loadWelcomeMini(status) {
+    async function startWelcomeFirst() {
         const f = welcomeFirst;
-        try { f.overview = await api.organizationOverview(); welcomeFirstFail(''); }
-        catch (err) { f.overview = null; welcomeFirstFail(err.message); }
-        f.picked = null;
-        paintWelcomeMini(status);
+        if (f.starting || f.phase === 'running' || f.phase === 'loading') return;
+        f.starting = true; paintWelcomeFirstButton(); $('#welcomeResume').disabled = true;
+        try {
+            // Fetch again at action time: retry warnings and Undo belong to the current host run.
+            const current = await api.organizeStatus();
+            if (current.state === 'running' || current.state === 'completed' && !Welcome.organizationView(current).resumable) return await updateWelcomeOrganization(current);
+            if (current.retryNotice && current.retryNotice !== f.status?.retryNotice) return await updateWelcomeOrganization(current);
+            await updateWelcomeOrganization(await api.organizeStart({ retry: !!current.retryNotice || ['paused', 'partial', 'blocked'].includes(current.state) }));
+            $('#welcomeOrganizationTitle').focus();
+        } catch (err) { welcomeFirstFail('Could not organize: ' + err.message); }
+        finally { f.starting = false; paintWelcomeFirstButton(); $('#welcomeResume').disabled = false; }
     }
-    async function welcomeEdit(call, status) {
-        try { await call(); clearOrganizationChanges(); welcomeFirst.edited = true; await loadWelcomeMini(status); refreshOrganizationActions(); if (state.site === 'folders') runSearch(true); }
-        catch (err) { await loadWelcomeMini('Not saved: ' + err.message); }
-    }
+    let organizationPaintedRevision = null;
+    api.onOrganizationStatus(async status => {
+        if (status.undoRevision != null && status.undoRevision !== organizationPaintedRevision) {
+            organizationPaintedRevision = status.undoRevision;
+            await refreshOrganizationActions();
+            if (state.site === 'folders') runSearch(true);
+        }
+        if (!$('#welcomeDlg').open || Welcome.STEPS[welcomeAt]?.id !== 'first') return;
+        // Events are notification hints; read current host status to discard obsolete runs.
+        api.organizeStatus().then(updateWelcomeOrganization).catch(err => welcomeFirstFail(err.message));
+    });
+    $('#welcomePause').addEventListener('click', async () => { try { await api.organizePause(); await updateWelcomeOrganization(await api.organizeStatus()); $('#welcomeResume').focus(); } catch (err) { welcomeFirstFail(err.message); } });
+    $('#welcomeBrowse').addEventListener('click', () => endWelcome('skipped'));
+    $('#welcomeResume').addEventListener('click', startWelcomeFirst);
+    $('#welcomeExceptions').addEventListener('click', async () => {
+        try {
+            const status = await api.organizeStatus({ exceptions: true });
+            const keys = (status.exceptions || []).map(e => e.key);
+            if (!keys.length) return updateWelcomeOrganization(status);
+            $('#welcomeDlg').close();
+            organizeFolders({ scope: 'all', target: { assetKeys: keys } });
+        } catch (err) { welcomeFirstFail(err.message); }
+    });
+    $('#welcomeAdvancedReview').addEventListener('click', () => { $('#welcomeDlg').close(); organizeFolders({ scope: 'all' }); });
+    $('#welcomeAdvancedSettings').addEventListener('click', () => { $('#welcomeDlg').close(); openSettings('ai'); });
     function paintWelcomeMini(status = '') {
         const f = welcomeFirst, o = f.overview;
         const tabs = o ? Welcome.miniTabs(o) : [];
         if (!tabs.some(t => t.id === f.tab)) f.tab = tabs[0]?.id || null;
         $('#welcomeMiniStatus').textContent = status || (o ? `${o.organized} files in groups${o.ungrouped ? ` · ${o.ungrouped} not grouped` : ''}` : '');
-        $('#welcomeUndo').disabled = !o?.canUndo;
-        $('#welcomeReorg').hidden = !(welcomeMode() === 'ai' && f.edited && f.phase === 'done');
-        $('#welcomeMiniTabs').replaceChildren(...tabs.map(t => h('button', { type: 'button', role: 'tab', 'aria-selected': String(t.id === f.tab), text: t.label, onclick: () => { f.tab = t.id; f.picked = null; paintWelcomeMini(); } })));
-        if (!o || !tabs.length) { $('#welcomeMiniGroups').replaceChildren(h('p', { class: 'set-note', text: o ? 'No groups yet. Add a folder with media in an earlier step.' : '' })); return; }
-        const move = (fileKey, group) => welcomeEdit(() => api.editGroups({ action: 'move', keys: [fileKey], targetId: group.id, expectedRevision: o.revision }), 'Moved to ' + group.name + '.');
-        const cards = o.divisions[f.tab].map(g => {
-            const edit = h('button', { type: 'button', class: 'btn small ghost', text: 'Edit', 'aria-label': 'Rename ' + g.name });
-            const head = h('header', {}, h('b', { text: g.name }), edit);
-            edit.onclick = e => {
-                e.stopPropagation();
-                const input = h('input', { type: 'text', value: g.name, maxlength: '120', 'aria-label': 'Group name' });
-                let done = false;
-                const finish = save => { if (done) return; done = true; const v = input.value.trim(); if (save && v && v !== g.name) welcomeEdit(() => api.editGroups({ action: 'rename', keys: [g.key], label: v, expectedRevision: o.revision }), 'Renamed.'); else paintWelcomeMini(); };
-                input.addEventListener('keydown', ev => { if (ev.key === 'Enter') finish(true); else if (ev.key === 'Escape') { ev.stopPropagation(); finish(false); } });
-                input.addEventListener('blur', () => finish(true));
-                head.replaceChildren(input); input.focus(); input.select();
-            };
-            const chips = g.files.map(file => h('button', { type: 'button', class: 'wchip' + (f.picked === file.key ? ' picked' : ''), draggable: 'true', title: file.name, text: file.name,
-                onclick: e => { e.stopPropagation(); f.picked = f.picked === file.key ? null : file.key; paintWelcomeMini(f.picked ? 'Now click the group to move it to.' : ''); },
-                ondragstart: e => { f.picked = file.key; e.dataTransfer.setData('text/plain', file.key); e.dataTransfer.effectAllowed = 'move'; } }));
-            const card = h('div', { class: 'wgroup' + (f.picked ? ' target' : ''), tabindex: '0', role: 'group', 'aria-label': g.name },
-                head, g.folder ? h('div', { class: 'wpath', title: g.folder, text: g.folder }) : null,
-                h('div', { class: 'wchips' }, ...chips, g.more ? h('small', { class: 'set-note', text: `+${g.more} more` }) : null));
-            const owns = key => g.files.some(x => x.key === key);
-            const drop = () => { if (f.picked && !owns(f.picked)) move(f.picked, g); };
-            card.addEventListener('click', drop);
-            card.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target === card) drop(); });
-            card.addEventListener('dragover', e => { e.preventDefault(); card.classList.add('drop'); });
-            card.addEventListener('dragleave', () => card.classList.remove('drop'));
-            card.addEventListener('drop', e => { e.preventDefault(); card.classList.remove('drop'); const key = e.dataTransfer.getData('text/plain') || f.picked; if (key && !owns(key)) move(key, g); });
-            return card;
-        });
+        const undo = o?.canUndo && f.status?.undoRevision != null && f.status.undoRevision === o.revision;
+        $('#welcomeUndo').hidden = $('#welcomeUndoScope').hidden = !undo;
+        $('#welcomeMiniTabs').replaceChildren(...tabs.map(t => h('button', { type: 'button', role: 'tab', 'aria-selected': String(t.id === f.tab), text: t.label, tabindex: t.id === f.tab ? 0 : -1, onkeydown: e => {
+            const direction = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+            if (!direction && !['Home', 'End'].includes(e.key)) return;
+            e.preventDefault();
+            const i = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : (tabs.findIndex(x => x.id === f.tab) + direction + tabs.length) % tabs.length;
+            f.tab = tabs[i].id; paintWelcomeMini(); $('#welcomeMiniTabs').children[i].focus();
+        }, onclick: () => { f.tab = t.id; f.picked = null; paintWelcomeMini(); } })));
+        if (!o || !tabs.length) { $('#welcomeMiniGroups').replaceChildren(h('p', { class: 'set-note', text: o ? 'No media yet. Add a folder or download media to get started.' : '' })); return; }
+        const cards = o.divisions[f.tab].map(g => h('div', { class: 'wgroup', role: 'group', 'aria-label': g.name },
+            h('header', {}, h('b', { text: g.name })),
+            g.folder ? h('div', { class: 'wpath', title: g.folder, text: g.folder }) : null,
+            h('div', { class: 'wchips' }, ...g.files.map(file => h('span', { class: 'wchip', title: file.name, text: file.name })),
+                g.more ? h('small', { class: 'set-note', text: `+${g.more} more` }) : null)));
         $('#welcomeMiniGroups').replaceChildren(...cards);
     }
-    $('#welcomeReorg').addEventListener('click', () => { welcomeFirst.fixedNote = ''; startWelcomeFirst(true); });
-    $('#welcomeUndo').addEventListener('click', () => { const rev = welcomeFirst.overview?.revision; if (rev != null) welcomeEdit(() => api.undoOrganization(rev), 'Undone.'); });
+    $('#welcomeUndo').addEventListener('click', async () => {
+        try {
+            const [status, overview] = await Promise.all([api.organizeStatus(), api.organizationOverview()]);
+            if (status.undoRevision == null || !overview?.canUndo || status.undoRevision !== overview.revision) throw new Error('Latest organization change changed. Refresh and review Undo again.');
+            await api.undoOrganization(status.undoRevision);
+            await updateWelcomeOrganization(await api.organizeStatus());
+        } catch (err) { welcomeFirstFail(err.message); }
+    });
     $('#welcomeReplay').addEventListener('click', () => { $('#settings').close(); openWelcome(true); });
 
     // A run owns one exact scope. The host keeps the candidate until explicit acceptance.
@@ -3458,7 +3452,7 @@
         if (show) $('#libraryLine').textContent = ` · ${o.organized.toLocaleString('en-US')} files organized · ${o.ungrouped.toLocaleString('en-US')} need review`;
     }
     const browsingOrganizationScope = () => state.kind === 'audio' ? 'sfx' : state.kind === 'all' ? '' : state.kind;
-    $('#organizationReview').addEventListener('click', () => organizeFolders({ scope: browsingOrganizationScope() }));
+    $('#organizationReview').addEventListener('click', openOrganizationSetup);
     $('#organizationReset').addEventListener('click', () => organizeFolders({ mode: 'remove', scope: browsingOrganizationScope() }));
     $('#organizationUndo').addEventListener('click', undoGroupEdit);
     const orgNotesGet = () => { try { return localStorage.getItem('orgNotes') || ''; } catch { return ''; } };
@@ -4031,7 +4025,7 @@
         api.organizeCancel().catch(() => {});
         orgOpener?.focus();
     });
-    $('#folderOrganize').addEventListener('click', () => organizeFolders());
+    $('#folderOrganize').addEventListener('click', openOrganizationSetup);
 
     // Metadata and older video-kind actions share a small name dialog. No media file is touched.
     const MOVE_MODES = {
@@ -4257,7 +4251,7 @@
     actions.add({ id: 'random', title: ctx => `Random ${Act.noun(ctx.kind, 1)}`, keywords: 'shuffle pick play', hint: 'opens the player', run: ctx => listRandom(ctx, 25, true) });
     actions.add({ id: 'shuffle-again', title: 'Shuffle again', keywords: 'random new', when: ctx => ctx.randomOpen, run: () => shuffleAgain() });
     const inOrganizationScope = ctx => ctx.scope === 'folders' || ctx.scope === 'library';
-    actions.add({ id: 'organize-ai', title: 'Review organization…', keywords: 'organise organization organise with ai review proposals groups albums', hint: 'library', when: inOrganizationScope, run: () => organizeFolders({ scope: browsingOrganizationScope() }) });
+    actions.add({ id: 'organize-ai', title: 'Organize library…', keywords: 'organise organization organise with ai review proposals groups albums', hint: 'library', when: inOrganizationScope, run: openOrganizationSetup });
     actions.add({ id: 'organize-manual', title: () => (organizeMode ? 'Finish editing groups' : 'Edit groups'), keywords: 'organise organization select groups move', hint: 'library', when: inOrganizationScope, run: () => setOrganizeMode(!organizeMode) });
     actions.add({ id: 'organize-album-details', title: 'Review album details…', keywords: 'organise album title artist tags metadata review enrich', hint: 'library', when: inOrganizationScope, run: () => organizeFolders({ mode: 'enrich', scope: 'music' }) });
     actions.add({ id: 'organize-reset', title: 'Reset organization…', keywords: 'organise organization undo ai groups albums rebuild', hint: 'library', when: inOrganizationScope, run: () => organizeFolders({ mode: 'remove', scope: browsingOrganizationScope() }) });
@@ -4334,7 +4328,7 @@
     }, true);
 
     // ---------- settings (plugin/js/settings.js) ----------
-    const { form, esc, SAVE_SUB, status, joinPath, paintAppearance, paintHelp, paintAiStatus, paintWelcomeChips, paintWelcomeSites, paintWelcomeChoice, paintWelcomeAi, paintWelcomeLastfm, paintWelcomeTagging, runWelcomeDemo, runWelcomeTagDemo, stopWelcomeDemo, paintKeyReminder, addFolder, plain, openSettings } = window.StockSettings({ api, $, ui, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, savePrefs, buildTabs, syncControls, paintMusicLayout, ctl, runSearch, hover, pick, LV, applyLibView, leavePlaylistView, setTags, paintWelcomeFolders, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, clearOrganizationChanges });
+    const { form, esc, SAVE_SUB, status, joinPath, paintAppearance, paintHelp, paintAiStatus, paintWelcomeChips, paintWelcomeSites, paintWelcomeAi, runWelcomeDemo, stopWelcomeDemo, paintKeyReminder, addFolder, plain, openSettings } = window.StockSettings({ api, $, ui, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, savePrefs, buildTabs, syncControls, paintMusicLayout, ctl, runSearch, hover, pick, LV, applyLibView, leavePlaylistView, setTags, paintWelcomeFolders, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, clearOrganizationChanges, paintWelcomeFirst });
 
     // ---------- player (plugin/js/player.js) and cover editor (plugin/js/coveredit.js) ----------
     const player = window.StockPlayer({ api, $, ui, SITE_LABEL, state, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, armDrag, SAVE_SUB, joinPath, openStarMenu, paintPlayerStar });

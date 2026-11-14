@@ -1554,3 +1554,14 @@ html:not(.dev-mode) .dev-only { display: none !important; }
 /* Static session feedback stays separate from selection outlines and keyboard focus. */
 .card.organization-changed { background: color-mix(in srgb, var(--card, var(--panel)) 90%, #30a897); }
 .organization-change-note { display: block; width: fit-content; margin-top: 5px; padding: 2px 6px; border-radius: 4px; background: color-mix(in srgb, #30a897 16%, transparent); color: var(--text); font-size: 10px; line-height: 1.4; }
+
+/* Organization setup keeps recovery actions reachable on narrow panels. */
+#welcomeDlg .wtabs { flex-wrap:wrap; }
+#welcomeDlg .welcome-advanced { margin-top:20px; border-top:1px solid var(--line); padding-top:14px; }
+#welcomeDlg summary { cursor:pointer; padding:8px 0; }
+#welcomeDlg #welcomeRun progress { width:100%; accent-color:var(--accent); margin:8px 0 14px; }
+#welcomeDlg #welcomeFolders b { overflow-wrap:anywhere; }
+#welcomeDlg #welcomeStep-first > .btn { margin:6px 6px 6px 0; }
+#welcomeDlg #welcomeStep-first [role="alert"] { color:var(--warn); }
+#welcomeDlg #welcomeStep-first :focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+@media (prefers-reduced-motion:reduce) { #welcomeDlg .wstep { animation:none; } }

@@ -321,7 +321,7 @@ class LibraryOrganization {
         const shown = p => (home && p.toLowerCase().startsWith(home.toLowerCase()) ? '~' + p.slice(home.length) : p);
         const members = new Map();
         for (const p of placements) if (p.groupId.value && byKey.has(p.assetKey)) (members.get(p.groupId.value) || members.set(p.groupId.value, []).get(p.groupId.value)).push(byKey.get(p.assetKey));
-        const divisions = { video: [], music: [], sfx: [] };
+        const divisions = { video: [], music: [], sfx: [], image: [], texture: [], gif: [] };
         let organized = 0;
         for (const g of groups) {
             if (g.role !== 'set' || !divisions[g.division]) continue;
@@ -333,7 +333,13 @@ class LibraryOrganization {
                 files: list.slice(0, perGroup).map(a => ({ key: a.key, name: path.basename(a.path || a.key) })), more: Math.max(0, list.length - perGroup) });
         }
         const placed = new Set(placements.filter(p => p.groupId.value).map(p => p.assetKey));
-        const ungrouped = assets.filter(a => divisions[divisionOf(a)] && !placed.has(a.key)).length;
+        const loose = assets.filter(a => divisions[divisionOf(a)] && !placed.has(a.key));
+        for (const division of Object.keys(divisions)) {
+            const list = loose.filter(a => divisionOf(a) === division);
+            if (list.length) divisions[division].push({ name: 'Ungrouped files', unassigned: true,
+                files: list.slice(0, perGroup).map(a => ({ key: a.key, name: path.basename(a.path || a.key) })), more: Math.max(0, list.length - perGroup) });
+        }
+        const ungrouped = loose.length;
         return { revision: doc.revision, canUndo: !!doc.undo, organized, ungrouped, divisions };
     }
 

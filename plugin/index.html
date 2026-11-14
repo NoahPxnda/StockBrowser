@@ -252,8 +252,8 @@
     </div>
 
     <dialog id="settings" class="settings">
-        <form method="dialog" id="settingsForm">
-            <header role="none"><h2>Settings <span id="settingsSaved" class="status ok small" hidden>✓ Saved</span></h2><button class="btn icon" value="done" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
+        <form method="dialog" id="settingsForm" novalidate>
+            <header role="none"><h2>Settings <span aria-hidden="true"> / </span><span id="settingsCurrentPage">General</span> <span id="settingsSaved" class="status ok small" hidden>✓ Saved</span></h2><button class="btn icon" value="done" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
 
             <div class="set-body">
                 <aside class="set-side">
@@ -263,19 +263,41 @@
                     </div>
                     <div class="set-results" id="setResults" role="listbox" hidden></div>
                     <p class="muted small set-none" id="setNone" hidden>No settings match that.</p>
-                    <nav class="set-tabs" id="setTabs" role="tablist" aria-label="Settings pages">
-                        <button type="button" role="tab" data-tab="sites">Sites &amp; keys</button>
-                        <button type="button" role="tab" data-tab="downloads">Downloads</button>
-                        <button type="button" role="tab" data-tab="library">Library</button>
-                        <button type="button" role="tab" data-tab="resolve">Resolve</button>
-                        <button type="button" role="tab" data-tab="sound">Sound</button>
-                        <button type="button" role="tab" data-tab="ai">AI</button>
-                        <button type="button" role="tab" data-tab="appearance">Appearance</button>
-                        <button type="button" role="tab" data-tab="general">General</button>
-                    </nav>
-                </aside>
+                    <nav class="set-tabs" id="setTabs" role="tablist" aria-label="Settings pages"><button type="button" role="tab" data-tab="general">General</button><button type="button" role="tab" data-tab="sites">Sites and Keys</button><button type="button" role="tab" data-tab="search">Search</button><button type="button" role="tab" data-tab="downloads">Downloads</button><button type="button" role="tab" data-tab="library">Library</button><button type="button" role="tab" data-tab="resolve">Resolve</button><button type="button" role="tab" data-tab="organization">Organization</button><button type="button" role="tab" data-tab="sound">Sound</button><button type="button" role="tab" data-tab="appearance">Appearance</button><button type="button" role="tab" data-tab="shortcuts">Keyboard Shortcuts</button><button type="button" role="tab" data-tab="developer">Developer</button></nav>
+                <label class="set-page-picker">Page<select id="setPage" aria-label="Settings page"><option value="general">General</option><option value="sites">Sites and Keys</option><option value="search">Search</option><option value="downloads">Downloads</option><option value="library">Library</option><option value="resolve">Resolve</option><option value="organization">Organization</option><option value="sound">Sound</option><option value="appearance">Appearance</option><option value="shortcuts">Keyboard Shortcuts</option><option value="developer">Developer</option></select></label></aside>
 
-                <div class="set-main">
+                <div class="set-main"><div class="set-page" data-page="general" role="tabpanel" hidden><section>
+                            <h3>Previews</h3>
+                            <label class="set-row">
+                                <span class="set-text"><span class="set-title">Play a preview when I hover a card</span></span>
+                                <span class="set-ctl"><input type="checkbox" class="switch" name="hoverPreviews"></span>
+                            </label>
+                            <div class="set-row key-bind">
+                                <div class="set-text"><span class="set-title">Hover key</span> <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Press this key anywhere in the panel to turn hover previews on or off. Click the field, then press the key you want.">?</span></div>
+                                <div class="set-ctl"><input name="hoverKey" id="hoverKey" aria-label="Hover key" readonly autocomplete="off" spellcheck="false" maxlength="1" title="Click, then press a key"></div>
+                            </div>
+                        </section>
+                        <section>
+                            <h3>Display</h3>
+                            <div class="set-row">
+                                <div class="set-text"><span class="set-title" id="sl24">Interface size</span> <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Auto sizes text and controls to your monitor and the panel size. Smaller and Larger follow your monitor too. Fixed 100% never changes.">?</span> <span id="uiScaleNow" class="set-note"></span></div>
+                                <div class="set-ctl"><select aria-labelledby="sl24" name="uiScale"><option value="auto">Auto</option><option value="smaller">Smaller</option><option value="larger">Larger</option><option value="fixed">Fixed 100%</option></select></div>
+                            </div>
+
+
+                        </section>
+                        <section><h3>Help</h3><label class="set-row">
+                                <span class="set-text"><span class="set-title">Show help buttons</span><span class="set-note">Shows optional explanations and blue question marks. Developer notices are independent.</span></span>
+                                <span class="set-ctl"><input type="checkbox" class="switch" name="hideHelp"></span>
+                            </label><button class="btn" type="button" id="welcomeReplay">Replay tutorial</button></section>
+                        <section>
+                            <h3>Setup backup <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Export saves all your settings to one file. Import loads such a file back; settings missing from the file stay as they are. API keys are only included if you choose so when exporting.">?</span></h3><p class="set-note">Keep a copy of your settings, or restore a setup you saved earlier. You choose whether exported backups include credentials.</p>
+                            <div class="set-actions">
+                                <button class="btn" type="button" id="setupExport">Export Setup…</button>
+                                <button class="btn" type="button" id="setupImport">Import Setup…</button>
+                            </div>
+                        </section>
+                        <section><details class="dev-settings"><summary>Dev Settings</summary><label class="set-row"><span class="set-text"><span class="set-title">Check for updates automatically</span></span><span class="set-ctl"><input type="checkbox" class="switch" name="updateChecks"></span></label></details></section></div>
                     <div class="set-page" data-page="sites" role="tabpanel">
                         <section>
                             <h3>Sites <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Switch a site on to give it its own tab. Tick “In All” to include it when you search the All tab too.">?</span></h3>
@@ -284,12 +306,12 @@
 
                         <section>
                             <h3>API keys <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Each site needs a free key. Sign up once, paste it here, and it's checked right away. Freesound only gives you original files after one login: paste the client ID shown next to your API key, then log in. Without it you get high-quality MP3s.">?</span></h3>
-                            <div id="keyRows" class="key-rows set-block"></div>
+                            <div class="set-row" id="shutterstockExtras"><label>Shutterstock subscription<input name="shutterstockSubscription" autocomplete="off"></label><label class="check"><input name="shutterstockSandbox" type="checkbox">Use Shutterstock sandbox</label></div><div id="keyRows" class="key-rows set-block"></div>
                             <label class="set-row">
                                 <span class="set-text"><span class="set-title">Remind me when sites are waiting for a key</span></span>
                                 <span class="set-ctl"><input type="checkbox" class="switch" name="keyReminder"></span>
                             </label>
-                            <details>
+                            <details id="freesoundExtras">
                                 <summary>Original-quality sounds (WAV/FLAC) from Freesound</summary>
                                 <div class="set-row">
                                     <div class="set-text"><span class="set-title" id="sl2">Freesound client ID</span> <a data-href="https://freesound.org/apiv2/apply/">find it on your Freesound API page</a></div>
@@ -299,15 +321,47 @@
                             </details>
                             <p class="set-note">More good free sites that can't be added here (no API or key): <a id="helpBtn" href="#">Useful sites</a></p>
                         </section>
-                    </div>
-
-                    <div class="set-page" data-page="downloads" role="tabpanel" hidden>
+                    <section class="ai-conn">
+                            <h3>AI connections <span class="help" tabindex="0" role="button" aria-label="Help: AI connections" data-tip="Add a key for every AI you want to use. Which one the app uses is chosen under Tagging → Tag with. Keys stay on this computer and are only sent to their own AI.">?</span></h3>
+                            <p class="set-note">Cloud AI uses your key and may charge for requests. Keys stay on this computer and are sent only to their own AI.</p>
+                            <div id="aiConnList" class="ai-list set-block"></div>
+                        </section>
+                        <section class="ai-ask" id="aiAskBox" hidden>
+                            <h3>Ask AI <span class="help" tabindex="0" role="button" aria-label="Help: Ask AI" data-tip="Ask it to organize your library, help you get set up, or find things. It only suggests changes and nothing happens until you confirm. It sees your item titles and tags, never your keys, and it can't delete files.">?</span></h3>
+                            <div id="aiAskLog" class="ask-log set-block" aria-live="polite"></div>
+                            <div class="set-actions ask-row">
+                                <input id="aiAskInput" aria-label="Ask the assistant" autocomplete="off" placeholder="e.g. make a collection of all my explosion sounds…">
+                                <button class="btn primary" type="button" id="aiAskSend">Ask</button>
+                                <button class="btn ghost" type="button" id="aiAskClear" title="Forget this conversation">Clear</button>
+                            </div>
+                        </section>
+                        <section><h3>AI preferences</h3><div class="set-row" id="aiProviderRow" hidden>
+                                <div class="set-text"><span class="set-title">Which AI</span> <span class="help" tabindex="0" role="button" aria-label="Help: AI provider" data-tip="Use your own key (you pay that company), or a free AI running on this computer. Add its key under Sites and Keys / AI connections. It stays on this computer with your other keys and is only sent to that AI.">?</span></div>
+                                <div class="set-ctl"><select name="aiProvider" id="aiProvider">
+                                    <option value="">Choose an AI…</option>
+                                    <option value="anthropic">Claude (Anthropic)</option>
+                                    <option value="openai">OpenAI</option>
+                                    <option value="gemini">Google Gemini</option>
+                                    <option value="deepseek">DeepSeek (no pictures)</option>
+                                    <option value="ollama">Ollama (on this computer)</option>
+                                    <option value="lmstudio">LM Studio (on this computer)</option>
+                                </select></div>
+                            </div><div class="set-row">
+                                <div class="set-text"><span class="set-title" id="sl22">Monthly budget</span> <span class="help" tabindex="0" role="button" aria-label="Help: Monthly budget" data-tip="The budget counts tokens, in thousands, used by background AI tagging this month. About 100 pictures use 12 thousand tokens; actual use varies.">?</span>
+                                    <span class="set-note" id="aiSpendNote"></span></div>
+                                <div class="set-ctl"><input aria-labelledby="sl22" name="aiBudgetK" type="number" min="0" step="50" placeholder="0 = no limit"></div>
+                            </div></section></div>
+                    <div class="set-page" data-page="search" role="tabpanel" hidden><section><h3>Search filters</h3><p class="set-note">Use the filters above search results to change the current search. Saved defaults are coming in the Search defaults update.</p><button type="button" class="btn" id="settingsSearchFilters">Open current search filters</button></section></div>
+                    <div class="set-page" data-page="downloads" role="tabpanel" hidden><section>
+                            <h3>Where files go <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Every Resolve project shares these folders, so nothing is downloaded twice. Changing a folder only affects new downloads; what you already have stays put and keeps working. Sounds only go to Music when they're marked as music, everything else goes to Sound effects. You can fix a sound's type in its preview or by right-clicking its card.">?</span></h3>
+                            <div class="dir-table set-block" id="saveDirs"></div>
+                        </section>
                         <section>
                             <h3>Quality</h3>
                             <div class="set-row">
                                 <div class="set-text"><span class="set-title" id="sl3">Video quality</span></div>
                                 <div class="set-ctl"><select aria-labelledby="sl3" name="videoQuality">
-                                    <option value="720p">720p</option><option value="1080p">1080p</option>
+                                    <option value="sd">SD</option><option value="720p">720p</option><option value="1080p">1080p</option>
                                     <option value="1440p">1440p</option><option value="4k">4K</option><option value="best">Best available</option>
                                 </select></div>
                             </div>
@@ -325,7 +379,7 @@
                             </div>
                         </section>
                         <section id="ytSection">
-                            <h3>YouTube <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Turn YouTube on under Sites &amp; keys first. Downloads use yt-dlp. Results under Sound and Music always download as audio. In the player you can pick another version, or just a part (say 1:20 to 1:45). Very long ones (full albums, hour-long mixes) are left out of Sound and Music but still show under Videos. A playlist downloads into a folder with its name, like Music\Ape Escape\, and you can paste a playlist link straight into the search box. Already have yt-dlp downloads? Add that folder under Library folders (searchable) or Already downloaded (only recognised) in Settings → Library. Files named like “Title [video ID].mp4” are used instead of downloading again.">?</span></h3>
+                            <h3>YouTube <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Turn YouTube on under Sites &amp; keys first. Downloads use yt-dlp. Results under Sound and Music always download as audio. In the player you can pick another version, or just a part (say 1:20 to 1:45). Very long ones (full albums, hour-long mixes) are left out of Sound and Music but still show under Videos. A playlist downloads into a folder with its name, like Music\Ape Escape\, and you can paste a playlist link straight into the search box. Already have yt-dlp downloads? Add that folder under Library folders (searchable) or Already downloaded (only recognised) in Settings → Downloads. Files named like “Title [video ID].mp4” are used instead of downloading again.">?</span></h3>
                             <div class="set-row">
                                 <div class="set-text"><span class="set-title" id="sl7">Download</span></div>
                                 <div class="set-ctl"><select aria-labelledby="sl7" name="youtubeMode"><option value="av">Video with audio</option><option value="video">Video only</option><option value="audio">Audio only</option></select></div>
@@ -358,15 +412,33 @@
                                 <span class="set-ctl"><input type="checkbox" class="switch" name="embedCovers"></span>
                             </label>
                         </section>
-                    </div>
+                    <section>
+                            <h3>Tools</h3>
+                            <div class="set-row">
+                                <div class="set-text"><span class="set-title" id="sl27">yt-dlp</span></div>
+                                <div class="set-ctl"><span id="ytdlpState" class="status"></span><button class="btn" type="button" id="ytdlpInstall" hidden>Install yt-dlp</button><button class="btn" type="button" id="ytdlpUpdate" hidden>Update yt-dlp</button></div>
+                            </div>
+                            <div class="set-row">
+                                <div class="set-text"><span class="set-title">yt-dlp path</span> <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Leave this empty and the panel finds it on its own.">?</span></div>
+                                <div class="set-ctl"><input aria-labelledby="sl27" name="ytdlpPath" autocomplete="off" spellcheck="false" placeholder="C:\tools\yt-dlp.exe"></div>
+                            </div>
 
+
+                        </section>
+                        <section>
+                            <h3>Already downloaded <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="For files you already got with yt-dlp. They aren't searchable and nothing is copied. A file with the video ID or link in its name (“Title [ID].mp3”, “…watch_v=ID.webm”) shows up as your file in YouTube results and playlists, and is used where it is instead of being downloaded again.">?</span></h3>
+                            <div id="knownList" class="folder-list set-block"></div>
+                            <div class="set-actions">
+                                <button class="btn primary folder-plus" type="button" id="knownAdd" aria-label="Add folder" title="Add folder"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg></button>
+                            </div>
+                        </section></div>
                     <div class="set-page" data-page="library" role="tabpanel" hidden>
                         <section>
                             <h3>Library folders <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Everything in these folders becomes searchable, and files are used right where they are. yt-dlp downloads in them are recognised by the video ID in the file name. Tell each folder what it holds. Music folders show their albums (Artist\Album\tracks) with covers from the files or a cover.jpg. A folder with season folders (“Season 2”, “S02”, “Staffel 2”) shows as one series in Auto and Video folders. Tags are labels, yours and the AI's, that you can filter by; they never move or change files.">?</span></h3>
-                            <div id="folderList" class="folder-list set-block"></div>
+                            <div id="folderSiteToggle"></div><div id="folderList" class="folder-list set-block"></div>
                             <p id="freesoundNote" class="muted small" hidden></p>
                             <div class="set-actions">
-                                <button class="btn" type="button" id="folderAdd">Add folder…</button>
+                                <button class="btn primary folder-plus" type="button" id="folderAdd" aria-label="Add folder" title="Add folder"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg></button>
                                 <button class="btn" type="button" id="folderRescan">Scan again</button>
                             </div>
                         </section>
@@ -376,7 +448,7 @@
                             <div class="set-actions">
                                 <input type="text" id="excludeInput" class="folder-type" placeholder="Folder name, pattern or path" aria-label="Folder to leave out">
                                 <button class="btn" type="button" id="excludeAdd">Add</button>
-                                <button class="btn" type="button" id="excludePick">Add folder…</button>
+                                <button class="btn primary folder-plus" type="button" id="excludePick" aria-label="Add folder" title="Add folder"><svg class="ico" aria-hidden="true"><use href="#i-plus"/></svg></button>
                             </div>
                         </section>
                         <section>
@@ -388,22 +460,18 @@
                             <label class="set-row">
                                 <span class="set-text"><span class="set-title">Look up missing album covers online</span> <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Looked up on MusicBrainz and the Cover Art Archive, which are free and need no key. Only the album and artist name are sent.">?</span></span>
                                 <span class="set-ctl"><input type="checkbox" class="switch" name="onlineCovers"></span>
-                            </label>
+                            </label><label class="set-row"><span class="set-text"><span class="set-title">Match album details online</span><span class="set-note">Optional evidence for album review. Independent of online covers; no lookup starts when Settings opens.</span></span><span class="set-ctl"><input type="checkbox" class="switch" name="albumOnlineMatching"></span></label><div class="set-actions"><button type="button" class="btn" id="settingsAlbumReview">Review album details and covers…</button></div>
                         </section>
-                        <section>
-                            <h3>Already downloaded <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="For files you already got with yt-dlp. They aren't searchable and nothing is copied. A file with the video ID or link in its name (“Title [ID].mp3”, “…watch_v=ID.webm”) shows up as your file in YouTube results and playlists, and is used where it is instead of being downloaded again.">?</span></h3>
-                            <div id="knownList" class="folder-list set-block"></div>
-                            <div class="set-actions">
-                                <button class="btn" type="button" id="knownAdd">Add folder…</button>
-                            </div>
-                        </section>
-                    </div>
 
+                    <section>
+                            <h3>Library health <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Looks for missing files, drives that are offline and Media Pool clips pointing to moved files. It only reads; nothing changes until you pick a fix, and your files are never deleted.">?</span></h3>
+                            <div class="set-actions">
+                                <button class="btn" type="button" id="healthOpen">Check library health…</button>
+                                <button class="btn" type="button" id="dupOpen">Find duplicates…</button>
+                            </div>
+                        </section></div>
                     <div class="set-page" data-page="resolve" role="tabpanel" hidden>
-                        <section>
-                            <h3>Where files go <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Every Resolve project shares these folders, so nothing is downloaded twice. Changing a folder only affects new downloads; what you already have stays put and keeps working. Sounds only go to Music when they're marked as music, everything else goes to Sound effects. You can fix a sound's type in its preview or by right-clicking its card.">?</span></h3>
-                            <div class="dir-table set-block" id="saveDirs"></div>
-                        </section>
+
                         <section>
                             <h3>Media Pool bins <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Where clips land in your Resolve project. A path like “Stock/SFX” creates any bins it needs. A clip that's already in the project is reused where it is, never imported twice.">?</span></h3>
                             <label class="set-row">
@@ -424,7 +492,7 @@
                             </label>
                         </section>
                         <section>
-                            <h3>Convert when added <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Optional. Resolve gets a converted copy from the library's Converted folder, and your original stays untouched.">?</span></h3>
+                            <h3>Default conversion settings <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Optional. Resolve gets a converted copy from the library's Converted folder, and your original stays untouched.">?</span></h3>
                             <div class="set-row">
                                 <div class="set-text"><span class="set-title" id="sl10">Videos</span></div>
                                 <div class="set-ctl"><select aria-labelledby="sl10" name="convertVideo">
@@ -446,9 +514,76 @@
                                 <span class="set-ctl"><input type="checkbox" class="switch" name="cleanConverted"></span>
                             </label>
                         </section>
-                    </div>
+                    <section><h3>Tools</h3><div class="set-row">
+                                <div class="set-text"><span class="set-title" id="sl28">ffmpeg</span></div>
+                                <div class="set-ctl"><span id="ffmpegState" class="status"></span></div>
+                            </div><div class="set-row">
+                                <div class="set-text"><span class="set-title">ffmpeg path</span> <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Leave this empty and the panel finds it on its own. It's also used for covers, converting and stickers.">?</span></div>
+                                <div class="set-ctl"><input aria-labelledby="sl28" name="ffmpegPath" autocomplete="off" spellcheck="false" placeholder="C:\ffmpeg\bin\ffmpeg.exe"></div>
+                            </div></section><section><p class="set-note"><a href="#" data-settings-page="downloads">Download destinations and Library folder</a></p></section></div>
+                    <div class="set-page" data-page="organization" role="tabpanel" hidden><section>
+                            <p class="set-note">Review organization suggests groups and placements in the chosen scope. Manual decisions stay protected. Grouping does not add tags or move/rename files. Accepting changes or resetting replaces the previous undo. AI review sends file names, folders, cached metadata and group labels to your AI; media files stay in place.</p>
+                            <h3>Library organization <span class="help" tabindex="0" role="button" aria-label="Help: Library organization" data-tip="Review organization suggests groups. Rebuild AI organization reconsiders AI groups in the chosen scope. Review album details and covers reviews Music details separately from grouping. Review AI proposals before saving; reset uses direct confirmation without an AI call. Manual decisions stay protected unless deliberately included in reset.">?</span></h3>
+                            <div class="set-row">
+                                <div class="set-text"><span class="set-title" id="sl23">What to organize</span></div>
+                                <div class="set-ctl"><select aria-labelledby="sl23" id="folderScope"><option value="" selected>Choose exact scope…</option><option value="video">Video</option><option value="music">Music</option><option value="sfx">Sound</option><option value="image">Image</option><option value="texture">Texture</option><option value="gif">GIF</option><option value="all">Whole library</option></select>
+                                <button class="btn primary" type="button" id="folderOrganize">Organize library…</button></div>
+                            </div>
+                        <label class="set-row"><span class="set-text"><span class="set-title">Organize future downloads automatically</span><span class="set-note">Uses your existing organization setup and authorization. Opening Settings never starts organization.</span></span><span class="set-ctl"><input type="checkbox" class="switch" name="autoFileNew"></span></label><p class="set-note"><a href="#" data-settings-page="library">Choose Library folders</a> · <a href="#" data-settings-page="sites">AI connections</a></p></section>
+                        <section><h3>Advanced</h3><section>
+                            <h3>Tagging <span class="help" tabindex="0" role="button" aria-label="Help: Tagging" data-tip="Optional tags help you filter library and folder files. Right-click a card and choose Edit tags to change them. AI tags have their own style; a tag you remove stays removed.">?</span></h3>
+                            <label class="set-row">
+                                <span class="set-text"><span class="set-title">Tag my library and folders in the background</span> <span class="help" tabindex="0" role="button" aria-label="Help: Background tagging" data-tip="It only works while you're not using the panel, and it tags each file once. It starts when you press Done.">?</span></span>
+                                <span class="set-ctl"><input type="checkbox" class="switch" name="aiTagging"></span>
+                            </label>
+                            <div class="set-row">
+                                <div class="set-text"><span class="set-title" id="sl19">Tag with</span>
+                                    <span class="set-note" id="aiEngineHint"></span></div>
+                                <div class="set-ctl"><select aria-labelledby="sl19" name="aiEngine">
+                                    <option value="local">Panel's own models (Recommended)</option>
+                                    <option value="hybrid">Local first, cloud when unsure</option>
+                                    <option value="provider">My own AI</option>
+                                </select></div>
+                            </div>
 
-                    <div class="set-page" data-page="sound" role="tabpanel" hidden>
+                            <div class="set-row">
+                                <div class="set-text"><span class="set-title" id="sl20">Tag detail</span> <span class="help" tabindex="0" role="button" aria-label="Help: Tag detail" data-tip="How many tags a file gets at most: Few 2, Normal 3, Lots 5. Fewer tags are used more often, which makes filtering useful. Applies to files tagged from now on; use “Tag everything again” for the rest.">?</span></div>
+                                <div class="set-ctl"><select aria-labelledby="sl20" name="aiTagDetail">
+                                    <option value="few">Few (2 per file)</option>
+                                    <option value="normal">Normal (3 per file)</option>
+                                    <option value="lots">Lots (5 per file)</option>
+                                </select></div>
+                            </div>
+                            <div class="set-row">
+                                <div class="set-text"><span class="set-title" id="sl20b">A tag needs at least this many files</span> <span class="help" tabindex="0" role="button" aria-label="Help: Minimum files per tag" data-tip="After tagging, AI tags used by fewer files than this are removed so the tag list stays useful. Your own tags are never removed.">?</span></div>
+                                <div class="set-ctl"><select aria-labelledby="sl20b" name="aiTagMinFiles">
+                                    <option value="2">2 files</option>
+                                    <option value="3">3 files</option>
+                                    <option value="5">5 files</option>
+                                    <option value="10">10 files</option>
+                                </select></div>
+                            </div>
+
+
+                            <div class="set-row">
+                                <div class="set-text"><span class="set-title" id="sl21">My own tag words</span> <span class="help" tabindex="0" role="button" aria-label="Help: Custom tag words" data-tip="Words the AI is allowed to pick as well, for example “VHS, Meme, Intro”.">?</span></div>
+                                <div class="set-ctl"><input aria-labelledby="sl21" name="aiExtraTags" autocomplete="off" spellcheck="false" placeholder="VHS, Meme, Intro"></div>
+                            </div>
+
+                            <p class="set-note">Monthly budget in Sites and Keys pauses background AI tagging at the chosen token limit; 0 means no limit.</p>
+                            <div class="set-actions ai-cost" id="aiCost" hidden><span id="aiCostText"></span>
+                                <button class="btn" type="button" id="aiCostStart">Start</button>
+                                <button class="btn ghost" type="button" id="aiCostCancel">Cancel</button></div>
+                            <div class="set-actions ai-run"><span id="aiState" class="status"></span>
+                                <button class="btn" type="button" id="aiPause">Pause</button>
+                                <button class="btn ghost" type="button" id="aiTidy" title="Removes AI tags used by fewer files than the minimum above and merges spellings of the same tag; your own tags stay">Tidy tags</button>
+                                <button class="btn ghost" type="button" id="aiRetagAll" title="Deletes the AI's old tags and tags everything fresh; the tags you added yourself stay">Tag everything again</button></div>
+                        <p class="set-note"><a href="#" data-settings-page="sites">AI connections and spending preferences</a></p></section></section>
+                        <section><details class="dev-settings"><summary>Dev Settings</summary><p class="set-note">Background tagging always includes downloaded Library files. This option also includes files in your registered Library folders.</p><label class="set-row">
+                                <span class="set-text"><span class="set-title">Also files in Library folders</span> <span class="help" tabindex="0" role="button" aria-label="Help: Local file tagging" data-tip="Your folder files are tagged after the library is done.">?</span></span>
+                                <span class="set-ctl"><input type="checkbox" class="switch" name="aiTagFolders"></span>
+                            </label></details></section></div>
+                    <div class="set-page" data-page="sound" role="tabpanel" hidden><section><h3>Previews</h3><label class="set-row"><span class="set-text"><span class="set-title">Level preview loudness</span></span><span class="set-ctl"><input type="checkbox" class="switch" name="levelPreviews"></span></label><label class="set-row"><span class="set-text"><span class="set-title">Compress preview volume</span></span><span class="set-ctl"><input type="checkbox" class="switch" name="compressVolume"></span></label></section>
                         <section>
                             <h3>Normalize the file <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Optional. This changes the sound file Resolve receives; the Normalize button in the top bar only changes what you hear. If you change the numbers, new copies are made the next time a sound is added, and copies made with the old numbers stay on disk.">?</span></h3>
                             <div class="set-row">
@@ -500,102 +635,8 @@
                             </details>
                         </section>
                     </div>
-
-                    <div class="set-page" data-page="ai" role="tabpanel" hidden>
-                        <section>
-                            <h3>Tagging <span class="help" tabindex="0" role="button" aria-label="Help: Tagging" data-tip="Optional tags help you filter library and folder files. Right-click a card and choose Edit tags to change them. AI tags have their own style; a tag you remove stays removed.">?</span></h3>
-                            <label class="set-row">
-                                <span class="set-text"><span class="set-title">Tag my library and folders in the background</span> <span class="help" tabindex="0" role="button" aria-label="Help: Background tagging" data-tip="It only works while you're not using the panel, and it tags each file once. It starts when you press Done.">?</span></span>
-                                <span class="set-ctl"><input type="checkbox" class="switch" name="aiTagging"></span>
-                            </label>
-                            <div class="set-row">
-                                <div class="set-text"><span class="set-title" id="sl19">Tag with</span>
-                                    <span class="set-note" id="aiEngineHint"></span></div>
-                                <div class="set-ctl"><select aria-labelledby="sl19" name="aiEngine">
-                                    <option value="local">Panel's own models (Recommended)</option>
-                                    <option value="hybrid">Local first, cloud when unsure</option>
-                                    <option value="provider">My own AI</option>
-                                </select></div>
-                            </div>
-                            <div class="set-row" id="aiProviderRow" hidden>
-                                <div class="set-text"><span class="set-title">Which AI</span> <span class="help" tabindex="0" role="button" aria-label="Help: AI provider" data-tip="Use your own key (you pay that company), or a free AI running on this computer. Add its key under AI connections at the bottom of this tab. It stays on this computer with your other keys and is only sent to that AI.">?</span></div>
-                                <div class="set-ctl"><select name="aiProvider" id="aiProvider">
-                                    <option value="">Choose an AI…</option>
-                                    <option value="anthropic">Claude (Anthropic)</option>
-                                    <option value="openai">OpenAI</option>
-                                    <option value="gemini">Google Gemini</option>
-                                    <option value="deepseek">DeepSeek (no pictures)</option>
-                                    <option value="ollama">Ollama (on this computer)</option>
-                                    <option value="lmstudio">LM Studio (on this computer)</option>
-                                </select></div>
-                            </div>
-                            <div class="set-row">
-                                <div class="set-text"><span class="set-title" id="sl20">Tag detail</span> <span class="help" tabindex="0" role="button" aria-label="Help: Tag detail" data-tip="How many tags a file gets at most: Few 2, Normal 3, Lots 5. Fewer tags are used more often, which makes filtering useful. Applies to files tagged from now on; use “Tag everything again” for the rest.">?</span></div>
-                                <div class="set-ctl"><select aria-labelledby="sl20" name="aiTagDetail">
-                                    <option value="few">Few (2 per file)</option>
-                                    <option value="normal">Normal (3 per file)</option>
-                                    <option value="lots">Lots (5 per file)</option>
-                                </select></div>
-                            </div>
-                            <div class="set-row">
-                                <div class="set-text"><span class="set-title" id="sl20b">A tag needs at least this many files</span> <span class="help" tabindex="0" role="button" aria-label="Help: Minimum files per tag" data-tip="After tagging, AI tags used by fewer files than this are removed so the tag list stays useful. Your own tags are never removed.">?</span></div>
-                                <div class="set-ctl"><select aria-labelledby="sl20b" name="aiTagMinFiles">
-                                    <option value="2">2 files</option>
-                                    <option value="3">3 files</option>
-                                    <option value="5">5 files</option>
-                                    <option value="10">10 files</option>
-                                </select></div>
-                            </div>
-                            <label class="set-row">
-                                <span class="set-text"><span class="set-title">Also files in Library folders</span> <span class="help" tabindex="0" role="button" aria-label="Help: Local file tagging" data-tip="Your folder files are tagged after the library is done.">?</span></span>
-                                <span class="set-ctl"><input type="checkbox" class="switch" name="aiTagFolders"></span>
-                            </label>
-                            <div class="set-row">
-                                <div class="set-text"><span class="set-title" id="sl21">My own tag words</span> <span class="help" tabindex="0" role="button" aria-label="Help: Custom tag words" data-tip="Words the AI is allowed to pick as well, for example “VHS, Meme, Intro”.">?</span></div>
-                                <div class="set-ctl"><input aria-labelledby="sl21" name="aiExtraTags" autocomplete="off" spellcheck="false" placeholder="VHS, Meme, Intro"></div>
-                            </div>
-                            <div class="set-row">
-                                <div class="set-text"><span class="set-title" id="sl22">Monthly budget</span> <span class="help" tabindex="0" role="button" aria-label="Help: Monthly budget" data-tip="The budget counts tokens, in thousands, used by background AI tagging this month. About 100 pictures use 12 thousand tokens; actual use varies.">?</span>
-                                    <span class="set-note" id="aiSpendNote"></span></div>
-                                <div class="set-ctl"><input aria-labelledby="sl22" name="aiBudgetK" type="number" min="0" step="50" placeholder="0 = no limit"></div>
-                            </div>
-                            <p class="set-note">Monthly budget pauses background AI tagging at the chosen token limit; 0 means no limit.</p>
-                            <div class="set-actions ai-cost" id="aiCost" hidden><span id="aiCostText"></span>
-                                <button class="btn" type="button" id="aiCostStart">Start</button>
-                                <button class="btn ghost" type="button" id="aiCostCancel">Cancel</button></div>
-                            <div class="set-actions ai-run"><span id="aiState" class="status"></span>
-                                <button class="btn" type="button" id="aiPause">Pause</button>
-                                <button class="btn ghost" type="button" id="aiTidy" title="Removes AI tags used by fewer files than the minimum above and merges spellings of the same tag; your own tags stay">Tidy tags</button>
-                                <button class="btn ghost" type="button" id="aiRetagAll" title="Deletes the AI's old tags and tags everything fresh; the tags you added yourself stay">Tag everything again</button></div>
-                        </section>
-                        <section>
-                            <p class="set-note">Review organization suggests groups and placements in the chosen scope. Manual decisions stay protected. Grouping does not add tags or move/rename files. Accepting changes or resetting replaces the previous undo. AI review sends file names, folders, cached metadata and group labels to your AI; media files stay in place.</p>
-                            <h3>Library organization <span class="help" tabindex="0" role="button" aria-label="Help: Library organization" data-tip="Review organization suggests groups. Rebuild AI organization reconsiders AI groups in the chosen scope. Review album details and covers reviews Music details separately from grouping. Review AI proposals before saving; reset uses direct confirmation without an AI call. Manual decisions stay protected unless deliberately included in reset.">?</span></h3>
-                            <div class="set-row">
-                                <div class="set-text"><span class="set-title" id="sl23">What to organize</span></div>
-                                <div class="set-ctl"><select aria-labelledby="sl23" id="folderScope"><option value="" selected>Choose exact scope…</option><option value="video">Video</option><option value="music">Music</option><option value="sfx">Sound</option><option value="image">Image</option><option value="texture">Texture</option><option value="gif">GIF</option><option value="all">Whole library</option></select>
-                                <button class="btn primary" type="button" id="folderOrganize">Organize library…</button></div>
-                            </div>
-                        </section>
-                        <section class="ai-ask" id="aiAskBox" hidden>
-                            <h3>Ask AI <span class="help" tabindex="0" role="button" aria-label="Help: Ask AI" data-tip="Ask it to organize your library, help you get set up, or find things. It only suggests changes and nothing happens until you confirm. It sees your item titles and tags, never your keys, and it can't delete files.">?</span></h3>
-                            <div id="aiAskLog" class="ask-log set-block" aria-live="polite"></div>
-                            <div class="set-actions ask-row">
-                                <input id="aiAskInput" aria-label="Ask the assistant" autocomplete="off" placeholder="e.g. make a collection of all my explosion sounds…">
-                                <button class="btn primary" type="button" id="aiAskSend">Ask</button>
-                                <button class="btn ghost" type="button" id="aiAskClear" title="Forget this conversation">Clear</button>
-                            </div>
-                        </section>
-                        <section class="ai-conn">
-                            <h3>AI connections <span class="help" tabindex="0" role="button" aria-label="Help: AI connections" data-tip="Add a key for every AI you want to use. Which one the app uses is chosen under Tagging → Tag with. Keys stay on this computer and are only sent to their own AI.">?</span></h3>
-                            <p class="set-note">Cloud AI uses your key and may charge for requests. Keys stay on this computer and are sent only to their own AI.</p>
-                            <div id="aiConnList" class="ai-list set-block"></div>
-                        </section>
-                    </div>
-
-                    <div class="set-page" data-page="appearance" role="tabpanel" hidden>
-                        <section>
-                            <h3>Colour</h3>
+                    <div class="set-page" data-page="appearance" role="tabpanel" hidden><section>
+                            <h3>Panel</h3>
                             <div class="set-row">
                                 <div class="set-text"><span class="set-title" id="ap1">Main colour</span></div>
                                 <div class="set-ctl"><div class="choices" data-choices="accent" role="radiogroup" aria-labelledby="ap1"></div><input type="hidden" name="accent"></div>
@@ -604,15 +645,26 @@
                                 <div class="set-text"><span class="set-title" id="ap2">Panel background</span></div>
                                 <div class="set-ctl"><div class="choices previews" data-choices="panelTone" role="radiogroup"></div><select hidden aria-labelledby="ap2" name="panelTone"><option value="charcoal">Charcoal</option><option value="warm">Warm black</option><option value="slate">Cool slate</option></select></div>
                             </div>
-                            <div class="set-row">
+
+
+                        </section>
+                        <section><h3>Cards</h3><div class="set-row">
                                 <div class="set-text"><span class="set-title" id="ap3">Card corners</span></div>
                                 <div class="set-ctl"><input type="range" aria-labelledby="ap3" name="cardRound" min="4" max="18" step="1"></div>
-                            </div>
-                            <div class="set-row">
+                            </div><label class="set-row">
+                                <span class="set-text"><span class="set-title">Show tags on result cards</span></span>
+                                <span class="set-ctl"><input type="checkbox" class="switch" name="tagsOnCards"></span>
+                            </label><div class="appearance-cards" aria-label="Card preview"><div class="appearance-card"><div class="appearance-thumb"></div><strong>Forest light</strong><span class="appearance-tag">Nature</span></div><div class="appearance-card"><div class="appearance-thumb sound"></div><strong>Soft ambience</strong><span class="appearance-tag">Sound</span></div></div></section>
+                        <section><h3>Library groups</h3><h4>Regular groups</h4><div class="set-row">
                                 <div class="set-text"><span class="set-title" id="ap4">Library view</span> <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Current: group cards; open a group to see what is in it. Group rail: groups in a list on the left, their contents beside it. Inline: expand groups in place. Edit groups always uses Current.">?</span></div>
                                 <div class="set-ctl"><div class="choices previews" data-choices="libraryView" role="radiogroup"></div><select hidden aria-labelledby="ap4" name="libraryView"><option value="current">Current</option><option value="rail">Group rail</option><option value="inline">Inline</option></select></div>
-                            </div>
-                        </section>
+                            </div><h4>Franchises</h4><p class="set-note">Uses the current Library group presentation.</p><h4>Albums</h4><div class="set-row">
+                                <div class="set-text"><span class="set-title" id="sl25">Music layout</span> <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Grid: albums and tracks as cards, each album with its whole cover on top. List: albums as compact cards with the cover beside the text, and an opened album as a track list.">?</span></div>
+                                <div class="set-ctl"><select aria-labelledby="sl25" name="musicLayout"><option value="list">List</option><option value="grid">Grid</option></select></div>
+                            </div><div class="set-row">
+                                <div class="set-text"><span class="set-title" id="sl26">Tracks inside an album</span> <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="List: one row per track, with the waveform beside the title. Grid: tracks as cards like the rest of the Music page.">?</span></div>
+                                <div class="set-ctl"><select aria-labelledby="sl26" name="albumTracks"><option value="list">List</option><option value="grid">Grid</option></select></div>
+                            </div></section>
                         <section>
                             <h3>Playhead</h3>
                             <div class="set-row">
@@ -628,76 +680,14 @@
                                 <div class="set-ctl"><input type="range" aria-labelledby="ap6" name="playheadWidth" min="1" max="6" step="1"></div>
                             </div>
                             <div class="set-actions"><button class="btn" type="button" id="appearanceReset">Reset appearance</button></div>
-                        </section>
-                    </div>
-
-                    <div class="set-page" data-page="general" role="tabpanel" hidden>
-                        <section>
-                            <h3>Help</h3>
-                            <div class="set-row">
-                                <div class="set-text"><span class="set-title">Tutorial and setup</span> <span class="set-note">Replays the welcome tour. It shows what you have now and changes nothing unless you edit it.</span></div>
-                                <div class="set-ctl"><button class="btn" type="button" id="welcomeReplay">Watch the tutorial and setup again</button></div>
-                            </div>
-                        </section>
-                        <section>
-                            <h3>Previews</h3>
-                            <label class="set-row">
-                                <span class="set-text"><span class="set-title">Play a preview when I hover a card</span></span>
-                                <span class="set-ctl"><input type="checkbox" class="switch" name="hoverPreviews"></span>
-                            </label>
-                            <div class="set-row key-bind">
-                                <div class="set-text"><span class="set-title">Hover key</span> <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Press this key anywhere in the panel to turn hover previews on or off. Click the field, then press the key you want.">?</span></div>
-                                <div class="set-ctl"><input name="hoverKey" id="hoverKey" aria-label="Hover key" readonly autocomplete="off" spellcheck="false" maxlength="1" title="Click, then press a key"></div>
-                            </div>
-                        </section>
-                        <section>
-                            <h3>Display</h3>
-                            <div class="set-row">
-                                <div class="set-text"><span class="set-title" id="sl24">Interface size</span> <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Auto sizes text and controls to your monitor and the panel size. Smaller and Larger follow your monitor too. Fixed 100% never changes.">?</span> <span id="uiScaleNow" class="set-note"></span></div>
-                                <div class="set-ctl"><select aria-labelledby="sl24" name="uiScale"><option value="auto">Auto (fits your monitor)</option><option value="smaller">Smaller</option><option value="larger">Larger</option><option value="fixed">Fixed 100%</option></select></div>
-                            </div>
-                            <div class="set-row">
-                                <div class="set-text"><span class="set-title" id="sl25">Music layout</span> <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Grid: albums and tracks as cards, each album with its whole cover on top. List: albums as compact cards with the cover beside the text, and an opened album as a track list.">?</span></div>
-                                <div class="set-ctl"><select aria-labelledby="sl25" name="musicLayout"><option value="list">List</option><option value="grid">Grid</option></select></div>
-                            </div>
-                            <div class="set-row">
-                                <div class="set-text"><span class="set-title" id="sl26">Tracks inside an album</span> <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="List: one row per track, with the waveform beside the title. Grid: tracks as cards like the rest of the Music page.">?</span></div>
-                                <div class="set-ctl"><select aria-labelledby="sl26" name="albumTracks"><option value="list">List</option><option value="grid">Grid</option></select></div>
-                            </div>
-                        </section>
-                        <section>
+                        <div class="playhead-combined" aria-label="Combined playhead preview"><i></i></div></section></div>
+                    <div class="set-page" data-page="shortcuts" role="tabpanel" hidden><section>
                             <h3>Keyboard shortcuts</h3>
                             <p class="muted small">Click a key, then press the new one. Esc cancels. A key that is already taken is refused.</p>
                             <div id="shortcutList" class="set-block"></div>
                             <div class="set-actions"><button class="btn" type="button" id="shortcutsReset">Reset all shortcuts</button></div>
-                        </section>
-                        <section>
-                            <h3>Help</h3>
-                            <label class="set-row">
-                                <span class="set-text"><span class="set-title">Hide help</span><span class="set-note">Hides optional explanations and blue question marks. Purple developer notes follow Developer notices independently.</span></span>
-                                <span class="set-ctl"><input type="checkbox" class="switch" name="hideHelp"></span>
-                            </label>
-                        </section>
-                        <section>
-                            <h3>Tools</h3>
-                            <div class="set-row">
-                                <div class="set-text"><span class="set-title" id="sl27">yt-dlp</span></div>
-                                <div class="set-ctl"><span id="ytdlpState" class="status"></span><button class="btn" type="button" id="ytdlpInstall" hidden>Install yt-dlp</button><button class="btn" type="button" id="ytdlpUpdate" hidden>Update yt-dlp</button></div>
-                            </div>
-                            <div class="set-row">
-                                <div class="set-text"><span class="set-title">yt-dlp path</span> <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Leave this empty and the panel finds it on its own.">?</span></div>
-                                <div class="set-ctl"><input aria-labelledby="sl27" name="ytdlpPath" autocomplete="off" spellcheck="false" placeholder="C:\tools\yt-dlp.exe"></div>
-                            </div>
-                            <div class="set-row">
-                                <div class="set-text"><span class="set-title" id="sl28">ffmpeg</span></div>
-                                <div class="set-ctl"><span id="ffmpegState" class="status"></span></div>
-                            </div>
-                            <div class="set-row">
-                                <div class="set-text"><span class="set-title">ffmpeg path</span> <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Leave this empty and the panel finds it on its own. It's also used for covers, converting and stickers.">?</span></div>
-                                <div class="set-ctl"><input aria-labelledby="sl28" name="ffmpegPath" autocomplete="off" spellcheck="false" placeholder="C:\ffmpeg\bin\ffmpeg.exe"></div>
-                            </div>
-                        </section>
-                        <section>
+                        </section></div>
+                    <div class="set-page" data-page="developer" role="tabpanel" hidden><section class="dev-theme">
                             <h3>Developer</h3>
                             <p class="muted small" id="devRecording" role="status">Checking recording status…</p>
                             <p class="muted small" id="devLogPath"></p>
@@ -707,23 +697,7 @@
                                 <span class="set-text"><span class="set-title">Developer notices</span> <span class="help" tabindex="0" role="button" aria-label="Help: Developer notices" data-tip="Shows purple developer notes and extra test messages, independently of Hide help. Developer logs remain available regardless of this setting.">?</span></span>
                                 <span class="set-ctl"><input type="checkbox" class="switch" name="devMode"></span>
                             </label>
-                        </section>
-                        <section>
-                            <h3>Backup <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Export saves all your settings to one file. Import loads such a file back; settings missing from the file stay as they are. API keys are only included if you choose so when exporting.">?</span></h3>
-                            <div class="set-actions">
-                                <button class="btn" type="button" id="setupExport">Export Setup…</button>
-                                <button class="btn" type="button" id="setupImport">Import Setup…</button>
-                            </div>
-                        </section>
-                        <section>
-                            <h3>Library health <span class="help" tabindex="0" role="button" aria-label="Help" data-tip="Looks for missing files, drives that are offline and Media Pool clips pointing to moved files. It only reads; nothing changes until you pick a fix, and your files are never deleted.">?</span></h3>
-                            <div class="set-actions">
-                                <button class="btn" type="button" id="healthOpen">Check library health…</button>
-                                <button class="btn" type="button" id="dupOpen">Find duplicates…</button>
-                            </div>
-                        </section>
-                    </div>
-                </div>
+                        </section></div></div>
             </div>
 
             <footer>

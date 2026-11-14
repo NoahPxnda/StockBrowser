@@ -35,11 +35,11 @@ test('Chunk 89: choices become CSS variables', () => {
 test('Chunk 89: appearance defaults match the saved-settings defaults', () => {
     for (const k of Object.keys(DEFAULTS)) assert.deepStrictEqual(SETTINGS[k], DEFAULTS[k], k);
     const html = fs.readFileSync(path.join(__dirname, '../plugin/index.html'), 'utf8');
-    const page = html.slice(html.indexOf('data-page="appearance"'), html.indexOf('data-page="general"'));
+    const page = html.slice(html.indexOf('data-page="appearance"'), html.indexOf('data-page="shortcuts"'));
     for (const k of Object.keys(DEFAULTS)) assert.ok(page.includes(` name="${k}"`), k);
 });
 
-test('Chunk 120: saved custom colours snap to the nearest preset', () => {
+test('Chunk 144: saved custom colours retain their exact colour', () => {
     const A = require('../plugin/core/appearance.js');
     assert.ok(A.PRESETS.length >= 6 && A.PRESETS.length <= 10);
     assert.strictEqual(A.nearestPreset('#e1713d'), '#e0703c');
@@ -47,13 +47,14 @@ test('Chunk 120: saved custom colours snap to the nearest preset', () => {
     assert.strictEqual(A.nearestPreset(''), '');
     assert.strictEqual(A.nearestPreset('bad'), '');
     const custom = A.appearance({ ...DEFAULTS, accent: '#fe0000' }).vars['--accent'];
-    assert.ok(A.PRESETS.includes(custom));
+    assert.strictEqual(custom, '#fe0000');
+    assert.strictEqual(A.appearance({ playheadColor: '#123456' }).vars['--ph-color'], '#123456');
 });
 
 test('Chunk 120: every style choice has a preview image; the page has no free colour picker', () => {
     const A = require('../plugin/core/appearance.js');
     const html = fs.readFileSync(path.join(__dirname, '../plugin/index.html'), 'utf8');
-    const page = html.slice(html.indexOf('data-page="appearance"'), html.indexOf('data-page="general"'));
+    const page = html.slice(html.indexOf('data-page="appearance"'), html.indexOf('data-page="shortcuts"'));
     assert.ok(!page.includes('type="color"'));
     for (const [name, values] of Object.entries(A.CHOICES)) {
         assert.ok(page.includes(`data-choices="${name}"`), name);

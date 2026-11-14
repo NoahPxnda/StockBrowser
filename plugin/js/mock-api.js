@@ -50,7 +50,7 @@
     const settings = {
         devMode: mockParams.has('organizer'),
         librarySetup: mockSetup === 'fresh' ? 'pending' : 'legacy',
-        uiScale: 'auto',
+        uiScale: 'auto', hoverPreviews: true, hoverKey: 'p', hideHelp: false, updateChecks: true, albumOnlineMatching: false, shutterstockSubscription: '', shutterstockSandbox: false,
         accent: '', playheadColor: '', playheadStyle: 'line', playheadWidth: 2, panelTone: 'charcoal', cardRound: 10,
         pexelsKey: '', pixabayKey: 'x', freesoundKey: 'x', freesoundClientId: '', freesoundToken: null,
         libraryDir: 'C:\\Users\\you\\Videos\\Stock Library', saveDirs: { video: '', sfx: 'D:\\SFX', music: '', image: '' },

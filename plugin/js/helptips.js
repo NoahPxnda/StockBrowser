@@ -74,5 +74,5 @@
     document.addEventListener('scroll', () => { if (owner) hide(); }, true);
     window.addEventListener('resize', hide);
     document.addEventListener('visibilitychange', () => { if (document.hidden) hide(); });
-    window.StockHelp = { sync: () => { if (owner && !eligible(owner)) hide(); } };
+    window.StockHelp = { hide, sync: () => { if (owner && !eligible(owner)) hide(); } };
 })();

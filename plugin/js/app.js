@@ -2971,7 +2971,7 @@
         if (!list.length && genres.length) {
             return h('div', { class: 'tags-wrap' }, h('div', { class: 'tags' }, ...genres.map(g => h('span', { class: 'tag', text: g, title: 'Genre (from Last.fm / MusicBrainz)' }))));
         }
-        if (!list.length) return null;
+        if (!list.length || !state.settings.tagsOnCards) return null;
         const chips = list.slice(0, CARD_TAGS).map(t => h('button', {
             class: `tag${t.franchise ? ' franchise' : t.ai ? ' ai' : ''}`, type: 'button', 'data-act': 'tag', 'data-tag': t.name, text: t.name,
             title: t.franchise ? `Franchise: show everything of “${t.name}”` : `${t.ai ? 'AI tag' : 'Your tag'}: show everything tagged “${t.name}” (right-click the card to edit)`,
@@ -3372,7 +3372,7 @@
         } catch (err) { welcomeFirstFail(err.message); }
     });
     $('#welcomeAdvancedReview').addEventListener('click', () => { $('#welcomeDlg').close(); organizeFolders({ scope: 'all' }); });
-    $('#welcomeAdvancedSettings').addEventListener('click', () => { $('#welcomeDlg').close(); openSettings('ai'); });
+    $('#welcomeAdvancedSettings').addEventListener('click', () => { $('#welcomeDlg').close(); openSettings('organization'); });
     function paintWelcomeMini(status = '') {
         const f = welcomeFirst, o = f.overview;
         const tabs = o ? Welcome.miniTabs(o) : [];
@@ -4026,6 +4026,7 @@
         orgOpener?.focus();
     });
     $('#folderOrganize').addEventListener('click', openOrganizationSetup);
+    $('#settingsAlbumReview').addEventListener('click', () => organizeFolders({ mode: 'enrich', scope: 'music' }));
 
     // Metadata and older video-kind actions share a small name dialog. No media file is touched.
     const MOVE_MODES = {
@@ -4328,7 +4329,7 @@
     }, true);
 
     // ---------- settings (plugin/js/settings.js) ----------
-    const { form, esc, SAVE_SUB, status, joinPath, paintAppearance, paintHelp, paintAiStatus, paintWelcomeChips, paintWelcomeSites, paintWelcomeAi, runWelcomeDemo, stopWelcomeDemo, paintKeyReminder, addFolder, plain, openSettings } = window.StockSettings({ api, $, ui, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, savePrefs, buildTabs, syncControls, paintMusicLayout, ctl, runSearch, hover, pick, LV, applyLibView, leavePlaylistView, setTags, paintWelcomeFolders, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, clearOrganizationChanges, paintWelcomeFirst });
+    const { form, esc, SAVE_SUB, status, joinPath, paintAppearance, paintHelp, paintAiStatus, paintWelcomeChips, paintWelcomeSites, paintWelcomeAi, runWelcomeDemo, stopWelcomeDemo, paintKeyReminder, addFolder, plain, openSettings } = window.StockSettings({ api, $, ui, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, savePrefs, buildTabs, syncControls, paintMusicLayout, ctl, runSearch, hover, pick, LV, applyLibView, leavePlaylistView, setTags, paintWelcomeFolders, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, clearOrganizationChanges, paintWelcomeFirst, paintSoundControls });
 
     // ---------- player (plugin/js/player.js) and cover editor (plugin/js/coveredit.js) ----------
     const player = window.StockPlayer({ api, $, ui, SITE_LABEL, state, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, armDrag, SAVE_SUB, joinPath, openStarMenu, paintPlayerStar });

@@ -5,6 +5,16 @@ window.StockSettings = function createSettings(ctx) {
 
     // ---------- settings ----------
     const form = $('#settingsForm');
+    const fieldBaseline = new WeakMap();
+    let writing = Promise.resolve();
+    // All Settings writes share a queue, including credentials and scoped actions.
+    function saveSettings(patch) {
+        const next = writing.then(() => api.saveSettings(typeof patch === 'function' ? patch() : patch));
+        writing = next.catch(() => {});
+        return next;
+    }
+    const fieldValue = el => el.type === 'checkbox' ? (el.name === 'hideHelp' ? !el.checked : !!el.checked)
+        : el.type === 'range' || el.type === 'number' || el.name.startsWith('sa.') ? (el.value === '' ? '' : Number(el.value)) : el.value.trim();
     // Settings → General → Keyboard shortcuts: one row per action; click the key, press a new one.
     const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
     function paintShortcuts() {
@@ -24,7 +34,7 @@ window.StockSettings = function createSettings(ctx) {
         $('#shortcutList').innerHTML = parts.join('');
     }
     async function saveShortcuts(next) {
-        try { state.settings = await api.saveSettings({ shortcuts: next }); flashSaved(); } catch (err) { toast(err.message, 'err'); }
+        try { state.settings = await saveSettings({ shortcuts: next }); flashSaved(); } catch (err) { toast(err.message, 'err'); }
         paintShortcuts();
     }
     $('#shortcutList').addEventListener('click', e => {
@@ -101,23 +111,34 @@ window.StockSettings = function createSettings(ctx) {
     function paintChoices() {
         const A = window.StockAppearance;
         if (!A) return;
+        for (const tag of form.querySelectorAll('.appearance-tag')) tag.hidden = !form.elements.tagsOnCards.checked;
         for (const box of form.querySelectorAll('[data-choices]')) {
             const name = box.dataset.choices, input = form.elements[name], swatch = !A.CHOICES[name];
-            if (swatch && input.value) input.value = A.nearestPreset(input.value); // an old custom colour shows as its nearest preset
-            const items = swatch ? (name === 'playheadColor' ? ['', ...A.PRESETS] : A.PRESETS) : A.CHOICES[name];
+            const focused = box.contains(document.activeElement);
+            const custom = swatch && A.derive(input.value) && !A.PRESETS.includes(input.value) ? [input.value] : [];
+            const items = swatch ? (name === 'playheadColor' ? ['', ...custom, ...A.PRESETS] : [...custom, ...A.PRESETS]) : A.CHOICES[name];
             box.replaceChildren(...items.map(v => {
                 const label = swatch ? (v || 'Match main colour') : CHOICE_LABEL[v];
                 const b = h('button', { type: 'button', class: swatch ? 'swatch' + (v ? '' : ' none') : 'preview-card', role: 'radio', title: label, 'aria-label': label, 'aria-checked': String(input.value === v) });
-                if (swatch) { if (v) b.style.background = v; } else b.innerHTML = A.preview(name, v) + `<span>${label}</span>`;
+                if (swatch) {
+                    if (v) b.style.background = v;
+                    if (name === 'playheadColor') { b.classList.add('playhead-sample'); b.style.setProperty('--sample-color', v || 'var(--accent)'); b.innerHTML = A.preview('playheadStyle', 'line'); }
+                } else b.innerHTML = A.preview(name, v) + `<span>${label}</span>`;
                 b.addEventListener('click', () => { input.value = v; paintChoices(); input.dispatchEvent(new Event('change', { bubbles: true })); });
                 return b;
             }));
+            if (focused) box.querySelector('[aria-checked=true]')?.focus({ preventScroll: true });
         }
     }
     $('#appearanceReset').addEventListener('click', async () => {
-        try { state.settings = await api.saveSettings({ ...window.StockAppearance.DEFAULTS }); } catch (e) { toast(e.message, 'err'); return; }
+        try { state.settings = await saveSettings({ ...window.StockAppearance.DEFAULTS }); } catch (e) { toast(e.message, 'err'); return; }
         flashSaved();
-        fillSettings();
+        for (const key of window.StockAppearance.KEYS) {
+            const el = form.elements[key];
+            el.value = state.settings[key];
+            fieldBaseline.set(el, fieldValue(el));
+        }
+        paintAppearance(); paintChoices();
     });
 
     function paintHelp() {
@@ -137,7 +158,7 @@ window.StockSettings = function createSettings(ctx) {
         for (const el of form.elements) {
             if (!el.name || !(el.name in s)) continue;
             if (el.name === 'devMode') { el.checked = devOn(); continue; }
-            if (el.type === 'checkbox') el.checked = !!s[el.name];
+            if (el.type === 'checkbox') el.checked = el.name === 'hideHelp' ? !s.hideHelp : !!s[el.name];
             else el.value = s[el.name] ?? '';
         }
         paintChoices();
@@ -164,6 +185,7 @@ window.StockSettings = function createSettings(ctx) {
         $('#fsLogin').textContent = s.freesoundToken ? 'Log out' : 'Log in to Freesound';
         paintTools();
         paintAi();
+        for (const el of form.elements) if (el.name && el.tagName !== 'BUTTON') fieldBaseline.set(el, fieldValue(el));
     }
 
     // ---------- Settings → AI ----------
@@ -171,6 +193,7 @@ window.StockSettings = function createSettings(ctx) {
     const AI_LOCAL = { ollama: ['http://localhost:11434/v1', 'https://ollama.com/download'], lmstudio: ['http://localhost:1234/v1', 'https://lmstudio.ai/'] };
     const AI_NAMES = { anthropic: 'Claude (Anthropic)', openai: 'OpenAI', gemini: 'Google Gemini', deepseek: 'DeepSeek', ollama: 'Ollama (on this computer)', lmstudio: 'LM Studio (on this computer)' };
     const aiCards = {};
+    const aiBaseline = new WeakMap();
     // One card per AI, each with its own key, model and Test; the one used for tagging is picked under Tag with.
     function buildAiCards() {
         for (const id of Object.keys(AI_NAMES)) {
@@ -238,7 +261,7 @@ window.StockSettings = function createSettings(ctx) {
         const s = state.settings;
         const p = s.aiProvider || '';
         if (!Object.keys(aiCards).length) buildAiCards();
-        $('#aiProviderRow').hidden = s.aiEngine === 'local';
+        $('#aiProviderRow').hidden = false;
         paintEngineHint();
         for (const [id, c] of Object.entries(aiCards)) {
             if (document.activeElement !== c.key) c.key.value = (s.aiKeys || {})[id] || '';
@@ -249,14 +272,21 @@ window.StockSettings = function createSettings(ctx) {
                 if (c.pick.value !== saved || (saved && c.pick.value === '__other')) { c.fillPick(saved); c.model.hidden = true; }
             }
             c.badge.hidden = id !== p;
+            for (const field of ['key', 'server', 'model']) if (document.activeElement !== c[field]) aiBaseline.set(c[field], c[field].value);
         }
         $('#aiAskBox').hidden = !p;
         paintAiStatus();
     }
     async function saveAiField(p, field, value) {
-        const patch = { [field]: { ...(state.settings[field] || {}), [p]: value.trim() } };
+        const patch = () => ({ [field]: { ...(state.settings[field] || {}), [p]: value.trim() } });
         const modelChanged = field === 'aiModels' && p === state.settings.aiProvider && (state.settings.aiModels || {})[p] !== value.trim();
-        try { state.settings = await api.saveSettings(patch); flashSaved(); if (modelChanged) { ui.aiPending = true; if (state.settings.aiEngine === 'provider') ui.aiSwapped = true; } } catch (e) { toast(e.message, 'err'); }
+        try {
+            state.settings = await saveSettings(patch);
+            aiBaseline.set(aiCards[p][{ aiKeys: 'key', aiServers: 'server', aiModels: 'model' }[field]], value);
+            flashSaved();
+            if (modelChanged) { ui.aiPending = true; if (state.settings.aiEngine === 'provider') ui.aiSwapped = true; }
+            return true;
+        } catch (e) { toast(e.message, 'err'); return false; }
     }
     // ---------- Ask AI (Settings → AI): answers and proposals; a proposal only happens on its Confirm ----------
     const askLog = $('#aiAskLog');
@@ -328,7 +358,7 @@ window.StockSettings = function createSettings(ctx) {
     $('#aiPause').addEventListener('click', () => AiTagger.setPaused(!AiTagger.isPaused()));
     $('#aiCostStart').addEventListener('click', () => AiTagger.approve());
     $('#aiCostCancel').addEventListener('click', async () => {
-        await api.saveSettings({ aiTagging: false }).catch(() => {});
+        await saveSettings({ aiTagging: false }).catch(() => {});
         state.settings.aiTagging = false;
         form.elements.aiTagging.checked = false;
         AiTagger.settingsChanged();
@@ -426,7 +456,7 @@ window.StockSettings = function createSettings(ctx) {
             if (pid) delete projectBins[pid];
             patch = { poolBins: bins, poolBinsCurrent: current, projectBins };
         }
-        try { state.settings = await api.saveSettings(patch); flashSaved(); } catch (e) { toast(e.message, 'err'); }
+        try { state.settings = await saveSettings(patch); flashSaved(); } catch (e) { toast(e.message, 'err'); }
         paintBins();
     }
     $('#poolBins').addEventListener('change', () => saveBins());
@@ -479,20 +509,18 @@ window.StockSettings = function createSettings(ctx) {
     });
     for (const name of ['ffmpegPath', 'ytdlpPath']) {
         form.elements[name].addEventListener('change', async () => {
-            await api.saveSettings({ [name]: form.elements[name].value.trim() }).catch(() => {});
-            paintTools();
+            if (await applySettings()) paintTools();
         });
     }
     // ---------- sites and keys ----------
     // Sites by what they offer. Sites that need a key you haven't added aren't listed: they wait under
     // "Add a key to use these sites" and move here once their key works.
     const SITE_GROUPS = [
-        ['Video & photos', ['pexels', 'pixabay', 'unsplash', 'flickr', 'nasa', 'youtube']],
-        ['Sound & music', ['freesound', 'jamendo', 'archive', 'openverse']],
+        ['Video & photos', ['pexels', 'pixabay', 'unsplash', 'flickr', 'nasa', 'youtube', 'coverr', 'europeana', 'loc']],
+        ['Sound & music', ['freesound', 'jamendo', 'archive', 'openverse', 'ccmixter', 'sfxmint', 'magnific']],
         ['GIFs', ['giphy', 'klipy']],
-        ['Textures & art', ['polyhaven', 'ambientcg', 'met', 'cleveland', 'smithsonian', 'wikimedia']],
+        ['Textures & art', ['polyhaven', 'ambientcg', 'texel3d', 'matlib', 'met', 'cleveland', 'smithsonian', 'wikimedia']],
         ['Paid (your own account)', ['shutterstock']],
-        ['Your files', ['folders']],
     ];
     // One line under each key field: what to copy from the site's page.
     const KEY_HINT = {
@@ -540,7 +568,7 @@ window.StockSettings = function createSettings(ctx) {
     function paintSites() {
         const notInAll = state.settings.notInAll || [];
         const listed = new Set(SITE_GROUPS.flatMap(([, names]) => names));
-        const groups = [...SITE_GROUPS, ['Other', state.sources.map(x => x.name).filter(n => !listed.has(n))]];
+        const groups = [...SITE_GROUPS, ['Other', state.sources.map(x => x.name).filter(n => n !== 'folders' && !listed.has(n))]];
         const rows = [];
         for (const [title, names] of groups) {
             const srcs = names.map(n => state.sources.find(x => x.name === n)).filter(Boolean);
@@ -553,17 +581,26 @@ window.StockSettings = function createSettings(ctx) {
                 const needKey = src.needsKey && !(state.settings[src.keySetting] || '').trim();
                 const what = SITE_WHAT[src.name] || '';
                 rows.push(h('div', { class: 'site-row' + (needKey ? ' needs-key' : '') },
-                    h('span', {}, src.label, ' ', h('span', { class: 'what', text: needKey ? (what ? `${what} · needs a key` : 'needs a key') : what })),
+                    h('span', {}, src.label, needKey ? h('button', { type: 'button', class: 'link site-add-key', text: 'Add API key', onclick: () => {
+                        showSettingsPage('sites');
+                        const input = form.elements[src.keySetting];
+                        for (let node = input; node; node = node.parentElement) if (node.matches('details')) node.open = true;
+                        input?.scrollIntoView({ block: 'center' }); input?.focus();
+                    } }) : null, ' ', h('span', { class: 'what', text: what })),
                     h('input', { type: 'checkbox', 'data-on': src.name, checked: siteOn(src.name), disabled: needKey, 'aria-label': `${src.label} on` }),
                     h('input', { type: 'checkbox', 'data-all': src.name, checked: !notInAll.includes(src.name), disabled: needKey, 'aria-label': `${src.label} in All` })));
             }
         }
         $('#siteToggles').replaceChildren(...rows);
+        const folders = state.sources.find(s => s.name === 'folders');
+        $('#folderSiteToggle').replaceChildren(...(folders ? [h('label', { class: 'set-row' }, h('span', { text: 'Include Your folders in All searches' }), h('input', { type: 'checkbox', 'data-all': 'folders', checked: !notInAll.includes('folders') })),
+            h('label', { class: 'set-row' }, h('span', { text: 'Enable Your folders' }), h('input', { type: 'checkbox', 'data-on': 'folders', checked: siteOn('folders') }))] : []));
     }
 
     function paintKeys() {
         const s = state.settings;
         const keyed = state.sources.filter(x => x.needsKey);
+        const freesoundExtras = $('#freesoundExtras'), shutterstockExtras = $('#shutterstockExtras');
         const row = src => {
             const r = keyResults.get(src.name);
             const out = h('span', { class: 'status', 'data-test-result': src.name });
@@ -575,7 +612,7 @@ window.StockSettings = function createSettings(ctx) {
                 KEY_HINT[src.name] ? h('span', { class: 'muted small key-hint', text: KEY_HINT[src.name] }) : null,
                 h('label', { class: 'key-field', 'aria-label': `${src.label} key` },
                     h('input', { name: src.keySetting, type: 'password', autocomplete: 'off', spellcheck: 'false', value: s[src.keySetting] || '' })),
-                out);
+                out, src.name === 'freesound' ? freesoundExtras : src.name === 'shutterstock' ? shutterstockExtras : null);
         };
         const hasKey = x => !!(s[x.keySetting] || '').trim();
         // Last.fm isn't a search site: its key only fills in music moods, so it sits in its own group.
@@ -584,6 +621,7 @@ window.StockSettings = function createSettings(ctx) {
             h('p', { class: 'muted small', text: 'Short on time? The sites tagged Recommended are free, instant and cover most projects. A site switches on as soon as its key works.' }),
             ...keyGroupBlocks(keyed, x => x.name, row, hasKey),
             h('div', { class: 'key-group' }, h('h4', { text: 'Music moods' }), row(lastfm)));
+        for (const el of $('#keyRows').querySelectorAll('input[name]')) fieldBaseline.set(el, fieldValue(el));
     }
 
     // The key check Settings and the welcome flow share: test, remember the result, switch a newly working site on.
@@ -596,7 +634,7 @@ window.StockSettings = function createSettings(ctx) {
         keyResults.set(site, res);
         if (r.ok && wasMissing && src && !siteOn(site)) {
             // A new key that works: the site is wanted, so switch it on.
-            state.settings = await api.saveSettings({ disabledSources: (state.settings.disabledSources || []).filter(n => n !== site) });
+            state.settings = await saveSettings({ disabledSources: (state.settings.disabledSources || []).filter(n => n !== site) });
             toast(`${SITE_LABEL[site] || site} is on now.`, 'ok');
             syncControls();
             runSearch(true);
@@ -633,7 +671,7 @@ window.StockSettings = function createSettings(ctx) {
             welcomeBadge(s.on ? 'on' : '', s.on ? 'Included' : 'Off'),
             h('input', { type: 'checkbox', checked: s.on, 'aria-label': `${s.label} on`, onchange: async e => {
                 const off = (state.settings.disabledSources || []).filter(n => n !== s.name);
-                try { state.settings = await api.saveSettings({ disabledSources: e.target.checked ? off : [...off, s.name] }); } catch (err) { toast(err.message, 'err'); }
+                try { state.settings = await saveSettings({ disabledSources: e.target.checked ? off : [...off, s.name] }); } catch (err) { toast(err.message, 'err'); }
                 setWelcomeBadge(e.target.closest('.row').querySelector('.wst'), e.target.checked ? 'on' : '', e.target.checked ? 'Included' : 'Off');
                 syncControls(); runSearch(true);
             } }))));
@@ -659,7 +697,7 @@ window.StockSettings = function createSettings(ctx) {
         if (keyTested.get(src.name) === value) return;
         keyTested.set(src.name, value);
         const wasMissing = !hasKey(src.name);
-        try { state.settings = await api.saveSettings({ [src.keySetting]: value }); } catch (err) { toast(err.message, 'err'); return; }
+        try { state.settings = await saveSettings({ [src.keySetting]: value }); } catch (err) { toast(err.message, 'err'); return; }
         if (!value) { keyResults.delete(src.name); setWelcomeBadge(out, '', 'No key'); syncControls(); paintSites(); paintKeyReminder(); runSearch(true); return; }
         setWelcomeBadge(out, 'busy', 'Testing');
         const res = await runKeyTest(src.name, value, wasMissing);
@@ -670,7 +708,7 @@ window.StockSettings = function createSettings(ctx) {
     let welcomeDemo = null;
     // The same settings as Settings → AI, saved straight away; replay shows what is there and changes nothing until edited.
     async function welcomeSave(patch) {
-        try { state.settings = await api.saveSettings(patch); ui.aiPending = true; if ('aiEngine' in patch || 'aiProvider' in patch) ui.aiSwapped = true; ctx.paintWelcomeFirst?.(); } catch (err) { toast(err.message, 'err'); }
+        try { state.settings = await saveSettings(patch); ui.aiPending = true; if ('aiEngine' in patch || 'aiProvider' in patch) ui.aiSwapped = true; ctx.paintWelcomeFirst?.(); } catch (err) { toast(err.message, 'err'); }
     }
     function paintWelcomeAi() {
         const s = state.settings, p = s.aiProvider || '', local = !!AI_LOCAL[p];
@@ -727,13 +765,13 @@ window.StockSettings = function createSettings(ctx) {
         status(out, null, 'Checking…');
         const src = state.sources.find(x => x.name === site);
         const wasMissing = !(state.settings[src ? src.keySetting : 'lastfmKey'] || '').trim();
-        await applySettings();
+        if (!await applySettings()) return;
         const res = await runKeyTest(site, value, wasMissing);
         if (!res) return; // changed again meanwhile
         status(out, res.ok, res.text);
         paintSites();
         // Move the row to "Your keys" (or back) once you're done with it.
-        if (!row.contains(document.activeElement)) paintKeys();
+        // Keep other credential drafts and the active input mounted.
         paintKeyReminder();
     }
     form.addEventListener('paste', e => {
@@ -770,7 +808,7 @@ window.StockSettings = function createSettings(ctx) {
             h('button', { class: 'btn', type: 'button', text: 'Add keys', onclick: () => openSettings('sites') }),
             h('button', { class: 'btn ghost', type: 'button', text: 'Not now', onclick: () => { reminderHidden = true; paintKeyReminder(); } }),
             h('button', { class: 'btn ghost', type: 'button', text: 'Don\'t remind me again', onclick: async () => {
-                state.settings = await api.saveSettings({ keyReminder: false }).catch(() => state.settings);
+                state.settings = await saveSettings({ keyReminder: false }).catch(() => state.settings);
                 paintKeyReminder();
                 toast('No more key reminders. You can turn them back on in Settings → Sites & keys.');
             } })));
@@ -800,7 +838,7 @@ window.StockSettings = function createSettings(ctx) {
     }
 
     async function saveExclude(list) {
-        state.settings = await api.saveSettings({ scanExclude: list });
+        state.settings = await saveSettings({ scanExclude: list });
         paintFolders();
         runSearch(true);
     }
@@ -838,7 +876,7 @@ window.StockSettings = function createSettings(ctx) {
 
     async function removeKnownFolder(f) {
         try {
-            state.settings = await api.saveSettings({ youtubeFolders: (state.settings.youtubeFolders || []).filter(x => x !== f) });
+            state.settings = await saveSettings({ youtubeFolders: (state.settings.youtubeFolders || []).filter(x => x !== f) });
             paintFolders();
             runSearch(true);
         } catch (e) { toast(e.message, 'err'); }
@@ -864,7 +902,7 @@ window.StockSettings = function createSettings(ctx) {
         try {
             const types = { ...(state.settings.folderTypes || {}) };
             if (type === 'auto') delete types[f]; else types[f] = type;
-            state.settings = await api.saveSettings({ folderTypes: types });
+            state.settings = await saveSettings({ folderTypes: types });
             if (state.site === 'folders') runSearch(true);
         } catch (e) { toast(e.message, 'err'); }
     }
@@ -873,7 +911,7 @@ window.StockSettings = function createSettings(ctx) {
         try {
             const types = { ...(state.settings.folderTypes || {}) };
             delete types[f];
-            state.settings = await api.saveSettings({ localFolders: (state.settings.localFolders || []).filter(x => x !== f), folderTypes: types });
+            state.settings = await saveSettings({ localFolders: (state.settings.localFolders || []).filter(x => x !== f), folderTypes: types });
             paintFolders();
             runSearch(true);
         } catch (e) { toast(e.message, 'err'); }
@@ -970,7 +1008,7 @@ window.StockSettings = function createSettings(ctx) {
             const r = await api.importSetup();
             if (!r.imported) return;
             state.settings = r.settings;
-            paintFolders(); syncControls(); runSearch(true);
+            fillSettings(); syncControls(); runSearch(true);
             toast('Setup imported.', 'ok');
         } catch (e) { toast(e.message, 'err'); }
     });
@@ -983,13 +1021,16 @@ window.StockSettings = function createSettings(ctx) {
 
     // Settings come in pages (tabs); the last one you looked at opens again.
     // Pages that were renamed or merged: a remembered page or an old openSettings('…') still lands in the right place.
-    const SET_PAGE_ALIAS = { files: 'resolve', folders: 'library', youtube: 'downloads' };
+    const SET_PAGE_ALIAS = { ai: 'sites', files: 'resolve', folders: 'library', youtube: 'downloads' };
     function showSettingsPage(name) {
         name = SET_PAGE_ALIAS[name] || name;
         const pages = [...document.querySelectorAll('#settings .set-page')];
-        if (!pages.some(p => p.dataset.page === name)) name = 'sites';
+        if (!pages.some(p => p.dataset.page === name)) name = 'general';
+        window.StockHelp?.hide?.();
         for (const p of pages) p.hidden = p.dataset.page !== name;
         for (const b of document.querySelectorAll('#setTabs button')) b.setAttribute('aria-selected', String(b.dataset.tab === name));
+        $('#setPage').value = name;
+        $('#settingsCurrentPage').textContent = document.querySelector(`#setTabs [data-tab="${name}"]`)?.textContent || 'General';
         try { localStorage.setItem('sb-settings-page', name); } catch { /* not remembered */ }
     }
     $('#setTabs').addEventListener('click', e => {
@@ -999,9 +1040,20 @@ window.StockSettings = function createSettings(ctx) {
         if (s && s.value) { s.value = ''; searchSettings(''); }
         showSettingsPage(b.dataset.tab);
     });
+    $('#setPage').addEventListener('change', e => showSettingsPage(e.target.value));
+    form.addEventListener('click', e => {
+        const link = e.target.closest('[data-settings-page]');
+        if (link) { e.preventDefault(); showSettingsPage(link.dataset.settingsPage); }
+    });
+    $('#settingsSearchFilters').addEventListener('click', async () => {
+        if (!await applySettings()) return;
+        $('#settings').close();
+        if ($('#filtersPanel').hidden) $('#filtersBtn').click();
+        $('#filtersBtn').focus();
+    });
 
     // Search: a list of matching settings (page › section); clicking one opens its page and scrolls to it.
-    const OPTION_SEL = '.set-row, details, .site-table > *, .dir-table > *, .key-rows > *, .ai-card';
+    const OPTION_SEL = '.set-row, summary, .site-row, .dir-row, .keyrow, .ai-card, .folder-row';
     const plain = el => { const t = el.querySelector('.set-title'); if (t) return t.textContent.replace(/\s+/g, ' ').trim(); const c = el.cloneNode(true); c.querySelectorAll('.help, input, select, textarea, option, script').forEach(x => x.remove()); return c.textContent.replace(/\s+/g, ' ').trim(); };
     let setHits = [];
     function searchSettings(raw) {
@@ -1009,16 +1061,18 @@ window.StockSettings = function createSettings(ctx) {
         const box = $('#setResults');
         setHits = [];
         box.replaceChildren();
+        $('#setTabs').hidden = !!q;
         if (!q) { box.hidden = true; $('#setNone').hidden = true; return; }
-        const text = el => `${el.textContent} ${[...el.querySelectorAll('[data-tip]')].map(t => t.dataset.tip).join(' ')} ${[...el.querySelectorAll('option')].map(o => o.textContent).join(' ')}`.toLowerCase();
+        // Index labels only. Input values, endpoints, paths and discovered models stay private.
+        const text = el => { const copy = el.cloneNode(true); copy.querySelectorAll('input, select, textarea, code, .status, .help, .ask-log').forEach(n => n.remove()); return copy.textContent.toLowerCase(); };
         for (const page of document.querySelectorAll('#settings .set-page')) {
             const tab = document.querySelector(`#setTabs [data-tab="${page.dataset.page}"]`)?.textContent.trim() || page.dataset.page;
             for (const sec of page.querySelectorAll('section')) {
-                const head = sec.querySelector('h3');
+                const head = sec.querySelector(':scope > h3');
                 const secName = head ? plain(head) : '';
                 if (head && text(head).includes(q)) setHits.push({ page: page.dataset.page, el: head, label: secName, where: tab });
-                const all = [...sec.querySelectorAll(OPTION_SEL)];
-                for (const o of all.filter(o => !all.some(p => p !== o && p.contains(o)))) {
+                const all = [...sec.querySelectorAll(OPTION_SEL)].filter(o => o.closest('section') === sec);
+                for (const o of all.filter(o => !o.matches('details') || !o.querySelector('.set-row, .ai-card, .keyrow'))) {
                     if (!text(o).includes(q)) continue;
                     const label = plain(o.matches('details') ? o.querySelector('summary') || o : o).slice(0, 70) || secName;
                     setHits.push({ page: page.dataset.page, el: o, label, where: secName ? `${tab} › ${secName}` : tab });
@@ -1037,14 +1091,16 @@ window.StockSettings = function createSettings(ctx) {
         $('#setSearch').value = '';
         searchSettings('');
         showSettingsPage(hit.page);
-        if (hit.el.matches('details')) hit.el.open = true;
+        for (let node = hit.el; node; node = node.parentElement) if (node.matches('details')) node.open = true;
         hit.el.scrollIntoView({ block: 'center', behavior: 'smooth' });
         hit.el.classList.remove('set-found');
         void hit.el.offsetWidth;
         hit.el.classList.add('set-found');
         setTimeout(() => hit.el.classList.remove('set-found'), 2000);
-        const input = hit.el.querySelector('input, select, textarea, summary');
-        if (input && !hit.el.matches('details')) input.focus({ preventScroll: true });
+        const input = hit.el.matches('summary, input, select, button') ? hit.el : hit.el.querySelector('input:not([type=hidden]), select:not([hidden]), textarea, button');
+        const target = input || hit.el;
+        if (!input) target.tabIndex = -1;
+        target.focus({ preventScroll: true });
     }
     $('#setResults').addEventListener('click', e => {
         const b = e.target.closest('button[data-i]');
@@ -1060,6 +1116,13 @@ window.StockSettings = function createSettings(ctx) {
         const bs = [...$('#setResults').querySelectorAll('button')], i = bs.indexOf(document.activeElement);
         if (e.key === 'ArrowDown' && i < bs.length - 1) { e.preventDefault(); bs[i + 1].focus(); }
         else if (e.key === 'ArrowUp') { e.preventDefault(); (i > 0 ? bs[i - 1] : $('#setSearch')).focus(); }
+    });
+    $('#settings').addEventListener('cancel', e => {
+        if (!$('#setSearch').value) return;
+        e.preventDefault();
+        $('#setSearch').value = '';
+        searchSettings('');
+        $('#setSearch').focus();
     });
 
     function refreshDiagnostics() {
@@ -1079,8 +1142,8 @@ window.StockSettings = function createSettings(ctx) {
         fillSettings();
         $('#versionText').textContent = state.version ? `Version ${state.version}${state.changedAt ? `, code from ${new Date(state.changedAt).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''} ·` : '';
         $('#versionText').title = state.pluginDir ? `Running from ${state.pluginDir}` : '';
-        let last = 'sites';
-        try { last = localStorage.getItem('sb-settings-page') || 'sites'; } catch { /* first time */ }
+        let last = 'general';
+        try { last = localStorage.getItem('sb-settings-page') || 'general'; } catch { /* first time */ }
         showSettingsPage(typeof page === 'string' ? page : last);
         $('#settings').showModal();
     }
@@ -1090,18 +1153,19 @@ window.StockSettings = function createSettings(ctx) {
         for (const el of form.elements) {
             if (!el.name) continue;
             if (el.tagName === 'BUTTON') continue;
-            if (el.name.startsWith('sa.')) { (patch.soundAdvanced ||= {})[el.name.slice(3)] = el.value === '' ? '' : Number(el.value); continue; }
-            if (el.type === 'checkbox') patch[el.name] = el.checked;
-            else if (el.type === 'range' || el.type === 'number') patch[el.name] = Number(el.value) || 0;
-            else patch[el.name] = el.value.trim();
+            const value = fieldValue(el);
+            if (fieldBaseline.has(el) && fieldBaseline.get(el) === value) continue;
+            if (el.name.startsWith('sa.')) { (patch.soundAdvanced ||= { ...state.settings.soundAdvanced })[el.name.slice(3)] = value; continue; }
+            patch[el.name] = value;
         }
         const kept = (list, attr) => {
-            const shown = [...document.querySelectorAll(`#siteToggles [data-${attr}]`)].filter(i => !i.disabled);
+            const shown = [...document.querySelectorAll(`#siteToggles [data-${attr}], #folderSiteToggle [data-${attr}]`)].filter(i => !i.disabled);
             const names = new Set(shown.map(i => i.dataset[attr]));
             return [...(list || []).filter(n => !names.has(n)), ...shown.filter(i => !i.checked).map(i => i.dataset[attr])];
         };
         patch.disabledSources = kept(state.settings.disabledSources, 'on');
         patch.notInAll = kept(state.settings.notInAll, 'all');
+        for (const key of ['disabledSources', 'notInAll']) if (patch[key].length === (state.settings[key] || []).length && patch[key].every(n => state.settings[key].includes(n))) delete patch[key];
         return patch;
     }
 
@@ -1119,13 +1183,18 @@ window.StockSettings = function createSettings(ctx) {
         applying = applying.then(async () => {
             const patch = collectSettings();
             const before = state.settings;
-            if (Object.entries(patch).every(([k, v]) => JSON.stringify(v) === JSON.stringify(before[k]))) { paintSoundAdvanced(); return; }
+            if (Object.entries(patch).every(([k, v]) => JSON.stringify(v) === JSON.stringify(before[k]))) return true;
+            const submitted = new Map([...form.elements].filter(el => el.name).map(el => [el, fieldValue(el)]));
             try {
-                state.settings = await api.saveSettings(patch);
+                state.settings = await saveSettings(patch);
             } catch (e) {
                 toast(e.message, 'err');
-                return;
+                $('#settingsSaved').hidden = false;
+                $('#settingsSaved').textContent = 'Save failed — retry with Done';
+                $('#settingsSaved').classList.add('bad');
+                return false;
             }
+            for (const [el, value] of submitted) if (el.name in patch || (el.name.startsWith('sa.') && patch.soundAdvanced)) fieldBaseline.set(el, value);
             flashSaved();
             paintHelp(); paintAppearance();
             const changed = k => JSON.stringify(before[k]) !== JSON.stringify(state.settings[k]);
@@ -1135,7 +1204,9 @@ window.StockSettings = function createSettings(ctx) {
                 buildTabs(); syncControls(); // a new key or a switched-on site brings its tab back, and notInAll moves sites across the divider
                 paintKeyReminder();
             }
+            if (changed('tagsOnCards')) runSearch(true);
             if (changed('musicLayout')) paintMusicLayout();
+            if (['levelPreviews', 'compressVolume', 'skipSilence'].some(changed)) ctx.paintSoundControls?.();
             if (changed('libraryView')) applyLibView(LV.normalize(before.libraryView));
             if (changed('keyReminder')) { reminderHidden = false; paintKeyReminder(); }
             if (['aiTagging', 'aiEngine', 'aiTagFolders', 'aiExtraTags', 'aiProvider', 'aiModels'].some(changed)) {
@@ -1148,6 +1219,8 @@ window.StockSettings = function createSettings(ctx) {
             if (keysChanged || sitesChanged || searchChanged) runSearch(true);
             else if (['normalizeSounds', 'saveDirs', 'soundAdvanced'].some(changed)) refreshAllFlags();
             if (changed('soundAdvanced') || patch.soundAdvanced) paintSoundAdvanced(); // shows the numbers as kept (in range)
+            paintChoices();
+            return true;
         });
         return applying;
     }
@@ -1155,6 +1228,8 @@ window.StockSettings = function createSettings(ctx) {
     let savedTimer = 0;
     function flashSaved() {
         const el = $('#settingsSaved');
+        el.textContent = '✓ Saved';
+        el.classList.remove('bad');
         el.hidden = false;
         clearTimeout(savedTimer);
         savedTimer = setTimeout(() => { el.hidden = true; }, 1500);
@@ -1171,7 +1246,11 @@ window.StockSettings = function createSettings(ctx) {
     });
     // Closing with Esc doesn't blur the field you were typing in, so apply that too.
     $('#settings').addEventListener('close', async () => {
-        await applySettings();
+        window.StockHelp?.hide?.();
+        for (const [provider, c] of Object.entries(aiCards)) for (const [field, key] of [['key', 'aiKeys'], ['server', 'aiServers'], ['model', 'aiModels']]) {
+            if (aiBaseline.get(c[field]) !== c[field].value && !await saveAiField(provider, key, c[field].value)) { $('#settings').showModal(); return; }
+        }
+        if (!await applySettings()) { $('#settings').showModal(); return; }
         if (!ui.aiPending) return;
         const swapped = ui.aiSwapped && state.settings.aiTagging;
         ui.aiPending = ui.aiSwapped = false;
@@ -1191,7 +1270,7 @@ window.StockSettings = function createSettings(ctx) {
     $('#fsLogin').addEventListener('click', async () => {
         try {
             // Save typed keys first, the login needs them.
-            state.settings = await api.saveSettings(collectSettings());
+            state.settings = await saveSettings(collectSettings());
             state.settings = state.settings.freesoundToken ? await api.freesoundLogout() : await api.freesoundLogin();
             fillSettings();
         } catch (e) { toast(e.message, 'err'); }

@@ -19,11 +19,35 @@ test('Chunk 38: the settings dialog is well formed and its footer is outside eve
     assert.match(dlg.slice(dlg.lastIndexOf('data-page='), dlg.indexOf('<footer>')), /^[\s\S]*<\/div>\s*<\/div>\s*<\/div>\s*$/);
 });
 
-test('Chunk 38: eight tabs, eight pages, same order', () => {
+test('Chunk 144: eleven destinations, same order', () => {
     const tabs = [...dlg.matchAll(/data-tab="([^"]+)"/g)].map(m => m[1]);
     const pages = [...dlg.matchAll(/data-page="([^"]+)"/g)].map(m => m[1]);
-    assert.deepStrictEqual(tabs, ['sites', 'downloads', 'library', 'resolve', 'sound', 'ai', 'appearance', 'general']);
+    assert.deepStrictEqual(tabs, ['general', 'sites', 'search', 'downloads', 'library', 'resolve', 'organization', 'sound', 'appearance', 'shortcuts', 'developer']);
     assert.deepStrictEqual(pages, tabs);
+});
+
+test('Chunk 144: existing controls have their inventoried destinations', () => {
+    const pages = Object.fromEntries([...dlg.matchAll(/data-page="([^"]+)"([\s\S]*?)(?=data-page=|<footer>)/g)].map(m => [m[1], m[2]]));
+    const expected = {
+        general: ['hoverPreviews', 'hoverKey', 'uiScale', 'hideHelp', 'updateChecks'],
+        sites: ['freesoundClientId', 'shutterstockSubscription', 'shutterstockSandbox', 'aiProvider', 'aiBudgetK'],
+        downloads: ['videoQuality', 'imageQuality', 'textureQuality', 'soundQuality', 'youtubeMode', 'ytdlpPath'],
+        library: ['tvInfo', 'onlineCovers', 'albumOnlineMatching'],
+        resolve: ['movePlayhead', 'convertVideo', 'convertAudio', 'cleanConverted', 'ffmpegPath'],
+        organization: ['aiTagging', 'aiEngine', 'aiTagDetail', 'aiTagMinFiles', 'aiTagFolders', 'aiExtraTags', 'autoFileNew'],
+        sound: ['levelPreviews', 'compressVolume', 'skipSilence', 'normalizeSounds', 'sa.lufs'],
+        appearance: ['accent', 'panelTone', 'tagsOnCards', 'libraryView', 'musicLayout', 'albumTracks', 'playheadStyle'],
+        developer: ['devMode'],
+    };
+    for (const [page, names] of Object.entries(expected)) for (const name of names) {
+        assert.ok(pages[page].includes(`name="${name}"`), `${page}/${name}`);
+        assert.equal(count(dlg, new RegExp(`name="${name.replace('.', '\\.')}"`, 'g')), 1, `${name} has one owner`);
+    }
+    assert.match(pages.downloads, /id="saveDirs"/);
+    assert.match(pages.downloads, /id="knownList"/);
+    assert.match(pages.resolve, /id="poolBins"/);
+    assert.match(pages.library, /id="healthOpen"/);
+    assert.match(pages.shortcuts, /id="shortcutList"/);
 });
 
 test('Chunk 38: every setting name from before is still in the dialog', () => {
@@ -50,15 +74,14 @@ test('Chunk 38: no old page names left in user-facing text', () => {
     }
 });
 
-test('Chunk 74: AI connections follow everyday features and Settings offers retries', () => {
-    const ai = dlg.slice(dlg.indexOf('data-page="ai"'), dlg.indexOf('data-page="general"'));
-    const positions = ['<h3>Tagging', '<h3>Library organization', '<h3>Ask AI', '<section class="ai-conn">'].map(text => ai.indexOf(text));
-    assert.ok(positions.every((position, i) => position >= 0 && (!i || position > positions[i - 1])));
-    assert.match(ai, /AI connections at the bottom/);
-    assert.doesNotMatch(ai, /connections above/);
-    assert.match(ai, /Rebuild AI organization reconsiders/i);
-    assert.match(ai, /id="folderScope"/);
-    assert.match(ai, /id="folderOrganize"/);
+test('Chunk 144: AI setup and tagging keep their own destinations and actions', () => {
+    const sites = dlg.slice(dlg.indexOf('data-page="sites"'), dlg.indexOf('data-page="search"'));
+    const org = dlg.slice(dlg.indexOf('data-page="organization"'), dlg.indexOf('data-page="sound"'));
+    for (const id of ['aiConnList', 'aiAskBox', 'aiProvider', 'aiSpendNote']) assert.ok(sites.includes(`id="${id}"`), id);
+    for (const id of ['folderScope', 'folderOrganize', 'aiCost', 'aiPause', 'aiRetagAll']) assert.ok(org.includes(`id="${id}"`), id);
+    assert.match(org, /Rebuild AI organization reconsiders/i);
+    assert.match(org, /class="dev-settings"/);
+    assert.match(org, /name="aiTagFolders"/);
 });
 
 test('Chunk 94: welcome dialog has non-submitting controls, six dots and one panel per step', () => {

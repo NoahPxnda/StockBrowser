@@ -42,9 +42,9 @@ function preview(name, value) {
     }
     if (name === 'playheadStyle') {
         const bar = box(4, 17, 56, 6, 'var(--panel-2)');
-        if (value === 'glow') return svg(`${bar}<rect x="30" y="4" width="4" height="32" fill="var(--accent)" opacity=".3"/><rect x="31" y="4" width="2" height="32" fill="var(--accent)"/>`);
-        if (value === 'capsule') return svg(`${bar}<rect x="29" y="4" width="6" height="32" rx="3" fill="var(--accent)"/>`);
-        return svg(`${bar}<rect x="31" y="4" width="2" height="32" fill="var(--accent)"/>`);
+        if (value === 'glow') return svg(`${bar}<rect class="ph-halo" x="28" y="4" width="8" height="32" fill="var(--accent)" opacity=".3"/><rect class="ph-mark" x="31" y="4" width="2" height="32" fill="var(--accent)"/>`);
+        if (value === 'capsule') return svg(`${bar}<rect class="ph-mark ph-capsule" x="29" y="4" width="6" height="32" rx="3" fill="var(--accent)"/>`);
+        return svg(`${bar}<rect class="ph-mark" x="31" y="4" width="2" height="32" fill="var(--accent)"/>`);
     }
     const cards = (x, y, c, r) => Array.from({ length: c * r }, (_, i) => box(x + (i % c) * 14, y + Math.floor(i / c) * 14, 12, 12)).join('');
     if (value === 'rail') return svg(`${box(3, 3, 16, 34, 'var(--panel)')}${box(5, 6, 12, 4, 'var(--accent)')}${box(5, 13, 12, 4)}${box(5, 20, 12, 4)}${cards(23, 5, 3, 2)}`);
@@ -57,11 +57,12 @@ const tone = name => TONES[name] || null;
 // Every setting → what to paint: CSS variables to set (the rest are cleared) and the data-* attributes.
 function appearance(s) {
     const vars = {};
-    const d = derive(nearestPreset(s.accent));
+    const d = derive(s.accent);
     if (d) Object.assign(vars, { '--accent': d.accent, '--accent-text': d.accentText, '--accent-tint': d.tint, '--accent-edge': d.edge, '--accent-ring': d.ring });
     const t = tone(s.panelTone);
-    if (t) Object.assign(vars, { '--bg': t.bg, '--panel': t.panel, '--panel-2': t.panel2, '--line': t.line });
-    const ph = derive(nearestPreset(s.playheadColor));
+    if (t) Object.assign(vars, { '--bg': t.bg, '--panel': t.panel, '--panel-2': t.panel2, '--line': t.line,
+        '--field-bg': t.bg, '--btn-bg': t.panel2, '--btn-bg-hover': t.line });
+    const ph = derive(s.playheadColor);
     if (ph) vars['--ph-color'] = ph.accent;
     const w = Math.round(Number(s.playheadWidth));
     if (w >= 1 && w <= 6 && w !== 2) vars['--ph-w'] = w + 'px';

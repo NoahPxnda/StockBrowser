@@ -1,4 +1,4 @@
-// The AI connection (Settings → AI): the user's own key for Claude, OpenAI or Gemini, or a local
+// The AI connection (Settings → Sites and Keys → AI): the user's own key for Claude, OpenAI or Gemini, or a local
 // Ollama / LM Studio server. Everything goes through the official SDKs (bundled into
 // vendor/ai/sdks.js by tools/vendor.js): Anthropic's for Claude, OpenAI's for the rest, since
 // Gemini, Ollama and LM Studio all speak OpenAI's protocol.
@@ -39,7 +39,7 @@ function connection(settings, only = '') {
 class AiClient {
     // conn: from connection(); sdk: { Anthropic, OpenAI } (tests pass fakes).
     constructor(conn, sdk = null, log = null) {
-        if (!conn) throw new Error('Choose an AI under Settings → AI first.');
+        if (!conn) throw new Error('Choose an AI under Settings → Sites and Keys → AI first.');
         if (conn.key && !conn.apiKey) throw new Error(`Paste your ${conn.label} key under Settings → Sites & keys first.`);
         this.conn = conn;
         this.log = log;
@@ -79,7 +79,7 @@ class AiClient {
     modelKey() { return `${this.conn.id}|${this.conn.model}`; }
 
     model() {
-        if (!this.conn.model) throw new Error(`Pick a model for ${this.conn.label} under Settings → AI (Test fills the list).`);
+        if (!this.conn.model) throw new Error(`Pick a model for ${this.conn.label} under Settings → Sites and Keys → AI (Test fills the list).`);
         return this.conn.model;
     }
 
@@ -289,7 +289,7 @@ function cleanTags(list) {
         .slice(0, 5);
 }
 
-// Settings → AI → Test: does the key / server answer, and which models are there.
+// Settings → Sites and Keys → AI → Test: does the key / server answer, and which models are there.
 async function testConnection(settings, sdk = null, id = '', log = null) {
     const c = new AiClient(connection(settings, id), sdk, log);
     const models = await c.models();

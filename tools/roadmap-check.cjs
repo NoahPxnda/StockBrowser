@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // .cjs so it runs in projects with "type": "module" too.
-// Checks ROADMAP.md against chunks/ (workflow v2): every row has a file and every file a row, number and
-// status match, tiers are valid, planned chunks have a real plan, blocked chunks have a question.
+// Checks ROADMAP.md against chunks/ (workflow v3): every row has a file and every file a row, number and
+// status match, tiers are valid, ready chunks have clear scope and a complete plan or explicit exemption.
 // Prints "roadmap OK (...) next: N" or the problems; exit code 1 on problems.
 // Usage: node tools/roadmap-check.cjs
 'use strict';
@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 
 const root = path.join(__dirname, '..');
-const STATUSES = new Set(['stub', 'planned', 'building', 'blocked']);
+const STATUSES = new Set(['unplanned', 'ready']);
 const PLAN = /^(Deep|Standard)$|^-$/;
 const BUILD = /^(Light|Standard|Deep)( · (low|medium|high|xhigh|max))?$/;
 const problems = [];
@@ -32,7 +32,7 @@ for (const cells of rows) {
   seen.add(num);
   if (!STATUSES.has(status)) problems.push(`chunk ${num}: bad status "${status}"`);
   if (!PLAN.test(planWith)) problems.push(`chunk ${num}: Plan with must be Deep, Standard or -, got "${planWith}"`);
-  if (planWith === '-' && status === 'stub') problems.push(`chunk ${num}: a stub needs Plan with Deep or Standard`);
+  if (planWith === '-' && status === 'unplanned') problems.push(`chunk ${num}: unplanned work needs Plan with Deep or Standard`);
   if (!BUILD.test(buildWith)) problems.push(`chunk ${num}: Build with must be Light/Standard/Deep (+ " · effort"), got "${buildWith}"`);
   const m = /\]\(([^)]+)\)/.exec(chunk);
   const rel = m ? m[1] : '';
@@ -46,18 +46,28 @@ for (const cells of rows) {
   const st = /\*\*Status:\*\*\s*(\w+)/.exec(text);
   if (!st || st[1] !== status) problems.push(`chunk ${num}: status in file (${st ? st[1] : 'none'}) differs from table (${status})`);
   if (!/^## Summary\s*\n\s*\S/m.test(text)) problems.push(`chunk ${num}: no "## Summary" (2-3 sentences on what the chunk is)`);
-  if (status === 'planned' || status === 'building') {
+  if (status === 'ready') {
+    for (const field of ['Goal', 'Items', 'Done when']) {
+      const value = new RegExp(`\\*\\*${field}:\\*\\*([^\\r\\n]*)(?:\\r?\\n([ \\t]+[^\\r\\n]+))?`).exec(text);
+      if (!value || !(value[1].trim() || (value[2] || '').trim())) problems.push(`chunk ${num}: ready but no ${field}`);
+    }
+    if (/^## Question\s*\n\s*\S/m.test(text)) problems.push(`chunk ${num}: ready but has an unresolved Question`);
     const plan = text.split(/^## Plan\s*$/m)[1];
     if (plan === undefined) problems.push(`chunk ${num}: ${status} but no "## Plan"`);
     else {
       const body = plan.split(/^## /m)[0];
-      if (!/`[^`\s]*[/.][^`\s]*`/.test(body)) problems.push(`chunk ${num}: plan names no files (backticked paths)`);
-      if (!/\btests?\b/i.test(body)) problems.push(`chunk ${num}: plan names no test`);
-      if (!/stop condition/i.test(body)) problems.push(`chunk ${num}: plan has no stop condition`);
+      if (planWith === '-') {
+        if (body.trim() !== 'Not required.') problems.push(`chunk ${num}: planning exemption must be exactly "Not required."`);
+      } else {
+        if (!/`[^`\s]*[/.][^`\s]*`/.test(body)) problems.push(`chunk ${num}: plan names no files (backticked paths)`);
+        if (!/\btests?\b/i.test(body)) problems.push(`chunk ${num}: plan names no test`);
+        if (!/stop condition/i.test(body)) problems.push(`chunk ${num}: plan has no stop condition`);
+        if (!/\bsteps?\b/i.test(body)) problems.push(`chunk ${num}: plan names no steps`);
+        if (!/\bchecks?\b/i.test(body)) problems.push(`chunk ${num}: plan names no checks`);
+      }
     }
   }
-  if (status === 'blocked' && !/^## Question\s*\n\s*\S/m.test(text)) problems.push(`chunk ${num}: blocked but "## Question" is empty`);
-  const ready = status === 'planned' || (status === 'stub' && planWith === 'Standard');
+  const ready = status === 'ready';
   const needsOpen = (/^\d/.test(needs) ? needs.match(/\d+/g) : []).filter((n) => open.has(n));
   if (next === null && ready && needsOpen.length === 0) next = num;
 }

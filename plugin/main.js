@@ -368,11 +368,11 @@ async function ensureFile(key, opts, signal) {
         asset = { ...asset, variants: [variant], ...(variant.opts.mode === 'audio' && asset.kind === 'video' ? { audioOnly: true } : {}) };
         if (asset.inPlaylist) {
             // Picked inside an opened playlist: into the playlist's folder, like "Download all".
-            const folder = path.join(library.saveDir(asset), asset.inPlaylist.name);
-            await playlistFolderReady(asset.inPlaylist.key, folder);
+            const folder = library.downloadDir(asset, asset.inPlaylist.name);
+            if (folder !== library.saveDir(asset)) await playlistFolderReady(asset.inPlaylist.key, folder);
             const o = variant.opts;
             stem = o.section || o.mode === 'video' ? youtubeStem(folder, { ...asset, id: asset.inPlaylist.fileId }, o) : trackStem(folder, asset);
-        } else if (asset.source === 'youtube') stem = youtubeStem(path.join(library.saveDir(asset), 'youtube'), asset, variant.opts);
+        } else if (asset.source === 'youtube') stem = youtubeStem(library.downloadDir(asset, 'youtube'), asset, variant.opts);
     }
     const needsLogin = asset.kind === 'audio' && settings.get('soundQuality') === 'original';
     const token = needsLogin ? await freesoundToken() : null;
@@ -922,9 +922,11 @@ function registerHandlers() {
         delete patch.organizationAuthorization; delete patch.organizationSpendSettlements;
         patch = { ...patch };
         delete patch.updateFeed; // only the installer sets the feed
+        if ('searchDefaults' in patch) patch.searchDefaults = require('./core/searchdefaults').validate(patch.searchDefaults, sourceInfo(), settings.get('searchDefaults'));
         for (const k of ['ffmpegPath', 'ytdlpPath']) if (k in patch && !toolPathOk(k, patch[k])) throw new Error('That is not an ' + (k === 'ffmpegPath' ? 'ffmpeg' : 'yt-dlp') + ' program.');
         if (Object.values(KEY_SETTING).some(k => k in patch && patch[k] !== settings.get(k))) searcher.cache.clear();
         afterSettingsChange(patch);
+        if ('groupAppearance' in patch) patch.groupAppearance = require('./core/appearance').mergeGroupAppearance({}, patch.groupAppearance);
         if ('soundAdvanced' in patch) patch = { ...patch, soundAdvanced: soundSettings(patch.soundAdvanced) };
         const saved = settings.update(patch);
         organizationDiscovery.refresh().catch(e => devlog.info('autofile', e.message));
@@ -969,6 +971,8 @@ function registerHandlers() {
         const r = await dialog.showOpenDialog(mainWindow, { title: 'Import Setup', properties: ['openFile'], filters: [{ name: 'Setup file', extensions: ['json'] }] });
         if (r.canceled || !r.filePaths[0]) return { imported: false, settings: settings.all() };
         const patch = readSetup(fs.readFileSync(r.filePaths[0], 'utf8'));
+        if ('searchDefaults' in patch) patch.searchDefaults = require('./core/searchdefaults').validate(patch.searchDefaults, sourceInfo(), settings.get('searchDefaults'));
+        if ('groupAppearance' in patch) patch.groupAppearance = require('./core/appearance').mergeGroupAppearance({}, patch.groupAppearance);
         if ('soundAdvanced' in patch) patch.soundAdvanced = soundSettings(patch.soundAdvanced);
         afterSettingsChange(patch);
         const saved = settings.update(patch);
@@ -995,7 +999,7 @@ function registerHandlers() {
     // for every project or only this one.
     // Groups, seasons and disc dividers never make bins: one bin per type (hard rule, chunk 50).
     async function binFor(asset, known) {
-        const group = asset.gif ? 'gif' : saveGroup(asset);
+        const group = asset.texture ? 'image' : saveGroup(asset);
         const st = known || await bridge.status().catch(() => ({}));
         const own = st.projectId && (settings.get('projectBins') || {})[st.projectId];
         const cfg = own || { bins: settings.get('poolBins') || {}, current: !!settings.get('poolBinsCurrent') };
@@ -1163,13 +1167,14 @@ function registerHandlers() {
     ipcMain.handle('stock:rescanFolders', wrap(() => { folderSource.rescan(); youtube.rescanExisting(); freesound.rescanExisting(); tagger.refresh(); return organizationDiscovery.refresh(); }));
 
 
-    // Where files go (Settings). group: video | sfx | music | image; null path = back to the default.
+    // Where files go (Settings). Reset clears only this route; existing files stay put.
     ipcMain.handle('stock:chooseSaveDir', wrap(async (group, reset) => {
+        if (typeof group !== 'string' || !Object.hasOwn(SAVE_DIRS, group)) throw new Error('Unknown download destination.');
         const dirs = { ...(settings.get('saveDirs') || {}) };
         if (reset) {
             dirs[group] = '';
         } else {
-            const current = dirs[group] || path.join(settings.get('libraryDir'), SAVE_DIRS[group]);
+            const current = library.saveDir({ kind: ['image', 'texture'].includes(group) ? 'image' : group === 'music' || group === 'sfx' ? 'audio' : 'video', category: group, texture: group === 'texture', gif: group === 'gif' });
             const r = await dialog.showOpenDialog(mainWindow, { title: 'Choose where to save', defaultPath: current, properties: ['openDirectory', 'createDirectory'] });
             if (r.canceled || !r.filePaths[0]) return settings.all();
             dirs[group] = r.filePaths[0];
@@ -1266,9 +1271,14 @@ function registerHandlers() {
 
     ipcMain.handle('stock:copyText', wrap(text => { clipboard.writeText(String(text)); }));
 
-    ipcMain.handle('stock:openLibraryFolder', wrap(() => {
-        fs.mkdirSync(settings.get('libraryDir'), { recursive: true });
-        return shell.openPath(settings.get('libraryDir'));
+    ipcMain.handle('stock:openLibraryFolder', wrap(async folder => {
+        const root = settings.get('libraryDir');
+        if (folder !== undefined) {
+            const registered = ['localFolders', 'youtubeFolders', 'scanExclude'].flatMap(key => settings.get(key) || []);
+            if (typeof folder !== 'string' || !path.isAbsolute(folder) || !registered.includes(folder)) throw new Error('Choose a registered folder.');
+        } else { folder = root; fs.mkdirSync(root, { recursive: true }); }
+        const error = await shell.openPath(folder);
+        if (error) throw new Error(error);
     }));
 
     ipcMain.handle('stock:freesoundLogin', wrap(() => freesoundAuth.login({ BrowserWindow, parent: mainWindow, settings, fetchFn: fetch })));

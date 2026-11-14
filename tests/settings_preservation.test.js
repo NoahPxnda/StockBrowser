@@ -35,20 +35,26 @@ function renderer(settings, { rejectSave = false } = {}) {
     form.querySelectorAll = selector => selector === '[data-choices]' ? choices : selector === '[name^="sa."]' ? elements.filter(e => e.name.startsWith('sa.')) : [];
     form.querySelector = () => new Element('option');
     const state = { settings: settings.all(), sources: [], resolve: {}, items: [] };
-    let saves = 0;
+    let saves = 0, searches = 0;
     const api = {
         saveSettings: async patch => { saves++; if (rejectSave) throw Error('Fixture save rejected'); settings.update(patch); return settings.all(); },
         diagnosticsStatus: async () => ({}), knownDownloads: async () => ({}), toolStatus: async () => ({ ffmpeg: { ok: true }, ytdlp: { ok: true } }),
     };
     const noop = () => {};
-    const context = vm.createContext({ window: { StockAppearance: require('../plugin/core/appearance') }, document: { documentElement: new Element(), querySelectorAll: () => [], querySelector: () => null, getElementById: id => $('#' + id) },
+    const context = vm.createContext({ window: { StockAppearance: require('../plugin/core/appearance'), StockSearchDefaults: require('../plugin/core/searchdefaults'), addEventListener: noop }, document: { addEventListener: noop, documentElement: new Element(), querySelectorAll: () => [], querySelector: () => null, getElementById: id => $('#' + id) },
         localStorage: { getItem: () => null, setItem() {} }, setTimeout: () => 0, clearTimeout: noop, console,
-        MutationObserver: class { observe() {} }, Shortcuts: { ACTIONS: [], FIXED: [] }, StockAiPick: { rank: () => [] }, AiTagger: { settingsChanged: noop },
+        MutationObserver: class { observe() {} }, Shortcuts: require('../plugin/core/shortcuts'), Welcome: require('../plugin/js/welcome'), StockAiPick: { rank: () => [] }, AiTagger: { settingsChanged: noop },
     });
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../plugin/js/settings.js'), 'utf8'), context);
-    const ctx = new Proxy({ api, $, ui: { aiInfo: {} }, state, h: (tag, attrs, ...children) => { const el = new Element(tag, attrs); el.children = children; return el; }, devOn: () => true, RESERVED_KEYS: new Set() }, { get: (o, key) => key in o ? o[key] : noop });
+    const h = (tag, attrs = {}, ...children) => {
+        const el = new Element(tag, attrs); el.children = children.flat().filter(child => child != null);
+        for (const [key, value] of Object.entries(attrs)) if (key.startsWith('on')) el.addEventListener(key.slice(2), value);
+        if (tag === 'select') el.value = el.children.find(option => option.selected)?.value || el.children[0]?.value || '';
+        return el;
+    };
+    const ctx = new Proxy({ api, $, ui: { aiInfo: {} }, state, h, devOn: () => true, RESERVED_KEYS: new Set(), runSearch: () => { searches++; } }, { get: (o, key) => key in o ? o[key] : noop });
     const controller = context.window.StockSettings(ctx);
-    return { controller, form, nodes, elements, state, get saves() { return saves; }, retry: () => { rejectSave = false; } };
+    return { controller, form, nodes, elements, state, get saves() { return saves; }, get searches() { return searches; }, retry: () => { rejectSave = false; }, reject: () => { rejectSave = true; } };
 }
 
 test('144: opening and unrelated edits preserve every persisted value', async () => {
@@ -110,4 +116,170 @@ test('144: appearance reset preserves an unrelated rejected draft', async () => 
     assert.equal(r.elements.hoverKey.value, 'z', 'unrelated draft stays available');
     await r.nodes.get('#settings').close();
     assert.equal(settings.get('hoverKey'), 'z');
+});
+
+function descendant(root, predicate) {
+    if (root && predicate(root)) return root;
+    for (const child of root?.children || []) { const found = descendant(child, predicate); if (found) return found; }
+    return null;
+}
+
+test('157: public group editor preserves false and sibling types through selection, edits and reload', async () => {
+    const settings = new Settings(path.join(tempDir(), 'settings.json'));
+    settings.update({ groupAppearance: { regular: { artwork: 'folder', size: 'compact', details: false }, album: { artwork: 'cover', size: 'comfortable', details: true } },
+        coverOverrides: { album: '/fixture/chosen.jpg' }, cardSize: { music: 1 }, musicLayout: 'grid', albumTracks: 'grid' });
+    const r = renderer(settings); r.controller.openSettings('appearance');
+    const editor = r.nodes.get('#groupAppearanceEditor');
+    const details = descendant(editor, el => el['aria-label'] === 'Regular groups Show details');
+    assert.equal(details.checked, false);
+    const albums = descendant(editor, el => el.text === 'Albums'); await albums.fire('click');
+    assert.equal(r.saves, 0, 'changing group type is UI state only');
+    const size = descendant(editor, el => el['aria-label'] === 'Albums Card size'); size.value = 'compact'; await size.fire('change');
+    const regular = descendant(editor, el => el.text === 'Regular groups'); await regular.fire('click');
+    assert.equal(descendant(editor, el => el['aria-label'] === 'Regular groups Show details').checked, false);
+    await r.nodes.get('#settings').close();
+    const saved = new Settings(settings.file).all();
+    assert.deepEqual(saved.groupAppearance.regular, { artwork: 'folder', size: 'compact', details: false });
+    assert.deepEqual(saved.groupAppearance.album, { artwork: 'cover', size: 'compact', details: true });
+    assert.deepEqual(saved.cardSize, { music: 1 }); assert.deepEqual(saved.coverOverrides, { album: '/fixture/chosen.jpg' });
+    assert.equal(saved.musicLayout, 'grid'); assert.equal(saved.albumTracks, 'grid');
+});
+
+test('148/157: opening Settings preserves legacy aliases, unknown overrides and sparse group preferences', async () => {
+    const settings = new Settings(path.join(tempDir(), 'settings.json'));
+    const shortcuts = { palette: 'Ctrl+J', 'player.fwd': 'M', 'player.next': 'Alt+N', future: 'Ctrl+Alt+F' };
+    settings.update({ shortcuts, groupAppearance: { regular: { details: false } } });
+    const before = JSON.stringify(settings.all());
+    const r = renderer(settings); r.controller.openSettings('shortcuts'); await r.nodes.get('#settings').close();
+    assert.equal(r.saves, 0); assert.equal(JSON.stringify(new Settings(settings.file).all()), before);
+    assert.equal(require('../plugin/core/shortcuts').actionFor({ key: 'm' }, new Settings(settings.file).all()), 'player.fwd');
+});
+
+test('145: public Search editor preserves inherited false/zero, exact site resets and current results through restart', async () => {
+    const D = require('../plugin/core/searchdefaults');
+    const settings = new Settings(path.join(tempDir(), 'settings.json'));
+    const defaults = D.seed({ hideAi: true, maxLength: 60 });
+    defaults.common.futureField = { keep: true };
+    defaults.media.futureKind = { keep: 9 };
+    defaults.sites.futureSite = { sort: 'future-sort' };
+    defaults.sites.giphy = { exclude: 'loop' };
+    settings.update({ searchDefaults: defaults, filters: { hideAi: false, maxLength: 90, tag: 'current-tag', project: 'fixture-project', extraRuntime: 7 } });
+    const r = renderer(settings);
+    r.state.filters = { ...settings.get('filters') };
+    r.state.items = [{ key: 'fixture:current', title: 'Current result' }];
+    const filters = JSON.stringify(r.state.filters), results = JSON.stringify(r.state.items);
+    r.controller.openSettings('search');
+    r.state.sources = [{ name: 'giphy', label: 'GIPHY', kinds: ['gif'] }];
+    const editor = r.nodes.get('#searchDefaultsEditor');
+    const control = id => descendant(editor, el => el.id === id);
+    const button = label => descendant(editor, el => el.tagName === 'BUTTON' && el.text === label);
+    assert.equal(r.saves, 0, 'opening editor is read-only');
+    control('search-default-maxLength').value = '0'; await control('search-default-maxLength').fire('change');
+    await button('GIFs').fire('click');
+    assert.equal(control('search-default-hideAi').value, '__inherit');
+    control('search-default-hideAi').value = 'false'; await control('search-default-hideAi').fire('change');
+    assert.equal(settings.get('searchDefaults').media.gif.hideAi, false);
+    control('search-site').value = 'giphy'; await control('search-site').fire('change');
+    assert.equal(control('search-default-sort').disabled, true, 'unsupported provider sort is visibly disabled');
+    control('search-default-hideAi').value = 'true'; await control('search-default-hideAi').fire('change');
+    assert.equal(D.resolve(settings.get('searchDefaults'), 'gif', 'giphy').hideAi, true);
+    await button('Remove site exception').fire('click');
+    assert.equal(Object.hasOwn(settings.get('searchDefaults').siteMedia.giphy, 'gif'), false);
+    assert.equal(D.resolve(settings.get('searchDefaults'), 'gif', 'giphy').hideAi, false);
+    assert.equal(settings.get('searchDefaults').sites.giphy.exclude, 'loop', 'reset exact scope preserves site parent');
+    assert.equal(JSON.stringify(r.state.filters), filters);
+    assert.equal(JSON.stringify(r.state.items), results);
+    assert.equal(r.searches, 0, 'saving defaults does not search or repaint results');
+    await r.nodes.get('#settings').close();
+    const saved = new Settings(settings.file);
+    assert.equal(saved.get('searchDefaults').common.maxLength, 0);
+    assert.equal(saved.get('searchDefaults').media.gif.hideAi, false);
+    assert.deepEqual(saved.get('searchDefaults').common.futureField, { keep: true });
+    assert.deepEqual(saved.get('searchDefaults').media.futureKind, { keep: 9 });
+    assert.deepEqual(saved.get('searchDefaults').sites.futureSite, { sort: 'future-sort' });
+    assert.deepEqual(saved.get('filters'), JSON.parse(filters));
+    const reopened = renderer(saved); reopened.controller.openSettings('search');
+    const fresh = reopened.nodes.get('#searchDefaultsEditor');
+    assert.equal(descendant(fresh, el => el.id === 'search-default-maxLength').value, '0');
+    await descendant(fresh, el => el.tagName === 'BUTTON' && el.text === 'GIFs').fire('click');
+    assert.equal(descendant(fresh, el => el.id === 'search-default-hideAi').value, 'false');
+    assert.equal(reopened.saves, 0);
+});
+
+test('145: all-media site exceptions expose supported fields and update their summary without replacing the editor', async () => {
+    const settings = new Settings(path.join(tempDir(), 'settings.json'));
+    const r = renderer(settings);
+    r.state.sources = [{ name: 'pixabay', label: 'Pixabay', kinds: ['video', 'image'] }];
+    r.controller.openSettings('search');
+    const host = r.nodes.get('#searchDefaultsEditor');
+    const choose = descendant(host, el => el.id === 'search-site');
+    choose.value = 'pixabay'; await choose.fire('change');
+    assert.equal(descendant(host, el => el.id === 'search-default-maxLength').disabled, false);
+    const sort = descendant(host, el => el.id === 'search-default-sort');
+    sort.value = '"latest"'; await sort.fire('change');
+    assert.equal(descendant(host, el => el.id === 'search-default-sort'), sort, 'focused control stays mounted');
+    assert.ok(descendant(host, el => el.tagName === 'SMALL' && el.text === 'Sort results by: Latest'));
+    assert.equal(r.searches, 0);
+});
+
+test('145: first explicit inherited reset seeds saved filters; returning to inherit removes only the edited field', async () => {
+    const settings = new Settings(path.join(tempDir(), 'settings.json'));
+    settings.update({ filters: { hideAi: false, maxLength: 0, sort: 'latest', exclude: '', tag: 'keep-current' } });
+    const r = renderer(settings); r.controller.openSettings('search');
+    const editor = r.nodes.get('#searchDefaultsEditor');
+    await descendant(editor, el => el.tagName === 'BUTTON' && el.text === 'GIFs').fire('click');
+    assert.equal(settings.get('searchDefaults'), null);
+    await descendant(editor, el => el.tagName === 'BUTTON' && el.text === 'Use common defaults').fire('click');
+    assert.equal(settings.get('searchDefaults').common.hideAi, false);
+    assert.equal(settings.get('searchDefaults').common.maxLength, 0);
+    assert.equal(settings.get('searchDefaults').common.sort, 'latest');
+    assert.equal(Object.hasOwn(settings.get('searchDefaults').common, 'tag'), false);
+    const pick = descendant(editor, el => el.id === 'search-default-hideAi');
+    pick.value = 'true'; await pick.fire('change');
+    assert.equal(settings.get('searchDefaults').media.gif.hideAi, true);
+    pick.value = '__inherit'; await pick.fire('change');
+    assert.equal(Object.hasOwn(settings.get('searchDefaults').media.gif, 'hideAi'), false);
+    assert.equal(require('../plugin/core/searchdefaults').resolve(settings.get('searchDefaults'), 'gif').hideAi, false);
+    assert.equal(r.searches, 0);
+});
+
+test('157: failed second group edit restores the latest saved choice', async () => {
+    const settings = new Settings(path.join(tempDir(), 'settings.json'));
+    const r = renderer(settings); r.controller.openSettings('appearance');
+    const size = descendant(r.nodes.get('#groupAppearanceEditor'), el => el['aria-label'] === 'Regular groups Card size');
+    size.value = 'compact'; await size.fire('change');
+    assert.equal(settings.get('groupAppearance').regular.size, 'compact');
+    r.reject(); size.value = 'comfortable'; await size.fire('change');
+    assert.equal(size.value, 'compact', 'rejected edit restores latest persisted choice');
+    assert.equal(settings.get('groupAppearance').regular.size, 'compact');
+});
+
+test('145: failed search edits restore saved values and media inheritance', async () => {
+    const settings = new Settings(path.join(tempDir(), 'settings.json'));
+    const r = renderer(settings); r.controller.openSettings('search');
+    const host = r.nodes.get('#searchDefaultsEditor');
+    const hideAi = descendant(host, el => el['aria-label'] === 'AI-generated results');
+    hideAi.value = 'false'; await hideAi.fire('change');
+    assert.equal(settings.get('searchDefaults').common.hideAi, false);
+    r.reject(); hideAi.value = 'true'; await hideAi.fire('change');
+    assert.equal(hideAi.value, 'false', 'rejected common edit restores latest saved value');
+    await descendant(host, el => el.text === 'Video').fire('click');
+    const inherited = descendant(host, el => el['aria-label'] === 'AI-generated results');
+    assert.equal(inherited.value, '__inherit');
+    inherited.value = 'true'; await inherited.fire('change');
+    assert.equal(inherited.value, '__inherit', 'rejected media override restores inheritance');
+    assert.equal(settings.get('searchDefaults').media.video, undefined);
+});
+
+test('144: invalid imported playhead colour stays stored without entering preview markup', async () => {
+    const settings = new Settings(path.join(tempDir(), 'settings.json'));
+    const invalid = '"><img src=x onerror="fixture-marker">';
+    settings.update({ playheadColor: invalid });
+    const r = renderer(settings); r.controller.openSettings('appearance');
+    for (const choice of r.form.querySelectorAll('[data-choices]')) {
+        assert.equal(descendant(choice, el => String(el.innerHTML || '').includes('onerror')), null, 'untrusted colour never becomes HTML');
+    }
+    await r.nodes.get('#settings').close();
+    assert.equal(new Settings(settings.file).get('playheadColor'), invalid, 'viewing Settings does not rewrite imported data');
+    assert.equal(r.saves, 0);
 });

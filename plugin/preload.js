@@ -80,7 +80,7 @@ contextBridge.exposeInMainWorld('stockAPI', {
     onOrganizationStatus: fn => ipcRenderer.on('stock:organizationStatus', (e, data) => fn(data)),
     lookupAgain: key => call('stock:lookupAgain', key),
     chooseLibraryDir: () => call('stock:chooseLibraryDir'),
-    openLibraryFolder: () => call('stock:openLibraryFolder'),
+    openLibraryFolder: folder => call('stock:openLibraryFolder', folder),
     addLocalFolder: () => call('stock:addLocalFolder'),
     rescanFolders: () => call('stock:rescanFolders'),
     addKnownFolder: () => call('stock:addKnownFolder'),

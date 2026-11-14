@@ -442,13 +442,12 @@ window.StockPlayer = function createPlayer(ctx) {
         band.hidden = false;
     }
 
-    // I, O and Alt+X: in the player, or on the card the pointer is over (at its preview's playhead).
+    // Mark bindings work in the player or at the hovered preview's playhead.
     document.addEventListener('keydown', e => {
-        if (e.ctrlKey || e.metaKey || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
-        const k = e.key.toLowerCase();
-        const clear = e.altKey && (k === 'x' || e.code === 'KeyX');
-        if (!clear && (e.altKey || (k !== 'i' && k !== 'o'))) return;
-        if ($('#settings').open || $('#convertDlg').open || $('#creditsDlg').open || $('#helpDlg').open) return;
+        if (e.defaultPrevented || e.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) || document.querySelector('dialog[open]')) return;
+        const act = Shortcuts.actionFor(e, state.settings, ['mark.in', 'mark.out', 'mark.clear']);
+        if (!act) return;
+        const clear = act === 'mark.clear';
         let item; let media;
         if (!$('#player').hidden) { item = current(); media = playerMedia; }
         else {
@@ -464,7 +463,7 @@ window.StockPlayer = function createPlayer(ctx) {
             if (!$('#player').hidden) toast('In / out need the preview playing here: download it first, or open it once the preview loads.');
             return;
         }
-        markAt(item, k === 'i' ? 'in' : 'out', media.currentTime, dur);
+        markAt(item, act === 'mark.in' ? 'in' : 'out', media.currentTime, dur);
     });
 
     // yt-dlp downloads (YouTube, pasted links): per-clip download choice, reset for each clip.
@@ -650,27 +649,19 @@ window.StockPlayer = function createPlayer(ctx) {
     $('#pStar').addEventListener('click', e => { const item = current(); if (item) openStarMenu(e, item); });
     $('#pDrag').addEventListener('pointerdown', e => armDrag(e, $('#pDrag'), current));
 
-    const PLAYER_ACTS = ['player.play', 'player.back', 'player.pause', 'player.fwd', 'player.start', 'player.end'];
+    const PLAYER_ACTS = ['player.play', 'player.back', 'player.pause', 'player.fwd', 'player.start', 'player.end', 'player.previous', 'player.next', 'player.frameBack', 'player.frameForward', 'search.focus'];
     const PLAYER_SHUTTLE = { 'player.back': 'j', 'player.pause': 'k', 'player.fwd': 'l' };
     document.addEventListener('keydown', e => {
-        if ($('#player').hidden || $('#settings').open || $('#creditsDlg').open || $('#helpDlg').open || $('#actionDlg').open) {
-            if (e.key === '/' && document.activeElement !== $('#q')) { e.preventDefault(); $('#q').focus(); }
-            return;
-        }
+        if (e.defaultPrevented || $('#player').hidden || document.querySelector('dialog[open]') || e.target.isContentEditable || ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
         if (e.key === 'Escape') { closePlayer(); return; }
-        if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
         const act = Shortcuts.actionFor(e, state.settings, PLAYER_ACTS);
-        if (!act && (e.ctrlKey || e.metaKey || e.altKey)) return;
-        const k = e.key;
-        // ↑ ↓ and ← → browse between clips. Shift + ← → steps a frame when the panel plays the
-        // clip itself (pictures and YouTube's own player simply browse).
-        if (k === 'ArrowDown' || k === 'PageDown') { e.preventDefault(); stepPlayer(1); }
-        else if (k === 'ArrowUp' || k === 'PageUp') { e.preventDefault(); stepPlayer(-1); }
-        else if (k === 'ArrowRight' || k === 'ArrowLeft') {
+        if (!act) return;
+        if (act === 'search.focus') { e.preventDefault(); $('#q').focus(); }
+        else if (act === 'player.previous' || act === 'player.next') { e.preventDefault(); stepPlayer(act === 'player.next' ? 1 : -1); }
+        else if (act === 'player.frameBack' || act === 'player.frameForward') {
             e.preventDefault();
-            const d = k === 'ArrowRight' ? 1 : -1;
-            // Left / right move between clips; Shift steps a frame when the panel owns the media.
-            if (playerMedia && e.shiftKey) stepFrame(d); else stepPlayer(d);
+            const direction = act === 'player.frameForward' ? 1 : -1;
+            if (playerMedia) stepFrame(direction); else stepPlayer(direction);
         } else if (!playerMedia) return;
         else if (act === 'player.back' || act === 'player.pause' || act === 'player.fwd') { e.preventDefault(); setShuttle(Marks.shuttle(playRate(), PLAYER_SHUTTLE[act])); }
         else if (act === 'player.start') { e.preventDefault(); seekTo(0); }

@@ -36,7 +36,8 @@ test('Chunk 89: appearance defaults match the saved-settings defaults', () => {
     for (const k of Object.keys(DEFAULTS)) assert.deepStrictEqual(SETTINGS[k], DEFAULTS[k], k);
     const html = fs.readFileSync(path.join(__dirname, '../plugin/index.html'), 'utf8');
     const page = html.slice(html.indexOf('data-page="appearance"'), html.indexOf('data-page="shortcuts"'));
-    for (const k of Object.keys(DEFAULTS)) assert.ok(page.includes(` name="${k}"`), k);
+    for (const k of Object.keys(DEFAULTS).filter(key => key !== 'groupAppearance')) assert.ok(page.includes(` name="${k}"`), k);
+    assert.ok(page.includes('id="groupAppearanceEditor"'));
 });
 
 test('Chunk 144: saved custom colours retain their exact colour', () => {

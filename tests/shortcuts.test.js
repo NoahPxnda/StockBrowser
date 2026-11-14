@@ -58,3 +58,17 @@ test('settings default, general page list, and wiring', () => {
     const app = fs.readFileSync(path.join(__dirname, '../plugin/js/app.js'), 'utf8');
     assert.ok(app.includes("Shortcuts.actionFor"));
 });
+
+test('legacy aliases dispatch one configurable action and disappear after rebinding', () => {
+    for (const key of ['ArrowLeft', 'ArrowUp', 'PageUp']) assert.equal(S.actionFor({ key }, {}), 'player.previous');
+    for (const key of ['ArrowRight', 'ArrowDown', 'PageDown']) assert.equal(S.actionFor({ key }, {}), 'player.next');
+    assert.equal(S.actionFor({ key: 'ArrowLeft', shiftKey: true }, {}), 'player.frameBack');
+    assert.equal(S.actionFor({ key: '/' }, {}), 'search.focus');
+    assert.equal(S.actionFor({ key: 'i' }, {}), 'mark.in');
+    const settings = { shortcuts: { 'player.previous': 'Alt+B', palette: 'Ctrl+J' } };
+    for (const key of ['ArrowLeft', 'ArrowUp', 'PageUp']) assert.equal(S.actionFor({ key }, settings), null);
+    assert.equal(S.actionFor({ key: 'b', altKey: true }, settings), 'player.previous');
+    assert.equal(S.binding(settings, 'palette'), 'Ctrl+J');
+    assert.match(S.conflict({}, 'palette', 'PageUp').label, /previous/i);
+    for (const key of ['Escape', 'Tab', 'Ctrl+C', 'Ctrl+V']) assert.ok(S.conflict({}, 'palette', key));
+});

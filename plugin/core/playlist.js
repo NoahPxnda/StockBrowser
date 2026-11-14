@@ -57,12 +57,12 @@ async function downloadPlaylist(pl, opts, deps) {
     const mode = pl.kind === 'audio' ? 'audio' : opts.mode || deps.defaultMode || 'av';
     const kind = mode === 'audio' ? 'audio' : 'video';
     const category = kind === 'audio' ? (opts.category || pl.category || 'sfx') : '';
-    const folder = path.join(library.saveDir({ kind, category, source: pl.source }), safeName(list.title || pl.title));
+    const folder = library.downloadDir({ kind, category, source: pl.source }, safeName(list.title || pl.title));
     fs.mkdirSync(folder, { recursive: true });
     // Windows shows folder.jpg as the folder's picture (and WAVs can't hold a cover themselves).
     const cover = path.join(folder, 'folder.jpg');
     const coverUrl = pl.thumbLarge || pl.thumb || list.thumb;
-    if (coverUrl && !fs.existsSync(cover)) await library.download(coverUrl, cover, {}).catch(() => {});
+    if (coverUrl && folder !== library.saveDir({ kind, category, source: pl.source }) && !fs.existsSync(cover)) await library.download(coverUrl, cover, {}).catch(() => {});
 
     const out = { folder, total: list.entries.length, downloaded: 0, already: 0, failed: [] };
     for (let i = 0; i < list.entries.length; i++) {

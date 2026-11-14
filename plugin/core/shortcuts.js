@@ -7,30 +7,31 @@
     else root.Shortcuts = factory();
 })(typeof self !== 'undefined' ? self : this, () => {
     const ACTIONS = [
-        { id: 'palette', group: 'Anywhere', label: 'Open the action palette', def: 'Ctrl+K' },
-        { id: 'card.bigger', group: 'Results', label: 'Bigger results', def: 'Ctrl+=' },
-        { id: 'card.smaller', group: 'Results', label: 'Smaller results', def: 'Ctrl+-' },
-        { id: 'card.reset', group: 'Results', label: 'Reset result size', def: 'Ctrl+0' },
-        { id: 'player.play', group: 'Player', label: 'Play / pause', def: 'Space' },
-        { id: 'player.back', group: 'Player', label: 'Shuttle backward', def: 'J' },
-        { id: 'player.pause', group: 'Player', label: 'Pause (shuttle stop)', def: 'K' },
-        { id: 'player.fwd', group: 'Player', label: 'Shuttle forward', def: 'L' },
-        { id: 'player.start', group: 'Player', label: 'Jump to the start', def: 'Home' },
-        { id: 'player.end', group: 'Player', label: 'Jump to the end', def: 'End' },
+        { id: 'palette', group: 'Interface', label: 'Open the action palette', def: 'Ctrl+K' },
+        { id: 'card.bigger', group: 'Interface', label: 'Bigger results', def: 'Ctrl+=' },
+        { id: 'card.smaller', group: 'Interface', label: 'Smaller results', def: 'Ctrl+-' },
+        { id: 'card.reset', group: 'Interface', label: 'Reset result size', def: 'Ctrl+0' },
+        { id: 'player.play', group: 'Playback', label: 'Play / pause', def: 'Space' },
+        { id: 'player.back', group: 'Playback', label: 'Shuttle backward', def: 'J' },
+        { id: 'player.pause', group: 'Playback', label: 'Pause (shuttle stop)', def: 'K' },
+        { id: 'player.fwd', group: 'Playback', label: 'Shuttle forward', def: 'L' },
+        { id: 'player.start', group: 'Playback', label: 'Jump to the start', def: 'Home' },
+        { id: 'player.end', group: 'Playback', label: 'Jump to the end', def: 'End' },
+        { id: 'search.focus', group: 'Search and navigation', label: 'Focus search', def: '/' },
+        { id: 'player.previous', group: 'Search and navigation', label: 'Previous clip', def: 'ArrowLeft', aliases: ['ArrowUp', 'PageUp'] },
+        { id: 'player.next', group: 'Search and navigation', label: 'Next clip', def: 'ArrowRight', aliases: ['ArrowDown', 'PageDown'] },
+        { id: 'mark.in', group: 'Marks and trimming', label: 'Set the in point', def: 'I' },
+        { id: 'mark.out', group: 'Marks and trimming', label: 'Set the out point', def: 'O' },
+        { id: 'mark.clear', group: 'Marks and trimming', label: 'Clear in / out', def: 'Alt+X' },
+        { id: 'player.frameBack', group: 'Marks and trimming', label: 'Step one frame back', def: 'Shift+ArrowLeft' },
+        { id: 'player.frameForward', group: 'Marks and trimming', label: 'Step one frame forward', def: 'Shift+ArrowRight' },
     ];
     // Keys that work but cannot be changed here (shown in the list; they also block clashes).
     const FIXED = [
-        { chord: 'I', label: 'Set the in point' },
-        { chord: 'O', label: 'Set the out point' },
-        { chord: 'Alt+X', label: 'Clear in / out' },
-        { chord: '/', label: 'Search' },
-        { chord: 'Escape', label: 'Close / cancel' },
-        { chord: 'ArrowLeft', label: 'Previous clip' },
-        { chord: 'ArrowRight', label: 'Next clip' },
-        { chord: 'ArrowUp', label: 'Previous clip' },
-        { chord: 'ArrowDown', label: 'Next clip' },
-        { chord: 'Shift+ArrowLeft', label: 'Step one frame back' },
-        { chord: 'Shift+ArrowRight', label: 'Step one frame forward' },
+        { chord: 'Escape', label: 'Close / cancel (contextual)' },
+        { chord: 'Tab', label: 'Move focus (native)' },
+        { chord: 'Shift+Tab', label: 'Move focus backward (native)' },
+        ...['A', 'C', 'V', 'X', 'Z', 'Y'].map(key => ({ chord: `Ctrl+${key}`, label: 'Native text editing' })),
     ];
     const byId = Object.fromEntries(ACTIONS.map(a => [a.id, a]));
     const MODS = new Set(['Control', 'Shift', 'Alt', 'Meta', 'AltGraph']);
@@ -59,17 +60,20 @@
         return typeof v === 'string' && v ? v : a.def;
     }
 
+    const bindings = (settings, action) => binding(settings, action.id) === action.def ? [action.def, ...(action.aliases || [])] : [binding(settings, action.id)];
+
     // The action a key press triggers (limited to `ids` when given), or null.
     function actionFor(e, settings, ids) {
+        if (e?.key === ' ' && e.target?.tagName === 'BUTTON' && e.target.id !== 'pClose') return null;
         const c = chord(e);
         if (!c) return null;
-        for (const a of ACTIONS) if ((!ids || ids.includes(a.id)) && binding(settings, a.id) === c) return a.id;
+        for (const a of ACTIONS) if ((!ids || ids.includes(a.id)) && bindings(settings, a).includes(c)) return a.id;
         return null;
     }
 
     // Who already uses this chord? -> { label } or null. An action's own current key is not a clash.
     function conflict(settings, id, c) {
-        for (const a of ACTIONS) if (a.id !== id && binding(settings, a.id) === c) return { label: a.label };
+        for (const a of ACTIONS) if (a.id !== id && bindings(settings, a).includes(c)) return { label: a.label };
         const hover = String((settings && settings.hoverKey) || 'p').toUpperCase();
         if (c === hover) return { label: 'Turn hover previews on / off' };
         const f = FIXED.find(x => x.chord === c);

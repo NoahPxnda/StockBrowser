@@ -5,6 +5,7 @@ const path = require('path');
 const os = require('os');
 const { SOUND_DEFAULTS } = require('./normalize');
 const { readJson } = require('./jsonfile');
+const { GROUP_DEFAULTS, mergeGroupAppearance } = require('./appearance');
 
 const DEFAULTS = {
     pexelsKey: '',
@@ -28,7 +29,7 @@ const DEFAULTS = {
     texel3dKey: '',            // 3DTexel API key (free account; needed to download)
     klipyCustomer: '',         // anonymous ID for this install, which KLIPY asks for (made on first start)
     libraryDir: path.join(os.homedir(), 'Videos', 'Stock Library'),
-    saveDirs: { video: '', sfx: '', music: '', image: '' }, // '' = a subfolder of the library folder
+    saveDirs: { video: '', sfx: '', music: '', image: '', texture: '', gif: '' }, // '' preserves legacy defaults
     videoQuality: '1080p',     // sd | 720p | 1080p | 1440p | 4k | best
     imageQuality: 'large',     // large | original
     textureQuality: '2k',      // 1k | 2k | 4k | 8k
@@ -41,6 +42,7 @@ const DEFAULTS = {
     cardSize: {},              // view (kind, or 'coll') -> result size step 0-4 (XS..XL); missing = M
     // Settings → Appearance (empty / default = the stock look): accent colour, playhead (colour empty = follows accent), panel tone, card corners
     accent: '', playheadColor: '', playheadStyle: 'line', playheadWidth: 2, panelTone: 'charcoal', cardRound: 10,
+    groupAppearance: GROUP_DEFAULTS, // independent artwork, density and secondary details for local groups
     uiScale: 'auto',           // auto | smaller | larger | fixed: Settings → General → Interface size
     musicLayout: 'list',       // list | grid: Music albums and tracks as compact rows or as cards
     albumTracks: 'list',       // list | grid: the tracks inside an opened album as rows or as cards
@@ -77,6 +79,7 @@ const DEFAULTS = {
     soundAdvanced: { ...SOUND_DEFAULTS }, // Settings → Sound → Advanced: loudness / peak targets, skip-silence level
     alwaysOnTop: false,        // the top bar's pin: the panel stays above Resolve
     filters: { hideAi: true, minQuality: '', maxLength: 0, sort: 'popular', exclude: '', gifType: 'gifs' },
+    searchDefaults: null, // opt-in layered defaults; null keeps last-used filters
     hoverVolume: 0.5,
     hoverPreviews: true,       // hover previews on/off (also toggled by the hover key)
     shortcuts: {},             // keys the user changed: action id -> chord (core/shortcuts.js); missing = default
@@ -100,6 +103,7 @@ const DEFAULTS = {
     aiTagging: false,          // tag the library and your folders in the background
     aiEngine: 'local',         // local (the panel's own models) | provider (the AI connection below)
     aiTagFolders: true,        // also your folders, after the library
+    tagsOnCards: false,        // tags show on result cards too; off = only in the full preview
     aiTagDetail: 'normal',     // few | normal | lots: how many tags a file gets (2 / 3 / 5)
     aiTagMinFiles: '3',        // '2' | '3' | '5' | '10' (a select, so text): AI tags used by fewer files are dropped after tagging
     lastfmKey: '',             // free Last.fm API key: music tags and moods from real data
@@ -128,6 +132,7 @@ class Settings {
         // Only keys this version knows are carried forward. Old releases left keys behind
         // (e.g. aiOrganizeAsked, 1,888 paths) and every later write paid for them.
         for (const [k, v] of Object.entries(saved)) if (k in DEFAULTS) this.data[k] = v;
+        if (existing && !Object.hasOwn(saved, 'groupAppearance')) this.data.groupAppearance = {};
         if (existing && !['pending', 'offered', 'skipped', 'completed', 'legacy'].includes(saved?.librarySetup)) this.data.librarySetup = 'legacy';
     }
 
@@ -149,11 +154,13 @@ class Settings {
         for (const [k, v] of Object.entries(patch)) if (k in DEFAULTS) mine[k] = v;
         const valid = ['pending', 'offered', 'skipped', 'completed', 'legacy'];
         if (!valid.includes(known.librarySetup)) delete known.librarySetup; // keep the grandfathered state
-        this.data = { ...this.data, ...known, ...mine };
+        if ('groupAppearance' in mine) mine.groupAppearance = mergeGroupAppearance(known.groupAppearance || this.data.groupAppearance, mine.groupAppearance);
+        const next = { ...this.data, ...known, ...mine };
         fs.mkdirSync(path.dirname(this.file), { recursive: true });
         const tmp = `${this.file}.${process.pid}.${Date.now()}.tmp`;
-        fs.writeFileSync(tmp, JSON.stringify(this.data, null, 2));
+        fs.writeFileSync(tmp, JSON.stringify(next, null, 2));
         fs.renameSync(tmp, this.file);
+        this.data = next;
         return this.all();
     }
 }

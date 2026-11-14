@@ -35,6 +35,19 @@
         hideAi: true, commercialOnly: false, hideShortForm: false, orientation: '', minQuality: '', maxLength: 0,
         sort: 'popular', cc0Only: false, exclude: '', gifType: 'gifs', tag: '', project: 'current', libShow: '',
     };
+    const SD = window.StockSearchDefaults;
+    let searchSession = null;
+
+    function beginSearchSession() {
+        if (!SD || !state.settings.searchDefaults || ['folders', 'library', 'collections'].includes(state.site)) {
+            searchSession = null;
+            return;
+        }
+        const defaults = JSON.parse(JSON.stringify(state.settings.searchDefaults));
+        state.filters = { ...state.filters, ...SD.resolve(defaults, state.kind, state.site) };
+        searchSession = { defaults, explicit: {}, lastFilters: { ...state.filters } };
+        fillFilters();
+    }
     // The Tag filter (AI and own tags) is for what's on this computer: the Library and your folders.
     const taggable = () => ['library', 'folders'].includes(state.site);
     // Sound and Music are both sounds: waveform cards, sound filters.
@@ -204,7 +217,7 @@
         const sites = state.sources.filter(s => s.name !== 'folders');
         const byName = Object.fromEntries(sites.map(s => [s.name, s]));
         const { inAll, others } = StockSiteSplit.splitByAll(sites.map(s => s.name), state.settings.notInAll);
-        const row = n => tab(n, TAB_LABEL[n] || byName[n].label, TAB_TIP[n]);
+        const row = n => { const button = tab(n, TAB_LABEL[n] || byName[n].label, TAB_TIP[n]); button.append(...sourceBadges(byName[n])); return button; };
         // A plain untitled line between the sites searched under All and the rest; syncControls hides it when it has no neighbours.
         const divider = inAll.length && others.length ? [h('div', { class: 'menu-sep', role: 'separator', 'data-site-divider': '' })] : [];
         $('#siteTabs').replaceChildren(tab('all', 'All'), ...inAll.map(row), ...divider, ...others.map(row));
@@ -219,6 +232,7 @@
         // Picking Freesound while on Video jumps to Sound, and back.
         const kinds = siteKinds(state.site);
         if (!kinds.includes(state.kind)) state.kind = kinds[0];
+        beginSearchSession();
         savePrefs();
         syncControls();
         runSearch(true);
@@ -301,6 +315,7 @@
         if (!b || b.dataset.kind === state.kind) return;
         state.kind = b.dataset.kind;
         if (!siteKinds(state.site).includes(state.kind)) state.site = 'all';
+        beginSearchSession();
         savePrefs();
         syncControls();
         runSearch(true);
@@ -309,11 +324,12 @@
     // An emptied search bar (typed away or its ✕) brings back what the tab shows when it opens.
     $('#q').addEventListener('input', () => {
         $('#searchForm').classList.toggle('is-link', isLink($('#q').value));
-        if (!$('#q').value.trim() && state.query) { state.query = ''; runSearch(true); }
+        if (!$('#q').value.trim() && state.query) { state.query = ''; beginSearchSession(); runSearch(true); }
     });
     $('#searchForm').addEventListener('submit', e => {
         e.preventDefault();
-        state.query = $('#q').value.trim();
+        const query = $('#q').value.trim();
+        if (query !== state.query) { state.query = query; beginSearchSession(); }
         runSearch(true);
     });
 
@@ -696,7 +712,14 @@
         toast(`Showing everything tagged “${name}”.`, '', { label: 'Show all', run: () => { state.filters.tag = ''; filtersChanged(); } });
     }
 
-    function filtersChanged() {
+    function filtersChanged(explicitKey) {
+        if (searchSession) {
+            if (Object.hasOwn(SD.DEFAULT_FILTERS, explicitKey)) searchSession.explicit[explicitKey] = state.filters[explicitKey];
+            for (const key of Object.keys(SD.DEFAULT_FILTERS)) {
+                if (state.filters[key] !== searchSession.lastFilters[key]) searchSession.explicit[key] = state.filters[key];
+            }
+            searchSession.lastFilters = { ...state.filters };
+        }
         paintPills();
         api.saveSettings({ filters: state.filters }).catch(() => {});
         runSearch(true);
@@ -711,7 +734,7 @@
         const k = el.dataset.f;
         if (k === 'tag' && el.value === '\0more') { ui.rareTags = true; el.value = state.filters.tag || ''; fillTagOptions(); return; }
         state.filters[k] = el.type === 'checkbox' ? el.checked : k === 'maxLength' ? Number(el.value) : el.value;
-        filtersChanged();
+        filtersChanged(k);
     }
     $('#filtersPanel').addEventListener('change', onFilterChange);
     $('#resultsBar').addEventListener('change', onFilterChange);
@@ -726,13 +749,14 @@
     // ---------- searching ----------
 
     // What a search for `query` on `page` sends: the current type and filters (also used by the action palette's random picks).
-    function searchParams(query, page) {
-        const f = state.filters;
+    function searchParams(query, page, source = state.site) {
+        const f = searchSession && !['folders', 'library', 'collections'].includes(state.site)
+            ? { ...state.filters, ...SD.resolve(searchSession.defaults, state.kind, source, searchSession.explicit) } : state.filters;
         const audio = isSound(state.kind);
         const filters = {
             hideAi: f.hideAi, exclude: f.exclude, commercialOnly: f.commercialOnly, hideShortForm: !!f.hideShortForm,
             libShow: state.site === 'folders' && state.kind === 'video' ? f.libShow || '' : '',
-            minQuality: audio ? '' : f.minQuality,
+            minQuality: audio || (searchSession && state.kind === 'texture') ? '' : f.minQuality,
             maxLength: state.kind === 'video' || audio ? Number(f.maxLength) || 0 : 0,
         };
         return {
@@ -753,7 +777,10 @@
     // so one slow site (Openverse can take 15 s) doesn't hold up the rest.
     async function runSearch(reset) {
         // A new search (also a tab or type switch) is for what the bar shows now.
-        if (reset) state.query = $('#q').value.trim();
+        if (reset) {
+            const query = $('#q').value.trim();
+            if (query !== state.query) { state.query = query; beginSearchSession(); }
+        }
         if (reset) { leavePlaylistView(); if (groupSel.size) clearGroupSel(); inlineOpen.clear(); inlineCache.clear(); inlineApplied = false; }
         if (isLink(state.query)) return runLink(state.query);
         const req = ++state.reqId;
@@ -788,7 +815,10 @@
             agg.missingKeys = names.filter(n => !hasKey(n));
             agg.exhausted.push(...agg.missingKeys);
             calls = names.filter(n => !agg.missingKeys.includes(n))
-                .map(n => ({ name: n, run: () => api.search({ ...params, site: n, forAll: true, gen: req }) }));
+                .map(n => {
+                    const ownParams = searchParams(state.query, state.page, n);
+                    return { name: n, run: () => api.search({ ...ownParams, site: n, forAll: true, gen: req }) };
+                });
             if (!calls.length && !agg.missingKeys.length) agg.unsupported = `None of the sites offer ${KIND_LABEL[state.kind]}.`;
         } else {
             calls = [{ name: state.site, run: () => api.search({ ...params, site: state.site, skip: state.exhausted, gen: req }) }];
@@ -916,7 +946,9 @@
     }
 
     function switchTo(site, kind) {
+        const changed = state.site !== site || state.kind !== kind;
         state.site = site; state.kind = kind;
+        if (changed) beginSearchSession();
         savePrefs(); syncControls(); runSearch(true);
     }
 
@@ -1055,6 +1087,7 @@
         if (r.step) setCardSize(currentStep() + r.step);
     }, { passive: false });
     document.addEventListener('keydown', e => {
+        if (e.defaultPrevented || e.target.isContentEditable) return;
         if (e.target.matches && e.target.matches('input:not([type=range]):not([type=checkbox]), textarea, select, [contenteditable]')) return;
         if (!$('#player').hidden || document.querySelector('dialog[open]')) return;
         const k = { 'card.bigger': 1, 'card.smaller': -1, 'card.reset': 'reset' }[Shortcuts.actionFor(e, state.settings, ['card.bigger', 'card.smaller', 'card.reset'])];
@@ -1110,16 +1143,34 @@
     function refreshOrganizationFeedback() {
         if (['folders', 'library'].includes(state.site)) refreshManualView().catch(() => toast('Organization saved. Refresh the view to see it.', 'err'));
     }
+    function groupPresentationFor(item) {
+        const children = inlineCache.get(item.key)?.items || state.items.filter(child => child.inlineOf === item.key);
+        const presentation = window.StockAppearance.groupPresentation(item, state.settings, children);
+        return presentation?.explicit ? presentation : null;
+    }
+    function groupArtwork(presentation) {
+        const artwork = h('span', { class: `group-artwork ${presentation.artwork}`, 'aria-hidden': 'true', style: presentation.images.length === 1 ? 'grid-template-columns:1fr' : '' });
+        const folder = () => { artwork.classList.add('folder'); artwork.replaceChildren(icon('folder')); };
+        if (!presentation.images.length) folder();
+        else for (const src of presentation.images) artwork.append(h('img', {
+            src: /^(?:https?:|data:|blob:|file:)/i.test(src) ? src : fileUrl(src), alt: '', loading: 'lazy', draggable: 'false',
+            onerror: e => { e.target.remove(); if (!artwork.querySelector('img')) folder(); },
+        }));
+        return artwork;
+    }
     function cardFor(item, opts = {}) {
         const media = h('div', { class: 'media' });
+        const presentation = groupPresentationFor(item);
         const thumb = item.localThumb ? fileUrl(item.localThumb) : item.thumb;
-        if (!thumb && item.source === 'folders' && (item.kind !== 'audio' || item.playlist)) {
+        const customArt = presentation && (presentation.artwork !== 'cover' || !thumb);
+        if (!customArt && !thumb && item.source === 'folders' && (item.kind !== 'audio' || item.playlist)) {
             // Your own images and videos (and album / series covers): made in the background when the card shows.
             media.append(h('img', { alt: '', draggable: 'false', class: 'thumb pending' }));
         }
         if (item.playlist) {
             // A playlist: its cover, how many videos, and "Open playlist".
-            if (thumb) media.append(h('img', { src: thumb, alt: '', loading: 'lazy', draggable: 'false', class: 'thumb' }));
+            if (customArt) media.append(groupArtwork(presentation));
+            else if (thumb) media.append(h('img', { src: thumb, alt: '', loading: 'lazy', draggable: 'false', class: 'thumb' }));
             media.classList.add('playlist');
         } else if (item.kind === 'audio') {
             // Sounds always show a waveform the panel draws itself; a cover, if there is one, sits beside it.
@@ -1213,6 +1264,15 @@
             if (e.button === 0 && !e.target.closest('button, input, select, a, textarea, [data-act]')) e.preventDefault();
         });
         if (item.kind === 'audio' && !item.playlist) waveObserver.observe(card);
+        if (presentation) {
+            card.dataset.groupSize = presentation.size; card.dataset.groupDetails = String(presentation.details);
+            if (!presentation.details) sub.hidden = true;
+            card.setAttribute('aria-label', item.title);
+            media.querySelector('img.thumb')?.addEventListener('error', e => { e.target.remove(); media.append(groupArtwork({ ...presentation, artwork: 'folder', images: [] })); });
+            if (presentation.artwork === 'folder' && window.StockAppearance.groupChoices(state.settings, presentation.type).artwork === 'cover') {
+                media.prepend(h('img', { alt: '', draggable: 'false', class: 'thumb pending', onload: () => media.querySelector('.group-artwork')?.remove() }));
+            }
+        }
         if (media.querySelector('img.pending')) thumbObserver.observe(card);
         // Right-click: star into collections (sounds: also correct music / sound effect).
         if (!item.playlist) card.addEventListener('contextmenu', e => { e.preventDefault(); if (!e.target.closest('.media')) openCardMenu(e, item); });
@@ -2182,6 +2242,7 @@
                 if (it && it.playlist) it.localThumb = p;
                 img.onload = () => {
                     img.classList.remove('pending');
+                    img.closest('.media')?.querySelector('.group-artwork')?.remove();
                     const item = itemByKey(en.target.dataset.key);
                     // A video's thumbnail has its shape.
                     if (item && item.kind === 'video') learnShape(item, img.naturalWidth, img.naturalHeight);
@@ -2731,13 +2792,13 @@
         const focused = rail.contains(document.activeElement) ? document.activeElement.dataset.key : null;
         const openKey = viewRoot()?.item.key || '';
         const more = viewRoot() ? viewRoot().saved.hasMore : state.hasMore;
-        const row = (key, thumb, title, sub, current, onclick) => h('button', {
-            class: 'rail-row', type: 'button', 'data-key': key, 'aria-current': current ? 'true' : null, title, onclick,
-        }, thumb ? h('img', { class: 'rail-thumb', src: thumb, alt: '', draggable: 'false' }) : h('span', { class: 'rail-thumb' }),
-        h('span', { class: 'rail-text' }, h('span', { class: 'rail-title', text: title }), h('span', { class: 'rail-sub', text: sub })));
+        const row = (key, thumb, title, sub, current, onclick, presentation) => h('button', {
+            class: 'rail-row', type: 'button', 'data-key': key, 'aria-current': current ? 'true' : null, title, onclick, 'data-group-size': presentation?.size,
+        }, presentation ? h('span', { class: 'rail-thumb', style: 'position:relative;overflow:hidden' }, groupArtwork(presentation)) : thumb ? h('img', { class: 'rail-thumb', src: thumb, alt: '', draggable: 'false' }) : h('span', { class: 'rail-thumb' }),
+        h('span', { class: 'rail-text' }, h('span', { class: 'rail-title', text: title }), h('span', { class: 'rail-sub', hidden: presentation?.details === false, text: sub })));
         const rows = LV.railRows(libraryRoot()).map(r => r.ungrouped
             ? row('', '', 'Ungrouped files', plural(r.count, 'file'), !openKey, railShowRoot)
-            : row(r.key, r.localThumb ? fileUrl(r.localThumb) : r.thumb, cardTitle(r), countText(r) || groupName(r), r.key === openKey, () => railOpen(r.key)));
+            : row(r.key, r.localThumb ? fileUrl(r.localThumb) : r.thumb, cardTitle(r), countText(r) || groupName(r), r.key === openKey, () => railOpen(r.key), groupPresentationFor(r)));
         if (!rows.length) rows.push(h('div', { class: 'rail-empty', text: state.loading ? 'Loading…' : 'No groups here.' }));
         if (more) rows.push(h('button', { class: 'btn ghost rail-more', type: 'button', onclick: railMore }, 'Load more groups'));
         rail.replaceChildren(...rows);
@@ -2803,7 +2864,7 @@
         const block = h('div', { class: 'inline-group', 'data-of': key, role: 'group', 'aria-label': cardTitle(item) },
             h('div', { class: 'inline-head' },
                 h('span', { class: 'inline-title', text: cardTitle(item), title: item.title }),
-                h('span', { class: 'inline-count', text: countText(item) || groupName(item) }),
+                h('span', { class: 'inline-count', hidden: groupPresentationFor(item)?.details === false, text: countText(item) || groupName(item) }),
                 h('button', { class: 'btn', type: 'button', title: 'Open with its sections and editing (Shift+Enter on the card)', onclick: () => openPlaylistView(key) }, `Open ${openWord(item)}`),
                 h('button', { class: 'btn ghost', type: 'button', onclick: () => collapseInline(key) }, 'Collapse')),
             grid);
@@ -2891,12 +2952,13 @@
         const what = listUnit(item);
         const folder = isFolderGroup(item);
         const pickable = what !== 'season';
+        const presentation = groupPresentationFor(item);
         const cover = item.localThumb ? fileUrl(item.localThumb) : item.thumb;
         const sub = [item.show, countText(item) || groupName(item), folderSeriesBar(item) ? '' : item.author, pickable ? '' : 'click a season to see its episodes'].filter(Boolean).join(' · ');
         bar.replaceChildren(...[
             h('button', { class: 'btn', title: 'Back to the results (Esc)', onclick: () => leavePlaylistView(true) }, icon('back'), 'Back'),
-            cover ? h('img', { class: `list-cover${item.group && ['album', 'pack'].includes(item.group.type) ? ' square' : ''}${item.group && item.group.id ? ' changeable' : ''}`, src: cover, alt: '', draggable: 'false', title: item.group && item.group.id ? 'Click (or right-click the card) to change the cover' : '', onclick: e => { if (item.group && item.group.id) coverMenu(e, item); } }) : null,
-            h('div', { class: 'list-head' }, h('div', { class: 'list-title', text: item.show ? cardTitle(item) : listView.title }), h('div', { class: 'list-sub', text: sub })),
+            presentation ? h('span', { class: 'list-cover changeable', style: 'position:relative;overflow:hidden', onclick: e => { if (item.group?.id) coverMenu(e, item); } }, groupArtwork(presentation)) : cover ? h('img', { class: `list-cover${item.group && ['album', 'pack'].includes(item.group.type) ? ' square' : ''}${item.group && item.group.id ? ' changeable' : ''}`, src: cover, alt: '', draggable: 'false', title: item.group && item.group.id ? 'Click (or right-click the card) to change the cover' : '', onclick: e => { if (item.group && item.group.id) coverMenu(e, item); } }) : null,
+            h('div', { class: 'list-head' }, h('div', { class: 'list-title', text: item.show ? cardTitle(item) : listView.title }), h('div', { class: 'list-sub', hidden: presentation?.details === false, text: sub })),
             folder ? h('button', { class: 'btn', onclick: () => openGroupActions(item) }, 'Edit group') : null,
             pickable ? h('button', { class: 'btn', disabled: listView.loading || !state.items.length || !!basket.run, title: `Pick every ${what} shown here`, onclick: pickAllShown }, icon('check'), 'Pick all') : null,
             folder ? null : busy
@@ -3038,7 +3100,7 @@
         if (!q) { toast('Nothing to compare this with.'); return; }
         if (!$('#player').hidden) closePlayer();
         $('#q').value = q;
-        state.query = q;
+        if (q !== state.query) { state.query = q; beginSearchSession(); }
         runSearch(true);
     }
 
@@ -3259,6 +3321,8 @@
     // value: 'skipped' or 'completed'. A failed save still closes the flow; the state stays 'offered' so it is not shown again.
     async function endWelcome(value) {
         if (welcomeSaving) return;
+        if (!await flushCredentials()) return;
+        if (welcomeSaving) return;
         welcomeSaving = true;
         try { if (!welcomeReplay) await saveLibrarySetup(value); }
         catch (err) { toast('Could not save library setup: ' + err.message, 'err'); }
@@ -3266,8 +3330,9 @@
     }
     $('#welcomeAddFolder').addEventListener('click', async () => { await addFolder(); paintWelcomeFolders(); });
     $('#welcomeSkip').addEventListener('click', () => endWelcome('skipped'));
-    $('#welcomeBack').addEventListener('click', () => showWelcomeStep(Welcome.prevStep(welcomeAt)));
-    $('#welcomeNext').addEventListener('click', () => {
+    $('#welcomeBack').addEventListener('click', async () => { if (await flushCredentials()) showWelcomeStep(Welcome.prevStep(welcomeAt)); });
+    $('#welcomeNext').addEventListener('click', async () => {
+        if (!await flushCredentials()) return;
         if (welcomeAt === Welcome.STEPS.length - 1) return endWelcome('completed');
         if (Welcome.STEPS[welcomeAt].id === 'first') {
             if (welcomeFirst.phase === 'idle') return startWelcomeFirst();
@@ -4179,7 +4244,7 @@
 
 
     // The hover key switches hover previews on and off (rebindable in Settings → General).
-    const RESERVED_KEYS = new Set(['i', 'o', 'j', 'k', 'l', 'x', ' ', '/']);
+    const RESERVED_KEYS = { has: key => !!Shortcuts.conflict({ ...state.settings, hoverKey: '\u0000' }, 'hover', key === ' ' ? 'Space' : key.toUpperCase()) };
     function setHoverPreviews(on) {
         state.settings.hoverPreviews = on;
         if (!on) stopHover();
@@ -4187,11 +4252,17 @@
         toast(on ? 'Hover previews on.' : 'Hover previews off. Press the hover key again to switch them back on.');
     }
     document.addEventListener('keydown', e => {
-        if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.key.length !== 1 || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+        if (e.defaultPrevented || e.target.isContentEditable || e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.key.length !== 1 || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
         if (e.key.toLowerCase() !== String(state.settings.hoverKey || 'p').toLowerCase()) return;
         if (!$('#player').hidden || document.querySelector('dialog[open]')) return;
         e.preventDefault();
         setHoverPreviews(state.settings.hoverPreviews === false);
+    });
+
+    document.addEventListener('keydown', e => {
+        if (e.defaultPrevented || e.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) || !$('#player').hidden || document.querySelector('dialog[open]')) return;
+        if (Shortcuts.actionFor(e, state.settings, ['search.focus']) !== 'search.focus') return;
+        e.preventDefault(); $('#q').focus();
     });
 
     // ---------- action palette ----------
@@ -4225,7 +4296,8 @@
             return { items, info: `${items.length} random ${nouns} from the ${pool.length} loaded` };
         }
         const word = Act.seedWord(ctx.kind);
-        const r = await api.search({ ...searchParams(word, 1), site: ctx.site });
+        const r = await api.search({ ...searchParams(word, 1, ctx.site), site: ctx.site,
+            ...(ctx.site === 'all' && searchSession ? { defaultsContext: { defaults: searchSession.defaults, explicit: searchSession.explicit } } : {}) });
         const items = Act.sample((r.items || []).filter(i => !i.playlist), n);
         return { items, info: `${items.length} random ${nouns} for “${word}”`, word };
     }
@@ -4321,6 +4393,7 @@
     });
     $('#actionDlg').addEventListener('click', e => { if (e.target === $('#actionDlg')) $('#actionDlg').close(); });
     document.addEventListener('keydown', e => {
+        if (e.defaultPrevented || e.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) || document.querySelector('dialog[open]')) return;
         if (Shortcuts.actionFor(e, state.settings, ['palette']) !== 'palette') return;
         e.preventDefault();
         e.stopPropagation();
@@ -4329,7 +4402,7 @@
     }, true);
 
     // ---------- settings (plugin/js/settings.js) ----------
-    const { form, esc, SAVE_SUB, status, joinPath, paintAppearance, paintHelp, paintAiStatus, paintWelcomeChips, paintWelcomeSites, paintWelcomeAi, runWelcomeDemo, stopWelcomeDemo, paintKeyReminder, addFolder, plain, openSettings } = window.StockSettings({ api, $, ui, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, savePrefs, buildTabs, syncControls, paintMusicLayout, ctl, runSearch, hover, pick, LV, applyLibView, leavePlaylistView, setTags, paintWelcomeFolders, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, clearOrganizationChanges, paintWelcomeFirst, paintSoundControls });
+    const { form, esc, SAVE_SUB, status, joinPath, sourceBadges, paintAppearance, paintHelp, paintAiStatus, paintWelcomeChips, paintWelcomeSites, paintWelcomeAi, runWelcomeDemo, stopWelcomeDemo, paintKeyReminder, addFolder, plain, openSettings, flushCredentials } = window.StockSettings({ api, $, ui, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, savePrefs, buildTabs, syncControls, paintMusicLayout, ctl, runSearch, hover, pick, LV, applyLibView, leavePlaylistView, setTags, paintWelcomeFolders, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, clearOrganizationChanges, paintWelcomeFirst, paintSoundControls });
 
     // ---------- player (plugin/js/player.js) and cover editor (plugin/js/coveredit.js) ----------
     const player = window.StockPlayer({ api, $, ui, SITE_LABEL, state, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, armDrag, SAVE_SUB, joinPath, openStarMenu, paintPlayerStar });
@@ -4749,7 +4822,7 @@
             state.devDefault = s.devDefault;
             paintHelp(); paintAppearance();
             state.sources = s.sources;
-            for (const src of state.sources) if (src.paid || src.aiOnly) { src.label += src.paid ? ' (PAID)' : ' (AI only)'; SITE_LABEL[src.name] = src.label; }
+            for (const src of state.sources) SITE_LABEL[src.name] = src.label;
             state.resolve = s.resolve;
             state.inResolve = s.inResolve;
             offerRestore();
@@ -4761,6 +4834,7 @@
             // The panel always opens on Videos, Online, All (the last tab is not restored).
             state.site = 'all';
             state.kind = 'video';
+            beginSearchSession();
             state.collections = await api.collections().catch(() => []);
             const lastColl = state.collections.find(c => c.id === s.settings.lastCollection);
             state.collection = (lastColl || state.collections[0] || {}).id || '';

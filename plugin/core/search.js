@@ -28,6 +28,7 @@ const matlib = require('./sources/matlib');
 const { met, cleveland } = require('./sources/museums');
 const { applyFilters } = require('./filters');
 const { isMusic } = require('./sources/common');
+const searchDefaults = require('./searchdefaults');
 
 // Order matters: when the same clip comes back from two sites, the one listed first wins
 // (a site's own result beats the copy an aggregator like Openverse found).
@@ -68,10 +69,11 @@ class Searcher {
     }
 
     sourcesFor(site, kind) {
-        const off = [...this.offSources(), ...(this.settings.get('notInAll') || [])];
+        const disabled = this.offSources();
+        const off = [...disabled, ...(this.settings.get('notInAll') || [])];
         const names = site === 'all' ? Object.keys(SOURCES).filter(n => !off.includes(n)) : [site];
         // A site's NOT_IN_ALL_KINDS (NASA sound: mostly hours of live coverage) are only searched on the site's own tab.
-        return names.filter(n => SOURCES[n] && SOURCES[n].KINDS.includes(kind) && !(site === 'all' && (SOURCES[n].NOT_IN_ALL_KINDS || []).includes(kind)));
+        return names.filter(n => SOURCES[n] && !disabled.includes(n) && SOURCES[n].KINDS.includes(kind) && !(site === 'all' && (SOURCES[n].NOT_IN_ALL_KINDS || []).includes(kind)));
     }
 
     // Sites we search directly with a key; Openverse skips their content so it isn't shown twice.
@@ -125,7 +127,7 @@ class Searcher {
     // `skip` lists sources already exhausted on earlier pages.
     // `this.categoryOverrides()` (set by main.js): the user's music / sound effect corrections by key.
     // `this.tagsOf(key)` (set by main.js): a file's tag names, for "Your folders" (search and the Tag filter).
-    async search({ site = 'all', kind = 'video', skip = [], filters = {}, forAll = false, signal, ...params }) {
+    async search({ site = 'all', kind = 'video', skip = [], filters = {}, forAll = false, signal, defaultsContext, ...params }) {
         const names = this.sourcesFor(site, kind);
         if (!names.length) {
             const which = site === 'all' ? 'None of the sites' : SOURCES[site]?.label || site;
@@ -139,10 +141,15 @@ class Searcher {
         const ask = ASK[kind] || { kind };
         // Playlists only on YouTube's own tab (they cost a second search there).
         const lists = site === 'youtube' && !forAll && this.settings.get('youtubePlaylists') !== false;
+        const context = defaultsContext ? JSON.parse(JSON.stringify(defaultsContext)) : null;
+        const effective = Object.fromEntries(run.map(n => [n, context && n !== 'folders'
+            ? searchDefaults.request(searchDefaults.resolve(context.defaults, kind, n, context.explicit), kind) : null]));
         const settled = await Promise.all(run.map(async n => {
             try {
                 const own = { ...(n === 'openverse' ? extra : {}), ...(n === 'youtube' ? { playlists: lists } : {}), ...(n === 'folders' ? { groups: site === 'folders' && !forAll, division: kind } : {}) };
-                return { name: n, ...(await this.searchOne(n, { ...params, ...own, query, ...ask }, { signal })) };
+                const request = effective[n];
+                const { filters: postFilters, ...native } = request || {};
+                return { name: n, ...(await this.searchOne(n, { ...params, ...native, filters: postFilters || filters, ...own, query, ...ask }, { signal })) };
             } catch (e) {
                 return { name: n, items: [], hasMore: false, error: { source: n, message: e.message, needsKey: !!e.needsKey } };
             }
@@ -153,7 +160,10 @@ class Searcher {
         // Music under Sound (and the other way round) is sorted out, not "hidden by filters".
         const typed = settled.map(r => fixed(r).filter(a => fitsType(a, kind)));
         // The shape is filtered here too: many sites' searches ignore it (NASA, Wikimedia, The Met, GIFs, folders...).
-        const kept = typed.map(list => tooLongForSound(applyFilters(list, { ...filters, orientation: params.orientation }), kind, this.settings.get('youtubeMaxMinutes')));
+        const kept = typed.map((list, i) => {
+            const request = effective[settled[i].name];
+            return tooLongForSound(applyFilters(list, request ? request.filters : { ...filters, orientation: params.orientation }), kind, this.settings.get('youtubeMaxMinutes'));
+        });
         const { items, dupes } = dedupe(settled.map(r => r.name), kept);
         return {
             items,

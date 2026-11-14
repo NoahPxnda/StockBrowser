@@ -53,9 +53,9 @@
         uiScale: 'auto', hoverPreviews: true, hoverKey: 'p', hideHelp: false, updateChecks: true, albumOnlineMatching: false, shutterstockSubscription: '', shutterstockSandbox: false,
         accent: '', playheadColor: '', playheadStyle: 'line', playheadWidth: 2, panelTone: 'charcoal', cardRound: 10,
         pexelsKey: '', pixabayKey: 'x', freesoundKey: 'x', freesoundClientId: '', freesoundToken: null,
-        libraryDir: 'C:\\Users\\you\\Videos\\Stock Library', saveDirs: { video: '', sfx: 'D:\\SFX', music: '', image: '' },
+        libraryDir: 'C:\\Users\\you\\Videos\\Stock Library', saveDirs: { video: '', sfx: 'D:\\SFX', music: '', image: '', texture: '', gif: '' },
         unsplashKey: '', flickrKey: 'x', smithsonianKey: 'x', shutterstockKey: 'x', youtubeKey: 'x', jamendoKey: 'x', giphyKey: 'x', youtubePlaylists: true, embedCovers: true, keyReminder: true, poolBins: { video: '', sfx: 'SFX', music: '', image: '', gif: '' }, poolBinsCurrent: false, projectBins: {}, notInAll: ['folders'], youtubeMode: 'av', youtubeAudioFormat: 'mp3', youtubeFolders: ['C:/Users/you/Videos/yt-dlp'], ytdlpPath: '', videoQuality: '1080p', imageQuality: 'large',
-        soundQuality: 'hq-mp3', reuseAnyQuality: true, movePlayhead: true, hoverVolume: 0.5, aiTagMinFiles: '3', lastSite: 'all', lastKind: 'video', cardSize: {},
+        soundQuality: 'hq-mp3', reuseAnyQuality: true, movePlayhead: true, searchDefaults: null, hoverVolume: 0.5, aiTagMinFiles: '3', lastSite: 'all', lastKind: 'video', cardSize: {},
         disabledSources: ['unsplash', 'cleveland', 'shutterstock', 'wikimedia', 'met'], knownSources: [], levelPreviews: true, compressVolume: false, normalizeSounds: 'off', ffmpegPath: '', textureQuality: '2k', localFolders: ['C:/Textures/Texturelabs', 'D:/Music', 'D:/Anime'], folderTypes: { 'D:/Music': 'music' }, onlineCovers: false, filters: { hideAi: true, minQuality: '', maxLength: 0, sort: 'popular', exclude: '' },
     };
     if (mockSetup === 'fresh') settings.localFolders = [];
@@ -464,7 +464,7 @@
             return { title: pl.title, items };
         },
         openPlaylistFolder: async () => {},
-        chooseSaveDir: async (g, reset) => { settings.saveDirs = { ...settings.saveDirs, [g]: reset ? '' : 'E:\\Stock' }; return { ...settings }; },
+        chooseSaveDir: async (g, reset) => { if (!['video', 'sfx', 'music', 'image', 'texture', 'gif'].includes(g)) throw new Error('Unknown download destination.'); settings.saveDirs = { ...settings.saveDirs, [g]: reset ? '' : 'E:\\Stock' }; return { ...settings }; },
         freesoundLogin: async () => ({ ...settings }),
         freesoundLogout: async () => ({ ...settings }),
         startDrag: key => console.log('startDrag', key),

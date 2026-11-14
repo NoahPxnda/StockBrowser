@@ -181,6 +181,8 @@ test('Searcher: illustration type only asks sources that list it', async () => {
     const f = recorder({ totalHits: 0, hits: [] });
     const s = new Searcher(tempSettings({ pixabayKey: 'K' }), f);
     assert.deepEqual(s.sourcesFor('all', 'illustration').sort(), ['openverse', 'pixabay']); // Wikimedia starts switched off
+    assert.deepEqual(s.sourcesFor('wikimedia', 'illustration'), []);
+    s.settings.update({ knownSources: ['wikimedia'], disabledSources: [] });
     assert.deepEqual(s.sourcesFor('wikimedia', 'illustration'), ['wikimedia']);
     assert.ok(!s.sourcesFor('all', 'illustration').includes('pexels'));
     assert.equal(kindLabel('illustration'), 'no illustrations');

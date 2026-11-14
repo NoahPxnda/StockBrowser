@@ -34,10 +34,12 @@ function looksLikeHtml(bytes) {
 }
 const pageError = () => Object.assign(new Error('The site sent a web page instead of the file.'), { code: 'HTML_PAGE' });
 
-const SAVE_DIRS = { video: 'Videos', sfx: 'Sound Effects', music: 'Music', image: 'Images' };
+const SAVE_DIRS = { video: 'Videos', sfx: 'Sound Effects', music: 'Music', image: 'Images', texture: 'Textures', gif: 'GIFs' };
 // Which save folder an asset goes to. Sounds (and audio-only downloads of videos) go to Music
 // only when they're marked as music; everything else is a sound effect.
 function saveGroup(a) {
+    if (a.texture) return 'texture';
+    if (a.gif) return 'gif';
     if (a.kind === 'video' && !a.audioOnly) return 'video';
     if (a.kind === 'image') return 'image';
     return isMusic(a) ? 'music' : 'sfx';
@@ -87,9 +89,17 @@ class Library {
 
     saveDir(asset) {
         const group = saveGroup(asset);
-        const custom = (this.settings.get('saveDirs') || {})[group];
-        const dir = custom || path.join(this.root, SAVE_DIRS[group]);
-        return asset.texture ? path.join(dir, 'Textures') : dir;
+        const dirs = this.settings.get('saveDirs') || {};
+        if (dirs[group]) return dirs[group];
+        if (group === 'texture') return path.join(this.saveDir({ kind: 'image' }), 'Textures');
+        if (group === 'gif') return this.saveDir({ ...asset, gif: false });
+        return path.join(this.root, SAVE_DIRS[group]);
+    }
+
+    // Only an explicitly selected route omits legacy source/playlist wrappers.
+    downloadDir(asset, wrapper = asset.source) {
+        const root = this.saveDir(asset);
+        return (this.settings.get('saveDirs') || {})[saveGroup(asset)] || !wrapper ? root : path.join(root, wrapper);
     }
 
     readIndex() {
@@ -312,8 +322,13 @@ class Library {
             }
             if (!variant) throw new Error('No downloadable file for this item.');
 
-            const stem = wantedStem || path.join(this.saveDir(asset), asset.source,
+            let stem = wantedStem || path.join(this.downloadDir(asset),
                 `${slug(asset.title)}_${String(asset.id).replace(/[^\w-]/g, '').slice(0, 40)}_${variant.quality.replace(/[^\w-]/g, '-')}`);
+            const originalStem = stem;
+            let collision = 0;
+            const occupied = candidate => fs.existsSync(path.dirname(candidate)) && fs.readdirSync(path.dirname(candidate))
+                .some(name => name.toLowerCase().startsWith(path.basename(candidate).toLowerCase() + '.'));
+            while (occupied(stem)) stem = `${originalStem}_${++collision}`;
             let dest = `${stem}.${variant.ext || 'bin'}`;
             const headers = variant.auth === 'freesound-oauth' ? { Authorization: `Bearer ${authToken}` } : {};
             if (variant.paid || variant.signed) {
@@ -464,7 +479,8 @@ class Library {
             await complete;
             if (total && done !== total) throw new Error('Download was cut off. Try again.');
             if (!done) throw new Error('Download was empty. Try again.');
-            fs.renameSync(part, dest);
+            fs.copyFileSync(part, dest, fs.constants.COPYFILE_EXCL);
+            fs.rmSync(part);
         } catch (e) {
             out.destroy();
             if (!out.closed) await new Promise(r => out.once('close', r)); // Windows can't delete an open file

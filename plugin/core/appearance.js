@@ -71,8 +71,45 @@ function appearance(s) {
     return { vars, playhead: PLAYHEAD_STYLES.includes(s.playheadStyle) ? s.playheadStyle : 'line' };
 }
 
-const KEYS = ['accent', 'playheadColor', 'playheadStyle', 'playheadWidth', 'panelTone', 'cardRound'];
-const DEFAULTS = { accent: '', playheadColor: '', playheadStyle: 'line', playheadWidth: 2, panelTone: 'charcoal', cardRound: 10 };
-const api = { PRESETS, nearestPreset, CHOICES, preview, derive, DEFAULTS, tone, appearance, KEYS, TONES };
+// Sparse choices preserve existing groups until their presentation is explicitly edited.
+const GROUP_DEFAULTS = Object.fromEntries(['regular', 'franchise', 'album'].map(type => [type, { artwork: 'cover', size: 'comfortable', details: true }]));
+function mergeGroupAppearance(current, patch) {
+    const object = value => value && typeof value === 'object' && !Array.isArray(value);
+    if (!object(patch)) throw new Error('Invalid group appearance');
+    const result = { ...current };
+    for (const [type, fields] of Object.entries(patch)) {
+        if (!Object.hasOwn(GROUP_DEFAULTS, type) || !object(fields)) throw new Error('Invalid group appearance');
+        for (const [key, value] of Object.entries(fields)) {
+            if (!(key === 'artwork' && ['cover', 'collage', 'folder'].includes(value))
+                && !(key === 'size' && ['comfortable', 'compact'].includes(value))
+                && !(key === 'details' && typeof value === 'boolean')) throw new Error('Invalid group appearance');
+        }
+        result[type] = { ...result[type], ...fields };
+    }
+    return result;
+}
+function groupType(item) {
+    if (!item?.playlist?.folder) return null;
+    if (item.group?.type === 'album' || item.playlist.folder === 'album') return 'album';
+    return item.group?.type === 'franchise' || item.playlist.folder === 'franchise' || item.group?.franchise ? 'franchise' : 'regular';
+}
+function groupChoices(settings, type) {
+    const saved = settings.groupAppearance?.[type] || {};
+    return { artwork: ['cover', 'collage', 'folder'].includes(saved.artwork) ? saved.artwork : 'cover',
+        size: saved.size === 'compact' ? 'compact' : 'comfortable', details: saved.details !== false };
+}
+function groupPresentation(item, settings, children = []) {
+    const type = groupType(item);
+    if (!type) return null;
+    const choice = groupChoices(settings, type);
+    const cover = item.localThumb || item.thumb;
+    const images = choice.artwork === 'folder' ? [] : choice.artwork === 'cover' ? (cover ? [cover] : [])
+        : [...children].sort((a, b) => String(a.key).localeCompare(String(b.key))).map(child => child.localThumb || child.thumb).filter(Boolean).filter((src, i, all) => all.indexOf(src) === i).slice(0, 4);
+    return { ...choice, type, artwork: images.length ? choice.artwork : 'folder', images, explicit: !!settings.groupAppearance?.[type] };
+}
+
+const KEYS = ['accent', 'playheadColor', 'playheadStyle', 'playheadWidth', 'panelTone', 'cardRound', 'groupAppearance', 'musicLayout', 'albumTracks', 'libraryView', 'tagsOnCards'];
+const DEFAULTS = { accent: '', playheadColor: '', playheadStyle: 'line', playheadWidth: 2, panelTone: 'charcoal', cardRound: 10, groupAppearance: GROUP_DEFAULTS, musicLayout: 'list', albumTracks: 'list', libraryView: 'current', tagsOnCards: false };
+const api = { GROUP_DEFAULTS, mergeGroupAppearance, groupType, groupChoices, groupPresentation, PRESETS, nearestPreset, CHOICES, preview, derive, DEFAULTS, tone, appearance, KEYS, TONES };
 if (typeof module !== 'undefined') module.exports = api;
 else window.StockAppearance = api;

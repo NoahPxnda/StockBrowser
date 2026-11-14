@@ -13,10 +13,14 @@ test('Chunk 38: the settings dialog is well formed and its footer is outside eve
     assert.strictEqual(count(dlg, /<div[\s>]/g), count(dlg, /<\/div>/g), 'div open/close');
     assert.strictEqual(count(dlg, /<section[\s>]/g), count(dlg, /<\/section>/g), 'section open/close');
     assert.strictEqual(count(dlg, /<details[\s>]/g), count(dlg, /<\/details>/g), 'details open/close');
-    const lastPageEnd = dlg.lastIndexOf('</div>', dlg.indexOf('<footer>'));
+    const lastPageEnd = dlg.lastIndexOf('</main>', dlg.indexOf('<footer>'));
     assert.ok(lastPageEnd > dlg.lastIndexOf('data-page='), 'footer comes after the last page');
     // Nothing between the last page and the footer except the closing wrappers.
-    assert.match(dlg.slice(dlg.lastIndexOf('data-page='), dlg.indexOf('<footer>')), /^[\s\S]*<\/div>\s*<\/div>\s*<\/div>\s*$/);
+    assert.match(dlg.slice(dlg.lastIndexOf('data-page='), dlg.indexOf('<footer>')), /^[\s\S]*<\/main>\s*<\/div>\s*<\/div>\s*$/);
+    assert.equal(count(dlg, /<main[\s>]/g), 11);
+    assert.equal(count(dlg, /<\/main>/g), 11);
+    assert.doesNotMatch(dlg, /class="(?:set-row|set-page|set-body|site-row|keyrow|ai-card)\b/);
+    assert.match(html, /href="css\/settings.css"/);
 });
 
 test('Chunk 144: eleven destinations, same order', () => {
@@ -51,7 +55,7 @@ test('Chunk 144: existing controls have their inventoried destinations', () => {
 });
 
 test('Chunk 38: every setting name from before is still in the dialog', () => {
-    const names = ['aiBudgetK', 'aiEngine', 'aiExtraTags', 'aiProvider', 'aiTagDetail', 'aiTagMinFiles', 'aiTagFolders', 'aiTagging', 'albumTracks', 'cleanConverted',
+    const names = ['tagsOnCards', 'aiBudgetK', 'aiEngine', 'aiExtraTags', 'aiProvider', 'aiTagDetail', 'aiTagMinFiles', 'aiTagFolders', 'aiTagging', 'albumTracks', 'cleanConverted',
         'convertAudio', 'convertVideo', 'devMode', 'embedCovers', 'ffmpegPath', 'freesoundClientId', 'hideHelp', 'hoverKey', 'hoverPreviews',
         'imageQuality', 'keyReminder', 'movePlayhead', 'musicLayout', 'normalizeSounds', 'onlineCovers', 'partOnlyDownload',
         'reuseAnyQuality', 'sa.lra', 'sa.lufs', 'sa.peak', 'sa.silenceDb', 'sa.silenceMin', 'sa.truePeak', 'skipSilence', 'soundQuality',
@@ -80,7 +84,7 @@ test('Chunk 144: AI setup and tagging keep their own destinations and actions', 
     for (const id of ['aiConnList', 'aiAskBox', 'aiProvider', 'aiSpendNote']) assert.ok(sites.includes(`id="${id}"`), id);
     for (const id of ['folderScope', 'folderOrganize', 'aiCost', 'aiPause', 'aiRetagAll']) assert.ok(org.includes(`id="${id}"`), id);
     assert.match(org, /Rebuild AI organization reconsiders/i);
-    assert.match(org, /class="dev-settings"/);
+    assert.match(org, /Advanced organization &amp; tagging/);
     assert.match(org, /name="aiTagFolders"/);
 });
 
@@ -185,17 +189,17 @@ test('initial help paint sees developer default before any developer marker is e
 });
 
 test('touched screens retain essential consent, costs and undo text with Hide help', () => {
-    assert.match(html, /<span class="set-note" id="aiEngineHint">/);
+    assert.match(html, /id="aiEngineHint"/);
     assert.match(html, /id="welcomeDisclosure"/);
     assert.match(html, /id="welcomeSpend"/);
-    assert.match(html, /<p class="set-note">[^<]*Cloud AI[^<]*charg/);
-    assert.match(html, /<p class="set-note">[^<]*0 means no limit/);
+    assert.match(html, /<p[^>]*>[^<]*Cloud AI[^<]*charg/);
+    assert.match(html, /<p[^>]*>[^<]*0 means no limit/);
     assert.match(html, /aria-label="Help: Library organization"/);
     assert.match(html, /direct confirmation/);
 });
 
 test('Chunk 84: Library page has three sections, an exclusion picker, and Backup buttons exist', () => {
     const lib = dlg.slice(dlg.indexOf('data-page="library"'), dlg.indexOf('data-page="resolve"'));
-    assert.strictEqual(count(lib, /<section>/g), 4, 'folders, do not include, online lookups, already downloaded');
+    assert.strictEqual(count(lib, /<section class="group">/g), 4, 'folders, excluded folders, online lookups, library tools');
     for (const id of ['excludePick', 'setupExport', 'setupImport']) assert.ok(dlg.includes(`id="${id}"`), id);
 });

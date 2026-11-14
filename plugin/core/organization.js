@@ -45,6 +45,67 @@ const validEnrichment = v => record(v) && Object.keys(v).every(k => ['version', 
     && Object.entries(v.fields).every(([k, e]) => ['title', 'artist'].includes(k) && validEvidence(e))
     && (!own(v, 'cover') || validCover(v.cover));
 
+/** @typedef {{version: 1, source: 'musicbrainz', releaseGroupId: string, title: string, memberKeys: string[], memberHash: string}} AlbumIdentity */
+/** @typedef {AlbumIdentity & {releaseId: string}} AlbumEdition */
+/** @typedef {{version: 1, source: 'musicbrainz', releaseGroupId: string, releaseId: string, imageId: string, blob: string, memberKeys: string[], memberHash: string, suitability: 'album-art'}} AlbumArtwork */
+/** @typedef {{version: 1, source: 'musicbrainz', recordingId: string, artists: {id:string,name:string}[], composers: {id:string,name:string}[], workIds: string[]}} RecordingCredits */
+/** @typedef {{version: 1, kind: string, target: object, memberKeys: string[], memberHash: string}} AlbumRejection */
+const ALBUM_FIELDS = ['albumIdentity', 'albumEdition', 'albumArtwork', 'albumRejections'];
+const uuid = x => string(x) && SOURCE_IDS.musicbrainz.test(x);
+const imageId = x => string(x) && /^\d{1,20}$/.test(x);
+const title = x => shortText(x) && !!x.trim();
+const blob = x => string(x) && /^[0-9a-f]{64}\.(jpg|png|webp)$/.test(x);
+const people = x => Array.isArray(x) && x.length <= 40 && new Set(x.map(p => p?.id)).size === x.length
+    && x.every(p => exactKeys(p, ['id', 'name']) && uuid(p.id) && title(p.name));
+const validCredits = v => exactKeys(v, ['version', 'source', 'recordingId', 'artists', 'composers', 'workIds']) && v.version === 1 && v.source === 'musicbrainz'
+    && uuid(v.recordingId) && people(v.artists) && people(v.composers) && Array.isArray(v.workIds) && v.workIds.length <= 40
+    && new Set(v.workIds).size === v.workIds.length && v.workIds.every(uuid);
+const personalAlbum = g => ALBUM_FIELDS.some(f => own(g, f));
+
+function validateAlbumDecisions(state, assets, groups) {
+    const scope = v => Array.isArray(v.memberKeys) && v.memberKeys.length > 0 && v.memberKeys.length <= 200
+        && v.memberKeys.every(k => assets.has(k) && compatible(assets.get(k), 'music'))
+        && new Set(v.memberKeys).size === v.memberKeys.length
+        && JSON.stringify(v.memberKeys) === JSON.stringify([...v.memberKeys].sort())
+        && v.memberHash === require('./enrichment').memberHash(v.memberKeys);
+    const manual = (d, valid, where) => check(exactKeys(d, ['origin', 'value']) && d.origin === 'manual' && valid(d.value), where);
+    const identityKeys = ['version', 'source', 'releaseGroupId', 'title', 'memberKeys', 'memberHash'];
+    const identity = (v, edition = false) => exactKeys(v, [...identityKeys, ...(edition ? ['releaseId'] : [])]) && v.version === 1
+        && v.source === 'musicbrainz' && uuid(v.releaseGroupId) && title(v.title) && scope(v) && (!edition || uuid(v.releaseId));
+    for (const g of groups.values()) {
+        if (!personalAlbum(g)) continue;
+        check(g.division === 'music' && g.role === 'set', 'album decision owner');
+        if (own(g, 'albumIdentity')) manual(g.albumIdentity, v => identity(v), 'album identity');
+        if (own(g, 'albumEdition')) manual(g.albumEdition, v => identity(v, true), 'album edition');
+        if (own(g, 'albumArtwork')) manual(g.albumArtwork, v => exactKeys(v, ['version', 'source', 'releaseGroupId', 'releaseId', 'imageId', 'blob', 'memberKeys', 'memberHash', 'suitability'])
+            && v.version === 1 && v.source === 'musicbrainz' && uuid(v.releaseGroupId) && uuid(v.releaseId) && imageId(v.imageId)
+            && blob(v.blob) && scope(v) && v.suitability === 'album-art', 'album artwork');
+        for (const field of ['albumEdition', 'albumArtwork']) if (g[field]) {
+            const a = g[field].value, i = g.albumIdentity?.value;
+            check(i && i.releaseGroupId === a.releaseGroupId && i.memberHash === a.memberHash, 'album identity compatibility');
+        }
+        if (g.albumEdition && g.albumArtwork) check(g.albumEdition.value.releaseId === g.albumArtwork.value.releaseId, 'artwork edition compatibility');
+        if (own(g, 'albumRejections')) manual(g.albumRejections, list => Array.isArray(list) && list.length <= 200
+            && new Set(list.map(v => JSON.stringify(v))).size === list.length && list.every(v => {
+                if (!exactKeys(v, ['version', 'kind', 'target', 'memberKeys', 'memberHash']) || v.version !== 1 || !scope(v)) return false;
+                const t = v.target;
+                switch (v.kind) {
+                    case 'release-group': case 'album-art': return exactKeys(t, ['releaseGroupId']) && uuid(t.releaseGroupId);
+                    case 'edition': return exactKeys(t, ['releaseId']) && uuid(t.releaseId);
+                    case 'artwork-image': return exactKeys(t, ['releaseId', 'imageId']) && uuid(t.releaseId) && imageId(t.imageId);
+                    case 'recording': return exactKeys(t, ['assetKey', 'recordingId']) && v.memberKeys.includes(t.assetKey) && uuid(t.recordingId);
+                    case 'placement': return exactKeys(t, ['assetKey', 'groupId']) && v.memberKeys.includes(t.assetKey) && groups.get(t.groupId)?.division === 'music' && groups.get(t.groupId)?.role === 'set';
+                    case 'label': return exactKeys(t, ['assetKey', 'label']) && v.memberKeys.includes(t.assetKey) && title(t.label);
+                    default: return false;
+                }
+            }), 'album rejections');
+    }
+    for (const a of assets.values()) if (own(a, 'recordingCredits')) {
+        check(compatible(a, 'music'), 'recording credits owner');
+        manual(a.recordingCredits, validCredits, 'recording credits');
+    }
+}
+
 function validateState(state) {
     check(record(state), 'state');
     for (const key of ['groups', 'sections', 'assets', 'placements', 'exclusions', 'pending']) check(Array.isArray(state[key]), key);
@@ -105,6 +166,7 @@ function validateState(state) {
         excluded.add(`${e.assetKey}|${e.kind}`);
     }
     for (const p of state.pending) check(record(p) && id(p.map) && id(p.key) && own(p, 'value') && id(p.reason), 'pending legacy record');
+    validateAlbumDecisions(state, assets, groups);
     return clone(state);
 }
 
@@ -142,4 +204,4 @@ function enforceOrigin(before, after, origin, reviewUngrouped = new Set()) {
     }
 }
 
-module.exports = { DIVISIONS, validateState, enforceOrigin, clone };
+module.exports = { DIVISIONS, validateState, enforceOrigin, clone, ALBUM_FIELDS, personalAlbum };

@@ -50,8 +50,8 @@ test('unanimous embedded album and album artist correct a source label; acceptan
     assert.deepEqual(f.org.doc.state, before, 'preview does not mutate');
     f.run.apply({ id: plan.id, picks: [{ id: plan.proposals[0].id }] });
     const g = f.org.doc.state.groups.find(x => x.label.value === 'Real Album');
-    assert.equal(g.label.origin, 'ai');
-    assert.deepEqual(g.metadata, { origin: 'ai', value: { ...before.groups[0].metadata.value, artist: 'Real Artist' } });
+    assert.equal(g.label.origin, 'manual');
+    assert.deepEqual(g.metadata, { origin: 'manual', value: { ...before.groups[0].metadata.value, artist: 'Real Artist' } });
     assert.equal(g.enrichment.origin, 'ai');
     assert.equal(g.enrichment.value.fields.title.supporting, 2);
     assert.equal(g.enrichment.value.fields.artist.value, 'Real Artist');

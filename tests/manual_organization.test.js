@@ -43,7 +43,7 @@ function fixture() {
         itemByKey: key => [...files, group, second].find(i => i.key === key), basketItems: () => [...basket.items.values()],
         setBasket: sel => { basket.sel = sel; basket.items = new Map(sel.keys.map(k => [k, files.find(i => i.key === k)])); },
         clearBasket: () => { basket.sel = Sel.empty(); basket.items.clear(); },
-        toast: (...args) => calls.push(args), listView: null, listStack: [], refreshOrganizationActions() {},
+        toast: (...args) => calls.push(args), listView: null, listStack: [], refreshOrganizationActions() {}, clearOrganizationChanges() {},
         runSearch: async () => calls.push('search'), reopenAlbum: async () => calls.push('reopen'),
         leavePlaylistView() {}, paintLibView() {}, organizeFolders() {}, orgDivision: item => item.category, CSS: { escape: key => key } };
     const source = fs.readFileSync(require.resolve('../plugin/js/app.js'), 'utf8');

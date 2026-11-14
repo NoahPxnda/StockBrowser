@@ -1,8 +1,9 @@
 // Organization IPC: the organizer run, group/section edits and undo, franchise and divider names.
 // Called once from main.js with the main process' own services; tests call it with fakes.
 const { INFO: ENRICH_INFO } = require('../enrichment');
+const { INFO: ALBUM_INFO } = require('../albumreview');
 function register(ipcMain, { organization, organizeInfo, organizeRun, ungroupCard, setVideoKind, setAlbumFranchise, setAlbumSection, renameFranchiseSection, removeFranchiseSection, setDivider, setFranchiseTag, folderSource, organizationEdit, tv, searcher, wrap }) {
-    ipcMain.handle('stock:organizeInfo', wrap(async () => ({ ...organizeInfo(true), enrich: ENRICH_INFO, ungrouped: 0, fixes: organization.fixes.count() })));
+    ipcMain.handle('stock:organizeInfo', wrap(async () => ({ ...organizeInfo(true), enrich: { sent: ALBUM_INFO.sent, allowance: ALBUM_INFO.allowance + ' ' + ENRICH_INFO.allowance }, ungrouped: 0, fixes: organization.fixes.count() })));
     ipcMain.handle('stock:organizeRefine', wrap(opts => organizeRun.refine(opts || {})));
     ipcMain.handle('stock:organizePreview', wrap(opts => organizeRun.preview(opts || {})));
     ipcMain.handle('stock:organizeApply', wrap(opts => organizeRun.apply(opts || {})));

@@ -44,6 +44,18 @@ test('cover IPC: an empty cover search asks no source', async () => {
     assert.deepEqual(await h.get('stock:coverSearch')('  ', 'youtube'), []);
 });
 
+test('album IPC discloses opt-in metadata and awaits the existing asynchronous apply channel', async () => {
+    let done = false;
+    const h = registered('organization', { organizeInfo: () => ({}), organization: { fixes: { count: () => 0 } },
+        organizeRun: { apply: async opts => { await Promise.resolve(); done = true; return opts; } } });
+    const info = await h.get('stock:organizeInfo')();
+    assert.match(info.enrich.sent, /off by default/);
+    assert.match(info.enrich.sent, /Local paths and audio bytes are never uploaded/);
+    const payload = { id: 'review', picks: [{ id: 'unit', action: 'accept', fields: ['identity'] }] };
+    assert.deepEqual(await h.get('stock:organizeApply')(payload), payload);
+    assert.equal(done, true);
+});
+
 test('AI IPC: the minimum-files tidy runs once per idle stretch', async () => {
     let tidies = 0, idle = true;
     const h = registered('ai', {

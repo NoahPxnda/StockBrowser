@@ -1,5 +1,5 @@
 const { randomUUID } = require('node:crypto');
-const { validateState, clone } = require('./organization');
+const { validateState, clone, personalAlbum } = require('./organization');
 const { episodeNumber, showKey } = require('./foldergroups');
 
 const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
@@ -94,12 +94,20 @@ function apply(state, input, proposals, picks, mutate = true, final = false) {
     const next = clone(state);
     const lookup = (kind, id) => next[`${kind}s`].find(x => (kind === 'asset' ? x.key : kind === 'placement' ? x.assetKey : x.id) === id);
     const changed = new Set();
+    const rejections = state.groups.flatMap(g => g.albumRejections?.value || []);
     for (const p of selected) {
+        const evidenceKeys = [...new Set(p.evidence.filter(k => input.keys.has(k)))];
+        const evidenceHash = rejections.length && require('./enrichment').memberHash(evidenceKeys);
+        const scopedRejections = rejections.filter(r => r.memberHash === evidenceHash);
         for (const item of p.create) {
             if (item.kind === 'group') next.groups.push({ id: item.id, division: item.division, role: item.role, label: decision(item.label), ...(item.parent ? { parent: decision(p.create.find(x => x.token === item.parent)?.id || item.parent) } : {}) });
             else next.sections.push({ id: item.id, groupId: p.create.find(x => x.token === item.groupId)?.id || item.groupId, label: decision(item.label) });
         }
         for (const c of p.changes) {
+            assert(!scopedRejections.some(r => r.kind === 'placement' && c.kind === 'placement' && c.field === 'groupId'
+                && r.target.assetKey === c.id && r.target.groupId === c.after
+                || r.kind === 'label' && c.kind === 'group' && c.field === 'label' && r.target.label === c.after
+                && evidenceKeys.includes(r.target.assetKey) && state.placements.some(p => p.assetKey === r.target.assetKey && p.groupId.value === c.id)), 'saved scoped rejection');
             const item = lookup(c.kind, c.id);
             assert(item, 'missing target');
             assert((c.kind !== 'asset' && c.kind !== 'placement') || input.keys.has(c.id), 'scope escape');
@@ -197,6 +205,7 @@ function clearScope(state, input, { mode, includeProtected = false, keys = input
     const removedKeys = new Set();
     for (const p of next.placements) {
         if (!keys.has(p.assetKey)) continue;
+        if (personalAlbum(state.groups.find(g => g.id === p.groupId.value) || {})) continue;
         if (removable(p.groupId, mode, includeProtected) && (includeProtected || !protectedOrigin(p.section?.origin))) {
             if (p.groupId.value !== null) removedKeys.add(p.assetKey);
             p.groupId = { value: null, origin: mode === 'remove' ? 'manual' : 'ai' };
@@ -214,6 +223,7 @@ function clearScope(state, input, { mode, includeProtected = false, keys = input
     next.exclusions = next.exclusions.filter(e => !keys.has(e.assetKey) || e.kind === 'ungrouped' || !removable(e.decision, mode, includeProtected));
     for (const g of next.groups) {
         if (!writable.has(g.id)) continue;
+        if (personalAlbum(g)) continue;
         // Accepted album details (host-written provenance) outlive grouping resets: keep the artist with its owner.
         for (const field of ['aliases', 'metadata', 'order']) if (removable(g[field], mode, includeProtected) && !(field === 'metadata' && g.enrichment)) delete g[field];
         if (removable(g.section, mode, includeProtected)) delete g.section;
@@ -224,7 +234,7 @@ function clearScope(state, input, { mode, includeProtected = false, keys = input
     do {
         changed = false;
         const used = new Set([...next.placements.map(p => p.groupId.value), ...next.groups.map(g => g.parent?.value)]);
-        const deleted = new Set(next.groups.filter(g => writable.has(g.id) && (mode !== 'rebuild' || g.id !== input.targetGroupId) && !used.has(g.id) && !g.enrichment && removable(g.label, mode, includeProtected)
+        const deleted = new Set(next.groups.filter(g => writable.has(g.id) && (mode !== 'rebuild' || g.id !== input.targetGroupId) && !used.has(g.id) && !g.enrichment && !personalAlbum(g) && removable(g.label, mode, includeProtected)
             && (includeProtected || !Object.values(state.groups.find(x => x.id === g.id) || g).some(v => v?.origin && protectedOrigin(v.origin)))).map(g => g.id));
         if (deleted.size) {
             next.groups = next.groups.filter(g => !deleted.has(g.id));

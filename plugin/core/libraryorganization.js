@@ -384,6 +384,7 @@ class LibraryOrganization {
             } else if (action === 'ungroup') {
                 if (!groupSelection || groups.length !== 1) throw new Error('Select one group to ungroup.');
                 const g = groups[0];
+                if (require('./organization').personalAlbum(g)) throw new Error('Reset personal album decisions before deleting their group.');
                 if (g.role === 'umbrella') for (const c of s.groups.filter(c => c.parent?.value === g.id)) { c.parent = decision(null); delete c.section; }
                 for (const p of s.placements.filter(p => p.groupId.value === g.id)) { p.groupId = decision(null); delete p.section; this.exclude(s, p.assetKey, 'ungrouped'); }
                 if (g.role === 'umbrella') for (const key of this.keys(this.doc.state, g.id)) this.exclude(s, key, 'noUmbrella');
@@ -396,6 +397,7 @@ class LibraryOrganization {
     mergeState(s, source, target) {
         const from = this.group(s, source), to = this.group(s, target);
         if (from.id === to.id || from.division !== to.division || from.role !== to.role) throw new Error('Choose a different compatible group in the same division.');
+        if ([from, to].some(require('./organization').personalAlbum)) throw new Error('Reset personal album decisions before merging groups with accepted membership.');
         for (const section of s.sections) if (section.groupId === from.id) section.groupId = to.id;
         for (const g of s.groups) if (g.parent?.value === from.id) g.parent = decision(to.id);
         for (const p of s.placements) if (p.groupId.value === from.id) p.groupId = decision(to.id);

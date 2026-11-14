@@ -46,6 +46,7 @@ const DEFAULTS = {
     albumTracks: 'list',       // list | grid: the tracks inside an opened album as rows or as cards
     libraryView: 'current',    // current | rail | inline: how the Library shows its groups (presentation only)
     onlineCovers: false,      // look up missing album covers on MusicBrainz / Cover Art Archive
+    albumOnlineMatching: false, // explicit album evidence review only; never enables scan/download lookups
     soundQuality: 'hq-mp3',    // hq-mp3 | original (needs Freesound login)
     reuseAnyQuality: true,     // already have it in another quality? use that instead of downloading
     movePlayhead: true,        // after "Add to timeline", jump the playhead to the end of the new clip

@@ -3539,6 +3539,8 @@
         const useFixes = h('input', { type: 'checkbox', checked: true });
         const fixesLabel = h('label', { class: 'org-note' }, useFixes, ` Use my recent fixes (${info?.fixes || 0})`);
         const notesLabel = h('label', { class: 'org-note' }, 'Your instructions', notes);
+        const onlineAlbums = h('input', { type: 'checkbox', checked: state.settings?.albumOnlineMatching === true });
+        const onlineLabel = h('label', { class: 'check' }, onlineAlbums, 'Online album matching · MusicBrainz and Cover Art Archive');
         const size = h('input', { type: 'number', min: '20', max: '80', step: '1', value: orgExperiment.batchSize, 'aria-label': 'Files per batch' });
         const cap = h('input', { type: 'number', min: '0', max: '100', step: '1', value: orgExperiment.maxBatches, 'aria-label': 'Maximum batches' });
         const crossReview = h('input', { type: 'checkbox', checked: orgExperiment.globalReview });
@@ -3555,6 +3557,7 @@
             h('p', { class: 'org-note', text: 'Trial: up to 20 files, one batch, no cross-batch review. Preview below to start a standalone review.' }), experimentError);
         const refresh = () => {
             const enrich = mode.value === 'enrich';
+            onlineLabel.hidden = !enrich;
             experiments.hidden = !devOn() || !!options.setup || enrich;
             const invalid = !experiments.hidden && (!Number.isInteger(Number(size.value)) || Number(size.value) < 20 || Number(size.value) > 80
                 || cap.value === '' || !Number.isInteger(Number(cap.value)) || Number(cap.value) < 0 || Number(cap.value) > 100);
@@ -3581,7 +3584,7 @@
             h('p', { class: 'org-note', text: 'AI suggests groups and placements in the chosen scope. Review before saving; your manual decisions stay protected. Grouping does not add tags or move/rename files. Accepting changes replaces the previous undo.' }),
             h('div', { class: 'org-reply' }, h('button', { type: 'button', class: 'help', 'aria-label': 'Help: Organization review', 'data-tip': 'AI can suggest placements for ungrouped items. Only accepted placements release their protection; rejected and uncertain items stay ungrouped.', text: '?' }),
             h('button', { type: 'button', class: 'help dev-note', 'aria-label': 'Developer note: Organization snapshots', 'data-tip': 'Review captures exact scope, targets, revision and inventory. Acceptance validates that snapshot before committing any changes.', text: '?' })),
-            ruleInfo,
+            ruleInfo, onlineLabel,
             fixesLabel, notesLabel, ruleDetails, experiments);
         if (!dlg.open) dlg.showModal();
         refresh();
@@ -3595,8 +3598,11 @@
             const selectedScope = scope.value, selectedMode = mode.value;
             const experiment = !experiments.hidden ? { ...orgExperiment } : undefined;
             if (selectedMode === 'enrich') {
-                await orgStep('Reading album tags…', () => api.organizePreview({ mode: 'enrich', scope: selectedScope }),
-                    plan => renderOrgPlan(plan, 'enrich', { scope: selectedScope }));
+                try { await api.saveSettings({ albumOnlineMatching: onlineAlbums.checked }); state.settings = { ...state.settings, albumOnlineMatching: onlineAlbums.checked }; }
+                catch (err) { toast('Could not save album matching preference: ' + err.message, 'err'); return; }
+                if (session !== orgSession || !dlg.open) return;
+                await orgStep('Reading album tags…', () => api.organizePreview({ mode: 'enrich', scope: selectedScope, ...(options.target ? { target: options.target } : {}) }),
+                    plan => renderOrgPlan(plan, 'enrich', { scope: selectedScope, target: options.target }));
                 return;
             }
             orgNotesSet(notes.value);
@@ -3785,7 +3791,136 @@
         }
     }
 
+    function renderAlbumReview(plan, options) {
+        const body = $('#orgBody'), accept = $('#orgAccept'), reject = $('#orgReject');
+        const choices = [], units = plan.proposals.filter(p => p.type === 'album-review');
+        const message = h('p', { class: 'org-note', role: 'alert', hidden: true });
+        const update = () => { accept.disabled = orgBusy || !choices.some(c => c.pick()); };
+        const save = async picks => {
+            if (orgBusy || orgMutation || !picks.length) return;
+            orgBusy = orgMutation = true;
+            const buttons = [accept, reject, $('#orgCancel'), $('#orgDlg header button')];
+            buttons.forEach(b => { b.disabled = true; });
+            try {
+                const result = await api.organizeApply({ id: plan.id, picks });
+                acceptOrganizationResult(result, 'enrich'); refreshOrganizationFeedback(); refreshOrganizationActions();
+                orgBusy = orgMutation = false;
+                buttons.forEach(b => { b.disabled = false; });
+                $('#orgDlg').close(); toast('Album decisions saved. Undo is available.', 'ok');
+            } catch (err) {
+                message.textContent = 'Nothing saved: ' + err.message;
+                message.hidden = false;
+                orgBusy = orgMutation = false; buttons.forEach(b => { b.disabled = false; }); update();
+            }
+        };
+        const files = (label, rows) => rows.length ? h('details', { class: 'org-tree', open: label.startsWith('Unsupported') },
+            h('summary', { text: label + ' (' + rows.length + ')' }), h('ul', {}, ...rows.map(f => h('li', { text: f.name }))))
+            : h('p', { class: 'org-note', text: label + ' (0)' });
+        const rows = units.map(unit => {
+            let selected = null;
+            const details = h('div', { class: 'org-album-selection' });
+            const fields = ['identity', 'edition', 'display-name', 'credits', 'artwork'].map(field => ({ field,
+                box: h('input', { type: 'checkbox', 'aria-label': unit.name + ' · ' + field }) }));
+            const split = h('input', { type: 'checkbox' });
+            const splitLabel = h('label', { class: 'check' }, split, 'Split the entire supported subset into a new album; keep leftovers here');
+            const artSelect = h('select', { 'aria-label': unit.name + ' · picture' });
+            const picture = h('div', { class: 'org-album-picture' });
+            const suitable = h('input', { type: 'checkbox' });
+            const suitability = h('label', { class: 'check' }, suitable, 'I viewed this exact picture and confirm it is suitable album art');
+            const labels = { identity: 'Album identity', edition: 'Edition (leave unchecked if unresolved)', 'display-name': 'Change display name (personal names stay protected)', credits: 'Per-recording artists / composers', artwork: 'Use the explicitly confirmed picture as album cover' };
+            const artChanged = () => {
+                suitable.checked = false;
+                const art = selected?.artwork.find(a => a.token === artSelect.value);
+                picture.replaceChildren(...(art ? [art.thumb ? h('img', { class: 'org-cover', src: art.thumb, alt: 'Unconfirmed album picture · ' + art.types.join(', '), width: '160', height: '160' }) : h('p', { text: art.reason || 'Picture unavailable or rejected; retry without artwork.' }),
+                    h('p', { class: 'org-note', text: 'Cover Art Archive · release ' + art.releaseId + ' · image ' + art.imageId + ' · ' + art.types.join(', ') + ' · ' + art.comment + ' · Unreviewed, even if front/approved.' })] : []));
+                suitable.disabled = !art?.thumb || art.rejected;
+                if (art?.thumb) {
+                    suitable.disabled = true;
+                    const image = picture.children[0];
+                    image.addEventListener('load', () => { suitable.disabled = !!art.rejected; });
+                    image.addEventListener('error', () => { suitable.disabled = true; suitable.checked = false; });
+                    if (image.complete && image.naturalWidth) suitable.disabled = !!art.rejected;
+                }
+                update();
+            };
+            artSelect.addEventListener('change', artChanged);
+            const pick = () => {
+                const chosen = fields.filter(f => f.box.checked && !f.box.disabled).map(f => f.field);
+                return selected && chosen.length ? { id: unit.id, action: 'accept', candidateToken: selected.token, split: split.checked, fields: chosen,
+                    ...(chosen.includes('artwork') ? { artworkToken: artSelect.value, confirmAlbumArt: suitable.checked && !suitable.disabled } : {}) } : null;
+            };
+            choices.push({ pick });
+            const choose = (c, consensus = false) => {
+                selected = c; split.checked = suitable.checked = false;
+                fields.forEach(f => { f.box.checked = false; f.box.disabled = consensus && ['edition', 'credits', 'artwork'].includes(f.field)
+                    || f.field === 'identity' && c.identityRejected || f.field === 'edition' && c.editionRejected; });
+                splitLabel.hidden = c.supported.length === unit.files.length;
+                artSelect.replaceChildren(h('option', { value: '', text: 'Choose a picture…' }), ...c.artwork.map(a => h('option', { value: a.token, text: 'Image ' + a.imageId + ' · ' + a.types.join(', ') + (a.rejected ? ' · rejected' : '') })));
+                artSelect.value = ''; picture.replaceChildren(); suitable.disabled = true;
+                details.replaceChildren(files('Exact affected files', c.supported), files('Unsupported / kept in source collection', c.unsupported),
+                    files('Missing evidence (may overlap)', c.missingEvidence), splitLabel,
+                    ...fields.map(f => h('label', { class: 'check' }, f.box, labels[f.field])),
+                    c.credits.length ? h('details', { class: 'org-tree' }, h('summary', { text: 'Recording credits (never album artist)' }),
+                        ...c.credits.map(cr => h('p', { text: cr.file.name + ' · Artists: ' + cr.artists.map(p => p.name).join(', ') + ' · Composers: ' + cr.composers.map(p => p.name).join(', ') }))) : null,
+                    h('p', { class: 'org-note', text: 'Artwork evidence: ' + c.artworkState }), artSelect, picture, suitability);
+                update();
+            };
+            for (const field of fields) field.box.addEventListener('change', update);
+            split.addEventListener('change', update); suitable.addEventListener('change', update);
+            const candidates = h('div', { class: 'org-album-editions' }, ...unit.candidates.map(c => {
+                const radio = h('input', { type: 'radio', name: unit.id + '-edition', value: c.token });
+                radio.addEventListener('change', () => choose(c));
+                return h('label', { class: 'org-album-edition' }, radio,
+                    h('strong', { text: c.title }), h('span', { text: c.source + ' · ' + (c.date || 'Date unknown') + ' · ' + (c.country || 'Country unknown') }),
+                    h('span', { text: c.supported.length + ' / ' + unit.files.length + ' supported · ' + c.unsupported.length + ' unsupported' }),
+                    c.support ? h('span', { text: c.support.exactTitle + ' title/duration · ' + c.support.positionDuration + ' position/duration · ' + c.support.conflicting + ' conflicting' }) : null,
+                    h('small', { text: 'Release ' + c.releaseId }), c.identityRejected || c.editionRejected ? h('span', { text: 'Saved rejection applies to this membership' }) : null);
+            }));
+            if (unit.consensusToken) {
+                const radio = h('input', { type: 'radio', name: unit.id + '-edition' });
+                radio.addEventListener('change', () => choose({ ...unit.candidates[0], token: unit.consensusToken }, true));
+                candidates.append(h('label', { class: 'check' }, radio, 'Shared album identity only · edition unresolved'));
+            }
+            const rejection = h('select', { 'aria-label': unit.name + ' · rejection' }, h('option', { value: '', text: 'Choose exact rejection…' }),
+                ...unit.rejections.map(r => h('option', { value: r.token, text: r.label })));
+            const rejectOne = h('button', { type: 'button', class: 'btn small', text: 'Save rejection', disabled: true });
+            rejection.addEventListener('change', () => { rejectOne.disabled = !rejection.value; });
+            rejectOne.onclick = () => save([{ id: unit.id, action: 'reject', rejectionToken: rejection.value }]);
+            const resetBoxes = unit.resets.map(r => ({ ...r, box: h('input', { type: 'checkbox' }) }));
+            const confirmReset = h('input', { type: 'checkbox' });
+            const reset = h('button', { type: 'button', class: 'btn small', text: 'Reset selected personal album decisions', disabled: true });
+            const updateReset = () => { reset.disabled = !confirmReset.checked || !resetBoxes.some(r => r.box.checked); };
+            confirmReset.addEventListener('change', updateReset); resetBoxes.forEach(r => r.box.addEventListener('change', updateReset));
+            reset.onclick = () => save([{ id: unit.id, action: 'reset-decisions', resetTokens: resetBoxes.filter(r => r.box.checked).map(r => r.token), confirmReset: confirmReset.checked }]);
+            return h('section', { class: 'org-prop org-album-unit' }, h('h3', { text: unit.name }),
+                h('p', { class: 'org-note', text: unit.searchState === 'completed' ? unit.candidates.length ? 'Compare evidence; no edition or artwork is preselected.' : 'These queries returned no candidate. This does not prove there is no catalog match.' : 'Incomplete / not analyzed. No negative match is saved. Close and retry this review.' }),
+                ...unit.decisions.map(d => h('details', { class: 'org-tree' },
+                    h('summary', { text: (d.label || d.field) + (d.previousMembership ? ' · retained for previous membership; does not extend to new files' : ' · saved personal decision') }),
+                    ...(d.scopes || []).map(s => files(s.kind || 'Saved membership', s.files)))),
+                files('Unmeasured (may overlap unsupported)', unit.unmeasured), candidates, details,
+                unit.rejections.length ? h('details', { class: 'org-tree' }, h('summary', { text: 'Save an exact rejection' }), rejection, rejectOne,
+                    h('p', { class: 'org-note', text: 'Saves only this rejection and replaces the current undo. Unticking or closing saves nothing.' })) : null,
+                resetBoxes.length ? h('details', { class: 'org-tree' }, h('summary', { text: 'Reset personal album decisions' }),
+                    ...resetBoxes.map(r => h('label', { class: 'check' }, r.box, r.label)), h('label', { class: 'check' }, confirmReset, 'Confirm selected scope. Names, tags, placements and manual covers stay. This replaces the current undo.'), reset) : null);
+        });
+        // Embedded consensus corrections retain their existing fields and public payload on the same review.
+        for (const unit of plan.proposals.filter(p => p.type !== 'album-review')) {
+            const parts = unit.fields.map(f => ({ ...f, box: h('input', { type: 'checkbox' }) }));
+            parts.forEach(f => f.box.addEventListener('change', update));
+            choices.push({ pick: () => parts.some(f => f.box.checked) ? { id: unit.id, fields: parts.filter(f => f.box.checked).map(f => f.field) } : null });
+            rows.push(h('section', { class: 'org-prop' }, h('h3', { text: unit.name + ' · embedded consensus' }),
+                ...parts.map(f => h('label', { class: 'check' }, f.box, f.field + ': ' + f.before + ' → ' + f.after))));
+        }
+        body.replaceChildren(h('p', { class: 'org-note', text: 'Choose only the exceptions you want to save. Identity, edition, names, credits and artwork are independent. Tags stay unchanged. One save, one undo. Close saves nothing.' }),
+            orgSkipped(plan.outcomes?.skipped) || '', message, ...rows);
+        $('#orgCancel').textContent = 'Close'; reject.hidden = true;
+        accept.hidden = !rows.length; accept.textContent = 'Save selected album decisions';
+        accept.onclick = () => save(choices.map(c => c.pick()).filter(Boolean));
+        update();
+    }
+
     function renderOrgPlan(plan, mode, options) {
+        if (mode === 'enrich' && plan.proposals?.some(p => p.type === 'album-review')) return renderAlbumReview(plan, options);
         const body = $('#orgBody'), accept = $('#orgAccept'), reject = $('#orgReject');
         const proposals = plan.proposals || [];
         const failures = plan.outcomes?.failed || 0;

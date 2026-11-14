@@ -429,7 +429,9 @@ async function playlistFolderReady(plKey, folder) {
 const AI_COVERS = () => path.join(app.getPath('userData'), 'covers', 'ai');
 function aiCoverPath(groupId) {
     const state = organization.doc?.state;
-    const cover = state?.groups.find(g => g.id === groupId)?.enrichment?.value;
+    const group = state?.groups.find(g => g.id === groupId);
+    const accepted = group?.albumArtwork?.value;
+    const cover = accepted ? { memberHash: accepted.memberHash, cover: accepted } : group?.enrichment?.value;
     if (!cover?.cover || !enrichmentCovers.BLOB.test(cover.cover.blob)) return null;
     const keys = state.placements.filter(p => p.groupId.value === groupId).map(p => p.assetKey);
     const file = path.join(AI_COVERS(), cover.cover.blob);

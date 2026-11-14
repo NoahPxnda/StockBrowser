@@ -62,6 +62,89 @@ function fixture(overrides = {}, kind = 'music') {
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const deferred = () => { let resolve; const promise = new Promise(yes => { resolve = yes; }); return { promise, resolve }; };
 
+const albumPlan = () => ({ id: 'album-plan', proposals: [{ id: 'unit', type: 'album-review', name: 'Source collection', searchState: 'completed',
+    files: Array.from({ length: 21 }, (_, i) => ({ key: 'a' + i, name: 'Track ' + (i + 1) + '.mp3' })), unmeasured: [], decisions: [],
+    resets: [{ token: 'reset-identity', label: 'albumIdentity' }], rejections: [{ token: 'reject-image', label: 'Reject this image' }],
+    candidates: [1, 2].map(n => ({ token: 'edition-' + n, source: 'musicbrainz', title: 'Recognized Album', date: '200' + n, country: 'JP', releaseId: 'release-' + n,
+        supported: Array.from({ length: 16 }, (_, i) => ({ key: 'a' + i, name: 'Track ' + (i + 1) + '.mp3' })),
+        unsupported: Array.from({ length: 5 }, (_, i) => ({ key: 'a' + (i + 16), name: 'Track ' + (i + 17) + '.mp3' })), missingEvidence: [], credits: [], artworkState: 'completed',
+        artwork: [{ token: 'picture-' + n, releaseId: 'release-' + n, imageId: '42', thumb: 'data:image/png;base64,fixture', types: ['Blu-ray'], comment: 'Packaging', rejected: false }] })) }] });
+
+test('album dialog starts with no edition, fields or artwork selected and emits exact split payload', async () => {
+    const f = fixture(), plan = albumPlan();
+    f.context.renderOrgPlan(plan, 'enrich', { scope: 'music' });
+    let nodes = f.descendants(f.$('#orgBody'));
+    assert.ok(nodes.filter(n => n.type === 'radio').every(n => !n.checked));
+    assert.equal(f.$('#orgAccept').disabled, true);
+    await nodes.find(n => n.type === 'radio' && n.value === 'edition-2').emit('change');
+    nodes = f.descendants(f.$('#orgBody'));
+    assert.ok(nodes.find(n => n.textContent === 'Exact affected files (16)'));
+    assert.ok(nodes.find(n => n.textContent === 'Unsupported / kept in source collection (5)'));
+    const identity = nodes.find(n => n.attrs['aria-label'] === 'Source collection · identity');
+    identity.checked = true; await identity.emit('change');
+    const split = nodes.find(n => n.tag === 'label' && n.children.includes('Split the entire supported subset into a new album; keep leftovers here')).children[0];
+    split.checked = true; await split.emit('change');
+    await f.$('#orgAccept').emit('click');
+    assert.deepEqual(JSON.parse(JSON.stringify(f.calls.find(c => c[0] === 'apply')[1])), { id: 'album-plan', picks: [{ id: 'unit', action: 'accept', candidateToken: 'edition-2', split: true, fields: ['identity'] }] });
+});
+
+test('album artwork confirmation is bound to a displayed image and resets on image or edition change', async () => {
+    const f = fixture(), plan = albumPlan();
+    f.context.renderOrgPlan(plan, 'enrich', { scope: 'music' });
+    let nodes = f.descendants(f.$('#orgBody'));
+    await nodes.find(n => n.type === 'radio').emit('change');
+    nodes = f.descendants(f.$('#orgBody'));
+    const picture = nodes.find(n => n.attrs['aria-label'] === 'Source collection · picture');
+    picture.value = 'picture-1'; await picture.emit('change');
+    nodes = f.descendants(f.$('#orgBody'));
+    const label = nodes.find(n => n.tag === 'label' && n.children.includes('I viewed this exact picture and confirm it is suitable album art'));
+    const confirmation = label.children[0];
+    assert.equal(confirmation.checked, false);
+    assert.equal(confirmation.disabled, true);
+    await nodes.find(n => n.tag === 'img').emit('load');
+    assert.equal(confirmation.disabled, false);
+    confirmation.checked = true;
+    await nodes.find(n => n.type === 'radio' && n.value === 'edition-2').emit('change');
+    assert.equal(confirmation.checked, false);
+});
+
+test('closing album review saves nothing; explicit rejection and reset use distinct actions and confirmation', async () => {
+    const f = fixture(), plan = albumPlan();
+    f.context.renderOrgPlan(plan, 'enrich', { scope: 'music' });
+    await f.$('#orgCancel').emit('click');
+    assert.equal(f.calls.filter(c => c[0] === 'apply').length, 0);
+    f.context.renderOrgPlan(plan, 'enrich', { scope: 'music' });
+    let nodes = f.descendants(f.$('#orgBody'));
+    const rejection = nodes.find(n => n.attrs['aria-label'] === 'Source collection · rejection');
+    rejection.value = 'reject-image'; await rejection.emit('change');
+    await nodes.find(n => n.textContent === 'Save rejection').emit('click');
+    assert.equal(f.calls.find(c => c[0] === 'apply')[1].picks[0].action, 'reject');
+    const reset = fixture(); reset.context.renderOrgPlan(plan, 'enrich', { scope: 'music' });
+    nodes = reset.descendants(reset.$('#orgBody'));
+    const button = nodes.find(n => n.textContent === 'Reset selected personal album decisions');
+    const checkbox = nodes.find(n => n.tag === 'label' && n.children.includes('albumIdentity')).children[0];
+    checkbox.checked = true; await checkbox.emit('change'); assert.equal(button.disabled, true);
+    const confirm = nodes.find(n => n.tag === 'label' && n.children.some(c => typeof c === 'string' && c.startsWith('Confirm selected scope.'))).children[0];
+    confirm.checked = true; await confirm.emit('change'); assert.equal(button.disabled, false);
+    await button.emit('click');
+    assert.deepEqual(JSON.parse(JSON.stringify(reset.calls.find(c => c[0] === 'apply')[1].picks[0])), { id: 'unit', action: 'reset-decisions', resetTokens: ['reset-identity'], confirmReset: true });
+});
+
+test('incomplete album search is separate from empty completed search and retryable apply failure keeps selections', async () => {
+    const f = fixture({ organizeApply: async () => { throw Error('protected placement'); } });
+    const plan = albumPlan(); plan.proposals[0].searchState = 'incomplete'; plan.proposals[0].rejections = [];
+    f.context.renderOrgPlan(plan, 'enrich', { scope: 'music' });
+    let nodes = f.descendants(f.$('#orgBody'));
+    assert.ok(nodes.find(n => n.textContent.includes('Incomplete / not analyzed')));
+    assert.ok(!nodes.find(n => n.textContent === 'Save rejection'));
+    await nodes.find(n => n.type === 'radio').emit('change');
+    nodes = f.descendants(f.$('#orgBody'));
+    const box = nodes.find(n => n.attrs['aria-label'] === 'Source collection · identity'); box.checked = true; await box.emit('change');
+    await f.$('#orgAccept').emit('click');
+    assert.ok(f.descendants(f.$('#orgBody')).find(n => n.textContent === 'Nothing saved: protected placement'));
+    assert.equal(box.checked, true);
+});
+
 test('developer trial uses one experiment payload and regular reviews omit it', async () => {
     const f = fixture();
     await f.context.organizeFolders({ scope: 'music' });
@@ -323,7 +406,7 @@ test('album details action is explicit: own mode, disclosure, no freeform refine
     const source = fs.readFileSync(path.join(__dirname, '../plugin/js/app.js'), 'utf8');
     assert.match(source, /value: 'enrich', text: 'Review album details and covers'/);
     assert.match(source, /evaluates only Music albums/);
-    assert.match(source, /api\.organizePreview\(\{ mode: 'enrich', scope: selectedScope \}\)/);
+    assert.match(source, /api\.organizePreview\(\{ mode: 'enrich', scope: selectedScope, \.\.\.\(options\.target/);
     assert.match(source, /mode === 'enrich' \? h\('p', \{ class: 'org-note', text: plan\.usage/, 'enrich review omits Refine');
     assert.doesNotMatch(source.match(/renderOrgPlan\(plan, 'enrich', \{[^}]*\}/)[0], /setup/);
 });

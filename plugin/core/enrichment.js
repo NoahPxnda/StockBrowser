@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 const { randomUUID } = crypto;
-const { validateState, clone } = require('./organization');
+const { validateState, enforceOrigin, clone } = require('./organization');
 const { Spend } = require('./aispend');
 const { SOURCES } = require('./enrichmentcovers');
 
@@ -9,8 +9,8 @@ const { SOURCES } = require('./enrichmentcovers');
 // The host builds every candidate and all provenance; the AI only picks listed candidate tokens.
 const LIMITS = { ALBUMS: 20, MEMBERS: 200, TRACKS: 400, CALLS: 2, PER_CALL: 10, COVERS: 10, OUTPUT_TOKENS: 1200, PROMPT_BYTES: 16 * 1024, READERS: 4, ATTEMPTS: 3 };
 const INFO = {
-    sent: 'Review album details and covers sends your AI only each music album\'s group label, the album and album artist its tracks agree on, matching release names, sources and years, and opaque tokens. No paths, file names, media, images or credentials. For albums with no cover, the album and artist are also searched on MusicBrainz, iTunes and Deezer, and one matching picture is downloaded to this app\'s own folder.',
-    allowance: `At most ${LIMITS.ALBUMS} albums, ${LIMITS.TRACKS} tracks and ${LIMITS.CALLS} AI calls (up to ${LIMITS.PER_CALL} albums and ${LIMITS.OUTPUT_TOKENS} output tokens each, ${LIMITS.PROMPT_BYTES / 1024} KiB prompt). Covers: at most ${LIMITS.COVERS} albums, 3 searches each and one picture of up to 8 MiB each. Accepting replaces the previous undo.`,
+    sent: 'Embedded details sends your connected AI only album group labels, unanimous embedded album/album-artist text and opaque tokens. No paths, file names, media, images or credentials. Catalog identity and artwork are reviewed separately; an AI pick cannot confirm picture suitability.',
+    allowance: `Embedded details: at most ${LIMITS.ALBUMS} albums, ${LIMITS.TRACKS} tracks and ${LIMITS.CALLS} AI calls (up to ${LIMITS.PER_CALL} albums and ${LIMITS.OUTPUT_TOKENS} output tokens each, ${LIMITS.PROMPT_BYTES / 1024} KiB prompt). Accepting replaces the previous undo.`,
 };
 const norm = s => String(s ?? '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 const text = s => String(s ?? '').trim().replace(/\s+/g, ' ');
@@ -24,9 +24,9 @@ function consensus(values) {
     return shown.length && shown.every(v => v && norm(v) === norm(shown[0])) ? shown[0] : null;
 }
 
-async function prepare(organization, { readMetadata, stat = fs.statSync, check = () => {}, covers = null }) {
+async function prepare(organization, { readMetadata, stat = fs.statSync, check = () => {}, covers = null, scopedInput = null }) {
     if (!readMetadata) throw new Error('Embedded tags are unavailable, so album details cannot be reviewed.');
-    const input = organization.proposalInput('music', null, 'organize');
+    const input = scopedInput || organization.proposalInput('music', null, 'organize');
     const state = input.state;
     const assets = new Map(state.assets.map(a => [a.key, a]));
     const members = new Map();
@@ -198,6 +198,13 @@ function candidate(prepared, units, picks, { covers = null } = {}) {
         g.enrichment = { origin: 'ai', value: { version: 1, memberHash: hash, fields: { ...old?.fields, ...fields }, ...(cover ? { cover } : {}) } };
     }
     validateState(state);
+    enforceOrigin(prepared.input.state, state, 'ai');
+    for (const pick of picks) {
+        const u = units.find(x => x.id === pick.id), g = state.groups.find(x => x.id === u.groupId);
+        for (const f of u.fields.filter(f => !pick.fields || pick.fields.includes(f.field))) {
+            g[f.field === 'title' ? 'label' : 'metadata'].origin = 'manual';
+        }
+    }
     return { state, units, outcomes: { changed: units.length, ...prepared.outcomes, failed: 0 } };
 }
 

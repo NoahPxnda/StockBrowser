@@ -6,6 +6,7 @@ const enrichment = require('./enrichment');
 const { Spend, budgetNote } = require('./aispend');
 const { siblingMoves, confidentProposals } = require('./autofile');
 const { prepareAlbumCandidates } = require('./albumcandidates');
+const albumreview = require('./albumreview');
 
 function createOrganizeRun({ settings, organization, ai, searcher, refreshInventory = async () => {}, progressTo = () => {}, readMetadata = null, inspectAudio = null, lookupReleases = null, covers = null, log = null, stat = require('node:fs').statSync }) {
     const devEnabled = () => settings.get('devMode') ?? !!log?.checks;
@@ -53,25 +54,30 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
             outcomes: { changed: units.length, unchanged: 0, uncertain: plan.mode === 'remove' ? 0 : Math.max(0, plan.input.files.length - covered.size), failed: 0, ...candidate.outcomes, skipped: plan.proposals.skipped || 0, skippedWhy: plan.proposals.skippedWhy || null } };
     };
     // Explicit album-details review: embedded-tag consensus for committed Music albums, one AI token pick.
-    async function previewEnrich(token) {
+    async function previewEnrich(token, target) {
         const check = () => owned(null, token);
-        if (!settings.get('aiProvider')) throw new Error('Connect an AI first using AI connections at the bottom of Settings → AI.');
-        needBudget();
+        const online = settings.get('albumOnlineMatching') === true;
+        if (settings.get('aiProvider')) needBudget();
         await refreshInventory();
         check();
-        const prepared = await enrichment.prepare(organization, { readMetadata, stat, check, covers });
-        if (covers) await enrichment.gather(prepared, covers, { check, signal: token.signal });
+        const input = organization.proposalInput('music', target, 'organize');
+        let evidence = online ? await prepareAlbumCandidates(input, { readMetadata, inspectAudio, lookup: lookupReleases, stat, check, signal: token.signal })
+            : { collections: albumreview.localCollections(input), outcomes: {} };
+        if (online && evidence.outcomes.unavailable && !evidence.collections.length) evidence = { ...evidence, collections: albumreview.localCollections(input, false) };
+        if (online) evidence.collections = [...evidence.collections, ...albumreview.localCollections(input).filter(c => !evidence.collections.some(e => e.groupId === c.groupId))].slice(0, 4);
+        if (!settings.get('aiProvider') && !online && !evidence.collections.length) throw new Error('Enable online album matching for catalog evidence, or connect an AI for embedded details.');
+        const albums = evidence.collections.length ? await albumreview.prepare(input, evidence, { covers, check, signal: token.signal }) : null;
+        const prepared = settings.get('aiProvider') ? await enrichment.prepare(organization, { readMetadata, stat, check, covers: null, scopedInput: input }) : { input, candidates: [], outcomes: {} };
         let proposals = [], usage = null;
         if (prepared.candidates.length) {
             ({ units: proposals, usage } = await enrichment.propose(new ai.AiClient(ai.connection(settings), null, log), prepared, { check, settings }));
-            if (covers) proposals = await enrichment.stageCovers(prepared, proposals, covers, { check, signal: token.signal });
         }
         check();
-        const plan = { id: randomUUID(), mode: 'enrich', scope: 'music', input: prepared.input, prepared, proposals, includeProtected: false, notes: '' };
+        const plan = { id: randomUUID(), mode: 'enrich', scope: 'music', input, prepared, albums, proposals, includeProtected: false, notes: '' };
         review = plan;
         return { id: plan.id, mode: 'enrich', scope: 'music', suppressed: [], coverage: null, usage,
-            proposals: proposals.map(p => ({ ...p, type: 'proposal', checked: true })),
-            outcomes: { changed: proposals.length, unchanged: 0, uncertain: 0, skipped: 0, failed: 0, ...prepared.outcomes } };
+            proposals: [...(albums ? albumreview.display(albums) : []), ...proposals.map(p => ({ ...p, type: 'proposal', checked: true }))],
+            outcomes: { changed: proposals.length, unchanged: 0, ...prepared.outcomes, uncertain: (evidence.outcomes.incomplete || 0) + (prepared.outcomes.uncertain || 0), skipped: (evidence.outcomes.skipped || 0) + (prepared.outcomes.skipped || 0), failed: 0 }, albumEvidence: evidence.outcomes };
     }
     const validateExperiment = (value, mode) => {
         if (value === undefined) return null;
@@ -88,7 +94,7 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
             if (!['video', 'music', 'sfx', 'image', 'texture', 'gif', 'all'].includes(scope)) throw new Error('Choose an exact organization scope.');
             if (mode === 'enrich') {
                 if (scope !== 'music' && scope !== 'all') throw new Error('Album details apply to Music albums only.');
-                return previewEnrich(token);
+                return previewEnrich(token, target);
             }
             progressTo({ phaseName: 'preparation', label: 'Preparing inventory…', step: 0, steps: 1 });
             await refreshInventory();
@@ -144,12 +150,40 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
         const plan = review;
         if (!plan || plan.id !== id || !controller || controller.signal.aborted) throw obsolete();
         if (!Array.isArray(picks) || !picks.length) throw new Error('Select at least one change.');
-        const allowed = new Set((plan.mode === 'remove' ? ['remove-scope'] : plan.proposals.map(p => p.id)));
+        const allowed = new Set((plan.mode === 'remove' ? ['remove-scope'] : [...plan.proposals.map(p => p.id), ...(plan.albums?.units.map(u => u.id) || [])]));
         if (picks.some(p => !p || !allowed.has(p.id)) || new Set(picks.map(p => p.id)).size !== picks.length) throw new Error('Unknown or duplicate proposal. Run Organize again.');
         if (plan.mode === 'enrich') {
+            const albumPicks = picks.filter(p => plan.albums?.units.some(u => u.id === p.id));
+            if (albumPicks.length) return exclusive(async token => {
+                const check = () => owned(id, token);
+                check();
+                albumreview.verify(plan.albums, stat, albumPicks);
+                let state = await albumreview.accept(plan.albums, albumPicks, { covers, check, signal: token.signal });
+                const embedded = picks.filter(p => !albumPicks.includes(p));
+                if (embedded.length) {
+                    if (albumPicks.some(p => p.action !== 'accept')) throw new Error('Save rejection or reset separately from acceptance.');
+                    for (const u of plan.proposals.filter(u => embedded.some(p => p.id === u.id))) {
+                        const albumPick = albumPicks.find(p => plan.albums.units.find(a => a.id === p.id)?.groupId === u.groupId);
+                        const pick = embedded.find(p => p.id === u.id);
+                        if (albumPick && (albumPick.split || albumPick.fields.includes('display-name') && (!pick.fields || pick.fields.includes('title')))) throw new Error('Overlapping split or name selections. Save one review, then refresh.');
+                    }
+                    enrichment.verify(plan.prepared, plan.proposals.filter(p => embedded.some(x => x.id === p.id)), { stat });
+                    const candidate = enrichment.candidate(plan.prepared, plan.proposals, embedded, { covers });
+                    for (const u of plan.proposals.filter(u => embedded.some(p => p.id === u.id))) {
+                        const fresh = candidate.state.groups.find(g => g.id === u.groupId);
+                        Object.assign(state.groups.find(g => g.id === u.groupId), fresh);
+                    }
+                }
+                check(); albumreview.verify(plan.albums, stat, albumPicks, { state, covers });
+                organization.commitCandidate(plan.input, state, 'manual');
+                searcher?.cache?.clear();
+                // Invalidate the review without aborting the exclusive operation's ownership check.
+                review = null;
+                return { changes: picks.length, ...affectedGrouping(plan.input.state, state) };
+            });
             enrichment.verify(plan.prepared, plan.proposals.filter(p => picks.some(x => x.id === p.id)), { stat });
             const candidate = enrichment.candidate(plan.prepared, plan.proposals, picks, { covers });
-            organization.commitCandidate(plan.input, candidate.state, 'ai');
+            organization.commitCandidate(plan.input, candidate.state, 'manual');
             searcher?.cache?.clear();
             cancel();
             return { changes: picks.length };

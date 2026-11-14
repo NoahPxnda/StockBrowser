@@ -212,68 +212,35 @@ function fixture({ tags = [both('Real Album', 'Real Artist'), both('Real Album',
 }
 const unit = plan => plan.proposals[0];
 
-test('missing art: cover and metadata are offered, accepted in one commit, survive restart and undo exactly', async () => {
-    const f = fixture();
-    const before = structuredClone(f.org.doc.state);
+test('embedded AI review never looks up or automatically confirms catalog artwork', async () => {
+    const f = fixture(), before = structuredClone(f.org.current().state);
     const plan = await f.run.preview({ mode: 'enrich', scope: 'music' });
     assert.equal(plan.proposals.length, 1);
-    assert.equal(unit(plan).cover.source, 'musicbrainz');
-    assert.ok(unit(plan).after.some(l => /Cover/.test(l)));
-    assert.deepEqual(f.org.doc.state, before);
-    f.run.apply({ id: plan.id, picks: [{ id: unit(plan).id }] });
-    const g = f.org.doc.state.groups.find(x => x.label.value === 'Real Album');
-    const cover = g.enrichment.value.cover;
-    assert.deepEqual(Object.keys(cover).sort(), ['album', 'artist', 'blob', 'candidateId', 'source', 'sourceId']);
-    assert.ok(fs.existsSync(path.join(f.coverDir, cover.blob)));
-    assert.equal(f.covers.verify(cover.blob), true);
-    const reopened = new LibraryOrganization({ file: f.org.store.file });
-    assert.deepEqual(reopened.current().state.groups.find(x => x.id === g.id), g);
-    f.org.doc = f.org.store.undo(f.org.doc.revision);
-    assert.deepEqual(f.org.doc.state, before);
-    assert.ok(fs.existsSync(path.join(f.coverDir, cover.blob)), 'undo never deletes blobs');
+    assert.equal(unit(plan).cover, undefined);
+    assert.equal(f.fetchFn.calls.length, 0);
+    assert.ok(f.prompts.every(p => !p.includes('"kind":"cover"')));
+    assert.deepEqual(f.org.current().state, before);
+    f.run.apply({ id: plan.id, picks: [{ id: unit(plan).id, fields: ['title', 'artist'] }] });
+    assert.equal(f.org.current().state.groups[0].enrichment.value.cover, undefined);
+    assert.deepEqual(f.org.store.undo(f.org.current().revision).state, before);
 });
 
-test('cover and metadata can be rejected separately inside one review unit', async () => {
-    const onlyCover = fixture();
-    let plan = await onlyCover.run.preview({ mode: 'enrich', scope: 'music' });
-    onlyCover.run.apply({ id: plan.id, picks: [{ id: unit(plan).id, fields: ['cover'] }] });
-    let g = onlyCover.org.doc.state.groups[0];
-    assert.equal(g.label.value, 'Wrong Name');
-    assert.ok(g.enrichment.value.cover);
-    const onlyMeta = fixture();
-    plan = await onlyMeta.run.preview({ mode: 'enrich', scope: 'music' });
-    onlyMeta.run.apply({ id: plan.id, picks: [{ id: unit(plan).id, fields: ['title', 'artist'] }] });
-    g = onlyMeta.org.doc.state.groups[0];
-    assert.equal(g.label.value, 'Real Album');
-    assert.equal(g.enrichment.value.cover, undefined);
-    const f = fixture();
-    plan = await f.run.preview({ mode: 'enrich', scope: 'music' });
-    assert.throws(() => f.run.apply({ id: plan.id, picks: [{ id: unit(plan).id, fields: ['cover', 'bogus'] }] }), /Unknown|invalid/i);
+test('a forged cover field cannot be accepted through the embedded-details payload', async () => {
+    const f = fixture(), plan = await f.run.preview({ mode: 'enrich', scope: 'music' });
+    const before = structuredClone(f.org.current());
+    assert.throws(() => f.run.apply({ id: plan.id, picks: [{ id: unit(plan).id, fields: ['cover'] }] }), /Unknown|invalid/i);
+    assert.deepEqual(f.org.current(), before);
 });
 
-test('working art or any deliberate manual cover choice means no lookup and no proposal', async () => {
-    const working = fixture({ hasArt: async () => true, tags: [both('Real Album', 'Real Artist'), both('Real Album', 'Real Artist')] });
-    await working.run.preview({ mode: 'enrich', scope: 'music' });
-    assert.equal(working.fetchFn.calls.length, 0);
-    const probe = fixture();
-    const id = probe.org.doc.state.groups[0].id;
+test('working, manual and cleared covers never trigger the separate embedded-details lookup', async () => {
     for (const choice of [null, '/missing/file.jpg', '/some/pic.jpg']) {
-        const f = fixture({ values: {} });
-        f.overrides[f.org.doc.state.groups[0].id] = choice;
+        const f = fixture(); f.overrides[f.org.current().state.groups[0].id] = choice;
         const plan = await f.run.preview({ mode: 'enrich', scope: 'music' });
-        assert.equal(f.fetchFn.calls.length, 0, String(choice));
-        assert.ok(!plan.proposals.some(p => p.cover), String(choice));
+        assert.equal(f.fetchFn.calls.length, 0);
+        assert.ok(plan.proposals.every(p => !p.cover));
+        f.run.apply({ id: plan.id, picks: [{ id: unit(plan).id, fields: ['title'] }] });
+        assert.equal(f.overrides[f.org.current().state.groups[0].id], choice);
     }
-    assert.ok(id);
-});
-
-test('ambiguous evidence, missing consensus and game art never offer a cover', async () => {
-    const ambiguous = fixture({ fetchFn: net({ 'https://musicbrainz.org/': json(mb([MBID, 'Real Album', 'Real Artist', '2001'], [MBID2, 'Real Album', 'Real Artist', '2009'])), 'https://itunes.apple.com/': json({ results: [] }), 'https://api.deezer.com/': json({ data: [] }) }) });
-    const plan = await ambiguous.run.preview({ mode: 'enrich', scope: 'music' });
-    assert.ok(!plan.proposals.some(p => p.cover));
-    const noArtist = fixture({ tags: [{ album: 'Real Album' }, { album: 'Real Album' }] });
-    await noArtist.run.preview({ mode: 'enrich', scope: 'music' });
-    assert.equal(noArtist.fetchFn.calls.length, 0, 'identity needs the complete album and album artist consensus');
 });
 
 test('the AI cannot invent a cover token', async () => {
@@ -281,40 +248,16 @@ test('the AI cannot invent a cover token', async () => {
     await assert.rejects(f.run.preview({ mode: 'enrich', scope: 'music' }), /unknown|invalid/i);
 });
 
-test('a manual cover chosen after the review blocks acceptance', async () => {
-    const f = fixture();
-    const plan = await f.run.preview({ mode: 'enrich', scope: 'music' });
-    f.overrides[f.org.doc.state.groups[0].id] = '/chosen/by/hand.jpg';
-    assert.throws(() => f.run.apply({ id: plan.id, picks: [{ id: unit(plan).id }] }), /changed|cover/i);
-    assert.equal(f.org.doc.state.groups[0].enrichment, undefined);
-});
-
-test('a missing or altered staged blob rejects the whole acceptance, metadata included', async () => {
-    const f = fixture();
-    const plan = await f.run.preview({ mode: 'enrich', scope: 'music' });
-    const [blob] = fs.readdirSync(f.coverDir);
-    fs.writeFileSync(path.join(f.coverDir, blob), 'tampered');
-    const before = structuredClone(f.org.doc.state);
-    assert.throws(() => f.run.apply({ id: plan.id, picks: [{ id: unit(plan).id }] }), /cover|picture/i);
-    assert.deepEqual(f.org.doc.state, before);
-});
-
-test('a failed cover download leaves metadata review intact and offers no cover', async () => {
-    const f = fixture({ fetchFn: net({ 'https://musicbrainz.org/': json(mb([MBID, 'Real Album', 'Real Artist', '2001'])), 'https://itunes.apple.com/': json({ results: [] }), 'https://api.deezer.com/': json({ data: [] }), 'https://coverartarchive.org/': new Response('x', { status: 404 }) }) });
-    const plan = await f.run.preview({ mode: 'enrich', scope: 'music' });
-    assert.equal(plan.proposals.length, 1);
-    assert.equal(unit(plan).cover, undefined);
-});
-
-test('malformed persisted cover records fail validation; unrelated state is untouched', async () => {
-    const f = fixture();
-    const plan = await f.run.preview({ mode: 'enrich', scope: 'music' });
+test('legacy accepted cover records remain readable but malformed provenance fails closed', async () => {
+    const f = fixture(), plan = await f.run.preview({ mode: 'enrich', scope: 'music' });
     f.run.apply({ id: plan.id, picks: [{ id: unit(plan).id }] });
+    const original = JSON.parse(fs.readFileSync(f.org.store.file, 'utf8'));
+    original.state.groups[0].enrichment.value.cover = { blob: 'a'.repeat(64) + '.jpg', source: 'musicbrainz', sourceId: MBID, album: 'Real Album', artist: 'Real Artist', candidateId: 'musicbrainz:' + MBID };
+    const file = path.join(f.dir, 'legacy.json'); fs.writeFileSync(file, JSON.stringify(original));
+    assert.ok(new LibraryOrganization({ file }).current().state.groups[0].enrichment.value.cover);
     for (const bad of [c => { c.blob = '../../evil.jpg'; }, c => { c.sourceId = 'not-a-uuid'; }, c => { c.extra = 1; }, c => { c.source = 'steam'; }]) {
-        const doc = JSON.parse(fs.readFileSync(f.org.store.file, 'utf8'));
-        bad(doc.state.groups[0].enrichment.value.cover);
-        const file = path.join(f.dir, 'bad.json');
-        fs.writeFileSync(file, JSON.stringify(doc));
+        const doc = structuredClone(original); bad(doc.state.groups[0].enrichment.value.cover);
+        const file = path.join(f.dir, 'bad.json'); fs.writeFileSync(file, JSON.stringify(doc));
         assert.throws(() => new LibraryOrganization({ file }).current(), /Invalid organization/);
     }
 });

@@ -563,13 +563,34 @@ test('organizer input uses current stable groups and captures their revision', a
     try {
         const album = f.refresh().groups.find(g => g.division === 'music');
         f.org.rename(album.id, 'Edited album', undefined, f.org.doc.revision);
-        const input = await folders.organizeInput(f.settings, { scope: 'music' });
+        const input = f.org.proposalInput('music');
         assert.equal(input.revision, f.org.doc.revision);
-        assert.ok(input.albums.some(a => a.title === 'Edited album'));
-        assert.equal(input.series[0].keys[0], f.org.project(f.files).groups.find(g => g.division === 'video').id);
+        assert.ok(input.groups.some(g => g.id === album.id && g.label === 'Edited album'));
+        assert.ok(input.files.every(a => a.division === 'music'));
     } finally {
         folders.setOrganization(null);
     }
+});
+
+test('source discovery runs only when reconciliation needs it, preserving edits and new files', () => {
+    const f = fixture();
+    let discoveries = 0;
+    const discover = () => { discoveries++; return f.groups; };
+    const refresh = () => f.org.refresh(f.files, f.settings, discover, f.makeAsset);
+    refresh();
+    assert.equal(discoveries, 1);
+    const album = f.org.doc.state.groups.find(g => g.division === 'music');
+    f.org.rename(album.id, 'Personal album');
+    refresh();
+    assert.equal(discoveries, 1, 'manual edits do not need source grouping again');
+    assert.equal(f.org.doc.state.groups.find(g => g.id === album.id).label.value, 'Personal album');
+    const added = { ...f.songs[0], path: path.join(f.roots[0], 'new.mp3'), name: 'new.mp3', rel: 'new.mp3' };
+    fs.writeFileSync(added.path, 'new');
+    f.files.push(added);
+    refresh();
+    assert.equal(discoveries, 2, 'new discoveries still reconcile');
+    assert.ok(f.org.doc.state.assets.some(a => a.key === folders.fileKey(added)));
+    assert.equal(f.org.doc.state.groups.find(g => g.id === album.id).label.value, 'Personal album');
 });
 
 test('accepted canonical candidate commits against the captured revision', () => {

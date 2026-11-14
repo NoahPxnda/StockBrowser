@@ -29,7 +29,7 @@ test('no AI code path writes, moves, renames or deletes files', () => {
 
 test('the assistant\'s tools can only search, propose, tag, collect and open pages: never a file action', () => {
     const names = TOOLS.map(t => t.name).sort();
-    // Chunk 49: edit_group / list_groups change names in groupOverrides only (applied by main.js through groupedit.js), never a file.
+    // Assistant edits use the organization document through main.js, never media files.
     assert.deepEqual(names, ['add_to_collection', 'create_collection', 'edit_group', 'find_episode', 'list_collections', 'list_groups', 'list_sites', 'open_key_page', 'rename_collection', 'search_library', 'set_search', 'tag_items', 'toggle_site']);
     assert.ok(!names.some(n => /move|rename_file|delete|remove|reorgan|folder|organi[sz]e/i.test(n)));
 });
@@ -82,7 +82,7 @@ test('DeepSeek reuses the OpenAI client with its own address and never sends pic
 });
 
 test('the folder grouping and group edits are pure: they can only read names, never touch files', () => {
-    for (const f of ['foldergroups.js', 'aipick.js', 'groupedit.js']) {
+    for (const f of ['foldergroups.js', 'aipick.js', 'organization.js']) {
         const src = read(f).replace(/\/\/.*$/gm, '');
         assert.ok(!/require\(['"]fs['"]\)/.test(src) && !FS_WRITES.test(src), `${f} must not use the file system`);
     }

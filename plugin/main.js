@@ -45,7 +45,7 @@ const { LocalMedia } = require('./core/localmedia');
 const { groupCover, coverCandidates, albumExists } = require('./core/covers');
 const { organizeInfo } = require('./core/organize');
 const { createOrganizeRun } = require('./core/organizerun');
-const groupEdit = require('./core/groupedit');
+const { clean: cleanOrganizationName } = require('./core/organization');
 const { PreviewCache } = require('./core/previewcache');
 const { isLink, resolveLink } = require('./core/links');
 const { downloadPlaylist: playlistDownload, listTracks, trackStem } = require('./core/playlist');
@@ -524,7 +524,7 @@ const setAlbumFranchise = (key, target, revision) => organizationEdit(() => {
 const setAlbumSection = (key, _franchise, name) => organizationEdit(() => organization.section(key, name));
 const renameFranchiseSection = (key, from, to) => organizationEdit(() => organization.editSection(key, from, to));
 const removeFranchiseSection = (key, name) => organizationEdit(() => organization.editSection(key, name, null));
-const setFranchiseTag = (key, tag) => organizationEdit(() => organization.metadata(key, 'tag', groupEdit.clean(tag).slice(0, 24)));
+const setFranchiseTag = (key, tag) => organizationEdit(() => organization.metadata(key, 'tag', cleanOrganizationName(tag).slice(0, 24)));
 const setDivider = (key, label) => organizationEdit(() => organization.divider(key, label));
 
 // What an album / series / season holds, as normal cards (an album's tracks wear its cover).

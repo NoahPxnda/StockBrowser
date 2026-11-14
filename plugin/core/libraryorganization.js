@@ -1,7 +1,7 @@
 const path = require('path');
 const { randomUUID } = require('crypto');
 const { OrganizationStore } = require('./organizationstore');
-const { clean, KINDS } = require('./groupedit');
+const { clean, KINDS } = require('./organization');
 const { franchiseInfo, showKey, episodeNumber } = require('./foldergroups');
 const organizationProposals = require('./organizationproposals');
 const { fixExamples, FixLog } = require('./organizationfixes');
@@ -80,7 +80,7 @@ class LibraryOrganization {
         this.inventory = new Map(inventory.map(a => [a.key, a]));
         this.inventoryComplete = true;
         this.hydrate = null;
-        const input = { inventory, groups: legacyGroups, ...overrides };
+        const input = { inventory, groups: typeof legacyGroups === 'function' ? legacyGroups() : legacyGroups, ...overrides };
         const reconcileAt = Date.now();
         const before = this.store.load();
         this.doc = this.store.reconcile(input);

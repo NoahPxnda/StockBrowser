@@ -1,4 +1,6 @@
 const DIVISIONS = new Set(['video', 'music', 'sfx', 'image', 'texture', 'gif']);
+const KINDS = ['episode', 'ova', 'movie', 'special', 'clip'];
+const clean = s => String(s || '').replace(/["*`#]/g, '').replace(/\s+/g, ' ').trim().slice(0, 80);
 const ORIGINS = new Set(['manual', 'ai', 'source', 'legacy']);
 const PROTECTED = new Set(['manual', 'legacy']);
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -204,4 +206,4 @@ function enforceOrigin(before, after, origin, reviewUngrouped = new Set()) {
     }
 }
 
-module.exports = { DIVISIONS, validateState, enforceOrigin, clone, ALBUM_FIELDS, personalAlbum };
+module.exports = { DIVISIONS, KINDS, clean, validateState, enforceOrigin, clone, ALBUM_FIELDS, personalAlbum };

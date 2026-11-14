@@ -50,7 +50,7 @@ class Tagger {
         const overrides = idx.overrides || {};
         const lib = [];
         for (const [key, e] of Object.entries(idx.items)) {
-            if (!e.asset || e.asset.kind === 'image') continue;   // images and textures get no AI tags for now
+            if (!e.asset) continue;
             const files = this.library.presentFiles(e);
             if (!files.length) continue;
             const at = Object.values(e.files || {}).map(f => f.downloadedAt || '').sort().pop() || '';
@@ -61,7 +61,7 @@ class Tagger {
         out.push(...lib);
         if (this.settings.get('aiTagFolders') !== false) {
             const own = await this.folderSource.allFiles(this.settings).catch(() => []);
-            for (const { asset, mtime } of own) if (asset.kind !== 'image') out.push({ key: asset.key, asset, file: asset.localFile, sig: String(Math.round(mtime)) });
+            for (const { asset, mtime } of own) out.push({ key: asset.key, asset, file: asset.localFile, sig: String(Math.round(mtime)) });
         }
         this.list = out;
         this.listAt = Date.now();

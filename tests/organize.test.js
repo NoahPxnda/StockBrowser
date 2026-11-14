@@ -209,3 +209,58 @@ test('profile names are stripped from paths sent to AI', () => {
     assert.equal(stripProfile('/home/noah/stock/jojo'), '~/stock/jojo');
     assert.equal(stripProfile('Anime/Users guide'), 'Anime/Users guide');
 });
+
+
+test('six-media policy uses descriptive evidence in separate validated durable groups', async () => {
+    const fs = require('node:fs');
+    const { tempDir } = require('./helpers');
+    const { LibraryOrganization } = require('../plugin/core/libraryorganization');
+    const { Tags } = require('../plugin/core/tags');
+    const { proposeOrganization } = require('../plugin/core/organize');
+    const policies = { music: 'artist/franchise and album/source collection', sfx: 'use/action', video: 'subject/franchise and role', image: 'subject/use', texture: 'material/surface', gif: 'subject/reaction/use' };
+    const labels = ['Instrumental', 'Impacts', 'Nature clips', 'Landscapes', 'Stone surfaces', 'Surprised reactions'];
+    const dir = tempDir();
+    const settings = { get: key => key === 'libraryDir' ? dir : {} };
+    const tags = new Tags(settings);
+    const downloads = Object.keys(policies).flatMap((division, i) => [0, 1].map(n => ({ key: `sample:${i}:${n}`, source: 'sample', kind: i < 2 ? 'audio' : division === 'texture' ? 'image' : division, category: division, title: `file${i * 2 + n}`, localFile: path.join(dir, `file${i * 2 + n}`), duration: 3 })));
+    const org = new LibraryOrganization({ file: path.join(dir, 'organization.json'), downloads: () => downloads, tags });
+    for (const asset of downloads) {
+        tags.setAi(asset.key, ['Rain', 'Fire'], { by: 'local', sig: 'x' });
+        tags.remove(asset.key, 'Fire');
+        tags.add(asset.key, labels[Number(asset.key.split(':')[1])]);
+    }
+    org.refresh([], settings, [], () => {});
+    const tagsBefore = fs.readFileSync(tags.file, 'utf8');
+    const input = org.proposalInput('all');
+    let calls = 0;
+    const proposals = await proposeOrganization({ ask: async text => {
+        if (!text.startsWith('Suggest organization changes')) return '{"relations":[]}';
+        const listed = JSON.parse(text.slice(text.indexOf('{"files":')));
+        const division = listed.files[0].division;
+        assert.ok(text.includes(policies[division]), division);
+        assert.match(text, /Descriptive tags cannot establish album, franchise, person or edition identity/);
+        assert.match(text, /two opened folder levels/);
+        assert.match(text, /Do not force single-file collections/);
+        assert.equal(listed.files.length, 2);
+        assert.ok(listed.files.every(file => file.duration === 3 && file.tags.includes(labels[calls]) && !file.tags.includes('Fire') && !file.album && !file.artist));
+        if (division === 'image') assert.match(text, /The user fixed these by hand/);
+        const label = labels[calls++];
+        return JSON.stringify({ proposals: [{ name: label, evidence: listed.files.map(file => file.id), create: [{ token: 'new0', kind: 'group', division, role: 'set', label }], changes: listed.files.map(file => ({ kind: 'placement', id: file.id, field: 'groupId', before: null, after: 'new0' })) }] });
+    } }, input, { examples: [{ division: 'image', before: 'Pictures', after: 'Landscapes' }] });
+    assert.equal(calls, 6);
+    assert.equal(proposals.length, 6);
+    const candidate = org.candidate(input, proposals, proposals.map(p => ({ id: p.id })), { mode: 'organize' });
+    org.commitCandidate(input, candidate.state);
+    org.refresh([], settings, [], () => {});
+    const reopened = new LibraryOrganization({ file: org.store.file, downloads: () => downloads, tags });
+    reopened.refresh([], settings, [], () => {});
+    const state = reopened.current().state;
+    assert.equal(state.groups.length, 6);
+    for (const placement of state.placements) {
+        const group = state.groups.find(g => g.id === placement.groupId.value);
+        const asset = state.assets.find(a => a.key === placement.assetKey);
+        assert.equal(group.division, asset.division);
+        assert.ok(!group.parent?.value);
+    }
+    assert.equal(fs.readFileSync(tags.file, 'utf8'), tagsBefore);
+});

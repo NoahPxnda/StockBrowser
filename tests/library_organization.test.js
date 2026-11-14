@@ -830,3 +830,37 @@ test('refresh reports exactly the newly added keys; first scan and fast path rep
     f.refresh([...f.files, added]);
     assert.deepEqual(seen, [[folders.fileKey(added)]]);
 });
+
+
+test('all six divisions receive bounded descriptive and factual evidence without persisting it', () => {
+    const divisions = ['music', 'sfx', 'video', 'image', 'texture', 'gif'];
+    const downloads = divisions.map((division, i) => ({ key: `local:${i}`, source: 'local', kind: i < 2 ? 'audio' : division === 'texture' ? 'image' : division, category: division, title: `file${i}`, duration: 2.5, width: 640, height: 480, genre: 'g'.repeat(130), year: '2024', description: 'd'.repeat(510) }));
+    const f = fixture(downloads);
+    const tags = new Tags({ file: path.join(f.dir, 'settings.json'), get: () => f.dir });
+    for (const asset of downloads) {
+        tags.setAi(asset.key, ['Rain', 'Fire'], { by: 'local', sig: 'same' });
+        tags.remove(asset.key, 'Fire');
+        tags.add(asset.key, `Own ${asset.category}`);
+    }
+    const dirty = tags.shown.bind(tags);
+    f.org.tags = { shown: key => [...dirty(key), { name: 'https://secret.invalid/a' }, { name: 'C:\\secret' }, { name: '../secret' }, { name: 'x'.repeat(81) }, { name: {} }, ...Array.from({ length: 15 }, (_, i) => ({ name: `Extra ${i}` }))] };
+    f.refresh();
+    const before = fs.readFileSync(f.org.store.file, 'utf8');
+    const input = f.org.proposalInput('all');
+    for (const asset of downloads) {
+        const row = input.files.find(file => file.id === asset.key);
+        assert.equal(row.tags.length, 12);
+        assert.deepEqual(row.tags.slice(0, 2), [`Own ${asset.category}`, 'Rain']);
+        assert.ok(row.tags.every(name => typeof name === 'string' && name.length <= 80 && !/[\\/]/.test(name)));
+        assert.equal(row.duration, 2.5);
+        assert.equal(row.width, 640);
+        assert.equal(row.height, 480);
+        assert.equal(row.genre, 'g'.repeat(120));
+        assert.equal(row.year, '2024');
+        assert.equal(row.description, 'd'.repeat(500));
+    }
+    assert.equal(fs.readFileSync(f.org.store.file, 'utf8'), before);
+    Object.assign(f.org.inventory.get(downloads[0].key), { duration: Infinity, width: -1, height: '480', genre: {}, year: '2024-01', description: null });
+    const invalid = f.org.proposalInput('all').files.find(file => file.id === downloads[0].key);
+    for (const field of ['duration', 'width', 'height', 'genre', 'year', 'description']) assert.equal(Object.hasOwn(invalid, field), false, field);
+});

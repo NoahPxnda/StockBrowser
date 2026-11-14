@@ -92,13 +92,13 @@ const { LibraryOrganization } = require('./core/libraryorganization');
 const { resolveGroupCover } = require('./core/groupcover');
 const enrichmentCovers = require('./core/enrichmentcovers');
 const { memberHash } = require('./core/enrichment');
-const organization = new LibraryOrganization({ file: path.join(path.dirname(settings.file), 'organization.json'), downloads: () => library.list({ organization: null }), version: () => { library.readIndex(); return library.keysVersion; } });
+const tags = new Tags(settings);
+const organization = new LibraryOrganization({ tags, file: path.join(path.dirname(settings.file), 'organization.json'), downloads: () => library.list({ organization: null }), version: () => { library.readIndex(); return library.keysVersion; } });
 folderSource.setOrganization(organization);
 library.organization = organization;
 // Your music / sound effect corrections win over what the sites say, in every search.
 searcher.categoryOverrides = () => library.categoryOverrides();
 // AI and own tags (Settings → AI): searched like names, and the Tag filter, in the Library and your folders.
-const tags = new Tags(settings);
 const descriptive = (key, tag) => !tag.ai || !organization.context(key).split(' / ').some(name => tagKey(name) === tagKey(tag.name));
 const descriptiveTags = key => tags.shown(key).filter(t => descriptive(key, t));
 const tagNames = key => descriptiveTags(key).map(t => t.name);

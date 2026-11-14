@@ -13,10 +13,11 @@ const divisionOf = a => a.division || a.category || (a.kind === 'audio' ? null :
 
 // One projection of persisted organization over the current inventories. Media remains owned by its source.
 class LibraryOrganization {
-    constructor({ file, downloads = () => [], version = null }) {
+    constructor({ file, downloads = () => [], version = null, tags = null }) {
         this.store = new OrganizationStore(file);
         this.fixes = new FixLog(path.join(path.dirname(file), 'organization-fixes.json'));
         this.downloads = downloads;
+        this.tags = tags;
         this.version = version; // () => value that changes when the downloads change; null = unknown
         this.doc = null;
         this.inventory = new Map();
@@ -128,6 +129,11 @@ class LibraryOrganization {
             input.groups = view.groups;
             input.sections = view.sections;
         } else if (mode !== 'organize' && mode !== 'remove') throw new Error('Invalid organization mode');
+        if (this.tags) for (const file of input.files) {
+            file.tags = this.tags.shown(file.id).map(tag => tag.name)
+                .filter(name => typeof name === 'string' && name.trim() && name.trim().length <= 80 && !/[\\/]|^[a-z][a-z0-9+.-]*:/i.test(name.trim()))
+                .slice(0, 12).map(name => name.trim());
+        }
         return input;
     }
 

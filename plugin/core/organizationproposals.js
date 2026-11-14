@@ -33,7 +33,15 @@ function proposalInput(doc, inventory, scope = 'all', target = null) {
     const files = assets.map(a => {
         const meta = inventory.get(a.key) || {};
         const p = placements.get(a.key);
-        return { id: a.key, kind: a.kind, division: a.division || null, name: meta.title || '', path: a.path || '', folder: a.path ? require('node:path').dirname(a.path) : '', album: meta.album || '', artist: meta.author || '', track: meta.track || '', disc: meta.disc || '', episode: a.kind === 'video' ? episodeNumber(meta.title || a.path || '') : null, groupId: p?.groupId.value || null, groupOrigin: p?.groupId.origin || null, sectionId: p?.section?.value || null, sectionOrigin: p?.section?.origin || null, excluded: state.exclusions.filter(e => e.assetKey === a.key).map(e => ({ kind: e.kind, origin: e.decision.origin })) };
+        const facts = {};
+        for (const field of ['duration', 'width', 'height']) {
+            if (typeof meta[field] === 'number' && Number.isFinite(meta[field]) && (field === 'duration' ? meta[field] >= 0 : meta[field] > 0)) facts[field] = meta[field];
+        }
+        for (const [field, max] of [['genre', 120], ['description', 500]]) {
+            if (typeof meta[field] === 'string' && meta[field].trim()) facts[field] = meta[field].trim().slice(0, max);
+        }
+        if ((typeof meta.year === 'string' || typeof meta.year === 'number') && /^[0-9]{4}$/.test(String(meta.year))) facts.year = String(meta.year);
+        return { ...facts, id: a.key, kind: a.kind, division: a.division || null, name: meta.title || '', path: a.path || '', folder: a.path ? require('node:path').dirname(a.path) : '', album: meta.album || '', artist: meta.author || '', track: meta.track || '', disc: meta.disc || '', episode: a.kind === 'video' ? episodeNumber(meta.title || a.path || '') : null, groupId: p?.groupId.value || null, groupOrigin: p?.groupId.origin || null, sectionId: p?.section?.value || null, sectionOrigin: p?.section?.origin || null, excluded: state.exclusions.filter(e => e.assetKey === a.key).map(e => ({ kind: e.kind, origin: e.decision.origin })) };
     });
     const groups = state.groups.filter(g => allowedDivisions.includes(g.division)).map(g => ({ id: g.id, division: g.division, role: g.role, label: g.label.value, aliases: g.aliases?.value || [], parentId: g.parent?.value || null, sectionId: g.section?.value || null, origins: Object.fromEntries(Object.entries(g).filter(([,v]) => v?.origin).map(([k,v]) => [k,v.origin])) }));
     const sections = state.sections.filter(s => groups.some(g => g.id === s.groupId)).map(s => ({ id: s.id, groupId: s.groupId, label: s.label.value }));

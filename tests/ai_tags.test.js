@@ -87,9 +87,14 @@ test('label lists by kind, plus the user\'s own words', () => {
 test('the tagger goes through new downloads first, then folders, and each file only once', async () => {
     const own = tempDir();
     touch(own, 'Sounds', 'rain on roof.wav');
-    const settings = tempSettings({ aiTagging: true, localFolders: [path.join(own, 'Sounds')] });
+    touch(own, 'Sounds', 'photo.jpg');
+    touch(own, 'Textures', 'surface.png');
+    const settings = tempSettings({ aiTagging: true, localFolders: [path.join(own, 'Sounds'), path.join(own, 'Textures')], folderTypes: { [path.join(own, 'Textures')]: 'texture' } });
     folders.rescan();
     const library = libraryWith(settings, [
+        { key: 'pexels:image:photo', kind: 'image', at: '2025-01-01T00:00:00Z' },
+        { key: 'ambientcg:image:surface', kind: 'image', category: 'texture', at: '2025-01-01T00:00:00Z' },
+        { key: 'klipy:gif:reaction', kind: 'gif', at: '2025-01-01T00:00:00Z' },
         { key: 'pexels:video:old', kind: 'video', at: '2026-01-01T00:00:00Z' },
         { key: 'pexels:video:new', kind: 'video', at: '2026-11-01T00:00:00Z' },
         { key: 'freesound:audio:boom', kind: 'audio', at: '2026-06-01T00:00:00Z', title: 'big boom' },
@@ -103,13 +108,14 @@ test('the tagger goes through new downloads first, then folders, and each file o
     const tagger = new Tagger({ settings, library, tags, localMedia, folderSource: folders, nativeImage: null, makeClient: () => null });
     for (;;) {
         const r = await tagger.step();
-        if (r.idle) { assert.deepEqual([r.done, r.total], [4, 4]); break; }
+        if (r.idle) { assert.deepEqual([r.done, r.total], [9, 9]); break; }
         assert.ok(r.job, JSON.stringify(r));
         seen.push([r.job.key.split(':').slice(1).join(':'), r.job.list, r.job.image ? 'image' : 'pcm']);
         tagger.save(r.job.key, ['Test'], 'local');
     }
     assert.deepEqual(seen.slice(0, 3), [['video:new', 'visual', 'image'], ['audio:boom', 'sound', 'pcm'], ['video:old', 'visual', 'image']]);
-    assert.equal(seen[3][1], 'sound', 'then the folder file');
+    assert.deepEqual(seen.slice(3, 6).map(row => row[1]), ['visual', 'visual', 'visual']);
+    assert.equal(seen.slice(6).filter(row => row[1] === 'visual').length, 2, 'folder images and textures get visual jobs');
     assert.ok((await tagger.step()).idle, 'nothing is tagged twice');
     settings.update({ aiTagging: false });
     assert.ok((await tagger.step()).off);
@@ -165,10 +171,9 @@ test('with an AI connection: pictures in batches, sounds in batches by name', as
     assert.equal((await tagger.progress()).done, 0);
 });
 
-test('chunk 35: a title never gives a music mood, music prompt says so, images and textures get no AI tags', async () => {
+test('chunk 35: a title never gives a music mood, music prompt says so', async () => {
     const settings = tempSettings({ aiTagging: true, aiEngine: 'provider', aiTagFolders: false });
     const library = libraryWith(settings, [
-        { key: 'pexels:image:p', kind: 'image', at: '2026-11-03T00:00:00Z', title: 'sunset' },
         { key: 'jamendo:audio:m', kind: 'audio', category: 'music', at: '2026-10-01T00:00:00Z', title: 'Happy Rock Song' },
     ]);
     const tags = new Tags(settings);
@@ -179,7 +184,6 @@ test('chunk 35: a title never gives a music mood, music prompt says so, images a
     while (!(r = await tagger.step()).idle) assert.ok(r.tagged, JSON.stringify(r));
     assert.deepEqual(asked, [true]);
     assert.deepEqual(names(tags.shown('jamendo:audio:m')).sort(), ['Rock*']);   // no mood: not from the title, not from a name-only guess (chunk 36)
-    assert.equal(tags.entry('pexels:image:p'), undefined);
     assert.equal((await tagger.progress()).total, 1);
 
     let prompt = '';
@@ -398,4 +402,21 @@ test('local first: only the unsure pictures reach the cloud client, in one batch
     assert.equal(sent.length, 1, 'one request for all of them');
     assert.deepEqual(tags.shown('pexels:video:p0').map(t => t.name), ['Anime']);
     assert.deepEqual(tags.shown('pexels:video:p1').map(t => t.name), ['Sky']);
+});
+
+
+test('unreadable image jobs finish once without changing manual tags', async () => {
+    const settings = tempSettings({ aiTagging: true, aiTagFolders: false });
+    const library = libraryWith(settings, [{ key: 'sample:image:bad', kind: 'image', at: '2026-11-01' }]);
+    const tags = new Tags(settings);
+    tags.add('sample:image:bad', 'My surface');
+    tags.setAi('sample:image:bad', ['Fire'], { by: 'local', sig: 'old' });
+    tags.remove('sample:image:bad', 'Fire');
+    const tagger = new Tagger({ settings, library, tags, localMedia: { thumb: async () => null } });
+    assert.deepEqual(await tagger.step(), { skipped: 'sample:image:bad' });
+    assert.equal((await tagger.progress()).done, 1);
+    assert.ok((await tagger.step()).idle);
+    assert.deepEqual(names(tags.shown('sample:image:bad')), ['My surface']);
+    tagger.refresh();
+    assert.ok((await tagger.step()).idle, 'unchanged signature stays complete after refresh');
 });

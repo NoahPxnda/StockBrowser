@@ -96,12 +96,56 @@ class TvInfo {
         };
     }
 
+    // Automatic setup uses all search hits: singlesearch cannot disambiguate identical titles.
+    async lookup(rawName, { signal } = {}) {
+        const name = cleanShowName(rawName), key = `verified:${name}`;
+        if (!name) return { outcome: 'no-match' };
+        const cached = this.read(key);
+        if (cached !== undefined) return cached ? { outcome: 'found', show: cached } : { outcome: 'no-match' };
+        const get = async endpoint => {
+            signal?.throwIfAborted();
+            const response = await this.fetchFn(`${API}${endpoint}`, { redirect: 'error', headers: { Accept: 'application/json' },
+                signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(15000)]) });
+            if (response.status === 404) return null;
+            if (!response.ok) throw new Error('TVmaze unavailable');
+            const data = response.body ? JSON.parse((await require('./enrichmentcovers').readCapped(response, 8 * 1024 * 1024)).toString('utf8')) : await response.json();
+            signal?.throwIfAborted();
+            return data;
+        };
+        try {
+            const hits = await get(`/search/shows?q=${encodeURIComponent(name)}`);
+            if (hits !== null && (!Array.isArray(hits) || hits.length > 100)) throw new Error('Invalid TVmaze search');
+            const identity = x => String(x || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+            const exact = new Map((hits || []).filter(h => Number.isSafeInteger(h?.show?.id) && h.show.id > 0 && identity(h.show.name) === identity(name)).map(h => [h.show.id, h.show]));
+            if (exact.size !== 1) {
+                if (exact.size > 1) return { outcome: 'ambiguous' };
+                this.write(key, null); return { outcome: 'no-match' };
+            }
+            const id = [...exact.keys()][0];
+            const raw = await get(`/shows/${id}`);
+            const seasons = await get(`/shows/${id}/seasons`);
+            const episodes = await get(`/shows/${id}/episodes?specials=1`);
+            const valid = x => x && Number.isSafeInteger(x.id) && x.id > 0 && typeof x.name === 'string';
+            if (!valid(raw) || raw.id !== id || !Array.isArray(seasons) || seasons.length > 200 || !Array.isArray(episodes) || episodes.length > 20000
+                || seasons.some(x => !x || !Number.isSafeInteger(x.id) || x.id <= 0 || !Number.isInteger(x.number) || x.number < 0)
+                || episodes.some(x => !valid(x) || !Number.isInteger(x.season) || x.season < 0 || x.number !== null && (!Number.isInteger(x.number) || x.number < 0))) throw new Error('Invalid TVmaze details');
+            const image = x => { const url = String(x?.image?.medium || x?.image?.original || ''); return url.length <= 2048 && /^https:\/\/static\.tvmaze\.com\//.test(url) ? url : ''; };
+            const show = { id, name: raw.name, url: `https://www.tvmaze.com/shows/${id}`, summary: stripHtml(raw.summary).slice(0, 20000), image: image(raw),
+                seasons: seasons.map(x => ({ id: x.id, number: x.number, name: String(x.name || '').slice(0, 300), image: image(x) })),
+                episodes: episodes.map(x => ({ id: x.id, season: x.season, number: x.number, name: x.name.slice(0, 300), summary: stripHtml(x.summary).slice(0, 20000),
+                    airdate: String(x.airdate || '').slice(0, 20), url: `https://www.tvmaze.com/episodes/${x.id}`, image: image(x) })) };
+            this.write(key, show);
+            return { outcome: 'found', show };
+        } catch { signal?.throwIfAborted(); return { outcome: 'unavailable' }; }
+    }
+
     // One episode of a show, or null.
     static episode(show, season, number) {
         if (!show || number == null) return null;
         const eps = show.episodes || [];
-        return eps.find(e => e.season === season && e.number === number)
-            || (season == null ? eps.find(e => e.number === number && e.season === 1) : null) || null;
+        if (season == null) return null;
+        const matches = eps.filter(e => e.season === season && e.number === number);
+        return matches.length === 1 ? matches[0] : null;
     }
 
     // Episodes of every show asked for so far whose name or summary fits a plain-words description,

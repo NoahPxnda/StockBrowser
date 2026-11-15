@@ -202,4 +202,201 @@ function createMusicDetailsAdapter({ file, organization, readMetadata, inspectAu
         results: () => journal ? structuredClone(journal.records) : [] };
 }
 
-module.exports = { createMusicDetailsAdapter };
+// TV provider evidence is derived data, separate from manual organization decisions.
+const { TvInfo, cleanShowName, ATTRIBUTION } = require('./tvinfo');
+const { episodeNumber, seasonNumber } = require('./foldergroups');
+
+function createTvDetailsAdapter({ file, organization, tv, covers }) {
+    const store = new OrganizationStore(file);
+    let journal = null;
+    function load() {
+        if (journal) return;
+        let saved;
+        try { saved = JSON.parse(fs.readFileSync(file, 'utf8')); }
+        catch (e) { if (e.code !== 'ENOENT') throw e; saved = { version: 1, runId: '', records: [], library: [] }; }
+        if (saved?.version !== 1 || typeof saved.runId !== 'string' || !Array.isArray(saved.records) || saved.records.length > 200000
+            || saved.records.some(r => !r || typeof r.id !== 'string' || !/^[a-f0-9]{64}$/.test(r.fingerprint)
+                || !Array.isArray(r.keys) || r.keys.length > 200000 || !r.keys.every(keyOK)
+                || !Array.isArray(r.assets) || r.assets.length > r.keys.length || !r.art || typeof r.art !== 'object' || Array.isArray(r.art)
+                || Object.values(r.art).some(b => !require('./enrichmentcovers').BLOB.test(b))
+                || r.assets.some(a => !a || !r.keys.includes(a.key) || !/^[a-f0-9]{64}$/.test(a.fingerprint) || !a.details || !a.source
+                    || a.source.provider !== 'tvmaze' || !Number.isSafeInteger(a.source.showId) || !Number.isSafeInteger(a.source.episodeId))
+                || !['pending', 'changed', 'unmatched', 'review', 'failed'].includes(r.outcome))) throw new Error('Invalid TV details journal');
+        if (!Array.isArray(saved.library) || saved.library.length > 200000 || saved.library.some(r => !r || typeof r.id !== 'string' || !r.show || !r.art || !Array.isArray(r.assets) || r.assets.some(a => !a || !keyOK(a.key)))) throw new Error('Invalid TV details journal');
+        journal = saved;
+    }
+    const save = () => store.write(journal);
+    const index = state => ({ placements: new Map(state.placements.map(p => [p.assetKey, p])), groups: new Map(state.groups.map(g => [g.id, g])), assets: new Map(state.assets.map(a => [a.key, a])) });
+    function facts(state, asset, view = index(state)) {
+        const placement = view.placements.get(asset.key);
+        const group = view.groups.get(placement?.groupId.value);
+        const parent = view.groups.get(group?.parent?.value);
+        let stat = null;
+        try { const s = fs.statSync(asset.path); stat = [s.size, s.mtimeMs]; } catch { /* missing assets cannot use old evidence */ }
+        return { fingerprint: digest([asset, placement, group, parent, stat]), group, parent, stat };
+    }
+    function targets(ctx) {
+        const state = organization.current().state, selected = new Set(ctx.inventory.map(i => i.key)), result = new Map();
+        const view = index(state);
+        for (const asset of state.assets.filter(a => a.division === 'video' && selected.has(a.key))) {
+            const f = facts(state, asset, view), n = episodeNumber(asset.path);
+            const base = path.basename(asset.path, path.extname(asset.path));
+            const prefix = /^(.*?)(?:\bS\d{1,3}[\s._-]?E\d{1,4}|\b\d{1,2}x\d{2,3}\b|\b(?:episode|ep|e)[\s._-]*\d+)/i.exec(base)?.[1];
+            const name = cleanShowName(prefix || f.parent?.label.value || f.group?.label.value || '');
+            // A season is explicit in the filename or a labelled ancestor, never inferred as Season 1.
+            const season = n.season ?? seasonNumber(f.group?.label.value) ?? seasonNumber(path.basename(path.dirname(asset.path)));
+            const id = norm(name) || `unknown:${asset.key}`;
+            if (!result.has(id)) result.set(id, { id, name, assets: [] });
+            result.get(id).assets.push({ key: asset.key, path: asset.path, fingerprint: f.fingerprint, groupId: f.group?.id || null,
+                season, number: n.episode, present: !!f.stat });
+        }
+        return [...result.values()].map(t => ({ ...t, keys: t.assets.map(a => a.key).sort(), fingerprint: digest(t.assets) })).sort((a, b) => a.id.localeCompare(b.id));
+    }
+    const counts = () => ({ total: journal.records.length, processed: journal.records.filter(r => r.outcome !== 'pending').length,
+        exceptions: journal.records.filter(r => r.outcome !== 'pending' && (['unmatched', 'review', 'failed'].includes(r.outcome) || r.unknown > 0)).length });
+    async function run(ctx) {
+        const check = () => { ctx.signal.throwIfAborted(); if (!ctx.authorized()) throw new Error('Details paused'); };
+        try {
+            load(); check();
+            if (!ctx.divisions.includes('video')) return { state: 'completed', total: 0, processed: 0, exceptions: 0 };
+            // Keep previous selections as derived asset evidence when a later setup targets another subset.
+            const archive = new Map(journal.library.map(r => [`${r.id}:${r.show.id}`, r]));
+            for (const row of journal.records.filter(r => r.assets.length)) {
+                const id = `${row.id}:${row.show.id}`, old = archive.get(id), assets = new Map((old?.assets || []).map(a => [a.key, a]));
+                for (const a of row.assets) assets.set(a.key, a);
+                archive.set(id, { id: row.id, show: row.show, art: { ...old?.art, ...row.art }, assets: [...assets.values()] });
+            }
+            journal.library = [...archive.values()];
+            if (journal.runId !== ctx.runId) journal = { version: 1, runId: ctx.runId, records: [], library: journal.library };
+            const list = targets(ctx);
+            journal.records = list.map(t => journal.records.find(r => r.id === t.id && r.fingerprint === t.fingerprint) || { ...t, assets: [], outcome: 'pending', art: {} }); save();
+            for (const target of list) {
+                check();
+                const row = journal.records.find(r => r.id === target.id);
+                if (['changed', 'unmatched', 'review'].includes(row.outcome)) continue;
+                ctx.checkpointTo(digest([ctx.runId, target.id, target.fingerprint]));
+                const found = target.name ? await tv.lookup(target.name, { signal: ctx.signal }) : { outcome: 'no-match' };
+                check();
+                if (found.outcome === 'unavailable') { row.outcome = 'failed'; save(); return { state: 'blocked', reason: 'unavailable', ...counts() }; }
+                if (found.outcome !== 'found') { row.assets = []; row.outcome = found.outcome === 'ambiguous' ? 'review' : 'unmatched'; save(); ctx.progressTo(counts()); check(); continue; }
+                row.show = found.show; row.assets = []; row.unknown = 0;
+                let failed = false;
+                const picture = async url => {
+                    if (!url) return null;
+                    if (row.art[url] && covers.verify(row.art[url])) return row.art[url];
+                    const result = await covers.stage({ url }, { signal: ctx.signal }); check();
+                    if (!result.blob) { failed = true; return null; }
+                    row.art[url] = result.blob; save(); return result.blob;
+                };
+                for (const a of target.assets) {
+                    const ep = a.present ? TvInfo.episode(row.show, a.season, a.number) : null;
+                    if (!ep) { row.unknown++; continue; }
+                    const season = row.show.seasons.find(s => s.number === a.season);
+                    const manual = covers.manual(a.groupId || a.key) !== undefined;
+                    const image = ep.image || season?.image || row.show.image;
+                    const blob = manual ? null : await picture(image);
+                    row.assets.push({ ...a, details: { show: row.show.name, season: a.season, episode: a.number, epTitle: ep.name,
+                        summary: ep.summary || row.show.summary, airdate: ep.airdate, infoUrl: ep.url, attribution: ATTRIBUTION,
+                        artworkFallback: ep.image ? 'episode' : season?.image ? 'season' : row.show.image ? 'show' : 'none' }, blob, source: { provider: 'tvmaze', showId: row.show.id, seasonId: season?.id || null, episodeId: ep.id } });
+                }
+                // Group art is persisted once per source image, and never becomes a manual cover choice.
+                for (const id of new Set(target.assets.map(a => a.groupId).filter(Boolean))) {
+                    if (covers.manual(id) !== undefined) continue;
+                    const seasons = new Set(target.assets.filter(a => a.groupId === id).map(a => a.season));
+                    const season = seasons.size === 1 ? row.show.seasons.find(s => s.number === [...seasons][0]) : null;
+                    await picture(season?.image || row.show.image);
+                    const group = organization.current().state.groups.find(g => g.id === id);
+                    if (group?.parent?.value && covers.manual(group.parent.value) === undefined) await picture(row.show.image);
+                }
+                check();
+                if (targets(ctx).find(t => t.id === target.id)?.fingerprint !== target.fingerprint) throw new Error('TV media conflict');
+                row.outcome = failed ? 'failed' : row.assets.length ? 'changed' : 'unmatched'; save(); ctx.progressTo(counts()); check();
+                if (failed) return { state: 'blocked', reason: 'unavailable', ...counts() };
+            }
+            return { state: counts().exceptions ? 'completed-with-exceptions' : 'completed', ...counts() };
+        } catch (e) {
+            return { state: ctx.signal.aborted || !ctx.authorized() ? 'paused' : 'blocked', reason: ctx.signal.aborted || !ctx.authorized() ? 'paused'
+                : /conflict/.test(e.message) ? 'conflict' : /journal|ENOENT|EACCES|EPERM|ENOSPC/.test(e.message) ? 'store' : 'unavailable',
+                ...(journal ? counts() : { total: 0, processed: 0, exceptions: 0 }) };
+        }
+    }
+    function validAssets() {
+        load(); const state = organization.current().state, view = index(state);
+        const latest = new Map();
+        for (const row of [...journal.library, ...journal.records]) for (const a of row.assets) latest.set(a.key, { a, row });
+        return [...latest.values()].filter(({ a }) => {
+            const asset = view.assets.get(a.key);
+            const f = asset && facts(state, asset, view);
+            return f?.stat && f.fingerprint === a.fingerprint;
+        });
+    }
+    function groupEvidence(group, valid) {
+        const state = organization.current().state, ids = new Set([group.id, ...state.groups.filter(g => g.parent?.value === group.id).map(g => g.id)]);
+        const keys = new Set(state.placements.filter(p => ids.has(p.groupId.value)).map(p => p.assetKey));
+        const rows = valid.filter(({ a }) => keys.has(a.key));
+        if (!keys.size || rows.length !== keys.size || new Set(rows.map(x => x.row.show.id)).size !== 1) return null;
+        const row = rows[0].row, seasons = new Set(rows.map(x => x.a.season));
+        const season = group.type === 'season' && seasons.size === 1 ? row.show.seasons.find(s => s.number === [...seasons][0]) : null;
+        return { row, season };
+    }
+    function cover(group) {
+        try {
+            if (covers.manual(group.id) !== undefined) return null;
+            const evidence = groupEvidence(group, validAssets());
+            if (!evidence) return null;
+            const { row, season } = evidence;
+            const blob = row.art[season?.image || row.show.image];
+            return blob && covers.verify(blob) ? covers.file(blob) : null;
+        } catch { return null; }
+    }
+    function project(cards) {
+        let rows, valid; try { rows = validAssets(); valid = new Map(rows.map(({ a }) => [a.key, a])); } catch { return cards; }
+        for (const card of cards) {
+            if (card.group) {
+                const evidence = groupEvidence(card.group, rows);
+                if (evidence) Object.assign(card, { show: evidence.row.show.name, summary: evidence.row.show.summary, infoUrl: evidence.row.show.url,
+                    attribution: ATTRIBUTION, ...(evidence.season ? { season: evidence.season.number } : {}) });
+                continue;
+            }
+            const a = valid.get(card.key);
+            if (!a) continue;
+            Object.assign(card, a.details);
+            if (covers.manual(a.groupId || a.key) === undefined && a.blob && covers.verify(a.blob)) Object.assign(card, { localThumb: covers.file(a.blob), thumbIsArt: true });
+        }
+        return cards;
+    }
+    return { run, recover: run, project, cover,
+        info: () => ({ sent: 'TV show names go to TVmaze for exact matching, seasons, episodes and validated artwork. No media upload or AI requests.', policy: 'tv-details-v1' }),
+        outcomes(runId) {
+            try { load(); } catch { return null; }
+            if (journal.runId !== runId) return null;
+            return { changed: journal.records.filter(r => r.outcome === 'changed').length, unmatched: journal.records.filter(r => r.outcome === 'unmatched').length,
+                failed: journal.records.filter(r => r.outcome === 'failed').length, review: journal.records.filter(r => r.outcome === 'review').length, unchanged: 0,
+                shows: new Set(journal.records.filter(r => r.assets.length).map(r => r.show.id)).size,
+                seasons: new Set(journal.records.flatMap(r => r.assets.map(a => `${a.source.showId}:${a.season}`))).size,
+                episodes: new Set(journal.records.flatMap(r => r.assets.map(a => a.source.episodeId))).size, assets: journal.records.reduce((n, r) => n + r.assets.length, 0), art: new Set(journal.records.flatMap(r => Object.values(r.art || {}))).size };
+        } };
+}
+
+// One details stage; each provider retains its own durable checkpoints.
+function createDetailsAdapter({ music, video }) {
+    const adapters = [music, video];
+    const info = () => ({ sent: adapters.map(a => a.info().sent).join(' '), policy: adapters.map(a => a.info().policy).join('+') });
+    async function run(ctx) {
+        let sum = { total: 0, processed: 0, exceptions: 0 }, exceptional = false;
+        for (const adapter of adapters) {
+            const result = await adapter.run({ ...ctx, progressTo: p => ctx.progressTo(Object.fromEntries(Object.keys(sum).map(k => [k, sum[k] + p[k]]))) });
+            for (const k of Object.keys(sum)) sum[k] += result[k];
+            if (!['completed', 'completed-with-exceptions'].includes(result.state)) return { ...result, ...sum };
+            exceptional ||= result.state === 'completed-with-exceptions';
+        }
+        return { state: exceptional ? 'completed-with-exceptions' : 'completed', ...sum };
+    }
+    return { run, recover: run, info, outcomes: id => {
+        const out = {};
+        for (const adapter of adapters) for (const [k, n] of Object.entries(adapter.outcomes(id) || {})) out[k] = (out[k] || 0) + n;
+        return out;
+    } };
+}
+
+module.exports = { createMusicDetailsAdapter, createTvDetailsAdapter, createDetailsAdapter };

@@ -236,4 +236,4 @@ function createCovers({ dir, fetchFn = fetch, decode, hosts, manual, hasArt = as
     };
 }
 
-module.exports = { evidence, releaseEvidence, stage, createCovers, LIMITS, SOURCES, BLOB };
+module.exports = { readCapped, evidence, releaseEvidence, stage, createCovers, LIMITS, SOURCES, BLOB };

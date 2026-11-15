@@ -46,7 +46,7 @@ const { groupCover, coverCandidates, albumExists } = require('./core/covers');
 const { organizeInfo } = require('./core/organize');
 const { createOrganizeRun } = require('./core/organizerun');
 const { createLibrarySetup, createGroupingAdapter } = require('./core/librarysetup');
-const { createMusicDetailsAdapter } = require('./core/librarydetails');
+const { createMusicDetailsAdapter, createTvDetailsAdapter, createDetailsAdapter } = require('./core/librarydetails');
 const { clean: cleanOrganizationName } = require('./core/organization');
 const { PreviewCache } = require('./core/previewcache');
 const { isLink, resolveLink } = require('./core/links');
@@ -105,7 +105,6 @@ const descriptive = (key, tag) => !tag.ai || !organization.context(key).split(' 
 const descriptiveTags = key => tags.shown(key).filter(t => descriptive(key, t));
 const tagNames = key => descriptiveTags(key).map(t => t.name);
 const { TvInfo } = require('./core/tvinfo');
-const { episodeNumber } = require('./core/foldergroups');
 const tv = new TvInfo({ cacheDir: () => localMedia.cacheDir(), fetchFn: (...a) => fetch(...a) });
 const assistant = new Assistant({ library, tags, settings, groups: () => folderSource.groupList(settings), sources: () => sourceInfo(), tv });
 searcher.tagsOf = tagNames;
@@ -240,6 +239,7 @@ function tagsForOwn(a) {
 }
 
 async function decorate(items) {
+    tvDetails.project(items);
     if (items.some(a => a.source === 'youtube')) ytEarlier = youtube.existingFiles(settings, poolFresh);
     if (items.some(a => a.source === 'freesound')) {
         fsEarlier = freesound.existingFiles(settings, poolFresh);
@@ -444,7 +444,7 @@ function aiCoverPath(groupId) {
 // An album, series or season from your folders: covers come from the folder, the first track,
 // or (when switched on) MusicBrainz.
 function folderCover(group) {
-    return groupCover(group, { localMedia, online: !!settings.get('onlineCovers'), fetchFn: fetch, cacheDir: localMedia.cacheDir(), custom: g => { const m = resolveGroupCover(g, settings.get('coverOverrides') || {}, organization.doc?.migration); return m === undefined ? aiCoverPath(g.id) : m; } });
+    return groupCover(group, { localMedia, online: !!settings.get('onlineCovers'), fetchFn: fetch, cacheDir: localMedia.cacheDir(), custom: g => { const m = resolveGroupCover(g, settings.get('coverOverrides') || {}, organization.doc?.migration); return m === undefined ? tvDetails.cover(g) || aiCoverPath(g.id) : m; } });
 }
 
 // The picture behind "Find covers online", "Choose a picture" or "Paste" as a data address, so the cover editor can
@@ -497,14 +497,16 @@ const organizeRun = createOrganizeRun({ settings, organization, ai, searcher, lo
         : tagger.list && tagger.list.every(c => tags.done(c.key, c.sig)) ? 'complete' : 'pending',
 });
 
+const tvDetails = createTvDetailsAdapter({ file: path.join(path.dirname(settings.file), 'library-tv-details.json'), organization, tv,
+    covers: { ...enrichCovers, manual: id => resolveGroupCover({ id, division: 'video' }, settings.get('coverOverrides') || {}, organization.doc?.migration) } });
 const librarySetup = createLibrarySetup({ file: path.join(path.dirname(settings.file), 'library-setup.json'), settings,
     inventory: async divisions => { await folderSource.groupList(settings); return organizeRun.setupInventory(divisions); },
     adapters: { organise: createGroupingAdapter(organizeRun, () => {
         const info = organizeInfo(true);
         return { sent: info.sent, policy: 'metadata-only-v1' };
-    }), details: createMusicDetailsAdapter({ file: path.join(path.dirname(settings.file), 'library-details.json'), organization,
+    }), details: createDetailsAdapter({ video: tvDetails, music: createMusicDetailsAdapter({ file: path.join(path.dirname(settings.file), 'library-details.json'), organization,
         readMetadata: file => localMedia.tags(file), inspectAudio: (file, options) => localMedia.inspectAudio(file, options),
-        lookupReleases: (request, options) => enrichmentCovers.releaseEvidence(request, { ...options, fetchFn: fetch }), covers: enrichCovers }) },
+        lookupReleases: (request, options) => enrichmentCovers.releaseEvidence(request, { ...options, fetchFn: fetch }), covers: enrichCovers }) }) },
     statusTo: value => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:librarySetupStatus', value); },
 });
 const pauseOrganizationForUndo = organization.onBeforeUndo;
@@ -554,25 +556,9 @@ async function openFolderGroup(key) {
     return { title: r.title, items: await decorate(items) };
 }
 
-// Episodes of a series folder get show, season, episode, title and a summary from TVmaze (Settings -> Your
-// folders). Only information is added to the cards: no file is touched. When TVmaze doesn't know the folder's
-// name, a connected AI is asked for the show's real title (it returns a name and nothing else).
-async function episodeInfo(items, showName, seasonNumber) {
-    if (settings.get('tvInfo') === false) return;
-    const suggest = async raw => {
-        if (!settings.get('aiProvider')) return '';
-        const names = items.slice(0, 5).map(a => path.basename(a.localFile || '')).join('; ');
-        const answer = await new ai.AiClient(ai.connection(settings), null, devlog).ask(`A folder of TV episodes or anime is called "${raw}" (files: ${names}). Answer with the show's usual English title only, no other words.`);
-        return String(answer).split('\n')[0].replace(/["*]/g, '').slice(0, 80);
-    };
-    const show = await tv.show(showName, { suggest }).catch(() => null);
-    if (!show) return;
-    for (const a of items) {
-        const n = episodeNumber(a.localFile || a.title);
-        const season = n.season ?? seasonNumber ?? 1;
-        const ep = TvInfo.episode(show, season, n.episode);
-        Object.assign(a, { show: show.name, season, episode: n.episode, infoUrl: (ep && ep.url) || show.url, ...(ep ? { epTitle: ep.name, summary: ep.summary || show.summary, airdate: ep.airdate } : { summary: '' }) });
-    }
+// Browsing only projects authorized setup evidence; it cannot launch unmetered AI or disabled jobs.
+async function episodeInfo(items, _showName, _seasonNumber) {
+    tvDetails.project(items);
 }
 
 // A playlist's videos as normal cards. category: the playlist's "Save as" choice for sounds.

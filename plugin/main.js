@@ -504,15 +504,15 @@ const librarySetup = createLibrarySetup({ file: path.join(path.dirname(settings.
     adapters: { organise: createGroupingAdapter(organizeRun, () => {
         const info = organizeInfo(true);
         return { sent: info.sent, policy: 'metadata-only-v1' };
-    }), details: createDetailsAdapter({ video: tvDetails, music: createMusicDetailsAdapter({ file: path.join(path.dirname(settings.file), 'library-details.json'), organization,
+    }), tags: require('./core/librarysetuptags').createTaggingAdapter(tagger), details: createDetailsAdapter({ video: tvDetails, music: createMusicDetailsAdapter({ file: path.join(path.dirname(settings.file), 'library-details.json'), organization,
         readMetadata: file => localMedia.tags(file), inspectAudio: (file, options) => localMedia.inspectAudio(file, options),
         lookupReleases: (request, options) => enrichmentCovers.releaseEvidence(request, { ...options, fetchFn: fetch }), covers: enrichCovers }) }) },
     statusTo: value => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:librarySetupStatus', value); },
 });
 const pauseOrganizationForUndo = organization.onBeforeUndo;
 organization.onBeforeUndo = () => { librarySetup.pause(); pauseOrganizationForUndo?.(); };
-const organizationDiscovery = require('./core/autofile').organizationDiscovery({ run: organizeRun, refresh: () => folderSource.groupList(settings) });
-organization.onNewAssets = organizationDiscovery.discovered;
+const organizationDiscovery = require('./core/autofile').organizationDiscovery({ run: organizeRun, setup: librarySetup, refresh: () => folderSource.groupList(settings) });
+organization.onNewAssets = keys => { Promise.resolve(organizationDiscovery.discovered(keys)).catch(e => devlog.info('autofile', e.message)); };
 
 // Manual edits commit to the stable organization store. No media file is touched.
 function organizationEdit(action) { librarySetup.pause(); organizeRun.invalidate(); const result = action(); searcher.cache.clear(); return result; }
@@ -929,6 +929,7 @@ function registerHandlers() {
         if ('groupAppearance' in patch) patch.groupAppearance = require('./core/appearance').mergeGroupAppearance({}, patch.groupAppearance);
         if ('soundAdvanced' in patch) patch = { ...patch, soundAdvanced: soundSettings(patch.soundAdvanced) };
         const saved = settings.update(patch);
+        librarySetup.settingsChanged();
         organizationDiscovery.refresh().catch(e => devlog.info('autofile', e.message));
         if ('uiScale' in patch) applyUiScale();
         return saved;
@@ -971,6 +972,7 @@ function registerHandlers() {
         const r = await dialog.showOpenDialog(mainWindow, { title: 'Import Setup', properties: ['openFile'], filters: [{ name: 'Setup file', extensions: ['json'] }] });
         if (r.canceled || !r.filePaths[0]) return { imported: false, settings: settings.all() };
         const patch = readSetup(fs.readFileSync(r.filePaths[0], 'utf8'));
+        librarySetup.revoke();
         if ('searchDefaults' in patch) patch.searchDefaults = require('./core/searchdefaults').validate(patch.searchDefaults, sourceInfo(), settings.get('searchDefaults'));
         if ('groupAppearance' in patch) patch.groupAppearance = require('./core/appearance').mergeGroupAppearance({}, patch.groupAppearance);
         if ('soundAdvanced' in patch) patch.soundAdvanced = soundSettings(patch.soundAdvanced);
@@ -1109,7 +1111,7 @@ function registerHandlers() {
 
     require('./core/ipc/organization').register(ipcMain, { organization, organizeInfo, organizeRun, librarySetup, ungroupCard, setVideoKind, setAlbumFranchise, setAlbumSection, renameFranchiseSection, removeFranchiseSection, setDivider, setFranchiseTag, folderSource, organizationEdit, tv, searcher, wrap });
     require('./core/ipc/cover').register(ipcMain, { coverImage, setGroupCover, assetFor, localMedia, musicInfo, coverCandidates, tv, youtube, settings, wrap });
-    require('./core/ipc/ai').register(ipcMain, { tagger, tags, settings, descriptive, assistant, ai, devlog, shell, library, regroupFromAssistant, modelFiles, getMainWindow: () => mainWindow, wrap });
+    require('./core/ipc/ai').register(ipcMain, { tagger, tags, settings, descriptive, assistant, ai, devlog, shell, library, regroupFromAssistant, modelFiles, getMainWindow: () => mainWindow, librarySetup, wrap });
     ipcMain.handle('stock:chooseLibraryDir', wrap(async () => {
         const r = await dialog.showOpenDialog(mainWindow, {
             title: 'Choose the stock library folder', defaultPath: settings.get('libraryDir'),
@@ -1352,7 +1354,9 @@ function createWindow() {
     });
     mainWindow.on('resize', rescale);
     mainWindow.on('moved', () => { fitWindow(true); rescale(); });
-    mainWindow.webContents.on('render-process-gone', (e, d) => devlog.error('app', 'panel process gone', { event: 'renderer.gone', reason: d.reason, exitCode: d.exitCode }));
+    mainWindow.webContents.on('render-process-gone', (e, d) => { tagger.rendererLost(); devlog.error('app', 'panel process gone', { event: 'renderer.gone', reason: d.reason, exitCode: d.exitCode }); });
+    mainWindow.webContents.on('destroyed', () => tagger.rendererLost());
+    mainWindow.webContents.on('did-start-navigation', (event, url, inPlace, mainFrame) => { if (mainFrame && !inPlace) tagger.rendererLost(); });
     mainWindow.webContents.on('unresponsive', () => devlog.error('app', 'panel stopped responding', { event: 'renderer.unresponsive' }));
     mainWindow.webContents.on('responsive', () => devlog.info('app', 'panel responding', { event: 'renderer.responsive' }));
     mainWindow.webContents.on('console-message', (e, level, message, line, source) => {

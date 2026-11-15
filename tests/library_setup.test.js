@@ -87,9 +87,9 @@ test('corrupt/future journals and failed atomic writes preserve evidence and dis
     assert.equal(fs.readFileSync(saved.file, 'utf8'), raw); assert.deepEqual(saved.calls, ['tags']);
 });
 
-test('empty inventory completes with zero calls; duplicate Start and stale windows cannot duplicate dispatch', async () => {
-    const empty = fixture({ inventory: async () => [] }); await start(empty.setup); await empty.setup.whenIdle();
-    assert.equal(empty.setup.status().state, 'completed'); assert.deepEqual(empty.calls, []);
+test('empty inventory rejects Start; duplicate Start and stale windows cannot duplicate dispatch', async () => {
+    const empty = fixture({ inventory: async () => [] });
+    await assert.rejects(start(empty.setup), /No applicable/); assert.deepEqual(empty.calls, []);
     const wait = deferred(), f = fixture();
     f.options.adapters.organise.run = async () => { f.calls.push('organise'); return wait.promise; };
     const stale = createLibrarySetup(f.options);
@@ -205,5 +205,5 @@ test('setup preferences contain validated choices only and never opt old install
         assert.throws(() => settings.update({ librarySetupChoices: value }), /Invalid Library setup/);
     }
     settings.update({ librarySetupChoices: { jobs: ['tags', 'organise'], divisions: ['music'] } });
-    assert.deepEqual(settings.get('librarySetupChoices'), { jobs: ['organise', 'tags'], divisions: ['music'] });
+    assert.deepEqual(settings.get('librarySetupChoices'), { jobs: ['organise', 'tags'], divisions: ['music'], future: false });
 });

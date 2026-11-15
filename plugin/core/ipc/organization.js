@@ -14,7 +14,7 @@ function register(ipcMain, { organization, organizeInfo, organizeRun, librarySet
         return value;
     };
     ipcMain.handle('stock:librarySetupStart', wrap(value => {
-        const opts = setupOptions(value, ['jobs', 'divisions', 'authorization', 'expectedRevision'], true);
+        const opts = setupOptions(value, ['jobs', 'divisions', 'future', 'authorization', 'expectedRevision'], true);
         if (!opts.authorization) throw new Error('Invalid Library setup authorization');
         return librarySetup.start(opts);
     }));
@@ -22,8 +22,9 @@ function register(ipcMain, { organization, organizeInfo, organizeRun, librarySet
     ipcMain.handle('stock:librarySetupPause', wrap(value => librarySetup.pause(setupOptions(value, ['expectedRevision']))));
     ipcMain.handle('stock:librarySetupResume', wrap(value => librarySetup.resume(setupOptions(value, ['expectedRevision', 'authorization', 'retry']))));
     ipcMain.handle('stock:librarySetupInfo', wrap(value => {
-        if (value === undefined) return librarySetup.info();
-        return librarySetup.info(setupOptions(value, ['jobs', 'divisions'], true));
+        if (value === undefined) return librarySetup.prepareInfo ? librarySetup.prepareInfo() : librarySetup.info();
+        const opts = setupOptions(value, ['jobs', 'divisions', 'future'], true);
+        return librarySetup.prepareInfo ? librarySetup.prepareInfo(opts) : librarySetup.info(opts);
     }));
     const options = (value, field) => {
         if (value === undefined) return {};

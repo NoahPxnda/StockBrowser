@@ -94,8 +94,11 @@ function automaticProposals(proposals, input) {
     });
 }
 
-function organizationDiscovery({ run, refresh }) {
-    return { discovered: keys => run.enqueue(keys), download: async key => { await refresh(); return run.enqueue([key]); }, refresh: () => run.wake() };
+function organizationDiscovery({ run, refresh, setup }) {
+    const owned = () => setup?.ownsAutomation();
+    return { discovered: keys => owned() ? setup.discover(keys) : run.enqueue(keys),
+        download: async key => { await refresh(); return owned() ? setup.discover([key]) : run.enqueue([key]); },
+        refresh: () => owned() ? setup.discover() : run.wake() };
 }
 
 // Only proposals that do nothing but place files into existing set groups are safe to accept unseen.

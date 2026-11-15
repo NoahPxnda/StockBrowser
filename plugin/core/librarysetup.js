@@ -12,7 +12,7 @@ const terminal = state => ['completed', 'completed-with-exceptions'].includes(st
 const hashOK = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const copy = value => JSON.parse(JSON.stringify(value));
 const fresh = () => ({ version: 1, revision: 0, runId: '', state: 'idle', reason: null, jobs: [...JOBS], divisions: [...DIVISIONS],
-    authorization: null, epoch: null, inventory: [], stages: [], cursor: 0, queue: [] });
+    future: false, seen: [], authorization: null, epoch: null, inventory: [], stages: [], cursor: 0, queue: [] });
 
 function acquireLock(file) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -34,8 +34,8 @@ function acquireLock(file) {
 function choices(value) {
     if (!value || typeof value !== 'object' || Array.isArray(value) || !Array.isArray(value.jobs) || !value.jobs.length
         || value.jobs.length > 3 || new Set(value.jobs).size !== value.jobs.length || value.jobs.some(id => !JOBS.includes(id))
-        || !divisionsOK(value.divisions)) throw new Error('Invalid Library setup choices');
-    return { jobs: JOBS.filter(id => value.jobs.includes(id)), divisions: DIVISIONS.filter(id => value.divisions.includes(id)) };
+        || !divisionsOK(value.divisions) || 'future' in value && typeof value.future !== 'boolean') throw new Error('Invalid Library setup choices');
+    return { jobs: JOBS.filter(id => value.jobs.includes(id)), divisions: DIVISIONS.filter(id => value.divisions.includes(id)), future: value.future === true };
 }
 function inventoryOK(items, limit = 200000) {
     return Array.isArray(items) && items.length <= limit && new Set(items.map(i => i?.key)).size === items.length
@@ -43,10 +43,12 @@ function inventoryOK(items, limit = 200000) {
 }
 function validate(doc) {
     const fail = () => { throw new Error('Invalid Library setup journal'); };
+    doc = { future: false, seen: [], ...doc };
     const fields = Object.keys(fresh());
     if (!doc || Object.keys(doc).some(k => !fields.includes(k)) || doc.version !== 1 || !Number.isSafeInteger(doc.revision) || doc.revision < 0
         || typeof doc.runId !== 'string' || doc.runId.length > 80 || !STATES.includes(doc.state)
         || doc.reason !== null && !REASONS.includes(doc.reason) || !inventoryOK(doc.inventory) || !inventoryOK(doc.queue, 10000)
+        || typeof doc.future !== 'boolean' || !inventoryOK(doc.seen)
         || !Number.isInteger(doc.cursor) || doc.cursor < 0 || !Array.isArray(doc.stages) || doc.cursor > doc.stages.length) fail();
     const selected = choices(doc);
     if (JSON.stringify(selected.jobs) !== JSON.stringify(doc.jobs) || JSON.stringify(selected.divisions) !== JSON.stringify(doc.divisions)) fail();
@@ -90,10 +92,13 @@ function createLibrarySetup({ file, settings, inventory, adapters = {}, statusTo
     const journal = new SetupJournal(file);
     let task = null, controller = null, active = null, progress = null, fault = journal.error ? 'store' : null;
     const lease = `${file}.active`;
+    let discovering = false, starting = false, preparing = false;
+    const claim = id => { adapters.tags?.claim?.(id); try { adapters.organise?.claim?.(id); } catch (e) { adapters.tags?.release?.(id); throw e; } };
+    const release = id => { adapters.tags?.release?.(id); adapters.organise?.release?.(id); };
     function status() {
         const d = journal.doc;
         const result = { revision: d.revision, runId: d.runId, state: fault ? 'blocked' : d.state, reason: fault || d.reason,
-            jobs: [...d.jobs], divisions: [...d.divisions], job: d.stages[d.cursor]?.id || null, total: d.inventory.length,
+            future: d.future, jobs: [...d.jobs], divisions: [...d.divisions], job: d.stages[d.cursor]?.id || null, total: d.inventory.length,
             queued: d.queue.length, stages: d.stages.map(({ checkpoint, ...s }, i) => {
                 const outcomes = adapters[s.id]?.outcomes?.(d.runId);
                 return Object.freeze({ ...s, ...(i === d.cursor && progress ? progress : {}), ...(outcomes ? { outcomes } : {}) });
@@ -113,13 +118,14 @@ function createLibrarySetup({ file, settings, inventory, adapters = {}, statusTo
         const provider = String(settings.get('aiProvider') || ''), engine = String(settings.get('aiEngine') || 'local');
         const endpoint = digest((settings.get('aiServers') || {})[provider] || '');
         const model = String((settings.get('aiModels') || {})[provider] || '');
-        const disclosures = selected.jobs.map(id => ({ id, available: !!adapters[id], ...(adapters[id]?.info?.() || {}) }));
+        const inventoryScope = digest(['libraryDir', 'localFolders', 'scanExclude', 'folderTypes'].map(k => settings.get(k) ?? null));
+        const disclosures = selected.jobs.map(id => ({ id, available: !!adapters[id], ...(adapters[id]?.info?.(selected) || {}) }));
         return { ...selected, provider, engine, model, disclosureVersion, disclosures,
             budgetK: settings.get('aiBudgetK') || 0, usage: copy(settings.get('aiSpend') || {}),
-            authorization: digest([selected, provider, endpoint, engine, model, disclosureVersion, disclosures]),
+            authorization: digest([selected, inventoryScope, provider, endpoint, engine, model, disclosureVersion, disclosures]),
             retryNotice: 'Request outcome unknown. Explicit Retry may incur extra cost.' };
     }
-    const binding = () => info({ jobs: journal.doc.jobs, divisions: journal.doc.divisions }).authorization;
+    const binding = () => info({ jobs: journal.doc.jobs, divisions: journal.doc.divisions, future: journal.doc.future }).authorization;
     const block = reason => save({ ...journal.doc, state: 'blocked', reason });
     function checkRevision(value) {
         if (fault) throw new Error(`Library setup blocked: ${fault}`);
@@ -194,39 +200,48 @@ function createLibrarySetup({ file, settings, inventory, adapters = {}, statusTo
             active = null; controller = null; progress = null;
             try {
                 fs.unlinkSync(lease);
-                if (terminal(journal.doc.state)) adapters.organise?.release?.(journal.doc.runId);
+                if (terminal(journal.doc.state)) release(journal.doc.runId);
             } catch { fault = 'store'; }
             publish();
         }
         return status();
     }
     function dispatch(retry = false) {
-        task = Promise.resolve().then(() => execute(retry)).finally(() => { task = null; });
+        task = Promise.resolve().then(() => execute(retry)).finally(async () => {
+            task = null;
+            try { if (terminal(journal.doc.state)) await drainFuture(); }
+            catch (error) { fault = /conflict|locked|already running/.test(error.message) ? 'conflict' : 'store'; publish(); }
+        });
     }
     async function start(value) {
         checkRevision(value);
         const selected = choices(value), disclosure = info(selected);
         if (value.authorization !== disclosure.authorization) throw new Error('Library setup authorization changed; review setup info');
         if (journal.doc.runId && !terminal(journal.doc.state)) {
-            if (JSON.stringify(selected) === JSON.stringify({ jobs: journal.doc.jobs, divisions: journal.doc.divisions }) && journal.doc.authorization === value.authorization) return status();
+            if (JSON.stringify(selected) === JSON.stringify({ jobs: journal.doc.jobs, divisions: journal.doc.divisions, future: journal.doc.future }) && journal.doc.authorization === value.authorization) return status();
             throw new Error('Library setup already exists; pause and resume the saved run');
         }
-        acquire();
+        if (starting) throw new Error('Library setup locked');
+        starting = true;
+        try { acquire(); } catch (e) { starting = false; throw e; }
         const runId = randomUUID();
         try {
-            adapters.organise?.claim?.(runId);
+            claim(runId);
             const items = await inventory(selected.divisions);
             if (!inventoryOK(items)) throw new Error('Invalid Library setup inventory');
+            if (!items.length || selected.jobs.every(id => id === 'details' && !selected.divisions.some(d => ['music', 'video'].includes(d)))) throw new Error('No applicable Library setup jobs');
             if (info(selected).authorization !== disclosure.authorization) throw new Error('Library setup authorization changed');
+            const keys = new Set(items.map(i => i.key));
             const next = { ...fresh(), ...selected, runId, state: 'running', authorization: disclosure.authorization,
-                inventory: copy(items), epoch: digest(items), queue: copy(journal.doc.queue),
+                inventory: copy(items), epoch: digest(items), queue: copy(journal.doc.queue.filter(i => !keys.has(i.key))), seen: copy(items),
                 stages: selected.jobs.map(id => ({ id, state: 'pending', checkpoint: null, total: 0, processed: 0, exceptions: 0 })) };
             settings.update({ librarySetupChoices: selected }); save(next);
-        } catch (error) { adapters.organise?.release?.(runId); fs.unlinkSync(lease); throw error; }
+        } catch (error) { release(runId); fs.unlinkSync(lease); throw error; }
+        finally { starting = false; }
         dispatch(); return status();
     }
     function pause(value = {}) {
-        if (!journal.doc.runId || terminal(journal.doc.state)) return status();
+        if (!journal.doc.runId || terminal(journal.doc.state) && !journal.doc.future) return status();
         checkRevision(value);
         if (!task && fs.existsSync(lease)) throw new Error('Library setup locked');
         save({ ...journal.doc, state: 'paused', reason: 'paused' });
@@ -240,7 +255,7 @@ function createLibrarySetup({ file, settings, inventory, adapters = {}, statusTo
         if (journal.doc.reason === 'request-unknown' && value.retry !== true) return status();
         acquire();
         try {
-            adapters.organise?.claim?.(journal.doc.runId);
+            claim(journal.doc.runId);
             save({ ...journal.doc, state: journal.doc.cursor === journal.doc.stages.length
                 ? journal.doc.stages.some(s => s.exceptions) ? 'completed-with-exceptions' : 'completed' : 'running', reason: null, authorization: binding() });
         } catch (error) { fs.unlinkSync(lease); throw error; }
@@ -250,15 +265,65 @@ function createLibrarySetup({ file, settings, inventory, adapters = {}, statusTo
         if (!inventoryOK(items, 10000)) throw new Error('Invalid Library setup queue');
         if (fault) return status();
         const queue = new Map(journal.doc.queue.map(i => [i.key, i]));
-        for (const item of items) queue.set(item.key, item);
+        const known = new Set([...journal.doc.inventory, ...journal.doc.seen].map(i => i.key));
+        for (const item of items) if (!known.has(item.key)) queue.set(item.key, item);
         if (queue.size > 10000) throw new Error('Library setup queue full');
-        save({ ...journal.doc, queue: [...queue.values()] }); return status();
+        if (JSON.stringify([...queue.values()]) !== JSON.stringify(journal.doc.queue)) save({ ...journal.doc, queue: [...queue.values()] }); return status();
+    }
+    async function drainFuture() {
+        const d = journal.doc;
+        if (task || starting || fault || adapters.tags?.busy?.() || !terminal(d.state) || !d.future || !d.queue.length) return;
+        if (!settings.get('librarySetupChoices') || d.authorization !== binding() || JSON.stringify(choices(settings.get('librarySetupChoices'))) !== JSON.stringify(choices(d))) return;
+        acquire();
+        const runId = randomUUID();
+        try {
+            claim(runId);
+            const items = d.queue;
+            save({ ...fresh(), revision: d.revision, ...choices(d), runId, state: 'running', authorization: d.authorization,
+                inventory: items, epoch: digest(items), seen: [...d.seen, ...items],
+                stages: d.jobs.map(id => ({ id, state: 'pending', checkpoint: null, total: 0, processed: 0, exceptions: 0 })) });
+        } catch (e) { release(runId); fs.unlinkSync(lease); throw e; }
+        dispatch();
+    }
+    async function discover() {
+        if (discovering || starting || preparing || fault || !journal.doc.runId || !settings.get('librarySetupChoices')) return status();
+        discovering = true;
+        try {
+            const selected = choices(settings.get('librarySetupChoices'));
+            const items = await inventory(selected.divisions);
+            const known = new Set([...journal.doc.seen, ...journal.doc.inventory].map(row => row.key));
+            // Keep epochs bounded; later scans pick up the remainder after this queue drains.
+            enqueue(items.filter(i => !known.has(i.key)).slice(0, 10000));
+            await drainFuture();
+        } finally { discovering = false; }
+        return status();
+    }
+    function settingsChanged() {
+        if (journal.doc.runId && !terminal(journal.doc.state) && journal.doc.authorization !== binding()) {
+            pause(); block('authorization');
+        }
+    }
+    function revoke() {
+        adapters.tags?.cancelAdvanced?.();
+        if (!journal.doc.runId) return;
+        pause();
+        save({ ...journal.doc, authorization: digest(randomUUID()), state: 'paused', reason: 'authorization' });
+    }
+    async function prepareInfo(value) {
+        preparing = true;
+        try {
+            const result = info(value), items = await inventory(result.divisions);
+            const counts = {};
+            for (const id of result.jobs) counts[id] = await adapters[id]?.prepare?.({ ...result, inventory: items }) || { total: items.length, usd: null };
+            return { ...result, total: items.length, estimates: counts,
+                costNotice: 'Grouping and catalog costs are unknown. Tag estimates use the selected model; hybrid is an upper bound. Model downloads may use bandwidth.' };
+        } finally { preparing = false; }
     }
     if (journal.doc.runId && !terminal(journal.doc.state) && !fault) {
-        try { adapters.organise?.claim?.(journal.doc.runId); } catch { fault = 'conflict'; }
+        try { claim(journal.doc.runId); } catch { fault = 'conflict'; }
         if (journal.doc.state === 'running') journal.doc = { ...journal.doc, state: 'paused', reason: 'paused' };
     }
-    return { start, status, pause, resume, info, enqueue, whenIdle: async () => { if (task) await task; return status(); } };
+    return { start, status, pause, resume, info, prepareInfo, enqueue, discover, revoke, settingsChanged, ownsAutomation: () => !!settings.get('librarySetupChoices') || !!journal.doc.runId && !terminal(journal.doc.state), whenIdle: async () => { while (task) await task; return status(); } };
 }
 
 function createGroupingAdapter(run, info) {

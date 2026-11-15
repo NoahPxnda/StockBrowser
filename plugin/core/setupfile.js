@@ -11,7 +11,7 @@ function buildSetup(all, { keys = false } = {}) {
     const settings = {};
     for (const k of Object.keys(DEFAULTS)) {
         if (!(k in all) || ALWAYS_DROPPED.has(k) || (!keys && isSecret(k))) continue;
-        settings[k] = all[k];
+        settings[k] = k === 'librarySetupChoices' && all[k] !== null ? require('./librarysetup').choices(all[k]) : all[k];
     }
     return { app: 'StockBrowser', format: 1, exported: new Date().toISOString(), settings };
 }
@@ -21,7 +21,7 @@ function readSetup(text) {
     try { data = JSON.parse(text); } catch { throw new Error('That file is not a valid setup file.'); }
     if (!data || data.app !== 'StockBrowser' || typeof data.settings !== 'object' || !data.settings) throw new Error('That file is not a Stock Browser setup file.');
     const patch = {};
-    for (const [k, v] of Object.entries(data.settings)) if (k in DEFAULTS && !ALWAYS_DROPPED.has(k) && !LOCAL_ONLY.has(k)) patch[k] = v;
+    for (const [k, v] of Object.entries(data.settings)) if (k in DEFAULTS && !ALWAYS_DROPPED.has(k) && !LOCAL_ONLY.has(k)) patch[k] = k === 'librarySetupChoices' && v !== null ? require('./librarysetup').choices(v) : v;
     return patch;
 }
 

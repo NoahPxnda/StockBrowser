@@ -9,10 +9,11 @@ const AiTagger = (() => {
     const EMPTY_RECHECK_MS = 60 * 1000;
     const ERROR_RECHECK_MS = 2 * 60 * 1000;
 
+    let setupStatus = null;
     let api = null;
     let hooks = null;
     let worker = null;
-    let modelWorked = false;   // once a file worked, a failure is that file's, not the model's
+    const modelWorked = new Set(); // CLIP and CLAP load separately; one working model cannot vouch for the other
     let running = false;
     let paused = false;
     let timer = 0;
@@ -31,7 +32,7 @@ const AiTagger = (() => {
             const err = new Error(e.message || 'The AI model could not start.');
             for (const p of pending.values()) p.reject(err);
             pending.clear();
-            worker = null;
+            worker = null; modelWorked.clear();
         };
         return worker;
     }
@@ -56,12 +57,12 @@ const AiTagger = (() => {
     function runJob(job) {
         return new Promise((resolve, reject) => {
             const id = ++jobId;
-            pending.set(id, { resolve, reject });
+            pending.set(id, { resolve, reject, job });
             ensureWorker().postMessage({ type: 'tag', id, job });
         });
     }
 
-    function enabled() { return !!(hooks && hooks.settings().aiTagging); }
+    function enabled() { return !!(hooks && (counts?.advanced || (setupStatus?.runId ? setupStatus.state === 'running' && setupStatus.job === 'tags' : hooks.settings().aiTagging))); }
 
     function schedule(ms) {
         clearTimeout(timer);
@@ -74,7 +75,7 @@ const AiTagger = (() => {
     }
 
     async function refreshCounts() {
-        try { counts = await api.aiProgress(); } catch { /* keep the old numbers */ }
+        try { counts = await api.aiProgress(); if (counts?.advanced && !running && !paused) schedule(1500); } catch { /* keep the old numbers */ }
         paint();
     }
 
@@ -87,9 +88,10 @@ const AiTagger = (() => {
         try {
             const r = await api.aiStep();
             if (r.off) { next = 0; return; }
+            if (r.waiting) { note = 'Waiting for Library setup'; next = 1500; return; }
             if (r.idle) {
-                counts = { total: r.total, done: r.done };
-                note = r.error || '';
+                counts = { total: r.total, done: r.done, advanced: r.advanced };
+                note = r.error || (r.done < r.total ? r.waiting || 'Waiting for idle/model' : '');
                 next = EMPTY_RECHECK_MS;
                 return;
             }
@@ -112,23 +114,24 @@ const AiTagger = (() => {
     }
 
     async function runLocal(job) {
+        const model = job.list === 'visual' ? 'visual' : 'sound';
         let res;
         try {
             res = await runJob(job);
         } catch (e) {
-            if (!modelWorked) {
+            if (!modelWorked.has(model)) {
                 // The model didn't load (offline, no space...): try again later, the file isn't to blame.
-                await api.aiRelease(job.key).catch(() => {});
+                await api.aiRelease(job.key, job.lease).catch(() => {});
                 note = `The AI model isn't ready: ${e.message}`;
                 return ERROR_RECHECK_MS;
             }
-            await api.aiFail(job.key, e.message).catch(() => {});
+            await api.aiFail(job.key, e.message, job.lease).catch(() => {});
             bump(1);
             return 200;
         }
-        modelWorked = true;
+        modelWorked.add(model);
         note = '';
-        const r = await api.aiSave(job.key, res.tags, res.p);
+        const r = await api.aiSave(job.key, res.tags, res.p, job.lease);
         // { shown } = stored; { tagged } = the unsure ones went to the cloud AI as a batch.
         if (r && r.tagged) for (const t of r.tagged) hooks.tagged(t.key, t.tags);
         else if (r && r.shown) hooks.tagged(job.key, r.shown);
@@ -143,6 +146,11 @@ const AiTagger = (() => {
     }
 
     // hooks: { settings(), isIdle(), tagged(key, tags), status(info) }
+    function receiveSetup(value) {
+        setupStatus = value;
+        if (value?.runId) paused = value.state === 'paused';
+        settingsChanged();
+    }
     function start(stockApi, h) {
         api = stockApi;
         hooks = h;
@@ -153,6 +161,9 @@ const AiTagger = (() => {
             note = p.done ? '' : `Downloading the AI model: ${mb(p.loaded)}${p.total ? ` of ${mb(p.total)}` : ''}`;
             paint();
         });
+        if (api.onLibrarySetupStatus) api.onLibrarySetupStatus(receiveSetup);
+        api.librarySetupStatus?.().then(receiveSetup).catch(() => {});
+        window.addEventListener('beforeunload', () => { for (const job of pending.values()) if (job.job) api.aiRelease(job.job.key, job.job.lease).catch(() => {}); });
         settingsChanged();
     }
 
@@ -175,6 +186,10 @@ const AiTagger = (() => {
 
     function setPaused(on) {
         paused = !!on;
+        if (setupStatus?.runId && !['completed', 'completed-with-exceptions'].includes(setupStatus.state)) {
+            const action = paused ? api.librarySetupPause : api.librarySetupResume;
+            action().then(value => { setupStatus = value; settingsChanged(); }).catch(e => { note = e.message; paint(); });
+        }
         paint();
         if (!paused) schedule(500);
     }

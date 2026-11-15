@@ -124,7 +124,7 @@ test('host discovery refreshes records before download enqueue, scans and settin
     assert.deepEqual(calls, ['refresh', ['asset'], ['scan'], 'wake']);
     const main = fs.readFileSync(path.join(__dirname, '../plugin/main.js'), 'utf8');
     assert.match(main, /organizationDiscovery\.download\(asset.key\)/);
-    assert.match(main, /organization\.onNewAssets = organizationDiscovery\.discovered/);
+    assert.match(main, /organization\.onNewAssets = keys => .*organizationDiscovery\.discovered\(keys\)/);
     assert.match(main, /organizationDiscovery\.refresh\(\)/);
 });
 

@@ -38,3 +38,14 @@ test('Chunk 128: import never takes programs, feeds, servers or library folder',
     const text = JSON.stringify({ app: 'StockBrowser', settings: { ffmpegPath: 'C:/x.exe', ytdlpPath: 'C:/y.exe', updateFeed: 'http://evil', aiServers: [{}], libraryDir: 'D:/L', soundQuality: 'high' } });
     assert.deepStrictEqual(readSetup(text), { soundQuality: 'high' });
 });
+
+test('setup round trip keeps only future preferences, never authorization, paths or active work', () => {
+    const preferences = { jobs: ['tags'], divisions: ['image'], future: true };
+    const exported = buildSetup({ ...all(), librarySetupChoices: { ...preferences, authorization: 'secret', inventory: [{ key: 'private-path' }] },
+        librarySetupJournal: { state: 'running' } });
+    assert.deepStrictEqual(exported.settings.librarySetupChoices, preferences);
+    assert.deepStrictEqual(readSetup(JSON.stringify(exported)).librarySetupChoices, preferences);
+    assert.ok(!JSON.stringify(exported).includes('private-path'));
+    assert.ok(!('librarySetupJournal' in exported.settings));
+    assert.throws(() => readSetup(JSON.stringify({ app: 'StockBrowser', settings: { librarySetupChoices: { ...preferences, future: 'yes' } } })), /Invalid Library setup/);
+});

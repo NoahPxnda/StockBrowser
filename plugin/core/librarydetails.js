@@ -381,7 +381,10 @@ function createTvDetailsAdapter({ file, organization, tv, covers }) {
 // One details stage; each provider retains its own durable checkpoints.
 function createDetailsAdapter({ music, video }) {
     const adapters = [music, video];
-    const info = () => ({ sent: adapters.map(a => a.info().sent).join(' '), policy: adapters.map(a => a.info().policy).join('+') });
+    const info = selected => {
+        const scoped = adapters.filter((_, i) => !selected || selected.divisions.includes(i === 0 ? 'music' : 'video'));
+        return { sent: scoped.map(a => a.info().sent).join(' '), policy: scoped.map(a => a.info().policy).join('+') };
+    };
     async function run(ctx) {
         let sum = { total: 0, processed: 0, exceptions: 0 }, exceptional = false;
         for (const adapter of adapters) {

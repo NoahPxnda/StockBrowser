@@ -46,6 +46,7 @@ const { groupCover, coverCandidates, albumExists } = require('./core/covers');
 const { organizeInfo } = require('./core/organize');
 const { createOrganizeRun } = require('./core/organizerun');
 const { createLibrarySetup, createGroupingAdapter } = require('./core/librarysetup');
+const { createMusicDetailsAdapter } = require('./core/librarydetails');
 const { clean: cleanOrganizationName } = require('./core/organization');
 const { PreviewCache } = require('./core/previewcache');
 const { isLink, resolveLink } = require('./core/links');
@@ -501,7 +502,9 @@ const librarySetup = createLibrarySetup({ file: path.join(path.dirname(settings.
     adapters: { organise: createGroupingAdapter(organizeRun, () => {
         const info = organizeInfo(true);
         return { sent: info.sent, policy: 'metadata-only-v1' };
-    }) },
+    }), details: createMusicDetailsAdapter({ file: path.join(path.dirname(settings.file), 'library-details.json'), organization,
+        readMetadata: file => localMedia.tags(file), inspectAudio: (file, options) => localMedia.inspectAudio(file, options),
+        lookupReleases: (request, options) => enrichmentCovers.releaseEvidence(request, { ...options, fetchFn: fetch }), covers: enrichCovers }) },
     statusTo: value => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:librarySetupStatus', value); },
 });
 const pauseOrganizationForUndo = organization.onBeforeUndo;

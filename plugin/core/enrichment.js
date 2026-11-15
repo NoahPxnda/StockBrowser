@@ -168,7 +168,7 @@ function verify(prepared, units, { stat = fs.statSync } = {}) {
 }
 
 // Cloned state with the chosen albums' accepted values and provenance. Never touches media or protected decisions.
-function candidate(prepared, units, picks, { covers = null } = {}) {
+function candidate(prepared, units, picks, { covers = null, automatic = false } = {}) {
     const state = clone(prepared.input.state);
     for (const pick of picks) {
         const u = units.find(x => x.id === pick.id);
@@ -199,7 +199,7 @@ function candidate(prepared, units, picks, { covers = null } = {}) {
     }
     validateState(state);
     enforceOrigin(prepared.input.state, state, 'ai');
-    for (const pick of picks) {
+    for (const pick of automatic ? [] : picks) {
         const u = units.find(x => x.id === pick.id), g = state.groups.find(x => x.id === u.groupId);
         for (const f of u.fields.filter(f => !pick.fields || pick.fields.includes(f.field))) {
             g[f.field === 'title' ? 'label' : 'metadata'].origin = 'manual';

@@ -94,7 +94,10 @@ function createLibrarySetup({ file, settings, inventory, adapters = {}, statusTo
         const d = journal.doc;
         const result = { revision: d.revision, runId: d.runId, state: fault ? 'blocked' : d.state, reason: fault || d.reason,
             jobs: [...d.jobs], divisions: [...d.divisions], job: d.stages[d.cursor]?.id || null, total: d.inventory.length,
-            queued: d.queue.length, stages: d.stages.map(({ checkpoint, ...s }, i) => Object.freeze(i === d.cursor && progress ? { ...s, ...progress } : s)),
+            queued: d.queue.length, stages: d.stages.map(({ checkpoint, ...s }, i) => {
+                const outcomes = adapters[s.id]?.outcomes?.(d.runId);
+                return Object.freeze({ ...s, ...(i === d.cursor && progress ? progress : {}), ...(outcomes ? { outcomes } : {}) });
+            }),
             ...(d.reason === 'request-unknown' ? { retryNotice: 'Request outcome unknown. Explicit Retry may incur extra cost.' } : {}) };
         Object.freeze(result.jobs); Object.freeze(result.divisions); Object.freeze(result.stages);
         return Object.freeze(result);

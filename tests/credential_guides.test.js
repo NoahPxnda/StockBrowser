@@ -9,7 +9,7 @@ const walk = node => [node, ...node.children.filter(x => typeof x === 'object').
 
 test('all runtime credentials and six AI connections have reviewed setup guides', () => {
     const keyed = sourceInfo().filter(s => s.needsKey);
-    assert.equal(keyed.length, 15);
+    assert.equal(keyed.length, 16);
     for (const id of [...keyed.map(s => s.name), 'lastfm', ...ai]) {
         const guide = Welcome.keyHowTo(id);
         assert.ok(guide, id);
@@ -17,11 +17,12 @@ test('all runtime credentials and six AI connections have reviewed setup guides'
         assert.ok(guide.credential, id);
         assert.ok(guide.steps.length >= 3, id);
         assert.match(guide.url, /^https:\/\//, id);
-        assert.equal(guide.reviewed, '2026-11-14', id);
+        assert.equal(guide.reviewed, id === 'brave' ? '2026-11-15' : '2026-11-14', id);
         const nodes = walk(Welcome.credentialGuide(h, id));
         assert.equal(nodes[0].attrs.class, 'tutorial');
         assert.ok(nodes.some(n => n.tag === 'ol'), id);
         assert.ok(nodes.some(n => n.tag === 'time' && n.attrs.datetime === guide.reviewed), id);
+        if (id === 'brave') assert.ok(nodes.some(n => n.tag === 'time' && n.attrs.text === 'Reviewed 15 Nov 2026'));
         assert.ok(!nodes.some(n => ['input', 'details', 'button'].includes(n.tag)), id);
         for (const link of nodes.filter(n => n.tag === 'a')) {
             assert.equal(link.attrs.href, link.attrs['data-href']);

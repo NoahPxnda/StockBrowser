@@ -10,6 +10,7 @@ const { GROUP_DEFAULTS, mergeGroupAppearance } = require('./appearance');
 const DEFAULTS = {
     pexelsKey: '',
     pixabayKey: '',
+    braveKey: '',             // Brave Search API token (image discovery)
     freesoundKey: '',          // Freesound "client secret / API key"
     freesoundClientId: '',     // only needed for original-quality sound downloads
     freesoundToken: null,      // { access_token, refresh_token, expires_at }
@@ -53,7 +54,7 @@ const DEFAULTS = {
     reuseAnyQuality: true,     // already have it in another quality? use that instead of downloading
     movePlayhead: true,        // after "Add to timeline", jump the playhead to the end of the new clip
     disabledSources: [],       // sites switched off in Settings: no tab, not searched by "All"
-    notInAll: ['folders'],     // sites that keep their tab but stay out of "All"
+    notInAll: ['folders', 'brave'], // sites that keep their tab but stay out of "All"
     knownSources: [],          // sites seen before; new sites that start off are added to disabledSources once
     youtubeMode: 'av',         // av (video + audio) | video | audio
     youtubeAudioFormat: 'mp3', // mp3 | wav

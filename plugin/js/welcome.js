@@ -31,6 +31,7 @@
     /** @returns {CredentialGuide} */
     const guide = (url, portal, purpose, credential, steps, note = '') => ({ url, portal, purpose, credential, steps, note, reviewed: '2026-11-14' });
     const KEY_HOWTO = {
+        brave: { ...guide('https://api-dashboard.search.brave.com/documentation/pricing', 'https://api-dashboard.search.brave.com/', 'Web image search', 'API key', ['Create a Brave Search API account and review the current Search plan and credits.', 'Create a Search API key in the dashboard and paste it here.', 'Test the key, then select Brave under Images. Brave stays outside All by default.'], 'Searches and key tests use your API credits. Results come from websites, not a stock-image licence: check reuse rights. Review Brave storage terms and your plan before keeping results or downloads. Image search returns up to 200 results without further pages.'), reviewed: '2026-11-15' },
         pexels: guide('https://help.pexels.com/hc/en-us/articles/900004904026-How-do-I-get-an-API-key', 'https://www.pexels.com/api/', 'Video and photo search', 'API key', ['Sign in to your Pexels account.', 'Open the API account page and review current access.', 'If you already have a key, copy it into the key field and test the connection.'], 'New API key issuance is currently paused according to Pexels. Existing key entry remains available.'),
         pixabay: guide('https://pixabay.com/api/docs/', 'https://pixabay.com/api/docs/', 'Video and image search', 'API key', ['Sign in or create a Pixabay account.', 'Open the API documentation and find the key parameter.', 'Copy your personal API key into the key field and test the connection.'], 'Free API access has rate and usage limits.'),
         unsplash: guide('https://unsplash.com/documentation', 'https://unsplash.com/oauth/applications', 'Photo search', 'Access Key', ['Sign in to Unsplash and register as a developer.', 'Open Your apps, choose New Application and complete the required details.', 'Copy the Access Key, not the Secret Key, into the key field and test the connection.'], 'New apps start in demo mode. Higher production limits require approval and compliance with API guidelines.'),
@@ -68,7 +69,7 @@
             h('div', { class: 'guide-links' },
                 how ? link(how.url, 'Setup guide') : null,
                 link(how?.portal || source.keyUrl, site === 'ollama' || site === 'lmstudio' ? 'Download server' : 'Open credential page'),
-                how ? h('time', { class: 'review-date', datetime: how.reviewed, text: 'Reviewed 14 Nov 2026' }) : h('span', { class: 'review-date', text: 'Setup not reviewed' })));
+                how ? h('time', { class: 'review-date', datetime: how.reviewed, text: `Reviewed ${new Date(how.reviewed + 'T00:00:00Z').toLocaleDateString('en-GB', { dateStyle: 'medium', timeZone: 'UTC' })}` }) : h('span', { class: 'review-date', text: 'Setup not reviewed' })));
     }
 
     // What the user has now, for every step in replay mode.

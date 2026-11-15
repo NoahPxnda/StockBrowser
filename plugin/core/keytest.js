@@ -1,5 +1,7 @@
 // "Test" buttons in Settings: one tiny request per key, answered in plain words.
 const CHECKS = {
+    // One image request counts against the user's Brave Search credits.
+    brave: key => ({ url: 'https://api.search.brave.com/res/v1/images/search?q=nature&count=1&safesearch=strict', headers: { 'X-Subscription-Token': key } }),
     pexels: key => ({ url: 'https://api.pexels.com/v1/curated?per_page=1', headers: { Authorization: key } }),
     pixabay: key => ({ url: `https://pixabay.com/api/?key=${encodeURIComponent(key)}&per_page=3` }),
     freesound: key => ({ url: `https://freesound.org/apiv2/search/text/?query=test&page_size=1&token=${encodeURIComponent(key)}` }),

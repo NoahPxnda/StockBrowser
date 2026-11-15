@@ -715,19 +715,20 @@ window.StockSettings = function createSettings(ctx) {
     // ---------- sites and keys ----------
     // Stable media categories include every site, including sites awaiting a key.
     const SITE_GROUPS = [
-        ['Video & images', ['pexels', 'pixabay', 'unsplash', 'flickr', 'nasa', 'youtube', 'coverr', 'europeana', 'loc', 'met', 'cleveland', 'smithsonian', 'wikimedia', 'shutterstock']],
+        ['Video & images', ['pexels', 'pixabay', 'brave', 'unsplash', 'flickr', 'nasa', 'youtube', 'coverr', 'europeana', 'loc', 'met', 'cleveland', 'smithsonian', 'wikimedia', 'shutterstock']],
         ['Sound & music', ['freesound', 'jamendo', 'archive', 'openverse', 'ccmixter', 'sfxmint', 'magnific']],
         ['Textures & GIFs', ['polyhaven', 'ambientcg', 'texel3d', 'matlib', 'giphy', 'klipy']],
     ];
-    // Key sites by what they offer (Settings and the welcome step share this). The recommended ones are free,
-    // instant and need no approval; they lead their group and carry a tag.
+    // Key sites by what they offer (Settings and the welcome step share this). Recommended sites
+    // lead their group and carry a tag; each credential guide explains access and pricing.
     const KEY_GROUPS = [
         ['Video & photos', ['pixabay', 'youtube', 'pexels', 'unsplash', 'flickr', 'smithsonian']],
+        ['Web image search (metered)', ['brave']],
         ['Sound & music', ['freesound', 'jamendo']],
         ['GIFs', ['giphy', 'klipy']],
         ['Paid (your own account)', ['shutterstock']],
     ];
-    const KEY_RECOMMENDED = new Set(['youtube', 'pixabay', 'freesound', 'giphy']);
+    const KEY_RECOMMENDED = new Set(['youtube', 'pixabay', 'freesound', 'giphy', 'brave']);
     const recTag = name => KEY_RECOMMENDED.has(name) ? h('span', { class: 'pill recommended rec', text: 'Recommended' }) : null;
     const sourceBadges = src => [recTag(src.name), src.aiOnly ? h('span', { class: 'pill rec ai', text: 'AI only' }) : null, src.paid ? h('span', { class: 'pill rec paid', text: 'Paid' }) : null].filter(Boolean);
     // Sites with keys, grouped; a group starts open when it holds a recommended site or one still without a key.

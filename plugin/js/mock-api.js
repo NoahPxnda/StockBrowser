@@ -29,6 +29,7 @@
     };
     const mockResolveInfo = () => mockResolve === 'off' ? { connected: true, project: null } : mockResolve === 'solo' ? { connected: false } : { connected: true, project: 'Mock Project', projectId: 'P1', timeline: 'Timeline 1' };
     const SOURCES = [
+        { name: 'brave', label: 'Brave', kinds: ['image'], keyUrl: 'https://api-dashboard.search.brave.com/', needsKey: true, keySetting: 'braveKey' },
         { name: 'pexels', label: 'Pexels', kinds: ['video', 'image'], keyUrl: 'https://www.pexels.com/api/new/', needsKey: true, keySetting: 'pexelsKey' },
         { name: 'pixabay', label: 'Pixabay', kinds: ['video', 'image', 'illustration'], keyUrl: 'https://pixabay.com/api/docs/', needsKey: true, keySetting: 'pixabayKey' },
         { name: 'unsplash', label: 'Unsplash', kinds: ['image'], keyUrl: 'https://unsplash.com/oauth/applications', needsKey: true, keySetting: 'unsplashKey' },
@@ -63,9 +64,9 @@
         librarySetup: mockSetup === 'fresh' ? 'pending' : 'legacy',
         uiScale: 'auto', hoverPreviews: true, hoverKey: 'p', hideHelp: false, updateChecks: true, albumOnlineMatching: false, shutterstockSubscription: '', shutterstockSandbox: false,
         accent: '', playheadColor: '', playheadStyle: 'line', playheadWidth: 2, panelTone: 'charcoal', cardRound: 10,
-        pexelsKey: '', pixabayKey: 'x', freesoundKey: 'x', freesoundClientId: '', freesoundToken: null,
+        pexelsKey: '', pixabayKey: 'x', braveKey: '', freesoundKey: 'x', freesoundClientId: '', freesoundToken: null,
         libraryDir: 'C:\\Users\\you\\Videos\\Stock Library', saveDirs: { video: '', sfx: 'D:\\SFX', music: '', image: '', texture: '', gif: '' },
-        unsplashKey: '', flickrKey: 'x', smithsonianKey: 'x', shutterstockKey: 'x', youtubeKey: 'x', jamendoKey: 'x', giphyKey: 'x', youtubePlaylists: true, embedCovers: true, keyReminder: true, poolBins: { video: '', sfx: 'SFX', music: '', image: '', gif: '' }, poolBinsCurrent: false, projectBins: {}, notInAll: ['folders'], youtubeMode: 'av', youtubeAudioFormat: 'mp3', youtubeFolders: ['C:/Users/you/Videos/yt-dlp'], ytdlpPath: '', videoQuality: '1080p', imageQuality: 'large',
+        unsplashKey: '', flickrKey: 'x', smithsonianKey: 'x', shutterstockKey: 'x', youtubeKey: 'x', jamendoKey: 'x', giphyKey: 'x', youtubePlaylists: true, embedCovers: true, keyReminder: true, poolBins: { video: '', sfx: 'SFX', music: '', image: '', gif: '' }, poolBinsCurrent: false, projectBins: {}, notInAll: ['folders', 'brave'], youtubeMode: 'av', youtubeAudioFormat: 'mp3', youtubeFolders: ['C:/Users/you/Videos/yt-dlp'], ytdlpPath: '', videoQuality: '1080p', imageQuality: 'large',
         soundQuality: 'hq-mp3', reuseAnyQuality: true, movePlayhead: true, searchDefaults: null, hoverVolume: 0.5, aiTagMinFiles: '3', lastSite: 'all', lastKind: 'video', cardSize: {},
         disabledSources: ['unsplash', 'cleveland', 'shutterstock', 'wikimedia', 'met'], knownSources: [], levelPreviews: true, compressVolume: false, normalizeSounds: 'off', ffmpegPath: '', textureQuality: '2k', localFolders: ['C:/Textures/Texturelabs', 'D:/Music', 'D:/Anime'], folderTypes: { 'D:/Music': 'music' }, onlineCovers: false, filters: { hideAi: true, minQuality: '', maxLength: 0, sort: 'popular', exclude: '' },
     };
@@ -116,6 +117,7 @@
                 width: kind === 'audio' ? 0 : vertical ? 1080 : 3840, height: kind === 'audio' ? 0 : vertical ? 1920 : 2160,
                 license: site === 'freesound' ? (i % 3 ? 'CC0' : 'CC BY') : `${site === 'pexels' ? 'Pexels' : 'Pixabay Content'} License`,
                 credit: site === 'freesound' && i % 3 === 0,
+                ...(site === 'brave' ? { author: '', rightsUnknown: true, credit: true, license: 'Web image: check the rights at the source' } : {}),
                 texture, ...(illustration ? { illustration: true, tags: `${q}, ${i % 2 ? 'vector' : 'illustration'}` } : {}), ...(site === 'shutterstock' ? { paid: true, license: 'Shutterstock licence (paid)' } : {}), ...(site === 'folders' ? { localFile: 'C:/Textures/x.jpg' } : {}),
                 ...(site === 'youtube' ? { embed: 'https://www.youtube-nocookie.com/embed/jNQXAC9IVRw', thumbIsArt: kind === 'audio', preview: '' } : {}),
                 ...(site === 'archive' && kind === 'audio' ? { thumbIsArt: true, thumb: thumb('cover', i, 'video') } : {}),
@@ -213,7 +215,7 @@
             if (cancelled.has(key)) throw new Error('Download cancelled.');
             progressFn({ key, fraction: f }); await wait(90);
         }
-        const q = key.includes(':audio:') ? 'hq-mp3' : key.includes(':image:') ? 'large' : '1080p';
+        const q = key.startsWith('brave:') ? 'original' : key.includes(':audio:') ? 'hq-mp3' : key.includes(':image:') ? 'large' : '1080p';
         library.set(key, q);
         progressFn({ key, fraction: 1, done: true, quality: q });
         return { quality: q, reused: false };
@@ -233,7 +235,7 @@
             }
             window.__mockFilters = filters;
             await wait(site === 'openverse' ? 1800 : 350);
-            const names = (site === 'all' ? SOURCES.map(s => s.name) : [site]).filter(n => SOURCES.find(s => s.name === n).kinds.includes(kind));
+            const names = (site === 'all' ? SOURCES.map(s => s.name).filter(n => !settings.notInAll.includes(n)) : [site]).filter(n => SOURCES.find(s => s.name === n).kinds.includes(kind));
             if (!names.length) return { items: [], errors: [], hasMore: false, exhausted: [], unsupported: `${site} offers no ${kind}.` };
             const lists = names.filter(n => !skip.includes(n)).map(n => fake(n, kind, query, page, site === 'all' ? 12 : 24));
             // YouTube's own tab, page 1: two playlists first.
@@ -250,7 +252,7 @@
             for (const it of items) all.set(it.key, it);
             // Every 7th result pretends to be tagged AI-generated, to see the filter work.
             const shown = items.filter((it, i) => !(window.__mockFilters?.hideAi !== false && i % 7 === 6));
-            return { items: shown, hidden: items.length - shown.length, errors: [], hasMore: page < 3, exhausted: page >= 3 ? names : [], totals: Object.fromEntries(names.map(n => [n, 1234])) };
+            return { items: shown, hidden: items.length - shown.length, errors: [], hasMore: site !== 'brave' && page < 3, exhausted: site === 'brave' || page >= 3 ? names : [], totals: Object.fromEntries(names.map(n => [n, 1234])) };
         },
         library: async ({ kind, query }) => ({
             items: [...all.values()].filter(i => library.has(i.key) && (kind === 'music' ? i.kind === 'audio' && i.category === 'music' : kind === 'audio' ? i.kind === 'audio' && i.category !== 'music' : kind === 'gif' ? i.gif : i.kind === kind && !i.gif) && (!query || i.title.includes(query)))

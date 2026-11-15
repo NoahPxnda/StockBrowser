@@ -1,6 +1,7 @@
 // Runs one search on one site, or on every site at once for the "All" tab.
 const pexels = require('./sources/pexels');
 const pixabay = require('./sources/pixabay');
+const brave = require('./sources/brave');
 const freesound = require('./sources/freesound');
 const nasa = require('./sources/nasa');
 const archive = require('./sources/archive');
@@ -32,8 +33,8 @@ const searchDefaults = require('./searchdefaults');
 
 // Order matters: when the same clip comes back from two sites, the one listed first wins
 // (a site's own result beats the copy an aggregator like Openverse found).
-const SOURCES = { folders, pexels, pixabay, unsplash, giphy, klipy, freesound, jamendo, youtube, polyhaven, ambientcg, texel3d, matlib, nasa, archive, wikimedia, met, cleveland, flickr, smithsonian, shutterstock, coverr, europeana, loc, ccmixter, sfxmint, magnific, openverse };
-const KEY_SETTING = { pexels: 'pexelsKey', pixabay: 'pixabayKey', freesound: 'freesoundKey', unsplash: 'unsplashKey', youtube: 'youtubeKey', jamendo: 'jamendoKey', giphy: 'giphyKey', klipy: 'klipyKey', flickr: 'flickrKey', smithsonian: 'smithsonianKey', shutterstock: 'shutterstockKey', coverr: 'coverrKey', europeana: 'europeanaKey', texel3d: 'texel3dKey', magnific: 'magnificKey' };
+const SOURCES = { folders, pexels, pixabay, brave, unsplash, giphy, klipy, freesound, jamendo, youtube, polyhaven, ambientcg, texel3d, matlib, nasa, archive, wikimedia, met, cleveland, flickr, smithsonian, shutterstock, coverr, europeana, loc, ccmixter, sfxmint, magnific, openverse };
+const KEY_SETTING = { pexels: 'pexelsKey', pixabay: 'pixabayKey', brave: 'braveKey', freesound: 'freesoundKey', unsplash: 'unsplashKey', youtube: 'youtubeKey', jamendo: 'jamendoKey', giphy: 'giphyKey', klipy: 'klipyKey', flickr: 'flickrKey', smithsonian: 'smithsonianKey', shutterstock: 'shutterstockKey', coverr: 'coverrKey', europeana: 'europeanaKey', texel3d: 'texel3dKey', magnific: 'magnificKey' };
 
 // The panel's types and what the sites are asked for. Sound and Music are both sounds (one
 // library entry, one key); a site that knows the difference is asked for the right one, and
@@ -233,8 +234,10 @@ function applyNewSourceDefaults(settings) {
     const fresh = Object.keys(SOURCES).filter(n => !known.includes(n));
     if (!fresh.length) return false;
     const off = new Set(settings.get('disabledSources') || []);
+    const notInAll = new Set(settings.get('notInAll') || []);
     for (const n of fresh) if (SOURCES[n].DEFAULT_OFF) off.add(n);
-    settings.update({ disabledSources: [...off], knownSources: Object.keys(SOURCES) });
+    for (const n of fresh) if (SOURCES[n].DEFAULT_NOT_IN_ALL) notInAll.add(n);
+    settings.update({ disabledSources: [...off], notInAll: [...notInAll], knownSources: Object.keys(SOURCES) });
     return true;
 }
 

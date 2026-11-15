@@ -9,7 +9,7 @@
     const $ = sel => document.querySelector(sel);
 
     const SITE_LABEL = {
-        all: 'All sites', pexels: 'Pexels', pixabay: 'Pixabay', freesound: 'Freesound',
+        all: 'All sites', pexels: 'Pexels', pixabay: 'Pixabay', brave: 'Brave', freesound: 'Freesound',
         nasa: 'NASA', archive: 'Internet Archive', openverse: 'Openverse', library: 'Project', collections: 'Collections',
         polyhaven: 'Poly Haven', ambientcg: 'ambientCG', folders: 'Library',
         unsplash: 'Unsplash', youtube: 'YouTube', wikimedia: 'Wikimedia Commons', met: 'The Met',
@@ -179,7 +179,7 @@
     }
 
     const SITE_WHAT = {
-        pexels: 'videos, images', pixabay: 'videos, images', freesound: 'sound effects',
+        pexels: 'videos, images', pixabay: 'videos, images', brave: 'web images · metered search · check reuse rights', freesound: 'sound effects',
         nasa: 'space videos, images', archive: 'old films, audio', openverse: 'music, sounds, images',
         polyhaven: 'textures', ambientcg: 'textures', folders: 'files on this PC',
         unsplash: 'photos', youtube: 'videos, music, sounds', wikimedia: 'photos, video, audio', met: 'public-domain art', cleveland: 'CC0 art',

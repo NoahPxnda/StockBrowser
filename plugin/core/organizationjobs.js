@@ -10,6 +10,8 @@ const outcomes = ['pending', 'changed', 'unchanged', 'unresolved', 'failed', 'he
 const reasons = ['authorization', 'provider', 'budget', 'request-unknown', 'unavailable', 'inspection', 'conflict', 'invalid-response', 'store', 'review', 'paused', 'uncertain'];
 const keyOK = key => typeof key === 'string' && key.length > 0 && key.length <= 1024 && !/[\x00-\x1f]/.test(key);
 const hashOK = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+const divisionsOK = value => Array.isArray(value) && value.length > 0 && value.length <= 6 && new Set(value).size === value.length
+    && value.every(d => ['video', 'music', 'sfx', 'image', 'texture', 'gif'].includes(d));
 const fresh = () => ({ version: 1, runId: '', state: 'idle', phase: 'idle', reason: null, baseline: [], work: [], requests: [], candidate: null, undoRevision: null, undoKeys: [] });
 
 function validate(doc) {
@@ -20,6 +22,10 @@ function validate(doc) {
         || !Array.isArray(doc.work) || doc.work.length > 200000 || !Array.isArray(doc.requests) || doc.requests.length > 3000
         || !Array.isArray(doc.undoKeys) || !doc.undoKeys.every(keyOK)
         || doc.undoRevision !== null && (!Number.isSafeInteger(doc.undoRevision) || doc.undoRevision < 0)) fail();
+    if (doc.divisions !== undefined && !divisionsOK(doc.divisions)) fail();
+    if (doc.setup !== undefined && (!doc.setup || !keyOK(doc.setup.owner) || !Array.isArray(doc.setup.inventory) || doc.setup.inventory.length > 200000
+        || new Set(doc.setup.inventory.map(i => i?.key)).size !== doc.setup.inventory.length
+        || !doc.setup.inventory.every(i => i && keyOK(i.key) && hashOK(i.fingerprint) && Object.keys(i).every(k => ['key', 'fingerprint'].includes(k))))) fail();
     const keys = new Set();
     for (const w of doc.work) {
         if (!w || !keyOK(w.key) || keys.has(w.key) || !outcomes.includes(w.outcome) || !hashOK(w.fingerprint)
@@ -70,10 +76,10 @@ class OrganizationJobs {
     snapshot(exceptions = false) {
         const d = this.doc, count = outcome => d.work.filter(w => w.outcome === outcome).length;
         const changed = count('changed'), unchanged = count('unchanged'), unresolved = count('unresolved'), failed = count('failed');
-        return { runId: d.runId, state: d.state, phase: d.phase, total: d.work.length, processed: changed + unchanged + unresolved + failed,
+        return { runId: d.runId, state: d.state, phase: d.phase, ...(d.divisions ? { divisions: d.divisions } : {}), total: d.work.length, processed: changed + unchanged + unresolved + failed,
             changed, unchanged, unresolved, failed, pending: count('pending') + count('held'), reasons: d.reason ? [d.reason] : [],
             undoRevision: d.undoRevision, ...(exceptions ? { exceptions: d.work.filter(w => ['unresolved', 'failed'].includes(w.outcome)).map(w => ({ key: w.key, reason: w.reason })) } : {}) };
     }
 }
 
-module.exports = { OrganizationJobs, digest, keyOK, withoutPaths };
+module.exports = { OrganizationJobs, digest, keyOK, withoutPaths, divisionsOK };

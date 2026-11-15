@@ -64,6 +64,7 @@ const DEFAULTS = {
     embedCovers: true,
     keyReminder: true,
     librarySetup: 'pending',   // pending | offered | skipped | completed | legacy: optional first-use organization
+    librarySetupChoices: null, // preferences only; consent and execution stay in library-setup.json
     // Media Pool bins per type ('' = the default "Stock Library/..." one), or the bin open in the Media Pool;
     // projectBins: { <project id>: { bins, current } } for projects that have their own.
     poolBins: { video: '', sfx: '', music: '', image: '', gif: '' },
@@ -134,6 +135,10 @@ class Settings {
         for (const [k, v] of Object.entries(saved)) if (k in DEFAULTS) this.data[k] = v;
         if (existing && !Object.hasOwn(saved, 'groupAppearance')) this.data.groupAppearance = {};
         if (existing && !['pending', 'offered', 'skipped', 'completed', 'legacy'].includes(saved?.librarySetup)) this.data.librarySetup = 'legacy';
+        if (this.data.librarySetupChoices !== null) {
+            try { this.data.librarySetupChoices = require('./librarysetup').choices(this.data.librarySetupChoices); }
+            catch { this.data.librarySetupChoices = null; }
+        }
     }
 
     get(key) { return this.data[key]; }
@@ -141,6 +146,11 @@ class Settings {
     all() { return { ...this.data }; }
 
     update(patch) {
+        if ('librarySetupChoices' in patch && patch.librarySetupChoices !== null) {
+            const selected = require('./librarysetup').choices(patch.librarySetupChoices);
+            if (Object.keys(patch.librarySetupChoices).some(k => !['jobs', 'divisions'].includes(k))) throw new Error('Invalid Library setup choices');
+            patch = { ...patch, librarySetupChoices: selected };
+        }
         if ('organizationAuthorization' in patch && patch.organizationAuthorization !== null) {
             const a = patch.organizationAuthorization;
             if (!a || a.version !== 1 || typeof a.provider !== 'string' || a.provider.length > 80

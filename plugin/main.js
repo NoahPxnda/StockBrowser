@@ -45,6 +45,7 @@ const { LocalMedia } = require('./core/localmedia');
 const { groupCover, coverCandidates, albumExists } = require('./core/covers');
 const { organizeInfo } = require('./core/organize');
 const { createOrganizeRun } = require('./core/organizerun');
+const { createLibrarySetup, createGroupingAdapter } = require('./core/librarysetup');
 const { clean: cleanOrganizationName } = require('./core/organization');
 const { PreviewCache } = require('./core/previewcache');
 const { isLink, resolveLink } = require('./core/links');
@@ -495,11 +496,21 @@ const organizeRun = createOrganizeRun({ settings, organization, ai, searcher, lo
         : tagger.list && tagger.list.every(c => tags.done(c.key, c.sig)) ? 'complete' : 'pending',
 });
 
+const librarySetup = createLibrarySetup({ file: path.join(path.dirname(settings.file), 'library-setup.json'), settings,
+    inventory: async divisions => { await folderSource.groupList(settings); return organizeRun.setupInventory(divisions); },
+    adapters: { organise: createGroupingAdapter(organizeRun, () => {
+        const info = organizeInfo(true);
+        return { sent: info.sent, policy: 'metadata-only-v1' };
+    }) },
+    statusTo: value => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:librarySetupStatus', value); },
+});
+const pauseOrganizationForUndo = organization.onBeforeUndo;
+organization.onBeforeUndo = () => { librarySetup.pause(); pauseOrganizationForUndo?.(); };
 const organizationDiscovery = require('./core/autofile').organizationDiscovery({ run: organizeRun, refresh: () => folderSource.groupList(settings) });
 organization.onNewAssets = organizationDiscovery.discovered;
 
 // Manual edits commit to the stable organization store. No media file is touched.
-function organizationEdit(action) { organizeRun.invalidate(); const result = action(); searcher.cache.clear(); return result; }
+function organizationEdit(action) { librarySetup.pause(); organizeRun.invalidate(); const result = action(); searcher.cache.clear(); return result; }
 const ungroupCard = (key, revision) => organizationEdit(() => organization.ungroup(key, revision));
 const moveCard = (key, name, artist, revision) => organizationEdit(() => organization.edit({ action: 'rename', keys: [key], label: name, artist, expectedRevision: revision }));
 const setVideoKind = (keys, kind) => organizationEdit(() => organization.videos(keys, null, kind, false));
@@ -1107,7 +1118,7 @@ function registerHandlers() {
         return shell.openExternal(url);
     }));
 
-    require('./core/ipc/organization').register(ipcMain, { organization, organizeInfo, organizeRun, ungroupCard, setVideoKind, setAlbumFranchise, setAlbumSection, renameFranchiseSection, removeFranchiseSection, setDivider, setFranchiseTag, folderSource, organizationEdit, tv, searcher, wrap });
+    require('./core/ipc/organization').register(ipcMain, { organization, organizeInfo, organizeRun, librarySetup, ungroupCard, setVideoKind, setAlbumFranchise, setAlbumSection, renameFranchiseSection, removeFranchiseSection, setDivider, setFranchiseTag, folderSource, organizationEdit, tv, searcher, wrap });
     require('./core/ipc/cover').register(ipcMain, { coverImage, setGroupCover, assetFor, localMedia, musicInfo, coverCandidates, tv, youtube, settings, wrap });
     require('./core/ipc/ai').register(ipcMain, { tagger, tags, settings, descriptive, assistant, ai, devlog, shell, library, regroupFromAssistant, modelFiles, getMainWindow: () => mainWindow, wrap });
     ipcMain.handle('stock:chooseLibraryDir', wrap(async () => {

@@ -14,7 +14,7 @@ const fields = { group: new Set(['label', 'aliases', 'parent', 'section', 'order
 function proposalInput(doc, inventory, scope = 'all', target = null) {
     assert(doc && doc.state && Number.isInteger(doc.revision), 'organization unavailable');
     const state = validateState(doc.state);
-    const allowedDivisions = scope === 'all' ? [...divisions] : scope === 'audio' ? ['music', 'sfx'] : [scope];
+    const allowedDivisions = Array.isArray(scope) ? scope : scope === 'all' ? [...divisions] : scope === 'audio' ? ['music', 'sfx'] : [scope];
     assert(allowedDivisions.every(d => divisions.has(d)), 'scope');
     assert(!target || (!target.groupId !== !target.assetKeys), 'target');
     const root = target?.groupId && state.groups.find(g => g.id === target.groupId);

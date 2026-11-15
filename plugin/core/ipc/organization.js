@@ -2,7 +2,29 @@
 // Called once from main.js with the main process' own services; tests call it with fakes.
 const { INFO: ENRICH_INFO } = require('../enrichment');
 const { INFO: ALBUM_INFO } = require('../albumreview');
-function register(ipcMain, { organization, organizeInfo, organizeRun, ungroupCard, setVideoKind, setAlbumFranchise, setAlbumSection, renameFranchiseSection, removeFranchiseSection, setDivider, setFranchiseTag, folderSource, organizationEdit, tv, searcher, wrap }) {
+const { choices } = require('../librarysetup');
+function register(ipcMain, { organization, organizeInfo, organizeRun, librarySetup, ungroupCard, setVideoKind, setAlbumFranchise, setAlbumSection, renameFranchiseSection, removeFranchiseSection, setDivider, setFranchiseTag, folderSource, organizationEdit, tv, searcher, wrap }) {
+    const setupOptions = (value, allowed, selected = false) => {
+        if (value === undefined) value = {};
+        if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(k => !allowed.includes(k))
+            || 'retry' in value && typeof value.retry !== 'boolean'
+            || 'authorization' in value && (typeof value.authorization !== 'string' || !/^[a-f0-9]{64}$/.test(value.authorization))
+            || 'expectedRevision' in value && (!Number.isSafeInteger(value.expectedRevision) || value.expectedRevision < 0)) throw new Error('Invalid Library setup options');
+        if (selected) choices(value);
+        return value;
+    };
+    ipcMain.handle('stock:librarySetupStart', wrap(value => {
+        const opts = setupOptions(value, ['jobs', 'divisions', 'authorization', 'expectedRevision'], true);
+        if (!opts.authorization) throw new Error('Invalid Library setup authorization');
+        return librarySetup.start(opts);
+    }));
+    ipcMain.handle('stock:librarySetupStatus', wrap(value => { setupOptions(value, []); return librarySetup.status(); }));
+    ipcMain.handle('stock:librarySetupPause', wrap(value => librarySetup.pause(setupOptions(value, ['expectedRevision']))));
+    ipcMain.handle('stock:librarySetupResume', wrap(value => librarySetup.resume(setupOptions(value, ['expectedRevision', 'authorization', 'retry']))));
+    ipcMain.handle('stock:librarySetupInfo', wrap(value => {
+        if (value === undefined) return librarySetup.info();
+        return librarySetup.info(setupOptions(value, ['jobs', 'divisions'], true));
+    }));
     const options = (value, field) => {
         if (value === undefined) return {};
         if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(k => k !== field)

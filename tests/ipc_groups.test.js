@@ -84,3 +84,26 @@ test('lifecycle IPC validates narrow payloads and reconnect returns persisted ex
     const preload = fs.readFileSync(path.join(__dirname, '../plugin/preload.js'), 'utf8');
     for (const method of ['organizeStart', 'organizeStatus', 'organizePause', 'onOrganizationStatus']) assert.ok(preload.includes(method));
 });
+
+test('Library setup IPC validates choices, authorization and revisions before forwarding', async () => {
+    const calls = [];
+    const librarySetup = Object.fromEntries(['start', 'status', 'pause', 'resume', 'info'].map(name => [name, value => { calls.push([name, value]); return name; }]));
+    const h = registered('organization', { librarySetup });
+    assert.equal(h.get('stock:librarySetupInfo')(), 'info');
+    assert.equal(h.get('stock:librarySetupStatus')(), 'status');
+    const valid = { jobs: ['tags'], divisions: ['image'], authorization: 'a'.repeat(64), expectedRevision: 0 };
+    assert.equal(h.get('stock:librarySetupStart')(valid), 'start');
+    for (const bad of [null, [], {}, { ...valid, jobs: [] }, { ...valid, jobs: ['bad'] }, { ...valid, jobs: ['tags', 'tags'] },
+        { ...valid, divisions: [] }, { ...valid, authorization: true }, { ...valid, restart: true }, { ...valid, expectedRevision: -1 }]) {
+        assert.throws(() => h.get('stock:librarySetupStart')(bad), /Invalid Library setup/);
+    }
+    assert.equal(h.get('stock:librarySetupPause')({ expectedRevision: 1 }), 'pause');
+    assert.equal(h.get('stock:librarySetupResume')({ retry: true, authorization: 'b'.repeat(64) }), 'resume');
+    assert.throws(() => h.get('stock:librarySetupResume')({ retry: 'yes' }), /Invalid Library setup/);
+    assert.throws(() => h.get('stock:librarySetupStatus')({ authorize: true }), /Invalid Library setup/);
+    const preload = fs.readFileSync(path.join(__dirname, '../plugin/preload.js'), 'utf8');
+    const mock = fs.readFileSync(path.join(__dirname, '../plugin/js/mock-api.js'), 'utf8');
+    for (const method of ['librarySetupStart', 'librarySetupStatus', 'librarySetupPause', 'librarySetupResume', 'librarySetupInfo', 'onLibrarySetupStatus']) {
+        assert.ok(preload.includes(method), method); assert.ok(mock.includes(method), method);
+    }
+});

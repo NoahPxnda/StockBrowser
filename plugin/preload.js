@@ -54,6 +54,16 @@ contextBridge.exposeInMainWorld('stockAPI', {
     coverSearch: (query, source) => call('stock:coverSearch', query, source),
     organizeInfo: scope => call('stock:organizeInfo', scope),
     organizeStart: opts => call('stock:organizeStart', opts),
+    librarySetupStart: opts => call('stock:librarySetupStart', opts),
+    librarySetupStatus: () => call('stock:librarySetupStatus'),
+    librarySetupPause: opts => call('stock:librarySetupPause', opts),
+    librarySetupResume: opts => call('stock:librarySetupResume', opts),
+    librarySetupInfo: opts => call('stock:librarySetupInfo', opts),
+    onLibrarySetupStatus: fn => {
+        const listener = (e, data) => fn(data);
+        ipcRenderer.on('stock:librarySetupStatus', listener);
+        return () => ipcRenderer.removeListener('stock:librarySetupStatus', listener);
+    },
     organizeStatus: opts => call('stock:organizeStatus', opts),
     organizePause: () => call('stock:organizePause'),
     organizePreview: opts => call('stock:organizePreview', opts),

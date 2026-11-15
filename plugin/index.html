@@ -681,11 +681,11 @@
                     </main>
                     <main data-page="organization" class="section-lines" aria-labelledby="settingsCurrentPage" hidden>
                         <section class="group">
-                            <h2>Organize library <span class="help" role="button" tabindex="0" aria-label="Help: Library organization" data-tip="Review proposals before saving. Rebuild reconsiders AI groups. Reset uses direct confirmation without an AI call. Existing undo and manual decisions stay protected.">?</span>
+                            <h2>Library setup <span class="help" role="button" tabindex="0" aria-label="Help: Library organization" data-tip="Run grouping, music and TV details, and searchable tags in order. Advanced review and reset remain separate. Existing undo and manual decisions stay protected.">?</span>
                             </h2>
                             <p class="section-intro">Choose your folders once. We group media using file information, folder rules and your connected AI when needed.</p>
                             <div class="actions">
-                                <button type="button" id="folderOrganize" class="primary">Organize library</button>
+                                <button type="button" id="folderOrganize" class="primary">Set up Library</button>
                                 <button class="jump" type="button" data-settings-page="library">Choose folders</button>
                             </div>
                             <div class="row">
@@ -1138,36 +1138,35 @@
                 </div>
                 <div class="chip-row"><span class="chip">Only clips that need credit are listed</span><span class="chip">Per project timeline</span><span class="chip">Ready to paste</span></div>
             </div>
-            <div class="wstep" id="welcomeStep-first">
-                <h2 id="welcomeOrganizationTitle" tabindex="-1">Organize library</h2>
+            <div id="welcomeOrganizationHome"><div class="wstep" id="welcomeStep-first">
+                <h2 id="welcomeOrganizationTitle" tabindex="-1">Set up your library</h2>
+                <p id="welcomeFirstText" role="status" aria-live="polite"></p>
+                <fieldset id="welcomeMedia"><legend>Choose your media</legend><div class="chip-row" id="welcomeMediaChoices"></div></fieldset>
+                <div id="setupChoices"><h3>What would you like to do?</h3><div id="setupJobs"></div><p id="setupApplicability" class="set-note"></p><label class="setup-future"><input type="checkbox" id="setupFuture"> Keep new media organised with these jobs</label></div>
                 <div id="welcomeSetup">
-                    <p>Choose your folders, then organize once. Downloads-only libraries can start without a folder.</p>
-                    <div class="rows" id="welcomeFolders" aria-live="polite"></div>
+                    <p>Include your downloads, or add folders to your Library.</p>
+                    <div class="rows" id="welcomeFolders"></div>
                     <button type="button" class="btn" id="welcomeAddFolder">+ Add folder…</button>
                     <p class="set-note" id="welcomeConnection"></p>
-                    <details id="welcomeConnect"><summary>Connect AI</summary><div class="rows" id="welcomeAi"></div></details>
-                    <p class="set-note" id="welcomeDisclosure"></p>
-                    <p class="set-note" id="welcomeSpend"></p>
+                    <details id="welcomeConnect"><summary>AI connection</summary><div class="rows" id="welcomeAi"></div></details>
+                    <details class="setup-sharing" open><summary>Sharing and usage</summary><p class="set-note" id="welcomeDisclosure"></p><p class="set-note" id="welcomeSpend"></p></details>
+                    <label class="setup-consent"><input type="checkbox" id="setupConsent"> I approve the sharing and usage above for the selected jobs and future-media choice.</label>
                 </div>
-                <p id="welcomeFirstText" role="status" aria-live="polite"></p>
-                <div id="welcomeRun" hidden><p class="set-note" id="welcomeRunLabel"></p><progress aria-label="Organization in progress"></progress><button type="button" class="btn" id="welcomePause">Pause</button></div>
-                <p class="set-note" id="welcomeTagging"></p>
+                <div id="welcomeRun" hidden><p class="set-note" id="welcomeRunLabel"></p><button type="button" class="btn" id="welcomePause">Pause setup</button></div>
+                <ol id="setupStages" aria-label="Jobs in order"></ol>
                 <p class="set-note" id="welcomeFirstErr" role="alert" hidden></p>
-                <button type="button" class="btn" id="welcomeBrowse" hidden>Continue browsing</button>
-                <button type="button" class="btn" id="welcomeResume" hidden>Resume organization</button>
-                <button type="button" class="btn" id="welcomeExceptions" hidden>Review unresolved items</button>
-                <div id="welcomeMini" hidden>
-                    <div class="wtabs" id="welcomeMiniTabs" role="tablist" aria-label="Media type"></div>
-                    <div class="wgroups" id="welcomeMiniGroups" role="tabpanel" aria-label="Library groups"></div>
-                    <p class="set-note" id="welcomeMiniStatus" role="status" aria-live="polite"></p>
-                    <button type="button" class="btn small" id="welcomeUndo" hidden>Undo latest organization change</button>
-                    <p class="small" id="welcomeUndoScope" hidden>Undo restores only the latest change, including a later automatic batch. Undo pauses automatic organization.</p>
-                </div>
+                <div class="setup-actions"><button type="button" class="btn" id="welcomeBrowse" hidden>Continue browsing</button>
+                <button type="button" class="btn" id="welcomeResume" hidden>Resume setup</button>
+                <button type="button" class="btn" id="welcomeExceptions" hidden>Review uncertain music matches</button>
+                <button type="button" class="btn" id="welcomeUndo" hidden disabled>Undo latest change</button>
+                <button type="button" class="btn primary" id="setupOpenLibrary" hidden>Open library · make corrections</button></div>
+                <p class="set-note">Uncertain matches stay unchanged. Review is optional. In Library, use the existing edit controls, Ungrouped and Undo to correct results.</p>
                 <details class="welcome-advanced"><summary>Advanced</summary>
                     <p class="set-note">Optional manual review, rules, scanning and tagging settings. Media uploads for tagging require their separate approval.</p>
                     <button type="button" class="btn" id="welcomeAdvancedReview">Advanced organization review…</button>
                     <button type="button" class="btn" id="welcomeAdvancedSettings">Organization and tagging settings…</button>
                 </details>
+            </div>
             </div>
             <div class="wstep" id="welcomeStep-ready">
                 <div class="mark" style="color:var(--ok);background:rgba(76,191,122,.14);border-color:rgba(76,191,122,.5)"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
@@ -1177,6 +1176,16 @@
             <div class="nav"><button type="button" class="btn" id="welcomeBack">Back</button><span><button type="button" class="link" id="welcomeSkip">Skip</button> &nbsp; <button type="button" class="btn primary" id="welcomeNext">Get started</button></span></div>
         </div>
     </dialog>
+    <dialog id="reorganizeDlg" aria-labelledby="reorganizeTitle">
+        <header class="reorganize-header"><p class="set-note">Library setup</p><h2 id="reorganizeTitle">Your media, ready to find</h2><p>Choose jobs once. Browse while they finish.</p></header>
+        <aside class="setup-rail" aria-label="Setup steps"><p>Make your library ready</p><ol><li>Choose your setup</li><li>Prepare library</li><li>Ready to browse</li></ol><p>Groups, artwork and tags live in Stock Browser.</p><p>Your files stay in their original folders.</p></aside>
+        <div id="reorganizeBody"></div>
+        <footer class="reorganize-footer"><button type="button" class="btn" id="reorganizeClose">Close</button><button type="button" class="btn primary" id="reorganizeStart">Start setup</button></footer>
+    </dialog>
+    <aside id="setupDock" class="setup-dock" aria-label="Library setup progress" hidden>
+        <strong id="setupDockTitle" role="status" aria-live="polite"></strong><p id="setupDockDetail"></p>
+        <div><button type="button" class="btn small" id="setupDockOpen">View progress</button><button type="button" class="btn small" id="setupDockPause">Pause</button><button type="button" class="btn small" id="setupDockDismiss" hidden>Dismiss</button></div>
+    </aside>
     <dialog id="orgDlg" class="settings org-dlg">
         <form method="dialog">
             <header role="none"><h2 id="orgTitle">Review organization</h2><button class="btn icon" value="cancel" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
@@ -1266,6 +1275,7 @@
     <script src="core/convertopts.js"></script>
     <script src="js/helptips.js"></script>
     <script src="js/aitagger.js"></script>
+    <script src="js/librarysetup.js"></script>
     <script src="js/app.js"></script>
 </body>
 </html>

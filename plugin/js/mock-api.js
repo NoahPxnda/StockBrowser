@@ -8,6 +8,17 @@
     let organizeProgress = () => {}, organizationStatus = () => {};
     let organizationJob = { state: 'idle', pending: 0, total: 0, processed: 0 };
 
+    // Deterministic UI fixtures only; never issue provider requests or simulate elapsed progress.
+    const setupListeners = new Set();
+    const setupJobs = ['organise', 'details', 'tags'], setupDivisions = ['video', 'music', 'sfx', 'image', 'texture', 'gif'];
+    let setupRun = { state: 'idle', revision: 0, stages: [], queued: 0 };
+    if (['running', 'paused', 'completed-with-exceptions'].includes(mockParams.get('setupRun'))) {
+        setupRun = { state: mockParams.get('setupRun'), runId: 'fixture-library-run', revision: 3, jobs: setupJobs, divisions: setupDivisions, future: true, total: 48, job: 'details', queued: 0,
+            stages: setupJobs.map((id, i) => ({ id, state: i === 0 ? 'completed' : i === 1 ? 'running' : 'pending', total: 48, processed: i === 0 ? 48 : i === 1 ? 12 : 0, exceptions: 0 })) };
+        if (setupRun.state === 'completed-with-exceptions') { setupRun.job = null; setupRun.stages = setupRun.stages.map(s => ({ ...s, state: 'completed-with-exceptions', processed: 48, exceptions: 1, outcomes: { changed: 47, review: 1 } })); }
+    }
+    const setupCopy = () => JSON.parse(JSON.stringify(setupRun));
+    const setupPublish = () => { const result = setupCopy(); for (const listener of setupListeners) listener(result); return result; };
     let organizeRows = [];
     const mockResolve = mockParams.get('resolve');
     // Explicit setup fixtures keep only onboarding state and folder registration across reloads.
@@ -321,13 +332,14 @@
         coverChoices: async () => [],
         coverSearch: async () => [],
         organizeStatus: async () => ({ ...organizationJob }),
-        librarySetupStatus: async () => ({ state: 'idle', reason: null, stages: [], queued: 0 }),
-        librarySetupInfo: async opts => ({ jobs: opts?.jobs || ['organise', 'details', 'tags'], divisions: opts?.divisions || ['video', 'music', 'sfx', 'image', 'texture', 'gif'],
-            disclosures: [], authorization: null, available: false }),
-        librarySetupStart: async () => ({ state: 'blocked', reason: 'unavailable' }),
-        librarySetupPause: async () => ({ state: 'paused', reason: 'paused' }),
-        librarySetupResume: async () => ({ state: 'blocked', reason: 'unavailable' }),
-        onLibrarySetupStatus: () => () => {},
+        librarySetupStatus: async () => setupCopy(),
+        librarySetupInfo: async opts => ({ jobs: opts?.jobs || setupJobs, divisions: opts?.divisions || setupDivisions, future: opts?.future === true,
+            provider: 'Fixture AI', model: 'Sample model', engine: 'local', budgetK: 20, usage: {}, authorization: 'a'.repeat(64),
+            disclosures: (opts?.jobs || setupJobs).map(id => ({ id, available: true, sent: ({ organise: 'Fixture disclosure: file names, folders and metadata go to the selected AI.', details: 'Music query text goes to MusicBrainz and Cover Art Archive; TV show names go to TVmaze.', tags: 'Local CLIP/CLAP inference; models may download from Hugging Face. Music catalogs may receive artist and title.' })[id] })) }),
+        librarySetupStart: async opts => { setupRun = { ...opts, runId: 'fixture-library-run', revision: setupRun.revision + 1, state: 'running', job: opts.jobs[0], total: 48, queued: 0, stages: opts.jobs.map(id => ({ id, state: 'pending', total: 0, processed: 0, exceptions: 0 })) }; return setupPublish(); },
+        librarySetupPause: async () => { setupRun = { ...setupRun, revision: setupRun.revision + 1, state: 'paused', reason: 'paused' }; return setupPublish(); },
+        librarySetupResume: async () => { setupRun = { ...setupRun, revision: setupRun.revision + 1, state: 'running', reason: null }; return setupPublish(); },
+        onLibrarySetupStatus: fn => { setupListeners.add(fn); return () => setupListeners.delete(fn); },
         organizeStart: async () => { organizationJob = { ...organizationJob, state: 'completed' }; organizationStatus(organizationJob); return { ...organizationJob }; },
         organizePause: async () => { organizationJob = { ...organizationJob, state: 'paused' }; organizationStatus(organizationJob); return { ...organizationJob }; },
         onOrganizationStatus: fn => { organizationStatus = fn; },

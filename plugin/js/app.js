@@ -3299,8 +3299,8 @@
         if (step.id === 'first') enterWelcomeFirst();
     }
     function openWelcome(replay) {
+        if ($('#reorganizeDlg').open) $('#reorganizeDlg').close();
         welcomeReplay = !!replay;
-        welcomeFirst.token++;
         welcomeFirst.phase = 'loading';
         welcomeOpener = document.activeElement;
         $('#welcomeReplayTag').hidden = !welcomeReplay;
@@ -3335,84 +3335,69 @@
         if (!await flushCredentials()) return;
         if (welcomeAt === Welcome.STEPS.length - 1) return endWelcome('completed');
         if (Welcome.STEPS[welcomeAt].id === 'first') {
-            if (welcomeFirst.phase === 'idle') return startWelcomeFirst();
-            return endWelcome(welcomeFirst.status?.state === 'completed' ? 'completed' : 'skipped');
+            if (!welcomeFirst.status?.runId) return startWelcomeFirst();
+            return browseFromSetup();
         }
         showWelcomeStep(Welcome.nextStep(welcomeAt));
     });
     $('#welcomeDlg').addEventListener('cancel', e => { e.preventDefault(); return endWelcome('skipped'); });
     $('#welcomeDlg').addEventListener('close', () => { stopWelcomeDemo(); welcomeOpener?.focus(); });
     // The host owns authorization, work and recovery; navigation only reads its current state.
-    const welcomeFirst = { phase: 'loading', status: null, overview: null, tab: null, picked: null, token: 0, starting: false };
-    function openOrganizationSetup() {
-        if ($('#settings').open) $('#settings').close();
-        openWelcome(true);
-        showWelcomeStep(Welcome.STEPS.findIndex(s => s.id === 'first'));
-    }
+    const welcomeFirst = { phase: 'loading', status: null, canStart: false, busy: false };
+    let standaloneOrganization = false;
+    const organizationDialog = () => $(standaloneOrganization ? '#reorganizeDlg' : '#welcomeDlg');
     function paintWelcomeFirstButton() {
-        const b = Welcome.firstButton(welcomeFirst.phase);
-        $('#welcomeNext').textContent = b.label;
-        $('#welcomeNext').disabled = b.disabled || welcomeFirst.starting;
+        const f = welcomeFirst, hasRun = !!f.status?.runId;
+        if (standaloneOrganization) {
+            $('#reorganizeStart').hidden = hasRun && !['completed', 'completed-with-exceptions'].includes(f.phase);
+            $('#reorganizeStart').textContent = f.busy ? 'Starting…' : hasRun ? 'Run selected jobs again' : 'Start setup';
+            $('#reorganizeStart').disabled = !f.canStart;
+        } else {
+            $('#welcomeNext').textContent = hasRun ? 'Continue browsing' : f.phase === 'loading' ? 'Loading…' : 'Start setup';
+            $('#welcomeNext').disabled = hasRun ? f.busy : !f.canStart;
+        }
     }
-    function paintWelcomeFirst() {
-        const f = welcomeFirst, status = f.status || {}, v = Welcome.organizationView(status);
-        $('#welcomeOrganizationTitle').textContent = f.phase === 'loading' ? 'Loading organization…' : v.title;
-        $('#welcomeSetup').hidden = !['idle', 'blocked'].includes(f.phase);
-        $('#welcomeFirstText').textContent = f.phase === 'idle' ? (state.settings.aiProvider ? 'Organize saves supported groups automatically. Unclear items remain available for optional review.' : 'Browse your folders without AI, or connect an AI for automatic grouping.') : v.counts;
-        const provider = state.settings.aiProvider || '';
-        $('#welcomeConnection').textContent = provider ? 'Grouping AI: ' + provider : 'No grouping AI connected. Folder browsing remains available.';
-        $('#welcomeConnect').hidden = !!provider && !status.reasons?.includes('provider');
-        const local = ['ollama', 'lmstudio'].includes(provider);
-        $('#welcomeSpend').textContent = !provider ? 'Connect a grouping AI before starting automatic organization.' : local ? 'Uses your configured local AI server. Start it and download its model separately if needed; this action installs nothing.' : `Provider requests are billed to your account. Monthly budget: ${state.settings.aiBudgetK ? state.settings.aiBudgetK + ' thousand tokens' : 'no limit configured'}.`;
-        $('#welcomeRun').hidden = !v.running;
-        $('#welcomeBrowse').hidden = !v.running;
-        $('#welcomeRunLabel').textContent = ({ preparation: 'Reading library evidence…', grouping: 'Grouping files…', commit: 'Saving supported changes…' })[status.phase] || 'Organizing…';
-        $('#welcomeTagging').textContent = status.tagging && !['off', 'unavailable'].includes(status.tagging) && v.running ? 'Background tagging: ' + status.tagging + '. Separate media-upload approval still applies.' : '';
-        $('#welcomeResume').hidden = !v.resumable;
-        $('#welcomeResume').disabled = f.starting;
-        $('#welcomeResume').textContent = status.retryNotice ? 'Retry · possible additional provider cost' : 'Resume organization';
-        $('#welcomeExceptions').hidden = !(status.unresolved || status.failed);
-        $('#welcomeMini').hidden = !f.overview || f.phase === 'idle';
-        const reasons = { provider: 'Connect an AI to continue.', budget: 'Monthly budget reached. Change the budget in Advanced settings or resume next month.', authorization: 'Provider or disclosure changed. Review setup before authorizing again.', unavailable: 'Some files are unavailable.', store: 'Organization recovery data could not be read. No work was restarted.', conflict: 'Library changed. Resume to refresh its evidence.', inspection: 'Some files could not be inspected.', 'invalid-response': 'Provider response could not be used.', review: 'An advanced review is open.', uncertain: 'Some items need optional review.' };
-        welcomeFirstFail([...(status.reasons || []).map(r => reasons[r] || ''), v.retryNotice].filter(Boolean).join(' '));
-        paintWelcomeFirstButton();
-        paintWelcomeMini();
+    async function closeReorganization() {
+        if (!await flushCredentials()) return false;
+        $('#reorganizeDlg').close();
+        return true;
     }
-    async function enterWelcomeFirst() {
-        const token = ++welcomeFirst.token;
-        welcomeFirst.phase = 'loading'; paintWelcomeFirstButton();
-        paintWelcomeFolders(); paintWelcomeAi();
-        try {
-            const [status, info] = await Promise.all([api.organizeStatus(), api.organizeInfo()]);
-            if (token !== welcomeFirst.token) return;
-            $('#welcomeDisclosure').textContent = (info.sent || 'Grouping receives file names, folder information, bounded tags and metadata.') + (state.settings.autoFileNew === false ? ' Automatic handling of future files is currently off; starting preserves that preference.' : ' Future downloads and newly discovered files will be organized automatically after you start.') + ' Source files stay untouched. Tagging media uploads are separate and require approval.';
-            await updateWelcomeOrganization(status);
-        } catch (err) { welcomeFirst.phase = 'loading'; welcomeFirstFail('Could not load organization status: ' + err.message); paintWelcomeFirstButton(); }
+    async function browseFromSetup() {
+        if (standaloneOrganization) { if (!await closeReorganization()) return; }
+        else { await endWelcome(['completed', 'completed-with-exceptions'].includes(welcomeFirst.status?.state) ? 'completed' : 'skipped'); if ($('#welcomeDlg').open) return; }
+        goSite('all');
     }
-    function welcomeFirstFail(message) { const e = $('#welcomeFirstErr'); e.textContent = message; e.hidden = !message; }
-    async function updateWelcomeOrganization(status) {
-        const sequence = welcomeFirst.refresh = (welcomeFirst.refresh || 0) + 1;
-        try {
-            const overview = await api.organizationOverview();
-            if (sequence !== welcomeFirst.refresh) return;
-            welcomeFirst.status = status; welcomeFirst.phase = status.state; welcomeFirst.overview = overview;
-            paintWelcomeFirst();
-        } catch (err) { welcomeFirstFail('Could not refresh library: ' + err.message); }
+    const setupUI = LibrarySetupUI({ $, h, api, settings: () => state.settings, flushCredentials: () => flushCredentials(),
+        changed: value => { Object.assign(welcomeFirst, value); if (standaloneOrganization || Welcome.STEPS[welcomeAt]?.id === 'first') paintWelcomeFirstButton(); },
+        browse: browseFromSetup, open: openOrganizationSetup, undo: undoGroupEdit,
+        library: async () => { if (standaloneOrganization) { if (!await closeReorganization()) return; } else { await endWelcome('completed'); if ($('#welcomeDlg').open) return; } goSite('folders'); $('#organizationActions').hidden = false; $('#organizationUndo').focus(); },
+        review: async () => { if (standaloneOrganization) { if (!await closeReorganization()) return; } else { await endWelcome('completed'); if ($('#welcomeDlg').open) return; } goSite('folders'); organizeFolders({ scope: 'all', mode: 'enrich' }); } });
+    function paintWelcomeFirst() { return setupUI.refreshInfo(); }
+    function enterWelcomeFirst() { paintWelcomeFolders(); paintWelcomeAi(); return setupUI.enter(); }
+    function startWelcomeFirst() { return setupUI.start(); }
+    function openOrganizationSetup() {
+        const opener = document.activeElement;
+        if ($('#settings').open) $('#settings').close();
+        if ($('#welcomeDlg').open) $('#welcomeDlg').close();
+        standaloneOrganization = true;
+        welcomeOpener = opener;
+        $('#reorganizeBody').append($('#welcomeStep-first'));
+        $('#welcomeStep-first').className = 'wstep on';
+        if (!$('#reorganizeDlg').open) $('#reorganizeDlg').showModal();
+        enterWelcomeFirst();
+        $('#reorganizeTitle').setAttribute('tabindex', '-1');
+        $('#reorganizeTitle').focus();
     }
-    async function startWelcomeFirst() {
-        const f = welcomeFirst;
-        if (f.starting || f.phase === 'running' || f.phase === 'loading') return;
-        f.starting = true; paintWelcomeFirstButton(); $('#welcomeResume').disabled = true;
-        try {
-            // Fetch again at action time: retry warnings and Undo belong to the current host run.
-            const current = await api.organizeStatus();
-            if (current.state === 'running' || current.state === 'completed' && !Welcome.organizationView(current).resumable) return await updateWelcomeOrganization(current);
-            if (current.retryNotice && current.retryNotice !== f.status?.retryNotice) return await updateWelcomeOrganization(current);
-            await updateWelcomeOrganization(await api.organizeStart({ retry: !!current.retryNotice || ['paused', 'partial', 'blocked'].includes(current.state) }));
-            $('#welcomeOrganizationTitle').focus();
-        } catch (err) { welcomeFirstFail('Could not organize: ' + err.message); }
-        finally { f.starting = false; paintWelcomeFirstButton(); $('#welcomeResume').disabled = false; }
-    }
+    $('#reorganizeClose').addEventListener('click', closeReorganization);
+    $('#reorganizeDlg').addEventListener('cancel', e => { e.preventDefault(); return closeReorganization(); });
+    $('#reorganizeDlg').addEventListener('close', () => {
+        $('#welcomeOrganizationHome').append($('#welcomeStep-first'));
+        standaloneOrganization = false;
+        welcomeOpener?.focus();
+        if (ui.aiPending) { ui.aiPending = ui.aiSwapped = false; AiTagger.settingsChanged(); }
+    });
+    $('#reorganizeStart').addEventListener('click', startWelcomeFirst);
+    // Organization mutations still refresh Library cards; setup progress never does.
     let organizationPaintedRevision = null;
     api.onOrganizationStatus(async status => {
         if (status.undoRevision != null && status.undoRevision !== organizationPaintedRevision) {
@@ -3420,54 +3405,9 @@
             await refreshOrganizationActions();
             if (state.site === 'folders') runSearch(true);
         }
-        if (!$('#welcomeDlg').open || Welcome.STEPS[welcomeAt]?.id !== 'first') return;
-        // Events are notification hints; read current host status to discard obsolete runs.
-        api.organizeStatus().then(updateWelcomeOrganization).catch(err => welcomeFirstFail(err.message));
     });
-    $('#welcomePause').addEventListener('click', async () => { try { await api.organizePause(); await updateWelcomeOrganization(await api.organizeStatus()); $('#welcomeResume').focus(); } catch (err) { welcomeFirstFail(err.message); } });
-    $('#welcomeBrowse').addEventListener('click', () => endWelcome('skipped'));
-    $('#welcomeResume').addEventListener('click', startWelcomeFirst);
-    $('#welcomeExceptions').addEventListener('click', async () => {
-        try {
-            const status = await api.organizeStatus({ exceptions: true });
-            const keys = (status.exceptions || []).map(e => e.key);
-            if (!keys.length) return updateWelcomeOrganization(status);
-            $('#welcomeDlg').close();
-            organizeFolders({ scope: 'all', target: { assetKeys: keys } });
-        } catch (err) { welcomeFirstFail(err.message); }
-    });
-    $('#welcomeAdvancedReview').addEventListener('click', () => { $('#welcomeDlg').close(); organizeFolders({ scope: 'all' }); });
-    $('#welcomeAdvancedSettings').addEventListener('click', () => { $('#welcomeDlg').close(); openSettings('organization'); });
-    function paintWelcomeMini(status = '') {
-        const f = welcomeFirst, o = f.overview;
-        const tabs = o ? Welcome.miniTabs(o) : [];
-        if (!tabs.some(t => t.id === f.tab)) f.tab = tabs[0]?.id || null;
-        $('#welcomeMiniStatus').textContent = status || (o ? `${o.organized} files in groups${o.ungrouped ? ` · ${o.ungrouped} not grouped` : ''}` : '');
-        const undo = o?.canUndo && f.status?.undoRevision != null && f.status.undoRevision === o.revision;
-        $('#welcomeUndo').hidden = $('#welcomeUndoScope').hidden = !undo;
-        $('#welcomeMiniTabs').replaceChildren(...tabs.map(t => h('button', { type: 'button', role: 'tab', 'aria-selected': String(t.id === f.tab), text: t.label, tabindex: t.id === f.tab ? 0 : -1, onkeydown: e => {
-            const direction = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
-            if (!direction && !['Home', 'End'].includes(e.key)) return;
-            e.preventDefault();
-            const i = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : (tabs.findIndex(x => x.id === f.tab) + direction + tabs.length) % tabs.length;
-            f.tab = tabs[i].id; paintWelcomeMini(); $('#welcomeMiniTabs').children[i].focus();
-        }, onclick: () => { f.tab = t.id; f.picked = null; paintWelcomeMini(); } })));
-        if (!o || !tabs.length) { $('#welcomeMiniGroups').replaceChildren(h('p', { class: 'set-note', text: o ? 'No media yet. Add a folder or download media to get started.' : '' })); return; }
-        const cards = o.divisions[f.tab].map(g => h('div', { class: 'wgroup', role: 'group', 'aria-label': g.name },
-            h('header', {}, h('b', { text: g.name })),
-            g.folder ? h('div', { class: 'wpath', title: g.folder, text: g.folder }) : null,
-            h('div', { class: 'wchips' }, ...g.files.map(file => h('span', { class: 'wchip', title: file.name, text: file.name })),
-                g.more ? h('small', { class: 'set-note', text: `+${g.more} more` }) : null)));
-        $('#welcomeMiniGroups').replaceChildren(...cards);
-    }
-    $('#welcomeUndo').addEventListener('click', async () => {
-        try {
-            const [status, overview] = await Promise.all([api.organizeStatus(), api.organizationOverview()]);
-            if (status.undoRevision == null || !overview?.canUndo || status.undoRevision !== overview.revision) throw new Error('Latest organization change changed. Refresh and review Undo again.');
-            await api.undoOrganization(status.undoRevision);
-            await updateWelcomeOrganization(await api.organizeStatus());
-        } catch (err) { welcomeFirstFail(err.message); }
-    });
+    $('#welcomeAdvancedReview').addEventListener('click', async () => { if (!await flushCredentials()) return; organizationDialog().close(); organizeFolders({ scope: 'all' }); });
+    $('#welcomeAdvancedSettings').addEventListener('click', async () => { if (!await flushCredentials()) return; organizationDialog().close(); openSettings('organization'); });
     $('#welcomeReplay').addEventListener('click', () => { $('#settings').close(); openWelcome(true); });
 
     // A run owns one exact scope. The host keeps the candidate until explicit acceptance.

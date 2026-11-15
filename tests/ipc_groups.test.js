@@ -123,3 +123,12 @@ test('manual Library IPC exposes bounded Ungrouped query and validates mutations
     assert.throws(() => h.get('stock:organizationUngrouped')({ division: 'image', limit: 10000 }), /Invalid/);
     for (const file of ['plugin/preload.js', 'plugin/js/mock-api.js']) assert.match(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), /organizationUngrouped:/);
 });
+
+
+test('manual choices expose saved sibling order before names, including siblings hidden by renderer filters', () => {
+    const groups = [['hidden', 'Zulu', 1], ['first', 'Beta', 0], ['last', 'Alpha', undefined]].map(([id, name, order]) => ({
+        id, label: { value: name }, division: 'music', role: 'set', ...(order === undefined ? {} : { order: { value: order } }),
+    }));
+    const h = registered('organization', { organization: { current: () => ({ revision: 4, undo: null, state: { groups } }) } });
+    assert.deepEqual(h.get('stock:groupEditChoices')().groups.map(g => g.id), ['first', 'hidden', 'last']);
+});

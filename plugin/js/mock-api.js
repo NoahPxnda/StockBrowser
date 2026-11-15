@@ -189,7 +189,21 @@
             { id: 'vs2', name: 'Season 2', division: 'video', role: 'set', parentId: 'vu1' },
         ] };
     };
-    if (orgFixture) resetOrgFixture();
+    if (orgFixture) {
+        resetOrgFixture();
+        orgState.files = setupDivisions.flatMap(division => Array.from({ length: 95 }, (_, n) => ({
+            key: `folders:${division}:${n}`, title: `${division === 'music' ? 'Unsorted track' : 'Unsorted clip'} ${String(n + 1).padStart(3, '0')}`,
+            source: 'folders', kind: ['music', 'sfx'].includes(division) ? 'audio' : division, division, category: division,
+            downloaded: 'on disk', groupId: null,
+        })));
+        try { const saved = JSON.parse(sessionStorage.getItem('stock-corrections-fixture')); if (saved?.files && saved?.groups) orgState = saved; } catch { /* fresh fixture */ }
+    }
+    const saveOrgFixture = () => sessionStorage.setItem('stock-corrections-fixture', JSON.stringify(orgState));
+    const fixtureGroupCard = g => ({ key: 'folders:group:' + g.id, title: g.name, source: 'folders',
+        kind: ['music', 'sfx'].includes(g.division) ? 'audio' : g.division, category: g.division,
+        playlist: { folder: g.role === 'umbrella' ? 'franchise' : g.division === 'music' ? 'album' : 'collection', count: orgState.files.filter(f => f.groupId === g.id).length },
+        group: { stable: true, id: g.id, role: g.role, division: g.division, type: g.role === 'umbrella' ? 'franchise' : 'collection' },
+        author: '', tags: [], thumb: '', variants: [], duration: 0 });
 
     const cancelled = new Set();
     async function fakeDownload(key) {
@@ -210,6 +224,13 @@
         resolveStatus: async () => mockResolveInfo(),
         restoreConversions: async () => ({ done: 2, failed: [] }),
         search: async ({ query, site, kind, page, skip = [], filters }) => {
+            if (orgFixture && site === 'folders') {
+                const division = kind === 'audio' ? 'sfx' : kind;
+                const items = [...orgState.groups.filter(g => g.division === division && !g.parentId).sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity)).map(fixtureGroupCard),
+                    ...orgState.files.filter(f => f.division === division && !f.groupId).slice(0, 12)].filter(i => !query || i.title.toLowerCase().includes(query.toLowerCase()));
+                items.forEach(i => all.set(i.key, i));
+                return { items, errors: [], hasMore: false, exhausted: [] };
+            }
             window.__mockFilters = filters;
             await wait(site === 'openverse' ? 1800 : 350);
             const names = (site === 'all' ? SOURCES.map(s => s.name) : [site]).filter(n => SOURCES.find(s => s.name === n).kinds.includes(kind));
@@ -343,9 +364,14 @@
         organizeStart: async () => { organizationJob = { ...organizationJob, state: 'completed' }; organizationStatus(organizationJob); return { ...organizationJob }; },
         organizePause: async () => { organizationJob = { ...organizationJob, state: 'paused' }; organizationStatus(organizationJob); return { ...organizationJob }; },
         onOrganizationStatus: fn => { organizationStatus = fn; },
-        organizationUngrouped: async ({ offset = 0, limit = 40, expectedRevision } = {}) => {
+        organizationUngrouped: async ({ division, query = '', offset = 0, limit = 40, expectedRevision } = {}) => {
             const revision = orgFixture ? orgState.revision : 1, restart = expectedRevision !== undefined && expectedRevision !== revision;
-            return { revision, canUndo: orgFixture && !!orgState.undo, restart, offset: restart ? 0 : offset, limit, total: 0, matching: 0, items: [], hasMore: false };
+            const loose = orgFixture ? orgState.files.filter(f => f.division === division && !f.groupId) : [];
+            const matching = loose.filter(f => query.toLowerCase().trim().split(/\s+/).every(w => f.title.toLowerCase().includes(w)));
+            if (restart) offset = 0;
+            const items = matching.slice(offset, offset + limit);
+            items.forEach(i => all.set(i.key, i));
+            return { revision, canUndo: orgFixture && !!orgState.undo, restart, offset, limit, total: loose.length, matching: matching.length, items, hasMore: offset + items.length < matching.length };
         },
         organizationOverview: async () => ({ revision: 1, canUndo: false, organized: 0, ungrouped: 0, divisions: { video: [], music: [], sfx: [], image: [], texture: [], gif: [] } }),
         organizeInfo: async () => ({ fixes: 2, sent: 'File names, folder names, cached metadata and group labels go to your AI. Media files stay on disk.', rules: { instructions: 'Use clear names and keep manual decisions.' },
@@ -407,29 +433,33 @@
         organizeApply: async ({ picks }) => { organizationUndo = organizationReset; organizationReset = organizationMode === 'remove'; return { changes: picks.length, ...(['organize', 'rebuild'].includes(organizationMode) ? { affectedAssetKeys: ['folders:audio:ga1-0', 'folders:audio:ga1-1'], affectedGroupIds: ['mock-group-a1'] } : {}) }; },
         organizeCancel: async () => true,
         ungroup: async () => true,
-        groupEditChoices: async () => orgFixture ? { revision: orgState.revision, canUndo: !!orgState.undo, groups: orgState.groups.map(g => ({ ...g })) } : { revision: 1, canUndo: organizationUndo !== null, groups: [] },
+        groupEditChoices: async () => orgFixture ? { revision: orgState.revision, canUndo: !!orgState.undo, groups: [...orgState.groups].sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || a.name.localeCompare(b.name)).map(g => ({ ...g })) } : { revision: 1, canUndo: organizationUndo !== null, groups: [] },
         editGroups: async edit => {
             if (!orgFixture) return true;
             if (edit.expectedRevision !== orgState.revision) throw new Error('Stale organization revision. Refresh and try again.');
-            orgState.undo = orgState.groups.map(g => ({ ...g }));
+            orgState.undo = { groups: structuredClone(orgState.groups), files: structuredClone(orgState.files) };
             if (edit.action === 'create') orgState.groups.push({ id: 'mock-' + orgState.revision, name: edit.label, division: edit.division, role: edit.role, parentId: edit.parentId || null });
             for (const key of edit.keys || []) {
                 const g = orgState.groups.find(x => x.id === key);
-                if (!g) continue;
+                if (!g) {
+                    const f = orgState.files.find(f => f.key === key);
+                    if (f && ['move', 'remove'].includes(edit.action)) f.groupId = edit.action === 'remove' ? null : edit.targetId;
+                    continue;
+                }
                 if (edit.action === 'rename') g.name = edit.label;
                 else if (edit.action === 'move') g.parentId = edit.targetId;
                 else if (edit.action === 'remove') g.parentId = null;
             }
             if (edit.action === 'reorder' || edit.order) {
-                const siblings = orgState.groups.filter(g => g.division === edit.division && (g.parentId || null) === (edit.parentId || null));
+                const siblings = orgState.groups.filter(g => g.division === (edit.division || orgState.groups.find(g => g.id === edit.keys?.[0])?.division) && (g.parentId || null) === (edit.action === 'move' ? edit.targetId || null : edit.parentId || null));
                 [...edit.order, ...siblings.map(g => g.id).filter(id => !edit.order.includes(id))].forEach((id, i) => { const g = orgState.groups.find(g => g.id === id); if (g) g.order = i; });
             }
-            orgState.revision++;
+            orgState.revision++; saveOrgFixture();
             return true;
         },
         editSections: async () => true,
         undoOrganization: async () => {
-            if (orgFixture) { if (!orgState.undo) throw new Error('No organization undo available.'); orgState.groups = orgState.undo; orgState.undo = null; orgState.revision++; return true; }
+            if (orgFixture) { if (!orgState.undo) throw new Error('No organization undo available.'); orgState.groups = orgState.undo.groups; orgState.files = orgState.undo.files; orgState.undo = null; orgState.revision++; saveOrgFixture(); return true; }
             organizationReset = organizationUndo ?? organizationReset; organizationUndo = null; return true;
         },
         setVideoKind: async () => true,
@@ -484,6 +514,13 @@
             return { folder: 'C:\Users\you\Videos\Stock Library\Music\Ape Escape', total: 38, downloaded: 35, already: 2, failed: [{ title: 'Track 17', reason: 'This video is private or no longer available.' }] };
         },
         openPlaylist: async key => {
+            if (orgFixture && key.startsWith('folders:group:')) {
+                const g = orgState.groups.find(g => 'folders:group:' + g.id === key);
+                if (!g) throw new Error('Group changed. Refresh.');
+                const items = [...orgState.groups.filter(c => c.parentId === g.id).map(fixtureGroupCard), ...orgState.files.filter(f => f.groupId === g.id)];
+                items.forEach(i => all.set(i.key, i));
+                return { title: g.name, group: fixtureGroupCard(g), items };
+            }
             if (key.startsWith('folders:')) return openFolderGroup(key);
             await wait(700);
             const pl = all.get(key);

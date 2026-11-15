@@ -1506,3 +1506,31 @@ html:not(.dev-mode) .dev-only { display: none !important; }
 #reorganizeDlg #welcomeMediaChoices { display:flex; flex-wrap:wrap; }
 #reorganizeDlg #welcomeMedia .chip { min-height:0; padding:6px 10px; font-size:12px; }
 @media(max-width:650px) { #reorganizeDlg[open] { grid-template-columns:minmax(0,1fr); } #reorganizeDlg .setup-rail { display:none; } #reorganizeBody, #reorganizeDlg .reorganize-footer { grid-column:1; } }
+
+/* Direct Library corrections keep files and destinations visible together. */
+.correction-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); }
+.correction-columns > section { min-width: 0; }
+.correction-ungrouped { border-right: 1px solid var(--line); }
+.correction-columns .move-filter { width: calc(100% - 20px); margin: 8px 10px; box-sizing: border-box; }
+.correction-columns p { margin: 4px 10px 8px; }
+.move-shelf > .move-shelf-hint { white-space: normal; margin: 10px; line-height: 1.5; }
+.ungrouped-list, .correction-columns .move-list { max-height: 220px; overflow-y: auto; overscroll-behavior: contain; }
+.ungrouped-file { display: flex; align-items: center; gap: 8px; padding: 5px 10px; border-top: 1px solid var(--line); font-size: 12px; }
+.ungrouped-file > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.move-target:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.move-target .move-path { flex: 1; }
+.move-target .btn { flex: none; }
+.move-target[aria-label^="Place before"] { padding: 3px 10px; color: var(--muted); font-size: 10px; border-bottom-style: dashed; }
+@media (max-width: 600px) {
+    .correction-columns { grid-template-columns: minmax(0, 1fr); }
+    .correction-ungrouped { border-right: 0; border-bottom: 1px solid var(--line); }
+    .ungrouped-list, .correction-columns .move-list { max-height: 140px; }
+    .correction-columns .move-role { display: none; }
+}
+
+.group-editor .new-group-name { width: 100%; }
+.group-editor .new-group-note { padding: 0 16px 16px; line-height: 1.5; }
+
+body.organizing .card:has(.card-order-target) { padding-top: 28px; }
+.card-order-target { position: absolute; top: 0; left: 0; right: 38px; z-index: 3; }
+.card-order-target .move-target { min-height: 22px; padding: 3px 8px; font-size: 10px; }

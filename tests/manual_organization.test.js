@@ -55,7 +55,7 @@ function fixture() {
     return { $, context, calls, files, group, run, button, dialog, walk, document, listeners, stale: () => { stale = true; } };
 }
 
-test('ordinary organization controls create, move, rename and undo without context menus', async () => {
+test('ordinary organization controls create, rename and undo without destination dropdowns', async () => {
     const f = fixture();
     await f.run('setOrganizeMode(true)');
     f.run("toggleOrganizationItem('a'); toggleOrganizationItem('b')");
@@ -67,11 +67,7 @@ test('ordinary organization controls create, move, rename and undo without conte
     assert.deepEqual(Array.from(f.calls[0].keys), ['a', 'b']);
     assert.equal(f.calls[0].label, 'New album');
     f.run("toggleOrganizationItem('a')");
-    await f.button('Move to group').onclick();
-    dlg = f.dialog();
-    f.walk(dlg).find(e => e.attrs['aria-label'] === 'Target group').value = 'g';
-    await f.walk(dlg).find(e => e.tag === 'form').onsubmit({ preventDefault() {} });
-    assert.equal(f.calls.find(c => c.action === 'move').targetId, 'g');
+    assert.equal(f.button('Move to group'), undefined);
     f.run("clearOrganizationSelection(); toggleOrganizationItem('g')");
     await f.button('Rename').onclick();
     dlg = f.dialog();
@@ -162,4 +158,53 @@ test('keyboard Remove sends no targetId, the same payload as a drag to the root'
     assert.deepEqual(Array.from(remove.keys), ['a', 'b']);
     assert.equal('targetId' in remove, false);
     assert.equal(remove.expectedRevision, 1);
+});
+
+
+test('empty groups and franchises can be created without selection, with trimmed names and revision guards', async () => {
+    const f = fixture();
+    await f.run('setOrganizeMode(true)');
+    for (const [label, role] of [['New group', 'set'], ['New franchise', 'umbrella']]) {
+        await f.button(label).onclick();
+        const dlg = f.dialog();
+        f.walk(dlg).find(e => e.attrs['aria-label'] === 'Group name').value = '  Custom  ';
+        await f.walk(dlg).find(e => e.tag === 'form').onsubmit({ preventDefault() {} });
+        const edit = f.calls.filter(c => c.action === 'create').at(-1);
+        assert.equal(edit.role, role);
+        assert.equal(edit.division, 'music');
+        assert.equal(edit.label, 'Custom');
+        assert.equal(edit.expectedRevision, 1);
+        assert.equal(edit.keys.length, 0);
+    }
+});
+
+test('Ungrouped queries cover all divisions, paginate without duplicates, restart and ignore late results', async () => {
+    const f = fixture();
+    const queries = [];
+    let revision = 1, pending;
+    f.context.api.organizationUngrouped = async opts => {
+        queries.push(opts);
+        if (opts.query === 'late') return new Promise(resolve => { pending = resolve; });
+        const offset = opts.expectedRevision && opts.expectedRevision !== revision ? 0 : opts.offset;
+        const rows = Array.from({ length: 85 }, (_, n) => ({ key: 'loose-' + n, title: 'Track ' + n, source: 'folders', category: opts.division }));
+        return { revision, restart: offset !== opts.offset, matching: 85, total: 85, items: rows.slice(offset, offset + opts.limit), hasMore: offset + opts.limit < 85 };
+    };
+    await f.run('setOrganizeMode(true)');
+    await f.run('loadUngrouped(true)');
+    await f.run('loadUngrouped(true)');
+    assert.equal(f.run('ungroupedItems.length'), 85);
+    assert.equal(f.run('new Set(ungroupedItems.map(i => i.key)).size'), 85);
+    revision++;
+    await f.run('loadUngrouped(true)');
+    assert.equal(f.run('ungroupedItems.length'), 40, 'revision change restarts the page');
+    const late = f.run("ungroupedQuery = 'late'; loadUngrouped()");
+    await f.run("ungroupedQuery = 'current'; loadUngrouped()");
+    pending({ revision, matching: 0, total: 0, items: [], hasMore: false });
+    await late;
+    assert.equal(f.run('ungroupedItems.length'), 40, 'late search never replaces the current list');
+    for (const [kind, division] of [['audio', 'sfx'], ['music', 'music'], ['video', 'video'], ['image', 'image'], ['texture', 'texture'], ['gif', 'gif']]) {
+        f.context.state.kind = kind;
+        await f.run('loadUngrouped()');
+        assert.equal(queries.at(-1).division, division);
+    }
 });

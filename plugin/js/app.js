@@ -1236,19 +1236,24 @@
             const checkbox = h('input', { type: 'checkbox', 'data-act': 'organize-pick', 'aria-label': 'Select ' + item.title });
             checkbox.checked = groupSel.has(item.key) || basket.items.has(item.key);
             card.prepend(h('label', { class: 'organization-pick', 'data-act': 'organize-pick', hidden: !organizeMode }, checkbox, 'Select'));
-            if (!item.group || !['franchise', 'series'].includes(item.group.type)) card.prepend(h('button', {
+            card.prepend(h('button', {
                 class: 'organization-move-handle', type: 'button', draggable: 'true',
                 title: 'Drag to move', 'aria-label': 'Move ' + item.title, hidden: !organizeMode,
                 ondragstart: e => beginMoveDrag(e, item),
                 ondragend: () => { if (moveBusy) clearMoveVisuals(); else cancelMoveDrag(); },
-                onclick: e => { e.stopPropagation(); e.preventDefault(); openGroupEditor([item], 'move'); },
-                onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openGroupEditor([item], 'move'); } },
+                onclick: e => movePickup(e, item),
+                onkeydown: e => { if (e.key === ' ') movePickup(e, item); },
             }, icon('grip')));
         }
-        if (item.group?.stable) {
-            card.addEventListener('dragover', e => moveOver(e, { id: item.group.id }));
+        const dropGroup = item.group?.stable ? item.group : (item.inlineOf ? itemByKey(item.inlineOf)?.group : listView?.item?.group);
+        if (dropGroup?.stable) {
+            const target = { id: dropGroup.id };
+            card.addEventListener('dragover', e => moveOver(e, target));
             card.addEventListener('dragleave', e => { e.currentTarget.classList.remove('move-drag-over', 'move-invalid'); });
-            card.addEventListener('drop', e => { e.preventDefault(); e.stopPropagation(); moveSubmit({ id: item.group.id }); });
+            card.addEventListener('drop', e => moveDrop(e, target));
+            card.addEventListener('keydown', e => movePlace(e, target));
+            if (item.group?.stable) card.prepend(h('div', { class: 'card-order-target', hidden: !organizeMode },
+                moveTargetRow({ before: item.group.id }, 'Place before ' + item.title, 'order')));
         }
         paintOrganizationChange(card, item);
         paintFlags(card, item);
@@ -1369,6 +1374,7 @@
         if (!['folders', 'library'].includes(state.site)) organizeMode = false;
         if (moveDrag) cancelMoveDrag();
         clearOrganizationSelection(); paintManualOrganization();
+        loadUngrouped();
     }
     async function setOrganizeMode(enabled) {
         organizeMode = enabled && ['folders', 'library'].includes(state.site) && !basket.run;
@@ -1379,6 +1385,7 @@
         if (organizeMode) {
             manualChoices = await api.groupEditChoices().catch(() => null);
             paintManualOrganization();
+            await loadUngrouped();
         }
     }
     function toggleOrganizationItem(key) {
@@ -1416,23 +1423,29 @@
             if (label) { label.hidden = !organizeMode; label.querySelector('input').checked = groupSel.has(card.dataset.key) || basket.items.has(card.dataset.key); }
             const handle = card.querySelector('.organization-move-handle');
             if (handle) handle.hidden = !organizeMode;
+            const orderTarget = card.querySelector('.card-order-target');
+            if (orderTarget) orderTarget.hidden = !organizeMode;
         }
         paintMoveShelf();
         if (!organizeMode) return;
         const items = manualSelection();
         const reasons = new Set();
-        const controls = [['create', 'Create group'], ['move', 'Move to group'], ['remove', 'Remove from group'], ['rename', 'Rename'], ['merge', 'Merge']].map(([action, label]) => {
+        const controls = [['create', 'Create group'], ['remove', 'Remove from group'], ['rename', 'Rename'], ['merge', 'Merge']].map(([action, label]) => {
             const reason = manualActionReason(items, action); if (reason) reasons.add(reason);
             return h('button', { type: 'button', class: 'btn small', disabled: !!reason, title: reason || label, onclick: () => openGroupEditor(manualSelection(), action) }, label);
         });
-        bar.replaceChildren(...[h('span', { class: 'manual-count', text: items.length + ' selected', 'aria-live': 'polite' }), ...controls,
-            listView?.item?.group?.stable ? h('button', { type: 'button', class: 'btn small', disabled: !items.length || !!manualActionReason(items, 'remove'), onclick: () => openSectionDialog('assign', null, manualSelection()) }, 'Move to section') : null,
+        bar.replaceChildren(...[
+            h('button', { type: 'button', class: 'btn small', onclick: () => openEmptyGroup('set') }, 'New group'),
+            h('button', { type: 'button', class: 'btn small', onclick: () => openEmptyGroup('umbrella') }, 'New franchise'),
+            h('button', { type: 'button', class: 'btn small', disabled: !manualChoices?.canUndo, onclick: undoGroupEdit }, 'Undo'),
+            h('span', { class: 'manual-count', text: items.length + ' selected', 'aria-live': 'polite' }), ...controls,
             h('button', { type: 'button', class: 'btn small ghost', onclick: clearOrganizationSelection }, 'Clear'),
             h('span', { class: 'manual-reason muted small', role: 'status', text: [...reasons].join(' ') })].filter(Boolean));
     }
     $('#organizationToggle').addEventListener('click', () => setOrganizeMode(!organizeMode));
     async function refreshManualView() {
         const top = $('#scroller').scrollTop;
+        const focusedLabel = document.activeElement?.getAttribute?.('aria-label');
         const selected = organizeMode ? manualSelection() : [];
         const choices = await api.groupEditChoices().catch(() => null);
         if (listView?.item?.group?.stable && choices?.groups.some(g => g.id === listView.item.group.id)) {
@@ -1456,10 +1469,15 @@
         $('#scroller').scrollTop = top;
         manualChoices = await api.groupEditChoices().catch(() => null);
         refreshOrganizationActions(); paintManualOrganization();
+        if (organizeMode) await loadUngrouped();
+        if (focusedLabel) document.querySelector(`[aria-label="${CSS.escape(focusedLabel)}"]`)?.focus({ preventScroll: true });
     }
     // ---------- Move destinations (drag and drop) ----------
     const MOVE_MIME = 'application/x-stock-browser-organization';
     let moveDrag = null, moveBusy = false, moveFilter = '', moveShelfBuilt = false;
+    let ungroupedQuery = '', ungroupedPage = null, ungroupedItems = [], ungroupedRequest = 0;
+    let moveShelfSignature = '';
+    const manualDivision = () => state.kind === 'audio' ? 'sfx' : ['music', 'sfx', 'video', 'image', 'texture', 'gif'].includes(state.kind) ? state.kind : null;
     if (typeof window !== 'undefined') window.addEventListener('blur', () => { moveDrag = null; clearMoveVisuals(); });
 
     function moveSources(item) {
@@ -1483,14 +1501,13 @@
             const metas = sources.map(i => manualChoices.groups.find(g => g.id === i.group.id));
             if (metas.some(m => !m)) return { error: 'A selected group changed. Refresh and try again.' };
             if (metas.some(m => m.role !== metas[0].role)) return { error: 'Select groups with the same role.' };
-            if (metas[0].role !== 'set') return { error: 'Select leaf groups to move.' };
             keys = metas.map(m => m.id);
             groupSelection = true;
         } else {
             keys = sources.map(i => i.key);
             groupSelection = false;
         }
-        return { sources, keys, groupSelection, division: division(sources[0]), revision: manualChoices.revision, site: state.site, kind: state.kind, reqId: state.reqId, count: sources.length, token: Math.random().toString(36).slice(2) + Date.now().toString(36) };
+        return { sources, keys, groupSelection, role: groups ? manualChoices.groups.find(g => g.id === keys[0]).role : null, division: division(sources[0]), revision: manualChoices.revision, site: state.site, kind: state.kind, reqId: state.reqId, count: sources.length, token: Math.random().toString(36).slice(2) + Date.now().toString(36) };
     }
 
     function beginMoveDrag(e, item) {
@@ -1507,6 +1524,13 @@
 
     function moveTargetReason(target) {
         if (!moveDrag) return 'No active move.';
+        if (target.before || target.end) {
+            const sibling = manualChoices?.groups.find(g => g.id === (target.before || target.end));
+            if (!moveDrag.groupSelection || !sibling || (moveDrag.role === 'umbrella' && !!sibling.parentId) || sibling.division !== moveDrag.division || moveDrag.keys.includes(sibling.id)) return 'Choose a different sibling group in the same division.';
+            return '';
+        }
+        if (target.filesOnly && moveDrag.groupSelection || target.groupsOnly && !moveDrag.groupSelection) return 'Choose a compatible destination.';
+        if (moveDrag.role === 'umbrella') return 'Franchises can only be reordered at root.';
         if (target.root) return '';
         const g = manualChoices?.groups.find(x => x.id === target.id);
         if (!g) return 'That destination changed. Refresh and try again.';
@@ -1518,6 +1542,10 @@
 
     function moveOver(e, target) {
         if (!moveDrag) return;
+        const scroller = e.currentTarget.closest?.('.move-list, .ungrouped-list, #scroller') || $('#scroller');
+        const rect = scroller?.getBoundingClientRect?.();
+        if (rect && e.clientY < rect.top + 36) scroller.scrollTop -= 18;
+        else if (rect && e.clientY > rect.bottom - 36) scroller.scrollTop += 18;
         const el = e.currentTarget;
         const reason = moveTargetReason(target);
         if (reason) {
@@ -1546,10 +1574,14 @@
         const reason = moveTargetReason(target);
         if (reason) { toast(reason, 'err'); return; }
         const session = moveDrag;
-        const label = target.root ? (session.groupSelection ? 'Root groups' : 'Ungrouped files') : (manualChoices.groups.find(x => x.id === target.id)?.name || 'group');
+        const label = target.before || target.end ? 'the new position' : target.root ? (session.groupSelection ? 'Root groups' : 'Ungrouped files') : (manualChoices.groups.find(x => x.id === target.id)?.name || 'group');
         moveBusy = true;
         try {
-            await api.editGroups({ action: target.root ? 'remove' : 'move', keys: session.keys, expectedRevision: session.revision, ...(target.root ? {} : { targetId: target.id }) });
+            const sibling = (target.before || target.end) && manualChoices.groups.find(g => g.id === (target.before || target.end));
+            const order = sibling ? manualChoices.groups.filter(g => g.division === session.division && (g.parentId || null) === (sibling.parentId || null) && !session.keys.includes(g.id)).map(g => g.id) : null;
+            if (order) order.splice(target.end ? order.length : order.indexOf(sibling.id), 0, ...session.keys);
+            await api.editGroups({ action: session.role === 'umbrella' ? 'reorder' : target.root ? 'remove' : 'move', keys: session.keys, expectedRevision: session.revision,
+                ...(sibling ? session.role === 'umbrella' ? { division: session.division, parentId: null, order } : { targetId: sibling.parentId || null, order } : target.root ? {} : { targetId: target.id }) });
             clearOrganizationChanges();
             moveDrag = null;
             clearMoveVisuals();
@@ -1573,26 +1605,84 @@
         }
     }
 
+    function movePickup(e, item) {
+        e.preventDefault(); e.stopPropagation();
+        const session = moveSessionFor(item);
+        if (!session || session.error) return toast(session?.error || 'Choose a local file or group.', 'err');
+        moveDrag = { ...session, keyboard: true };
+        toast('Picked up. Tab to a destination, Enter to place, Escape to cancel.', 'ok');
+        $('#manualMoveStatus').textContent = 'Picked up ' + item.title + '. Tab to a destination, Enter to place, Escape to cancel.';
+    }
+    function movePlace(e, target) {
+        if (e.key !== 'Enter' || !moveDrag?.keyboard || e.target?.closest?.('input, textarea, select, button')) return;
+        e.preventDefault(); e.stopPropagation();
+        return moveSubmit(target);
+    }
+    function moveDrop(e, target) {
+        e.preventDefault(); e.stopPropagation();
+        if (!moveDrag || moveDrag.keyboard || e.dataTransfer?.getData(MOVE_MIME) !== moveDrag.token) return;
+        return moveSubmit(target);
+    }
     function moveTargetRow(target, label, roleLabel) {
         return h('div', {
-            class: 'move-target',
-            ondragover: e => moveOver(e, target),
+            class: 'move-target', tabindex: '0', role: 'button', 'aria-label': label,
+            ondragover: e => { e.stopPropagation(); moveOver(e, target); },
             ondragleave: e => e.currentTarget.classList.remove('move-drag-over', 'move-invalid'),
-            ondrop: e => { e.preventDefault(); moveSubmit(target); },
+            ondrop: e => moveDrop(e, target), onkeydown: e => movePlace(e, target),
         }, h('span', { class: 'move-path', text: label }), roleLabel ? h('span', { class: 'move-role muted', text: roleLabel }) : null);
     }
 
     function paintMoveShelfList() {
         const groups = manualChoices?.groups || [];
         const q = moveFilter.toLowerCase();
-        const filtered = groups.filter(g => !q || g.name.toLowerCase().includes(q) || g.division.toLowerCase().includes(q));
-        const rows = filtered.map(g => {
+        const signature = JSON.stringify([manualDivision(), q, groups]);
+        if (signature === moveShelfSignature) return;
+        moveShelfSignature = signature;
+        const filtered = groups.filter(g => g.division === manualDivision() && (!q || g.name.toLowerCase().includes(q)));
+        const rows = filtered.flatMap(g => {
             const parent = g.parentId ? groups.find(p => p.id === g.parentId) : null;
-            return moveTargetRow({ id: g.id }, parent ? `${parent.name} / ${g.name}` : g.name, g.role === 'umbrella' ? 'Umbrella' : 'Set');
+            const row = moveTargetRow({ id: g.id }, parent ? `${parent.name} / ${g.name}` : g.name, g.role === 'umbrella' ? 'Franchise' : 'Group');
+            row.append(h('button', { class: 'btn small', type: 'button', draggable: 'true',
+                'aria-label': 'Pick up ' + g.name, title: 'Drag to move; Space to pick up',
+                ondragstart: e => beginMoveDrag(e, manualGroupItem(g)), ondragend: () => { if (moveBusy) clearMoveVisuals(); else cancelMoveDrag(); },
+                onclick: e => movePickup(e, manualGroupItem(g)),
+                onkeydown: e => { if (e.key === ' ') movePickup(e, manualGroupItem(g)); } }, icon('grip')));
+            row.append(h('button', { class: 'btn small', type: 'button', onclick: () => openGroupEditor([manualGroupItem(g)], 'rename') }, 'Rename'));
+            return [moveTargetRow({ before: g.id }, 'Place before ' + g.name, 'order'), row,
+                ...(!filtered.some(other => other !== g && (other.parentId || null) === (g.parentId || null) && filtered.indexOf(other) > filtered.indexOf(g)) ? [moveTargetRow({ end: g.id }, 'Place last ' + (parent ? 'in ' + parent.name : 'at root'), 'order')] : [])];
         });
-        $('#moveShelfList').replaceChildren(...(rows.length ? rows : [h('p', { class: 'muted small', text: 'No matching destinations.' })]));
+        $('#moveShelfList').replaceChildren(...(rows.length ? rows : [h('p', { class: 'muted small', text: 'No matching groups. Create a group to start.' })]));
+    }
+    function manualGroupItem(g) {
+        return { key: g.id, title: g.name, source: 'folders', category: g.division, group: { stable: true, id: g.id, division: g.division, role: g.role } };
     }
 
+    async function loadUngrouped(append = false) {
+        if (!organizeMode || !api.organizationUngrouped) return;
+        const division = manualDivision(), query = ungroupedQuery, request = ++ungroupedRequest;
+        if (!division) { ungroupedItems = []; ungroupedPage = null; paintUngrouped(); return; }
+        try {
+            const page = await api.organizationUngrouped({ division, query, offset: append ? ungroupedItems.length : 0, limit: 40,
+                ...(append && ungroupedPage ? { expectedRevision: ungroupedPage.revision } : {}) });
+            if (request !== ungroupedRequest || !organizeMode || division !== manualDivision() || query !== ungroupedQuery) return;
+            ungroupedItems = [...new Map([...(append && !page.restart ? ungroupedItems : []), ...page.items].map(i => [i.key, i])).values()];
+            ungroupedPage = page;
+            paintUngrouped();
+        } catch (err) {
+            if (request === ungroupedRequest) toast(err.message, 'err', { label: 'Retry', run: () => loadUngrouped(append) });
+        }
+    }
+    function paintUngrouped() {
+        const list = $('#ungroupedList'), top = list.scrollTop;
+        $('#ungroupedCount').textContent = ungroupedPage ? `${ungroupedPage.matching} matching / ${ungroupedPage.total} ungrouped` : 'Choose a media division';
+        list.replaceChildren(...[...ungroupedItems.map(item => h('div', { class: 'ungrouped-file' },
+            h('button', { type: 'button', class: 'btn small', draggable: 'true', 'aria-label': 'Pick up ' + item.title,
+                ondragstart: e => beginMoveDrag(e, item), ondragend: () => { if (moveBusy) clearMoveVisuals(); else cancelMoveDrag(); },
+                onclick: e => movePickup(e, item), onkeydown: e => { if (e.key === ' ') movePickup(e, item); } }, icon('grip')),
+            h('span', { text: item.title, title: item.title }))),
+            ungroupedPage?.hasMore ? h('button', { type: 'button', class: 'btn small', onclick: () => loadUngrouped(true) }, 'Load more') : null].filter(Boolean));
+        list.scrollTop = top;
+    }
     function paintMoveShelf() {
         const shelf = $('#moveShelf');
         shelf.hidden = !organizeMode;
@@ -1600,13 +1690,52 @@
         if (moveShelfBuilt) { paintMoveShelfList(); return; }
         moveShelfBuilt = true;
         shelf.replaceChildren(
-            h('div', { class: 'move-shelf-head' },
-                h('input', { class: 'move-filter', type: 'search', placeholder: 'Filter destinations', 'aria-label': 'Filter move destinations', value: moveFilter, oninput: e => { moveFilter = e.target.value; paintMoveShelfList(); } }),
-                h('span', { class: 'move-shelf-hint muted small', text: 'Drop a selection here, or onto a matching group card.' })),
-            moveTargetRow({ root: true }, 'Ungrouped files', 'files'),
-            moveTargetRow({ root: true }, 'Root groups', 'sets'),
-            h('div', { class: 'move-list', id: 'moveShelfList' }));
+            h('p', { class: 'move-shelf-hint muted small', id: 'manualMoveStatus', role: 'status', 'aria-live': 'polite', text: 'Drag handles to correct groups. Keyboard: Space to pick up, Tab to a target, Enter to place, Escape to cancel.' }),
+            h('div', { class: 'correction-columns' },
+                h('section', { class: 'correction-ungrouped', 'aria-label': 'Ungrouped files' },
+                    moveTargetRow({ root: true, filesOnly: true }, 'Ungrouped files', 'drop to remove from group'),
+                    h('input', { class: 'move-filter', type: 'search', maxlength: 200, placeholder: 'Search Ungrouped', 'aria-label': 'Search Ungrouped', value: ungroupedQuery, oninput: e => { ungroupedQuery = e.target.value; loadUngrouped(); } }),
+                    h('p', { class: 'muted small', id: 'ungroupedCount', role: 'status' }),
+                    h('div', { class: 'ungrouped-list', id: 'ungroupedList' })),
+                h('section', { class: 'correction-groups', 'aria-label': 'Groups and franchises' },
+                    moveTargetRow({ root: true, groupsOnly: true }, 'Root groups', 'drop to detach franchise'),
+                    h('input', { class: 'move-filter', type: 'search', placeholder: 'Find a group', 'aria-label': 'Filter move destinations', value: moveFilter, oninput: e => { moveFilter = e.target.value; paintMoveShelfList(); } }),
+                    h('div', { class: 'move-list', id: 'moveShelfList' }))));
         paintMoveShelfList();
+    }
+
+    async function openEmptyGroup(role) {
+        const division = manualDivision();
+        if (!division) return toast('Choose a media division first.', 'err');
+        const opener = document.activeElement;
+        const choices = await api.groupEditChoices().catch(() => null);
+        if (!choices) return toast('Group choices are unavailable. Try again.', 'err');
+        const dlg = h('dialog', { class: 'settings tags-dlg group-editor', 'aria-label': role === 'set' ? 'New group' : 'New franchise' });
+        const name = h('input', { class: 'new-group-name', 'aria-label': 'Group name', placeholder: 'Name', autocomplete: 'off', required: true });
+        const error = h('p', { role: 'alert', class: 'muted small', hidden: true });
+        const button = h('button', { type: 'submit', class: 'btn primary' }, 'Create');
+        let revision = choices.revision;
+        dlg.append(h('form', { onsubmit: async e => {
+            e.preventDefault();
+            if (!name.value.trim()) { error.textContent = 'Type a name first.'; error.hidden = false; return; }
+            button.disabled = true;
+            let saved = false;
+            try {
+                await api.editGroups({ action: 'create', keys: [], division, role, label: name.value.trim(), expectedRevision: revision });
+                saved = true; clearOrganizationChanges(); dlg.close(); await refreshManualView(); toast('Created. Drag files or groups here.', 'ok');
+            } catch (err) {
+                if (saved) toast('Group saved. Refresh the view to see it.', 'err', { label: 'Refresh', run: refreshManualView });
+                else {
+                    if (/stale|changed|refresh/i.test(err.message)) { const fresh = await api.groupEditChoices().catch(() => null); if (fresh) revision = fresh.revision; }
+                    error.textContent = err.message + ' Check the name and submit again.'; error.hidden = false;
+                }
+            } finally { button.disabled = false; }
+        } }, h('header', {}, h('h2', { text: role === 'set' ? 'New group' : 'New franchise' })),
+        h('div', { class: 'row' }, name), error,
+        h('div', { class: 'new-group-note muted small', text: 'Nothing changes on disk. Same names remain separate groups.' }),
+        h('footer', {}, h('button', { type: 'button', class: 'btn', onclick: () => dlg.close() }, 'Cancel'), button)));
+        dlg.addEventListener('close', () => { dlg.remove(); opener?.focus({ preventScroll: true }); }, { once: true });
+        document.body.append(dlg); dlg.showModal(); name.focus();
     }
 
     async function openGroupActions(item) {
@@ -1614,7 +1743,7 @@
         const opener = document.activeElement;
         const choices = await api.groupEditChoices().catch(() => null);
         const dlg = h('dialog', { class: 'settings tags-dlg group-editor', 'aria-label': 'Group actions' });
-        const buttons = [['rename', 'Rename'], ['create', 'Create parent group'], ['move', 'Move to group'], ['remove', 'Remove from group'], ['merge', 'Merge'], ['ungroup', 'Ungroup']].map(([action, label]) => {
+        const buttons = [['rename', 'Rename'], ['create', 'Create parent group'], ['remove', 'Remove from group'], ['merge', 'Merge'], ['ungroup', 'Ungroup']].map(([action, label]) => {
             const reason = manualActionReason([item], action, choices);
             return h('button', { type: 'button', class: 'btn', disabled: !!reason, title: reason || label, onclick: () => { dlg.close(); openGroupEditor([item], action); } }, label);
         });
@@ -1666,7 +1795,10 @@
             clearOrganizationSelection(); await refreshManualView();
             toast('Group edit undone.', 'ok');
             refreshOrganizationActions();
-        } catch (err) { toast(err.message, 'err'); }
+        } catch (err) {
+            if (/stale|changed|refresh/i.test(err.message)) await refreshManualView().catch(() => {});
+            toast(err.message, 'err');
+        }
     }
 
     async function saveSectionEdit(edit) {
@@ -1749,12 +1881,14 @@
             const save = async () => {
                 const submit = dlg.querySelector('button[type="submit"]');
                 submit.disabled = true;
+                let saved = false;
                 try {
                     await api.editGroups({ action, keys: action === 'merge' ? keys.filter(key => key !== target.value) : keys, expectedRevision: revision, ...(['create', 'rename'].includes(action) ? { label: name.value } : {}), ...(['move', 'merge'].includes(action) ? { targetId: target.value } : {}) });
-                    clearOrganizationChanges();
+                    saved = true; clearOrganizationChanges();
                     dlg.close(); if (!organizeMode) { clearGroupSel(); clearBasket(); } await refreshManualView();
                     toast('Group edit saved. Undo is available from Organization.', 'ok');
                 } catch (err) {
+                    if (saved) { toast('Group edit saved. Refresh the view to see it.', 'err', { label: 'Refresh', run: refreshManualView }); return; }
                     if (/stale|changed|refresh/i.test(err.message)) {
                         try {
                             const fresh = await api.groupEditChoices(); revision = fresh.revision; groups = fresh.groups;
@@ -3370,7 +3504,7 @@
     const setupUI = LibrarySetupUI({ $, h, api, settings: () => state.settings, flushCredentials: () => flushCredentials(),
         changed: value => { Object.assign(welcomeFirst, value); if (standaloneOrganization || Welcome.STEPS[welcomeAt]?.id === 'first') paintWelcomeFirstButton(); },
         browse: browseFromSetup, open: openOrganizationSetup, undo: undoGroupEdit,
-        library: async () => { if (standaloneOrganization) { if (!await closeReorganization()) return; } else { await endWelcome('completed'); if ($('#welcomeDlg').open) return; } goSite('folders'); $('#organizationActions').hidden = false; $('#organizationUndo').focus(); },
+        library: async () => { if (standaloneOrganization) { if (!await closeReorganization()) return; } else { await endWelcome('completed'); if ($('#welcomeDlg').open) return; } goSite('folders'); $('#organizationActions').hidden = false; await setOrganizeMode(true); $('#organizationToggle').focus(); },
         review: async () => { if (standaloneOrganization) { if (!await closeReorganization()) return; } else { await endWelcome('completed'); if ($('#welcomeDlg').open) return; } goSite('folders'); organizeFolders({ scope: 'all', mode: 'enrich' }); } });
     function paintWelcomeFirst() { return setupUI.refreshInfo(); }
     function enterWelcomeFirst() { paintWelcomeFolders(); paintWelcomeAi(); return setupUI.enter(); }

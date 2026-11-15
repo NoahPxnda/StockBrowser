@@ -58,7 +58,7 @@ function fixture() {
         clearBasket: () => { basket.sel = Sel.empty(); basket.items.clear(); },
         toast: (...args) => calls.push(['toast', ...args]), listView: null, listStack: [], refreshOrganizationActions() {},
         runSearch: async () => calls.push('search'), reopenAlbum: async () => calls.push('reopen'),
-        leavePlaylistView() {}, paintLibView() {}, organizeFolders() {}, orgDivision: item => item.category,
+        clearOrganizationChanges() {}, leavePlaylistView() {}, paintLibView() {}, organizeFolders() {}, orgDivision: item => item.category,
         CSS: { escape: key => key }, failRefresh: () => { failRefresh = true; } };
     const source = fs.readFileSync(require.resolve('../plugin/js/app.js'), 'utf8');
     vm.createContext(context);
@@ -115,12 +115,15 @@ test('sets move under a same-division umbrella, never into a set or wrong divisi
     assert.deepEqual(f.calls.find(c => c.action), { action: 'move', keys: ['s1'], expectedRevision: 1, targetId: 'u2' });
 });
 
-test('umbrella and mixed sources are rejected before a drag starts', async () => {
+test('franchises reorder at root while mixed sources remain rejected', async () => {
     const f = fixture();
     await f.run('setOrganizeMode(true)');
     const ev = f.dragEvent();
     f.context.beginMoveDrag(ev, f.file('u1'));
-    assert.equal(f.run('moveDrag'), null, 'an umbrella cannot be dragged');
+    assert.equal(f.run('moveDrag.role'), 'umbrella');
+    assert.match(f.run('moveTargetReason({id: "u2"})'), /only be reordered/);
+    assert.equal(f.run('moveTargetReason({before: "u2"})'), '');
+    f.run('cancelMoveDrag()');
     f.run("toggleOrganizationItem('s1')");
     f.run("toggleOrganizationItem('a')");
     const ev2 = f.dragEvent();
@@ -148,4 +151,36 @@ test('a changed scope cancels the drop without a mutation', async () => {
     await f.context.moveSubmit({ id: 's1' });
     assert.equal(f.calls.filter(c => c.action).length, 0);
     assert.equal(f.run('moveDrag'), null);
+});
+
+test('ordering a group before a sibling uses one atomic move with complete sibling order', async () => {
+    const f = fixture();
+    await f.run('setOrganizeMode(true)');
+    f.context.beginMoveDrag(f.dragEvent(), f.file('s1'));
+    await f.context.moveSubmit({ before: 's2' });
+    assert.deepEqual(f.calls.find(c => c.action), { action: 'move', keys: ['s1'], expectedRevision: 1, targetId: 'u2', order: ['s1', 's2'] });
+});
+
+test('keyboard pickup and placement share native validation; forged drops cannot submit', async () => {
+    const f = fixture();
+    await f.run('setOrganizeMode(true)');
+    f.context.movePickup({ preventDefault() {}, stopPropagation() {} }, f.file('a'));
+    await f.context.movePlace({ key: 'Enter', preventDefault() {}, stopPropagation() {} }, { id: 's1' });
+    assert.equal(f.calls.filter(c => c.action).length, 1);
+    const ev = f.dragEvent();
+    f.context.beginMoveDrag(ev, f.file('b'));
+    await f.context.moveDrop(f.dragEvent(), { root: true });
+    assert.equal(f.calls.filter(c => c.action).length, 1, 'external data cannot reuse a live session');
+});
+
+
+test('root franchise order and last placement retain every hidden sibling', async () => {
+    const f = fixture();
+    await f.run('setOrganizeMode(true)');
+    f.context.beginMoveDrag(f.dragEvent(), f.file('u2'));
+    await f.context.moveSubmit({ before: 'u1' });
+    assert.deepEqual(f.calls.find(c => c.action), { action: 'reorder', keys: ['u2'], expectedRevision: 1, division: 'music', parentId: null, order: ['u2', 'u1'] });
+    f.context.beginMoveDrag(f.dragEvent(), f.file('s1'));
+    await f.context.moveSubmit({ end: 's2' });
+    assert.deepEqual(f.calls.filter(c => c.action).at(-1), { action: 'move', keys: ['s1'], expectedRevision: 2, targetId: 'u2', order: ['s2', 's1'] });
 });

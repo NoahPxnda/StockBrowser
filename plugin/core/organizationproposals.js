@@ -1,6 +1,6 @@
 const { randomUUID } = require('node:crypto');
 const { validateState, clone, personalAlbum } = require('./organization');
-const { episodeNumber, showKey } = require('./foldergroups');
+const { episodeNumber } = require('./foldergroups');
 
 const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 const fail = message => { throw new Error(`Invalid organization proposal: ${message}`); };
@@ -167,8 +167,9 @@ function apply(state, input, proposals, picks, mutate = true, final = false) {
         for (const g of next.groups) {
             if (!createdGroups.has(g.id)) continue;
             assert(used.has(g.id), 'unused draft group');
-            if (g.division === 'music' && g.role === 'set') {
-                assert(new Set(next.placements.filter(p => p.groupId.value === g.id).map(p => p.assetKey)).size >= 2, 'single-track album');
+            if (g.role === 'set') {
+                assert(new Set(next.placements.filter(p => p.groupId.value === g.id).map(p => p.assetKey)).size >= 2,
+                    g.division === 'music' ? 'single-track album' : 'single-file group');
             }
         }
         // Only groups emptied by this transaction are eligible; accepted details and protected fields survive.
@@ -196,8 +197,7 @@ function apply(state, input, proposals, picks, mutate = true, final = false) {
     validateState(next);
     for (const g of next.groups.filter(g => g.role === 'umbrella' && (selected.some(p => p.create.some(c => c.id === g.id)) || g.label.origin === 'ai' && selected.some(p => p.changes.some(c => c.field === 'parent' && c.before === g.id))))) {
         const children = next.groups.filter(c => c.parent?.value === g.id && next.placements.some(p => p.groupId.value === c.id));
-        const franchise = g.division === 'music' && next.groups.some(v => v.division === 'video' && v.role === 'umbrella' && showKey(v.label.value) === showKey(g.label.value));
-        assert(children.length >= 2 || (franchise && children.length === 1), 'single-child umbrella');
+        assert(children.length >= 2, 'single-child umbrella');
     }
     if (mutate) Object.assign(state, next);
     return { changed: changed.size, unchanged: picks.length - selected.length };

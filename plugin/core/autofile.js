@@ -46,12 +46,17 @@ const supportsLabel = (label, f) => {
 };
 
 // Automatic proposals never edit unrelated decisions. New sets need two independently supported members.
-function automaticProposals(proposals, input) {
+function automaticProposals(proposals, input, options = {}) {
     const files = new Map(input.files.map(f => [f.id, f]));
     const existing = new Map(input.state.groups.map(g => [g.id, g]));
     return proposals.filter(p => {
         if (!p.changes.length) return false;
         const created = new Map(p.create.map(g => [g.id, g]));
+        if (p.create.some(g => {
+            const division = g.division || p.create.find(parent => parent.id === g.groupId || parent.token === g.groupId)?.division;
+            const depth = options?.depth || (['image', 'texture', 'gif'].includes(division) ? 'light' : 'balanced');
+            return depth === 'light' && (g.kind === 'section' || g.role === 'umbrella');
+        })) return false;
         if (!p.changes.every(c => c.kind === 'placement' && ['groupId', 'section'].includes(c.field) && input.keys.has(c.id)
             || c.kind === 'group' && created.has(c.id) && c.field === 'parent')) return false;
         for (const c of p.changes.filter(c => c.kind === 'placement')) {

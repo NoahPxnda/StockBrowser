@@ -6,11 +6,8 @@ function register(ipcMain, { tagger, tags, settings, descriptive, assistant, ai,
         const min = Number(settings.get('aiTagMinFiles'));
         return tags.tidy(new Set(tagger.vocabNames().map(n => n.toLowerCase())), { apply: !!apply, min: [2, 3, 5, 10].includes(min) ? min : 3 });
     };
-    let tidiedIdle = false; // run the minimum-files tidy once per idle stretch, not on every poll
     ipcMain.handle('stock:aiStep', wrap(async () => {
         const r = await tagger.step();
-        if (!r.idle) tidiedIdle = false;
-        else if (!librarySetup?.ownsAutomation() && !tidiedIdle) { tidiedIdle = true; tidyTags(true); }
         return r;
     }));
     ipcMain.handle('stock:aiSave', wrap((key, names, p, lease) => tagger.saveLocal(key, names, p, lease)));

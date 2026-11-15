@@ -17,6 +17,7 @@ const { isMusic } = require('./sources/common');
 const { titleTags, mergeTags } = require('./titletags');
 const { moodsFromTags, judgeTitleMoods, contradicts } = require('./moodmap');
 const { Spend, budgetNote, estimate, costLine, usdLabel, IMAGE_BATCH, SOUND_BATCH } = require('./aispend');
+const { poolOptions } = require('./settings');
 
 const CANDIDATES_MS = 60 * 1000;
 const SMALL_PX = 256;        // pictures go to the AI connection at this width
@@ -110,13 +111,13 @@ class Tagger {
     setupInfo(selected = {}) {
         const music = !selected.divisions || selected.divisions.includes('music');
         const engine = this.engine(), cloud = engine !== 'local';
-        return { engine, policy: 'scoped-tags-v1', sent: (cloud
+        return { engine, policy: 'scoped-tags-v2', minFiles: this.settings.get('aiTagMinFiles'), sent: (cloud
             ? 'The selected AI connection receives downscaled pictures/video frames (256 px), titles, folder/site tags and music metadata. Hybrid sends unsure pictures.'
             : 'CLIP/CLAP process pictures, frames and sound on this computer. Model files may download from Hugging Face.')
             + (music ? ' Music mood lookup can send artist, title and album to Last.fm, MusicBrainz and TheAudioDB.' : ''),
         localAlternative: 'Select the Local engine for visual/audio inference without AI media uploads.' + (music ? ' Music mood lookup still uses online catalogs.' : ''),
         detail: detailOf(this.settings.get('aiTagDetail')), extraTags: ['visual', 'sound', 'music'].flatMap(l => labelsFor(l, extraWords(this.settings.get('aiExtraTags'))).map(x => x.name)), folders: this.settings.get('aiTagFolders') !== false,
-        ...(selected.pools ? { pools: Object.fromEntries(Object.entries(selected.pools).filter(([, p]) => p.jobs.includes('tags')).map(([d, p]) => [d, p.tagging])) } : {}),
+        ...(selected.pools ? { pools: Object.fromEntries(Object.entries(selected.pools).filter(([, p]) => p.jobs.includes('tags')).map(([d, p]) => [d, poolOptions(this.settings, d, p).tagging])) } : {}),
         recipients: cloud ? ['selected-ai', ...(music ? ['music-catalogs'] : []), ...(engine === 'hybrid' ? ['hugging-face'] : [])] : ['hugging-face', ...(music ? ['music-catalogs'] : [])] };
     }
 

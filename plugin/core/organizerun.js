@@ -389,7 +389,7 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
                 else {
                     jobs.doc.phase = 'grouping'; save();
                     const scoped = { ...input, keys: new Set(rest), files: input.files.filter(f => rest.includes(f.id)) };
-                    proposals = automaticProposals(await proposeOrganization(checkpointClient(token, fingerprintBefore), scoped, { signal: token.signal, examples: setupOptions?.useFixes === false ? [] : organization.fixes.recent(20), notes: [setupOptions?.rules, setupOptions?.notes].filter(Boolean).join('\n'), onProgress: progressTo }), scoped);
+                    proposals = automaticProposals(await proposeOrganization(checkpointClient(token, fingerprintBefore), scoped, { signal: token.signal, examples: setupOptions?.useFixes === false ? [] : organization.fixes.recent(20), depth: setupOptions?.depth, notes: [setupOptions?.rules, setupOptions?.notes].filter(Boolean).join('\n'), onProgress: progressTo }), scoped, setupOptions);
                 }
             }
             check();

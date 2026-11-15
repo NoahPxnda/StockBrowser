@@ -3,6 +3,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { OrganizationStore } = require('./organizationstore');
 const { digest, keyOK, divisionsOK } = require('./organizationjobs');
+const { poolOptions } = require('./settings');
 
 const JOBS = ['organise', 'details', 'tags'];
 const DIVISIONS = ['video', 'music', 'sfx', 'image', 'texture', 'gif'];
@@ -55,7 +56,8 @@ function choices(value) {
                 || p.future !== undefined && typeof p.future !== 'boolean') throw new Error('Invalid Library setup choices');
             const organisation = p.organisation === undefined ? {} : p.organisation, tagging = p.tagging === undefined ? {} : p.tagging;
             if (!organisation || typeof organisation !== 'object' || Array.isArray(organisation)
-                || Object.keys(organisation).some(k => !['notes', 'rules', 'useFixes', 'onlineAlbums'].includes(k))
+                || Object.keys(organisation).some(k => !['depth', 'notes', 'rules', 'useFixes', 'onlineAlbums'].includes(k))
+                || 'depth' in organisation && !['light', 'balanced', 'detailed'].includes(organisation.depth)
                 || ['notes', 'rules'].some(k => k in organisation && (typeof organisation[k] !== 'string' || organisation[k].length > 8000))
                 || ['useFixes', 'onlineAlbums'].some(k => k in organisation && typeof organisation[k] !== 'boolean')
                 || !tagging || typeof tagging !== 'object' || Array.isArray(tagging)
@@ -202,7 +204,7 @@ function createLibrarySetup({ file, settings, inventory, adapters = {}, statusTo
     const context = () => {
         const cursor = journal.doc.cursor, parentId = journal.doc.runId, stage = journal.doc.stages[cursor], runId = stage?.executionId || parentId;
         const current = () => journal.doc.cursor === cursor && journal.doc.runId === parentId;
-        return { runId, ownerId: parentId, options: copy(selection().pools?.[stage?.division] || {}), epoch: journal.doc.epoch, divisions: stage?.division ? [stage.division] : [...journal.doc.divisions],
+        return { runId, ownerId: parentId, options: poolOptions(settings, stage?.division, copy(selection().pools?.[stage?.division] || {})), epoch: journal.doc.epoch, divisions: stage?.division ? [stage.division] : [...journal.doc.divisions],
         inventory: copy(stageInventory(journal.doc, stage).map(({ key, fingerprint }) => ({ key, fingerprint }))),
         checkpoint: journal.doc.stages[journal.doc.cursor]?.checkpoint, signal: controller.signal,
         authorized: () => current() && !fault && journal.doc.state === 'running' && journal.doc.authorization === binding(),
@@ -472,7 +474,7 @@ function createLibrarySetup({ file, settings, inventory, adapters = {}, statusTo
                 for (const division of ORDER.filter(d => result.divisions.includes(d))) {
                     if (!(result.pools?.[division]?.jobs || result.jobs).includes(id) || id === 'details' && !['music', 'video'].includes(division)) continue;
                     const rows = stageInventory({ inventory: items, poolInventory, selection: result }, { id, division });
-                    estimates.push(await adapters[id]?.prepare?.({ ...result, divisions: [division], options: result.pools?.[division], inventory: rows }) || { total: rows.length, usd: null });
+                    estimates.push(await adapters[id]?.prepare?.({ ...result, divisions: [division], options: poolOptions(settings, division, result.pools?.[division]), inventory: rows }) || { total: rows.length, usd: null });
                 }
                 counts[id] = estimates.reduce((sum, row) => {
                     const next = { ...sum, ...row };

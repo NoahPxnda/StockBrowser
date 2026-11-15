@@ -78,7 +78,7 @@ test('completeAlbums adds leftover and folder-grouped tracks, never hand-placed 
     assert.equal(group('a28'), 'gm');
 });
 
-test('a new Music umbrella with one album is allowed only when it matches a Video umbrella', () => {
+test('a new Music umbrella needs two albums even when it matches a Video umbrella', () => {
     const run = label => {
         const { input, state } = musicInput(1, () => 'Album', { groups: [umbrella('v1', 'Phineas and Ferb')] });
         const p = { id: 'p', name: label, why: '', status: 'changed', evidence: ['a0'], affected: [],
@@ -86,7 +86,7 @@ test('a new Music umbrella with one album is allowed only when it matches a Vide
             changes: [{ kind: 'placement', id: 'a0', field: 'groupId', before: null, after: 's' }] };
         return () => apply(state, input, [p], [{ id: 'p' }], false);
     };
-    assert.doesNotThrow(run('Phineas and Ferb'));
+    assert.throws(run('Phineas and Ferb'), /single-child umbrella/);
     assert.throws(run('Random hits'), /single-child umbrella/);
 });
 

@@ -175,4 +175,10 @@ class Settings {
     }
 }
 
-module.exports = { Settings, DEFAULTS };
+function poolOptions(settings, division, pool = {}) {
+    const light = ['image', 'texture', 'gif'].includes(division);
+    return { ...pool, organisation: { depth: light ? 'light' : 'balanced', ...pool.organisation },
+        tagging: { detail: light ? 'few' : settings.get('aiTagDetail'), minFiles: String(settings.get('aiTagMinFiles') || '3'), ...pool.tagging } };
+}
+
+module.exports = { Settings, DEFAULTS, poolOptions };

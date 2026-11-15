@@ -101,8 +101,17 @@ library.organization = organization;
 // Your music / sound effect corrections win over what the sites say, in every search.
 searcher.categoryOverrides = () => library.categoryOverrides();
 // AI and own tags (Settings → AI): searched like names, and the Tag filter, in the Library and your folders.
-const descriptive = (key, tag) => !tag.ai || !organization.context(key).split(' / ').some(name => tagKey(name) === tagKey(tag.name));
-const descriptiveTags = key => tags.shown(key).filter(t => descriptive(key, t));
+const descriptive = (key, tag) => {
+    if (!tag.ai) return true;
+    if (!organization.doc) return false;
+    const assets = organization.index().assets;
+    const asset = assets.get(key), division = asset?.division || asset?.kind;
+    const min = settings.get('librarySetupChoices')?.pools?.[division]?.tagging?.minFiles ?? settings.get('aiTagMinFiles');
+    return tags.eligible(key, tag, assets, min)
+        && !organization.context(key).split(' / ').some(name => tagKey(name) === tagKey(tag.name));
+};
+tags.include = descriptive;
+const descriptiveTags = key => tags.shown(key);
 const tagNames = key => descriptiveTags(key).map(t => t.name);
 const { TvInfo } = require('./core/tvinfo');
 const tv = new TvInfo({ cacheDir: () => localMedia.cacheDir(), fetchFn: (...a) => fetch(...a) });

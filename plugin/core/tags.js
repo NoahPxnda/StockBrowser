@@ -50,7 +50,27 @@ class Tags {
     entry(key) { return this.read().items[key] || null; }
 
     // [{ name, ai }] that show for this key.
-    shown(key) { return shownOf(this.entry(key)); }
+    shown(key) { return shownOf(this.entry(key)).filter(tag => !this.include || this.include(key, tag)); }
+
+    // Keep rare suggestions stored: a later arrival can make the tag useful without retagging.
+    eligible(key, tag, assets, minimum = 2) {
+        if (!tag.ai) return true;
+        const data = this.read();
+        if (this.usage?.data !== data || this.usage.assets !== assets) {
+            const counts = new Map();
+            for (const [id, asset] of assets) {
+                const pool = asset.division || asset.kind;
+                for (const t of shownOf(data.items[id])) {
+                    const k = `${pool}:${tagKey(t.name)}`;
+                    counts.set(k, (counts.get(k) || 0) + 1);
+                }
+            }
+            this.usage = { data, assets, counts };
+        }
+        const asset = assets.get(key);
+        const min = [2, 3, 5, 10].includes(Number(minimum)) ? Number(minimum) : 2;
+        return !!asset && (this.usage.counts.get(`${asset.division || asset.kind}:${tagKey(tag.name)}`) || 0) >= min;
+    }
 
     // Tagged (or failed) with this file signature: nothing to do.
     done(key, sig) {
@@ -59,15 +79,15 @@ class Tags {
     }
 
     setAi(key, names, { by, sig = '', failed = '' } = {}) {
-        return this.mutate(d => {
+        this.mutate(d => {
             const e = d.items[key] || (d.items[key] = { ai: [], own: [], removed: [] });
             if (!failed) e.ai = uniq(names.map(tidy).filter(Boolean));
             e.by = by;
             e.sig = sig;
             e.at = new Date().toISOString();
             if (failed) e.failed = failed; else delete e.failed;
-            return shownOf(e);
         });
+        return this.shown(key);
     }
 
     // Tags from the site's own tags (already vocabulary names). Only the `site` list changes.
@@ -92,12 +112,12 @@ class Tags {
     add(key, name) {
         const t = tidy(name);
         if (!t) return this.shown(key);
-        return this.mutate(d => {
+        this.mutate(d => {
             const e = d.items[key] || (d.items[key] = { ai: [], own: [], removed: [] });
             e.removed = (e.removed || []).filter(r => tagKey(r) !== tagKey(t));
-            if (!has(e.ai, t) && !has(e.site, t) && !has(e.own, t)) e.own = [...(e.own || []), t];
-            return shownOf(e);
+            if (!has(e.own, t)) e.own = [...(e.own || []), t];
         });
+        return this.shown(key);
     }
 
     // Folds the `from` keys' tags into `keepKey` (duplicate cleanup) and deletes theirs.
@@ -113,13 +133,13 @@ class Tags {
     // Takes a tag off: an own tag is dropped, an AI tag is remembered as removed.
     remove(key, name) {
         const low = tagKey(name);
-        return this.mutate(d => {
+        this.mutate(d => {
             const e = d.items[key];
             if (!e) return [];
             e.own = (e.own || []).filter(t => tagKey(t) !== low);
             if ((has(e.ai, name) || has(e.site, name)) && !(e.removed || []).some(r => tagKey(r) === low)) e.removed = [...(e.removed || []), low];
-            return shownOf(e);
         });
+        return this.shown(key);
     }
 
     // Tag these again on the next run (hand edits stay). keys: null = everything.
@@ -136,17 +156,16 @@ class Tags {
 
     // { key: [{ name, ai }] } for the keys that have tags.
     forKeys(keys) {
-        const items = this.read().items;
         const out = {};
         for (const k of keys) {
-            const s = shownOf(items[k]);
+            const s = this.shown(k);
             if (s.length) out[k] = s;
         }
         return out;
     }
 
     // [{ name, count, ai }] over everything, most used first: the Tag filter's list.
-    counts(include = () => true) {
+    counts(include = this.include || (() => true)) {
         const map = new Map();
         for (const [key, e] of Object.entries(this.read().items)) {
             for (const t of shownOf(e)) {

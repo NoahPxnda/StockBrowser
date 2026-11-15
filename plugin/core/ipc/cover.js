@@ -2,7 +2,10 @@
 const path = require('path');
 function register(ipcMain, { coverImage, setGroupCover, assetFor, localMedia, musicInfo, coverCandidates, tv, youtube, settings, wrap }) {
     ipcMain.handle('stock:coverImage', wrap((how, arg) => coverImage(how, arg)));
-    ipcMain.handle('stock:setCover', wrap((key, how, arg) => setGroupCover(key, how, arg)));
+    ipcMain.handle('stock:setCover', wrap((key, how, arg, revision) => {
+        if (revision !== undefined && (!Number.isSafeInteger(revision) || revision < 0)) throw new Error('Invalid cover revision.');
+        return setGroupCover(key, how, arg, revision);
+    }));
     // Pictures to choose from: MusicBrainz for albums, TVmaze for series and seasons.
     ipcMain.handle('stock:coverChoices', wrap(async key => {
         const g = assetFor(key).group;

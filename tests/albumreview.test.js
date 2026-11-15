@@ -212,7 +212,7 @@ test('personal decisions survive reset/rebuild, incompatible merge refuses and s
         assert.deepEqual(reset.assets, before.assets);
     }
     f.org.change(s => { s.groups.push({ id: 'other', division: 'music', role: 'set', label: d('Other') }); });
-    assert.throws(() => f.org.merge('g', 'other', f.org.current().revision), /personal album/);
+    assert.throws(() => f.org.merge('g', 'other', f.org.current().revision), /confirm/);
     const next = await preview(f), snapshot = structuredClone(f.org.current().state);
     const resets = next.unit.resets.filter(r => ['albumIdentity', 'albumEdition'].includes(r.field)).map(r => r.token);
     await assert.rejects(async () => f.run.apply({ id: next.plan.id, picks: [{ id: next.unit.id, action: 'reset-decisions', resetTokens: resets, confirmReset: false }] }), /Confirm/);
@@ -382,13 +382,17 @@ test('manual cross-moves preserve accepted album evidence on both owners and rep
     await accept(f, first.plan, first.unit, { fields: ['identity', 'edition', 'credits', 'artwork'], artworkToken: first.unit.candidates[0].artwork[0].token, confirmAlbumArt: true });
     f.org.edit({ action: 'create', division: 'music', role: 'set', label: 'Target', expectedRevision: f.org.doc.revision });
     const target = f.org.doc.state.groups.at(-1).id;
-    f.org.edit({ action: 'move', keys: ['a0', 'a1'], targetId: target, expectedRevision: f.org.doc.revision });
+    const move = keys => {
+        const edit = { action: 'move', keys, targetId: target, expectedRevision: f.org.doc.revision };
+        f.org.edit({ ...edit, confirmation: f.org.previewEdit(edit).confirmation });
+    };
+    move(['a0', 'a1']);
     const second = await preview(f);
     const targetUnit = second.plan.proposals.find(p => p.type === 'album-review' && p.name === 'Target');
     await f.run.apply({ id: second.plan.id, picks: [{ id: targetUnit.id, action: 'accept', candidateToken: targetUnit.candidates[0].token, split: false, fields: ['identity'] }] });
     const before = structuredClone(f.org.current().state);
     const bytes = f.assets.map(a => fs.readFileSync(a.path));
-    f.org.edit({ action: 'move', keys: ['a2'], targetId: target, expectedRevision: f.org.doc.revision });
+    move(['a2']);
     const after = f.org.current().state;
     assert.deepEqual(after.groups, before.groups);
     assert.deepEqual(after.assets, before.assets);

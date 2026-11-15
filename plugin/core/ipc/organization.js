@@ -61,6 +61,7 @@ function register(ipcMain, { organization, organizeInfo, organizeRun, librarySet
     ipcMain.handle('stock:organizationUngrouped', wrap(options => { const result = organization.ungrouped(options); remember?.(result.items); return result; }));
     ipcMain.handle('stock:organizationOverview', wrap(() => organization.overview()));
     ipcMain.handle('stock:editGroups', wrap(edit => organizationEdit(() => organization.edit(edit))));
+    ipcMain.handle('stock:previewGroupEdit', wrap(edit => organization.previewEdit(edit)));
     ipcMain.handle('stock:editSections', wrap(edit => organizationEdit(() => organization.editSections(edit))));
     ipcMain.handle('stock:undoOrganization', wrap(revision => organizationEdit(() => organization.undo(revision))));
     // A show's information is asked for again (TVmaze, and the AI when the name finds nothing).

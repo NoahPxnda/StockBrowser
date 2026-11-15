@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { replaceFileSync } = require('./jsonfile');
 const { validateState, enforceOrigin, clone } = require('./organization');
 const { migrateLegacy } = require('./organizationmigration');
 const { showKey } = require('./foldergroups');
@@ -68,8 +69,9 @@ function validateDocument(doc) {
 }
 
 class OrganizationStore {
-    constructor(file) {
+    constructor(file, tags = null) {
         this.file = file;
+        this.tags = tags;
         this.cache = null; // { mtimeMs, size, doc }: the parsed document while the file is unchanged
     }
 
@@ -77,23 +79,70 @@ class OrganizationStore {
         let stat = null;
         try { stat = fs.statSync(this.file); } catch (error) { if (error.code !== 'ENOENT') throw error; }
         if (!stat) { this.cache = null; return null; }
-        if (this.cache && this.cache.mtimeMs === stat.mtimeMs && this.cache.size === stat.size) return this.cache.doc;
+        if (this.cache && this.cache.mtimeMs === stat.mtimeMs && this.cache.size === stat.size && !this.cache.doc.pendingTags) return this.cache.doc;
         let raw;
         try { raw = fs.readFileSync(this.file, 'utf8'); }
         catch (error) { if (error.code === 'ENOENT') { this.cache = null; return null; } throw error; }
         const doc = validateDocument(JSON.parse(raw));
+        if (doc.pendingTags) return this.withLock(() => this.recoverTags(validateDocument(JSON.parse(fs.readFileSync(this.file, 'utf8')))));
         this.cache = { mtimeMs: stat.mtimeMs, size: stat.size, doc };
         return doc;
     }
 
     withLock(action) {
-        fs.mkdirSync(path.dirname(this.file), { recursive: true });
-        const lock = `${this.file}.lock`;
-        let handle;
-        try { handle = fs.openSync(lock, 'wx'); }
-        catch (error) { if (error.code === 'EEXIST') throw new Error('Organization store is locked'); throw error; }
-        try { return action(); }
-        finally { fs.closeSync(handle); fs.unlinkSync(lock); }
+        if (this.locked) return action();
+        return require('./reviewlock').withLock(`${this.file}.lock`, () => {
+            this.locked = true;
+            try { return action(); } finally { this.locked = false; }
+        });
+    }
+
+    tagSnapshot(data, keys) { return Object.fromEntries(keys.map(key => [key, data.items[key] || null])); }
+
+    recoverTags(doc) {
+        const pending = doc.pendingTags;
+        if (!pending) return doc;
+        if (!this.tags || pending.file !== this.tags.file) throw new Error('Restore the original tags library before recovering this edit.');
+        const next = validateDocument(pending.next);
+        if (next.pendingTags || next.revision !== doc.revision + 1) throw new Error('Invalid tag recovery revision');
+        return this.tags.withLock(() => {
+            const data = clone(this.tags.fresh());
+            const keys = Object.keys(pending.before);
+            if (!keys.length || keys.length > 500 || JSON.stringify(keys) !== JSON.stringify(Object.keys(pending.after))) throw new Error('Invalid tag recovery selection');
+            const current = JSON.stringify(this.tagSnapshot(data, keys));
+            if (current !== JSON.stringify(pending.before) && current !== JSON.stringify(pending.after)) throw new Error('Tags changed. Recovery blocked to preserve another edit.');
+            if (current !== JSON.stringify(pending.after)) {
+                for (const key of keys) {
+                    if (pending.after[key] === null) delete data.items[key];
+                    else data.items[key] = pending.after[key];
+                }
+                this.tags.write(data);
+            }
+            this.write(next);
+            return clone(next);
+        });
+    }
+
+    commitTags(expectedRevision, keys, edit) {
+        if (!this.tags) throw new Error('Tags are unavailable.');
+        return this.withLock(() => {
+            const current = this.load();
+            if (!current || current.revision !== expectedRevision) throw new Error('Stale organization revision');
+            if (!keys.length || keys.length > 500 || keys.some(key => !current.state.assets.some(a => a.key === key))) throw new Error('Invalid tag selection');
+            return this.tags.withLock(() => {
+                const data = clone(this.tags.fresh());
+                const before = clone(this.tagSnapshot(data, keys));
+                this.tags.batch(data, keys, edit);
+                const after = clone(this.tagSnapshot(data, keys));
+                if (JSON.stringify(before) === JSON.stringify(after)) return current;
+                if (Buffer.byteLength(JSON.stringify([before, after])) > 1024 * 1024) throw new Error('Tag selection is too large. Select fewer files.');
+                const undoTags = { file: this.tags.file, before: after, after: before };
+                const next = { ...current, revision: current.revision + 1, undo: current.state, undoTags };
+                const pending = { ...current, pendingTags: { file: this.tags.file, before, after, next } };
+                this.write(pending);
+                return this.recoverTags(pending);
+            });
+        });
     }
 
     write(document) {
@@ -105,7 +154,7 @@ class OrganizationStore {
             fs.fsyncSync(handle);
             fs.closeSync(handle);
             handle = null;
-            fs.renameSync(temporary, this.file);
+            replaceFileSync(temporary, this.file);
             this.cache = null;
         } catch (error) {
             if (handle !== null && handle !== undefined) fs.closeSync(handle);
@@ -164,6 +213,7 @@ class OrganizationStore {
             const state = validateState(candidateState);
             enforceOrigin(current.state, state, origin, reviewUngrouped);
             const next = { ...current, revision: current.revision + 1, state, undo: current.state };
+            delete next.undoTags;
             this.write(next);
             return clone(next);
         });
@@ -176,6 +226,18 @@ class OrganizationStore {
             if (current.revision !== expectedRevision) throw new Error('Stale organization revision');
             if (!current.undo) throw new Error('No organization undo available');
             const next = { ...current, revision: current.revision + 1, state: current.undo, undo: null };
+            delete next.undoTags;
+            if (current.undoTags) {
+                const pending = { ...current, pendingTags: { ...current.undoTags, next } };
+                // Confirm the external state before recording an Undo intent.
+                if (!this.tags || current.undoTags.file !== this.tags.file) throw new Error('Restore the original tags library before Undo.');
+                return this.tags.withLock(() => {
+                    const snapshot = this.tagSnapshot(this.tags.fresh(), Object.keys(current.undoTags.before));
+                    if (JSON.stringify(snapshot) !== JSON.stringify(current.undoTags.before)) throw new Error('Tags changed. Undo blocked to preserve another edit.');
+                    this.write(pending);
+                    return this.recoverTags(pending);
+                });
+            }
             this.write(next);
             return clone(next);
         });

@@ -36,7 +36,7 @@ function localCollections(input, onlyPersonal = true) {
 // All tokens resolve here, never to renderer-provided provenance or membership.
 async function prepare(input, evidence, { covers, check = () => {}, signal } = {}) {
     const units = [], assets = new Map(input.state.assets.map(a => [a.key, a]));
-    const savedRejections = input.state.groups.flatMap(g => (g.albumRejections?.value || []).map(record => ({ groupId: g.id, record })));
+    const savedRejections = [...input.state.groups, ...(input.state.albumHistory || [])].flatMap(g => (g.albumRejections?.value || []).map(record => ({ groupId: g.id, record })));
     const rejectionScope = { albumRejections: { value: savedRejections.map(r => r.record) } };
     let pictures = 0;
     for (const collection of evidence.collections) {
@@ -98,6 +98,7 @@ async function prepare(input, evidence, { covers, check = () => {}, signal } = {
 }
 
 function display(prepared) {
+    const groupName = id => [...prepared.input.state.groups, ...(prepared.input.state.albumHistory || [])].find(g => g.id === id)?.label.value || id;
     const names = keys => keys.map(key => ({ key, name: path.basename(prepared.input.state.assets.find(a => a.key === key)?.path || key) }))
         .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
     return prepared.units.map(u => ({ id: u.id, type: 'album-review', name: u.group.label.value, checked: false, searchState: u.searchState,
@@ -105,8 +106,8 @@ function display(prepared) {
         decisions: ALBUM_FIELDS.filter(f => u.group[f]).map(field => ({ field, label: LABELS[field], previousMembership: u.group[field].value.memberHash ? u.group[field].value.memberHash !== u.memberHash : false,
             scopes: field === 'albumRejections' ? u.group[field].value.map(r => ({ kind: REJECTIONS[r.kind], files: names(r.memberKeys) })) : [{ files: names(u.group[field].value.memberKeys) }] })),
         resets: [...u.resets].map(([token, r]) => ({ token, field: r.field, kind: r.rejection?.kind || null, label: LABELS[r.field] + (r.assetKey ? ' · ' + names([r.assetKey])[0].name : '')
-            + (r.rejection ? ' · ' + REJECTIONS[r.rejection.kind] + ' · ' + Object.entries(r.rejection.target).map(([key, value]) => key === 'assetKey' ? names([value])[0].name : key === 'groupId' ? prepared.input.state.groups.find(g => g.id === value).label.value : value).join(' / ') + ' · ' + r.rejection.memberKeys.length + ' files'
-                + (r.groupId !== u.groupId ? ' · saved in ' + prepared.input.state.groups.find(g => g.id === r.groupId).label.value : '') : '') })),
+            + (r.rejection ? ' · ' + REJECTIONS[r.rejection.kind] + ' · ' + Object.entries(r.rejection.target).map(([key, value]) => key === 'assetKey' ? names([value])[0].name : key === 'groupId' ? groupName(value) : value).join(' / ') + ' · ' + r.rejection.memberKeys.length + ' files'
+                + (r.groupId !== u.groupId ? ' · saved in ' + groupName(r.groupId) : '') : '') })),
         rejections: [...u.rejections].map(([token, r]) => ({ token, label: r.label })),
         candidates: u.candidates.map(c => ({ token: c.token, source: c.source, releaseGroupId: c.releaseGroupId, releaseId: c.releaseId,
             title: c.title, date: c.date, country: c.country, status: c.status, supported: names(c.keys), unsupported: names(c.unmatchedKeys),
@@ -160,7 +161,7 @@ async function accept(prepared, picks, { covers, check = () => {}, signal } = {}
             for (const token of p.resetTokens) {
                 const r = u.resets.get(token); assert(r, 'Unknown reset scope.');
                 if (r.rejection) {
-                    const owner = state.groups.find(g => g.id === r.groupId);
+                    const owner = [...state.groups, ...(state.albumHistory || [])].find(g => g.id === r.groupId);
                     owner.albumRejections.value = owner.albumRejections.value.filter(value => !same(value, r.rejection));
                     if (!owner.albumRejections.value.length) delete owner.albumRejections;
                 } else delete (r.assetKey ? state.assets.find(a => a.key === r.assetKey) : g)[r.field];

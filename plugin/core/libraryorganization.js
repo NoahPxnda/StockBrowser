@@ -15,7 +15,7 @@ const divisionOf = a => a.division || a.category || (a.kind === 'audio' ? null :
 // One projection of persisted organization over the current inventories. Media remains owned by its source.
 class LibraryOrganization {
     constructor({ file, downloads = () => [], version = null, tags = null }) {
-        this.store = new OrganizationStore(file);
+        this.store = new OrganizationStore(file, tags);
         this.fixes = new FixLog(path.join(path.dirname(file), 'organization-fixes.json'));
         this.downloads = downloads;
         this.tags = tags;
@@ -283,7 +283,25 @@ class LibraryOrganization {
 
     asset(a) {
         const stored = this.doc && this.index().assets.get(a.key);
-        return { ...a, ...(stored?.division && a.kind === 'audio' ? { category: stored.division } : {}), ...(this.context(a.key) ? { organizationPath: this.context(a.key, false) } : {}) };
+        const album = this.albumFor(a.key);
+        const fields = album?.metadata?.value || {};
+        return { ...a, ...(stored?.division && a.kind === 'audio' ? { category: stored.division } : {}),
+            ...(album ? { album: album.label.value, ...(fields.artist !== undefined ? { author: fields.artist } : {}), ...Object.fromEntries(['year', 'genre'].filter(k => fields[k] !== undefined).map(k => [k, fields[k]])) } : {}),
+            ...(stored?.display?.value || {}), ...(this.context(a.key) ? { organizationPath: this.context(a.key, false) } : {}) };
+    }
+
+    albumFor(key) {
+        if (!this.doc) return null;
+        const index = this.index();
+        const group = index.groups.get(index.placements.get(key)?.groupId.value);
+        return group?.division === 'music' && group.role === 'set' ? group : null;
+    }
+
+    coverOverride(id) { return this.doc && this.index().groups.get(id)?.metadata?.value?.reviewCover; }
+
+    cover(id, file, revision) {
+        if (file !== null && (typeof file !== 'string' || !path.isAbsolute(file) || !require('fs').existsSync(file))) throw new Error('Invalid saved cover.');
+        return this.change(s => { const g = this.group(s, id); g.metadata = decision({ ...g.metadata?.value, reviewCover: file }); }, revision);
     }
 
     legacyMetadata() {
@@ -335,7 +353,7 @@ class LibraryOrganization {
             const dirs = [...new Set(list.filter(a => a.path).map(a => path.dirname(a.path)))];
             const folder = dirs.length === 1 ? shown(dirs[0]) : '';
             divisions[g.division].push({ key: g.id, id: g.id, name: g.label.value, folder, role: g.role, parentId: g.parent?.value || null, order: g.order?.value ?? null, type: g.metadata?.value.legacyType || groupType(g.division, g.role),
-                files: list.slice(0, perGroup).map(a => ({ key: a.key, name: path.basename(a.path || a.key) })), more: Math.max(0, list.length - perGroup) });
+                files: list.slice(0, perGroup).map(a => ({ key: a.key, name: a.display?.value.title || path.basename(a.path || a.key) })), more: Math.max(0, list.length - perGroup) });
         }
         const placed = new Set(placements.filter(p => p.groupId.value).map(p => p.assetKey));
         const loose = assets.filter(a => divisions[divisionOf(a)] && !placed.has(a.key));
@@ -372,7 +390,7 @@ class LibraryOrganization {
         const items = [];
         for (const stored of list) {
             const a = this.inventory.get(stored.key) || stored;
-            const name = nameOf(a);
+            const name = stored.display?.value.title || nameOf(a);
             if (!words.every(w => lower(name).includes(w))) continue;
             if (matching >= offset && items.length < limit) {
                 const card = { key: stored.key, source: stored.source, id: idOf(stored.key), kind: stored.kind, division: options.division,
@@ -396,14 +414,51 @@ class LibraryOrganization {
         return this.change(s => this.mergeState(s, source, target), revision);
     }
 
+    previewEdit(edit) {
+        if (!edit || typeof edit !== 'object' || Array.isArray(edit) || !Array.isArray(edit.keys) || !edit.keys.length
+            || edit.keys.length > 500 || edit.keys.some(k => typeof k !== 'string' || !k) || new Set(edit.keys).size !== edit.keys.length) throw new Error('Invalid review selection.');
+        const doc = this.current();
+        if (edit.expectedRevision !== doc.revision) throw new Error('Stale organization revision. Refresh and confirm again.');
+        const { confirmation, ...request } = edit;
+        const keys = new Set();
+        for (const key of [...(edit.keys || []), ...(edit.targetId ? [edit.targetId] : [])]) {
+            const group = doc.state.groups.find(g => g.id === idOf(key));
+            if (group) for (const k of this.keys(doc.state, group.id)) keys.add(k);
+            else if (doc.state.assets.some(a => a.key === key)) keys.add(key);
+            else throw new Error('Selection changed. Refresh and confirm again.');
+        }
+        return { revision: doc.revision, memberKeys: [...keys].sort(), confirmation: require('crypto').createHash('sha256').update(JSON.stringify([doc, request])).digest('hex') };
+    }
+
+    archiveAlbum(s, g) {
+        const referenced = [...s.groups, ...(s.albumHistory || [])].some(owner => owner.albumRejections?.value.some(r => r.kind === 'placement' && r.target.groupId === g.id));
+        if (!require('./organization').personalAlbum(g) && !referenced) return;
+        s.albumHistory ||= [];
+        // shortcut: retain 200 retired album records; add archive compaction if this limit is reached.
+        if (s.albumHistory.length >= 200) throw new Error('Album decision history is full.');
+        s.albumHistory.push(structuredClone(g));
+    }
+
+    retainCover(g) {
+        const cover = this.acceptedCover?.(g.id);
+        if (cover && g.metadata?.value?.reviewCover === undefined) g.metadata = decision({ ...g.metadata?.value, reviewCover: cover });
+    }
+
     edit(edit) {
         if (!edit || typeof edit !== 'object' || Array.isArray(edit)
-            || Object.keys(edit).some(k => !['action', 'keys', 'targetId', 'label', 'artist', 'expectedRevision', 'division', 'role', 'parentId', 'order'].includes(k))
+            || Object.keys(edit).some(k => !['action', 'keys', 'targetId', 'label', 'artist', 'expectedRevision', 'division', 'role', 'parentId', 'order', 'confirmation', 'names', 'fields', 'tags'].includes(k))
             || ['label', 'artist', 'division', 'role'].some(k => edit[k] !== undefined && typeof edit[k] !== 'string')
             || edit.targetId !== undefined && edit.targetId !== null && typeof edit.targetId !== 'string'
             || edit.parentId !== undefined && edit.parentId !== null && typeof edit.parentId !== 'string'
             || edit.expectedRevision !== undefined && (!Number.isSafeInteger(edit.expectedRevision) || edit.expectedRevision < 0)) throw new Error('Invalid group edit.');
         const { action, keys = [], targetId, label, artist, expectedRevision, division: selectedDivision, role: selectedRole, parentId = null, order } = edit;
+        const personal = this.current().state.groups.filter(require('./organization').personalAlbum);
+        const membershipEdit = ['move', 'remove', 'create'].includes(action) && keys.some(key => personal.some(g => this.keys(this.doc.state, g.id).includes(key)))
+            || action === 'move' && personal.some(g => g.id === targetId);
+        const acceptedMerge = action === 'merge' && personal.some(g => keys.some(key => idOf(key) === g.id) || targetId === g.id);
+        if (action === 'dissolve' || acceptedMerge || membershipEdit || edit.confirmation !== undefined) {
+            if (!edit.confirmation || edit.confirmation !== this.previewEdit(edit).confirmation) throw new Error('Preview and confirm this membership change first.');
+        }
         if (action === 'create' && Array.isArray(keys) && !keys.length && selectedDivision !== undefined) {
             if (!DIVISIONS.has(selectedDivision) || !['set', 'umbrella'].includes(selectedRole) || !clean(label)) throw new Error('Choose a division, role and name.');
             return this.change(s => {
@@ -416,6 +471,15 @@ class LibraryOrganization {
         }
         if (action === 'reorder') return this.change(s => this.orderGroups(s, selectedDivision, parentId, order), expectedRevision);
         if (!Array.isArray(keys) || !keys.length || new Set(keys).size !== keys.length || keys.some(k => typeof k !== 'string' || !k)) throw new Error('Select distinct groups or files first.');
+        if (['display', 'albumMetadata', 'tags'].includes(action) && expectedRevision === undefined) throw new Error('Refresh the selection before editing.');
+        if (action === 'tags') {
+            const state = this.current().state;
+            const selected = keys.map(key => state.assets.find(a => a.key === key));
+            if (selected.some(a => !a) || selected.some(a => divisionOf(a) !== divisionOf(selected[0]))) throw new Error('Select files in one media division.');
+            if (!edit.tags || typeof edit.tags !== 'object' || Array.isArray(edit.tags) || Object.keys(edit.tags).some(k => !['add', 'remove'].includes(k))) throw new Error('Invalid tag batch.');
+            this.doc = this.store.commitTags(expectedRevision, keys, edit.tags);
+            return this.doc;
+        }
         return this.change(s => {
             const groups = keys.map(key => s.groups.find(g => g.id === idOf(key)));
             const groupSelection = groups.every(Boolean);
@@ -426,13 +490,28 @@ class LibraryOrganization {
             const division = groupSelection ? groups[0].division : divisionOf(assets[0]);
             if (!division || (groupSelection ? groups.some(g => g.division !== division || g.role !== groups[0].role) : assets.some(a => divisionOf(a) !== division))) throw new Error('Select one compatible media division.');
             const role = groupSelection ? groups[0].role : 'set';
-            if (action === 'rename') {
+            if (action === 'display') {
+                if (groupSelection || !edit.names || typeof edit.names !== 'object' || Array.isArray(edit.names)
+                    || Object.keys(edit.names).length !== keys.length || keys.some(k => typeof edit.names[k] !== 'string' || !clean(edit.names[k]))) throw new Error('Provide a display name for every selected file.');
+                for (const a of assets) a.display = decision({ ...a.display?.value, title: clean(edit.names[a.key]) });
+            } else if (action === 'albumMetadata') {
+                const fields = edit.fields;
+                if (!groupSelection || division !== 'music' || role !== 'set' || !fields || typeof fields !== 'object' || Array.isArray(fields)
+                    || !Object.keys(fields).length || Object.keys(fields).some(k => !['album', 'artist', 'year', 'genre'].includes(k))
+                    || Object.values(fields).some(v => typeof v !== 'string' || v.length > 80) || fields.album !== undefined && !clean(fields.album)
+                    || fields.year && !/^\d{4}$/.test(fields.year)) throw new Error('Invalid album fields.');
+                for (const g of groups) {
+                    if (fields.album !== undefined) g.label = decision(clean(fields.album));
+                    const { album, ...metadata } = fields;
+                    g.metadata = decision({ ...g.metadata?.value, ...Object.fromEntries(Object.entries(metadata).map(([k, v]) => [k, clean(v)])) });
+                }
+            } else if (action === 'rename') {
                 if (!groupSelection || groups.length !== 1 || !clean(label)) throw new Error('Select one group and type a name.');
                 if (groups[0].label.value !== clean(label)) groups[0].label = decision(clean(label));
                 if (artist !== undefined && (groups[0].metadata?.value.artist || '') !== clean(artist)) groups[0].metadata = decision({ ...groups[0].metadata?.value, artist: clean(artist) });
             } else if (action === 'merge') {
                 if (!groupSelection || !targetId || keys.includes(targetId)) throw new Error('Choose a separate target group.');
-                for (const g of groups) this.mergeState(s, g.id, targetId);
+                for (const g of groups) this.mergeState(s, g.id, targetId, true);
             } else if (action === 'create' || action === 'move') {
                 if (groupSelection && role !== 'set') throw new Error('Only leaf groups can move under a parent.');
                 if (action === 'create' && !clean(label)) throw new Error('Type a group name first.');
@@ -441,6 +520,7 @@ class LibraryOrganization {
                 } : groupSelection && targetId === null ? null : this.group(s, targetId);
                 if (action === 'create') s.groups.push(target);
                 if (target && (target.division !== division || target.role !== (groupSelection ? 'umbrella' : 'set'))) throw new Error('Choose a compatible group in the same division.');
+                if (!groupSelection && edit.confirmation) this.retainCover(target);
                 if (groupSelection) for (const g of groups) {
                     if (g.id === target?.id) throw new Error('A group cannot contain itself.');
                     if ((g.parent?.value || null) !== (target?.id || null)) { g.parent = decision(target?.id || null); delete g.section; }
@@ -462,6 +542,13 @@ class LibraryOrganization {
                     if (!p) throw new Error('A selected file has no placement. Refresh and try again.');
                     p.groupId = decision(null); delete p.section; this.exclude(s, a.key, 'ungrouped');
                 }
+            } else if (action === 'dissolve') {
+                if (!groupSelection || groups.length !== 1) throw new Error('Select one group to dissolve.');
+                const ids = new Set([groups[0].id, ...s.groups.filter(g => g.parent?.value === groups[0].id).map(g => g.id)]);
+                for (const g of s.groups.filter(g => ids.has(g.id))) this.archiveAlbum(s, g);
+                for (const p of s.placements.filter(p => ids.has(p.groupId.value))) { p.groupId = decision(null); delete p.section; this.exclude(s, p.assetKey, 'ungrouped'); }
+                s.sections = s.sections.filter(x => !ids.has(x.groupId));
+                s.groups = s.groups.filter(x => !ids.has(x.id));
             } else if (action === 'ungroup') {
                 if (!groupSelection || groups.length !== 1) throw new Error('Select one group to ungroup.');
                 const g = groups[0];
@@ -484,10 +571,12 @@ class LibraryOrganization {
         [...order, ...siblings.map(g => g.id).filter(id => !order.includes(id))].forEach((id, i) => { siblings.find(g => g.id === id).order = decision(i); });
     }
 
-    mergeState(s, source, target) {
+    mergeState(s, source, target, confirmed = false) {
         const from = this.group(s, source), to = this.group(s, target);
         if (from.id === to.id || from.division !== to.division || from.role !== to.role) throw new Error('Choose a different compatible group in the same division.');
-        if ([from, to].some(require('./organization').personalAlbum)) throw new Error('Reset personal album decisions before merging groups with accepted membership.');
+        if ([from, to].some(require('./organization').personalAlbum) && !confirmed) throw new Error('Preview and confirm merging groups with accepted membership.');
+        this.archiveAlbum(s, from);
+        if (confirmed) this.retainCover(to);
         for (const section of s.sections) if (section.groupId === from.id) section.groupId = to.id;
         for (const g of s.groups) if (g.parent?.value === from.id) g.parent = decision(to.id);
         for (const p of s.placements) if (p.groupId.value === from.id) p.groupId = decision(to.id);

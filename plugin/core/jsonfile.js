@@ -15,4 +15,15 @@ function readJson(file, fallback) {
     }
 }
 
-module.exports = { readJson };
+// Windows scanners can briefly deny replacement after a file has been closed.
+function replaceFileSync(temporary, file) {
+    for (let attempt = 0; ; attempt++) {
+        try { fs.renameSync(temporary, file); return; }
+        catch (error) {
+            if (attempt >= 4 || !['EPERM', 'EACCES', 'EBUSY'].includes(error.code)) throw error;
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+        }
+    }
+}
+
+module.exports = { readJson, replaceFileSync };

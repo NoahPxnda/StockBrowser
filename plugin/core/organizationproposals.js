@@ -102,7 +102,7 @@ function apply(state, input, proposals, picks, mutate = true, final = false) {
     const next = clone(state);
     const lookup = (kind, id) => next[`${kind}s`].find(x => (kind === 'asset' ? x.key : kind === 'placement' ? x.assetKey : x.id) === id);
     const changed = new Set();
-    const rejections = state.groups.flatMap(g => g.albumRejections?.value || []);
+    const rejections = [...state.groups, ...(state.albumHistory || [])].flatMap(g => g.albumRejections?.value || []);
     for (const p of selected) {
         const evidenceKeys = [...new Set(p.evidence.filter(k => input.keys.has(k)))];
         const evidenceHash = rejections.length && require('./enrichment').memberHash(evidenceKeys);

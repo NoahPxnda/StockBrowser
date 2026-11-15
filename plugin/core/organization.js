@@ -65,6 +65,7 @@ const validCredits = v => exactKeys(v, ['version', 'source', 'recordingId', 'art
 const personalAlbum = g => ALBUM_FIELDS.some(f => own(g, f));
 
 function validateAlbumDecisions(state, assets, groups) {
+    const historicalGroups = new Map((state.albumHistory || []).map(g => [g.id, g]));
     const scope = v => Array.isArray(v.memberKeys) && v.memberKeys.length > 0 && v.memberKeys.length <= 200
         && v.memberKeys.every(k => assets.has(k) && compatible(assets.get(k), 'music'))
         && new Set(v.memberKeys).size === v.memberKeys.length
@@ -74,7 +75,7 @@ function validateAlbumDecisions(state, assets, groups) {
     const identityKeys = ['version', 'source', 'releaseGroupId', 'title', 'memberKeys', 'memberHash'];
     const identity = (v, edition = false) => exactKeys(v, [...identityKeys, ...(edition ? ['releaseId'] : [])]) && v.version === 1
         && v.source === 'musicbrainz' && uuid(v.releaseGroupId) && title(v.title) && scope(v) && (!edition || uuid(v.releaseId));
-    for (const g of groups.values()) {
+    for (const g of [...groups.values(), ...(state.albumHistory || [])]) {
         if (!personalAlbum(g)) continue;
         check(g.division === 'music' && g.role === 'set', 'album decision owner');
         if (own(g, 'albumIdentity')) manual(g.albumIdentity, v => identity(v), 'album identity');
@@ -96,7 +97,7 @@ function validateAlbumDecisions(state, assets, groups) {
                     case 'edition': return exactKeys(t, ['releaseId']) && uuid(t.releaseId);
                     case 'artwork-image': return exactKeys(t, ['releaseId', 'imageId']) && uuid(t.releaseId) && imageId(t.imageId);
                     case 'recording': return exactKeys(t, ['assetKey', 'recordingId']) && v.memberKeys.includes(t.assetKey) && uuid(t.recordingId);
-                    case 'placement': return exactKeys(t, ['assetKey', 'groupId']) && v.memberKeys.includes(t.assetKey) && groups.get(t.groupId)?.division === 'music' && groups.get(t.groupId)?.role === 'set';
+                    case 'placement': { const target = groups.get(t.groupId) || historicalGroups.get(t.groupId); return exactKeys(t, ['assetKey', 'groupId']) && v.memberKeys.includes(t.assetKey) && target?.division === 'music' && target?.role === 'set'; }
                     case 'label': return exactKeys(t, ['assetKey', 'label']) && v.memberKeys.includes(t.assetKey) && title(t.label);
                     default: return false;
                 }
@@ -110,6 +111,7 @@ function validateAlbumDecisions(state, assets, groups) {
 
 function validateState(state) {
     check(record(state), 'state');
+    if (state.albumHistory) check(Array.isArray(state.albumHistory) && state.albumHistory.length <= 200 && state.albumHistory.every(g => record(g) && id(g.id) && g.division === 'music' && g.role === 'set'), 'album history');
     for (const key of ['groups', 'sections', 'assets', 'placements', 'exclusions', 'pending']) check(Array.isArray(state[key]), key);
     const groups = new Map();
     for (const g of state.groups) {
@@ -147,6 +149,7 @@ function validateState(state) {
         check(a.path === undefined || string(a.path), 'asset path');
         check(a.division === undefined || a.division === null || DIVISIONS.has(a.division), 'asset division');
         if (a.legacy) decision(a.legacy, record, 'asset legacy metadata');
+        if (a.display) { check(a.display.origin === 'manual', 'display origin'); decision(a.display, v => record(v) && Object.keys(v).length === 1 && title(v.title), 'display metadata'); }
         assets.set(a.key, a);
     }
     const placed = new Set();
@@ -175,6 +178,7 @@ function validateState(state) {
 function enforceOrigin(before, after, origin, reviewUngrouped = new Set()) {
     check(ORIGINS.has(origin) && origin !== 'legacy', 'mutation origin');
     if (origin === 'manual') return;
+    check(JSON.stringify(before.albumHistory) === JSON.stringify(after.albumHistory), 'protected album history');
     if (origin === 'ai') check(JSON.stringify(before.pending) === JSON.stringify(after.pending), 'protected pending legacy records');
     const ungrouped = state => new Set(state.exclusions.filter(e => e.kind === 'ungrouped').map(e => e.assetKey));
     const beforeUngrouped = ungrouped(before), afterUngrouped = ungrouped(after);

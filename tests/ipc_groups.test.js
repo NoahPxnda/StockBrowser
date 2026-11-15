@@ -56,16 +56,18 @@ test('album IPC discloses opt-in metadata and awaits the existing asynchronous a
     assert.equal(done, true);
 });
 
-test('AI IPC: the minimum-files tidy runs once per idle stretch', async () => {
+test('AI IPC: idle tagging preserves tags; tidy requires an explicit action', async () => {
     let tidies = 0, idle = true;
     const h = registered('ai', {
         settings: { get: () => 3 }, tags: { tidy: () => { tidies++; } },
         tagger: { vocabNames: () => [], step: async () => ({ idle }) },
     });
     await h.get('stock:aiStep')(); await h.get('stock:aiStep')();
-    assert.equal(tidies, 1);
+    assert.equal(tidies, 0);
     idle = false; await h.get('stock:aiStep')(); idle = true; await h.get('stock:aiStep')();
-    assert.equal(tidies, 2);
+    assert.equal(tidies, 0);
+    await h.get('stock:tagTidy')(true);
+    assert.equal(tidies, 1);
 });
 
 test('lifecycle IPC validates narrow payloads and reconnect returns persisted exceptions', async () => {
@@ -134,4 +136,20 @@ test('manual choices expose saved sibling order before names, including siblings
     }));
     const h = registered('organization', { organization: { current: () => ({ revision: 4, undo: null, state: { groups } }) } });
     assert.deepEqual(h.get('stock:groupEditChoices')().groups.map(g => g.id), ['first', 'hidden', 'last']);
+});
+
+test('review IPC exposes previews, coordinates edits and validates optional cover revisions', () => {
+    const seen = [];
+    const h = registered('organization', { organization: {
+        previewEdit: edit => { seen.push('preview'); return edit; },
+        edit: edit => { seen.push('edit'); return edit; },
+        undo: revision => revision,
+    }, organizationEdit: action => { seen.push('pause'); return action(); } });
+    const edit = { action: 'dissolve', keys: ['id'], expectedRevision: 4 };
+    assert.deepEqual(h.get('stock:previewGroupEdit')(edit), edit);
+    assert.deepEqual(h.get('stock:editGroups')(edit), edit);
+    assert.deepEqual(seen, ['preview', 'pause', 'edit']);
+    const cover = registered('cover', { setGroupCover: (...args) => args });
+    assert.deepEqual(cover.get('stock:setCover')('id', 'clear', null, 4), ['id', 'clear', null, 4]);
+    for (const revision of [-1, '4', null, 1.2]) assert.throws(() => cover.get('stock:setCover')('id', 'clear', null, revision), /revision/);
 });

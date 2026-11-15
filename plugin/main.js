@@ -224,11 +224,12 @@ function poolIds() {
 }
 
 // A track inside an album wears the cover chosen for that album, on every page (search, collections, the album itself).
-function trackCover(a, covers) {
+async function trackCover(a, cache) {
     if (!(a.kind === 'audio' && !a.playlist && a.localFile)) return null;
-    const id = folderSource.albumIdOf(a.localFile);
-    const manual = id && resolveGroupCover({ id, division: 'music' }, covers, organization.doc?.migration);
-    const c = manual === undefined ? aiCoverPath(id) : manual; // a deliberate choice (even clearing it) beats accepted AI art
+    const album = organization.albumFor(a.key);
+    if (!album) return null;
+    if (!cache.has(album.id)) cache.set(album.id, groupcover.effectiveTrackCover(a, organization, folderCover));
+    const c = await cache.get(album.id);
     return c && fs.existsSync(c) ? { localThumb: c, thumbIsArt: true } : null;
 }
 
@@ -259,18 +260,19 @@ async function decorate(items) {
     // From the cached Media Pool map only; when a fresh one is ready the panel is told to update its badges.
     const inProject = new Set((await bridge.inProject(paths, { onFresh: poolFresh }).catch(() => [])).map(p => p.toLowerCase()));
     const fixes = library.categoryOverrides();
-    const covers = settings.get('coverOverrides') || {};
-    return items.map(a => {
+    const albumCovers = new Map();
+    return Promise.all(items.map(async a => {
+        a = organization.asset(a);
         const s = status[a.key];
         return {
             ...a, downloaded: s ? s.quality : null, ready: !!(s && s.usePath), aiTags: tagsForOwn(a),
             ...(fixes[a.key] ? { category: fixes[a.key] } : {}),
-            ...(trackCover(a, covers) || {}),
+            ...(await trackCover(a, albumCovers) || {}),
             // Downloaded: the player plays the file on disk instead of streaming the preview.
             ...(s && s.usePath && !a.localFile ? { localFile: s.usePath } : {}),
             inProject: !!(s && s.usePath && inProject.has(s.usePath.toLowerCase())),
         };
-    });
+    }));
 }
 
 async function freesoundToken() {
@@ -449,11 +451,16 @@ function aiCoverPath(groupId) {
     const file = path.join(AI_COVERS(), cover.cover.blob);
     return memberHash(keys) === cover.memberHash && fs.existsSync(file) ? file : null;
 }
+organization.acceptedCover = aiCoverPath;
 
 // An album, series or season from your folders: covers come from the folder, the first track,
 // or (when switched on) MusicBrainz.
+function manualGroupCover(g) {
+    const reviewed = organization.coverOverride(g.id);
+    return reviewed === undefined ? resolveGroupCover(g, settings.get('coverOverrides') || {}, organization.doc?.migration) : reviewed;
+}
 function folderCover(group) {
-    return groupCover(group, { localMedia, online: !!settings.get('onlineCovers'), fetchFn: fetch, cacheDir: localMedia.cacheDir(), custom: g => { const m = resolveGroupCover(g, settings.get('coverOverrides') || {}, organization.doc?.migration); return m === undefined ? tvDetails.cover(g) || aiCoverPath(g.id) : m; } });
+    return groupCover(group, { localMedia, online: !!settings.get('onlineCovers'), fetchFn: fetch, cacheDir: localMedia.cacheDir(), custom: g => { const m = manualGroupCover(g); return m === undefined ? tvDetails.cover(g) || aiCoverPath(g.id) : m; } });
 }
 
 // The picture behind "Find covers online", "Choose a picture" or "Paste" as a data address, so the cover editor can
@@ -465,11 +472,15 @@ async function coverImage(how, arg) {
 }
 
 // "Change cover" on an album / series card (the work is in core/groupcover.js).
-async function setGroupCover(key, how, arg) {
+async function setGroupCover(key, how, arg, expectedRevision) {
     const g = assetFor(key).group;
+    const revision = expectedRevision ?? organization.current().revision;
+    if (!g || !organization.current().state.groups.some(group => group.id === g.id)) throw new Error('Group changed. Refresh and try again.');
     return groupcover.setGroupCover(g, how, arg, {
         settings, dir: path.join(app.getPath('userData'), 'covers'), dialog, clipboard, parent: mainWindow,
         coverHosts: COVER_HOSTS, fetchFn: fetch, folderCover,
+        validate: bytes => !nativeImage.createFromBuffer(bytes).isEmpty(),
+        save: file => organizationEdit(() => organization.cover(g.id, file, revision)),
     });
 }
 
@@ -492,7 +503,7 @@ const enrichCovers = enrichmentCovers.createCovers({
     dir: AI_COVERS(), hosts: COVER_HOSTS,
     decode: buf => { const img = nativeImage.createFromBuffer(buf); return img.isEmpty() ? null : img.getSize(); },
     preview: file => nativeImage.createFromPath(file).resize({ width: 240 }).toDataURL(),
-    manual: id => resolveGroupCover({ id, division: 'music' }, settings.get('coverOverrides') || {}, organization.doc?.migration),
+    manual: id => manualGroupCover({ id, division: 'music' }),
     hasArt: async ({ group, path: first }) => !!(aiCoverPath(group.id) || await groupCover({ type: 'album', dir: path.dirname(first), first, album: '', artist: '' }, { localMedia, online: false, cacheDir: localMedia.cacheDir() }).catch(() => null)),
 });
 const organizeRun = createOrganizeRun({ settings, organization, ai, searcher, log: devlog, covers: enrichCovers,
@@ -507,7 +518,7 @@ const organizeRun = createOrganizeRun({ settings, organization, ai, searcher, lo
 });
 
 const tvDetails = createTvDetailsAdapter({ file: path.join(path.dirname(settings.file), 'library-tv-details.json'), organization, tv,
-    covers: { ...enrichCovers, manual: id => resolveGroupCover({ id, division: 'video' }, settings.get('coverOverrides') || {}, organization.doc?.migration) } });
+    covers: { ...enrichCovers, manual: id => manualGroupCover({ id, division: 'video' }) } });
 const librarySetup = createLibrarySetup({ file: path.join(path.dirname(settings.file), 'library-setup.json'), settings,
     inventory: async (divisions, pool) => { await folderSource.groupList(settings); return organizeRun.setupInventory(divisions, pool); },
     adapters: { organise: createGroupingAdapter(organizeRun, () => {

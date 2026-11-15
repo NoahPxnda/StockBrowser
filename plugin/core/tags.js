@@ -8,7 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 const { tidy, tagKey } = require('./aivocab');
-const { readJson } = require('./jsonfile');
+const { readJson, replaceFileSync } = require('./jsonfile');
 
 const FILE = 'tags.json';
 
@@ -36,15 +36,66 @@ class Tags {
 
     // Read-modify-write, like the library index (a second running copy may write too).
     mutate(fn) {
+        return this.withLock(() => this.mutateLocked(fn));
+    }
+
+    withLock(fn) {
+        if (this.locked) return fn();
+        return require('./reviewlock').withLock(`${this.file}.lock`, () => {
+            this.locked = true;
+            try { return fn(); } finally { this.locked = false; }
+        });
+    }
+
+    fresh() {
+        this.cache = { file: '', mtime: -2, data: null };
+        return this.read();
+    }
+
+    write(data) {
+        const file = this.file;
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        const temporary = `${file}.${require('crypto').randomUUID()}.tmp`;
+        let handle;
+        try {
+            handle = fs.openSync(temporary, 'wx');
+            fs.writeFileSync(handle, JSON.stringify(data));
+            fs.fsyncSync(handle);
+            fs.closeSync(handle); handle = null;
+            replaceFileSync(temporary, file);
+        } finally {
+            if (handle != null) fs.closeSync(handle);
+            fs.rmSync(temporary, { force: true });
+            this.cache = { file: '', mtime: -2, data: null };
+        }
+    }
+
+    mutateLocked(fn) {
         const file = this.file;
         fs.mkdirSync(path.dirname(file), { recursive: true });
         this.cache = { file: '', mtime: -2, data: null }; // read fresh
         const data = this.read();
+        this.cache.data = null;
         const out = fn(data);
-        fs.writeFileSync(`${file}.tmp`, JSON.stringify(data));
-        fs.renameSync(`${file}.tmp`, file);
+        this.write(data);
         this.cache = { file, mtime: fs.statSync(file).mtimeMs, data, checked: Date.now() };
         return out;
+    }
+
+    batch(data, keys, { add = [], remove = [] }) {
+        if (![add, remove].every(xs => Array.isArray(xs) && xs.length <= 40 && xs.every(t => typeof t === 'string' && !!tidy(t) && t.length <= 80))) throw new Error('Invalid tag batch.');
+        for (const key of keys) {
+            const e = data.items[key] ||= { ai: [], own: [], removed: [] };
+            for (const name of remove) {
+                const low = tagKey(name);
+                e.own = (e.own || []).filter(t => tagKey(t) !== low);
+                if ((has(e.ai, name) || has(e.site, name)) && !(e.removed || []).includes(low)) e.removed = [...(e.removed || []), low];
+            }
+            for (const name of add.map(tidy)) {
+                e.removed = (e.removed || []).filter(r => tagKey(r) !== tagKey(name));
+                if (!has(e.own, name)) e.own = [...(e.own || []), name];
+            }
+        }
     }
 
     entry(key) { return this.read().items[key] || null; }

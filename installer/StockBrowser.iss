@@ -36,7 +36,8 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 UninstallDisplayName=Stock Browser for DaVinci Resolve
-UninstallDisplayIcon={app}\img\drag.png
+SetupIconFile={#SourceDir}\img\app.ico
+UninstallDisplayIcon={app}\img\app.ico
 CloseApplications=no
 
 [Messages]

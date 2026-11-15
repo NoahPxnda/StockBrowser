@@ -1340,6 +1340,7 @@ function createWindow() {
     mainWindow = new BrowserWindow({
         width: init.width, height: init.height, x: init.x, y: init.y, minWidth: init.minWidth, minHeight: init.minHeight,
         useContentSize: true, backgroundColor: '#1b1b1d', title: 'Stock Browser',
+        icon: path.join(__dirname, 'img', 'app.ico'),
         webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: path.join(__dirname, 'preload.js'), zoomFactor: uiScale({ displayHeightDip: display.size.height, contentW: init.width, contentH: init.height, mode: settings.get('uiScale') }) },
     });
     mainWindow.setMenu(null);

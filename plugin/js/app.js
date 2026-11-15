@@ -1950,6 +1950,12 @@
     // Alt over a playing preview: press it once to jump the playhead to the pointer, or hold it and
     // move the mouse to drag the playhead. This works without opening the full player.
     let lastPointerX = 0;
+    let altHoverSeeking = false;
+    function holdHoverAt(card, item, clientX) {
+        altHoverSeeking = true;
+        (hover.audio || hover.video)?.pause();
+        seekHoverAt(card, item, clientX);
+    }
     const hoveredCard = () => hover.card || document.querySelector('.card:hover');
     document.addEventListener('pointermove', e => {
         lastPointerX = e.clientX;
@@ -1957,17 +1963,32 @@
         const card = hoveredCard();
         if (!card || card !== hover.card) return;
         const item = itemByKey(card.dataset.key);
-        if (item) seekHoverAt(card, item, e.clientX);
+        if (item) holdHoverAt(card, item, e.clientX);
     }, { passive: true });
     document.addEventListener('keydown', e => {
         if (e.key !== 'Alt' || e.repeat || e.ctrlKey || e.metaKey || e.shiftKey) return;
-        if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+        if (e.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
         if (!$('#player').hidden || document.querySelector('dialog[open]')) return;
+        altHoverSeeking = true;
         const card = hoveredCard();
         if (!card || card !== hover.card) return;
         const item = itemByKey(card.dataset.key);
-        if (item) seekHoverAt(card, item, lastPointerX);
+        if (item) holdHoverAt(card, item, lastPointerX);
     });
+    document.addEventListener('keyup', e => {
+        if (e.key !== 'Alt' || !altHoverSeeking) return;
+        altHoverSeeking = false;
+        if (!$('#player').hidden || document.querySelector('dialog[open]')) return;
+        (hover.audio || hover.video)?.play().catch(() => {});
+    });
+    function cancelAltHover() {
+        if (!altHoverSeeking) return;
+        altHoverSeeking = false;
+        stopHover();
+    }
+    window.addEventListener('blur', cancelAltHover);
+    document.addEventListener('pointercancel', cancelAltHover);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) cancelAltHover(); });
     // Double-click opens the player (also on a playing preview, and in selection mode).
     $('#grid').addEventListener('dblclick', e => {
         const card = e.target.closest('.card');
@@ -2036,7 +2057,10 @@
     const previewEls = new Set();
     function trackPreview(el, isCurrent) {
         previewEls.add(el);
-        el.addEventListener('play', () => { if (!isCurrent()) unloadMedia(el); });
+        el.addEventListener('play', () => {
+            if (!isCurrent()) unloadMedia(el);
+            else if (altHoverSeeking && (hover.audio === el || hover.video === el)) el.pause();
+        });
         return el;
     }
     function unloadMedia(el) {
@@ -2077,8 +2101,8 @@
                 v.muted = true;
                 card.querySelector('.media').insertBefore(v, card.querySelector('.badge'));
                 v.addEventListener('loadedmetadata', () => learnShape(item, v.videoWidth, v.videoHeight));
-                v.play().catch(() => {});
                 hover.video = v;
+                if (!altHoverSeeking) v.play().catch(() => {});
                 card.classList.add('playing');
                 const line = card.querySelector('.playline');
                 const tick = () => {
@@ -2103,8 +2127,8 @@
                     whenLevelled(item, which, a);
                 }
                 skipLeadingSilence(a, item);
-                a.play().catch(() => {});
                 hover.audio = a;
+                if (!altHoverSeeking) a.play().catch(() => {});
                 card.classList.add('playing');
                 const line = card.querySelector('.playline');
                 const wave = card.querySelector('canvas.wave');

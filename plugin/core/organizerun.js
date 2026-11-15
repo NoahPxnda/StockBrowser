@@ -18,7 +18,7 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
     let busy = false;
     let stopped = false;
     let stopRequested = false, canStop = false;
-    let setupOwner = null, setupAuthorized = null, setupProgress = null;
+    let setupOwner = null, setupAuthorized = null, setupProgress = null, setupOptions = null;
     const spend = new Spend(settings);
     const budgetError = () => new Error(budgetNote(spend, 'Organize'));
     const needBudget = () => { if (spend.over()) throw budgetError(); };
@@ -221,7 +221,7 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
     const authorized = () => JSON.stringify(settings.get('organizationAuthorization')) === JSON.stringify(authorization());
     const status = ({ exceptions = false } = {}) => ({ ...(jobs?.snapshot(exceptions) || { state: 'idle', pending: 0 }), tagging: taggingStatus(),
         ...(jobs?.doc.reason === 'request-unknown' || !automatic && jobs?.doc.requests.some(r => r.state === 'sent') ? { retryNotice: 'Request outcome unknown. Explicit Retry may incur extra cost.' } : {}) });
-    const publish = () => { const snapshot = status(); statusTo(snapshot); if (setupOwner) setupProgress?.(snapshot); };
+    const publish = () => { const snapshot = status(); statusTo(snapshot); if (setupOwner) { const key = jobs?.doc.work.find(w => w.outcome === 'pending')?.key; setupProgress?.({ ...snapshot, ...(key ? { key } : {}) }); } };
     const save = () => {
         try { jobs.save(); }
         catch (e) { jobs.error = e; jobs.doc.state = 'blocked'; jobs.doc.reason = 'store'; publish(); throw e; }
@@ -389,7 +389,7 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
                 else {
                     jobs.doc.phase = 'grouping'; save();
                     const scoped = { ...input, keys: new Set(rest), files: input.files.filter(f => rest.includes(f.id)) };
-                    proposals = automaticProposals(await proposeOrganization(checkpointClient(token, fingerprintBefore), scoped, { signal: token.signal, examples: organization.fixes.recent(20), onProgress: progressTo }), scoped);
+                    proposals = automaticProposals(await proposeOrganization(checkpointClient(token, fingerprintBefore), scoped, { signal: token.signal, examples: setupOptions?.useFixes === false ? [] : organization.fixes.recent(20), notes: [setupOptions?.rules, setupOptions?.notes].filter(Boolean).join('\n'), onProgress: progressTo }), scoped);
                 }
             }
             check();
@@ -437,11 +437,12 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
             if (setup.owner !== setupOwner) throw new Error('Invalid Library setup owner');
             setupAuthorized = setup.authorized;
             setupProgress = setup.progressTo;
-            if (jobs.doc.setup?.owner !== setup.owner) {
+            setupOptions = setup.options?.organisation;
+            if (jobs.doc.setup?.owner !== setup.owner || jobs.doc.runId !== (setup.executionId || setup.owner)) {
                 if (jobs.doc.requests.length || jobs.doc.candidate || jobs.doc.work.some(w => w.outcome === 'pending')) {
                     block(jobs.doc.requests.some(r => r.state === 'sent') ? 'request-unknown' : 'conflict'); return status();
                 }
-                Object.assign(jobs.doc, { runId: setup.owner, baseline: [], work: [], requests: [], candidate: null,
+                Object.assign(jobs.doc, { runId: setup.executionId || setup.owner, baseline: [], work: [], requests: [], candidate: null,
                     setup: { owner: setup.owner, inventory: setup.inventory }, undoRevision: null, undoKeys: [] });
             }
         } else delete jobs.doc.setup;
@@ -471,21 +472,32 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
         return true;
     };
     return { preview, refine, apply, stopHere, cancel: () => { if (automatic || scheduled) pause(); cancel(); drain(); }, autoFile, start, status, enqueue, pause, whenIdle, invalidate,
-        setupInventory: divisions => {
+        setupInventory: (divisions, pool) => {
             organization.hydrateInventory();
-            return organization.proposalInput(divisions, null, 'automatic').files.map(f => ({ key: f.id, fingerprint: fingerprint(f) }));
+            const roots = require('./librarysetup').registeredRoots(settings);
+            if (pool?.roots?.some(id => !roots.some(r => r.id === id))) throw new Error('Invalid Library setup registered root');
+            const selected = pool ? roots.filter(r => pool.roots.includes(r.id)) : null;
+            return organization.proposalInput(divisions, null, 'automatic').files.filter(f => !selected || selected.some(r => {
+                const relative = path.relative(r.path, f.path || '');
+                return !!f.path && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+            })).map(f => ({ key: f.id, fingerprint: fingerprint(f), filename: path.basename(f.path || f.name || '').replace(/[\\/\x00-\x1f]/g, '').slice(0, 256) }));
         },
         setupClaim: owner => {
             if (automatic || scheduled || busy || review || setupOwner && setupOwner !== owner) throw new Error('Organization is already running.');
             if (jobs && jobs.doc.setup?.owner !== owner && (jobs.doc.requests.length || jobs.doc.candidate || jobs.doc.work.some(w => w.outcome === 'pending'))) throw new Error('Finish or recover the existing organization run before Library setup.');
             setupOwner = owner;
         },
-        setupRelease: owner => {
+        setupRelease: (owner, { cancelled = false } = {}) => {
             if (setupOwner !== owner) return;
-            setupOwner = null; setupAuthorized = null; setupProgress = null;
-            if (jobs?.doc.setup?.owner === owner) { delete jobs.doc.setup; save(); }
+            setupOwner = null; setupAuthorized = null; setupProgress = null; setupOptions = null;
+            if (jobs?.doc.setup?.owner === owner) {
+                if (cancelled) {
+                    for (const w of jobs.doc.work) if (w.outcome === 'pending') { w.outcome = 'held'; w.reason = 'paused'; }
+                } else delete jobs.doc.setup;
+                save();
+            }
         },
-        setupStatus: owner => jobs?.doc.setup?.owner === owner ? status() : null,
+        setupStatus: (owner, executionId = owner) => jobs?.doc.setup?.owner === owner && jobs.doc.runId === executionId ? status() : null,
         wake: async () => { if (!jobs || jobs.error) return status(); await refreshInventory(); reconcile(); if (jobs.doc.state === 'blocked' && !['request-unknown', 'conflict'].includes(jobs.doc.reason)) { jobs.doc.state = 'idle'; jobs.doc.reason = null; save(); } drain(); return status(); },
         prepareAlbumCandidates: (input, { signal, check } = {}) => prepareAlbumCandidates(input, { readMetadata, inspectAudio, lookup: lookupReleases, stat, signal, check }) };
 }

@@ -81,6 +81,7 @@ class Tagger {
         this.setupCandidates = list;
         return list.filter(c => (!keys || keys.has(c.key)) && (!divisions || divisions.includes(this.division(c))));
     }
+
     fingerprint(c) {
         let facts = null;
         try { const s = fs.statSync(c.file); facts = [s.size, s.mtimeMs]; } catch { /* unavailable file */ }
@@ -114,8 +115,14 @@ class Tagger {
             : 'CLIP/CLAP process pictures, frames and sound on this computer. Model files may download from Hugging Face.')
             + (music ? ' Music mood lookup can send artist, title and album to Last.fm, MusicBrainz and TheAudioDB.' : ''),
         localAlternative: 'Select the Local engine for visual/audio inference without AI media uploads.' + (music ? ' Music mood lookup still uses online catalogs.' : ''),
-        detail: this.detail(), extraTags: this.vocabNames(), folders: this.settings.get('aiTagFolders') !== false,
+        detail: detailOf(this.settings.get('aiTagDetail')), extraTags: ['visual', 'sound', 'music'].flatMap(l => labelsFor(l, extraWords(this.settings.get('aiExtraTags'))).map(x => x.name)), folders: this.settings.get('aiTagFolders') !== false,
+        ...(selected.pools ? { pools: Object.fromEntries(Object.entries(selected.pools).filter(([, p]) => p.jobs.includes('tags')).map(([d, p]) => [d, p.tagging])) } : {}),
         recipients: cloud ? ['selected-ai', ...(music ? ['music-catalogs'] : []), ...(engine === 'hybrid' ? ['hugging-face'] : [])] : ['hugging-face', ...(music ? ['music-catalogs'] : [])] };
+    }
+
+    option(key) {
+        const names = { aiTagDetail: 'detail', aiExtraTags: 'extraTags', aiTagMinFiles: 'minFiles', aiTagFolders: 'folders' };
+        return this.setupScope?.options?.tagging?.[names[key]] ?? this.settings.get(key);
     }
 
     engine() {
@@ -142,7 +149,7 @@ class Tagger {
         }
         lib.sort((a, b) => b.at.localeCompare(a.at));
         out.push(...lib);
-        if (includeFolders || this.settings.get('aiTagFolders') !== false) {
+        if (includeFolders || this.option('aiTagFolders') !== false) {
             const own = await this.folderSource.allFiles(this.settings).catch(() => []);
             for (const { asset, mtime } of own) out.push({ key: asset.key, asset, file: asset.localFile, sig: String(Math.round(mtime)) });
         }
@@ -170,16 +177,16 @@ class Tagger {
         return out;
     }
 
-    detail() { return detailOf(this.settings.get('aiTagDetail')); }
+    detail() { return detailOf(this.option('aiTagDetail')); }
 
     // Every word the AI may use, for any kind of file (Tidy tags keeps these).
     vocabNames() {
-        const extra = extraWords(this.settings.get('aiExtraTags'));
+        const extra = extraWords(this.option('aiExtraTags'));
         return ['visual', 'sound', 'music'].flatMap(l => labelsFor(l, extra).map(x => x.name));
     }
 
     labels(asset) {
-        return labelsFor(listFor(withCategory(asset)), extraWords(this.settings.get('aiExtraTags')));
+        return labelsFor(listFor(withCategory(asset)), extraWords(this.option('aiExtraTags')));
     }
 
     // One step. Returns { idle } when everything is tagged, { job } for the panel's own model, or
@@ -197,6 +204,7 @@ class Tagger {
         const scope = this.setupScope;
         const [next] = await this.pending(1);
         if (scope !== this.setupScope || !this.permitted()) return { waiting: 'setup' };
+        if (next && scope) scope.progressTo({ total: scope.keys.size, processed: (await this.progress()).done, exceptions: 0, phase: 'tags', key: next.key });
         if (!next) {
             this.changed();
             if (this.unsure.size) return this.flushUnsure();
@@ -230,7 +238,7 @@ class Tagger {
     budgetNote() { return budgetNote(this.spend); }
 
     // What is still to tag with the AI connection and what it would cost: { pictures, sounds, tokens, usd, line }.
-    async plan(keys, divisions) {
+    async plan(keys, divisions, options = {}) {
         let pictures = 0;
         let sounds = 0;
         for (const c of await this.scopedCandidates(keys, divisions)) {
@@ -238,7 +246,8 @@ class Tagger {
             if (listFor(withCategory(c.asset)) === 'visual') pictures += 1; else sounds += 1;
         }
         const model = (this.settings.get('aiModels') || {})[this.settings.get('aiProvider')] || '';
-        const est = estimate({ pictures, sounds }, { model, vocabWords: this.vocabNames().length, max: this.detail().max });
+        const words = options.extraTags === undefined ? this.vocabNames() : ['visual', 'sound', 'music'].flatMap(l => labelsFor(l, extraWords(options.extraTags)));
+        const est = estimate({ pictures, sounds }, { model, vocabWords: words.length, max: options.detail ? detailOf(options.detail).max : this.detail().max });
         return { pictures, sounds, tokens: est.tokens, usd: est.usd, price: usdLabel(est.usd), model, line: costLine({ pictures, sounds }, est), used: this.spend.used(), budget: this.spend.budget() };
     }
 

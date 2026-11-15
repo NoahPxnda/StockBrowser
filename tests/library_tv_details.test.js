@@ -87,7 +87,7 @@ test('manual covers and manual clear survive projection; failed art retains text
 
 test('pause and restart reuse completed show calls and images', async () => {
     const f = fixture(), controller = new AbortController();
-    const ctx = { ...f.ctx, signal: controller.signal, progressTo: () => controller.abort() };
+    const ctx = { ...f.ctx, signal: controller.signal, progressTo: counts => { if (counts.processed) controller.abort(); } };
     assert.equal((await createTvDetailsAdapter(f.options).run(ctx)).state, 'paused');
     const calls = f.calls.length, stages = f.stages();
     assert.equal((await createTvDetailsAdapter(f.options).run(f.ctx)).state, 'completed-with-exceptions');
@@ -113,9 +113,10 @@ test('music and TV share one stage and aggregate progress without bypassing bloc
     const music = { info: () => ({ sent: 'music', policy: 'test' }), outcomes: () => ({ changed: 2 }),
         run: async () => ({ state: blocked ? 'blocked' : 'completed', reason: 'unavailable', total: 2, processed: 2, exceptions: 0 }) };
     const combined = createDetailsAdapter({ music, video });
-    assert.equal((await combined.run(f.ctx)).state, 'blocked'); assert.equal(f.calls.length, 0);
+    const legacy = { ...f.ctx, divisions: ['music', 'video'] };
+    assert.equal((await combined.run(legacy)).state, 'blocked'); assert.equal(f.calls.length, 0);
     blocked = false;
-    const result = await combined.run(f.ctx);
+    const result = await combined.run(legacy);
     assert.equal(result.total, 3); assert.equal(result.processed, 3);
     assert.equal(result.state, 'completed-with-exceptions'); assert.equal(combined.outcomes('test').changed, 3);
 });

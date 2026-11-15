@@ -57,6 +57,8 @@ contextBridge.exposeInMainWorld('stockAPI', {
     librarySetupStart: opts => call('stock:librarySetupStart', opts),
     librarySetupStatus: () => call('stock:librarySetupStatus'),
     librarySetupPause: opts => call('stock:librarySetupPause', opts),
+    librarySetupContinue: opts => call('stock:librarySetupContinue', opts),
+    librarySetupCancel: opts => call('stock:librarySetupCancel', opts),
     librarySetupResume: opts => call('stock:librarySetupResume', opts),
     librarySetupInfo: opts => call('stock:librarySetupInfo', opts),
     onLibrarySetupStatus: fn => {

@@ -148,7 +148,7 @@ class Settings {
     update(patch) {
         if ('librarySetupChoices' in patch && patch.librarySetupChoices !== null) {
             const selected = require('./librarysetup').choices(patch.librarySetupChoices);
-            if (Object.keys(patch.librarySetupChoices).some(k => !['jobs', 'divisions', 'future'].includes(k))) throw new Error('Invalid Library setup choices');
+            if (Object.keys(patch.librarySetupChoices).some(k => !['jobs', 'divisions', 'future', 'mode', 'pools'].includes(k))) throw new Error('Invalid Library setup choices');
             patch = { ...patch, librarySetupChoices: selected };
         }
         if ('organizationAuthorization' in patch && patch.organizationAuthorization !== null) {

@@ -359,6 +359,8 @@
             disclosures: (opts?.jobs || setupJobs).map(id => ({ id, available: true, sent: ({ organise: 'Fixture disclosure: file names, folders and metadata go to the selected AI.', details: 'Music query text goes to MusicBrainz and Cover Art Archive; TV show names go to TVmaze.', tags: 'Local CLIP/CLAP inference; models may download from Hugging Face. Music catalogs may receive artist and title.' })[id] })) }),
         librarySetupStart: async opts => { setupRun = { ...opts, runId: 'fixture-library-run', revision: setupRun.revision + 1, state: 'running', job: opts.jobs[0], total: 48, queued: 0, stages: opts.jobs.map(id => ({ id, state: 'pending', total: 0, processed: 0, exceptions: 0 })) }; return setupPublish(); },
         librarySetupPause: async () => { setupRun = { ...setupRun, revision: setupRun.revision + 1, state: 'paused', reason: 'paused' }; return setupPublish(); },
+        librarySetupContinue: async () => { setupRun = { ...setupRun, revision: setupRun.revision + 1, state: 'running', reason: null }; return setupPublish(); },
+        librarySetupCancel: async () => { setupRun = { ...setupRun, revision: setupRun.revision + 1, state: 'cancelled', reason: 'cancelled' }; return setupPublish(); },
         librarySetupResume: async () => { setupRun = { ...setupRun, revision: setupRun.revision + 1, state: 'running', reason: null }; return setupPublish(); },
         onLibrarySetupStatus: fn => { setupListeners.add(fn); return () => setupListeners.delete(fn); },
         organizeStart: async () => { organizationJob = { ...organizationJob, state: 'completed' }; organizationStatus(organizationJob); return { ...organizationJob }; },

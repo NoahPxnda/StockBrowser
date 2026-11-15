@@ -22,7 +22,8 @@ test('a locked library.json is never overwritten', () => {
         if (String(p) === file) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
         return real(p, ...r);
     };
-    try { assert.throws(() => lib.createCollection('d')); } finally { fs.readFileSync = real; }
+    const locked = new Library(lib.settings);
+    try { assert.throws(() => locked.createCollection('d')); } finally { fs.readFileSync = real; }
     assert.strictEqual(fs.readFileSync(file, 'utf8'), before);
 });
 

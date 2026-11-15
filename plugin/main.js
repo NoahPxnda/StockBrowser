@@ -500,7 +500,7 @@ const organizeRun = createOrganizeRun({ settings, organization, ai, searcher, lo
 const tvDetails = createTvDetailsAdapter({ file: path.join(path.dirname(settings.file), 'library-tv-details.json'), organization, tv,
     covers: { ...enrichCovers, manual: id => resolveGroupCover({ id, division: 'video' }, settings.get('coverOverrides') || {}, organization.doc?.migration) } });
 const librarySetup = createLibrarySetup({ file: path.join(path.dirname(settings.file), 'library-setup.json'), settings,
-    inventory: async divisions => { await folderSource.groupList(settings); return organizeRun.setupInventory(divisions); },
+    inventory: async (divisions, pool) => { await folderSource.groupList(settings); return organizeRun.setupInventory(divisions, pool); },
     adapters: { organise: createGroupingAdapter(organizeRun, () => {
         const info = organizeInfo(true);
         return { sent: info.sent, policy: 'metadata-only-v1' };

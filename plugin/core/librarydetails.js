@@ -113,6 +113,7 @@ function createMusicDetailsAdapter({ file, organization, readMetadata, inspectAu
                 if (previous?.fingerprint === fp && done(previous)) continue;
                 const row = previous?.fingerprint === fp ? previous : { id: target.id, fingerprint: fp, outcome: 'pending', keys: target.keys, review: null, evidence: null };
                 record(row); save(); ctx.checkpointTo(digest([ctx.runId, target.id, fp]));
+                ctx.progressTo({ ...counts(), phase: 'details', key: target.keys[0] });
                 if (target.partial || target.keys.length > enrichment.LIMITS.MEMBERS) {
                     row.outcome = 'unmatched'; save(); ctx.progressTo(counts()); continue;
                 }
@@ -145,7 +146,7 @@ function createMusicDetailsAdapter({ file, organization, readMetadata, inspectAu
                 row.embedded = prepared.candidates.map(c => ({ groupId: c.groupId, found: c.found, keys: c.keys }));
                 const units = prepared.candidates.map(c => ({ id: c.groupId, groupId: c.groupId, fields: c.fields }));
                 if (!row.evidence) {
-                    row.evidence = await prepareAlbumCandidates(scoped, { readMetadata, inspectAudio, lookup: lookupReleases, check, signal: ctx.signal });
+                    row.evidence = await prepareAlbumCandidates(scoped, { readMetadata, inspectAudio, lookup: ctx.options?.organisation?.onlineAlbums === false ? async () => ({ searchState: 'completed', releases: [] }) : lookupReleases, check, signal: ctx.signal });
                     check(); save(); // A completed catalog response is durable before any content commit.
                 }
                 if (!row.review) {
@@ -275,6 +276,7 @@ function createTvDetailsAdapter({ file, organization, tv, covers }) {
                 const row = journal.records.find(r => r.id === target.id);
                 if (['changed', 'unmatched', 'review'].includes(row.outcome)) continue;
                 ctx.checkpointTo(digest([ctx.runId, target.id, target.fingerprint]));
+                ctx.progressTo({ ...counts(), phase: 'details', key: target.keys[0] });
                 const found = target.name ? await tv.lookup(target.name, { signal: ctx.signal }) : { outcome: 'no-match' };
                 check();
                 if (found.outcome === 'unavailable') { row.outcome = 'failed'; save(); return { state: 'blocked', reason: 'unavailable', ...counts() }; }
@@ -387,8 +389,8 @@ function createDetailsAdapter({ music, video }) {
     };
     async function run(ctx) {
         let sum = { total: 0, processed: 0, exceptions: 0 }, exceptional = false;
-        for (const adapter of adapters) {
-            const result = await adapter.run({ ...ctx, progressTo: p => ctx.progressTo(Object.fromEntries(Object.keys(sum).map(k => [k, sum[k] + p[k]]))) });
+        for (const adapter of adapters.filter((_, i) => ctx.divisions.includes(i === 0 ? 'music' : 'video'))) {
+            const result = await adapter.run({ ...ctx, progressTo: p => ctx.progressTo({ ...p, ...Object.fromEntries(Object.keys(sum).map(k => [k, sum[k] + p[k]])) }) });
             for (const k of Object.keys(sum)) sum[k] += result[k];
             if (!['completed', 'completed-with-exceptions'].includes(result.state)) return { ...result, ...sum };
             exceptional ||= result.state === 'completed-with-exceptions';

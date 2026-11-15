@@ -88,7 +88,7 @@ test('pause between targets and host restart skip completed catalog requests', a
     const f = fixture(3); let calls = 0, setup;
     f.options.lookupReleases = async () => { calls++; return { searchState: 'completed', releases: [] }; };
     const adapter = createMusicDetailsAdapter(f.options);
-    f.setupOptions.adapters.details = { ...adapter, run: ctx => adapter.run({ ...ctx, progressTo: counts => { ctx.progressTo(counts); setup.pause(); } }) };
+    f.setupOptions.adapters.details = { ...adapter, run: ctx => adapter.run({ ...ctx, progressTo: counts => { ctx.progressTo(counts); if (counts.processed) setup.pause(); } }) };
     setup = createLibrarySetup(f.setupOptions);
     const selected = { jobs: ['details'], divisions: ['music'] };
     await setup.start({ ...selected, authorization: setup.info(selected).authorization }); await setup.whenIdle();

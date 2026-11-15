@@ -31,6 +31,25 @@ function fixture(patch = {}) {
     return { settings, tags, tagger, setup, start, calls, adapters, options, entries, add: key => { keys.push(key); entries.push({ ...entries[0], key }); } };
 }
 
+test('per-pool tag options keep consent stable and cancellation waits for sent request accounting', async () => {
+    const f = fixture({ aiEngine: 'provider' }); let settle, client;
+    f.tagger.makeClient = () => (client = { conn: { id: 'fake' }, tagImages: async () => new Promise(resolve => { settle = resolve; }) });
+    const selected = { pools: { image: { roots: ['fixture'], jobs: ['tags'], tagging: { detail: 'few', extraTags: 'Personal' } } } };
+    const authorization = f.setup.info(selected).authorization;
+    await f.setup.start({ ...selected, authorization }); await turn();
+    assert.equal(f.setup.info(selected).authorization, authorization);
+    assert.equal(f.tagger.detail().max, 2); assert.ok(f.tagger.vocabNames().includes('Personal'));
+    const step = f.tagger.step(); await turn();
+    assert.equal(typeof settle, 'function');
+    const status = f.setup.status(); f.setup.cancel({ runId: status.runId, expectedRevision: status.revision });
+    await turn(); assert.equal(f.setup.status().state, 'cancelling');
+    assert.throws(() => f.tagger.allowAdvanced(), /already running/);
+    client.onUsage({ input: 12, output: 3 }); settle({ one: ['City'] }); await step; await f.setup.whenIdle();
+    assert.equal(f.setup.status().state, 'cancelled'); assert.equal(f.tagger.setupOwner, null);
+    assert.equal(f.tagger.spend.used(), 15); assert.equal(f.tags.entry('one'), null);
+    await f.setup.resume(); assert.equal(f.setup.status().state, 'cancelled');
+});
+
 test('host tag steps wait for predecessors, scope workers, and reject stale completion after pause', async () => {
     const f = fixture(); let finish;
     f.entries.forEach(c => { c.asset.kind = 'video'; });

@@ -34,6 +34,7 @@ test('all real stage adapters survive reload, preserve a correction and ingest a
         f => folders.asset(f, f.kind === 'audio' ? 'music' : 'image'));
     refresh();
     let providerCalls = 0, catalogCalls = 0, setup;
+    const grouped = [];
     const run = createOrganizeRun({ settings, organization, refreshInventory: refresh,
         ai: { connection: () => ({}), AiClient: class { async ask() { providerCalls++; return '{"proposals":[]}'; } } } });
     const tagger = new Tagger({ settings, tags, library: { readIndex: () => ({ items: {} }) },
@@ -42,7 +43,7 @@ test('all real stage adapters survive reload, preserve a correction and ingest a
         asset: { key: folders.fileKey(f), kind: 'image', title: 'City' }, file: f.path, sig: '1' }));
     const grouping = createGroupingAdapter(run, () => ({ sent: 'fixture metadata' }));
     const adapters = { organise: { ...grouping, run: async ctx => {
-        const result = await grouping.run(ctx); setup.pause(); return result;
+        grouped.push(ctx.divisions[0]); const result = await grouping.run(ctx); setup.pause(); return result;
     } }, details: createMusicDetailsAdapter({ file: path.join(dir, 'details.json'), organization,
         readMetadata: async file => metadata.get(file), inspectAudio: async () => ({ state: 'measured', duration: 100 }),
         lookupReleases: async () => { catalogCalls++; return { searchState: 'completed', releases: [] }; },
@@ -59,7 +60,7 @@ test('all real stage adapters survive reload, preserve a correction and ingest a
     organization.edit({ action: 'rename', keys: [group.id], label: 'Temporary', expectedRevision: organization.doc.revision });
     organization.undo(organization.doc.revision);
     const placements = structuredClone(organization.current().state.placements);
-    adapters.organise = grouping;
+    adapters.organise = { ...grouping, run: ctx => { grouped.push(ctx.divisions[0]); return grouping.run(ctx); } };
     setup = createLibrarySetup(options); await setup.resume();
     // Drive the same local worker lease/save interface as the renderer, with deterministic labels.
     async function finish() {
@@ -74,7 +75,8 @@ test('all real stage adapters survive reload, preserve a correction and ingest a
         return setup.whenIdle();
     }
     await finish();
-    assert.equal(providerCalls, callsBeforeReload, 'completed grouping must not replay');
+    assert.deepEqual(grouped, ['image', 'music'], 'each pool groups once; completed image grouping must not replay');
+    assert.equal(providerCalls, callsBeforeReload + 1, 'music remains eligible after image recovery');
     assert.equal(catalogCalls, 1);
     assert.equal(organization.current().state.groups.find(g => g.id === group.id).label.value, 'My album');
     assert.deepEqual(organization.current().state.placements, placements);
@@ -94,16 +96,17 @@ for (const count of [1000, 10000]) test(`coordinator scale: ${count} determinist
     const dir = tempDir(), settings = tempSettings(), calls = [];
     const divisions = ['music', 'video', 'sfx', 'image', 'texture', 'gif'];
     const items = Array.from({ length: count }, (_, i) => ({ key: `fixture-${divisions[i % 6]}-${i}`, fingerprint: digest(`seed172:${i}`) }));
-    const setup = createLibrarySetup({ file: path.join(dir, 'setup.json'), settings, inventory: async () => items,
+    const setup = createLibrarySetup({ file: path.join(dir, 'setup.json'), settings, inventory: async selected => items.filter(i => selected.some(d => i.key.startsWith(`fixture-${d}-`))),
         adapters: Object.fromEntries(['organise', 'details', 'tags'].map(id => [id, { run: async ctx => {
-            calls.push(id); assert.deepEqual(ctx.inventory, items);
-            return { state: 'completed', total: count, processed: count, exceptions: 0 };
+            calls.push([ctx.divisions[0], id]); const eligible = items.filter(i => i.key.startsWith(`fixture-${ctx.divisions[0]}-`));
+            assert.deepEqual(ctx.inventory, eligible);
+            return { state: 'completed', total: eligible.length, processed: eligible.length, exceptions: 0 };
         } }])) });
     const selected = { jobs: ['organise', 'details', 'tags'], divisions };
     const started = performance.now();
     await setup.start({ ...selected, authorization: setup.info(selected).authorization });
     assert.equal((await setup.whenIdle()).state, 'completed');
-    assert.deepEqual(calls, selected.jobs); assert.equal(setup.status().total, count);
-    assert.equal(setup.status().stages.every(s => s.processed === count), true);
+    assert.deepEqual(calls, ['video', 'image', 'music', 'sfx', 'texture', 'gif'].flatMap(d => selected.jobs.filter(j => j !== 'details' || ['video', 'music'].includes(d)).map(j => [d, j]))); assert.equal(setup.status().total, count);
+    assert.equal(setup.status().stages.every(s => s.processed === items.filter(i => i.key.startsWith(`fixture-${s.division}-`)).length), true);
     console.log(`coordinator ${count}: ${Math.round(performance.now() - started)} ms; seed172; fake stage work`);
 });

@@ -375,7 +375,7 @@ function seriesParts(g) {
 const franchiseOf = g => { const s = g.type === 'season' && g.series ? g.series : g; return { franchise: !!s.franchise, tag: s.tag || '', music: s.music || 0 }; };
 function groupAsset(g) {
     const id = g.id || `g${idOf(`${g.type}|${g.dir}${g.virtual ? `|${g.type === 'season' ? `${g.series.title}|` : ''}${g.title}` : ''}`)}`;
-    const count = g.type === 'series' ? g.seasons.length : g.type === 'franchise' ? g.albums.length : g.files.length;
+    const count = g.type === 'collection' ? g.children.length : g.type === 'series' ? g.seasons.length : g.type === 'franchise' ? g.albums.length : g.files.length;
     return {
         key: assetKey(NAME, g.kind, id), source: NAME, id, kind: g.kind,
         ...(g.type === 'album' || g.type === 'franchise' ? { category: 'music' } : g.type === 'pack' ? { category: 'sfx' } : {}),
@@ -385,7 +385,7 @@ function groupAsset(g) {
         author: g.type === 'album' ? g.artist : g.type === 'series' ? `${g.files.length} videos` : g.type === 'franchise' ? `${g.files.length} tracks` : '',
         authorUrl: '', pageUrl: '', thumb: '', localThumb: null, preview: '', previewLarge: '',
         duration: 0, width: 0, height: 0, license: 'Your file', licenseUrl: '', credit: false, nc: false, variants: [],
-        playlist: { count, unit: g.type === 'season' ? SEASON_UNIT[g.group || 'Episodes'] || 'episode' : UNIT[g.type], folder: g.type, ...(g.type === 'series' ? { parts: seriesParts(g) } : {}) },
+        playlist: { count, unit: g.type === 'season' ? SEASON_UNIT[g.group || 'Episodes'] || 'episode' : (UNIT[g.type] || (g.type === 'collection' ? 'group' : 'file')), folder: g.type, ...(g.type === 'series' ? { parts: seriesParts(g) } : {}) },
         ...(g.type === 'season' ? { section: g.stable ? g.section : g.group || 'Episodes', show: g.series.title } : {}), // the sub-group a season is listed under
         group: { ...franchiseOf(g), id, stable: !!g.stable, division: g.division, revision: g.revision, virtual: !!g.virtual && g.type !== 'franchise', type: g.type, dir: g.dir, first: g.files[0] ? g.files[0].path : null, album: g.type === 'franchise' ? g.albums[0]?.title || g.title : g.title, artist: (g.type === 'franchise' ? g.albums[0]?.artist : g.artist) || '', ...(g.type === 'franchise' && g.albums[0] ? { firstAlbumId: groupAsset(g.albums[0]).id } : {}), seriesDir: g.series ? (g.series.coverDir || g.series.dir) : (g.coverDir || null), clip: !!g.clip, ai: !!(g.ai || (g.series && g.series.ai)), mine: !!(g.mine || (g.series && g.series.mine)) },
     };
@@ -520,6 +520,7 @@ async function openGroup(key, { settings, readTags = null }) {
     const files = visible(await index.get(folders, settings.get('libraryDir'), settings.get('scanExclude')));
     const g = groupsOf(files, settings).byId.get(String(key).split(':').pop());
     if (!g) throw new Error('That folder has changed. Search again.');
+    if (g.type === 'collection') return { title: g.title, group: groupAsset(g), items: g.children.map(groupAsset), sections: g.sections || [] };
     if (g.type === 'series') return { title: g.title, group: groupAsset(g), items: g.seasons.map(groupAsset), sections: g.sections || [], showName: g.title };
     if (g.type === 'franchise') {
         const items = g.albums.map(groupAsset);

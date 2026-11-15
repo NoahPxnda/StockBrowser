@@ -1,0 +1,35 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const fs = require('node:fs');
+const { LibraryOrganization } = require('../plugin/core/libraryorganization');
+const { tempDir } = require('./helpers');
+
+test('Ungrouped searches all 10000 assets with bounded stable pages, downloads and snapshot restart', () => {
+    const assets = Array.from({ length: 10000 }, (_, i) => ({ key: `folders:image:${String(i).padStart(5, '0')}`, source: 'folders', kind: 'image', division: 'image', path: path.join('fixture', `Picture ${i}.png`) }));
+    const download = { key: 'download:audio:one', source: 'download', kind: 'audio', category: 'music', title: 'Downloaded Song', localFile: '/fixture/song.mp3', duration: 12 };
+    const org = new LibraryOrganization({ file: path.join(tempDir(), 'organization.json'), downloads: () => [download] });
+    org.store.reconcile({ inventory: [...assets, download], groups: [], groupOverrides: {}, coverOverrides: {} });
+    org.inventory = new Map([[download.key, download]]);
+    org.hydrate = { files: [], makeAsset: () => { throw new Error('No metadata hydration'); } };
+    const before = fs.readFileSync(org.store.file, 'utf8');
+    const page = org.ungrouped({ division: 'image', offset: 9990, limit: 30 });
+    assert.equal(page.total, 10000); assert.equal(page.matching, 10000);
+    assert.equal(page.items.length, 10); assert.equal(page.items[0].key, assets[9990].key);
+    const found = org.ungrouped({ division: 'image', query: 'Picture 9876', limit: 1 });
+    assert.equal(found.total, 10000); assert.equal(found.matching, 1);
+    assert.equal(found.items[0].name, 'Picture 9876.png');
+    assert.equal(found.items[0].kind, 'image');
+    assert.equal(org.ungrouped({ division: 'image', limit: 200 }).items.length, 200);
+    assert.equal(org.ungrouped({ division: 'image', offset: 10000 }).items.length, 0);
+    assert.equal(org.ungrouped({ division: 'music', query: 'downloaded' }).items[0].title, 'Downloaded Song');
+    assert.equal(fs.readFileSync(org.store.file, 'utf8'), before);
+    org.edit({ action: 'create', division: 'image', role: 'set', label: 'New', expectedRevision: page.revision });
+    const restarted = org.ungrouped({ division: 'image', offset: 9990, expectedRevision: page.revision });
+    assert.equal(restarted.restart, true); assert.equal(restarted.offset, 0);
+    assert.equal(restarted.items[0].key, assets[0].key);
+    const group = org.current().state.groups.at(-1);
+    org.edit({ action: 'move', keys: [assets[0].key], targetId: group.id, expectedRevision: org.doc.revision });
+    assert.equal(org.ungrouped({ division: 'image' }).total, 9999);
+    for (const bad of [null, [], { division: 'bad' }, { division: 'image', offset: -1 }, { division: 'image', limit: 201 }, { division: 'image', limit: 0 }, { division: 'image', query: {} }, { division: 'image', offset: 0.5 }, { division: 'image', expectedRevision: '1' }, { division: 'image', path: 'secret' }]) assert.throws(() => org.ungrouped(bad), /Invalid Ungrouped query/);
+});

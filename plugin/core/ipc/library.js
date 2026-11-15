@@ -41,7 +41,7 @@ function register(ipcMain, { bridge, devlog, decorate, library, folderSource, se
             if (current) await libraryStage('reconcile', () => reconcileProject(current));
         }
         const files = await libraryStage('list', () => applyFilters(library.list({ ...params, project, tagsOf: tagNames }), params.filters));
-        return !params.query && !params.tag ? libraryStage('groups', () => organization.groupItems(files)) : files;
+        return !params.query && !params.tag ? libraryStage('groups', () => organization.groupItems(files, { ...params, project })) : files;
     };
     const libraryList = new ListCache(30000);
     ipcMain.handle('stock:library', wrap(async params => {

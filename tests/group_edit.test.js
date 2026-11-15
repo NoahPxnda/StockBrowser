@@ -126,3 +126,120 @@ test('franchise: library filter keeps franchise or regular series cards', () => 
     assert.deepEqual(pick('group'), ['G']);
     assert.deepEqual(pick('shows'), ['F', 'G']);
 });
+
+test('empty manual groups persist with division-aware cards and independent duplicate names', async t => {
+    const f = await editable(t, 'music', ['Album/01.mp3']);
+    const edit = value => f.org.edit({ ...value, expectedRevision: f.org.doc.revision });
+    for (const division of ['music', 'sfx', 'video', 'image', 'texture', 'gif']) {
+        edit({ action: 'create', division, role: 'umbrella', label: 'Custom' });
+        const parent = f.org.doc.state.groups.at(-1);
+        edit({ action: 'create', division, role: 'set', parentId: parent.id, label: 'Custom' });
+        const child = f.org.doc.state.groups.at(-1);
+        assert.equal(child.parent.value, parent.id);
+        const projected = f.org.project([]).byId;
+        assert.equal(projected.get(parent.id).type, division === 'music' ? 'franchise' : division === 'video' ? 'series' : 'collection');
+        assert.equal(projected.get(child.id).type, division === 'music' ? 'album' : division === 'video' ? 'season' : division === 'sfx' ? 'pack' : 'folder');
+        assert.equal(f.org.groupItems([]).find(a => a.group.id === parent.id).playlist.count, 1);
+    }
+    edit({ action: 'create', division: 'music', role: 'set', label: 'Custom' });
+    const id = f.org.doc.state.groups.at(-1).id;
+    edit({ action: 'create', division: 'music', role: 'set', label: 'Custom' });
+    assert.notEqual(f.org.doc.state.groups.at(-1).id, id);
+    const before = structuredClone(f.org.doc.state);
+    edit({ action: 'rename', keys: [id], label: 'Renamed' });
+    f.org.undo(f.org.doc.revision);
+    assert.deepEqual(f.org.doc.state, before);
+    await f.refresh();
+    assert.equal(new LibraryOrganization({ file: f.org.store.file }).current().state.groups.length, before.groups.length);
+    for (const bad of [{ division: 'bad', role: 'set' }, { division: 'image', role: 'bad' }, { division: 'image', role: 'set', parentId: id }]) {
+        assert.throws(() => edit({ action: 'create', label: 'Bad', ...bad }));
+    }
+    assert.throws(() => edit({ action: 'move', keys: [] }));
+});
+
+test('root and child order persists, subset order retains hidden siblings, and reparent is one undo', async t => {
+    const f = await editable(t, 'music', ['A/01.mp3', 'B/01.mp3', 'C/01.mp3']);
+    const edit = value => f.org.edit({ ...value, expectedRevision: f.org.doc.revision });
+    const ids = f.org.project([]).groups.map(g => g.id);
+    edit({ action: 'reorder', division: 'music', order: [ids[2], ids[0]] });
+    assert.deepEqual(f.org.project([]).groups.map(g => g.id), [ids[2], ids[0], ids[1]]);
+    edit({ action: 'create', division: 'music', role: 'umbrella', label: 'Parent' });
+    const parent = f.org.doc.state.groups.at(-1).id;
+    const before = structuredClone(f.org.doc.state);
+    edit({ action: 'move', keys: [ids[0], ids[1]], targetId: parent, order: [ids[1], ids[0]] });
+    assert.deepEqual(f.org.project([]).byId.get(parent).albums.map(g => g.id), [ids[1], ids[0]]);
+    const reopened = new LibraryOrganization({ file: f.org.store.file });
+    assert.deepEqual(reopened.current().state, f.org.doc.state);
+    reopened.undo(reopened.doc.revision);
+    assert.deepEqual(reopened.doc.state, before);
+    f.org.current();
+    edit({ action: 'move', keys: [ids[0]], targetId: parent });
+    edit({ action: 'move', keys: [ids[0]], targetId: null, order: [ids[0]] });
+    assert.equal(f.org.doc.state.groups.find(g => g.id === ids[0]).parent.value, null);
+    assert.ok(f.org.doc.state.exclusions.some(e => e.kind === 'noUmbrella'));
+    const bytes = fs.readFileSync(f.org.store.file, 'utf8');
+    for (const order of [[ids[0], ids[0]], [parent, 'missing'], []]) assert.throws(() => edit({ action: 'reorder', division: 'music', order }));
+    assert.throws(() => edit({ action: 'reorder', division: 'video', order: ids }));
+    assert.throws(() => edit({ action: 'move', keys: [ids[0]], targetId: ids[0] }));
+    assert.throws(() => edit({ action: 'move', keys: [parent], targetId: parent }));
+    assert.throws(() => edit({ action: 'reorder', division: 'music', parentId: ids[0], order: ids }));
+    assert.throws(() => f.org.edit({ action: 'reorder', division: 'music', order: ids, expectedRevision: 0 }), /Stale/);
+    assert.equal(fs.readFileSync(f.org.store.file, 'utf8'), bytes);
+});
+
+test('no-op rename and move preserve revision, undo and correction examples', async t => {
+    const f = await editable(t, 'music', ['Album/01.mp3']);
+    const g = f.org.doc.state.groups.find(g => g.role === 'set');
+    const key = f.org.doc.state.assets[0].key;
+    const before = fs.readFileSync(f.org.store.file, 'utf8');
+    f.org.edit({ action: 'rename', keys: [g.id], label: g.label.value, expectedRevision: f.org.doc.revision });
+    f.org.edit({ action: 'move', keys: [key], targetId: g.id, expectedRevision: f.org.doc.revision });
+    assert.equal(fs.readFileSync(f.org.store.file, 'utf8'), before);
+    assert.equal(f.org.fixes.count(), 0);
+});
+
+test('empty cards respect Library division and project scope without showing filtered-out populated groups', async t => {
+    const f = await editable(t, 'music', ['Album/01.mp3']);
+    const edit = value => f.org.edit({ ...value, expectedRevision: f.org.doc.revision });
+    const album = f.org.doc.state.groups.find(g => g.role === 'set');
+    edit({ action: 'rename', keys: [album.id], label: 'Personal album' });
+    edit({ action: 'create', division: 'image', role: 'set', label: 'Empty images' });
+    edit({ action: 'create', division: 'music', role: 'set', label: 'Empty music' });
+    assert.deepEqual(f.org.groupItems([], { division: 'music' }).map(a => a.title), ['Empty music']);
+    assert.deepEqual(f.org.groupItems([], { project: 'current' }), []);
+    assert.deepEqual(f.org.groupItems([], { kind: 'image' }).map(a => a.title), ['Empty images']);
+});
+
+test('overview includes empty umbrellas and stable hierarchy in saved order without double-counting files', async t => {
+    const f = await editable(t, 'music', ['A/01.mp3', 'B/01.mp3']);
+    const edit = value => f.org.edit({ ...value, expectedRevision: f.org.doc.revision });
+    const sets = f.org.doc.state.groups.filter(g => g.role === 'set');
+    edit({ action: 'create', division: 'music', role: 'umbrella', label: 'Empty parent' });
+    const parent = f.org.doc.state.groups.at(-1).id;
+    edit({ action: 'move', keys: [sets[0].id], targetId: parent });
+    edit({ action: 'reorder', division: 'music', order: [parent, sets[1].id] });
+    const overview = f.org.overview();
+    assert.equal(overview.organized, 2);
+    assert.equal(overview.divisions.music[0].id, parent);
+    assert.equal(overview.divisions.music.find(g => g.id === parent).role, 'umbrella');
+    assert.equal(overview.divisions.music.find(g => g.id === sets[0].id).parentId, parent);
+});
+
+test('manual Ungrouped and root-detach choices survive AI commits and refresh', async t => {
+    const f = await editable(t, 'music', ['A/01.mp3', 'B/01.mp3']);
+    const edit = value => f.org.edit({ ...value, expectedRevision: f.org.doc.revision });
+    const sets = f.org.doc.state.groups.filter(g => g.role === 'set');
+    edit({ action: 'create', division: 'music', role: 'umbrella', label: 'Manual parent' });
+    const parent = f.org.doc.state.groups.at(-1).id;
+    edit({ action: 'move', keys: [sets[0].id], targetId: parent });
+    edit({ action: 'remove', keys: [sets[0].id] });
+    const key = f.org.doc.state.placements.find(p => p.groupId.value === sets[1].id).assetKey;
+    edit({ action: 'remove', keys: [key] });
+    assert.throws(() => f.org.change(s => { s.placements.find(p => p.assetKey === key).groupId = { origin: 'ai', value: sets[1].id }; }, f.org.doc.revision, 'ai'), /protected/);
+    assert.throws(() => f.org.change(s => { s.groups.find(g => g.id === sets[0].id).parent = { origin: 'ai', value: parent }; }, f.org.doc.revision, 'ai'), /protected/);
+    f.org.change(s => { s.groups.find(g => g.id === sets[1].id).aliases = { origin: 'ai', value: ['Suggested alias'] }; }, f.org.doc.revision, 'ai');
+    await f.refresh();
+    assert.equal(f.org.doc.state.groups.find(g => g.id === sets[0].id).parent.value, null);
+    assert.equal(f.org.doc.state.placements.find(p => p.assetKey === key).groupId.value, null);
+    assert.equal(f.org.doc.state.groups.find(g => g.id === parent).label.value, 'Manual parent');
+});

@@ -3,7 +3,7 @@
 const { INFO: ENRICH_INFO } = require('../enrichment');
 const { INFO: ALBUM_INFO } = require('../albumreview');
 const { choices } = require('../librarysetup');
-function register(ipcMain, { organization, organizeInfo, organizeRun, librarySetup, ungroupCard, setVideoKind, setAlbumFranchise, setAlbumSection, renameFranchiseSection, removeFranchiseSection, setDivider, setFranchiseTag, folderSource, organizationEdit, tv, searcher, wrap }) {
+function register(ipcMain, { organization, organizeInfo, organizeRun, librarySetup, ungroupCard, setVideoKind, setAlbumFranchise, setAlbumSection, renameFranchiseSection, removeFranchiseSection, setDivider, setFranchiseTag, folderSource, organizationEdit, tv, searcher, remember, wrap }) {
     const setupOptions = (value, allowed, selected = false) => {
         if (value === undefined) value = {};
         if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(k => !allowed.includes(k))
@@ -54,6 +54,7 @@ function register(ipcMain, { organization, organizeInfo, organizeRun, librarySet
         const doc = organization.current();
         return { revision: doc.revision, canUndo: !!doc.undo, groups: doc.state.groups.map(g => ({ id: g.id, name: g.label.value, division: g.division, role: g.role, parentId: g.parent?.value || null })) };
     }));
+    ipcMain.handle('stock:organizationUngrouped', wrap(options => { const result = organization.ungrouped(options); remember?.(result.items); return result; }));
     ipcMain.handle('stock:organizationOverview', wrap(() => organization.overview()));
     ipcMain.handle('stock:editGroups', wrap(edit => organizationEdit(() => organization.edit(edit))));
     ipcMain.handle('stock:editSections', wrap(edit => organizationEdit(() => organization.editSections(edit))));

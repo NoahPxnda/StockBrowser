@@ -343,6 +343,10 @@
         organizeStart: async () => { organizationJob = { ...organizationJob, state: 'completed' }; organizationStatus(organizationJob); return { ...organizationJob }; },
         organizePause: async () => { organizationJob = { ...organizationJob, state: 'paused' }; organizationStatus(organizationJob); return { ...organizationJob }; },
         onOrganizationStatus: fn => { organizationStatus = fn; },
+        organizationUngrouped: async ({ offset = 0, limit = 40, expectedRevision } = {}) => {
+            const revision = orgFixture ? orgState.revision : 1, restart = expectedRevision !== undefined && expectedRevision !== revision;
+            return { revision, canUndo: orgFixture && !!orgState.undo, restart, offset: restart ? 0 : offset, limit, total: 0, matching: 0, items: [], hasMore: false };
+        },
         organizationOverview: async () => ({ revision: 1, canUndo: false, organized: 0, ungrouped: 0, divisions: { video: [], music: [], sfx: [], image: [], texture: [], gif: [] } }),
         organizeInfo: async () => ({ fixes: 2, sent: 'File names, folder names, cached metadata and group labels go to your AI. Media files stay on disk.', rules: { instructions: 'Use clear names and keep manual decisions.' },
             enrich: { sent: 'Review album details and covers sends your AI only each music album\'s group label, the album and album artist its tracks agree on, and opaque tokens. No paths, file names, media, images or credentials.', allowance: 'At most 20 albums, 400 tracks and 2 AI calls. Accepting replaces the previous undo.' } }),
@@ -408,11 +412,17 @@
             if (!orgFixture) return true;
             if (edit.expectedRevision !== orgState.revision) throw new Error('Stale organization revision. Refresh and try again.');
             orgState.undo = orgState.groups.map(g => ({ ...g }));
+            if (edit.action === 'create') orgState.groups.push({ id: 'mock-' + orgState.revision, name: edit.label, division: edit.division, role: edit.role, parentId: edit.parentId || null });
             for (const key of edit.keys || []) {
                 const g = orgState.groups.find(x => x.id === key);
                 if (!g) continue;
-                if (edit.action === 'move') g.parentId = edit.targetId;
+                if (edit.action === 'rename') g.name = edit.label;
+                else if (edit.action === 'move') g.parentId = edit.targetId;
                 else if (edit.action === 'remove') g.parentId = null;
+            }
+            if (edit.action === 'reorder' || edit.order) {
+                const siblings = orgState.groups.filter(g => g.division === edit.division && (g.parentId || null) === (edit.parentId || null));
+                [...edit.order, ...siblings.map(g => g.id).filter(id => !edit.order.includes(id))].forEach((id, i) => { const g = orgState.groups.find(g => g.id === id); if (g) g.order = i; });
             }
             orgState.revision++;
             return true;

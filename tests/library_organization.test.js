@@ -774,21 +774,21 @@ test('sets move between umbrellas and to root, clearing sections, and stale batc
     for (const [file, content] of original) assert.equal(fs.readFileSync(file, 'utf8'), content);
 });
 
-test('overview lists set groups with file names per division, caps files, and reads only', () => {
+test('overview lists groups with hierarchy and bounded file names per division, and reads only', () => {
     const f = fixture();
     f.refresh();
     const before = f.org.doc.revision;
     const o = f.org.overview();
     assert.equal(o.revision, before);
     assert.equal(o.canUndo, false);
-    assert.deepEqual(o.divisions.video.map(g => g.files.map(x => x.name)), [['S01E01.mkv', 'S01E02.mkv']]);
+    assert.deepEqual(o.divisions.video.filter(g => g.role === 'set').map(g => g.files.map(x => x.name)), [['S01E01.mkv', 'S01E02.mkv']]);
     assert.ok(o.divisions.music.length >= 1 && o.divisions.music.every(g => g.files.length && g.id && g.key));
     assert.deepEqual(o.divisions.sfx, []);
     assert.equal(o.ungrouped, 0);
     assert.equal(o.organized, 4);
     const capped = f.org.overview(1);
-    assert.equal(capped.divisions.video[0].files.length, 1);
-    assert.equal(capped.divisions.video[0].more, 1);
+    assert.equal(capped.divisions.video.find(g => g.role === 'set').files.length, 1);
+    assert.equal(capped.divisions.video.find(g => g.role === 'set').more, 1);
     assert.equal(f.org.doc.revision, before);
 });
 
@@ -811,7 +811,7 @@ test('overview counts a removed file as ungrouped', () => {
     const f = fixture();
     f.refresh();
     const o = f.org.overview();
-    f.org.edit({ action: 'remove', keys: [o.divisions.video[0].files[0].key], expectedRevision: o.revision });
+    f.org.edit({ action: 'remove', keys: [o.divisions.video.find(g => g.role === 'set').files[0].key], expectedRevision: o.revision });
     const after = f.org.overview();
     assert.equal(after.ungrouped, 1);
     assert.equal(after.organized, 3);

@@ -107,3 +107,19 @@ test('Library setup IPC validates choices, authorization and revisions before fo
         assert.ok(preload.includes(method), method); assert.ok(mock.includes(method), method);
     }
 });
+
+test('manual Library IPC exposes bounded Ungrouped query and validates mutations through the store', () => {
+    const { LibraryOrganization } = require('../plugin/core/libraryorganization');
+    const { tempDir } = require('./helpers');
+    const org = new LibraryOrganization({ file: path.join(tempDir(), 'organization.json') });
+    org.store.reconcile({ inventory: [], groups: [], groupOverrides: {}, coverOverrides: {} });
+    org.current();
+    let remembered;
+    const h = registered('organization', { organization: org, organizationEdit: fn => fn(), remember: items => { remembered = items; } });
+    h.get('stock:editGroups')({ action: 'create', division: 'image', role: 'set', label: 'Empty', expectedRevision: 0 });
+    assert.equal(h.get('stock:organizationUngrouped')({ division: 'image' }).total, 0);
+    assert.deepEqual(remembered, []);
+    for (const bad of [null, [], { action: 'create', division: 'music', role: 'set', label: {} }, { action: 'move', keys: [{}] }, { action: 'rename', keys: ['g'], label: 'X', expectedRevision: '1' }, { action: 'create', division: 'music', role: 'set', label: 'X', upload: true }]) assert.throws(() => h.get('stock:editGroups')(bad));
+    assert.throws(() => h.get('stock:organizationUngrouped')({ division: 'image', limit: 10000 }), /Invalid/);
+    for (const file of ['plugin/preload.js', 'plugin/js/mock-api.js']) assert.match(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), /organizationUngrouped:/);
+});

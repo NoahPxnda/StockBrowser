@@ -376,3 +376,32 @@ test('partial target is refused before album metadata queries and a group target
     assert.equal(group.proposals[0].files.length, 21);
     assert.equal(f.lookups, 1);
 });
+
+test('manual cross-moves preserve accepted album evidence on both owners and report previous membership', async () => {
+    const f = artFixture(), first = await preview(f);
+    await accept(f, first.plan, first.unit, { fields: ['identity', 'edition', 'credits', 'artwork'], artworkToken: first.unit.candidates[0].artwork[0].token, confirmAlbumArt: true });
+    f.org.edit({ action: 'create', division: 'music', role: 'set', label: 'Target', expectedRevision: f.org.doc.revision });
+    const target = f.org.doc.state.groups.at(-1).id;
+    f.org.edit({ action: 'move', keys: ['a0', 'a1'], targetId: target, expectedRevision: f.org.doc.revision });
+    const second = await preview(f);
+    const targetUnit = second.plan.proposals.find(p => p.type === 'album-review' && p.name === 'Target');
+    await f.run.apply({ id: second.plan.id, picks: [{ id: targetUnit.id, action: 'accept', candidateToken: targetUnit.candidates[0].token, split: false, fields: ['identity'] }] });
+    const before = structuredClone(f.org.current().state);
+    const bytes = f.assets.map(a => fs.readFileSync(a.path));
+    f.org.edit({ action: 'move', keys: ['a2'], targetId: target, expectedRevision: f.org.doc.revision });
+    const after = f.org.current().state;
+    assert.deepEqual(after.groups, before.groups);
+    assert.deepEqual(after.assets, before.assets);
+    const projected = f.org.project(f.assets.map(a => ({ ...a, name: path.basename(a.path), top: path.dirname(a.path) })));
+    assert.equal(projected.byId.get(target).artist, '', 'source album credits are not copied to the target');
+    const next = await preview(f);
+    for (const name of ['My collection', 'Target']) {
+        const unit = next.plan.proposals.find(p => p.type === 'album-review' && p.name === name);
+        assert.equal(unit.decisions.find(d => d.field === 'albumIdentity').previousMembership, true);
+    }
+    assert.deepEqual(f.assets.map(a => fs.readFileSync(a.path)), bytes);
+    const reopened = new LibraryOrganization({ file: f.org.store.file });
+    assert.deepEqual(reopened.current().state, after);
+    reopened.undo(reopened.doc.revision);
+    assert.deepEqual(reopened.doc.state, before);
+});

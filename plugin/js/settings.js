@@ -917,9 +917,11 @@ window.StockSettings = function createSettings(ctx) {
             sourceConnection(c);
             return c.row;
         };
+        // TMDB needs your own free key: film details and posters only, no search source.
         // Last.fm isn't a search site: its key only fills in music moods, so it sits in its own group.
         const lastfm = { name: 'lastfm', label: 'Last.fm', keySetting: 'lastfmKey', keyUrl: 'https://www.last.fm/api/account/create', paid: false };
-        const rows = [...keyed.map(row), row(lastfm)], host = $('#keyRows');
+        const tmdb = { name: 'tmdb', label: 'TMDB', keySetting: 'tmdbKey', keyUrl: 'https://www.themoviedb.org/settings/api', paid: false };
+        const rows = [...keyed.map(row), row(lastfm), row(tmdb)], host = $('#keyRows');
         if (host.children.length !== rows.length || rows.some((item, i) => host.children[i] !== item)) host.replaceChildren(...rows);
     }
 

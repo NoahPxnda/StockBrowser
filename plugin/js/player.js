@@ -547,14 +547,14 @@ window.StockPlayer = function createPlayer(ctx) {
         const dot = h('span', { class: `status-dot ${item.downloaded ? 'on' : 'off'}` });
         const rows = [
             item.show ? ['Show', `${item.show} · season ${item.season}${item.episode != null ? `, episode ${item.episode}` : ''}${item.epTitle ? ` · ${item.epTitle}` : ''}`] : null,
-            item.summary ? ['About', h('span', { class: 'about' }, item.summary), 'from TVmaze'] : null,
+            item.summary ? ['About', h('span', { class: 'about' }, item.summary), item.attribution ? h('a', { text: `from ${item.attribution.label}`, onclick: () => api.openExternal(item.infoUrl || item.attribution.url) }) : 'from TVmaze'] : null,
             item.playlist ? ['Saved to', `${playlistFolder(item)}\${item.title}`, 'tracks you already have are skipped']
                 : ['Library', h('span', {}, dot, item.downloaded === 'your file' ? 'Found in your folder, will be used' : item.downloaded ? `Downloaded (${qualityText(item.downloaded)}), will be reused` : 'Not downloaded yet')],
             state.resolve.connected && !item.playlist ? ['This project', item.inProject ? 'Already in the Media Pool' : 'Not in the Media Pool yet'] : null,
         ].filter(Boolean);
         $('#pFacts').replaceChildren(...rows.flatMap(([k, v, note]) => [
             h('dt', { text: k }),
-            h('dd', {}, v, note ? h('span', { class: 'muted', text: ` · ${note}` }) : null),
+            h('dd', {}, v, note ? h('span', { class: 'muted' }, ' · ', note) : null),
         ]));
         const about = $('#pFacts .about');
         if (about && item.summary.length > 280) {

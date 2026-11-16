@@ -359,7 +359,7 @@
         librarySetupInfo: async opts => ({ ...opts, jobs: opts?.pools ? setupJobs.filter(id => Object.values(opts.pools).some(p => p.jobs.includes(id))) : opts?.jobs || setupJobs, divisions: opts?.pools ? Object.keys(opts.pools) : opts?.divisions || setupDivisions, future: opts?.future === true,
             roots: [{ id: 'library', name: 'Downloads' }, ...settings.localFolders.map((folder, i) => ({ id: 'fixture-root-' + i, name: folder }))],
             provider: 'Fixture AI', model: 'Sample model', engine: 'local', budgetK: 20, usage: {}, authorization: 'a'.repeat(64),
-            disclosures: (opts?.jobs || setupJobs).map(id => ({ id, available: true, sent: ({ organise: 'Fixture disclosure: file names, folders and metadata go to the selected AI.', details: 'Music query text goes to MusicBrainz and Cover Art Archive; TV show names go to TVmaze.', tags: 'Local CLIP/CLAP inference; models may download from Hugging Face. Music catalogs may receive artist and title.' })[id] })) }),
+            disclosures: (opts?.jobs || setupJobs).map(id => ({ id, available: true, sent: ({ organise: 'Fixture disclosure: file names, folders and metadata go to the selected AI.', details: 'Music query text goes to MusicBrainz and Cover Art Archive; TV show names go to TVmaze; film titles and years go to TMDB with your key. No AI requests.', tags: 'Local CLIP/CLAP inference; models may download from Hugging Face. Music catalogs may receive artist and title.' })[id] })) }),
         librarySetupStart: async opts => {
             const jobs = opts.pools ? setupJobs.filter(id => Object.values(opts.pools).some(p => p.jobs.includes(id))) : opts.jobs;
             const divisions = opts.pools ? setupDivisions.filter(id => id in opts.pools) : opts.divisions;

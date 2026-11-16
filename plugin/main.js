@@ -46,7 +46,7 @@ const { groupCover, coverCandidates, albumExists } = require('./core/covers');
 const { organizeInfo } = require('./core/organize');
 const { createOrganizeRun } = require('./core/organizerun');
 const { createLibrarySetup, createGroupingAdapter } = require('./core/librarysetup');
-const { createMusicDetailsAdapter, createTvDetailsAdapter, createDetailsAdapter } = require('./core/librarydetails');
+const { createMusicDetailsAdapter, createTvDetailsAdapter, createFilmDetailsAdapter, createDetailsAdapter } = require('./core/librarydetails');
 const { clean: cleanOrganizationName } = require('./core/organization');
 const { PreviewCache } = require('./core/previewcache');
 const { isLink, resolveLink } = require('./core/links');
@@ -115,6 +115,7 @@ const descriptiveTags = key => tags.shown(key);
 const tagNames = key => descriptiveTags(key).map(t => t.name);
 const { TvInfo } = require('./core/tvinfo');
 const tv = new TvInfo({ cacheDir: () => localMedia.cacheDir(), fetchFn: (...a) => fetch(...a) });
+const films = new (require('./core/filminfo').FilmInfo)({ cacheDir: () => localMedia.cacheDir(), fetchFn: (...a) => fetch(...a), key: () => settings.get('tmdbKey') });
 const assistant = new Assistant({ library, tags, settings, groups: () => folderSource.groupList(settings), sources: () => sourceInfo(), tv });
 searcher.tagsOf = tagNames;
 const bridge = new ResolveBridge(WorkflowIntegration, PLUGIN_ID);
@@ -249,7 +250,7 @@ function tagsForOwn(a) {
 }
 
 async function decorate(items) {
-    tvDetails.project(items);
+    tvDetails.project(items); filmDetails.project(items);
     if (items.some(a => a.source === 'youtube')) ytEarlier = youtube.existingFiles(settings, poolFresh);
     if (items.some(a => a.source === 'freesound')) {
         fsEarlier = freesound.existingFiles(settings, poolFresh);
@@ -465,7 +466,7 @@ function folderCover(group) {
 
 // The picture behind "Find covers online", "Choose a picture" or "Paste" as a data address, so the cover editor can
 // crop it (a picture from another site could not be drawn onto a canvas). how: 'pick' | 'paste' | 'url'. undefined = cancelled.
-const COVER_HOSTS = /^https:\/\/(coverartarchive\.org|archive\.org|[\w.-]+\.archive\.org|static\.tvmaze\.com|(i|img)\.ytimg\.com|[\w-]+\.mzstatic\.com|[\w-]+\.dzcdn\.net|[\w-]+\.steamstatic\.com|[\w-]+\.theaudiodb\.com|lastfm\.freetls\.fastly\.net|lastfm[\w-]*\.akamaized\.net)\//i;
+const COVER_HOSTS = /^https:\/\/(coverartarchive\.org|archive\.org|[\w.-]+\.archive\.org|static\.tvmaze\.com|image\.tmdb\.org|(i|img)\.ytimg\.com|[\w-]+\.mzstatic\.com|[\w-]+\.dzcdn\.net|[\w-]+\.steamstatic\.com|[\w-]+\.theaudiodb\.com|lastfm\.freetls\.fastly\.net|lastfm[\w-]*\.akamaized\.net)\//i;
 async function coverImage(how, arg) {
     const c = await groupcover.readCover(how, arg, { dialog, clipboard, parent: mainWindow, coverHosts: COVER_HOSTS, fetchFn: fetch });
     return c && `data:${c.type};base64,${c.buf.toString('base64')}`;
@@ -519,12 +520,14 @@ const organizeRun = createOrganizeRun({ settings, organization, ai, searcher, lo
 
 const tvDetails = createTvDetailsAdapter({ file: path.join(path.dirname(settings.file), 'library-tv-details.json'), organization, tv,
     covers: { ...enrichCovers, manual: id => manualGroupCover({ id, division: 'video' }) } });
+const filmDetails = createFilmDetailsAdapter({ file: path.join(path.dirname(settings.file), 'library-film-details.json'), organization, films,
+    covers: { ...enrichCovers, manual: id => manualGroupCover({ id, division: 'video' }) } });
 const librarySetup = createLibrarySetup({ file: path.join(path.dirname(settings.file), 'library-setup.json'), settings,
     inventory: async (divisions, pool) => { await folderSource.groupList(settings); return organizeRun.setupInventory(divisions, pool); },
     adapters: { organise: createGroupingAdapter(organizeRun, () => {
         const info = organizeInfo(true);
         return { sent: info.sent, policy: 'metadata-only-v1' };
-    }), tags: require('./core/librarysetuptags').createTaggingAdapter(tagger), details: createDetailsAdapter({ video: tvDetails, music: createMusicDetailsAdapter({ file: path.join(path.dirname(settings.file), 'library-details.json'), organization,
+    }), tags: require('./core/librarysetuptags').createTaggingAdapter(tagger), details: createDetailsAdapter({ video: tvDetails, film: filmDetails, music: createMusicDetailsAdapter({ file: path.join(path.dirname(settings.file), 'library-details.json'), organization,
         readMetadata: file => localMedia.tags(file), inspectAudio: (file, options) => localMedia.inspectAudio(file, options),
         lookupReleases: (request, options) => enrichmentCovers.releaseEvidence(request, { ...options, fetchFn: fetch }), covers: enrichCovers }) }) },
     statusTo: value => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:librarySetupStatus', value); },
@@ -578,7 +581,7 @@ async function openFolderGroup(key) {
 
 // Browsing only projects authorized setup evidence; it cannot launch unmetered AI or disabled jobs.
 async function episodeInfo(items, _showName, _seasonNumber) {
-    tvDetails.project(items);
+    tvDetails.project(items); filmDetails.project(items);
 }
 
 // A playlist's videos as normal cards. category: the playlist's "Save as" choice for sounds.

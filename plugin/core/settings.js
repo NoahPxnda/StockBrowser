@@ -109,6 +109,7 @@ const DEFAULTS = {
     aiTagDetail: 'normal',     // few | normal | lots: how many tags a file gets (2 / 3 / 5)
     aiTagMinFiles: '3',        // '2' | '3' | '5' | '10' (a select, so text): AI tags used by fewer files are dropped after tagging
     lastfmKey: '',             // free Last.fm API key: music tags and moods from real data
+    tmdbKey: '',               // each user's own free TMDB key (v3 key or read token): film details and posters
     aiExtraTags: '',         // own words the AI may pick, comma-separated
     aiProvider: '',            // '' | anthropic | openai | gemini | deepseek | ollama | lmstudio
     aiKeys: {},                // provider -> API key

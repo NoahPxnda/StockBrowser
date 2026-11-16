@@ -205,6 +205,7 @@ function createMusicDetailsAdapter({ file, organization, readMetadata, inspectAu
 
 // TV provider evidence is derived data, separate from manual organization decisions.
 const { TvInfo, cleanShowName, ATTRIBUTION } = require('./tvinfo');
+const { parseFilm } = require('./filminfo');
 const { episodeNumber, seasonNumber } = require('./foldergroups');
 
 function createTvDetailsAdapter({ file, organization, tv, covers }) {
@@ -240,6 +241,7 @@ function createTvDetailsAdapter({ file, organization, tv, covers }) {
         const state = organization.current().state, selected = new Set(ctx.inventory.map(i => i.key)), result = new Map();
         const view = index(state);
         for (const asset of state.assets.filter(a => a.division === 'video' && selected.has(a.key))) {
+            if (parseFilm(asset.path)) continue; // film targets belong to the film adapter
             const f = facts(state, asset, view), n = episodeNumber(asset.path);
             const base = path.basename(asset.path, path.extname(asset.path));
             const prefix = /^(.*?)(?:\bS\d{1,3}[\s._-]?E\d{1,4}|\b\d{1,2}x\d{2,3}\b|\b(?:episode|ep|e)[\s._-]*\d+)/i.exec(base)?.[1];
@@ -380,16 +382,121 @@ function createTvDetailsAdapter({ file, organization, tv, covers }) {
         } };
 }
 
+// Film evidence (TMDB) is derived data too: one record per film file, never a file move or rename.
+const { ATTRIBUTION: FILM_ATTRIBUTION } = require('./filminfo');
+const FILM_TTL = 180 * 24 * 3600 * 1000; // TMDB terms: nothing kept longer than 6 months
+
+function createFilmDetailsAdapter({ file, organization, films, covers }) {
+    const store = new OrganizationStore(file);
+    let journal = null;
+    const OUT = ['changed', 'unmatched', 'review', 'failed', 'nokey'];
+    function load() {
+        if (journal) return;
+        let saved;
+        try { saved = JSON.parse(fs.readFileSync(file, 'utf8')); }
+        catch (e) { if (e.code !== 'ENOENT') throw e.name === 'SyntaxError' ? new Error('Invalid film details journal') : e; saved = { version: 1, runId: '', records: [] }; }
+        if (saved?.version !== 1 || typeof saved.runId !== 'string' || !Array.isArray(saved.records) || saved.records.length > 200000
+            || saved.records.some(r => !r || !keyOK(r.id) || !/^[a-f0-9]{64}$/.test(r.fingerprint) || !OUT.includes(r.outcome) || !Number.isFinite(r.fetchedAt)
+                || r.blob && !require('./enrichmentcovers').BLOB.test(r.blob) || r.outcome === 'changed' && (!r.film || !Number.isSafeInteger(r.film.id)))) throw new Error('Invalid film details journal');
+        journal = saved;
+    }
+    const save = () => store.write(journal);
+    const fresh = r => Date.now() - r.fetchedAt < FILM_TTL;
+    const view = state => ({ placements: new Map(state.placements.map(p => [p.assetKey, p])), groups: new Map(state.groups.map(g => [g.id, g])), assets: new Map(state.assets.map(a => [a.key, a])) });
+    function facts(asset, v) {
+        const placement = v.placements.get(asset.key), group = v.groups.get(placement?.groupId.value), parent = v.groups.get(group?.parent?.value);
+        let stat = null;
+        try { const s = fs.statSync(asset.path); stat = [s.size, s.mtimeMs]; } catch { /* missing assets cannot use old evidence */ }
+        return { fingerprint: digest([asset, placement, group, parent, stat]), group, stat };
+    }
+    function targets(ctx) {
+        const state = organization.current().state, selected = new Set(ctx.inventory.map(i => i.key)), v = view(state);
+        return state.assets.filter(a => a.division === 'video' && selected.has(a.key)).flatMap(asset => {
+            const parsed = parseFilm(asset.path), f = parsed && facts(asset, v);
+            return f?.stat ? [{ id: asset.key, ...parsed, fingerprint: f.fingerprint, groupId: f.group?.id || null }] : [];
+        }).sort((a, b) => a.id.localeCompare(b.id));
+    }
+    const counts = list => {
+        const rows = list.map(t => journal.records.find(r => r.id === t.id && r.fingerprint === t.fingerprint)).filter(Boolean);
+        return { total: list.length, processed: rows.length, exceptions: rows.filter(r => r.outcome !== 'changed').length };
+    };
+    async function run(ctx) {
+        const check = () => { ctx.signal.throwIfAborted(); if (!ctx.authorized()) throw new Error('Details paused'); };
+        let list = [];
+        try {
+            load(); check();
+            if (!ctx.divisions.includes('video')) return { state: 'completed', total: 0, processed: 0, exceptions: 0 };
+            list = targets(ctx);
+            journal.runId = ctx.runId;
+            // Records of files outside this selection are kept; a changed, expired, failed or key-less file is asked again.
+            const index = new Map(list.map(t => [t.id, t]));
+            journal.records = journal.records.filter(r => !index.has(r.id) || r.fingerprint === index.get(r.id).fingerprint && fresh(r) && !['failed', 'nokey'].includes(r.outcome));
+            for (const r of journal.records) if (index.has(r.id)) r.runId = ctx.runId;
+            save();
+            for (const target of list) {
+                check();
+                if (journal.records.some(r => r.id === target.id)) continue;
+                ctx.checkpointTo(digest([ctx.runId, target.id, target.fingerprint]));
+                ctx.progressTo({ ...counts(list), phase: 'details', key: target.id });
+                const found = await films.lookup(target.title, target.year, { signal: ctx.signal });
+                check();
+                const row = { id: target.id, fingerprint: target.fingerprint, runId: ctx.runId, fetchedAt: Date.now(), outcome: 'unmatched' };
+                const stop = reason => { row.outcome = 'failed'; journal.records.push(row); save(); return { state: 'blocked', reason, ...counts(list) }; };
+                if (found.outcome === 'unavailable') return stop('unavailable');
+                if (found.outcome === 'unauthorized') return stop('authorization');
+                if (found.outcome === 'found') {
+                    let blob = null;
+                    if (found.film.poster && covers.manual(target.groupId || target.id) === undefined) {
+                        const staged = await covers.stage({ url: found.film.poster }, { signal: ctx.signal }); check();
+                        if (!staged.blob) return stop('unavailable');
+                        blob = staged.blob;
+                    }
+                    Object.assign(row, { outcome: 'changed', film: found.film, groupId: target.groupId, ...(blob ? { blob } : {}) });
+                } else row.outcome = found.outcome === 'review' ? 'review' : found.outcome === 'no-key' ? 'nokey' : 'unmatched';
+                journal.records.push(row); save(); ctx.progressTo(counts(list)); check();
+            }
+            return { state: counts(list).exceptions ? 'completed-with-exceptions' : 'completed', ...counts(list) };
+        } catch (e) {
+            const paused = ctx.signal.aborted || !ctx.authorized();
+            return { state: paused ? 'paused' : 'blocked', reason: paused ? 'paused' : /journal|ENOENT|EACCES|EPERM|ENOSPC/.test(e.message) ? 'store' : 'unavailable',
+                ...(journal ? counts(list) : { total: 0, processed: 0, exceptions: 0 }) };
+        }
+    }
+    function project(cards) {
+        let rows;
+        try {
+            load();
+            const state = organization.current().state, v = view(state);
+            rows = new Map(journal.records.filter(r => r.outcome === 'changed' && fresh(r)).filter(r => { const a = v.assets.get(r.id), f = a && facts(a, v); return f?.stat && f.fingerprint === r.fingerprint; }).map(r => [r.id, r]));
+        } catch { return cards; }
+        for (const card of cards) {
+            const r = rows.get(card.key);
+            if (!r) continue;
+            Object.assign(card, { film: r.film.title, year: r.film.year, summary: r.film.summary, infoUrl: r.film.url, attribution: FILM_ATTRIBUTION });
+            if (r.blob && covers.manual(r.groupId || r.id) === undefined && covers.verify(r.blob)) Object.assign(card, { localThumb: covers.file(r.blob), thumbIsArt: true });
+        }
+        return cards;
+    }
+    return { run, recover: run, project,
+        info: () => ({ sent: 'Film titles and years go to TMDB (your key) for exact matching and posters. No media upload or AI requests.', policy: 'film-details-v1' }),
+        outcomes(runId) {
+            try { load(); } catch { return null; }
+            if (journal.runId !== runId) return null;
+            const n = o => journal.records.filter(r => r.runId === runId && r.outcome === o).length;
+            return { changed: n('changed'), unmatched: n('unmatched'), failed: n('failed'), review: n('review'), unchanged: 0, nokey: n('nokey'), films: n('changed') };
+        } };
+}
+
 // One details stage; each provider retains its own durable checkpoints.
-function createDetailsAdapter({ music, video }) {
-    const adapters = [music, video];
+function createDetailsAdapter({ music, video, film }) {
+    const adapters = [music, video, ...(film ? [film] : [])], division = i => i === 0 ? 'music' : 'video';
     const info = selected => {
-        const scoped = adapters.filter((_, i) => !selected || selected.divisions.includes(i === 0 ? 'music' : 'video'));
+        const scoped = adapters.filter((_, i) => !selected || selected.divisions.includes(division(i)));
         return { sent: scoped.map(a => a.info().sent).join(' '), policy: scoped.map(a => a.info().policy).join('+') };
     };
     async function run(ctx) {
         let sum = { total: 0, processed: 0, exceptions: 0 }, exceptional = false;
-        for (const adapter of adapters.filter((_, i) => ctx.divisions.includes(i === 0 ? 'music' : 'video'))) {
+        for (const adapter of adapters.filter((_, i) => ctx.divisions.includes(division(i)))) {
             const result = await adapter.run({ ...ctx, progressTo: p => ctx.progressTo({ ...p, ...Object.fromEntries(Object.keys(sum).map(k => [k, sum[k] + p[k]])) }) });
             for (const k of Object.keys(sum)) sum[k] += result[k];
             if (!['completed', 'completed-with-exceptions'].includes(result.state)) return { ...result, ...sum };
@@ -404,4 +511,4 @@ function createDetailsAdapter({ music, video }) {
     } };
 }
 
-module.exports = { createMusicDetailsAdapter, createTvDetailsAdapter, createDetailsAdapter };
+module.exports = { createMusicDetailsAdapter, createTvDetailsAdapter, createFilmDetailsAdapter, createDetailsAdapter };

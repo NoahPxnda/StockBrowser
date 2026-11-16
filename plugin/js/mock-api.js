@@ -388,6 +388,13 @@
             items.forEach(i => all.set(i.key, i));
             return { revision, canUndo: orgFixture && !!orgState.undo, restart, offset, limit, total: loose.length, matching: matching.length, items, hasMore: offset + items.length < matching.length };
         },
+        organizationReview: async ({ division }) => {
+            const groups = orgFixture ? orgState.groups.filter(g => g.division === division) : [];
+            const files = orgFixture ? orgState.files.filter(f => f.division === division) : [];
+            return { division, revision: orgFixture ? orgState.revision : 1, canUndo: orgFixture && !!orgState.undo, tags: [], ungrouped: files.filter(f => !f.groupId).length,
+                groups: groups.map(g => ({ id: g.id, key: 'folders:mock:' + g.id, name: g.name, role: g.role, parentId: g.parentId || null, artist: '', year: '', genre: '', more: 0,
+                    files: files.filter(f => f.groupId === g.id).map(f => ({ key: f.key, name: f.title, tags: [] })) })) };
+        },
         organizationOverview: async () => ({ revision: 1, canUndo: false, organized: 0, ungrouped: 0, divisions: { video: [], music: [], sfx: [], image: [], texture: [], gif: [] } }),
         organizeInfo: async () => ({ fixes: 2, sent: 'File names, folder names, cached metadata and group labels go to your AI. Media files stay on disk.', rules: { instructions: 'Use clear names and keep manual decisions.' },
             enrich: { sent: 'Review album details and covers sends your AI only each music album\'s group label, the album and album artist its tracks agree on, and opaque tokens. No paths, file names, media, images or credentials.', allowance: 'At most 20 albums, 400 tracks and 2 AI calls. Accepting replaces the previous undo.' } }),

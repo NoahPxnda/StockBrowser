@@ -366,6 +366,29 @@ class LibraryOrganization {
         return { revision: doc.revision, canUndo: !!doc.undo, organized, ungrouped, divisions };
     }
 
+    // One pool for the editable review: stable group IDs, card keys, members with tags, and the pool's tag counts.
+    review(options) {
+        if (!options || typeof options !== 'object' || Array.isArray(options) || Object.keys(options).some(k => k !== 'division') || !DIVISIONS.has(options.division)) throw new Error('Invalid review pool.');
+        const { division } = options, doc = this.current(), { assets, placements, groups } = doc.state;
+        const byKey = new Map(assets.map(a => [a.key, a])), members = new Map();
+        for (const p of placements) if (p.groupId.value && byKey.has(p.assetKey)) (members.get(p.groupId.value) || members.set(p.groupId.value, []).get(p.groupId.value)).push(byKey.get(p.assetKey));
+        const tagsOf = key => (this.tags?.shown(key) || []).map(t => t.name).filter(n => typeof n === 'string');
+        const kind = ['music', 'sfx'].includes(division) ? 'audio' : division === 'texture' ? 'image' : division;
+        const counts = new Map();
+        const file = a => { const tags = tagsOf(a.key); for (const t of tags) counts.set(t, (counts.get(t) || 0) + 1); const inv = this.inventory.get(a.key) || a; return { key: a.key, name: a.display?.value.title || String(inv.title || path.basename(inv.path || inv.localFile || a.key)), tags }; };
+        // shortcut: at most 200 files per group are listed; page group members if real pools exceed it.
+        const list = groups.filter(g => g.division === division)
+            .sort((a, b) => (a.order?.value ?? Infinity) - (b.order?.value ?? Infinity) || a.label.value.localeCompare(b.label.value, undefined, { numeric: true }) || a.id.localeCompare(b.id))
+            .map(g => { const all = members.get(g.id) || [], meta = g.metadata?.value || {};
+                return { id: g.id, key: `folders:${kind}:${g.id}`, name: g.label.value, role: g.role, parentId: g.parent?.value || null,
+                    artist: meta.artist || '', year: meta.year || '', genre: meta.genre || '', files: all.slice(0, 200).map(file), more: Math.max(0, all.length - 200) }; });
+        const placed = new Set(placements.filter(p => p.groupId.value).map(p => p.assetKey));
+        const loose = assets.filter(a => divisionOf(a) === division && !placed.has(a.key));
+        for (const a of loose) for (const t of tagsOf(a.key)) counts.set(t, (counts.get(t) || 0) + 1);
+        return { division, revision: doc.revision, canUndo: !!doc.undo, groups: list, ungrouped: loose.length,
+            tags: [...counts].map(([name, count]) => ({ name, count })).sort((a, b) => a.name.localeCompare(b.name)) };
+    }
+
     ungrouped(options) {
         if (!options || typeof options !== 'object' || Array.isArray(options)
             || Object.keys(options).some(k => !['division', 'query', 'offset', 'limit', 'expectedRevision'].includes(k))

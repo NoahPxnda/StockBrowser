@@ -35,7 +35,7 @@ function fixture(saved = 'pending', hostState = 'idle') {
         organizePause: async () => { calls.push(['pause']); status = { state: 'paused' }; }, onOrganizationStatus() {},
     };
     const noop = () => {};
-    const context = { $, document, Welcome, LibrarySetupUI: require('../plugin/js/librarysetup'), state, api, ui: {}, AiTagger: { settingsChanged: noop },
+    const context = { $, document, Welcome, LibrarySetupUI: require('../plugin/js/librarysetup'), LibraryReviewUI: require('../plugin/js/libraryreview'), state, api, ui: {}, AiTagger: { settingsChanged: noop },
         h: (tag, attrs, ...children) => new Element(attrs, children), toast: (...args) => calls.push(['toast', ...args]),
         flushCredentials: async () => { calls.push(['flush']); return !rejectCredentials; },
         addFolder: async () => { calls.push(['picker']); if (picker) state.settings.localFolders.push(picker); },

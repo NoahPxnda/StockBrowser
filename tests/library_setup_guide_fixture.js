@@ -47,7 +47,7 @@ function fixture(options = {}) {
         save: async patch => { calls.push(['save', patch]); Object.assign(settings, patch); },
         browse: () => calls.push(['browse']), open: () => calls.push(['open']), library: value => calls.push(['library', value]),
         legacyOptions: () => ({ notes: 'My retained notes', rules: 'My retained rules' }),
-        ...(options.noReview ? {} : { review: value => calls.push(['review', value]) }) });
+        ...(options.noReview ? {} : { review: value => calls.push(['review', value]) }), ...(options.reviewer ? { reviewer: options.reviewer(h) } : {}) });
     const descendants = () => all($('#organizationGuideContent'));
     const find = id => descendants().find(n => n.attrs['data-control'] === id);
     const click = text => { const b = descendants().find(n => n.tag === 'button' && n.textContent === text); if (!b) throw Error('Missing button: ' + text); return b.disabled ? undefined : b.emit('click'); };

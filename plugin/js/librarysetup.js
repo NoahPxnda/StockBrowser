@@ -4,7 +4,7 @@
     const JOBS = [['organise', 'Organise media'], ['details', 'Find details and artwork'], ['tags', 'Add searchable tags']];
     const done = s => ['completed', 'completed-with-exceptions', 'cancelled'].includes(s?.state);
     const copy = v => JSON.parse(JSON.stringify(v));
-    function create({ $, h, api, settings, flushCredentials, changed = () => {}, browse, open, library, review,
+    function create({ $, h, api, settings, flushCredentials, changed = () => {}, browse, open, library, review, reviewer = null,
         save = async () => {}, addFolder, connections, dev = () => false, legacyOptions = () => ({}) }) {
         let status = { state: 'idle', stages: [] }, legacy = null, choices, info = null, roots = [], rootCounts = {};
         let screen = 'choose', pool = 'video', busy = '', error = '', notice = '', activity = '', consent = false, sequence = 0, draftChanged = false;
@@ -122,6 +122,7 @@
                 reset.kind === 'remove' ? check('include-protected', 'Also reset protected/manual decisions', includeProtected, v => { includeProtected = v; return previewReset(reset.pool, v); }, !!busy) : null,
                 check('reset-confirm', 'I confirm this exact scope. Source files will not be deleted.', resetConfirmed, v => { resetConfirmed = v; paint(); }, !!busy),
                 footer(button('Go back', () => { reset = null; resetConfirmed = false; paint(); }, 'quiet', !!busy), button('Apply confirmed change', applyReset, 'danger', !resetConfirmed || !!busy))];
+            if (screen === 'review' && reviewer) return [reviewer.element];
             if (screen === 'choose') return [h('h1', { text: 'How would you like to set up?' }),
                 h('div', { class: 'flow-toggle', role: 'group', 'aria-label': 'Setup mode' }, modeButton('automatic', 'Do it for me'), modeButton('guided', 'Guide me through it')),
                 h('h3', { text: 'Media to organise' }),
@@ -157,7 +158,12 @@
             $('#setupDockPause').hidden = done(status) || status.state === 'review'; $('#setupDockDismiss').hidden = !done(status);
             if (!choices || !visible) return;
             const v = progressValue(), processing = screen === 'run';
-            const rail = h('aside', { class: 'rail', 'aria-label': 'Selected media' }, h('div', { class: 'rail-title', text: 'Your library' }), ...MEDIA.map(([id, title], i) => h('div', { class: 'rail-entry ' + (!choices.pools[id] ? 'not-selected' : id === pool ? 'current' : 'future') }, h('span', { class: 'marker', text: String(i + 1) }), h('div', {}, h('strong', { text: title }), h('small', { text: !choices.pools[id] ? 'Not selected' : id === status.division ? status.state : 'Selected' })))), p('Groups, artwork and tags live in Stock Browser. Your files stay in their original folders.', 'rail-note'));
+            const reviewed = screen === 'review' && reviewer ? reviewer.divisions() : [];
+            const railKeys = id => e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); reviewer.show(id); } };
+            const rail = h('aside', { class: 'rail', 'aria-label': 'Selected media' }, h('div', { class: 'rail-title', text: 'Your library' }), ...MEDIA.map(([id, title], i) => reviewed.includes(id)
+                ? h('div', { class: 'rail-entry reviewable ' + (id === pool ? 'current' : 'future'), role: 'button', tabindex: '0', 'aria-current': id === pool ? 'true' : null, 'aria-label': 'Review ' + title, onclick: () => reviewer.show(id), onkeydown: railKeys(id) },
+                    h('span', { class: 'marker', text: '✓' }), h('div', {}, h('strong', { text: title }), h('small', { text: id === pool ? 'Review' : 'Prepared' })))
+                : h('div', { class: 'rail-entry ' + (!choices.pools[id] ? 'not-selected' : id === pool ? 'current' : 'future') }, h('span', { class: 'marker', text: String(i + 1) }), h('div', {}, h('strong', { text: title }), h('small', { text: !choices.pools[id] ? 'Not selected' : id === status.division ? status.state : 'Selected' })))), p('Groups, artwork and tags live in Stock Browser. Your files stay in their original folders.', 'rail-note'));
             const top = screen === 'choose' ? null : h('nav', { class: 'stepbar', 'aria-label': 'Organisation steps' }, ...['Folders', 'Organisation', 'Prepare', 'Review'].map(title => h('div', { class: 'step', text: title }, title === 'Prepare' && processing ? progressBar(v.percent, 'Prepare summary') : null)));
             const container = $('#organizationGuideContent'), focused = root.document?.activeElement;
             const sameScreen = paintedScreen === screen;
@@ -182,7 +188,7 @@
             const newRun = next.runId !== status.runId; status = next;
             if (next.reason === 'store') error = 'Saved setup could not be read. No work was restarted. Restore the saved setup before continuing.';
             if (newRun || next.state !== 'running') activity = '';
-            if (active() || done(next) && next.runId) { legacy = null; if (next.choices?.pools) choices = copy(next.choices); if (next.division) pool = next.division; screen = done(next) || next.state === 'review' ? 'complete' : 'run'; }
+            if (active() || done(next) && next.runId) { legacy = null; if (next.choices?.pools) choices = copy(next.choices); if (next.division) pool = next.division; screen = done(next) || next.state === 'review' ? screen === 'review' && !newRun ? 'review' : 'complete' : 'run'; }
             if (newRun || next.reason === 'authorization') consent = false;
             if (next.reason === 'authorization') { draftChanged = true; error = 'Connection or sharing changed. Review and agree again.'; }
             paint();
@@ -195,7 +201,7 @@
                 await discoverRoots(); const current = await api.librarySetupStatus();
                 choices = init(current.runId && !done(current) ? current.choices || current : choices || settings().librarySetupChoices);
                 if (value.pool && !current.runId) choices.pools = { [value.pool]: choices.pools[value.pool] || defaults(value.pool) };
-                if (value.target) { choices.pools = {}; throw Error('Targeted review belongs to the review workspace. No wider setup was started.'); }
+                if (value.target) { if (!reviewer || !MEDIA.some(m => m[0] === value.target.division)) { choices.pools = {}; throw Error('Choose one media type to review. No wider setup was started.'); } receive(current); return openReview([value.target.division], 'Library'); }
                 if (value.mode && !active()) choices.mode = value.mode;
                 screen = 'choose'; pool = selected()[0] || 'video'; receive(current);
                 if (!active() && !done(current)) receiveOrganization(await api.organizeStatus());
@@ -238,8 +244,24 @@
         }
         async function enterReview() {
             if (!(done(status) || status.state === 'review') || status.reviewAvailable === false) return;
-            if (!review) { notice = 'Editable review is being connected in chunk 178. You can finish and browse your Library.'; paint(); return; }
-            await review({ ...context, runId: status.runId, divisions: status.state === 'review' ? [status.reviewDivision] : status.divisions, status, continue: () => navigate('folders', status.division) });
+            // Cancellation reviews only pools with settled work; guided review covers the pool that just finished.
+            const settled = id => (status.stages || []).some(s => s.division === id && (s.processed > 0 || ['completed', 'completed-with-exceptions'].includes(s.state)));
+            const divisions = status.state === 'review' ? [status.reviewDivision] : status.state === 'cancelled' && (status.stages || []).some(s => s.division) ? status.divisions.filter(settled) : status.divisions;
+            if (reviewer) {
+                if (!divisions?.length) { notice = 'No organisation was saved before cancelling, so there is nothing to review.'; paint(); return; }
+                return openReview(divisions, status.state === 'review' ? `Media ${selected().indexOf(status.reviewDivision) + 1} of ${selected().length}` : status.state === 'cancelled' ? 'Organisation cancelled' : 'Setup complete');
+            }
+            if (!review) { notice = 'Review is unavailable. You can finish and browse your Library.'; paint(); return; }
+            await review({ ...context, runId: status.runId, divisions, status, continue: () => navigate('folders', status.division) });
+        }
+        function openReview(divisions, eyebrow) {
+            screen = 'review'; pool = divisions[0]; notice = ''; error = '';
+            const guidedNext = () => status.state === 'review' && status.division && status.division !== status.reviewDivision
+                ? { label: 'Continue with ' + name(status.division), run: () => navigate('folders', status.division) } : null;
+            const opened = reviewer.open({ divisions, division: context.target?.division || divisions[0], eyebrow, finish: close, next: guidedNext,
+                changed: id => { pool = id; if (screen === 'review') paint(); } });
+            paint();
+            return opened;
         }
         async function previewReset(id, protectedItems = false, kind = 'remove') {
             if (locked() || active()) return;
@@ -291,7 +313,7 @@
         $('#setupDockDismiss').addEventListener('click', () => { dismissed = status.runId; paint(); });
         api.onLibrarySetupStatus(receive); api.onOrganizationStatus(receiveOrganization);
         const ready = api.librarySetupStatus().then(receive).catch(e => { error = 'Could not recover setup: ' + e.message; });
-        return { ready, enter, canStart, progress, close, refreshInfo: () => choices ? loadInfo() : Promise.resolve(), start: () => action('start'), getStatus: () => status };
+        return { ready, enter, canStart, progress, close, reviewing: () => visible && screen === 'review' && !!reviewer, refreshInfo: () => choices ? loadInfo() : Promise.resolve(), start: () => action('start'), getStatus: () => status };
     }
     if (typeof module !== 'undefined' && module.exports) module.exports = create;
     else root.LibrarySetupUI = create;

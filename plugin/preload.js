@@ -80,6 +80,7 @@ contextBridge.exposeInMainWorld('stockAPI', {
     groupEditChoices: () => call('stock:groupEditChoices'),
     organizationUngrouped: options => call('stock:organizationUngrouped', options),
     organizationOverview: () => call('stock:organizationOverview'),
+    organizationReview: options => call('stock:organizationReview', options),
     editGroups: edit => call('stock:editGroups', edit),
     previewGroupEdit: edit => call('stock:previewGroupEdit', edit),
     editSections: edit => call('stock:editSections', edit),

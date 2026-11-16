@@ -3525,7 +3525,26 @@
         else { await endWelcome(['completed', 'completed-with-exceptions'].includes(welcomeFirst.status?.state) ? 'completed' : 'skipped'); if ($('#welcomeDlg').open) return; }
         goSite('all');
     }
-    const setupUI = LibrarySetupUI({ $, h, api, settings: () => state.settings, flushCredentials: () => flushCredentials(),
+    // Editable review inside the guide: host reads and edits only; album evidence renders in its detail surface.
+    const reviewDialogs = LibraryReviewUI.dialogs({ h, document });
+    const reviewUI = LibraryReviewUI({ h, api, ...reviewDialogs,
+        modalOpen: () => [...document.querySelectorAll('dialog[open]')].some(d => d.id !== 'organizationGuideDlg'),
+        thumb: async key => { const p = await api.localThumb(key).catch(() => null); return p ? `${fileUrl(p)}?${Date.now()}` : null; },
+        covers: (item, done) => openCoverChoices(item, (how, arg) => async () => {
+            try { if (await api.setCover(item.key, how, arg, item.revision) !== undefined) await done(); } catch (err) { toast(err.message, 'err'); }
+        }),
+        exceptions: async ({ body, done }) => {
+            body.replaceChildren(h('p', { class: 'list-note', role: 'status', text: 'Reading album tags and catalogue evidence…' }));
+            try {
+                const plan = await api.organizePreview({ mode: 'enrich', scope: 'music' });
+                if (!plan.proposals?.length) { body.replaceChildren(h('p', { class: 'list-note', text: 'No album decisions are waiting. Uncertain files stay ungrouped and unchanged.' })); return; }
+                const panel = h('div', { class: 'review-evidence' }), accept = h('button', { type: 'button', class: 'primary' }), reject = h('button', { type: 'button', hidden: true });
+                body.replaceChildren(panel, h('div', { class: 'actions' }, accept));
+                renderAlbumReview(plan, { scope: 'music' }, { body: panel, accept, reject, extra: [], close: done });
+            } catch (err) { body.replaceChildren(h('p', { class: 'validation', role: 'alert', text: 'Could not read album evidence: ' + err.message })); }
+        } });
+    $('#organizationGuideDlg').addEventListener('keydown', e => { if (setupUI.reviewing()) reviewUI.keydown(e); });
+    const setupUI = LibrarySetupUI({ $, h, api, settings: () => state.settings, flushCredentials: () => flushCredentials(), reviewer: reviewUI,
         changed: value => { Object.assign(welcomeFirst, value); if (standaloneOrganization || Welcome.STEPS[welcomeAt]?.id === 'first') paintWelcomeFirstButton(); },
         browse: () => { $('#organizationGuideDlg').close(); goSite('all'); }, open: openOrganizationSetup,
         dev: devOn,
@@ -3956,22 +3975,23 @@
         }
     }
 
-    function renderAlbumReview(plan, options) {
-        const body = $('#orgBody'), accept = $('#orgAccept'), reject = $('#orgReject');
+    // The same evidence and decisions render in the legacy dialog or inside the editable review (surface).
+    function renderAlbumReview(plan, options, surface = { body: $('#orgBody'), accept: $('#orgAccept'), reject: $('#orgReject'), extra: [$('#orgCancel'), $('#orgDlg header button')], close: () => $('#orgDlg').close(), legacy: true }) {
+        const { body, accept, reject } = surface;
         const choices = [], units = plan.proposals.filter(p => p.type === 'album-review');
         const message = h('p', { class: 'org-note', role: 'alert', hidden: true });
         const update = () => { accept.disabled = orgBusy || !choices.some(c => c.pick()); };
         const save = async picks => {
             if (orgBusy || orgMutation || !picks.length) return;
             orgBusy = orgMutation = true;
-            const buttons = [accept, reject, $('#orgCancel'), $('#orgDlg header button')];
+            const buttons = [accept, reject, ...surface.extra];
             buttons.forEach(b => { b.disabled = true; });
             try {
                 const result = await api.organizeApply({ id: plan.id, picks });
                 acceptOrganizationResult(result, 'enrich'); refreshOrganizationFeedback(); refreshOrganizationActions();
                 orgBusy = orgMutation = false;
                 buttons.forEach(b => { b.disabled = false; });
-                $('#orgDlg').close(); toast('Album decisions saved. Undo is available.', 'ok');
+                surface.close(); toast('Album decisions saved. Undo is available.', 'ok');
             } catch (err) {
                 message.textContent = 'Nothing saved: ' + err.message;
                 message.hidden = false;
@@ -4078,7 +4098,8 @@
         }
         body.replaceChildren(h('p', { class: 'org-note', text: 'Choose only the exceptions you want to save. Identity, edition, names, credits and artwork are independent. Tags stay unchanged. One save, one undo. Close saves nothing.' }),
             orgSkipped(plan.outcomes?.skipped) || '', message, ...rows);
-        $('#orgCancel').textContent = 'Close'; reject.hidden = true;
+        if (surface.legacy) $('#orgCancel').textContent = 'Close';
+        reject.hidden = true;
         accept.hidden = !rows.length; accept.textContent = 'Save selected album decisions';
         accept.onclick = () => save(choices.map(c => c.pick()).filter(Boolean));
         update();

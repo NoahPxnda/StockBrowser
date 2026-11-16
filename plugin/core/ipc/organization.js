@@ -85,6 +85,7 @@ function register(ipcMain, { organization, organizeInfo, organizeRun, librarySet
         return { revision: doc.revision, canUndo: !!doc.undo, groups: [...doc.state.groups].sort((a, b) => (a.order?.value ?? Infinity) - (b.order?.value ?? Infinity) || a.label.value.localeCompare(b.label.value, undefined, { numeric: true })).map(g => ({ id: g.id, name: g.label.value, division: g.division, role: g.role, parentId: g.parent?.value || null })) };
     }));
     ipcMain.handle('stock:organizationUngrouped', wrap(options => { const result = organization.ungrouped(options); remember?.(result.items); return result; }));
+    ipcMain.handle('stock:organizationReview', wrap(options => organization.review(options)));
     ipcMain.handle('stock:organizationOverview', wrap(() => organization.overview()));
     ipcMain.handle('stock:editGroups', wrap(edit => organizationEdit(() => organization.edit(edit))));
     ipcMain.handle('stock:previewGroupEdit', wrap(edit => organization.previewEdit(edit)));

@@ -151,6 +151,6 @@ test('credential failure and changed authorization prevent dispatch; review has 
     assert.equal(f.calls.some(c => c[0] === 'start'), false); assert.match(f.text(), /changed/);
     await f.consent(); await f.controller.start();
     await f.event({ ...f.controller.getStatus(), revision: 3, state: 'completed', reviewAvailable: true });
-    await f.click('Review organisation'); assert.match(f.text(), /chunk 178/);
+    await f.click('Review organisation'); assert.match(f.text(), /Review is unavailable/);
     assert.equal(f.calls.some(c => c[0] === 'preview'), false);
 });

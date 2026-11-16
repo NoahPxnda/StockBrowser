@@ -178,3 +178,10 @@ test('player: a failed YouTube video lookup retries, explains the iframe fallbac
     assert.match(src, /Playing on YouTube: the panel/);
     assert.match(src, /videoStreams\.delete\(item\.key\);\s*buildStage\(\)/);
 });
+
+test('player: a site video preview that cannot be seeked over https switches to its cached file', () => {
+    const src = require('fs').readFileSync(require('path').join(__dirname, '../plugin/js/player.js'), 'latin1');
+    assert.match(src, /if \(v\.seekable\.length && v\.seekable\.end\(0\) > 0\) return;/);
+    assert.match(src, /api\.previewFile\(item\.key, item\.previewLarge \? 'previewLarge' : 'preview'\)/);
+    assert.match(src, /v\.currentTime = t;/);
+});

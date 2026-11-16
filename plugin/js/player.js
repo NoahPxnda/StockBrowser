@@ -104,6 +104,15 @@ window.StockPlayer = function createPlayer(ctx) {
             playPlain(playerMedia);
             levelLocalVideo(item, v, !!local);
             playerMedia.addEventListener('loadedmetadata', () => learnShape(item, v.videoWidth, v.videoHeight));
+            // Some sites' previews can't be seeked over https (seekable stays empty, e.g. Pixabay): play the cached file instead.
+            if (!local && !item.playerSrc) v.addEventListener('loadedmetadata', async () => {
+                if (v.seekable.length && v.seekable.end(0) > 0) return;
+                const file = await api.previewFile(item.key, item.previewLarge ? 'previewLarge' : 'preview').catch(() => null);
+                if (!file || playerMedia !== v) return;
+                const t = v.currentTime, playing = !v.paused;
+                v.addEventListener('loadedmetadata', () => { v.currentTime = t; if (playing) v.play().catch(() => {}); }, { once: true });
+                v.src = fileUrl(file);
+            }, { once: true });
             if (ytVideo && item.playerSrc && !local) {
                 // An expired or refused link: look it up once more, else fall back to YouTube's player.
                 v.addEventListener('error', () => {

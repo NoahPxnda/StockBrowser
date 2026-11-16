@@ -748,6 +748,20 @@ window.StockSettings = function createSettings(ctx) {
     }
     const keyResults = new Map(); // site -> { ok, text } of the last check, so it survives redrawing
     const keyTested = new Map();  // site -> the value last checked
+    // The last check also survives restarts, tied to a fingerprint of the key it tested (never the key itself).
+    const KEY_RESULTS_STORE = 'sb-key-results';
+    const keyPrint = v => { let x = 2166136261; for (const ch of v) x = Math.imul(x ^ ch.codePointAt(0), 16777619) >>> 0; return x.toString(36); };
+    function storedKeyResults() { try { return JSON.parse(localStorage.getItem(KEY_RESULTS_STORE)) || {}; } catch { return {}; } }
+    function rememberKeyResult(site, value, res) {
+        const all = storedKeyResults();
+        all[site] = { fp: keyPrint(value), ok: !!res.ok, status: res.status, text: res.text };
+        try { localStorage.setItem(KEY_RESULTS_STORE, JSON.stringify(all)); } catch { /* not remembered */ }
+    }
+    function recallKeyResult(site, value) {
+        if (!value || keyTested.has(site)) return;
+        const r = storedKeyResults()[site];
+        if (r && r.fp === keyPrint(value)) { keyTested.set(site, value); keyResults.set(site, { ok: r.ok, status: r.status, text: r.text }); }
+    }
     const credentialRows = new Map(), providerRows = new Map(), credentialFields = new Map(), disableRevision = new Map();
     let credentialTimer = 0, credentialWriting = Promise.resolve();
     const credentialValue = entry => entry.map ? (state.settings[entry.map] || {})[entry.setting] || '' : state.settings[entry.setting] || '';
@@ -811,8 +825,7 @@ window.StockSettings = function createSettings(ctx) {
     function credentialState(result, value, checking, error) {
         if (error) return 'Save failed';
         if (checking) return 'Checking';
-        if (!value) return 'Not connected';
-        if (!result) return 'Not checked';
+        if (!value || !result) return ''; // blank until a check says connected or failed
         if (result.ok) return 'Connected';
         if ([401, 403].includes(result.status)) return 'Key rejected';
         if (result.status >= 500 && result.status < 600 || result.status === 429) return 'Service unavailable';
@@ -820,6 +833,7 @@ window.StockSettings = function createSettings(ctx) {
     }
     function sourceConnection(c) {
         const value = c.input.value.trim(), entry = c.entry;
+        if (!entry.dirty) recallKeyResult(c.src.name, value);
         const result = keyTested.get(c.src.name) === value && !entry.dirty ? keyResults.get(c.src.name) : null;
         c.out.textContent = credentialState(result, value, c.checking, entry.error);
         c.out.className = 'connection' + (result?.ok ? ' connected' : result && !result.ok || entry.error ? ' error' : ' muted');
@@ -918,6 +932,7 @@ window.StockSettings = function createSettings(ctx) {
         if (!current()) return null;
         const res = { ok: r.ok, status: r.status, text: r.ok ? 'Connected' : credentialState(r, value, false, '') };
         keyResults.set(site, res);
+        rememberKeyResult(site, value, res);
         if (r.ok && wasMissing && src && !siteOn(site) && intent === (disableRevision.get(site) || 0)) {
             // A new key that works: the site is wanted, so switch it on.
             try {

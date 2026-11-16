@@ -109,6 +109,9 @@
                     <label class="check" title="Hides results tagged or titled as AI-generated. The sites don't mark AI content themselves, so untagged AI clips can still show up.">
                         <input type="checkbox" data-f="hideAi"> Hide AI-generated
                     </label>
+                    <label class="check" data-for="shortform" title="Hides vertical clips from every site, and YouTube Shorts">
+                        <input type="checkbox" data-f="hideShortForm"> Hide short-form (vertical) videos
+                    </label>
                     <label class="check" title="Hides results whose license forbids commercial use (CC ...-NC), e.g. for monetized videos">
                         <input type="checkbox" data-f="commercialOnly"> Commercial use allowed only
                     </label>
@@ -132,9 +135,6 @@
                     <details class="more-filters" id="moreFilters">
                         <summary>More filters</summary>
                         <div class="more-body">
-                            <label class="check" data-for="shortform" title="Hides vertical clips from every site, and YouTube Shorts">
-                                <input type="checkbox" data-f="hideShortForm"> Hide short-form (vertical) videos
-                            </label>
                             <label data-for="visual">Shape
                                 <select data-f="orientation">
                                     <option value="">Any</option><option value="landscape">Landscape</option>

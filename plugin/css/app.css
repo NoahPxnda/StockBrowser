@@ -365,6 +365,7 @@ main { flex: 1; overflow-y: auto; padding: var(--s4); }
 .chip { padding: 2px 9px; border-radius: 999px; background: var(--surface-2, rgba(128,128,128,.16)); font-size: 12px; }
 .chip.warn { color: var(--warn); }
 .chip.ok { color: var(--ok); }
+span.chip.ai { color: #c4b0ff; border-color: rgb(167 139 250 / 45%); }
 .facts dd { overflow-wrap: anywhere; }
 .facts .status-dot { position: static; display: inline-block; margin-right: 6px; box-shadow: none; }
 .facts .about.clamp { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }

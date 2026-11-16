@@ -526,6 +526,7 @@ window.StockPlayer = function createPlayer(ctx) {
         const size = item.width && item.height && !item.sizeIsShape ? `${item.width} × ${item.height}` : '';
         const chips = [
             [typeShort, typeLong],
+            item.ai || item.aiGenerated ? ['AI', item.ai ? 'Everything on this site is AI-generated' : 'Tagged or titled as AI-generated', 'ai'] : null,
             item.duration ? [StockDuration.roughDuration(item.duration), `Length ${fmtDuration(item.duration, item.kind)}`] : null,
             shape ? [shape, 'Shape'] : null,
             size ? [size, 'Size in pixels'] : null,

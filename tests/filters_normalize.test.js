@@ -113,3 +113,10 @@ test('shape filter uses the known size, for any site', () => {
     assert.deepEqual(keys('portrait'), ['tall', 'fromVariant', 'unknown', 'snd']);
     assert.deepEqual(keys('square'), ['sq', 'unknown', 'snd']);
 });
+
+test('results that look AI-generated are marked so the details can show an AI tag', () => {
+    const { applyFilters } = require('../plugin/core/filters');
+    const [ai, plain] = applyFilters([{ title: 'Castle, midjourney', tags: '' }, { title: 'Castle', tags: 'stone, tower' }], { hideAi: false });
+    assert.equal(ai.aiGenerated, true);
+    assert.equal(plain.aiGenerated, undefined);
+});

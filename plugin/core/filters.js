@@ -47,7 +47,7 @@ function applyFilters(items, filters = {}) {
     const drop = words(filters.exclude);
     const minShort = MIN_SHORT_SIDE[filters.minQuality] || 0;
     return items.filter(a => {
-        if (filters.hideAi && looksAiGenerated(a)) return false;
+        if (looksAiGenerated(a)) { if (filters.hideAi) return false; a.aiGenerated = true; } // marked for the AI tag in the details
         // Library, videos: franchise / series cards only, or only single videos.
         if (filters.libShow === 'shows' && !(a.playlist && a.playlist.folder === 'series')) return false;
         if (filters.libShow === 'franchise' && !(a.group && a.group.franchise)) return false;

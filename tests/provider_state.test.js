@@ -16,7 +16,7 @@ test('disabled sources cannot issue direct requests while not-in-All sources rem
     assert.deepEqual(searcher.sourcesFor('pexels', 'video'), ['pexels']);
 });
 
-function fixture(settings = {}) {
+function fixture(settings = {}, localStorage) {
     class Element {
         constructor(tag, attrs = {}, children = []) {
             this.tagName = tag.toUpperCase(); this.children = children.flat().filter(Boolean); this.listeners = {}; this.dataset = {}; this.style = {}; this.value = ''; this.className = attrs.class || ''; this.textContent = attrs.text || '';
@@ -45,7 +45,7 @@ function fixture(settings = {}) {
     let queue = Promise.resolve();
     const saveSettings = patch => { const write = queue.then(() => api.saveSettings(typeof patch === 'function' ? patch() : patch)); queue = write.catch(() => {}); return write; };
     const noop = () => {};
-    const context = vm.createContext({ $, h, state, document, api, Welcome, URL, setTimeout: () => 0, clearTimeout: noop,
+    const context = vm.createContext({ $, h, state, document, api, Welcome, URL, localStorage, setTimeout: () => 0, clearTimeout: noop,
         SITE_WHAT: {}, SITE_LABEL: {}, status: (el, ok, text) => { el.textContent = text; }, icon: () => '', toast: noop, saveSettings, flashSaved: noop,
         siteOn: name => !state.settings.disabledSources.includes(name), buildTabs: noop, syncControls: noop, runSearch: noop, showSettingsPage: noop,
         paintKeyReminder: noop, fieldBaseline: new WeakMap(), ui: {}, applying: Promise.resolve(), StockAiPick: { rank: (id, models) => models || [] } });
@@ -95,7 +95,7 @@ test('failed save keeps secret draft, blocks Test and retries without exposing t
     f.api.saveSettings = async patch => ({ ...f.state.settings, ...patch });
     await c.retry.emit('click');
     assert.equal(f.state.settings.pexelsKey, 'dummy-b');
-    assert.equal(c.out.textContent, 'Not checked');
+    assert.equal(c.out.textContent, '');
 });
 
 test('late tests cannot verify edited or cleared keys and configured disabled tests never enable', async () => {
@@ -107,7 +107,7 @@ test('late tests cannot verify edited or cleared keys and configured disabled te
         assert.equal(c.out.textContent, 'Checking');
         c.input.value = replacement; await c.input.emit('input');
         response.resolve({ ok: true }); await checking;
-        assert.equal(c.out.textContent, replacement ? 'Not checked' : 'Not connected');
+        assert.equal(c.out.textContent, '');
     }
     const f = fixture({ pexelsKey: 'dummy-a', disabledSources: ['pexels'] }); f.controller.paintKeys();
     await f.controller.credentialRows.get('pexels').test.emit('click');
@@ -186,7 +186,7 @@ test('typing saves without remote test, preserves input and flushes latest crede
     assert.equal(f.state.settings.pexelsKey, 'dummy-b');
     assert.equal(f.calls.filter(c => c[0] === 'save').length, 1);
     assert.equal(f.calls.filter(c => c[0] === 'test').length, 0);
-    assert.match(c.out.textContent, /Not checked/);
+    assert.equal(c.out.textContent, '');
 });
 
 test('full runtime catalog has stable provider rows, all masked key fields and nested API extras without requests', () => {
@@ -204,4 +204,16 @@ test('full runtime catalog has stable provider rows, all masked key fields and n
     assert.ok(f.nodes(f.controller.credentialRows.get('freesound').row).includes(f.$('#freesoundExtras')));
     assert.ok(f.nodes(f.controller.credentialRows.get('shutterstock').row).includes(f.$('#shutterstockExtras')));
     assert.equal(f.calls.length, 0);
+});
+
+test('a checked key keeps its connection status across restarts until the key changes', async () => {
+    const data = new Map(), store = { getItem: k => data.get(k) ?? null, setItem: (k, v) => data.set(k, String(v)) };
+    const first = fixture({ pexelsKey: 'dummy-a' }, store); first.controller.paintKeys();
+    await first.controller.credentialRows.get('pexels').test.emit('click');
+    assert.equal(first.controller.credentialRows.get('pexels').out.textContent, 'Connected');
+    assert.ok(![...data.values()].join('').includes('dummy-a'));
+    const again = fixture({ pexelsKey: 'dummy-a' }, store); again.controller.paintKeys();
+    assert.equal(again.controller.credentialRows.get('pexels').out.textContent, 'Connected');
+    const changed = fixture({ pexelsKey: 'dummy-b' }, store); changed.controller.paintKeys();
+    assert.equal(changed.controller.credentialRows.get('pexels').out.textContent, '');
 });

@@ -1,132 +1,297 @@
-// One shared view of the host-owned setup. Reopening and status events never authorize work.
+// Shared organisation guide. Only host responses advance work or authorize a run.
 (function (root) {
-    function create({ $, h, api, settings, flushCredentials, changed, browse, open, library, review, undo }) {
-        const jobs = [['organise', 'Organise media', 'Create groups across your media. Manual decisions stay protected.'],
-            ['details', 'Find media details and artwork', 'Music albums and covers; TV shows, seasons, episodes and artwork.'],
-            ['tags', 'Add searchable tags', 'Find media by subject, mood, material and use.']];
-        const divisions = [['video', 'Video'], ['music', 'Music'], ['sfx', 'Sound'], ['image', 'Images'], ['texture', 'Textures'], ['gif', 'GIFs']];
-        const complete = s => ['completed', 'completed-with-exceptions'].includes(s?.state);
-        let status = { state: 'idle', stages: [] }, choices, info = null, consent = false, busy = false, sequence = 0, dismissed = '', undoRevision = null, scheduled = false;
-        const locked = () => !!status.runId && !complete(status);
-        const label = id => jobs.find(j => j[0] === id)?.[1] || id;
-        const text = (id, value) => { if ($(id).textContent !== value) $(id).textContent = value; };
-        const fail = message => { text('#welcomeFirstErr', message); $('#welcomeFirstErr').hidden = !message; };
-        const pick = value => ({ jobs: [...value.jobs], divisions: [...value.divisions], future: value.future === true });
-        const canStart = () => !busy && !locked() && !!info?.authorization && consent && choices?.jobs.length > 0 && choices?.divisions.length > 0 && !info.disclosures?.some(d => d.available === false);
-        const phaseTitle = () => complete(status) ? 'Your library is ready' : ({ running: 'Preparing your library', paused: 'Setup paused', blocked: 'Setup needs attention' })[status.state] || 'Set up your library';
+    const MEDIA = [['video', 'Video', '▷'], ['image', 'Images', '▧'], ['music', 'Music', '♫'], ['sfx', 'Sound', '≋'], ['texture', 'Textures', '▦'], ['gif', 'GIFs', '▤']];
+    const JOBS = [['organise', 'Organise media'], ['details', 'Find details and artwork'], ['tags', 'Add searchable tags']];
+    const done = s => ['completed', 'completed-with-exceptions', 'cancelled'].includes(s?.state);
+    const copy = v => JSON.parse(JSON.stringify(v));
+    function create({ $, h, api, settings, flushCredentials, changed = () => {}, browse, open, library, review,
+        save = async () => {}, addFolder, connections, dev = () => false, legacyOptions = () => ({}) }) {
+        let status = { state: 'idle', stages: [] }, legacy = null, choices, info = null, roots = [], rootCounts = {};
+        let screen = 'choose', pool = 'video', busy = '', error = '', notice = '', activity = '', consent = false, sequence = 0, draftChanged = false;
+        let context = {}, reset = null, includeProtected = false, resetConfirmed = false, dismissed = '', visible = false, paintedScreen = '';
+        const name = id => MEDIA.find(m => m[0] === id)?.[1] || id;
+        const selected = () => MEDIA.map(m => m[0]).filter(id => choices?.pools?.[id]);
+        const active = () => !!status.runId && !done(status);
+        const locked = () => active() && status.state !== 'review' || !!legacy || !!busy;
+        const modelReady = () => !!settings().aiProvider && !!settings().aiModels?.[settings().aiProvider];
+        const connectionLocked = () => !!busy || ['running', 'cancelling'].includes((legacy || status).state);
+        const request = () => choices?.pools ? copy(choices) : { jobs: status.jobs, divisions: status.divisions, future: status.future };
+        const disclosureRequest = () => legacy ? { jobs: ['organise'], divisions: legacy.divisions || MEDIA.map(m => m[0]), future: false } : request();
+        const valid = () => selected().length > 0 && selected().every(id => choices.pools[id].roots.length && choices.pools[id].jobs.length);
+        const needsModel = () => selected().some(id => choices.pools[id].jobs.includes('organise') || settings().aiEngine !== 'local' && choices.pools[id].jobs.includes('tags'));
+        const canStart = () => status.reason !== 'store' && !active() && !locked() && !!info?.authorization && info.total !== 0 && consent && valid() && (!needsModel() || modelReady()) && !info.disclosures?.some(d => d.available === false);
+        const control = (id, attrs) => ({ 'data-control': id, ...attrs });
+        const button = (text, onclick, cls = '', disabled = false) => h('button', { type: 'button', class: cls, text, disabled, onclick });
+        const p = (text, cls = '') => h('p', { class: cls, text });
+        const check = (id, text, value, update, disabled = locked()) => h('label', { class: 'checkrow' }, h('input', control(id, { type: 'checkbox', checked: value, disabled, onchange: e => update(e.target.checked) })), h('span', { text }));
+        function select(id, title, value, options, update, disabled = locked()) {
+            return h('label', { class: 'field' }, h('span', { text: title }), h('select', control(id, { disabled, onchange: e => update(e.target.value) }),
+                ...options.map(([v, text]) => h('option', { value: v, text, selected: v === value }))));
+        }
+        const details = (title, ...children) => h('details', { class: 'setup-disclosure' }, h('summary', { text: title }), ...children);
+        function defaults(id) {
+            const s = settings(), light = ['image', 'texture', 'gif'].includes(id), old = legacyOptions();
+            return { roots: roots.map(r => r.id), jobs: [...(modelReady() ? ['organise'] : []), ...(['video', 'music'].includes(id) ? ['details'] : []), 'tags'],
+                future: s.autoFileNew === true || s.aiTagging === true,
+                organisation: { depth: light ? 'light' : 'balanced', notes: old.notes || '', rules: old.rules || '', useFixes: true, onlineAlbums: s.albumOnlineMatching === true },
+                tagging: { detail: light ? 'few' : s.aiTagDetail || 'normal', minFiles: String(s.aiTagMinFiles || 3), extraTags: s.aiExtraTags || '', folders: s.aiTagFolders !== false } };
+        }
+        function init(saved) {
+            if (saved?.pools) return copy(saved);
+            return { mode: 'automatic', pools: Object.fromEntries(MEDIA.filter(([id]) => !saved?.divisions || saved.divisions.includes(id)).map(([id]) => {
+                const value = defaults(id);
+                if (saved?.jobs) value.jobs = saved.jobs.filter(job => job !== 'details' || ['music', 'video'].includes(id));
+                if (saved?.future !== undefined) value.future = saved.future;
+                return [id, value];
+            })) };
+        }
+        function invalidate() { sequence++; info = null; consent = false; reset = null; resetConfirmed = false; error = ''; draftChanged = true; }
+        async function update(fn) { if (locked()) return; fn(); invalidate(); paint(); await loadInfo(); }
+        async function preferences(patch) {
+            if (connectionLocked()) return;
+            busy = 'Saving choices…'; invalidate(); paint(); let failure = '';
+            try { if (!await flushCredentials()) throw Error('Save your connection before continuing.'); await save(patch); }
+            catch (e) { failure = e.message; }
+            finally { busy = ''; await loadInfo(); if (failure) { error = failure; paint(); } }
+        }
+        function folders(id) {
+            const cfg = choices.pools[id];
+            return h('div', { class: 'folder-list' }, ...roots.map(r => check(`root-${id}-${r.id}`, `${r.name}${rootCounts[id]?.[r.id] !== undefined ? ' · ' + rootCounts[id][r.id] + ' files' : ''}`, cfg.roots.includes(r.id),
+                on => update(() => { cfg.roots = on ? [...cfg.roots, r.id] : cfg.roots.filter(v => v !== r.id); }))),
+                button('+ Add folder…', async () => {
+                    if (!addFolder || locked()) return;
+                    try { await addFolder(); await discoverRoots(); await loadInfo(); } catch (e) { error = e.message; paint(); }
+                }, 'quiet', locked()), p('Only matching media types are processed. Exclusions stay in effect.', 'list-note'));
+        }
+        function options(id) {
+            const cfg = choices.pools[id], o = cfg.organisation, t = cfg.tagging;
+            const job = (key, text) => check(`job-${id}-${key}`, text, cfg.jobs.includes(key), on => update(() => {
+                cfg.jobs = JOBS.map(j => j[0]).filter(j => j === key ? on : cfg.jobs.includes(j));
+            }), locked() || !cfg.jobs.includes(key) && !modelReady() && (key === 'organise' || key === 'tags' && settings().aiEngine !== 'local'));
+            const text = (key, title, value, change) => h('label', { class: 'field' }, h('span', { text: title }), h('textarea', control(`${id}-${key}`, { maxLength: 8000, disabled: locked(), onchange: e => update(() => change(e.target.value)) }), value));
+            return h('div', { class: 'pool-options' }, job('organise', id === 'music' ? 'Group tracks into albums' : 'Group related media'),
+                details('Organisation', select(`${id}-depth`, 'Grouping detail', o.depth, [['light', 'Light'], ['balanced', 'Balanced'], ['detailed', 'Detailed']], v => update(() => { o.depth = v; })),
+                    text('notes', 'Notes for this media', o.notes || '', v => { o.notes = v; }), text('rules', 'Default instructions', o.rules || '', v => { o.rules = v; }),
+                    check(`${id}-fixes`, 'Use recent corrections', o.useFixes !== false, v => update(() => { o.useFixes = v; })),
+                    id === 'music' ? check(`${id}-albums`, 'Online album matching', o.onlineAlbums !== false, v => update(() => { o.onlineAlbums = v; })) : null,
+                    button('Rebuild AI-owned groups…', () => previewReset(id, false, 'rebuild'), 'quiet', locked())),
+                ['music', 'video'].includes(id) ? job('details', id === 'music' ? 'Find album details and cover art' : 'Find TV details and artwork') : null,
+                job('tags', 'Add searchable tags'),
+                details('Adjust tags', select(`${id}-engine`, 'Tagging engine', settings().aiEngine || 'local', [['local', 'Local models'], ['hybrid', 'Hybrid · local and provider'], ['provider', 'AI provider']], v => preferences({ aiEngine: v })),
+                    select(`${id}-detail`, 'Tag detail', t.detail || 'normal', [['few', 'Few'], ['normal', 'Normal'], ['lots', 'Lots']], v => update(() => { t.detail = v; })),
+                    select(`${id}-minimum`, 'Minimum files per automatic tag', String(t.minFiles || 3), ['2', '3', '5', '10'].map(v => [v, v]), v => update(() => { t.minFiles = v; })),
+                    text('extra', 'Extra tag words', t.extraTags || '', v => { t.extraTags = v; }),
+                    check(`${id}-folders`, 'Include registered folder files when tagging', t.folders !== false, v => update(() => { t.folders = v; })),
+                    p('Manual tags and exclusions stay protected. Model availability is checked before work starts.', 'list-note'),
+                    button('Tidy automatic tags…', () => maintenance(id, 'tidy', false), 'quiet', locked()), button('Tag these files again…', () => maintenance(id, 'retag', false), 'quiet', locked())),
+                check(`${id}-future`, `Use these choices for new ${name(id).toLowerCase()}`, cfg.future, v => update(() => { cfg.future = v; })));
+        }
+        function connectionsView() {
+            const s = settings(), provider = s.aiProvider || '', providers = [...new Set([provider, ...Object.keys(s.aiModels || {}), ...Object.keys(s.aiKeys || {}), ...Object.keys(s.aiServers || {})])].filter(Boolean);
+            const list = (s.aiModelLists || {})[provider] || [], current = s.aiModels?.[provider] || '';
+            const models = [...new Set([current, ...list.map(m => typeof m === 'string' ? m : m.id)].filter(Boolean))];
+            return h('section', { class: 'connection' }, h('div', { class: 'connection-selectors' },
+                select('provider', 'AI provider', provider, [['', 'Choose a connected AI'], ...providers.map(v => [v, v])], v => preferences({ aiProvider: v }), connectionLocked()),
+                select('model', 'Model', current, [['', 'No model selected'], ...models.map(v => [v, v])], v => preferences({ aiModels: { ...settings().aiModels, [provider]: v } }), connectionLocked() || !provider)),
+                button('Manage connections…', () => connections?.(), 'quiet', connectionLocked()),
+                p(`Tagging engine: ${s.aiEngine || 'local'}. ${!modelReady() ? 'Choose a model to enable AI grouping and provider tagging.' : 'AI grouping uses the selected provider and model.'}`, 'list-note'),
+                p([...new Set((info?.disclosures || []).map(d => d.sent || '').filter(Boolean))].join(' '), 'list-note'),
+                p('Final cost is unknown. Requests already sent may be billed. Local models may download; catalogue lookups use the internet.', 'list-note'),
+                details('Sharing and usage', p((info?.disclosures || []).map(d => `${JOBS.find(j => j[0] === d.id)?.[1] || d.id}: ${d.sent || 'Sharing unavailable.'}${d.recipients?.length ? ' Recipients: ' + d.recipients.join(', ') + '.' : ''}`).join('\n')),
+                    p(`Monthly limit: ${info?.budgetK ? info.budgetK + ' thousand tokens' : 'no limit configured'}. Recorded usage: ${(info?.usage?.input || 0) + (info?.usage?.output || 0)} tokens. Final cost is unknown. Requests already sent may be billed. Local models may download; catalogues use the internet.`),
+                    h('label', { class: 'field' }, h('span', { text: 'Monthly limit · thousand tokens (0 = no limit)' }), h('input', control('budget', { type: 'number', min: 0, step: 50, value: s.aiBudgetK || 0, disabled: connectionLocked(), onchange: e => preferences({ aiBudgetK: Math.max(0, Number(e.target.value) || 0) }) }))),
+                    info?.estimates ? p(Object.values(info.estimates).map(e => e.line || e.price || '').filter(Boolean).join('\n')) : null),
+                check('consent', 'Agree to these lookups for all selected media types and future-media choices.', consent, v => { consent = v; paint(); }, !!busy || !info),
+                info?.disclosures?.some(d => d.available === false) ? p('A selected model, local worker or catalogue is unavailable. Restore it or adjust the selected jobs.', 'validation') : null);
+        }
+        function progressValue() {
+            const s = legacy || status;
+            return { percent: Number.isFinite(s.percent) ? s.percent : null, processed: s.processed ?? 0, total: s.totalWork ?? s.total ?? null, filename: s.filename || '', phase: activity || s.phase || s.job || s.state };
+        }
+        const progressBar = (value, title) => h('progress', { max: 100, ...(value === null ? {} : { value }), 'aria-label': title });
+        function stages() {
+            return h('div', { class: 'run-steps' }, ...(status.stages || []).filter(s => !s.division || s.division === (status.division || pool)).map(s =>
+                h('div', { class: 'run-step ' + (s.state === 'running' ? 'now' : '') }, h('span', { class: 'marker', text: done(s) ? '✓' : '·' }),
+                    h('div', {}, h('h3', { text: JOBS.find(j => j[0] === s.id)?.[1] || s.id }), p(`${s.state} · ${s.processed || 0}${s.total ? ' / ' + s.total : ''} processed${s.exceptions ? ' · ' + s.exceptions + ' exceptions' : ''}`)))));
+        }
+        const footer = (left, right) => h('footer', { class: 'footer' }, h('div', {}, left), h('div', { class: 'actions' }, right));
+        // Views below share the same host-bound choices and disclosure.
+        function content() {
+            const modeButton = (mode, text) => h('button', { type: 'button', text, class: choices.mode === mode ? 'selected' : '', 'aria-pressed': choices.mode === mode, disabled: locked(), onclick: () => update(() => { choices.mode = mode; }) });
+            if (reset) return [h('h1', { text: reset.kind === 'tidy' ? 'Tidy automatic tags' : reset.kind === 'retag' ? 'Tag these files again' : reset.kind === 'cancel' ? 'Cancel organisation?' : 'Existing organisation' }), p(reset.description), ...(reset.evidence || []).map(v => p(v)),
+                reset.kind === 'remove' ? check('include-protected', 'Also reset protected/manual decisions', includeProtected, v => { includeProtected = v; return previewReset(reset.pool, v); }, !!busy) : null,
+                check('reset-confirm', 'I confirm this exact scope. Source files will not be deleted.', resetConfirmed, v => { resetConfirmed = v; paint(); }, !!busy),
+                footer(button('Go back', () => { reset = null; resetConfirmed = false; paint(); }, 'quiet', !!busy), button('Apply confirmed change', applyReset, 'danger', !resetConfirmed || !!busy))];
+            if (screen === 'choose') return [h('h1', { text: 'How would you like to set up?' }),
+                h('div', { class: 'flow-toggle', role: 'group', 'aria-label': 'Setup mode' }, modeButton('automatic', 'Do it for me'), modeButton('guided', 'Guide me through it')),
+                h('h3', { text: 'Media to organise' }),
+                h('div', { class: 'media-grid' }, ...MEDIA.map(([id, title, icon]) => h('label', { class: 'media-choice ' + id },
+                    h('input', control(`media-${id}`, { type: 'checkbox', checked: !!choices.pools[id], disabled: locked(), onchange: e => update(() => { if (e.target.checked) choices.pools[id] = defaults(id); else delete choices.pools[id]; }) })),
+                    h('span', { class: 'icon', 'aria-hidden': 'true', text: icon }), h('div', {}, h('strong', { text: title }), h('small', { text: ['image', 'texture', 'gif'].includes(id) ? 'Light organisation' : info?.poolCounts?.[id] !== undefined ? info.poolCounts[id] + ' files' : 'Matching files checked before Start' }))))),
+                details('Library folders', ...selected().map(id => details(name(id), folders(id)))),
+                choices.mode === 'automatic' ? details('Organisation choices · light defaults for images, textures and GIFs', ...selected().map(id => details(name(id), options(id)))) : null,
+                connectionsView(), details('Existing organisation', p('Keep existing groups and manual decisions. Start fresh is optional and requires an exact preview.'), ...selected().map(id => button('Start fresh · ' + name(id) + '…', () => previewReset(id), 'quiet', locked()))),
+                !valid() ? p('Each selected media type needs folders and at least one job.', 'validation') : null,
+                info?.total === 0 ? p('No matching files in the selected folders. Choose another folder or media type.', 'validation') : null,
+                footer(button('Cancel', close, 'quiet', !!busy), button(choices.mode === 'guided' ? 'Start guided setup' : 'Go · Organise selected media', () => choices.mode === 'guided' ? navigate('folders', selected()[0]) : action('start'), 'primary', !canStart()))];
+            if (screen === 'folders' || screen === 'options') return [h('div', { class: 'eyebrow', text: name(pool) + ' · ' + (screen === 'folders' ? 'Folders' : 'Organisation') }), h('h1', { text: screen === 'folders' ? 'Where are your ' + name(pool).toLowerCase() + '?' : 'Organise your ' + name(pool).toLowerCase() }),
+                screen === 'folders' ? folders(pool) : options(pool), connectionsView(), footer(button('Back', () => navigate(screen === 'folders' ? 'choose' : 'folders'), 'quiet', !!busy),
+                    button(screen === 'folders' ? 'Organisation choices' : 'Prepare ' + name(pool).toLowerCase(), () => screen === 'folders' ? navigate('options') : action(status.state === 'review' ? 'continue' : 'start'), 'primary', screen === 'folders' ? !choices.pools[pool]?.roots.length || !!busy : !!busy || !valid() || !(status.state === 'review' && !draftChanged) && (!info || !consent)))];
+            if (screen === 'complete') return [h('div', { class: 'completion-page' }, h('span', { class: 'completion-mark', 'aria-hidden': 'true', text: status.state === 'cancelled' ? '■' : '✓' }), h('div', { class: 'eyebrow', text: status.state === 'review' ? name(status.reviewDivision) + ' prepared' : 'Selected media prepared' }), h('h1', { text: status.state === 'cancelled' ? 'Organisation cancelled' : 'Organisation complete' }),
+                p(status.state === 'cancelled' ? 'Requests have settled. Saved changes remain available to review.' : 'Your media is ready. Review the organisation and make any corrections.')),
+                footer(button('Finish', close, 'quiet', !!busy), [button('Review organisation', enterReview, 'primary', !!busy || status.reviewAvailable === false), status.state === 'review' ? button('Continue with ' + name(status.division), () => navigate('folders', status.division)) : button('Set up again', () => navigate('choose'))])];
+            const v = progressValue(), current = legacy || status;
+            const reasons = { authorization: 'Connection or sharing changed. Review and agree again.', budget: 'Monthly budget reached. Change the limit in Settings before resuming.', unavailable: 'A model, worker or catalogue is unavailable. Restore it before resuming.', store: 'Saved setup could not be read. No work was restarted.', conflict: 'Library changed. Refresh before resuming.', provider: 'Restore the selected AI connection before resuming.' };
+            return [h('div', { class: 'eyebrow', text: legacy ? 'Recover previous organisation' : status.legacy ? 'Saved setup · original job order' : name(status.division || pool) + ' · Prepare' }), h('h1', { text: busy || ({ running: 'Preparing your library', paused: 'Organisation paused', blocked: 'Organisation needs attention', cancelling: 'Cancelling · waiting for requests to settle' })[current.state] || 'Preparing your library' }),
+                h('div', { class: 'progress-head' }, h('span', { text: `${v.processed}${v.total !== null ? ' of ' + v.total : ''} file results processed` }), h('strong', { text: v.percent === null ? 'Preparing' : v.percent + '%' })), p(v.filename, 'current-task'), progressBar(v.percent, 'Preparation progress'), p(v.phase, 'current-task'), stages(),
+                current.retryNotice || reasons[current.reason] ? p(current.retryNotice || reasons[current.reason], 'validation') : null, ['blocked', 'paused'].includes(current.state) ? connectionsView() : null,
+                footer(dev() ? button('Continue browsing', () => { if (dev()) { visible = false; browse?.(); } }, 'quiet', !!busy) : p('Source files stay untouched.', 'list-note'),
+                    [current.state === 'running' ? button('Pause', () => action('pause'), '', !!busy) : button(current.retryNotice ? 'Retry · possible extra cost' : 'Resume', () => action('resume'), '', !!busy || current.state === 'cancelling' || (current.retryNotice || legacy || current.reason === 'authorization') && !consent),
+                        button('Cancel', () => { reset = { kind: 'cancel', description: 'Stop new requests and wait for requests already sent. Saved changes remain available to review. Sent requests may be billed.' }; resetConfirmed = false; paint(); }, 'danger', !!busy || current.state === 'cancelling')])];
+        }
         function paint() {
-            const active = locked(), done = complete(status);
-            text('#welcomeOrganizationTitle', phaseTitle());
-            $('#welcomeSetup').hidden = active && status.reason !== 'authorization' && status.reason !== 'provider';
-            $('#welcomeMedia').hidden = active;
-            $('#setupChoices').hidden = active;
-            $('#welcomeRun').hidden = !active;
-            $('#welcomePause').hidden = status.state !== 'running';
-            $('#welcomePause').disabled = busy;
-            $('#welcomeResume').hidden = !active || status.state === 'running';
-            $('#welcomeResume').disabled = busy || status.reason === 'authorization' && !consent;
-            text('#welcomeResume', status.reason === 'request-unknown' ? 'Retry · possible additional provider cost' : 'Resume setup');
-            $('#welcomeBrowse').hidden = !status.runId;
-            $('#setupOpenLibrary').hidden = !done;
-            $('#welcomeUndo').hidden = !done;
-            $('#welcomeExceptions').hidden = !status.stages?.some(s => s.exceptions || s.outcomes?.review);
-            text('#welcomeFirstText', status.runId ? `${status.total ?? 'Unknown'} files in this saved run${status.queued ? ` · ${status.queued} queued for later` : ''}. Source files stay untouched.` : 'Choose folders and jobs. Source files stay untouched.');
-            text('#welcomeRunLabel', label(status.job) || 'Waiting for the next job');
-            text('#setupApplicability', choices?.jobs.includes('details') && !choices.divisions.some(d => ['music', 'video'].includes(d)) ? 'Details and artwork: no applicable media in this scope. The selected job will finish without lookups.' : '');
-            const waiting = status.stages?.find(s => s.id === status.job)?.outcomes?.waiting;
-            const reasons = { authorization: 'Connection or sharing changed. Review the disclosure and approve again.', budget: 'Monthly budget reached. Change the limit in Settings or resume next month.', provider: 'Connect your AI, then resume.', unavailable: 'A worker, model or catalog is unavailable. Restore the connection or model, then resume.', store: 'Saved setup could not be read. No work was restarted.', conflict: 'Library changed. Resume to refresh evidence.', 'invalid-response': 'The response could not be used. Check the connection, then resume.' };
-            fail(status.retryNotice || reasons[status.reason] || (waiting && waiting !== 'idle' ? `Waiting: ${waiting}` : ''));
-            $('#setupStages').replaceChildren(...(status.stages || []).map((s, i) => {
-                const counts = s.total ? `${s.processed} / ${s.total} processed` : complete(s) ? 'No applicable files' : 'Preparing · count not yet known';
-                const outcomes = Object.entries(s.outcomes || {}).filter(([, n]) => typeof n === 'number').map(([k, n]) => `${n} ${k}`).join(' · ');
-                return h('li', { class: 'setup-stage' }, h('span', { class: 'setup-sequence', text: String(i + 1) }),
-                    h('div', {}, h('strong', { text: label(s.id) }), h('p', { text: `${s.state} · ${counts}${s.exceptions ? ` · ${s.exceptions} exceptions` : ''}` }), outcomes ? h('p', { text: outcomes }) : null),
-                    s.total ? h('progress', { value: s.processed, max: s.total, 'aria-label': label(s.id) }) : complete(s) ? null : h('progress', { 'aria-label': label(s.id) }));
-            }));
-            // Dock patches only scalar fields; no inventory reads or Library repaint.
-            $('#setupDock').hidden = !status.runId || dismissed === status.runId;
-            $('#setupDock').dataset ||= {};
-            $('#setupDock').dataset.runId = status.runId || '';
-            text('#setupDockTitle', phaseTitle());
-            const stage = status.stages?.find(s => s.id === status.job);
-            text('#setupDockDetail', done ? 'Saved results · review or correct them in Library.' : `${label(status.job) || 'Waiting'}${stage?.total ? ` · ${stage.processed} / ${stage.total}` : ' · count not yet known'}${waiting && waiting !== 'idle' ? ` · ${waiting}` : ''}`);
-            $('#setupDockPause').hidden = !active;
-            $('#setupDockPause').disabled = busy || status.state === 'blocked';
-            text('#setupDockPause', status.state === 'paused' ? 'Resume' : 'Pause');
-            $('#setupDockDismiss').hidden = !done;
-            text('#setupDockOpen', done ? 'View summary' : 'View progress');
-            $('#setupConsent').checked = consent;
-            changed({ phase: info ? status.state : 'loading', status, canStart: canStart(), busy });
+            changed({ phase: busy ? 'starting' : status.state, status, canStart: canStart(), busy: !!busy });
+            $('#setupDock').hidden = !dev() || !status.runId || dismissed === status.runId;
+            $('#setupDockTitle').textContent = done(status) ? 'Organisation complete' : 'Preparing your library';
+            $('#setupDockDetail').textContent = `${progressValue().phase} · ${progressValue().processed} processed`;
+            $('#setupDockPause').hidden = done(status) || status.state === 'review'; $('#setupDockDismiss').hidden = !done(status);
+            if (!choices || !visible) return;
+            const v = progressValue(), processing = screen === 'run';
+            const rail = h('aside', { class: 'rail', 'aria-label': 'Selected media' }, h('div', { class: 'rail-title', text: 'Your library' }), ...MEDIA.map(([id, title], i) => h('div', { class: 'rail-entry ' + (!choices.pools[id] ? 'not-selected' : id === pool ? 'current' : 'future') }, h('span', { class: 'marker', text: String(i + 1) }), h('div', {}, h('strong', { text: title }), h('small', { text: !choices.pools[id] ? 'Not selected' : id === status.division ? status.state : 'Selected' })))), p('Groups, artwork and tags live in Stock Browser. Your files stay in their original folders.', 'rail-note'));
+            const top = screen === 'choose' ? null : h('nav', { class: 'stepbar', 'aria-label': 'Organisation steps' }, ...['Folders', 'Organisation', 'Prepare', 'Review'].map(title => h('div', { class: 'step', text: title }, title === 'Prepare' && processing ? progressBar(v.percent, 'Prepare summary') : null)));
+            const container = $('#organizationGuideContent'), focused = root.document?.activeElement;
+            const sameScreen = paintedScreen === screen;
+            const focusControl = sameScreen && container.contains?.(focused) ? focused.getAttribute('data-control') : null;
+            const buttonIndex = sameScreen && container.contains?.(focused) ? [...container.querySelectorAll('button')].indexOf(focused) : -1;
+            const folds = sameScreen && container.querySelectorAll ? [...container.querySelectorAll('details')].map(el => el.open) : [];
+            container.replaceChildren(h('div', { class: 'layout' }, rail, h('main', { class: 'main' }, top, error ? h('p', { class: 'validation', role: 'alert', text: error }) : null, notice ? p(notice, 'notice') : null, ...content())));
+            container.querySelectorAll?.('details').forEach((el, i) => { if (folds[i]) el.open = true; });
+            const nextFocus = focusControl ? [...container.querySelectorAll('[data-control]')].find(el => el.getAttribute('data-control') === focusControl) : buttonIndex >= 0 ? container.querySelectorAll('button')[buttonIndex] : null;
+            nextFocus?.focus({ preventScroll: true });
+            paintedScreen = screen;
+        }
+        async function loadInfo() {
+            const seq = ++sequence; info = null; consent = false;
+            if (!choices || !selected().length || !valid()) { paint(); return; }
+            paint();
+            try { const value = await api.librarySetupInfo(disclosureRequest()); if (seq !== sequence) return; info = value; roots = value.roots || roots; rootCounts = value.rootCounts || rootCounts; error = ''; paint(); }
+            catch (e) { if (seq === sequence) { error = 'Could not load setup: ' + e.message; paint(); } }
         }
         function receive(next) {
             if ((next.revision ?? 0) < (status.revision ?? 0)) return;
-            const newRun = next.runId !== status.runId;
-            status = next;
-            if (complete(status) && undoRevision !== status.revision && api.groupEditChoices) {
-                undoRevision = status.revision;
-                const revision = status.revision;
-                api.groupEditChoices().then(current => { if (status.revision === revision) $('#welcomeUndo').disabled = !current?.canUndo; }).catch(() => { $('#welcomeUndo').disabled = true; });
-            }
-            if (locked()) choices = pick(status);
-            if (newRun) consent = false;
-            if (!scheduled) { scheduled = true; queueMicrotask(() => { scheduled = false; paint(); }); }
+            const newRun = next.runId !== status.runId; status = next;
+            if (next.reason === 'store') error = 'Saved setup could not be read. No work was restarted. Restore the saved setup before continuing.';
+            if (newRun || next.state !== 'running') activity = '';
+            if (active() || done(next) && next.runId) { legacy = null; if (next.choices?.pools) choices = copy(next.choices); if (next.division) pool = next.division; screen = done(next) || next.state === 'review' ? 'complete' : 'run'; }
+            if (newRun || next.reason === 'authorization') consent = false;
+            if (next.reason === 'authorization') { draftChanged = true; error = 'Connection or sharing changed. Review and agree again.'; }
+            paint();
         }
-        async function loadInfo() {
-            const seq = ++sequence; info = null; consent = false; paint();
-            if (!choices.jobs.length || !choices.divisions.length) { fail('Select at least one job and media type.'); return; }
+        function receiveOrganization(next) { if (active()) return; legacy = next.pending || next.retryNotice || ['running', 'blocked'].includes(next.state) ? next : null; if (legacy) screen = 'run'; paint(); }
+        async function discoverRoots() { const value = await api.librarySetupInfo(); roots = value.roots || []; rootCounts = value.rootCounts || {}; }
+        async function enter(value = {}) {
+            context = value; visible = true; await ready; error = ''; reset = null;
             try {
-                const next = await api.librarySetupInfo(pick(choices));
-                if (seq !== sequence) return;
-                info = next;
-                text('#welcomeConnection', `AI: ${next.provider || 'not connected'}${next.model ? ` · ${next.model}` : ''} · Tagging engine: ${next.engine || 'unknown'}`);
-                text('#welcomeDisclosure', (next.disclosures || []).map(d => `${label(d.id)}: ${d.sent || 'Sharing information unavailable.'}${d.recipients?.length ? ` Recipients: ${d.recipients.join(', ')}.` : ''}`).join('\n'));
-                text('#welcomeSpend', `Monthly AI limit: ${next.budgetK ? next.budgetK + ' thousand tokens' : 'no limit configured'}. ${next.usage?.month ? `Recorded usage (${next.usage.month}): ${(next.usage.input || 0) + (next.usage.output || 0)} tokens in ${next.usage.calls || 0} requests.` : 'No provider usage recorded.'} Total cost and file count are unknown until inventory and job planning. Requests already sent may be billed. Local models may download; catalogs use the network.`);
-                paint();
-            } catch (err) { if (seq === sequence) fail('Could not load setup: ' + err.message); }
+                await discoverRoots(); const current = await api.librarySetupStatus();
+                choices = init(current.runId && !done(current) ? current.choices || current : choices || settings().librarySetupChoices);
+                if (value.pool && !current.runId) choices.pools = { [value.pool]: choices.pools[value.pool] || defaults(value.pool) };
+                if (value.target) { choices.pools = {}; throw Error('Targeted review belongs to the review workspace. No wider setup was started.'); }
+                if (value.mode && !active()) choices.mode = value.mode;
+                screen = 'choose'; pool = selected()[0] || 'video'; receive(current);
+                if (!active() && !done(current)) receiveOrganization(await api.organizeStatus());
+                await loadInfo();
+            } catch (e) { error = 'Could not open setup: ' + e.message; }
+            paint();
         }
-        async function enter() {
-            await ready;
-            const current = await api.librarySetupStatus(); receive(current);
-            choices = pick(status.runId ? status : settings().librarySetupChoices || { jobs: jobs.map(j => j[0]), divisions: divisions.map(d => d[0]), future: true });
-            function toggle(key, id, checked) { choices[key] = checked ? [...choices[key], id] : choices[key].filter(v => v !== id); choices.jobs = jobs.map(j => j[0]).filter(id => choices.jobs.includes(id)); return loadInfo(); }
-            $('#welcomeMediaChoices').replaceChildren(...divisions.map(([id, title]) => h('label', { class: 'chip' }, h('input', { type: 'checkbox', checked: choices.divisions.includes(id), disabled: locked(), onchange: e => toggle('divisions', id, e.target.checked) }), title)));
-            $('#setupJobs').replaceChildren(...jobs.map(([id, title, description], i) => h('label', { class: 'setup-job' },
-                h('input', { type: 'checkbox', checked: choices.jobs.includes(id), disabled: locked(), onchange: e => toggle('jobs', id, e.target.checked) }),
-                h('div', {}, h('strong', { text: `${i + 1}. ${title}` }), h('p', { text: description + (id === 'details' && !choices.divisions.some(d => ['music', 'video'].includes(d)) ? ' Not applicable to this scope.' : '') })))));
-            $('#setupFuture').checked = choices.future; $('#setupFuture').disabled = locked();
-            await loadInfo();
-        }
+        function navigate(next, id = pool) { pool = id; screen = next; paint(); }
         async function action(kind) {
-            if (busy) return;
-            if (kind === 'start' && !canStart()) return;
-            busy = true; paint();
-            let error = '';
+            if (busy || kind === 'start' && !canStart() || kind === 'continue' && draftChanged && (!consent || !info)) return;
+            if (kind === 'resume' && (legacy || status.reason === 'authorization' || status.retryNotice) && !consent) return;
+            busy = kind === 'start' ? 'Starting…' : kind === 'resume' ? 'Resuming…' : kind === 'cancel' ? 'Cancelling…' : 'Saving…';
+            if (kind === 'start') screen = 'run'; error = ''; paint();
             try {
-                if (!await flushCredentials()) { error = 'Save your AI connection before continuing.'; return; }
-                if (kind === 'pause') return receive(await api.librarySetupPause({ expectedRevision: status.revision }));
-                if (!info && kind === 'resume') await loadInfo();
-                if (kind === 'resume' && status.reason === 'authorization' && !consent) { error = 'Review sharing and approve before resuming.'; open(); return; }
-                const next = await api.librarySetupInfo(pick(choices));
-                if (next.authorization !== info?.authorization) { await loadInfo(); error = 'Connection or sharing changed. Review and approve again.'; return; }
-                if (kind === 'start') receive(await api.librarySetupStart({ ...pick(choices), authorization: info.authorization, expectedRevision: status.revision }));
-                else receive(await api.librarySetupResume({ expectedRevision: status.revision, ...(status.reason === 'request-unknown' ? { retry: true } : {}), ...(status.reason === 'authorization' && consent ? { authorization: info.authorization } : {}) }));
-            } catch (err) { error = 'Could not update setup: ' + err.message; }
-            finally { busy = false; paint(); if (error) fail(error); }
+                if (!await flushCredentials()) throw Error('Save your connection before continuing.');
+                if (legacy) {
+                    if (kind === 'pause') receiveOrganization(await api.organizePause());
+                    else if (kind === 'cancel') { await api.organizeCancel(); receiveOrganization(await api.organizeStatus()); }
+                    else { const next = await api.librarySetupInfo(disclosureRequest()); if (next.authorization !== info?.authorization) { await loadInfo(); throw Error('Connection or sharing changed. Review and agree again.'); } receiveOrganization(await api.organizeStart({ retry: true })); }
+                    return;
+                }
+                const identity = { runId: status.runId, expectedRevision: status.revision };
+                if (kind === 'pause') return receive(await api.librarySetupPause(identity));
+                if (kind === 'cancel') return receive(await api.librarySetupCancel(identity));
+                if (kind === 'continue' && !draftChanged) return receive(await api.librarySetupContinue(identity));
+                const fresh = await api.librarySetupInfo(request());
+                if (fresh.authorization !== info?.authorization) { await loadInfo(); throw Error('Connection or sharing changed. Review and agree again.'); }
+                if (kind === 'start') { receive(await api.librarySetupStart({ ...request(), authorization: info.authorization, expectedRevision: status.revision })); if (status.reason !== 'authorization') draftChanged = false; }
+                else if (kind === 'continue') { receive(await api.librarySetupContinue({ ...identity, choices: request(), authorization: info.authorization })); if (status.reason !== 'authorization') draftChanged = false; }
+                else receive(await api.librarySetupResume({ ...identity, ...(status.retryNotice ? { retry: true } : {}), ...(status.reason === 'authorization' ? { authorization: info.authorization } : {}) }));
+            } catch (e) { error = 'Could not update setup: ' + e.message; if (!status.runId && !legacy) screen = 'choose'; }
+            finally { busy = ''; paint(); }
         }
-        $('#setupConsent').addEventListener('change', () => { consent = $('#setupConsent').checked; paint(); });
-        $('#setupFuture').addEventListener('change', () => { choices.future = $('#setupFuture').checked; return loadInfo(); });
-        $('#welcomePause').addEventListener('click', () => action('pause'));
-        $('#welcomeResume').addEventListener('click', () => action('resume'));
-        $('#welcomeBrowse').addEventListener('click', browse);
-        $('#setupOpenLibrary').addEventListener('click', library);
-        $('#welcomeUndo').addEventListener('click', async () => { await undo?.(); await enter(); });
-        $('#welcomeExceptions').addEventListener('click', review);
-        $('#setupDockOpen').addEventListener('click', open);
+        async function close() {
+            if (busy) return false;
+            if ((legacy || status).state === 'running') { await action('pause'); if ((legacy || status).state === 'running') return false; }
+            if ((legacy || status).state === 'cancelling') return false;
+            if (!await flushCredentials()) return false;
+            visible = false; await library?.({ ...context, cancelled: !done(status), returnOnly: true }); return true;
+        }
+        async function enterReview() {
+            if (!(done(status) || status.state === 'review') || status.reviewAvailable === false) return;
+            if (!review) { notice = 'Editable review is being connected in chunk 178. You can finish and browse your Library.'; paint(); return; }
+            await review({ ...context, runId: status.runId, divisions: status.state === 'review' ? [status.reviewDivision] : status.divisions, status, continue: () => navigate('folders', status.division) });
+        }
+        async function previewReset(id, protectedItems = false, kind = 'remove') {
+            if (locked() || active()) return;
+            busy = 'Checking organisation…'; paint();
+            try {
+                if (kind === 'rebuild') {
+                    const selectedChoices = { mode: choices.mode, pools: { [id]: choices.pools[id] } };
+                    const preview = await api.librarySetupRebuild({ choices: selectedChoices, apply: false });
+                    reset = { kind, pool: id, token: preview.confirmation, choices: selectedChoices, description: `${name(id)} · ${preview.files} scoped files; ${preview.changed} AI placements will be cleared for rebuilding. Manual groups, placements, accepted album details and exclusions remain protected. Original files stay untouched. Start Organise media afterwards to rebuild. Undo restores this change.` };
+                    resetConfirmed = false; return;
+                }
+                const scope = await api.librarySetupScope({ mode: choices.mode, pools: { [id]: choices.pools[id] } });
+                if (!scope.keys.length) throw Error('No matching files in these folders.');
+                const plan = await api.organizePreview({ mode: 'remove', scope: id, target: { assetKeys: scope.keys }, includeProtected: kind === 'remove' && protectedItems });
+                if (plan.outcomes?.failed) throw Error('Could not check organisation. Refresh and try again.');
+                const removal = plan.proposals?.find(p => p.id === 'remove-scope' && p.status === 'changed');
+                if (!removal) throw Error('No organisation changes in this scope.');
+                reset = { kind, pool: id, plan: plan.id, evidence: [removal.why || '', ...(removal.counts ? [] : removal.evidence || [])].filter(Boolean), description: `${name(id)} · ${scope.keys.length} files in selected folders. ${kind === 'rebuild' ? 'Clear AI-owned organisation; manual choices stay protected. Rerun Organise media after this change.' : 'Reset organisation in this exact scope. Protected/manual decisions are kept unless explicitly included.'} Source files stay untouched. Undo restores organisation.` };
+                includeProtected = protectedItems; resetConfirmed = false;
+            } catch (e) { error = e.message; reset = null; }
+            finally { busy = ''; paint(); }
+        }
+        async function maintenance(id, kind, apply) {
+            if (locked()) return;
+            busy = 'Checking tags…'; paint();
+            try {
+                const value = await api.librarySetupMaintenance({ choices: { mode: choices.mode, pools: { [id]: choices.pools[id] } }, action: kind, apply, ...(apply ? { confirmation: reset.token } : {}) });
+                if (apply) { reset = null; notice = 'Tag maintenance saved. Start the selected tagging job to analyse files again.'; }
+                else { reset = { kind, pool: id, token: value.confirmation, description: `${name(id)} · ${value.files} files. ${kind === 'tidy' ? value.removed + ' rare tags and ' + value.merged + ' tag families will be tidied.' : 'Forget automatic analysis signatures in this scope.'} Manual tags and exclusions stay protected.` }; resetConfirmed = false; }
+            } catch (e) { error = e.message; reset = null; }
+            finally { busy = ''; paint(); }
+        }
+        async function applyReset() {
+            if (!reset || !resetConfirmed || busy) return;
+            if (reset.kind === 'cancel') { reset = null; return action('cancel'); }
+            if (['tidy', 'retag'].includes(reset.kind)) return maintenance(reset.pool, reset.kind, true);
+            busy = 'Saving organisation…'; paint();
+            try {
+                if (reset.kind === 'rebuild') await api.librarySetupRebuild({ choices: reset.choices, apply: true, confirmation: reset.token });
+                else await api.organizeApply({ id: reset.plan, picks: [{ id: 'remove-scope' }] });
+                reset = null; notice = 'Organisation reset. Source files stay untouched. Ctrl/Cmd+Z in Library restores the change.'; await loadInfo();
+            }
+            catch (e) { reset = null; error = 'Refresh the scope and preview again: ' + e.message; }
+            finally { busy = ''; paint(); }
+        }
+        function progress(value) { if ((legacy || status).state !== 'running') return; activity = String(value?.label || '').slice(0, 512); paint(); }
+        $('#setupDockOpen').addEventListener('click', () => open?.());
         $('#setupDockPause').addEventListener('click', () => status.state === 'paused' ? action('resume') : action('pause'));
         $('#setupDockDismiss').addEventListener('click', () => { dismissed = status.runId; paint(); });
-        api.onLibrarySetupStatus(receive);
-        const ready = api.librarySetupStatus().then(receive).catch(err => fail('Could not recover setup: ' + err.message));
-        return { ready, enter, canStart, refreshInfo: () => choices ? loadInfo() : Promise.resolve(), start: () => action('start'), getStatus: () => status };
+        api.onLibrarySetupStatus(receive); api.onOrganizationStatus(receiveOrganization);
+        const ready = api.librarySetupStatus().then(receive).catch(e => { error = 'Could not recover setup: ' + e.message; });
+        return { ready, enter, canStart, progress, close, refreshInfo: () => choices ? loadInfo() : Promise.resolve(), start: () => action('start'), getStatus: () => status };
     }
     if (typeof module !== 'undefined' && module.exports) module.exports = create;
     else root.LibrarySetupUI = create;

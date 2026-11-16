@@ -186,9 +186,9 @@ const AiTagger = (() => {
 
     function setPaused(on) {
         paused = !!on;
-        if (setupStatus?.runId && !['completed', 'completed-with-exceptions'].includes(setupStatus.state)) {
+        if (setupStatus?.runId && ['running', 'paused'].includes(setupStatus.state)) {
             const action = paused ? api.librarySetupPause : api.librarySetupResume;
-            action().then(value => { setupStatus = value; settingsChanged(); }).catch(e => { note = e.message; paint(); });
+            action({ runId: setupStatus.runId, expectedRevision: setupStatus.revision }).then(value => { setupStatus = value; settingsChanged(); }).catch(e => { note = e.message; paint(); });
         }
         paint();
         if (!paused) schedule(500);

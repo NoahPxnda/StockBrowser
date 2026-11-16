@@ -485,7 +485,12 @@ function createLibrarySetup({ file, settings, inventory, adapters = {}, statusTo
                 if (estimates.length > 1 && 'tokens' in counts[id]) Object.assign(counts[id], { price: require('./aispend').usdLabel(counts[id].usd),
                     line: `Combined estimate for ${estimates.length} selected media pools; see total tokens and cost.` });
             }
-            return { ...result, total: items.length, poolCounts: Object.fromEntries(Object.entries(poolInventory).map(([d, rows]) => [d, rows.length])), estimates: counts,
+            const rootCounts = {};
+            for (const division of result.divisions) {
+                rootCounts[division] = {};
+                for (const root of registeredRoots(settings)) rootCounts[division][root.id] = (await inventory([division], { roots: [root.id] })).length;
+            }
+            return { ...result, rootCounts, total: items.length, poolCounts: Object.fromEntries(Object.entries(poolInventory).map(([d, rows]) => [d, rows.length])), estimates: counts,
                 costNotice: 'Grouping and catalog costs are unknown. Tag estimates use the selected model; hybrid is an upper bound. Model downloads may use bandwidth.' };
         } finally { preparing = false; }
     }
@@ -497,7 +502,11 @@ function createLibrarySetup({ file, settings, inventory, adapters = {}, statusTo
         try { claim(journal.doc.runId); } catch { fault = 'conflict'; }
         if (journal.doc.state === 'running') journal.doc = { ...journal.doc, state: 'paused', reason: 'paused' };
     }
-    return { start, status, pause, resume, continue: continueRun, cancel: cancelRun, info, prepareInfo, enqueue, discover, revoke, settingsChanged, ownsAutomation: () => !!settings.get('librarySetupChoices') || !!journal.doc.runId && !terminal(journal.doc.state), whenIdle: async () => { while (task) await task; return status(); } };
+    const scope = async value => {
+        const selected = choices(value), { items } = await collect(selected);
+        return { keys: items.map(i => i.key).sort(), fingerprint: digest(items), authorization: info(selected).authorization };
+    };
+    return { start, status, pause, resume, continue: continueRun, cancel: cancelRun, info, prepareInfo, scope, enqueue, discover, revoke, settingsChanged, ownsAutomation: () => !!settings.get('librarySetupChoices') || !!journal.doc.runId && !terminal(journal.doc.state), whenIdle: async () => { while (task) await task; return status(); } };
 }
 
 function createGroupingAdapter(run, info) {

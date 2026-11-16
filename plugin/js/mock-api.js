@@ -356,10 +356,21 @@
         coverSearch: async () => [],
         organizeStatus: async () => ({ ...organizationJob }),
         librarySetupStatus: async () => setupCopy(),
-        librarySetupInfo: async opts => ({ jobs: opts?.jobs || setupJobs, divisions: opts?.divisions || setupDivisions, future: opts?.future === true,
+        librarySetupInfo: async opts => ({ ...opts, jobs: opts?.pools ? setupJobs.filter(id => Object.values(opts.pools).some(p => p.jobs.includes(id))) : opts?.jobs || setupJobs, divisions: opts?.pools ? Object.keys(opts.pools) : opts?.divisions || setupDivisions, future: opts?.future === true,
+            roots: [{ id: 'library', name: 'Downloads' }, ...settings.localFolders.map((folder, i) => ({ id: 'fixture-root-' + i, name: folder }))],
             provider: 'Fixture AI', model: 'Sample model', engine: 'local', budgetK: 20, usage: {}, authorization: 'a'.repeat(64),
             disclosures: (opts?.jobs || setupJobs).map(id => ({ id, available: true, sent: ({ organise: 'Fixture disclosure: file names, folders and metadata go to the selected AI.', details: 'Music query text goes to MusicBrainz and Cover Art Archive; TV show names go to TVmaze.', tags: 'Local CLIP/CLAP inference; models may download from Hugging Face. Music catalogs may receive artist and title.' })[id] })) }),
-        librarySetupStart: async opts => { setupRun = { ...opts, runId: 'fixture-library-run', revision: setupRun.revision + 1, state: 'running', job: opts.jobs[0], total: 48, queued: 0, stages: opts.jobs.map(id => ({ id, state: 'pending', total: 0, processed: 0, exceptions: 0 })) }; return setupPublish(); },
+        librarySetupStart: async opts => {
+            const jobs = opts.pools ? setupJobs.filter(id => Object.values(opts.pools).some(p => p.jobs.includes(id))) : opts.jobs;
+            const divisions = opts.pools ? setupDivisions.filter(id => id in opts.pools) : opts.divisions;
+            setupRun = { ...opts, choices: opts.pools ? { mode: opts.mode, pools: opts.pools } : opts, jobs, divisions,
+                runId: 'fixture-library-run', revision: setupRun.revision + 1, state: 'running', division: divisions[0], job: jobs[0], total: 48, queued: 0,
+                stages: jobs.map(id => ({ id, state: 'pending', total: 0, processed: 0, exceptions: 0 })) };
+            settings.librarySetupChoices = setupRun.choices; return setupPublish();
+        },
+        librarySetupScope: async () => { throw Error('Use reports/organisation-guide-check.cjs for exact scoped host checks.'); },
+        librarySetupRebuild: async () => { throw Error('Use reports/organisation-guide-check.cjs for exact scoped host checks.'); },
+        librarySetupMaintenance: async () => { throw Error('Use reports/organisation-guide-check.cjs for exact scoped host checks.'); },
         librarySetupPause: async () => { setupRun = { ...setupRun, revision: setupRun.revision + 1, state: 'paused', reason: 'paused' }; return setupPublish(); },
         librarySetupContinue: async () => { setupRun = { ...setupRun, revision: setupRun.revision + 1, state: 'running', reason: null }; return setupPublish(); },
         librarySetupCancel: async () => { setupRun = { ...setupRun, revision: setupRun.revision + 1, state: 'cancelled', reason: 'cancelled' }; return setupPublish(); },

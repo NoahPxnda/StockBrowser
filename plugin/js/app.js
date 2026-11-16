@@ -3527,25 +3527,33 @@
     }
     const setupUI = LibrarySetupUI({ $, h, api, settings: () => state.settings, flushCredentials: () => flushCredentials(),
         changed: value => { Object.assign(welcomeFirst, value); if (standaloneOrganization || Welcome.STEPS[welcomeAt]?.id === 'first') paintWelcomeFirstButton(); },
-        browse: browseFromSetup, open: openOrganizationSetup, undo: undoGroupEdit,
-        library: async () => { if (standaloneOrganization) { if (!await closeReorganization()) return; } else { await endWelcome('completed'); if ($('#welcomeDlg').open) return; } goSite('folders'); $('#organizationActions').hidden = false; await setOrganizeMode(true); $('#organizationToggle').focus(); },
-        review: async () => { if (standaloneOrganization) { if (!await closeReorganization()) return; } else { await endWelcome('completed'); if ($('#welcomeDlg').open) return; } goSite('folders'); organizeFolders({ scope: 'all', mode: 'enrich' }); } });
+        browse: () => { $('#organizationGuideDlg').close(); goSite('all'); }, open: openOrganizationSetup,
+        dev: devOn,
+        save: async patch => { state.settings = await api.saveSettings(patch); AiTagger.settingsChanged(); },
+        addFolder: () => addFolder(), connections: () => { $('#organizationGuideDlg').close(); openSettings('sites'); },
+        legacyOptions: () => ({ notes: orgNotesGet(), rules: orgRulesGet().instructions || '' }),
+        library: async context => {
+            $('#organizationGuideDlg').close();
+            if (context.caller === 'settings') openSettings('organization');
+            else if (context.caller === 'welcome') { openWelcome(context.welcomeReplay); showWelcomeStep(context.cancelled ? Math.max(0, welcomeAt - 1) : Welcome.STEPS.length - 1); }
+            else goSite('folders');
+            welcomeOpener?.focus();
+        } });
     function paintWelcomeFirst() { return setupUI.refreshInfo(); }
-    function enterWelcomeFirst() { paintWelcomeFolders(); paintWelcomeAi(); return setupUI.enter(); }
+    function enterWelcomeFirst() { return openOrganizationSetup({ caller: 'welcome' }); }
     function startWelcomeFirst() { return setupUI.start(); }
-    function openOrganizationSetup() {
+    function openOrganizationSetup(options = {}) {
+        if (options instanceof Event) options = {};
         const opener = document.activeElement;
+        const caller = options.caller || ($('#settings').open ? 'settings' : 'library');
         if ($('#settings').open) $('#settings').close();
         if ($('#welcomeDlg').open) $('#welcomeDlg').close();
-        standaloneOrganization = true;
         welcomeOpener = opener;
-        $('#reorganizeBody').append($('#welcomeStep-first'));
-        $('#welcomeStep-first').className = 'wstep on';
-        if (!$('#reorganizeDlg').open) $('#reorganizeDlg').showModal();
-        enterWelcomeFirst();
-        $('#reorganizeTitle').setAttribute('tabindex', '-1');
-        $('#reorganizeTitle').focus();
+        if (!$('#organizationGuideDlg').open) $('#organizationGuideDlg').showModal();
+        return setupUI.enter({ ...options, caller, welcomeReplay });
     }
+    $('#organizationGuideClose').addEventListener('click', () => setupUI.close());
+    $('#organizationGuideDlg').addEventListener('cancel', e => { e.preventDefault(); setupUI.close(); });
     $('#reorganizeClose').addEventListener('click', closeReorganization);
     $('#reorganizeDlg').addEventListener('cancel', e => { e.preventDefault(); return closeReorganization(); });
     $('#reorganizeDlg').addEventListener('close', () => {

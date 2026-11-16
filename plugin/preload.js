@@ -61,6 +61,9 @@ contextBridge.exposeInMainWorld('stockAPI', {
     librarySetupCancel: opts => call('stock:librarySetupCancel', opts),
     librarySetupResume: opts => call('stock:librarySetupResume', opts),
     librarySetupInfo: opts => call('stock:librarySetupInfo', opts),
+    librarySetupScope: opts => call('stock:librarySetupScope', opts),
+    librarySetupRebuild: opts => call('stock:librarySetupRebuild', opts),
+    librarySetupMaintenance: opts => call('stock:librarySetupMaintenance', opts),
     onLibrarySetupStatus: fn => {
         const listener = (e, data) => fn(data);
         ipcRenderer.on('stock:librarySetupStatus', listener);

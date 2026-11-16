@@ -108,6 +108,19 @@ function mockSetup(search, stored = new Map()) {
     return context.window.stockAPI;
 }
 
+test('174: browser fixture accepts per-pool guide choices and retains a recoverable start', async () => {
+    const api = mockSetup('');
+    const initial = await api.librarySetupInfo();
+    assert.ok(initial.roots.length > 0);
+    const selected = { mode: 'guided', pools: { image: { roots: [initial.roots[0].id], jobs: ['tags'], future: false, organisation: {}, tagging: {} } } };
+    const info = await api.librarySetupInfo(selected);
+    const run = await api.librarySetupStart({ ...selected, authorization: info.authorization });
+    assert.equal(run.choices.mode, 'guided');
+    assert.deepEqual(JSON.parse(JSON.stringify(run.divisions)), ['image']);
+    assert.equal(run.job, 'tags');
+    assert.equal((await api.librarySetupPause()).state, 'paused');
+});
+
 test('Chunk 74: mock fresh/existing fixtures persist setup and folder registration across reload', async () => {
     const stored = new Map();
     const fresh = mockSetup('?setup=fresh', stored);

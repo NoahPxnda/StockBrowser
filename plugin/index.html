@@ -8,6 +8,7 @@
     <title>Stock Browser</title>
     <link rel="stylesheet" href="css/app.css">
     <link rel="stylesheet" href="css/settings.css">
+    <link rel="stylesheet" href="css/librarysetup.css">
 </head>
 <body>
     <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -1175,6 +1176,10 @@
             </div>
             <div class="nav"><button type="button" class="btn" id="welcomeBack">Back</button><span><button type="button" class="link" id="welcomeSkip">Skip</button> &nbsp; <button type="button" class="btn primary" id="welcomeNext">Get started</button></span></div>
         </div>
+    </dialog>
+    <dialog id="organizationGuideDlg" class="org-guide" aria-labelledby="organizationGuideTitle">
+        <header class="guide-header"><div><p>Stock Browser / Library setup</p><h2 id="organizationGuideTitle">Set up your library</h2></div><button type="button" id="organizationGuideClose" aria-label="Close organisation guide">×</button></header>
+        <div id="organizationGuideContent"></div>
     </dialog>
     <dialog id="reorganizeDlg" aria-labelledby="reorganizeTitle">
         <header class="reorganize-header"><p class="set-note">Library setup</p><h2 id="reorganizeTitle">Your media, ready to find</h2><p>Choose jobs once. Browse while they finish.</p></header>

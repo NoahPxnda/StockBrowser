@@ -21,12 +21,38 @@ function register(ipcMain, { organization, organizeInfo, organizeRun, librarySet
         return librarySetup.start(opts);
     }));
     ipcMain.handle('stock:librarySetupStatus', wrap(value => { setupOptions(value, []); return librarySetup.status(); }));
+    ipcMain.handle('stock:librarySetupScope', wrap(value => librarySetup.scope(setupOptions(value, ['jobs', 'divisions', 'future', 'mode', 'pools'], true))));
+    let rebuildPreview = null;
+    ipcMain.handle('stock:librarySetupRebuild', wrap(async value => {
+        if (!value || typeof value !== 'object' || Array.isArray(value)
+            || Object.keys(value).some(k => !['choices', 'apply', 'confirmation'].includes(k))
+            || typeof value.apply !== 'boolean' || value.confirmation !== undefined && typeof value.confirmation !== 'string') throw Error('Invalid AI rebuild.');
+        const selected = choices(value.choices);
+        if (!selected.pools || selected.divisions.length !== 1) throw Error('Choose one exact media pool.');
+        const idle = () => { const s = librarySetup.status(); if (s.runId && !['completed', 'completed-with-exceptions', 'cancelled'].includes(s.state)) throw Error('Finish or cancel setup before rebuilding.'); };
+        idle(); const scope = await librarySetup.scope(selected); idle();
+        if (!scope.keys.length) throw Error('No matching files in these folders.');
+        const division = selected.divisions[0], input = organization.proposalInput(division, { assetKeys: scope.keys }, 'automatic');
+        const groups = new Set(input.state.groups.filter(g => g.division === division && organization.keys(input.state, g.id).length
+            && organization.keys(input.state, g.id).every(k => input.keys.has(k))).map(g => g.id));
+        const next = require('../organizationproposals').clearScope(input.state, input, { mode: 'rebuild', groupIds: groups });
+        const fingerprint = require('../organizationjobs').digest([selected, scope, input.revision, input.state, next]);
+        if (value.apply) {
+            if (!rebuildPreview || rebuildPreview.fingerprint !== fingerprint || rebuildPreview.token !== value.confirmation) throw Error('Preview and confirm this exact scope again.');
+            rebuildPreview = null;
+            return organizationEdit(() => organization.commitCandidate(input, next, 'manual'));
+        }
+        if (JSON.stringify(next) === JSON.stringify(input.state)) throw Error('No AI-owned organisation to rebuild in this scope.');
+        rebuildPreview = { fingerprint, token: require('node:crypto').randomUUID() };
+        return { confirmation: rebuildPreview.token, files: scope.keys.length,
+            changed: input.state.placements.filter(p => input.keys.has(p.assetKey) && p.groupId.value && next.placements.find(n => n.assetKey === p.assetKey)?.groupId.value === null).length };
+    }));
     ipcMain.handle('stock:librarySetupPause', wrap(value => librarySetup.pause(setupOptions(value, ['expectedRevision', 'runId']))));
     ipcMain.handle('stock:librarySetupResume', wrap(value => librarySetup.resume(setupOptions(value, ['expectedRevision', 'runId', 'authorization', 'retry']))));
     ipcMain.handle('stock:librarySetupContinue', wrap(value => librarySetup.continue(setupOptions(value, ['runId', 'expectedRevision', 'authorization', 'choices']))));
     ipcMain.handle('stock:librarySetupCancel', wrap(value => librarySetup.cancel(setupOptions(value, ['runId', 'expectedRevision']))));
     ipcMain.handle('stock:librarySetupInfo', wrap(value => {
-        if (value === undefined) return librarySetup.prepareInfo ? librarySetup.prepareInfo() : librarySetup.info();
+        if (value === undefined) return librarySetup.info();
         const opts = setupOptions(value, ['jobs', 'divisions', 'future', 'mode', 'pools'], true);
         return librarySetup.prepareInfo ? librarySetup.prepareInfo(opts) : librarySetup.info(opts);
     }));

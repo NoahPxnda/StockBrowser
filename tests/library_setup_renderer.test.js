@@ -1,108 +1,156 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const create = require('../plugin/js/librarysetup');
-function fixture(saved = {}, initial = { state: 'idle', stages: [] }) {
-    const nodes = new Map(), calls = []; let listener, status = initial, fail = false;
-    class Element {
-        constructor(attrs = {}, children = []) { Object.assign(this, attrs); this.children = children.flat().filter(Boolean); this.listeners = {}; this.textContent = attrs.text || ''; }
-        replaceChildren(...children) { this.children = children; }
-        addEventListener(k, fn) { this.listeners[k] = fn; }
-        setAttribute(k, v) { this[k] = String(v); }
-        removeAttribute(k) { delete this[k]; }
-        focus() { calls.push(['focus']); }
-        emit(k) { return this.listeners[k]?.(); }
-    }
-    const $ = id => { if (!nodes.has(id)) nodes.set(id, new Element()); return nodes.get(id); };
-    const api = {
-        librarySetupStatus: async () => { calls.push(['status']); return status; },
-        librarySetupInfo: async opts => ({ ...opts, provider: 'fixture-ai', engine: 'local', model: 'fixture-model', budgetK: 20,
-            authorization: JSON.stringify(opts), disclosures: opts.jobs.map(id => ({ id, available: true, sent: id + ' sharing', recipients: ['fixture-catalog'] })) }),
-        librarySetupStart: async opts => { calls.push(['start', opts]); return status = { ...opts, runId: 'run-1', revision: 1, state: 'running', stages: opts.jobs.map(id => ({ id, state: 'pending', total: 0, processed: 0, exceptions: 0 })) }; },
-        librarySetupPause: async opts => { calls.push(['pause', opts]); return status = { ...status, state: 'paused' }; },
-        librarySetupResume: async opts => { calls.push(['resume', opts]); return status = { ...status, state: 'running' }; },
-        groupEditChoices: async () => { calls.push(['undo-info']); return { canUndo: true }; },
-        onLibrarySetupStatus: fn => { calls.push(['subscribe']); listener = fn; },
-    };
-    const controller = create({ $, h: (tag, attrs, ...children) => new Element(attrs, children), api,
-        settings: () => ({ librarySetupChoices: saved.jobs ? saved : null }),
-        flushCredentials: async () => !fail, changed: () => {}, browse: async () => { calls.push(['browse', 'all']); return true; },
-        open: () => calls.push(['open']), library: async () => calls.push(['library', 'folders']), review: () => calls.push(['review']) });
-    return { $, calls, controller, fail: v => { fail = v; }, event: async s => { status = s; listener(s); await Promise.resolve(); },
-        consent: () => { $('#setupConsent').checked = true; return $('#setupConsent').emit('change'); } };
-}
-const settle = () => new Promise(setImmediate);
-test('defaults select three ordered jobs, six divisions, TV copy and real disclosures without starting', async () => {
-    const f = fixture(); await f.controller.enter();
-    assert.equal(f.$('#setupJobs').children.length, 3);
-    assert.ok(f.$('#setupJobs').children.every(n => n.children[0].checked));
-    assert.equal(f.$('#welcomeMediaChoices').children.length, 6);
-    assert.match(JSON.stringify(f.$('#setupJobs').children), /TV shows/);
-    assert.match(f.$('#welcomeDisclosure').textContent, /details sharing/);
-    assert.match(f.$('#welcomeSpend').textContent, /20/);
-    assert.equal(f.$('#setupDock').hidden, true);
-    assert.equal(f.calls.some(c => c[0] === 'start'), false);
-    assert.equal(f.controller.canStart(), false);
-});
-test('start, homepage browsing and reopening retain run without additional starts or subscriptions', async () => {
-    const f = fixture(); await f.controller.enter(); await f.consent(); await f.controller.start();
-    await f.$('#welcomeBrowse').emit('click');
-    assert.ok(f.calls.some(c => c[0] === 'browse' && c[1] === 'all'));
-    assert.equal(f.$('#setupDock').hidden, false);
-    assert.equal(f.$('#setupDock').dataset.runId, 'run-1');
-    await f.$('#setupDockOpen').emit('click'); await f.controller.enter();
+const { fixture } = require('./library_setup_guide_fixture');
+
+test('guide acknowledges Start before a delayed host reply and blocks duplicate submission', async () => {
+    let release; const wait = new Promise(r => { release = r; });
+    const f = fixture({ api: { librarySetupStart: async opts => { f.calls.push(['start', opts]); await wait; return { state: 'running', runId: 'new', revision: 1, division: 'video', stages: [], percent: 0 }; } } });
+    await f.controller.enter(); await f.consent();
+    const starting = f.controller.start();
+    assert.match(f.text(), /Starting/);
+    await f.controller.start(); await new Promise(setImmediate);
     assert.equal(f.calls.filter(c => c[0] === 'start').length, 1);
-    assert.equal(f.calls.filter(c => c[0] === 'subscribe').length, 1);
+    assert.doesNotMatch(f.text(), /previous organisation/);
+    release(); await starting;
+    assert.match(f.text(), /Preparing your library/);
     assert.equal('restart' in f.calls.find(c => c[0] === 'start')[1], false);
 });
-test('credential failure, empty jobs and empty divisions block Start; Video-only details remain selected', async () => {
-    const f = fixture({ jobs: ['details'], divisions: ['video'], future: false }); await f.controller.enter(); await f.consent();
-    f.fail(true); await f.controller.start(); assert.equal(f.calls.some(c => c[0] === 'start'), false);
-    f.fail(false); await f.controller.start();
-    assert.deepEqual(f.calls.find(c => c[0] === 'start')[1].jobs, ['details']);
-    const empty = fixture(); await empty.controller.enter();
-    for (const row of empty.$('#setupJobs').children) await row.children[0].onchange({ target: { checked: false } });
-    await empty.consent(); await empty.controller.start(); assert.equal(empty.calls.some(c => c[0] === 'start'), false);
-    const scope = fixture(); await scope.controller.enter();
-    for (const row of scope.$('#welcomeMediaChoices').children) await row.children[0].onchange({ target: { checked: false } });
-    await scope.consent(); await scope.controller.start(); assert.equal(scope.calls.some(c => c[0] === 'start'), false);
+
+test('six ordered pools preserve light defaults, engine, notes and explicit future choices without starting', async () => {
+    const f = fixture({ settings: { aiEngine: 'hybrid', aiTagDetail: 'lots', aiTagMinFiles: '5', aiExtraTags: 'Coastal' } });
+    await f.controller.enter(); await f.consent(); await f.controller.start();
+    const request = f.calls.find(c => c[0] === 'start')[1];
+    assert.deepEqual(Object.keys(request.pools), ['video', 'image', 'music', 'sfx', 'texture', 'gif']);
+    assert.equal(request.pools.image.organisation.depth, 'light');
+    assert.equal(request.pools.music.tagging.detail, 'lots');
+    assert.equal(request.pools.image.tagging.detail, 'few');
+    assert.equal(request.pools.music.tagging.minFiles, '5');
+    assert.equal(request.pools.music.tagging.extraTags, 'Coastal');
+    assert.equal(request.pools.music.organisation.notes, 'My retained notes');
+    assert.equal(request.pools.music.future, false);
+    assert.equal(f.settings.aiEngine, 'hybrid');
 });
-test('reload restores paused run; retry needs explicit warning and refreshed consent', async () => {
-    const initial = { runId: 'saved', revision: 9, state: 'blocked', reason: 'request-unknown', retryNotice: 'Explicit Retry may incur extra cost.', jobs: ['tags'], divisions: ['image'], future: false, stages: [] };
-    const f = fixture({}, initial); await f.controller.ready; await f.controller.enter();
-    assert.equal(f.$('#setupDock').dataset.runId, 'saved');
-    assert.match(f.$('#welcomeFirstErr').textContent, /extra cost/);
-    f.fail(true); await f.$('#welcomeResume').emit('click'); assert.equal(f.calls.some(c => c[0] === 'resume'), false);
-    f.fail(false); await f.$('#welcomeResume').emit('click');
-    assert.equal(f.calls.find(c => c[0] === 'resume')[1].retry, true);
-    assert.equal(f.calls.find(c => c[0] === 'resume')[1].expectedRevision, 9);
+
+test('root/job/scope changes invalidate consent; empty selection cannot start', async () => {
+    const f = fixture(); await f.controller.enter(); await f.consent();
+    await f.find('root-video-library').emit('change', false);
+    assert.equal(f.controller.canStart(), false);
+    assert.match(f.text(), /Final cost is unknown/);
+    assert.match(f.text(), /3 files/);
+    await f.consent(); await f.controller.start();
+    assert.deepEqual(f.calls.find(c => c[0] === 'start')[1].pools.video.roots, ['root-fixture']);
+    const empty = fixture(); await empty.controller.enter();
+    for (const id of ['video', 'image', 'music', 'sfx', 'texture', 'gif']) await empty.find('media-' + id).emit('change', false);
+    await empty.controller.start(); assert.equal(empty.calls.some(c => c[0] === 'start'), false);
+});
+
+test('zero processed results retain real filename/activity and identical host progress bars', async () => {
+    const f = fixture(); await f.controller.enter(); await f.consent(); await f.controller.start();
+    const status = f.controller.getStatus();
+    await f.event({ ...status, revision: 2, phase: 'grouping', filename: 'Coast.mp4', processed: 0, totalWork: 200, percent: 0 });
+    f.controller.progress({ label: 'Grouping video · batch 3 of 104', processedFiles: 160 });
+    assert.match(f.text(), /Coast.mp4/); assert.match(f.text(), /batch 3 of 104/); assert.match(f.text(), /0 of 200/);
+    const bars = f.descendants().filter(n => n.tag === 'progress');
+    assert.deepEqual(bars.map(n => n.value), [0, 0]);
+    assert.equal(f.$('#setupDock').hidden, true);
+    assert.doesNotMatch(f.text(), /Continue browsing/);
+});
+
+test('saved unknown request needs explicit renewed consent and Retry, never Start', async () => {
+    const f = fixture({ status: { runId: 'saved', revision: 9, state: 'blocked', reason: 'request-unknown', retryNotice: 'Explicit Retry may incur extra cost.', jobs: ['tags'], divisions: ['image'], stages: [] } });
+    await f.controller.enter(); assert.match(f.text(), /extra cost/);
+    await f.click('Retry · possible extra cost'); assert.equal(f.calls.some(c => c[0] === 'resume'), false);
+    await f.consent(); await f.click('Retry · possible extra cost');
+    const req = f.calls.find(c => c[0] === 'resume')[1];
+    assert.equal(req.retry, true); assert.equal(req.expectedRevision, 9); assert.equal(req.runId, 'saved');
     assert.equal(f.calls.some(c => c[0] === 'start'), false);
 });
-test('background completion updates summary without focus, inventory reads or navigation; dismissal is session local', async () => {
+
+test('legacy organizer recovery stays separate and repeats no request without consent', async () => {
+    const f = fixture({ organization: { state: 'blocked', pending: 12, divisions: ['video'], retryNotice: 'Explicit Retry may incur extra cost.' } });
+    await f.controller.enter(); assert.match(f.text(), /Recover previous organisation/);
+    await f.controller.start(); assert.equal(f.calls.some(c => c[0] === 'start'), false);
+    await f.consent(); await f.click('Retry · possible extra cost');
+    assert.deepEqual(f.calls.find(c => c[0] === 'organize-start')[1], { retry: true });
+});
+
+test('safe close pauses running work; failed pause keeps the guide open', async () => {
     const f = fixture(); await f.controller.enter(); await f.consent(); await f.controller.start();
-    const before = f.calls.length;
-    await f.event({ runId: 'run-1', revision: 8, state: 'completed-with-exceptions', jobs: ['details'], divisions: ['video'], stages: [{ id: 'details', state: 'completed-with-exceptions', total: 5, processed: 5, exceptions: 1, outcomes: { changed: 4, review: 1 } }] });
-    assert.equal(f.calls.slice(before).filter(c => c[0] !== 'undo-info').length, 0);
-    assert.equal(f.$('#welcomeUndo').disabled, false);
-    assert.match(f.$('#setupDockTitle').textContent, /ready/);
-    assert.match(JSON.stringify(f.$('#setupStages').children), /4/);
-    await f.$('#setupDockDismiss').emit('click'); assert.equal(f.$('#setupDock').hidden, true);
-    await f.$('#setupOpenLibrary').emit('click'); assert.ok(f.calls.some(c => c[0] === 'library'));
+    assert.equal(await f.controller.close(), true);
+    assert.equal(f.calls.filter(c => c[0] === 'pause').length, 1);
+    assert.ok(f.calls.find(c => c[0] === 'library'));
+    const failed = fixture({ api: { librarySetupPause: async () => { throw Error('store unavailable'); } } });
+    await failed.controller.enter(); await failed.consent(); await failed.controller.start();
+    assert.equal(await failed.controller.close(), false);
+    assert.match(failed.text(), /store unavailable/); assert.equal(failed.calls.some(c => c[0] === 'library'), false);
 });
-test('changed connection blocks authorization; resume cannot bypass renewed consent', async () => {
-    const saved = { runId: 'saved', revision: 5, state: 'blocked', reason: 'authorization', jobs: ['tags'], divisions: ['image'], stages: [] };
-    const f = fixture({}, saved); await f.controller.enter();
-    await f.$('#welcomeResume').emit('click');
-    assert.equal(f.calls.some(c => c[0] === 'resume'), false);
-    await f.consent(); await f.$('#welcomeResume').emit('click');
-    assert.ok(f.calls.find(c => c[0] === 'resume')[1].authorization);
-    await f.event({ ...saved, runId: 'obsolete', revision: 1 });
-    assert.equal(f.$('#setupDock').dataset.runId, 'saved');
+
+test('cancel requires confirmation and waits for settled host work before partial review', async () => {
+    const f = fixture(); await f.controller.enter(); await f.consent(); await f.controller.start();
+    await f.click('Cancel'); await f.click('Apply confirmed change');
+    assert.equal(f.calls.some(c => c[0] === 'cancel'), false);
+    await f.find('reset-confirm').emit('change', true); await f.click('Apply confirmed change');
+    assert.match(f.text(), /waiting for requests to settle/); assert.equal(f.calls.some(c => c[0] === 'review'), false);
+    await f.event({ ...f.controller.getStatus(), revision: 3, state: 'cancelled', reviewAvailable: true });
+    assert.match(f.text(), /Organisation cancelled/); await f.click('Review organisation');
+    assert.equal(f.calls.filter(c => c[0] === 'review').length, 1);
 });
-test('changing scope invalidates consent and keeps non-applicable details selected', async () => {
-    const f = fixture({ jobs: ['details'], divisions: ['image'], future: false }); await f.controller.enter();
-    assert.match(f.$('#setupApplicability').textContent, /no applicable media/);
-    assert.equal(f.$('#setupJobs').children[1].children[0].checked, true);
-    await f.consent(); assert.equal(f.controller.canStart(), true);
-    await f.$('#welcomeMediaChoices').children[0].children[0].onchange({ target: { checked: true } });
-    assert.equal(f.controller.canStart(), false);
+
+test('guided completion precedes scoped review and explicit next-pool continuation', async () => {
+    const f = fixture(); await f.controller.enter(); await f.click('Guide me through it'); await f.consent();
+    await f.click('Start guided setup'); await f.click('Organisation choices'); await f.consent(); await f.click('Prepare video');
+    const previous = f.controller.getStatus();
+    await f.event({ ...previous, revision: 2, state: 'review', reviewDivision: 'video', division: 'image', reviewAvailable: true });
+    assert.match(f.text(), /Organisation complete/); assert.equal(f.calls.some(c => c[0] === 'review'), false);
+    await f.click('Review organisation'); assert.deepEqual(f.calls.find(c => c[0] === 'review')[1].divisions, ['video']);
+    await f.click('Continue with Images'); await f.click('Organisation choices'); await f.click('Prepare images');
+    assert.equal(f.calls.filter(c => c[0] === 'continue').length, 1);
+    assert.equal(f.calls.find(c => c[0] === 'continue')[1].authorization, undefined, 'unchanged guided pools reuse host-owned run-wide consent');
+});
+
+test('reset uses exact root/pool keys and preview-bound confirmation, with manual protection default', async () => {
+    const f = fixture(); await f.controller.enter(); await f.click('Start fresh · Video…');
+    const scope = f.calls.find(c => c[0] === 'scope')[1]; assert.deepEqual(Object.keys(scope.pools), ['video']);
+    const preview = f.calls.find(c => c[0] === 'preview')[1]; assert.equal(preview.includeProtected, false);
+    assert.deepEqual(preview.target.assetKeys, ['folders:fixture-1', 'folders:fixture-2']);
+    assert.match(f.text(), /1 protected manual placement kept/);
+    await f.click('Apply confirmed change'); assert.equal(f.calls.some(c => c[0] === 'apply'), false);
+    await f.find('include-protected').emit('change', true);
+    assert.equal(f.calls.filter(c => c[0] === 'preview').at(-1)[1].includeProtected, true);
+    assert.equal(f.find('reset-confirm').checked, false);
+    await f.find('reset-confirm').emit('change', true); await f.click('Apply confirmed change');
+    assert.equal(f.calls.find(c => c[0] === 'apply')[1].id, 'preview-1');
+});
+
+test('tag maintenance is scoped and confirmed; unavailable worker/model and no matching roots block start', async () => {
+    const f = fixture(); await f.controller.enter(); await f.click('Tidy automatic tags…');
+    await f.find('reset-confirm').emit('change', true); await f.click('Apply confirmed change');
+    const req = f.calls.filter(c => c[0] === 'maintenance').at(-1)[1];
+    assert.equal(req.apply, true); assert.equal(req.confirmation, 'tag-preview'); assert.deepEqual(Object.keys(req.choices.pools), ['video']);
+    const local = fixture({ settings: { aiProvider: '', aiModels: {} } }); await local.controller.enter();
+    assert.equal(local.find('job-video-organise').disabled, true); assert.equal(local.find('job-video-tags').disabled, false);
+    assert.doesNotMatch(local.text(), /API.key/i);
+    const unavailable = fixture(), baseInfo = unavailable.api.librarySetupInfo;
+    unavailable.api.librarySetupInfo = async opts => ({ ...await baseInfo(opts), disclosures: [{ id: 'tags', available: false }] });
+    await unavailable.controller.enter(); await unavailable.consent(); assert.equal(unavailable.controller.canStart(), false);
+    assert.match(unavailable.text(), /worker or catalogue is unavailable/);
+});
+
+test('developer browsing reopens the same run without new starts; stale status is ignored', async () => {
+    const f = fixture({ dev: true }); await f.controller.enter(); await f.consent(); await f.controller.start();
+    await f.click('Continue browsing'); assert.ok(f.calls.find(c => c[0] === 'browse')); assert.equal(f.$('#setupDock').hidden, false);
+    await f.$('#setupDockOpen').emit('click'); await f.controller.enter();
+    assert.equal(f.calls.filter(c => c[0] === 'start').length, 1); assert.equal(f.calls.filter(c => c[0] === 'subscribe').length, 1);
+    await f.event({ runId: 'obsolete', revision: 0, state: 'completed' }); assert.equal(f.controller.getStatus().runId, 'run-1');
+});
+
+test('credential failure and changed authorization prevent dispatch; review has no legacy fallback', async () => {
+    const f = fixture({ noReview: true }); await f.controller.enter(); await f.consent();
+    f.fail(true); await f.controller.start(); assert.equal(f.calls.some(c => c[0] === 'start'), false);
+    f.fail(false); await f.consent(); f.settings.aiEngine = 'provider'; await f.controller.start();
+    assert.equal(f.calls.some(c => c[0] === 'start'), false); assert.match(f.text(), /changed/);
+    await f.consent(); await f.controller.start();
+    await f.event({ ...f.controller.getStatus(), revision: 3, state: 'completed', reviewAvailable: true });
+    await f.click('Review organisation'); assert.match(f.text(), /chunk 178/);
+    assert.equal(f.calls.some(c => c[0] === 'preview'), false);
 });

@@ -16,6 +16,29 @@ function register(ipcMain, { tagger, tags, settings, descriptive, assistant, ai,
     ipcMain.handle('stock:aiProgress', wrap(() => tagger.progress()));
     ipcMain.handle('stock:aiApprove', wrap(() => tagger.approve()));
     const advanced = action => { if (librarySetup?.status().runId && !['completed', 'completed-with-exceptions'].includes(librarySetup.status().state)) throw new Error('Finish Library setup before retagging.'); return action(); };
+    let maintenancePreview = null;
+    ipcMain.handle('stock:librarySetupMaintenance', wrap(async value => {
+        if (!value || typeof value !== 'object' || Array.isArray(value)
+            || Object.keys(value).some(k => !['choices', 'action', 'apply', 'confirmation'].includes(k))
+            || !['tidy', 'retag'].includes(value.action) || typeof value.apply !== 'boolean'
+            || value.confirmation !== undefined && typeof value.confirmation !== 'string') throw Error('Invalid tag maintenance.');
+        const selected = require('../librarysetup').choices(value.choices);
+        if (!selected.pools || selected.divisions.length !== 1) throw Error('Choose one exact media pool.');
+        const idle = () => { const s = librarySetup.status(); if (s.runId && !['completed', 'completed-with-exceptions', 'cancelled'].includes(s.state)) throw Error('Finish or cancel Library setup before tag maintenance.'); };
+        idle();
+        const scope = await librarySetup.scope(selected);
+        idle();
+        const { digest } = require('../organizationjobs');
+        const pool = selected.pools[selected.divisions[0]];
+        const options = { apply: value.apply, min: Number(pool.tagging.minFiles || settings.get('aiTagMinFiles') || 3), keys: new Set(scope.keys) };
+        const keep = new Set(tagger.vocabNames().map(n => n.toLowerCase()));
+        const fingerprint = digest([selected, scope, value.action, options.min, [...keep].sort(), tags.read()]);
+        if (value.apply && (!maintenancePreview || maintenancePreview.fingerprint !== fingerprint || value.confirmation !== maintenancePreview.token)) throw Error('Tag scope changed. Preview and confirm again.');
+        const plan = value.action === 'tidy' ? tags.tidy(keep, options) : { removed: 0, merged: 0 };
+        if (value.apply) { if (value.action === 'retag') tags.forget(scope.keys); maintenancePreview = null; tagger.refresh(); }
+        else maintenancePreview = { fingerprint, token: require('node:crypto').randomUUID() };
+        return { ...plan, files: scope.keys.length, confirmation: maintenancePreview?.token || null };
+    }));
     ipcMain.handle('stock:aiRetagAll', wrap(() => advanced(() => { tagger.allowAdvanced?.(null); tags.forget(null, { clear: true }); tagger.refresh(); return tagger.progress(); })));
     ipcMain.handle('stock:aiRetag', wrap(key => advanced(() => { tagger.allowAdvanced?.([key]); tags.forget([key]); tagger.refresh(); return tags.shown(key); })));
     ipcMain.handle('stock:tagAdd', wrap((key, name) => tags.add(key, name)));

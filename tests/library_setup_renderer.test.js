@@ -52,7 +52,6 @@ test('zero processed results retain real filename/activity and identical host pr
     assert.match(f.text(), /Coast.mp4/); assert.match(f.text(), /batch 3 of 104/); assert.match(f.text(), /0 of 200/);
     const bars = f.descendants().filter(n => n.tag === 'progress');
     assert.deepEqual(bars.map(n => n.value), [0, 0]);
-    assert.equal(f.$('#setupDock').hidden, true);
     assert.doesNotMatch(f.text(), /Continue browsing/);
 });
 
@@ -138,8 +137,8 @@ test('tag maintenance is scoped and confirmed; unavailable worker/model and no m
 
 test('developer browsing reopens the same run without new starts; stale status is ignored', async () => {
     const f = fixture({ dev: true }); await f.controller.enter(); await f.consent(); await f.controller.start();
-    await f.click('Continue browsing'); assert.ok(f.calls.find(c => c[0] === 'browse')); assert.equal(f.$('#setupDock').hidden, false);
-    await f.$('#setupDockOpen').emit('click'); await f.controller.enter();
+    await f.click('Continue browsing'); assert.ok(f.calls.find(c => c[0] === 'browse'));
+    await f.controller.enter();
     assert.equal(f.calls.filter(c => c[0] === 'start').length, 1); assert.equal(f.calls.filter(c => c[0] === 'subscribe').length, 1);
     await f.event({ runId: 'obsolete', revision: 0, state: 'completed' }); assert.equal(f.controller.getStatus().runId, 'run-1');
 });

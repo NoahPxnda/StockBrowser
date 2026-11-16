@@ -5,6 +5,7 @@
 .org-guide .guide-header p { color:var(--guide-muted); margin:0 0 4px; font-size:11px; }
 .org-guide .guide-header h2 { font-size:18px; margin:0; }
 .org-guide .guide-header button { border:0; font-size:24px; background:transparent; padding:0 10px; }
+.org-guide .guide-header .btn.dev-only { font-size:12px; padding:4px 10px; margin-right:6px; border:1px solid var(--dev-edge); }
 .org-guide .layout { display:grid; grid-template-columns:245px minmax(0,1fr); min-height:610px; }
 .org-guide .rail { padding:26px; border-right:1px solid var(--guide-line); background:var(--guide-sub); }
 .org-guide .rail-title { font-weight:700; margin-bottom:26px; }

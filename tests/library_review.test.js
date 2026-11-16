@@ -243,3 +243,16 @@ test('guide: automatic completion reviews all pools; cancellation reviews only s
     await c.click('Review organisation');
     assert.deepEqual(log.at(-1)[1].divisions, ['video']);
 });
+
+test('a group or file target selects only live items and a stale target fails closed', async () => {
+    const f = host(), org = f.open(), r = renderer(org);
+    const coast = org.review({ division: 'music' }).groups.find(g => g.name === 'Coast');
+    await r.ui.open({ divisions: ['music'], division: 'music', target: { division: 'music', groupId: coast.id } });
+    assert.doesNotMatch(r.text(), /no longer in this media type/);
+    assert.equal(r.calls.filter(c => ['edit', 'undo'].includes(c[0])).length, 0);
+    await r.ui.open({ divisions: ['music'], division: 'music', target: { division: 'music', groupId: 'gone' } });
+    assert.match(r.text(), /no longer in this media type/);
+    await r.ui.open({ divisions: ['music'], division: 'music', target: { division: 'music', assetKeys: ['folders:missing'] } });
+    assert.match(r.text(), /no longer in this media type/);
+    assert.equal(r.calls.filter(c => ['edit', 'undo'].includes(c[0])).length, 0);
+});

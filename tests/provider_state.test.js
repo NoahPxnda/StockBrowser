@@ -57,7 +57,7 @@ function fixture(settings = {}, localStorage) {
     const checks = source.indexOf('    // Remote checks require');
     vm.runInContext(source.slice(checks, source.indexOf('    // A reminder above', checks)), context);
     const aiSave = source.indexOf('    async function saveAiField(');
-    vm.runInContext(source.slice(aiSave, source.indexOf('    // ---------- Ask AI', aiSave)), context);
+    vm.runInContext(source.slice(aiSave, source.indexOf("    $('#aiPause').addEventListener", aiSave)), context);
     const controller = vm.runInContext('({ paintSites, paintKeys, flushCredentials, buildAiCards, aiCards, credentialRows })', context);
     return { $, state, api, controller, nodes, document, calls };
 }

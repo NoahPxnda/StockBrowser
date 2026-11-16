@@ -179,6 +179,18 @@
             if (!division) { error = 'No completed media to review.'; return paint(); }
             paint(); context.changed?.(division);
             await reload();
+            applyTarget();
+        }
+        // A stable group or file target is selected for review; one that is gone or in another media type fails closed.
+        function applyTarget() {
+            const t = context.target;
+            if (!t || view == null || stale) return;
+            const keys = t.groupId ? [t.groupId] : t.assetKeys || [];
+            const found = keys.filter(k => groupById(k) || isFile(k));
+            if (!found.length) { error = 'That group or those files are no longer in this media type. Nothing was changed; choose again.'; return paint(); }
+            selection = new Set(found); focusKey = found[0];
+            if (found.length < keys.length) notice = 'Some selected files are no longer here and were skipped.';
+            paint();
         }
         // Global keys while the review is shown. Typing in a field or another modal is never intercepted.
         async function keydown(e) {

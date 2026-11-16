@@ -1781,7 +1781,7 @@
             h('button', { class: 'btn', onclick: () => {
                 const items = selected();
                 if (items.length !== 1) return toast('Pick one group to review.', 'err');
-                organizeFolders({ scope: orgDivision(items[0]), target: { groupId: items[0].group.id } });
+                openOrganizationSetup(OrganizationRoutes.group(items[0]));
             } }, 'Review organization…'),
             listView?.item?.group?.stable ? h('button', { class: 'btn', onclick: () => openSectionDialog('assign', null, selected()) }, 'Move to section…') : null,
             h('button', { class: 'btn', onclick: clearGroupSel }, 'Clear'));
@@ -2601,9 +2601,7 @@
                 btn('Move to…', null, { disabled: !items.every(i => i.source === 'folders' || i.downloaded), onclick: () => openGroupEditor(items, 'move') }),
                 btn('Remove from group', null, { disabled: !items.every(i => i.source === 'folders' || i.downloaded), onclick: () => openGroupEditor(items, 'remove') }),
                 btn('Review organization…', null, { disabled: !items.every(i => i.source === 'folders' || i.downloaded), onclick: () => {
-                    const divisions = new Set(items.map(orgDivision));
-                    if (divisions.size !== 1) return toast('Pick files in one media division.', 'err');
-                    organizeFolders({ scope: [...divisions][0], target: { assetKeys: items.map(i => i.key) } });
+                    try { openOrganizationSetup(OrganizationRoutes.files(items)); } catch (err) { toast(err.message, 'err'); }
                 } }),
                 h('button', { type: 'button', class: 'btn icon', title: 'Star them into a collection', 'aria-label': 'Add to collection', onclick: openBasketCollectMenu }, icon('star')),
                 h('button', { type: 'button', class: 'btn ghost', title: 'Empty the basket (Esc)', onclick: clearBasket }, 'Clear'),
@@ -3422,7 +3420,7 @@
             item.group.franchise && ['series', 'season', 'franchise'].includes(item.group.type) ? h('button', { role: 'menuitem', title: 'The short tag this franchise puts on its songs, albums and videos.', onclick: () => { closeCardMenu(); openMoveDialog(item, 'tag'); } }, 'Franchise tag…') : null,
             h('button', { role: 'menuitem', title: 'Takes this card apart: its videos, tracks or sounds become single files again. Nothing on disk changes.', onclick: async () => { closeCardMenu(); try { await api.ungroup(item.key); clearOrganizationChanges(); toast('Ungrouped.', 'ok'); leavePlaylistView(); runSearch(true); } catch (err) { toast(err.message, 'err'); } } }, 'Ungroup'),
             canUndo ? h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); undoGroupEdit(); } }, 'Undo last organization change') : null,
-            h('button', { role: 'menuitem', title: 'Review this group in its exact media division. No file moves.', onclick: () => { closeCardMenu(); organizeFolders({ scope: orgDivision(item), target: orgTarget(item) }); } }, 'Review organization…'));
+            h('button', { role: 'menuitem', title: 'Review this group in its exact media division. No file moves.', onclick: () => { closeCardMenu(); openOrganizationSetup(OrganizationRoutes.group(item)); } }, 'Review organization…'));
     }
 
     // Welcome flow: shown once on a fresh install (librarySetup 'pending'), replayable from Settings → General → Help and Ctrl+K.
@@ -3434,10 +3432,6 @@
     async function saveLibrarySetup(value) {
         const next = await api.saveSettings({ librarySetup: value });
         state.settings = next;
-    }
-    function paintWelcomeFolders() {
-        const folders = state.settings.localFolders || [];
-        $('#welcomeFolders').replaceChildren(...folders.map(folder => h('div', { class: 'row' }, h('div', { class: 'ico', text: '▣' }), h('div', { class: 't' }, h('b', { text: folder })))));
     }
     function showWelcomeStep(i) {
         stopWelcomeDemo();
@@ -3457,9 +3451,7 @@
         if (step.id === 'first') enterWelcomeFirst();
     }
     function openWelcome(replay) {
-        if ($('#reorganizeDlg').open) $('#reorganizeDlg').close();
         welcomeReplay = !!replay;
-        welcomeFirst.phase = 'loading';
         welcomeOpener = document.activeElement;
         $('#welcomeReplayTag').hidden = !welcomeReplay;
         api.toolStatus().then(t => { ui.welcomeTools = t || {}; if (welcomeAt === 0) paintWelcomeChips(); if (Welcome.STEPS[welcomeAt].id === 'sites') paintWelcomeSites(); }).catch(() => {});
@@ -3486,45 +3478,16 @@
         catch (err) { toast('Could not save library setup: ' + err.message, 'err'); }
         finally { welcomeSaving = false; $('#welcomeDlg').close(); if (ui.aiPending) { ui.aiPending = ui.aiSwapped = false; AiTagger.settingsChanged(); } }
     }
-    $('#welcomeAddFolder').addEventListener('click', async () => { await addFolder(); paintWelcomeFolders(); });
     $('#welcomeSkip').addEventListener('click', () => endWelcome('skipped'));
     $('#welcomeBack').addEventListener('click', async () => { if (await flushCredentials()) showWelcomeStep(Welcome.prevStep(welcomeAt)); });
     $('#welcomeNext').addEventListener('click', async () => {
         if (!await flushCredentials()) return;
         if (welcomeAt === Welcome.STEPS.length - 1) return endWelcome('completed');
-        if (Welcome.STEPS[welcomeAt].id === 'first') {
-            if (!welcomeFirst.status?.runId) return startWelcomeFirst();
-            return browseFromSetup();
-        }
+        if (Welcome.STEPS[welcomeAt].id === 'first') return enterWelcomeFirst();
         showWelcomeStep(Welcome.nextStep(welcomeAt));
     });
     $('#welcomeDlg').addEventListener('cancel', e => { e.preventDefault(); return endWelcome('skipped'); });
     $('#welcomeDlg').addEventListener('close', () => { stopWelcomeDemo(); welcomeOpener?.focus(); });
-    // The host owns authorization, work and recovery; navigation only reads its current state.
-    const welcomeFirst = { phase: 'loading', status: null, canStart: false, busy: false };
-    let standaloneOrganization = false;
-    const organizationDialog = () => $(standaloneOrganization ? '#reorganizeDlg' : '#welcomeDlg');
-    function paintWelcomeFirstButton() {
-        const f = welcomeFirst, hasRun = !!f.status?.runId;
-        if (standaloneOrganization) {
-            $('#reorganizeStart').hidden = hasRun && !['completed', 'completed-with-exceptions'].includes(f.phase);
-            $('#reorganizeStart').textContent = f.busy ? 'Starting…' : hasRun ? 'Run selected jobs again' : 'Start setup';
-            $('#reorganizeStart').disabled = !f.canStart;
-        } else {
-            $('#welcomeNext').textContent = hasRun ? 'Continue browsing' : f.phase === 'loading' ? 'Loading…' : 'Start setup';
-            $('#welcomeNext').disabled = hasRun ? f.busy : !f.canStart;
-        }
-    }
-    async function closeReorganization() {
-        if (!await flushCredentials()) return false;
-        $('#reorganizeDlg').close();
-        return true;
-    }
-    async function browseFromSetup() {
-        if (standaloneOrganization) { if (!await closeReorganization()) return; }
-        else { await endWelcome(['completed', 'completed-with-exceptions'].includes(welcomeFirst.status?.state) ? 'completed' : 'skipped'); if ($('#welcomeDlg').open) return; }
-        goSite('all');
-    }
     // Editable review inside the guide: host reads and edits only; album evidence renders in its detail surface.
     const reviewDialogs = LibraryReviewUI.dialogs({ h, document });
     const reviewUI = LibraryReviewUI({ h, api, ...reviewDialogs,
@@ -3545,8 +3508,7 @@
         } });
     $('#organizationGuideDlg').addEventListener('keydown', e => { if (setupUI.reviewing()) reviewUI.keydown(e); });
     const setupUI = LibrarySetupUI({ $, h, api, settings: () => state.settings, flushCredentials: () => flushCredentials(), reviewer: reviewUI,
-        changed: value => { Object.assign(welcomeFirst, value); if (standaloneOrganization || Welcome.STEPS[welcomeAt]?.id === 'first') paintWelcomeFirstButton(); },
-        browse: () => { $('#organizationGuideDlg').close(); goSite('all'); }, open: openOrganizationSetup,
+        browse: () => { $('#organizationGuideDlg').close(); goSite('all'); },
         dev: devOn,
         save: async patch => { state.settings = await api.saveSettings(patch); AiTagger.settingsChanged(); },
         addFolder: () => addFolder(), connections: () => { $('#organizationGuideDlg').close(); openSettings('sites'); },
@@ -3558,9 +3520,7 @@
             else goSite('folders');
             welcomeOpener?.focus();
         } });
-    function paintWelcomeFirst() { return setupUI.refreshInfo(); }
     function enterWelcomeFirst() { return openOrganizationSetup({ caller: 'welcome' }); }
-    function startWelcomeFirst() { return setupUI.start(); }
     function openOrganizationSetup(options = {}) {
         if (options instanceof Event) options = {};
         const opener = document.activeElement;
@@ -3573,15 +3533,6 @@
     }
     $('#organizationGuideClose').addEventListener('click', () => setupUI.close());
     $('#organizationGuideDlg').addEventListener('cancel', e => { e.preventDefault(); setupUI.close(); });
-    $('#reorganizeClose').addEventListener('click', closeReorganization);
-    $('#reorganizeDlg').addEventListener('cancel', e => { e.preventDefault(); return closeReorganization(); });
-    $('#reorganizeDlg').addEventListener('close', () => {
-        $('#welcomeOrganizationHome').append($('#welcomeStep-first'));
-        standaloneOrganization = false;
-        welcomeOpener?.focus();
-        if (ui.aiPending) { ui.aiPending = ui.aiSwapped = false; AiTagger.settingsChanged(); }
-    });
-    $('#reorganizeStart').addEventListener('click', startWelcomeFirst);
     // Organization mutations still refresh Library cards; setup progress never does.
     let organizationPaintedRevision = null;
     api.onOrganizationStatus(async status => {
@@ -3591,44 +3542,11 @@
             if (state.site === 'folders') runSearch(true);
         }
     });
-    $('#welcomeAdvancedReview').addEventListener('click', async () => { if (!await flushCredentials()) return; organizationDialog().close(); organizeFolders({ scope: 'all' }); });
-    $('#welcomeAdvancedSettings').addEventListener('click', async () => { if (!await flushCredentials()) return; organizationDialog().close(); openSettings('organization'); });
     $('#welcomeReplay').addEventListener('click', () => { $('#settings').close(); openWelcome(true); });
 
-    // A run owns one exact scope. The host keeps the candidate until explicit acceptance.
+    // Album decisions render inside the guide's review; nothing here starts or saves without an explicit click.
     let orgBusy = false;
     let orgMutation = false;
-    let orgProgress = () => {};
-    // Bar share: group suggestions fill 0-70%, the global review 70-100%; callers without a phase keep the plain ratio. Never goes backwards.
-    const orgPercent = () => { let last = 0; return p => {
-        const ratio = Math.min(1, (p?.step || 0) / Math.max(1, p?.steps || 1));
-        const pct = p?.phase === 1 ? 70 * ratio : p?.phase === 2 ? 70 + 30 * ratio : 100 * ratio;
-        return last = Math.max(last, Math.round(pct));
-    }; };
-    let orgSession = 0;
-    let orgExperiment = { batchSize: 80, maxBatches: 0, globalReview: true };
-    let orgOpener = null;
-    const orgLogLine = (row, raw) => {
-        const { t, event, area, lvl, sessionId, schemaVersion, msg, seq, ...fields } = row;
-        const time = String(t || '').slice(11, 23);
-        if (raw) return `${time}  ${event}  ${Object.entries(fields).map(([k, v]) => `${k}=${v}`).join(' ')}`;
-        let text;
-        switch (event) {
-            case 'organize.progress': text = row.label.replace(/^Groups: (\w+) \(batch (\d+) of (\d+)\)$/, 'Reviewing $1 groups · batch $2 of $3'); break;
-            case 'organize.batch': text = `Batch ${row.batch}: Response received for ${orgScopeLabel[row.kind] || row.kind} files in ${(row.ms / 1000).toFixed(1)} seconds.`; break;
-            case 'organize.reply': text = row.why === 'unreadable'
-                ? `Batch ${row.batch}: could not read the AI response — ${{ 'empty-response': 'empty response', 'output-limit': 'output limit reached', refusal: 'provider refusal', 'invalid-format': 'invalid response format; cause unknown' }[row.reason] || 'cause unknown'}.`
-                : `Batch ${row.batch}: read ${row.count} suggestions${row.why === 'salvaged' ? ' from a repaired response' : ''}.`; break;
-            case 'organize.unreadableStop': text = `Stopped after two consecutive unreadable responses. ${row.remainingFiles} files were not reviewed. Try a smaller developer trial and check response diagnostics.`; break;
-            case 'organize.skip': text = `Skipped ${row.count} suggestions: ${{ protected: 'existing decisions are protected', invalid: 'suggestions did not pass validation', dropped: 'removed during the final review' }[row.why] || row.why}.`; break;
-            case 'organize.window': text = `Cross-group review ${row.step}: found ${row.relations} relationships; skipped ${row.skippedRelations}.`; break;
-            case 'organize.pass2': text = `Cross-group review complete: found ${row.relations} relationships; skipped ${row.skippedRelations}.`; break;
-            case 'organize.stopped': text = `Stopped after ${row.completed} of ${row.total} batches. Completed suggestions are ready to review.`; break;
-            case 'organize.invalid': case 'organize.combine': text = `Skipped a group relationship: ${row.why}.`; break;
-            default: text = msg && msg !== event ? msg : String(event || 'Activity').replace(/[._-]/g, ' ');
-        }
-        return `${time}  ${text}`;
-    };
     async function refreshOrganizationActions() {
         const choices = await api.groupEditChoices().catch(() => null);
         $('#organizationUndo').disabled = !choices?.canUndo;
@@ -3642,341 +3560,19 @@
         if (show) $('#libraryLine').textContent = ` · ${o.organized.toLocaleString('en-US')} files organized · ${o.ungrouped.toLocaleString('en-US')} need review`;
     }
     const browsingOrganizationScope = () => state.kind === 'audio' ? 'sfx' : state.kind === 'all' ? '' : state.kind;
-    $('#organizationReview').addEventListener('click', openOrganizationSetup);
-    $('#organizationReset').addEventListener('click', () => organizeFolders({ mode: 'remove', scope: browsingOrganizationScope() }));
+    $('#organizationReview').addEventListener('click', () => openOrganizationSetup(OrganizationRoutes.setup('library')));
+    $('#organizationReset').addEventListener('click', () => openOrganizationSetup(OrganizationRoutes.reset(browsingOrganizationScope())));
     $('#organizationUndo').addEventListener('click', undoGroupEdit);
     const orgNotesGet = () => { try { return localStorage.getItem('orgNotes') || ''; } catch { return ''; } };
-    const orgNotesSet = v => { try { localStorage.setItem('orgNotes', v); } catch { /* not saved */ } };
     const orgRulesGet = () => { try { return JSON.parse(localStorage.getItem('orgRules') || '{}') || {}; } catch { return {}; } };
-    const orgRulesSet = v => { try { localStorage.setItem('orgRules', JSON.stringify(v)); } catch { /* not saved */ } };
-    const orgDivision = item => item.division || (item.kind === 'audio' ? item.category === 'music' ? 'music' : 'sfx' : item.kind);
-    const orgScopeLabel = { video: 'Video', music: 'Music', sfx: 'Sound', image: 'Image', texture: 'Texture', gif: 'GIF', all: 'whole library' };
-    const orgReadable = value => {
-        if (value == null) return 'None';
-        if (typeof value === 'string' || typeof value === 'number') return String(value);
-        if (Array.isArray(value)) return value.map(orgReadable).join(' · ') || 'None';
-        if (value.display) return value.display;
-        return Object.entries(value).map(([key, part]) => key + ': ' + orgReadable(part)).join(' · ') || 'None';
-    };
-    const orgOutcomes = outcomes => ['changed', 'unchanged', 'uncertain', 'skipped', 'failed']
-        .map(key => h('span', { class: 'org-outcome', text: key + ': ' + (outcomes?.[key] || 0) }));
-    const orgSide = (title, lines, raw, empty) => h('div', {}, h('strong', { text: title }),
-        lines ? (lines.length ? h('ul', { class: 'org-lines' }, ...lines.map(line => h('li', { text: line }))) : h('span', { text: empty })) : h('span', { text: orgReadable(raw) }));
     const orgSkipped = (n, why) => {
         if (!n) return null;
         const parts = [[why?.protected, 'would change your own edits'], [why?.invalid, 'were invalid AI answers'], [why?.unreadable, 'AI answers were unreadable'], [why?.dropped, 'clashed with other changes']]
             .filter(([count]) => count).map(([count, text]) => count + ' ' + text);
         return h('p', { class: 'org-note', text: 'Skipped ' + n + (parts.length ? ': ' + parts.join(', ') + '.' : '.') });
     };
-    const orgCoverage = coverage => {
-        if (coverage && Number.isInteger(coverage.processedFiles)) {
-            const reason = { 'unreadable-responses': coverage.unreadableStop ? 'Stopped after two consecutive unreadable responses. ' : 'Some responses were unreadable. ', 'batch-cap': 'Batch cap reached. ', 'stop-here': 'Stopped early. ' }[coverage.partialReason] || '';
-            return h('p', { class: 'org-note', role: 'status', text: `${reason}${coverage.processedFiles} of ${coverage.totalFiles} files reviewed in ${coverage.completedBatches} of ${coverage.totalBatches} batches. ${coverage.remainingFiles} files were not reviewed${coverage.failedFiles ? ` (${coverage.failedFiles} in failed batches)` : ''}. Cross-batch review: ${coverage.globalReview}${coverage.calls ? ` (${coverage.calls} extra calls)` : ''}. Nothing is saved until you accept.` });
-        }
-        if (coverage?.stoppedEarly) return h('p', { class: 'org-note', role: 'status', text: `Stopped early after ${coverage.completedBatches} of ${coverage.totalBatches} batches. Only completed suggestions are shown; the cross-group review may be incomplete. Nothing is saved until you accept.` });
-        if (!coverage || (!coverage.divisions && !coverage.calls)) return null;
-        const parts = [];
-        if (coverage.reviewed || coverage.windows) parts.push(coverage.reviewed + ' groups in ' + coverage.windows + ' window' + (coverage.windows === 1 ? '' : 's'));
-        if (coverage.calls) parts.push(coverage.calls + ' extra call' + (coverage.calls === 1 ? '' : 's'));
-        if (coverage.skippedRelations) parts.push(coverage.skippedRelations + ' relation' + (coverage.skippedRelations === 1 ? '' : 's') + ' skipped');
-        if (coverage.unreviewed) parts.push(coverage.unreviewed + ' unreviewed');
-        if (coverage.estimated?.input) parts.push('~' + Math.max(1, Math.round(coverage.estimated.input / 1024)) + ' KiB review');
-        const tail = coverage.incomplete ? ' (incomplete — first-pass proposals are still shown)' : ' (cross-batch)';
-        return h('p', { class: 'org-note', text: 'Review: ' + (parts.length ? parts.join(', ') + tail : tail) });
-    };
-    const orgTarget = item => item.group?.stable ? { groupId: item.group.id } : { assetKeys: [item.key] };
 
-    async function organizeFolders(options = {}) {
-        if (typeof options === 'boolean') options = {};
-        const dlg = $('#orgDlg'), body = $('#orgBody'), accept = $('#orgAccept'), reject = $('#orgReject');
-        if (orgBusy) { if (!dlg.open) dlg.showModal(); return; }
-        if (!dlg.open) orgOpener = document.activeElement;
-        const session = ++orgSession;
-        $('#orgActivity').hidden = true;
-        $('#orgStopHere').hidden = true;
-        accept.hidden = reject.hidden = true;
-        $('#orgCancel').textContent = 'Cancel';
-        const fixed = options.target && options.scope;
-        const scope = h('select', { 'aria-label': 'Exact organization scope' },
-            h('option', { value: '', text: 'Choose exact scope…' }),
-            ...Object.entries(orgScopeLabel).map(([value, label]) => h('option', { value, text: label === 'whole library' ? 'Whole library' : label })));
-        scope.value = options.scope ?? $('#folderScope').value ?? '';
-        scope.disabled = !!fixed;
-        if (options.mode === 'remove') return renderOrganizationReset(options, scope, session);
-        const mode = h('select', { 'aria-label': 'Organization action' },
-            h('option', { value: 'organize', text: 'Review organization' }),
-            h('option', { value: 'rebuild', text: 'Rebuild AI organization' }),
-            h('option', { value: 'enrich', text: 'Review album details and covers' }),
-            h('option', { value: 'remove', text: 'Reset organization' }));
-        mode.value = options.mode || 'organize';
-        const notes = h('textarea', { rows: '3', spellcheck: 'true', placeholder: 'Optional instructions for the AI' });
-        notes.value = orgNotesGet();
-        const ruleArea = h('textarea', { rows: '5', spellcheck: 'true', 'aria-label': 'Default AI instructions' });
-        const ruleDetails = h('details', { class: 'org-instr' }, h('summary', { text: 'AI instructions' }), ruleArea);
-        const ruleInfo = h('p', { class: 'org-note', text: 'Loading instructions…' });
-        const info = await api.organizeInfo(scope.value || 'all').catch(() => null);
-        if (session !== orgSession) return;
-        const defaults = info?.rules || {};
-        const mine = orgRulesGet();
-        ruleArea.value = mine.instructions || Object.values(defaults).filter(Boolean).join('\n\n');
-        const sentText = info?.sent || 'AI receives file names, folder names and group labels. Media files are not uploaded or moved.';
-        const useFixes = h('input', { type: 'checkbox', checked: true });
-        const fixesLabel = h('label', { class: 'org-note' }, useFixes, ` Use my recent fixes (${info?.fixes || 0})`);
-        const notesLabel = h('label', { class: 'org-note' }, 'Your instructions', notes);
-        const onlineAlbums = h('input', { type: 'checkbox', checked: state.settings?.albumOnlineMatching === true });
-        const onlineLabel = h('label', { class: 'check' }, onlineAlbums, 'Online album matching · MusicBrainz and Cover Art Archive');
-        const size = h('input', { type: 'number', min: '20', max: '80', step: '1', value: orgExperiment.batchSize, 'aria-label': 'Files per batch' });
-        const cap = h('input', { type: 'number', min: '0', max: '100', step: '1', value: orgExperiment.maxBatches, 'aria-label': 'Maximum batches' });
-        const crossReview = h('input', { type: 'checkbox', checked: orgExperiment.globalReview });
-        const experimentError = h('p', { class: 'org-note', role: 'alert', hidden: true });
-        const experiments = h('details', { class: 'org-experiments dev-only', hidden: !devOn() || !!options.setup },
-            h('summary', { text: 'Organizer experiments' }),
-            h('p', { class: 'org-note', text: 'Smaller batches may increase calls. Album boundaries can reduce batch size; the actual total appears after preparation.' }),
-            h('div', { class: 'org-pickers' }, h('label', {}, 'Files per batch (20–80)', size), h('label', {}, 'First N batches across this scope', cap)),
-            h('p', { class: 'org-note', text: '0 runs all batches, in division order. Cross-batch review makes separate bounded calls outside this cap. Monthly spending limits still apply.' }),
-            h('label', { class: 'check' }, crossReview, ' Cross-batch review'),
-            h('button', { type: 'button', class: 'btn small', text: 'Try 20 files', onclick: () => {
-                size.value = '20'; cap.value = '1'; crossReview.checked = false; refresh();
-            } }),
-            h('p', { class: 'org-note', text: 'Trial: up to 20 files, one batch, no cross-batch review. Preview below to start a standalone review.' }), experimentError);
-        const refresh = () => {
-            const enrich = mode.value === 'enrich';
-            onlineLabel.hidden = !enrich;
-            experiments.hidden = !devOn() || !!options.setup || enrich;
-            const invalid = !experiments.hidden && (!Number.isInteger(Number(size.value)) || Number(size.value) < 20 || Number(size.value) > 80
-                || cap.value === '' || !Number.isInteger(Number(cap.value)) || Number(cap.value) < 0 || Number(cap.value) > 100);
-            experimentError.hidden = !invalid;
-            experimentError.textContent = invalid ? 'Use a whole batch size from 20 to 80 and a whole cap from 0 to 100.' : '';
-            if (!invalid && !experiments.hidden) orgExperiment = { batchSize: Number(size.value), maxBatches: Number(cap.value), globalReview: crossReview.checked };
-            accept.disabled = !scope.value || invalid || (enrich && !['music', 'all'].includes(scope.value));
-            notesLabel.hidden = ruleDetails.hidden = enrich;
-            fixesLabel.hidden = !(info?.fixes > 0) || mode.value !== 'organize';
-            ruleInfo.textContent = enrich
-                ? [info?.enrich?.sent, info?.enrich?.allowance, scope.value === 'all' ? 'The whole-library scope evaluates only Music albums.' : scope.value && scope.value !== 'music' ? 'Choose Music or Whole library for album details.' : ''].filter(Boolean).join(' ')
-                : (mode.value === 'rebuild' ? 'Reconsiders AI organization in the chosen scope. Manual decisions stay protected. Only accepted changes are saved. ' : '') + sentText;
-            $('#orgTitle').textContent = mode.value === 'remove' ? 'Reset organization' : mode.value === 'rebuild' ? 'Rebuild AI organization' : enrich ? 'Review album details and covers' : 'Review organization';
-        };
-        mode.addEventListener('change', () => mode.value === 'remove'
-            ? organizeFolders({ ...options, mode: 'remove', scope: scope.value }) : refresh());
-        scope.addEventListener('change', refresh);
-        size.addEventListener('input', refresh);
-        cap.addEventListener('input', refresh);
-        crossReview.addEventListener('change', refresh);
-        body.replaceChildren(
-            h('p', { class: 'org-note', text: fixed ? 'This review is limited to the selected ' + (options.target.groupId ? 'group and its descendants.' : 'items.') : 'Choose one exact media division or explicitly select the whole library.' }),
-            h('div', { class: 'org-pickers' }, h('label', {}, 'Scope', scope), h('label', {}, 'Action', mode)),
-            h('p', { class: 'org-note', text: 'AI suggests groups and placements in the chosen scope. Review before saving; your manual decisions stay protected. Grouping does not add tags or move/rename files. Accepting changes replaces the previous undo.' }),
-            h('div', { class: 'org-reply' }, h('button', { type: 'button', class: 'help', 'aria-label': 'Help: Organization review', 'data-tip': 'AI can suggest placements for ungrouped items. Only accepted placements release their protection; rejected and uncertain items stay ungrouped.', text: '?' }),
-            h('button', { type: 'button', class: 'help dev-note', 'aria-label': 'Developer note: Organization snapshots', 'data-tip': 'Review captures exact scope, targets, revision and inventory. Acceptance validates that snapshot before committing any changes.', text: '?' })),
-            ruleInfo, onlineLabel,
-            fixesLabel, notesLabel, ruleDetails, experiments);
-        if (!dlg.open) dlg.showModal();
-        refresh();
-        accept.textContent = 'Preview changes';
-        accept.hidden = false;
-        accept.focus();
-        accept.onclick = async () => {
-            refresh();
-            if (accept.disabled || orgBusy) return;
-            if (!scope.value) { scope.focus(); return; }
-            const selectedScope = scope.value, selectedMode = mode.value;
-            const experiment = !experiments.hidden ? { ...orgExperiment } : undefined;
-            if (selectedMode === 'enrich') {
-                try { await api.saveSettings({ albumOnlineMatching: onlineAlbums.checked }); state.settings = { ...state.settings, albumOnlineMatching: onlineAlbums.checked }; }
-                catch (err) { toast('Could not save album matching preference: ' + err.message, 'err'); return; }
-                if (session !== orgSession || !dlg.open) return;
-                await orgStep('Reading album tags…', () => api.organizePreview({ mode: 'enrich', scope: selectedScope, ...(options.target ? { target: options.target } : {}) }),
-                    plan => renderOrgPlan(plan, 'enrich', { scope: selectedScope, target: options.target }));
-                return;
-            }
-            orgNotesSet(notes.value);
-            orgRulesSet({ ...mine, instructions: ruleArea.value });
-            await orgStep('Reviewing organization…',
-                () => api.organizePreview({ mode: selectedMode, scope: selectedScope, ...(experiment ? { experiment } : {}), ...(fixed ? { target: options.target } : {}),
-                    notes: notes.value, ...(selectedMode === 'organize' && info?.fixes > 0 && useFixes.checked ? { useFixes: true } : {}),
-                    rules: { instructions: ruleArea.value } }),
-                plan => renderOrgPlan(plan, selectedMode, { scope: selectedScope, target: options.target, setup: options.setup, ...(experiment ? { experiment } : {}), notes: notes.value, rules: { instructions: ruleArea.value } }), true);
-        };
-    }
-    api.onOrganizeProgress(p => orgProgress(p));
-    api.onAutoFiled(({ count, label }) => toast(`Filed ${count} new file${count === 1 ? '' : 's'} into ${label}`, 'ok', { label: 'Undo', run: undoGroupEdit }));
-
-    async function renderOrganizationReset(options, scope, session) {
-        const dlg = $('#orgDlg'), body = $('#orgBody'), accept = $('#orgAccept'), reject = $('#orgReject');
-        const target = options.target ? { ...options.target, ...(options.target.assetKeys ? { assetKeys: [...options.target.assetKeys] } : {}) } : null;
-        const include = h('input', { type: 'checkbox' });
-        const status = h('p', { class: 'org-note', role: 'status' });
-        const error = h('p', { class: 'org-note', role: 'alert' });
-        const retry = h('button', { type: 'button', class: 'btn small', text: 'Retry', hidden: true });
-        const helpText = 'Scans and restarts keep reset items ungrouped. You can explicitly review with AI later; nothing runs automatically.';
-        let prepared = null;
-        const current = () => session === orgSession && dlg.open;
-        const controls = busy => {
-            scope.disabled = busy || !!target;
-            include.disabled = busy;
-            retry.disabled = busy;
-            accept.disabled = busy || !prepared;
-        };
-        const prepare = async () => {
-            if (orgBusy || !current()) return;
-            prepared = null;
-            error.textContent = '';
-            retry.hidden = true;
-            controls(true);
-            if (!scope.value) { status.textContent = 'Choose an exact scope to reset.'; controls(false); return; }
-            const confirmed = { scope: scope.value, target, includeProtected: include.checked };
-            orgBusy = true;
-            status.textContent = 'Checking organization…';
-            try {
-                const plan = await api.organizePreview({ mode: 'remove', ...confirmed });
-                if (!current()) return;
-                if (plan.outcomes?.failed) throw new Error('Organization could not be checked. Retry before resetting.');
-                const removal = plan.proposals?.find(p => p.id === 'remove-scope' && p.status === 'changed');
-                if (removal && !plan.outcomes?.failed) prepared = { ...confirmed, id: plan.id, evidence: [...(removal.evidence || [])] };
-                status.textContent = prepared
-                    ? 'Reset ' + orgScopeLabel[confirmed.scope] + (target ? ' · selected target' : '') + '? ' + (confirmed.includeProtected
-                        ? 'Manual and preserved legacy organization will also be cleared.' : 'Manual and preserved legacy organization stays protected.')
-                    : 'Nothing to reset in this scope with these options.';
-            } catch (err) {
-                if (!current()) return;
-                status.textContent = '';
-                error.textContent = 'Could not prepare reset: ' + err.message;
-                retry.hidden = false;
-            } finally {
-                if (current()) { orgBusy = false; controls(false); }
-            }
-        };
-        scope.addEventListener('change', prepare);
-        include.addEventListener('change', prepare);
-        retry.addEventListener('click', prepare);
-        $('#orgTitle').textContent = 'Reset organization';
-        body.replaceChildren(
-            h('p', { class: 'org-note', text: target ? 'Reset only the selected group and its descendants, or selected items.' : 'Choose one exact media division or explicitly select the whole library.' }),
-            h('div', { class: 'org-pickers' }, h('label', {}, 'Scope', scope)),
-            h('label', { class: 'check org-protected' }, include, ' Include manual and preserved legacy decisions'),
-            h('p', { class: 'org-note', text: 'Clears grouping, sections, ordering and organization labels in the selected scope. Media files, downloads, history, queue, tags, collections, project references, media types and covers stay intact.' }),
-            h('p', { class: 'org-note', text: 'Reset replaces the previous undo. You can undo this reset until another organization edit is accepted.' }),
-            h('div', { class: 'org-reply' }, h('button', { type: 'button', class: 'help', 'data-tip': helpText, 'aria-label': 'Help: Reset organization', text: '?' }),
-            h('button', { type: 'button', class: 'help dev-note', 'aria-label': 'Developer note: Prepared reset', 'data-tip': 'Reset prepares a transaction without AI. Acceptance checks the captured revision and inventory; a stale snapshot requires a new confirmation. Selected-target follow-up uses captured asset evidence after groups are removed.', text: '?' })),
-            status, error, retry);
-        accept.textContent = 'Reset organization';
-        accept.hidden = false;
-        reject.hidden = true;
-        accept.onclick = async () => {
-            if (orgBusy || orgMutation || !prepared || !current()) return;
-            const confirmed = prepared;
-            prepared = null;
-            orgBusy = orgMutation = true;
-            controls(true);
-            $('#orgCancel').disabled = $('#orgDlg header button').disabled = true;
-            try {
-                const result = await api.organizeApply({ id: confirmed.id, picks: [{ id: 'remove-scope' }] });
-                acceptOrganizationResult(result, 'remove');
-                refreshOrganizationFeedback();
-                if (!current()) return;
-                accept.hidden = reject.hidden = true;
-                $('#orgCancel').textContent = 'Done';
-                const review = h('button', { type: 'button', class: 'btn primary', text: 'Review organization…',
-                    disabled: !!target && !confirmed.evidence.length,
-                    onclick: () => organizeFolders({ scope: confirmed.scope, ...(target ? { target: { assetKeys: confirmed.evidence } } : {}) }) });
-                body.replaceChildren(
-                    h('p', { class: 'org-note', role: 'status', text: 'Organization reset for ' + orgScopeLabel[confirmed.scope] + '. Media and download records are unchanged.' }),
-                    h('p', { class: 'org-note', text: 'Review organization when ready. Nothing runs automatically. Accepting new placements replaces Undo reset.' }),
-                    h('div', { class: 'org-reply' }, review, h('button', { type: 'button', class: 'btn', text: 'Undo reset', onclick: async () => { $('#orgDlg').close(); await undoGroupEdit(); } })));
-                review.focus();
-                toast('Organization changes saved.', 'ok');
-                refreshOrganizationActions();
-            } catch (err) {
-                if (!current()) return;
-                orgBusy = orgMutation = false;
-                $('#orgCancel').disabled = $('#orgDlg header button').disabled = false;
-                await prepare();
-                if (current()) error.textContent = 'Nothing saved: ' + err.message + '. Check the refreshed scope and confirm again.';
-            } finally {
-                if (current()) {
-                    orgBusy = orgMutation = false;
-                    $('#orgCancel').disabled = $('#orgDlg header button').disabled = false;
-                    controls(false);
-                }
-            }
-        };
-        if (!dlg.open) dlg.showModal();
-        (target ? include : scope).focus();
-        await prepare();
-    }
-
-    async function orgStep(labelText, call, show, canStop = false) {
-        const dlg = $('#orgDlg'), body = $('#orgBody'), accept = $('#orgAccept'), reject = $('#orgReject');
-        const session = orgSession;
-        orgBusy = true;
-        accept.hidden = reject.hidden = true;
-        $('#orgCancel').textContent = 'Cancel';
-        const bar = h('i'), label = h('p', { class: 'org-note', text: labelText });
-        body.replaceChildren(label, h('div', { class: 'org-progress' }, bar));
-        const percent = orgPercent();
-        const logging = devOn(), started = Date.now(), progress = [], log = $('#orgActivityText'), mode = $('#orgLogMode'), stop = $('#orgStopHere');
-        let rows = [], fetching = null, logError = '';
-        try { mode.value = localStorage.getItem('orgLogMode') === 'raw' ? 'raw' : 'plain'; } catch { mode.value = 'plain'; }
-        const current = () => session === orgSession && dlg.open;
-        const paintLog = () => {
-            if (!logging || !current()) return;
-            const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 24 || !log.textContent;
-            log.className = 'org-log' + (mode.value === 'raw' ? '' : ' plain');
-            log.textContent = [...progress, ...rows].sort((a, b) => String(a.t).localeCompare(String(b.t))).slice(-200)
-                .map(row => orgLogLine(row, mode.value === 'raw')).join('\n') + (logError ? '\n' + logError : '');
-            if (follow) log.scrollTop = log.scrollHeight;
-        };
-        const addProgress = text => { if (!logging) return; progress.push({ t: new Date().toISOString(), event: 'organize.progress', label: text }); if (progress.length > 200) progress.shift(); paintLog(); };
-        mode.onchange = () => { try { localStorage.setItem('orgLogMode', mode.value); } catch { /* not saved */ } paintLog(); };
-        $('#orgActivity').hidden = !logging;
-        stop.hidden = !logging || !canStop;
-        stop.disabled = false;
-        stop.textContent = 'Stop here';
-        stop.onclick = async () => {
-            if (!devOn() || !canStop || stop.disabled || !current()) return;
-            stop.disabled = true;
-            try {
-                const accepted = await api.organizeStopHere();
-                if (!current()) return;
-                if (accepted) { stop.textContent = 'Stopping…'; addProgress('Stopping after the current batch. Completed suggestions will stay available for review.'); }
-                else { stop.disabled = false; toast('No AI batch is running yet. Try again when batches start.'); }
-            } catch (err) { if (current()) { stop.disabled = false; toast(err.message, 'err'); } }
-        };
-        addProgress(labelText);
-        const refreshLog = () => {
-            if (!logging || !current() || fetching) return fetching;
-            fetching = (async () => {
-                try { rows = ((await api.organizeLog()) || []).filter(row => Date.parse(row.t) >= started); logError = ''; }
-                catch { logError = 'Detailed log unavailable. Progress messages are still shown.'; }
-                finally { fetching = null; paintLog(); }
-            })();
-            return fetching;
-        };
-        const timer = logging ? setInterval(() => { if (current()) refreshLog(); else clearInterval(timer); }, 1000) : null;
-        refreshLog();
-        orgProgress = p => { if (!current()) return; label.textContent = p?.label || labelText; bar.style.width = percent(p) + '%'; addProgress(label.textContent); };
-        try {
-            const result = await call();
-            addProgress('Review ready. Check the suggestions before accepting.');
-            if (session === orgSession) orgBusy = false;
-            if (session === orgSession && dlg.open) show(result);
-        } catch (err) {
-            addProgress('Review stopped: ' + err.message);
-            if (session === orgSession && dlg.open) {
-                body.replaceChildren(h('p', { class: 'org-note', text: 'Preview failed: ' + err.message }));
-                $('#orgCancel').textContent = 'Close';
-            }
-            if (!/cancel/i.test(err.message)) toast(err.message, 'err');
-        } finally {
-            clearInterval(timer);
-            await fetching;
-            await refreshLog();
-            if (session === orgSession) { orgBusy = false; orgProgress = () => {}; stop.hidden = true; }
-        }
-    }
-
-    // The same evidence and decisions render in the legacy dialog or inside the editable review (surface).
-    function renderAlbumReview(plan, options, surface = { body: $('#orgBody'), accept: $('#orgAccept'), reject: $('#orgReject'), extra: [$('#orgCancel'), $('#orgDlg header button')], close: () => $('#orgDlg').close(), legacy: true }) {
+    function renderAlbumReview(plan, options, surface) {
         const { body, accept, reject } = surface;
         const choices = [], units = plan.proposals.filter(p => p.type === 'album-review');
         const message = h('p', { class: 'org-note', role: 'alert', hidden: true });
@@ -4098,127 +3694,16 @@
         }
         body.replaceChildren(h('p', { class: 'org-note', text: 'Choose only the exceptions you want to save. Identity, edition, names, credits and artwork are independent. Tags stay unchanged. One save, one undo. Close saves nothing.' }),
             orgSkipped(plan.outcomes?.skipped) || '', message, ...rows);
-        if (surface.legacy) $('#orgCancel').textContent = 'Close';
         reject.hidden = true;
         accept.hidden = !rows.length; accept.textContent = 'Save selected album decisions';
         accept.onclick = () => save(choices.map(c => c.pick()).filter(Boolean));
         update();
     }
 
-    function renderOrgPlan(plan, mode, options) {
-        if (mode === 'enrich' && plan.proposals?.some(p => p.type === 'album-review')) return renderAlbumReview(plan, options);
-        const body = $('#orgBody'), accept = $('#orgAccept'), reject = $('#orgReject');
-        const proposals = plan.proposals || [];
-        const failures = plan.outcomes?.failed || 0;
-        const summary = h('div', { class: 'org-outcomes', role: 'status', 'aria-label': 'Review outcomes' }, ...orgOutcomes(plan.outcomes), ...(plan.fixed > 0 ? [h('span', { text: 'Applied your fixes to ' + plan.fixed + ' more files' })] : []));
-        const rows = [];
-        const list = h('div', { class: 'org-groups' });
-        const update = () => {
-            const n = rows.filter(r => r.check.checked).length;
-            accept.textContent = 'Accept selected (' + n + ')';
-            accept.disabled = !n || !!failures || orgBusy;
-        };
-        for (const proposal of proposals) {
-            const check = h('input', { type: 'checkbox', checked: !proposal.status || proposal.status === 'changed', disabled: proposal.status && proposal.status !== 'changed',
-                'aria-label': 'Accept ' + proposal.name });
-            const name = h('input', { type: 'text', value: proposal.name || '', spellcheck: 'false', 'aria-label': 'Proposed name' });
-            if (!proposal.create?.some(group => group.kind === 'group')) name.readOnly = true;
-            const details = h('details', { class: 'org-tree' }, h('summary', { text: 'Affected files, groups and evidence' }));
-            for (const section of proposal.tree || [{ label: 'Affected IDs', items: proposal.affected || proposal.evidence || [] }]) details.append(h('div', { class: 'org-sec' },
-                h('strong', { text: section.label || 'Affected' }),
-                h('ul', {}, ...(section.items || []).map(item => h('li', { text: orgReadable(item) })),
-                    section.more ? h('li', { text: '+' + section.more + ' more' }) : null)));
-            // Album-details units may carry a staged cover: the picture and each part can be accepted or rejected on its own.
-            const parts = proposal.cover ? [...(proposal.fields?.length ? [{ fields: proposal.fields.map(f => f.field), text: 'Album details' }] : []), { fields: ['cover'], text: 'Cover from ' + proposal.cover.source }]
-                .map(part => ({ ...part, box: h('input', { type: 'checkbox', checked: true }) })) : [];
-            for (const part of parts) part.box.addEventListener('change', () => { if (!parts.some(x => x.box.checked)) check.checked = false; else check.checked = true; update(); });
-            const row = h('div', { class: 'org-prop' },
-                h('label', { class: 'check org-row-head' }, check, name),
-                proposal.cover?.thumb ? h('img', { class: 'org-cover', src: proposal.cover.thumb, alt: 'Proposed cover from ' + proposal.cover.source, width: '96', height: '96' }) : null,
-                parts.length > 1 || proposal.cover ? h('div', { class: 'org-parts' }, ...parts.map(part => h('label', { class: 'check' }, part.box, part.text))) : null,
-                h('div', { class: 'org-kind', text: (proposal.status || 'changed') + ' · ' + (proposal.count || proposal.affected?.length || 0) + ' affected' }),
-                h('div', { class: 'org-diff' },
-                    orgSide('Before', proposal.beforeLines, proposal.before, 'Nothing yet'),
-                    orgSide('After', proposal.afterLines, proposal.after, 'No change')),
-                proposal.why ? h('p', { class: 'org-why', text: orgReadable(proposal.why) }) : null, details);
-            check.addEventListener('change', update);
-            rows.push({ proposal, check, name, parts });
-            list.append(row);
-        }
-        const note = h('p', { class: 'org-note', text: failures
-            ? 'A generation step failed. This review cannot be accepted. Close and refresh it.'
-            : proposals.length ? 'Choose each change to accept or reject. No change is saved until acceptance.'
-                : 'No changes proposed for the evaluated scope. Unchanged, uncertain and skipped counts are separate; this does not certify existing grouping.' });
-        const ask = h('input', { type: 'text', class: 'org-ask', maxlength: '1000', placeholder: 'Ask for a change to this preview…', 'aria-label': 'Refine preview' });
-        const send = h('button', { type: 'button', class: 'btn small', text: 'Refine' });
-        const said = h('p', { class: 'org-note', role: 'status' });
-        send.onclick = async () => {
-            if (!ask.value.trim() || orgBusy) return;
-            const names = Object.fromEntries(rows.filter(r => r.name.value.trim() && r.name.value.trim() !== r.proposal.name)
-                .map(r => [r.proposal.id, r.name.value.trim()]));
-            orgBusy = true; send.disabled = accept.disabled = true;
-            try {
-                const result = await api.organizeRefine({ id: plan.id, text: ask.value.trim(), names });
-                if (!$('#orgDlg').open) return;
-                renderOrgPlan({ ...plan, proposals: result.proposals, coverage: result.coverage, outcomes: result.outcomes }, mode, options);
-                toast(result.applied ? 'Updated suggestions: ' + result.applied + '.' : 'No updated suggestions.', result.applied ? 'ok' : '');
-            } catch (err) { if (!/cancel/i.test(err.message)) said.textContent = err.message; }
-            finally { orgBusy = false; send.disabled = false; update(); }
-        };
-        ask.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); send.click(); } });
-        body.replaceChildren(
-            h('p', { class: 'org-note', text: (orgScopeLabel[options.scope] || options.scope) + ' · ' + mode + (options.target ? ' · selected target' : '') }),
-            summary, orgSkipped(plan.outcomes?.skipped, plan.outcomes?.skippedWhy) || '', orgCoverage(plan.coverage) || '', note,
-            h('p', { class: 'org-note', text: mode === 'enrich' ? 'Accepting album details separately replaces the previous undo, including grouping\'s.' : 'Accepting changes replaces the previous undo.' }), list,
-            mode === 'enrich' ? h('p', { class: 'org-note', text: plan.usage ? 'AI calls: ' + plan.usage.calls + (plan.usage.estimated ? ' (usage not reported)' : ' · ' + (plan.usage.input + plan.usage.output) + ' tokens') : 'No AI call was needed.' })
-                : h('div', { class: 'org-reply' }, ask, send), said);
-        if (plan.suppressed?.length) body.insertBefore(h('details', { class: 'org-tree' },
-            h('summary', { text: plan.suppressed.length + ' protected ungrouped items included in this explicit AI review' }),
-            h('p', { class: 'org-note', text: 'Only accepted placements clear their ungrouped protection. Rejected, uncertain and failed items stay ungrouped.' }),
-            h('ul', {}, ...plan.suppressed.map(item => h('li', { text: item.name })))), summary);
-        $('#orgCancel').textContent = 'Close';
-        reject.hidden = !proposals.length;
-        reject.onclick = () => $('#orgDlg').close();
-        accept.hidden = !proposals.length;
-        accept.onclick = async () => {
-            const picks = rows.filter(r => r.check.checked).map(r => ({ id: r.proposal.id, ...(r.parts.length ? { fields: r.parts.filter(x => x.box.checked).flatMap(x => x.fields) } : {}), ...(r.name.value.trim() && r.name.value.trim() !== r.proposal.name ? { name: r.name.value.trim() } : {}) }));
-            if (orgBusy || orgMutation || !picks.length || failures) return;
-            orgBusy = orgMutation = true; accept.disabled = reject.disabled = $('#orgCancel').disabled = $('#orgDlg header button').disabled = true;
-            try {
-                const result = await api.organizeApply({ id: plan.id, picks });
-                acceptOrganizationResult(result, mode);
-                refreshOrganizationFeedback();
-                if (options.setup) {
-                    try { await saveLibrarySetup('completed'); }
-                    catch (err) { toast('Organization saved, but setup completion could not be saved: ' + err.message + '. Undo remains available.', 'err'); }
-                }
-                orgBusy = orgMutation = false;
-                reject.disabled = $('#orgCancel').disabled = $('#orgDlg header button').disabled = false;
-                $('#orgDlg').close();
-                toast('Organization changes saved.', 'ok');
-                refreshOrganizationActions();
-            } catch (err) {
-                orgBusy = orgMutation = false; reject.disabled = $('#orgCancel').disabled = $('#orgDlg header button').disabled = false; update();
-                body.prepend(h('p', { class: 'org-note', role: 'alert', text: 'Nothing saved: ' + err.message }));
-            }
-        };
-        update();
-        accept.focus();
-    }
-    $('#orgCancel').addEventListener('click', () => { if (!orgMutation) $('#orgDlg').close(); });
-    $('#orgDlg').addEventListener('cancel', e => { if (orgMutation) e.preventDefault(); });
-    $('#orgDlg').addEventListener('close', () => {
-        ++orgSession;
-        orgBusy = false;
-        orgMutation = false;
-        $('#orgCancel').disabled = false;
-        $('#orgDlg header button').disabled = false;
-        $('#orgReject').disabled = false;
-        api.organizeCancel().catch(() => {});
-        orgOpener?.focus();
-    });
-    $('#folderOrganize').addEventListener('click', openOrganizationSetup);
-    $('#settingsAlbumReview').addEventListener('click', () => organizeFolders({ mode: 'enrich', scope: 'music' }));
+    api.onOrganizeProgress(p => setupUI.progress(p));
+    api.onAutoFiled(({ count, label }) => toast(`Filed ${count} new file${count === 1 ? '' : 's'} into ${label}`, 'ok', { label: 'Undo', run: undoGroupEdit }));
+    $('#folderOrganize').addEventListener('click', () => openOrganizationSetup(OrganizationRoutes.setup('settings')));
+    $('#settingsAlbumReview').addEventListener('click', () => openOrganizationSetup(OrganizationRoutes.albums('settings')));
 
     // Metadata and older video-kind actions share a small name dialog. No media file is touched.
     const MOVE_MODES = {
@@ -4451,10 +3936,10 @@
     actions.add({ id: 'random', title: ctx => `Random ${Act.noun(ctx.kind, 1)}`, keywords: 'shuffle pick play', hint: 'opens the player', run: ctx => listRandom(ctx, 25, true) });
     actions.add({ id: 'shuffle-again', title: 'Shuffle again', keywords: 'random new', when: ctx => ctx.randomOpen, run: () => shuffleAgain() });
     const inOrganizationScope = ctx => ctx.scope === 'folders' || ctx.scope === 'library';
-    actions.add({ id: 'organize-ai', title: 'Organize library…', keywords: 'organise organization organise with ai review proposals groups albums', hint: 'library', when: inOrganizationScope, run: openOrganizationSetup });
+    actions.add({ id: 'organize-ai', title: 'Organize library…', keywords: 'organise organization organise with ai review proposals groups albums', hint: 'library', when: inOrganizationScope, run: () => openOrganizationSetup(OrganizationRoutes.setup('library')) });
     actions.add({ id: 'organize-manual', title: () => (organizeMode ? 'Finish editing groups' : 'Edit groups'), keywords: 'organise organization select groups move', hint: 'library', when: inOrganizationScope, run: () => setOrganizeMode(!organizeMode) });
-    actions.add({ id: 'organize-album-details', title: 'Review album details…', keywords: 'organise album title artist tags metadata review enrich', hint: 'library', when: inOrganizationScope, run: () => organizeFolders({ mode: 'enrich', scope: 'music' }) });
-    actions.add({ id: 'organize-reset', title: 'Reset organization…', keywords: 'organise organization undo ai groups albums rebuild', hint: 'library', when: inOrganizationScope, run: () => organizeFolders({ mode: 'remove', scope: browsingOrganizationScope() }) });
+    actions.add({ id: 'organize-album-details', title: 'Review album details…', keywords: 'organise album title artist tags metadata review enrich', hint: 'library', when: inOrganizationScope, run: () => openOrganizationSetup(OrganizationRoutes.albums('library')) });
+    actions.add({ id: 'organize-reset', title: 'Reset organization…', keywords: 'organise organization undo ai groups albums rebuild', hint: 'library', when: inOrganizationScope, run: () => openOrganizationSetup(OrganizationRoutes.reset(browsingOrganizationScope())) });
     actions.add({ id: 'organize-undo', title: 'Undo last organization change', keywords: 'organise organization undo revert', hint: 'library', when: ctx => inOrganizationScope(ctx) && !$('#organizationUndo').disabled, run: () => undoGroupEdit() });
     for (const [scope, label] of [['online', 'Online'], ['folders', 'Library'], ['library', 'Project'], ['collections', 'Collections']]) {
         actions.add({ id: `go-${scope}`, title: `Go to ${label}`, keywords: 'open tab section', hint: 'go', when: ctx => ctx.scope !== scope, run: () => goScope(scope) });
@@ -4529,7 +4014,7 @@
     }, true);
 
     // ---------- settings (plugin/js/settings.js) ----------
-    const { form, esc, SAVE_SUB, status, joinPath, sourceBadges, paintAppearance, paintHelp, paintAiStatus, paintWelcomeChips, paintWelcomeSites, paintWelcomeAi, runWelcomeDemo, stopWelcomeDemo, paintKeyReminder, addFolder, plain, openSettings, flushCredentials } = window.StockSettings({ api, $, ui, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, savePrefs, buildTabs, syncControls, paintMusicLayout, ctl, runSearch, hover, pick, LV, applyLibView, leavePlaylistView, setTags, paintWelcomeFolders, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, clearOrganizationChanges, paintWelcomeFirst, paintSoundControls });
+    const { form, esc, SAVE_SUB, status, joinPath, sourceBadges, paintAppearance, paintHelp, paintAiStatus, paintWelcomeChips, paintWelcomeSites, runWelcomeDemo, stopWelcomeDemo, paintKeyReminder, addFolder, plain, openSettings, flushCredentials } = window.StockSettings({ api, $, ui, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, savePrefs, buildTabs, syncControls, paintMusicLayout, ctl, runSearch, hover, pick, LV, applyLibView, leavePlaylistView, setTags, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, clearOrganizationChanges, paintSoundControls });
 
     // ---------- player (plugin/js/player.js) and cover editor (plugin/js/coveredit.js) ----------
     const player = window.StockPlayer({ api, $, ui, SITE_LABEL, state, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, armDrag, SAVE_SUB, joinPath, openStarMenu, paintPlayerStar });

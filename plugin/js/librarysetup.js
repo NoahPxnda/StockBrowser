@@ -4,11 +4,11 @@
     const JOBS = [['organise', 'Organise media'], ['details', 'Find details and artwork'], ['tags', 'Add searchable tags']];
     const done = s => ['completed', 'completed-with-exceptions', 'cancelled'].includes(s?.state);
     const copy = v => JSON.parse(JSON.stringify(v));
-    function create({ $, h, api, settings, flushCredentials, changed = () => {}, browse, open, library, review, reviewer = null,
+    function create({ $, h, api, settings, flushCredentials, changed = () => {}, browse, library, review, reviewer = null,
         save = async () => {}, addFolder, connections, dev = () => false, legacyOptions = () => ({}) }) {
         let status = { state: 'idle', stages: [] }, legacy = null, choices, info = null, roots = [], rootCounts = {};
         let screen = 'choose', pool = 'video', busy = '', error = '', notice = '', activity = '', consent = false, sequence = 0, draftChanged = false;
-        let context = {}, reset = null, includeProtected = false, resetConfirmed = false, dismissed = '', visible = false, paintedScreen = '';
+        let context = {}, reset = null, includeProtected = false, resetConfirmed = false, visible = false, paintedScreen = '';
         const name = id => MEDIA.find(m => m[0] === id)?.[1] || id;
         const selected = () => MEDIA.map(m => m[0]).filter(id => choices?.pools?.[id]);
         const active = () => !!status.runId && !done(status);
@@ -153,10 +153,6 @@
         }
         function paint() {
             changed({ phase: busy ? 'starting' : status.state, status, canStart: canStart(), busy: !!busy });
-            $('#setupDock').hidden = !dev() || !status.runId || dismissed === status.runId;
-            $('#setupDockTitle').textContent = done(status) ? 'Organisation complete' : 'Preparing your library';
-            $('#setupDockDetail').textContent = `${progressValue().phase} · ${progressValue().processed} processed`;
-            $('#setupDockPause').hidden = done(status) || status.state === 'review'; $('#setupDockDismiss').hidden = !done(status);
             if (!choices || !visible) return;
             const v = progressValue(), processing = screen === 'run';
             const reviewed = screen === 'review' && reviewer ? reviewer.divisions() : [];
@@ -207,6 +203,10 @@
                 screen = 'choose'; pool = selected()[0] || 'video'; receive(current);
                 if (!active() && !done(current)) receiveOrganization(await api.organizeStatus());
                 await loadInfo();
+                if (value.reset) {
+                    if (active() || !MEDIA.some(m => m[0] === value.pool)) throw Error('Pause or finish the running setup, then choose one media type to reset.');
+                    choices.pools[value.pool] ||= defaults(value.pool); pool = value.pool; await previewReset(value.pool);
+                }
             } catch (e) { error = 'Could not open setup: ' + e.message; }
             paint();
         }
@@ -259,7 +259,7 @@
             screen = 'review'; pool = divisions[0]; notice = ''; error = '';
             const guidedNext = () => status.state === 'review' && status.division && status.division !== status.reviewDivision
                 ? { label: 'Continue with ' + name(status.division), run: () => navigate('folders', status.division) } : null;
-            const opened = reviewer.open({ divisions, division: context.target?.division || divisions[0], eyebrow, finish: close, next: guidedNext,
+            const opened = reviewer.open({ divisions, division: context.target?.division || divisions[0], target: context.target, eyebrow, finish: close, next: guidedNext,
                 changed: id => { pool = id; if (screen === 'review') paint(); } });
             paint();
             return opened;
@@ -309,9 +309,6 @@
             finally { busy = ''; paint(); }
         }
         function progress(value) { if ((legacy || status).state !== 'running') return; activity = String(value?.label || '').slice(0, 512); paint(); }
-        $('#setupDockOpen').addEventListener('click', () => open?.());
-        $('#setupDockPause').addEventListener('click', () => status.state === 'paused' ? action('resume') : action('pause'));
-        $('#setupDockDismiss').addEventListener('click', () => { dismissed = status.runId; paint(); });
         api.onLibrarySetupStatus(receive); api.onOrganizationStatus(receiveOrganization);
         const ready = api.librarySetupStatus().then(receive).catch(e => { error = 'Could not recover setup: ' + e.message; });
         return { ready, enter, canStart, progress, close, reviewing: () => visible && screen === 'review' && !!reviewer, refreshInfo: () => choices ? loadInfo() : Promise.resolve(), start: () => action('start'), getStatus: () => status };

@@ -113,78 +113,11 @@ function setupFixture(initial = {}, options = {}) {
     };
     const context = { $, document, api, Welcome: require('../plugin/js/welcome.js'), state: { settings: { aiProvider: options.provider === undefined ? 'deepseek' : options.provider, autoFileNew: options.autoFileNew } },
         h: (tag, attrs, ...children) => new Element(attrs, children), welcomeAt: at('first'), welcomeReplay: true,
-        paintWelcomeFolders() {}, paintWelcomeAi() {}, openWelcome() {}, showWelcomeStep() {}, endWelcome: value => calls.push(['end', value]),
-        refreshOrganizationActions: () => calls.push(['refresh']), runSearch: () => calls.push(['search']), organizeFolders: opts => calls.push(['review', opts]), openSettings: page => calls.push(['settings', page]) };
-    vm.runInNewContext(source.slice(source.indexOf('    // The host owns authorization'), source.indexOf('    // A run owns one exact scope')), context);
+        openWelcome() {}, showWelcomeStep() {}, endWelcome: value => calls.push(['end', value]),
+        refreshOrganizationActions: () => calls.push(['refresh']), runSearch: () => calls.push(['search']), openSettings: page => calls.push(['settings', page]) };
+    vm.runInNewContext(source.slice(source.indexOf('    // Organization mutations still refresh Library cards'), source.indexOf('    // Album decisions render')), context);
     return { $, context, calls, change: next => { status = { ...status, ...next }; }, revision: next => { revision = next; }, notify: next => listener(next) };
 }
-
-test('setup/replay reads host state, explicit Start saves once, navigation never authorizes', async () => {
-    let finish;
-    const waiting = new Promise(resolve => { finish = resolve; });
-    const f = setupFixture({}, { start: () => waiting });
-    await f.context.enterWelcomeFirst();
-    assert.equal(f.calls.filter(c => c[0] === 'start').length, 0);
-    const started = f.context.startWelcomeFirst();
-    await f.context.startWelcomeFirst(); finish(); await started;
-    assert.equal(f.calls.filter(c => c[0] === 'start').length, 1);
-    assert.equal(f.$('#welcomeBrowse').hidden, false);
-    await f.$('#welcomeBrowse').emit('click');
-    assert.equal(f.calls.some(c => c[0] === 'pause'), false);
-    assert.equal(f.$('#welcomeMiniTabs').children.length, 6);
-    assert.equal(f.$('#welcomeRunLabel').textContent, 'Organizing…');
-});
-
-test('paused reload resumes host job and Pause persists without cancelling browsing', async () => {
-    const f = setupFixture({ state: 'paused', pending: 3 });
-    await f.context.enterWelcomeFirst();
-    assert.equal(f.$('#welcomeResume').hidden, false);
-    assert.equal(f.calls.some(c => c[0] === 'start'), false);
-    await f.$('#welcomeResume').emit('click');
-    assert.equal(f.calls.find(c => c[0] === 'start')[1].retry, true);
-    await f.$('#welcomePause').emit('click');
-    assert.equal(f.calls.filter(c => c[0] === 'pause').length, 1);
-    assert.equal(f.$('#welcomeOrganizationTitle').textContent, 'Organization paused');
-    assert.equal(f.$('#welcomeResume'), f.context.document.activeElement);
-});
-
-test('missing provider, disabled future filing and unknown retry disclose limits before authorization', async () => {
-    const f = setupFixture({ state: 'blocked', reasons: ['provider'] }, { provider: '', autoFileNew: false });
-    await f.context.enterWelcomeFirst();
-    assert.match(f.$('#welcomeSpend').textContent, /Connect a grouping AI/);
-    assert.match(f.$('#welcomeDisclosure').textContent, /currently off/);
-    assert.match(f.$('#welcomeFirstErr').textContent, /Connect an AI/);
-    f.change({ retryNotice: 'Request outcome unknown. Retry may incur extra cost.' });
-    await f.context.startWelcomeFirst();
-    assert.equal(f.calls.some(c => c[0] === 'start'), false);
-    assert.match(f.$('#welcomeResume').textContent, /additional provider cost/);
-    await f.$('#welcomeResume').emit('click');
-    assert.equal(f.calls.filter(c => c[0] === 'start').length, 1);
-});
-
-test('completed replay never restarts; partial result and exceptions remain available', async () => {
-    const done = setupFixture({ state: 'completed', total: 6, processed: 6 });
-    await done.context.enterWelcomeFirst(); await done.context.startWelcomeFirst();
-    assert.equal(done.calls.some(c => c[0] === 'start'), false);
-    const f = setupFixture({ state: 'partial', total: 6, processed: 4, pending: 2, unresolved: 1, failed: 1,
-        exceptions: [{ key: 'fixture-image', reason: 'uncertain' }] });
-    await f.context.enterWelcomeFirst();
-    assert.match(f.$('#welcomeOrganizationTitle').textContent, /work remains/);
-    assert.match(f.$('#welcomeFirstText').textContent, /2 unprocessed/);
-    await f.$('#welcomeExceptions').emit('click');
-    assert.deepEqual(JSON.parse(JSON.stringify(f.calls.find(c => c[0] === 'review')[1])), { scope: 'all', target: { assetKeys: ['fixture-image'] } });
-});
-
-test('Undo only offers the fresh current automatic revision and refreshes again on click', async () => {
-    const f = setupFixture({ state: 'completed', undoRevision: 5 });
-    await f.context.enterWelcomeFirst(); assert.equal(f.$('#welcomeUndo').hidden, false);
-    f.revision(6); await f.$('#welcomeUndo').emit('click');
-    assert.equal(f.calls.some(c => c[0] === 'undo'), false);
-    assert.match(f.$('#welcomeFirstErr').textContent, /changed/);
-    f.change({ undoRevision: 6 }); await f.context.enterWelcomeFirst();
-    await f.$('#welcomeUndo').emit('click');
-    assert.deepEqual(f.calls.find(c => c[0] === 'undo'), ['undo', 6]);
-});
 
 test('automatic commits refresh browsing once per new revision while setup is closed', async () => {
     const f = setupFixture({ state: 'completed', undoRevision: 5 });

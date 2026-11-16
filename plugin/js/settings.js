@@ -1,7 +1,7 @@
 // The Settings dialog (all its pages, search, the key checks) and the welcome flow's Sites / Organize / AI steps that share its painters.
 // app.js creates it once with the panel's helpers; `ui` holds the few values both files change (see its declaration in app.js).
 window.StockSettings = function createSettings(ctx) {
-    const { api, $, ui, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, savePrefs, buildTabs, syncControls, paintMusicLayout, ctl, runSearch, hover, pick, LV, applyLibView, leavePlaylistView, setTags, paintWelcomeFolders, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, clearOrganizationChanges } = ctx;
+    const { api, $, ui, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, savePrefs, buildTabs, syncControls, paintMusicLayout, ctl, runSearch, hover, pick, LV, applyLibView, leavePlaylistView, setTags, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, clearOrganizationChanges } = ctx;
 
     // ---------- settings ----------
     const form = $('#settingsForm');
@@ -475,7 +475,6 @@ window.StockSettings = function createSettings(ctx) {
             c.badge.hidden = id !== p;
             paintAiConnection(id);
         }
-        $('#aiAskBox').hidden = !p;
         paintAiStatus();
     }
     async function saveAiField(p, field, value) {
@@ -487,73 +486,6 @@ window.StockSettings = function createSettings(ctx) {
         if (saved && modelChanged) { ui.aiPending = true; if (state.settings.aiEngine === 'provider') ui.aiSwapped = true; }
         return saved;
     }
-    // ---------- Ask AI (Settings → AI): answers and proposals; a proposal only happens on its Confirm ----------
-    const askLog = $('#aiAskLog');
-    let asking = false;
-    function askLine(cls, text) {
-        const el = h('div', { class: `ask-msg ${cls}`, text });
-        askLog.append(el);
-        askLog.scrollTop = askLog.scrollHeight;
-        return el;
-    }
-    function proposalCard(p) {
-        const card = h('div', { class: 'ask-prop' });
-        const thumbs = (p.items || []).slice(0, 12).map(i => i.thumb ? h('img', { src: i.thumb, alt: '', title: i.title, loading: 'lazy' }) : h('span', { class: 'ask-chip', text: i.title }));
-        const note = h('span', { class: 'status' });
-        const done = (ok, text) => { card.classList.add('done'); status(note, ok, text); card.querySelectorAll('button').forEach(b => { b.disabled = true; }); };
-        const yes = h('button', { class: 'btn primary', type: 'button', text: p.type === 'open_key_page' ? 'Open' : p.type === 'set_search' ? 'Search' : 'Confirm', onclick: async () => {
-            try {
-                const r = await api.aiApply(p.id);
-                state.collections = r.collections || state.collections;
-                if (r.settings) { state.settings = r.settings; buildTabs(); syncControls(); fillSettings(); }
-                done(true, `✓ ${r.note}`);
-                if (p.type === 'set_search') runAskSearch(p);
-                else if (r.regrouped) { clearOrganizationChanges(); leavePlaylistView(); if (state.site === 'folders') runSearch(true); }
-                else if (state.site === 'collections') paintCollBar();
-            } catch (e) { done(false, `✗ ${e.message}`); }
-        } });
-        const no = h('button', { class: 'btn ghost', type: 'button', text: 'No', onclick: () => { api.aiDismiss(p.id).catch(() => {}); done(null, 'Skipped'); } });
-        card.append(h('div', { class: 'ask-sum', text: p.summary }), p.note ? h('div', { class: 'muted', style: 'font-size:12px', text: p.note }) : '', thumbs.length ? h('div', { class: 'ask-thumbs' }, ...thumbs) : '', h('div', { class: 'row' }, yes, no, note));
-        return card;
-    }
-    function runAskSearch(p) {
-        $('#settings').close();
-        if (p.site === 'all') state.site = 'all';
-        else if (p.site && siteUsable(p.site)) state.site = p.site;
-        const kinds = siteKinds(state.site);
-        state.kind = kinds.includes(p.kind) ? p.kind : (kinds.includes(state.kind) ? state.kind : kinds[0]);
-        state.query = p.query || '';
-        $('#q').value = state.query;
-        savePrefs();
-        syncControls();
-        runSearch(true);
-    }
-    async function sendAsk() {
-        const input = $('#aiAskInput');
-        const text = input.value.trim();
-        if (!text || asking) return;
-        asking = true;
-        input.value = '';
-        askLine('me', text);
-        const reply = askLine('ai', 'Thinking…');
-        $('#aiAskSend').disabled = true;
-        try {
-            await applying;
-            const r = await api.aiAsk(text);
-            reply.textContent = r.text || (r.proposals.length ? 'Here is what I propose:' : 'Done.');
-            for (const p of r.proposals) askLog.append(proposalCard(p));
-        } catch (e) {
-            reply.textContent = `✗ ${e.message}`;
-            reply.classList.add('bad');
-        } finally {
-            asking = false;
-            $('#aiAskSend').disabled = false;
-            askLog.scrollTop = askLog.scrollHeight;
-        }
-    }
-    $('#aiAskSend').addEventListener('click', sendAsk);
-    $('#aiAskInput').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); sendAsk(); } });
-    $('#aiAskClear').addEventListener('click', () => { askLog.replaceChildren(); api.aiAskReset().catch(() => {}); });
     $('#aiPause').addEventListener('click', () => AiTagger.setPaused(!AiTagger.isPaused()));
     $('#aiCostStart').addEventListener('click', () => AiTagger.approve());
     $('#aiCostCancel').addEventListener('click', async () => {
@@ -1010,54 +942,6 @@ window.StockSettings = function createSettings(ctx) {
         await checkKey(input);
     }
     let welcomeDemo = null;
-    // The same settings as Settings → AI, saved straight away; replay shows what is there and changes nothing until edited.
-    async function welcomeSave(patch) {
-        try { state.settings = await saveSettings(patch); ui.aiPending = true; if ('aiEngine' in patch || 'aiProvider' in patch) ui.aiSwapped = true; ctx.paintWelcomeFirst?.(); } catch (err) { toast(err.message, 'err'); }
-    }
-    function paintWelcomeAi() {
-        const s = state.settings, p = s.aiProvider || '', local = !!AI_LOCAL[p];
-        const sel = h('select', { 'aria-label': 'Which AI', onchange: async e => { const v = e.target.value; if (!await flushCredentials()) { e.target.value = p; return; } await welcomeSave({ aiProvider: v, ...(v && state.settings.aiEngine === 'local' ? { aiEngine: 'provider' } : {}) }); paintWelcomeAi(); } },
-            h('option', { value: '', text: 'Choose an AI…' }), ...Object.entries(AI_NAMES).map(([id, n]) => h('option', { value: id, text: n })));
-        sel.value = p;
-        const rows = [h('div', { class: 'row' }, h('div', { class: 't' }, h('b', { text: 'Which AI' })), sel)];
-        if (p) {
-            if (!Object.keys(aiCards).length) buildAiCards();
-            const out = welcomeBadge('', '');
-            const key = h('input', { class: 'key', type: local ? 'text' : 'password', autocomplete: 'off', spellcheck: 'false', placeholder: local ? AI_LOCAL[p][0] : 'Paste key', 'aria-label': local ? 'Server address' : 'API key' });
-            const retry = h('button', { type: 'button', text: 'Retry save', hidden: true, onclick: () => flushCredentials() });
-            let modelRevision = 0;
-            const entry = bindCredential(`welcome-ai:${p}`, key, p, local ? 'aiServers' : 'aiKeys', () => { setWelcomeBadge(out, entry.error ? 'bad' : '', entry.error ? 'Save failed' : key.value ? 'Not checked' : 'Not connected'); retry.hidden = !entry.error; });
-            const model = h('select', { 'aria-label': 'Model' });
-            const saved = (s.aiModels || {})[p] || '';
-            const known = StockAiPick.rank(p, (s.aiModelLists || {})[p]);
-            if (saved && !known.some(m => m.id === saved)) known.unshift({ id: saved });
-            if (known.length) model.append(...known.map(m => h('option', { value: m.id, text: m.recommended ? `${m.id}  (Recommended)` : m.id })));
-            else model.append(h('option', { value: saved, text: saved || 'Test to list models' }));
-            model.value = saved;
-            model.addEventListener('change', () => { modelRevision++; return saveAiField(p, 'aiModels', model.value); });
-            const test = async () => {
-                if (!await flushCredentials()) return;
-                const revision = entry.revision, selected = modelRevision;
-                const current = () => revision === entry.revision && selected === modelRevision && !entry.dirty && state.settings.aiProvider === p;
-                setWelcomeBadge(out, 'busy', 'Checking');
-                try {
-                    const r = await api.aiTest(p), ranked = StockAiPick.rank(p, r.models), cur = (state.settings.aiModels || {})[p] || '';
-                    if (!current()) return;
-                    model.replaceChildren(...ranked.map(m => h('option', { value: m.id, text: m.recommended ? `${m.id}  (Recommended)` : m.id })));
-                    if (cur && !ranked.some(m => m.id === cur)) model.append(h('option', { value: cur, text: cur }));
-                    model.value = cur || (ranked[0] || {}).id || '';
-                    if (!cur && ranked[0] && !await saveAiField(p, 'aiModels', ranked[0].id)) return;
-                    if (current()) setWelcomeBadge(out, 'ok', 'Connected');
-                } catch { if (current()) setWelcomeBadge(out, 'bad', 'Connection failed'); }
-            };
-            rows.push(h('div', { class: 'row' }, h('div', { class: 't' }, h('b', { text: local ? 'Server' : 'Key' }), h('span', { text: local ? 'Runs on this computer. Start it first.' : 'Kept on this computer, sent only to that AI.' })),
-                key, h('a', { class: 'key-get', href: AI_KEYS[p] || (AI_LOCAL[p] || [])[1] || '', 'data-href': AI_KEYS[p] || (AI_LOCAL[p] || [])[1] || '', text: local ? 'Download' : 'Get a key' }), h('button', { class: 'btn', type: 'button', text: 'Test connection', onclick: test }), retry, out),
-                h('div', { class: 'row' }, h('div', { class: 't' }, h('b', { text: 'Model' })), model));
-        }
-        const budget = h('input', { type: 'number', min: 0, step: 50, placeholder: '0 = no limit', 'aria-label': 'Monthly limit in thousands of tokens', value: s.aiBudgetK || '', onchange: e => welcomeSave({ aiBudgetK: Math.max(0, Number(e.target.value) || 0) }) });
-        rows.push(h('div', { class: 'row' }, h('div', { class: 't' }, h('b', { text: 'Monthly limit' }), h('span', { text: 'In thousands of tokens. About 100 pictures use 12 thousand; real use varies.' })), budget));
-        $('#welcomeAi').replaceChildren(...rows);
-    }
     function runWelcomeDemo(k) { (welcomeDemo ||= Welcome.createDemo($('#welcomeScene'), $('#welcomeStep-searching'))).run(k); }
     function stopWelcomeDemo() { if (welcomeDemo) welcomeDemo.stop(); }
 
@@ -1189,7 +1073,6 @@ window.StockSettings = function createSettings(ctx) {
             const { folderNote, ...next } = await api.addLocalFolder();
             state.settings = next;
             paintFolders();
-            if ($('#welcomeDlg').open) paintWelcomeFolders();
             const added = (state.settings.localFolders || []).length - before;
             if (added > 0) {
                 syncControls(); runSearch(true);
@@ -1595,5 +1478,5 @@ window.StockSettings = function createSettings(ctx) {
     });
 
 
-    return { form, esc, SAVE_SUB, status, joinPath, sourceBadges, paintAppearance, paintHelp, paintAiStatus, paintWelcomeChips, paintWelcomeSites, paintWelcomeAi, runWelcomeDemo, stopWelcomeDemo, paintKeyReminder, addFolder, plain, openSettings, flushCredentials };
+    return { form, esc, SAVE_SUB, status, joinPath, sourceBadges, paintAppearance, paintHelp, paintAiStatus, paintWelcomeChips, paintWelcomeSites, runWelcomeDemo, stopWelcomeDemo, paintKeyReminder, addFolder, plain, openSettings, flushCredentials };
 };

@@ -64,7 +64,7 @@ test('Chunk 38: every setting name from before is still in the dialog', () => {
     assert.deepStrictEqual(missing, []);
     // lastfmKey moved into the JS-built key rows (it shares their layout), so check the renderer keeps it.
     assert.ok(fs.readFileSync(path.join(root, 'js/settings.js'), 'utf8').includes("keySetting: 'lastfmKey'"), 'lastfmKey key row');
-    for (const id of ['aiProviderRow', 'aiCost', 'aiAskBox', 'ytdlpUpdate', 'aiEngineHint', 'aiSpendNote', 'folderOrganize', 'saveDirs', 'poolBins']) {
+    for (const id of ['aiProviderRow', 'aiCost', 'ytdlpUpdate', 'aiEngineHint', 'aiSpendNote', 'folderOrganize', 'saveDirs', 'poolBins']) {
         assert.ok(dlg.includes(`id="${id}"`), `#${id}`);
     }
 });
@@ -81,17 +81,17 @@ test('Chunk 38: no old page names left in user-facing text', () => {
 test('Chunk 144: AI setup and tagging keep their own destinations and actions', () => {
     const sites = dlg.slice(dlg.indexOf('data-page="sites"'), dlg.indexOf('data-page="search"'));
     const org = dlg.slice(dlg.indexOf('data-page="organization"'), dlg.indexOf('data-page="sound"'));
-    for (const id of ['aiConnList', 'aiAskBox', 'aiProvider', 'aiSpendNote']) assert.ok(sites.includes(`id="${id}"`), id);
-    for (const id of ['folderScope', 'folderOrganize', 'aiCost', 'aiPause', 'aiRetagAll']) assert.ok(org.includes(`id="${id}"`), id);
+    for (const id of ['aiConnList', 'aiProvider', 'aiSpendNote']) assert.ok(sites.includes(`id="${id}"`), id);
+    for (const id of ['folderOrganize', 'aiCost', 'aiPause', 'aiRetagAll']) assert.ok(org.includes(`id="${id}"`), id);
     assert.match(org, /Rebuild AI organization reconsiders/i);
     assert.match(org, /Advanced organization &amp; tagging/);
     assert.match(org, /name="aiTagFolders"/);
 });
 
 test('Chunk 94: welcome dialog has non-submitting controls, six dots and one panel per step', () => {
-    const w = html.slice(html.indexOf('<dialog id="welcomeDlg"'), html.indexOf('<dialog id="orgDlg"'));
+    const w = html.slice(html.indexOf('<dialog id="welcomeDlg"'), html.indexOf('<dialog id="organizationGuideDlg"'));
     assert.match(w, /aria-labelledby="welcomeTitle"/);
-    for (const id of ['welcomeBack', 'welcomeSkip', 'welcomeNext', 'welcomeUndo']) assert.match(w, new RegExp('<button[^>]*type="button"[^>]*id="' + id + '"'));
+    for (const id of ['welcomeBack', 'welcomeSkip', 'welcomeNext']) assert.match(w, new RegExp('<button[^>]*type="button"[^>]*id="' + id + '"'));
     for (const id of ['welcome', 'searching', 'sites', 'credits', 'first', 'ready']) assert.match(w, new RegExp('id="welcomeStep-' + id + '"'));
     assert.equal(count(w.slice(w.indexOf('id="welcomeDots"'), w.indexOf('</div>', w.indexOf('id="welcomeDots"'))), /<i><\/i>/g), 6);
     assert.match(html, /id="welcomeReplay"/);
@@ -203,8 +203,6 @@ test('initial help paint sees developer default before any developer marker is e
 
 test('touched screens retain essential consent, costs and undo text with Hide help', () => {
     assert.match(html, /id="aiEngineHint"/);
-    assert.match(html, /id="welcomeDisclosure"/);
-    assert.match(html, /id="welcomeSpend"/);
     assert.match(html, /<p[^>]*>[^<]*Cloud AI[^<]*charg/);
     assert.match(html, /<p[^>]*>[^<]*0 means no limit/);
     assert.match(html, /aria-label="Help: Library organization"/);

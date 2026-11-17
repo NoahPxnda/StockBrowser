@@ -798,7 +798,7 @@
             const query = $('#q').value.trim();
             if (query !== state.query) { state.query = query; beginSearchSession(); }
         }
-        if (reset) { leavePlaylistView(); if (groupSel.size) clearGroupSel(); inlineOpen.clear(); inlineCache.clear(); inlineApplied = false; }
+        if (reset) { leavePlaylistView(); if (groupSel.size) clearGroupSel(); inlineOpen.clear(); inlineCache.clear(); inlineApplied = false; albumPanelKey = null; }
         if (isLink(state.query)) return runLink(state.query);
         const req = ++state.reqId;
         if (reset) {
@@ -941,7 +941,7 @@
     // A pasted link: what's behind it, as one or two cards (a YouTube link with a playlist gives both).
     async function runLink(url) {
         leavePlaylistView();
-        inlineOpen.clear(); inlineCache.clear(); inlineApplied = false;
+        inlineOpen.clear(); inlineCache.clear(); inlineApplied = false; albumPanelKey = null;
         const req = ++state.reqId;
         state.page = 1; state.items = []; state.keys = new Set(); state.exhausted = []; state.hasMore = false;
         state.dupeCount = 0; state.hiddenCount = 0; state.loading = true;
@@ -1441,7 +1441,7 @@
         if (addBtn && canConvert(item)) addBtn.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); openAddMenu(e, item, () => ({})); });
         card.addEventListener('keydown', e => {
             if (e.target !== card) return; // Buttons handle their own keyboard activation.
-            if (e.key === 'Enter' && item.playlist && inlineActive() && !e.shiftKey) return toggleInline(item.key, card);
+            if (e.key === 'Enter' && item.playlist && (inlineActive() || musicGroup(item)) && !e.shiftKey) return openGroup(item.key, card);
             if (e.key === 'Enter') return item.playlist ? openPlaylistView(item.key) : openPlayer(item.key);
         });
         return card;
@@ -1503,7 +1503,7 @@
         if (!item) return;
         // Group cards (albums, shows, packs): Ctrl / Shift-click, the tick, or any click while some are picked, selects them for Ungroup / Merge.
         if (!organizeMode && item.group && (e.ctrlKey || e.metaKey || e.shiftKey || act === 'pick' || groupSel.size)) return pickGroup(key, e.shiftKey);
-        if (item.playlist) return inlineActive() ? toggleInline(key, card) : openPlaylistView(key);
+        if (item.playlist) return openGroup(key, card);
         if (organizeMode) return openPlayer(key);
         const ctrl = e.ctrlKey || e.metaKey || act === 'pick';
         // A plain click on a playing hover preview moves its playhead there (also in selection mode).
@@ -2202,7 +2202,9 @@
     // Double-click opens the player (also on a playing preview, and in selection mode).
     $('#grid').addEventListener('dblclick', e => {
         const card = e.target.closest('.card');
-        if (card && !e.target.closest('[data-act]')) (itemByKey(card.dataset.key)?.playlist ? openPlaylistView : openPlayer)(card.dataset.key);
+        const item = card && itemByKey(card.dataset.key);
+        if (!card || e.target.closest('[data-act]') || musicGroup(item)) return; // Music: a single click already opened the group
+        (item?.playlist ? openPlaylistView : openPlayer)(card.dataset.key);
     });
     // A click on empty space between the cards clears the basket (with Undo).
     $('#scroller').addEventListener('click', e => {
@@ -3051,11 +3053,11 @@
 
     // The rows of an opened group (section headings, disc dividers, track rows; editing controls when
     // `editable`). Current / Group rail use it through openListView, Inline with editable: false.
-    function listNodes(item, r, { editable }) {
+    function listNodes(item, r, { editable, cards = false }) {
         // A franchise lists its seasons under sub-group headings (Episodes / OVA & Movies / Clips).
         const nodes = [];
         let section = null;
-        const tracks = !item.random && item.kind === 'audio' && listUnit(item) === 'track' && state.settings.albumTracks !== 'grid' && !(organizeMode && r.items.some(i => i.playlist)); // edit mode: a franchise shows its albums as tiles
+        const tracks = !cards && !item.random && item.kind === 'audio' && listUnit(item) === 'track' && state.settings.albumTracks !== 'grid' && !((organizeMode || musicBrowse()) && r.items.some(i => i.playlist)); // edit mode and Music browse: a franchise shows its albums as tiles
         const soundGrid = item.random ? !!r.items.length && r.items.every(i => i.kind === 'audio') : tracks;
         const secCount = name => r.items.filter(i => i.section === name).length;
         const inFranchise = item.playlist.folder === 'franchise';
@@ -3144,7 +3146,51 @@
     const blockOf = key => $('#grid').querySelector(`.inline-group[data-of="${CSS.escape(key)}"]`);
     const libraryRoot = () => viewRoot() ? viewRoot().saved.items : state.items;
 
+    // ---------- Music tab browse: a franchise opens in place, an album in a side panel ----------
+    // The panel is an inline block (so picking, the player, In/Out marks and Add to timeline work
+    // unchanged), shown fixed beside the results. Edit mode and an opened group keep their own views.
+    let albumPanelKey = null;
+    const musicBrowse = () => state.kind === 'music' && !organizeMode && !listView;
+    const musicGroup = item => !!item && musicBrowse() && isFolderGroup(item);
+    function openGroup(key, card) {
+        const item = itemByKey(key);
+        if (musicGroup(item)) return item.playlist.folder === 'album' ? openAlbumPanel(key, card) : toggleInline(key, card);
+        return inlineActive() ? toggleInline(key, card) : openPlaylistView(key);
+    }
+    function openAlbumPanel(key, card) {
+        if (albumPanelKey === key && blockOf(key)) return;
+        closeAlbumPanel();
+        albumPanelKey = key;
+        const loading = expandInline(key, card, { panel: true }); // adds the block before its first await
+        paintMusicBrowse();
+        return loading;
+    }
+    function closeAlbumPanel() {
+        const key = albumPanelKey;
+        albumPanelKey = null;
+        for (const c of $('#grid').querySelectorAll('.card.panel-open')) c.classList.remove('panel-open');
+        if (key && blockOf(key)) collapseInline(key);
+        paintMusicBrowse();
+    }
+    function paintMusicBrowse() {
+        const on = musicBrowse();
+        document.body.classList.toggle('music-browse', on);
+        if (albumPanelKey && !listView && (!on || !blockOf(albumPanelKey))) { // a new view replaced it
+            const key = albumPanelKey; albumPanelKey = null;
+            if (blockOf(key)) collapseInline(key);
+        }
+        document.body.classList.toggle('album-panel-on', on && !!albumPanelKey);
+        if (on && albumPanelKey) document.body.style.setProperty('--album-panel-top', `${Math.round($('#scroller').getBoundingClientRect().top) + 8}px`);
+    }
+    window.addEventListener('resize', () => { if (albumPanelKey) paintMusicBrowse(); });
+    document.addEventListener('keydown', e => {
+        if (e.key !== 'Escape' || !albumPanelKey || !musicBrowse() || e.defaultPrevented) return;
+        if (basket.sel.keys.length || groupSel.size || document.querySelector('dialog[open]') || !$('#player').hidden) return; // Esc ends those first
+        closeAlbumPanel();
+    });
+
     function paintLibView() {
+        paintMusicBrowse();
         const shown = shownView(), lib = state.site === 'folders';
         document.body.dataset.libView = shown;
         $('#libViewNote').hidden = true;
@@ -3227,17 +3273,30 @@
         for (let el = card.parentElement; el; el = el.parentElement) if (el.classList.contains('inline-group')) depth++;
         return depth >= 2 ? openPlaylistView(key) : expandInline(key, card);
     }
-    async function expandInline(key, card) {
+    // opts.panel: the Music tab's album side panel (see openAlbumPanel), tracks as waveform cards.
+    async function expandInline(key, card, opts = {}) {
         const item = itemByKey(key);
         if (!item || !item.playlist) return;
         inlineOpen.add(key); franchiseClosed.delete(key);
-        card.classList.add('inline-expanded');
-        paintToggle(card.querySelector('.inline-toggle'), true);
+        card.classList.add(opts.panel ? 'panel-open' : 'inline-expanded');
+        paintToggle(card.querySelector('.inline-toggle'), !opts.panel);
         const grid = h('div', { class: 'grid inline-grid' }, ...Array.from({ length: Math.min(6, item.playlist.count || 6) }, () => h('div', { class: 'skeleton' })));
         const mini = organizeMode ? (item.localThumb ? fileUrl(item.localThumb) : item.thumb || true) : '';
+        const cover = item.localThumb ? fileUrl(item.localThumb) : item.thumb;
+        const presentation = opts.panel ? groupPresentationFor(item) : null;
         let head;
-        const block = h('div', { class: 'inline-group', 'data-of': key, 'data-role': item.group?.role || null, role: 'group', 'aria-label': cardTitle(item) },
-            head = h('div', { class: 'inline-head' },
+        const block = h('div', { class: `inline-group${opts.panel ? ' album-panel' : ''}`, 'data-of': key, 'data-role': item.group?.role || null, role: opts.panel ? 'region' : 'group', 'aria-label': cardTitle(item) },
+            head = opts.panel ? h('div', { class: 'album-panel-head' },
+                h('div', { class: 'album-panel-cover' }, presentation && (presentation.artwork !== 'cover' || !cover) ? groupArtwork(presentation) : cover ? h('img', { src: cover, alt: '', draggable: 'false' }) : null),
+                h('div', { class: 'album-panel-text' },
+                    h('div', { class: 'album-panel-kind', text: groupName(item) }),
+                    h('h2', { class: 'album-panel-title', text: cardTitle(item), title: item.title }),
+                    h('div', { class: 'album-panel-sub', text: [countText(item), item.author, item.albumInfo?.year || ''].filter(Boolean).join(' · ') }),
+                    h('div', { class: 'album-panel-btns' },
+                        h('button', { class: 'btn', type: 'button', title: 'Open it in full: sorting, sections, disc dividers and Pick all (Shift+Enter on the card)', onclick: () => openPlaylistView(key) }, `Open ${openWord(item)}`),
+                        item.group?.id ? h('button', { class: 'btn', type: 'button', title: 'Rename, cover, merge, ungroup…', onclick: () => openGroupActions(item) }, 'Edit group') : null)),
+                h('button', { class: 'btn icon ghost album-panel-close', type: 'button', title: 'Close (Esc)', 'aria-label': 'Close ' + cardTitle(item), onclick: () => closeAlbumPanel() }, icon('close')))
+            : h('div', { class: 'inline-head' },
                 organizeMode && organizationEligible(item) ? h('input', { type: 'checkbox', class: 'inline-pick', 'data-key': key, 'aria-label': 'Select ' + cardTitle(item), checked: groupSel.has(key), onchange: () => toggleOrganizationItem(key) }) : null,
                 mini ? (mini === true ? h('span', { class: 'inline-mini', 'aria-hidden': 'true' }) : h('img', { class: 'inline-mini', src: mini, alt: '', draggable: 'false' })) : null,
                 h('span', { class: 'inline-title', text: cardTitle(item), title: item.title }),
@@ -3245,7 +3304,7 @@
                 organizeMode ? null : h('button', { class: 'btn', type: 'button', title: 'Open with its sections and editing (Shift+Enter on the card)', onclick: () => openPlaylistView(key) }, `Open ${openWord(item)}`),
                 h('button', { class: organizeMode ? 'inline-chev' : 'btn ghost', type: 'button', 'aria-label': 'Collapse ' + cardTitle(item), onclick: () => collapseInline(key) }, organizeMode ? '▾' : 'Collapse')),
             grid);
-        card.after(block);
+        if (opts.panel) $('#grid').append(block); else card.after(block);
         if (organizeMode && item.group?.stable) {
             const target = { id: item.group.id };
             block.addEventListener('dragover', e => moveOver(e, target));
@@ -3259,10 +3318,10 @@
             if (req !== state.reqId || !block.isConnected) return;
             state.items = LV.insertMembers(state.items, key, r.items);
             const members = state.items.filter(i => i.inlineOf === key);
-            const { nodes, tracks, soundGrid } = listNodes(item, { ...r, items: members }, { editable: false });
+            const { nodes, tracks, soundGrid } = listNodes(item, { ...r, items: members }, { editable: false, cards: !!opts.panel });
             grid.replaceChildren(...(members.length ? nodes : [h('div', { class: 'inline-note', text: `This ${groupWord(item)} is empty.` })]));
             if (organizeMode && item.group?.role === 'umbrella') { const cols = Math.max(1, Math.floor(($('#grid').clientWidth || 900) / 146)); block.style.gridColumn = `auto / span ${Math.min(cols, Math.max(1, members.length))}`; const c = head.querySelector('.inline-count'); c.hidden = false; c.textContent = plural(members.length, groupWord(members[0] || item)); }
-            grid.classList.toggle('audio', soundGrid);
+            grid.classList.toggle('audio', soundGrid || !!opts.panel);
             grid.classList.toggle('tracklist', tracks);
             fetchAllAhead(members);
             for (const m of members) {

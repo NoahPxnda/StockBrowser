@@ -3222,7 +3222,7 @@
     window.addEventListener('resize', () => { if (albumPanelKey) paintMusicBrowse(); });
     document.addEventListener('keydown', e => {
         if (e.key !== 'Escape' || !albumPanelKey || !musicBrowse() || e.defaultPrevented) return;
-        if (basket.sel.keys.length || groupSel.size || document.querySelector('dialog[open]') || !$('#player').hidden) return; // Esc ends those first
+        if (basket.sel.keys.length || groupSel.size || document.querySelector('dialog[open]') || !$('#player').hidden || !$('#cardMenu').hidden) return; // Esc ends those first
         closeAlbumPanel();
     });
 
@@ -3607,7 +3607,8 @@
             h('div', { class: 'menu-head', text: 'Franchise' }),
             h('button', { role: 'menuitem', title: 'Link this song to a franchise (a game or anime): it gets the franchise tag.', onclick: () => { closeCardMenu(); openMoveDialog(item, 'franchise'); } }, 'Add to franchise…'),
             h('div', { class: 'menu-sep' })] : [];
-        const inAlbum = !!(listView && listView.item.playlist && listView.item.playlist.folder === 'album' && item.source === 'folders' && item.kind === 'audio' && !item.playlist);
+        const albumOf = listView ? listView.item : item.inlineOf && item.inlineOf === albumPanelKey ? itemByKey(albumPanelKey) : null; // full view or the Music side panel
+        const inAlbum = !!(albumOf?.playlist && albumOf.playlist.folder === 'album' && item.source === 'folders' && item.kind === 'audio' && !item.playlist);
         const divider = inAlbum ? [h('div', { class: 'menu-head', text: 'Divider' }), ...dividerButtons(item), h('div', { class: 'menu-sep' })] : [];
         showMenu(e, ...sound, tagItem, similar, h('div', { class: 'menu-sep' }), ...grouping, ...mine, ...song, ...divider, ...site, ...collectionMenuItems(item));
     }
@@ -3625,9 +3626,25 @@
         h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openMoveDialog({ key: franchiseItem.key, title: name, sectionFrom: name }, 'renameSection'); } }, 'Rename section…'),
         h('button', { role: 'menuitem', onclick: async () => { closeCardMenu(); try { await api.removeSection(franchiseItem.key, name); clearOrganizationChanges(); await reopenAlbum(); } catch (err) { toast(err.message, 'err'); } } }, 'Remove section'),
     ];
-    const nextDiscLabel = it => `Disc ${state.items.slice(0, Math.max(0, state.items.indexOf(it))).filter(x => x.divider).length + (state.items[0] && state.items[0].divider ? 1 : 2)}`;
+    const nextDiscLabel = it => {
+        const list = it.inlineOf ? state.items.filter(x => x.inlineOf === it.inlineOf) : state.items; // the panel's album, not the whole results
+        return `Disc ${list.slice(0, Math.max(0, list.indexOf(it))).filter(x => x.divider).length + (list[0] && list[0].divider ? 1 : 2)}`;
+    };
+    // The Music side panel after a divider edit: load its album again, keeping the panel's scroll position.
+    async function reopenAlbumPanel() {
+        const key = albumPanelKey, block = key && blockOf(key);
+        if (!block) return runSearch(true);
+        const top = block.scrollTop, card = $('#grid').querySelector(`.card.panel-open[data-key="${CSS.escape(key)}"]`);
+        inlineCache.delete(key);
+        closeAlbumPanel();
+        if (!card) return;
+        await openAlbumPanel(key, card);
+        const again = blockOf(key);
+        if (again) again.scrollTop = top;
+    }
     // Open the same album again (after a divider edit) and keep the scroll position.
     async function reopenAlbum() {
+        if (!listView) return reopenAlbumPanel();
         const top = $('#scroller').scrollTop, it = listView.item;
         await openListView(it, () => api.openPlaylist(it.key, { category: it.category }));
         $('#scroller').scrollTop = top;

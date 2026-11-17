@@ -125,7 +125,11 @@ function parseProposals(text) {
         if (inString) { if (escaped) escaped = false; else if (ch === '\\') escaped = true; else if (ch === '"') inString = false; continue; }
         if (ch === '"') inString = true;
         else if (ch === '{') { if (depth++ === 0) start = i; }
-        else if (ch === '}' && --depth === 0) { try { rows.push(JSON.parse(src.slice(start, i + 1))); } catch { /* skip the broken row */ } }
+        else if (ch === '}' && --depth === 0) {
+            const row = src.slice(start, i + 1);
+            // Models sometimes drop a stray bare string between fields ("id":"A1","groupId","field":…): remove it and retry once.
+            try { rows.push(JSON.parse(row)); } catch { try { rows.push(JSON.parse(row.replace(/,\s*"[^"\\]*"\s*(?=,\s*"[^"\\]*"\s*:)/g, ''))); } catch { /* skip the broken row */ } }
+        }
         else if (ch === ']' && depth === 0) break;
     }
     return rows.length ? rows : null;
@@ -738,7 +742,7 @@ async function proposeOrganization(client, input, { signal = null, shouldStop = 
     // A partial review must not pull unprocessed tracks into an otherwise completed album.
     const completed = finalProposals(scoped, partial ? [...compat] : completeAlbums(input, [...compat]));
     Object.assign(reviewed.coverage, { completedBatches: answered, totalBatches, attemptedBatches: doneBatches, failedBatches: unreadable,
-        processedFiles: processedKeys.size, failedFiles, totalFiles: input.files.length, remainingFiles: input.files.length - processedKeys.size,
+        failedKeys: input.files.filter(f => !processedKeys.has(f.id)).map(f => f.id), processedFiles: processedKeys.size, failedFiles, totalFiles: input.files.length, remainingFiles: input.files.length - processedKeys.size,
         unattemptedFiles: input.files.length - processedKeys.size - failedFiles, unreadableStop: consecutive >= 2,
         partialReason: consecutive >= 2 ? 'unreadable-responses' : shouldStop() ? 'stop-here' : maxBatches && doneBatches < totalBatches ? 'batch-cap' : partial ? 'unreadable-responses' : null,
         globalReview: !reviewEnabled ? 'disabled' : consecutive >= 2 || shouldStop() || reviewed.coverage.incomplete || reviewed.coverage.unreviewed ? 'partial' : reviewed.coverage.calls ? 'completed' : 'not-needed',

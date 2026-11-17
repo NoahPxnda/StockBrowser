@@ -44,6 +44,11 @@ test('parser distinguishes valid empty JSON, salvaged rows, and unreadable respo
     assert.equal(rows.find(r => r.event === 'organize.reply').why, 'salvaged');
     assert.equal(rows.find(r => r.event === 'organize.reply').finish, 'unknown');
     assert.doesNotMatch(JSON.stringify(rows), /PRIVATE/);
+    // A stray bare string between fields ("id":"A1","groupId","field":…) is dropped; the row still reads.
+    const stray = JSON.stringify(row).replace('"field":"groupId"', '"groupId","field":"groupId"');
+    assert.notEqual(stray, JSON.stringify(row));
+    const repaired = await proposeOrganization({ ask: async () => '{"proposals":[' + stray + ',{"name":' }, input);
+    assert.equal(repaired.length, 1);
     const malformed = await proposeOrganization({ ask: async () => '{"proposals":[null,3,{"evidence":[],"create":[],"changes":[]}]}' }, input);
     assert.equal(malformed.skippedWhy.invalid, 3);
     assert.equal(malformed.coverage.completedBatches, 1);

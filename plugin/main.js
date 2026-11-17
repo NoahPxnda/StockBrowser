@@ -32,6 +32,7 @@ const { Normalizer, soundSettings, modeKey } = require('./core/normalize');
 const { Converter, chooseProfile } = require('./core/convert');
 const Opts = require('./core/convertopts');
 const { Conversions } = require('./core/conversions');
+const { ClipPrep, dragFile } = require('./core/clipprep');
 const { applyFilters } = require('./core/filters');
 const { remember: rememberAssets } = require('./core/librarypage');
 const Actions = require('./core/actions');
@@ -126,6 +127,7 @@ const bridge = new ResolveBridge(WorkflowIntegration, PLUGIN_ID);
 const normalizer = new Normalizer(settings, undefined, devlog);
 const converter = new Converter(normalizer, () => path.join(settings.get('libraryDir')));
 const conversions = new Conversions(() => path.join(settings.get('libraryDir')));
+const clipPrep = new ClipPrep(() => path.join(settings.get('libraryDir'), 'Converted'), () => normalizer.ffmpeg(), (bin, args) => normalizer.run(bin, args));
 const ytdlp = new YtDlp(settings, () => normalizer.ffmpeg().catch(() => null), devlog);
 const localMedia = new LocalMedia(settings, () => normalizer.ffmpeg(), nativeImage);
 // Music tags (album, genre, year) of your own files: cached ones are used at once, loose tracks are read in the background.
@@ -1336,12 +1338,24 @@ function registerHandlers() {
     ipcMain.handle('stock:freesoundLogout', wrap(() => settings.update({ freesoundToken: null })));
 
     // Drag and drop must start synchronously from the drag gesture, so the file has to be on disk already.
-    ipcMain.on('stock:startDrag', (event, key) => {
+    // opts: { part, media } from the card (marked range, Shift = video only, Alt = audio only). Replies { pending } while the
+    // trimmed copy is still being made, so the whole file is never dragged by mistake.
+    ipcMain.on('stock:startDrag', (event, key, opts) => {
         const s = libraryStatus([key])[key];
-        if (!s || !s.usePath) return;
-        event.sender.startDrag({ file: s.usePath, icon: dragIcon(key) });
-        currentProject().then(p => library.markUsed(key, p)); // it may now be in a project: never move its file
+        if (!s || !s.usePath) { event.returnValue = { pending: false }; return; }
+        const d = dragFile(clipPrep, s.usePath, opts);
+        if (d.file) {
+            event.sender.startDrag({ file: d.file, icon: dragIcon(key) });
+            currentProject().then(p => library.markUsed(key, p)); // it may now be in a project: never move its file
+        }
+        event.returnValue = d;
     });
+
+    // Marks were just set: start making the trimmed copy so a drag can use it at once.
+    ipcMain.handle('stock:prepareDrag', wrap(async (key, part, media) => {
+        const s = libraryStatus([key])[key];
+        if (s && s.usePath && (part || media !== 'av')) await clipPrep.prepare(s.usePath, part, media).catch(() => {});
+    }));
 }
 
 let fallbackIcon = null;

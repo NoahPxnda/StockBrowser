@@ -362,10 +362,15 @@ window.StockPlayer = function createPlayer(ctx) {
     }
 
     // ---------- in / out marks ----------
+    let prepTimer = null;
     function setMark(item, mark, dur) {
         if (Marks.isSet(mark)) marks.set(item.key, { in: mark.in, out: mark.out, dur: dur || marks.get(item.key)?.dur || item.duration || 0 });
         else marks.delete(item.key);
         paintMarks(item);
+        // Make the trimmed copy for dragging while the user keeps working (an OS drag needs the file at drag start).
+        clearTimeout(prepTimer);
+        const part = item.ready && !item.playlist ? markPart(item) : null;
+        if (part) prepTimer = setTimeout(() => api.prepareDrag(item.key, part, item.kind === 'audio' ? 'audio' : 'av').catch(() => {}), 300);
     }
 
     // I / O: the mark at time t (the player's or the hovering preview's playhead).

@@ -1339,7 +1339,7 @@
             isFolderGroup(item) && state.site === 'folders' ? h('button', { class: 'btn inline-toggle', type: 'button', 'data-act': 'inline-toggle', 'aria-expanded': String(inlineOpen.has(item.key)), title: 'Show what is in it here (Shift+Enter: open)' }, inlineOpen.has(item.key) ? '▾ Collapse' : '▸ Expand') : null,
             item.playlist
                 ? h('button', { class: 'btn add', 'data-act': 'openlist', title: isFolderGroup(item) ? `See the ${listUnit(item)}s in this ${groupWord(item)}` : 'See the videos in this playlist, pick some or download all' }, icon('stack'), h('span', { class: 'lbl', text: `Open ${openWord(item)}` }))
-                : h('button', { class: 'btn add', 'data-act': 'add', title: hasSound(item) ? 'Add at the playhead in the current timeline (right-click: only video or only audio)' : 'Add at the playhead in the current timeline' }, icon('plus'), h('span', { class: 'lbl', text: 'Add to timeline' })),
+                : h('button', { class: 'btn add', 'data-act': 'add', title: hasSound(item) ? 'Add at the playhead in the current timeline (Shift: video only · Alt: audio only · right-click for more)' : 'Add at the playhead in the current timeline' }, icon('plus'), h('span', { class: 'lbl', text: 'Add to timeline' })),
             isFolderGroup(item) ? h('button', { class: 'btn group-edit', type: 'button', 'data-act': 'edit-group', title: 'Edit group', 'aria-label': 'Edit group' }, 'Edit group') : item.playlist ? h('button', { class: 'btn icon', 'data-act': 'playlist', title: 'Download all: every video into a folder named after the playlist', 'aria-label': 'Download all' }, icon('down'))
                 : item.source === 'folders' ? null : h('button', { class: 'btn icon', 'data-act': 'download', title: 'Download to library', 'aria-label': 'Download' }, icon('down')),
             isFolderGroup(item) ? null : h('button', { class: 'btn icon', 'data-act': 'open', title: 'Preview', 'aria-label': 'Preview' }, icon('expand')));
@@ -1454,7 +1454,7 @@
         if (dragJustHappened) { dragJustHappened = false; return; }
         const key = card.dataset.key;
         const act = e.target.closest('[data-act]')?.dataset.act;
-        if (act === 'add') return doAction('add', key);
+        if (act === 'add') { const item = itemByKey(key); return doAction('add', key, item && hasSound(item) ? trackMode(e) : undefined); }
         if (act === 'download') return doAction('download', key);
         if (act === 'playlist') return downloadAll(key);
         if (act === 'openlist') return openPlaylistView(key);
@@ -3945,6 +3945,9 @@
     let drag = null;
     let dragJustHappened = false;
 
+    // Shift = video only, Alt = audio only (Ctrl stays selection). Only for clips that have both tracks.
+    const trackMode = e => (e.shiftKey ? { mode: 'video' } : e.altKey ? { mode: 'audio' } : undefined);
+
     function armDrag(e, el, getItem) {
         if (organizeMode) return;
         if (e.button !== 0 || e.target.closest('button, input, select, a, iframe, audio, video[controls], .organization-pick')) return;
@@ -3963,7 +3966,18 @@
             stopHover();
             dragJustHappened = true;
             drag = null;
-            api.startDrag(item.key);
+            // The marked range and the Shift / Alt track choice go with the drag; a copy still being made means no drag yet.
+            const withMarks = withPart(item, {}, true);
+            if (withMarks === null) return;
+            const mode = hasSound(item) ? trackMode(e)?.mode : undefined;
+            const part = withMarks.part;
+            const media = mode || (part && item.kind === 'audio' ? 'audio' : 'av');
+            if (api.startDrag(item.key, { part, media })?.pending) toast('Preparing the marked range… drag it again in a moment.');
+            return;
+        }
+        if (e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) {
+            // A modifier is held (selection, video only, audio only): never start a download from it.
+            if (!drag.asked && (dist >= DOWNLOAD_DRAG_PX || !drag.el.contains(document.elementFromPoint(e.clientX, e.clientY)))) { drag.asked = true; toast('Download it first, then drag it in.'); }
             return;
         }
         const outside = !drag.el.contains(document.elementFromPoint(e.clientX, e.clientY));

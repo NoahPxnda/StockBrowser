@@ -1,5 +1,5 @@
 // AI tag and "Ask AI" IPC (Settings → AI): the tagging loop, hand tag edits, the assistant and the model files.
-function register(ipcMain, { tagger, tags, settings, descriptive, assistant, ai, devlog, shell, library, regroupFromAssistant, modelFiles, getMainWindow, librarySetup, wrap }) {
+function register(ipcMain, { tagger, tags, settings, descriptive, assistant, orgAssistant, ai, devlog, shell, library, regroupFromAssistant, modelFiles, getMainWindow, librarySetup, wrap }) {
     // ---------- AI tags (Settings → AI) ----------
     // The panel runs the background loop: one step at a time while the user is idle.
     const tidyTags = apply => {
@@ -55,6 +55,21 @@ function register(ipcMain, { tagger, tags, settings, descriptive, assistant, ai,
     }));
     ipcMain.handle('stock:aiDismiss', wrap(id => assistant.dismiss(id)));
     ipcMain.handle('stock:aiAskReset', wrap(() => assistant.reset()));
+    // Ask AI inside one media pool of the Library review: bounded, validated proposals; nothing changes until orgAssistantApply.
+    const POOLS = ['video', 'image', 'texture', 'gif', 'music', 'sfx'];
+    const pool = v => { if (!v || typeof v !== 'object' || Array.isArray(v) || !POOLS.includes(v.division)) throw new Error('Invalid media pool.'); return v.division; };
+    ipcMain.handle('stock:orgAssistantStatus', wrap(v => {
+        const division = pool(v), c = ai.connection(settings);
+        const reason = !c ? 'Choose an AI service and model in Settings to use Ask AI.' : !c.model ? 'Pick a model for ' + c.label + ' in Settings to use Ask AI.' : c.key && !c.apiKey ? 'Add a key for ' + c.label + ' in Settings to use Ask AI.' : '';
+        return { available: !reason, reason, transcript: orgAssistant.transcript(division) };
+    }));
+    ipcMain.handle('stock:orgAssistantAsk', wrap(v => {
+        const division = pool(v);
+        if (Object.keys(v).some(k => !['division', 'selection', 'text'].includes(k)) || typeof v.text !== 'string') throw new Error('Invalid Ask AI request.');
+        return orgAssistant.ask(new ai.AiClient(ai.connection(settings), null, devlog), { division, selection: v.selection, text: v.text });
+    }));
+    ipcMain.handle('stock:orgAssistantApply', wrap((id, v) => orgAssistant.apply(String(id), { division: pool(v) })));
+    ipcMain.handle('stock:orgAssistantDiscard', wrap(id => orgAssistant.discard(String(id))));
     ipcMain.handle('stock:aiTest', wrap(id => ai.testConnection(settings, null, String(id || ''), devlog)));
     // A model file for the panel's worker (only Hugging Face model files; downloaded once).
     ipcMain.handle('stock:aiModelFile', wrap(async url => {

@@ -175,7 +175,7 @@
             context = value || {};
             divisions = (context.divisions || []).filter(d => NAMES[d]);
             division = divisions.includes(context.division) ? context.division : divisions[0];
-            selection.clear(); renaming = null; pickup = null; tagFilter = ''; search = ''; menu = null; detail = false; notice = ''; error = ''; view = null; folded = new Set();
+            selection.clear(); asks.clear(); renaming = null; pickup = null; tagFilter = ''; search = ''; menu = null; detail = false; notice = ''; error = ''; view = null; folded = new Set();
             if (!division) { error = 'No completed media to review.'; return paint(); }
             paint(); context.changed?.(division);
             await reload();
@@ -295,6 +295,55 @@
                 t.name, h('small', { text: String(t.count) }))) : [h('small', { class: 'empty', text: 'No tags yet.' })]),
                 button('+', addTag, 'tag-add quiet', { 'aria-label': 'Add a tag to selected files', title: 'Add a tag to selected files' }));
         }
+        // Ask AI: one session-only conversation per media pool. The host validates every proposal; nothing changes until Apply.
+        const asks = new Map();
+        const askState = () => { if (!asks.has(division)) asks.set(division, { open: false, loaded: false, text: '', busy: false, available: false, reason: '', items: [], error: '' }); return asks.get(division); };
+        async function toggleAsk() {
+            const a = askState();
+            a.open = !a.open;
+            if (a.open && !a.loaded) {
+                try { const st = await api.orgAssistantStatus({ division }); a.available = st.available; a.reason = st.reason || ''; a.items = st.transcript.map(m => ({ role: m.role, text: m.text, proposals: [] })); a.loaded = true; }
+                catch (e) { a.error = e.message; }
+            }
+            a.refocus = a.open; paint();
+        }
+        async function sendAsk() {
+            const a = askState(), text = a.text.trim();
+            if (!text || a.busy) return;
+            const pool = division;
+            a.busy = true; a.error = ''; a.items.push({ role: 'user', text, proposals: [] }); a.text = ''; paint();
+            try {
+                const r = await api.orgAssistantAsk({ division: pool, selection: [...selection], text });
+                a.items.push({ role: 'assistant', text: r.rejected || r.text, proposals: r.proposals.map(p => ({ ...p, state: '' })) });
+            } catch (e) { a.error = e.message; a.items.pop(); a.text = text; }
+            a.busy = false; a.refocus = true; paint();
+        }
+        async function applyAsk(p) {
+            if (busy) return;
+            try { await api.orgAssistantApply(p.id, { division }); p.state = 'applied'; await reload('Applied. Ctrl+Z undoes it.'); }
+            catch (e) { askState().error = e.message; paint(); }
+        }
+        function discardAsk(p) { p.state = 'discarded'; Promise.resolve(api.orgAssistantDiscard(p.id)).catch(() => {}); paint(); }
+        function askBox() {
+            const a = askState();
+            const toggle = h('button', { type: 'button', class: 'ai-assist', 'aria-expanded': String(a.open), 'aria-label': 'Ask AI about this media pool', title: 'Ask AI', onclick: e => { e.stopPropagation(); toggleAsk(); } }, h('span', { 'aria-hidden': 'true', text: '✦ ' }), 'Ask AI');
+            if (!a.open) return h('div', { class: 'ai-assist-wrap' }, toggle);
+            const bubble = m => h('div', { class: 'ask-msg ' + m.role }, h('p', { text: m.text }),
+                ...m.proposals.map(p => h('div', { class: 'ask-proposal' }, h('strong', { text: p.summary }),
+                    h('p', { class: 'ask-diff' }, h('span', { text: 'Before: ' + p.before }), h('br'), h('span', { text: 'After: ' + p.after })),
+                    p.state ? h('small', { text: p.state === 'applied' ? 'Applied.' : 'Discarded.' })
+                        : h('div', { class: 'ask-actions' }, button('Apply', () => applyAsk(p), 'primary'), button('Discard', () => discardAsk(p), 'quiet')))));
+            const input = h('textarea', { class: 'ask-input', rows: '2', maxlength: '8000', 'aria-label': 'Message to Ask AI', placeholder: 'Ask about the selected files or groups…', value: a.text,
+                oninput: e => { a.text = e.target.value; }, onkeydown: e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendAsk(); } } });
+            input.value = a.text;
+            return h('div', { class: 'ai-assist-wrap ask-panel', onclick: e => e.stopPropagation() }, toggle,
+                h('p', { class: 'ask-intro', text: 'Select files or groups in this pool, then describe what to tidy. Ask AI can rename groups or files, add or remove tags, and ungroup. It sees only your selection, proposes changes you review here, and nothing changes until you press Apply. Ctrl+Z undoes an applied change.' }),
+                !a.available ? h('p', { class: 'ask-note', role: 'status', text: a.reason || 'Ask AI is not available.' }) : null,
+                h('div', { class: 'ask-log', role: 'log', 'aria-live': 'polite' }, ...a.items.map(bubble)),
+                a.error ? h('p', { class: 'validation', role: 'alert', text: a.error }) : null,
+                h('small', { text: selection.size ? selection.size + ' selected' : 'Nothing selected: select items to ask about them.' }),
+                input, h('div', { class: 'ask-actions' }, h('button', { type: 'button', class: 'primary', text: a.busy ? 'Asking…' : 'Send', disabled: !a.available || a.busy, onclick: sendAsk })));
+        }
         function paint() {
             paint.focus = null;
             const name = NAMES[division] || '';
@@ -333,13 +382,14 @@
             const bottom = h('div', { class: 'review-bottom' }, h('div', {}, status,
                 h('details', { class: 'keyboard-help' }, h('summary', { text: 'Keyboard controls' }),
                     h('p', { text: 'Ctrl/Cmd-click toggles selection. Click elsewhere, press Escape or Clear to deselect. Delete ungroups the selection; Ctrl/Cmd+Z undoes the latest change. Click a name to rename. Press Space to pick up a file or group, Tab to a destination, then Enter to place it; Escape cancels. On an album, Shift+F10 opens album options.' }))),
-                h('div', { class: 'ai-assist-wrap' }, h('button', { type: 'button', class: 'ai-assist', disabled: true, 'aria-label': 'Ask AI about this media pool', title: 'Ask AI' }, h('span', { 'aria-hidden': 'true', text: '✦ ' }), 'Ask AI'),
-                    h('small', { text: 'Ask AI is not available yet.' })));
+                askBox());
             const footer = h('footer', { class: 'footer' }, h('div', {}, context.finish ? button('Finish', () => context.finish(), 'quiet') : null), h('div', { class: 'actions' },
                 !last ? button('Review ' + NAMES[divisions[divisions.indexOf(division) + 1]], () => show(divisions[divisions.indexOf(division) + 1]), 'primary')
                     : next ? button(next.label, next.run, 'primary') : context.finish ? button('Finish setup', () => context.finish(), 'primary') : null));
             element.replaceChildren(h('div', { class: 'review-page', onclick: () => { if (selection.size || menu) { selection.clear(); menu = null; paint(); } } }, ...header, toolbar, ...body, bottom, footer));
             if (paint.focus) { paint.focus.focus?.({ preventScroll: true }); focusKey = null; }
+            const ask = asks.get(division);
+            if (ask?.refocus) { ask.refocus = false; element.querySelector?.('.ask-input')?.focus?.({ preventScroll: true }); }
         }
         const detailBody = h('div', { class: 'review-detail-body' });
         return { element, open, show, keydown, drop, albumMenu, reload, division: () => division, divisions: () => divisions.slice() };

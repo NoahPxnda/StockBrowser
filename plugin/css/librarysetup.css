@@ -218,3 +218,13 @@
     .org-guide .review-bottom { flex-direction:column; }
     .org-guide .ai-assist-wrap { justify-items:start; }
 }
+.org-guide .ask-panel { justify-items:stretch; width:min(420px,100%); text-align:left; }
+.org-guide .ask-intro, .org-guide .ask-note { font-size:11px; color:var(--guide-muted); margin:4px 0; }
+.org-guide .ask-log { display:grid; gap:6px; max-height:220px; overflow:auto; }
+.org-guide .ask-msg { font-size:12px; padding:6px 8px; border-radius:var(--r-ctl); background:rgba(255,255,255,.05); }
+.org-guide .ask-msg.user { background:rgba(233,179,137,.12); }
+.org-guide .ask-msg p { margin:0; white-space:pre-wrap; }
+.org-guide .ask-proposal { margin-top:6px; padding-top:6px; border-top:1px solid #4a4f57; }
+.org-guide .ask-diff { font-size:11px; color:var(--guide-muted); margin:4px 0; white-space:pre-wrap; }
+.org-guide .ask-actions { display:flex; gap:6px; margin-top:4px; }
+.org-guide .ask-input { width:100%; box-sizing:border-box; resize:vertical; font:inherit; font-size:12px; background:transparent; color:inherit; border:1px solid #6b5d4c; border-radius:var(--r-ctl); padding:6px 8px; }

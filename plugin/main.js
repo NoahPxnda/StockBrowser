@@ -60,6 +60,7 @@ const { MusicInfo } = require('./core/musicinfo');
 const { ModelFiles } = require('./core/aimodels');
 const ai = require('./core/ai');
 const { Assistant } = require('./core/assistant');
+const { OrganizationAssistant } = require('./core/organizationassistant');
 
 const PLUGIN_ID = 'com.noahp.stockbrowser';
 const PREVIEW_MAX_BYTES = 30 * 1024 * 1024; // bigger previews (long Archive recordings) play without levelling
@@ -539,6 +540,7 @@ organization.onNewAssets = keys => { Promise.resolve(organizationDiscovery.disco
 
 // Manual edits commit to the stable organization store. No media file is touched.
 function organizationEdit(action) { librarySetup.pause(); organizeRun.invalidate(); const result = action(); searcher.cache.clear(); return result; }
+const orgAssistant = new OrganizationAssistant({ organization, tags, library: () => settings.get('libraryDir'), commit: organizationEdit });
 const ungroupCard = (key, revision) => organizationEdit(() => organization.ungroup(key, revision));
 const moveCard = (key, name, artist, revision) => organizationEdit(() => organization.edit({ action: 'rename', keys: [key], label: name, artist, expectedRevision: revision }));
 const setVideoKind = (keys, kind) => organizationEdit(() => organization.videos(keys, null, kind, false));
@@ -1134,7 +1136,7 @@ function registerHandlers() {
 
     require('./core/ipc/organization').register(ipcMain, { organization, organizeInfo, organizeRun, librarySetup, ungroupCard, setVideoKind, setAlbumFranchise, setAlbumSection, renameFranchiseSection, removeFranchiseSection, setDivider, setFranchiseTag, folderSource, organizationEdit, tv, searcher, remember, wrap });
     require('./core/ipc/cover').register(ipcMain, { coverImage, setGroupCover, assetFor, localMedia, musicInfo, coverCandidates, tv, youtube, settings, wrap });
-    require('./core/ipc/ai').register(ipcMain, { tagger, tags, settings, descriptive, assistant, ai, devlog, shell, library, regroupFromAssistant, modelFiles, getMainWindow: () => mainWindow, librarySetup, wrap });
+    require('./core/ipc/ai').register(ipcMain, { tagger, tags, settings, descriptive, assistant, ai, devlog, shell, library, regroupFromAssistant, orgAssistant, modelFiles, getMainWindow: () => mainWindow, librarySetup, wrap });
     ipcMain.handle('stock:chooseLibraryDir', wrap(async () => {
         const r = await dialog.showOpenDialog(mainWindow, {
             title: 'Choose the stock library folder', defaultPath: settings.get('libraryDir'),

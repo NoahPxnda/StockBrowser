@@ -99,8 +99,17 @@ function apply(state, input, proposals, picks, mutate = true, final = false) {
         seen.add(p.id);
         return byId.get(p.id);
     });
-    const next = clone(state);
-    const lookup = (kind, id) => next[`${kind}s`].find(x => (kind === 'asset' ? x.key : kind === 'placement' ? x.assetKey : x.id) === id);
+    // apply() only replaces whole fields on assets and placements, so a one-level row copy is enough; the small collections are cloned fully.
+    const next = { ...clone({ ...state, assets: [], placements: [] }), assets: state.assets.map(a => ({ ...a })), placements: state.placements.map(p => ({ ...p })) };
+    // Indexed by first match (same as find); group/section indexes are dropped when this loop creates new ones.
+    const index = {};
+    const lookup = (kind, id) => {
+        if (!index[kind]) {
+            index[kind] = new Map();
+            for (const x of next[`${kind}s`]) { const k = kind === 'asset' ? x.key : kind === 'placement' ? x.assetKey : x.id; if (!index[kind].has(k)) index[kind].set(k, x); }
+        }
+        return index[kind].get(id);
+    };
     const changed = new Set();
     const rejections = [...state.groups, ...(state.albumHistory || [])].flatMap(g => g.albumRejections?.value || []);
     for (const p of selected) {
@@ -108,6 +117,7 @@ function apply(state, input, proposals, picks, mutate = true, final = false) {
         const evidenceHash = rejections.length && require('./enrichment').memberHash(evidenceKeys);
         const scopedRejections = rejections.filter(r => r.memberHash === evidenceHash);
         for (const item of p.create) {
+            delete index[item.kind];
             if (item.kind === 'group') next.groups.push({ id: item.id, division: item.division, role: item.role, label: decision(item.label), ...(item.parent ? { parent: decision(p.create.find(x => x.token === item.parent)?.id || item.parent) } : {}) });
             else next.sections.push({ id: item.id, groupId: p.create.find(x => x.token === item.groupId)?.id || item.groupId, label: decision(item.label) });
         }

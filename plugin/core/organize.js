@@ -355,16 +355,16 @@ function validateRelations(raw, summaries) {
 // Compose validated relations into replacement draft proposals. Works on compiled proposals (real ids),
 // then re-validates every replacement unit alone and all together through apply(). Returns the same list
 // when a relation cannot be applied safely (too large, contradiction, protection).
-function composeRelations(proposals, relations, summaries, input) {
+async function composeRelations(proposals, relations, summaries, input, signal) {
     const { apply } = require('./organizationproposals');
     const tokenOf = new Map();
     const idOfToken = new Map();
     for (const p of proposals) for (const c of p.create || []) { tokenOf.set(c.id, c.token); idOfToken.set(c.token, c.id); }
     const labelOf = id => summaries.find(s => s.id === id)?.label || '';
-    const validate = replacement => {
-        const baseline = structuredClone(input.proposalState || input.state);
+    const validate = async replacement => {
+        const baseline = input.proposalState || input.state; // apply(..., false) never mutates its input
         apply(baseline, input, replacement, replacement.map(p => ({ id: p.id })), false);
-        for (const p of replacement) apply(structuredClone(baseline), input, replacement, [{ id: p.id }], false);
+        for (const p of replacement) { await yieldLoop(signal); apply(baseline, input, replacement, [{ id: p.id }], false); }
     };
     let working = proposals;
     const skipped = [];
@@ -444,7 +444,7 @@ function composeRelations(proposals, relations, summaries, input) {
             return null;
         })();
         if (!trial) { skipped.push({ relation, reason: 'could not compose safely' }); continue; }
-        try { validate(trial); } catch (error) { skipped.push({ relation, reason: error.message }); continue; }
+        try { await validate(trial); } catch (error) { skipped.push({ relation, reason: error.message }); continue; }
         working = trial;
     }
     return { proposals: working, skipped };
@@ -540,7 +540,7 @@ async function globalReview(client, input, proposals, { batchesPerDivision = {},
             const { valid, skipped } = validateRelations(parsed.relations, sums);
             coverage.skippedRelations += skipped.length;
             for (const k of skipped) trace('organize.invalid', { why: slug(k.reason) });
-            const composed = composeRelations(replacement, valid, sums, input);
+            const composed = await composeRelations(replacement, valid, sums, input, signal);
             coverage.skippedRelations += composed.skipped.length;
             for (const k of composed.skipped) trace('organize.combine', { why: slug(k.reason) });
             coverage.relations += valid.length - composed.skipped.length;
@@ -555,35 +555,41 @@ async function globalReview(client, input, proposals, { batchesPerDivision = {},
     return { proposals: replacement, coverage };
 }
 
+// Lets the event loop run (panel UI, IPC) between the full-state validations; also the cancellation point of those loops.
+const yieldLoop = async signal => { throwIfCancelled(signal); await new Promise(resolve => setImmediate(resolve)); throwIfCancelled(signal); };
+
 // Each proposal was checked alone (or with its own batch). Two from different batches can still clash
 // once combined (same group given two parents, a parent that is not an umbrella...). Keep the ones that
 // apply together, in order, instead of letting the whole preview fail.
-function compatibleProposals(input, proposals, final = false) {
+async function compatibleProposals(input, proposals, final = false, signal = null) {
     const { apply } = require('./organizationproposals');
     const baseline = input.proposalState || input.state;
     const together = list => { apply(baseline, input, list, list.map(p => ({ id: p.id })), false, final); };
     try {
-        for (const p of proposals) together([p]);
+        for (const p of proposals) { await yieldLoop(signal); together([p]); }
         together(proposals);
         return proposals;
     } catch (error) { if (!/^Invalid organization/.test(error.message)) throw error; }
     const kept = [];
     for (const p of proposals) {
+        await yieldLoop(signal);
         try { together([p]); together([...kept, p]); kept.push(p); } catch (error) { if (!/^Invalid organization/.test(error.message)) throw error; }
     }
     return Object.assign(kept, { coverage: proposals.coverage, dropped: proposals.length - kept.length });
 }
 
 // Prune creations stranded by completion before enforcing the final, independently acceptable units.
-function finalProposals(input, proposals) {
+async function finalProposals(input, proposals, signal = null) {
     const { apply } = require('./organizationproposals');
     const baseline = input.proposalState || input.state;
-    const normalized = proposals.map(p => {
+    const normalized = [];
+    for (const p of proposals) {
+        await yieldLoop(signal);
         const state = structuredClone(baseline);
         try { apply(state, input, [p], [{ id: p.id }]); }
         catch (error) {
             if (!/^Invalid organization/.test(error.message)) throw error;
-            return null;
+            normalized.push(null); continue;
         }
         const used = new Set(state.placements.map(v => v.groupId.value));
         let changed;
@@ -596,10 +602,10 @@ function finalProposals(input, proposals) {
         const usedSections = new Set([...state.placements.map(v => v.section?.value), ...state.groups.map(g => g.section?.value)]);
         const create = p.create.filter(c => c.kind === 'group' ? used.has(c.id)
             : usedSections.has(c.id) && used.has(p.create.find(g => g.token === c.groupId)?.id || c.groupId));
-        return { ...p, create };
-    });
+        normalized.push({ ...p, create });
+    }
     const nonempty = normalized.filter(p => p && (p.create.length || p.changes.length));
-    const out = compatibleProposals(input, nonempty, true);
+    const out = await compatibleProposals(input, nonempty, true, signal);
     out.dropped = (out.dropped || 0) + normalized.length - nonempty.length;
     return out;
 }
@@ -733,14 +739,14 @@ async function proposeOrganization(client, input, { signal = null, shouldStop = 
     proposals.skipped += proposals.length - safeOnly.length;
     why.protected += proposals.length - safeOnly.length;
     // Rows compile one at a time, so two rows can claim the same file or group: keep the first, skip the conflicting one.
-    const eligible = [...compatibleProposals(scoped, safeOnly)]; // plain copy: drops are counted here, not again later
+    const eligible = [...await compatibleProposals(scoped, safeOnly, false, signal)]; // plain copy: drops are counted here, not again later
     proposals.skipped += safeOnly.length - eligible.length;
     why.invalid += safeOnly.length - eligible.length;
     const reviewed = await globalReview(client, scoped, eligible, { batchesPerDivision, notes, signal,
         shouldStop: () => !reviewEnabled || consecutive >= 2 || shouldStop(), onProgress, bounded, pass1Estimate, trace });
-    const compat = compatibleProposals(scoped, partial ? reviewed.proposals.filter(safe) : reviewed.proposals);
+    const compat = await compatibleProposals(scoped, partial ? reviewed.proposals.filter(safe) : reviewed.proposals, false, signal);
     // A partial review must not pull unprocessed tracks into an otherwise completed album.
-    const completed = finalProposals(scoped, partial ? [...compat] : completeAlbums(input, [...compat]));
+    const completed = await finalProposals(scoped, partial ? [...compat] : completeAlbums(input, [...compat]), signal);
     Object.assign(reviewed.coverage, { completedBatches: answered, totalBatches, attemptedBatches: doneBatches, failedBatches: unreadable,
         failedKeys: input.files.filter(f => !processedKeys.has(f.id)).map(f => f.id), processedFiles: processedKeys.size, failedFiles, totalFiles: input.files.length, remainingFiles: input.files.length - processedKeys.size,
         unattemptedFiles: input.files.length - processedKeys.size - failedFiles, unreadableStop: consecutive >= 2,

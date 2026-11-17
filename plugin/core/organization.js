@@ -6,7 +6,8 @@ const PROTECTED = new Set(['manual', 'legacy']);
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const record = x => x !== null && typeof x === 'object' && !Array.isArray(x);
 const check = (ok, message) => { if (!ok) throw new Error(`Invalid organization: ${message}`); };
-const clone = value => structuredClone(value);
+// State is plain JSON (it is persisted as JSON); the JSON round trip is several times faster than structuredClone.
+const clone = value => JSON.parse(JSON.stringify(value));
 
 /** @typedef {'manual'|'ai'|'source'|'legacy'} Origin */
 /** @typedef {{value: *, origin: Origin}} Decision */

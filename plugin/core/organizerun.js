@@ -10,6 +10,13 @@ const path = require('node:path');
 const { prepareAlbumCandidates } = require('./albumcandidates');
 const albumreview = require('./albumreview');
 
+// Files whose placement differs between the input state and a candidate state.
+function changedKeys(input, candidateState) {
+    const index = state => new Map(state.placements.map(p => [p.assetKey, p]));
+    const before = index(input.state), after = index(candidateState);
+    return input.files.filter(f => JSON.stringify(before.get(f.id)) !== JSON.stringify(after.get(f.id))).map(f => f.id);
+}
+
 function createOrganizeRun({ settings, organization, ai, searcher, refreshInventory = async () => {}, progressTo = () => {}, statusTo = () => {}, taggingStatus = () => 'unavailable', readMetadata = null, inspectAudio = null, lookupReleases = null, covers = null, log = null, stat = require('node:fs').statSync }) {
     const devEnabled = () => settings.get('devMode') ?? !!log?.checks;
     const trace = (event, fields) => { if (devEnabled()) log?.info('organize', event, { event, ...fields }); };
@@ -402,7 +409,7 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
             await enrichInput(fresh, check); check();
             if (inputFingerprint(fresh) !== fingerprintBefore || fresh.revision !== input.revision) { block('conflict'); return; }
             if (!authorized() || setupOwner && !setupAuthorized?.()) { block('authorization'); return; }
-            const changed = input.files.filter(f => JSON.stringify(input.state.placements.find(p => p.assetKey === f.id)) !== JSON.stringify(candidate.state.placements.find(p => p.assetKey === f.id))).map(f => f.id);
+            const changed = changedKeys(input, candidate.state);
             if (JSON.stringify(candidate.state) !== JSON.stringify(input.state)) {
                 const checkpoint = withoutPaths(candidate.state);
                 jobs.doc.phase = 'commit'; jobs.doc.candidate = { revision: input.revision, input: fingerprintBefore, state: checkpoint, digest: digest(checkpoint), keys: [...input.keys], changed }; save();
@@ -503,4 +510,4 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
         prepareAlbumCandidates: (input, { signal, check } = {}) => prepareAlbumCandidates(input, { readMetadata, inspectAudio, lookup: lookupReleases, stat, signal, check }) };
 }
 
-module.exports = { createOrganizeRun };
+module.exports = { createOrganizeRun, changedKeys };

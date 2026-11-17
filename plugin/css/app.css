@@ -1474,16 +1474,6 @@ body.organizing .card:has(.card-order-target) { padding-top: 12px; }
 
 /* ---------- Music tab browse: album covers, franchise folders open in place, album side panel ---------- */
 /* Scoped to body.music-browse (Music, not edit mode, no group opened in full); Sound and the full album view keep their look. */
-/* Track cards: the waveform stays clear; on hover the second line keeps its text and gains small buttons with an orange "+". */
-body.music-browse #grid .card.kind-audio:not(.is-playlist) .info { position: relative; }
-body.music-browse #grid .card.kind-audio:not(.is-playlist):is(:hover, :focus-within) .info > .sub { visibility: visible; padding-right: 92px; }
-body.music-browse #grid .card.kind-audio:not(.is-playlist) .info > .actions { position: absolute; right: 8px; bottom: 6px; align-items: center; gap: 4px; }
-body.music-browse #grid .card.kind-audio:not(.is-playlist) .actions .btn.add {
-    flex: none; order: 9; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; justify-content: center;
-    background: var(--accent); color: var(--accent-text, #1a0d06); box-shadow: 0 1px 4px rgba(0, 0, 0, .45);
-}
-body.music-browse #grid .card.kind-audio:not(.is-playlist) .actions .btn.add .lbl { display: none; }
-body.music-browse #grid .card.kind-audio:not(.is-playlist) .actions .btn.add:hover { filter: brightness(1.12); }
 
 /* Albums: the cover only; the name shows on hover; a click opens the side panel. */
 body.music-browse #grid .card.is-album { display: block; }
@@ -1527,6 +1517,7 @@ body.music-browse #grid .inline-group[data-role=umbrella] > .inline-grid { grid-
 /* Album side panel: the album's tracks as the same waveform cards (disc dividers kept), fixed beside the results. */
 body.music-browse { --album-panel-w: min(440px, 42vw); }
 body.album-panel-on #scroller { padding-right: calc(var(--album-panel-w) + 30px); }
+body.album-panel-on #grid { grid-template-columns: repeat(auto-fill, minmax(0, var(--album-card-w, 200px))); }
 #grid > .inline-group.album-panel {
     position: fixed; z-index: 15; right: 18px; top: var(--album-panel-top, 120px); bottom: 12px; width: var(--album-panel-w);
     margin: 0; padding: 14px; overflow-y: auto; overscroll-behavior: contain;

@@ -1,7 +1,7 @@
 // Stock Browser: Electron main process.
 // Runs as a DaVinci Resolve Workflow Integration plugin, or standalone with `electron .`
 // (then "Add to timeline" is off, but search, previews, downloads and dragging all work).
-const { app, BrowserWindow, ipcMain, shell, dialog, nativeImage, clipboard, session, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, nativeImage, clipboard, session, screen, nativeTheme } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -1369,6 +1369,7 @@ function fitWindow(onlyIfLarger) {
 }
 
 function createWindow() {
+    nativeTheme.themeSource = 'dark'; // Windows draws a dark title bar and border to match the app
     const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()) || screen.getPrimaryDisplay();
     const init = initialSize(display.workArea);
     mainWindow = new BrowserWindow({

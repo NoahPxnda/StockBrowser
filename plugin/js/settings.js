@@ -1480,8 +1480,11 @@ window.StockSettings = function createSettings(ctx) {
 
 
     // Footer → Uninstall…: only for installed copies; main asks for confirmation and says what stays.
-    api.canUninstall().then(ok => { $('#uninstallBtn').hidden = !ok; }).catch(() => {});
-    $('#uninstallBtn').addEventListener('click', () => api.uninstall().catch(e => toast(e.message, 'err')));
+    const uninstallBtn = $('#uninstallBtn');
+    if (uninstallBtn && api.canUninstall) {
+        api.canUninstall().then(ok => { uninstallBtn.hidden = !ok; }).catch(() => {});
+        uninstallBtn.addEventListener('click', () => api.uninstall().catch(e => toast(e.message, 'err')));
+    }
 
     return { form, esc, SAVE_SUB, status, joinPath, sourceBadges, paintAppearance, paintHelp, paintAiStatus, paintWelcomeChips, paintWelcomeSites, runWelcomeDemo, stopWelcomeDemo, paintKeyReminder, addFolder, plain, openSettings, flushCredentials };
 };

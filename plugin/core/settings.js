@@ -84,6 +84,7 @@ const DEFAULTS = {
     searchDefaults: null, // opt-in layered defaults; null keeps last-used filters
     hoverVolume: 0.5,
     hoverPreviews: true,       // hover previews on/off (also toggled by the hover key)
+    gifAutoplay: false,        // GIFs on screen play by themselves (off: they play on hover)
     shortcuts: {},             // keys the user changed: action id -> chord (core/shortcuts.js); missing = default
     hoverKey: 'p',            // the key that switches hover previews on and off
     devMode: null,             // developer notices (e.g. normalize toasts); null = on in the dev build only

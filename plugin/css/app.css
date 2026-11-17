@@ -1357,3 +1357,31 @@ input, textarea, [contenteditable], .err, .error, .status, .toast, pre, .org-log
 body.organizing .card:has(.card-order-target) { padding-top: 28px; }
 .card-order-target { position: absolute; top: 0; left: 0; right: 38px; z-index: 3; }
 .card-order-target .move-target { min-height: 22px; padding: 3px 8px; font-size: 10px; }
+
+/* ---------- masonry (chunk 192): Images, Illustrations, Textures and GIFs, image first ---------- */
+/* app.js places each card (left/top/width/height) at its own aspect ratio; other views keep the card grid. */
+.group-label { display: none; }
+#grid.masonry { position: relative; display: block; }
+#grid.masonry > .card { position: absolute; margin: 0; border: 0; }
+#grid.masonry .card .media { aspect-ratio: auto; height: 100%; }
+#grid.masonry .card.tall .media img.thumb, #grid.masonry .card.tall .media video { object-fit: cover; }
+#grid.masonry .card .media.sticker img, #grid.masonry .card .media.sticker video { object-fit: contain; }
+#grid.masonry .card .tags-wrap { display: none; }
+#grid.masonry .card .info {
+    position: absolute; left: 0; right: 0; bottom: 0; z-index: 2;
+    grid-template-areas: "title" "line"; padding: 32px 10px 8px; color: #f2f2f4;
+    background: linear-gradient(to top, rgba(0, 0, 0, .8), rgba(0, 0, 0, .45) 55%, transparent);
+    opacity: 0; pointer-events: none; transition: opacity .12s;
+}
+#grid.masonry .card .info > .sub { display: none; }
+#grid.masonry .card .badge.src { opacity: 0; transition: opacity .12s; }
+#grid.masonry .card:is(:hover, :focus-within) :is(.info, .badge.src) { opacity: 1; pointer-events: auto; }
+#grid.masonry .card.is-playlist { margin-top: 0; }
+#grid.masonry .group-label {
+    display: block; position: absolute; left: 6px; bottom: 6px; z-index: 1; max-width: calc(100% - 12px);
+    padding: 3px 8px; border-radius: 999px; background: rgba(0, 0, 0, .62); backdrop-filter: blur(6px);
+    color: #f2f2f4; font-size: 12px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#grid.masonry .card:is(:hover, :focus-within) .group-label { opacity: 0; }
+#grid.masonry .card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (hover: none) { #grid.masonry .card :is(.info, .badge.src) { opacity: 1; pointer-events: auto; } #grid.masonry .group-label { display: none; } }

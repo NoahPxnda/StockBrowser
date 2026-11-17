@@ -1408,6 +1408,7 @@ window.StockSettings = function createSettings(ctx) {
             }
             if (changed('tagsOnCards')) runSearch(true);
             if (changed('musicLayout')) paintMusicLayout();
+            if (changed('gifAutoplay')) ctx.syncGifAutoplay?.();
             if (['levelPreviews', 'compressVolume', 'skipSilence'].some(changed)) ctx.paintSoundControls?.();
             if (changed('libraryView')) applyLibView(LV.normalize(before.libraryView));
             if (changed('keyReminder')) { reminderHidden = false; paintKeyReminder(); }

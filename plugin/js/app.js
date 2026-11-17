@@ -1061,6 +1061,7 @@
         $('#cardSize').value = step;
         $('#cardSize').setAttribute('aria-valuetext', StockCardSize.LABELS[step]);
         $('#cardSizeLabel').textContent = StockCardSize.LABELS[step];
+        layoutMasonry();
         if (card) sc.scrollTop += card.getBoundingClientRect().top - sc.getBoundingClientRect().top - off;
     }
     let sizeSaveTimer = 0;
@@ -1078,6 +1079,113 @@
         });
     }
     $('#cardSize').addEventListener('input', e => setCardSize(Number(e.target.value)));
+
+    // ---------- masonry (chunk 192): image-first tabs place each card at its own aspect ratio ----------
+    const isMasonry = () => state.site !== 'collections' && ['image', 'illustration', 'texture', 'gif'].includes(state.kind);
+    const cardRatio = card => Number(card.style.getPropertyValue('--ratio')) || 1;
+    let masonry = { cards: [], ratios: [], result: null };
+    function layoutMasonry() {
+        const grid = $('#grid');
+        const cards = [...grid.children].filter(c => c.classList.contains('card'));
+        const on = isMasonry() && cards.length > 0 && !grid.classList.contains('tracklist');
+        grid.classList.toggle('masonry', on);
+        if (!on) {
+            if (masonry.result) {
+                for (const c of masonry.cards) for (const k of ['left', 'top', 'width', 'height', 'contain-intrinsic-size']) c.style.removeProperty(k);
+                grid.style.removeProperty('height');
+            }
+            masonry = { cards: [], ratios: [], result: null };
+            return;
+        }
+        const width = grid.clientWidth;
+        if (!width) return; // hidden: the ResizeObserver lays it out once it shows
+        const v = StockCardSize.vars(sizeKey(), currentStep());
+        const min = parseFloat(v['--card-min']), gap = parseFloat(v['--grid-gap']);
+        const cols = StockMasonry.columnCount(width, min, gap);
+        const colW = (width - gap * (cols - 1)) / cols;
+        const ratios = cards.map(cardRatio);
+        let from = 0;
+        if (masonry.result && masonry.width === width && masonry.cols === cols && masonry.gap === gap) {
+            while (from < cards.length && cards[from] === masonry.cards[from] && ratios[from] === masonry.ratios[from]) from++;
+            if (from === cards.length && cards.length === masonry.cards.length) return;
+        }
+        const result = StockMasonry.place(ratios, cols, colW, gap, from, masonry.result);
+        for (let i = from; i < cards.length; i++) {
+            const p = result.pos[i], s = cards[i].style;
+            s.left = `${p.col * (colW + gap)}px`; s.top = `${p.top}px`; s.width = `${colW}px`; s.height = `${p.height}px`;
+            s.containIntrinsicSize = `${Math.round(colW)}px ${p.height}px`; // content-visibility keeps off-screen tiles at their placed size
+        }
+        grid.style.height = `${Math.max(0, ...result.heights)}px`;
+        masonry = { cards, ratios, result, width, cols, gap };
+    }
+    let masonryRaf = 0;
+    const queueMasonry = () => { if (!masonryRaf) masonryRaf = requestAnimationFrame(() => { masonryRaf = 0; layoutMasonry(); }); };
+    // Every fill of #grid (search, Load more, link, Library, list view, restore) lands here before paint.
+    new MutationObserver(() => { layoutMasonry(); syncGifAutoplay(); }).observe($('#grid'), { childList: true });
+    new ResizeObserver(queueMasonry).observe($('#grid'));
+    // Sizes the source didn't give: learnt from the loaded thumbnail (the item itself keeps no guessed resolution).
+    $('#grid').addEventListener('load', e => {
+        const img = e.target;
+        if (!(img instanceof HTMLImageElement) || !img.classList.contains('thumb') || img.dataset.still || !img.naturalWidth) return;
+        const card = img.closest('.card');
+        if (!card || card.dataset.ratioKnown) return;
+        card.style.setProperty('--ratio', (img.naturalWidth / img.naturalHeight).toFixed(4));
+        card.dataset.ratioKnown = '1';
+        queueMasonry();
+    }, true);
+    // Arrow keys move between tiles (only in masonry, only from a focused card, never while the player is open).
+    $('#grid').addEventListener('keydown', e => {
+        if (!e.key.startsWith('Arrow') || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || !masonry.result || !$('#player').hidden) return;
+        const i = masonry.cards.indexOf(e.target);
+        if (i < 0) return;
+        e.preventDefault();
+        const j = StockMasonry.neighbour(masonry.result.pos, i, e.key);
+        if (j !== i) { masonry.cards[j].focus({ preventScroll: true }); masonry.cards[j].scrollIntoView({ block: 'nearest' }); }
+    });
+
+    // GIF autoplay (Settings → General): GIFs on screen play; off by default, and never with reduced motion.
+    const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+    let gifObserver = null;
+    function gifPlay(card) {
+        if (card.classList.contains('autoplay') || hover.card === card) return;
+        const item = itemByKey(card.dataset.key);
+        if (!item || item.playlist) return;
+        const img = card.querySelector('img.thumb');
+        const animated = item.hoverImage || (item.kind === 'image' && /\.gif$/i.test(item.localFile || '') ? fileUrl(item.localFile) : '');
+        if (animated) {
+            if (!img) return;
+            img.dataset.still = img.src; img.src = animated;
+        } else {
+            // Same animated source the hover preview uses, without its sound, playline or player side effects.
+            const src = item.localFile && item.kind !== 'image' ? fileUrl(item.localFile) : item.previewFile ? fileUrl(item.previewFile) : item.preview;
+            if (!src || item.kind !== 'video') return;
+            const v = h('video', { class: 'gif-auto', src, muted: true, loop: true, playsinline: true, preload: 'auto' });
+            v.muted = true;
+            card.querySelector('.media').insertBefore(v, card.querySelector('.badge'));
+            v.play().catch(() => {});
+        }
+        card.classList.add('autoplay');
+    }
+    function gifStop(card) {
+        if (!card.classList.contains('autoplay')) return;
+        card.classList.remove('autoplay');
+        const v = card.querySelector('video.gif-auto');
+        if (v) { unloadMedia(v); v.remove(); }
+        const img = card.querySelector('img.thumb');
+        if (img && img.dataset.still) { img.src = img.dataset.still; delete img.dataset.still; }
+    }
+    function syncGifAutoplay() {
+        const on = state.kind === 'gif' && state.site !== 'collections' && !!state.settings.gifAutoplay && !reduceMotion.matches;
+        if (gifObserver) gifObserver.disconnect(); // re-observed below: drops cards that left the grid
+        if (!on) {
+            gifObserver = null;
+            for (const c of $('#grid').querySelectorAll('.card.autoplay')) gifStop(c);
+            return;
+        }
+        gifObserver ||= new IntersectionObserver(entries => { for (const en of entries) (en.isIntersecting ? gifPlay : gifStop)(en.target); }, { root: $('#scroller'), rootMargin: '0px' });
+        for (const c of $('#grid').children) if (c.classList.contains('card')) gifObserver.observe(c);
+    }
+    reduceMotion.addEventListener('change', syncGifAutoplay);
     let wheelSt = {};
     $('#scroller').addEventListener('wheel', e => {
         if (!e.ctrlKey) return;
@@ -1184,6 +1292,7 @@
             media.append(h('img', { src: thumb, alt: '', loading: 'lazy', draggable: 'false', class: 'thumb' }));
         }
         if (item.sticker) media.classList.add('sticker'); // see-through background shows as a checkerboard
+        if (item.playlist) media.append(h('span', { class: 'group-label', text: [cardTitle(item), countText(item)].filter(Boolean).join(' · ') })); // masonry only (CSS)
         // The corner names the source; on your own groups it says what the card is (Album, Series, Season, Clips...).
         // In the Library scope your own files need no "Library" label. Counts and shape go under the title, not on the picture.
         if (isFolderGroup(item)) media.append(h('span', { class: `badge src ${item.source}`, text: groupName(item) }));
@@ -1231,6 +1340,8 @@
         tagRow(item),
         opts.row ? h('span', { class: 'trk-dur', text: item.duration ? fmtDuration(item.duration, item.kind) : '' }) : null,
         opts.row ? actions : null);
+        // Masonry tiles take this shape; YouTube's sizeIsShape still gives the right ratio. Unknown: learnt from the thumbnail.
+        if (item.width > 0 && item.height > 0) { card.style.setProperty('--ratio', (item.width / item.height).toFixed(4)); card.dataset.ratioKnown = '1'; }
 
         if (organizationEligible(item)) {
             const checkbox = h('input', { type: 'checkbox', 'data-act': 'organize-pick', 'aria-label': 'Select ' + item.title });
@@ -2071,7 +2182,7 @@
     // Closing the player leaves the pointer over a card: no preview starts from that for a moment.
 
     function startHover(card, item) {
-        if (state.settings.hoverPreviews === false || performance.now() < ui.hoverQuietUntil || !$('#player').hidden) return;
+        if (state.settings.hoverPreviews === false || performance.now() < ui.hoverQuietUntil || !$('#player').hidden || card.classList.contains('autoplay')) return;
         stopHover();
         hover.card = card;
         hover.timer = setTimeout(async () => {
@@ -2334,6 +2445,9 @@
         const card = document.querySelector(`.card[data-key="${CSS.escape(item.key)}"]`);
         if (card) {
             card.classList.toggle('tall', hgt > w * 1.05);
+            card.style.setProperty('--ratio', (w / hgt).toFixed(4));
+            card.dataset.ratioKnown = '1';
+            queueMasonry();
             const b = card.querySelector('.shape-txt');
             if (b) b.textContent = cardShape(w, hgt) ? ` · ${cardShape(w, hgt)}` : '';
         }
@@ -4014,7 +4128,7 @@
     }, true);
 
     // ---------- settings (plugin/js/settings.js) ----------
-    const { form, esc, SAVE_SUB, status, joinPath, sourceBadges, paintAppearance, paintHelp, paintAiStatus, paintWelcomeChips, paintWelcomeSites, runWelcomeDemo, stopWelcomeDemo, paintKeyReminder, addFolder, plain, openSettings, flushCredentials } = window.StockSettings({ api, $, ui, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, savePrefs, buildTabs, syncControls, paintMusicLayout, ctl, runSearch, hover, pick, LV, applyLibView, leavePlaylistView, setTags, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, clearOrganizationChanges, paintSoundControls });
+    const { form, esc, SAVE_SUB, status, joinPath, sourceBadges, paintAppearance, paintHelp, paintAiStatus, paintWelcomeChips, paintWelcomeSites, runWelcomeDemo, stopWelcomeDemo, paintKeyReminder, addFolder, plain, openSettings, flushCredentials } = window.StockSettings({ api, $, ui, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, savePrefs, buildTabs, syncControls, paintMusicLayout, ctl, runSearch, hover, pick, LV, applyLibView, leavePlaylistView, setTags, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, clearOrganizationChanges, paintSoundControls, syncGifAutoplay });
 
     // ---------- player (plugin/js/player.js) and cover editor (plugin/js/coveredit.js) ----------
     const player = window.StockPlayer({ api, $, ui, SITE_LABEL, state, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, armDrag, SAVE_SUB, joinPath, openStarMenu, paintPlayerStar });

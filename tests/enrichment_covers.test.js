@@ -261,3 +261,18 @@ test('legacy accepted cover records remain readable but malformed provenance fai
         assert.throws(() => new LibraryOrganization({ file }).current(), /Invalid organization/);
     }
 });
+
+test('redirects to private, loopback, lookalike and non-web addresses are refused for pictures and metadata', async () => {
+    const targets = ['https://127.0.0.1/x.jpg', 'https://[::1]/x.jpg', 'https://169.254.169.254/latest', 'https://10.0.0.1/x.jpg', 'https://coverartarchive.org.evil.example/x.jpg', 'file:///C:/secret.jpg', 'data:image/jpeg;base64,/9j/'];
+    for (const to of targets) {
+        const redirect = () => new Response(null, { status: 302, headers: { location: to } });
+        const pictures = net({ 'https://coverartarchive.org/': redirect });
+        const staged = await stageWith(pictures);
+        assert.equal(staged.blob, undefined, to);
+        assert.deepEqual(pictures.calls, [option.url], to);
+        const meta = net({ 'https://musicbrainz.org/': redirect });
+        const result = await releaseEvidence({ queries: ['release:"Album"'] }, { fetchFn: meta, politely: now });
+        assert.deepEqual(result.releases, [], to);
+        assert.ok(meta.calls.every(url => url.startsWith('https://musicbrainz.org/')), to);
+    }
+});

@@ -79,7 +79,7 @@ function candidate(locals, release) {
 }
 
 /** Prepare transient Music evidence from a host-owned scoped organization snapshot. Never commits or stages art. */
-async function prepareAlbumCandidates(input, { inspectAudio, readMetadata, lookup, stat = fs.statSync, check = () => {}, signal } = {}) {
+async function prepareAlbumCandidates(input, { inspectAudio, readMetadata, lookup, stat = fs.statSync, check = () => {}, signal, hint } = {}) {
     const outcomes = { prepared: 0, skipped: 0, unavailable: 0, drifted: 0, incomplete: 0 };
     if (!inspectAudio || !readMetadata || !lookup) return { collections: [], outcomes: { ...outcomes, unavailable: 1 } };
     const verify = () => { throwIfCancelled(signal); check(); };
@@ -130,7 +130,9 @@ async function prepareAlbumCandidates(input, { inspectAudio, readMetadata, looku
         const q = value => `"${value.replace(/["\\]/g, ' ')}"`;
         const parent = state.groups.find(g => g.id === group.parent?.value);
         const franchise = queryText(parent?.label.value);
-        const queries = [`release:${q(album)}`, ...(franchise ? [`release:${q(album)} AND release:${q(franchise)}`] : [])];
+        const hq = value => `"${queryText(value).replace(/["\\]/g, ' ').replace(/\s+/g, ' ').trim()}"`;
+        const hinted = queryText(hint?.album) ? `release:${hq(hint.album)}${queryText(hint.artist) ? ` AND artist:${hq(hint.artist)}` : ''}` : null;
+        const queries = [...(hinted ? [hinted] : []), `release:${q(album)}`, ...(franchise ? [`release:${q(album)} AND release:${q(franchise)}`] : [])].slice(0, 2);
         collection.queryEvidence = queries.map(query => ({ query, source: unanimous ? 'embedded-album' : 'group-label' }));
         let evidence;
         try { evidence = await lookup({ queries }, { budget, signal }); }

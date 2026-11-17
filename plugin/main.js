@@ -61,6 +61,8 @@ const { ModelFiles } = require('./core/aimodels');
 const ai = require('./core/ai');
 const { Assistant } = require('./core/assistant');
 const { OrganizationAssistant } = require('./core/organizationassistant');
+const { createAlbumResearch } = require('./core/albumresearch');
+const { prepareAlbumCandidates } = require('./core/albumcandidates');
 
 const PLUGIN_ID = 'com.noahp.stockbrowser';
 const PREVIEW_MAX_BYTES = 30 * 1024 * 1024; // bigger previews (long Archive recordings) play without levelling
@@ -540,7 +542,9 @@ organization.onNewAssets = keys => { Promise.resolve(organizationDiscovery.disco
 
 // Manual edits commit to the stable organization store. No media file is touched.
 function organizationEdit(action) { librarySetup.pause(); organizeRun.invalidate(); const result = action(); searcher.cache.clear(); return result; }
-const orgAssistant = new OrganizationAssistant({ organization, tags, library: () => settings.get('libraryDir'), commit: organizationEdit });
+const orgAssistant = new OrganizationAssistant({ organization, tags, library: () => settings.get('libraryDir'), commit: organizationEdit,
+    research: createAlbumResearch({ organization, covers: enrichCovers, prepareCandidates: (input, options) => prepareAlbumCandidates(input, { readMetadata: file => localMedia.tags(file), inspectAudio: (file, o) => localMedia.inspectAudio(file, o),
+        lookup: (request, o) => enrichmentCovers.releaseEvidence(request, { ...o, fetchFn: fetch }), ...options }) }) });
 const ungroupCard = (key, revision) => organizationEdit(() => organization.ungroup(key, revision));
 const moveCard = (key, name, artist, revision) => organizationEdit(() => organization.edit({ action: 'rename', keys: [key], label: name, artist, expectedRevision: revision }));
 const setVideoKind = (keys, kind) => organizationEdit(() => organization.videos(keys, null, kind, false));

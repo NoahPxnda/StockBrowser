@@ -161,3 +161,17 @@ test('an unavailable header is counted and remains unmeasured rather than a dura
     assert.deepEqual(result.collections[0].candidates[0].missingEvidenceKeys, ['a0']);
     assert.deepEqual(result.collections[0].candidates[0].positionDurationMatches, []);
 });
+
+test('a hint adds one sanitised query and the query count stays at two', async () => {
+    const f = fixture(3);
+    const run = async hint => {
+        let queries;
+        await prepareAlbumCandidates(f.input, { ...f.options, hint, lookup: async request => { queries = request.queries; return { searchState: 'completed', releases: [] }; } });
+        return queries;
+    };
+    assert.deepEqual(await run({ album: 'Real "Album"', artist: 'The "Band"' }), ['release:"Real Album" AND artist:"The Band"', 'release:"Collection"']);
+    assert.deepEqual(await run({ album: 'Real Album' }), ['release:"Real Album"', 'release:"Collection"']);
+    for (const hint of [{ album: 'http://evil.example/x', artist: 'B' }, { album: 'a/b' }, { album: 'a\\b' }, {}, undefined]) {
+        assert.deepEqual(await run(hint), ['release:"Collection"']);
+    }
+});

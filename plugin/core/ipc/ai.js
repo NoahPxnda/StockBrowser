@@ -65,10 +65,10 @@ function register(ipcMain, { tagger, tags, settings, descriptive, assistant, org
     }));
     ipcMain.handle('stock:orgAssistantAsk', wrap(v => {
         const division = pool(v);
-        if (Object.keys(v).some(k => !['division', 'selection', 'text'].includes(k)) || typeof v.text !== 'string') throw new Error('Invalid Ask AI request.');
-        return orgAssistant.ask(new ai.AiClient(ai.connection(settings), null, devlog), { division, selection: v.selection, text: v.text });
+        if (Object.keys(v).some(k => !['division', 'selection', 'text', 'research'].includes(k)) || typeof v.text !== 'string' || v.research !== undefined && typeof v.research !== 'boolean') throw new Error('Invalid Ask AI request.');
+        return orgAssistant.ask(new ai.AiClient(ai.connection(settings), null, devlog), { division, selection: v.selection, text: v.text, research: v.research === true });
     }));
-    ipcMain.handle('stock:orgAssistantApply', wrap((id, v) => orgAssistant.apply(String(id), { division: pool(v) })));
+    ipcMain.handle('stock:orgAssistantApply', wrap((id, v) => orgAssistant.apply(String(id), { division: pool(v), confirmAlbumArt: v.confirmAlbumArt === true })));
     ipcMain.handle('stock:orgAssistantDiscard', wrap(id => orgAssistant.discard(String(id))));
     ipcMain.handle('stock:aiTest', wrap(id => ai.testConnection(settings, null, String(id || ''), devlog)));
     // A model file for the panel's worker (only Hugging Face model files; downloaded once).

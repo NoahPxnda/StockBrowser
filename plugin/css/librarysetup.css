@@ -227,4 +227,9 @@
 .org-guide .ask-proposal { margin-top:6px; padding-top:6px; border-top:1px solid #4a4f57; }
 .org-guide .ask-diff { font-size:11px; color:var(--guide-muted); margin:4px 0; white-space:pre-wrap; }
 .org-guide .ask-actions { display:flex; gap:6px; margin-top:4px; }
+.org-guide .ask-research, .org-guide .ask-confirm { display:flex; flex-wrap:wrap; gap:6px; align-items:center; font-size:12px; margin:4px 0; }
+.org-guide .ask-research small, .org-guide .ask-source { color:var(--guide-muted); font-size:11px; }
+.org-guide .ask-links { display:grid; gap:2px; font-size:11px; margin:4px 0; }
+.org-guide .ask-links a { color:inherit; text-decoration:underline; cursor:pointer; overflow-wrap:anywhere; }
+.org-guide .ask-thumb { width:96px; height:96px; object-fit:cover; border-radius:var(--r-ctl); display:block; margin:4px 0; }
 .org-guide .ask-input { width:100%; box-sizing:border-box; resize:vertical; font:inherit; font-size:12px; background:transparent; color:inherit; border:1px solid #6b5d4c; border-radius:var(--r-ctl); padding:6px 8px; }

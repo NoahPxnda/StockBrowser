@@ -469,3 +469,4 @@
 /* Width preview uses the persisted value independently of playhead shape. */
 #settings .track i { width: var(--preview-width, 2px); }
 #settings .track.capsule i { width: max(6px, var(--preview-width, 2px)); }
+#settings .folder-count { align-self:center;white-space:nowrap }

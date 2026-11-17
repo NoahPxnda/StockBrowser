@@ -1204,7 +1204,8 @@ function registerHandlers() {
         return { ...yt, unmatchedFreesound: freesound.unmatchedCount(fsMap, new Map([...fsUsers].map(([k, u]) => [k.split(':')[2], u]))) };
     }));
 
-    ipcMain.handle('stock:rescanFolders', wrap(() => { folderSource.rescan(); youtube.rescanExisting(); freesound.rescanExisting(); tagger.refresh(); return organizationDiscovery.refresh(); }));
+    ipcMain.handle('stock:rescanFolders', wrap(async () => { folderSource.rescan(); youtube.rescanExisting(); freesound.rescanExisting(); tagger.refresh(); await organizationDiscovery.refresh(); return folderSource.folderCounts(settings); }));
+    ipcMain.handle('stock:folderCounts', wrap(() => folderSource.folderCounts(settings)));
 
 
     // Where files go (Settings). Reset clears only this route; existing files stay put.

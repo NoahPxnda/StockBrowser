@@ -313,7 +313,8 @@
             persistSetup();
             return { ...settings };
         },
-        rescanFolders: async () => {},
+        rescanFolders: async () => ({}),
+        folderCounts: async () => ({}),
         diagnosticsStatus: async () => ({ storageError: false, dir: 'Sample diagnostics (mock)', lastWrite: 0 }),
         addExcludeFolder: async () => { settings.scanExclude = [...(settings.scanExclude || []), 'D:/Music/Old']; return { ...settings }; },
         exportSetup: async () => ({ saved: false }),

@@ -637,6 +637,19 @@ async function allFiles(settings) {
         .map(f => ({ asset: asset(f, typeOf(f)), mtime: f.mtime || 0 }));
 }
 
+// Per library folder: files it shows and files its type skips, from the index (a scan only if stale or dirty).
+async function folderCounts(settings) {
+    const roots = (settings.get('localFolders') || []).filter(Boolean);
+    const counts = Object.fromEntries(roots.map(r => [r, { shown: 0, skipped: 0 }]));
+    if (!roots.length) return counts;
+    const typeOf = typeFor(settings);
+    for (const f of visible(await index.get(roots, settings.get('libraryDir'), settings.get('scanExclude')))) {
+        const c = counts[f.top];
+        if (c) c[!TYPE_KIND[typeOf(f)] || TYPE_KIND[typeOf(f)] === f.kind ? 'shown' : 'skipped'] += 1;
+    }
+    return counts;
+}
+
 // The show an album-less card belongs to: a series card's own title, a season's show.
 function showNameOf(key) {
     const g = grouped.byId.get(String(key).split(':').pop());
@@ -697,4 +710,4 @@ function memberKeys(key) {
     return g ? g.memberKeys || g.files.map(fileKey) : [];
 }
 
-module.exports = { typeAllows, setOrganization, setCacheFile, setTrace, groupsOf, NAME, KINDS, TYPES, setTagsReader, visible, search, asset, openGroup, withTags, rescan, allFiles, memberKeys, soundKeyOf, groupNames, franchiseNames, groupList, franchiseTagOf, franchiseTagCounts, albumIdOf, showNameOf, FolderIndex, makeExcluder, groupAsset, fileKey, __setIndex, flush: () => index.flush(), label: 'Your folders', keyUrl: '' };
+module.exports = { typeAllows, setOrganization, setCacheFile, setTrace, groupsOf, NAME, KINDS, TYPES, setTagsReader, visible, search, asset, openGroup, withTags, rescan, allFiles, folderCounts, memberKeys, soundKeyOf, groupNames, franchiseNames, groupList, franchiseTagOf, franchiseTagCounts, albumIdOf, showNameOf, FolderIndex, makeExcluder, groupAsset, fileKey, __setIndex, flush: () => index.flush(), label: 'Your folders', keyUrl: '' };

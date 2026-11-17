@@ -1000,15 +1000,23 @@ window.StockSettings = function createSettings(ctx) {
 
     // Recognised yt-dlp downloads per folder; filled in after a scan, so the lists paint at once.
     let knownCounts = {};
+    let folderCounts = {}; // per library folder: { shown, skipped }
     const FOLDER_TYPES = [['auto', 'Auto'], ['sound', 'Sound effects'], ['music', 'Music'], ['video', 'Video'], ['image', 'Images']];
     const FOLDER_TYPE_TIP = 'What this folder holds: everything in it is shown and imported as that type. Music folders show their albums; series with season folders are found in Auto and Video folders.';
 
     // typed: the folder's type can be picked (Your folders, not Already downloaded).
+    function countText(f, type) {
+        const { shown, skipped } = folderCounts[f];
+        const label = FOLDER_TYPES.find(([v]) => v === type)?.[1] || type;
+        return `${shown.toLocaleString()} files${skipped ? ` · ${skipped.toLocaleString()} skipped (not ${label})` : ''}`;
+    }
+
     function folderRows(list, remove, typed = false) {
         const types = state.settings.folderTypes || {};
         return list.length ? list.map(f => h('div', { class: 'folder' },
             h('span', {}, f.split(/[\\/]/).filter(Boolean).pop() || f, h('span', { class: 'folder-path', text: f })),
             h('div', { class: 'folder-controls' },
+            typed && folderCounts[f] ? h('span', { class: 'folder-count muted', title: 'Files found in this folder' }, countText(f, types[f] || 'auto')) : null,
             typed ? h('select', { class: 'folder-type', title: FOLDER_TYPE_TIP, 'aria-label': `What ${f} holds`, onchange: e => setFolderType(f, e.target.value) },
                 ...FOLDER_TYPES.map(([v, label]) => h('option', { value: v, text: label, selected: (types[f] || 'auto') === v }))) : null,
             /^(?:[a-z]:[\\/]|[\\/]{2}|\/)/i.test(f) ? h('button', { type: 'button', title: 'Open folder', 'aria-label': `Open ${f}`, onclick: () => api.openLibraryFolder(f).catch(e => toast(e.message, 'err')) }, icon('folder')) : null,
@@ -1017,6 +1025,7 @@ window.StockSettings = function createSettings(ctx) {
     }
 
     function paintFolders() {
+        api.folderCounts?.().then(c => { if (JSON.stringify(c) !== JSON.stringify(folderCounts)) { folderCounts = c; paintFolders(); } }).catch(() => {});
         $('#folderList').replaceChildren(...folderRows(state.settings.localFolders || [], removeFolder, true));
         $('#knownList').replaceChildren(...folderRows(state.settings.youtubeFolders || [], removeKnownFolder));
         $('#excludeList').replaceChildren(...folderRows(state.settings.scanExclude || [], removeExclude));
@@ -1200,9 +1209,15 @@ window.StockSettings = function createSettings(ctx) {
     });
     $('#excludeInput').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addExclude(); } });
     $('#folderRescan').addEventListener('click', async () => {
-        await api.rescanFolders().catch(() => {});
+        const btn = $('#folderRescan');
+        btn.disabled = true;
+        try {
+            const c = await api.rescanFolders();
+            if (c && typeof c === 'object') { folderCounts = c; paintFolders(); }
+            const n = Object.values(folderCounts).reduce((a, x) => a + x.shown + x.skipped, 0);
+            toast(`Found ${n.toLocaleString()} files in ${Object.keys(folderCounts).length} folders.`, 'ok');
+        } catch (e) { toast(e.message, 'err'); } finally { btn.disabled = false; }
         countKnown();
-        toast('Library folders will be scanned again on the next search.');
     });
 
     // Settings come in pages (tabs); the last one you looked at opens again.

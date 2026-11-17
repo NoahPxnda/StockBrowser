@@ -101,6 +101,7 @@ contextBridge.exposeInMainWorld('stockAPI', {
     openLibraryFolder: folder => call('stock:openLibraryFolder', folder),
     addLocalFolder: () => call('stock:addLocalFolder'),
     rescanFolders: () => call('stock:rescanFolders'),
+    folderCounts: () => call('stock:folderCounts'),
     addKnownFolder: () => call('stock:addKnownFolder'),
     addExcludeFolder: () => call('stock:addExcludeFolder'),
     exportSetup: () => call('stock:exportSetup'),

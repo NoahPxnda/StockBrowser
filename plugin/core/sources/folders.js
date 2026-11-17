@@ -327,6 +327,17 @@ function typeFor(settings) {
     return f => (TYPES.includes(types[f.top]) ? types[f.top] : 'auto');
 }
 
+// Whether a file's own kind fits the type of the folder it sits in (the nearest typed folder wins).
+// The same rule hides files in browse and in `allFiles`, so setup pools use it too (chunk 198).
+function typeAllows(settings) {
+    const types = settings.get('folderTypes') || {};
+    const roots = Object.keys(types).filter(r => TYPE_KIND[types[r]]).map(r => [path.resolve(r), TYPE_KIND[types[r]]]).sort((a, b) => b[0].length - a[0].length);
+    return f => {
+        const hit = roots.find(([r]) => { const rel = path.relative(r, f.path || ''); return !!f.path && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel); });
+        return !hit || hit[1] === f.kind;
+    };
+}
+
 const idOf = s => crypto.createHash('sha1').update(String(s).toLowerCase()).digest('hex').slice(0, 16);
 
 // A file that yt-dlp downloaded from YouTube (the video ID is in its name) knows its original page.
@@ -686,4 +697,4 @@ function memberKeys(key) {
     return g ? g.memberKeys || g.files.map(fileKey) : [];
 }
 
-module.exports = { setOrganization, setCacheFile, setTrace, groupsOf, NAME, KINDS, TYPES, setTagsReader, visible, search, asset, openGroup, withTags, rescan, allFiles, memberKeys, soundKeyOf, groupNames, franchiseNames, groupList, franchiseTagOf, franchiseTagCounts, albumIdOf, showNameOf, FolderIndex, makeExcluder, groupAsset, fileKey, __setIndex, flush: () => index.flush(), label: 'Your folders', keyUrl: '' };
+module.exports = { typeAllows, setOrganization, setCacheFile, setTrace, groupsOf, NAME, KINDS, TYPES, setTagsReader, visible, search, asset, openGroup, withTags, rescan, allFiles, memberKeys, soundKeyOf, groupNames, franchiseNames, groupList, franchiseTagOf, franchiseTagCounts, albumIdOf, showNameOf, FolderIndex, makeExcluder, groupAsset, fileKey, __setIndex, flush: () => index.flush(), label: 'Your folders', keyUrl: '' };

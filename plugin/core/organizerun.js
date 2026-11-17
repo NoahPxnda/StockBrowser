@@ -477,7 +477,8 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
             const roots = require('./librarysetup').registeredRoots(settings);
             if (pool?.roots?.some(id => !roots.some(r => r.id === id))) throw new Error('Invalid Library setup registered root');
             const selected = pool ? roots.filter(r => pool.roots.includes(r.id)) : null;
-            return organization.proposalInput(divisions, null, 'automatic').files.filter(f => !selected || selected.some(r => {
+            const fitsType = require('./sources/folders').typeAllows(settings);
+            return organization.proposalInput(divisions, null, 'automatic').files.filter(fitsType).filter(f => !selected || selected.some(r => {
                 const relative = path.relative(r.path, f.path || '');
                 return !!f.path && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
             })).map(f => ({ key: f.id, fingerprint: fingerprint(f), filename: path.basename(f.path || f.name || '').replace(/[\\/\x00-\x1f]/g, '').slice(0, 256) }));

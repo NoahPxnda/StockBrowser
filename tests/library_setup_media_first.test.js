@@ -167,6 +167,23 @@ test('registered roots and real media classification exclude other folders and f
     assert.deepEqual(files.map(f => fs.readFileSync(f.path)), before);
 });
 
+
+test('Chunk 198: images in a Video-typed folder stay out of the Images pool, as the tagger skips them', async () => {
+    const { LibraryOrganization } = require('../plugin/core/libraryorganization');
+    const { createOrganizeRun } = require('../plugin/core/organizerun');
+    const folders = require('../plugin/core/sources/folders');
+    const dir = tempDir(), v = path.join(dir, 'broll'), auto = path.join(dir, 'mixed');
+    fs.mkdirSync(v); fs.mkdirSync(auto);
+    const settings = tempSettings({ localFolders: [v, auto], folderTypes: { [v]: 'video' } });
+    const files = [[v, 'still.png', 'image'], [v, 'clip.mp4', 'video'], [auto, 'photo.png', 'image']].map(([root, name, kind]) => {
+        const file = { path: path.join(root, name), top: root, root, name, rel: name, kind }; fs.writeFileSync(file.path, name); return file;
+    });
+    const organization = new LibraryOrganization({ file: path.join(dir, 'organization.json') });
+    organization.refresh(files, settings, [], f => folders.asset(f, f.kind));
+    const run = createOrganizeRun({ settings, organization });
+    assert.deepEqual(run.setupInventory(['image']).map(r => r.filename), ['photo.png']);
+    assert.deepEqual(run.setupInventory(['video']).map(r => r.filename), ['clip.mp4']);
+});
 test('cost preview counts only each pool selected job keys and dispatches no work', async () => {
     const f = fixture(), previews = [];
     for (const job of ['organise', 'details', 'tags']) f.options.adapters[job].prepare = async ctx => {

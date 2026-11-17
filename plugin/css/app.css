@@ -89,6 +89,10 @@ button:focus:not(:focus-visible), input:focus:not(:focus-visible), select:focus:
 }
 .hdr-row { display: flex; align-items: center; gap: var(--s3); min-width: 0; }
 .searchbar { flex: 1; min-width: 0; display: flex; gap: var(--s2); align-items: center; }
+/* Chunk 164: the top bar is the window title bar. Controls stay clickable; the native caption buttons sit in the right padding. */
+.top { -webkit-app-region: drag; min-height: 48px; box-sizing: border-box; }
+.top button, .top input, .top select, .top label, .top a, .top .menu-panel, .top [role=tab] { -webkit-app-region: no-drag; }
+.top .hdr-row { padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)); }
 .search {
     flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px;
     height: 34px; padding: 0 10px;

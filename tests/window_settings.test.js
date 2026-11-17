@@ -24,3 +24,14 @@ test('Chunk 164: the OS window frame is dark before the window is created', () =
     assert.ok(themeAt > 0, 'createWindow sets nativeTheme.themeSource to dark');
     assert.ok(themeAt < body.indexOf('new BrowserWindow'), 'set before the window exists');
 });
+
+test('Chunk 164: the top bar doubles as the title bar (native caption buttons stay)', () => {
+    const main = fs.readFileSync(path.join(__dirname, '../plugin/main.js'), 'utf8');
+    const body = main.slice(main.indexOf('function createWindow()'), main.indexOf('mainWindow.once('));
+    assert.match(body, /titleBarStyle: 'hidden'/);
+    assert.match(body, /titleBarOverlay: \{[^}]*color: '#212124'[^}]*height: \d+/);
+    const css = fs.readFileSync(path.join(__dirname, '../plugin/css/app.css'), 'utf8');
+    assert.match(css, /\.top\s*\{[^}]*-webkit-app-region:\s*drag/);
+    assert.match(css, /\.top (button|:is\([^)]*button)[^{]*\{[^}]*-webkit-app-region:\s*no-drag/);
+    assert.match(css, /titlebar-area-width/);
+});

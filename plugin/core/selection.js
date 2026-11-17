@@ -38,6 +38,13 @@
         return { ctrl: mods.ctrl || selecting, shift: mods.shift };
     }
 
+    // Keyboard move from one focused card to another: plain only moves the anchor (basket kept),
+    // Shift extends the range from the anchor.
+    function move(sel, fromKey, toKey, mods, visible) {
+        if (!mods.shift) return { keys: sel.keys, anchor: toKey };
+        return click({ keys: sel.keys, anchor: sel.anchor ?? fromKey }, toKey, { shift: true }, visible);
+    }
+
     function remove(sel, key) {
         return { keys: sel.keys.filter(k => k !== key), anchor: sel.anchor === key ? null : sel.anchor };
     }
@@ -49,5 +56,5 @@
         await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
     }
 
-    return { empty, click, intent, remove, pool };
+    return { empty, click, intent, move, remove, pool };
 });

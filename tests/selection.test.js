@@ -78,3 +78,18 @@ test('stacked: every clip at the same playhead, each on its own track', async ()
     assert.deepEqual(new Set(frames), new Set([timecodeToFrames(at, 24)]));
     assert.equal(f.tl.playhead, at, 'playhead stays');
 });
+
+test('keyboard: Shift+arrow extends a range from the anchor, plain arrows reset the anchor, Ctrl+Space toggles', () => {
+    const v = ['a', 'b', 'c', 'd'];
+    const base = { keys: ['old', 'a'], anchor: 'a' };
+    let s = Sel.move(base, 'a', 'c', { shift: true }, v);
+    assert.deepEqual([...s.keys].sort(), ['a', 'b', 'c', 'old']);
+    assert.equal(s.anchor, 'a');
+    s = Sel.move(s, 'c', 'b', { shift: true }, v);
+    assert.deepEqual([...s.keys].sort(), ['a', 'b', 'old'], 'range shrinks, earlier-search clips stay');
+    const p = Sel.move(s, 'b', 'd', {}, v);
+    assert.deepEqual(p.keys, s.keys, 'plain move keeps the basket');
+    assert.equal(p.anchor, 'd');
+    const t = Sel.click(Sel.click(base, 'c', { ctrl: true }, v), 'c', { ctrl: true }, v);
+    assert.deepEqual(t.keys, base.keys, 'toggling twice restores');
+});

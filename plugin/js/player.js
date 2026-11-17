@@ -52,6 +52,8 @@ window.StockPlayer = function createPlayer(ctx) {
         const n = state.playerIndex + d;
         if (n < 0 || n >= state.items.length) return;
         state.playerIndex = n;
+        // Keep the card behind the player on screen so closing lands focus on a visible card.
+        document.querySelector(`.card[data-key="${CSS.escape(state.items[n].key)}"]`)?.scrollIntoView({ block: 'nearest' });
         buildStage();
         paintPlayer();
         refreshLazyStage();

@@ -807,6 +807,7 @@
             state.dupeCount = 0; state.hiddenCount = 0;
             stopHover();
             fetchAllAhead([], true);
+            if ($('#grid').contains(document.activeElement)) focusKey = document.activeElement.closest('.card')?.dataset.key || null;
             $('#grid').replaceChildren(...Array.from({ length: 12 }, () => h('div', { class: 'skeleton' })));
             $('#grid').classList.remove('tracklist');
             $('#resultInfo').replaceChildren(''); // the old count must not name the new type
@@ -860,6 +861,12 @@
             for (const i of fresh) state.keys.add(i.key);
             state.items.push(...fresh);
             $('#grid').append(...fresh.map(cardFor));
+            if (focusKey && fresh.length) {
+                // A refresh dropped the focused card: put focus back on the same clip when it is still in the results.
+                const back = document.querySelector(`#grid .card[data-key="${CSS.escape(focusKey)}"]`);
+                if (back && (!document.activeElement || document.activeElement === document.body)) back.focus({ preventScroll: true });
+                focusKey = null;
+            }
             if (fresh.length) startupMark('firstResults');
             fetchAllAhead(fresh);
             agg.fresh = (agg.fresh || 0) + fresh.length;
@@ -957,6 +964,7 @@
             state.items = r.items;
             for (const i of r.items) state.keys.add(i.key);
             $('#grid').replaceChildren(...r.items.map(cardFor));
+            focusKey = null;
             fetchAllAhead(r.items, true);
             $('#resultInfo').replaceChildren(r.items.length > 1 ? 'From the link: the video and its playlist' : 'From the link');
         } catch (e) {
@@ -1164,14 +1172,43 @@
         card.dataset.ratioKnown = '1';
         queueMasonry();
     }, true);
-    // Arrow keys move between tiles (only in masonry, only from a focused card, never while the player is open).
+    // Arrow keys move between tiles or list rows from a focused card (never while the player is open);
+    // Shift+arrow also extends the picked range, plain arrows only reset its anchor.
+    let focusKey = null; // card to refocus after a refresh replaces the grid
+    function gridNeighbour(card, key) {
+        if (card.classList.contains('row')) {
+            if (key !== 'ArrowUp' && key !== 'ArrowDown') return null;
+            const step = key === 'ArrowUp' ? 'previousElementSibling' : 'nextElementSibling';
+            let n = card[step];
+            while (n && !n.classList.contains('card')) n = n[step];
+            return n;
+        }
+        const i = masonry.cards.indexOf(card);
+        if (!masonry.result || i < 0) return null;
+        const j = StockMasonry.neighbour(masonry.result.pos, i, key);
+        return j === i ? null : masonry.cards[j];
+    }
+    function keyboardPick(from, to, shift) {
+        const [fk, tk] = [from.dataset.key, to.dataset.key];
+        const [fi, ti] = [itemByKey(fk), itemByKey(tk)];
+        if (!fi || !ti || fi.playlist || ti.playlist) return;
+        if (fi.group && ti.group && !organizeMode) {
+            if (shift) { if (!groupAnchor) { groupAnchor = fk; groupSel.add(fk); } pickGroup(tk, true); } else groupAnchor = tk;
+            return;
+        }
+        if (basket.run) return;
+        const visible = state.items.filter(i => !i.playlist).map(i => i.key);
+        const next = Sel.move(basket.sel, fk, tk, { shift }, visible);
+        if (shift) setBasket(next); else basket.sel = next;
+    }
     $('#grid').addEventListener('keydown', e => {
-        if (!e.key.startsWith('Arrow') || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || !masonry.result || !$('#player').hidden) return;
-        const i = masonry.cards.indexOf(e.target);
-        if (i < 0) return;
+        if (!e.key.startsWith('Arrow') || e.ctrlKey || e.metaKey || e.altKey || !$('#player').hidden) return;
+        if (!e.target.classList?.contains('card')) return;
+        const to = gridNeighbour(e.target, e.key);
+        if (!to) return;
         e.preventDefault();
-        const j = StockMasonry.neighbour(masonry.result.pos, i, e.key);
-        if (j !== i) { masonry.cards[j].focus({ preventScroll: true }); masonry.cards[j].scrollIntoView({ block: 'nearest' }); }
+        to.focus({ preventScroll: true }); to.scrollIntoView({ block: 'nearest' });
+        keyboardPick(e.target, to, e.shiftKey);
     });
 
     // GIF autoplay (Settings → General): GIFs on screen play; off by default, and never with reduced motion.
@@ -1412,6 +1449,7 @@
         paintOrganizationChange(card, item);
         paintFlags(card, item);
         if (basket.items.has(item.key)) { basket.items.set(item.key, item); card.classList.add('picked'); }
+        if (basket.sel.keys.length) card.setAttribute('aria-selected', String(card.classList.contains('picked')));
         card.addEventListener('mouseenter', () => { startHover(card, item); if (marks.has(item.key)) paintCardMark(card, item); });
         if (marks.has(item.key)) requestAnimationFrame(() => paintCardMark(card, item));
         card.addEventListener('mouseleave', () => stopHover(card));
@@ -1443,6 +1481,20 @@
             if (e.target !== card) return; // Buttons handle their own keyboard activation.
             if (e.key === 'Enter' && item.playlist && (inlineActive() || musicGroup(item)) && !e.shiftKey) return openGroup(item.key, card);
             if (e.key === 'Enter') return item.playlist ? openPlaylistView(item.key) : openPlayer(item.key);
+            if (e.key === ' ' && !e.altKey && !e.metaKey) {
+                e.preventDefault();
+                if (e.ctrlKey && !item.playlist && !basket.run) {
+                    if (item.group && !organizeMode) return pickGroup(item.key, false);
+                    return pick(item.key, { ctrl: true });
+                }
+                if (e.ctrlKey || e.shiftKey) return;
+                // Space = a plain click.
+                if (item.group && !organizeMode && !item.playlist && groupSel.size) return pickGroup(item.key, false);
+                if (item.playlist) return (inlineActive() || musicGroup(item)) ? openGroup(item.key, card) : openPlaylistView(item.key);
+                const mods = !basket.run && !organizeMode && Sel.intent(basket.sel, {});
+                if (mods) return pick(item.key, mods);
+                openPlayer(item.key);
+            }
         });
         return card;
     }
@@ -2765,6 +2817,11 @@
         for (const k of new Set([...before, ...now])) {
             if (before.has(k) === now.has(k)) continue;
             document.querySelector(`.card[data-key="${CSS.escape(k)}"]`)?.classList.toggle('picked', now.has(k));
+        }
+        const selecting = now.size > 0;
+        $('#grid').toggleAttribute('aria-multiselectable', selecting);
+        for (const c of document.querySelectorAll('#grid .card')) {
+            if (selecting) c.setAttribute('aria-selected', String(now.has(c.dataset.key))); else c.removeAttribute('aria-selected');
         }
         paintBasket();
         if (organizeMode) paintManualOrganization();

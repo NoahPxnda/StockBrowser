@@ -1316,7 +1316,7 @@ input, textarea, [contenteditable], .err, .error, .status, .toast, pre, .org-log
 
 /* Static session feedback stays separate from selection outlines and keyboard focus. */
 .card.organization-changed { background: color-mix(in srgb, var(--card, var(--panel)) 90%, #30a897); }
-.organization-change-note { display: block; width: fit-content; margin-top: 5px; padding: 2px 6px; border-radius: 4px; background: color-mix(in srgb, #30a897 16%, transparent); color: var(--text); font-size: 10px; line-height: 1.4; }
+.organization-change-note { display: block; width: fit-content; margin-top: 5px; padding: 2px 6px; border-radius: var(--r-sm); background: color-mix(in srgb, #30a897 16%, transparent); color: var(--text); font-size: 10px; line-height: 1.4; }
 
 /* Organization setup keeps recovery actions reachable on narrow panels. */
 @media (prefers-reduced-motion:reduce) { #welcomeDlg .wstep { animation:none; } }

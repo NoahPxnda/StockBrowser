@@ -62,9 +62,10 @@ test('tagger retains batch timing and numeric estimates with developer checks di
     const tagger = Object.assign(Object.create(Tagger.prototype), {
         log: f.log, makeClient: () => ({ conn: { id: 'openai', model: 'gpt-test' }, tagSounds: async () => ({ PRIVATEKEY: ['PRIVATE TAG'] }) }),
         pending: async () => [], inFlight: new Set(), labels: () => [], detail: () => ({ max: 3 }), vocabNames: () => [],
-        save() {}, tags: { shown: () => [] }, spend: { record() {} },
+        save() {}, tags: { shown: () => [], entry: () => null }, spend: { record() {}, over: () => false }, settings: { get: () => null }, leases: new Map(),
     });
     const result = await tagger.stepProvider({ key: 'PRIVATEKEY', asset: { kind: 'audio', title: 'PRIVATE TITLE' } });
+    assert.equal(result.error, undefined);
     assert.equal(result.tagged.length, 1);
     tagger.checkTokens(2, { input: 100, output: 5 });
     tagger.checkTokens(2, { input: 100, output: 5 });

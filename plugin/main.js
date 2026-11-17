@@ -646,6 +646,10 @@ function diagnosticsStatus() {
     return { recording: !devlog.storageError, dir: devlog.dir, lastWrite: devlog.lastWrite, storageError: devlog.storageError };
 }
 
+// A newer search generation aborts the older one's site requests; calls without `gen` are never cancelled.
+// A reloaded panel counts from 0 again, so navigation resets it (createWindow).
+const searchGen = { id: 0, ctl: new AbortController() };
+
 function registerHandlers() {
     // Keep the operation context outside wrap, which preserves the existing IPC result shape.
     const handle = ipcMain.handle.bind(ipcMain);
@@ -884,8 +888,6 @@ function registerHandlers() {
         return shell.openPath(f);
     }));
 
-    // A newer search generation aborts the older one's site requests; calls without `gen` are never cancelled.
-    const searchGen = { id: 0, ctl: new AbortController() };
     ipcMain.handle('stock:search', wrap(async ({ gen, ...params }) => {
         let signal;
         if (Number.isFinite(gen)) {
@@ -1389,7 +1391,7 @@ function createWindow() {
     mainWindow.on('moved', () => { fitWindow(true); rescale(); });
     mainWindow.webContents.on('render-process-gone', (e, d) => { tagger.rendererLost(); devlog.error('app', 'panel process gone', { event: 'renderer.gone', reason: d.reason, exitCode: d.exitCode }); });
     mainWindow.webContents.on('destroyed', () => tagger.rendererLost());
-    mainWindow.webContents.on('did-start-navigation', (event, url, inPlace, mainFrame) => { if (mainFrame && !inPlace) tagger.rendererLost(); });
+    mainWindow.webContents.on('did-start-navigation', (event, url, inPlace, mainFrame) => { if (mainFrame && !inPlace) { tagger.rendererLost(); searchGen.ctl.abort(); searchGen.id = 0; searchGen.ctl = new AbortController(); } });
     mainWindow.webContents.on('unresponsive', () => devlog.error('app', 'panel stopped responding', { event: 'renderer.unresponsive' }));
     mainWindow.webContents.on('responsive', () => devlog.info('app', 'panel responding', { event: 'renderer.responsive' }));
     mainWindow.webContents.on('console-message', (e, level, message, line, source) => {

@@ -941,7 +941,7 @@
     function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
 
     function suggestionFor() {
-        if (isSound(state.kind)) return h('button', { class: 'btn', text: `Search ${KIND_LABEL[state.kind]} on all sites`, onclick: () => switchTo('all', state.kind) });
+        if (state.site === 'all') return null; // already there: the button would only reload the same empty view
         return h('button', { class: 'btn', text: `Search ${KIND_LABEL[state.kind]} on all sites`, onclick: () => switchTo('all', state.kind) });
     }
 
@@ -3592,6 +3592,12 @@
         catch (err) { toast('Could not save library setup: ' + err.message, 'err'); }
         finally { welcomeSaving = false; $('#welcomeDlg').close(); if (ui.aiPending) { ui.aiPending = ui.aiSwapped = false; AiTagger.settingsChanged(); } }
     }
+    // Back from library setup: cancelling returns to the step before it. openWelcome resets welcomeAt, so read it first.
+    function resumeWelcome(context) {
+        const from = welcomeAt;
+        openWelcome(context.welcomeReplay);
+        showWelcomeStep(context.cancelled ? Welcome.prevStep(from) : Welcome.STEPS.length - 1);
+    }
     $('#welcomeSkip').addEventListener('click', () => endWelcome('skipped'));
     $('#welcomeBack').addEventListener('click', async () => { if (await flushCredentials()) showWelcomeStep(Welcome.prevStep(welcomeAt)); });
     $('#welcomeNext').addEventListener('click', async () => {
@@ -3630,7 +3636,7 @@
         library: async context => {
             $('#organizationGuideDlg').close();
             if (context.caller === 'settings') openSettings('organization');
-            else if (context.caller === 'welcome') { openWelcome(context.welcomeReplay); showWelcomeStep(context.cancelled ? Math.max(0, welcomeAt - 1) : Welcome.STEPS.length - 1); }
+            else if (context.caller === 'welcome') resumeWelcome(context);
             else goSite('folders');
             welcomeOpener?.focus();
         } });

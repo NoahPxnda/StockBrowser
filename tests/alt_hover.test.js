@@ -18,7 +18,7 @@ function fixture(kind) {
         remove() {}
     }
     const surface = { getBoundingClientRect: () => ({ left: 0, width: 100 }), insertBefore() {}, style: {} };
-    const card = { dataset: { key: 'clip' }, querySelector: () => surface, classList: { add() {}, remove() {} } };
+    const card = { dataset: { key: 'clip' }, querySelector: () => surface, classList: { add() {}, remove() {}, contains: () => false } };
     const item = { key: 'clip', kind, preview: 'fixture' }, player = { hidden: true };
     const context = { document: { addEventListener: on, querySelector: () => null, hidden: false },
         window: { addEventListener: on, PreviewLevel: { attach() {} } },

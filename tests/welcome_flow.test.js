@@ -127,3 +127,19 @@ test('automatic commits refresh browsing once per new revision while setup is cl
     await f.notify({ state: 'completed', undoRevision: 6 });
     assert.equal(f.calls.filter(c => c[0] === 'search').length, 2);
 });
+
+test('cancelling library setup from the welcome flow returns to the step before it', () => {
+    const fs = require('node:fs'), vm = require('node:vm');
+    const app = fs.readFileSync(require.resolve('../plugin/js/app.js'), 'utf8');
+    const el = () => ({ setAttribute() {}, children: [], focus() {}, showModal() {}, close() {}, scrollTop: 0 });
+    const els = new Map(), $ = sel => { if (!els.has(sel)) els.set(sel, el()); return els.get(sel); };
+    const context = { $, Welcome: require('../plugin/js/welcome.js'), document: {}, ui: {}, api: { toolStatus: () => Promise.resolve({}) },
+        stopWelcomeDemo() {}, paintWelcomeChips() {}, paintWelcomeSites() {}, runWelcomeDemo() {}, enterWelcomeFirst() {} };
+    vm.runInNewContext(app.slice(app.indexOf('    let welcomeOpener = null;'), app.indexOf("    $('#welcomeSkip').addEventListener")) + '\nglobalThis.w = { showWelcomeStep, resumeWelcome, at: () => welcomeAt };', context);
+    context.w.showWelcomeStep(at('first'));
+    context.w.resumeWelcome({ cancelled: true });
+    assert.equal(id(context.w.at()), 'credits');
+    context.w.showWelcomeStep(at('first'));
+    context.w.resumeWelcome({ cancelled: false });
+    assert.equal(id(context.w.at()), 'ready');
+});

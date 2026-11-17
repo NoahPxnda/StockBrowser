@@ -14,11 +14,14 @@ function mainHandlers(t) {
     const handlers = new Map(), listeners = new Map(), opened = [];
     const webContents = { mainFrame: {} };
     const code = source('main.js');
-    const context = { devlog, fs, path, setCategory() {}, downloadPlaylist() {}, openPlaylist() {}, mainWindow: { webContents }, shell: { openPath: async file => { opened.push(file); return ''; } },
+    const pluginRequire = require('node:module').createRequire(path.join(__dirname, '../plugin/main.js'));
+    const context = { devlog, fs, path, AbortController, require: id => id.startsWith('./core/ipc/') ? { register: () => ({}) } : pluginRequire(id), setCategory() {}, downloadPlaylist() {}, openPlaylist() {}, mainWindow: { webContents }, shell: { openPath: async file => { opened.push(file); return ''; } },
         clipboard: { writeText() { const error = new TypeError('private caller detail'); error.stack = `TypeError: private\n    at copy (${path.join(__dirname, '../plugin/main.js')}:600:4)`; throw error; } },
         ipcMain: { handle: (channel, fn) => handlers.set(channel, fn), on: (channel, fn) => listeners.set(channel, fn) } };
-    vm.runInNewContext(code.slice(code.indexOf('function wrap('), code.indexOf('let fallbackIcon')), context);
-    vm.runInNewContext('registerHandlers()', context);
+    // main.js wiring names many app objects these handlers never touch; unknown names read as undefined.
+    const sandbox = vm.createContext(new Proxy(context, { has: () => true, get: (t, k) => k in t ? t[k] : globalThis[k] }));
+    vm.runInContext(code.slice(code.indexOf('function wrap('), code.indexOf('let fallbackIcon')), sandbox);
+    vm.runInContext('registerHandlers()', sandbox);
     return { devlog, dir, handlers, listeners, opened, webContents };
 }
 

@@ -77,7 +77,8 @@ test('ffmpeg discovery retains numeric version and original runner output', asyn
 test('ffmpeg production runner preserves process metadata and cancellation remains a cancellation', async () => {
     const log = logger();
     const { Normalizer: FakeNormalizer } = toolModule('normalize', { execFile(bin, args, opts, callback) {
-        callback({ code: 4, signal: 'SIGSEGV', killed: false }, '', 'private file: Invalid data found when processing input');
+        queueMicrotask(() => callback({ code: 4, signal: 'SIGSEGV', killed: false }, '', 'private file: Invalid data found when processing input'));
+        return {};
     } });
     const normalizer = new FakeNormalizer(settings, undefined, log);
     await assert.rejects(normalizer.run('ffmpeg', []), error => error.code === 4 && error.signal === 'SIGSEGV' && /ffmpeg failed/.test(error.message));

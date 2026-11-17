@@ -194,7 +194,7 @@ test('full runtime catalog has stable provider rows, all masked key fields and n
     f.controller.paintSites(); f.controller.paintKeys(); f.controller.buildAiCards();
     const providers = f.$('#siteToggles').children.filter(n => n.dataset.site);
     assert.deepEqual(new Set(providers.map(n => n.dataset.site)), new Set(f.state.sources.filter(s => s.name !== 'folders').map(s => s.name)));
-    assert.equal(f.controller.credentialRows.size, 17);
+    assert.equal(f.controller.credentialRows.size, 18);
     for (const c of f.controller.credentialRows.values()) {
         assert.equal(c.input.type, 'password');
         assert.equal(c.row.tagName, 'DETAILS');

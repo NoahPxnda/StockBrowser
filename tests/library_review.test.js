@@ -178,7 +178,7 @@ test('a stale revision keeps the state and offers Refresh instead of guessing su
     assert.equal(org.review({ division: 'music' }).groups.find(g => g.id === coast.id).name, 'Coast');
 });
 
-test('album menu edits approved fields and opens existing cover choices; Ask AI stays unavailable', async () => {
+test('album menu edits approved fields and opens existing cover choices', async () => {
     const f = host(), org = f.open(), covered = [];
     const r = renderer(org, { prompt: async () => ({ album: 'Coast (Deluxe)', artist: 'Mira Vale', year: '2024', genre: 'Ambient' }), covers: item => covered.push(item) });
     await r.ui.open({ divisions: ['music'], division: 'music' });
@@ -188,9 +188,6 @@ test('album menu edits approved fields and opens existing cover choices; Ask AI 
     assert.equal(after.name, 'Coast (Deluxe)'); assert.equal(after.artist, 'Mira Vale'); assert.equal(after.year, '2024');
     await r.ui.albumMenu(coast.id, 'cover');
     assert.equal(covered[0].key, coast.key); assert.equal(covered[0].title, 'Coast (Deluxe)');
-    const ask = r.button('Ask AI about this media pool');
-    assert.equal(ask.disabled, true);
-    assert.match(r.text(), /not available yet/);
 });
 
 const { fixture: guide } = require('./library_setup_guide_fixture');

@@ -5,7 +5,7 @@
 //   <libraryDir>/conversions.json: { files: { <converted path>: { source, key, profile, options?, removed?, projects: { <project id>: { name, lastSeen } } } } }
 const fs = require('fs');
 const path = require('path');
-const { readJson } = require('./jsonfile');
+const { readJson, replaceFileSync } = require('./jsonfile');
 
 const DAY = 24 * 60 * 60 * 1000;
 const SEEN_EVERY = 60 * 60 * 1000; // a project's "last seen" is written at most this often
@@ -28,7 +28,7 @@ class Conversions {
         fs.mkdirSync(path.dirname(this.file), { recursive: true });
         const tmp = `${this.file}.${process.pid}.${Date.now()}.tmp`;
         fs.writeFileSync(tmp, JSON.stringify(data));
-        fs.renameSync(tmp, this.file);
+        replaceFileSync(tmp, this.file);
     }
 
     // out (a converted file) was made from `source` for `project` ({ id, name }; none = no project open, never cleaned up).

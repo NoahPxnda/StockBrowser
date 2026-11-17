@@ -24,23 +24,31 @@ function scanHealth({ items, roots = [], exists, poolPaths = [] }) {
     return { missing, offline: [...offline].map(([root, keys]) => ({ root, keys })), poolBroken };
 }
 
-// First file under `root` with this name and byte size (depth-limited so a huge drive can't hang it).
-function findMoved(root, name, size, depth = 6) {
-    let entries;
-    try { entries = fs.readdirSync(root, { withFileTypes: true }); } catch { return null; }
-    for (const e of entries) {
-        const p = path.join(root, e.name);
-        if (e.isFile() && e.name.toLowerCase() === name.toLowerCase()) {
-            try { if (fs.statSync(p).size === size) return p; } catch { /* unreadable */ }
+// First file per wanted { name, size } under `root`, in one walk (depth-limited so a huge drive can't hang it).
+// Returns Map of `${lowercase name}|${size}` -> path; a directory's files come before its sub-directories.
+function findMovedMany(root, wanted, depth = 6) {
+    const want = new Map();
+    for (const w of wanted) want.set(`${w.name.toLowerCase()}|${w.size}`, true);
+    const names = new Set(wanted.map(w => w.name.toLowerCase()));
+    const found = new Map();
+    const walk = (dir, left) => {
+        if (found.size === want.size) return;
+        let entries;
+        try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+        for (const e of entries) {
+            if (!e.isFile() || !names.has(e.name.toLowerCase())) continue;
+            const p = path.join(dir, e.name);
+            try {
+                const id = `${e.name.toLowerCase()}|${fs.statSync(p).size}`;
+                if (want.has(id) && !found.has(id)) found.set(id, p);
+            } catch { /* unreadable */ }
         }
-    }
-    if (depth <= 0) return null;
-    for (const e of entries) {
-        if (!e.isDirectory()) continue;
-        const hit = findMoved(path.join(root, e.name), name, size, depth - 1);
-        if (hit) return hit;
-    }
-    return null;
+        if (left <= 0) return;
+        for (const e of entries) if (e.isDirectory()) walk(path.join(dir, e.name), left - 1);
+    };
+    walk(root, depth);
+    return found;
 }
+const findMoved = (root, name, size, depth = 6) => findMovedMany(root, [{ name, size }], depth).get(`${name.toLowerCase()}|${size}`) || null;
 
-module.exports = { scanHealth, findMoved };
+module.exports = { scanHealth, findMoved, findMovedMany };

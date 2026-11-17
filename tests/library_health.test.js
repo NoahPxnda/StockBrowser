@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
-const { scanHealth, findMoved } = require('../plugin/core/libraryhealth');
+const { scanHealth, findMoved, findMovedMany } = require('../plugin/core/libraryhealth');
 const { Library } = require('../plugin/core/library');
 const { ResolveBridge } = require('../plugin/core/resolve');
 const { fakeResolve } = require('./fake_resolve');
@@ -52,4 +52,45 @@ test('scanHealth lists Media Pool clips whose file is gone', async () => {
     const pool = await bridge.poolFiles();
     const r = scanHealth({ items: {}, roots: [], exists: () => true, poolPaths: pool.map(p => p.path) });
     assert.deepStrictEqual(r.poolBroken.map(p => p.name), ['moved.mp4']);
+});
+
+const countMutates = lib => { const o = lib.mutate.bind(lib); lib.calls = 0; lib.mutate = fn => { lib.calls++; return o(fn); }; };
+
+test('removeEntries drops many entries with one index write', () => {
+    const lib = new Library(tempSettings());
+    lib.mutate(idx => { idx.items.a = item('a.mp4'); idx.items.b = item('b.mp4'); idx.items.c = item('c.mp4'); });
+    countMutates(lib);
+    lib.removeEntries(['a', 'b']);
+    assert.strictEqual(lib.calls, 1);
+    assert.deepStrictEqual(Object.keys(lib.readIndex().items), ['c']);
+});
+
+test('relinkEntries points each entry at its new file with one index write', () => {
+    const lib = new Library(tempSettings());
+    lib.mutate(idx => { idx.items.a = item('a.mp4'); idx.items.b = item('b.mp4'); });
+    const fa = lib.abs('moved-a.mp4'), fb = lib.abs('moved-b.mp4');
+    countMutates(lib);
+    lib.relinkEntries({ a: fa, b: fb });
+    assert.strictEqual(lib.calls, 1);
+    const items = lib.readIndex().items;
+    assert.strictEqual(lib.abs(items.a.files['720p'].file), fa);
+    assert.strictEqual(lib.abs(items.b.files['720p'].file), fb);
+});
+
+test('findMovedMany finds several files in one walk', () => {
+    const dir = tempDir();
+    fs.mkdirSync(path.join(dir, 'x'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'y'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'x', 'one.mp4'), 'abc');
+    fs.writeFileSync(path.join(dir, 'y', 'two.mp4'), 'abcd');
+    fs.writeFileSync(path.join(dir, 'y', 'one.mp4'), 'abcdef'); // decoy
+    const real = fs.readdirSync; let walks = 0;
+    fs.readdirSync = (...a) => { walks++; return real(...a); };
+    let found;
+    try { found = findMovedMany(dir, [{ name: 'one.mp4', size: 3 }, { name: 'two.mp4', size: 4 }, { name: 'none.mp4', size: 1 }]); }
+    finally { fs.readdirSync = real; }
+    assert.strictEqual(found.get('one.mp4|3'), path.join(dir, 'x', 'one.mp4'));
+    assert.strictEqual(found.get('two.mp4|4'), path.join(dir, 'y', 'two.mp4'));
+    assert.strictEqual(found.has('none.mp4|1'), false);
+    assert.strictEqual(walks, 3); // root, x, y
 });

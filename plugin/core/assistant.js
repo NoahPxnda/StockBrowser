@@ -239,19 +239,19 @@ class Assistant {
             case 'create_collection': {
                 const cid = d.library.createCollection(p.name);
                 const map = this.byKey();
-                for (const k of p.keys) if (map.get(k)) d.library.addToCollection(cid, map.get(k));
+                d.library.addToCollection(cid, p.keys.map(k => map.get(k)).filter(Boolean));
                 return { ok: true, note: `Made “${p.name}” with ${p.keys.length} items.` };
             }
             case 'add_to_collection': {
                 const map = this.byKey();
-                for (const k of p.keys) if (map.get(k)) d.library.addToCollection(p.id, map.get(k));
+                d.library.addToCollection(p.id, p.keys.map(k => map.get(k)).filter(Boolean));
                 return { ok: true, note: `Added ${p.keys.length} items.` };
             }
             case 'rename_collection':
                 d.library.renameCollection(p.id, p.name);
                 return { ok: true, note: `Renamed to “${p.name}”.` };
             case 'tag_items':
-                for (const k of p.keys) for (const t of p.tags) d.tags.add(k, t);
+                d.tags.addMany(p.keys, p.tags);
                 return { ok: true, note: `Tagged ${p.keys.length} items.` };
             case 'toggle_site': {
                 const off = new Set(d.settings.get('disabledSources') || []);

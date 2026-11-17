@@ -23,7 +23,7 @@ const { usageText } = require('./core/usage');
 const { uiScale, initialSize, fitBounds, MIN } = require('./core/uiscale');
 const { isMusic } = require('./core/sources/common');
 const { ResolveBridge, DEFAULT_BINS } = require('./core/resolve');
-const { scanHealth, findMoved } = require('./core/libraryhealth');
+const { scanHealth, findMovedMany } = require('./core/libraryhealth');
 const dup = require('./core/duplicates');
 const freesoundAuth = require('./core/freesoundAuth');
 const groupcover = require('./core/groupcover');
@@ -757,7 +757,7 @@ function registerHandlers() {
     // action: 'relink' (keys + folder), 'remove' (keys), 'redownload' (keys), 'relinkPool' (paths + folder).
     ipcMain.handle('stock:healthFix', wrap(async ({ action, keys = [], paths = [], folder } = {}) => {
         const items = library.readIndex().items;
-        if (action === 'remove') { keys.forEach(k => library.removeEntry(k)); return { done: keys.length }; }
+        if (action === 'remove') { library.removeEntries(keys); return { done: keys.length }; }
         if (action === 'redownload') {
             let done = 0;
             for (const k of keys) {
@@ -775,13 +775,16 @@ function registerHandlers() {
             folder = r.filePaths[0];
         }
         if (action === 'relinkPool') return { done: await bridge.relinkPool(paths, folder) };
-        let done = 0;
+        const wanted = [];
         for (const k of keys) {
             const f = Object.values((items[k] || {}).files || {})[0];
-            if (!f) continue;
-            const hit = findMoved(folder, path.basename(f.file), f.bytes);
-            if (hit) { library.relinkEntry(k, hit); done++; }
+            if (f) wanted.push({ key: k, name: path.basename(f.file), size: f.bytes });
         }
+        const found = findMovedMany(folder, wanted);
+        const map = {};
+        for (const w of wanted) { const hit = found.get(`${w.name.toLowerCase()}|${w.size}`); if (hit) map[w.key] = hit; }
+        const done = Object.keys(map).length;
+        if (done) library.relinkEntries(map);
         return { done, failed: keys.length - done };
     }));
     // Duplicate finder: dupScan only reads; dupApply re-checks the group, then moves copies to the Recycle Bin.

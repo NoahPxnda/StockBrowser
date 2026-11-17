@@ -160,16 +160,21 @@ class Tags {
     }
 
     // Adds a tag by hand (also brings back an AI tag that was removed).
-    add(key, name) {
-        const t = tidy(name);
-        if (!t) return this.shown(key);
+    // Adds tags by hand to many items in one write.
+    addMany(keys, names) {
+        const tidyNames = names.map(tidy).filter(Boolean);
+        if (!keys.length || !tidyNames.length) return;
         this.mutate(d => {
-            const e = d.items[key] || (d.items[key] = { ai: [], own: [], removed: [] });
-            e.removed = (e.removed || []).filter(r => tagKey(r) !== tagKey(t));
-            if (!has(e.own, t)) e.own = [...(e.own || []), t];
+            for (const key of keys) {
+                const e = d.items[key] || (d.items[key] = { ai: [], own: [], removed: [] });
+                for (const t of tidyNames) {
+                    e.removed = (e.removed || []).filter(r => tagKey(r) !== tagKey(t));
+                    if (!has(e.own, t)) e.own = [...(e.own || []), t];
+                }
+            }
         });
-        return this.shown(key);
     }
+    add(key, name) { this.addMany([key], [name]); return this.shown(key); }
 
     // Folds the `from` keys' tags into `keepKey` (duplicate cleanup) and deletes theirs.
     merge(keepKey, fromKeys) {

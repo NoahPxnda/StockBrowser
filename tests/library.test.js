@@ -278,3 +278,12 @@ test('Freesound original needs a login, otherwise the MP3 is used', async () => 
     assert.equal(lib.chooseVariant(asset).quality, 'hq-mp3');
     assert.equal(lib.chooseVariant(asset, { hasFreesoundLogin: true }).quality, 'original');
 });
+
+test('index write retries when the replace is briefly denied', () => {
+    const lib = new Library(tempSettings());
+    const real = fs.renameSync; let first = true;
+    fs.renameSync = (...a) => { if (first) { first = false; throw Object.assign(new Error('busy'), { code: 'EPERM' }); } return real(...a); };
+    try { lib.mutate(idx => { idx.items.k = { files: {} }; }); }
+    finally { fs.renameSync = real; }
+    assert.ok(lib.readIndex().items.k);
+});

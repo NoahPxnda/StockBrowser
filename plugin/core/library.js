@@ -16,7 +16,7 @@ const { finished } = require('stream/promises');
 const { pickVideoVariant, QUALITY_ORDER, isMusic } = require('./sources/common');
 const { extractMatching } = require('./unzip');
 const { throwIfCancelled, cancelledError } = require('./cancel');
-const { readJson } = require('./jsonfile');
+const { readJson, replaceFileSync } = require('./jsonfile');
 const { usageText, sidecarPath, writeSidecar } = require('./usage');
 
 const INDEX = 'library.json';
@@ -151,8 +151,9 @@ class Library {
                 const after = Object.keys(idx.items);
                 entryCount = after.length;
                 if (after.length !== before.size || after.some(k => !before.has(k))) this.keysVersion++;
-                fs.writeFileSync(tmp, JSON.stringify(idx));
-                fs.renameSync(tmp, this.abs(INDEX));
+                const fd = fs.openSync(tmp, 'wx');
+                try { fs.writeFileSync(fd, JSON.stringify(idx)); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+                replaceFileSync(tmp, this.abs(INDEX));
                 this.indexCache = { mtime: fs.statSync(this.abs(INDEX)).mtimeMs, data: idx };
                 return out;
             } finally {
@@ -564,9 +565,8 @@ class Library {
 
     // The user's music / sound effect corrections, by key. They win over what a site says.
     // Drops the index entry only; files on disk are never touched.
-    removeEntry(key) {
-        this.mutate(idx => { delete idx.items[key]; });
-    }
+    removeEntries(keys) { this.mutate(idx => { for (const k of keys) delete idx.items[k]; }); }
+    removeEntry(key) { this.removeEntries([key]); }
 
     // Duplicate cleanup: stores the kept entry's merged form, re-points collections at it and drops
     // the removed entries (index only; the caller has already dealt with their files).
@@ -582,13 +582,15 @@ class Library {
     }
 
     // Points an entry's files at a found file (relink after a move).
-    relinkEntry(key, file) {
+    // fileByKey: { key: absolute path of the found file }
+    relinkEntries(fileByKey) {
         this.mutate(idx => {
-            const e = idx.items[key];
-            if (!e) return;
-            for (const f of Object.values(e.files || {})) f.file = this.ref(file);
+            for (const [key, file] of Object.entries(fileByKey)) {
+                for (const f of Object.values((idx.items[key] || {}).files || {})) f.file = this.ref(file);
+            }
         });
     }
+    relinkEntry(key, file) { this.relinkEntries({ [key]: file }); }
 
     categoryOverrides() {
         return this.readIndex().overrides || {};
@@ -725,13 +727,15 @@ class Library {
     }
 
     // Adds (or refreshes) an asset in a collection; it keeps its place when it's already there.
-    addToCollection(id, asset) {
-        const { localThumb, localFile, localQuality, downloaded, ready, inProject, ...meta } = asset;
+    addToCollection(id, assets) {
         this.mutate(idx => {
             const c = findCollection(idx, id);
-            const had = c.items.find(i => i.key === asset.key);
-            if (had) had.asset = meta;
-            else c.items.push({ key: asset.key, asset: meta, addedAt: new Date().toISOString() });
+            for (const asset of [].concat(assets)) {
+                const { localThumb, localFile, localQuality, downloaded, ready, inProject, ...meta } = asset;
+                const had = c.items.find(i => i.key === asset.key);
+                if (had) had.asset = meta;
+                else c.items.push({ key: asset.key, asset: meta, addedAt: new Date().toISOString() });
+            }
         });
     }
 

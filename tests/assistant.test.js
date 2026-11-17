@@ -137,3 +137,17 @@ test('chunk 49: group edits are listed, proposed, and change nothing until confi
     assert.deepEqual(settings.get('groupOverrides') || {}, {});
     assert.throws(() => a.apply(r.proposals[0].id), /no longer available/);
 });
+
+test('tag_items and add_to_collection write each store once', () => {
+    const { a, library, tags } = setup();
+    const keys = ['freesound:audio:1', 'freesound:audio:2', 'pexels:video:3'];
+    const cid = library.createCollection('Mix');
+    const count = (store, name) => { const o = store[name].bind(store); store.n = 0; store[name] = (...x) => { store.n++; return o(...x); }; };
+    count(tags, 'mutate'); count(library, 'mutate');
+    a.pending.set('t', { type: 'tag_items', keys, tags: ['x', 'y'] });
+    a.pending.set('c', { type: 'add_to_collection', id: cid, keys });
+    a.apply('t'); a.apply('c');
+    assert.equal(tags.n, 1);
+    assert.equal(library.n, 1);
+    assert.equal(library.collections().find(c => c.id === cid).keys.length, 3);
+});

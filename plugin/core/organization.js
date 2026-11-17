@@ -65,7 +65,7 @@ const validCredits = v => exactKeys(v, ['version', 'source', 'recordingId', 'art
     && new Set(v.workIds).size === v.workIds.length && v.workIds.every(uuid);
 const personalAlbum = g => ALBUM_FIELDS.some(f => own(g, f));
 
-function validateAlbumDecisions(state, assets, groups) {
+function validateAlbumDecisions(state, assets, groups, only) {
     const historicalGroups = new Map((state.albumHistory || []).map(g => [g.id, g]));
     const scope = v => Array.isArray(v.memberKeys) && v.memberKeys.length > 0 && v.memberKeys.length <= 200
         && v.memberKeys.every(k => assets.has(k) && compatible(assets.get(k), 'music'))
@@ -77,7 +77,7 @@ function validateAlbumDecisions(state, assets, groups) {
     const identity = (v, edition = false) => exactKeys(v, [...identityKeys, ...(edition ? ['releaseId'] : [])]) && v.version === 1
         && v.source === 'musicbrainz' && uuid(v.releaseGroupId) && title(v.title) && scope(v) && (!edition || uuid(v.releaseId));
     for (const g of [...groups.values(), ...(state.albumHistory || [])]) {
-        if (!personalAlbum(g)) continue;
+        if (!personalAlbum(g) || only && groups.get(g.id) === g && !only.groups.has(g.id)) continue;
         check(g.division === 'music' && g.role === 'set', 'album decision owner');
         if (own(g, 'albumIdentity')) manual(g.albumIdentity, v => identity(v), 'album identity');
         if (own(g, 'albumEdition')) manual(g.albumEdition, v => identity(v, true), 'album edition');
@@ -104,19 +104,28 @@ function validateAlbumDecisions(state, assets, groups) {
                 }
             }), 'album rejections');
     }
-    for (const a of assets.values()) if (own(a, 'recordingCredits')) {
+    for (const a of assets.values()) if (own(a, 'recordingCredits') && (!only || only.assets.has(a.key))) {
         check(compatible(a, 'music'), 'recording credits owner');
         manual(a.recordingCredits, validCredits, 'recording credits');
     }
 }
 
-function validateState(state) {
+// Test hook: counts unscoped (whole-library) walks.
+const stats = { fullChecks: 0 };
+
+// scope = { groups, sections, assets } (Sets of touched IDs) limits the per-entity checks to those entities and what points at them;
+// global uniqueness (group/section/asset IDs, one placement per asset, exclusions) is still checked on every call. No scope = full walk.
+function checkState(state, scope) {
+    if (!scope) stats.fullChecks++;
+    const inScope = (set, key) => !scope || set.has(key);
     check(record(state), 'state');
     if (state.albumHistory) check(Array.isArray(state.albumHistory) && state.albumHistory.length <= 200 && state.albumHistory.every(g => record(g) && id(g.id) && g.division === 'music' && g.role === 'set'), 'album history');
     for (const key of ['groups', 'sections', 'assets', 'placements', 'exclusions', 'pending']) check(Array.isArray(state[key]), key);
     const groups = new Map();
     for (const g of state.groups) {
         check(record(g) && id(g.id) && !groups.has(g.id), 'duplicate group ID');
+        groups.set(g.id, g);
+        if (!inScope(scope?.groups, g.id) && !(scope.groups.has(g.parent?.value))) continue;
         check(DIVISIONS.has(g.division) && ['umbrella', 'set'].includes(g.role), 'group division or role');
         decision(g.label, x => string(x) && !!x.trim(), 'group label');
         if (g.aliases) decision(g.aliases, x => Array.isArray(x) && x.every(string), 'aliases');
@@ -128,16 +137,17 @@ function validateState(state) {
         if (g.parent) decision(g.parent, nullableId, 'group parent');
         if (g.section) decision(g.section, nullableId, 'group section');
         if (g.order) decision(g.order, optionalOrder, 'group order');
-        groups.set(g.id, g);
     }
     const sections = new Map();
     for (const s of state.sections) {
         check(record(s) && id(s.id) && !sections.has(s.id) && !groups.has(s.id) && groups.has(s.groupId), 'section reference or ID');
+        sections.set(s.id, s);
+        if (!inScope(scope?.sections, s.id) && !scope.groups.has(s.groupId)) continue;
         decision(s.label, string, 'section label');
         if (s.order) decision(s.order, optionalOrder, 'section order');
-        sections.set(s.id, s);
     }
     for (const g of groups.values()) {
+        if (scope && !scope.groups.has(g.id) && !scope.groups.has(g.parent?.value)) continue;
         const parentId = g.parent?.value;
         const parent = parentId && groups.get(parentId);
         check(!parentId || (parent && parent.role === 'umbrella' && g.role === 'set' && parent.division === g.division), 'group parent');
@@ -147,16 +157,18 @@ function validateState(state) {
     const assets = new Map();
     for (const a of state.assets) {
         check(record(a) && id(a.key) && id(a.source) && id(a.kind) && !assets.has(a.key), 'asset key');
+        assets.set(a.key, a);
+        if (!inScope(scope?.assets, a.key)) continue;
         check(a.path === undefined || string(a.path), 'asset path');
         check(a.division === undefined || a.division === null || DIVISIONS.has(a.division), 'asset division');
         if (a.legacy) decision(a.legacy, record, 'asset legacy metadata');
         if (a.display) { check(a.display.origin === 'manual', 'display origin'); decision(a.display, v => record(v) && Object.keys(v).length === 1 && title(v.title), 'display metadata'); }
-        assets.set(a.key, a);
     }
     const placed = new Set();
     for (const p of state.placements) {
         check(record(p) && assets.has(p.assetKey) && !placed.has(p.assetKey), 'asset placement');
         placed.add(p.assetKey);
+        if (scope && !scope.assets.has(p.assetKey) && !scope.groups.has(p.groupId?.value) && !scope.sections.has(p.section?.value)) continue;
         decision(p.groupId, nullableId, 'placement group');
         if (p.section) decision(p.section, nullableId, 'placement section');
         if (p.order) decision(p.order, optionalOrder, 'placement order');
@@ -167,12 +179,16 @@ function validateState(state) {
     const excluded = new Set();
     for (const e of state.exclusions) {
         check(record(e) && assets.has(e.assetKey) && ['ungrouped', 'noUmbrella'].includes(e.kind), 'exclusion');
-        decision(e.decision, x => x === true, 'exclusion decision');
+        if (inScope(scope?.assets, e.assetKey)) decision(e.decision, x => x === true, 'exclusion decision');
         check(!excluded.has(`${e.assetKey}|${e.kind}`), 'duplicate exclusion');
         excluded.add(`${e.assetKey}|${e.kind}`);
     }
-    for (const p of state.pending) check(record(p) && id(p.map) && id(p.key) && own(p, 'value') && id(p.reason), 'pending legacy record');
-    validateAlbumDecisions(state, assets, groups);
+    if (!scope) for (const p of state.pending) check(record(p) && id(p.map) && id(p.key) && own(p, 'value') && id(p.reason), 'pending legacy record');
+    validateAlbumDecisions(state, assets, groups, scope);
+}
+
+function validateState(state) {
+    checkState(state);
     return clone(state);
 }
 
@@ -211,4 +227,4 @@ function enforceOrigin(before, after, origin, reviewUngrouped = new Set()) {
     }
 }
 
-module.exports = { DIVISIONS, KINDS, clean, validateState, enforceOrigin, clone, ALBUM_FIELDS, personalAlbum };
+module.exports = { DIVISIONS, KINDS, clean, checkState, stats, validateState, enforceOrigin, clone, ALBUM_FIELDS, personalAlbum };

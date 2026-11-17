@@ -564,10 +564,10 @@ const yieldLoop = async signal => { throwIfCancelled(signal); await new Promise(
 async function compatibleProposals(input, proposals, final = false, signal = null) {
     const { apply } = require('./organizationproposals');
     const baseline = input.proposalState || input.state;
-    const together = list => { apply(baseline, input, list, list.map(p => ({ id: p.id })), false, final); };
+    const together = (list, fullCheck = false) => { apply(baseline, input, list, list.map(p => ({ id: p.id })), false, final, { fullCheck }); };
     try {
         for (const p of proposals) { await yieldLoop(signal); together([p]); }
-        together(proposals);
+        together(proposals, true); // one global walk per run as a safety net
         return proposals;
     } catch (error) { if (!/^Invalid organization/.test(error.message)) throw error; }
     const kept = [];
@@ -585,8 +585,8 @@ async function finalProposals(input, proposals, signal = null) {
     const normalized = [];
     for (const p of proposals) {
         await yieldLoop(signal);
-        const state = structuredClone(baseline);
-        try { apply(state, input, [p], [{ id: p.id }]); }
+        let state;
+        try { ({ state } = apply(baseline, input, [p], [{ id: p.id }], false)); }
         catch (error) {
             if (!/^Invalid organization/.test(error.message)) throw error;
             normalized.push(null); continue;
@@ -768,4 +768,4 @@ async function proposeOrganization(client, input, { signal = null, shouldStop = 
     return reviewed.proposals;
 }
 
-module.exports = { albumBatches, completeAlbums, examplesNote, organizeInfo, proposeOrganization, stripProfile, WHAT_IS_SENT };
+module.exports = { albumBatches, completeAlbums, examplesNote, organizeInfo, proposeOrganization, compatibleProposals, stripProfile, WHAT_IS_SENT };

@@ -1,5 +1,5 @@
 const { randomUUID } = require('node:crypto');
-const { validateState, clone, personalAlbum } = require('./organization');
+const { validateState, checkState, clone, personalAlbum } = require('./organization');
 const { episodeNumber } = require('./foldergroups');
 
 const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
@@ -90,7 +90,8 @@ function compile(input, raw, state) {
     return proposals;
 }
 
-function apply(state, input, proposals, picks, mutate = true, final = false) {
+// opts.fullCheck (tests and the whole-list safety pass) validates the entire library instead of only what the selected proposals touch.
+function apply(state, input, proposals, picks, mutate = true, final = false, opts = {}) {
     assert(Array.isArray(picks), 'selection');
     const byId = new Map(proposals.map(p => [p.id, p]));
     const seen = new Set();
@@ -111,6 +112,24 @@ function apply(state, input, proposals, picks, mutate = true, final = false) {
         return index[kind].get(id);
     };
     const changed = new Set();
+    const scope = { groups: new Set(), sections: new Set(), assets: new Set() };
+    const touch = (kind, ...ids) => { for (const v of ids) if (v) scope[kind].add(v); };
+    for (const p of selected) {
+        for (const c of p.create) touch(c.kind === 'group' ? 'groups' : 'sections', c.id);
+        for (const c of p.changes) {
+            if (c.kind === 'asset') touch('assets', c.id);
+            else if (c.kind === 'placement') {
+                touch('assets', c.id);
+                if (c.field === 'groupId') touch('groups', c.before, c.after);
+                if (c.field === 'section') touch('sections', c.before, c.after);
+            } else if (c.kind === 'group') {
+                touch('groups', c.id);
+                if (c.field === 'parent') touch('groups', c.before, c.after);
+                if (c.field === 'section') touch('sections', c.before, c.after);
+            } else touch('sections', c.id);
+        }
+    }
+    const verify = () => checkState(next, opts.fullCheck ? undefined : scope);
     const rejections = [...state.groups, ...(state.albumHistory || [])].flatMap(g => g.albumRejections?.value || []);
     for (const p of selected) {
         const evidenceKeys = [...new Set(p.evidence.filter(k => input.keys.has(k)))];
@@ -169,7 +188,7 @@ function apply(state, input, proposals, picks, mutate = true, final = false) {
             }
         }
     }
-    validateState(next);
+    verify();
     const createdGroups = new Set(selected.flatMap(p => p.create.filter(c => c.kind === 'group').map(c => c.id)));
     if (final) {
         const used = new Set(next.placements.map(p => p.groupId.value));
@@ -190,7 +209,8 @@ function apply(state, input, proposals, picks, mutate = true, final = false) {
             && !next.sections.some(s => s.groupId === g.id && Object.values(s).some(v => ['manual', 'legacy'].includes(v?.origin)))).map(g => g.id));
         next.groups = next.groups.filter(g => !removableGroups.has(g.id));
         next.sections = next.sections.filter(s => !removableGroups.has(s.groupId));
-        validateState(next);
+        for (const v of removableGroups) scope.groups.add(v);
+        verify();
     }
     // Only collapse draft parents: existing IDs and manual decisions remain authoritative.
     const parents = new Map();
@@ -200,17 +220,18 @@ function apply(state, input, proposals, picks, mutate = true, final = false) {
         const target = parents.get(key);
         if (!target) { parents.set(key, g); continue; }
         if (!createdGroups.has(g.id)) continue;
-        for (const child of next.groups) if (child.parent?.value === g.id) child.parent.value = target.id;
-        for (const section of next.sections) if (section.groupId === g.id) section.groupId = target.id;
+        touch('groups', g.id, target.id);
+        for (const child of next.groups) if (child.parent?.value === g.id) { child.parent.value = target.id; touch('groups', child.id); }
+        for (const section of next.sections) if (section.groupId === g.id) { section.groupId = target.id; touch('sections', section.id); }
         next.groups = next.groups.filter(v => v.id !== g.id);
     }
-    validateState(next);
+    verify();
     for (const g of next.groups.filter(g => g.role === 'umbrella' && (selected.some(p => p.create.some(c => c.id === g.id)) || g.label.origin === 'ai' && selected.some(p => p.changes.some(c => c.field === 'parent' && c.before === g.id))))) {
         const children = next.groups.filter(c => c.parent?.value === g.id && next.placements.some(p => p.groupId.value === c.id));
         assert(children.length >= 2, 'single-child umbrella');
     }
     if (mutate) Object.assign(state, next);
-    return { changed: changed.size, unchanged: picks.length - selected.length };
+    return { changed: changed.size, unchanged: picks.length - selected.length, state: next };
 }
 
 const protectedOrigin = origin => origin === 'manual' || origin === 'legacy';

@@ -8,5 +8,12 @@
         const off = new Set(notInAll || []);
         return { inAll: names.filter(n => !off.has(n)), others: names.filter(n => off.has(n)) };
     }
-    return { splitByAll };
+    // Round-robin over per-site pages (a1 b1 a2 b2 ...), each site keeping its own order.
+    function interleaveLists(lists) {
+        const out = [];
+        const max = Math.max(0, ...lists.map(l => l.length));
+        for (let i = 0; i < max; i++) for (const l of lists) if (i < l.length) out.push(l[i]);
+        return out;
+    }
+    return { splitByAll, interleaveLists };
 });

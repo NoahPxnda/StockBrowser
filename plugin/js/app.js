@@ -830,36 +830,49 @@
         const clearSkeletons = () => { if (!cleared) { $('#grid').replaceChildren(); cleared = true; } };
 
         // After the soft budget the result line names the sites still working (nothing is dropped).
-        const budget = setTimeout(() => { if (req === state.reqId) updateResultInfo(agg); }, StockSearchWait.SOFT_BUDGET_MS);
-        await Promise.all(calls.map(c => c.run().then(r => {
-            agg.pending.delete(c.name);
-            if (req !== state.reqId) return;
+        // Sites' pages wait here until every site has answered (or the soft budget passes), then are shown
+        // mixed (a1 b1 a2 ...) instead of one site's block after another. Cards already shown never move.
+        let buffered = [];
+        const flush = () => {
+            if (req !== state.reqId || !buffered.length) return;
+            const lists = buffered; buffered = [];
             clearSkeletons();
+            const all = StockSiteSplit.interleaveLists(lists);
             // Same key from two sites (or two pages) = same clip: shown once.
-            const fresh = r.items.filter(i => !state.keys.has(i.key));
+            const fresh = all.filter(i => !state.keys.has(i.key));
             for (const i of fresh) state.keys.add(i.key);
             state.items.push(...fresh);
             $('#grid').append(...fresh.map(cardFor));
             fetchAllAhead(fresh);
+            agg.fresh = (agg.fresh || 0) + fresh.length;
+            state.dupeCount += all.length - fresh.length;
+            updateResultInfo(agg);
+            if (fresh.length) $('#empty').hidden = true;
+            paintLibView();
+        };
+        const budget = setTimeout(() => { if (req === state.reqId) { flush(); updateResultInfo(agg); } }, StockSearchWait.SOFT_BUDGET_MS);
+        await Promise.all(calls.map(c => c.run().then(r => {
+            agg.pending.delete(c.name);
+            if (req !== state.reqId) return;
+            buffered.push(r.items);
             agg.errors.push(...(r.errors || []));
             agg.hidden += r.hidden || 0;
             agg.hasMore = agg.hasMore || !!r.hasMore;
             agg.unsupported = agg.unsupported || r.unsupported || null;
             Object.assign(agg.totals, r.totals || {});
             if (state.site === 'all') { if (!r.hasMore) agg.exhausted.push(c.name); } else agg.exhausted = r.exhausted || [];
-            agg.fresh = (agg.fresh || 0) + fresh.length;
-            state.dupeCount += (r.duplicates || 0) + r.items.length - fresh.length;
+            state.dupeCount += r.duplicates || 0;
             state.hiddenCount += r.hidden || 0;
-            updateResultInfo(agg);
-            if (fresh.length) $('#empty').hidden = true;
-            paintLibView();
+            if (!agg.pending.size) flush(); else updateResultInfo(agg);
         }).catch(e => {
             agg.pending.delete(c.name);
             if (req !== state.reqId) return;
             agg.errors.push({ source: c.name, message: `${SITE_LABEL[c.name] || c.name}: ${e.message}` });
+            if (!agg.pending.size) flush();
             updateResultInfo(agg);
         })));
         clearTimeout(budget);
+        flush();
 
         if (req !== state.reqId) return; // a newer search started meanwhile
         state.loading = false;

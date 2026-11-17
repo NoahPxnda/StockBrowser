@@ -529,7 +529,7 @@ async function globalReview(client, input, proposals, { batchesPerDivision = {},
                 phaseName: 'cross-batch-review', division });
             let raw;
             const t0 = Date.now();
-            try { raw = await bounded.ask(prompt, null, REVIEW.OUTPUT_TOKENS); }
+            try { raw = await bounded.ask(prompt, null, REVIEW.OUTPUT_TOKENS, { effort: 'none' }); }
             catch (error) { coverage.incomplete = true; break; }
             throwIfCancelled(signal);
             const parsed = parseObject(raw);

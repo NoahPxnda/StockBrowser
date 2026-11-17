@@ -361,3 +361,14 @@ test('two proposals moving the same file are not fatal: the first is kept, the o
     assert.equal(result.length, 2);
     assert.ok(!result.some(p => p.name === 'dup'));
 });
+
+test('the global review call turns provider thinking off like pass 1', async () => {
+    const { input } = musicInput(162, i => (i < 80 ? 'Album A' : 'Album B'));
+    const efforts = [];
+    const client = { conn: { id: 'deepseek' }, ask: async (text, image, n, opts = {}) => {
+        if (text.startsWith('You are reviewing groups')) { efforts.push(opts.effort); return JSON.stringify({ relations: [] }); }
+        return pass1Response(text);
+    } };
+    await proposeOrganization(client, input);
+    assert.deepEqual(efforts, ['none']);
+});

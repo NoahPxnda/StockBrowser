@@ -1544,3 +1544,20 @@ body:not(.album-panel-on) #grid > .inline-group.album-panel { display: none; }
 .album-panel-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .album-panel-close { position: absolute; top: -4px; right: -4px; }
 .album-panel > .inline-grid { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+/* Separation headings between Albums and Tracks; franchise cover stack; the "Open" hint on album covers. */
+body.music-browse #grid > .music-head { margin-top: 10px; }
+body.music-browse #grid > .music-head:first-child { margin-top: 2px; }
+body.music-browse #grid .card.is-franchise .fr-stack { display: flex; flex: none; padding-left: 7px; }
+body.music-browse #grid .card.is-franchise .fr-stack :is(img, i) {
+    width: 24px; height: 24px; margin-left: -7px; border-radius: 4px; object-fit: cover;
+    border: 2px solid #1d2129; background: linear-gradient(135deg, #24382b, #141a16);
+}
+body.music-browse #grid .card.is-franchise.inline-expanded .fr-stack { display: none; }
+body.music-browse #grid .card.is-album .media::after {
+    content: 'Open'; display: block; position: absolute; top: 8px; right: 8px; z-index: 2; padding: 2px 8px; border-radius: 999px;
+    background: rgba(0, 0, 0, .62); color: #f2f2f4; font-size: 11px; opacity: 0; transition: opacity .12s; pointer-events: none;
+}
+body.music-browse #grid .card.is-album:is(:hover, :focus-visible) .media::after { opacity: 1; }
+body.music-browse #grid .card.is-album.panel-open .media::after { opacity: 1; }
+body.music-browse #grid .card.is-franchise .info > .actions { visibility: hidden; opacity: 0; }
+body.music-browse #grid .card.is-franchise:is(:hover, :focus-within) .info > .actions { visibility: visible; opacity: 1; }

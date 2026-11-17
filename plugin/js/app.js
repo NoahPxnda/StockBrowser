@@ -3180,7 +3180,44 @@
             if (blockOf(key)) collapseInline(key);
         }
         document.body.classList.toggle('album-panel-on', on && !!albumPanelKey);
+        paintMusicSections(on);
         if (on && albumPanelKey) document.body.style.setProperty('--album-panel-top', `${Math.round($('#scroller').getBoundingClientRect().top) + 8}px`);
+    }
+    // "Albums" and "Tracks" separation headings in the root results (only when both kinds show), and
+    // each franchise bar's small stack of album covers with its album count.
+    function paintMusicSections(on) {
+        const grid = $('#grid');
+        for (const el of grid.querySelectorAll(':scope > .music-head')) el.remove();
+        if (!on) return;
+        const cards = [...grid.querySelectorAll(':scope > .card')];
+        const kindOf = c => c.classList.contains('is-franchise') ? 'franchise' : c.classList.contains('is-playlist') ? 'Albums' : 'Tracks';
+        if (new Set(cards.map(kindOf)).size > 1) {
+            const seen = new Set();
+            for (const c of cards) {
+                const k = kindOf(c);
+                if (k === 'franchise' || seen.has(k)) continue;
+                seen.add(k);
+                c.before(h('h3', { class: 'grid-head music-head', text: k }));
+            }
+        }
+        for (const c of cards) if (c.classList.contains('is-franchise')) paintFranchiseStack(c);
+    }
+    async function paintFranchiseStack(card) {
+        const item = itemByKey(card.dataset.key);
+        if (!item || card.querySelector('.fr-stack')) return;
+        const stack = h('span', { class: 'fr-stack', 'aria-hidden': 'true' });
+        card.querySelector('.info').append(stack);
+        try {
+            let r = inlineCache.get(item.key); // shared with expandInline, so opening it later is instant
+            if (!r) { r = await api.openPlaylist(item.key, { category: item.category }); inlineCache.set(item.key, r); }
+            const albums = r.items.filter(i => i.playlist), tracks = r.items.length - albums.length;
+            stack.replaceChildren(...albums.slice(0, 5).map(a => {
+                const src = a.localThumb ? fileUrl(a.localThumb) : a.thumb;
+                return src ? h('img', { src, alt: '', loading: 'lazy', draggable: 'false', onerror: e => e.target.replaceWith(h('i')) }) : h('i');
+            }));
+            const sub = card.querySelector('.info > .sub');
+            if (sub && r.items.length) sub.textContent = [albums.length ? plural(albums.length, 'album') : '', tracks ? plural(tracks, 'track') : ''].filter(Boolean).join(' · ');
+        } catch { stack.remove(); }
     }
     window.addEventListener('resize', () => { if (albumPanelKey) paintMusicBrowse(); });
     document.addEventListener('keydown', e => {

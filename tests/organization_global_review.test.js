@@ -345,3 +345,19 @@ test('skipped proposals say why', async () => {
     assert.equal(proposals.skipped, 1);
     assert.equal(proposals.skippedWhy.protected, 1);
 });
+
+test('two proposals moving the same file are not fatal: the first is kept, the other skipped', async () => {
+    const { input } = musicInput(6, i => `Album ${i % 2}`);
+    const client = { conn: { id: 'anthropic' }, ask: async text => {
+        if (text.startsWith('You are reviewing groups')) return JSON.stringify({ relations: [] });
+        const base = JSON.parse(pass1Response(text));
+        const first = base.proposals[0];
+        // A second proposal that also moves the first album's files, into another new group.
+        base.proposals.push({ ...first, name: 'dup', create: [{ ...first.create[0], token: 'new9', label: 'Other' }],
+            changes: first.changes.map(c => ({ ...c, after: 'new9' })) });
+        return JSON.stringify(base);
+    } };
+    const result = await proposeOrganization(client, input);
+    assert.equal(result.length, 2);
+    assert.ok(!result.some(p => p.name === 'dup'));
+});

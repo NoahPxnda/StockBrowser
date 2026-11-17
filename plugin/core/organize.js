@@ -725,9 +725,13 @@ async function proposeOrganization(client, input, { signal = null, shouldStop = 
         || (c.kind === 'group' && unsafeGroups.has(c.id))
         || (c.kind === 'section' && unsafeGroups.has(baseline.sections.find(s => s.id === c.id)?.groupId)));
     const scoped = partial ? { ...input, keys: processedKeys, files: input.files.filter(f => processedKeys.has(f.id)) } : input;
-    const eligible = partial ? proposals.filter(safe) : proposals;
-    proposals.skipped += proposals.length - eligible.length;
-    why.protected += proposals.length - eligible.length;
+    const safeOnly = partial ? proposals.filter(safe) : proposals;
+    proposals.skipped += proposals.length - safeOnly.length;
+    why.protected += proposals.length - safeOnly.length;
+    // Rows compile one at a time, so two rows can claim the same file or group: keep the first, skip the conflicting one.
+    const eligible = [...compatibleProposals(scoped, safeOnly)]; // plain copy: drops are counted here, not again later
+    proposals.skipped += safeOnly.length - eligible.length;
+    why.invalid += safeOnly.length - eligible.length;
     const reviewed = await globalReview(client, scoped, eligible, { batchesPerDivision, notes, signal,
         shouldStop: () => !reviewEnabled || consecutive >= 2 || shouldStop(), onProgress, bounded, pass1Estimate, trace });
     const compat = compatibleProposals(scoped, partial ? reviewed.proposals.filter(safe) : reviewed.proposals);

@@ -37,7 +37,7 @@ test('Chunk 144: existing controls have their inventoried destinations', () => {
         sites: ['freesoundClientId', 'shutterstockSubscription', 'shutterstockSandbox', 'aiProvider', 'aiBudgetK'],
         downloads: ['videoQuality', 'imageQuality', 'textureQuality', 'soundQuality', 'youtubeMode', 'ytdlpPath'],
         library: ['tvInfo', 'onlineCovers', 'albumOnlineMatching'],
-        resolve: ['movePlayhead', 'convertVideo', 'convertAudio', 'cleanConverted', 'ffmpegPath'],
+        resolve: ['movePlayhead', 'convertVideo', 'convertAudio', 'cleanConverted', 'ffmpegPath', 'openWithResolve', 'quitWithResolve'],
         organization: ['aiTagging', 'aiEngine', 'aiTagDetail', 'aiTagMinFiles', 'aiTagFolders', 'aiExtraTags', 'autoFileNew'],
         sound: ['levelPreviews', 'compressVolume', 'skipSilence', 'normalizeSounds', 'sa.lufs'],
         appearance: ['accent', 'panelTone', 'tagsOnCards', 'libraryView', 'musicLayout', 'albumTracks', 'playheadStyle'],

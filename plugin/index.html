@@ -74,6 +74,7 @@
                         <button class="btn icon" type="button" id="moreMenuBtn" data-menu="moreMenu" aria-haspopup="true" aria-expanded="false" title="More" aria-label="More"><svg class="ico"><use href="#i-more"/></svg></button>
                         <div class="menu-panel" id="moreMenu" hidden role="menu">
                             <button class="menu-item" type="button" id="pinBtn" role="menuitemcheckbox" aria-checked="false" title="Always on top: keep the panel above Resolve"><svg class="ico"><use href="#i-pin"/></svg><span>Always on top</span></button>
+                            <button class="menu-item" type="button" id="openWithResolveBtn" role="menuitemcheckbox" aria-checked="true" data-windows-only title="Open with Resolve: let Resolve reopen the panel when it starts"><span>Open with Resolve</span></button>
                             <button class="menu-item" type="button" id="creditsBtn" role="menuitem" hidden><svg class="ico"><use href="#i-link"/></svg><span>Credits</span></button>
                         </div>
                     </div>
@@ -634,6 +635,19 @@
                             <div class="row" data-setting="Move playhead to the end after adding">
                                 <label for="setting-movePlayhead">Move playhead to the end after adding</label>
                                 <input id="setting-movePlayhead" type="checkbox" class="switch" name="movePlayhead">
+                            </div>
+                        </section>
+                        <section class="group" data-windows-only>
+                            <h2>Start and stop</h2>
+                            <div class="row" data-setting="Open with Resolve">
+                                <label for="setting-openWithResolve">Open with Resolve<small class="default-hint">When Resolve restarts and reopens the panel by itself. Opening it from Workspace still works.</small>
+                                </label>
+                                <input id="setting-openWithResolve" type="checkbox" class="switch" name="openWithResolve">
+                            </div>
+                            <div class="row" data-setting="Close when Resolve closes">
+                                <label for="setting-quitWithResolve">Close when Resolve closes<small class="default-hint">Quit the panel when Resolve quits. Panels started on their own stay open.</small>
+                                </label>
+                                <input id="setting-quitWithResolve" type="checkbox" class="switch" name="quitWithResolve">
                             </div>
                         </section>
                         <section class="group">

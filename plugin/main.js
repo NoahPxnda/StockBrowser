@@ -16,6 +16,7 @@ devlog.start({ version: VERSION, electron: process.versions.electron, node: proc
 process.on('uncaughtException', error => devlog.error('app', 'uncaught exception', { event: 'process.uncaught', error }));
 process.on('unhandledRejection', error => devlog.error('app', 'unhandled rejection', { event: 'process.rejection', error }));
 const { Settings } = require('./core/settings');
+const { applyResolveLifecycle } = require('./core/resolvelife');
 const { buildSetup, readSetup } = require('./core/setupfile');
 const { toolPathOk } = require('./core/toolpath');
 const { Searcher, sourceInfo, resolveAsset, applyNewSourceDefaults, SOURCES, KEY_SETTING } = require('./core/search');
@@ -1449,7 +1450,8 @@ app.whenReady().then(() => {
     devlog.monitor();
     youtube.existingFiles(settings); // start looking for earlier yt-dlp downloads right away
     registerHandlers();
-    createWindow();
+    applyResolveLifecycle({ inResolve: !!WorkflowIntegration, get: k => settings.get(k), quit: () => app.quit(), log: event => devlog.info('app', event, { event }) })
+        .catch(() => false).then(quit => { if (!quit) createWindow(); });
     organizationDiscovery.refresh().catch(e => devlog.info('autofile', e.message));
     setInterval(() => organizationDiscovery.refresh().catch(e => devlog.info('autofile', e.message)), 60000).unref();
     for (const ev of ['display-metrics-changed', 'display-added', 'display-removed']) screen.on(ev, () => { fitWindow(); applyUiScale(); });

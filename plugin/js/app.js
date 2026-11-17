@@ -388,6 +388,7 @@
         $('#skipBtn').setAttribute('aria-pressed', String(!!state.settings.skipSilence));
         $('#skipBtn').disabled = !isSound(state.site === 'collections' ? (state.collKind || 'audio') : state.kind);
         $('#pinBtn').setAttribute('aria-checked', String(!!state.settings.alwaysOnTop));
+        $('#openWithResolveBtn').setAttribute('aria-checked', String(state.settings.openWithResolve !== false));
         if (window.PreviewLevel) window.PreviewLevel.setCompress(!!state.settings.compressVolume);
         applyVolume();
     }
@@ -420,6 +421,14 @@
         paintSoundControls();
         api.saveSettings({ alwaysOnTop: state.settings.alwaysOnTop }).catch(e => toast(e.message, 'err'));
         toast(state.settings.alwaysOnTop ? 'Pinned: the panel stays above Resolve.' : 'Unpinned: Resolve can cover the panel again.');
+    });
+    document.querySelectorAll('[data-windows-only]').forEach(el => { el.hidden = !/^Win/i.test(navigator.platform); });
+    $('#moreMenuBtn').addEventListener('click', paintSoundControls); // keeps the menu in step with Settings
+    $('#openWithResolveBtn').addEventListener('click', () => {
+        state.settings.openWithResolve = state.settings.openWithResolve === false;
+        paintSoundControls();
+        api.saveSettings({ openWithResolve: state.settings.openWithResolve }).catch(e => toast(e.message, 'err'));
+        toast(state.settings.openWithResolve ? 'Open with Resolve on: Resolve reopens the panel when it starts.' : 'Open with Resolve off: the panel stays closed when Resolve starts.');
     });
     $('#skipBtn').addEventListener('click', () => {
         state.settings.skipSilence = !state.settings.skipSilence;

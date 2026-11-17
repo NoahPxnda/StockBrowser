@@ -79,6 +79,8 @@ const DEFAULTS = {
     cleanConverted: false,     // delete converted copies (whose original still exists) after 30 days without their project open
     ffmpegPath: '',            // empty = find it on PATH
     soundAdvanced: { ...SOUND_DEFAULTS }, // Settings → Sound → Advanced: loudness / peak targets, skip-silence level
+    openWithResolve: true,     // false: the panel quits at once when Resolve reopens it on start-up (Windows)
+    quitWithResolve: false,    // true: the panel quits when Resolve closes (Windows)
     alwaysOnTop: false,        // the top bar's pin: the panel stays above Resolve
     filters: { hideAi: true, minQuality: '', maxLength: 0, sort: 'popular', exclude: '', gifType: 'gifs' },
     searchDefaults: null, // opt-in layered defaults; null keeps last-used filters

@@ -654,7 +654,7 @@ async function proposeOrganization(client, input, { signal = null, shouldStop = 
             pass1Estimate += Buffer.byteLength(prompt, 'utf8') + outputReservation(client, PASS1_TOKENS);
             const t0 = Date.now();
             let facts = {};
-            const answer = await bounded.ask(prompt, null, PASS1_TOKENS, { onResponse: value => { facts = value; } });
+            const answer = await bounded.ask(prompt, null, PASS1_TOKENS, { effort: 'none', onResponse: value => { facts = value; } });
             const rows = parseProposals(answer);
             trace('organize.batch', { batch: doneBatches, kind: division, ms: Date.now() - t0, estIn: Buffer.byteLength(prompt, 'utf8') });
             const finish = ['complete', 'length', 'refusal'].includes(facts.finish) ? facts.finish : 'unknown';

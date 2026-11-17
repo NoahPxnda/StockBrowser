@@ -264,3 +264,22 @@ test('six-media policy uses descriptive evidence in separate validated durable g
     }
     assert.equal(fs.readFileSync(tags.file, 'utf8'), tagsBefore);
 });
+
+test('ai.js turns DeepSeek thinking off for no-thinking asks, retrying without it when refused', async () => {
+    const seen = [];
+    const make = (model, fail) => {
+        const c = new AiClient({ id: 'deepseek', model, apiKey: 'k', label: 'DeepSeek' }, { Anthropic: class {}, OpenAI: class {} });
+        c.client = { chat: { completions: { create: async b => { seen.push(b); if (fail && 'thinking' in b) { const e = new Error('Unknown parameter: thinking'); e.status = 400; throw e; } return { choices: [{ message: { content: 'ok' } }] }; } } } };
+        return c;
+    };
+    await make('deepseek-flash').ask('q', null, 100, { effort: 'none' });
+    assert.deepEqual(seen[0].thinking, { type: 'disabled' });
+    seen.length = 0;
+    await make('deepseek-flash').ask('q', null, 100);
+    assert.equal('thinking' in seen[0], false);
+    seen.length = 0;
+    assert.equal(await make('deepseek-old', true).ask('q', null, 100, { effort: 'none' }), 'ok');
+    assert.deepEqual(seen.map(b => 'thinking' in b), [true, false]);
+    // OpenAI/Gemini unchanged by the no-thinking ask
+    assert.equal(new AiClient({ id: 'openai', model: 'gpt-5-mini', apiKey: 'k' }, { Anthropic: class {}, OpenAI: class {} }).effortParams('none'), null);
+});

@@ -71,3 +71,18 @@ test('alias review reuses a protected persisted parent without renaming it', asy
     assert.deepEqual(result.groups.find(g => g.id === 'existing'), state.groups[0]);
     assert.ok(result.groups.filter(g => g.role === 'set').every(g => g.parent.value === 'existing'));
 });
+
+test('pass 1 asks without hidden reasoning', async () => {
+    const efforts = [];
+    const { proposalInput: pi } = require('../plugin/core/organizationproposals');
+    const state = { groups: [], sections: [], assets: [], placements: [], exclusions: [], pending: [] }, inventory = new Map();
+    for (let i = 0; i < 4; i++) {
+        state.assets.push({ key: 'a' + i, source: 'local', kind: 'audio', division: 'music', path: 'C:/fixture/a' + i + '.mp3' });
+        state.placements.push({ assetKey: 'a' + i, groupId: { value: null, origin: 'source' } });
+        inventory.set('a' + i, { title: 'a' + i });
+    }
+    const client = { conn: { id: 'deepseek' }, ask: async (text, img, n, o = {}) => { if (text.startsWith('Suggest organization changes')) efforts.push(o.effort); return '{"proposals":[]}'; } };
+    await proposeOrganization(client, pi({ revision: 0, state }, inventory, 'music'));
+    assert.ok(efforts.length > 0);
+    assert.deepEqual([...new Set(efforts)], ['none']);
+});

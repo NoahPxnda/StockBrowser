@@ -67,9 +67,12 @@ class AiClient {
 
     // Less thinking for questions that only classify (opts.effort 'low'): much faster on reasoning models.
     // OpenAI gpt-5* / o-series: reasoning_effort 'minimal' (o-series has no 'minimal': 'low'). Gemini 2.5+/3 (OpenAI-compatible path): 'low'.
+    // opts.effort 'none' (organiser pass 1): DeepSeek thinks by default and its reasoning eats max_tokens, so turn it off.
     // Anything else gets nothing. A server that rejects the parameter is asked again without it (remembered per model).
     effortParams(effort) {
-        if (effort !== 'low' || AiClient.noEffort.has(this.modelKey())) return null;
+        if (!['low', 'none'].includes(effort) || AiClient.noEffort.has(this.modelKey())) return null;
+        if (this.conn.id === 'deepseek') return { thinking: { type: 'disabled' } };
+        if (effort !== 'low') return null;
         const m = String(this.conn.model || '').toLowerCase();
         if (this.conn.id === 'openai' && /^gpt-5/.test(m)) return { reasoning_effort: 'minimal' };
         if (this.conn.id === 'openai' && /^o\d/.test(m)) return { reasoning_effort: 'low' };

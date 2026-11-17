@@ -1,3 +1,4 @@
+const T0 = performance.now(); // start-up timings: see "startup" in the dev log
 // Stock Browser: Electron main process.
 // Runs as a DaVinci Resolve Workflow Integration plugin, or standalone with `electron .`
 // (then "Add to timeline" is off, but search, previews, downloads and dragging all work).
@@ -16,7 +17,7 @@ devlog.start({ version: VERSION, electron: process.versions.electron, node: proc
 process.on('uncaughtException', error => devlog.error('app', 'uncaught exception', { event: 'process.uncaught', error }));
 process.on('unhandledRejection', error => devlog.error('app', 'unhandled rejection', { event: 'process.rejection', error }));
 const { Settings } = require('./core/settings');
-const { applyResolveLifecycle } = require('./core/resolvelife');
+const { applyResolveLifecycle, holdsWindow } = require('./core/resolvelife');
 const { buildSetup, readSetup } = require('./core/setupfile');
 const { toolPathOk } = require('./core/toolpath');
 const { Searcher, sourceInfo, resolveAsset, applyNewSourceDefaults, SOURCES, KEY_SETTING } = require('./core/search');
@@ -67,6 +68,7 @@ const { OrganizationAssistant } = require('./core/organizationassistant');
 const { createAlbumResearch } = require('./core/albumresearch');
 const { prepareAlbumCandidates } = require('./core/albumcandidates');
 
+const startup = { modules: Math.round(performance.now() - T0) };
 const PLUGIN_ID = 'com.noahp.stockbrowser';
 const PREVIEW_MAX_BYTES = 30 * 1024 * 1024; // bigger previews (long Archive recordings) play without levelling
 
@@ -660,7 +662,11 @@ function registerHandlers() {
     ipcMain.handle = (channel, fn) => handle(channel, (...args) => devlog.time('ipc', channel, () => fn(...args)));
     ipcMain.on('stock:log', (event, payload) => {
         if (!mainWindow || event.sender !== mainWindow.webContents || !event.senderFrame || event.senderFrame !== mainWindow.webContents.mainFrame) return;
-        if (payload && typeof payload === 'object' && ['error', 'rejection', 'console'].includes(payload.kind)) {
+        if (payload && typeof payload === 'object' && payload.kind === 'startup') {
+            const r = {};
+            for (const k of ['stateLoaded', 'firstPaint', 'firstResults']) if (Number.isFinite(payload.marks?.[k])) r['renderer_' + k] = payload.marks[k];
+            devlog.info('app', 'startup', { event: 'startup', ...startup, ...r });
+        } else if (payload && typeof payload === 'object' && ['error', 'rejection', 'console'].includes(payload.kind)) {
             devlog.renderer({ kind: payload.kind, message: typeof payload.message === 'string' ? payload.message.slice(0, 800) : '',
                 stack: typeof payload.stack === 'string' ? payload.stack.slice(0, 24000) : '' });
         } else if (typeof payload === 'string' && ['info', 'warn', 'error'].includes(payload)) {
@@ -1405,16 +1411,18 @@ function createWindow() {
     const init = initialSize(display.workArea);
     mainWindow = new BrowserWindow({
         width: init.width, height: init.height, x: init.x, y: init.y, minWidth: init.minWidth, minHeight: init.minHeight,
-        useContentSize: true, backgroundColor: '#1b1b1d', title: 'Stock Browser',
+        useContentSize: true, show: false, backgroundColor: '#1b1b1d', title: 'Stock Browser',
         icon: path.join(__dirname, 'img', 'app.ico'),
         webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: path.join(__dirname, 'preload.js'), zoomFactor: uiScale({ displayHeightDip: display.size.height, contentW: init.width, contentH: init.height, mode: settings.get('uiScale') }) },
     });
+    mainWindow.once('ready-to-show', () => mainWindow.show()); // no white flash while the panel loads
     mainWindow.setMenu(null);
     mainWindow.webContents.session.setPermissionRequestHandler((wc, perm, cb) => cb(perm === 'clipboard-sanitized-write'));
     fitWindow(); // corrects the frame estimate with the real one
     mainWindow.webContents.setVisualZoomLevelLimits(1, 1); // pinch must not change the zoom
     let scaleTimer = null;
     const rescale = () => { clearTimeout(scaleTimer); scaleTimer = setTimeout(applyUiScale, 200); };
+    mainWindow.webContents.once('did-finish-load', () => { startup.didFinishLoad = Math.round(performance.now() - T0); });
     mainWindow.webContents.on('did-finish-load', () => {
         lastScale = 0; applyUiScale();
         if (ytdlp.paused()) mainWindow.webContents.send('stock:ytdlpNotice', { botCheckUntil: ytdlp.pausedUntil, resumed: true });
@@ -1447,12 +1455,15 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+    startup.ready = Math.round(performance.now() - T0);
     devlog.snapshot();
     devlog.monitor();
     youtube.existingFiles(settings); // start looking for earlier yt-dlp downloads right away
     registerHandlers();
-    applyResolveLifecycle({ inResolve: !!WorkflowIntegration, get: k => settings.get(k), quit: () => app.quit(), log: event => devlog.info('app', event, { event }) })
-        .catch(() => false).then(quit => { if (!quit) createWindow(); });
+    const lifecycle = applyResolveLifecycle({ inResolve: !!WorkflowIntegration, get: k => settings.get(k), quit: () => app.quit(), log: event => devlog.info('app', event, { event }) }).catch(() => false);
+    const open = () => { createWindow(); startup.window = Math.round(performance.now() - T0); };
+    if (holdsWindow(k => settings.get(k))) lifecycle.then(quit => { if (!quit) open(); });
+    else open();
     organizationDiscovery.refresh().catch(e => devlog.info('autofile', e.message));
     setInterval(() => organizationDiscovery.refresh().catch(e => devlog.info('autofile', e.message)), 60000).unref();
     for (const ev of ['display-metrics-changed', 'display-added', 'display-removed']) screen.on(ev, () => { fitWindow(); applyUiScale(); });

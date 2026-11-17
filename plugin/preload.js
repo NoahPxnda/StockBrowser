@@ -136,6 +136,7 @@ contextBridge.exposeInMainWorld('stockAPI', {
             message: typeof payload.message === 'string' ? payload.message.slice(0, 800) : '',
             stack: typeof payload.stack === 'string' ? payload.stack.slice(0, 24000) : '' });
     },
+    startup: marks => ipcRenderer.send('stock:log', { kind: 'startup', marks }),
     openLog: () => call('stock:openLog'),
     organizeLog: () => call('stock:organizeLog'),
     diagnosticsStatus: () => call('stock:diagnosticsStatus'),

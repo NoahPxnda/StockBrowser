@@ -48,4 +48,7 @@ async function applyResolveLifecycle({ platform = process.platform, inResolve, g
     return false;
 }
 
-module.exports = { isRestoreLaunch, findResolve, alive, applyResolveLifecycle };
+// The check starts PowerShell (about 2 s): the window waits for it only when it could have to stay closed.
+const holdsWindow = get => get('openWithResolve') === false;
+
+module.exports = { isRestoreLaunch, findResolve, alive, applyResolveLifecycle, holdsWindow };

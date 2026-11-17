@@ -860,6 +860,7 @@
             paintLibView();
         };
         const budget = setTimeout(() => { if (req === state.reqId) { flush(); updateResultInfo(agg); } }, StockSearchWait.SOFT_BUDGET_MS);
+            if (fresh.length) startupMark('firstResults');
         await Promise.all(calls.map(c => c.run().then(r => {
             agg.pending.delete(c.name);
             if (req !== state.reqId) return;
@@ -4585,7 +4586,9 @@
     // ---------- start ----------
     async function init() {
         try {
-            const s = await api.state();
+            // Collections only need the saved settings afterwards, so both requests run together.
+            const [s, collections] = await Promise.all([api.state(), api.collections().catch(() => [])]);
+            startupMark('stateLoaded');
             state.settings = s.settings;
             state.devDefault = s.devDefault;
             paintHelp(); paintAppearance();
@@ -4603,7 +4606,14 @@
             state.site = 'all';
             state.kind = 'video';
             beginSearchSession();
-            state.collections = await api.collections().catch(() => []);
+    // Start-up timings (ms since the panel began loading), reported once to the dev log when the first results show.
+    const startupMarks = {};
+    function startupMark(name) {
+        if (name in startupMarks) return;
+        startupMarks[name] = Math.round(performance.now());
+        if (name === 'firstResults') api.startup(startupMarks);
+    }
+            state.collections = collections;
             const lastColl = state.collections.find(c => c.id === s.settings.lastCollection);
             state.collection = (lastColl || state.collections[0] || {}).id || '';
         } catch (e) {
@@ -4631,3 +4641,4 @@
 
     init();
 })();
+        startupMark('firstPaint');

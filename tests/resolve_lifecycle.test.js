@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { isRestoreLaunch, findResolve, applyResolveLifecycle } = require('../plugin/core/resolvelife');
+const { isRestoreLaunch, findResolve, applyResolveLifecycle, holdsWindow } = require('../plugin/core/resolvelife');
 
 const chain = { 10: { name: 'electron.exe', parentPid: 20, startMs: 0 }, 20: { name: 'helper.exe', parentPid: 30, startMs: 0 }, 30: { name: 'Resolve.exe', parentPid: 1, startMs: 1000 } };
 const list = async pid => chain[pid] || null;
@@ -50,4 +50,10 @@ test('189: defaults keep today\'s behaviour', () => {
     const { DEFAULTS } = require('../plugin/core/settings');
     assert.equal(DEFAULTS.openWithResolve, true);
     assert.equal(DEFAULTS.quitWithResolve, false);
+});
+
+test('162: only the opt-out of reopening holds the window back for the slow Resolve check', () => {
+    assert.equal(holdsWindow(k => ({ openWithResolve: true, quitWithResolve: true })[k]), false);
+    assert.equal(holdsWindow(() => undefined), false);
+    assert.equal(holdsWindow(k => ({ openWithResolve: false })[k]), true);
 });

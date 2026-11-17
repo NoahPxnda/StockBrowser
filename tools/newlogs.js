@@ -93,6 +93,8 @@ function summarize(lines) {
         const per = pics ? Math.round(act / pics) : 0;
         out.push(`tokens: ${pics} pictures in ${tok.length} calls, input est ${est} vs real ${act} (${est ? Math.round(100 * act / est) : '-'}% of estimate, ~${per} real/picture incl. overhead)`);
     }
+    const boot = lines.filter(l => l.msg === 'startup').pop();
+    if (boot) out.push(`startup (latest): window ${boot.window ?? '-'} ms, first results ${Number.isFinite(boot.window) && Number.isFinite(boot.renderer_firstResults) ? boot.window + boot.renderer_firstResults : '-'} ms after launch (modules ${boot.modules ?? '-'}, ready ${boot.ready ?? '-'}).`);
     const mood = checks.filter(l => l.msg === 'mood');
     if (mood.length) {
         const none = mood.filter(r => r.kept === 0).length;

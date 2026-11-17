@@ -1434,7 +1434,7 @@ window.StockSettings = function createSettings(ctx) {
                 if (changed('aiEngine') || (state.settings.aiEngine === 'provider' && ['aiProvider', 'aiModels'].some(changed))) ui.aiSwapped = true;
                 paintAi();
             }
-            const searchChanged = ['videoQuality', 'imageQuality', 'textureQuality', 'soundQuality', 'libraryDir', 'youtubePlaylists', 'youtubeMaxMinutes'].some(changed);
+            const searchChanged = ['videoQuality', 'imageQuality', 'textureQuality', 'soundQuality', 'libraryDir', 'youtubePlaylists', 'youtubeMaxMinutes', 'shortAudioSoundSeconds'].some(changed);
             if (keysChanged || sitesChanged || searchChanged) runSearch(true);
             else if (['normalizeSounds', 'saveDirs', 'soundAdvanced'].some(changed)) refreshAllFlags();
             if (changed('soundAdvanced') || patch.soundAdvanced) paintSoundAdvanced(); // shows the numbers as kept (in range)

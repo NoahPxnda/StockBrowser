@@ -59,6 +59,7 @@ const DEFAULTS = {
     youtubeMode: 'av',         // av (video + audio) | video | audio
     youtubeAudioFormat: 'mp3', // mp3 | wav
     partOnlyDownload: false,   // an In / Out part of a YouTube / pasted-link clip: download only that part (default: the whole file, only the part is placed)
+    shortAudioSoundSeconds: 0, // 0 = off; else audio with no known category and a known length under this many seconds shows only under Sound
     youtubeMaxMinutes: 30,     // YouTube results longer than this are left out of Sound and Music (0 = no limit)
     youtubePlaylists: true,    // show playlists on the YouTube tab (page 1 then costs 200 of the 10,000 daily units)
     hideHelp: false,           // hide the blue ? tips and the explanatory notes

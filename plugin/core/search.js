@@ -44,8 +44,10 @@ const ASK = {
     music: { kind: 'audio', audioCategory: 'music' },
     illustration: { kind: 'image', illustration: true },
 };
-function fitsType(a, kind) {
-    if (kind === 'music') return isMusic(a) || !a.category; // sites that can't tell show under both
+// shortSeconds > 0: unlabelled audio of a known length under it is Sound only (never turned into Music).
+function fitsType(a, kind, shortSeconds = 0, duration = a.duration) {
+    const short = shortSeconds > 0 && !a.category && duration > 0 && duration < shortSeconds;
+    if (kind === 'music') return isMusic(a) || (!a.category && !short); // sites that can't tell show under both
     if (kind === 'audio') return !isMusic(a);
     return true;
 }
@@ -159,7 +161,8 @@ class Searcher {
         const fixes = this.categoryOverrides ? this.categoryOverrides() : {};
         const fixed = r => r.items.map(a => (fixes[a.key] ? { ...a, category: fixes[a.key] } : a));
         // Music under Sound (and the other way round) is sorted out, not "hidden by filters".
-        const typed = settled.map(r => fixed(r).filter(a => fitsType(a, kind)));
+        const short = this.settings.get('shortAudioSoundSeconds');
+        const typed = settled.map(r => fixed(r).filter(a => fitsType(a, kind, short, this.knownDuration ? this.knownDuration(a) : a.duration)));
         // The shape is filtered here too: many sites' searches ignore it (NASA, Wikimedia, The Met, GIFs, folders...).
         const kept = typed.map((list, i) => {
             const request = effective[settled[i].name];

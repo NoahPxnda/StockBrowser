@@ -108,6 +108,7 @@ folderSource.setOrganization(organization);
 library.organization = organization;
 // Your music / sound effect corrections win over what the sites say, in every search.
 searcher.categoryOverrides = () => library.categoryOverrides();
+searcher.knownDuration = a => a.duration || (a.path ? localMedia.measuredDuration(a.path) : 0);
 // AI and own tags (Settings → AI): searched like names, and the Tag filter, in the Library and your folders.
 const descriptive = (key, tag) => {
     if (!tag.ai) return true;

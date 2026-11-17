@@ -192,6 +192,11 @@ class LocalMedia {
         });
     }
 
+    // Cached header length for the file as it is now, or 0; never probes.
+    measuredDuration(file) {
+        try { return this.audioHeaders.get(fileSig(file))?.duration || 0; } catch { return 0; }
+    }
+
     // Input-header evidence only; a failed read is unavailable evidence, not a corrupt-file verdict.
     async inspectAudio(file, { signal, spawnFn = spawn } = {}) {
         if (signal?.aborted) return { state: 'unavailable', reason: 'cancelled' };

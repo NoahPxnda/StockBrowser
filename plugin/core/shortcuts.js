@@ -8,6 +8,7 @@
 })(typeof self !== 'undefined' ? self : this, () => {
     const ACTIONS = [
         { id: 'palette', group: 'Interface', label: 'Open the action palette', def: 'Ctrl+K' },
+        { id: 'organization.edit', group: 'Interface', label: 'Edit groups on / off', def: 'Ctrl+Shift+E' },
         { id: 'card.bigger', group: 'Interface', label: 'Bigger results', def: 'Ctrl+=' },
         { id: 'card.smaller', group: 'Interface', label: 'Smaller results', def: 'Ctrl+-' },
         { id: 'card.reset', group: 'Interface', label: 'Reset result size', def: 'Ctrl+0' },

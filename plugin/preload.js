@@ -1,5 +1,5 @@
 // The only bridge between the panel page and the main process.
-const { contextBridge, ipcRenderer } = require('electron/renderer');
+const { contextBridge, ipcRenderer, webUtils } = require('electron/renderer');
 
 async function call(channel, ...args) {
     const r = await ipcRenderer.invoke(channel, ...args);
@@ -82,6 +82,8 @@ contextBridge.exposeInMainWorld('stockAPI', {
     organizationOverview: () => call('stock:organizationOverview'),
     organizationReview: options => call('stock:organizationReview', options),
     editGroups: edit => call('stock:editGroups', edit),
+    importDropped: drop => call('stock:importDropped', drop),
+    pathsForFiles: files => Array.from(files || [], f => { try { return webUtils.getPathForFile(f) || f.path || ''; } catch { return f.path || ''; } }).filter(Boolean),
     previewGroupEdit: edit => call('stock:previewGroupEdit', edit),
     editSections: edit => call('stock:editSections', edit),
     undoOrganization: expectedRevision => call('stock:undoOrganization', expectedRevision),

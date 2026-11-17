@@ -9,10 +9,10 @@
 
     function normalize(v) { return VIEWS.includes(v) ? v : 'current'; }
 
-    // The mode actually shown: Organize mode, random picks and every other site use Current.
+    // The mode actually shown: random picks and every other site use Current; edit mode lets groups expand in place.
     function effective(view, ctx = {}) {
-        if (ctx.site !== 'folders' || ctx.organizeMode || ctx.random) return 'current';
-        return normalize(view);
+        if (ctx.site !== 'folders' || ctx.random) return 'current';
+        return ctx.organizeMode ? 'inline' : normalize(view);
     }
 
     // Rail rows: the group cards in result order, then one "Ungrouped files" row when loose files exist.

@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const Sel = require('../plugin/core/selection');
+const Shortcuts = require('../plugin/core/shortcuts');
 
 // Drag-and-drop Move destinations: the renderer handlers around the existing Organize helpers.
 // Loads the same slice as manual_organization.test.js and drives beginMoveDrag / moveTargetReason /
@@ -50,7 +51,7 @@ function fixture() {
         undoOrganization: async () => calls.push('undo'),
     };
     const basket = { sel: Sel.empty(), items: new Map() };
-    const context = { $, document, api, Sel, basket, state: { site: 'folders', kind: 'music', items, reqId: 7 },
+    const context = { $, document, api, Sel, Shortcuts, basket, state: { site: 'folders', kind: 'music', items, reqId: 7 },
         h: (tag, attrs, ...children) => new Element(tag, attrs, children), icon: () => null,
         itemByKey: key => items.find(i => i.key === key),
         basketItems: () => [...basket.items.values()],
@@ -69,7 +70,7 @@ function fixture() {
         dataTransfer: { data: new Map(), effectAllowed: '', dropEffect: '', setData(k, v) { this.data.set(k, v); }, getData(k) { return this.data.get(k) || ''; } },
         preventDefault() {}, stopPropagation() {}, currentTarget: new Element('div'),
     });
-    return { context, calls, run, file, dragEvent, stale: () => { stale = true; }, failRefresh: () => { failRefresh = true; } };
+    return { context, calls, listeners, run, file, dragEvent, stale: () => { stale = true; }, failRefresh: () => { failRefresh = true; } };
 }
 
 test('a selected two-file drag sends exactly one move with exact keys, target and frozen revision', async () => {
@@ -183,4 +184,46 @@ test('root franchise order and last placement retain every hidden sibling', asyn
     f.context.beginMoveDrag(f.dragEvent(), f.file('s1'));
     await f.context.moveSubmit({ end: 's2' });
     assert.deepEqual(f.calls.filter(c => c.action).at(-1), { action: 'move', keys: ['s1'], expectedRevision: 2, targetId: 'u2', order: ['s2', 's1'] });
+});
+
+// Chunk 195: files dragged in from File Explorer.
+function explorerDrop(f, { files = true, groupKey = null, organize = false } = {}) {
+    const { context } = f;
+    const grid = { id: 'grid' }, card = groupKey ? { dataset: { key: groupKey } } : null;
+    f.run(`organizeMode = ${organize}; manualChoices = { revision: 5, groups: [] }`);
+    Object.assign(context, { plural: (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`, refreshManualView: async () => f.calls.push('refreshed'), Element: Object });
+    context.api.pathsForFiles = list => list.map(x => x.path);
+    context.api.importDropped = async drop => { f.calls.push(['import', drop]); return { added: 1, filed: groupKey ? 1 : 0, refused: [{ name: 'a.txt', reason: 'Unsupported file type.' }] }; };
+    context.$ = sel => (sel === '#grid' ? grid : sel === '#scroller' ? {} : { classList: { add() {}, remove() {} } });
+    context.document.querySelectorAll = () => [];
+    const el = { closest: sel => (sel === '#scroller' ? {} : sel === '.card[data-key]' ? card : null) };
+    let prevented = false;
+    const e = { target: el, preventDefault() { prevented = true; }, stopPropagation() {}, dataTransfer: { types: files ? ['Files'] : ['text/plain'], files: [{ path: 'C:\in\a.mp4' }], dropEffect: '' } };
+    return { e, prevented: () => prevented };
+}
+
+test('a file dropped on empty Library space is imported ungrouped for the active tab', async () => {
+    const f = fixture(); const { e, prevented } = explorerDrop(f);
+    await f.listeners.drop(e);
+    assert.ok(prevented());
+    const call = JSON.parse(JSON.stringify(f.calls.find(c => c[0] === 'import')[1]));
+    assert.deepEqual(call, { paths: ['C:\in\a.mp4'], targetGroupId: null, active: 'music' });
+    assert.ok(f.calls.includes('refreshed'));
+    assert.ok(f.calls.some(c => c[0] === 'toast' && /1 file added.*1 file refused.*a\.txt/.test(c[1])));
+});
+
+test('a drop on a group card in edit mode files into that group with the frozen revision; outside edit mode it is ungrouped', async () => {
+    const f = fixture(); const { e } = explorerDrop(f, { groupKey: 's1', organize: true });
+    await f.listeners.drop(e);
+    assert.deepEqual(JSON.parse(JSON.stringify(f.calls.find(c => c[0] === 'import')[1])), { paths: ['C:\in\a.mp4'], targetGroupId: 's1', expectedRevision: 5, active: 'music' });
+    const g = fixture(); const browse = explorerDrop(g, { groupKey: 's1', organize: false });
+    await g.listeners.drop(browse.e);
+    assert.equal(g.calls.find(c => c[0] === 'import')[1].targetGroupId, null);
+});
+
+test('internal drags carry no Files type and are ignored by the Explorer handlers', async () => {
+    const f = fixture(); const { e, prevented } = explorerDrop(f, { files: false });
+    await f.listeners.drop(e); f.listeners.dragover(e);
+    assert.equal(prevented(), false);
+    assert.equal(f.calls.some(c => c[0] === 'import'), false);
 });

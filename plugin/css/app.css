@@ -366,6 +366,10 @@ main { flex: 1; overflow-y: auto; padding: var(--s4); }
 .chip.warn { color: var(--warn); }
 .chip.ok { color: var(--ok); }
 span.chip.ai { color: #c4b0ff; border-color: rgb(167 139 250 / 45%); }
+button.chip.act { border: 0; font: inherit; font-size: 12px; color: inherit; cursor: pointer; }
+button.chip.act.warn { color: var(--warn); }
+button.chip.act.ok { color: var(--ok); }
+button.chip.act:hover { background: var(--accent-tint, rgba(128,128,128,.28)); }
 .facts dd { overflow-wrap: anywhere; }
 .facts .status-dot { position: static; display: inline-block; margin-right: 6px; box-shadow: none; }
 .facts .about.clamp { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
@@ -994,11 +998,87 @@ html.hide-help .help:not(.dev-note), html.hide-help .explain, html.hide-help .se
 .organization-pick { display: flex; align-items: center; gap: 6px; padding: 6px 9px; cursor: pointer; font-size: 12px; }
 .organization-pick input { accent-color: var(--accent); width: 16px; height: 16px; }
 .organizing .card > .organization-pick { grid-column: 1 / -1; }
-.organizing .grid.audio .card.is-playlist > .organization-pick { grid-row: 1; }
-.organizing .grid.audio .card.is-playlist .media { grid-row: 2 / 5; }
-.organizing .grid.audio .card.is-playlist .info { grid-row: 2; }
-.organizing .grid.audio .card.is-playlist .tags-wrap { grid-row: 3; }
 .organizing .card .pick { display: none; }
+
+/* Edit mode (chunk 173): a framed workspace, a floating selection bar and whole-card dragging. */
+.edit-frame { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 16px; background: #2a1d16; border-bottom: 2px solid var(--accent); }
+.edit-frame[hidden] { display: none; }
+.edit-frame-title { color: var(--accent); white-space: nowrap; }
+.edit-frame-tools { display: flex; gap: 6px; flex-wrap: wrap; }
+.edit-frame-key { font: 11px ui-monospace, monospace; padding: 1px 6px; border: 1px solid var(--field-line); border-radius: 4px; color: var(--muted); }
+body.organizing #scroller { box-shadow: inset 0 0 0 2px var(--accent-ring); background-image: repeating-linear-gradient(45deg, rgba(255,255,255,.012) 0 12px, transparent 12px 24px); }
+body.organizing .card { cursor: grab; }
+/* Edit mode, matching the approved prototype: quiet cards, a corner select box, franchises as framed boxes. */
+body:not(.organizing) .card .group-edit { display: none; }
+body.organizing .card > .organization-pick { position: absolute; top: 8px; left: 8px; z-index: 5; width: 22px; height: 22px; padding: 0; border-radius: 5px; background: rgba(0,0,0,.65); border: 1px solid rgba(255,255,255,.4); justify-content: center; overflow: hidden; font-size: 0; }
+body.organizing .card > .organization-pick input { margin: 0; }
+body.organizing .card.picked .media { outline: 2px solid var(--accent); outline-offset: 2px; }
+body.organizing .grid .card.is-folder-group[data-role="umbrella"].inline-expanded { display: none; }
+body.organizing .inline-group { grid-column: 1 / -1; }
+.inline-head .inline-pick { accent-color: var(--accent); width: 16px; height: 16px; }
+.inline-group.move-drag-over { outline: 2px dashed var(--accent); outline-offset: 3px; background: var(--accent-tint); }
+body.organizing .card.loose-file .media { opacity: .85; }
+.move-shelf-box { margin: 0 16px 8px; }
+.move-shelf-box > summary { cursor: pointer; color: var(--muted); font-size: 12px; padding: 6px 0; }
+.move-shelf-box[hidden] { display: none; }
+.move-shelf-box > .move-shelf { margin: 0; }
+/* Prototype tiles: vertical cards (square cover, name with its chevron, count), no buttons or badges. */
+body.organizing .card .actions { display: contents; }
+body.organizing .card .actions .btn { display: none; }
+body.organizing .card .actions .inline-toggle { display: inline-flex; grid-area: chev; background: none; border: 0; padding: 0 4px; color: var(--muted); min-height: 0; align-self: start; font-size: 14px; }
+body.organizing #grid .card.is-folder-group .info { grid-template-columns: minmax(0, max-content) 1fr; grid-template-areas: "title chev" "line line"; align-items: start; }
+body.organizing #grid .card.is-folder-group { border: 0; box-shadow: none; }
+body.organizing #grid .card.is-folder-group .info > .sub { grid-area: line; }
+body.organizing .card .badge.src, body.organizing .card .badge.dur, body.organizing .card .group-label { display: none; }
+body.organizing #grid, body.organizing #grid .inline-grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 16px; align-items: start; }
+body.organizing #grid .inline-grid { gap: 14px; }
+body.organizing .grid.audio .card.is-playlist { display: block; }
+body.organizing .grid.audio .card.is-playlist .media { width: 100%; height: auto; aspect-ratio: 1; border-radius: 8px; }
+body.organizing .grid.audio .card.is-playlist .info { padding: 6px 2px 0; }
+body.organizing .grid.audio .card.is-playlist .info .title { -webkit-line-clamp: 1; }
+body.organizing .card.is-folder-group { background: none; border: 0; }
+.inline-mini { background: linear-gradient(135deg, #5b9bff, #2a1a4a); width: 28px; height: 28px; border-radius: 6px; object-fit: cover; flex: none; }
+.inline-chev { background: none; border: 0; color: var(--muted); font-size: 14px; cursor: pointer; padding: 0 4px; }
+body.organizing .inline-group:not([data-role="umbrella"]) { padding: 8px 14px; margin-top: -6px; background: rgba(33,33,36,.85); border: 1px solid var(--field-line); }
+body.organizing .inline-group:not([data-role="umbrella"]) > .inline-head { display: none; }
+body.organizing .inline-group[data-role="umbrella"] { border-width: 1.5px; border-radius: 12px; padding: 10px; }
+body.organizing .card.loose-file .media { width: 70%; aspect-ratio: 1; height: auto; margin: 0 auto; border-radius: 50%; overflow: hidden; }
+body.organizing .card.loose-file .info { text-align: center; }
+body.organizing .card.loose-file { background: none; border: 0; box-shadow: none; }
+body.organizing .card.loose-file .media { background: linear-gradient(135deg, #3a3a40, #222226); }
+body.organizing .card[data-group-details=false] .sub { display: block !important; }
+body.organizing .inline-count { margin-right: 0; }
+body.organizing .inline-head { margin-bottom: 8px; }
+body.organizing .inline-head .inline-chev { margin-left: auto; }
+body.organizing .card.is-folder-group::before, body.organizing .card.is-folder-group::after { display: none; }
+body.organizing .card.is-folder-group .media { box-shadow: 4px -4px 0 -1px #2b2b30, 8px -8px 0 -2px var(--line); }
+body.organizing .card .organization-move-handle:not(:focus-visible) { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; pointer-events: none; }
+.loose-sep { grid-column: 1 / -1; border-top: 1px solid var(--field-line); margin: 4px 0; }
+body.ungrouped-panel .loose-sep { display: none; }
+.card.loose-first::before { display: none; }
+/* Ordering targets stay (keyboard and drag) but lose their repeated "Place before" text. */
+.card-order-target .move-target { padding: 0; min-height: 8px; }
+.card-order-target .move-path, .card-order-target .move-role { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+body.organizing .inline-group { background: var(--info-tint-soft); border-color: var(--info-edge); border-left-width: 1px; }
+.manual-organization:not([hidden]) { position: fixed; z-index: 30; left: 50%; bottom: 18px; transform: translateX(-50%); width: max-content; max-width: 94vw; border: 1px solid var(--field-line); border-radius: 12px; background: var(--panel); box-shadow: 0 8px 30px rgba(0,0,0,.6); padding: 8px 10px; }
+.card.loose-first { position: relative; }
+.card.loose-first::before { content: ""; position: absolute; left: -9px; top: 0; bottom: 0; border-left: 1px solid var(--field-line); pointer-events: none; }
+/* Ungrouped files: loose cards by default; a searchable side panel when the setting is on and there is room. */
+.correction-ungrouped .move-filter, .correction-ungrouped #ungroupedCount, .correction-ungrouped .ungrouped-list { display: none; }
+body.organizing .correction-columns { grid-template-columns: minmax(0, 1fr); }
+body.organizing .correction-ungrouped { border-right: 0; border-bottom: 1px solid var(--line); }
+@media (min-width: 901px) {
+    body.ungrouped-panel #scroller { padding-right: 320px; }
+    body.ungrouped-panel .card.loose-file { display: none; }
+    body.ungrouped-panel #moveShelf { margin-right: 320px; }
+    body.ungrouped-panel .correction-columns { grid-template-columns: minmax(0, 1fr); }
+    body.ungrouped-panel .correction-ungrouped { position: fixed; z-index: 20; right: 12px; top: var(--panel-top, 200px); bottom: 12px; width: 296px; overflow-y: auto; background: var(--panel); border: 1px solid var(--field-line); border-radius: 10px; }
+    body.ungrouped-panel .correction-ungrouped .move-filter { display: block; }
+    body.ungrouped-panel .correction-ungrouped #ungroupedCount { display: block; }
+    body.ungrouped-panel .correction-ungrouped .ungrouped-list { display: block; max-height: none; }
+}
+.move-badge { position: fixed; left: -200px; top: -200px; z-index: 60; background: var(--accent); color: var(--accent-text); font-weight: 700; border-radius: 999px; padding: 2px 9px; pointer-events: none; }
+.move-badge[hidden] { display: none; }
 
 /* Move handles and the destinations shelf (chunk 77). */
 .organization-move-handle { position: absolute; top: 6px; right: 6px; z-index: 4; width: 26px; height: 26px; border-radius: var(--r-ctl); border: 1px solid var(--line); background: rgba(16, 16, 18, .82); color: var(--muted); cursor: grab; display: flex; align-items: center; justify-content: center; }
@@ -1018,7 +1098,6 @@ html.hide-help .help:not(.dev-note), html.hide-help .explain, html.hide-help .se
 .move-list { max-height: 180px; overflow-y: auto; }
 .move-list .move-target:last-child { border-bottom: 0; }
 body.moving .card { cursor: grabbing; }
-#organizationToggle[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 .group-action-list { display: flex; flex-wrap: wrap; gap: 8px; padding: 16px; }
 .section-toolbar, .section-head, .section-card-controls, .list-bar { flex-wrap: wrap; }
 .list-bar .list-head { flex: 1 1 160px; }
@@ -1308,6 +1387,11 @@ html:not(.dev-mode) .dev-only { display: none !important; }
 .dev-theme .btn:hover, .btn.dev-only:hover, .dev-only select:hover { border-color: var(--dev-color); background: var(--dev-hover); }
 .dev-only select:focus { border-color: var(--dev-color); box-shadow: 0 0 0 2px var(--dev-hover); }
 .org-log { margin: 0; padding: 10px; font: 12px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-word; color: var(--text); background: var(--panel-2); border: 1px solid var(--dev-edge); border-radius: var(--r-ctl); min-height: 120px; }
+/* Selected groups must win over each media type's decorative border. */
+.card.is-playlist.picked { border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px var(--accent-tint);
+    background: linear-gradient(var(--accent-tint), var(--accent-tint)), var(--panel); }
+.card.is-playlist.picked > .info { background: var(--accent-tint); }
 .rec.ai { color: var(--info-text); background: var(--info-tint); border-color: var(--info-edge); }
 .rec.paid { color: var(--warn); background: var(--panel-2); border-color: currentColor; }
 /* Keep interface chrome fixed while retaining content people need to copy. */
@@ -1354,7 +1438,7 @@ input, textarea, [contenteditable], .err, .error, .status, .toast, pre, .org-log
 .group-editor .new-group-name { width: 100%; }
 .group-editor .new-group-note { padding: 0 16px 16px; line-height: 1.5; }
 
-body.organizing .card:has(.card-order-target) { padding-top: 28px; }
+body.organizing .card:has(.card-order-target) { padding-top: 12px; }
 .card-order-target { position: absolute; top: 0; left: 0; right: 38px; z-index: 3; }
 .card-order-target .move-target { min-height: 22px; padding: 3px 8px; font-size: 10px; }
 
@@ -1385,3 +1469,5 @@ body.organizing .card:has(.card-order-target) { padding-top: 28px; }
 #grid.masonry .card:is(:hover, :focus-within) .group-label { opacity: 0; }
 #grid.masonry .card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (hover: none) { #grid.masonry .card :is(.info, .badge.src) { opacity: 1; pointer-events: auto; } #grid.masonry .group-label { display: none; } }
+
+.file-drop-over { outline: 2px dashed var(--accent); outline-offset: -3px; background: var(--accent-tint); }

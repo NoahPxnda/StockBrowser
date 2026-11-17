@@ -176,15 +176,27 @@
 
     <div id="organizationActions" class="organization-actions" hidden role="toolbar" aria-label="Library organization">
         <span class="rb-lbl">Organization</span>
-        <button class="btn small" type="button" id="organizationToggle" aria-pressed="false" aria-controls="manualOrganization">Edit groups</button>
         <button class="btn small" type="button" id="organizationReview">Organize library…</button>
         <button class="btn small" type="button" id="organizationReset">Reset organization…</button>
         <button class="btn small ghost" type="button" id="organizationUndo" disabled title="Restores the previous organization state. Another accepted edit replaces this undo.">Undo last organization change</button>
     </div>
 
+    <div id="editFrame" class="edit-frame" hidden role="region" aria-label="Editing groups">
+        <b class="edit-frame-title">● Editing groups</b>
+        <span id="editFrameTools" class="edit-frame-tools"></span>
+        <span class="rb-spacer"></span>
+        <kbd id="editFrameKey" class="edit-frame-key"></kbd>
+        <button class="btn small primary" type="button" id="editFinish">Finish</button>
+    </div>
+
     <div id="manualOrganization" class="organization-actions manual-organization" hidden role="toolbar" aria-label="Manual organization"></div>
 
-    <div id="moveShelf" class="move-shelf" hidden role="region" aria-label="Library corrections"></div>
+    <div id="moveBadge" class="move-badge" hidden aria-hidden="true"></div>
+
+    <details id="moveShelfBox" class="move-shelf-box" hidden>
+        <summary>Move destinations</summary>
+        <div id="moveShelf" class="move-shelf" hidden role="region" aria-label="Library corrections"></div>
+    </details>
 
     <div id="listBar" class="list-bar" hidden role="toolbar" aria-label="Opened playlist"></div>
 
@@ -883,6 +895,10 @@
                             <div class="row" data-setting="Show tags on result cards">
                                 <label for="setting-tagsOnCards">Show tags on result cards</label>
                                 <input id="setting-tagsOnCards" type="checkbox" class="switch" name="tagsOnCards">
+                            </div>
+                            <div class="row" data-setting="Show ungrouped files in a side panel">
+                                <label for="setting-showUngroupedPanel">Show ungrouped files in a side panel</label>
+                                <input id="setting-showUngroupedPanel" type="checkbox" class="switch" name="showUngroupedPanel">
                             </div>
                             <div class="tag-example">
                                 <div class="media-card" style="border-radius:10px">

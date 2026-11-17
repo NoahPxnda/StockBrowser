@@ -108,8 +108,8 @@ function groupPresentation(item, settings, children = []) {
     return { ...choice, type, artwork: images.length ? choice.artwork : 'folder', images, explicit: !!settings.groupAppearance?.[type] };
 }
 
-const KEYS = ['accent', 'playheadColor', 'playheadStyle', 'playheadWidth', 'panelTone', 'cardRound', 'groupAppearance', 'musicLayout', 'albumTracks', 'libraryView', 'tagsOnCards'];
-const DEFAULTS = { accent: '', playheadColor: '', playheadStyle: 'line', playheadWidth: 2, panelTone: 'charcoal', cardRound: 10, groupAppearance: GROUP_DEFAULTS, musicLayout: 'list', albumTracks: 'list', libraryView: 'current', tagsOnCards: false };
+const KEYS = ['accent', 'playheadColor', 'playheadStyle', 'playheadWidth', 'panelTone', 'cardRound', 'groupAppearance', 'musicLayout', 'albumTracks', 'libraryView', 'tagsOnCards', 'showUngroupedPanel'];
+const DEFAULTS = { accent: '', playheadColor: '', playheadStyle: 'line', playheadWidth: 2, panelTone: 'charcoal', cardRound: 10, groupAppearance: GROUP_DEFAULTS, musicLayout: 'list', albumTracks: 'list', libraryView: 'current', tagsOnCards: false, showUngroupedPanel: false };
 const api = { GROUP_DEFAULTS, mergeGroupAppearance, groupType, groupChoices, groupPresentation, PRESETS, nearestPreset, CHOICES, preview, derive, DEFAULTS, tone, appearance, KEYS, TONES };
 if (typeof module !== 'undefined') module.exports = api;
 else window.StockAppearance = api;

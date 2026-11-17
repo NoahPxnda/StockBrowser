@@ -1422,6 +1422,7 @@ window.StockSettings = function createSettings(ctx) {
                 paintKeyReminder();
             }
             if (changed('tagsOnCards')) runSearch(true);
+            if (changed('showUngroupedPanel')) ctx.paintManualOrganization?.();
             if (changed('musicLayout')) paintMusicLayout();
             if (changed('gifAutoplay')) ctx.syncGifAutoplay?.();
             if (['levelPreviews', 'compressVolume', 'skipSilence'].some(changed)) ctx.paintSoundControls?.();

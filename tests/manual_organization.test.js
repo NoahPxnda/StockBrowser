@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const Sel = require('../plugin/core/selection');
+const Shortcuts = require('../plugin/core/shortcuts');
 
 function fixture() {
     const elements = new Map(), listeners = {}, calls = [];
@@ -38,7 +39,7 @@ function fixture() {
         editGroups: async edit => { calls.push(edit); if (stale) { stale = false; revision++; throw new Error('Stale organization revision. Refresh and try again.'); } },
         undoOrganization: async () => calls.push('undo') };
     const basket = { sel: Sel.empty(), items: new Map() };
-    const context = { $, document, api, Sel, basket, state: { site: 'folders', kind: 'music', items: [...files, group, second] },
+    const context = { $, document, api, Sel, Shortcuts, basket, state: { site: 'folders', kind: 'music', items: [...files, group, second] },
         h: (tag, attrs, ...children) => new Element(tag, attrs, children), icon: () => null,
         itemByKey: key => [...files, group, second].find(i => i.key === key), basketItems: () => [...basket.items.values()],
         setBasket: sel => { basket.sel = sel; basket.items = new Map(sel.keys.map(k => [k, files.find(i => i.key === k)])); },
@@ -50,7 +51,7 @@ function fixture() {
     vm.createContext(context);
     vm.runInContext(source.slice(source.indexOf('    // ---------- picked group cards'), source.indexOf('    // Seeks the card')), context);
     const run = code => vm.runInContext(code, context);
-    const button = label => walk($('#manualOrganization')).find(e => e.tag === 'button' && e.children.includes(label));
+    const button = label => [...walk($('#manualOrganization')), ...walk($('#editFrameTools'))].find(e => e.tag === 'button' && e.children.includes(label));
     const dialog = () => document.body.children.filter(e => e.tag === 'dialog' && !e.removed).at(-1);
     return { $, context, calls, files, group, run, button, dialog, walk, document, listeners, stale: () => { stale = true; } };
 }
@@ -83,7 +84,7 @@ test('mixed selection is explained, division navigation clears selections, Escap
     await f.run('setOrganizeMode(true)');
     f.run("toggleOrganizationItem('a'); toggleOrganizationItem('g')");
     assert.equal(f.button('Create group').disabled, true);
-    assert.match(f.$('#manualOrganization').children.map(e => e.textContent).join(' '), /groups or files/);
+    assert.match(f.button('Create group').title, /groups or files/);
     f.context.state.kind = 'video';
     f.run('syncOrganizeScope()');
     assert.equal(f.context.basket.sel.keys.length, 0);
@@ -207,4 +208,26 @@ test('Ungrouped queries cover all divisions, paginate without duplicates, restar
         await f.run('loadUngrouped()');
         assert.equal(queries.at(-1).division, division);
     }
+});
+
+test('edit mode starts off and Ctrl+Shift+E toggles it, except while typing, repeating or with a dialog open', async () => {
+    const f = fixture();
+    assert.equal(f.run('organizeMode'), false);
+    const press = (extra = {}) => f.listeners.keydown({ key: 'E', ctrlKey: true, shiftKey: true, target: { tagName: 'DIV' }, preventDefault() {}, ...extra });
+    press({ target: { tagName: 'INPUT' } }); press({ repeat: true });
+    assert.equal(f.run('organizeMode'), false);
+    press();
+    assert.equal(f.run('organizeMode'), true);
+    press();
+    assert.equal(f.run('organizeMode'), false);
+    f.context.state.settings = { shortcuts: { 'organization.edit': 'Ctrl+Shift+G' } };
+    press();
+    assert.equal(f.run('organizeMode'), false);
+    press({ key: 'G' });
+    assert.equal(f.run('organizeMode'), true);
+});
+
+test('the permanent Edit groups button is gone', () => {
+    assert.ok(!fs.readFileSync(require.resolve('../plugin/index.html'), 'utf8').includes('organizationToggle'));
+    assert.ok(!fs.readFileSync(require.resolve('../plugin/js/app.js'), 'utf8').includes('organizationToggle'));
 });

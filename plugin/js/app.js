@@ -217,7 +217,7 @@
         const sites = state.sources.filter(s => s.name !== 'folders');
         const byName = Object.fromEntries(sites.map(s => [s.name, s]));
         const { inAll, others } = StockSiteSplit.splitByAll(sites.map(s => s.name), state.settings.notInAll);
-        const row = n => { const button = tab(n, TAB_LABEL[n] || byName[n].label, TAB_TIP[n]); button.append(...sourceBadges(byName[n])); return button; };
+        const row = n => { const button = tab(n, TAB_LABEL[n] || byName[n].label, TAB_TIP[n]); button.append(...sourceBadges(byName[n]).filter(badge => !badge.classList.contains('recommended'))); return button; };
         // A plain untitled line between the sites searched under All and the rest; syncControls hides it when it has no neighbours.
         const divider = inAll.length && others.length ? [h('div', { class: 'menu-sep', role: 'separator', 'data-site-divider': '' })] : [];
         $('#siteTabs').replaceChildren(tab('all', 'All'), ...inAll.map(row), ...divider, ...others.map(row));
@@ -721,6 +721,14 @@
         toast(`Showing everything tagged “${name}”.`, '', { label: 'Show all', run: () => { state.filters.tag = ''; filtersChanged(); } });
     }
 
+    // A clickable chip in the player: filter the results by it.
+    function applyFilter(key, value) {
+        state.filters[key] = value;
+        savePrefs(); syncControls();
+        filtersChanged(key);
+        toast('Filtered by that tag.', '', { label: 'Undo', run: () => { state.filters[key] = DEFAULT_FILTERS[key]; syncControls(); filtersChanged(); } });
+    }
+
     function filtersChanged(explicitKey) {
         if (searchSession) {
             if (Object.hasOwn(SD.DEFAULT_FILTERS, explicitKey)) searchSession.explicit[explicitKey] = state.filters[explicitKey];
@@ -852,6 +860,7 @@
             for (const i of fresh) state.keys.add(i.key);
             state.items.push(...fresh);
             $('#grid').append(...fresh.map(cardFor));
+            if (fresh.length) startupMark('firstResults');
             fetchAllAhead(fresh);
             agg.fresh = (agg.fresh || 0) + fresh.length;
             state.dupeCount += all.length - fresh.length;
@@ -860,7 +869,6 @@
             paintLibView();
         };
         const budget = setTimeout(() => { if (req === state.reqId) { flush(); updateResultInfo(agg); } }, StockSearchWait.SOFT_BUDGET_MS);
-            if (fresh.length) startupMark('firstResults');
         await Promise.all(calls.map(c => c.run().then(r => {
             agg.pending.delete(c.name);
             if (req !== state.reqId) return;
@@ -1210,13 +1218,19 @@
     }
     reduceMotion.addEventListener('change', syncGifAutoplay);
     let wheelSt = {};
-    $('#scroller').addEventListener('wheel', e => {
+    // A non-passive wheel listener makes every scroll wait on the main thread (text lags, jitter), so it only exists while Ctrl is held.
+    const ctrlWheel = e => {
         if (!e.ctrlKey) return;
         e.preventDefault();
         const r = StockCardSize.wheel(wheelSt, { deltaY: e.deltaY, deltaMode: e.deltaMode, now: performance.now() });
         wheelSt = r.st;
         if (r.step) setCardSize(currentStep() + r.step);
-    }, { passive: false });
+    };
+    const wheelTarget = $('#scroller');
+    const armCtrlWheel = on => wheelTarget[on ? 'addEventListener' : 'removeEventListener']('wheel', ctrlWheel, { passive: false });
+    window.addEventListener('keydown', e => { if (e.key === 'Control') armCtrlWheel(true); });
+    window.addEventListener('keyup', e => { if (e.key === 'Control') armCtrlWheel(false); });
+    window.addEventListener('blur', () => armCtrlWheel(false));
     document.addEventListener('keydown', e => {
         if (e.defaultPrevented || e.target.isContentEditable) return;
         if (e.target.matches && e.target.matches('input:not([type=range]):not([type=checkbox]), textarea, select, [contenteditable]')) return;
@@ -1237,7 +1251,13 @@
     const groupWord = item => extraSection(item) ? 'folder' : groupName(item).toLowerCase();
     const openWord = item => extraSection(item) ? (item.section === 'Clips' ? 'clips' : 'OVAs & movies') : groupWord(item);
     // The card's title without the show name a season repeats ("Cowboy Bebop · Season 1": the bar names the show once).
-    const cardTitle = item => (item.show && item.title.startsWith(`${item.show} · `)) ? item.title.slice(item.show.length + 3) : item.title;
+    const groupFor = item => item.group || (item.inlineOf ? itemByKey(item.inlineOf) : listView?.item)?.group;
+    const cardTitle = item => {
+        if (item.show && item.title.startsWith(`${item.show} · `)) return item.title.slice(item.show.length + 3);
+        // shortcut: strip only three-part or longer numbering; broaden when other prefixes can be distinguished from song names.
+        return item.kind === 'audio' && !item.playlist && groupFor(item)?.type === 'album'
+            ? item.title.replace(/^\d+(?:\.\d+){2,}\.?\s+(?=\S)/, '') : item.title;
+    };
     const listUnit = item => (item.playlist && item.playlist.unit) || (item.kind === 'audio' ? 'track' : 'video');
     const isFolderGroup = item => !!(item.playlist && item.playlist.folder);
     // What a group holds, counted per kind: "3 seasons · 152 episodes · 2 OVAs · 19 clips".
@@ -1320,7 +1340,7 @@
         // In the Library scope your own files need no "Library" label. Counts and shape go under the title, not on the picture.
         if (isFolderGroup(item)) media.append(h('span', { class: `badge src ${item.source}`, text: groupName(item) }));
         else if (!(state.site === 'library' && item.source === 'folders')) media.append(h('span', { class: `badge src ${item.source}`, text: SITE_LABEL[item.source] || item.source }));
-        if (!item.playlist && item.duration) media.append(h('span', { class: 'badge dur', text: StockDuration.roughDuration(item.duration), title: fmtDuration(item.duration, item.kind) }));
+        if (!item.playlist && item.duration) media.append(h('span', { class: 'badge dur', text: fmtDuration(item.duration, item.kind) }));
         media.append(h('div', { class: 'flags' }));
         if (!item.playlist) media.append(starButton(item));
         if (!item.playlist) media.append(h('button', { class: 'pick', 'data-act': 'pick', title: 'Pick (or Ctrl-click the card; Shift-click: a range). While anything is picked, a click adds or removes; Esc ends', 'aria-label': 'Pick' }, icon('check')));
@@ -1338,7 +1358,7 @@
         // Library and "Your folders" show both kinds together: say which one it is.
         if (item.kind === 'audio' && !item.playlist && (['library', 'collections'].includes(state.site) || item.source === 'folders') && item.category) sub.append(item.category === 'music' ? ' · music' : ' · sound effect');
         if (!item.playlist && item.organizationPath && (state.site === 'library' || state.site === 'folders') && (state.query || state.filters.tag)) sub.append(' · ', h('span', { class: 'credit', text: item.organizationPath, title: `In ${item.organizationPath}` }));
-        if (item.group && (item.group.ai || item.group.mine)) sub.append(' · ', h('span', { class: 'credit', text: item.group.ai ? 'Grouped by AI' : 'Edited by you', title: 'Right-click for Rename, Merge into…, Move or Ungroup.' }));
+        if (item.group?.mine && !item.group.ai) sub.append(' · ', h('span', { class: 'credit', text: 'Edited by you', title: 'Right-click for Rename, Merge into…, Move or Ungroup.' }));
         if (item.kind === 'video' && res) sub.append(` · ${res}`);
         if (item.kind === 'video' && !item.playlist) sub.append(h('span', { class: 'shape-txt', text: cardShape(item.width, item.height) ? ` · ${cardShape(item.width, item.height)}` : '' }));
         if (item.rightsUnknown) sub.append(' · ', h('span', { class: 'credit', text: 'check the rights', title: item.license }));
@@ -1346,7 +1366,7 @@
         else if (item.credit) sub.append(' · ', h('span', { class: 'credit', text: 'credit needed', title: item.license }));
 
         const actions = h('div', { class: 'actions' },
-            isFolderGroup(item) && state.site === 'folders' ? h('button', { class: 'btn inline-toggle', type: 'button', 'data-act': 'inline-toggle', 'aria-expanded': String(inlineOpen.has(item.key)), title: 'Show what is in it here (Shift+Enter: open)' }, inlineOpen.has(item.key) ? '▾ Collapse' : '▸ Expand') : null,
+            isFolderGroup(item) && state.site === 'folders' ? h('button', { class: 'btn inline-toggle', type: 'button', 'data-act': 'inline-toggle', 'aria-expanded': String(inlineOpen.has(item.key)), title: 'Show what is in it here (Shift+Enter: open)', 'aria-label': (inlineOpen.has(item.key) ? 'Collapse ' : 'Expand ') + cardTitle(item) }, toggleText(inlineOpen.has(item.key))) : null,
             item.playlist
                 ? h('button', { class: 'btn add', 'data-act': 'openlist', title: isFolderGroup(item) ? `See the ${listUnit(item)}s in this ${groupWord(item)}` : 'See the videos in this playlist, pick some or download all' }, icon('stack'), h('span', { class: 'lbl', text: `Open ${openWord(item)}` }))
                 : h('button', { class: 'btn add', 'data-act': 'add', title: hasSound(item) ? 'Add at the playhead in the current timeline (Shift: video only · Alt: audio only · right-click for more)' : 'Add at the playhead in the current timeline' }, icon('plus'), h('span', { class: 'lbl', text: 'Add to timeline' })),
@@ -1355,7 +1375,7 @@
             isFolderGroup(item) ? null : h('button', { class: 'btn icon', 'data-act': 'open', title: 'Preview', 'aria-label': 'Preview' }, icon('expand')));
 
         const card = h('div', {
-            class: `card kind-${item.kind}${opts.row ? ' row' : ''}${item.playlist ? ' is-playlist' : ''}${isFolderGroup(item) ? ' is-folder-group' : ''}${groupSel.has(item.key) ? ' picked' : ''}${item.playlist && item.playlist.folder ? ` is-${item.playlist.folder}` : ''}${item.height > item.width * 1.05 ? ' tall' : ''}`, tabindex: '0', 'data-key': item.key,
+            class: `card kind-${item.kind}${opts.row ? ' row' : ''}${item.playlist ? ' is-playlist' : ''}${isFolderGroup(item) ? ' is-folder-group' : ''}${groupSel.has(item.key) ? ' picked' : ''}${item.playlist && item.playlist.folder ? ` is-${item.playlist.folder}` : ''}${item.height > item.width * 1.05 ? ' tall' : ''}`, tabindex: '0', 'data-key': item.key, 'data-role': item.group?.role || null,
         },
         opts.row ? h('span', { class: 'trk-num', text: String(opts.row) }) : null,
         media,
@@ -1395,7 +1415,8 @@
         card.addEventListener('mouseenter', () => { startHover(card, item); if (marks.has(item.key)) paintCardMark(card, item); });
         if (marks.has(item.key)) requestAnimationFrame(() => paintCardMark(card, item));
         card.addEventListener('mouseleave', () => stopHover(card));
-        card.addEventListener('dragstart', e => e.preventDefault()); // dragging is handled below (needs a clear move)
+        // Dragging is handled below (needs a clear move). In edit mode the whole card carries the move.
+        card.addEventListener('dragstart', e => { if (organizeMode && organizationEligible(item)) beginMoveDrag(e, item); else e.preventDefault(); });
         card.addEventListener('pointerdown', e => armDrag(e, card, () => item));
         card.addEventListener('mousedown', e => {
             // A mouse click shouldn't leave the card focused: that keeps its "Add to timeline" actions
@@ -1547,36 +1568,48 @@
         return '';
     }
     function paintManualOrganization() {
-        const toggle = $('#organizationToggle');
-        toggle.setAttribute('aria-pressed', String(organizeMode)); toggle.disabled = !!basket.run;
         document.body.classList.toggle('organizing', organizeMode);
-        const bar = $('#manualOrganization'); bar.hidden = !organizeMode;
+        const bar = $('#manualOrganization'), frame = $('#editFrame');
+        frame.hidden = !organizeMode; bar.hidden = true;
+        document.body.classList.toggle('ungrouped-panel', organizeMode && !!state.settings?.showUngroupedPanel);
+        for (const box of document.querySelectorAll('#grid .inline-pick')) box.checked = groupSel.has(box.dataset.key);
+        let firstLoose = null;
         for (const card of document.querySelectorAll('#grid .card')) {
+            // Loose files sit after the groups behind a thin divider (or in the side panel instead).
+            const it = itemByKey(card.dataset.key);
+            const loose = organizeMode && !!it && !it.group && !it.playlist && !it.inlineOf && organizationEligible(it) && !card.closest('.inline-group');
+            if (loose && !firstLoose) firstLoose = card;
+            card.classList.toggle('loose-file', loose); card.classList.toggle('loose-first', card === firstLoose);
             if (organizeMode) card.classList.toggle('picked', groupSel.has(card.dataset.key) || basket.items.has(card.dataset.key));
             const label = card.querySelector('.organization-pick');
             if (label) { label.hidden = !organizeMode; label.querySelector('input').checked = groupSel.has(card.dataset.key) || basket.items.has(card.dataset.key); }
             const handle = card.querySelector('.organization-move-handle');
             if (handle) handle.hidden = !organizeMode;
+            card.draggable = organizeMode && !!handle;
             const orderTarget = card.querySelector('.card-order-target');
             if (orderTarget) orderTarget.hidden = !organizeMode;
         }
+        for (const d of document.querySelectorAll('#grid > .loose-sep')) d.remove();
+        if (firstLoose && firstLoose.previousElementSibling) firstLoose.before(h('div', { class: 'loose-sep', role: 'separator' }));
         paintMoveShelf();
         if (!organizeMode) return;
+        if (state.settings?.showUngroupedPanel) document.documentElement.style.setProperty('--panel-top', Math.round($('#scroller').getBoundingClientRect().top + 8) + 'px');
         const items = manualSelection();
-        const reasons = new Set();
-        const controls = [['create', 'Create group'], ['remove', 'Remove from group'], ['rename', 'Rename'], ['merge', 'Merge']].map(([action, label]) => {
-            const reason = manualActionReason(items, action); if (reason) reasons.add(reason);
-            return h('button', { type: 'button', class: 'btn small', disabled: !!reason, title: reason || label, onclick: () => openGroupEditor(manualSelection(), action) }, label);
-        });
-        bar.replaceChildren(...[
+        $('#editFrameKey').textContent = Shortcuts.binding(state.settings, 'organization.edit') || '';
+        $('#editFrameTools').replaceChildren(
             h('button', { type: 'button', class: 'btn small', onclick: () => openEmptyGroup('set') }, 'New group'),
             h('button', { type: 'button', class: 'btn small', onclick: () => openEmptyGroup('umbrella') }, 'New franchise'),
-            h('button', { type: 'button', class: 'btn small', disabled: !manualChoices?.canUndo, onclick: undoGroupEdit }, 'Undo'),
-            h('span', { class: 'manual-count', text: items.length + ' selected', 'aria-live': 'polite' }), ...controls,
-            h('button', { type: 'button', class: 'btn small ghost', onclick: clearOrganizationSelection }, 'Clear'),
-            h('span', { class: 'manual-reason muted small', role: 'status', text: [...reasons].join(' ') })].filter(Boolean));
+            h('button', { type: 'button', class: 'btn small', disabled: !manualChoices?.canUndo, onclick: undoGroupEdit }, 'Undo'));
+        // Selection tools float only while something is picked; why an action is off stays in its tooltip.
+        bar.hidden = !items.length;
+        const controls = [['create', 'Create group'], ['remove', 'Remove from group'], ['rename', 'Rename'], ['merge', 'Merge']].map(([action, label]) => {
+            const reason = manualActionReason(items, action);
+            return h('button', { type: 'button', class: 'btn small', disabled: !!reason, title: reason || label, onclick: () => openGroupEditor(manualSelection(), action) }, label);
+        });
+        bar.replaceChildren(h('span', { class: 'manual-count', text: items.length + ' selected', 'aria-live': 'polite' }), ...controls,
+            h('button', { type: 'button', class: 'btn small ghost', onclick: clearOrganizationSelection }, 'Clear'));
     }
-    $('#organizationToggle').addEventListener('click', () => setOrganizeMode(!organizeMode));
+    $('#editFinish').addEventListener('click', () => { setOrganizeMode(false); $('#q').focus(); });
     async function refreshManualView() {
         const top = $('#scroller').scrollTop;
         const focusedLabel = document.activeElement?.getAttribute?.('aria-label');
@@ -1612,6 +1645,7 @@
     let ungroupedQuery = '', ungroupedPage = null, ungroupedItems = [], ungroupedRequest = 0;
     let moveShelfSignature = '';
     const manualDivision = () => state.kind === 'audio' ? 'sfx' : ['music', 'sfx', 'video', 'image', 'texture', 'gif'].includes(state.kind) ? state.kind : null;
+    document.addEventListener('drag', e => { const badge = $('#moveBadge'); if (!badge.hidden) { badge.style.left = (e.clientX + 14) + 'px'; badge.style.top = (e.clientY + 14) + 'px'; } });
     if (typeof window !== 'undefined') window.addEventListener('blur', () => { moveDrag = null; clearMoveVisuals(); });
 
     function moveSources(item) {
@@ -1653,6 +1687,7 @@
         e.dataTransfer.setData(MOVE_MIME, session.token);
         e.dataTransfer.effectAllowed = 'move';
         document.body.classList.add('moving');
+        const badge = $('#moveBadge'); badge.textContent = session.keys.length > 1 ? session.keys.length + ' items' : ''; badge.hidden = session.keys.length < 2;
         e.stopPropagation();
     }
 
@@ -1697,7 +1732,7 @@
     }
 
     function clearMoveVisuals() {
-        document.body.classList.remove('moving');
+        document.body.classList.remove('moving'); $('#moveBadge').hidden = true;
         for (const el of document.querySelectorAll('.move-drag-over, .move-invalid')) { el.classList.remove('move-drag-over', 'move-invalid'); el.title = ''; }
     }
     function cancelMoveDrag() { moveDrag = null; clearMoveVisuals(); }
@@ -1744,6 +1779,7 @@
         const session = moveSessionFor(item);
         if (!session || session.error) return toast(session?.error || 'Choose a local file or group.', 'err');
         moveDrag = { ...session, keyboard: true };
+        $('#moveShelfBox').open = true; // the destination list is where Tab goes next
         toast('Picked up. Tab to a destination, Enter to place, Escape to cancel.', 'ok');
         $('#manualMoveStatus').textContent = 'Picked up ' + item.title + '. Tab to a destination, Enter to place, Escape to cancel.';
     }
@@ -1757,6 +1793,40 @@
         if (!moveDrag || moveDrag.keyboard || e.dataTransfer?.getData(MOVE_MIME) !== moveDrag.token) return;
         return moveSubmit(target);
     }
+    // Files dragged in from File Explorer (chunk 195). Internal drags carry custom MIME types and never reach this.
+    const hasFiles = e => Array.from(e.dataTransfer?.types || []).includes('Files');
+    function explorerTarget(e) {
+        const el = e.target instanceof Element ? e.target : null;
+        const keyed = el?.closest('.card[data-key]'), block = el?.closest('.inline-group[data-of]');
+        const group = organizeMode ? [keyed && itemByKey(keyed.dataset.key), block && itemByKey(block.dataset.of)].find(i => i?.group?.stable)?.group : null;
+        if (group) return { zone: block && !keyed ? block : keyed, id: group.id };
+        return ['folders', 'library'].includes(state.site) && el?.closest('#scroller') ? { zone: $('#grid'), id: null } : null;
+    }
+    const dropMark = zone => { for (const z of document.querySelectorAll('.file-drop-over')) if (z !== zone) z.classList.remove('file-drop-over'); zone?.classList.add('file-drop-over'); };
+    document.addEventListener('dragover', e => {
+        if (!hasFiles(e)) return;
+        e.preventDefault(); e.stopPropagation();
+        const t = explorerTarget(e);
+        e.dataTransfer.dropEffect = t ? 'copy' : 'none';
+        dropMark(t?.zone);
+    }, true);
+    document.addEventListener('dragleave', e => { if (hasFiles(e) && !e.relatedTarget) dropMark(null); }, true);
+    document.addEventListener('drop', async e => {
+        if (!hasFiles(e)) return;
+        e.preventDefault(); e.stopPropagation(); dropMark(null);
+        const t = explorerTarget(e);
+        if (!t) return toast('Drop files onto the Library, or onto a group while editing groups.', 'err');
+        const paths = api.pathsForFiles(e.dataTransfer.files).filter(Boolean);
+        if (!paths.length) return toast('Could not read the dropped files.', 'err');
+        try {
+            const r = await api.importDropped({ paths, targetGroupId: t.id, expectedRevision: t.id ? manualChoices?.revision : undefined, active: state.kind });
+            const parts = [r.added ? plural(r.added, 'file') + ' added' : '', r.filed ? plural(r.filed, 'file') + ' filed in the group' : ''].filter(Boolean);
+            const why = r.refused.length ? ` ${plural(r.refused.length, 'file')} refused: ${r.refused.slice(0, 3).map(f => `${f.name} (${f.reason})`).join('; ')}${r.refused.length > 3 ? '…' : ''}` : '';
+            toast((parts.join(', ') || 'Nothing added.') + why, r.refused.length && !parts.length ? 'err' : 'ok');
+            if (t.id) manualChoices = await api.groupEditChoices().catch(() => manualChoices);
+            if (r.added || r.filed) await refreshManualView();
+        } catch (err) { toast(err.message, 'err'); }
+    }, true);
     function moveTargetRow(target, label, roleLabel) {
         return h('div', {
             class: 'move-target', tabindex: '0', role: 'button', 'aria-label': label,
@@ -1819,7 +1889,7 @@
     }
     function paintMoveShelf() {
         const shelf = $('#moveShelf');
-        shelf.hidden = !organizeMode;
+        shelf.hidden = !organizeMode; $('#moveShelfBox').hidden = !organizeMode;
         if (!organizeMode) return;
         if (moveShelfBuilt) { paintMoveShelfList(); return; }
         moveShelfBuilt = true;
@@ -1906,7 +1976,7 @@
         if (!bar) { bar = h('div', { id: 'groupBar', class: 'group-bar', role: 'toolbar', 'aria-label': 'Picked groups' }); document.body.append(bar); }
         const n = groupSel.size;
         const selected = () => [...groupSel].map(itemByKey).filter(Boolean);
-        bar.replaceChildren(
+        bar.replaceChildren(...[
             h('span', { class: 'group-bar-n', text: `${n} group${n === 1 ? '' : 's'} picked` }),
             h('button', { class: 'btn', onclick: () => openGroupEditor(selected(), 'create') }, 'Create group'),
             h('button', { class: 'btn', onclick: () => openGroupEditor(selected(), 'move') }, 'Move to…'),
@@ -1918,7 +1988,7 @@
                 openOrganizationSetup(OrganizationRoutes.group(items[0]));
             } }, 'Review organization…'),
             listView?.item?.group?.stable ? h('button', { class: 'btn', onclick: () => openSectionDialog('assign', null, selected()) }, 'Move to section…') : null,
-            h('button', { class: 'btn', onclick: clearGroupSel }, 'Clear'));
+            h('button', { class: 'btn', onclick: clearGroupSel }, 'Clear')].filter(Boolean));
     }
     async function undoGroupEdit() {
         try {
@@ -2048,7 +2118,13 @@
         } catch (err) { toast(err.message, 'err'); }
     }
     document.addEventListener('keydown', e => {
-        if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+        if (document.querySelector('dialog[open]')) return;
+        if (e.key !== 'Escape') {
+            const typing = e.target?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target?.tagName);
+            if (!e.repeat && !e.defaultPrevented && !typing && ['folders', 'library'].includes(state.site) &&
+                Shortcuts.actionFor(e, state.settings, ['organization.edit']) === 'organization.edit') { e.preventDefault(); setOrganizeMode(!organizeMode); }
+            return;
+        }
         if (moveDrag) { e.preventDefault(); cancelMoveDrag(); return; }
         if (organizeMode) { e.preventDefault(); setOrganizeMode(false); $('#q').focus(); }
         else if (groupSel.size) clearGroupSel();
@@ -2605,7 +2681,7 @@
             Object.assign(item, await api.resolvePreview(item.key));
             const card = document.querySelector(`.card[data-key="${CSS.escape(item.key)}"]`);
             const dur = card && card.querySelector('.badge.dur');
-            if (card && item.duration && !dur) card.querySelector('.media').append(h('span', { class: 'badge dur', text: StockDuration.roughDuration(item.duration), title: fmtDuration(item.duration, item.kind) }));
+            if (card && item.duration && !dur) card.querySelector('.media').append(h('span', { class: 'badge dur', text: fmtDuration(item.duration, item.kind) }));
             return true;
         } catch (e) {
             if (!quiet) toast(e.message, 'err');
@@ -2979,7 +3055,7 @@
         // A franchise lists its seasons under sub-group headings (Episodes / OVA & Movies / Clips).
         const nodes = [];
         let section = null;
-        const tracks = !item.random && item.kind === 'audio' && listUnit(item) === 'track' && state.settings.albumTracks !== 'grid';
+        const tracks = !item.random && item.kind === 'audio' && listUnit(item) === 'track' && state.settings.albumTracks !== 'grid' && !(organizeMode && r.items.some(i => i.playlist)); // edit mode: a franchise shows its albums as tiles
         const soundGrid = item.random ? !!r.items.length && r.items.every(i => i.kind === 'audio') : tracks;
         const secCount = name => r.items.filter(i => i.section === name).length;
         const inFranchise = item.playlist.folder === 'franchise';
@@ -3056,6 +3132,7 @@
     const LV = StockLibraryView;
     const inlineOpen = new Set();   // groups expanded inline this session (cleared by a new search)
     const inlineCache = new Map();  // group key -> its openPlaylist result, until the next search
+    const franchiseClosed = new Set(); // franchises collapsed by hand during this edit session
     let inlineApplied = false;      // whether the root results currently carry inline expansions
     const chosenView = () => LV.normalize(state.settings.libraryView);
     const viewRoot = () => listStack[0] || listView;
@@ -3070,7 +3147,7 @@
     function paintLibView() {
         const shown = shownView(), lib = state.site === 'folders';
         document.body.dataset.libView = shown;
-        $('#libViewNote').hidden = !(lib && organizeMode && chosenView() !== 'current');
+        $('#libViewNote').hidden = true;
         if (!listView && (shown === 'inline') !== inlineApplied) applyInline(shown === 'inline');
         const railRoot = shown === 'rail' && !listView;
         $('#grid').classList.toggle('rail-root', railRoot);
@@ -3132,6 +3209,7 @@
             for (const t of $('#grid').querySelectorAll('.inline-toggle')) paintToggle(t, false);
             return;
         }
+        if (organizeMode) for (const i of state.items) if (i.group?.role === 'umbrella' && !i.inlineOf && !franchiseClosed.has(i.key)) inlineOpen.add(i.key);
         for (const key of inlineOpen) {
             const card = $('#grid').querySelector(`:scope > .card[data-key="${CSS.escape(key)}"]`);
             if (card && !blockOf(key)) expandInline(key, card);
@@ -3140,8 +3218,9 @@
     function paintToggle(t, open) {
         if (!t) return;
         t.setAttribute('aria-expanded', String(open));
-        t.textContent = open ? '▾ Collapse' : '▸ Expand';
+        t.textContent = toggleText(open);
     }
+    function toggleText(open) { return organizeMode ? (open ? '▾' : '▸') : open ? '▾ Collapse' : '▸ Expand'; }
     function toggleInline(key, card) {
         if (blockOf(key)) return collapseInline(key);
         let depth = 0;
@@ -3151,17 +3230,28 @@
     async function expandInline(key, card) {
         const item = itemByKey(key);
         if (!item || !item.playlist) return;
-        inlineOpen.add(key);
+        inlineOpen.add(key); franchiseClosed.delete(key);
+        card.classList.add('inline-expanded');
         paintToggle(card.querySelector('.inline-toggle'), true);
         const grid = h('div', { class: 'grid inline-grid' }, ...Array.from({ length: Math.min(6, item.playlist.count || 6) }, () => h('div', { class: 'skeleton' })));
-        const block = h('div', { class: 'inline-group', 'data-of': key, role: 'group', 'aria-label': cardTitle(item) },
-            h('div', { class: 'inline-head' },
+        const mini = organizeMode ? (item.localThumb ? fileUrl(item.localThumb) : item.thumb || true) : '';
+        let head;
+        const block = h('div', { class: 'inline-group', 'data-of': key, 'data-role': item.group?.role || null, role: 'group', 'aria-label': cardTitle(item) },
+            head = h('div', { class: 'inline-head' },
+                organizeMode && organizationEligible(item) ? h('input', { type: 'checkbox', class: 'inline-pick', 'data-key': key, 'aria-label': 'Select ' + cardTitle(item), checked: groupSel.has(key), onchange: () => toggleOrganizationItem(key) }) : null,
+                mini ? (mini === true ? h('span', { class: 'inline-mini', 'aria-hidden': 'true' }) : h('img', { class: 'inline-mini', src: mini, alt: '', draggable: 'false' })) : null,
                 h('span', { class: 'inline-title', text: cardTitle(item), title: item.title }),
                 h('span', { class: 'inline-count', hidden: groupPresentationFor(item)?.details === false, text: countText(item) || groupName(item) }),
-                h('button', { class: 'btn', type: 'button', title: 'Open with its sections and editing (Shift+Enter on the card)', onclick: () => openPlaylistView(key) }, `Open ${openWord(item)}`),
-                h('button', { class: 'btn ghost', type: 'button', onclick: () => collapseInline(key) }, 'Collapse')),
+                organizeMode ? null : h('button', { class: 'btn', type: 'button', title: 'Open with its sections and editing (Shift+Enter on the card)', onclick: () => openPlaylistView(key) }, `Open ${openWord(item)}`),
+                h('button', { class: organizeMode ? 'inline-chev' : 'btn ghost', type: 'button', 'aria-label': 'Collapse ' + cardTitle(item), onclick: () => collapseInline(key) }, organizeMode ? '▾' : 'Collapse')),
             grid);
         card.after(block);
+        if (organizeMode && item.group?.stable) {
+            const target = { id: item.group.id };
+            block.addEventListener('dragover', e => moveOver(e, target));
+            block.addEventListener('dragleave', e => { if (e.target === block) e.currentTarget.classList.remove('move-drag-over', 'move-invalid'); });
+            block.addEventListener('drop', e => moveDrop(e, target));
+        }
         const req = state.reqId;
         try {
             let r = inlineCache.get(key);
@@ -3171,6 +3261,7 @@
             const members = state.items.filter(i => i.inlineOf === key);
             const { nodes, tracks, soundGrid } = listNodes(item, { ...r, items: members }, { editable: false });
             grid.replaceChildren(...(members.length ? nodes : [h('div', { class: 'inline-note', text: `This ${groupWord(item)} is empty.` })]));
+            if (organizeMode && item.group?.role === 'umbrella') { const cols = Math.max(1, Math.floor(($('#grid').clientWidth || 900) / 146)); block.style.gridColumn = `auto / span ${Math.min(cols, Math.max(1, members.length))}`; const c = head.querySelector('.inline-count'); c.hidden = false; c.textContent = plural(members.length, groupWord(members[0] || item)); }
             grid.classList.toggle('audio', soundGrid);
             grid.classList.toggle('tracklist', tracks);
             fetchAllAhead(members);
@@ -3186,6 +3277,8 @@
     }
     function collapseInline(key) {
         inlineOpen.delete(key);
+        if (organizeMode) franchiseClosed.add(key);
+        $('#grid').querySelector(`.card[data-key="${CSS.escape(key)}"]`)?.classList.remove('inline-expanded');
         const block = blockOf(key);
         if (block) { for (const b of block.querySelectorAll('.inline-group')) inlineOpen.delete(b.dataset.of); block.remove(); }
         state.items = LV.removeMembers(state.items, key);
@@ -4171,10 +4264,10 @@
     }, true);
 
     // ---------- settings (plugin/js/settings.js) ----------
-    const { form, esc, SAVE_SUB, status, joinPath, sourceBadges, paintAppearance, paintHelp, paintAiStatus, paintWelcomeChips, paintWelcomeSites, runWelcomeDemo, stopWelcomeDemo, paintKeyReminder, addFolder, plain, openSettings, flushCredentials } = window.StockSettings({ api, $, ui, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, savePrefs, buildTabs, syncControls, paintMusicLayout, ctl, runSearch, hover, pick, LV, applyLibView, leavePlaylistView, setTags, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, clearOrganizationChanges, paintSoundControls, syncGifAutoplay });
+    const { form, esc, SAVE_SUB, status, joinPath, sourceBadges, paintAppearance, paintHelp, paintAiStatus, paintWelcomeChips, paintWelcomeSites, runWelcomeDemo, stopWelcomeDemo, paintKeyReminder, addFolder, plain, openSettings, flushCredentials } = window.StockSettings({ api, $, ui, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, savePrefs, buildTabs, syncControls, paintMusicLayout, ctl, runSearch, hover, pick, LV, applyLibView, leavePlaylistView, setTags, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, clearOrganizationChanges, paintSoundControls, syncGifAutoplay, paintManualOrganization });
 
     // ---------- player (plugin/js/player.js) and cover editor (plugin/js/coveredit.js) ----------
-    const player = window.StockPlayer({ api, $, ui, SITE_LABEL, state, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, armDrag, SAVE_SUB, joinPath, openStarMenu, paintPlayerStar });
+    const player = window.StockPlayer({ api, $, ui, SITE_LABEL, state, cardTitle, groupFor, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, applyFilter, showTag, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, armDrag, SAVE_SUB, joinPath, openStarMenu, paintPlayerStar });
     const { openPlayer, closePlayer, marks, markFps, canMark, setMark, withPart, paintCardMark, playerOpts, paintPlayer } = player;
     const { openCoverEditor, openCoverChoices } = window.StockCoverEdit({ api, $, h, toast });
 
@@ -4584,6 +4677,13 @@
     }
 
     // ---------- start ----------
+    // Start-up timings (ms since the panel began loading), reported once to the dev log when the first results show.
+    const startupMarks = {};
+    function startupMark(name) {
+        if (name in startupMarks) return;
+        startupMarks[name] = Math.round(performance.now());
+        if (name === 'firstResults') api.startup(startupMarks);
+    }
     async function init() {
         try {
             // Collections only need the saved settings afterwards, so both requests run together.
@@ -4606,13 +4706,6 @@
             state.site = 'all';
             state.kind = 'video';
             beginSearchSession();
-    // Start-up timings (ms since the panel began loading), reported once to the dev log when the first results show.
-    const startupMarks = {};
-    function startupMark(name) {
-        if (name in startupMarks) return;
-        startupMarks[name] = Math.round(performance.now());
-        if (name === 'firstResults') api.startup(startupMarks);
-    }
             state.collections = collections;
             const lastColl = state.collections.find(c => c.id === s.settings.lastCollection);
             state.collection = (lastColl || state.collections[0] || {}).id || '';
@@ -4624,6 +4717,7 @@
         paintSoundControls();
         paintResolve();
         $('#creditsBtn').hidden = false;
+        startupMark('firstPaint');
         runSearch(true);
         await offerWelcome();
         paintKeyReminder();
@@ -4641,4 +4735,3 @@
 
     init();
 })();
-        startupMark('firstPaint');

@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { SOUND_DEFAULTS } = require('./normalize');
-const { readJson } = require('./jsonfile');
+const { readJson, replaceFileSync } = require('./jsonfile');
 const { GROUP_DEFAULTS, mergeGroupAppearance } = require('./appearance');
 
 const DEFAULTS = {
@@ -109,6 +109,7 @@ const DEFAULTS = {
     aiEngine: 'local',         // local (the panel's own models) | provider (the AI connection below)
     aiTagFolders: true,        // also your folders, after the library
     tagsOnCards: false,        // tags show on result cards too; off = only in the full preview
+    showUngroupedPanel: false, // edit mode: list ungrouped files in a side panel instead of loose cards
     aiTagDetail: 'normal',     // few | normal | lots: how many tags a file gets (2 / 3 / 5)
     aiTagMinFiles: '3',        // '2' | '3' | '5' | '10' (a select, so text): AI tags used by fewer files are dropped after tagging
     lastfmKey: '',             // free Last.fm API key: music tags and moods from real data
@@ -174,7 +175,7 @@ class Settings {
         fs.mkdirSync(path.dirname(this.file), { recursive: true });
         const tmp = `${this.file}.${process.pid}.${Date.now()}.tmp`;
         fs.writeFileSync(tmp, JSON.stringify(next, null, 2));
-        fs.renameSync(tmp, this.file);
+        replaceFileSync(tmp, this.file);
         this.data = next;
         return this.all();
     }

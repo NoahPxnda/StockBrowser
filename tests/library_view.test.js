@@ -16,7 +16,9 @@ test('Chunk 80: unknown views read as Current', () => {
 test('Chunk 80: the chosen view applies only to the Library, outside Organize and random picks', () => {
     assert.strictEqual(LV.effective('rail', { site: 'folders' }), 'rail');
     assert.strictEqual(LV.effective('inline', { site: 'library' }), 'current');
-    assert.strictEqual(LV.effective('inline', { site: 'folders', organizeMode: true }), 'current');
+    // Chunk 173: edit mode always lets groups expand in place, whatever view is chosen.
+    for (const v of ['current', 'rail', 'inline']) assert.strictEqual(LV.effective(v, { site: 'folders', organizeMode: true }), 'inline');
+    assert.strictEqual(LV.effective('rail', { site: 'folders', organizeMode: true, random: true }), 'current');
     assert.strictEqual(LV.effective('rail', { site: 'folders', random: true }), 'current');
     assert.strictEqual(LV.effective('bogus', { site: 'folders' }), 'current');
 });

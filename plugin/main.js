@@ -1153,6 +1153,22 @@ function registerHandlers() {
         return shell.openExternal(url);
     }));
 
+    // Files dropped from File Explorer: copy into the matching Your folders folder (never moving the original), then file into the target group.
+    ipcMain.handle('stock:importDropped', wrap(async ({ paths, targetGroupId, expectedRevision, active } = {}) => {
+        if (!Array.isArray(paths) || !paths.length || paths.length > 500 || paths.some(p => typeof p !== 'string' || !path.isAbsolute(p))) throw new Error('Invalid drop.');
+        if (targetGroupId !== undefined && targetGroupId !== null && typeof targetGroupId !== 'string') throw new Error('Invalid drop target.');
+        const targetDivision = targetGroupId ? organization.group(organization.doc.state, targetGroupId).division : null;
+        const dropImport = require('./core/dropimport');
+        const plan = await dropImport.planDrop(paths, { settings: { localFolders: settings.get('localFolders') || [], folderTypes: settings.get('folderTypes') || {} }, targetDivision, active, downloadDir: settings.get('libraryDir') });
+        const { copied, failed } = await dropImport.runDrop(plan);
+        folderSource.rescan(); await folderSource.allFiles(settings); // indexed now, so the new cards appear without Scan again
+        const landed = [...copied.map(c => c.dest), ...plan.file.map(f => f.src)];
+        const keys = landed.map(file => folderSource.fileKey({ path: file, kind: dropImport.kindOf(file) }));
+        if (targetGroupId && keys.length) organizationEdit(() => organization.edit({ action: 'move', keys, targetId: targetGroupId, expectedRevision }));
+        searcher.cache.clear();
+        return { added: copied.length, filed: targetGroupId ? keys.length : 0, folders: [...new Set(copied.map(c => path.dirname(c.dest)))],
+            refused: [...plan.refused, ...failed] };
+    }));
     require('./core/ipc/organization').register(ipcMain, { organization, organizeInfo, organizeRun, librarySetup, ungroupCard, setVideoKind, setAlbumFranchise, setAlbumSection, renameFranchiseSection, removeFranchiseSection, setDivider, setFranchiseTag, folderSource, organizationEdit, tv, searcher, remember, wrap });
     require('./core/ipc/cover').register(ipcMain, { coverImage, setGroupCover, assetFor, localMedia, musicInfo, coverCandidates, tv, youtube, settings, wrap });
     require('./core/ipc/ai').register(ipcMain, { tagger, tags, settings, descriptive, assistant, ai, devlog, shell, library, regroupFromAssistant, orgAssistant, modelFiles, getMainWindow: () => mainWindow, librarySetup, wrap });

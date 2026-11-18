@@ -34,6 +34,13 @@ function acquireLock(file) {
     return () => fs.unlinkSync(file);
 }
 
+function staleLease(file) {
+    // A lease with no running task is left over from a crash or restart: ours, or a dead process.
+    let pid; try { pid = Number(fs.readFileSync(file, 'utf8')); } catch { return true; }
+    if (!Number.isSafeInteger(pid) || pid <= 0) return true;
+    try { process.kill(pid, 0); return false; } catch (e) { return e.code === 'ESRCH'; }
+}
+
 function registeredRoots(settings) {
     const folders = settings.get('localFolders') || [];
     return [settings.get('libraryDir') && { id: 'library', path: path.resolve(settings.get('libraryDir')) },
@@ -157,7 +164,8 @@ function createLibrarySetup({ file, settings, inventory, adapters = {}, statusTo
                 const outcomes = adapters[s.id]?.outcomes?.(s.executionId || d.runId);
                 return Object.freeze({ ...s, ...(i === d.cursor && progress ? progress : {}), ...(outcomes ? { outcomes } : {}) });
             }),
-            ...(d.reason === 'request-unknown' || d.state === 'cancelled' && d.stages[d.cursor]?.checkpoint === 'tags:request' ? { retryNotice: 'Request outcome unknown. Explicit Retry may incur extra cost.' } : {}) };
+            ...(d.reason === 'request-unknown' || d.state === 'cancelled' && d.stages[d.cursor]?.checkpoint === 'tags:request' ? { retryNotice: 'Request outcome unknown. Explicit Retry may incur extra cost.' } : {}),
+            ...(d.reason === 'invalid-response' ? { retryNotice: 'AI response could not be used. Explicit Retry may incur extra cost.' } : {}) };
         const stage = d.stages[d.cursor], scoped = d.poolInventory?.[stage?.division] || d.inventory;
         const counts = d.stages.reduce((sum, s, i) => ({ total: sum.total + (i === d.cursor && progress ? progress.total : s.total),
             processed: sum.processed + (i === d.cursor && progress ? progress.processed : s.processed) }), { total: 0, processed: 0 });
@@ -351,7 +359,8 @@ function createLibrarySetup({ file, settings, inventory, adapters = {}, statusTo
         checkRevision(value);
         if (!value.runId || value.expectedRevision === undefined) throw new Error('Library setup cancellation requires run identity and revision');
         if (!journal.doc.runId || finished(journal.doc.state)) return status();
-        if (!task && fs.existsSync(lease)) throw new Error('Library setup locked');
+        // Cancel is explicit: a lease left by a crashed or recycled process must not trap the user in a blocked run.
+        if (!task) fs.rmSync(lease, { force: true });
         save({ ...journal.doc, state: task ? 'cancelling' : 'cancelled', reason: 'cancelled' });
         controller?.abort(); active?.pause?.();
         if (!task) release(journal.doc.runId, true);
@@ -388,7 +397,7 @@ function createLibrarySetup({ file, settings, inventory, adapters = {}, statusTo
         if (journal.doc.state === 'review' || journal.doc.state === 'cancelling') { checkRevision(value); return status(); }
         if (!journal.doc.runId || journal.doc.state === 'cancelled' || terminal(journal.doc.state) && !journal.doc.future) return status();
         checkRevision(value);
-        if (!task && fs.existsSync(lease)) throw new Error('Library setup locked');
+        if (!task && fs.existsSync(lease)) { if (staleLease(lease)) fs.rmSync(lease, { force: true }); else throw new Error('Another Stock Browser window is running this setup.'); }
         save({ ...journal.doc, state: 'paused', reason: 'paused' });
         controller?.abort(); active?.pause?.();
         return status();
@@ -399,7 +408,7 @@ function createLibrarySetup({ file, settings, inventory, adapters = {}, statusTo
         if (journal.doc.state === 'cancelled' && (value.retry !== true || value.runId !== journal.doc.runId
             || value.expectedRevision === undefined || value.authorization !== binding())) return status();
         if (journal.doc.authorization !== binding() && value.authorization !== binding()) { block('authorization'); return status(); }
-        if (journal.doc.reason === 'request-unknown' && value.retry !== true) return status();
+        if (['request-unknown', 'invalid-response'].includes(journal.doc.reason) && value.retry !== true) return status();
         if (selection().mode === 'guided' && journal.doc.cursor > 0 && journal.doc.cursor < journal.doc.stages.length
             && journal.doc.stages[journal.doc.cursor - 1].division !== journal.doc.stages[journal.doc.cursor].division) {
             save({ ...journal.doc, state: 'review', reason: 'review' }); return status();
@@ -465,10 +474,14 @@ function createLibrarySetup({ file, settings, inventory, adapters = {}, statusTo
         pause();
         save({ ...journal.doc, authorization: digest(randomUUID()), state: 'paused', reason: 'authorization' });
     }
+    let prepCache = null;
     async function prepareInfo(value) {
         preparing = true;
         try {
-            const result = info(value), { items, poolInventory } = await collect(result), counts = {};
+            const result = info(value), { mode, authorization, ...rest } = result, cacheKey = JSON.stringify(rest);
+            // Switching Easy/Advanced changes only mode and authorization; reuse the folder scan for a few seconds.
+            if (prepCache?.key === cacheKey && Date.now() - prepCache.at < 15000) return { ...prepCache.value, mode, authorization };
+            const { items, poolInventory } = await collect(result), counts = {};
             for (const id of result.jobs) {
                 const estimates = [];
                 for (const division of ORDER.filter(d => result.divisions.includes(d))) {
@@ -490,8 +503,10 @@ function createLibrarySetup({ file, settings, inventory, adapters = {}, statusTo
                 rootCounts[division] = {};
                 for (const root of registeredRoots(settings)) rootCounts[division][root.id] = (await inventory([division], { roots: [root.id] })).length;
             }
-            return { ...result, rootCounts, total: items.length, poolCounts: Object.fromEntries(Object.entries(poolInventory).map(([d, rows]) => [d, rows.length])), estimates: counts,
+            const out = { ...result, rootCounts, total: items.length, poolCounts: Object.fromEntries(Object.entries(poolInventory).map(([d, rows]) => [d, rows.length])), estimates: counts,
                 costNotice: 'Grouping and catalog costs are unknown. Tag estimates use the selected model; hybrid is an upper bound. Model downloads may use bandwidth.' };
+            prepCache = { key: cacheKey, at: Date.now(), value: out };
+            return out;
         } finally { preparing = false; }
     }
     if (journal.doc.state === 'cancelling' && !fault) {
@@ -514,7 +529,7 @@ function createGroupingAdapter(run, info) {
         const exceptions = (status.unresolved || 0) + (status.failed || 0) + (status.pending || 0);
         const complete = status.state === 'completed' || status.state === 'partial' && !status.reasons?.some(r => r !== 'unavailable');
         return { state: complete ? exceptions ? 'completed-with-exceptions' : 'completed' : status.state === 'paused' ? 'paused' : 'blocked',
-            reason: status.retryNotice ? 'request-unknown' : status.reasons?.[0] || 'unavailable',
+            reason: status.retryNotice && status.reasons?.[0] === 'paused' ? 'request-unknown' : status.reasons?.[0] || (status.retryNotice ? 'request-unknown' : 'unavailable'),
             total: status.total || 0, processed: complete ? status.total || 0 : status.processed || 0, exceptions: complete ? exceptions : (status.unresolved || 0) + (status.failed || 0) };
     };
     const runStage = async ctx => {

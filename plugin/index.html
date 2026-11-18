@@ -51,60 +51,44 @@
             <select id="scopeSelect" class="scope-select" aria-label="Where to look">
                 <option value="online">Online</option><option value="folders">Library</option><option value="library">Project</option><option value="collections">Collections</option>
             </select>
-            <form class="searchbar" id="searchForm" autocomplete="off">
-                <label class="search">
-                    <svg class="ico"><use href="#i-search"/></svg>
-                    <input id="q" type="search" aria-label="Search" title="Ctrl+K: actions" placeholder="Search, e.g. sky, rain, whoosh, or paste a link" spellcheck="false">
-                </label>
-                <button class="btn primary search-go" type="submit" aria-label="Search"><svg class="ico"><use href="#i-search"/></svg><span class="lbl">Search</span></button>
-                <div class="bar-right">
-                    <div class="vol-inline" title="Preview volume">
-                        <button class="btn icon ghost" type="button" id="muteBtn" title="Mute previews" aria-label="Mute previews" aria-pressed="false"><svg class="ico"><use href="#i-volume"/></svg></button>
-                        <input type="range" id="volume" min="0" max="1" step="0.02" aria-label="Preview volume" title="Preview volume">
+            <span class="hdr-gap" aria-hidden="true"></span>
+            <div class="bar-right">
+                <div class="vol-inline menu-wrap" title="Preview volume. Right-click for sound options">
+                            <button class="btn icon ghost" type="button" id="muteBtn" title="Mute previews" aria-label="Mute previews" aria-pressed="false"><svg class="ico"><use href="#i-volume"/></svg></button>
+                            <input type="range" id="volume" min="0" max="1" step="0.02" aria-label="Preview volume" title="Preview volume">
+                    <div class="menu-panel sound-panel" id="soundMenu" hidden role="group" aria-label="Preview sound">
+                                <button class="menu-item" type="button" id="normBtn" aria-pressed="true" title="Normalize: every sound you hover or play comes out at the same loudness (only what you hear here; files stay unchanged)"><svg class="ico"><use href="#i-level"/></svg><span>Normalize loudness</span></button>
+                                <button class="menu-item" type="button" id="compBtn" aria-pressed="false" title="Compress volume: the loud and quiet parts of a sound come out closer together (only what you hear here; files stay unchanged)"><svg class="ico"><use href="#i-sound"/></svg><span>Compress volume</span></button>
+                                <button class="menu-item" type="button" id="skipBtn" aria-pressed="false" title="Skip silence: sounds you hover or play start at the first sound instead of a silent start (only what you hear here; files stay unchanged)"><svg class="ico"><use href="#i-skipsilence"/></svg><span>Skip silence</span></button>
                     </div>
-                    <div class="menu-wrap">
-                        <button class="btn icon" type="button" id="soundBtn" data-menu="soundMenu" aria-haspopup="true" aria-expanded="false" title="Sound options" aria-label="Sound options"><svg class="ico"><use href="#i-sound"/></svg></button>
-                        <div class="menu-panel sound-panel" id="soundMenu" hidden role="group" aria-label="Preview sound">
-                            <button class="menu-item" type="button" id="normBtn" aria-pressed="true" title="Normalize: every sound you hover or play comes out at the same loudness (only what you hear here; files stay unchanged)"><svg class="ico"><use href="#i-level"/></svg><span>Normalize loudness</span></button>
-                            <button class="menu-item" type="button" id="compBtn" aria-pressed="false" title="Compress volume: the loud and quiet parts of a sound come out closer together (only what you hear here; files stay unchanged)"><svg class="ico"><use href="#i-sound"/></svg><span>Compress volume</span></button>
-                            <button class="menu-item" type="button" id="skipBtn" aria-pressed="false" title="Skip silence: sounds you hover or play start at the first sound instead of a silent start (only what you hear here; files stay unchanged)"><svg class="ico"><use href="#i-skipsilence"/></svg><span>Skip silence</span></button>
-                        </div>
-                    </div>
-                    <div class="menu-wrap">
-                        <button class="btn icon" type="button" id="moreMenuBtn" data-menu="moreMenu" aria-haspopup="true" aria-expanded="false" title="More" aria-label="More"><svg class="ico"><use href="#i-more"/></svg></button>
-                        <div class="menu-panel" id="moreMenu" hidden role="menu">
-                            <button class="menu-item" type="button" id="pinBtn" role="menuitemcheckbox" aria-checked="false" title="Always on top: keep the panel above Resolve"><svg class="ico"><use href="#i-pin"/></svg><span>Always on top</span></button>
-                            <button class="menu-item" type="button" id="openWithResolveBtn" role="menuitemcheckbox" aria-checked="true" data-windows-only title="Open with Resolve: let Resolve reopen the panel when it starts"><span>Open with Resolve</span></button>
-                            <button class="menu-item" type="button" id="creditsBtn" role="menuitem" hidden><svg class="ico"><use href="#i-link"/></svg><span>Credits</span></button>
-                        </div>
-                    </div>
-                    <button class="btn icon" type="button" id="settingsBtn" title="Settings" aria-label="Settings"><svg class="ico"><use href="#i-gear"/></svg><span class="status-dot" id="resolveDot" aria-hidden="true"></span></button>
                 </div>
-            </form>
-        </div>
-        <div class="controls">
-            <div class="kind-tabs" id="kindChips" role="radiogroup" aria-label="Type">
-                <button type="button" role="radio" data-kind="all" hidden>All</button>
-                <button type="button" role="radio" data-kind="video">Video</button>
-                <button type="button" role="radio" data-kind="image">Image</button>
-                <button type="button" role="radio" data-kind="texture">Texture</button>
-                <button type="button" role="radio" data-kind="illustration">Illustrations</button>
-                <button type="button" role="radio" data-kind="gif">GIF</button>
-                <button type="button" role="radio" data-kind="audio">Sound</button>
-                <button type="button" role="radio" data-kind="music">Music</button>
+                <button class="btn icon" type="button" id="pinBtn" aria-pressed="false" title="Always on top" aria-label="Always on top"><svg class="ico"><use href="#i-pin"/></svg></button>
+                <button class="btn icon" type="button" id="settingsBtn" title="Settings" aria-label="Settings"><svg class="ico"><use href="#i-gear"/></svg><span class="status-dot" id="resolveDot" aria-hidden="true"></span></button>
             </div>
         </div>
-    </header>
-    <div class="pill-bar" id="pillBar" role="region" aria-label="Filters">
-        <div class="pill-left">
-            <div class="pill-active" id="pillActive"></div>
-            <span class="pill-wrap" id="pillMoreWrap" hidden><button class="pill pill-more" id="pillMore" type="button" aria-haspopup="true" aria-expanded="false"><span class="n">+0</span><svg class="ico"><use href="#i-chev"/></svg></button></span>
-        </div>
-        <div class="pill-right">
-            <div class="pill-quick" id="pillQuick"></div>
+        <form class="searchbar" id="searchForm" autocomplete="off">
+            <label class="search">
+                <div class="kind-tabs" id="kindChips" role="radiogroup" aria-label="Type">
+                    <button type="button" role="radio" data-kind="all" hidden>All</button>
+                    <button type="button" role="radio" data-kind="video">Video</button>
+                    <button type="button" role="radio" data-kind="image">Image</button>
+                    <button type="button" role="radio" data-kind="texture">Texture</button>
+                    <button type="button" role="radio" data-kind="illustration">Illustrations</button>
+                    <button type="button" role="radio" data-kind="gif">GIF</button>
+                    <button type="button" role="radio" data-kind="audio">Sound</button>
+                    <button type="button" role="radio" data-kind="music">Music</button>
+                </div>
+                <svg class="ico"><use href="#i-search"/></svg>
+                <input id="q" type="search" aria-label="Search" title="Ctrl+K: actions" placeholder="Search, e.g. sky, rain, whoosh, or paste a link" spellcheck="false">
+            </label>
+            <button class="btn primary search-go" type="submit" aria-label="Search"><svg class="ico"><use href="#i-search"/></svg><span class="lbl">Search</span></button>
+            <div class="menu-wrap site-wrap" id="siteWrap">
+                <button class="btn site-btn" type="button" id="siteBtn" data-menu="siteTabs" aria-haspopup="true" aria-expanded="false" title="Site"><span id="siteBtnLabel">All sites</span><svg class="ico"><use href="#i-chev"/></svg></button>
+                <div class="menu-panel site-menu" id="siteTabs" role="menu" aria-label="Site" hidden></div>
+            </div>
             <div class="filters">
-                <button class="pill pill-all" type="button" id="filtersBtn" aria-expanded="false" aria-controls="filtersPanel">
-                    <svg class="ico"><use href="#i-filter"/></svg><span>All filters</span>
+                <button class="btn" type="button" id="filtersBtn" aria-expanded="false" aria-controls="filtersPanel">
+                    <svg class="ico"><use href="#i-filter"/></svg><span>Filters</span>
                 </button>
                 <div class="filters-panel" id="filtersPanel" hidden>
                     <label class="check" title="Hides results tagged or titled as AI-generated. The sites don't mark AI content themselves, so untagged AI clips can still show up.">
@@ -153,15 +137,8 @@
                     <div class="row"><button class="btn ghost" type="button" id="filtersReset">Reset</button><button class="btn primary" type="button" id="filtersDone">Done</button></div>
                 </div>
             </div>
-            <button class="pill pill-clear" id="pillClear" type="button" hidden><svg class="ico"><use href="#i-close"/></svg><span>Clear all</span></button>
-            <div class="menu-wrap site-wrap" id="siteWrap">
-                <button class="btn site-btn" type="button" id="siteBtn" data-menu="siteTabs" aria-haspopup="true" aria-expanded="false" title="Site"><span id="siteBtnLabel">All sites</span><svg class="ico"><use href="#i-chev"/></svg></button>
-                <div class="menu-panel site-menu" id="siteTabs" role="menu" aria-label="Site" hidden></div>
-            </div>
-        </div>
-        <div class="menu-panel pill-menu" id="pillMenu" hidden role="menu"></div>
-    </div>
-
+        </form>
+    </header>
     <div id="noticeSlot" class="notices" role="region" aria-label="Notices">
         <div id="notices"></div>
         <div id="updateNotice"></div>
@@ -202,14 +179,34 @@
 
     <div class="results-bar" id="resultsBar" role="region" aria-label="Results">
         <span id="resultInfo" class="result-info"></span><span id="libraryLine" class="result-info" hidden></span><span id="giphyMark" class="giphy-mark" hidden>Powered by GIPHY</span>
+        <div class="pill-bar" id="pillBar" role="region" aria-label="Filters">
+        <div class="pill-left">
+            <div class="pill-active" id="pillActive"></div>
+            <span class="pill-wrap" id="pillMoreWrap" hidden><button class="pill pill-more" id="pillMore" type="button" aria-haspopup="true" aria-expanded="false"><span class="n">+0</span><svg class="ico"><use href="#i-chev"/></svg></button></span>
+        </div>
+            <div class="pill-right">
+                <button class="pill pill-clear" id="pillClear" type="button" hidden><svg class="ico"><use href="#i-close"/></svg><span>Clear all</span></button>
+            </div>
+            <div class="menu-panel pill-menu" id="pillMenu" hidden role="menu"></div>
+        </div>
         <span class="rb-spacer"></span>
-        <label class="rb-sort" data-for="search"><span class="rb-lbl">Sort</span>
-            <select data-f="sort" id="sortSelect" aria-label="Sort by"><option value="popular">Most popular</option><option value="latest">Newest</option></select></label>
+        <button class="quiet" type="button" id="creditsBtn" hidden title="Credits for the clips on your timeline">Credits</button>
+        <div class="menu-wrap" data-for="search">
+            <button class="quiet" type="button" id="sortBtn" data-menu="sortMenu" aria-haspopup="true" aria-expanded="false" aria-label="Sort by"><span id="sortLabel">Most popular</span><svg class="ico"><use href="#i-chev"/></svg></button>
+            <div class="menu-panel" id="sortMenu" hidden role="menu" aria-label="Sort by">
+                <button class="menu-item" type="button" role="menuitemradio" data-sort="popular" aria-checked="true"><span>Most popular</span></button>
+                <button class="menu-item" type="button" role="menuitemradio" data-sort="latest" aria-checked="false"><span>Newest</span></button>
+            </div>
+            <select data-f="sort" id="sortSelect" aria-label="Sort by" hidden><option value="popular">Most popular</option><option value="latest">Newest</option></select>
+        </div>
         <span id="libViewNote" class="lib-view-note" hidden>Edit groups uses the Current view</span>
-        <label class="size-ctl" title="Result size. Also Ctrl + mouse wheel over the results, Ctrl + = / Ctrl + −, Ctrl + 0 resets">
-            <span class="rb-lbl">Size</span>
-            <input type="range" id="cardSize" min="0" max="4" step="1" value="2" aria-label="Result size">
-            <output id="cardSizeLabel" for="cardSize">M</output></label>
+        <div class="menu-wrap">
+            <button class="quiet" type="button" id="sizeBtn" data-menu="sizeMenu" aria-haspopup="true" aria-expanded="false" title="Result size. Also Ctrl + mouse wheel over the results, Ctrl + = / Ctrl + −, Ctrl + 0 resets">Size <b id="cardSizeLabel">M</b><svg class="ico"><use href="#i-chev"/></svg></button>
+            <div class="menu-panel size-panel" id="sizeMenu" hidden role="group" aria-label="Result size">
+                <input type="range" id="cardSize" min="0" max="4" step="1" value="2" aria-label="Result size">
+                <div class="size-ticks" aria-hidden="true"><span>XS</span><span>S</span><span>M</span><span>L</span><span>XL</span></div>
+            </div>
+        </div>
     </div>
 
     <main id="scroller">
@@ -357,7 +354,6 @@
                                 <label for="setting-hideHelp">Show help buttons</label>
                                 <input id="setting-hideHelp" type="checkbox" class="switch" name="hideHelp">
                             </div>
-                            <button type="button" id="welcomeReplay">Replay tutorial</button>
                         </section>
                         <section class="group">
                             <h2>Setup backup <span class="help" role="button" tabindex="0" aria-label="Help: Setup backup" data-tip="A setup backup restores preferences and connections. It does not copy media files. Credentials are only included if you choose so when exporting.">?</span>
@@ -711,21 +707,18 @@
                         <section class="group">
                             <h2>Library setup <span class="help" role="button" tabindex="0" aria-label="Help: Library organization" data-tip="Run grouping, music and TV details, and searchable tags in order. Review, reset and album details open in the same guide. Existing undo and manual decisions stay protected.">?</span>
                             </h2>
-                            <p class="section-intro">Choose your folders once. We group media using file information, folder rules and your connected AI when needed.</p>
                             <div class="actions">
                                 <button type="button" id="folderOrganize" class="primary">Set up Library</button>
                                 <button class="jump" type="button" data-settings-page="library">Choose folders</button>
                             </div>
                             <div class="row" data-setting="Organize future downloads">
-                                <label for="setting-autoFileNew">Organize future downloads<small class="default-hint">After setup, new downloads join groups automatically. Turning this off pauses automatic grouping.</small>
-                                </label>
+                                <label for="setting-autoFileNew">Organize future downloads                                </label>
                                 <input id="setting-autoFileNew" type="checkbox" class="switch" name="autoFileNew">
                             </div>
-                            <p class="muted">Manual names and placements stay protected. Nothing moves or renames files on disk.</p>
                         </section>
                         <details class="advanced">
                             <summary>Advanced organization &amp; tagging</summary>
-                            <p class="section-intro">Cloud AI can send file names, folders, cached metadata and group labels to your connected service and charge your account. Media stays in place. Review metadata sharing and spending before starting. Rebuild AI organization reconsiders groups; reset requires direct confirmation. Accepting or resetting replaces the previous undo.</p>
+                            <p class="section-intro">Cloud AI sends file names and metadata (not media) to your connected service and may cost money.</p>
                             <section class="group">
                                 <h2>Tagging</h2>
                                 <div class="row" data-setting="Tag the Library in the background">
@@ -901,6 +894,10 @@
                                     <span class="corner-label">Rounded</span>
                                 </div>
                             </div>
+                            <div class="row" data-setting="Show the number of results">
+                                <label for="setting-showResultCount">Show the number of results</label>
+                                <input id="setting-showResultCount" type="checkbox" class="switch" name="showResultCount">
+                            </div>
                             <div class="row" data-setting="Show tags on result cards">
                                 <label for="setting-tagsOnCards">Show tags on result cards</label>
                                 <input id="setting-tagsOnCards" type="checkbox" class="switch" name="tagsOnCards">
@@ -908,6 +905,10 @@
                             <div class="row" data-setting="Show ungrouped files in a side panel">
                                 <label for="setting-showUngroupedPanel">Show ungrouped files in a side panel</label>
                                 <input id="setting-showUngroupedPanel" type="checkbox" class="switch" name="showUngroupedPanel">
+                            </div>
+                            <div class="row dev-only" data-setting="Orange focus highlight">
+                                <label for="setting-focusGlow">Orange focus highlight and keyboard focus rings</label>
+                                <input id="setting-focusGlow" type="checkbox" class="switch" name="focusGlow">
                             </div>
                             <div class="tag-example">
                                 <div class="media-card" style="border-radius:10px">
@@ -1099,78 +1100,6 @@
         </form>
     </dialog>
 
-    <dialog id="welcomeDlg" aria-labelledby="welcomeTitle">
-        <div class="wcard">
-            <div class="wdots" id="welcomeDots" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
-            <div class="wstep on" id="welcomeStep-welcome">
-                <div class="mark"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></div>
-                <h1 id="welcomeTitle">Welcome to Stock Browser<span class="tag-replay" id="welcomeReplayTag" hidden>Replay: nothing changes unless you edit it</span></h1>
-                <p class="lead">Search free stock footage, photos, sounds, music and YouTube in one tab, right inside DaVinci Resolve. Preview, drag to your timeline, and anything you already own is never downloaded twice.</p>
-                <div class="feat">
-                    <div><b>One search</b><span>Pexels, Pixabay, Freesound, YouTube and more at once.</span></div>
-                    <div><b>To the timeline</b><span>Hover to preview, drag in. Credits are kept for you.</span></div>
-                    <div><b>Your library</b><span>Your own files, searchable too.</span></div>
-                </div>
-                <p style="margin-bottom:6px">Quick check of your setup:</p>
-                <div class="chip-row" id="welcomeChips"></div>
-            </div>
-            <div class="wstep" id="welcomeStep-searching">
-                <h2>How searching works</h2>
-                <p>This is the Browse tab. Type once and results from every site you switch on appear together. Use the pills to narrow by site or type. Pick one below to see it in action.</p>
-                <div class="scene" id="welcomeScene" aria-hidden="true">
-                    <div class="lib">
-                        <div class="wt">Stock Browser panel</div>
-                        <div class="bar"><span class="fake">🔍 &nbsp;ocean waves</span><span><span class="pill on">All</span><span class="pill">Pexels</span><span class="pill">YouTube</span><span class="pill">NASA</span></span></div>
-                        <div class="tiles"><i><em>Pexels</em><b class="pv">▶ Preview</b><s class="sh"></s></i><i><em>YouTube</em><b class="pv">▶ Preview</b><s class="sh"></s></i><i><em>NASA</em><b class="pv">▶ Preview</b><s class="sh"></s></i><i><em>Pixabay</em><b class="pv">▶ Preview</b><s class="sh"></s></i></div>
-                        <div class="player"><div class="pv-top"><b>NASA · Ocean waves</b><span>0:09 / 0:20</span></div><div class="pv-vid">❚❚</div><div class="pv-ctl"><div class="scrub"><s class="rng"></s><i></i><u class="mk mi">I</u><u class="mk mo">O</u></div><span class="pv-add">Add to timeline</span></div></div>
-                    </div>
-                    <div class="lib res">
-                        <div class="wt">DaVinci Resolve · your timeline</div>
-                        <div class="tl2"><span>V1</span><div class="track"><i></i><div class="slot"></div></div></div>
-                    </div>
-                    <div class="ghost"></div>
-                    <svg class="cur" viewBox="0 0 24 24"><path d="M4 2l15 9-6.5 1.8L9.5 19z" fill="#fff" stroke="#111" stroke-width="1.5" stroke-linejoin="round"/></svg>
-                </div>
-                <div class="chip-row"><button type="button" class="chip act" data-demo="0">Hover to preview</button><button type="button" class="chip" data-demo="1">Double-click for the big player</button><button type="button" class="chip" data-demo="2">Drag to your Resolve timeline</button></div>
-                <div class="kbs"><span class="t">Handy shortcuts</span><span><kbd>Space</kbd> play / pause</span><span><kbd>I</kbd> <kbd>O</kbd> set In and Out</span><span><kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd> speed</span><span><kbd>Shift</kbd>+<kbd>←</kbd><kbd>→</kbd> one frame</span><span><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> next / previous result</span><span><kbd>Alt</kbd>+<kbd>X</kbd> clear marks</span><span><kbd>Esc</kbd> close</span><span><kbd>Ctrl</kbd>+<kbd>K</kbd> search anything</span></div>
-            </div>
-            <div class="wstep" id="welcomeStep-sites">
-                <h2>Choose your sites</h2>
-                <p>Some sites work right away; others use a free key if you want that site. Everything below is optional. Add a key for any site you want to search; the <b>?</b> shows step by step how to get it. Paste it and the app checks that it works.</p>
-                <div class="grp">Already included, no key needed</div>
-                <div class="rows" id="welcomeFree"></div>
-                <div class="grp">YouTube</div>
-                <div class="rows"><div class="row" id="welcomeYt"></div></div>
-                <div class="grp">Add a key for more sites</div>
-                <div class="rows" id="welcomeKeys"></div>
-                <div class="note">You can also add keys later in Settings → Sites.</div>
-            </div>
-            <div class="wstep" id="welcomeStep-credits">
-                <h2>Credits are kept for you</h2>
-                <p>Some clips, songs and sounds are free only if you credit the creator. The app remembers where every download came from, so you never have to hunt for it.</p>
-                <div class="cdemo" aria-hidden="true">
-                    <div class="tl"><i class="c1">ocean.mp4<u>Pexels</u></i><i class="c2">whoosh.wav<u>Freesound · needs credit</u></i><i class="c3">song.mp3<u>Jamendo · needs credit</u></i></div>
-                    <div class="cl">
-                        <p class="h">Credits for this timeline</p>
-                        <p class="r r1">“whoosh” by Alex_K, Freesound (CC BY 4.0)</p>
-                        <p class="r r2">“Sunrise Walk” by Marlo, Jamendo (CC BY 3.0)</p>
-                        <p class="btnrow"><i class="cb"><u class="t1">Copy credits</u><u class="t2">Copied ✓</u></i><em>Paste into your video description</em></p>
-                    </div>
-                </div>
-                <div class="chip-row"><span class="chip">Only clips that need credit are listed</span><span class="chip">Per project timeline</span><span class="chip">Ready to paste</span></div>
-            </div>
-            <div class="wstep" id="welcomeStep-first">
-                <h2 id="welcomeOrganizationTitle" tabindex="-1">Set up your library</h2>
-                <p>Library setup opens in its own guide. When you close it, you return here.</p>
-            </div>
-            <div class="wstep" id="welcomeStep-ready">
-                <div class="mark" style="color:var(--ok);background:rgba(76,191,122,.14);border-color:rgba(76,191,122,.5)"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
-                <h2>You're all set</h2>
-                <p>Start by searching. Your Library is one tab over. To see this tutorial and setup again any time, go to <b>Settings → Help → Watch the tutorial and setup again</b>, or press <kbd>Ctrl</kbd>+<kbd>K</kbd> and pick "Show welcome again". Your current setup stays as it is.</p>
-            </div>
-            <div class="nav"><button type="button" class="btn" id="welcomeBack">Back</button><span><button type="button" class="link" id="welcomeSkip">Skip</button> &nbsp; <button type="button" class="btn primary" id="welcomeNext">Get started</button></span></div>
-        </div>
-    </dialog>
     <dialog id="organizationGuideDlg" class="org-guide" aria-labelledby="organizationGuideTitle">
         <header class="guide-header"><div><p>Stock Browser / Library setup</p><h2 id="organizationGuideTitle">Set up your library</h2></div><span><button type="button" class="btn dev-only" id="orgLogBtn" title="Developer log of what Organize did">Log</button><button type="button" id="organizationGuideClose" aria-label="Close organisation guide">×</button></span></header>
         <div id="organizationGuideContent"></div>

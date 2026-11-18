@@ -686,7 +686,9 @@ async function proposeOrganization(client, input, { signal = null, shouldStop = 
             for (const row of parsed.proposals) {
                 row.evidence = row.evidence?.map(decode);
                 row.create = row.create?.map(c => ({ ...c, parent: decode(c.parent), groupId: decode(c.groupId) }));
-                row.changes = row.changes?.map(c => ({ ...c, id: decode(c.id), before: decode(c.before), after: decode(c.after) }));
+                // Models may reuse the evidence's parentId name; normalize before protection checks and strict compilation.
+                row.changes = row.changes?.map(c => ({ ...c, field: c.kind === 'group' && c.field === 'parentId' ? 'parent' : c.field,
+                    id: decode(c.id), before: decode(c.before), after: decode(c.after) }));
             }
             const baseline = input.proposalState || input.state;
             const valid = parsed.proposals.filter(row => !row.changes?.some(c => {

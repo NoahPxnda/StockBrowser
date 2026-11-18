@@ -55,6 +55,7 @@ const DEFAULTS = {
     movePlayhead: true,        // after "Add to timeline", jump the playhead to the end of the new clip
     disabledSources: [],       // sites switched off in Settings: no tab, not searched by "All"
     notInAll: ['folders', 'brave'], // sites that keep their tab but stay out of "All"
+    noPreview: [],             // sites whose hover previews are off (nothing fetched ahead, nothing plays on hover)
     knownSources: [],          // sites seen before; new sites that start off are added to disabledSources once
     youtubeMode: 'av',         // av (video + audio) | video | audio
     youtubeAudioFormat: 'mp3', // mp3 | wav
@@ -87,7 +88,7 @@ const DEFAULTS = {
     searchDefaults: null, // opt-in layered defaults; null keeps last-used filters
     hoverVolume: 0.5,
     hoverPreviews: true,       // hover previews on/off (also toggled by the hover key)
-    gifAutoplay: false,        // GIFs on screen play by themselves (off: they play on hover)
+    gifAutoplay: true,         // GIFs on screen play by themselves (off: they play on hover)
     shortcuts: {},             // keys the user changed: action id -> chord (core/shortcuts.js); missing = default
     hoverKey: 'p',            // the key that switches hover previews on and off
     devMode: null,             // developer notices (e.g. normalize toasts); null = on in the dev build only
@@ -109,8 +110,10 @@ const DEFAULTS = {
     aiTagging: false,          // tag the library and your folders in the background
     aiEngine: 'local',         // local (the panel's own models) | provider (the AI connection below)
     aiTagFolders: true,        // also your folders, after the library
+    showResultCount: true,     // the "N videos" count on the results line (hover it for a count per site)
     tagsOnCards: false,        // tags show on result cards too; off = only in the full preview
-    showUngroupedPanel: false, // edit mode: list ungrouped files in a side panel instead of loose cards
+    showUngroupedPanel: true, // edit mode: list ungrouped files in a side panel instead of loose cards
+    focusGlow: false,          // developer option: the accent border / ring on a focused search bar and settings field
     aiTagDetail: 'normal',     // few | normal | lots: how many tags a file gets (2 / 3 / 5)
     aiTagMinFiles: '3',        // '2' | '3' | '5' | '10' (a select, so text): AI tags used by fewer files are dropped after tagging
     lastfmKey: '',             // free Last.fm API key: music tags and moods from real data

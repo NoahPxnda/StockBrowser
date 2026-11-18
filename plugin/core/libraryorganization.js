@@ -6,6 +6,8 @@ const { franchiseInfo, showKey, episodeNumber } = require('./foldergroups');
 const organizationProposals = require('./organizationproposals');
 const { fixExamples, FixLog } = require('./organizationfixes');
 const { stripProfile } = require('./organize');
+// One shared collator: localeCompare with options builds a new one per call (700ms vs 40ms for 8.7k names).
+const NATURAL = new Intl.Collator(undefined, { numeric: true });
 const decision = (value, origin = 'manual') => ({ value, origin });
 const idOf = key => String(key).split(':').pop();
 const lower = value => String(value || '').toLowerCase();
@@ -13,6 +15,23 @@ const groupType = (division, role) => division === 'music' ? role === 'umbrella'
 const divisionOf = a => a.division || a.category || (a.kind === 'audio' ? null : a.kind);
 
 // One projection of persisted organization over the current inventories. Media remains owned by its source.
+// Empty groups never exist: a group that had members before an edit and has none after is removed, and a parent
+// that loses its last group goes with it. Groups that were already empty (just created) are left for the edit to fill.
+function dropEmptied(before, after) {
+    const members = (state, g) => g.role === 'umbrella'
+        ? state.groups.filter(c => c.parent?.value === g.id).length
+        : state.placements.filter(p => p.groupId.value === g.id).length;
+    const had = new Set(before.groups.filter(g => members(before, g)).map(g => g.id));
+    for (let gone = true; gone;) {
+        const empty = new Set(after.groups.filter(g => had.has(g.id) && !members(after, g)).map(g => g.id));
+        gone = empty.size > 0;
+        if (gone) {
+            after.groups = after.groups.filter(g => !empty.has(g.id));
+            after.sections = after.sections.filter(x => !empty.has(x.groupId));
+        }
+    }
+}
+
 class LibraryOrganization {
     constructor({ file, downloads = () => [], version = null, tags = null }) {
         this.store = new OrganizationStore(file, tags);
@@ -43,7 +62,7 @@ class LibraryOrganization {
 
     // True when the persisted document already covers this inventory, so rebuilding every asset
     // and re-migrating 8.7k files would only reproduce the same document.
-    coversInventory(doc, files, downloads, overrides) {
+    coversInventory(doc, files, downloads, overrides, folderTypes = {}) {
         if (!doc || !doc.migration?.original) return false;
         const original = doc.migration.original;
         if (JSON.stringify(original.groupOverrides || {}) !== JSON.stringify(overrides.groupOverrides)) return false;
@@ -51,6 +70,9 @@ class LibraryOrganization {
         const keys = new Set(doc.state.assets.map(a => a.key));
         const { fileKey } = require('./sources/folders');
         for (const f of files) if (!keys.has(fileKey(f))) return false;
+        // A folder set to Music after it was scanned: its tracks must be re-sorted.
+        const stored = new Map(doc.state.assets.map(a => [a.key, a]));
+        for (const f of files) if (f.kind === 'audio' && folderTypes[f.top] === 'music' && stored.get(fileKey(f))?.division !== 'music') return false;
         for (const a of downloads) if (!keys.has(a.key)) return false;
         return true;
     }
@@ -63,7 +85,7 @@ class LibraryOrganization {
         // and the legacy overrides are unchanged. Project it directly; no per-file tags, no migration.
         // load() stats the file, so an edit from another panel is picked up without a full migration.
         const doc = this.store.load();
-        if (this.coversInventory(doc, files, downloads, overrides)) {
+        if (this.coversInventory(doc, files, downloads, overrides, settings.get('folderTypes') || {})) {
             this.doc = doc;
             this.inventory = new Map(downloads.map(a => [a.key, a]));
             this.inventoryComplete = false;
@@ -155,6 +177,7 @@ class LibraryOrganization {
         if (expectedRevision !== doc.revision) throw new Error('Stale organization revision. Refresh and try again.');
         const state = structuredClone(doc.state);
         action(state);
+        if (origin === 'manual') dropEmptied(doc.state, state); // AI commits may not delete protected groups; they clear their own
         if (JSON.stringify(state) === JSON.stringify(doc.state)) return doc;
         const before = doc.state;
         this.doc = this.store.commit(expectedRevision, state, origin, reviewUngrouped);
@@ -216,7 +239,7 @@ class LibraryOrganization {
             if (!sectionsByGroup.has(s.groupId)) sectionsByGroup.set(s.groupId, []);
             sectionsByGroup.get(s.groupId).push(s);
         }
-        const natural = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true });
+        const natural = (a, b) => NATURAL.compare(String(a), String(b));
         const rank = (a, b) => (a.order?.value ?? Infinity) - (b.order?.value ?? Infinity) || natural(a.label.value, b.label.value) || natural(a.id, b.id);
         const memberRank = (a, b) => {
             if (a.order?.origin === 'manual' || b.order?.origin === 'manual') return (a.order?.origin === 'manual' ? a.order.value : Infinity) - (b.order?.origin === 'manual' ? b.order.value : Infinity);

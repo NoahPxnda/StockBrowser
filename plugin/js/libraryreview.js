@@ -25,11 +25,33 @@
             if (request !== ungroupedRequest) return;
             view = next; ungrouped = loose;
             for (const key of [...selection]) if (!groupById(key) && !isFile(key)) selection.delete(key);
-            if (division === 'music' && thumb) for (const g of view.groups) if (g.role === 'set' && !thumbs.has(g.key)) {
-                thumbs.set(g.key, null);
-                Promise.resolve(thumb(g.key)).then(url => { if (url) { thumbs.set(g.key, url); paint(); } }).catch(() => {});
+            if (division !== 'sfx') for (const g of view.groups) if (g.role === 'set' && !thumbs.has(g.key)) wantThumb(g.key, () => paint());
+        }
+        // Thumbnails load three at a time; a file's only when its row scrolls into view. A miss is remembered, not retried.
+        const pending = new Map(), queue = [];
+        let active = 0;
+        function wantThumb(key, apply) {
+            if (!thumb) return;
+            const url = thumbs.get(key);
+            if (url) return apply(url);
+            if (pending.has(key)) return pending.get(key).push(apply);
+            if (thumbs.has(key)) return;
+            pending.set(key, [apply]); thumbs.set(key, null); queue.push(key); pump();
+        }
+        function pump() {
+            while (active < 3 && queue.length) {
+                const key = queue.shift(); active++;
+                Promise.resolve(thumb(key)).catch(() => null).then(url => {
+                    if (url) { thumbs.set(key, url); for (const apply of pending.get(key)) apply(url); }
+                    pending.delete(key); active--; pump();
+                });
             }
         }
+        const thumbImg = url => h('img', { src: url, alt: '', draggable: 'false' });
+        const seen = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
+            for (const e of entries) if (e.isIntersecting) { seen.unobserve(e.target); wantThumb(e.target.dataset.thumbKey, url => e.target.replaceChildren(thumbImg(url))); }
+        }, { rootMargin: '200px' }) : null;
+        const watch = (el, key) => { if (!thumb || !VISUAL.includes(division)) return; el.dataset.thumbKey = key; if (thumbs.get(key)) el.replaceChildren(thumbImg(thumbs.get(key))); else seen?.observe(el); };
         async function reload(message = '') {
             try { await load(); error = ''; stale = false; notice = message; }
             catch (e) { error = 'Could not read the organisation: ' + e.message; stale = true; }
@@ -231,16 +253,18 @@
             const dim = tagFilter && !f.tags.includes(tagFilter);
             const album = division === 'music' ? view.groups.find(g => g.files.includes(f)) : null;
             const art = album && thumbs.get(album.key);
+            const fileThumb = h('span', { class: 'file-thumb ' + division, 'aria-hidden': 'true' }, art ? h('img', { src: art, alt: '', draggable: 'false' }) : ICONS[division]);
+            watch(fileThumb, f.key);
             return remember(f.key, h('div', { class: 'file-row' + (selection.has(f.key) ? ' selected-item' : '') + (dim ? ' tag-dimmed' : '') + (pickup?.file === f.key ? ' picked' : ''),
                 'data-select': f.key, draggable: 'true', tabindex: '0', role: 'option', 'aria-selected': String(selection.has(f.key)), 'aria-label': f.name,
                 onclick: e => select(e, f.key), onkeydown: e => rowKeys(e, { file: f.key }, f.key), ondragstart: dragStart({ file: f.key }), ...dropZone(f.key) },
-            h('span', { class: 'file-thumb ' + division, 'aria-hidden': 'true' }, art ? h('img', { src: art, alt: '', draggable: 'false' }) : ICONS[division]),
+            fileThumb,
             h('div', { class: 'file-text' }, h('strong', { text: f.name }), h('small', { text: f.tags.join(', ') || (album?.artist ? album.artist + ' · ' + album.name : 'No tags') })),
             h('div', { class: 'file-actions' }, button('Edit', e => { e.stopPropagation(); editFile(f); }, 'quiet', { 'aria-label': 'Edit ' + f.name }))));
         }
         function heading(g, kind) {
             const isFolded = folded.has(g.id), music = division === 'music' && g.role === 'set';
-            const art = music && thumbs.get(g.key);
+            const art = g.role === 'set' && thumbs.get(g.key);
             const name = renaming === g.id
                 ? h('input', { class: 'rename-input', 'data-rename': g.id, value: g.name, maxlength: '100', 'aria-label': 'Rename ' + g.name,
                     onkeydown: e => { e.stopPropagation?.(); if (e.key === 'Enter') { e.preventDefault?.(); rename(g.id, e.target.value); } else if (e.key === 'Escape') { renaming = null; focusKey = g.id; paint(); } },

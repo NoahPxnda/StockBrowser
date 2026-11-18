@@ -200,7 +200,7 @@ function fakeReviewer(log) {
 test('guide: completion precedes review; rail rows switch pool; guided Continue and Finish return correctly', async () => {
     const log = [];
     const f = guide({ reviewer: fakeReviewer(log) });
-    await f.controller.enter(); await f.click('Guide me through it'); await f.consent();
+    await f.controller.enter(); await f.click('Advanced'); await f.consent();
     await f.click('Start guided setup'); await f.click('Organisation choices'); await f.consent(); await f.click('Prepare video');
     await f.event({ ...f.controller.getStatus(), revision: 2, state: 'review', reviewDivision: 'video', division: 'image', reviewAvailable: true });
     assert.match(f.text(), /Organisation complete/);

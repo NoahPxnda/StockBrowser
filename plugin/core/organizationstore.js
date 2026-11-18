@@ -36,6 +36,17 @@ function reconcileState(previous, fresh, ids, newIds) {
         const added = groups.get(ids.get(g.id));
         if (added && newIds.has(added.id) && added.parent?.value && sections.has(g.section?.value)) added.section = { ...g.section, value: sections.get(g.section.value) };
     }
+    // A folder you set to Music after the first scan: its tracks follow it, whatever the old guess was. A track you
+    // placed by hand in a Sound group stays there.
+    const freshBy = new Map(fresh.assets.map(a => [a.key, a]));
+    for (const a of state.assets) {
+        if (a.kind !== 'audio' || a.division === 'music' || freshBy.get(a.key)?.division !== 'music') continue;
+        const p = state.placements.find(x => x.assetKey === a.key);
+        const g = p?.groupId.value && groups.get(p.groupId.value);
+        if (g && g.division !== 'music' && p.groupId.origin === 'manual') continue;
+        a.division = 'music';
+        if (g && g.division !== 'music') p.groupId = { ...p.groupId, value: null };
+    }
     const knownAssets = new Set(state.assets.map(a => a.key));
     const addedAssets = fresh.assets.filter(a => !knownAssets.has(a.key));
     state.assets.push(...clone(addedAssets));

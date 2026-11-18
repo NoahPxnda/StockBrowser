@@ -248,6 +248,7 @@
 #settings .credential-use { font-size:12px;font-weight:400;color:var(--secondary) }
 #settings .connection { font-size:12px;font-weight:400 }
 #settings .connection.connected { color:var(--success) }
+#settings .connection.muted { color:var(--muted, #7d7d85); opacity:.7 }
 #settings .connection.error, #settings .error-line { color:var(--danger) }
 #settings .warning { color:var(--warning) }
 #settings .pill, #settings .recommended { font-size:11px;font-weight:400;line-height:18px;padding:0 7px;color:#c8c8d0;background:#2b2b31;border:1px solid #5d5d68;border-radius:10px }
@@ -408,6 +409,9 @@
 #settings .group-editor { padding:12px }
 #settings .group-kinds button { padding:8px 4px }
 }
+/* Sites table: On, In All, Previews. Last rule wins over the earlier two-column widths. */
+#settings .provider-head, #settings .provider, #settings .provider:has(.key-needed),
+#settings.narrow .provider-head, #settings.narrow .provider, #settings.narrow .provider:has(.key-needed) { grid-template-columns:minmax(0,1fr) 44px 52px 64px;gap:8px }
 /* Compact rows and contextual help retain the existing text scale. */
 #settings .provider { padding-top:8px;padding-bottom:8px;padding-left:18px }
 #settings .help { color:#8cc2ff;border-color:#6287b3 }
@@ -440,7 +444,7 @@
 /* Host bindings: a native dialog replaces the prototype demo canvas. */
 #settings { padding: 0; width: min(1080px, calc(100vw - 24px)); height: calc(100dvh - 78px); max-height: calc(100dvh - 24px); margin: auto; flex: none; --accent: var(--app-accent, #e0703c); --nav: #1c1c1f; --chrome: #242427; }
 #settings:not([open]) { display: none; }
-#settings::backdrop { background: #0008; }
+#settings::backdrop { background: #00000099; backdrop-filter: blur(6px); }
 #settings #settingsForm { display: flex; flex-direction: column; min-height: 0; height: 100%; width: 100%; margin: 0; }
 #settings [hidden] { display: none !important; }
 #settings [data-page] { min-height: 0; margin: 0; }

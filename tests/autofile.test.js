@@ -58,11 +58,72 @@ function world({ answer = async () => { throw new Error('AI called'); }, store =
     refresh([...old, ...added]);
     const jobs = new OrganizationJobs(path.join(dir, 'organization-jobs.json'));
     jobs.doc.baseline = [...org.inventory.keys()]; jobs.save();
-    const createRun = (extra = {}) => createOrganizeRun({ settings, organization: org, ai: { connection: () => ({}), AiClient: class { ask(...a) { return answer.call(this, ...a); } } }, searcher: { cache: { clear() {} } }, ...extra });
+    const errors = [];
+    const createRun = (extra = {}) => createOrganizeRun({ settings, organization: org, ai: { connection: () => ({}), AiClient: class { ask(...a) { return answer.call(this, ...a); } } }, searcher: { cache: { clear() {} } }, log: { info: (...args) => errors.push(args) }, ...extra });
     const run = createRun();
     const groupOf = f => org.doc.state.placements.find(p => p.assetKey === key(f)).groupId;
-    return { org, run, added, old, mk, refresh, dir, createRun, key, groupOf, settings, values };
+    return { org, run, added, old, mk, refresh, dir, createRun, key, groupOf, settings, values, errors };
 }
+
+test('explicit restart releases manual and ungrouped decisions and reprocesses a completed library', async () => {
+    let calls = 0;
+    const w = world({ answer: async text => {
+        calls++;
+        if (!text.startsWith('Suggest organization changes')) return '{}';
+        const input = JSON.parse(text.slice(text.lastIndexOf('\n') + 1));
+        const files = input.files.filter(f => /ocean/i.test(f.folder));
+        return JSON.stringify({ proposals: [{ name: 'Ocean', why: 'Shared folder', evidence: files.map(f => f.id),
+            create: [{ token: 'new0', kind: 'group', division: 'video', role: 'set', label: 'Ocean' }],
+            changes: files.map(f => ({ kind: 'placement', id: f.id, field: 'groupId', before: null, after: 'new0' })) }] });
+    } });
+    w.org.change(s => {
+        for (const p of s.placements) p.groupId = { value: null, origin: 'manual' };
+        s.exclusions = s.assets.map(a => ({ assetKey: a.key, kind: 'ungrouped', decision: { value: true, origin: 'manual' } }));
+    });
+    w.run.start(); await w.run.whenIdle();
+    assert.equal(w.run.status().state, 'completed');
+    assert.equal(calls, 0);
+    w.run.start({ restart: true }); await w.run.whenIdle();
+    assert.ok(calls > 0, 'fresh organization must reach the AI');
+    assert.equal(w.run.status().total, w.org.inventory.size);
+    assert.equal(w.org.doc.state.exclusions.length, 0);
+    assert.ok(w.org.doc.state.placements.every(p => p.groupId.origin !== 'manual'));
+    const ocean = w.org.doc.state.groups.find(g => g.label.value === 'Ocean');
+    assert.ok(ocean, `fresh run saves the proposed group: ${JSON.stringify([w.run.status(), w.errors])}`);
+    assert.equal(w.org.doc.state.placements.filter(p => p.groupId.value === ocean.id).length, 3);
+    for (const f of [...w.old, ...w.added]) assert.equal(fs.readFileSync(f.path, 'utf8'), f.name);
+});
+
+test('restart exposes Undo for its reset when the AI saves no new groups', async () => {
+    const w = world({ answer: async () => '{"proposals":[]}' });
+    const before = structuredClone(w.org.current().state);
+    w.run.start({ restart: true }); await w.run.whenIdle();
+    assert.equal(w.run.status().undoRevision, w.org.current().revision);
+    w.org.undo(w.run.status().undoRevision);
+    assert.deepEqual(w.org.current().state, before);
+});
+
+test('restart keeps current organization when no grouping provider is configured', () => {
+    const w = world({ store: { aiProvider: '' } });
+    const before = JSON.stringify(w.org.current());
+    assert.throws(() => w.run.start({ restart: true }), /Connect an AI/);
+    assert.equal(JSON.stringify(w.org.current()), before);
+});
+
+test('selected media limits reset, processing, future files and persisted recovery', async () => {
+    const w = world({ answer: async () => '{"proposals":[]}' });
+    const before = structuredClone(w.org.current().state);
+    w.run.start({ restart: true, divisions: ['music'] }); await w.run.whenIdle();
+    assert.deepEqual(w.org.current().state, before, 'video groups and manual placements survive a music reset');
+    assert.equal(w.run.status().total, 0);
+    assert.deepEqual(w.createRun().status().divisions, ['music']);
+    const file = w.mk('new', 'new.mp4'); w.refresh([...w.old, ...w.added, file]);
+    await w.run.autoFile([w.key(file)]);
+    assert.equal(w.run.status().total, 0);
+    for (const divisions of [[], ['wrong'], ['music', 'music'], 'music']) {
+        assert.throws(() => w.run.start({ restart: true, divisions }), /Invalid organization/);
+    }
+});
 
 test('autoFile files a sibling-matched download with no AI call, and Undo puts it back', async () => {
     const w = world();
@@ -104,12 +165,12 @@ test('durable enqueue survives recreation before execution and deduplicates down
     const w = world({ store: { autoFileNew: false } });
     const key = w.key(w.added[0]);
     w.run.enqueue([key, key]);
-    const run = createOrganizeRun({ settings: w.settings, organization: w.org, ai: {} });
+    const run = w.createRun();
     assert.equal(run.status().pending, 1);
     w.values.autoFileNew = true;
     run.start({ retry: true });
     await run.whenIdle();
-    assert.equal(w.groupOf(w.added[0]).value, 'g-ocean');
+    assert.equal(w.groupOf(w.added[0]).value, 'g-ocean', JSON.stringify([run.status(), w.errors]));
     assert.equal(run.status().processed, 1);
     run.enqueue([key]);
     await run.whenIdle();
@@ -175,6 +236,19 @@ test('missing consent blocks legacy discoveries, and provider changes require St
     assert.equal(w.run.status().reasons[0], 'authorization');
 });
 
+test('a provider-blocked run resumes pending AI work after connecting', async () => {
+    let calls = 0;
+    const w = world({ store: { aiProvider: '' }, answer: async () => { calls++; return '{"proposals":[]}'; } });
+    w.run.start(); await w.run.whenIdle();
+    assert.deepEqual(w.run.status().reasons, ['provider']);
+    assert.equal(calls, 0);
+    w.values.aiProvider = 'fake';
+    w.run.start({ retry: true }); await w.run.whenIdle();
+    assert.ok(calls > 0);
+    assert.equal(w.run.status().pending, 0);
+    assert.deepEqual(w.run.status().reasons, []);
+});
+
 test('initial Start covers the inventory, retry excludes settled files, exceptions persist across reload', async () => {
     let calls = 0;
     const w = world({ answer: async () => { calls++; return '{"proposals":[]}'; } });
@@ -225,6 +299,23 @@ test('pause checkpoints late answers, reuses them on Retry and settles spend onc
     assert.equal(w.values.aiSpend.input + w.values.aiSpend.output, 10);
 });
 
+test('an unreadable grouping batch keeps the readable batches and leaves only its files pending', async () => {
+    let calls = 0, valid = false;
+    const w = world({ answer: async () => valid || ++calls === 1 ? '{"proposals":[]}' : 'not usable JSON' });
+    const files = Array.from({ length: 81 }, (_, i) => w.mk('review', `${i}.mp4`));
+    w.refresh([...w.old, ...w.added, ...files]);
+    await w.run.autoFile(files.map(w.key));
+    assert.equal(w.run.status().state, 'blocked');
+    assert.deepEqual(w.run.status().reasons, ['invalid-response']);
+    assert.equal(w.run.status().processed, 80);
+    assert.equal(w.run.status().pending, 1);
+    assert.match(w.run.status().retryNotice, /extra cost/);
+    valid = true;
+    w.run.start({ retry: true }); await w.run.whenIdle();
+    assert.equal(w.run.status().pending, 0, JSON.stringify([w.run.status(), w.errors]));
+    assert.equal(w.run.status().processed, 81);
+});
+
 test('unknown provider delivery blocks automatic retry and discloses possible extra cost', async () => {
     let calls = 0;
     const w = world({ answer: async () => { calls++; throw new Error('connection lost'); } });
@@ -266,12 +357,32 @@ test('recovery never overwrites an intervening manual edit', async () => {
     assert.equal(w.groupOf(w.added[0]).value, null);
 });
 
+test('candidate recovery rechecks authorization after asynchronous evidence preparation', async () => {
+    const w = world(), key = w.key(w.added[0]);
+    const commit = w.org.commitCandidate.bind(w.org);
+    w.org.commitCandidate = () => { throw new Error('interrupted before commit'); };
+    await w.run.autoFile([key]);
+    assert.ok(new OrganizationJobs(path.join(w.dir, 'organization-jobs.json')).doc.candidate);
+    w.org.commitCandidate = commit;
+    const originalInput = w.org.proposalInput.bind(w.org);
+    w.org.proposalInput = (...args) => {
+        const input = originalInput(...args);
+        if (args[1]?.assetKeys) queueMicrotask(() => { w.values.organizationAuthorization = null; });
+        return input;
+    };
+    const revision = w.org.current().revision, run = w.createRun();
+    await run.wake(); await run.whenIdle();
+    assert.equal(w.org.current().revision, revision, 'revoked authorization must prevent a recovered commit');
+    assert.equal(w.groupOf(w.added[0]).value, null);
+    assert.deepEqual(run.status().reasons, ['authorization']);
+});
+
 test('discovery during model latency follows the active batch and does not remain queued', async () => {
     let release, enter; const entered = new Promise(resolve => { enter = resolve; });
     const w = world({ answer: async () => { enter(); return new Promise(resolve => { release = resolve; }); } });
     w.run.enqueue([w.key(w.added[1])]); await entered;
     w.run.enqueue([w.key(w.added[0])]); release('{"proposals":[]}'); await w.run.whenIdle();
-    assert.equal(w.groupOf(w.added[0]).value, 'g-ocean');
+    assert.equal(w.groupOf(w.added[0]).value, 'g-ocean', JSON.stringify([w.run.status(), w.errors]));
     assert.equal(w.run.status().pending, 0);
     assert.equal(w.run.status().processed, 2);
 });
@@ -323,6 +434,19 @@ test('supported new sets commit once, preserve unrelated groups and deduplicate 
     w.run.enqueue(extra.map(w.key)); await w.run.whenIdle();
     assert.equal(calls, 1);
     assert.equal(w.org.doc.revision, revision + 1);
+});
+
+test('a queued automatic batch waits when a manual review opens before its scheduled turn', async () => {
+    const w = world({ answer: async () => '{"proposals":[]}' });
+    const key = w.key(w.added[0]);
+    w.run.enqueue([key]);
+    await w.run.preview({ scope: 'all' });
+    await w.run.whenIdle();
+    assert.equal(w.groupOf(w.added[0]).value, null, 'automatic work must wait for the open review');
+    assert.equal(w.run.status().pending, 1);
+    w.run.cancel(); await w.run.whenIdle();
+    assert.equal(w.groupOf(w.added[0]).value, 'g-ocean');
+    assert.equal(w.run.status().pending, 0);
 });
 
 test('open advanced review holds durable work; dismiss wakes it without overriding explicit Pause', async () => {
@@ -391,7 +515,8 @@ test('new album disc sections retain source evidence and remain inside the new a
     assert.equal(automaticProposals(p, f.input).length, 0);
 });
 
-test('mixed library commits supported sets in all six divisions through one automatic run', async () => {
+const mediaDivisions = ['video', 'music', 'sfx', 'image', 'texture', 'gif'];
+for (const divisions of [undefined, ...Array.from({ length: 62 }, (_, i) => mediaDivisions.filter((_, bit) => (i + 1) & (1 << bit)))]) test(`mixed library commits only selected divisions: ${divisions || 'all'}`, async () => {
     const dir = tempDir(), assets = [];
     for (const division of ['video', 'music', 'sfx', 'image', 'texture', 'gif']) for (let i = 1; i <= 2; i++) {
         const file = path.join(dir, `${division}-${i}.bin`); fs.writeFileSync(file, 'fixture');
@@ -407,11 +532,33 @@ test('mixed library commits supported sets in all six divisions through one auto
             create: [{ token: 'new0', kind: 'group', role: 'set', division, label: 'Rain' }],
             changes: listed.files.map(f => ({ kind: 'placement', id: f.id, field: 'groupId', before: null, after: 'new0' })) }] });
     } } };
-    const run = createOrganizeRun({ settings, organization: org, ai }); run.start(); await run.whenIdle();
+    const run = createOrganizeRun({ settings, organization: org, ai }); run.start({ divisions }); await run.whenIdle();
     assert.equal(org.doc.revision, revision + 1);
-    assert.deepEqual(org.doc.state.groups.map(g => g.division).sort(), ['gif', 'image', 'music', 'sfx', 'texture', 'video']);
-    assert.equal(run.status().changed, 12);
+    assert.deepEqual(org.doc.state.groups.map(g => g.division).sort(), [...(divisions || ['gif', 'image', 'music', 'sfx', 'texture', 'video'])].sort());
+    assert.equal(run.status().changed, (divisions?.length || 6) * 2);
     assert.equal(run.status().state, 'completed');
     assert.equal(run.status().tagging, 'unavailable');
     assert.ok(assets.every(a => fs.readFileSync(a.localFile, 'utf8') === 'fixture'));
+});
+
+test('wake re-checks files only for work it has not seen, not every known file', async () => {
+    const w = world();
+    let stats = 0;
+    const run = w.createRun({ stat: p => { stats++; return require('node:fs').statSync(p); } });
+    run.enqueue(w.added.map(a => w.key(a))); await run.wake(); await run.whenIdle();
+    stats = 0;
+    await run.wake(); await run.whenIdle();
+    assert.equal(stats, 0);
+});
+
+test('wake skips the full inventory rebuild when nothing changed since the last one', async () => {
+    const w = world();
+    const run = w.createRun();
+    run.enqueue(w.added.map(a => w.key(a))); await run.wake(); await run.whenIdle();
+    await run.wake(); await run.whenIdle();
+    let builds = 0;
+    const original = w.org.hydrateInventory.bind(w.org);
+    w.org.hydrateInventory = () => { builds++; return original(); };
+    await run.wake(); await run.whenIdle();
+    assert.equal(builds, 0);
 });

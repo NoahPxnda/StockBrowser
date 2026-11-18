@@ -94,7 +94,7 @@ test('all seven selected combinations keep order for initial and future epochs',
         const opts = { jobs: selected, divisions: ['video'], future: true };
         await f.setup.start({ ...opts, authorization: f.setup.info(opts).authorization });
         await f.setup.whenIdle(); f.add('later'); await f.setup.discover(); await f.setup.whenIdle();
-        assert.deepEqual(seen, [...selected.map(id => [id, ['one']]), ...selected.map(id => [id, ['later']])]);
+        assert.deepEqual(seen, [...selected.map(id => [id, ['one']]), ...selected.map(id => [id, ['later']])], JSON.stringify(f.setup.status()));
     }
 });
 

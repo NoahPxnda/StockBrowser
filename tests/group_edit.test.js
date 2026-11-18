@@ -44,7 +44,7 @@ test('manual tools create, rename, merge, move and ungroup through the persisted
     let group = f.org.doc.state.groups.find(g => g.label.value === 'Personal group');
     const id = group.id;
     edit({ action: 'rename', keys: [id], label: 'My album' });
-    edit({ action: 'move', keys: keys.slice(2), targetId: id });
+    edit({ action: 'move', keys: keys.slice(2, 3), targetId: id });
     const other = f.org.doc.state.groups.find(g => g.id !== id && g.role === 'set');
     edit({ action: 'merge', keys: [other.id], targetId: id });
     assert.ok(!f.org.doc.state.groups.some(g => g.id === other.id));
@@ -225,13 +225,38 @@ test('overview includes empty umbrellas and stable hierarchy in saved order with
     assert.equal(overview.divisions.music.find(g => g.id === sets[0].id).parentId, parent);
 });
 
-test('manual Ungrouped and root-detach choices survive AI commits and refresh', async t => {
-    const f = await editable(t, 'music', ['A/01.mp3', 'B/01.mp3']);
+test('setting a scanned folder to Music puts its tracks in Music, not Sound', async t => {
+    const f = await editable(t, 'auto', ['Loose/01.mp3', 'Loose/02.mp3', 'Loose/03.mp3']);
+    const divisions = () => new Set(f.org.doc.state.assets.map(a => a.division));
+    f.settings.update({ folderTypes: { [f.lib]: 'music' } });
+    await f.refresh();
+    assert.deepEqual([...divisions()], ['music']);
+});
+
+test('a group emptied by taking things out of it vanishes, and so does a parent left with no groups', async t => {
+    const f = await editable(t, 'music', ['A/01.mp3', 'B/01.mp3', 'B/02.mp3']);
     const edit = value => f.org.edit({ ...value, expectedRevision: f.org.doc.revision });
-    const sets = f.org.doc.state.groups.filter(g => g.role === 'set');
+    const groups = () => f.org.doc.state.groups;
+    const [a, b] = groups().filter(g => g.role === 'set').sort((x, y) => x.label.value.localeCompare(y.label.value));
+    const aKey = f.org.doc.state.placements.find(p => p.groupId.value === a.id).assetKey;
+    edit({ action: 'remove', keys: [aKey] });
+    assert.ok(!groups().some(g => g.id === a.id), 'emptied album is gone');
+    assert.ok(groups().some(g => g.id === b.id));
+    edit({ action: 'create', division: 'music', role: 'umbrella', label: 'Parent' });
+    const parent = groups().at(-1).id;
+    edit({ action: 'move', keys: [b.id], targetId: parent });
+    edit({ action: 'remove', keys: [b.id] });
+    assert.ok(!groups().some(g => g.id === parent), 'umbrella left with no groups is gone');
+    assert.ok(groups().some(g => g.id === b.id));
+});
+
+test('manual Ungrouped and root-detach choices survive AI commits and refresh', async t => {
+    const f = await editable(t, 'music', ['A/01.mp3', 'B/01.mp3', 'B/02.mp3', 'C/01.mp3']);
+    const edit = value => f.org.edit({ ...value, expectedRevision: f.org.doc.revision });
+    const sets = f.org.doc.state.groups.filter(g => g.role === 'set').sort((x, y) => x.label.value.localeCompare(y.label.value));
     edit({ action: 'create', division: 'music', role: 'umbrella', label: 'Manual parent' });
     const parent = f.org.doc.state.groups.at(-1).id;
-    edit({ action: 'move', keys: [sets[0].id], targetId: parent });
+    edit({ action: 'move', keys: [sets[0].id, sets[2].id], targetId: parent });
     edit({ action: 'remove', keys: [sets[0].id] });
     const key = f.org.doc.state.placements.find(p => p.groupId.value === sets[1].id).assetKey;
     edit({ action: 'remove', keys: [key] });

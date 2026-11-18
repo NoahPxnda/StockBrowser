@@ -1,30 +1,5 @@
-// Welcome flow model: step order, replay snapshot and key how-tos. No DOM and no settings writes in here.
+// Credential how-to guides for each key site (used by Settings → Sites). The welcome flow is vaulted in vault/welcome/.
 (function (root) {
-    const STEPS = [
-        { id: 'welcome', title: 'Welcome', dot: 0 },
-        { id: 'searching', title: 'How searching works', dot: 1 },
-        { id: 'sites', title: 'Choose your sites', dot: 2 },
-        { id: 'credits', title: 'Credits are kept for you', dot: 3 },
-        { id: 'first', title: 'Organize library', dot: 4 },
-        { id: 'ready', title: "You're all set", dot: 5 },
-    ];
-    const DOTS = 6;
-    const idx = id => STEPS.findIndex(s => s.id === id);
-    const nextStep = i => Math.min(STEPS.length - 1, i + 1);
-    const prevStep = i => Math.max(0, i - 1);
-    function firstButton(phase) {
-        if (phase === 'loading' || phase === 'running') return { label: phase === 'loading' ? 'Loading…' : 'Organizing…', disabled: true };
-        return { label: phase === 'idle' ? 'Organize library' : 'Continue browsing', disabled: false };
-    }
-    const TAB_LABELS = { video: 'Video', music: 'Music', sfx: 'Sound', image: 'Images', texture: 'Textures', gif: 'GIFs' };
-    const miniTabs = o => Object.keys(TAB_LABELS).filter(d => o.divisions?.[d]?.length).map(d => ({ id: d, label: TAB_LABELS[d] }));
-    function organizationView(status = {}) {
-        const state = status.state || 'idle', pending = status.pending || 0;
-        const labels = { idle: 'Ready to organize', running: 'Organizing library', paused: 'Organization paused', blocked: 'Organization needs attention', partial: 'Library available · work remains', completed: 'Library organized' };
-        const complete = state === 'completed' && !pending && !status.failed;
-        return { title: state === 'completed' && !complete ? labels.partial : labels[state] || labels.blocked, complete, running: state === 'running', resumable: ['paused', 'blocked', 'partial'].includes(state) || state === 'completed' && !complete,
-            counts: `${status.processed || 0} of ${status.total || 0} processed · ${status.changed || 0} changed · ${status.unchanged || 0} unchanged · ${status.unresolved || 0} unresolved · ${status.failed || 0} failed · ${pending} unprocessed`, retryNotice: status.retryNotice || '' };
-    }
 
     // Official-source review: reports/credential-guide-audit.md. Never include saved credentials in guide content.
     /** @typedef {{url: string, portal: string, purpose: string, credential: string, steps: string[], note: string, reviewed: string}} CredentialGuide */
@@ -72,49 +47,6 @@
                 how ? h('time', { class: 'review-date', datetime: how.reviewed, text: `Reviewed ${new Date(how.reviewed + 'T00:00:00Z').toLocaleDateString('en-GB', { dateStyle: 'medium', timeZone: 'UTC' })}` }) : h('span', { class: 'review-date', text: 'Setup not reviewed' })));
     }
 
-    // What the user has now, for every step in replay mode.
-    function replayView({ settings = {}, sources = [], keyResults = new Map(), tools = {} }) {
-        const off = settings.disabledSources || [];
-        const has = s => !!(settings[s.keySetting] || '').trim();
-        const test = s => { const r = keyResults.get(s.name); return r ? (r.ok ? 'works' : 'fails') : 'none'; };
-        return {
-            free: sources.filter(s => !s.needsKey && s.name !== 'folders').map(s => ({ name: s.name, label: s.label, on: !off.includes(s.name) })),
-            keyed: sources.filter(s => s.needsKey).map(s => ({ name: s.name, label: s.label, hasKey: has(s), test: test(s) })),
-            folders: settings.localFolders || [],
-            ytdlp: { found: !!(tools.ytdlp && tools.ytdlp.ok), version: (tools.ytdlp && (tools.ytdlp.version || (/version (\S+?)\)?$/.exec(tools.ytdlp.message || '') || [])[1])) || '' },
-        };
-    }
-
-    // "How searching works": hover, big player and drag demos play in turn on the fake Browse panel; a chip click plays that one.
-    function createDemo(scene, step) {
-        const cur = scene.querySelector('.cur'), ghost = scene.querySelector('.ghost'), player = scene.querySelector('.player'), slot = scene.querySelector('.slot');
-        const tiles = () => scene.querySelectorAll('.tiles i'), chips = () => step.querySelectorAll('[data-demo]');
-        const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-        const at = (el, dx = .5, dy = .5) => { const a = scene.getBoundingClientRect(), b = el.getBoundingClientRect(); return [b.left - a.left + b.width * dx, b.top - a.top + b.height * dy]; };
-        const mv = (el, [x, y], ox = 0, oy = 0) => { el.style.transform = 'translate(' + (x - ox) + 'px,' + (y - oy) + 'px)'; };
-        let timers = [], next = 0;
-        const later = (f, ms) => timers.push(setTimeout(f, ms));
-        function stop() { timers.forEach(clearTimeout); timers = []; clearTimeout(next); }
-        function run(k) {
-            stop();
-            tiles().forEach(t => t.classList.remove('hov', 'press')); player.classList.remove('on'); ghost.classList.remove('on'); slot.classList.remove('on');
-            chips().forEach(c => c.classList.toggle('act', +c.dataset.demo === k));
-            cur.style.transition = 'none'; mv(cur, at(scene, .5, .9)); cur.classList.add('on'); void cur.offsetWidth; cur.style.transition = '';
-            const tile = n => tiles()[n];
-            if (k === 0) { later(() => mv(cur, at(tile(1), .55, .5)), 60); later(() => tile(1).classList.add('hov'), 1000); }
-            if (k === 1) { later(() => mv(cur, at(tile(2), .55, .5)), 60); later(() => tile(2).classList.add('press'), 1000); later(() => tile(2).classList.remove('press'), 1150); later(() => tile(2).classList.add('press'), 1300); later(() => { tile(2).classList.remove('press'); player.classList.add('on'); }, 1450); }
-            if (k === 2) {
-                later(() => mv(cur, at(tile(0), .5, .5)), 60);
-                later(() => { mv(ghost, at(tile(0)), 42, 26); ghost.style.transition = 'none'; ghost.classList.add('on'); void ghost.offsetWidth; ghost.style.transition = ''; }, 1000);
-                later(() => { mv(ghost, at(slot), 42, 26); mv(cur, at(slot)); }, 1150);
-                later(() => { slot.classList.add('on'); ghost.classList.remove('on'); }, 2400);
-            }
-            if (!calm) next = setTimeout(() => run((k + 1) % 3), 4600);
-        }
-        step.querySelectorAll('[data-demo]').forEach(c => c.addEventListener('click', () => run(+c.dataset.demo)));
-        return { run, stop };
-    }
-
-    const api = { STEPS, DOTS, nextStep, prevStep, firstButton, miniTabs, organizationView, keyHowTo, credentialGuide, replayView, createDemo };
+    const api = { keyHowTo, credentialGuide };
     if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Welcome = api;
 })(typeof window !== 'undefined' ? window : globalThis);

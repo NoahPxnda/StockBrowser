@@ -51,3 +51,48 @@ test('legacy statuses require migration', t => {
     assert.match(result.stdout, /bad status/);
   }
 });
+
+function syncFixture(t, status) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'workflow-sync-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const source = path.join(home, '.claude/templates/project-setup');
+  const project = path.join(home, 'project');
+  fs.mkdirSync(path.join(source, 'tools'), { recursive: true });
+  fs.mkdirSync(path.join(project, 'tools'), { recursive: true });
+  fs.mkdirSync(path.join(project, 'chunks'));
+  for (const file of ['roadmap-check.cjs', 'roadmap-check.test.cjs', 'sync-workflow.cjs']) {
+    fs.copyFileSync(path.join(__dirname, file), path.join(source, 'tools', file));
+  }
+  fs.writeFileSync(path.join(source, 'WORKFLOW.md'), 'workflow v3');
+  fs.copyFileSync(path.join(__dirname, 'sync-workflow.cjs'), path.join(project, 'tools/sync-workflow.cjs'));
+  const roadmap = `Status: legacy\n| 1 | [Task](chunks/1.md) | ${status} | none | Deep | Standard | Keep summary. |\n`;
+  const chunk = `# Chunk 1: Task\n- **Status:** ${status}\n\n## Plan\nKeep this exact plan.\n\n## Question\nKeep this question.\n`;
+  fs.writeFileSync(path.join(project, 'ROADMAP.md'), roadmap);
+  fs.writeFileSync(path.join(project, 'chunks/1.md'), chunk);
+  const run = () => spawnSync(process.execPath, [path.join(project, 'tools/sync-workflow.cjs')], {
+    encoding: 'utf8', env: { ...process.env, USERPROFILE: home, HOME: home },
+  });
+  return { project, roadmap, chunk, run };
+}
+
+test('sync migrates statuses, preserves content and backups, and is repeatable', t => {
+  for (const [before, after] of [['stub', 'unplanned'], ['planned', 'ready'], ['blocked', 'unplanned']]) {
+    const fixture = syncFixture(t, before);
+    const result = fixture.run();
+    assert.equal(result.status, 0, result.stderr);
+    const file = path.join(fixture.project, 'chunks/1.md');
+    assert.equal(fs.readFileSync(file, 'utf8'), fixture.chunk.replace(`**Status:** ${before}`, `**Status:** ${after}`));
+    assert.equal(fs.readFileSync(file + '.workflow-v2.bak', 'utf8'), fixture.chunk);
+    assert.equal(fs.readFileSync(path.join(fixture.project, 'ROADMAP.md.workflow-v2.bak'), 'utf8'), fixture.roadmap);
+    assert.equal(fixture.run().status, 0);
+  }
+});
+
+test('sync refuses active legacy work before modifying any file', t => {
+  const fixture = syncFixture(t, 'building');
+  const result = fixture.run();
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /finish active legacy building work/);
+  assert.equal(fs.readFileSync(path.join(fixture.project, 'ROADMAP.md'), 'utf8'), fixture.roadmap);
+  assert.equal(fs.existsSync(path.join(fixture.project, 'WORKFLOW.md')), false);
+});

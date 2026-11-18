@@ -52,8 +52,7 @@ function fixture(settings = {}, localStorage) {
     const aiStart = source.indexOf('    const AI_KEYS =');
     vm.runInContext(source.slice(aiStart, source.indexOf('    // What the chosen', aiStart)), context);
     const start = source.indexOf('    // ---------- sites and keys ----------');
-    vm.runInContext(source.slice(start, source.indexOf('    // ---------- welcome flow:', start)), context);
-    vm.runInContext('const welcomeKeyRows = new Map();', context);
+    vm.runInContext(source.slice(start, source.indexOf('    // Remote checks require', start)), context);
     const checks = source.indexOf('    // Remote checks require');
     vm.runInContext(source.slice(checks, source.indexOf('    // A reminder above', checks)), context);
     const aiSave = source.indexOf('    async function saveAiField(');

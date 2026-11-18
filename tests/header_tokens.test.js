@@ -23,12 +23,15 @@ test('menunav step', () => {
 });
 
 test('header markup: order, menu, dot, types', () => {
-    const order = ['id="scopeTabs"', 'id="scopeSelect"', 'id="q"', 'id="soundBtn"', 'id="moreMenuBtn"', 'id="settingsBtn"', 'id="kindChips"'].map(k => header.indexOf(k));
+    const order = ['id="scopeTabs"', 'id="scopeSelect"', 'id="muteBtn"', 'id="soundMenu"', 'id="pinBtn"', 'id="settingsBtn"', 'id="kindChips"', 'id="q"'].map(k => header.indexOf(k));
     assert.ok(order.every(i => i >= 0));
     assert.deepStrictEqual([...order].sort((a, b) => a - b), order);
     assert.ok(header.indexOf('id="scopeTabs"') < header.indexOf('<form'));
-    // The site selector sits in the filter row (below the header), not in the header itself.
-    assert.ok(html.indexOf('id="siteBtn"') > html.indexOf('</header>'));
+    // Layout D: type chips live inside the search box; Site and Filters sit beside Search. No ⋯ menu, no Sound button.
+    assert.ok(header.indexOf('<label class="search"') < header.indexOf('id="kindChips"') && header.indexOf('id="kindChips"') < header.indexOf('</label>'));
+    assert.ok(!header.includes('id="soundBtn"') && !header.includes('id="moreMenuBtn"'));
+    for (const id of ['siteBtn', 'filtersBtn']) assert.ok(header.indexOf('</label>') < header.indexOf('id="' + id + '"'), id);
+    assert.ok(html.indexOf('id="siteBtn"') < html.indexOf('</header>'));
     assert.match(html, /id="siteTabs"[^>]*role="menu"|role="menu"[^>]*id="siteTabs"/);
     assert.match(html, /id="siteBtn"[^>]*data-menu="siteTabs"/);
     const s = header.indexOf('id="settingsBtn"');
@@ -45,7 +48,8 @@ test('status bar gone', () => {
     assert.ok(!html.includes('class="statusbar"') && !html.includes('id="resolveStatus"'));
     const slot = html.slice(html.indexOf('id="noticeSlot"'), html.indexOf('id="collBar"'));
     assert.ok(slot.includes('id="resolveNotice"'));
-    assert.match(html.slice(html.indexOf('</header>') + 9).trimStart(), /^<div[^>]*id="pillBar"|^<div class="pill-bar" id="pillBar"/);
+    const bar = html.slice(html.indexOf('id="resultsBar"'), html.indexOf('<main'));
+    assert.ok(bar.includes('id="pillBar"') && bar.includes('id="sortBtn"') && bar.includes('id="sizeBtn"'));
     assert.ok(html.indexOf('core/menunav.js') > 0 && html.indexOf('core/menunav.js') < html.indexOf('js/app.js'));
 });
 
@@ -76,7 +80,7 @@ test('spacing guard on layout shells', () => {
         assert.ok(i >= 0, sel);
         return css.slice(i, css.indexOf('}', i));
     };
-    const sels = ['.top', '.hdr-row', '.searchbar', '.controls', '.pill-bar', '.results-bar', 'main', '.notice', '.coll-bar', '.list-bar', '.filters-panel', '.settings header, .settings footer', '.settings section'];
+    const sels = ['.top', '.hdr-row', '.searchbar', '.pill-bar', '.results-bar', 'main', '.notice', '.coll-bar', '.list-bar', '.filters-panel', '.settings header, .settings footer', '.settings section'];
     for (const sel of sels) {
         for (const m of rule(sel).matchAll(/(?:^|[\s;{])(?:padding|gap)\s*:\s*([^;}]*)/g)) {
             assert.ok(m[1].trim().split(/\s+/).every(v => v === '0' || /^var\(--s\d\)$/.test(v)), `${sel}: ${m[1]}`);

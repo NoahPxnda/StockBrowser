@@ -2,6 +2,7 @@
 // Called once from main.js with the main process' own services; tests call it with fakes.
 const { INFO: ENRICH_INFO } = require('../enrichment');
 const { INFO: ALBUM_INFO } = require('../albumreview');
+const { divisionsOK } = require('../organizationjobs');
 const { choices } = require('../librarysetup');
 function register(ipcMain, { organization, organizeInfo, organizeRun, librarySetup, ungroupCard, setVideoKind, setAlbumFranchise, setAlbumSection, renameFranchiseSection, removeFranchiseSection, setDivider, setFranchiseTag, folderSource, organizationEdit, tv, searcher, remember, wrap }) {
     const setupOptions = (value, allowed, selected = false) => {
@@ -58,11 +59,19 @@ function register(ipcMain, { organization, organizeInfo, organizeRun, librarySet
     }));
     const options = (value, field) => {
         if (value === undefined) return {};
-        if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(k => k !== field)
-            || field in value && typeof value[field] !== 'boolean') throw new Error('Invalid organization options');
+        const fields = Array.isArray(field) ? field : [field];
+        if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(k => !fields.includes(k))
+            || fields.some(k => k in value && typeof value[k] !== 'boolean')) throw new Error('Invalid organization options');
         return value;
     };
-    ipcMain.handle('stock:organizeStart', wrap(opts => organizeRun.start(options(opts, 'retry'))));
+    ipcMain.handle('stock:organizeStart', wrap(opts => {
+        if (opts === undefined) return organizeRun.start({});
+        if (!opts || typeof opts !== 'object' || Array.isArray(opts)) throw new Error('Invalid organization options');
+        const { divisions, ...flags } = opts;
+        options(flags, ['retry', 'restart']);
+        if ('divisions' in opts && !divisionsOK(divisions)) throw new Error('Invalid organization options');
+        return organizeRun.start({ ...flags, ...(divisions ? { divisions } : {}) });
+    }));
     ipcMain.handle('stock:organizeStatus', wrap(opts => organizeRun.status(options(opts, 'exceptions'))));
     ipcMain.handle('stock:organizePause', wrap(() => organizeRun.pause()));
     ipcMain.handle('stock:organizeInfo', wrap(async () => ({ ...organizeInfo(true), enrich: { sent: ALBUM_INFO.sent, allowance: ALBUM_INFO.allowance + ' ' + ENRICH_INFO.allowance }, ungrouped: 0, fixes: organization.fixes.count() })));

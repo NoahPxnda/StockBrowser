@@ -111,6 +111,49 @@ function client(partial = 1e9) {
     } };
 }
 
+test('AI parentId changes keep album-family proposals instead of discarding their tracks', async () => {
+    const { input } = musicInput(4, i => i < 2 ? 'Aurora OST' : 'Aurora Piano');
+    const fake = { ask: async text => {
+        if (!text.startsWith('Suggest organization changes')) return '{"relations":[]}';
+        const { files } = JSON.parse(text.slice(text.indexOf('{"files":')));
+        return JSON.stringify({ proposals: [{ name: 'Aurora', evidence: files.map(f => f.id),
+            create: [
+                { token: 'new0', kind: 'group', division: 'music', role: 'umbrella', label: 'Aurora' },
+                { token: 'new1', kind: 'group', division: 'music', role: 'set', label: 'Aurora OST' },
+                { token: 'new2', kind: 'group', division: 'music', role: 'set', label: 'Aurora Piano' },
+            ],
+            changes: [
+                ...['new1', 'new2'].map(id => ({ kind: 'group', id, field: 'parentId', before: null, after: 'new0' })),
+                ...files.map(f => ({ kind: 'placement', id: f.id, field: 'groupId', before: null, after: f.album === 'Aurora OST' ? 'new1' : 'new2' })),
+            ],
+        }] });
+    } };
+    const proposals = await proposeOrganization(fake, input);
+    const result = candidate(input, proposals, proposals.map(p => ({ id: p.id }))).state;
+    assert.equal(result.placements.filter(p => p.groupId.value).length, 4);
+    const parent = result.groups.find(g => g.role === 'umbrella');
+    assert.equal(parent.label.value, 'Aurora');
+    for (const group of result.groups.filter(g => g.role === 'set')) assert.equal(group.parent.value, parent.id);
+    assert.equal(proposals.skippedWhy.invalid, 0);
+});
+
+test('AI parentId aliases still respect manual and legacy parent protection', async () => {
+    for (const origin of ['manual', 'legacy']) {
+        const { input } = musicInput(2, () => 'Album', { groups: [umbrella('u', 'Family', 'music'),
+            { id: 'old', division: 'music', role: 'set', label: decision('Album'), parent: decision(null, origin) }],
+            tweak: s => s.placements.forEach(p => { p.groupId = decision('old'); }) });
+        const proposals = await proposeOrganization({ ask: async text => {
+            const { files, groups } = JSON.parse(text.slice(text.indexOf('{"files":')));
+            return JSON.stringify({ proposals: [{ name: 'Family', evidence: [files[0].id], create: [], changes: [
+                { kind: 'group', id: groups.find(g => g.label === 'Album').id, field: 'parentId', before: null, after: groups.find(g => g.label === 'Family').id },
+            ] }] });
+        } }, input);
+        assert.equal(proposals.length, 0);
+        assert.equal(proposals.skippedWhy.protected, 1);
+        assert.equal(input.state.groups.find(g => g.id === 'old').parent.origin, origin);
+    }
+});
+
 test('music pass-1 prompts list known franchises; video ones do not', async () => {
     const groups = [umbrella('v1', 'Phineas and Ferb'), umbrella('v2', "JoJo's Bizarre Adventure")];
     const m = musicInput(3, () => 'Album', { groups });

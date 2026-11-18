@@ -24,6 +24,10 @@ const STAT_LIMIT = 24; // in-flight fs.stat calls: thousands in parallel stall a
 // Development diagnostics (main.js points this at the dev log): one line per index read/write,
 // so a slow Library open shows which stage paid for it. Silent when nothing is listening.
 let tracer = null;
+// A folder added inside another added folder is walked once, from itself: its files take its own
+// type (the nearest folder wins) instead of the parent's, and are not listed twice.
+const rootSet = folders => new Set(folders.map(normPath));
+
 function setTrace(fn) { tracer = fn || null; }
 function trace(event, data) { if (tracer) { try { tracer(event, data); } catch { /* diagnostics never change behavior */ } } }
 
@@ -183,6 +187,7 @@ class FolderIndex {
     }
 
     async scan(folders, skip, exclude = []) {
+        const roots = rootSet(folders);
         const isExcluded = makeExcluder(exclude);
         const skipNorm = skip ? path.resolve(skip).toLowerCase() : null;
         this.capped = false;
@@ -212,7 +217,7 @@ class FolderIndex {
             out.push(...cache.files);
             for (const e of live) {
                 if (full()) { this.capped = true; break; }
-                if (e.isDirectory()) await walk(path.join(dir, e.name), root, top, depth + 1);
+                if (e.isDirectory() && !roots.has(normPath(path.join(dir, e.name)))) await walk(path.join(dir, e.name), root, top, depth + 1);
             }
         };
         for (const f of folders) await walk(f, path.dirname(f), f);
@@ -228,6 +233,7 @@ class FolderIndex {
     // A dirty flag or staleness: one readdir per directory, cached file facts reused for
     // directories whose entries did not change, only changed directories re-read their files.
     async revalidate(folders, skip, exclude = []) {
+        const roots = rootSet(folders);
         const isExcluded = makeExcluder(exclude);
         const skipNorm = skip ? path.resolve(skip).toLowerCase() : null;
         const next = new Map();
@@ -268,7 +274,7 @@ class FolderIndex {
             }
             for (const e of live) {
                 if (full()) { this.capped = true; break; }
-                if (e.isDirectory()) await walk(path.join(dir, e.name), root, top, depth + 1);
+                if (e.isDirectory() && !roots.has(normPath(path.join(dir, e.name)))) await walk(path.join(dir, e.name), root, top, depth + 1);
             }
         };
         for (const f of folders) await walk(f, path.dirname(f), f);
@@ -318,9 +324,9 @@ function visible(files) {
 }
 
 // What a folder holds (Settings → Your folders): everything in it is that type.
-const TYPES = ['auto', 'sound', 'music', 'video', 'image'];
-const TYPE_KIND = { sound: 'audio', music: 'audio', video: 'video', image: 'image' };
-const CATEGORY = { sound: 'sfx', music: 'music' };
+const TYPES = ['auto', 'sound', 'music', 'video', 'image', 'texture', 'gif'];
+const TYPE_KIND = { sound: 'audio', music: 'audio', video: 'video', image: 'image', texture: 'image', gif: 'video' };
+const CATEGORY = { sound: 'sfx', music: 'music', texture: 'texture', gif: 'gif' };
 
 function typeFor(settings) {
     const types = settings.get('folderTypes') || {};
@@ -362,6 +368,7 @@ function asset(f, type = 'auto') {
         ...(meta && (meta.date || meta.year) ? { year: String(meta.date || meta.year).slice(0, 4) } : {}),
         key: assetKey(NAME, f.kind, id), source: NAME, id, kind: f.kind,
         ...(f.kind === 'audio' && CATEGORY[type] ? { category: CATEGORY[type] } : {}),
+        ...(type === 'texture' ? { texture: true } : type === 'gif' ? { gif: true } : {}),
         title, tags: words(path.dirname(f.rel)), author: (meta && (meta.artist || meta.album_artist)) || path.basename(path.dirname(f.path)), authorUrl: '', pageUrl: sourcePage(f),
         thumb: '', localThumb: null, localFile: f.path, localQuality: 'original', // thumbnails are made small in the background
         preview: '', previewLarge: '', duration: 0, width: 0, height: 0,
@@ -414,7 +421,8 @@ const fileStamp = file => {
 function groupsOf(files, settings) {
     if (organization) {
         const signature = () => JSON.stringify([
-            settings.get('libraryDir'), settings.get('folderTypes') || {}, settings.get('groupOverrides') || {}, settings.get('coverOverrides') || {}, tagEpoch,
+            // folderTypes: refresh is cheap while the stored document covers every file; only a folder newly set to Music re-sorts.
+            settings.get('folderTypes') || {}, settings.get('libraryDir'), settings.get('groupOverrides') || {}, settings.get('coverOverrides') || {}, tagEpoch,
             organization.version ? organization.version() : fileStamp(path.join(settings.get('libraryDir') || '', 'library.json')),
             fileStamp(organization.store.file), organization.doc?.revision,
         ]);
@@ -526,6 +534,15 @@ function sampleThunks(list, n) {
 // What an album, series or season card holds: { title, group, items } (items are cards too:
 // tracks, seasons or episodes, in order). readTags(file) (optional): the file's tags, for
 // track titles and order.
+// A group or file card by key without a prior search: the organisation review shows cards the panel never listed.
+async function assetByKey(key, { settings }) {
+    const files = visible(await index.get((settings.get('localFolders') || []).filter(Boolean), settings.get('libraryDir'), settings.get('scanExclude')));
+    const g = groupsOf(files, settings).byId.get(String(key).split(':').pop());
+    if (g) return groupAsset(g);
+    const f = files.find(x => fileKey(x) === key);
+    return f ? asset(f, 'auto') : null;
+}
+
 async function openGroup(key, { settings, readTags = null }) {
     const folders = (settings.get('localFolders') || []).filter(Boolean);
     const files = visible(await index.get(folders, settings.get('libraryDir'), settings.get('scanExclude')));
@@ -710,4 +727,4 @@ function memberKeys(key) {
     return g ? g.memberKeys || g.files.map(fileKey) : [];
 }
 
-module.exports = { typeAllows, setOrganization, setCacheFile, setTrace, groupsOf, NAME, KINDS, TYPES, setTagsReader, visible, search, asset, openGroup, withTags, rescan, allFiles, folderCounts, memberKeys, soundKeyOf, groupNames, franchiseNames, groupList, franchiseTagOf, franchiseTagCounts, albumIdOf, showNameOf, FolderIndex, makeExcluder, groupAsset, fileKey, __setIndex, flush: () => index.flush(), label: 'Your folders', keyUrl: '' };
+module.exports = { typeAllows, setOrganization, setCacheFile, setTrace, groupsOf, NAME, KINDS, TYPES, setTagsReader, visible, search, asset, assetByKey, openGroup, withTags, rescan, allFiles, folderCounts, memberKeys, soundKeyOf, groupNames, franchiseNames, groupList, franchiseTagOf, franchiseTagCounts, albumIdOf, showNameOf, FolderIndex, makeExcluder, groupAsset, fileKey, __setIndex, flush: () => index.flush(), label: 'Your folders', keyUrl: '' };

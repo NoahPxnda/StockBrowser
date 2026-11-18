@@ -56,7 +56,7 @@ test('markup', () => {
     const root = path.join(__dirname, '..', 'plugin');
     const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
     const bar = html.slice(html.indexOf('id="resultsBar"'));
-    assert.ok(bar.slice(0, bar.indexOf('</div>')).includes('data-f="sort"'));
+    assert.ok(bar.slice(0, bar.indexOf('<main')).includes('data-f="sort"'));
     const fp = html.slice(html.indexOf('id="filtersPanel"'), html.indexOf('id="resultsBar"'));
     assert.ok(!fp.includes('data-f="sort"'));
     assert.match(html, /id="cardSize"[^>]*min="0" max="4"/);

@@ -16,6 +16,25 @@ function fixture(extra = {}) {
 }
 const start = (setup, jobs = ['organise', 'details', 'tags']) => setup.start({ jobs, divisions: ['music'], authorization: setup.info({ jobs, divisions: ['music'] }).authorization });
 
+test('unreadable responses hold successors and require explicit retry with a cost notice', async () => {
+    const f = fixture(); let attempts = 0;
+    f.options.adapters.organise = createGroupingAdapter({
+        start: () => { attempts++; }, whenIdle: async () => attempts === 1
+            ? { state: 'blocked', reasons: ['invalid-response'], retryNotice: 'Retry may incur extra cost.', total: 1, pending: 1 }
+            : { state: 'completed', total: 1, processed: 1 }, setupStatus: () => null,
+    }, () => ({}));
+    await start(f.setup); await f.setup.whenIdle();
+    assert.equal(f.setup.status().reason, 'invalid-response');
+    assert.match(f.setup.status().retryNotice, /extra cost/);
+    assert.deepEqual(f.calls, []);
+    await f.setup.resume(); await f.setup.whenIdle();
+    assert.equal(attempts, 1);
+    await f.setup.resume({ retry: true }); await f.setup.whenIdle();
+    assert.equal(f.setup.status().state, 'completed');
+    assert.equal(attempts, 2);
+    assert.deepEqual(f.calls, ['details', 'tags']);
+});
+
 test('selected jobs run strictly in order; deselection never invokes hidden prerequisites', async () => {
     const wait = deferred(), f = fixture();
     f.options.adapters.organise.run = async () => { f.calls.push('organise'); return wait.promise; };
@@ -95,7 +114,7 @@ test('empty inventory rejects Start; duplicate Start and stale windows cannot du
     const stale = createLibrarySetup(f.options);
     await start(f.setup); await start(f.setup);
     const otherWindow = createLibrarySetup(f.options);
-    assert.throws(() => otherWindow.pause(), /locked/);
+    assert.throws(() => otherWindow.pause(), /Another Stock Browser window/);
     await assert.rejects(start(stale), /locked/);
     assert.throws(() => f.setup.pause({ expectedRevision: 0 }), /revision conflict/);
     wait.resolve(completed); await f.setup.whenIdle();

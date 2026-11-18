@@ -72,6 +72,7 @@ const startup = { modules: Math.round(performance.now() - T0) };
 const PLUGIN_ID = 'com.noahp.stockbrowser';
 const PREVIEW_MAX_BYTES = 30 * 1024 * 1024; // bigger previews (long Archive recordings) play without levelling
 
+const shortcuts = require('./core/shortcuts');
 let WorkflowIntegration = null;
 try {
     WorkflowIntegration = require('./WorkflowIntegration.node');
@@ -414,7 +415,8 @@ async function ensureFile(key, opts, signal) {
     if (!result.reused && !asset.ytdlp && !asset.gif && settings.get('embedCovers') !== false && (asset.kind === 'video' || asset.thumbIsArt)) {
         await normalizer.embedCover(result.path, library.thumbPath(key)).catch(() => false);
     }
-    if (COMPAT_EXT.test(result.path)) {
+    const converted = COMPAT_EXT.test(result.path);
+    if (converted) {
         progressSender(key)(null); // converting: show the bar as busy
         const conv = await library.ensureDerived(key, result, 'compat', (input, stem) => normalizer.convertForResolve(input, stem, asset.kind, signal));
         result.path = conv.path;
@@ -424,7 +426,7 @@ async function ensureFile(key, opts, signal) {
         progressSender(key)(null); // normalizing: show the bar as busy
         // Other Advanced numbers make their own copy; copies made with earlier numbers stay for those.
         const norm = await library.ensureDerived(key, result, modeKey(mode, settings.get('soundAdvanced')), (input, output) => normalizer.normalize(input, output, mode, signal));
-        result.path = norm.path;
+        result.path = (!converted && library.replaceWithDerived(key, result, modeKey(mode, settings.get('soundAdvanced')))) || norm.path;
         result.normalized = mode;
     }
     // A fresh video that should have sound but doesn't: the panel says so, so it isn't taken for a broken download.
@@ -657,6 +659,14 @@ function diagnosticsStatus() {
 // A reloaded panel counts from 0 again, so navigation resets it (createWindow).
 const searchGen = { id: 0, ctl: new AbortController() };
 
+let restarting = false;
+function restartApp() {
+    if (restarting) return;
+    restarting = true;
+    devlog.info('app', 'restart requested', { event: 'app.restart' });
+    setImmediate(() => { app.relaunch(); app.exit(0); });
+}
+
 function registerHandlers() {
     // Keep the operation context outside wrap, which preserves the existing IPC result shape.
     const handle = ipcMain.handle.bind(ipcMain);
@@ -678,7 +688,7 @@ function registerHandlers() {
     ipcMain.handle('stock:openLog', wrap(() => { fs.mkdirSync(devlog.dir, { recursive: true }); return shell.openPath(devlog.dir); }));
     ipcMain.handle('stock:diagnosticsStatus', wrap(() => diagnosticsStatus()));
     // Relaunch after the reply is sent, so the panel gets its answer before the process exits.
-    ipcMain.handle('stock:restart', wrap(() => { devlog.info('app', 'restart requested', { event: 'app.restart' }); setImmediate(() => { app.relaunch(); app.exit(0); }); return true; }));
+    ipcMain.handle('stock:restart', wrap(() => { restartApp(); return true; }));
     ipcMain.handle('stock:openReport', wrap(async () => {
         devlog.flush(true);
         const file = devlog.latestReport();
@@ -1290,7 +1300,14 @@ function registerHandlers() {
     }));
     ipcMain.handle('stock:previewLevel', wrap(async key => previewLevel(key)));
     ipcMain.handle('stock:localThumb', wrap(async key => {
-        const a = assetFor(key);
+        const known = assets.get(key);
+        if (!known) { // organisation review cards the panel never listed
+            const a = await folderSource.assetByKey(key, { settings });
+            if (!a) return null;
+            if (a.group) return folderCover(a.group);
+            return a.localFile && fs.existsSync(a.localFile) ? localMedia.thumb(a.localFile, a.kind) : null;
+        }
+        const a = known;
         if (a.group) return folderCover(a.group);
         const f = fileOf(key);
         return f ? localMedia.thumb(f.file, f.kind) : null;
@@ -1432,12 +1449,18 @@ function createWindow() {
         width: init.width, height: init.height, x: init.x, y: init.y, minWidth: init.minWidth, minHeight: init.minHeight,
         useContentSize: true, show: false, backgroundColor: '#1b1b1d', title: 'Stock Browser',
         // The top bar is the title bar; Windows keeps the native caption buttons, snap layouts and Alt+Space.
-        ...(process.platform === 'win32' ? { titleBarStyle: 'hidden', titleBarOverlay: { color: '#212124', symbolColor: '#e6e6e8', height: 48 } } : {}),
+        ...(process.platform === 'win32' ? { titleBarStyle: 'hidden', titleBarOverlay: { color: '#212124', symbolColor: '#e6e6e8', height: 40 } } : {}),
         icon: path.join(__dirname, 'img', 'app.ico'),
         webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: path.join(__dirname, 'preload.js'), zoomFactor: uiScale({ displayHeightDip: display.size.height, contentW: init.width, contentH: init.height, mode: settings.get('uiScale') }) },
     });
     mainWindow.once('ready-to-show', () => mainWindow.show()); // no white flash while the panel loads
     mainWindow.setMenu(null);
+    // Ctrl+Shift+R is read here, before the page, so it works whatever has focus.
+    mainWindow.webContents.on('before-input-event', (event, i) => {
+        if (i.type !== 'keyDown' || !shortcuts.actionFor({ key: i.key, code: i.code, ctrlKey: i.control, metaKey: i.meta, altKey: i.alt, shiftKey: i.shift }, { shortcuts: settings.get('shortcuts') }, ['app.restart'])) return;
+        event.preventDefault();
+        restartApp();
+    });
     mainWindow.webContents.session.setPermissionRequestHandler((wc, perm, cb) => cb(perm === 'clipboard-sanitized-write'));
     fitWindow(); // corrects the frame estimate with the real one
     mainWindow.webContents.setVisualZoomLevelLimits(1, 1); // pinch must not change the zoom
@@ -1480,6 +1503,7 @@ app.whenReady().then(() => {
     devlog.snapshot();
     devlog.monitor();
     youtube.existingFiles(settings); // start looking for earlier yt-dlp downloads right away
+    previewCache.clear(); // leftovers of a crashed run
     registerHandlers();
     const lifecycle = applyResolveLifecycle({ inResolve: !!WorkflowIntegration, get: k => settings.get(k), quit: () => app.quit(), log: event => devlog.info('app', event, { event }) }).catch(() => false);
     const open = () => { createWindow(); startup.window = Math.round(performance.now() - T0); };
@@ -1506,6 +1530,7 @@ app.on('before-quit', () => {
     try {
         require('./core/normalize').killAll(); require('./core/localmedia').killAll();
         ytdlp.killAll(); // no yt-dlp left running after the panel closes
+        previewCache.clear(); // previews don't outlive the panel
         localMedia.flushTags();
         require('./core/sources/folders').flush();
         if (WorkflowIntegration && bridge.resolve) {

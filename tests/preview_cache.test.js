@@ -43,6 +43,16 @@ test('preview cache: a day later the files go, and the oldest go first over the 
     fs.rmSync(path.dirname(again), { recursive: true, force: true });
 });
 
+test('preview cache: clear() removes every preview and leftover part file but keeps other files', async () => {
+    const dir = tempDir();
+    const c = new PreviewCache(dir, { fetchFn: fakeFetch({ 'https://x/1': Buffer.alloc(10) }) });
+    const f = await c.file('1', 'https://x/1');
+    fs.writeFileSync(`${f}.1.part`, 'half');
+    fs.writeFileSync(path.join(dir, 'links.json'), '{}');
+    assert.equal(c.clear(), 2);
+    assert.deepEqual(fs.readdirSync(dir), ['links.json']);
+});
+
 test('YouTube links asked together are looked up in one yt-dlp run, and remembered on disk', async () => {
     const file = path.join(tempDir(), 'links.json');
     const y = new YtDlp({ get: () => null });

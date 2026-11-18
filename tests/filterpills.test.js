@@ -81,8 +81,8 @@ test('markup', () => {
     const css = fs.readFileSync(path.join(__dirname, '../plugin/css/app.css'), 'utf8');
     assert.ok(!html.includes('id="tagChip"') && !html.includes('id="filterCount"'));
     const at = s => html.indexOf(s);
-    assert.ok(at('</header>') < at('id="pillBar"') && at('id="pillBar"') < at('id="resultsBar"'));
-    for (const id of ['filtersBtn', 'filtersPanel']) assert.ok(at('id="pillBar"') < at(`id="${id}"`) && at(`id="${id}"`) < at('id="resultsBar"'));
+    assert.ok(at('id="resultsBar"') < at('id="pillBar"') && at('id="pillBar"') < at('<main'));
+    for (const id of ['filtersBtn', 'filtersPanel']) assert.ok(at('<header') < at(`id="${id}"`) && at(`id="${id}"`) < at('</header>'));
     assert.ok(at('core/filterpills.js') > 0 && at('core/filterpills.js') < at('js/app.js'));
     for (const k of new Set([...P.ORDER, ...P.quickKeys({ visual: 1, audio: 1, gif: 1, timed: 1, shortform: 1, tagged: 1, project: 1, libview: 1 })])) {
         assert.ok(html.includes(`data-f="${k}"`), 'control for ' + k);

@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
 const { validateState } = require('./organization');
+const { replaceFileSync } = require('./jsonfile');
 
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const withoutPaths = state => ({ ...state, assets: state.assets.map(({ path: ignored, ...asset }) => asset) });
@@ -65,7 +66,7 @@ class OrganizationJobs {
         let handle;
         try {
             handle = fs.openSync(temporary, 'wx'); fs.writeFileSync(handle, JSON.stringify(next)); fs.fsyncSync(handle);
-            fs.closeSync(handle); handle = null; fs.renameSync(temporary, this.file);
+            fs.closeSync(handle); handle = null; replaceFileSync(temporary, this.file);
             this.doc = next;
         } catch (e) {
             if (handle != null) fs.closeSync(handle);

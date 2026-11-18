@@ -319,7 +319,7 @@ test('moving one file clears only its ungrouped suppression', () => {
     const albums = f.refresh().groups.filter(g => g.division === 'music');
     const [first, second] = f.songs.map(folders.fileKey);
     f.org.edit({ action: 'remove', keys: [first, second], expectedRevision: 0 });
-    f.org.edit({ action: 'move', keys: [first], targetId: albums[0].id, expectedRevision: 1 });
+    f.org.edit({ action: 'create', keys: [first], label: 'New', expectedRevision: 1 }); // both albums vanished when emptied
     assert.ok(!f.org.doc.state.exclusions.some(e => e.assetKey === first && e.kind === 'ungrouped'));
     assert.ok(f.org.doc.state.exclusions.some(e => e.assetKey === second && e.kind === 'ungrouped'));
 });
@@ -437,7 +437,7 @@ test('reset clears AI placements only in scope while preserving manual and legac
     const input = f.org.proposalInput('music');
     const result = f.org.candidate(input, [], [{ id: 'remove-scope' }], { mode: 'remove' });
     f.org.commitCandidate(input, result.state, 'manual');
-    assert.deepEqual(f.org.doc.state.groups.find(g => g.id === protectedGroup.id).label, protectedGroup.label);
+    assert.ok(!f.org.doc.state.groups.some(g => g.id === protectedGroup.id), 'the legacy group lost its only file, so it vanishes');
     assert.ok(!f.org.doc.state.groups.some(g => g.label.value === 'AI music'));
     assert.ok(f.org.doc.state.groups.some(g => g.label.value === 'AI video'));
     assert.equal(f.org.doc.state.placements.find(p => p.assetKey === folders.fileKey(f.songs[1])).groupId.value, null);
@@ -499,6 +499,27 @@ test('folder projection is reused until inventory or organization changes', asyn
         fs.writeFileSync(path.join(saved, 'library.json'), JSON.stringify({ version: 1, items: { changed: { asset: { key: 'changed', kind: 'image', title: 'Changed' } } } }));
         await folders.groupList(f.settings);
         assert.equal(refreshes, 5);
+    } finally {
+        folders.setOrganization(null);
+    }
+});
+
+test('changing a folder type keeps the stored organization when every track is already sorted', async () => {
+    const f = fixture();
+    const saved = path.join(f.dir, 'saved');
+    fs.mkdirSync(saved);
+    f.settings.update({ libraryDir: saved, localFolders: f.roots.slice(0, 2) });
+    let refreshes = 0;
+    const refresh = f.org.refresh.bind(f.org);
+    f.org.refresh = (...args) => { refreshes++; return refresh(...args); };
+    folders.setOrganization(f.org);
+    try {
+        await folders.groupList(f.settings);
+        const revision = f.org.doc.revision;
+        f.settings.update({ folderTypes: { [f.roots[0]]: 'music' } });
+        await folders.groupList(f.settings);
+        assert.equal(refreshes, 2);
+        assert.equal(f.org.doc.revision, revision, 'nothing was rewritten');
     } finally {
         folders.setOrganization(null);
     }
@@ -627,7 +648,10 @@ test('reset preserves a manual section whose parent link was assigned by AI', ()
     const album = f.refresh().groups.find(g => g.division === 'music');
     f.org.join(album.id, 'Collection', 0);
     f.org.section(album.id, 'Manual section', 1);
-    f.org.change(s => { s.groups.find(g => g.id === album.id).parent.origin = 'ai'; });
+    f.org.change(s => {
+        s.groups.find(g => g.id === album.id).parent.origin = 'ai';
+        s.placements.find(p => p.groupId.value === album.id).groupId.origin = 'manual'; // keeps the album from emptying on reset
+    });
     const section = structuredClone(f.org.doc.state.groups.find(g => g.id === album.id).section);
     const input = f.org.proposalInput('music');
     const result = f.org.candidate(input, [], [{ id: 'remove-scope' }], { mode: 'remove' });
@@ -722,7 +746,7 @@ test('moving a batch of files cross-set keeps manual origins and survives reopen
     const original = new Map(f.files.map(file => [file.path, fs.readFileSync(file.path, 'utf8')]));
     const video = f.org.doc.state.groups.filter(g => g.division === 'video');
     const season = video.find(g => g.role === 'set');
-    const videoKeys = f.videos.map(folders.fileKey);
+    const videoKeys = f.videos.map(folders.fileKey).slice(0, 1); // the other episode keeps Season 1 from emptying
     const edit = (action, keys, other = {}) => f.org.edit({ action, keys, expectedRevision: f.org.doc.revision, ...other });
 
     edit('create', videoKeys, { label: 'Season 2' });

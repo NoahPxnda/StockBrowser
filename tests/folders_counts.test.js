@@ -20,3 +20,17 @@ test('folderCounts counts shown and skipped files, sees new files after rescan, 
     const kinds = (await folders.allFiles(settings)).map(x => x.asset.kind).sort();
     assert.deepStrictEqual(kinds, ['audio', 'image', 'video', 'video', 'video']);
 });
+
+test('a folder added inside another added folder keeps its own type and is listed once', async () => {
+    const a = path.join(tempDir(), 'A');
+    const c = path.join(a, 'C');
+    fs.mkdirSync(c, { recursive: true });
+    fs.writeFileSync(path.join(a, 'song.wav'), 'x');
+    fs.writeFileSync(path.join(c, 'hit.wav'), 'x');
+    const settings = tempSettings({ localFolders: [a, c], folderTypes: { [a]: 'music', [c]: 'sound' } });
+    folders.rescan();
+    const items = await folders.allFiles(settings);
+    const cat = items.map(x => x.asset.category).sort();
+    assert.deepStrictEqual(cat, ['music', 'sfx']);
+    assert.strictEqual(items.length, 2);
+});

@@ -37,6 +37,18 @@ async function run(f) {
     return { setup, status: await setup.whenIdle() };
 }
 
+test('cached music details let host events pause work before the whole library finishes', async () => {
+    const f = fixture(8), controller = new AbortController();
+    const adapter = createMusicDetailsAdapter(f.options);
+    const inventory = (await f.setupOptions.inventory()).map(i => ({ ...i }));
+    setImmediate(() => controller.abort());
+    const result = await adapter.run({ runId: 'responsive', divisions: ['music'], inventory,
+        signal: controller.signal, authorized: () => !controller.signal.aborted,
+        checkpointTo() {}, progressTo() {} });
+    assert.equal(result.state, 'paused');
+    assert.ok(result.processed < 8, 'pause must reach cached work before every album is processed');
+});
+
 test('details-only processes more than twenty albums, preserves placement and manual choices, and reopens without lookups', async () => {
     const f = fixture(23);
     f.org.change(s => { s.groups[0].label = { origin: 'manual', value: 'My name' }; });
@@ -148,7 +160,8 @@ test('changed membership invalidates only its target and preserves old enrichmen
     assert.equal((await adapter.run(ctx)).state, 'completed'); assert.equal(calls, 2);
     const state = f.org.current().state, group = state.groups[0], old = structuredClone(group.enrichment);
     f.org.change(s => { s.placements.find(p => p.groupId.value === group.id).groupId = { value: null, origin: 'manual' }; });
-    assert.equal((await createMusicDetailsAdapter(f.options).run(ctx)).state, 'completed-with-exceptions');
+    const resumed = await createMusicDetailsAdapter(f.options).run(ctx);
+    assert.equal(resumed.state, 'completed-with-exceptions', JSON.stringify(resumed));
     assert.equal(calls, 4, 'changed set and its new loose target run; other set stays acknowledged');
     assert.deepEqual(f.org.current().state.groups.find(g => g.id === group.id).enrichment, old);
 });
@@ -205,4 +218,18 @@ test('corrupt details journals block without a lookup or overwriting evidence', 
     const { status } = await run(f);
     assert.equal(status.reason, 'store'); assert.equal(calls, 0);
     assert.equal(fs.readFileSync(f.options.file, 'utf8'), '{"version":99}');
+});
+
+test('loose tracks without album and artist tags are not targets and never count as exceptions', async () => {
+    const f = fixture(1), loose = path.join(f.dir, 'stock'); fs.mkdirSync(loose);
+    const extra = ['a.mp3', 'b.mp3', 'c.mp3'].map(name => {
+        const full = path.join(loose, name); fs.writeFileSync(full, 'fixture'); f.metadata.set(full, { title: name });
+        return { path: full, top: f.dir, root: f.dir, name, rel: `stock/${name}`, kind: 'audio' };
+    });
+    f.org.refresh([...f.files, ...extra], tempSettings(), [], x => folders.asset(x, 'music'));
+    const inventory = (await f.setupOptions.inventory()).map(i => ({ ...i }));
+    const result = await createMusicDetailsAdapter(f.options).run({ runId: 'untagged', divisions: ['music'], inventory,
+        signal: new AbortController().signal, authorized: () => true, checkpointTo() {}, progressTo() {} });
+    assert.equal(result.exceptions, 0);
+    assert.ok(result.total <= 1, 'untagged tracks add no targets');
 });

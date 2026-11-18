@@ -120,3 +120,18 @@ test('results that look AI-generated are marked so the details can show an AI ta
     assert.equal(ai.aiGenerated, true);
     assert.equal(plain.aiGenerated, undefined);
 });
+
+test('normalized sound replaces the download: one file on disk, no second download', async () => {
+    const lib = new Library(tempSettings({ normalizeSounds: 'peak' }), fakeFetch({ 'https://fs.example/q.mp3': Buffer.from('mp3') }));
+    const asset = { key: 'freesound:audio:6', source: 'freesound', id: '6', kind: 'audio', title: 'beep', duration: 1, variants: [{ quality: 'hq-mp3', url: 'https://fs.example/q.mp3', ext: 'mp3' }] };
+    const base = await lib.ensure(asset);
+    const made = await lib.ensureDerived(asset.key, base, 'peak', (i, o) => { fs.writeFileSync(o, 'wav'); });
+    const kept = lib.replaceWithDerived(asset.key, base, 'peak');
+    assert.equal(kept, made.path);
+    assert.equal(fs.existsSync(base.path), false);
+    assert.equal(lib.status([asset.key], { normalize: 'peak' })[asset.key].usePath, made.path);
+    assert.equal(lib.status([asset.key])[asset.key].path, made.path);
+    const again = await lib.ensure(asset);
+    assert.equal(again.reused, true);
+    assert.equal(again.path, made.path);
+});

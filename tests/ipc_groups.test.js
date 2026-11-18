@@ -79,9 +79,14 @@ test('lifecycle IPC validates narrow payloads and reconnect returns persisted ex
     } });
     assert.deepEqual(h.get('stock:organizeStart')(), { state: 'running' });
     assert.deepEqual(seen, [{}]);
+    h.get('stock:organizeStart')({ restart: true });
+    assert.deepEqual(seen[1], { restart: true });
+    h.get('stock:organizeStart')({ restart: true, divisions: ['music', 'video'] });
+    assert.deepEqual(seen[2], { restart: true, divisions: ['music', 'video'] });
+    for (const divisions of [[], ['bad'], ['music', 'music'], 'music', null]) assert.throws(() => h.get('stock:organizeStart')({ divisions }), /Invalid organization options/);
     assert.deepEqual(h.get('stock:organizeStatus')({ exceptions: true }).exceptions, [{ key: 'asset', reason: 'uncertain' }]);
     assert.equal(h.get('stock:organizePause')().state, 'paused');
-    for (const bad of [null, [], { retry: 1 }, { upload: true }]) assert.throws(() => h.get('stock:organizeStart')(bad), /Invalid organization options/);
+    for (const bad of [null, [], { retry: 1 }, { restart: 'yes' }, { restart: true, upload: true }, { upload: true }]) assert.throws(() => h.get('stock:organizeStart')(bad), /Invalid organization options/);
     assert.throws(() => h.get('stock:organizeStatus')({ exceptions: 'yes' }), /Invalid organization options/);
     const preload = fs.readFileSync(path.join(__dirname, '../plugin/preload.js'), 'utf8');
     for (const method of ['organizeStart', 'organizeStatus', 'organizePause', 'onOrganizationStatus']) assert.ok(preload.includes(method));

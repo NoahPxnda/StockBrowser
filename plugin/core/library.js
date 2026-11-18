@@ -282,6 +282,26 @@ class Library {
         }
     }
 
+    // A normalized sound is the only file kept: the index points at it and the download goes (one copy
+    // of each sound instead of an MP3 plus a 5x bigger WAV). Returns the kept path, or null when there
+    // is no such copy yet or it is the download itself.
+    replaceWithDerived(key, base, mode) {
+        const slot = `${base.quality}:${mode}`;
+        const d = ((this.readIndex().items[key] || {}).derived || {})[slot];
+        if (!d || !this.exists(d.file)) return null;
+        const kept = this.abs(d.file);
+        if (path.resolve(kept) === path.resolve(base.path)) return null;
+        this.mutate(idx => {
+            const f = idx.items[key] && idx.items[key].files[base.quality];
+            if (f) { f.file = d.file; f.bytes = fs.statSync(kept).size; }
+        });
+        const note = sidecarPath(base.path);
+        if (!fs.existsSync(sidecarPath(kept))) { try { fs.renameSync(note, sidecarPath(kept)); } catch { /* no note */ } }
+        fs.rmSync(base.path, { force: true });
+        fs.rmSync(note, { force: true });
+        return kept;
+    }
+
     // The file to use for this asset without downloading, or null.
     findExisting(asset, variant) {
         let files = this.presentFiles(this.readIndex().items[asset.key]);

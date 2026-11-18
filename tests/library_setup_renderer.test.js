@@ -65,12 +65,13 @@ test('saved unknown request needs explicit renewed consent and Retry, never Star
     assert.equal(f.calls.some(c => c[0] === 'start'), false);
 });
 
-test('legacy organizer recovery stays separate and repeats no request without consent', async () => {
+test('opening setup drops a stuck legacy organizer job and starts at the choose screen', async () => {
     const f = fixture({ organization: { state: 'blocked', pending: 12, divisions: ['video'], retryNotice: 'Explicit Retry may incur extra cost.' } });
-    await f.controller.enter(); assert.match(f.text(), /Recover previous organisation/);
-    await f.controller.start(); assert.equal(f.calls.some(c => c[0] === 'start'), false);
-    await f.consent(); await f.click('Retry · possible extra cost');
-    assert.deepEqual(f.calls.find(c => c[0] === 'organize-start')[1], { retry: true });
+    await f.controller.enter();
+    assert.ok(f.calls.some(c => c[0] === 'organize-cancel'));
+    assert.doesNotMatch(f.text(), /Recover previous organisation/);
+    assert.match(f.text(), /How would you like to set up/);
+    assert.equal(f.calls.some(c => c[0] === 'organize-start'), false);
 });
 
 test('safe close pauses running work; failed pause keeps the guide open', async () => {
@@ -96,7 +97,7 @@ test('cancel requires confirmation and waits for settled host work before partia
 });
 
 test('guided completion precedes scoped review and explicit next-pool continuation', async () => {
-    const f = fixture(); await f.controller.enter(); await f.click('Guide me through it'); await f.consent();
+    const f = fixture(); await f.controller.enter(); await f.click('Advanced'); await f.consent();
     await f.click('Start guided setup'); await f.click('Organisation choices'); await f.consent(); await f.click('Prepare video');
     const previous = f.controller.getStatus();
     await f.event({ ...previous, revision: 2, state: 'review', reviewDivision: 'video', division: 'image', reviewAvailable: true });
@@ -108,7 +109,7 @@ test('guided completion precedes scoped review and explicit next-pool continuati
 });
 
 test('reset uses exact root/pool keys and preview-bound confirmation, with manual protection default', async () => {
-    const f = fixture(); await f.controller.enter(); await f.click('Start fresh · Video…');
+    const f = fixture(); await f.controller.enter({ pool: 'video', reset: true });
     const scope = f.calls.find(c => c[0] === 'scope')[1]; assert.deepEqual(Object.keys(scope.pools), ['video']);
     const preview = f.calls.find(c => c[0] === 'preview')[1]; assert.equal(preview.includeProtected, false);
     assert.deepEqual(preview.target.assetKeys, ['folders:fixture-1', 'folders:fixture-2']);

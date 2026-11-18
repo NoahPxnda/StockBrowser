@@ -42,7 +42,7 @@ test('legacy organisation frontend is absent from markup, styles and scripts', (
     const html = read('plugin/index.html'), css = read('plugin/css/app.css'), app = read('plugin/js/app.js'), settings = read('plugin/js/settings.js'), setup = read('plugin/js/librarysetup.js');
     for (const id of ['orgDlg', 'reorganizeDlg', 'setupDock', 'aiAskBox', 'welcomeAdvancedReview', 'welcomeAdvancedSettings', 'setupJobs', 'welcomeMedia', 'welcomeAi'])
         assert.equal(html.includes(`id="${id}"`), false, 'markup ' + id);
-    assert.ok(html.includes('id="organizationGuideDlg"') && html.includes('id="welcomeStep-first"'));
+    assert.ok(html.includes('id="organizationGuideDlg"'));
     for (const text of ['#orgDlg', '#reorganizeDlg', '.setup-dock', '#aiAskBox', '#welcomeStep-first [', '.ask-prop'])
         assert.equal(css.includes(text), false, 'style ' + text);
     for (const text of ['organizeFolders', 'renderOrgPlan', 'renderOrganizationReset', 'orgStep', '#orgDlg', '#reorganizeDlg', '#setupDock', 'welcomeAdvancedReview', 'orgExperiment'])
@@ -52,9 +52,3 @@ test('legacy organisation frontend is absent from markup, styles and scripts', (
     assert.equal(setup.includes('setupDock'), false);
 });
 
-test('welcome keeps one minimal bridge into the guide', () => {
-    const html = read('plugin/index.html'), app = read('plugin/js/app.js');
-    const step = html.slice(html.indexOf('id="welcomeStep-first"'), html.indexOf('id="welcomeStep-ready"'));
-    assert.ok(step.length < 900, 'bridge stays small');
-    assert.match(app, /enterWelcomeFirst\(\) \{ return openOrganizationSetup\(\{ caller: 'welcome' \}\)/);
-});

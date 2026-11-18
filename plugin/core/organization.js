@@ -24,7 +24,7 @@ const optionalOrder = x => x === null || (Number.isFinite(x) && x >= 0);
 const string = x => typeof x === 'string';
 const id = x => string(x) && x.length > 0;
 const nullableId = x => x === null || id(x);
-const assetDivision = a => a.division ?? (a.kind === 'video' ? 'video' : null);
+const assetDivision = a => a.division ?? (a.kind === 'audio' ? null : a.kind);
 const compatible = (a, division) => {
     if (assetDivision(a) !== division) return false;
     return division === 'video' ? a.kind === 'video'

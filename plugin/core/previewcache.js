@@ -1,6 +1,6 @@
 // Site previews (sounds, music, small videos) kept on disk so every result of a search can be
 // fetched ahead and played at once, also after restarting the panel. Nothing here is part of the
-// library: files are deleted 24 hours after they were fetched, and the oldest go first once the
+// library: files are deleted when the panel closes or starts, and in any case 24 hours after they were fetched, and the oldest go first once the
 // folder passes its size cap.
 const fs = require('fs');
 const path = require('path');
@@ -75,6 +75,19 @@ class PreviewCache {
         await fs.promises.writeFile(tmp, buf);
         await fs.promises.rename(tmp, file);
         return file;
+    }
+
+    // Deletes every preview and half-written download (when the panel closes or starts). Other files
+    // in the folder (YouTube link lists) stay. Returns how many files went.
+    clear() {
+        let removed = 0;
+        let list;
+        try { list = fs.readdirSync(this.dir); } catch { return 0; }
+        for (const name of list) {
+            if (!/\.(bin|part)$/.test(name)) continue;
+            try { fs.unlinkSync(path.join(this.dir, name)); removed++; } catch { /* in use: next start */ }
+        }
+        return removed;
     }
 
     // Deletes previews older than a day (and leftovers of interrupted downloads), then the oldest

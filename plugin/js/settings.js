@@ -1,4 +1,4 @@
-// The Settings dialog (all its pages, search, the key checks) and the welcome flow's Sites / Organize / AI steps that share its painters.
+// The Settings dialog (all its pages, search, the key checks).
 // app.js creates it once with the panel's helpers; `ui` holds the few values both files change (see its declaration in app.js).
 window.StockSettings = function createSettings(ctx) {
     const { api, $, ui, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, savePrefs, buildTabs, syncControls, paintMusicLayout, ctl, runSearch, hover, pick, LV, applyLibView, leavePlaylistView, setTags, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, clearOrganizationChanges } = ctx;
@@ -151,6 +151,7 @@ window.StockSettings = function createSettings(ctx) {
         for (const k of paintedVars) if (!(k in vars)) root.style.removeProperty(k);
         for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v);
         paintedVars = Object.keys(vars);
+        root.classList.toggle('focus-glow', !!state.settings.focusGlow);
         if (playhead === 'line') delete root.dataset.ph; else root.dataset.ph = playhead;
     }
     // Appearance pickers: preset swatches and preview cards. The hidden input/select with the same name stays the saved value.
@@ -628,7 +629,6 @@ window.StockSettings = function createSettings(ctx) {
         } catch (e) { toast(e.message, 'err'); }
         btn.disabled = false; btn.textContent = 'Install yt-dlp';
         paintTools();
-        ui.welcomeTools = await api.toolStatus().catch(() => ui.welcomeTools); paintWelcomeSites();
     }
     $('#ytdlpInstall').addEventListener('click', e => installYtdlp(e.currentTarget));
 
@@ -654,8 +654,7 @@ window.StockSettings = function createSettings(ctx) {
     // Key sites by what they offer (Settings and the welcome step share this). Recommended sites
     // lead their group and carry a tag; each credential guide explains access and pricing.
     const KEY_GROUPS = [
-        ['Video & photos', ['pixabay', 'youtube', 'pexels', 'unsplash', 'flickr', 'smithsonian']],
-        ['Web image search (metered)', ['brave']],
+        ['Video & photos', ['pixabay', 'youtube', 'pexels', 'unsplash', 'flickr', 'smithsonian', 'brave']],
         ['Sound & music', ['freesound', 'jamendo']],
         ['GIFs', ['giphy', 'klipy']],
         ['Paid (your own account)', ['shutterstock']],
@@ -672,9 +671,7 @@ window.StockSettings = function createSettings(ctx) {
             const rows = names.filter(n => by.has(n)).map(n => by.get(n));
             if (!rows.length) return null;
             const open = rows.some(x => KEY_RECOMMENDED.has(nameOf(x)) && !hasKey(x));
-            const left = rows.filter(x => !hasKey(x)).length;
-            return h('details', { class: 'kgrp', open }, h('summary', {}, h('span', { text: title }),
-                h('small', { text: `${rows.length} site${rows.length > 1 ? 's' : ''}${left ? '' : ' · all set'}${rows.some(x => KEY_RECOMMENDED.has(nameOf(x)) && !hasKey(x)) ? ' · has recommended' : ''}` })),
+            return h('details', { class: 'kgrp', open }, h('summary', {}, h('span', { text: title })),
                 h('div', { class: 'kgrp-rows' }, ...rows.map(rowOf)));
         }).filter(Boolean);
     }
@@ -767,22 +764,23 @@ window.StockSettings = function createSettings(ctx) {
         const value = c.input.value.trim(), entry = c.entry;
         if (!entry.dirty) recallKeyResult(c.src.name, value);
         const result = keyTested.get(c.src.name) === value && !entry.dirty ? keyResults.get(c.src.name) : null;
-        c.out.textContent = credentialState(result, value, c.checking, entry.error);
+        c.out.textContent = credentialState(result, value, c.checking, entry.error) || (c.test && !value ? 'No key' : '');
         c.out.className = 'connection' + (result?.ok ? ' connected' : result && !result.ok || entry.error ? ' error' : ' muted');
         c.error.textContent = entry.error || (result && !result.ok ? 'Connection could not be verified. Check this credential and try again.' : '');
         c.retry.hidden = !entry.error;
-        c.test.disabled = !value || !!c.checking;
+        if (c.test) c.test.disabled = !value || !!c.checking;
     }
 
     function paintSites() {
         const notInAll = state.settings.notInAll || [];
+        const noPreview = state.settings.noPreview || [];
         const listed = new Set(SITE_GROUPS.flatMap(([, names]) => names));
         const groups = [...SITE_GROUPS, ['Other', state.sources.map(x => x.name).filter(n => n !== 'folders' && !listed.has(n))]];
         const rows = [];
         for (const [title, names] of groups) {
             const srcs = names.map(n => state.sources.find(x => x.name === n)).filter(Boolean);
             if (!srcs.length) continue;
-            if (!providerRows.has('heading:' + title)) providerRows.set('heading:' + title, h('div', { class: 'provider-head' }, h('h3', { class: 'provider-category', text: title }), h('span', { text: 'On' }), h('span', { text: 'In All' })));
+            if (!providerRows.has('heading:' + title)) providerRows.set('heading:' + title, h('div', { class: 'provider-head' }, h('h3', { class: 'provider-category', text: title }), h('span', { text: 'On' }), h('span', { text: 'In All' }), h('span', { text: 'Previews' })));
             rows.push(providerRows.get('heading:' + title));
             for (const src of srcs) {
                 const needKey = src.needsKey && !(state.settings[src.keySetting] || '').trim();
@@ -800,7 +798,9 @@ window.StockSettings = function createSettings(ctx) {
                     const all = h('input', { type: 'checkbox', 'data-all': src.name, 'aria-label': `Include ${src.label} in All` });
                     on.addEventListener('change', () => { c.onDirty = true; disableRevision.set(src.name, (disableRevision.get(src.name) || 0) + 1); all.disabled = !on.checked; });
                     all.addEventListener('change', () => { c.allDirty = true; });
-                    c = { add, needed, on, all, identity, row: h('div', { class: 'provider', 'data-site': src.name, 'data-setting': src.label }, identity, h('label', { class: 'provider-option' }, on), h('label', { class: 'provider-option dependent-option' }, all)) };
+                    const pv = h('input', { type: 'checkbox', 'data-pv': src.name, 'aria-label': `Hover previews for ${src.label}` });
+                    pv.addEventListener('change', () => { c.pvDirty = true; });
+                    c = { add, needed, on, all, pv, identity, row: h('div', { class: 'provider', 'data-site': src.name, 'data-setting': src.label }, identity, h('label', { class: 'provider-option' }, on), h('label', { class: 'provider-option dependent-option' }, all), h('label', { class: 'provider-option dependent-option' }, pv)) };
                     providerRows.set(src.name, c);
                 }
                 c.needed.hidden = !needKey;
@@ -811,6 +811,9 @@ window.StockSettings = function createSettings(ctx) {
                 c.on.disabled = needKey;
                 if (!c.allDirty) c.all.checked = !notInAll.includes(src.name);
                 c.all.disabled = needKey || !c.on.checked;
+                if (c.pv.checked === !noPreview.includes(src.name)) c.pvDirty = false;
+                if (!c.pvDirty) c.pv.checked = !noPreview.includes(src.name);
+                c.pv.disabled = needKey || !c.on.checked;
                 rows.push(c.row);
             }
         }
@@ -847,6 +850,12 @@ window.StockSettings = function createSettings(ctx) {
             }
             if (!c.entry.dirty && document.activeElement !== c.input) c.input.value = s[src.keySetting] || '';
             sourceConnection(c);
+            // A saved key nobody has checked yet gets checked once, so a working key reads Connected without a click.
+            const saved = (s[src.keySetting] || '').trim();
+            if (src.needsKey && saved && !c.entry.dirty && !c.checking && !c.out.textContent && c.autoChecked !== saved) {
+                c.autoChecked = saved;
+                queueMicrotask(() => checkKey(c.input));
+            }
             return c.row;
         };
         // TMDB needs your own free key: film details and posters only, no search source.
@@ -882,72 +891,10 @@ window.StockSettings = function createSettings(ctx) {
         return res;
     }
 
-    // ---------- welcome flow: sites step ----------
-    const welcomeIco = label => h('div', { class: 'ico', text: (label || '?')[0] });
-    const welcomeKeyRows = new Map();
-    function welcomeBadge(kind, text) { return h('span', { class: 'wst' + (kind ? ' ' + kind : ''), text }); }
-    function welcomeHelp(site, label) {
-        const how = Welcome.keyHowTo(site);
-        if (!how) return null;
-        const src = state.sources.find(x => x.name === site);
-        const url = (src && src.keyUrl) || how.url;
-        return h('span', { class: 'whelp' },
-            h('button', { class: 'q', type: 'button', 'aria-label': `How to get your ${label} key` }, '?'),
-            h('span', { class: 'pop' }, h('div', {}, h('div', { class: 'pt', text: `How to get your ${label} key` }),
-                Welcome.credentialGuide(h, site, { label, keyUrl: url }))));
-    }
-    function paintWelcomeChips() {
-        const v = Welcome.replayView({ settings: state.settings, sources: state.sources, keyResults, tools: ui.welcomeTools });
-        const chip = (ok, text) => h('span', { class: 'chip' + (ok ? '' : ' warn'), text });
-        $('#welcomeChips').replaceChildren(
-            ...(state.inResolve ? [chip(!!state.resolve.project, state.resolve.project ? 'Resolve project open' : 'No Resolve project open')] : []),
-            chip(!!(ui.welcomeTools.ffmpeg && ui.welcomeTools.ffmpeg.ok), ui.welcomeTools.ffmpeg && ui.welcomeTools.ffmpeg.ok ? 'ffmpeg found' : 'ffmpeg not found'),
-            chip(v.ytdlp.found, v.ytdlp.found ? 'yt-dlp found' : 'yt-dlp not found'));
-    }
-    function paintWelcomeSites() {
-        const v = Welcome.replayView({ settings: state.settings, sources: state.sources, keyResults, tools: ui.welcomeTools });
-        $('#welcomeFree').replaceChildren(...v.free.filter(s => s.name !== 'youtube').map(s => h('label', { class: 'row' }, welcomeIco(s.label),
-            h('div', { class: 't' }, h('b', {}, s.label, ...sourceBadges(state.sources.find(src => src.name === s.name) || s)), h('span', { text: SITE_WHAT[s.name] || '' })),
-            welcomeBadge(s.on ? 'on' : '', s.on ? 'Included' : 'Off'),
-            h('input', { type: 'checkbox', checked: s.on, 'aria-label': `${s.label} on`, onchange: async e => {
-                const off = (state.settings.disabledSources || []).filter(n => n !== s.name);
-                try { state.settings = await saveSettings({ disabledSources: e.target.checked ? off : [...off, s.name] }); } catch (err) { toast(err.message, 'err'); }
-                setWelcomeBadge(e.target.closest('.row').querySelector('.wst'), e.target.checked ? 'on' : '', e.target.checked ? 'Included' : 'Off');
-                syncControls(); runSearch(true);
-            } }))));
-        $('#welcomeYt').replaceChildren(welcomeIco('yt-dlp'),
-            h('div', { class: 't' }, h('b', { text: 'yt-dlp' }), h('span', { text: v.ytdlp.found ? `Found${v.ytdlp.version ? ' version ' + v.ytdlp.version : ''} on this computer. YouTube is ready.` : 'Not installed yet. YouTube search and downloads need this free tool. One click installs it.' })),
-            v.ytdlp.found ? welcomeBadge('ok', '✓ Installed') : h('button', { class: 'btn', type: 'button', text: 'Install yt-dlp', onclick: e => installYtdlp(e.currentTarget) }));
-        const wRow = k => {
-            const src = state.sources.find(x => x.name === k.name);
-            const existing = welcomeKeyRows.get(k.name);
-            if (existing) { sourceConnection(existing); return existing.row; }
-            const out = welcomeBadge('', k.hasKey ? 'Not checked' : 'Not connected');
-            const input = h('input', { class: 'key', type: 'password', placeholder: 'Paste key', autocomplete: 'off', spellcheck: 'false', 'aria-label': `${k.label} key`, value: state.settings[src.keySetting] || '' });
-            const error = h('span', { class: 'error-line', role: 'status' });
-            const test = h('button', { type: 'button', text: 'Test connection', onclick: () => checkWelcomeKey(src, input, out) });
-            const retry = h('button', { type: 'button', text: 'Retry save', hidden: true, onclick: () => flushCredentials() });
-            const c = { src, input, out, error, test, retry, checking: false, enableEligible: !k.hasKey, enableRevision: disableRevision.get(k.name) || 0 };
-            c.entry = bindCredential('welcome:' + k.name, input, src.keySetting, '', () => { c.checking = false; keyResults.delete(k.name); keyTested.delete(k.name); sourceConnection(c); });
-            c.row = h('div', { class: 'row' }, welcomeIco(k.label), h('div', { class: 't' }, h('b', {}, k.label, ...sourceBadges(src)), h('span', { text: SITE_WHAT[k.name] || '' })), input, welcomeHelp(k.name, k.label), test, retry, out, error);
-            welcomeKeyRows.set(k.name, c); sourceConnection(c);
-            return c.row;
-        };
-        $('#welcomeKeys').replaceChildren(
-            h('p', { class: 'recnote', text: 'Short on time? The sites tagged Recommended are free, instant and cover most projects.' }),
-            ...keyGroupBlocks(v.keyed, k => k.name, wRow, k => k.hasKey));
-    }
-    function setWelcomeBadge(out, kind, text) { out.className = 'wst' + (kind ? ' ' + kind : ''); out.textContent = text; }
-    async function checkWelcomeKey(src, input, out) {
-        await checkKey(input);
-    }
-    let welcomeDemo = null;
-    function runWelcomeDemo(k) { (welcomeDemo ||= Welcome.createDemo($('#welcomeScene'), $('#welcomeStep-searching'))).run(k); }
-    function stopWelcomeDemo() { if (welcomeDemo) welcomeDemo.stop(); }
 
     // Remote checks require an explicit Test; typing only saves the credential.
     async function checkKey(input) {
-        const c = [...credentialRows.values(), ...welcomeKeyRows.values()].find(row => row.input === input);
+        const c = [...credentialRows.values()].find(row => row.input === input);
         if (!c || !await flushCredentials()) return;
         if (c.checking) return;
         const site = c.src.name;
@@ -1001,7 +948,7 @@ window.StockSettings = function createSettings(ctx) {
     // Recognised yt-dlp downloads per folder; filled in after a scan, so the lists paint at once.
     let knownCounts = {};
     let folderCounts = {}; // per library folder: { shown, skipped }
-    const FOLDER_TYPES = [['auto', 'Auto'], ['sound', 'Sound effects'], ['music', 'Music'], ['video', 'Video'], ['image', 'Images']];
+    const FOLDER_TYPES = [['auto', 'Auto'], ['sound', 'Sound effects'], ['music', 'Music'], ['video', 'Video'], ['image', 'Images'], ['texture', 'Textures'], ['gif', 'GIFs']];
     const FOLDER_TYPE_TIP = 'What this folder holds: everything in it is shown and imported as that type. Music folders show their albums; series with season folders are found in Auto and Video folders.';
 
     // typed: the folder's type can be picked (Your folders, not Already downloaded).
@@ -1235,7 +1182,6 @@ window.StockSettings = function createSettings(ctx) {
         for (const b of document.querySelectorAll('#setTabs button')) { b.setAttribute('aria-selected', String(b.dataset.tab === name)); b.setAttribute('aria-current', b.dataset.tab === name ? 'page' : 'false'); }
         $('#setPage').value = name;
         $('#settingsCurrentPage').textContent = document.querySelector(`#setTabs [data-tab="${name}"]`)?.textContent || 'General';
-        try { localStorage.setItem('sb-settings-page', name); } catch { /* not remembered */ }
     }
     $('#setTabs').addEventListener('click', async e => {
         const b = e.target.closest('button[data-tab]');
@@ -1351,9 +1297,7 @@ window.StockSettings = function createSettings(ctx) {
         fillSettings();
         $('#versionText').textContent = state.version ? `Version ${state.version}${state.changedAt ? `, code from ${new Date(state.changedAt).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''} ·` : '';
         $('#versionText').title = state.pluginDir ? `Running from ${state.pluginDir}` : '';
-        let last = 'general';
-        try { last = localStorage.getItem('sb-settings-page') || 'general'; } catch { /* first time */ }
-        showSettingsPage(typeof page === 'string' ? page : last);
+        showSettingsPage(typeof page === 'string' ? page : 'general');
         placeSettingsSearch();
         $('#settings').showModal();
     }
@@ -1376,16 +1320,13 @@ window.StockSettings = function createSettings(ctx) {
         };
         patch.disabledSources = kept(state.settings.disabledSources, 'on');
         patch.notInAll = kept(state.settings.notInAll, 'all');
-        for (const key of ['disabledSources', 'notInAll']) if (patch[key].length === (state.settings[key] || []).length && patch[key].every(n => state.settings[key].includes(n))) delete patch[key];
+        patch.noPreview = kept(state.settings.noPreview, 'pv');
+        for (const key of ['disabledSources', 'notInAll', 'noPreview']) if (patch[key].length === (state.settings[key] || []).length && patch[key].every(n => (state.settings[key] || []).includes(n))) delete patch[key];
         return patch;
     }
 
     $('#settingsBtn').addEventListener('click', () => openSettings());
     $('#helpBtn').addEventListener('click', e => { e.preventDefault(); $('#helpDlg').showModal(); });
-    $('#welcomeDlg').addEventListener('click', e => {
-        const a = e.target.closest('a[data-href]');
-        if (a?.dataset.href) { e.preventDefault(); api.openExternal(a.dataset.href); }
-    });
     $('#helpBody').addEventListener('click', e => {
         const a = e.target.closest('a[data-href]');
         if (a) { e.preventDefault(); api.openExternal(a.dataset.href); }
@@ -1421,7 +1362,7 @@ window.StockSettings = function createSettings(ctx) {
                 paintSites();
                 paintKeyReminder();
             }
-            if (changed('tagsOnCards')) runSearch(true);
+            if (changed('tagsOnCards') || changed('showResultCount')) runSearch(true);
             if (changed('showUngroupedPanel')) ctx.paintManualOrganization?.();
             if (changed('musicLayout')) paintMusicLayout();
             if (changed('gifAutoplay')) ctx.syncGifAutoplay?.();
@@ -1502,5 +1443,5 @@ window.StockSettings = function createSettings(ctx) {
         uninstallBtn.addEventListener('click', () => api.uninstall().catch(e => toast(e.message, 'err')));
     }
 
-    return { form, esc, SAVE_SUB, status, joinPath, sourceBadges, paintAppearance, paintHelp, paintAiStatus, paintWelcomeChips, paintWelcomeSites, runWelcomeDemo, stopWelcomeDemo, paintKeyReminder, addFolder, plain, openSettings, flushCredentials };
+    return { form, esc, SAVE_SUB, status, joinPath, sourceBadges, paintAppearance, paintHelp, paintAiStatus, paintKeyReminder, addFolder, plain, openSettings, flushCredentials };
 };

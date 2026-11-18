@@ -1,7 +1,7 @@
 // The player (stage, transport, scrub bar, J K L), the in / out marks and the player's save-as panel.
 // app.js creates it once with the panel's helpers; `ui` holds the values both files change.
 window.StockPlayer = function createPlayer(ctx) {
-    const { api, $, ui, SITE_LABEL, state, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, armDrag, SAVE_SUB, joinPath, openStarMenu, paintPlayerStar } = ctx;
+    const { api, $, ui, SITE_LABEL, state, cardTitle, groupFor, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, applyFilter, showTag, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, armDrag, SAVE_SUB, joinPath, openStarMenu, paintPlayerStar } = ctx;
 
     // ---------- player ----------
     let playerMedia = null;
@@ -530,7 +530,7 @@ window.StockPlayer = function createPlayer(ctx) {
         if (!item) return;
         $('#pTitle').replaceChildren(
             item.kind === 'audio' && item.thumbIsArt && item.thumb ? h('img', { class: 'p-cover', src: item.thumb, alt: '' }) : '',
-            h('span', { text: item.title }));
+            h('span', { text: cardTitle(item) }));
         const by = $('#pByline');
         by.replaceChildren('by ');
         by.append(item.authorUrl ? h('a', { text: item.author || 'unknown', onclick: () => api.openExternal(item.authorUrl) }) : (item.author || 'unknown'));
@@ -540,16 +540,23 @@ window.StockPlayer = function createPlayer(ctx) {
         const typeShort = item.playlist ? 'Playlist' : item.texture ? 'Texture' : item.gif ? (item.sticker ? 'Sticker' : 'GIF') : typeLong;
         const shape = item.kind === 'video' ? (shapeText(item.width, item.height) || 'shown once the video loads') : '';
         const size = item.width && item.height && !item.sizeIsShape ? `${item.width} × ${item.height}` : '';
+        const group = groupFor(item);
         const chips = [
+            group?.ai ? ['Grouped by AI', 'Organization assigned by AI'] : group?.mine ? ['Edited by you', 'Organization edited by you'] : null,
             [typeShort, typeLong],
             item.ai || item.aiGenerated ? ['AI', item.ai ? 'Everything on this site is AI-generated' : 'Tagged or titled as AI-generated', 'ai'] : null,
-            item.duration ? [StockDuration.roughDuration(item.duration), `Length ${fmtDuration(item.duration, item.kind)}`] : null,
-            shape ? [shape, 'Shape'] : null,
+            item.duration ? [StockDuration.roughDuration(item.duration), `Length ${fmtDuration(item.duration, item.kind)}`, '', item.duration < 30 ? ['maxLength', 30] : item.duration < 90 ? ['maxLength', 120] : null] : null,
+            shape ? [shape, 'Shape', '', item.width && item.height ? ['orientation', item.width > item.height * 1.05 ? 'landscape' : item.height > item.width * 1.05 ? 'portrait' : 'square'] : null] : null,
             size ? [size, 'Size in pixels'] : null,
+            ['720p', '1080p', '4k'].includes(item.downloaded) ? [qualityText(item.downloaded), 'Quality of your downloaded copy', '', ['minQuality', item.downloaded]] : null,
             item.license ? [item.license, 'License'] : null,
-            [item.credit ? 'Credit needed' : 'No credit needed', item.credit ? 'Credit the author' : 'No credit needed', item.credit ? 'warn' : 'ok'],
+            [item.credit ? 'Credit needed' : 'No credit needed', item.credit ? 'Credit the author' : 'No credit needed', item.credit ? 'warn' : 'ok', item.credit ? null : ['cc0Only', true]],
         ].filter(Boolean);
-        $('#pChips').replaceChildren(...chips.map(([text, title, tone]) => h('span', { class: `chip${tone ? ` ${tone}` : ''}`, title, text })));
+        $('#pChips').replaceChildren(...chips.map(([text, title, tone, f]) => f
+            ? h('button', { class: `chip act${tone ? ` ${tone}` : ''}`, type: 'button', title: `${title}: click to show more like this`, text, onclick: () => { closePlayer(); applyFilter(f[0], f[1]); } })
+            : h('span', { class: `chip${tone ? ` ${tone}` : ''}`, title, text })));
+
+        $('#pChips').append(...(item.aiTags || []).map(t => h('button', { class: `chip act${t.franchise ? ' franchise' : t.ai ? ' ai' : ''}`, type: 'button', title: `Show everything tagged “${t.name}”`, text: t.name, onclick: () => { closePlayer(); showTag(t.name, item); } })));
 
         const dot = h('span', { class: `status-dot ${item.downloaded ? 'on' : 'off'}` });
         const rows = [

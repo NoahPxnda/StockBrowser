@@ -88,15 +88,6 @@ test('Chunk 144: AI setup and tagging keep their own destinations and actions', 
     assert.match(org, /name="aiTagFolders"/);
 });
 
-test('Chunk 94: welcome dialog has non-submitting controls, six dots and one panel per step', () => {
-    const w = html.slice(html.indexOf('<dialog id="welcomeDlg"'), html.indexOf('<dialog id="organizationGuideDlg"'));
-    assert.match(w, /aria-labelledby="welcomeTitle"/);
-    for (const id of ['welcomeBack', 'welcomeSkip', 'welcomeNext']) assert.match(w, new RegExp('<button[^>]*type="button"[^>]*id="' + id + '"'));
-    for (const id of ['welcome', 'searching', 'sites', 'credits', 'first', 'ready']) assert.match(w, new RegExp('id="welcomeStep-' + id + '"'));
-    assert.equal(count(w.slice(w.indexOf('id="welcomeDots"'), w.indexOf('</div>', w.indexOf('id="welcomeDots"'))), /<i><\/i>/g), 6);
-    assert.match(html, /id="welcomeReplay"/);
-});
-
 
 function mockSetup(search, stored = new Map()) {
     const context = vm.createContext({

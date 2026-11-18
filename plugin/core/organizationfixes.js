@@ -1,6 +1,6 @@
 const fs = require('fs');
 const path = require('path');
-const { readJson } = require('./jsonfile');
+const { readJson, replaceFileSync } = require('./jsonfile');
 
 const MAX_KEPT = 50;
 const MAX_PER_COMMIT = 10;
@@ -41,7 +41,7 @@ class FixLog {
     save(list) {
         fs.mkdirSync(path.dirname(this.file), { recursive: true });
         fs.writeFileSync(`${this.file}.tmp`, JSON.stringify(list));
-        fs.renameSync(`${this.file}.tmp`, this.file);
+        replaceFileSync(`${this.file}.tmp`, this.file);
     }
     record(examples, revision) {
         if (!examples.length) return;

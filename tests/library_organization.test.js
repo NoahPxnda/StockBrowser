@@ -920,3 +920,31 @@ test('overview exposes all six populated divisions, including ungrouped files, w
     assert.ok(Object.values(o.divisions).every(groups => groups.length === 1 && groups[0].unassigned && groups[0].files.length === 1));
     assert.equal(o.ungrouped, 6); assert.equal(JSON.stringify(doc), before);
 });
+
+test('needsLook marks medium source groups until confirmed or edited by hand', () => {
+    const f = fixture();
+    const [first, second] = f.groups.filter(g => g.type === 'album');
+    first.evidence = { level: 'medium', reasons: ['folder-name'] };
+    second.evidence = { level: 'high', reasons: ['album-tag'] };
+    f.groups.find(g => g.type === 'series').evidence = { level: 'medium', reasons: ['merged-by-name'] };
+    f.groups.find(g => g.type === 'series').seasons[0].title = 'Season 1'; // no evidence: stored before this feature
+    const look = () => f.refresh().groups.filter(g => g.needsLook).map(g => g.id);
+    let result = f.refresh();
+    const albums = result.groups.filter(g => g.type === 'album');
+    const medium = albums.find(g => g.evidence.level === 'medium');
+    assert.deepEqual(medium.evidence, { level: 'medium', reasons: ['folder-name'] });
+    assert.equal(medium.needsLook, true);
+    assert.equal(albums.find(g => g.evidence.level === 'high').needsLook, false);
+    const series = result.groups.find(g => g.type === 'series');
+    assert.equal(series.seasons[0].evidence, undefined);
+    assert.equal(series.seasons[0].needsLook, false);
+    const revision = f.org.doc.revision;
+    assert.equal(look().length, 2);
+    assert.equal(f.org.doc.revision, revision, 'a rescan with the same files changes nothing');
+    f.org.confirm(medium.id, revision);
+    assert.equal(f.refresh().groups.find(g => g.id === medium.id).needsLook, false);
+    assert.equal(f.refresh().groups.find(g => g.id === medium.id).evidence.level, 'medium');
+    const sid = series.id;
+    f.org.change(s => { const g = s.groups.find(x => x.id === sid); g.label = { value: 'JoJo Renamed', origin: 'manual' }; });
+    assert.equal(f.refresh().groups.find(g => g.id === sid).needsLook, false);
+});

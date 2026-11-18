@@ -259,7 +259,7 @@ class LibraryOrganization {
             const available = placements.map(p => raw.get(p.assetKey)).filter(Boolean);
             const type = meta.legacyType || groupType(g.division, g.role);
             const first = available[0];
-            const out = { ...meta, id: g.id, stable: true, division: g.division, revision, role: g.role, aliases: g.aliases?.value || [], type, title: g.label.value, kind: ['music', 'sfx'].includes(g.division) ? 'audio' : g.division === 'texture' ? 'image' : g.division, files: available, memberKeys: keys, dir: first ? path.dirname(first.path) : '', top: first?.top || '', virtual: true, artist: meta.artist || '', group: meta.group || '', section: g.section ? sections.get(g.section.value) || '' : '', sectionId: g.section?.value || null, mine: g.label.origin === 'manual', ai: g.label.origin === 'ai', parentId: g.parent?.value, sections: (sectionsByGroup.get(g.id) || []).sort(rank).map(s => ({ id: s.id, label: s.label.value })) };
+            const out = { ...meta, id: g.id, stable: true, division: g.division, revision, role: g.role, aliases: g.aliases?.value || [], type, title: g.label.value, kind: ['music', 'sfx'].includes(g.division) ? 'audio' : g.division === 'texture' ? 'image' : g.division, files: available, memberKeys: keys, dir: first ? path.dirname(first.path) : '', top: first?.top || '', virtual: true, artist: meta.artist || '', group: meta.group || '', section: g.section ? sections.get(g.section.value) || '' : '', sectionId: g.section?.value || null, needsLook: meta.evidence?.level === 'medium' && g.label.origin !== 'manual' && !meta.reviewed, mine: g.label.origin === 'manual', ai: g.label.origin === 'ai', parentId: g.parent?.value, sections: (sectionsByGroup.get(g.id) || []).sort(rank).map(s => ({ id: s.id, label: s.label.value })) };
             byId.set(g.id, out);
         }
         for (const g of byId.values()) {
@@ -656,6 +656,9 @@ class LibraryOrganization {
     metadata(key, field, value, revision) {
         return this.change(s => { const g = this.group(s, key); g.metadata = decision({ ...g.metadata?.value, [field]: value }); }, revision);
     }
+
+    // "Looks right": the user confirmed a group marked Needs a look. Counts as a hand edit, so it stays.
+    confirm(key, revision) { return this.metadata(key, 'reviewed', true, revision); }
 
     section(key, name, revision) {
         return this.change(s => {

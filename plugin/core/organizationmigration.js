@@ -55,7 +55,7 @@ function migrateLegacy(input) {
         const entry = {
             id: crypto.randomUUID(), division, role: children.length || g.type === 'franchise' || g.type === 'series' ? 'umbrella' : 'set',
             label: choice(g.title, origin), aliases: choice(Array.isArray(meta?.aliases) ? meta.aliases : [], origin),
-            metadata: choice({ legacyType: g.type, artist: g.artist || '', number: g.number ?? null, group: g.group || '', tag: meta?.tag || '', typeHint: meta?.type || '', legacyMeta: meta ? clone(meta) : null,
+            metadata: choice({ legacyType: g.type, artist: g.artist || '', number: g.number ?? null, group: g.group || '', tag: meta?.tag || '', typeHint: meta?.type || '', ...(g.evidence ? { evidence: clone(g.evidence) } : {}), legacyMeta: meta ? clone(meta) : null,
                 shows: Object.fromEntries(showKeys.filter(k => Object.prototype.hasOwnProperty.call(overrides.shows || {}, k)).map(k => [k, overrides.shows[k]])),
                 seasons: Object.fromEntries(showKeys.filter(k => Object.prototype.hasOwnProperty.call(overrides.seasons || {}, k)).map(k => [k, overrides.seasons[k]])) }, origin),
             parent: choice(parent?.id || null, origin), order: choice(rank, origin),

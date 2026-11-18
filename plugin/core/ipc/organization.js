@@ -81,6 +81,7 @@ function register(ipcMain, { organization, organizeInfo, organizeRun, librarySet
     ipcMain.handle('stock:organizeCancel', wrap(() => { organizeRun.cancel(); return true; }));
     ipcMain.handle('stock:organizeStopHere', wrap(() => organizeRun.stopHere()));
     ipcMain.handle('stock:ungroup', wrap(key => ungroupCard(key)));
+    ipcMain.handle('stock:confirmGroup', wrap((key, revision) => organizationEdit(() => organization.confirm(key, revision))));
     ipcMain.handle('stock:setVideoKind', wrap((keys, kind) => setVideoKind(keys, kind)));
     ipcMain.handle('stock:setFranchise', wrap((key, name, revision) => setAlbumFranchise(key, name, revision)));
     ipcMain.handle('stock:setSection', wrap((key, franchise, name) => setAlbumSection(key, franchise, name)));

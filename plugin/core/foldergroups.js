@@ -156,7 +156,7 @@ function groupFiles(files, typeOf, tagsOf = null, over = {}) {
         const o = albumOver[lower(f.path)];
         const id = `${f.top}|${String(o.album).toLowerCase()}|${String(o.artist || '').toLowerCase()}`;
         if (!albums.has(`n|${id}`)) {
-            const g = { type: 'album', kind: 'audio', virtual: true, dir: f.top, top: f.top, title: o.album, artist: o.artist || '', files: [] };
+            const g = { type: 'album', kind: 'audio', virtual: true, how: 'named', dir: f.top, top: f.top, title: o.album, artist: o.artist || '', files: [] };
             albums.set(`n|${id}`, g);
             groups.push(g);
         }
@@ -197,12 +197,12 @@ function groupFiles(files, typeOf, tagsOf = null, over = {}) {
         if (!hit) continue;
         const sdir = path.dirname(hit.dir);
         const id = sdir.toLowerCase();
-        if (!series.has(id)) series.set(id, { type: 'series', kind: 'video', dir: sdir, top: f.top, title: hit.info.strict || !hit.info.stem ? path.basename(sdir) : hit.info.stem, seasons: new Map() });
+        if (!series.has(id)) series.set(id, { type: 'series', kind: 'video', dir: sdir, top: f.top, title: hit.info.strict || !hit.info.stem ? path.basename(sdir) : hit.info.stem, how: hit.info.strict ? 'folder' : 'folder-loose', seasons: new Map() });
         const s = series.get(id);
         const sid = hit.dir.toLowerCase();
         if (!s.seasons.has(sid)) {
             const { num, sub, strict } = hit.info;
-            s.seasons.set(sid, { type: 'season', kind: 'video', dir: hit.dir, top: f.top, number: num, series: s, title: !strict && sub ? `Season ${num}: ${sub}` : `Season ${num}`, files: [] });
+            s.seasons.set(sid, { type: 'season', kind: 'video', how: strict ? 'strict' : 'loose', dir: hit.dir, top: f.top, number: num, series: s, title: !strict && sub ? `Season ${num}: ${sub}` : `Season ${num}`, files: [] });
         }
         seen.add(f.path);
         const rel = path.relative(hit.dir, path.dirname(f.path));
@@ -245,10 +245,10 @@ function groupFiles(files, typeOf, tagsOf = null, over = {}) {
     }
     for (const sh of byShow.values()) {
         if (sh.files.length < 2) continue;
-        const s = { type: 'series', kind: 'video', virtual: true, dir: sh.top, top: sh.top, title: sh.name, seasons: new Map() };
+        const s = { type: 'series', kind: 'video', virtual: true, how: 'marker', dir: sh.top, top: sh.top, title: sh.name, seasons: new Map() };
         for (const f of sh.files) {
             const num = episodeNumber(f.path).season ?? 1;
-            if (!s.seasons.has(num)) s.seasons.set(num, { type: 'season', kind: 'video', virtual: true, dir: sh.top, top: sh.top, number: num, series: s, title: `Season ${num}`, files: [] });
+            if (!s.seasons.has(num)) s.seasons.set(num, { type: 'season', kind: 'video', virtual: true, how: 'marker', dir: sh.top, top: sh.top, number: num, series: s, title: `Season ${num}`, files: [] });
             s.seasons.get(num).files.push(f);
         }
         s.seasons = [...s.seasons.values()].sort((a, b) => a.number - b.number);
@@ -274,10 +274,49 @@ function groupFiles(files, typeOf, tagsOf = null, over = {}) {
     groups.push(...shows);
     addPacks(files, typeOf, member, groups, over.packs || {});
     addFranchises(groups, over.franchise || {}, over.nofranchise || {}, over);
+    scoreGroups(groups, tagsOf);
     return { groups, member, seasonDirs };
 }
 
 const lower = p => String(p).toLowerCase();
+
+// ---- Evidence: how sure a group built from folders and tags is. Pure and cheap; never changes who is in a group.
+// evidence: { level: 'high' | 'medium' | 'low', reasons: [short fixed strings] }. Groups made from your or the AI's
+// answers (how: 'named') get none: they were placed on purpose.
+const TRACK_NUMBER = /^\d{1,3}(?:[\s._)-]|$)/;
+const ev = (level, ...reasons) => ({ level, reasons });
+function scoreGroup(g, tagsOf) {
+    if (g.evidence || g.how === 'named') return;
+    const n = g.files.length;
+    if (g.type === 'album') {
+        const counts = new Map();
+        for (const f of g.files) { const a = lower((tagsOf && tagsOf(f.path) || {}).album || ''); if (a) counts.set(a, (counts.get(a) || 0) + 1); }
+        const reasons = [];
+        if (Math.max(0, ...counts.values()) >= 2) reasons.push('album-tag');
+        if (g.files.filter(f => TRACK_NUMBER.test(f.name)).length >= 2) reasons.push('track-numbers');
+        if (g.files.some(f => DISC_RE.test(path.basename(path.dirname(f.path))) && lower(path.dirname(path.dirname(f.path))) === lower(g.dir))) reasons.push('disc-folders');
+        g.evidence = n < 2 ? ev('low', 'single-file') : reasons.length ? ev('high', ...reasons) : ev('medium', 'folder-name');
+    } else if (g.type === 'season') {
+        if (g.loose) g.evidence = ev('low', g.loose === 'Clips' ? 'clips' : 'loose-files');
+        else if (n < 2) g.evidence = ev('low', 'single-file');
+        else if (g.how === 'strict') g.evidence = g.files.filter(f => episodeNumber(f.path).episode != null).length >= 2 ? ev('high', 'season-folder', 'episode-numbers') : ev('medium', 'season-folder');
+        else if (g.how === 'loose') g.evidence = ev('medium', 'season-loose');
+        else if (g.how === 'ai') g.evidence = ev('medium', 'ai-season-number');
+        else if (g.how === 'marker') g.evidence = g.files.filter(f => episodeNumber(f.path).season != null).length >= 2 ? ev('high', 'episode-markers') : ev('medium', 'episode-markers');
+        else g.evidence = ev('medium', 'folder-name');
+    } else if (g.type === 'series') {
+        if (g.how === 'folder') g.evidence = ev('high', 'show-folder');
+        else if (g.how === 'folder-loose') g.evidence = ev('medium', 'show-from-names');
+        else if (g.how === 'merged') g.evidence = ev('medium', 'merged-by-name');
+        else if (g.how === 'marker') g.evidence = g.files.filter(f => episodeNumber(f.path).season != null).length >= 2 ? ev('high', 'episode-markers') : ev('medium', 'episode-markers');
+    }
+}
+function scoreGroups(groups, tagsOf) {
+    for (const g of groups) {
+        scoreGroup(g, tagsOf);
+        for (const c of g.albums || g.seasons || []) scoreGroup(c, tagsOf);
+    }
+}
 // A show's merge key: the name without parts, seasons, punctuation or quality tags.
 const showKey = name => String(cleanShowName(name)).toLowerCase().replace(/['’`]/g, '').replace(/\bpart[\s._-]*\d+\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim()
     .replace(/^dragon ball (?:z|gt|kai|super|daima|heroes)\b.*$/, 'dragon ball'); // sequels are the same franchise
@@ -301,7 +340,7 @@ function mergeShows(list, names, member = new Map(), seasonNames = {}) {
     for (const { given, parts } of byKey.values()) {
         if (parts.length === 1 && !given) { out.push(parts[0]); continue; }
         const biggest = [...parts].sort((a, b) => b.files.length - a.files.length)[0];
-        const merged = { type: 'series', kind: 'video', virtual: true, dir: parts.length === 1 ? parts[0].dir : biggest.dir, top: biggest.top, title: given || [...parts].sort((x, y) => x.title.length - y.title.length)[0].title, seasons: [], parts: parts.map(seriesKey), coverDir: biggest.dir };
+        const merged = { type: 'series', kind: 'video', virtual: true, how: 'merged', dir: parts.length === 1 ? parts[0].dir : biggest.dir, top: biggest.top, title: given || [...parts].sort((x, y) => x.title.length - y.title.length)[0].title, seasons: [], parts: parts.map(seriesKey), coverDir: biggest.dir };
         // The same season number in two parts is one season (a show split over folders or AI batches).
         const byNumber = new Map();
         for (const p of [...parts].sort((a, b) => b.files.length - a.files.length)) {
@@ -330,6 +369,7 @@ function numberSeasons(list, seasonNames) {
         const only = s.seasons.length === 1 ? s.seasons[0] : null;
         if (!info || !only || (only.number != null && only.number !== 1)) continue;
         only.number = info.n;
+        only.how = 'ai';
         only.title = info.title ? `Season ${info.n}: ${info.title}` : `Season ${info.n}`;
     }
 }
@@ -464,7 +504,7 @@ function addPacks(files, typeOf, member, groups, named) {
         const name = named[lower(f.path)];
         if (!name) continue;
         const id = `${lower(f.top)}|${lower(name)}`;
-        if (!packs.has(id)) packs.set(id, { type: 'pack', kind: 'audio', virtual: true, dir: f.top, top: f.top, title: name, artist: '', files: [] });
+        if (!packs.has(id)) packs.set(id, { type: 'pack', kind: 'audio', virtual: true, how: 'named', dir: f.top, top: f.top, title: name, artist: '', files: [] });
         packs.get(id).files.push(f);
     }
     for (const g of packs.values()) {
@@ -494,6 +534,7 @@ function sectionOrder(names, order = []) {
 }
 
 function addFranchises(groups, named, none, over = {}) {
+    const within = (dir, top) => path.resolve(dir).toLowerCase() !== path.resolve(top).toLowerCase();
     const sectionOf = a => {
         const votes = new Map();
         for (const f of a.files) { const n = (over.sections || {})[lower(f.path)]; if (n) votes.set(n, (votes.get(n) || 0) + 1); }
@@ -550,7 +591,11 @@ function addFranchises(groups, named, none, over = {}) {
         const rank = a => (a.section ? sections.indexOf(a.section) : sections.length);
         b.albums.sort((x, y) => rank(x) - rank(y) || byName2(x.title, y.title));
         const first = b.albums[0];
-        groups.push({ type: 'franchise', kind: 'audio', virtual: true, dir: first.dir, top: first.top, title: b.name, artist: '', hand: b.hand, sections, albums: b.albums, files: b.albums.flatMap(x => x.files) });
+        const parents = new Set(b.albums.map(a => lower(path.dirname(a.dir))));
+        const parent = path.dirname(first.dir);
+        const folder = parents.size === 1 && within(parent, first.top) && showKey(path.basename(parent)) === showKey(b.name);
+        const evidence = folder ? ev('high', 'parent-folder') : ev('medium', b.hand ? 'named' : 'title-prefix');
+        groups.push({ type: 'franchise', evidence, kind: 'audio', virtual: true, dir: first.dir, top: first.top, title: b.name, artist: '', hand: b.hand, sections, albums: b.albums, files: b.albums.flatMap(x => x.files) });
         for (const a of b.albums) groups.splice(groups.indexOf(a), 1);
     }
 }

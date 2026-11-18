@@ -18,3 +18,11 @@ test('migrateLegacy keeps every group override and cover override', () => {
     assert.deepEqual(migration.original.groupOverrides, input.groupOverrides);
     assert.deepEqual(migration.original.coverOverrides, input.coverOverrides);
 });
+
+test('legacy group evidence is copied into stored group metadata', () => {
+    const file = { path: 'C:/m/a/01.mp3', kind: 'audio', name: '01.mp3', top: 'C:/m' };
+    const album = { type: 'album', title: 'A', artist: '', kind: 'audio', dir: 'C:/m/a', top: 'C:/m', files: [file], evidence: { level: 'medium', reasons: ['folder-name'] } };
+    const { state } = migrateLegacy({ inventory: [{ ...file, key: 'k1', division: 'music' }], groups: [album] });
+    assert.deepEqual(state.groups[0].metadata.value.evidence, { level: 'medium', reasons: ['folder-name'] });
+    assert.equal(state.groups[0].label.origin, 'source');
+});

@@ -45,14 +45,22 @@ function createMusicDetailsAdapter({ file, organization, readMetadata, inspectAu
     }
     async function targets(value, metadataCache, check) {
         const result = [], grouped = new Set();
+        const members = new Map();
+        for (const p of value.state.placements) if (p.groupId.value) {
+            if (!members.has(p.groupId.value)) members.set(p.groupId.value, []);
+            members.get(p.groupId.value).push(p.assetKey);
+        }
+        let scanned = 0;
         for (const group of value.state.groups.filter(g => g.division === 'music' && g.role === 'set')) {
-            const keys = value.state.placements.filter(p => p.groupId.value === group.id).map(p => p.assetKey).sort();
+            if (++scanned % 32 === 0) { await new Promise(setImmediate); check(); }
+            const keys = (members.get(group.id) || []).sort();
             if (!keys.some(k => value.keys.has(k))) continue;
             keys.forEach(k => grouped.add(k));
             result.push({ id: group.id, group, keys, partial: keys.some(k => !value.keys.has(k)) });
         }
         const loose = new Map();
         for (const asset of value.state.assets.filter(a => value.keys.has(a.key) && !grouped.has(a.key))) {
+            if (++scanned % 32 === 0) await new Promise(setImmediate);
             check();
             let facts; try { const s = fs.statSync(asset.path); facts = [s.size, s.mtimeMs]; } catch { facts = null; }
             const token = digest([asset.key, facts]);
@@ -106,6 +114,7 @@ function createMusicDetailsAdapter({ file, organization, readMetadata, inspectAu
             const list = await targets(input(ctx), metadataCache, check); total = list.length;
             journal.records = journal.records.filter(r => list.some(t => t.id === r.id));
             for (const target of list) {
+                await new Promise(setImmediate);
                 check();
                 const current = input(ctx), fresh = (await targets(current, metadataCache, check)).find(t => t.id === target.id);
                 if (!fresh || digest(fresh.keys) !== digest(target.keys)) throw new Error('Details membership conflict');
@@ -244,10 +253,12 @@ function createTvDetailsAdapter({ file, organization, tv, covers }) {
             if (parseFilm(asset.path)) continue; // film targets belong to the film adapter
             const f = facts(state, asset, view), n = episodeNumber(asset.path);
             const base = path.basename(asset.path, path.extname(asset.path));
-            const prefix = /^(.*?)(?:\bS\d{1,3}[\s._-]?E\d{1,4}|\b\d{1,2}x\d{2,3}\b|\b(?:episode|ep|e)[\s._-]*\d+)/i.exec(base)?.[1];
-            const name = cleanShowName(prefix || f.parent?.label.value || f.group?.label.value || '');
+            const marked = /^(.*?)(?:\bS\d{1,3}[\s._-]?E\d{1,4}|\b\d{1,2}x\d{2,3}\b|\b(?:episode|ep|e)[\s._-]*\d+)/i.exec(base);
             // A season is explicit in the filename or a labelled ancestor, never inferred as Season 1.
             const season = n.season ?? seasonNumber(f.group?.label.value) ?? seasonNumber(path.basename(path.dirname(asset.path)));
+            // Stock clips and other unlabelled video are not episodes: skip silently, never look them up.
+            if (!marked && season === null) continue;
+            const name = cleanShowName(marked?.[1] || f.parent?.label.value || f.group?.label.value || '');
             const id = norm(name) || `unknown:${asset.key}`;
             if (!result.has(id)) result.set(id, { id, name, assets: [] });
             result.get(id).assets.push({ key: asset.key, path: asset.path, fingerprint: f.fingerprint, groupId: f.group?.id || null,

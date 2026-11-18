@@ -203,3 +203,16 @@ test('duplicate episode versions in two roots remain distinct assets with one pr
     const cards = [ctx.inventory[0], ctx.inventory.at(-1)].map(x => ({ key: x.key })); adapter.project(cards);
     assert.ok(cards.every(c => c.epTitle === 'Episode 1'));
 });
+
+test('stock clips without an episode or season marker are never targeted, looked up or counted as exceptions', async () => {
+    const f = fixture();
+    const clips = ['Drone beach sunrise 0042.mp4', 'City traffic timelapse.mov', 'clip_0123.mp4'].map(name => {
+        const full = path.join(f.dir, name); fs.writeFileSync(full, 'fixture');
+        return { path: full, name, top: f.dir, root: f.dir, rel: name, kind: 'video' };
+    });
+    f.org.refresh([...f.files, ...clips], tempSettings(), [], x => folders.asset(x, 'video'));
+    const ctx = { ...f.ctx, inventory: f.org.current().state.assets.map(a => ({ key: a.key, fingerprint: digest(a) })) };
+    const result = await createTvDetailsAdapter(f.options).run(ctx);
+    assert.equal(result.total, 1, 'only the Example show is a target');
+    assert.ok(!f.calls.some(u => /drone|city|clip/i.test(decodeURIComponent(u))), 'clip names are never sent to TVmaze');
+});

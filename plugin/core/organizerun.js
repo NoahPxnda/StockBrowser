@@ -1,6 +1,6 @@
 const { affectedGrouping, clearScope } = require('./organizationproposals');
 const { randomUUID } = require('node:crypto');
-const { proposeOrganization } = require('./organize');
+const { proposeOrganization, proposeLeftovers, leftoverEstimate, compatibleProposals, WHAT_IS_SENT } = require('./organize');
 const { throwIfCancelled } = require('./cancel');
 const enrichment = require('./enrichment');
 const { Spend, budgetNote } = require('./aispend');
@@ -462,7 +462,36 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
             || !explicit && settings.get('autoFileNew') === false || !explicit && !jobs.doc.work.some(w => w.outcome === 'pending') && !jobs.doc.candidate) return;
         scheduled = setImmediate(() => { scheduled = null; task = execute(); });
     }
-    function start({ retry = false, restart = false, divisions, setup } = {}) {
+    // Improve with AI: one bounded pass over what folder evidence left undecided, applied without a review screen
+    // under the automatic safety rules. New groups get medium evidence, so they show Needs a look; Undo organize reverts the run.
+    async function leftovers({ estimate = false } = {}) {
+        if (automatic || scheduled || busy || review) throw new Error('Organize is already running.');
+        if (!settings.get('aiProvider')) throw new Error('Connect an AI first using AI connections at the bottom of Settings → AI.');
+        busy = true;
+        const token = new AbortController();
+        stopped = false;
+        try {
+            await refreshInventory();
+            const input = organization.proposalInput('all', null, 'leftovers');
+            if (estimate) return { ...leftoverEstimate(input), sent: WHAT_IS_SENT };
+            needBudget();
+            await enrichInput(input, () => throwIfCancelled(token.signal));
+            const proposals = await proposeLeftovers(client(token), input, { signal: token.signal, onProgress: progressTo, trace });
+            const kept = [...await compatibleProposals(input, automaticProposals(proposals, input, { leftovers: true }), true, token.signal)];
+            const done = { requests: proposals.coverage.calls, applied: kept.length, skipped: proposals.length - kept.length + proposals.coverage.skippedWhy.unsure + proposals.coverage.skippedWhy.invalid };
+            if (!kept.length) return done;
+            const candidate = organization.candidate(input, kept, kept.map(p => ({ id: p.id })), { mode: 'organize' });
+            const made = new Set(kept.flatMap(p => p.create.filter(c => c.kind === 'group').map(c => c.id)));
+            for (const g of candidate.state.groups) if (made.has(g.id)) g.metadata = { value: { ...(g.metadata?.value || {}), evidence: { level: 'medium', reasons: ['ai'] } }, origin: 'ai' };
+            organization.runSnapshot(randomUUID()); // Undo organize goes back to before this run
+            const committed = organization.commitCandidate(input, candidate.state, 'ai');
+            searcher?.cache?.clear();
+            return { ...done, ...affectedGrouping(input.state, committed?.state || candidate.state) };
+        } catch (error) { throw stopped ? budgetError() : error; }
+        finally { busy = false; drain(); }
+    }
+    function start({ retry = false, restart = false, divisions, setup, mode, estimate } = {}) {
+        if (mode === 'leftovers') return leftovers({ estimate });
         if (setupOwner && setup?.owner !== setupOwner) throw new Error('Library setup owns organization.');
         if (divisions !== undefined && !divisionsOK(divisions)) throw new Error('Invalid organization divisions');
         if (!jobs || jobs.error) return status();

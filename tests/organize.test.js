@@ -283,3 +283,143 @@ test('ai.js turns DeepSeek thinking off for no-thinking asks, retrying without i
     // OpenAI/Gemini unchanged by the no-thinking ask
     assert.equal(new AiClient({ id: 'openai', model: 'gpt-5-mini', apiKey: 'k' }, { Anthropic: class {}, OpenAI: class {} }).effortParams('none'), null);
 });
+
+// ---- Chunk 204: AI for leftovers ----
+const { proposalInput: baseInput, leftoverInput } = require('../plugin/core/organizationproposals');
+const { proposeLeftovers, LEFTOVERS } = require('../plugin/core/organize');
+const { createOrganizeRun } = require('../plugin/core/organizerun');
+
+// Folder grouping (201) already ran: high, medium and manual groups plus loose files in two divisions.
+function leftoverFixture() {
+    const d = (value, origin = 'source') => ({ value, origin });
+    const ev = level => d({ evidence: { level, reasons: [level === 'high' ? 'album-tag' : 'folder-name'] } });
+    const state = { groups: [], sections: [], assets: [], placements: [], exclusions: [], pending: [] };
+    const inventory = new Map();
+    const group = (id, division, label, level, extra = {}) => state.groups.push({ id, division, role: 'set', label: d(label), metadata: ev(level), ...extra });
+    const add = (division, folder, name, groupId, origin = 'source') => {
+        const key = `k${state.assets.length}`;
+        state.assets.push({ key, source: 'local', kind: division === 'video' ? 'video' : 'audio', division, path: `C:/Users/Me/Media/${folder}/${name}` });
+        state.placements.push({ assetKey: key, groupId: d(groupId, origin) });
+        inventory.set(key, { title: name });
+        return key;
+    };
+    group('dr1', 'music', 'Danganronpa 1 OST', 'high');
+    group('dr2', 'music', 'Danganronpa 2 OST', 'medium');
+    group('dr3', 'music', 'Danganronpa V3 OST', 'medium');
+    group('mine', 'music', 'My picks', 'medium', { label: d('My picks', 'manual') });
+    state.groups.push({ id: 'jojo', division: 'video', role: 'umbrella', label: d('JoJo'), metadata: ev('high') });
+    group('s1', 'video', 'Season 1', 'high', { parent: d('jojo') });
+    for (let i = 1; i <= 3; i++) add('music', 'Danganronpa 1 OST', `0${i} Theme.mp3`, 'dr1');
+    for (let i = 1; i <= 2; i++) add('music', 'Danganronpa 2 OST', `0${i} Box.mp3`, 'dr2');
+    for (let i = 1; i <= 2; i++) add('music', 'Danganronpa V3 OST', `0${i} Trial.mp3`, 'dr3');
+    for (let i = 1; i <= 2; i++) add('music', 'Picks', `pick ${i}.mp3`, 'mine', 'manual');
+    for (let i = 1; i <= 2; i++) add('music', 'Misc', `untitled ${i}.mp3`, null);
+    for (let i = 1; i <= 3; i++) add('video', 'JoJo/Season 1', `JoJo - S01E0${i}.mkv`, 's1');
+    for (let i = 1; i <= 3; i++) add('video', 'clips', `Cooking pasta part ${i}.mp4`, null);
+    const doc = { revision: 1, state };
+    return { doc, inventory, input: () => leftoverInput(baseInput(doc, inventory, 'all')) };
+}
+
+// Counts requests and prompt bytes; answers per division with the reply the test supplies.
+function countingClient(reply = () => ({ proposals: [] })) {
+    const c = { conn: { id: 'deepseek' }, calls: 0, bytes: 0, prompts: [], ask: async (text, image, tokens, opts = {}) => {
+        c.calls++; c.bytes += Buffer.byteLength(text, 'utf8'); c.prompts.push(text);
+        opts.onResponse?.({ finish: 'complete' });
+        return JSON.stringify(reply(text));
+    } };
+    return c;
+}
+const tokenFor = (prompt, label) => (prompt.match(new RegExp(`"token":"(\\w+)"[^\\n]*${label}`)) || prompt.match(new RegExp(`\\["(\\w+)","${label}"`)) || [])[1];
+const divisionOfPrompt = text => /division: (\w+)/.exec(text)?.[1];
+
+function leftoverRun(f, reply) {
+    const commits = [], snapshots = [];
+    const stub = countingClient(reply);
+    const organization = {
+        proposalInput: (scope, target, mode) => { assert.equal(mode, 'leftovers'); return f.input(); },
+        candidate: (input, proposals, picks, options) => require('../plugin/core/organizationproposals').candidate(input, proposals, picks, options),
+        commitCandidate: (input, state, origin) => { commits.push({ state, origin, snapshotFirst: snapshots.length > 0 }); return { revision: 2, state }; },
+        runSnapshot: id => { snapshots.push(id); },
+    };
+    const values = { aiProvider: 'stub', aiModels: { stub: 'm' } };
+    const settings = { get: k => values[k], update: v => Object.assign(values, v) };
+    const run = createOrganizeRun({ settings, organization, ai: { AiClient: function () { return stub; }, connection: () => ({}) } });
+    return { run, stub, commits, snapshots, values };
+}
+
+test('leftovers: one request per division, and high or manual groups never appear in a summary', async () => {
+    const f = leftoverFixture();
+    const input = f.input();
+    assert.ok(input.files.every(file => !['dr1', 'mine', 's1'].includes(file.groupId)), 'high and manual members are not leftovers');
+    const stub = countingClient();
+    const result = await proposeLeftovers(stub, input, {});
+    assert.equal(stub.calls, 2, 'music and video, one request each');
+    assert.equal(result.coverage.calls, 2);
+    for (const prompt of stub.prompts) {
+        assert.ok(Buffer.byteLength(prompt) <= LEFTOVERS.MAX_PROMPT_BYTES);
+        const summaries = prompt.slice(prompt.indexOf('Undecided items:'), prompt.lastIndexOf('Other groups:'));
+        assert.ok(!/Danganronpa 1 OST|My picks|Season 1|S01E0/.test(summaries), 'no high or manual group in the summaries');
+        assert.ok(!/Users[\\/]Me/.test(prompt), 'no user name in folders');
+    }
+    assert.match(stub.prompts.find(p => divisionOfPrompt(p) === 'music'), /Danganronpa 1 OST/, 'names list keeps every album for franchises');
+});
+
+test('leftovers: a franchise over two albums applies with Needs a look; Undo snapshot comes first', async () => {
+    const f = leftoverFixture();
+    const { run, stub, commits, snapshots } = leftoverRun(f, text => divisionOfPrompt(text) !== 'music' ? { proposals: [] }
+        : { proposals: [{ type: 'franchise', sets: [tokenFor(text, 'Danganronpa 2 OST'), tokenFor(text, 'Danganronpa V3 OST')], label: 'Danganronpa' }] });
+    const estimate = await run.start({ mode: 'leftovers', estimate: true });
+    assert.equal(estimate.requests, 2);
+    assert.ok(estimate.tokens > 0);
+    assert.equal(stub.calls, 0, 'estimating sends nothing');
+    const result = await run.start({ mode: 'leftovers' });
+    assert.equal(stub.calls, 2);
+    assert.equal(result.requests, 2);
+    assert.equal(commits.length, 1);
+    assert.equal(commits[0].origin, 'ai');
+    assert.ok(commits[0].snapshotFirst && snapshots.length === 1, 'run snapshot is taken before the commit');
+    const state = commits[0].state;
+    const umbrella = state.groups.find(g => g.role === 'umbrella' && g.label.value === 'Danganronpa');
+    assert.ok(umbrella, 'franchise created');
+    assert.deepEqual(umbrella.metadata.value.evidence, { level: 'medium', reasons: ['ai'] });
+    assert.deepEqual(state.groups.filter(g => g.parent?.value === umbrella.id).map(g => g.id).sort(), ['dr2', 'dr3']);
+    const before = f.doc.state;
+    for (const id of ['dr1', 'mine', 's1', 'jojo']) assert.deepEqual(state.groups.find(g => g.id === id), before.groups.find(g => g.id === id), `${id} unchanged`);
+    assert.deepEqual(state.placements, before.placements, 'no file moved');
+    const { REASON } = require('../plugin/core/needslook');
+    assert.ok(REASON.ai, 'the ai reason has plain words');
+});
+
+test('leftovers: an unsure proposal leaves files ungrouped; a sure one groups them', async () => {
+    const reply = unsure => text => divisionOfPrompt(text) !== 'video' ? { proposals: [] }
+        : { proposals: [{ type: 'set', items: [tokenFor(text, 'clips')], label: 'Cooking pasta', ...(unsure ? { unsure: true } : {}) }] };
+    const a = leftoverRun(leftoverFixture(), reply(true));
+    const r = await a.run.start({ mode: 'leftovers' });
+    assert.equal(a.commits.length, 0, 'nothing to commit');
+    assert.equal(r.applied, 0);
+    const b = leftoverRun(leftoverFixture(), reply(false));
+    await b.run.start({ mode: 'leftovers' });
+    const state = b.commits[0].state;
+    const set = state.groups.find(g => g.label.value === 'Cooking pasta');
+    assert.ok(set && set.metadata.value.evidence.level === 'medium');
+    assert.equal(state.placements.filter(p => p.groupId.value === set.id).length, 3);
+});
+
+test('leftovers: a reply touching a manual or high group is rejected', async () => {
+    const f = leftoverFixture();
+    const { run, commits } = leftoverRun(f, text => divisionOfPrompt(text) !== 'music' ? { proposals: [] } : { proposals: [
+        { type: 'franchise', sets: [tokenFor(text, 'Danganronpa 2 OST'), tokenFor(text, 'My picks')], label: 'Danganronpa' },
+        { type: 'franchise', sets: [tokenFor(text, 'Danganronpa 1 OST'), tokenFor(text, 'Danganronpa V3 OST')], label: 'Danganronpa' },
+        { type: 'join', items: [tokenFor(text, 'Misc')], into: tokenFor(text, 'My picks') },
+    ] });
+    const r = await run.start({ mode: 'leftovers' });
+    assert.equal(commits.length, 0);
+    assert.equal(r.applied, 0);
+});
+
+test('leftovers: the monthly budget stops the run before any request', async () => {
+    const { run, stub, values } = leftoverRun(leftoverFixture());
+    Object.assign(values, { aiBudgetK: 1, aiSpend: { month: require('../plugin/core/aispend').monthOf(), input: 5000, output: 0, calls: 1 } });
+    await assert.rejects(run.start({ mode: 'leftovers' }), /budget/);
+    assert.equal(stub.calls, 0);
+});

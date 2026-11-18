@@ -46,19 +46,30 @@ const supportsLabel = (label, f) => {
 };
 
 // Automatic proposals never edit unrelated decisions. New sets need two independently supported members.
+// options.leftovers (Improve with AI) also lets a parentless weak set join a supported franchise parent.
 function automaticProposals(proposals, input, options = {}) {
     const files = new Map(input.files.map(f => [f.id, f]));
     const existing = new Map(input.state.groups.map(g => [g.id, g]));
+    const weakSet = id => {
+        const g = existing.get(id);
+        return !!g && g.role === 'set' && !g.parent?.value && ['medium', 'low'].includes(g.metadata?.value?.evidence?.level)
+            && !Object.values(g).some(v => ['manual', 'legacy'].includes(v?.origin));
+    };
     return proposals.filter(p => {
         if (!p.changes.length) return false;
         const created = new Map(p.create.map(g => [g.id, g]));
+        const labelOf = id => created.get(id)?.label ?? existing.get(id)?.label.value;
+        // Reparenting an existing set: only weak sets, under a parent whose name their own names support.
+        const reparent = c => options.leftovers && c.kind === 'group' && c.field === 'parent' && weakSet(c.id) && c.before === null
+            && (created.get(c.after)?.role === 'umbrella' || existing.get(c.after)?.role === 'umbrella' && existing.get(c.after).division === existing.get(c.id).division
+                && supported(existing.get(c.after).label.value, existing.get(c.id).label.value));
         if (p.create.some(g => {
             const division = g.division || p.create.find(parent => parent.id === g.groupId || parent.token === g.groupId)?.division;
             const depth = options?.depth || (['image', 'texture', 'gif'].includes(division) ? 'light' : 'balanced');
             return depth === 'light' && (g.kind === 'section' || g.role === 'umbrella');
         })) return false;
         if (!p.changes.every(c => c.kind === 'placement' && ['groupId', 'section'].includes(c.field) && input.keys.has(c.id)
-            || c.kind === 'group' && created.has(c.id) && c.field === 'parent')) return false;
+            || c.kind === 'group' && created.has(c.id) && c.field === 'parent' || reparent(c))) return false;
         for (const c of p.changes.filter(c => c.kind === 'placement')) {
             if (c.field === 'section') {
                 const section = created.get(c.after), f = files.get(c.id);
@@ -79,9 +90,9 @@ function automaticProposals(proposals, input, options = {}) {
                 continue;
             }
             if (g.role === 'umbrella') {
-                const children = p.create.filter(child => child.role === 'set' && (child.parent === g.id || child.parent === g.token
-                    || p.changes.some(c => c.kind === 'group' && c.id === child.id && c.field === 'parent' && c.after === g.id)));
-                if (children.length < 2 || !children.every(c => supported(g.label, c.label))) return false;
+                const children = new Set([...p.create.filter(child => child.role === 'set' && (child.parent === g.id || child.parent === g.token)).map(child => child.id),
+                    ...p.changes.filter(c => c.kind === 'group' && c.field === 'parent' && c.after === g.id && (created.get(c.id)?.role === 'set' || reparent(c))).map(c => c.id)]);
+                if (children.size < 2 || ![...children].every(id => supported(g.label, labelOf(id)))) return false;
                 continue;
             }
             const members = p.changes.filter(c => c.kind === 'placement' && c.field === 'groupId' && c.after === g.id).map(c => files.get(c.id));

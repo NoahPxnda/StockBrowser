@@ -378,7 +378,10 @@
         librarySetupCancel: async () => { setupRun = { ...setupRun, revision: setupRun.revision + 1, state: 'cancelled', reason: 'cancelled' }; return setupPublish(); },
         librarySetupResume: async () => { setupRun = { ...setupRun, revision: setupRun.revision + 1, state: 'running', reason: null }; return setupPublish(); },
         onLibrarySetupStatus: fn => { setupListeners.add(fn); return () => setupListeners.delete(fn); },
-        organizeStart: async () => { organizationJob = { ...organizationJob, state: 'completed' }; organizationStatus(organizationJob); return { ...organizationJob }; },
+        organizeStart: async opts => {
+            if (opts?.mode === 'leftovers') return opts.estimate ? { requests: 2, tokens: 3400, divisions: ['music', 'video'], sent: 'File and folder names, cached media metadata, and group labels go to your AI without your user name. Media content is not uploaded. Nothing is moved or renamed.' } : { requests: 2, applied: 1, skipped: 0 };
+            organizationJob = { ...organizationJob, state: 'completed' }; organizationStatus(organizationJob); return { ...organizationJob };
+        },
         organizePause: async () => { organizationJob = { ...organizationJob, state: 'paused' }; organizationStatus(organizationJob); return { ...organizationJob }; },
         onOrganizationStatus: fn => { organizationStatus = fn; },
         organizationUngrouped: async ({ division, query = '', offset = 0, limit = 40, expectedRevision } = {}) => {

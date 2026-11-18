@@ -67,6 +67,7 @@ function register(ipcMain, { organization, organizeInfo, organizeRun, librarySet
     ipcMain.handle('stock:organizeStart', wrap(opts => {
         if (opts === undefined) return organizeRun.start({});
         if (!opts || typeof opts !== 'object' || Array.isArray(opts)) throw new Error('Invalid organization options');
+        if (opts.mode === 'leftovers') { const { mode, ...flags } = opts; return organizeRun.start({ mode, estimate: options(flags, ['estimate']).estimate === true }); }
         const { divisions, ...flags } = opts;
         options(flags, ['retry', 'restart']);
         if ('divisions' in opts && !divisionsOK(divisions)) throw new Error('Invalid organization options');

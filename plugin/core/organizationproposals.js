@@ -50,6 +50,22 @@ function proposalInput(doc, inventory, scope = 'all', target = null) {
     return { revision: doc.revision, scope, allowedDivisions, keys, writableGroups: groupIds, selectedItems: !!selected, targetGroupId: root?.id || null, files, groups, sections, state };
 }
 
+// Leftovers mode: only what folder evidence could not decide. Loose files and members of medium/low set groups
+// nobody decided by hand; every group of the scope stays visible by name only (setNames), for franchise proposals.
+function leftoverInput(input) {
+    const groups = new Map(input.state.groups.map(g => [g.id, g]));
+    const handMade = x => Object.values(x || {}).some(v => protectedOrigin(v?.origin));
+    const weak = g => g && g.role === 'set' && ['medium', 'low'].includes(g.metadata?.value?.evidence?.level) && !g.metadata.value.reviewed && !handMade(g);
+    const files = input.files.filter(f => !f.excluded.length && !protectedOrigin(f.groupOrigin) && !protectedOrigin(f.sectionOrigin)
+        && (!f.groupId || weak(groups.get(f.groupId))));
+    const count = new Map();
+    for (const p of input.state.placements) if (p.groupId.value) count.set(p.groupId.value, (count.get(p.groupId.value) || 0) + 1);
+    for (const g of input.state.groups) if (g.parent?.value) count.set(g.parent.value, (count.get(g.parent.value) || 0) + 1);
+    const setNames = input.state.groups.filter(g => input.allowedDivisions.includes(g.division))
+        .map(g => ({ id: g.id, label: g.label.value, role: g.role, division: g.division, count: count.get(g.id) || 0, parent: g.parent?.value || null }));
+    return { ...input, files, keys: new Set(files.map(f => f.id)), setNames, leftovers: true };
+}
+
 // The model names only bounded, known tokens. New IDs are allocated by the host.
 function compile(input, raw, state) {
     assert(raw && Array.isArray(raw.proposals) && raw.proposals.length <= 300, 'proposal list');
@@ -448,4 +464,4 @@ function candidate(input, proposals, picks, { mode = 'organize', includeProtecte
         unchanged: units.filter(x => x.status === 'unchanged').length, uncertain: 0, skipped: 0, failed: 0 } };
 }
 
-module.exports = { proposalInput, compile, apply, clearScope, candidate, franchiseKey, affectedGrouping };
+module.exports = { proposalInput, leftoverInput, compile, apply, clearScope, candidate, franchiseKey, affectedGrouping };

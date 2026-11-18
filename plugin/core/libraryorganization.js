@@ -156,7 +156,8 @@ class LibraryOrganization {
             input.files = view.files.filter(f => input.keys.has(f.id));
             input.groups = view.groups;
             input.sections = view.sections;
-        } else if (!['organize', 'remove', 'automatic'].includes(mode)) throw new Error('Invalid organization mode');
+        } else if (mode === 'leftovers') Object.assign(input, organizationProposals.leftoverInput(input));
+        else if (!['organize', 'remove', 'automatic'].includes(mode)) throw new Error('Invalid organization mode');
         if (this.tags) for (const file of input.files) {
             file.tags = this.tags.shown(file.id).map(tag => tag.name)
                 .filter(name => typeof name === 'string' && name.trim() && name.trim().length <= 80 && !/[\\/]|^[a-z][a-z0-9+.-]*:/i.test(name.trim()))

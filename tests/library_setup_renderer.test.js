@@ -199,3 +199,19 @@ test('Settings Advanced still renders the pool options and the old mode toggle',
     assert.ok(f.find('job-video-tags')); assert.ok(f.find('video-depth')); assert.ok(f.descendants().some(n => n.class === 'flow-toggle'));
     assert.equal(f.find('simple-media-video'), undefined);
 });
+
+test('Done offers Improve with AI with its estimate, or a Settings link when no AI is connected', async () => {
+    const asked = [];
+    const organizeStart = async opts => { asked.push(opts); return opts.estimate ? { requests: 2, tokens: 3400, sent: 'Names go to your AI.' } : { requests: 2, applied: 1 }; };
+    const f = simple({ api: { organizeStart } });
+    await f.controller.enter(); await f.click('Organize');
+    assert.match(f.text(), /about 2 requests and 3k tokens/);
+    assert.deepEqual(asked, [{ mode: 'leftovers', estimate: true }], 'estimating sends nothing to the AI');
+    await f.click('Improve with AI');
+    assert.deepEqual(asked[1], { mode: 'leftovers' });
+    assert.match(f.text(), /made 1 change/);
+    const none = simple({ settings: { aiProvider: '', aiModels: {} }, api: { organizeStart } });
+    await none.controller.enter(); await none.click('Organize');
+    assert.doesNotMatch(none.text(), /Improve with AI/);
+    assert.match(none.text(), /Set up AI/);
+});

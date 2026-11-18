@@ -770,4 +770,184 @@ async function proposeOrganization(client, input, { signal = null, shouldStop = 
     return reviewed.proposals;
 }
 
-module.exports = { albumBatches, completeAlbums, examplesNote, organizeInfo, proposeOrganization, compatibleProposals, stripProfile, WHAT_IS_SENT };
+// ---- Leftovers: the AI looks only at what folder evidence could not decide ----
+// Loose files (clustered by folder) and weak groups go out as short summaries, with every other group of the
+// division by name only, for franchises. One request per division when it fits; otherwise windows plus the
+// cross-batch review. Tokens (L1, M1, S1…) stay opaque: real keys and group IDs never leave the host.
+const LEFTOVERS = { MAX_PROMPT_BYTES: 48 * 1024, OUTPUT_TOKENS: 4000, SAMPLES: 5, TAGS: 6 };
+const bytesOf = text => Buffer.byteLength(text, 'utf8');
+const shortFolder = folder => stripProfile(folder).split(/[\\/]/).filter(Boolean).slice(-2).join('/');
+
+function leftoverSummaries(input) {
+    const groups = new Map(input.state.groups.map(g => [g.id, g]));
+    const byDivision = new Map();
+    for (const f of input.files) {
+        const division = f.division || f.kind;
+        if (!input.allowedDivisions.includes(division)) continue; // audio not yet sorted into Music or Sound stays out
+        if (!byDivision.has(division)) byDivision.set(division, { loose: new Map(), weak: new Map() });
+        const b = byDivision.get(division);
+        const [map, key] = f.groupId ? [b.weak, f.groupId] : [b.loose, String(f.folder).toLowerCase()];
+        if (!map.has(key)) map.set(key, []);
+        map.get(key).push(f);
+    }
+    const samples = files => files.slice(0, LEFTOVERS.SAMPLES).map(f => String(f.name || String(f.path).split(/[\\/]/).pop()).slice(0, 80));
+    const out = [];
+    for (const [division, { loose, weak }] of byDivision) {
+        let n = 0;
+        for (const files of loose.values()) {
+            const tags = [...new Set(files.flatMap(f => f.tags || []))].slice(0, LEFTOVERS.TAGS);
+            out.push({ division, token: `L${++n}`, folder: shortFolder(files[0].folder), count: files.length, samples: samples(files), ...(tags.length ? { tags } : {}), keys: files.map(f => f.id) });
+        }
+        n = 0;
+        for (const [id, files] of weak) {
+            const g = groups.get(id);
+            out.push({ division, token: `M${++n}`, label: g.label.value, role: g.role, count: files.length, samples: samples(files), groupId: id, keys: files.map(f => f.id) });
+        }
+    }
+    return out;
+}
+
+const publicSummary = s => JSON.stringify(s.groupId ? { token: s.token, label: s.label, role: s.role, count: s.count, samples: s.samples }
+    : { token: s.token, folder: s.folder, count: s.count, samples: s.samples, ...(s.tags ? { tags: s.tags } : {}) });
+
+function buildLeftoverPrompt(division, summaries, names) {
+    return `Improve a media library that was already grouped from its folders. Library division: ${division}.
+Only the items below were left undecided. L tokens are loose files clustered by folder (folder, file count, sample names, tags). M tokens are groups made from weak evidence (label, role, member count, sample names). The list after "Other groups:" names every other group in this division as [token, label, role, members, parent token]; use those names for consistent naming and to spot franchises and series.
+Answer only JSON {"proposals":[...]} with these forms:
+{"type":"set","items":["L1"],"label":"..."} a new group for loose clusters whose files clearly belong together (two or more files).
+{"type":"join","items":["L2"],"into":"M3"} loose files that clearly belong in an M group.
+{"type":"franchise","sets":["M1","M2"],"label":"..."} two or more distinct M groups (albums, seasons, packs) of one franchise or series under a new parent. To use an existing parent instead, give "under" with an S token whose role is umbrella, in place of "label".
+Rules: use only listed tokens; never rename, merge or move existing groups other than as stated; descriptive tags cannot establish album, franchise, person or edition identity; add "unsure":true to any proposal you are not sure about; leave anything uncertain out; return {"proposals":[]} when nothing fits.
+Undecided items:
+${summaries.map(publicSummary).join('\n')}
+Other groups:
+${JSON.stringify(names.map(n => [n.token, n.label, n.role, n.count, ...(n.parentToken ? [n.parentToken] : [])]))}`;
+}
+
+// Too big for one request: items fill windows up to half the bound; the related names fill the rest.
+// shortcut: names are cut in halves when a window still overflows; rank them by shared words if franchises get missed.
+function leftoverWindows(division, summaries, names, bound) {
+    const build = (list, n) => buildLeftoverPrompt(division, list, n);
+    const whole = build(summaries, names);
+    if (bytesOf(whole) <= bound) return [{ summaries, prompt: whole }];
+    const related = list => {
+        const terms = new Set(list.flatMap(s => normalizedTerms(`${s.label || ''} ${s.folder || ''}`)));
+        return names.filter(n => normalizedTerms(n.label).some(t => terms.has(t)));
+    };
+    const fit = list => {
+        let n = related(list), prompt = build(list, n);
+        while (bytesOf(prompt) > bound && n.length) { n = n.slice(0, n.length >> 1); prompt = build(list, n); }
+        return prompt;
+    };
+    const windows = [];
+    let current = [];
+    for (const s of summaries) {
+        if (current.length && bytesOf(build([...current, s], [])) > bound / 2) { windows.push(current); current = []; }
+        current.push(s);
+    }
+    if (current.length) windows.push(current);
+    return windows.map(list => ({ summaries: list, prompt: fit(list) }));
+}
+
+function leftoverPlan(input, bound = LEFTOVERS.MAX_PROMPT_BYTES) {
+    const summaries = leftoverSummaries(input);
+    return [...new Set(summaries.map(s => s.division))].map(division => {
+        const mine = summaries.filter(s => s.division === division);
+        const weakIds = new Set(mine.filter(s => s.groupId).map(s => s.groupId));
+        const named = (input.setNames || []).filter(g => g.division === division && !weakIds.has(g.id));
+        const tokenOf = new Map(named.map((g, i) => [g.id, `S${i + 1}`]));
+        for (const s of mine) if (s.groupId) tokenOf.set(s.groupId, s.token);
+        const names = named.map(g => ({ ...g, token: tokenOf.get(g.id), parentToken: g.parent ? tokenOf.get(g.parent) || null : null }));
+        return { division, summaries: mine, names, windows: leftoverWindows(division, mine, names, bound) };
+    });
+}
+
+// What Improve with AI will send: requests and prompt bytes / 4 as tokens. Nothing is sent.
+function leftoverEstimate(input, bound = LEFTOVERS.MAX_PROMPT_BYTES) {
+    const plans = leftoverPlan(input, bound);
+    const bytes = plans.reduce((n, p) => n + p.windows.reduce((m, w) => m + bytesOf(w.prompt), 0), 0);
+    return { requests: plans.reduce((n, p) => n + p.windows.length, 0), tokens: Math.ceil(bytes / 4), divisions: plans.map(p => p.division) };
+}
+
+// Token answers become ordinary proposal rows with real IDs. Unsure, unknown or protected references are dropped.
+function leftoverRows(rows, plan, input) {
+    const byToken = new Map([...plan.summaries.map(s => [s.token, s]), ...plan.names.map(n => [n.token, n])]);
+    const groups = new Map(input.state.groups.map(g => [g.id, g]));
+    const used = new Set();
+    const out = [], why = { unsure: 0, invalid: 0 };
+    for (const r of rows) {
+        if (r && r.unsure === true) { why.unsure++; continue; }
+        const row = (() => {
+            if (!r || typeof r !== 'object') return null;
+            if (r.type === 'set' || r.type === 'join') {
+                const items = Array.isArray(r.items) ? r.items.map(t => byToken.get(t)) : [];
+                if (!items.length || new Set(r.items).size !== items.length || items.some(s => !s?.keys || s.groupId || used.has(s.token))) return null;
+                const into = r.type === 'join' ? byToken.get(r.into) : null;
+                if (r.type === 'join' ? !into?.groupId : !validLabel(r.label)) return null;
+                items.forEach(s => used.add(s.token));
+                const keys = items.flatMap(s => s.keys), target = into ? into.groupId : 'new0';
+                return { name: into ? into.label : r.label.trim(), why: 'Improve with AI', evidence: keys,
+                    create: into ? [] : [{ token: 'new0', kind: 'group', division: plan.division, role: 'set', label: r.label.trim() }],
+                    changes: keys.map(id => ({ kind: 'placement', id, field: 'groupId', before: null, after: target })) };
+            }
+            if (r.type === 'franchise') {
+                const sets = Array.isArray(r.sets) ? r.sets.map(t => byToken.get(t)) : [];
+                // Only weak (M) groups without a parent; Other groups are names, never members.
+                if (!sets.length || new Set(r.sets).size !== sets.length || sets.some(s => !s?.groupId || groups.get(s.groupId)?.parent?.value)) return null;
+                const under = r.under !== undefined ? byToken.get(r.under) : null;
+                if (r.under !== undefined ? !under?.id || under.role !== 'umbrella' : !validLabel(r.label) || sets.length < 2) return null;
+                const parent = under ? under.id : 'new0';
+                return { name: under ? under.label : r.label.trim(), why: 'Improve with AI', evidence: sets.map(s => s.groupId),
+                    create: under ? [] : [{ token: 'new0', kind: 'group', division: plan.division, role: 'umbrella', label: r.label.trim() }],
+                    changes: sets.map(s => ({ kind: 'group', id: s.groupId, field: 'parent', before: null, after: parent })) };
+            }
+            return null;
+        })();
+        if (row) out.push(row); else why.invalid++;
+    }
+    return { rows: out, why };
+}
+
+async function proposeLeftovers(client, input, { signal = null, notes = '', onProgress = () => {}, trace = () => {}, maxPromptBytes = LEFTOVERS.MAX_PROMPT_BYTES } = {}) {
+    const { compile } = require('./organizationproposals');
+    const bounded = limited(client, notes, signal);
+    const plans = leftoverPlan(input, maxPromptBytes);
+    const steps = plans.reduce((n, p) => n + p.windows.length, 0);
+    const coverage = { calls: 0, bytes: 0, windows: 0, unreadable: 0, reviewCalls: 0, divisions: plans.length, skippedWhy: { unsure: 0, invalid: 0 } };
+    const proposals = [], windowed = {};
+    let estimate = 0;
+    for (const plan of plans) {
+        for (const [i, w] of plan.windows.entries()) {
+            throwIfCancelled(signal);
+            onProgress({ label: `Improve with AI: ${plan.division}${plan.windows.length > 1 ? ` (part ${i + 1} of ${plan.windows.length})` : ''}`, step: coverage.windows, steps, phase: 1, phaseName: 'leftovers', division: plan.division });
+            const size = bytesOf(w.prompt);
+            coverage.calls++; coverage.windows++; coverage.bytes += size;
+            estimate += size + outputReservation(client, LEFTOVERS.OUTPUT_TOKENS);
+            const answer = await bounded.ask(w.prompt, null, LEFTOVERS.OUTPUT_TOKENS, { effort: 'none' });
+            const rows = parseProposals(answer);
+            trace('organize.leftovers', { division: plan.division, step: i + 1, estIn: size, count: rows?.length ?? 0 });
+            if (!rows) { coverage.unreadable++; continue; }
+            const { rows: raw, why } = leftoverRows(rows, plan, input);
+            coverage.skippedWhy.unsure += why.unsure; coverage.skippedWhy.invalid += why.invalid;
+            for (const row of raw) {
+                try { for (const p of compile({ ...input, allowedDivisions: [plan.division] }, { proposals: [row] }, input.proposalState || input.state)) proposals.push(Object.assign(p, { batch: i + 1, division: plan.division })); }
+                catch (error) { if (!/^Invalid organization proposal/.test(error.message)) throw error; coverage.skippedWhy.invalid++; }
+            }
+        }
+        if (plan.windows.length > 1) windowed[plan.division] = plan.windows.length;
+    }
+    if (coverage.calls && coverage.unreadable === coverage.calls) throw new Error('Invalid organization proposal: model response. Check response diagnostics and try again.');
+    const divisions = Object.keys(windowed);
+    if (!divisions.length) return Object.assign(proposals, { coverage });
+    // Windows can split one franchise or album: the bounded cross-batch review joins them, only for those divisions.
+    const scoped = { ...input, allowedDivisions: divisions };
+    const eligible = [...await compatibleProposals(scoped, proposals.filter(p => divisions.includes(p.division)), false, signal)];
+    const reviewed = await globalReview(client, scoped, eligible, { batchesPerDivision: windowed, notes, signal, onProgress, bounded, pass1Estimate: estimate, trace });
+    coverage.reviewCalls = reviewed.coverage.calls;
+    coverage.calls += reviewed.coverage.calls;
+    coverage.bytes += reviewed.coverage.estimated.input;
+    return Object.assign([...proposals.filter(p => !divisions.includes(p.division)), ...reviewed.proposals], { coverage });
+}
+
+module.exports = { albumBatches, completeAlbums, examplesNote, organizeInfo, proposeOrganization, compatibleProposals, stripProfile, WHAT_IS_SENT,
+    LEFTOVERS, leftoverSummaries, buildLeftoverPrompt, leftoverEstimate, proposeLeftovers };

@@ -19,6 +19,7 @@
         'merged-by-name': 'Folders merged because the show names match',
         'title-prefix': 'Grouped by a shared title start',
         'named': 'Franchise named from similar titles',
+        'ai': 'Suggested by your AI from names and folders',
     };
     const tip = reasons => {
         const text = [...new Set((reasons || []).map(r => REASON[r]).filter(Boolean))];

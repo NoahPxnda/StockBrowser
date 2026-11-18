@@ -10,7 +10,7 @@
         let screen = 'choose', pool = 'video', busy = '', error = '', notice = '', activity = '', consent = false, sequence = 0, draftChanged = false;
         let context = {}, reset = null, includeProtected = false, resetConfirmed = false, visible = false, paintedScreen = '';
         // Simple setup (Choose, Done) is the default; the old multi-step flow only opens with { advanced: true }.
-        let simple = false, ticked = new Set(), poolCounts = {}, folderCount = {}, overview = null;
+        let simple = false, ticked = new Set(), poolCounts = {}, folderCount = {}, overview = null, leftovers = null;
         const name = id => MEDIA.find(m => m[0] === id)?.[1] || id;
         const selected = () => MEDIA.map(m => m[0]).filter(id => choices?.pools?.[id]);
         const active = () => !!status.runId && !done(status);
@@ -165,6 +165,17 @@
             return { mode: 'automatic', pools };
         }
         async function loadOverview() { try { overview = await api.organizationOverview?.() ?? null; } catch { overview = null; } }
+        // What Improve with AI would send (requests, tokens); nothing is sent until the button is pressed.
+        async function loadLeftovers() { leftovers = null; if (!modelReady()) return; try { leftovers = await api.organizeStart({ mode: 'leftovers', estimate: true }); } catch { leftovers = null; } }
+        async function improve() {
+            busy = 'Improving…'; error = ''; notice = ''; paint();
+            try {
+                const r = await api.organizeStart({ mode: 'leftovers' });
+                notice = r.applied ? `Your AI made ${plural(r.applied, 'change')}. They show Check until you look at them.` : 'Your AI found nothing it was sure about. Everything stays as it was.';
+                await loadOverview(); await loadLeftovers();
+            } catch (e) { error = 'Could not improve with AI: ' + e.message; }
+            finally { busy = ''; paint(); }
+        }
         async function organize() {
             if (!simpleReady()) return;
             busy = 'Organizing…'; error = ''; notice = ''; paint();
@@ -177,7 +188,7 @@
                     const fresh = await api.librarySetupInfo(copy(next));
                     receive(await api.librarySetupStart({ ...copy(next), authorization: fresh.authorization, expectedRevision: status.revision }));
                 }
-                screen = 'simple-done'; await loadOverview();
+                screen = 'simple-done'; await loadOverview(); await loadLeftovers();
             } catch (e) { error = 'Could not organize: ' + e.message; screen = 'simple-choose'; }
             finally { busy = ''; paint(); }
         }
@@ -219,7 +230,12 @@
                     h('span', { text: [r.groups ? plural(r.groups, 'group') : '', r.loose ? plural(r.loose, 'loose file') : ''].filter(Boolean).join(' · ') })))) : null,
                 look ? p(`${plural(look, 'group')} need${look === 1 ? 's' : ''} a look.`, 'simple-look') : null,
                 p('Covers and details keep filling in while you browse.', 'list-note'),
-                footer(button('Undo organize', undoOrganize, 'quiet', !!busy), button('Open Library', openLibrary, 'primary'))];
+                !modelReady() ? p('Connect an AI in Settings to let it sort loose files and name franchises.', 'list-note simple-ai')
+                    : leftovers?.requests ? p(`Improve with AI looks only at loose files and unsure groups: about ${plural(leftovers.requests, 'request')} and ${Math.max(1, Math.round(leftovers.tokens / 1000)).toLocaleString('en-US')}k tokens. ${leftovers.sent || ''}`, 'list-note simple-ai') : null,
+                footer(button('Undo organize', undoOrganize, 'quiet', !!busy), [
+                    !modelReady() ? button('Set up AI…', () => connections?.(), 'quiet', !!busy)
+                        : leftovers?.requests ? button(busy === 'Improving…' ? busy : 'Improve with AI', improve, '', !!busy) : null,
+                    button('Open Library', openLibrary, 'primary')])];
         }
         // Views below share the same host-bound choices and disclosure.
         function content() {

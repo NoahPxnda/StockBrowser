@@ -69,9 +69,16 @@ const AiTagger = (() => {
         timer = setTimeout(tick, ms);
     }
 
+    // Background details run from Library setup show here too, so browsing is never blocked on them.
+    function setupText() {
+        const s = setupStatus;
+        if (!s?.runId || !['running', 'paused'].includes(s.state) || s.phase !== 'details') return '';
+        return `${s.state === 'paused' ? 'Details paused' : 'Fetching details'} · ${(s.processed || 0).toLocaleString('en-US')}/${(s.totalWork || 0).toLocaleString('en-US')}`;
+    }
+
     function paint() {
         if (!hooks) return;
-        hooks.status({ on: enabled(), paused, counts, note, confirm, running: running || !!pending.size });
+        hooks.status({ on: enabled(), paused, counts, note, confirm, running: running || !!pending.size, setupText: setupText() });
     }
 
     async function refreshCounts() {

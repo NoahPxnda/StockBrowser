@@ -263,3 +263,14 @@ test('explicit retag remains available after adoption and holds future work unti
     await f.tagger.step(); await f.setup.discover(); await f.setup.whenIdle();
     assert.equal(f.calls.length, 2); assert.equal(f.tags.entry('other'), null);
 });
+
+test('bottom-left indicator shows background details progress while setup runs', () => {
+    const vm = require('node:vm'), context = vm.createContext({ Date, clearTimeout() {}, setTimeout: () => 1, window: { addEventListener() {} } });
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '../plugin/js/aitagger.js'), 'utf8') + '\nthis.service = AiTagger;', context);
+    const seen = []; let hostStatus;
+    context.service.start({ onAiDownload() {}, onLibrarySetupStatus(fn) { hostStatus = fn; } }, { settings: () => ({ aiTagging: false }), isIdle: () => true, status: v => seen.push(v.setupText), tagged() {} });
+    hostStatus({ runId: 'run', state: 'running', phase: 'details', processed: 340, totalWork: 2310 });
+    assert.equal(seen.at(-1), 'Fetching details · 340/2,310');
+    hostStatus({ runId: 'run', state: 'running', phase: 'tags', processed: 1, totalWork: 5 });
+    assert.equal(seen.at(-1), '');
+});

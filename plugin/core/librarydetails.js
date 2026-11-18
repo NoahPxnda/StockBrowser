@@ -213,6 +213,23 @@ function createMusicDetailsAdapter({ file, organization, readMetadata, inspectAu
         results: () => journal ? structuredClone(journal.records) : [] };
 }
 
+// A strong catalog match (exact show, or exact film title and year) is high confidence and clears "Needs a look". Written with
+// source origin so Undo organize still works; a group with any hand decision is never touched.
+function raiseCatalogEvidence(organization, ids) {
+    const wanted = new Set(ids.filter(Boolean));
+    if (!wanted.size) return;
+    try {
+        organization.change(state => {
+            for (const g of state.groups) {
+                const level = g.metadata?.value?.evidence?.level;
+                if (!wanted.has(g.id) || g.metadata.origin !== 'source' || g.label?.origin === 'manual' || !['medium', 'low'].includes(level)) continue;
+                if (state.placements.some(p => p.groupId.value === g.id && p.groupId.origin === 'manual')) continue;
+                g.metadata = { ...g.metadata, value: { ...g.metadata.value, evidence: { level: 'high', reasons: ['catalog'] } } };
+            }
+        }, undefined, 'source');
+    } catch { /* confidence is optional; a stale revision leaves the flag for the next run */ }
+}
+
 // TV provider evidence is derived data, separate from manual organization decisions.
 const { TvInfo, cleanShowName, ATTRIBUTION } = require('./tvinfo');
 const { parseFilm } = require('./filminfo');
@@ -329,6 +346,7 @@ function createTvDetailsAdapter({ file, organization, tv, covers }) {
                 row.outcome = failed ? 'failed' : row.assets.length ? 'changed' : 'unmatched'; save(); ctx.progressTo(counts()); check();
                 if (failed) return { state: 'blocked', reason: 'unavailable', ...counts() };
             }
+            raiseCatalogEvidence(organization, journal.records.filter(r => r.outcome === 'changed' && !r.unknown).flatMap(r => r.assets.map(a => a.groupId)));
             return { state: counts().exceptions ? 'completed-with-exceptions' : 'completed', ...counts() };
         } catch (e) {
             return { state: ctx.signal.aborted || !ctx.authorized() ? 'paused' : 'blocked', reason: ctx.signal.aborted || !ctx.authorized() ? 'paused'
@@ -467,6 +485,10 @@ function createFilmDetailsAdapter({ file, organization, films, covers }) {
                 } else row.outcome = found.outcome === 'review' ? 'review' : found.outcome === 'no-key' ? 'nokey' : 'unmatched';
                 journal.records.push(row); save(); ctx.progressTo(counts(list)); check();
             }
+            // Only a group whose every film matched is raised.
+            const ok = new Set(journal.records.filter(r => r.outcome === 'changed').map(r => r.id));
+            const bad = new Set(list.filter(t => !ok.has(t.id)).map(t => t.groupId));
+            raiseCatalogEvidence(organization, list.filter(t => ok.has(t.id) && !bad.has(t.groupId)).map(t => t.groupId));
             return { state: counts(list).exceptions ? 'completed-with-exceptions' : 'completed', ...counts(list) };
         } catch (e) {
             const paused = ctx.signal.aborted || !ctx.authorized();

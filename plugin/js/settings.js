@@ -546,8 +546,8 @@ window.StockSettings = function createSettings(ctx) {
         $('#aiRetagAll').hidden = !i.on;
         $('#aiTidy').hidden = !i.on;
         const busy = i.on && (i.running || /^Downloading/.test(i.note || '')) && !i.paused;
-        $('#aiStatus').hidden = !(busy || (i.on && i.paused && left));
-        $('#aiStatusText').textContent = /^Downloading/.test(i.note || '') ? i.note : i.paused ? `AI tags paused: ${left} left` : `AI tagging: ${c ? `${c.done} of ${c.total}` : '…'}`;
+        $('#aiStatus').hidden = !(busy || (i.on && i.paused && left) || i.setupText);
+        $('#aiStatusText').textContent = i.setupText ? i.setupText : /^Downloading/.test(i.note || '') ? i.note : i.paused ? `AI tags paused: ${left} left` : `AI tagging: ${c ? `${c.done} of ${c.total}` : '…'}`;
         $('#aiStatusPause').textContent = i.paused ? 'Resume' : 'Pause';
     }
 

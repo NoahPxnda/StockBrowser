@@ -226,3 +226,13 @@ test('setup preferences contain validated choices only and never opt old install
     settings.update({ librarySetupChoices: { jobs: ['tags', 'organise'], divisions: ['music'] } });
     assert.deepEqual(settings.get('librarySetupChoices'), { jobs: ['organise', 'tags'], divisions: ['music'], future: false });
 });
+
+test('default choices run details then tags per division in the background with no review pause', async () => {
+    const f = fixture({ inventory: async divisions => divisions.map(d => ({ key: `${d}-one`, fingerprint: digest(d) })) });
+    f.options.adapters.details.run = async ctx => { f.calls.push(`details:${ctx.divisions[0]}`); return completed; };
+    f.options.adapters.tags.run = async ctx => { f.calls.push(`tags:${ctx.divisions[0]}`); return completed; };
+    const selected = { pools: { video: { roots: ['v'], jobs: ['details', 'tags'] }, music: { roots: ['m'], jobs: ['details', 'tags'] }, image: { roots: ['i'], jobs: ['tags'] } } };
+    await f.setup.start({ ...selected, authorization: f.setup.info(selected).authorization });
+    assert.equal((await f.setup.whenIdle()).state, 'completed');
+    assert.deepEqual(f.calls, ['details:video', 'tags:video', 'tags:image', 'details:music', 'tags:music']);
+});

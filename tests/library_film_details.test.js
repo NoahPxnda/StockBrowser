@@ -99,3 +99,34 @@ test('a changed file is refetched alone, and assets outside a later selection ke
     cards = f.cards(); createFilmDetailsAdapter(f.options).project(cards);
     assert.equal(cards[0].film, undefined, 'changed file drops its evidence'); assert.equal(cards[1].film, 'Alien');
 });
+
+test('a strong catalog match raises a source group to high evidence and leaves hand-made groups alone', async () => {
+    const f = fixture({ names: ['Heat (1995).mkv', 'Dune (2020).mkv', 'Alien (1979).mkv'] });
+    const names = { heat: 'Heat (1995).mkv', dune: 'Dune (2020).mkv', alien: 'Alien (1979).mkv' };
+    // Each file sits in its own source group at medium confidence; the hand-made one is a manual placement.
+    f.org.change(s => {
+        for (const [id, name] of Object.entries(names)) {
+            s.groups.push({ id, role: 'set', division: 'video', label: { value: id, origin: 'source' }, metadata: { value: { evidence: { level: 'medium', reasons: ['loose-files'] } }, origin: 'source' } });
+            const a = s.assets.find(x => x.path.endsWith(name));
+            s.placements.find(p => p.assetKey === a.key).groupId = { value: id, origin: id === 'alien' ? 'manual' : 'source' };
+        }
+    }, undefined, 'manual');
+    const heat = 'heat', dune = 'dune', alien = 'alien';
+    const lastManual = f.org.store.load().lastManualRevision;
+    assert.equal((await createFilmDetailsAdapter(f.options).run(f.ctx)).state, 'completed-with-exceptions');
+    const level = id => f.org.current().state.groups.find(g => g.id === id).metadata.value.evidence;
+    assert.deepEqual(level(heat), { level: 'high', reasons: ['catalog'] });
+    assert.equal(level(dune).level, 'medium', 'an unmatched title keeps its confidence');
+    assert.equal(level(alien).level, 'medium', 'a group with a manual decision is untouched');
+    assert.equal(f.org.store.load().lastManualRevision, lastManual, 'the write is not a manual commit, so Undo organize still works');
+});
+
+test('an exact show match raises its source group to high evidence', async () => {
+    const f = fixture({ names: ['Example S01E01.mkv'] });
+    f.org.change(s => {
+        s.groups.push({ id: 'show', role: 'set', division: 'video', label: { value: 'Example', origin: 'source' }, metadata: { value: { evidence: { level: 'medium', reasons: ['show-from-names'] } }, origin: 'source' } });
+        s.placements[0].groupId = { value: 'show', origin: 'source' };
+    }, undefined, 'manual');
+    await createTvDetailsAdapter(tvOptions(f)).run(f.ctx);
+    assert.deepEqual(f.org.current().state.groups.find(g => g.id === 'show').metadata.value.evidence, { level: 'high', reasons: ['catalog'] });
+});

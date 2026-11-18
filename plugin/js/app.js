@@ -1390,7 +1390,7 @@
             isFolderGroup(item) ? null : item.playlist // a folder group opens on a card click
                 ? h('button', { class: 'btn add', 'data-act': 'openlist', title: isFolderGroup(item) ? `See the ${listUnit(item)}s in this ${groupWord(item)}` : 'See the videos in this playlist, pick some or download all' }, icon('stack'), h('span', { class: 'lbl', text: `Open ${openWord(item)}` }))
                 : h('button', { class: 'btn add', 'data-act': 'add', title: hasSound(item) ? 'Add at the playhead in the current timeline (Shift: video only · Alt: audio only · right-click for more)' : 'Add at the playhead in the current timeline' }, icon('plus'), h('span', { class: 'lbl', text: 'Add to timeline' })),
-            isFolderGroup(item) ? h('button', { class: 'btn group-edit', type: 'button', 'data-act': 'edit-group', title: 'Edit group', 'aria-label': 'Edit group' }, 'Edit group') : item.playlist ? h('button', { class: 'btn icon', 'data-act': 'playlist', title: 'Download all: every video into a folder named after the playlist', 'aria-label': 'Download all' }, icon('down'))
+            isFolderGroup(item) && organizeMode ? h('button', { class: 'btn group-edit', type: 'button', 'data-act': 'edit-group', title: 'Edit group', 'aria-label': 'Edit group' }, 'Edit group') : item.playlist ? h('button', { class: 'btn icon', 'data-act': 'playlist', title: 'Download all: every video into a folder named after the playlist', 'aria-label': 'Download all' }, icon('down'))
                 : item.source === 'folders' ? null : h('button', { class: 'btn icon', 'data-act': 'download', title: 'Download to library', 'aria-label': 'Download' }, icon('down')),
             isFolderGroup(item) ? null : h('button', { class: 'btn icon', 'data-act': 'open', title: 'Preview', 'aria-label': 'Preview' }, icon('expand')));
 
@@ -1523,7 +1523,6 @@
         // Playlists aren't picked: a click opens them (their videos can be picked).
         if (!item) return;
         // Group cards (albums, shows, packs): Ctrl / Shift-click, the tick, or any click while some are picked, selects them for Ungroup / Merge.
-        if (!organizeMode && item.group && (e.ctrlKey || e.metaKey || e.shiftKey || act === 'pick' || groupSel.size)) return pickGroup(key, e.shiftKey);
         if (item.playlist) return inlineActive() ? toggleInline(key, card) : openPlaylistView(key);
         if (organizeMode) return toggleOrganizationItem(key); // Edit mode never previews
         const ctrl = e.ctrlKey || e.metaKey || act === 'pick';
@@ -1993,21 +1992,7 @@
     }
     function clearGroupSel() { groupSel.clear(); groupAnchor = null; paintGroupSel(); }
     function paintGroupSel() {
-        if (organizeMode) { $('#groupBar')?.remove(); paintManualOrganization(); return; }
-        for (const c of document.querySelectorAll('#grid .card')) c.classList.toggle('picked', groupSel.has(c.dataset.key) || (!itemByKey(c.dataset.key)?.group && c.classList.contains('picked')));
-        let bar = $('#groupBar');
-        if (!groupSel.size) { if (bar) bar.remove(); return; }
-        if (!bar) { bar = h('div', { id: 'groupBar', class: 'group-bar', role: 'toolbar', 'aria-label': 'Picked groups' }); document.body.append(bar); }
-        const n = groupSel.size;
-        const selected = () => [...groupSel].map(itemByKey).filter(Boolean);
-        bar.replaceChildren(...[
-            h('span', { class: 'group-bar-n', text: `${n} group${n === 1 ? '' : 's'} picked` }),
-            h('button', { class: 'btn', onclick: () => openGroupEditor(selected(), 'create') }, 'Create group'),
-            h('button', { class: 'btn', onclick: () => openGroupEditor(selected(), 'move') }, 'Move to…'),
-            h('button', { class: 'btn', onclick: () => openGroupEditor(selected(), 'remove') }, 'Remove from group'),
-            h('button', { class: 'btn', onclick: () => openGroupEditor(selected(), 'merge') }, 'Merge into…'),
-            listView?.item?.group?.stable ? h('button', { class: 'btn', onclick: () => openSectionDialog('assign', null, selected()) }, 'Move to section…') : null,
-            h('button', { class: 'btn', onclick: clearGroupSel }, 'Clear')].filter(Boolean));
+        if (organizeMode) { $('#groupBar')?.remove(); paintManualOrganization(); }
     }
     // "Looks right": confirm flagged groups; a hand edit, so they stay flagged-off after a rescan.
     async function looksRight(items) {
@@ -3391,7 +3376,7 @@
             h('button', { class: 'btn', title: 'Back to the results (Esc)', onclick: () => leavePlaylistView(true) }, icon('back'), 'Back'),
             presentation ? h('span', { class: 'list-cover changeable', style: 'position:relative;overflow:hidden', onclick: e => { if (item.group?.id) coverMenu(e, item); } }, groupArtwork(presentation)) : cover ? h('img', { class: `list-cover${item.group && ['album', 'pack'].includes(item.group.type) ? ' square' : ''}${item.group && item.group.id ? ' changeable' : ''}`, src: cover, alt: '', draggable: 'false', title: item.group && item.group.id ? 'Click (or right-click the card) to change the cover' : '', onclick: e => { if (item.group && item.group.id) coverMenu(e, item); } }) : null,
             h('div', { class: 'list-head' }, h('div', { class: 'list-title', text: item.show ? cardTitle(item) : listView.title }), h('div', { class: 'list-sub', hidden: presentation?.details === false, text: sub })),
-            folder ? h('button', { class: 'btn', onclick: () => openGroupActions(item) }, 'Edit group') : null,
+            folder && organizeMode ? h('button', { class: 'btn', onclick: () => openGroupActions(item) }, 'Edit group') : null,
             pickable ? h('button', { class: 'btn', disabled: listView.loading || !state.items.length || !!basket.run, title: `Pick every ${what} shown here`, onclick: pickAllShown }, icon('check'), 'Pick all') : null,
             folder ? null : busy
                 ? h('button', { class: 'btn', title: 'Stop downloading the playlist (finished videos stay)', onclick: () => cancelDownload(item.key) }, icon('close'), f != null ? `Stop · ${Math.round(f * 100)}%` : 'Stop')
@@ -3544,7 +3529,7 @@
         const tagItem = h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openTags(item); } }, 'Edit tags…');
         const similar = item.playlist ? null : h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); findSimilar(item); } }, 'Find similar');
         const site = item.key ? [h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); api.showInFolder(item.key).catch(e => toast(e.message, 'err')); } }, 'Open in Explorer'), h('div', { class: 'menu-sep' })] : [];
-        const grouping = (item.source === 'folders' || item.downloaded) && !item.playlist ? [
+        const grouping = organizeMode && (item.source === 'folders' || item.downloaded) && !item.playlist ? [
             h('div', { class: 'menu-head', text: 'Grouping' }),
             ...[['create', 'Create group…'], ['move', 'Move to group…'], ['remove', 'Remove from group']].map(([action, label]) => h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openGroupEditor([item], action); } }, label)),
             canUndo ? h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); undoGroupEdit(); } }, 'Undo last organization change') : null,
@@ -3686,7 +3671,7 @@
                 ? h('button', { role: 'menuitem', onclick: async () => { closeCardMenu(); try { await api.lookupAgain(item.key); toast('Asking TVmaze again. Open the show again to see it.', 'ok'); } catch (err) { toast(err.message, 'err'); } } }, 'Look this show up again')
                 : null,
             h('div', { class: 'menu-sep' }),
-            h('div', { class: 'menu-head', text: 'Edit this group' }),
+            ...(!organizeMode ? [] : [h('div', { class: 'menu-head', text: 'Edit this group' }),
             item.group.needsLook ? h('button', { role: 'menuitem', title: 'Keep this grouping and stop flagging it.', onclick: () => { closeCardMenu(); looksRight([item]); } }, 'Looks right') : null,
             h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openGroupEditor([item], 'rename'); } }, 'Rename group…'),
             h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openGroupEditor([item], 'merge'); } }, 'Merge into…'),
@@ -3696,7 +3681,7 @@
             item.group.type === 'album' && item.franchiseName ? h('button', { role: 'menuitem', title: 'File this album under a section of its franchise. Only a heading in this panel.', onclick: () => { closeCardMenu(); item.group.stable ? openSectionDialog('assign', null, [item]) : openMoveDialog(item, 'section'); } }, 'Move to section…') : null,
             item.group.franchise && ['series', 'season', 'franchise'].includes(item.group.type) ? h('button', { role: 'menuitem', title: 'The short tag this franchise puts on its songs, albums and videos.', onclick: () => { closeCardMenu(); openMoveDialog(item, 'tag'); } }, 'Franchise tag…') : null,
             h('button', { role: 'menuitem', title: 'Takes this card apart: its videos, tracks or sounds become single files again. Nothing on disk changes.', onclick: async () => { closeCardMenu(); try { await api.ungroup(item.key); clearOrganizationChanges(); toast('Ungrouped.', 'ok'); leavePlaylistView(); runSearch(true); } catch (err) { toast(err.message, 'err'); } } }, 'Ungroup'),
-            canUndo ? h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); undoGroupEdit(); } }, 'Undo last organization change') : null,
+            canUndo ? h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); undoGroupEdit(); } }, 'Undo last organization change') : null]),
             h('button', { role: 'menuitem', title: 'Review this group in its exact media division. No file moves.', onclick: () => { closeCardMenu(); openOrganizationSetup(OrganizationRoutes.group(item)); } }, 'Review organization…'));
     }
 

@@ -562,3 +562,21 @@ test('wake skips the full inventory rebuild when nothing changed since the last 
     await run.wake(); await run.whenIdle();
     assert.equal(builds, 0);
 });
+
+test('autoFile marks a sibling-rule placement high and an AI placement medium', async () => {
+    const w = world();
+    await w.run.autoFile([w.key(w.added[0])]);
+    const evidence = f => w.org.doc.state.placements.find(p => p.assetKey === w.key(f)).evidence;
+    assert.deepEqual(evidence(w.added[0]), { level: 'high', reasons: ['sibling'] });
+});
+
+test('autoFile marks an AI placement medium', async () => {
+    let id;
+    const w = world({ answer: async () => JSON.stringify({ proposals: [{ name: 'Lake', why: 'a', evidence: [id], create: [], changes: [{ kind: 'placement', id, field: 'groupId', before: null, after: 'g-lake' }] }] }) });
+    const file = w.mk('lake', '2.mp4'); w.refresh([...w.old, ...w.added, file]);
+    id = w.key(file);
+    await w.run.autoFile([id]);
+    const p = w.org.doc.state.placements.find(p => p.assetKey === id);
+    assert.equal(p.groupId.value, 'g-lake');
+    assert.deepEqual(p.evidence, { level: 'medium', reasons: ['ai'] });
+});

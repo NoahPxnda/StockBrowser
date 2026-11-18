@@ -218,3 +218,14 @@ test('IPC: the research switch must be a boolean and the picture confirmation re
     await handlers['stock:orgAssistantApply']('op2', { division: 'music', confirmAlbumArt: 'true' });
     assert.deepEqual(applied, [['op1', { division: 'music', confirmAlbumArt: true }], ['op2', { division: 'music', confirmAlbumArt: false }]]);
 });
+
+test('an accepted Ask AI group correction clears Needs a look', async () => {
+    const { a, org, beach, script } = setup();
+    org.metadata(beach, 'evidence', { level: 'medium', reasons: ['folder'] }, org.current().revision);
+    const needs = () => org.current().state.groups.find(g => g.id === beach).metadata.value;
+    assert.equal(needs().reviewed, undefined);
+    const r = await a.ask(script([call('rename_group', { id: beach, name: 'Sand' })]), { division: 'image', selection: [beach], text: 'rename' });
+    await a.apply(r.proposals[0].id, { division: 'image' });
+    assert.equal(needs().reviewed, true);
+    assert.equal(needs().evidence.level, 'medium');
+});

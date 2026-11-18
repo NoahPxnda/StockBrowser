@@ -430,6 +430,10 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
             if (jobs.doc.state === 'blocked') return;
             const kept = [...siblings, ...proposals];
             const candidate = organization.candidate(input, kept, kept.map(p => ({ id: p.id })), { mode: 'organize' });
+            // New downloads: a sibling rule is strong evidence, an AI placement is a guess the user can check.
+            const placed = new Map([...moves.map(m => [m.key, { level: 'high', reasons: ['sibling'] }]),
+                ...proposals.flatMap(p => p.changes.filter(c => c.kind === 'placement' && c.field === 'groupId').map(c => [c.id, { level: 'medium', reasons: ['ai'] }]))]);
+            for (const pl of candidate.state.placements) if (placed.has(pl.assetKey)) pl.evidence = placed.get(pl.assetKey);
             check();
             // Hydration can change while a model is running; compare fresh factual evidence as well as revisions.
             const fresh = organization.proposalInput('all', { assetKeys: [...input.keys] }, 'automatic');

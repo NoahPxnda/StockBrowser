@@ -211,6 +211,10 @@ html.focus-glow .search:focus-within { border-color: var(--accent); }
 .pill-bar { flex: 1 1 0; display: flex; flex-wrap: nowrap; align-items: center; gap: var(--s2); min-width: 0; position: relative; }
 .pill-left, .pill-right, .pill-active, .pill-quick { display: flex; align-items: center; gap: var(--s2); flex: none; min-width: 0; }
 .pill-right { margin-left: 0; }
+/* Narrow windows: the left group gives way (clipped, never wrapped), so "Clear all" always stays visible. */
+.pill-left { flex: 0 1 auto; overflow: hidden; }
+.pill-active { flex: 0 1 auto; overflow: hidden; }
+.pill-look { max-width: 14em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; }
 .pill-wrap { position: relative; display: inline-flex; flex: none; }
 .pill-wrap[hidden], .pill[hidden] { display: none; }
 .pill {

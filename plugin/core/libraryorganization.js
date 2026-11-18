@@ -588,7 +588,10 @@ class LibraryOrganization {
                 }
             } else if (action === 'rename') {
                 if (!groupSelection || groups.length !== 1 || !clean(label)) throw new Error('Select one group and type a name.');
-                if (groups[0].label.value !== clean(label)) groups[0].label = decision(clean(label));
+                if (groups[0].label.value !== clean(label)) {
+                    groups[0].label = decision(clean(label));
+                    if (groups[0].metadata?.value.evidence && !groups[0].metadata.value.reviewed) groups[0].metadata = decision({ ...groups[0].metadata.value, reviewed: true }); // a correction is a review
+                }
                 if (artist !== undefined && (groups[0].metadata?.value.artist || '') !== clean(artist)) groups[0].metadata = decision({ ...groups[0].metadata?.value, artist: clean(artist) });
             } else if (action === 'merge') {
                 if (!groupSelection || !targetId || keys.includes(targetId)) throw new Error('Choose a separate target group.');

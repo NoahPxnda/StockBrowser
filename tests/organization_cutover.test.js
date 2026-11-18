@@ -52,3 +52,12 @@ test('legacy organisation frontend is absent from markup, styles and scripts', (
     assert.equal(setup.includes('setupDock'), false);
 });
 
+
+test('every plain setup route opens the simple Choose screen with no guided review markup', async () => {
+    for (const caller of ['settings', 'library']) {
+        const f = fixture();
+        await f.controller.enter(Routes.setup(caller));
+        assert.ok(f.find('simple-media-video'), caller + ' opens simple Choose');
+        assert.equal(f.descendants().some(n => /(rail|rail-entry|flow-toggle)/.test(n.attrs.class || '')), false, caller + ' has no guided rail or mode toggle');
+    }
+});

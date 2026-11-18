@@ -83,7 +83,7 @@ test('Chunk 144: AI setup and tagging keep their own destinations and actions', 
     const org = dlg.slice(dlg.indexOf('data-page="organization"'), dlg.indexOf('data-page="sound"'));
     for (const id of ['aiConnList', 'aiProvider', 'aiSpendNote']) assert.ok(sites.includes(`id="${id}"`), id);
     for (const id of ['folderOrganize', 'aiCost', 'aiPause', 'aiRetagAll']) assert.ok(org.includes(`id="${id}"`), id);
-    assert.match(org, /Rebuild AI organization reconsiders/i);
+    assert.ok(org.includes('id="folderOrganizeAdvanced"') && org.includes('id="folderUndoOrganize"')); // chunks 202-203: Advanced setup and Undo organize replaced Rebuild
     assert.match(org, /Advanced organization &amp; tagging/);
     assert.match(org, /name="aiTagFolders"/);
 });
@@ -182,26 +182,32 @@ test('help visibility follows saved developer override, default and independent 
 
 test('initial help paint sees developer default before any developer marker is exposed', async () => {
     const source = fs.readFileSync(path.join(root, 'js/app.js'), 'utf8');
-    const start = source.indexOf('            const s = await api.state();', source.indexOf('    async function init()'));
+    const start = source.indexOf('            const [s, collections] = await Promise.all', source.indexOf('    async function init()'));
     const end = source.indexOf('            for (const src', start);
     let firstPaint;
     const state = { settings: {} };
-    const context = vm.createContext({ state, api: { state: async () => ({ settings: {}, sources: [], devDefault: true }) },
-        paintAppearance: () => {}, paintHelp: () => { firstPaint = state.settings.devMode ?? !!state.devDefault; } });
+    const context = vm.createContext({ state, api: { state: async () => ({ settings: {}, sources: [], devDefault: true }), collections: async () => [] },
+        paintAppearance: () => {}, startupMark: () => {}, paintHelp: () => { firstPaint = state.settings.devMode ?? !!state.devDefault; } });
     await vm.runInContext('(async () => {' + source.slice(start, end) + '})()', context);
     assert.strictEqual(firstPaint, true);
 });
 
 test('touched screens retain essential consent, costs and undo text with Hide help', () => {
     assert.match(html, /id="aiEngineHint"/);
-    assert.match(html, /<p[^>]*>[^<]*Cloud AI[^<]*charg/);
+    assert.match(html, /<p[^>]*>[^<]*Cloud AI[^<]*cost money/);
     assert.match(html, /<p[^>]*>[^<]*0 means no limit/);
     assert.match(html, /aria-label="Help: Library organization"/);
-    assert.match(html, /direct confirmation/);
+    assert.match(html, /id="folderUndoOrganize"[^>]*title="Put the groups back/); // chunk 203: Undo organize replaced the direct-confirmation Rebuild copy
 });
 
 test('Chunk 84: Library page has three sections, an exclusion picker, and Backup buttons exist', () => {
     const lib = dlg.slice(dlg.indexOf('data-page="library"'), dlg.indexOf('data-page="resolve"'));
     assert.strictEqual(count(lib, /<section class="group">/g), 4, 'folders, excluded folders, online lookups, library tools');
     for (const id of ['excludePick', 'setupExport', 'setupImport']) assert.ok(dlg.includes(`id="${id}"`), id);
+});
+
+test('chunk 203 follow-up: narrow filter bar clips the left pills and keeps Clear all visible', () => {
+    const css = fs.readFileSync(path.join(root, 'css/app.css'), 'utf8');
+    assert.match(css, /\.pill-left \{[^}]*overflow: hidden/);
+    assert.match(css, /\.pill-look \{[^}]*text-overflow: ellipsis/);
 });

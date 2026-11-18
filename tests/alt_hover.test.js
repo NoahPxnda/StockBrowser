@@ -28,7 +28,7 @@ function fixture(kind) {
         requestAnimationFrame: () => 1, cancelAnimationFrame() {},
         h: () => new Media(), Audio: Media, whichFor: () => 'preview', readyAhead: () => false,
         knownLevel: () => null, startQuiet() {}, playPlain() {}, whenLevelled() {}, skipLeadingSilence() {},
-        playFraction: () => 0, learnShape() {} };
+        playFraction: () => 0, learnShape() {}, previewsOff: () => false };
     vm.createContext(context);
     vm.runInContext(app.slice(app.indexOf('    function hoverTimeAt('), app.indexOf('    // Double-click opens')) +
         app.slice(app.indexOf('    const hover ='), app.indexOf('    // The audio link of a yt-dlp result')) +

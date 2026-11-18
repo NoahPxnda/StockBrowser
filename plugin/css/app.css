@@ -1068,12 +1068,12 @@ html.focus-glow .cover-q:focus-within { border-color: var(--accent); }
 .edit-frame[hidden] { display: none; }
 .edit-frame-title { color: var(--accent); white-space: nowrap; }
 .edit-frame-tools { display: flex; gap: 6px; flex-wrap: wrap; }
-.edit-frame-key { font: 11px ui-monospace, monospace; padding: 1px 6px; border: 1px solid var(--field-line); border-radius: 4px; color: var(--muted); }
+.edit-frame-key { font: 11px ui-monospace, monospace; padding: 1px 6px; border: 1px solid var(--field-line); border-radius: var(--r-sm); color: var(--muted); }
 body.organizing #scroller { box-shadow: inset 0 0 0 2px var(--accent-ring); background-image: repeating-linear-gradient(45deg, rgba(255,255,255,.012) 0 12px, transparent 12px 24px); }
 body.organizing .card { cursor: grab; }
 /* Edit mode, matching the approved prototype: quiet cards, a corner select box, franchises as framed boxes. */
 body:not(.organizing) .card .group-edit { display: none; }
-body.organizing .card > .organization-pick { position: absolute; top: 8px; left: 8px; z-index: 5; width: 22px; height: 22px; padding: 0; border-radius: 5px; background: rgba(0,0,0,.65); border: 1px solid rgba(255,255,255,.4); justify-content: center; overflow: hidden; font-size: 0; }
+body.organizing .card > .organization-pick { position: absolute; top: 8px; left: 8px; z-index: 5; width: 22px; height: 22px; padding: 0; border-radius: var(--r-sm); background: rgba(0,0,0,.65); border: 1px solid rgba(255,255,255,.4); justify-content: center; overflow: hidden; font-size: 0; }
 body.organizing .card > .organization-pick input { margin: 0; }
 body.organizing .card.picked .media { outline: 2px solid var(--accent); outline-offset: 2px; }
 body.organizing .grid .card.is-folder-group[data-role="umbrella"].inline-expanded { display: none; }
@@ -1096,15 +1096,15 @@ body.organizing .card .badge.src, body.organizing .card .badge.dur, body.organiz
 body.organizing #grid, body.organizing #grid .inline-grid { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 16px; align-items: start; }
 body.organizing #grid .inline-grid { gap: 14px; }
 body.organizing .grid.audio .card.is-playlist { display: block; }
-body.organizing .grid.audio .card.is-playlist .media { width: 100%; height: auto; aspect-ratio: 1; border-radius: 8px; }
+body.organizing .grid.audio .card.is-playlist .media { width: 100%; height: auto; aspect-ratio: 1; border-radius: var(--r-ctl); }
 body.organizing .grid.audio .card.is-playlist .info { padding: 6px 2px 0; }
 body.organizing .grid.audio .card.is-playlist .info .title { -webkit-line-clamp: 1; }
 body.organizing .card.is-folder-group { background: none; border: 0; }
-.inline-mini { background: linear-gradient(135deg, #5b9bff, #2a1a4a); width: 28px; height: 28px; border-radius: 6px; object-fit: cover; flex: none; }
+.inline-mini { background: linear-gradient(135deg, #5b9bff, #2a1a4a); width: 28px; height: 28px; border-radius: var(--r-sm); object-fit: cover; flex: none; }
 .inline-chev { background: none; border: 0; color: var(--muted); font-size: 14px; cursor: pointer; padding: 0 4px; }
 body.organizing .inline-group:not([data-role="umbrella"]) { padding: 8px 14px; margin-top: -6px; background: rgba(33,33,36,.85); border: 1px solid var(--field-line); }
 body.organizing .inline-group:not([data-role="umbrella"]) > .inline-head { display: none; }
-body.organizing .inline-group[data-role="umbrella"] { border-width: 1.5px; border-radius: 12px; padding: 10px; }
+body.organizing .inline-group[data-role="umbrella"] { border-width: 1.5px; border-radius: var(--r-dlg); padding: 10px; }
 body.organizing .card[data-group-details=false] .sub { display: block !important; }
 body.organizing .inline-count { margin-right: 0; }
 body.organizing .inline-head { margin-bottom: 8px; }
@@ -1128,7 +1128,7 @@ body.organizing .card:hover > .organization-pick, body.organizing .card:focus-wi
 body.organizing .card > .organization-pick input { appearance: none; -webkit-appearance: none; width: 100%; height: 100%; border: 0; background: none; cursor: pointer; }
 body.organizing .card > .organization-pick:has(input:checked) { background: var(--accent); border-color: var(--accent); }
 body.organizing .card > .organization-pick:has(input:checked)::after { content: "✓"; position: absolute; inset: 0; display: grid; place-items: center; font-size: 12px; font-weight: 700; color: var(--accent-text); pointer-events: none; }
-.manual-organization:not([hidden]) { position: fixed; z-index: 30; left: 50%; bottom: 18px; transform: translateX(-50%); width: max-content; max-width: 94vw; border: 1px solid var(--field-line); border-radius: 12px; background: var(--panel); box-shadow: 0 8px 30px rgba(0,0,0,.6); padding: 8px 10px; }
+.manual-organization:not([hidden]) { position: fixed; z-index: 30; left: 50%; bottom: 18px; transform: translateX(-50%); width: max-content; max-width: 94vw; border: 1px solid var(--field-line); border-radius: var(--r-dlg); background: var(--panel); box-shadow: 0 8px 30px rgba(0,0,0,.6); padding: 8px 10px; }
 .card.loose-first { position: relative; }
 .card.loose-first::before { content: ""; position: absolute; left: -9px; top: 0; bottom: 0; border-left: 1px solid var(--field-line); pointer-events: none; }
 /* Ungrouped files: loose cards by default; a searchable side panel when the setting is on and there is room. */
@@ -1140,7 +1140,7 @@ body.organizing .correction-ungrouped { border-right: 0; border-bottom: 1px soli
     body.ungrouped-panel .card.loose-file { display: none; }
     body.ungrouped-panel #moveShelf { margin-right: 320px; }
     body.ungrouped-panel .correction-columns { grid-template-columns: minmax(0, 1fr); }
-    body.ungrouped-panel .correction-ungrouped { position: fixed; z-index: 20; right: 12px; top: var(--panel-top, 200px); bottom: 12px; width: 296px; overflow-y: auto; background: var(--panel); border: 1px solid var(--field-line); border-radius: 10px; }
+    body.ungrouped-panel .correction-ungrouped { position: fixed; z-index: 20; right: 12px; top: var(--panel-top, 200px); bottom: 12px; width: 296px; overflow-y: auto; background: var(--panel); border: 1px solid var(--field-line); border-radius: var(--r-card); }
     body.ungrouped-panel .correction-ungrouped .move-filter { display: block; }
     body.ungrouped-panel .correction-ungrouped #ungroupedCount { display: block; }
     body.ungrouped-panel .correction-ungrouped .ungrouped-list { display: block; max-height: none; }

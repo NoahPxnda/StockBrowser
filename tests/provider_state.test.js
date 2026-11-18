@@ -44,8 +44,8 @@ function fixture(settings = {}, localStorage) {
     const calls = [], api = { saveSettings: async patch => { calls.push(['save', patch]); return { ...state.settings, ...patch }; }, testKey: async () => { calls.push(['test']); return { ok: true }; }, aiTest: async () => { calls.push(['aiTest']); return { models: [{ id: 'listed-model' }] }; } };
     let queue = Promise.resolve();
     const saveSettings = patch => { const write = queue.then(() => api.saveSettings(typeof patch === 'function' ? patch() : patch)); queue = write.catch(() => {}); return write; };
-    const noop = () => {};
-    const context = vm.createContext({ $, h, state, document, api, Welcome, URL, localStorage, setTimeout: () => 0, clearTimeout: noop,
+    const noop = () => {}, autoChecks = [];
+    const context = vm.createContext({ $, h, state, document, api, Welcome, URL, localStorage, setTimeout: () => 0, clearTimeout: noop, queueMicrotask: fn => autoChecks.push(fn),
         SITE_WHAT: {}, SITE_LABEL: {}, status: (el, ok, text) => { el.textContent = text; }, icon: () => '', toast: noop, saveSettings, flashSaved: noop,
         siteOn: name => !state.settings.disabledSources.includes(name), buildTabs: noop, syncControls: noop, runSearch: noop, showSettingsPage: noop,
         paintKeyReminder: noop, fieldBaseline: new WeakMap(), ui: {}, applying: Promise.resolve(), StockAiPick: { rank: (id, models) => models || [] } });
@@ -58,7 +58,7 @@ function fixture(settings = {}, localStorage) {
     const aiSave = source.indexOf('    async function saveAiField(');
     vm.runInContext(source.slice(aiSave, source.indexOf("    $('#aiPause').addEventListener", aiSave)), context);
     const controller = vm.runInContext('({ paintSites, paintKeys, flushCredentials, buildAiCards, aiCards, credentialRows })', context);
-    return { $, state, api, controller, nodes, document, calls };
+    return { $, state, api, controller, nodes, document, calls, autoChecks };
 }
 
 test('configured off site keeps stable identity, usable On and retained disabled In All', () => {
@@ -106,7 +106,7 @@ test('late tests cannot verify edited or cleared keys and configured disabled te
         assert.equal(c.out.textContent, 'Checking');
         c.input.value = replacement; await c.input.emit('input');
         response.resolve({ ok: true }); await checking;
-        assert.equal(c.out.textContent, '');
+        assert.equal(c.out.textContent, replacement ? '' : 'No key'); // cleared: the row says there is no key, never Connected
     }
     const f = fixture({ pexelsKey: 'dummy-a', disabledSources: ['pexels'] }); f.controller.paintKeys();
     await f.controller.credentialRows.get('pexels').test.emit('click');
@@ -215,4 +215,14 @@ test('a checked key keeps its connection status across restarts until the key ch
     assert.equal(again.controller.credentialRows.get('pexels').out.textContent, 'Connected');
     const changed = fixture({ pexelsKey: 'dummy-b' }, store); changed.controller.paintKeys();
     assert.equal(changed.controller.credentialRows.get('pexels').out.textContent, '');
+});
+
+test('a saved key nobody has checked is tested once on paint, without any typing', async () => {
+    const f = fixture({ pexelsKey: 'dummy-a' });
+    f.controller.paintKeys(); f.controller.paintKeys();
+    assert.equal(f.autoChecks.length, 1);
+    await f.autoChecks[0]();
+    await new Promise(r => setImmediate(r));
+    assert.equal(f.calls.filter(c => c[0] === 'test').length, 1);
+    assert.equal(f.controller.credentialRows.get('pexels').out.textContent, 'Connected');
 });

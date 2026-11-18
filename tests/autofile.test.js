@@ -580,3 +580,12 @@ test('autoFile marks an AI placement medium', async () => {
     assert.equal(p.groupId.value, 'g-lake');
     assert.deepEqual(p.evidence, { level: 'medium', reasons: ['ai'] });
 });
+
+test('first launch with earlier AI consent and no jobs file never starts whole-library AI grouping', async () => {
+    let calls = 0;
+    const w = world({ answer: async () => { calls++; return '{}'; } });
+    fs.rmSync(path.join(w.dir, 'organization-jobs.json'), { force: true });
+    const run = w.createRun(); await run.wake(); await run.whenIdle();
+    assert.equal(run.status().pending, 0);
+    assert.equal(calls, 0);
+});

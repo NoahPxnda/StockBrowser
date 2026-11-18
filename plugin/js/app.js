@@ -1267,7 +1267,7 @@
     const isFranchiseSeries = item => !!(item.group && item.group.franchise && item.playlist && item.playlist.folder === 'series');
     const groupName = item => extraSection(item) || (isFranchiseSeries(item) ? 'Franchise' : GROUP_NAME[item.playlist && item.playlist.folder]) || 'Playlist';
     const groupWord = item => extraSection(item) ? 'folder' : groupName(item).toLowerCase();
-    const openWord = item => extraSection(item) ? (item.section === 'Clips' ? 'clips' : 'OVAs & movies') : groupWord(item);
+    const openWord = item => extraSection(item) ? (item.section === 'Clips' ? 'clips' : item.section === 'OVA & Movies' ? 'OVAs & movies' : item.section) : groupWord(item);
     // The card's title without the show name a season repeats ("Cowboy Bebop · Season 1": the bar names the show once).
     const groupFor = item => item.group || (item.inlineOf ? itemByKey(item.inlineOf) : listView?.item)?.group;
     const cardTitle = item => {
@@ -3120,6 +3120,15 @@
                     saveSectionEdit({ action: 'reorderSections', order });
                 };
             }
+            if (sec && !editable && listView?.item?.group?.stable) {
+                head.title = 'Right-click to add, rename or remove a divider';
+                head.oncontextmenu = e => {
+                    e.preventDefault();
+                    showMenu(e, h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openSectionDialog('create'); } }, 'New divider…'),
+                        h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openSectionDialog('rename', sec); } }, 'Rename divider…'),
+                        h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openSectionDialog('remove', sec); } }, 'Remove divider'));
+                };
+            }
             return head;
         };
         if (editable) nodes.push(h('div', { class: 'grid-head section-toolbar', 'aria-label': 'Manage sections' }, h('span', { text: 'Manage sections' }), h('button', { class: 'btn', type: 'button', onclick: () => openSectionDialog('create') }, 'New section')));
@@ -3678,6 +3687,7 @@
             !['franchise', 'series'].includes(item.group.type) ? h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openGroupEditor([item], 'create'); } }, 'Create parent group…') : null,
             !['franchise', 'series'].includes(item.group.type) ? h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openGroupEditor([item], 'move'); } }, 'Move to group…') : null,
             !['franchise', 'series'].includes(item.group.type) ? h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openGroupEditor([item], 'remove'); } }, 'Remove from parent group') : null,
+            item.group.type === 'season' && item.group.stable ? h('button', { role: 'menuitem', title: 'File this season under a divider of its series, such as Clips or Openings & endings.', onclick: () => { closeCardMenu(); openSectionDialog('assign', null, [item]); } }, 'Move to divider…') : null,
             item.group.type === 'album' && item.franchiseName ? h('button', { role: 'menuitem', title: 'File this album under a section of its franchise. Only a heading in this panel.', onclick: () => { closeCardMenu(); item.group.stable ? openSectionDialog('assign', null, [item]) : openMoveDialog(item, 'section'); } }, 'Move to section…') : null,
             item.group.franchise && ['series', 'season', 'franchise'].includes(item.group.type) ? h('button', { role: 'menuitem', title: 'The short tag this franchise puts on its songs, albums and videos.', onclick: () => { closeCardMenu(); openMoveDialog(item, 'tag'); } }, 'Franchise tag…') : null,
             h('button', { role: 'menuitem', title: 'Takes this card apart: its videos, tracks or sounds become single files again. Nothing on disk changes.', onclick: async () => { closeCardMenu(); try { await api.ungroup(item.key); clearOrganizationChanges(); toast('Ungrouped.', 'ok'); leavePlaylistView(); runSearch(true); } catch (err) { toast(err.message, 'err'); } } }, 'Ungroup'),

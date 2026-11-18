@@ -523,3 +523,75 @@ test('leftovers: a row the store rejects (a YouTube sound kept as video in Sound
     assert.equal(stub.calls, 3, 'the other divisions still run');
     assert.equal(result.coverage.skippedWhy.invalid, 1);
 });
+
+// Chunk 207: franchise rows tolerate bad tokens and fold a folder umbrella into a section.
+const umbrellaFixture = () => leftoverFixture(({ group, add, d, state }) => {
+    state.groups.push({ id: 'eden', division: 'music', role: 'umbrella', label: d("Project: Eden's Garden"), metadata: d({ evidence: { level: 'high', reasons: ['parent-folder'] } }) });
+    for (const id of ['ch1', 'ch2']) { group(id, 'music', `Eden ${id}`, 'high', { parent: d('eden') }); for (let i = 1; i <= 2; i++) add('music', `Eden/${id}`, `0${i} ${id}.mp3`, id); }
+});
+const danganReply = (labels, extra = []) => text => divisionOfPrompt(text) !== 'music' ? { proposals: [] }
+    : { proposals: [{ type: 'franchise', sets: [...labels.map(l => tokenFor(text, l)), ...extra], label: 'Danganronpa' }] };
+
+test("leftovers: a source umbrella inside a franchise folds into a section named after it and goes away", async () => {
+    const f = umbrellaFixture(), { run, commits } = leftoverRun(f, danganReply(['Danganronpa 1 OST', 'Danganronpa 2 OST', "Project: Eden's Garden"]));
+    await run.start({ mode: 'leftovers' });
+    const state = commits[0].state;
+    const top = state.groups.find(g => g.role === 'umbrella' && g.label.value === 'Danganronpa');
+    assert.deepEqual(state.groups.filter(g => g.parent?.value === top.id).map(g => g.id).sort(), ['ch1', 'ch2', 'dr1', 'dr2']);
+    const section = state.sections.find(s => s.groupId === top.id);
+    assert.equal(section.label.value, "Project: Eden's Garden");
+    for (const id of ['ch1', 'ch2']) assert.equal(state.groups.find(g => g.id === id).section.value, section.id);
+    assert.equal(state.groups.some(g => g.id === 'eden'), false, 'the emptied umbrella is removed');
+    const org = require('../plugin/core/organization');
+    assert.doesNotThrow(() => { org.validateState(structuredClone(state)); org.enforceOrigin(f.doc.state, state, 'ai'); }, 'the real store accepts it');
+    assert.deepEqual(top.metadata.value.evidence, { level: 'medium', reasons: ['ai-franchise'] });
+});
+
+test('leftovers: a hand-made umbrella is skipped alone and the rest of the franchise still applies', async () => {
+    const f = umbrellaFixture(); f.doc.state.groups.find(g => g.id === 'eden').label = { value: "Project: Eden's Garden", origin: 'manual' };
+    const { run, commits } = leftoverRun(f, danganReply(['Danganronpa 1 OST', 'Danganronpa 2 OST', "Project: Eden's Garden"]));
+    await run.start({ mode: 'leftovers' });
+    const state = commits[0].state;
+    assert.ok(state.groups.some(g => g.id === 'eden'));
+    assert.deepEqual(state.groups.filter(g => g.parent?.value && !['ch1', 'ch2', 's1'].includes(g.id)).map(g => g.id).sort(), ['dr1', 'dr2']);
+});
+
+test('leftovers: one bad token among three good ones still gives three members', async () => {
+    const { run, commits } = leftoverRun(leftoverFixture(), danganReply(['Danganronpa 1 OST', 'Danganronpa 2 OST', 'Danganronpa V3 OST'], ['Z99']));
+    await run.start({ mode: 'leftovers' });
+    const state = commits[0].state, top = state.groups.find(g => g.role === 'umbrella' && g.label.value === 'Danganronpa');
+    assert.equal(state.groups.filter(g => g.parent?.value === top.id).length, 3);
+});
+
+test('leftovers: a Windows folder hint keeps its last two levels', () => {
+    const f = leftoverFixture(({ add, group }) => { group('fn3', 'music', 'FNaF 3', 'high'); add('music', 'FNAF/3 FNaF 3', '01.mp3', 'fn3'); });
+    f.doc.state.assets.find(a => a.path.includes('3 FNaF 3')).path = 'C:\\Users\\Me\\Media\\FNAF\\3 FNaF 3\\01.mp3';
+    assert.equal(f.input().setNames.find(n => n.id === 'fn3').folder, 'FNAF/3 FNaF 3');
+});
+
+test('leftovers: skipped rows are counted and traced by reason, without paths', async () => {
+    const events = [];
+    const stub = countingClient(text => divisionOfPrompt(text) !== 'music' ? { proposals: [] } : { proposals: [
+        { type: 'franchise', sets: ['Z98', 'Z99'], label: 'Ghost' },
+        { type: 'set', items: [tokenFor(text, 'Misc')], label: 'Misc picks', unsure: true } ] });
+    const result = await proposeLeftovers(stub, leftoverFixture().input(), { trace: (event, fields) => events.push([event, fields]) });
+    assert.equal(result.coverage.reasons.unsure, 1);
+    assert.equal(result.coverage.reasons['bad-token'], 1);
+    const skips = events.filter(e => e[0] === 'organize.skip').map(e => e[1]);
+    assert.deepEqual(skips.map(s => [s.division, s.why, s.name]).sort(), [['music', 'bad-token', 'ghost'], ['music', 'unsure', 'misc-picks']]);
+    assert.ok(!/Users|Media/.test(JSON.stringify(events)));
+});
+
+test('leftovers: a section row puts sets of an existing franchise under a new divider', async () => {
+    const f = leftoverFixture(({ group, add, d, state }) => {
+        state.groups.push({ id: 'dru', division: 'music', role: 'umbrella', label: d('Danganronpa'), metadata: d({ evidence: { level: 'high', reasons: ['parent-folder'] } }) });
+        for (const id of ['dr1', 'dr2']) state.groups.find(g => g.id === id).parent = d('dru');
+    });
+    const { run, commits } = leftoverRun(f, text => divisionOfPrompt(text) !== 'music' ? { proposals: [] }
+        : { proposals: [{ type: 'section', sets: [tokenFor(text, 'Danganronpa 2 OST')], label: 'Sequels', under: /\["(S\d+)","Danganronpa","umbrella"/.exec(text)?.[1] }] });
+    await run.start({ mode: 'leftovers' });
+    const state = commits[0].state, section = state.sections.find(s => s.label.value === 'Sequels');
+    assert.equal(section.groupId, 'dru');
+    assert.equal(state.groups.find(g => g.id === 'dr2').section.value, section.id);
+    assert.equal(state.groups.find(g => g.id === 'dr1').section, undefined);
+});

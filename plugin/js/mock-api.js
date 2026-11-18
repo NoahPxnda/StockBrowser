@@ -489,6 +489,7 @@
         },
         editSections: async () => true,
         undoOrganizeRun: async () => true,
+        startOver: async () => true,
         undoOrganization: async () => {
             if (orgFixture) { if (!orgState.undo) throw new Error('No organization undo available.'); orgState.groups = orgState.undo.groups; orgState.files = orgState.undo.files; orgState.undo = null; orgState.revision++; saveOrgFixture(); return true; }
             organizationReset = organizationUndo ?? organizationReset; organizationUndo = null; return true;

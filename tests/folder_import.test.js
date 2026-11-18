@@ -130,3 +130,12 @@ test('online album covers: looked up once, "none found" remembered', async () =>
     assert.equal(await onlineCover({ album: 'Nothing', artist: '' }, { fetchFn, cacheDir }), null);
     assert.equal(fetchFn.calls.length, calls, '"none" is cached too');
 });
+
+test('season folders named like openings and endings get their own sub-group, near-misses stay episodes', () => {
+    const { groupOf, GROUPS } = require('../plugin/core/foldergroups');
+    assert.deepStrictEqual(GROUPS, ['Episodes', 'OVA & Movies', 'Openings & endings', 'Clips']);
+    for (const title of ['Intro', 'OP 2', 'Outros', 'NCOP']) assert.strictEqual(groupOf({ title, number: null }), 'Openings & endings', title);
+    assert.strictEqual(groupOf({ title: 'Opposites', number: null }), 'Episodes');
+    assert.strictEqual(groupOf({ title: 'Season 1', number: 1 }), 'Episodes');
+    assert.strictEqual(groupOf({ title: 'OVA', number: null }), 'OVA & Movies');
+});

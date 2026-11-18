@@ -252,6 +252,8 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
         if (!all && stamp === reconciledAt && !jobs.doc.work.some(w => w.outcome === 'unresolved')) return;
         reconciledAt = stamp;
         organization.hydrateInventory();
+        // No baseline means no run ever started: today's files count as known, so launch never queues the old whole-library AI grouping.
+        if (!all && !jobs.doc.baseline.length) { jobs.doc.baseline = [...organization.inventory.keys()]; save(); return; }
         const input = organization.proposalInput(jobs.doc.divisions || 'all', null, 'automatic');
         const baseline = new Set(jobs.doc.baseline);
         const setupKeys = jobs.doc.setup && new Set(jobs.doc.setup.inventory.map(i => i.key));
@@ -481,8 +483,12 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
             needBudget();
             await enrichInput(input, () => throwIfCancelled(token.signal));
             const proposals = await proposeLeftovers(client(token), input, { signal: token.signal, onProgress: progressTo, trace });
-            const kept = [...await compatibleProposals(input, automaticProposals(proposals, input, { leftovers: true }), true, token.signal)];
-            const done = { requests: proposals.coverage.calls, applied: kept.length, skipped: proposals.length - kept.length + proposals.coverage.skippedWhy.unsure + proposals.coverage.skippedWhy.invalid };
+            const safe = automaticProposals(proposals, input, { leftovers: true });
+            const kept = [...await compatibleProposals(input, safe, true, token.signal)];
+            const unsafe = proposals.length - kept.length;
+            for (const p of proposals) if (!kept.includes(p)) trace('organize.skip', { division: p.division, why: 'unsafe', name: String(p.name || 'row').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 60) });
+            const done = { requests: proposals.coverage.calls, applied: kept.length, skipped: unsafe + proposals.coverage.skippedWhy.unsure + proposals.coverage.skippedWhy.invalid,
+                skippedBy: { ...proposals.coverage.reasons, unsafe } };
             if (!kept.length) return done;
             const candidate = organization.candidate(input, kept, kept.map(p => ({ id: p.id })), { mode: 'organize' });
             const made = new Set(kept.flatMap(p => p.create.filter(c => c.kind === 'group').map(c => c.id)));

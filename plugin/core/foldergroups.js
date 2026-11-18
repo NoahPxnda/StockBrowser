@@ -375,10 +375,11 @@ function numberSeasons(list, seasonNames) {
 }
 
 // A franchise card holds its seasons in three sub-groups, in this order.
-const GROUPS = ['Episodes', 'OVA & Movies', 'Clips'];
-const EXTRA_RE = /\b(?:ovas?|oads?|onas?|movies?|films?|specials?|recaps?|extras?|ncop|nced)\b/i;
+const GROUPS = ['Episodes', 'OVA & Movies', 'Openings & endings', 'Clips'];
+const EXTRA_RE = /\b(?:ovas?|oads?|onas?|movies?|films?|specials?|recaps?|extras?)\b/i;
+const OPENING_RE = /\b(?:intros?|outros?|openings?|endings?|op\s*\d+|ed\s*\d+|ncop|nced)\b/i;
 // The sub-group a season belongs to: its own mark, else its folder name (an "OVA" folder is not an episode season).
-const groupOf = season => season.group || (season.clip ? 'Clips' : season.number == null && EXTRA_RE.test(season.title) ? 'OVA & Movies' : 'Episodes');
+const groupOf = season => season.group || (season.clip ? 'Clips' : season.number == null && OPENING_RE.test(season.title) ? 'Openings & endings' : season.number == null && EXTRA_RE.test(season.title) ? 'OVA & Movies' : 'Episodes');
 // What the AI (or the file name) calls a loose video: episode | ova | movie | special | clip.
 const kindOf = (kind, file) => {
     const k = String(kind || '').toLowerCase();
@@ -396,7 +397,7 @@ function finishSeries(s) {
 // Loose videos that belong to a known franchise (its name is in the file or folder name, or you / the AI said so) go
 // into its own sub-groups: "Episodes", "OVA & Movies" or "Clips". Episodes numbered like S02E05 are never clips.
 // The loose sub-group ("Episodes", "OVA & Movies", "Clips") of a series, made on first use.
-const BUCKET_TITLE = { Episodes: 'Episodes', 'OVA & Movies': 'OVA & Movies', Clips: 'Clips' };
+const BUCKET_TITLE = { Episodes: 'Episodes', 'OVA & Movies': 'OVA & Movies', 'Openings & endings': 'Openings & endings', Clips: 'Clips' };
 function looseBucket(s, group) {
     let c = s.seasons.find(x => x.loose === group);
     if (!c) {

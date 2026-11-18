@@ -68,7 +68,7 @@ class LibraryOrganization {
     // and re-migrating 8.7k files would only reproduce the same document.
     coversInventory(doc, files, downloads, overrides, folderTypes = {}) {
         if (!doc || !doc.migration?.original) return false;
-        if (doc.migration.evidenceVersion !== 1) return false; // stored before evidence: one reconcile backfills it
+        if (doc.migration.evidenceVersion !== 2) return false; // stored before evidence: one reconcile backfills it
         const original = doc.migration.original;
         if (JSON.stringify(original.groupOverrides || {}) !== JSON.stringify(overrides.groupOverrides)) return false;
         if (JSON.stringify(original.coverOverrides || {}) !== JSON.stringify(overrides.coverOverrides)) return false;
@@ -217,6 +217,44 @@ class LibraryOrganization {
         fs.writeFileSync(temporary, JSON.stringify(snapshot));
         replaceFileSync(temporary, file);
         return snapshot;
+    }
+
+    // Regroup from folders: drops what only the scan or the AI decided (and Reset's hand-ungrouping) and keeps your own
+    // edits. The next refresh() places those files again like a fresh library.
+    startOver(scope = 'all') {
+        const input = this.proposalInput(scope, null, 'automatic');
+        const doc = this.current(), state = structuredClone(doc.state);
+        const { personalAlbum } = require('./organization');
+        const own = o => o === 'manual' || o === 'legacy';
+        const ownFields = x => x && Object.values(x).some(v => v && own(v.origin));
+        const drop = new Set();
+        for (const p of state.placements) {
+            if (!input.keys.has(p.assetKey)) continue;
+            const group = state.groups.find(g => g.id === p.groupId.value);
+            const ex = state.exclusions.filter(e => e.assetKey === p.assetKey);
+            const reset = p.groupId.value === null && p.groupId.origin === 'manual' && ex.some(e => e.kind === 'ungrouped');
+            const decided = !(p.groupId.origin === 'source' || p.groupId.origin === 'ai' || reset) || (group && personalAlbum(group))
+                || ownFields({ section: p.section, order: p.order }) || ex.some(e => !(e.kind === 'ungrouped' && reset) && own(e.decision?.origin));
+            if (!decided) drop.add(p.assetKey);
+        }
+        state.assets = state.assets.filter(a => !drop.has(a.key));
+        state.placements = state.placements.filter(p => !drop.has(p.assetKey));
+        state.exclusions = state.exclusions.filter(e => !drop.has(e.assetKey));
+        const dropped = new Set();
+        for (let changed = true; changed;) {
+            changed = false;
+            const used = new Set([...state.placements.map(p => p.groupId.value), ...state.groups.map(g => g.parent?.value)]);
+            for (const g of state.groups) {
+                if (dropped.has(g.id) || used.has(g.id) || !input.allowedDivisions.includes(g.division) || g.enrichment || personalAlbum(g)
+                    || Object.values(g).some(v => v && own(v.origin)) || state.sections.some(s => s.groupId === g.id && s.label.origin === 'manual')) continue;
+                dropped.add(g.id); changed = true;
+            }
+            state.groups = state.groups.filter(g => !dropped.has(g.id));
+        }
+        state.sections = state.sections.filter(s => !dropped.has(s.groupId));
+        // Groups Reset removed earlier are gone from the state but still mapped to their folder; restart forgets that mapping.
+        this.doc = this.store.restart(doc.revision, state);
+        return this.doc;
     }
 
     lastRunId() { return readJson(path.join(path.dirname(this.store.file), 'organization-run.json'), null)?.runId || null; }
@@ -767,6 +805,10 @@ class LibraryOrganization {
                 const label = kind === 'clip' ? 'Clips' : ['ova', 'movie', 'special'].includes(kind) ? 'OVA & Movies' : old?.metadata?.value.group || 'Episodes';
                 let child = s.groups.find(g => g.parent?.value === parent.id && g.metadata?.value.group === label);
                 if (!child) { child = { id: randomUUID(), division: 'video', role: 'set', label: decision(label), parent: decision(parent.id), metadata: decision({ legacyType: 'season', group: label, number: null }) }; s.groups.push(child); }
+                // The season sits in the umbrella's divider of that name (made on first use), like an album under a disc heading.
+                let divider = s.sections.find(x => x.groupId === parent.id && lower(x.label.value) === lower(label));
+                if (!divider) { divider = { id: randomUUID(), groupId: parent.id, label: decision(label) }; s.sections.push(divider); }
+                child.section = decision(divider.id);
                 p.groupId = decision(child.id); delete p.section;
                 a.legacy = decision({ ...a.legacy?.value, kinds: kind || 'episode' });
                 s.exclusions = s.exclusions.filter(x => x.assetKey !== key);

@@ -816,7 +816,8 @@ Only the items below were left undecided. L tokens are loose files clustered by 
 Answer only JSON {"proposals":[...]} with these forms:
 {"type":"set","items":["L1"],"label":"..."} a new group for loose clusters whose files clearly belong together (two or more files).
 {"type":"join","items":["L2"],"into":"M3"} loose files that clearly belong in an M group.
-{"type":"franchise","sets":["M1","S2"],"label":"..."} two or more distinct groups with role set (albums, seasons, packs; M or S tokens) of one franchise or series under a new parent. Fan games, fan works, remixes and spin-offs belong to the original franchise even when their names do not contain it (for example "The Joy of Creation" and "Five Nights at Candy's" go under "Five Nights at Freddy's"). Some fan games have unrelated names (for example "Project: Eden's Garden" is a Danganronpa fan game); use your knowledge of the game plus the folder and artist hints. When unsure, leave it out. To use an existing parent instead, give "under" with an S token whose role is umbrella, in place of "label".
+{"type":"franchise","sets":["M1","S2"],"label":"..."} two or more distinct groups with role set (albums, seasons, packs; M or S tokens) of one franchise or series under a new parent. Fan games, fan works, remixes and spin-offs belong to the original franchise even when their names do not contain it (for example "The Joy of Creation" and "Five Nights at Candy's" go under "Five Nights at Freddy's"). Some fan games have unrelated names (for example "Project: Eden's Garden" is a Danganronpa fan game); use your knowledge of the game plus the folder and artist hints. When unsure, leave it out. An existing group with role umbrella (for example a folder franchise such as Eden's Garden holding its own albums) may be listed as one member; its albums then become a named section of the new franchise. To use an existing parent instead, give "under" with an S token whose role is umbrella, in place of "label".
+{"type":"section","sets":["S1"],"label":"...","under":"S2"} a divider (like a disc heading) inside an existing group with role umbrella (S2): the listed sets that already belong to S2 are shown under it. Use it for openings, endings, extras and other kinds of videos or albums that a franchise page should keep apart.
 Rules: use only listed tokens; never rename, merge or move existing groups other than giving them a franchise parent; descriptive tags cannot establish album, franchise, person or edition identity; add "unsure":true to any proposal you are not sure about; leave anything uncertain out; return {"proposals":[]} when nothing fits.
 Undecided items:
 ${summaries.map(publicSummary).join('\n')}
@@ -874,9 +875,10 @@ function leftoverRows(rows, plan, input) {
     const byToken = new Map([...plan.summaries.map(s => [s.token, s]), ...plan.names.map(n => [n.token, n])]);
     const groups = new Map(input.state.groups.map(g => [g.id, g]));
     const used = new Set();
-    const out = [], why = { unsure: 0, invalid: 0 };
+    const out = [], why = { unsure: 0, invalid: 0 }, skips = [];
+    const nameOf = r => slug(r?.label || r?.into || r?.type || 'row');
     for (const r of rows) {
-        if (r && r.unsure === true) { why.unsure++; continue; }
+        if (r && r.unsure === true) { why.unsure++; skips.push({ why: 'unsure', name: nameOf(r) }); continue; }
         const row = (() => {
             if (!r || typeof r !== 'object') return null;
             if (r.type === 'set' || r.type === 'join') {
@@ -892,27 +894,52 @@ function leftoverRows(rows, plan, input) {
             }
             if (r.type === 'franchise') {
                 const { franchiseMember, franchiseParent } = require('./autofile');
-                const tokens = Array.isArray(r.sets) ? r.sets : [];
-                if (!tokens.length || new Set(tokens).size !== tokens.length) return null;
+                const tokens = [...new Set(Array.isArray(r.sets) ? r.sets : [])];
+                if (!tokens.length) return null;
                 // A new label that names an existing franchise extends that one instead of making a twin.
                 const same = r.under === undefined && validLabel(r.label) ? plan.names.find(n => n.role === 'umbrella' && franchiseKey(n.label) === franchiseKey(r.label)) : null;
                 const under = r.under !== undefined ? byToken.get(r.under) : same;
                 if (under ? !under.id || !franchiseParent(input.state, under.id) : !validLabel(r.label)) return null;
-                // Any album, season or pack (M or S) can join; hand-made ones are left out, the rest still go in.
-                const ids = tokens.map(t => byToken.get(t)).map(s => s?.groupId || (s?.role === 'set' ? s.id : null));
-                if (ids.some(id => !id)) return null;
-                const members = ids.filter(id => franchiseMember(input.state, id) && (!under || groups.get(id).parent?.value !== under.id));
-                if (!members.length || !under && members.length < 2) return null;
+                // Any album, season or pack (M or S) can join. A bad token, a hand-made group or a repeat drops out alone; the rest still go in.
+                // A hands-off umbrella (a source folder franchise) brings its albums, which become a section named after it.
+                const members = [], folded = [];
+                for (const t of tokens) {
+                    const s = byToken.get(t);
+                    if (!s) continue;
+                    if (s.role === 'umbrella') {
+                        const kids = s.id && s.id !== under?.id && franchiseParent(input.state, s.id) ? input.state.groups.filter(g => g.parent?.value === s.id) : [];
+                        if (kids.length && kids.every(g => g.role === 'set' && franchiseMember(input.state, g.id))) folded.push({ label: s.label, ids: kids.map(g => g.id) });
+                        continue;
+                    }
+                    const id = s.groupId || (s.role === 'set' ? s.id : null);
+                    if (id && franchiseMember(input.state, id) && (!under || groups.get(id).parent?.value !== under.id) && !members.includes(id)) members.push(id);
+                }
+                const total = members.length + folded.reduce((n, f) => n + f.ids.length, 0);
+                if (!total || !under && total < 2) return null;
                 const parent = under ? under.id : 'new0';
-                return { name: under ? under.label : r.label.trim(), why: 'Improve with AI', evidence: members,
-                    create: under ? [] : [{ token: 'new0', kind: 'group', division: plan.division, role: 'umbrella', label: r.label.trim() }],
-                    changes: members.map(id => ({ kind: 'group', id, field: 'parent', before: groups.get(id).parent?.value ?? null, after: parent })) };
+                const move = id => ({ kind: 'group', id, field: 'parent', before: groups.get(id).parent?.value ?? null, after: parent });
+                return { name: under ? under.label : r.label.trim(), why: 'Improve with AI', evidence: [...members, ...folded.flatMap(f => f.ids)],
+                    create: [...(under ? [] : [{ token: 'new0', kind: 'group', division: plan.division, role: 'umbrella', label: r.label.trim() }]),
+                        ...folded.map((f, i) => ({ token: `new${i + 1}`, kind: 'section', groupId: parent, label: f.label }))],
+                    changes: [...members.map(move), ...folded.flatMap((f, i) => f.ids.flatMap(id => [move(id),
+                        { kind: 'group', id, field: 'section', before: groups.get(id).section?.value ?? null, after: `new${i + 1}` }]))] };
+            }
+            if (r.type === 'section') {
+                const { franchiseMember, franchiseParent } = require('./autofile');
+                const owner = byToken.get(r.under);
+                if (!owner?.id || !validLabel(r.label) || !franchiseParent(input.state, owner.id)) return null;
+                const ids = [...new Set(Array.isArray(r.sets) ? r.sets : [])].map(t => byToken.get(t)).map(s => s?.groupId || (s?.role === 'set' ? s.id : null))
+                    .filter(id => id && groups.get(id)?.parent?.value === owner.id && franchiseMember(input.state, id));
+                if (!ids.length) return null;
+                return { name: r.label.trim(), why: 'Improve with AI', evidence: ids,
+                    create: [{ token: 'new0', kind: 'section', groupId: owner.id, label: r.label.trim() }],
+                    changes: ids.map(id => ({ kind: 'group', id, field: 'section', before: groups.get(id).section?.value ?? null, after: 'new0' })) };
             }
             return null;
         })();
-        if (row) out.push(row); else why.invalid++;
+        if (row) out.push(row); else { why.invalid++; skips.push({ why: 'bad-token', name: nameOf(r) }); }
     }
-    return { rows: out, why };
+    return { rows: out, why, skips };
 }
 
 async function proposeLeftovers(client, input, { signal = null, notes = '', onProgress = () => {}, trace = () => {}, maxPromptBytes = LEFTOVERS.MAX_PROMPT_BYTES } = {}) {
@@ -920,7 +947,7 @@ async function proposeLeftovers(client, input, { signal = null, notes = '', onPr
     const bounded = limited(client, notes, signal);
     const plans = leftoverPlan(input, maxPromptBytes);
     const steps = plans.reduce((n, p) => n + p.windows.length, 0);
-    const coverage = { calls: 0, bytes: 0, windows: 0, unreadable: 0, reviewCalls: 0, divisions: plans.length, skippedWhy: { unsure: 0, invalid: 0 } };
+    const coverage = { calls: 0, bytes: 0, windows: 0, unreadable: 0, reviewCalls: 0, divisions: plans.length, skippedWhy: { unsure: 0, invalid: 0 }, reasons: { unsure: 0, 'bad-token': 0, store: 0, unsafe: 0 } };
     const proposals = [], windowed = {};
     let estimate = 0;
     for (const plan of plans) {
@@ -932,13 +959,14 @@ async function proposeLeftovers(client, input, { signal = null, notes = '', onPr
             estimate += size + outputReservation(client, LEFTOVERS.OUTPUT_TOKENS);
             const answer = await bounded.ask(w.prompt, null, LEFTOVERS.OUTPUT_TOKENS, { effort: 'none' });
             const rows = parseProposals(answer);
-            trace('organize.leftovers', { division: plan.division, step: i + 1, estIn: size, count: rows?.length ?? 0 });
+            trace('organize.leftovers', { division: plan.division, step: i + 1, estIn: size, count: rows?.length ?? 0, n: plan.summaries.length });
             if (!rows) { coverage.unreadable++; continue; }
-            const { rows: raw, why } = leftoverRows(rows, plan, input);
+            const { rows: raw, why, skips } = leftoverRows(rows, plan, input);
             coverage.skippedWhy.unsure += why.unsure; coverage.skippedWhy.invalid += why.invalid;
+            for (const s of skips) { coverage.reasons[s.why]++; trace('organize.skip', { division: plan.division, why: s.why, name: s.name }); }
             for (const row of raw) {
                 try { for (const p of compile({ ...input, allowedDivisions: [plan.division] }, { proposals: [row] }, input.proposalState || input.state)) proposals.push(Object.assign(p, { batch: i + 1, division: plan.division })); }
-                catch (error) { if (!/^Invalid organization/.test(error.message)) throw error; coverage.skippedWhy.invalid++; } // store checks (e.g. placement division) reject one row, not the run
+                catch (error) { if (!/^Invalid organization/.test(error.message)) throw error; coverage.skippedWhy.invalid++; coverage.reasons.store++; trace('organize.skip', { division: plan.division, why: 'store', name: slug(row.name) }); } // store checks (e.g. placement division) reject one row, not the run
             }
         }
         if (plan.windows.length > 1) windowed[plan.division] = plan.windows.length;

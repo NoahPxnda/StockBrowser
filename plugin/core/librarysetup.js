@@ -84,6 +84,13 @@ function choices(value) {
         || !divisionsOK(value.divisions) || 'future' in value && typeof value.future !== 'boolean') throw new Error('Invalid Library setup choices');
     return { jobs: JOBS.filter(id => value.jobs.includes(id)), divisions: DIVISIONS.filter(id => value.divisions.includes(id)), future: value.future === true };
 }
+// Only Advanced (guided) setups run the old whole-library AI grouping; a simple Organize never does.
+function withoutOldGrouping(selected) {
+    if (selected.mode !== 'automatic') return selected;
+    const pools = {};
+    for (const [d, p] of Object.entries(selected.pools)) { const jobs = p.jobs.filter(j => j !== 'organise'); if (jobs.length) pools[d] = { ...p, jobs }; }
+    return Object.keys(pools).length ? choices({ mode: 'automatic', pools }) : null;
+}
 function inventoryOK(items, limit = 200000) {
     return Array.isArray(items) && items.length <= limit && new Set(items.map(i => i?.key)).size === items.length
         && items.every(i => i && Object.keys(i).every(k => ['key', 'fingerprint', 'filename'].includes(k)) && keyOK(i.key) && hashOK(i.fingerprint) && (i.filename === undefined || typeof i.filename === 'string' && i.filename.length <= 256 && !/[\\/\x00-\x1f]/.test(i.filename)));
@@ -438,14 +445,16 @@ function createLibrarySetup({ file, settings, inventory, adapters = {}, statusTo
         const runId = randomUUID();
         try {
             claim(runId);
-            const selected = selection(), current = await collect(selected), queued = new Set(d.queue.map(i => i.key));
-            const futurePools = Object.fromEntries(Object.entries(current.poolInventory).map(([division, rows]) => [division,
+            const selected = selection(), sel = withoutOldGrouping(selected);
+            const current = await collect(selected), queued = new Set(d.queue.map(i => i.key));
+            const futurePools = Object.fromEntries(Object.entries(current.poolInventory).filter(([division]) => sel?.divisions.includes(division)).map(([division, rows]) => [division,
                 rows.filter(i => queued.has(i.key) && (!selected.pools || selected.pools[division].future))]));
             const items = [...new Map(Object.values(futurePools).flat().map(i => [i.key, i])).values()];
             if (!items.length) { release(runId); fs.unlinkSync(lease); return; }
-            save({ ...fresh(), revision: d.revision, runId, state: 'running', authorization: d.authorization,
+            if (JSON.stringify(sel) !== JSON.stringify(selected)) settings.update({ librarySetupChoices: sel });
+            save({ ...fresh(), revision: d.revision, runId, state: 'running', authorization: info(sel).authorization,
                 queue: d.queue.filter(i => !items.some(row => row.key === i.key)), seen: [...d.seen, ...items],
-                ...newSchedule(choices(d.selection || d), runId, futurePools), inventory: items, epoch: digest(items) });
+                ...newSchedule(sel, runId, futurePools), inventory: items, epoch: digest(items) });
         } catch (e) { release(runId); fs.unlinkSync(lease); throw e; }
         dispatch();
     }

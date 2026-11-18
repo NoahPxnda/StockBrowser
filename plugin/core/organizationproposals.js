@@ -68,7 +68,7 @@ function leftoverInput(input) {
         const list = members.get(id) || [], out = {};
         const folders = new Set(list.map(f => f.folder));
         if (list.length && folders.size === 1 && list[0].folder) {
-            const folder = require('./organize').stripProfile(list[0].folder).split(/[\/]/).filter(Boolean).slice(-2).join('/');
+            const folder = require('./organize').stripProfile(list[0].folder).split(/[\\/]/).filter(Boolean).slice(-2).join('/');
             if (folder && folder !== '~') out.folder = folder.slice(0, 60);
         }
         const artists = new Map();
@@ -237,9 +237,11 @@ function apply(state, input, proposals, picks, mutate = true, final = false, opt
         }
         // Only groups emptied by this transaction are eligible; accepted details and protected fields survive.
         const emptied = new Set(selected.flatMap(p => p.changes.filter(c => c.kind === 'placement' && c.field === 'groupId' && c.before).map(c => c.before)));
-        const removableGroups = new Set(next.groups.filter(g => emptied.has(g.id) && !used.has(g.id)
+        // A folder umbrella whose albums all moved under an AI franchise is empty too; they live on as a section there.
+        const emptiedParents = new Set(selected.flatMap(p => p.changes.filter(c => c.kind === 'group' && c.field === 'parent' && c.before).map(c => c.before)));
+        const removableGroups = new Set(next.groups.filter(g => (emptied.has(g.id) && g.label.origin === 'ai' || emptiedParents.has(g.id) && g.role === 'umbrella' && ['ai', 'source'].includes(g.label.origin)) && !used.has(g.id)
             && input.allowedDivisions.includes(g.division) && (!input.writableGroups || input.writableGroups.has(g.id))
-            && g.label.origin === 'ai' && !g.enrichment && !Object.values(g).some(v => ['manual', 'legacy'].includes(v?.origin))
+            && !g.enrichment && !Object.values(g).some(v => ['manual', 'legacy'].includes(v?.origin))
             && !next.sections.some(s => s.groupId === g.id && Object.values(s).some(v => ['manual', 'legacy'].includes(v?.origin)))).map(g => g.id));
         next.groups = next.groups.filter(g => !removableGroups.has(g.id));
         next.sections = next.sections.filter(s => !removableGroups.has(s.groupId));

@@ -379,13 +379,16 @@ function asset(f, type = 'auto') {
 
 // An album, series or season as a card that opens like a playlist.
 const UNIT = { album: 'track', series: 'season', season: 'episode', pack: 'sound', franchise: 'album' };
-const SEASON_UNIT = { Episodes: 'episode', 'OVA & Movies': 'video', Clips: 'clip' }; // what a season folder holds, by sub-group
+const SEASON_UNIT = { Episodes: 'episode', Clips: 'clip' }; // what a season folder holds, by sub-group; any other divider (OVA & Movies, Openings & endings, your own) holds videos
 // A franchise's contents counted per sub-group: real seasons and their episodes, OVA / movie videos, clips.
+// A stored season sits under a divider of the franchise; that label (yours or the AI's too) says what it holds.
+const dividerOf = s => (s.stable && s.section) || s.group || 'Episodes';
 function seriesParts(g) {
     const parts = { seasons: 0, episodes: 0, extras: 0, clips: 0 };
     for (const s of g.seasons) {
-        if (s.group === 'Clips') parts.clips += s.files.length;
-        else if (s.group === 'OVA & Movies') parts.extras += s.files.length;
+        const d = dividerOf(s);
+        if (d === 'Clips') parts.clips += s.files.length;
+        else if (d !== 'Episodes') parts.extras += s.files.length;
         else { parts.seasons += 1; parts.episodes += s.files.length; }
     }
     return parts;
@@ -403,7 +406,7 @@ function groupAsset(g) {
         author: g.type === 'album' ? g.artist : g.type === 'series' ? `${g.files.length} videos` : g.type === 'franchise' ? `${g.files.length} tracks` : '',
         authorUrl: '', pageUrl: '', thumb: '', localThumb: null, preview: '', previewLarge: '',
         duration: 0, width: 0, height: 0, license: 'Your file', licenseUrl: '', credit: false, nc: false, variants: [],
-        playlist: { count, unit: g.type === 'season' ? SEASON_UNIT[g.group || 'Episodes'] || 'episode' : (UNIT[g.type] || (g.type === 'collection' ? 'group' : 'file')), folder: g.type, ...(g.type === 'series' ? { parts: seriesParts(g) } : {}) },
+        playlist: { count, unit: g.type === 'season' ? SEASON_UNIT[dividerOf(g)] || 'video' : (UNIT[g.type] || (g.type === 'collection' ? 'group' : 'file')), folder: g.type, ...(g.type === 'series' ? { parts: seriesParts(g) } : {}) },
         ...(g.type === 'season' ? { section: g.stable ? g.section : g.group || 'Episodes', show: g.series.title } : {}), // the sub-group a season is listed under
         group: { ...franchiseOf(g), id, stable: !!g.stable, division: g.division, revision: g.revision, virtual: !!g.virtual && g.type !== 'franchise', type: g.type, dir: g.dir, first: g.files[0] ? g.files[0].path : null, album: g.type === 'franchise' ? g.albums[0]?.title || g.title : g.title, artist: (g.type === 'franchise' ? g.albums[0]?.artist : g.artist) || '', ...(g.type === 'franchise' && g.albums[0] ? { firstAlbumId: groupAsset(g.albums[0]).id } : {}), seriesDir: g.series ? (g.series.coverDir || g.series.dir) : (g.coverDir || null), clip: !!g.clip, needsLook: !!g.needsLook, ...(g.needsLook ? { lookReasons: g.evidence?.reasons || [] } : {}), ai: !!(g.ai || (g.series && g.series.ai)), mine: !!(g.mine || (g.series && g.series.mine)) },
     };

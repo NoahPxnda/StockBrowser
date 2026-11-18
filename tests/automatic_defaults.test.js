@@ -103,6 +103,8 @@ test('initial setup, scoped reruns and future arrivals receive identical pool op
     await start(); await setup.whenIdle();
     keys.push('later'); await setup.discover(['later']); await setup.whenIdle();
     await start(); await setup.whenIdle();
-    assert.equal(calls.length, 6);
+    // The simple (automatic) future drain skips the old AI grouping (chunk 207): organise ran for the two explicit starts only.
+    assert.equal(calls.length, 5);
+    assert.equal(calls.filter(([id]) => id === 'organise').length, 2);
     assert.ok(calls.every(([, options]) => options.organisation.depth === 'light' && options.tagging.detail === 'few' && options.tagging.minFiles === '5'));
 });

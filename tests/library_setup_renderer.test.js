@@ -215,3 +215,17 @@ test('Done offers Improve with AI with its estimate, or a Settings link when no 
     assert.doesNotMatch(none.text(), /Improve with AI/);
     assert.match(none.text(), /Set up AI/);
 });
+
+test('Start over shows only when groups exist, is off by default and regroups before the rescan', async () => {
+    const none = simple({ api: { organizationOverview: async () => ({ organized: 0, divisions: { video: [] } }) } });
+    await none.controller.enter(); assert.equal(none.find('simple-start-over'), undefined);
+    const seen = [], overview = { organized: 3, divisions: { video: [{ name: 'A' }] } };
+    const f = simple({ api: { organizationOverview: async () => overview, startOver: async d => { seen.push(['startOver', d]); }, rescanFolders: async () => { seen.push(['rescan']); return {}; } } });
+    await f.controller.enter(); assert.equal(f.find('simple-start-over').checked, false);
+    assert.match(f.text(), /Regroup everything from folders\. Your own edits stay\./);
+    await f.click('Organize'); assert.deepEqual(seen.map(s => s[0]), ['rescan']);
+    seen.length = 0;
+    const g = simple({ api: { organizationOverview: async () => overview, startOver: async d => { seen.push(['startOver', d]); }, rescanFolders: async () => { seen.push(['rescan']); return {}; } } });
+    await g.controller.enter(); g.find('simple-start-over').onchange({ target: { checked: true } }); await g.click('Organize');
+    assert.deepEqual(seen.map(s => s[0]), ['startOver', 'rescan']); assert.ok(seen[0][1].includes('video'));
+});

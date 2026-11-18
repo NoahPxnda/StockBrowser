@@ -66,6 +66,16 @@ function reconcileState(previous, fresh, ids, newIds) {
         state.placements.push(added);
     }
     state.exclusions.push(...clone(fresh.exclusions.filter(e => addedKeys.has(e.assetKey))));
+    // A stored source group with no files (an old reset or scan left it empty): its undecided files go back in.
+    const used = new Set(previous.placements.map(p => p.groupId.value).filter(Boolean));
+    const excluded = new Set(state.exclusions.map(e => e.assetKey));
+    const handsOff = g => g.role === 'set' && g.label?.origin === 'source' && Object.values(g).every(v => !v || typeof v !== 'object' || !v.origin || v.origin === 'source');
+    const freshPlace = new Map(fresh.placements.map(p => [p.assetKey, p]));
+    for (const p of state.placements) {
+        if (p.groupId.value || p.groupId.origin !== 'source' || p.section || addedKeys.has(p.assetKey) || excluded.has(p.assetKey)) continue;
+        const id = ids.get(freshPlace.get(p.assetKey)?.groupId.value), g = id && groups.get(id);
+        if (g && !used.has(id) && !newIds.has(id) && handsOff(g)) p.groupId = { value: id, origin: 'source' };
+    }
     const pending = new Set(fresh.pending.map(p => `${p.map}\0${p.key}`));
     const addedGroups = fresh.groups.filter(g => newIds.has(ids.get(g.id)));
     state.pending = state.pending.filter(p => {
@@ -196,13 +206,13 @@ class OrganizationStore {
             const current = this.load();
             const fresh = migrateLegacy(input);
             if (!current) {
-                fresh.migration.evidenceVersion = 1;
+                fresh.migration.evidenceVersion = 2;
                 const initial = validateDocument({ schemaVersion: 1, revision: 0, ...fresh, undo: null });
                 this.write(initial);
                 return clone(initial);
             }
             const migration = clone(current.migration);
-            migration.evidenceVersion = 1;
+            migration.evidenceVersion = 2;
             const ids = new Map();
             const newIds = new Set();
             for (const g of fresh.state.groups) {
@@ -233,6 +243,23 @@ class OrganizationStore {
             enforceOrigin(current.state, state, origin, reviewUngrouped);
             const next = { ...current, revision: current.revision + 1, state, undo: current.state };
             if (origin === 'manual') next.lastManualRevision = next.revision; // Undo organize refuses once a hand edit follows the run
+            delete next.undoTags;
+            this.write(next);
+            return clone(next);
+        });
+    }
+
+    // Start over: writes a pruned state and forgets the folder mapping of every group that no longer exists, so the next scan creates them anew.
+    restart(expectedRevision, candidateState) {
+        return this.withLock(() => {
+            const current = this.load();
+            if (!current) throw new Error('Organization store is uninitialized');
+            if (current.revision !== expectedRevision) throw new Error('Stale organization revision');
+            const migration = clone(current.migration);
+            const live = new Set(candidateState.groups.map(g => g.id));
+            for (const [k, id] of Object.entries(migration.groupIds || {})) if (!live.has(id)) delete migration.groupIds[k];
+            delete migration.evidenceVersion;
+            const next = { ...current, revision: current.revision + 1, state: validateState(candidateState), migration, undo: current.state };
             delete next.undoTags;
             this.write(next);
             return clone(next);

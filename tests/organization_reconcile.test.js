@@ -74,3 +74,22 @@ test('cover lookup scopes mappings and clear preserves shared images with a stab
     assert.equal(fs.existsSync(cover), true);
     assert.equal(resolveGroupCover(group, covers, migration), null);
 });
+
+test('reconcile re-places undecided files into stored source albums that ended up empty', () => {
+    const f = fixture(), third = { ...f.first, key: 'folders:three.mp3', path: path.join(f.dir, 'three.mp3'), name: 'three.mp3' };
+    const files = [f.first, f.second, third];
+    const initial = f.store.reconcile(f.input(files));
+    const gid = initial.state.groups[0].id;
+    const edited = structuredClone(initial.state);
+    const place = (key, groupId) => { edited.placements.find(p => p.assetKey === key).groupId = groupId; };
+    place(f.first.key, { value: null, origin: 'source' });
+    place(f.second.key, { value: null, origin: 'manual' });
+    place(third.key, { value: null, origin: 'source' });
+    edited.exclusions.push({ assetKey: third.key, kind: 'ungrouped', decision: { value: true, origin: 'source' } });
+    f.store.write({ ...initial, revision: initial.revision + 1, state: edited });
+    const next = f.store.reconcile(f.input(files));
+    const group = key => next.state.placements.find(p => p.assetKey === key).groupId.value;
+    assert.equal(group(f.first.key), gid);
+    assert.equal(group(f.second.key), null);
+    assert.equal(group(third.key), null);
+});

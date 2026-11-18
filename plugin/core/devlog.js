@@ -9,7 +9,7 @@ const MAX_EVENT = 16 * 1024;
 const SLOW_MS = 800;
 const ROOT = path.resolve(__dirname, '..').replace(/\\/g, '/');
 const NUMBERS = new Set('modules ready window didFinishLoad renderer_stateLoaded renderer_firstPaint renderer_firstResults ms maxMs totalMs duration count files n pictures estIn actIn estOut actOut inputTokens outputTokens retries status exitCode rssMB heapMB upMin delayMs queueMs resultCount entryCount dropped web kept titleDropped batchCount estimate samples maxRssMB maxDelayMs readdirs changedDirs stats prepMs reconcileMs projectMs batch relations skipped salvaged windows calls skippedRelations'.split(' '));
-const LABELS = new Set('event operationId parentId provider model kind phase outcome code signal reason version electron node chrome platform arch release by tool cache why step'.split(' '));
+const LABELS = new Set('event operationId parentId provider model kind phase outcome code signal reason version electron node chrome platform arch release by tool cache why step division name'.split(' '));
 const BOOLEANS = new Set(['packaged', 'resolve', 'available', 'cacheHit', 'timeout', 'cancelled', 'fast']);
 function isCancelled(error) { return error?.cancelled === true || error?.name === 'AbortError' || error?.code === 'CANCELLED' || error?.code === 'ABORT_ERR' || error?.message === 'Cancelled'; }
 function label(value, fallback = 'unknown') {

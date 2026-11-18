@@ -1018,3 +1018,42 @@ test('runSnapshot keeps the first snapshot of a run and overview reports Needs a
     assert.equal(f.org.undoRun('run-1', f.org.current().revision).state.groups.some(g => g.label.value === 'Later'), false);
     assert.deepEqual(f.org.overview().needsLookBy, { music: 1 });
 });
+
+test('Start over regroups from folders like a fresh library, keeps hand edits and can be undone', () => {
+    const f = fixture(), fresh = fixture();
+    const expected = fresh.refresh().groups.length;
+    f.refresh();
+    // Reset organization… shape: every file hand-ungrouped; one album renamed by hand and left alone.
+    const before = f.org.change(s => {
+        const album = s.groups.find(g => g.division === 'music');
+        album.label = { value: 'My JoJo', origin: 'manual' };
+        for (const p of s.placements) if (p.groupId.origin === 'source' && p.groupId.value !== album.id) p.groupId = { value: null, origin: 'manual' };
+        s.exclusions = s.placements.filter(p => !p.groupId.value).map(p => ({ assetKey: p.assetKey, kind: 'ungrouped', decision: { value: true, origin: 'manual' } }));
+    });
+    assert.ok(before.state.placements.some(p => p.groupId.value === null));
+    f.org.runSnapshot('run-1');
+    f.org.startOver('all');
+    const after = f.refresh();
+    assert.equal(f.org.doc.state.placements.filter(p => !p.groupId.value).length, 0, JSON.stringify([f.org.doc.state.placements.filter(p => !p.groupId.value), f.org.doc.state.groups.map(g=>[g.id,g.label,g.role])]));
+    assert.equal(f.org.doc.state.exclusions.length, 0);
+    assert.ok(f.org.doc.state.groups.some(g => g.label.value === 'My JoJo'));
+    assert.equal(after.groups.length, expected);
+    f.org.undoRun('run-1', f.org.current().revision);
+    assert.ok(f.org.doc.state.placements.some(p => p.groupId.value === null));
+});
+
+test('a video moved to Clips lands in the franchise Clips divider; your own divider survives Start over and Undo', () => {
+    const f = fixture(); f.refresh();
+    f.org.videos([folders.fileKey(f.videos[0])], null, 'clip');
+    const state = f.org.doc.state, umbrella = state.groups.find(g => g.role === 'umbrella' && g.division === 'video');
+    const clips = state.groups.find(g => g.parent?.value === umbrella.id && g.label.value === 'Clips');
+    const divider = state.sections.find(s => s.id === clips.section?.value);
+    assert.equal(divider.label.value, 'Clips');
+    assert.equal(divider.groupId, umbrella.id);
+    f.org.editSections({ action: 'create', groupId: umbrella.id, label: 'Araki extras', expectedRevision: f.org.doc.revision });
+    f.org.runSnapshot('run-2');
+    f.org.startOver('all'); f.refresh();
+    assert.ok(f.org.doc.state.sections.some(s => s.label.value === 'Araki extras'), 'your divider stays');
+    f.org.undoRun('run-2', f.org.current().revision);
+    assert.ok(f.org.doc.state.sections.some(s => s.label.value === 'Araki extras'));
+});

@@ -236,3 +236,18 @@ test('cancelled unknown grouping request requires identity-bound explicit Retry 
     await next.resume({ retry: true, runId: status.runId, expectedRevision: status.revision, authorization: next.info(selected).authorization });
     await next.whenIdle(); assert.match(next.status().state, /^completed/); assert.equal(calls, 2);
 });
+
+test('a future drain from a simple Organize never queues the old AI grouping, Advanced still does', async () => {
+    for (const [mode, expected] of [['automatic', ['details']], ['guided', ['organise', 'details']]]) {
+        const f = fixture(); let extra = false;
+        const base = f.options.inventory;
+        f.options.inventory = async (d, p) => [...await base(d, p), ...(extra ? [{ key: 'video-new', fingerprint: digest('new'), filename: 'new.mp4' }] : [])];
+        f.setup = createLibrarySetup(f.options);
+        const selected = { mode, pools: { video: { roots: ['video-root'], jobs: ['organise', 'details'], future: true } } };
+        await start(f.setup, selected); await f.setup.whenIdle();
+        if (mode === 'guided') { const s = f.setup.status(); await f.setup.continue({ runId: s.runId, expectedRevision: s.revision }); await f.setup.whenIdle(); }
+        f.calls.length = 0; extra = true;
+        await f.setup.discover(); await f.setup.whenIdle();
+        assert.deepEqual(f.calls.filter(c => c.keys.includes('video-new')).map(c => c.job), expected, mode);
+    }
+});

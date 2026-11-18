@@ -10,7 +10,7 @@
         let screen = 'choose', pool = 'video', busy = '', error = '', notice = '', activity = '', consent = false, sequence = 0, draftChanged = false;
         let context = {}, reset = null, includeProtected = false, resetConfirmed = false, visible = false, paintedScreen = '';
         // Simple setup (Choose, Done) is the default; the old multi-step flow only opens with { advanced: true }.
-        let simple = false, ticked = new Set(), poolCounts = {}, folderCount = {}, overview = null, leftovers = null;
+        let simple = false, startOver = false, ticked = new Set(), poolCounts = {}, folderCount = {}, overview = null, leftovers = null;
         const name = id => MEDIA.find(m => m[0] === id)?.[1] || id;
         const selected = () => MEDIA.map(m => m[0]).filter(id => choices?.pools?.[id]);
         const active = () => !!status.runId && !done(status);
@@ -157,7 +157,7 @@
             const pools = {};
             for (const id of MEDIA.map(m => m[0]).filter(m => ticked.has(m))) {
                 const value = saved[id] ? copy(saved[id]) : defaults(id);
-                value.jobs = saved[id] ? value.jobs.filter(j => j !== 'organise' || modelReady())
+                value.jobs = saved[id] ? value.jobs.filter(j => j !== 'organise')
                     : [...(['video', 'music'].includes(id) ? ['details'] : []), ...(settings().aiEngine === 'local' ? ['tags'] : [])];
                 value.roots = roots.map(r => r.id);
                 if (value.jobs.length && value.roots.length) pools[id] = value;
@@ -180,6 +180,8 @@
             if (!simpleReady()) return;
             busy = 'Organizing…'; error = ''; notice = ''; paint();
             try {
+                if (startOver && hasGroups()) await api.startOver?.([...ticked]);
+                startOver = false;
                 await api.rescanFolders?.();
                 await discoverRoots();
                 const next = simpleChoices();
@@ -200,6 +202,7 @@
         }
         // Done does not pause the jobs: they keep filling in covers and details while you browse.
         function openLibrary() { visible = false; return library?.({ ...context, caller: 'library', cancelled: false, returnOnly: true }); }
+        const hasGroups = () => !!overview && Object.values(overview.divisions || {}).some(list => list.some(g => !g.unassigned));
         function simpleChoose() {
             const list = settings().localFolders || [], types = settings().folderTypes || {};
             return [h('div', { class: 'eyebrow', text: 'Library setup' }), h('h1', { text: 'Set up your library' }),
@@ -216,6 +219,8 @@
                     h('input', control(`simple-media-${id}`, { type: 'checkbox', checked: ticked.has(id), disabled: !!busy || active(), onchange: e => { if (e.target.checked) ticked.add(id); else ticked.delete(id); paint(); } })),
                     h('span', { class: 'icon', 'aria-hidden': 'true', text: icon }), h('div', {}, h('strong', { text: title }), h('small', { text: plural(poolCounts[id] || 0, 'file') }))))),
                 !list.length || !Object.values(poolCounts).some(n => n > 0) ? p('Add a folder with media to continue.', 'list-note') : null,
+                hasGroups() ? h('label', { class: 'start-over' }, h('input', control('simple-start-over', { type: 'checkbox', checked: startOver, disabled: !!busy, onchange: e => { startOver = e.target.checked; paint(); } })),
+                    h('span', {}, h('strong', { text: 'Start over' }), h('small', { text: 'Regroup everything from folders. Your own edits stay.' }))) : null,
                 footer(button('Cancel', close, 'quiet', !!busy), button(busy === 'Organizing…' ? busy : 'Organize', organize, 'primary', !simpleReady()))];
         }
         function simpleDone() {
@@ -342,8 +347,8 @@
                     if (legacy?.state === 'blocked' && legacy.reason !== 'store' && !(legacy.reasons || []).includes('store')) { await api.organizeCancel(); legacy = null; screen = simple ? 'simple-choose' : 'choose'; }
                 }
                 if (simple) {
-                    if (active()) { screen = 'simple-done'; await loadOverview(); }
-                    loadFolderCounts(); paint(); return;
+                    if (active()) screen = 'simple-done';
+                    await loadOverview(); loadFolderCounts(); paint(); return;
                 }
                 await loadInfo();
                 if (value.reset) {

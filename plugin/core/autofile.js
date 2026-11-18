@@ -74,7 +74,8 @@ function automaticProposals(proposals, input, options = {}) {
             return depth === 'light' && (g.kind === 'section' || g.role === 'umbrella');
         })) return false;
         if (!p.changes.every(c => c.kind === 'placement' && ['groupId', 'section'].includes(c.field) && input.keys.has(c.id)
-            || c.kind === 'group' && created.has(c.id) && c.field === 'parent' || reparent(c))) return false;
+            || c.kind === 'group' && created.has(c.id) && c.field === 'parent' || reparent(c)
+            || options.leftovers && c.kind === 'group' && c.field === 'section' && franchiseMember(input.state, c.id) && created.get(c.after)?.kind === 'section')) return false;
         // An existing franchise parent still needs two children afterwards.
         for (const target of new Set(p.changes.filter(c => c.kind === 'group' && c.field === 'parent' && existing.has(c.after)).map(c => c.after))) {
             const moved = new Set(p.changes.filter(c => c.kind === 'group' && c.field === 'parent').map(c => c.id));
@@ -97,7 +98,9 @@ function automaticProposals(proposals, input, options = {}) {
         }
         for (const g of p.create) {
             if (g.kind === 'section') {
-                if (![...created.values()].some(parent => parent.kind === 'group' && parent.role === 'set' && (g.groupId === parent.id || g.groupId === parent.token))) return false;
+                // A section sits in a new album, or (Improve with AI) in a franchise that takes over a folder umbrella's albums.
+                const owner = [...created.values()].find(parent => parent.kind === 'group' && (g.groupId === parent.id || g.groupId === parent.token));
+                if (!(owner?.role === 'set' || options.leftovers && (owner?.role === 'umbrella' || franchiseParent(input.state, g.groupId)))) return false;
                 continue;
             }
             if (g.role === 'umbrella') {

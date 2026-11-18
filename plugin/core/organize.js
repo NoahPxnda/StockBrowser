@@ -816,8 +816,8 @@ Only the items below were left undecided. L tokens are loose files clustered by 
 Answer only JSON {"proposals":[...]} with these forms:
 {"type":"set","items":["L1"],"label":"..."} a new group for loose clusters whose files clearly belong together (two or more files).
 {"type":"join","items":["L2"],"into":"M3"} loose files that clearly belong in an M group.
-{"type":"franchise","sets":["M1","M2"],"label":"..."} two or more distinct M groups (albums, seasons, packs) of one franchise or series under a new parent. To use an existing parent instead, give "under" with an S token whose role is umbrella, in place of "label".
-Rules: use only listed tokens; never rename, merge or move existing groups other than as stated; descriptive tags cannot establish album, franchise, person or edition identity; add "unsure":true to any proposal you are not sure about; leave anything uncertain out; return {"proposals":[]} when nothing fits.
+{"type":"franchise","sets":["M1","S2"],"label":"..."} two or more distinct groups with role set (albums, seasons, packs; M or S tokens) of one franchise or series under a new parent. Fan games, fan works, remixes and spin-offs belong to the original franchise even when their names do not contain it (for example "The Joy of Creation" and "Five Nights at Candy's" go under "Five Nights at Freddy's"). To use an existing parent instead, give "under" with an S token whose role is umbrella, in place of "label".
+Rules: use only listed tokens; never rename, merge or move existing groups other than giving them a franchise parent; descriptive tags cannot establish album, franchise, person or edition identity; add "unsure":true to any proposal you are not sure about; leave anything uncertain out; return {"proposals":[]} when nothing fits.
 Undecided items:
 ${summaries.map(publicSummary).join('\n')}
 Other groups:
@@ -891,15 +891,22 @@ function leftoverRows(rows, plan, input) {
                     changes: keys.map(id => ({ kind: 'placement', id, field: 'groupId', before: null, after: target })) };
             }
             if (r.type === 'franchise') {
-                const sets = Array.isArray(r.sets) ? r.sets.map(t => byToken.get(t)) : [];
-                // Only weak (M) groups without a parent; Other groups are names, never members.
-                if (!sets.length || new Set(r.sets).size !== sets.length || sets.some(s => !s?.groupId || groups.get(s.groupId)?.parent?.value)) return null;
-                const under = r.under !== undefined ? byToken.get(r.under) : null;
-                if (r.under !== undefined ? !under?.id || under.role !== 'umbrella' : !validLabel(r.label) || sets.length < 2) return null;
+                const { franchiseMember, franchiseParent } = require('./autofile');
+                const tokens = Array.isArray(r.sets) ? r.sets : [];
+                if (!tokens.length || new Set(tokens).size !== tokens.length) return null;
+                // A new label that names an existing franchise extends that one instead of making a twin.
+                const same = r.under === undefined && validLabel(r.label) ? plan.names.find(n => n.role === 'umbrella' && franchiseKey(n.label) === franchiseKey(r.label)) : null;
+                const under = r.under !== undefined ? byToken.get(r.under) : same;
+                if (under ? !under.id || !franchiseParent(input.state, under.id) : !validLabel(r.label)) return null;
+                // Any album, season or pack (M or S) can join; hand-made ones are left out, the rest still go in.
+                const ids = tokens.map(t => byToken.get(t)).map(s => s?.groupId || (s?.role === 'set' ? s.id : null));
+                if (ids.some(id => !id)) return null;
+                const members = ids.filter(id => franchiseMember(input.state, id) && (!under || groups.get(id).parent?.value !== under.id));
+                if (!members.length || !under && members.length < 2) return null;
                 const parent = under ? under.id : 'new0';
-                return { name: under ? under.label : r.label.trim(), why: 'Improve with AI', evidence: sets.map(s => s.groupId),
+                return { name: under ? under.label : r.label.trim(), why: 'Improve with AI', evidence: members,
                     create: under ? [] : [{ token: 'new0', kind: 'group', division: plan.division, role: 'umbrella', label: r.label.trim() }],
-                    changes: sets.map(s => ({ kind: 'group', id: s.groupId, field: 'parent', before: null, after: parent })) };
+                    changes: members.map(id => ({ kind: 'group', id, field: 'parent', before: groups.get(id).parent?.value ?? null, after: parent })) };
             }
             return null;
         })();

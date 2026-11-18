@@ -20,6 +20,7 @@
         'title-prefix': 'Grouped by a shared title start',
         'named': 'Franchise named from similar titles',
         'ai': 'Suggested by your AI from names and folders',
+        'ai-franchise': 'Grouped into a franchise by AI, including fan works',
         'catalog': 'Matched in an online catalog',
     };
     const tip = reasons => {

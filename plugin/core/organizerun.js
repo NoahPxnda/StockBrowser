@@ -486,7 +486,12 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
             if (!kept.length) return done;
             const candidate = organization.candidate(input, kept, kept.map(p => ({ id: p.id })), { mode: 'organize' });
             const made = new Set(kept.flatMap(p => p.create.filter(c => c.kind === 'group').map(c => c.id)));
-            for (const g of candidate.state.groups) if (made.has(g.id)) g.metadata = { value: { ...(g.metadata?.value || {}), evidence: { level: 'medium', reasons: ['ai'] } }, origin: 'ai' };
+            // Franchises the AI made or extended (children it added) need a look; so do its new sets.
+            const parents = new Set(candidate.state.groups.filter(g => g.role === 'set' && g.parent?.value && g.parent.origin === 'ai'
+                && input.state.groups.find(x => x.id === g.id)?.parent?.value !== g.parent.value).map(g => g.parent.value));
+            for (const g of candidate.state.groups) if (made.has(g.id) || parents.has(g.id)) {
+                g.metadata = { value: { ...(g.metadata?.value || {}), evidence: { level: 'medium', reasons: [g.role === 'umbrella' ? 'ai-franchise' : 'ai'] } }, origin: 'ai' };
+            }
             organization.runSnapshot(randomUUID()); // Undo organize goes back to before this run
             const committed = organization.commitCandidate(input, candidate.state, 'ai');
             searcher?.cache?.clear();

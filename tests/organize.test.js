@@ -290,7 +290,7 @@ const { proposeLeftovers, LEFTOVERS } = require('../plugin/core/organize');
 const { createOrganizeRun } = require('../plugin/core/organizerun');
 
 // Folder grouping (201) already ran: high, medium and manual groups plus loose files in two divisions.
-function leftoverFixture() {
+function leftoverFixture(extra = () => {}) {
     const d = (value, origin = 'source') => ({ value, origin });
     const ev = level => d({ evidence: { level, reasons: [level === 'high' ? 'album-tag' : 'folder-name'] } });
     const state = { groups: [], sections: [], assets: [], placements: [], exclusions: [], pending: [] };
@@ -316,6 +316,7 @@ function leftoverFixture() {
     for (let i = 1; i <= 2; i++) add('music', 'Misc', `untitled ${i}.mp3`, null);
     for (let i = 1; i <= 3; i++) add('video', 'JoJo/Season 1', `JoJo - S01E0${i}.mkv`, 's1');
     for (let i = 1; i <= 3; i++) add('video', 'clips', `Cooking pasta part ${i}.mp4`, null);
+    extra({ group, add, d, state });
     const doc = { revision: 1, state };
     return { doc, inventory, input: () => leftoverInput(baseInput(doc, inventory, 'all')) };
 }
@@ -381,7 +382,7 @@ test('leftovers: a franchise over two albums applies with Needs a look; Undo sna
     const state = commits[0].state;
     const umbrella = state.groups.find(g => g.role === 'umbrella' && g.label.value === 'Danganronpa');
     assert.ok(umbrella, 'franchise created');
-    assert.deepEqual(umbrella.metadata.value.evidence, { level: 'medium', reasons: ['ai'] });
+    assert.deepEqual(umbrella.metadata.value.evidence, { level: 'medium', reasons: ['ai-franchise'] });
     assert.deepEqual(state.groups.filter(g => g.parent?.value === umbrella.id).map(g => g.id).sort(), ['dr2', 'dr3']);
     const before = f.doc.state;
     for (const id of ['dr1', 'mine', 's1', 'jojo']) assert.deepEqual(state.groups.find(g => g.id === id), before.groups.find(g => g.id === id), `${id} unchanged`);
@@ -405,11 +406,10 @@ test('leftovers: an unsure proposal leaves files ungrouped; a sure one groups th
     assert.equal(state.placements.filter(p => p.groupId.value === set.id).length, 3);
 });
 
-test('leftovers: a reply touching a manual or high group is rejected', async () => {
+test('leftovers: a reply touching a manual group is rejected', async () => {
     const f = leftoverFixture();
     const { run, commits } = leftoverRun(f, text => divisionOfPrompt(text) !== 'music' ? { proposals: [] } : { proposals: [
         { type: 'franchise', sets: [tokenFor(text, 'Danganronpa 2 OST'), tokenFor(text, 'My picks')], label: 'Danganronpa' },
-        { type: 'franchise', sets: [tokenFor(text, 'Danganronpa 1 OST'), tokenFor(text, 'Danganronpa V3 OST')], label: 'Danganronpa' },
         { type: 'join', items: [tokenFor(text, 'Misc')], into: tokenFor(text, 'My picks') },
     ] });
     const r = await run.start({ mode: 'leftovers' });
@@ -422,4 +422,65 @@ test('leftovers: the monthly budget stops the run before any request', async () 
     Object.assign(values, { aiBudgetK: 1, aiSpend: { month: require('../plugin/core/aispend').monthOf(), input: 5000, output: 0, calls: 1 } });
     await assert.rejects(run.start({ mode: 'leftovers' }), /budget/);
     assert.equal(stub.calls, 0);
+});
+
+// Follow-up: franchises may hold tagged (high) albums and fan works whose names do not share the franchise name.
+const fnaf = () => leftoverFixture(({ group, add, d }) => {
+    group('f1', 'music', 'FNAF 1 Soundtrack', 'high');
+    group('f2', 'music', 'FNAF 2 Soundtrack', 'high');
+    group('joy', 'music', 'The Joy of Creation OST', 'medium');
+    group('candy', 'music', 'Candy Tunes', 'high', { label: d('Candy Tunes', 'manual') });
+    for (const [id, folder] of [['f1', 'FNAF 1'], ['f2', 'FNAF 2'], ['joy', 'Joy'], ['candy', 'Candy']]) for (let i = 1; i <= 2; i++) add('music', folder, `0${i} ${folder}.mp3`, id);
+});
+const franchiseReply = labels => text => divisionOfPrompt(text) !== 'music' ? { proposals: [] }
+    : { proposals: [{ type: 'franchise', sets: labels.map(l => tokenFor(text, l)), label: "Five Nights at Freddy's" }] };
+
+test('leftovers: a franchise parents tagged albums and a fan game with no shared name, and needs a look', async () => {
+    const f = fnaf();
+    const { run, commits, snapshots } = leftoverRun(f, franchiseReply(['FNAF 1 Soundtrack', 'FNAF 2 Soundtrack', 'The Joy of Creation OST']));
+    await run.start({ mode: 'leftovers' });
+    assert.equal(commits.length, 1);
+    assert.equal(commits[0].origin, 'ai');
+    assert.ok(commits[0].snapshotFirst && snapshots.length === 1);
+    const state = commits[0].state;
+    const top = state.groups.find(g => g.role === 'umbrella' && g.label.value === "Five Nights at Freddy's");
+    assert.deepEqual(state.groups.filter(g => g.parent?.value === top.id).map(g => g.id).sort(), ['f1', 'f2', 'joy']);
+    assert.deepEqual(top.metadata.value.evidence, { level: 'medium', reasons: ['ai-franchise'] });
+    assert.ok(top.label.origin !== 'manual' && !top.metadata.value.reviewed, 'shows Needs a look');
+    assert.deepEqual(state.placements, f.doc.state.placements, 'album memberships unchanged');
+    for (const id of ['f1', 'f2', 'joy']) {
+        const { parent, ...rest } = state.groups.find(g => g.id === id);
+        const { parent: none, ...was } = f.doc.state.groups.find(g => g.id === id);
+        assert.deepEqual(rest, was, `${id}: only the parent link changed`);
+    }
+    assert.ok(require('../plugin/core/needslook').REASON['ai-franchise']);
+});
+
+test('leftovers: a manual album is never re-parented into a franchise', async () => {
+    const f = fnaf();
+    const { run, commits } = leftoverRun(f, franchiseReply(['FNAF 1 Soundtrack', 'FNAF 2 Soundtrack', 'Candy Tunes']));
+    await run.start({ mode: 'leftovers' });
+    const state = commits[0].state;
+    assert.equal(state.groups.find(g => g.id === 'candy').parent, undefined);
+    assert.equal(state.groups.filter(g => g.parent?.value && ['f1', 'f2'].includes(g.id)).length, 2);
+});
+
+test('leftovers: a one-child franchise is rejected', async () => {
+    const { run, commits } = leftoverRun(fnaf(), franchiseReply(['FNAF 1 Soundtrack']));
+    await run.start({ mode: 'leftovers' });
+    assert.equal(commits.length, 0);
+});
+
+test('leftovers: adding an album to an existing source franchise flags that franchise for a look', async () => {
+    const f = leftoverFixture(({ d, state }) => {
+        state.groups.push({ id: 'dru', division: 'music', role: 'umbrella', label: d('Danganronpa'), metadata: d({ evidence: { level: 'high', reasons: ['parent-folder'] } }) });
+        state.groups.find(g => g.id === 'dr1').parent = d('dru');
+    });
+    const { run, commits } = leftoverRun(f, (text => divisionOfPrompt(text) !== 'music' ? { proposals: [] }
+        : { proposals: [{ type: 'franchise', sets: [tokenFor(text, 'Danganronpa 2 OST')], label: 'Danganronpa' }] }));
+    await run.start({ mode: 'leftovers' });
+    const state = commits[0].state;
+    assert.equal(state.groups.find(g => g.id === 'dr2').parent.value, 'dru');
+    assert.equal(state.groups.filter(g => g.role === 'umbrella' && g.division === 'music').length, 1, 'no twin franchise');
+    assert.deepEqual(state.groups.find(g => g.id === 'dru').metadata.value.evidence, { level: 'medium', reasons: ['ai-franchise'] });
 });

@@ -236,3 +236,20 @@ test('default choices run details then tags per division in the background with 
     assert.equal((await f.setup.whenIdle()).state, 'completed');
     assert.deepEqual(f.calls, ['details:video', 'tags:video', 'tags:image', 'details:music', 'tags:music']);
 });
+
+test('a new setup supersedes the organise job a cancelled earlier setup left behind; a standalone job still blocks', () => {
+    const { LibraryOrganization } = require('../plugin/core/libraryorganization');
+    const { createOrganizeRun } = require('../plugin/core/organizerun');
+    const leftover = setup => ({ version: 1, runId: 'old', state: 'paused', phase: 'grouping', reason: 'paused', baseline: [], candidate: null, undoRevision: 3, undoKeys: ['k'],
+        work: [{ key: 'k', fingerprint: digest('k'), outcome: 'held', reason: 'paused' }],
+        requests: [{ id: digest('r'), state: 'answered', settled: true, answer: '{"proposals":[]}' }], ...(setup ? { setup: { owner: 'old', inventory: [] } } : {}) });
+    for (const setup of [true, false]) {
+        const dir = tempDir(), settings = tempSettings({ aiProvider: 'fake' });
+        fs.writeFileSync(path.join(dir, 'organization-jobs.json'), JSON.stringify(leftover(setup)));
+        const run = createOrganizeRun({ settings, organization: new LibraryOrganization({ file: path.join(dir, 'organization.json') }), refreshInventory: () => {}, ai: {} });
+        if (!setup) { assert.throws(() => run.setupClaim('new'), /Finish or recover/); continue; }
+        run.setupClaim('new'); run.setupRelease('new');
+        const jobs = JSON.parse(fs.readFileSync(path.join(dir, 'organization-jobs.json'), 'utf8'));
+        assert.deepEqual([jobs.requests.length, jobs.work.length, jobs.state, jobs.undoRevision, jobs.undoKeys], [0, 0, 'idle', 3, ['k']]);
+    }
+});

@@ -515,3 +515,11 @@ test("leftovers: a fan game with an unrelated name joins its franchise (Project:
     assert.deepEqual(state.groups.filter(g => g.parent?.value === top.id).map(g => g.id).sort(), ['dr1', 'dr2', 'peg']);
     assert.deepEqual(top.metadata.value.evidence, { level: 'medium', reasons: ['ai-franchise'] });
 });
+
+test('leftovers: a row the store rejects (a YouTube sound kept as video in Sound effects) is skipped, not fatal', async () => {
+    const f = leftoverFixture(({ add, state }) => { for (const n of ['boom 1.mp4', 'boom 2.mp4']) { const key = add('sfx', 'yt', n, null); Object.assign(state.assets.find(a => a.key === key), { kind: 'video', source: 'youtube' }); } });
+    const stub = countingClient(text => ({ proposals: divisionOfPrompt(text) === 'sfx' ? [{ type: 'set', items: [tokenFor(text, 'Media/yt')], label: 'Booms' }] : [] }));
+    const result = await proposeLeftovers(stub, f.input(), {});
+    assert.equal(stub.calls, 3, 'the other divisions still run');
+    assert.equal(result.coverage.skippedWhy.invalid, 1);
+});

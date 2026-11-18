@@ -586,6 +586,8 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
         },
         setupClaim: owner => {
             if (automatic || scheduled || busy || review || setupOwner && setupOwner !== owner) throw new Error('Organization is already running.');
+            // An earlier setup run's leftover job cannot be resumed once a new setup replaces that run; drop it like a cancelled blocked job. Undo stays.
+            if (jobs && jobs.doc.setup && jobs.doc.setup.owner !== owner) { const { undoRevision, undoKeys } = jobs.doc; jobs.doc = { version: 1, runId: '', state: 'idle', phase: 'idle', reason: null, baseline: [], work: [], requests: [], candidate: null, undoRevision, undoKeys }; save(); }
             if (jobs && jobs.doc.setup?.owner !== owner && (jobs.doc.requests.length || jobs.doc.candidate || jobs.doc.work.some(w => w.outcome === 'pending'))) throw new Error('Finish or recover the existing organization run before Library setup.');
             setupOwner = owner;
         },

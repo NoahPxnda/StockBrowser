@@ -938,7 +938,7 @@ async function proposeLeftovers(client, input, { signal = null, notes = '', onPr
             coverage.skippedWhy.unsure += why.unsure; coverage.skippedWhy.invalid += why.invalid;
             for (const row of raw) {
                 try { for (const p of compile({ ...input, allowedDivisions: [plan.division] }, { proposals: [row] }, input.proposalState || input.state)) proposals.push(Object.assign(p, { batch: i + 1, division: plan.division })); }
-                catch (error) { if (!/^Invalid organization proposal/.test(error.message)) throw error; coverage.skippedWhy.invalid++; }
+                catch (error) { if (!/^Invalid organization/.test(error.message)) throw error; coverage.skippedWhy.invalid++; } // store checks (e.g. placement division) reject one row, not the run
             }
         }
         if (plan.windows.length > 1) windowed[plan.division] = plan.windows.length;

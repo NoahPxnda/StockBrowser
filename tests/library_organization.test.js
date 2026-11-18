@@ -948,3 +948,36 @@ test('needsLook marks medium source groups until confirmed or edited by hand', (
     f.org.change(s => { const g = s.groups.find(x => x.id === sid); g.label = { value: 'JoJo Renamed', origin: 'manual' }; });
     assert.equal(f.refresh().groups.find(g => g.id === sid).needsLook, false);
 });
+
+test('a library stored before evidence existed gets evidence on the next rescan, never touching manual work or membership', () => {
+    const f = fixture();
+    f.refresh();
+    // Simulate a pre-evidence document: no marker, no stored evidence.
+    const old = JSON.parse(JSON.stringify(f.org.store.load()));
+    delete old.migration.evidenceVersion;
+    f.org.store.write(old);
+    const [first, second] = f.groups.filter(g => g.type === 'album');
+    first.evidence = { level: 'medium', reasons: ['folder-name'] };
+    second.evidence = { level: 'high', reasons: ['album-tag'] };
+    f.groups.find(g => g.type === 'series').evidence = { level: 'medium', reasons: ['merged-by-name'] };
+    const before = f.org.store.load(), members = JSON.stringify(before.state.placements.map(p => [p.assetKey, p.groupId.value]));
+    const renamed = before.state.groups.find(g => g.division === 'video');
+    f.org.change(s => { s.groups.find(g => g.id === renamed.id).label = { value: 'My show', origin: 'manual' }; });
+    const result = f.refresh();
+    const stored = f.org.store.load().state;
+    const albums = result.groups.filter(g => g.type === 'album');
+    assert.deepEqual(albums.map(g => g.evidence.level).sort(), ['high', 'medium']);
+    assert.equal(albums.filter(g => g.needsLook).length, 1);
+    assert.equal(stored.groups.find(g => g.id === renamed.id).metadata.value.evidence, undefined, 'manual label: untouched');
+    assert.equal(JSON.stringify(stored.placements.map(p => [p.assetKey, p.groupId.value])), members);
+    const revision = f.org.doc.revision;
+    f.refresh();
+    assert.equal(f.org.doc.revision, revision, 'second rescan changes nothing');
+});
+
+test('overview counts groups that need a look', () => {
+    const f = fixture();
+    f.groups.find(g => g.type === 'album').evidence = { level: 'medium', reasons: ['folder-name'] };
+    f.refresh();
+    assert.equal(f.org.overview().needsLook, 1);
+});

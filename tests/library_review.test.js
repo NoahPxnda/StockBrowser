@@ -200,7 +200,7 @@ function fakeReviewer(log) {
 test('guide: completion precedes review; rail rows switch pool; guided Continue and Finish return correctly', async () => {
     const log = [];
     const f = guide({ reviewer: fakeReviewer(log) });
-    await f.controller.enter(); await f.click('Advanced'); await f.consent();
+    await f.controller.enter({ advanced: true }); await f.click('Advanced'); await f.consent();
     await f.click('Start guided setup'); await f.click('Organisation choices'); await f.consent(); await f.click('Prepare video');
     await f.event({ ...f.controller.getStatus(), revision: 2, state: 'review', reviewDivision: 'video', division: 'image', reviewAvailable: true });
     assert.match(f.text(), /Organisation complete/);
@@ -220,7 +220,7 @@ test('guide: completion precedes review; rail rows switch pool; guided Continue 
 test('guide: automatic completion reviews all pools; cancellation reviews only settled pools; rail rows are keyboard buttons', async () => {
     const log = [];
     const f = guide({ reviewer: fakeReviewer(log) });
-    await f.controller.enter(); await f.consent(); await f.controller.start();
+    await f.controller.enter({ advanced: true }); await f.consent(); await f.controller.start();
     const status = f.controller.getStatus();
     await f.event({ ...status, revision: 2, state: 'completed', reviewAvailable: true });
     await f.click('Review organisation');
@@ -234,7 +234,7 @@ test('guide: automatic completion reviews all pools; cancellation reviews only s
     assert.equal(f.calls.filter(c => c[0] === 'library').length, 1);
 
     const c = guide({ reviewer: fakeReviewer(log) });
-    await c.controller.enter(); await c.consent(); await c.controller.start();
+    await c.controller.enter({ advanced: true }); await c.consent(); await c.controller.start();
     await c.event({ ...c.controller.getStatus(), revision: 3, state: 'cancelled', reviewAvailable: true,
         stages: [{ id: 'organise', division: 'video', state: 'completed', processed: 5 }, { id: 'organise', division: 'image', state: 'cancelled', processed: 0 }] });
     await c.click('Review organisation');

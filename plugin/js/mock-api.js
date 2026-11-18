@@ -314,7 +314,7 @@
             return { ...settings };
         },
         rescanFolders: async () => ({}),
-        folderCounts: async () => ({}),
+        folderCounts: async () => Object.fromEntries(settings.localFolders.map((f, i) => [f, { shown: [24, 36, 11, 8][i % 4], skipped: 0 }])),
         diagnosticsStatus: async () => ({ storageError: false, dir: 'Sample diagnostics (mock)', lastWrite: 0 }),
         addExcludeFolder: async () => { settings.scanExclude = [...(settings.scanExclude || []), 'D:/Music/Old']; return { ...settings }; },
         exportSetup: async () => ({ saved: false }),
@@ -359,6 +359,7 @@
         librarySetupStatus: async () => setupCopy(),
         librarySetupInfo: async opts => ({ ...opts, jobs: opts?.pools ? setupJobs.filter(id => Object.values(opts.pools).some(p => p.jobs.includes(id))) : opts?.jobs || setupJobs, divisions: opts?.pools ? Object.keys(opts.pools) : opts?.divisions || setupDivisions, future: opts?.future === true,
             roots: [{ id: 'library', name: 'Downloads' }, ...settings.localFolders.map((folder, i) => ({ id: 'fixture-root-' + i, name: folder }))],
+            poolCounts: { video: 35, image: 12, music: 36, sfx: 8, texture: 0, gif: 3 },
             provider: 'Fixture AI', model: 'Sample model', engine: 'local', budgetK: 20, usage: {}, authorization: 'a'.repeat(64),
             disclosures: (opts?.jobs || setupJobs).map(id => ({ id, available: true, sent: ({ organise: 'Fixture disclosure: file names, folders and metadata go to the selected AI.', details: 'Music query text goes to MusicBrainz and Cover Art Archive; TV show names go to TVmaze; film titles and years go to TMDB with your key. No AI requests.', tags: 'Local CLIP/CLAP inference; models may download from Hugging Face. Music catalogs may receive artist and title.' })[id] })) }),
         librarySetupStart: async opts => {
@@ -396,7 +397,9 @@
                 groups: groups.map(g => ({ id: g.id, key: 'folders:mock:' + g.id, name: g.name, role: g.role, parentId: g.parentId || null, artist: '', year: '', genre: '', more: 0,
                     files: files.filter(f => f.groupId === g.id).map(f => ({ key: f.key, name: f.title, tags: [] })) })) };
         },
-        organizationOverview: async () => ({ revision: 1, canUndo: false, organized: 0, ungrouped: 0, divisions: { video: [], music: [], sfx: [], image: [], texture: [], gif: [] } }),
+        organizationOverview: async () => ({ revision: 1, canUndo: false, organized: 62, ungrouped: 20, needsLook: 2, divisions: {
+            video: [{ name: 'Anime' }, { name: 'Nature clips' }, { name: 'Ungrouped files', unassigned: true, files: [{}, {}], more: 4 }],
+            music: [{ name: 'Album one' }, { name: 'Album two' }, { name: 'Album three' }], sfx: [], image: [{ name: 'Ungrouped files', unassigned: true, files: [{}], more: 9 }], texture: [], gif: [] } }),
         organizeInfo: async () => ({ fixes: 2, sent: 'File names, folder names, cached metadata and group labels go to your AI. Media files stay on disk.', rules: { instructions: 'Use clear names and keep manual decisions.' },
             enrich: { sent: 'Review album details and covers sends your AI only each music album\'s group label, the album and album artist its tracks agree on, and opaque tokens. No paths, file names, media, images or credentials.', allowance: 'At most 20 albums, 400 tracks and 2 AI calls. Accepting replaces the previous undo.' } }),
         organizePreview: async ({ mode, scope, includeProtected, useFixes, experiment }) => {

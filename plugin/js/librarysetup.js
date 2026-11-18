@@ -9,6 +9,8 @@
         let status = { state: 'idle', stages: [] }, legacy = null, choices, info = null, roots = [], rootCounts = {};
         let screen = 'choose', pool = 'video', busy = '', error = '', notice = '', activity = '', consent = false, sequence = 0, draftChanged = false;
         let context = {}, reset = null, includeProtected = false, resetConfirmed = false, visible = false, paintedScreen = '';
+        // Simple setup (Choose, Done) is the default; the old multi-step flow only opens with { advanced: true }.
+        let simple = false, ticked = new Set(), poolCounts = {}, folderCount = {}, overview = null;
         const name = id => MEDIA.find(m => m[0] === id)?.[1] || id;
         const selected = () => MEDIA.map(m => m[0]).filter(id => choices?.pools?.[id]);
         const active = () => !!status.runId && !done(status);
@@ -125,8 +127,98 @@
                     h('div', {}, h('h3', { text: JOBS.find(j => j[0] === s.id)?.[1] || s.id }), p(`${s.state} · ${s.processed || 0}${s.total ? ' / ' + s.total : ''} processed${s.exceptions ? ' · ' + s.exceptions + ' exceptions' : ''}`)))));
         }
         const footer = (left, right) => h('footer', { class: 'footer' }, h('div', {}, left), h('div', { class: 'actions' }, right));
+        const FOLDER_TYPES = [['auto', 'Auto'], ['video', 'Video'], ['music', 'Music'], ['sound', 'Sound'], ['image', 'Images'], ['texture', 'Textures'], ['gif', 'GIFs']];
+        const plural = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
+        const folderName = f => f.split(/[\\/]/).filter(Boolean).pop() || f;
+        async function editFolders(patch) {
+            if (busy) return;
+            busy = 'Saving…'; error = ''; paint();
+            try { await save(patch); await discoverRoots(); loadFolderCounts(); } catch (e) { error = e.message; } finally { busy = ''; paint(); }
+        }
+        function setFolderType(f, type) {
+            const types = { ...(settings().folderTypes || {}) };
+            if (type === 'auto') delete types[f]; else types[f] = type;
+            return editFolders({ folderTypes: types });
+        }
+        function removeFolder(f) {
+            const types = { ...(settings().folderTypes || {}) }; delete types[f];
+            return editFolders({ localFolders: (settings().localFolders || []).filter(x => x !== f), folderTypes: types });
+        }
+        async function addFolderSimple() {
+            if (!addFolder || busy) return;
+            try { await addFolder(); await discoverRoots(); loadFolderCounts(); } catch (e) { error = e.message; }
+            paint();
+        }
+        function loadFolderCounts() { api.folderCounts?.().then(c => { folderCount = c || {}; paint(); }).catch(() => {}); }
+        const simpleReady = () => !busy && !active() && [...ticked].some(id => (poolCounts[id] || 0) > 0);
+        // New pools get the plain jobs; pools tuned under Advanced keep their choices. AI grouping never starts without a model.
+        function simpleChoices() {
+            const saved = settings().librarySetupChoices?.pools || {};
+            const pools = {};
+            for (const id of MEDIA.map(m => m[0]).filter(m => ticked.has(m))) {
+                const value = saved[id] ? copy(saved[id]) : defaults(id);
+                value.jobs = saved[id] ? value.jobs.filter(j => j !== 'organise' || modelReady())
+                    : [...(['video', 'music'].includes(id) ? ['details'] : []), ...(settings().aiEngine === 'local' ? ['tags'] : [])];
+                value.roots = roots.map(r => r.id);
+                if (value.jobs.length && value.roots.length) pools[id] = value;
+            }
+            return { mode: 'automatic', pools };
+        }
+        async function loadOverview() { try { overview = await api.organizationOverview?.() ?? null; } catch { overview = null; } }
+        async function organize() {
+            if (!simpleReady()) return;
+            busy = 'Organizing…'; error = ''; paint();
+            try {
+                await api.rescanFolders?.();
+                await discoverRoots();
+                const next = simpleChoices();
+                if (Object.keys(next.pools).length) {
+                    choices = next;
+                    const fresh = await api.librarySetupInfo(copy(next));
+                    receive(await api.librarySetupStart({ ...copy(next), authorization: fresh.authorization, expectedRevision: status.revision }));
+                }
+                screen = 'simple-done'; await loadOverview();
+            } catch (e) { error = 'Could not organize: ' + e.message; screen = 'simple-choose'; }
+            finally { busy = ''; paint(); }
+        }
+        // Done does not pause the jobs: they keep filling in covers and details while you browse.
+        function openLibrary() { visible = false; return library?.({ ...context, caller: 'library', cancelled: false, returnOnly: true }); }
+        function simpleChoose() {
+            const list = settings().localFolders || [], types = settings().folderTypes || {};
+            return [h('div', { class: 'eyebrow', text: 'Library setup' }), h('h1', { text: 'Set up your library' }),
+                p('Stock Browser groups albums, shows and packs from how your folders are laid out. Files never move.', 'intro'),
+                h('h3', { text: 'Your folders' }),
+                h('div', { class: 'simple-folders' }, ...(list.length ? list.map((f, i) => h('div', { class: 'simple-folder' },
+                    h('div', { class: 'simple-folder-name' }, h('strong', { text: folderName(f) }), h('small', { text: f })),
+                    h('small', { class: 'simple-folder-count', text: folderCount[f] ? plural(folderCount[f].shown, 'file') : '' }),
+                    select(`simple-type-${i}`, 'Holds', types[f] || 'auto', FOLDER_TYPES, v => setFolderType(f, v), !!busy),
+                    button('Remove', () => removeFolder(f), 'quiet', !!busy))) : [p('No folders yet. Add the folders that hold your media.', 'list-note')]),
+                    button('+ Add folder…', addFolderSimple, 'quiet', !!busy)),
+                h('h3', { text: 'Media to organise' }),
+                h('div', { class: 'media-grid' }, ...MEDIA.map(([id, title, icon]) => h('label', { class: 'media-choice ' + id },
+                    h('input', control(`simple-media-${id}`, { type: 'checkbox', checked: ticked.has(id), disabled: !!busy || active(), onchange: e => { if (e.target.checked) ticked.add(id); else ticked.delete(id); paint(); } })),
+                    h('span', { class: 'icon', 'aria-hidden': 'true', text: icon }), h('div', {}, h('strong', { text: title }), h('small', { text: plural(poolCounts[id] || 0, 'file') }))))),
+                !list.length || !Object.values(poolCounts).some(n => n > 0) ? p('Add a folder with media to continue.', 'list-note') : null,
+                footer(button('Cancel', close, 'quiet', !!busy), button(busy === 'Organizing…' ? busy : 'Organize', organize, 'primary', !simpleReady()))];
+        }
+        function simpleDone() {
+            const rows = !overview ? [] : MEDIA.map(([id, title]) => {
+                const list = overview.divisions?.[id] || [];
+                return { id, title, groups: list.filter(g => !g.unassigned).length, loose: list.filter(g => g.unassigned).reduce((n, g) => n + (g.files?.length || 0) + (g.more || 0), 0) };
+            }).filter(r => r.groups || r.loose);
+            const look = overview?.needsLook || 0;
+            return [h('div', { class: 'completion-page' }, h('span', { class: 'completion-mark', 'aria-hidden': 'true', text: '✓' }), h('div', { class: 'eyebrow', text: 'Library setup' }), h('h1', { text: 'Your library is organized' }),
+                    p('Source files stay exactly where they are.')),
+                rows.length ? h('div', { class: 'simple-counts' }, ...rows.map(r => h('div', { class: 'simple-count ' + r.id }, h('strong', { text: r.title }),
+                    h('span', { text: [r.groups ? plural(r.groups, 'group') : '', r.loose ? plural(r.loose, 'loose file') : ''].filter(Boolean).join(' · ') })))) : null,
+                look ? p(`${plural(look, 'group')} need${look === 1 ? 's' : ''} a look.`, 'simple-look') : null,
+                p('Covers and details keep filling in while you browse.', 'list-note'),
+                footer(null, button('Open Library', openLibrary, 'primary'))];
+        }
         // Views below share the same host-bound choices and disclosure.
         function content() {
+            if (screen === 'simple-choose') return simpleChoose();
+            if (screen === 'simple-done') return simpleDone();
             const modeButton = (mode, text) => h('button', { type: 'button', text, class: choices.mode === mode ? 'selected' : '', 'aria-pressed': choices.mode === mode, disabled: locked(), onclick: () => { if (choices.mode !== mode) update(() => { choices.mode = mode; }); } });
             if (reset) return [h('h1', { text: reset.kind === 'tidy' ? 'Tidy automatic tags' : reset.kind === 'retag' ? 'Tag these files again' : reset.kind === 'cancel' ? 'Cancel organisation?' : 'Existing organisation' }), p(reset.description), ...(reset.evidence || []).map(v => p(v)),
                 reset.kind === 'remove' ? check('include-protected', 'Also reset protected/manual decisions', includeProtected, v => { includeProtected = v; return previewReset(reset.pool, v); }, !!busy) : null,
@@ -171,13 +263,14 @@
                 ? h('div', { class: 'rail-entry reviewable ' + (id === pool ? 'current' : 'future'), role: 'button', tabindex: '0', 'aria-current': id === pool ? 'true' : null, 'aria-label': 'Review ' + title, onclick: () => reviewer.show(id), onkeydown: railKeys(id) },
                     h('span', { class: 'marker', text: '✓' }), h('div', {}, h('strong', { text: title }), h('small', { text: id === pool ? 'Review' : 'Prepared' })))
                 : h('div', { class: 'rail-entry ' + (!choices.pools[id] ? 'not-selected' : id === pool ? 'current' : 'future') }, h('span', { class: 'marker', text: String(i + 1) }), h('div', {}, h('strong', { text: title }), h('small', { text: !choices.pools[id] ? 'Not selected' : id === status.division ? status.state : 'Selected' })))), p('Groups, artwork and tags live in Stock Browser. Your files stay in their original folders.', 'rail-note'));
-            const top = screen === 'choose' ? null : h('nav', { class: 'stepbar', 'aria-label': 'Organisation steps' }, ...['Folders', 'Organisation', 'Prepare', 'Review'].map(title => h('div', { class: 'step', text: title }, title === 'Prepare' && processing ? progressBar(v.percent, 'Prepare summary') : null)));
+            const top = screen === 'choose' || screen.startsWith('simple') ? null : h('nav', { class: 'stepbar', 'aria-label': 'Organisation steps' }, ...['Folders', 'Organisation', 'Prepare', 'Review'].map(title => h('div', { class: 'step', text: title }, title === 'Prepare' && processing ? progressBar(v.percent, 'Prepare summary') : null)));
             const container = $('#organizationGuideContent'), focused = root.document?.activeElement;
             const sameScreen = paintedScreen === screen;
             const focusControl = sameScreen && container.contains?.(focused) ? focused.getAttribute('data-control') : null;
             const buttonIndex = sameScreen && container.contains?.(focused) ? [...container.querySelectorAll('button')].indexOf(focused) : -1;
             const folds = sameScreen && container.querySelectorAll ? [...container.querySelectorAll('details')].map(el => el.open) : [];
-            container.replaceChildren(h('div', { class: 'layout' }, rail, h('main', { class: 'main' }, top, error ? h('p', { class: 'validation', role: 'alert', text: error }) : null, notice ? p(notice, 'notice') : null, ...content())));
+            const body = h('main', { class: 'main' }, top, error ? h('p', { class: 'validation', role: 'alert', text: error }) : null, notice ? p(notice, 'notice') : null, ...content());
+            container.replaceChildren(screen.startsWith('simple') ? h('div', { class: 'layout simple' }, body) : h('div', { class: 'layout' }, rail, body));
             container.querySelectorAll?.('details').forEach((el, i) => { if (folds[i]) el.open = true; });
             const nextFocus = focusControl ? [...container.querySelectorAll('[data-control]')].find(el => el.getAttribute('data-control') === focusControl) : buttonIndex >= 0 ? container.querySelectorAll('button')[buttonIndex] : null;
             nextFocus?.focus({ preventScroll: true });
@@ -195,26 +288,40 @@
             const newRun = next.runId !== status.runId; status = next;
             if (next.reason === 'store') error = 'Saved setup could not be read. No work was restarted. Restore the saved setup before continuing.';
             if (newRun || next.state !== 'running') activity = '';
-            if (active() || done(next) && next.runId) { legacy = null; if (next.choices?.pools) choices = copy(next.choices); if (next.division) pool = next.division; screen = done(next) || next.state === 'review' ? screen === 'review' && !newRun ? 'review' : 'complete' : 'run'; }
+            if (active() || done(next) && next.runId) { legacy = null; if (!simple) { if (next.choices?.pools) choices = copy(next.choices); if (next.division) pool = next.division; screen = done(next) || next.state === 'review' ? screen === 'review' && !newRun ? 'review' : 'complete' : 'run'; } }
             if (newRun || next.reason === 'authorization') consent = false;
             if (next.reason === 'authorization') { draftChanged = true; error = 'Connection or sharing changed. Review and agree again.'; }
             paint();
         }
-        function receiveOrganization(next) { if (active()) return; legacy = next.pending || next.retryNotice || ['running', 'blocked'].includes(next.state) ? next : null; if (legacy) screen = 'run'; paint(); }
-        async function discoverRoots() { const value = await api.librarySetupInfo(); roots = value.roots || []; rootCounts = value.rootCounts || {}; }
+        function receiveOrganization(next) { if (active()) return; legacy = next.pending || next.retryNotice || ['running', 'blocked'].includes(next.state) ? next : null; if (legacy && !simple) screen = 'run'; paint(); }
+        async function discoverRoots() {
+            let value = await api.librarySetupInfo();
+            roots = value.roots || []; rootCounts = value.rootCounts || {};
+            if (!simple) return;
+            // Only a scoped request carries per-type file counts.
+            if (roots.length) value = await api.librarySetupInfo({ mode: 'automatic', pools: Object.fromEntries(MEDIA.map(([id]) => [id, defaults(id)])) });
+            const before = poolCounts; poolCounts = value.poolCounts || {};
+            for (const [id] of MEDIA) if ((poolCounts[id] || 0) > 0 && !(before[id] > 0)) ticked.add(id); // only newly populated types tick themselves
+        }
         async function enter(value = {}) {
             context = value; visible = true; await ready; error = ''; reset = null;
+            simple = !value.advanced && !value.pool && !value.target && !value.reset && !value.mode;
+            ticked = new Set(); poolCounts = {}; folderCount = {}; overview = null;
             try {
                 await discoverRoots(); const current = await api.librarySetupStatus();
                 choices = init(current.runId && !done(current) ? current.choices || current : choices || settings().librarySetupChoices);
                 if (value.pool && !current.runId) choices.pools = { [value.pool]: choices.pools[value.pool] || defaults(value.pool) };
                 if (value.target) { if (!reviewer || !MEDIA.some(m => m[0] === value.target.division)) { choices.pools = {}; throw Error('Choose one media type to review. No wider setup was started.'); } receive(current); return openReview([value.target.division], 'Library'); }
                 if (value.mode && !active()) choices.mode = value.mode;
-                screen = 'choose'; pool = selected()[0] || 'video'; receive(current);
+                screen = simple ? 'simple-choose' : 'choose'; pool = selected()[0] || 'video'; receive(current);
                 if (!active() && !done(current)) {
                     receiveOrganization(await api.organizeStatus());
                     // A stuck previous job must not trap setup: drop it so a new setup starts at 0.
-                    if (legacy?.state === 'blocked' && legacy.reason !== 'store' && !(legacy.reasons || []).includes('store')) { await api.organizeCancel(); legacy = null; screen = 'choose'; }
+                    if (legacy?.state === 'blocked' && legacy.reason !== 'store' && !(legacy.reasons || []).includes('store')) { await api.organizeCancel(); legacy = null; screen = simple ? 'simple-choose' : 'choose'; }
+                }
+                if (simple) {
+                    if (active()) { screen = 'simple-done'; await loadOverview(); }
+                    loadFolderCounts(); paint(); return;
                 }
                 await loadInfo();
                 if (value.reset) {
@@ -253,7 +360,7 @@
         }
         async function close() {
             if (busy) return false;
-            if ((legacy || status).state === 'running') { await action('pause'); if ((legacy || status).state === 'running') return false; }
+            if ((legacy || status).state === 'running' && !simple) { await action('pause'); if ((legacy || status).state === 'running') return false; }
             if (!await flushCredentials()) return false;
             // Leaving early discards the unsaved draft; a cancelling run settles in the background, so leaving is allowed.
             if (!active() && !legacy) choices = null;

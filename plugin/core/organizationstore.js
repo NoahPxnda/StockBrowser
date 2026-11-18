@@ -22,6 +22,12 @@ function reconcileState(previous, fresh, ids, newIds) {
         state.groups.push(added);
         groups.set(id, added);
     }
+    // Groups stored before evidence existed: write the current confidence where nobody has decided anything.
+    for (const g of fresh.groups) {
+        const stored = groups.get(ids.get(g.id)), evidence = g.metadata?.value?.evidence;
+        if (!stored || newIds.has(stored.id) || !evidence || stored.metadata?.origin !== 'source' || stored.label?.origin !== 'source') continue;
+        if (JSON.stringify(stored.metadata.value?.evidence) !== JSON.stringify(evidence)) stored.metadata = { ...stored.metadata, value: { ...stored.metadata.value, evidence: clone(evidence) } };
+    }
     for (const s of fresh.sections) {
         const groupId = ids.get(s.groupId);
         if (!groups.has(groupId)) continue;
@@ -190,11 +196,13 @@ class OrganizationStore {
             const current = this.load();
             const fresh = migrateLegacy(input);
             if (!current) {
+                fresh.migration.evidenceVersion = 1;
                 const initial = validateDocument({ schemaVersion: 1, revision: 0, ...fresh, undo: null });
                 this.write(initial);
                 return clone(initial);
             }
             const migration = clone(current.migration);
+            migration.evidenceVersion = 1;
             const ids = new Map();
             const newIds = new Set();
             for (const g of fresh.state.groups) {

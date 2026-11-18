@@ -5,7 +5,7 @@ const { fixture } = require('./library_setup_guide_fixture');
 test('guide acknowledges Start before a delayed host reply and blocks duplicate submission', async () => {
     let release; const wait = new Promise(r => { release = r; });
     const f = fixture({ api: { librarySetupStart: async opts => { f.calls.push(['start', opts]); await wait; return { state: 'running', runId: 'new', revision: 1, division: 'video', stages: [], percent: 0 }; } } });
-    await f.controller.enter(); await f.consent();
+    await f.controller.enter({ advanced: true }); await f.consent();
     const starting = f.controller.start();
     assert.match(f.text(), /Starting/);
     await f.controller.start(); await new Promise(setImmediate);
@@ -18,7 +18,7 @@ test('guide acknowledges Start before a delayed host reply and blocks duplicate 
 
 test('six ordered pools preserve light defaults, engine, notes and explicit future choices without starting', async () => {
     const f = fixture({ settings: { aiEngine: 'hybrid', aiTagDetail: 'lots', aiTagMinFiles: '5', aiExtraTags: 'Coastal' } });
-    await f.controller.enter(); await f.consent(); await f.controller.start();
+    await f.controller.enter({ advanced: true }); await f.consent(); await f.controller.start();
     const request = f.calls.find(c => c[0] === 'start')[1];
     assert.deepEqual(Object.keys(request.pools), ['video', 'image', 'music', 'sfx', 'texture', 'gif']);
     assert.equal(request.pools.image.organisation.depth, 'light');
@@ -32,20 +32,20 @@ test('six ordered pools preserve light defaults, engine, notes and explicit futu
 });
 
 test('root/job/scope changes invalidate consent; empty selection cannot start', async () => {
-    const f = fixture(); await f.controller.enter(); await f.consent();
+    const f = fixture(); await f.controller.enter({ advanced: true }); await f.consent();
     await f.find('root-video-library').emit('change', false);
     assert.equal(f.controller.canStart(), false);
     assert.match(f.text(), /Final cost is unknown/);
     assert.match(f.text(), /3 files/);
     await f.consent(); await f.controller.start();
     assert.deepEqual(f.calls.find(c => c[0] === 'start')[1].pools.video.roots, ['root-fixture']);
-    const empty = fixture(); await empty.controller.enter();
+    const empty = fixture(); await empty.controller.enter({ advanced: true });
     for (const id of ['video', 'image', 'music', 'sfx', 'texture', 'gif']) await empty.find('media-' + id).emit('change', false);
     await empty.controller.start(); assert.equal(empty.calls.some(c => c[0] === 'start'), false);
 });
 
 test('zero processed results retain real filename/activity and identical host progress bars', async () => {
-    const f = fixture(); await f.controller.enter(); await f.consent(); await f.controller.start();
+    const f = fixture(); await f.controller.enter({ advanced: true }); await f.consent(); await f.controller.start();
     const status = f.controller.getStatus();
     await f.event({ ...status, revision: 2, phase: 'grouping', filename: 'Coast.mp4', processed: 0, totalWork: 200, percent: 0 });
     f.controller.progress({ label: 'Grouping video · batch 3 of 104', processedFiles: 160 });
@@ -57,7 +57,7 @@ test('zero processed results retain real filename/activity and identical host pr
 
 test('saved unknown request needs explicit renewed consent and Retry, never Start', async () => {
     const f = fixture({ status: { runId: 'saved', revision: 9, state: 'blocked', reason: 'request-unknown', retryNotice: 'Explicit Retry may incur extra cost.', jobs: ['tags'], divisions: ['image'], stages: [] } });
-    await f.controller.enter(); assert.match(f.text(), /extra cost/);
+    await f.controller.enter({ advanced: true }); assert.match(f.text(), /extra cost/);
     await f.click('Retry · possible extra cost'); assert.equal(f.calls.some(c => c[0] === 'resume'), false);
     await f.consent(); await f.click('Retry · possible extra cost');
     const req = f.calls.find(c => c[0] === 'resume')[1];
@@ -70,23 +70,23 @@ test('opening setup drops a stuck legacy organizer job and starts at the choose 
     await f.controller.enter();
     assert.ok(f.calls.some(c => c[0] === 'organize-cancel'));
     assert.doesNotMatch(f.text(), /Recover previous organisation/);
-    assert.match(f.text(), /How would you like to set up/);
+    assert.match(f.text(), /Set up your library/);
     assert.equal(f.calls.some(c => c[0] === 'organize-start'), false);
 });
 
 test('safe close pauses running work; failed pause keeps the guide open', async () => {
-    const f = fixture(); await f.controller.enter(); await f.consent(); await f.controller.start();
+    const f = fixture(); await f.controller.enter({ advanced: true }); await f.consent(); await f.controller.start();
     assert.equal(await f.controller.close(), true);
     assert.equal(f.calls.filter(c => c[0] === 'pause').length, 1);
     assert.ok(f.calls.find(c => c[0] === 'library'));
     const failed = fixture({ api: { librarySetupPause: async () => { throw Error('store unavailable'); } } });
-    await failed.controller.enter(); await failed.consent(); await failed.controller.start();
+    await failed.controller.enter({ advanced: true }); await failed.consent(); await failed.controller.start();
     assert.equal(await failed.controller.close(), false);
     assert.match(failed.text(), /store unavailable/); assert.equal(failed.calls.some(c => c[0] === 'library'), false);
 });
 
 test('cancel requires confirmation and waits for settled host work before partial review', async () => {
-    const f = fixture(); await f.controller.enter(); await f.consent(); await f.controller.start();
+    const f = fixture(); await f.controller.enter({ advanced: true }); await f.consent(); await f.controller.start();
     await f.click('Cancel'); await f.click('Apply confirmed change');
     assert.equal(f.calls.some(c => c[0] === 'cancel'), false);
     await f.find('reset-confirm').emit('change', true); await f.click('Apply confirmed change');
@@ -97,7 +97,7 @@ test('cancel requires confirmation and waits for settled host work before partia
 });
 
 test('guided completion precedes scoped review and explicit next-pool continuation', async () => {
-    const f = fixture(); await f.controller.enter(); await f.click('Advanced'); await f.consent();
+    const f = fixture(); await f.controller.enter({ advanced: true }); await f.click('Advanced'); await f.consent();
     await f.click('Start guided setup'); await f.click('Organisation choices'); await f.consent(); await f.click('Prepare video');
     const previous = f.controller.getStatus();
     await f.event({ ...previous, revision: 2, state: 'review', reviewDivision: 'video', division: 'image', reviewAvailable: true });
@@ -123,29 +123,29 @@ test('reset uses exact root/pool keys and preview-bound confirmation, with manua
 });
 
 test('tag maintenance is scoped and confirmed; unavailable worker/model and no matching roots block start', async () => {
-    const f = fixture(); await f.controller.enter(); await f.click('Tidy automatic tags…');
+    const f = fixture(); await f.controller.enter({ advanced: true }); await f.click('Tidy automatic tags…');
     await f.find('reset-confirm').emit('change', true); await f.click('Apply confirmed change');
     const req = f.calls.filter(c => c[0] === 'maintenance').at(-1)[1];
     assert.equal(req.apply, true); assert.equal(req.confirmation, 'tag-preview'); assert.deepEqual(Object.keys(req.choices.pools), ['video']);
-    const local = fixture({ settings: { aiProvider: '', aiModels: {} } }); await local.controller.enter();
+    const local = fixture({ settings: { aiProvider: '', aiModels: {} } }); await local.controller.enter({ advanced: true });
     assert.equal(local.find('job-video-organise').disabled, true); assert.equal(local.find('job-video-tags').disabled, false);
     assert.doesNotMatch(local.text(), /API.key/i);
     const unavailable = fixture(), baseInfo = unavailable.api.librarySetupInfo;
     unavailable.api.librarySetupInfo = async opts => ({ ...await baseInfo(opts), disclosures: [{ id: 'tags', available: false }] });
-    await unavailable.controller.enter(); await unavailable.consent(); assert.equal(unavailable.controller.canStart(), false);
+    await unavailable.controller.enter({ advanced: true }); await unavailable.consent(); assert.equal(unavailable.controller.canStart(), false);
     assert.match(unavailable.text(), /worker or catalogue is unavailable/);
 });
 
 test('developer browsing reopens the same run without new starts; stale status is ignored', async () => {
-    const f = fixture({ dev: true }); await f.controller.enter(); await f.consent(); await f.controller.start();
+    const f = fixture({ dev: true }); await f.controller.enter({ advanced: true }); await f.consent(); await f.controller.start();
     await f.click('Continue browsing'); assert.ok(f.calls.find(c => c[0] === 'browse'));
-    await f.controller.enter();
+    await f.controller.enter({ advanced: true });
     assert.equal(f.calls.filter(c => c[0] === 'start').length, 1); assert.equal(f.calls.filter(c => c[0] === 'subscribe').length, 1);
     await f.event({ runId: 'obsolete', revision: 0, state: 'completed' }); assert.equal(f.controller.getStatus().runId, 'run-1');
 });
 
 test('credential failure and changed authorization prevent dispatch; review has no legacy fallback', async () => {
-    const f = fixture({ noReview: true }); await f.controller.enter(); await f.consent();
+    const f = fixture({ noReview: true }); await f.controller.enter({ advanced: true }); await f.consent();
     f.fail(true); await f.controller.start(); assert.equal(f.calls.some(c => c[0] === 'start'), false);
     f.fail(false); await f.consent(); f.settings.aiEngine = 'provider'; await f.controller.start();
     assert.equal(f.calls.some(c => c[0] === 'start'), false); assert.match(f.text(), /changed/);
@@ -153,4 +153,49 @@ test('credential failure and changed authorization prevent dispatch; review has 
     await f.event({ ...f.controller.getStatus(), revision: 3, state: 'completed', reviewAvailable: true });
     await f.click('Review organisation'); assert.match(f.text(), /Review is unavailable/);
     assert.equal(f.calls.some(c => c[0] === 'preview'), false);
+});
+
+const media = { settings: { localFolders: ['D:/Fixture media'], folderTypes: {} }, api: { folderCounts: async () => ({ 'D:/Fixture media': { shown: 5, skipped: 0 } }) } };
+const simple = (extra = {}) => fixture({ ...media, ...extra, settings: { ...media.settings, ...extra.settings }, api: { ...media.api, ...extra.api } });
+
+test('opening setup shows Choose with folders, type selects and media checkboxes and none of the advanced controls', async () => {
+    const f = simple(); await f.controller.enter();
+    assert.match(f.text(), /Files never move/); assert.match(f.text(), /D:\/Fixture media/); assert.match(f.text(), /5 files/);
+    assert.ok(f.find('simple-type-0')); assert.equal(f.find('simple-type-0').children.length, 7);
+    for (const id of ['video', 'image', 'music', 'sfx', 'texture', 'gif']) assert.ok(f.find('simple-media-' + id), id);
+    assert.equal(f.find('simple-media-video').checked, true);
+    assert.equal(f.descendants().some(n => n.class === 'flow-toggle'), false);
+    for (const id of ['video-depth', 'video-notes', 'video-rules', 'provider', 'model', 'consent']) assert.equal(f.find(id), undefined, id);
+});
+
+test('Organize without an AI provider saves choices without organise, rescans and reaches Done', async () => {
+    const f = simple({ settings: { aiProvider: '', aiModels: {} }, api: { rescanFolders: async () => { seen.push('rescan'); return {}; }, organizationOverview: async () => overview } });
+    const seen = [], overview = { organized: 0, ungrouped: 0, needsLook: 0, divisions: { video: [] } };
+    await f.controller.enter(); await f.click('Organize');
+    const request = f.calls.find(c => c[0] === 'start')[1];
+    assert.deepEqual(seen, ['rescan']);
+    assert.equal(Object.values(request.pools).some(p => p.jobs.includes('organise')), false);
+    assert.deepEqual(request.pools.video.jobs, ['details', 'tags']);
+    assert.deepEqual(request.pools.video.roots, ['library', 'root-fixture']);
+    assert.equal(Object.keys(request.pools).includes('image'), true);
+    assert.equal(f.settings.librarySetupChoices.pools.video.jobs.includes('organise'), false);
+    assert.match(f.text(), /Open Library/);
+});
+
+test('Done shows per-type counts and the Needs a look count and Open Library leaves without pausing', async () => {
+    const overview = { organized: 40, ungrouped: 5, needsLook: 3, divisions: {
+        video: [{ name: 'A' }, { name: 'B' }, { name: 'Ungrouped files', unassigned: true, files: [{}, {}], more: 3 }], music: [{ name: 'Album' }], image: [] } };
+    const f = simple({ api: { organizationOverview: async () => overview } });
+    await f.controller.enter(); await f.click('Organize');
+    assert.match(f.text(), /Video.*2 groups.*5 loose files/); assert.match(f.text(), /Music.*1 group/); assert.doesNotMatch(f.text(), /Images/);
+    assert.match(f.text(), /3 groups need a look/); assert.match(f.text(), /keep filling in while you browse/);
+    await f.click('Open Library');
+    assert.equal(f.calls.some(c => c[0] === 'pause'), false);
+    assert.equal(f.calls.find(c => c[0] === 'library')[1].cancelled, false);
+});
+
+test('Settings Advanced still renders the pool options and the old mode toggle', async () => {
+    const f = simple(); await f.controller.enter({ advanced: true });
+    assert.ok(f.find('job-video-tags')); assert.ok(f.find('video-depth')); assert.ok(f.descendants().some(n => n.class === 'flow-toggle'));
+    assert.equal(f.find('simple-media-video'), undefined);
 });

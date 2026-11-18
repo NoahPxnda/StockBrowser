@@ -926,7 +926,7 @@
                 showEmpty(`No ${KIND_LABEL[state.kind]} on ${SITE_LABEL[state.site]}`, agg.unsupported, suggestionFor());
             } else if (state.site === 'folders' && !(state.settings.localFolders || []).length) {
                 showEmpty('No folders added yet', 'Add folders with your own textures, packs or downloads. They become searchable here and in “All”, and files are used where they are.',
-                    h('button', { class: 'btn primary', text: 'Add a folder…', onclick: addFolder }));
+                    h('button', { class: 'btn primary', text: 'Add your folders', onclick: () => openOrganizationSetup(OrganizationRoutes.setup('library')) }));
             } else if (state.site === 'collections') {
                 showCollectionsEmpty();
             } else if (state.site === 'library') {
@@ -3885,6 +3885,7 @@
     api.onOrganizeProgress(p => setupUI.progress(p));
     api.onAutoFiled(({ count, label }) => toast(`Filed ${count} new file${count === 1 ? '' : 's'} into ${label}`, 'ok', { label: 'Undo', run: undoGroupEdit }));
     $('#folderOrganize').addEventListener('click', () => openOrganizationSetup(OrganizationRoutes.setup('settings')));
+    $('#folderOrganizeAdvanced').addEventListener('click', () => openOrganizationSetup({ ...OrganizationRoutes.setup('settings'), advanced: true }));
     $('#settingsAlbumReview').addEventListener('click', () => openOrganizationSetup(OrganizationRoutes.albums('settings')));
 
     // Metadata and older video-kind actions share a small name dialog. No media file is touched.

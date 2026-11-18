@@ -12,6 +12,8 @@ const decision = (value, origin = 'manual') => ({ value, origin });
 const idOf = key => String(key).split(':').pop();
 const lower = value => String(value || '').toLowerCase();
 const groupType = (division, role) => division === 'music' ? role === 'umbrella' ? 'franchise' : 'album' : division === 'video' ? role === 'umbrella' ? 'series' : 'season' : role === 'umbrella' ? 'collection' : division === 'sfx' ? 'pack' : 'folder';
+// A medium-confidence folder guess nobody has renamed, moved or confirmed yet.
+const needsLookOf = (g, meta) => meta.evidence?.level === 'medium' && g.label.origin !== 'manual' && !meta.reviewed;
 const divisionOf = a => a.division || a.category || (a.kind === 'audio' ? null : a.kind);
 
 // One projection of persisted organization over the current inventories. Media remains owned by its source.
@@ -64,6 +66,7 @@ class LibraryOrganization {
     // and re-migrating 8.7k files would only reproduce the same document.
     coversInventory(doc, files, downloads, overrides, folderTypes = {}) {
         if (!doc || !doc.migration?.original) return false;
+        if (doc.migration.evidenceVersion !== 1) return false; // stored before evidence: one reconcile backfills it
         const original = doc.migration.original;
         if (JSON.stringify(original.groupOverrides || {}) !== JSON.stringify(overrides.groupOverrides)) return false;
         if (JSON.stringify(original.coverOverrides || {}) !== JSON.stringify(overrides.coverOverrides)) return false;
@@ -259,7 +262,7 @@ class LibraryOrganization {
             const available = placements.map(p => raw.get(p.assetKey)).filter(Boolean);
             const type = meta.legacyType || groupType(g.division, g.role);
             const first = available[0];
-            const out = { ...meta, id: g.id, stable: true, division: g.division, revision, role: g.role, aliases: g.aliases?.value || [], type, title: g.label.value, kind: ['music', 'sfx'].includes(g.division) ? 'audio' : g.division === 'texture' ? 'image' : g.division, files: available, memberKeys: keys, dir: first ? path.dirname(first.path) : '', top: first?.top || '', virtual: true, artist: meta.artist || '', group: meta.group || '', section: g.section ? sections.get(g.section.value) || '' : '', sectionId: g.section?.value || null, needsLook: meta.evidence?.level === 'medium' && g.label.origin !== 'manual' && !meta.reviewed, mine: g.label.origin === 'manual', ai: g.label.origin === 'ai', parentId: g.parent?.value, sections: (sectionsByGroup.get(g.id) || []).sort(rank).map(s => ({ id: s.id, label: s.label.value })) };
+            const out = { ...meta, id: g.id, stable: true, division: g.division, revision, role: g.role, aliases: g.aliases?.value || [], type, title: g.label.value, kind: ['music', 'sfx'].includes(g.division) ? 'audio' : g.division === 'texture' ? 'image' : g.division, files: available, memberKeys: keys, dir: first ? path.dirname(first.path) : '', top: first?.top || '', virtual: true, artist: meta.artist || '', group: meta.group || '', section: g.section ? sections.get(g.section.value) || '' : '', sectionId: g.section?.value || null, needsLook: needsLookOf(g, meta), mine: g.label.origin === 'manual', ai: g.label.origin === 'ai', parentId: g.parent?.value, sections: (sectionsByGroup.get(g.id) || []).sort(rank).map(s => ({ id: s.id, label: s.label.value })) };
             byId.set(g.id, out);
         }
         for (const g of byId.values()) {
@@ -386,7 +389,8 @@ class LibraryOrganization {
                 files: list.slice(0, perGroup).map(a => ({ key: a.key, name: path.basename(a.path || a.key) })), more: Math.max(0, list.length - perGroup) });
         }
         const ungrouped = loose.length;
-        return { revision: doc.revision, canUndo: !!doc.undo, organized, ungrouped, divisions };
+        const needsLook = groups.filter(g => needsLookOf(g, g.metadata?.value || {})).length;
+        return { revision: doc.revision, canUndo: !!doc.undo, organized, ungrouped, needsLook, divisions };
     }
 
     // One pool for the editable review: stable group IDs, card keys, members with tags, and the pool's tag counts.

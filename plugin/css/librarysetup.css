@@ -233,3 +233,30 @@
 .org-guide .ask-links a { color:inherit; text-decoration:underline; cursor:pointer; overflow-wrap:anywhere; }
 .org-guide .ask-thumb { width:96px; height:96px; object-fit:cover; border-radius:var(--r-ctl); display:block; margin:4px 0; }
 .org-guide .ask-input { width:100%; box-sizing:border-box; resize:vertical; font:inherit; font-size:12px; background:transparent; color:inherit; border:1px solid #6b5d4c; border-radius:var(--r-ctl); padding:6px 8px; }
+
+/* Simple setup (chunk 202): one Choose screen, one Done screen, no rail. */
+.org-guide .layout.simple { display:block; min-height:0; }
+.org-guide .layout.simple .main { max-width:760px; margin:0 auto; padding:30px 30px 0; }
+.org-guide .simple .intro { font-size:14px; line-height:1.5; margin-bottom:24px; max-width:560px; }
+.org-guide .simple h3 { font-size:12px; letter-spacing:.4px; text-transform:uppercase; color:var(--guide-muted); margin:22px 0 10px; }
+.org-guide .simple-folders { display:grid; gap:8px; }
+.org-guide .simple-folder { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(110px,150px) auto; align-items:center; gap:14px; padding:11px 14px; background:var(--guide-sub); border:1px solid var(--guide-line); border-radius:var(--r-ctl); }
+.org-guide .simple-folder-name strong, .org-guide .simple-folder-name small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.org-guide .simple-folder-name small, .org-guide .simple-folder-count { color:var(--guide-muted); font-size:11px; }
+.org-guide .simple-folder .field { margin:0; }
+.org-guide .simple-folder .field > span { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); }
+.org-guide .simple-folders > button { justify-self:start; }
+.org-guide .simple .media-grid { margin:0 0 8px; }
+.org-guide .simple-counts { display:grid; gap:8px; width:100%; max-width:460px; margin:24px auto 8px; }
+.org-guide .simple-count { display:flex; justify-content:space-between; gap:16px; padding:11px 14px; background:var(--guide-sub); border:1px solid var(--guide-line); border-radius:var(--r-ctl); text-align:left; }
+.org-guide .simple-count span { color:var(--guide-muted); font-size:12px; }
+.org-guide .simple .completion-page { min-height:0; padding-top:12px; }
+.org-guide .simple .list-note { text-align:center; }
+.org-guide .simple-look { margin:16px 0 4px; text-align:center; font-weight:600; color:#f5b289; }
+@media(max-width:760px) {
+    .org-guide .layout.simple .main { padding:22px 18px 0; }
+    .org-guide .simple-folder { grid-template-columns:minmax(0,1fr) auto; }
+    .org-guide .simple-folder .simple-folder-count { grid-column:1; }
+    .org-guide .simple-folder .field { grid-column:1; }
+    .org-guide .simple-folder > button { grid-column:2; grid-row:1 / span 3; }
+}

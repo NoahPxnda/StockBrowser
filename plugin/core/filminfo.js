@@ -19,7 +19,9 @@ function parseFilm(file) {
     if (n.season !== null || n.episode !== null) return null;
     const max = new Date().getFullYear() + 1, ok = y => y >= 1888 && y <= max;
     const years = text => [...String(text).matchAll(/(?<![\d])(\d{4})(?![\d])/g)].filter(m => ok(Number(m[1])));
-    const pick = text => { const all = years(text), wrapped = all.filter(m => /[([]/.test(text[m.index - 1] || '')); return (wrapped.length ? wrapped : all).at(-1); };
+    // A bare year is only a release year when a release tag follows it; "Drone sunrise 2023" is a stock clip.
+    const TAG = /^[\s._-]*(?:\d{3,4}p|4k|uhd|blu-?ray|bdrip|brrip|web-?dl|web-?rip|dvd(?:rip)?|hdtv|hdr|x26[45]|h\.?26[45]|remux)/i;
+    const pick = text => { const all = years(text), wrapped = all.filter(m => /[([]/.test(text[m.index - 1] || '')); return (wrapped.length ? wrapped : all.filter(m => TAG.test(text.slice(m.index + 4)))).at(-1); };
     for (const text of [path.basename(String(file)).replace(/\.[^.]+$/, ''), path.basename(path.dirname(String(file)))]) {
         const m = pick(text);
         const title = m && cleanShowName(text.slice(0, m.index).replace(/[([\s._-]+$/, ''));

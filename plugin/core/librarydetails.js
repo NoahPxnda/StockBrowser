@@ -67,8 +67,9 @@ function createMusicDetailsAdapter({ file, organization, readMetadata, inspectAu
             if (!metadataCache.has(token)) metadataCache.set(token, await readMetadata(asset.path));
             check();
             const meta = metadataCache.get(token);
-            const collection = meta?.album && meta?.album_artist
-                ? digest([path.dirname(asset.path), norm(meta.album), norm(meta.album_artist)]) : asset.key;
+            // Tracks without album and artist tags cannot match a release: skip them, they are not exceptions.
+            if (!meta?.album || !meta?.album_artist) continue;
+            const collection = digest([path.dirname(asset.path), norm(meta.album), norm(meta.album_artist)]);
             if (!loose.has(collection)) loose.set(collection, []);
             loose.get(collection).push(asset.key);
         }

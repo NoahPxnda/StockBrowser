@@ -12,6 +12,9 @@ test('parseFilm needs a release year and no episode marker', () => {
         ['/m/Show 1x05 2019.mkv', null],
         ['/m/Show Episode 3 (2019).mkv', null],
         ['/m/Some clip.mkv', null],
+        ['/m/Drone beach sunrise 2023.mp4', null],
+        ['/m/Footage 2021/clip.mp4', null],
+        ['/m/IMG_1999.mp4', null],
         ['/m/Old (1850).mkv', null],
         ['/m/Future (2999).mkv', null],
     ];

@@ -566,6 +566,7 @@
         log: () => {},
         rendererError: () => {},
         openLog: async () => {},
+        restart: async () => {},
         openReport: async () => {},
         resolvePreview: async () => ({}),
         previewGroupEdit: async () => ({ confirmation: 'mock' }),

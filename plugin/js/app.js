@@ -4425,6 +4425,7 @@
     });
     $('#actionDlg').addEventListener('click', e => { if (e.target === $('#actionDlg')) $('#actionDlg').close(); });
     document.addEventListener('keydown', e => {
+        if (Shortcuts.actionFor(e, state.settings, ['app.restart']) === 'app.restart') { e.preventDefault(); api.restart().catch(err => toast(err.message, 'err')); return; }
         if (e.defaultPrevented || e.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) || document.querySelector('dialog[open]')) return;
         if (Shortcuts.actionFor(e, state.settings, ['palette']) !== 'palette') return;
         e.preventDefault();

@@ -72,3 +72,9 @@ test('legacy aliases dispatch one configurable action and disappear after rebind
     assert.match(S.conflict({}, 'palette', 'PageUp').label, /previous/i);
     for (const key of ['Escape', 'Tab', 'Ctrl+C', 'Ctrl+V']) assert.ok(S.conflict({}, 'palette', key));
 });
+
+test('Ctrl+Shift+R restarts the panel by default and can be rebound', () => {
+    assert.equal(S.actionFor({ key: 'R', ctrlKey: true, shiftKey: true }, {}), 'app.restart');
+    assert.equal(S.actionFor({ key: 'r', ctrlKey: true }, {}), null);
+    assert.equal(S.actionFor({ key: 'R', ctrlKey: true, shiftKey: true }, { shortcuts: { 'app.restart': 'Ctrl+Alt+R' } }), null);
+});

@@ -140,6 +140,7 @@ contextBridge.exposeInMainWorld('stockAPI', {
     },
     startup: marks => ipcRenderer.send('stock:log', { kind: 'startup', marks }),
     openLog: () => call('stock:openLog'),
+    restart: () => call('stock:restart'),
     organizeLog: () => call('stock:organizeLog'),
     diagnosticsStatus: () => call('stock:diagnosticsStatus'),
     openReport: () => call('stock:openReport'),

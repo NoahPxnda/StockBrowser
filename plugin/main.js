@@ -677,6 +677,8 @@ function registerHandlers() {
     ipcMain.handle('stock:organizeLog', wrap(() => devlog.readRecent({ area: 'organize', limit: 200 })));
     ipcMain.handle('stock:openLog', wrap(() => { fs.mkdirSync(devlog.dir, { recursive: true }); return shell.openPath(devlog.dir); }));
     ipcMain.handle('stock:diagnosticsStatus', wrap(() => diagnosticsStatus()));
+    // Relaunch after the reply is sent, so the panel gets its answer before the process exits.
+    ipcMain.handle('stock:restart', wrap(() => { devlog.info('app', 'restart requested', { event: 'app.restart' }); setImmediate(() => { app.relaunch(); app.exit(0); }); return true; }));
     ipcMain.handle('stock:openReport', wrap(async () => {
         devlog.flush(true);
         const file = devlog.latestReport();

@@ -981,3 +981,40 @@ test('overview counts groups that need a look', () => {
     f.refresh();
     assert.equal(f.org.overview().needsLook, 1);
 });
+
+test('undoRun restores the pre-run organization after AI commits, refuses after a hand edit, and touches no media', () => {
+    const f = fixture();
+    f.refresh();
+    const first = f.org.current();
+    const original = JSON.stringify(first.state);
+    f.org.runSnapshot('run-1');
+    const target = first.state.groups[0].id;
+    f.org.change(s => { s.groups.find(g => g.id === target).label = { value: 'Named by AI', origin: 'ai' }; }, first.revision, 'ai');
+    const ran = f.org.current();
+    assert.throws(() => f.org.undoRun('other-run', ran.revision), /no organize run/i);
+    f.org.undoRun('run-1', ran.revision);
+    const restored = f.org.current();
+    assert.equal(JSON.stringify(restored.state), original);
+    assert.equal(restored.revision, ran.revision + 1);
+    assert.deepEqual(restored.state.assets, first.state.assets, 'media records untouched');
+    // A hand edit after the run blocks Undo organize and changes nothing.
+    f.org.runSnapshot('run-2');
+    const base = f.org.current();
+    f.org.change(s => { s.groups.find(g => g.id === target).label = { value: 'AI again', origin: 'ai' }; }, base.revision, 'ai');
+    f.org.change(s => { s.groups.find(g => g.id === target).label = { value: 'Mine', origin: 'manual' }; });
+    const edited = JSON.stringify(f.org.current());
+    assert.throws(() => f.org.undoRun('run-2', f.org.current().revision), /You changed groups after organizing/);
+    assert.equal(JSON.stringify(f.org.current()), edited);
+});
+
+test('runSnapshot keeps the first snapshot of a run and overview reports Needs a look per division', () => {
+    const f = fixture();
+    f.groups.find(g => g.type === 'album').evidence = { level: 'medium', reasons: ['folder-name'] };
+    f.refresh();
+    f.org.runSnapshot('run-1');
+    const revision = f.org.current().revision;
+    f.org.change(s => { s.groups[0].label = { value: 'Later', origin: 'ai' }; }, revision, 'ai');
+    f.org.runSnapshot('run-1'); // a resumed run must not overwrite the true "before"
+    assert.equal(f.org.undoRun('run-1', f.org.current().revision).state.groups.some(g => g.label.value === 'Later'), false);
+    assert.deepEqual(f.org.overview().needsLookBy, { music: 1 });
+});

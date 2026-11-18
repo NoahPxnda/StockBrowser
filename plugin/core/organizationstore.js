@@ -154,7 +154,7 @@ class OrganizationStore {
                 if (JSON.stringify(before) === JSON.stringify(after)) return current;
                 if (Buffer.byteLength(JSON.stringify([before, after])) > 1024 * 1024) throw new Error('Tag selection is too large. Select fewer files.');
                 const undoTags = { file: this.tags.file, before: after, after: before };
-                const next = { ...current, revision: current.revision + 1, undo: current.state, undoTags };
+                const next = { ...current, revision: current.revision + 1, undo: current.state, undoTags, lastManualRevision: current.revision + 1 };
                 const pending = { ...current, pendingTags: { file: this.tags.file, before, after, next } };
                 this.write(pending);
                 return this.recoverTags(pending);
@@ -232,6 +232,21 @@ class OrganizationStore {
             const state = validateState(candidateState);
             enforceOrigin(current.state, state, origin, reviewUngrouped);
             const next = { ...current, revision: current.revision + 1, state, undo: current.state };
+            if (origin === 'manual') next.lastManualRevision = next.revision; // Undo organize refuses once a hand edit follows the run
+            delete next.undoTags;
+            this.write(next);
+            return clone(next);
+        });
+    }
+
+    // Puts back a saved state wholesale (Undo organize). Not a hand edit; the single-step Undo can still reverse it.
+    restore(expectedRevision, snapshot, notBefore) {
+        return this.withLock(() => {
+            const current = this.load();
+            if (!current) throw new Error('Organization store is uninitialized');
+            if (current.revision !== expectedRevision) throw new Error('Stale organization revision');
+            if ((current.lastManualRevision || 0) > notBefore) throw new Error('You changed groups after organizing. Use Undo in edit mode for single steps.');
+            const next = { ...current, revision: current.revision + 1, state: validateState(snapshot), undo: current.state };
             delete next.undoTags;
             this.write(next);
             return clone(next);
@@ -244,7 +259,7 @@ class OrganizationStore {
             if (!current) throw new Error('Organization store is uninitialized');
             if (current.revision !== expectedRevision) throw new Error('Stale organization revision');
             if (!current.undo) throw new Error('No organization undo available');
-            const next = { ...current, revision: current.revision + 1, state: current.undo, undo: null };
+            const next = { ...current, revision: current.revision + 1, state: current.undo, undo: null, lastManualRevision: current.revision + 1 };
             delete next.undoTags;
             if (current.undoTags) {
                 const pending = { ...current, pendingTags: { ...current.undoTags, next } };

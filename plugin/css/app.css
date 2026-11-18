@@ -338,6 +338,8 @@ main { flex: 1; overflow-y: auto; padding: var(--s4); }
 .badge.src.archive { color: #e7d48a; }
 .badge.src.openverse { color: #d99bff; }
 .badge.dur { bottom: 6px; right: 6px; }
+.badge.look { bottom: 6px; left: 6px; color: var(--warn); font-weight: 600; cursor: help; }
+.pill-look { color: var(--warn); }
 .flags { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; }
 .flags .badge { position: static; }
 .badge.have { background: rgba(76,191,122,.9); color: #08160e; }

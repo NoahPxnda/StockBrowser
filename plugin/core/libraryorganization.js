@@ -1,4 +1,6 @@
+const fs = require('fs');
 const path = require('path');
+const { readJson, replaceFileSync } = require('./jsonfile');
 const { randomUUID } = require('crypto');
 const { OrganizationStore } = require('./organizationstore');
 const { clean, KINDS, DIVISIONS } = require('./organization');
@@ -202,6 +204,32 @@ class LibraryOrganization {
         } catch { /* examples are optional */ }
     }
 
+    // The organization as it was before a setup run's first commit; kept for Undo organize. A resumed run keeps its first snapshot.
+    runSnapshot(runId) {
+        const doc = this.store.load();
+        if (!doc) return null;
+        const file = path.join(path.dirname(this.store.file), 'organization-run.json');
+        const saved = readJson(file, null);
+        if (saved?.runId === runId) return saved;
+        const snapshot = { runId, revision: doc.revision, state: doc.state };
+        const temporary = `${file}.${randomUUID()}.tmp`;
+        fs.writeFileSync(temporary, JSON.stringify(snapshot));
+        replaceFileSync(temporary, file);
+        return snapshot;
+    }
+
+    lastRunId() { return readJson(path.join(path.dirname(this.store.file), 'organization-run.json'), null)?.runId || null; }
+
+    undoRun(runId, revision) {
+        const file = path.join(path.dirname(this.store.file), 'organization-run.json');
+        const saved = readJson(file, null);
+        if (!saved || saved.runId !== runId) throw new Error('There is no organize run to undo.');
+        this.onBeforeUndo?.();
+        this.doc = this.store.restore(revision, saved.state, saved.revision);
+        try { fs.unlinkSync(file); } catch { /* a stale snapshot is refused by runId next time */ }
+        return this.doc;
+    }
+
     undo(revision) {
         this.onBeforeUndo?.();
         this.doc = this.store.undo(revision);
@@ -389,8 +417,10 @@ class LibraryOrganization {
                 files: list.slice(0, perGroup).map(a => ({ key: a.key, name: path.basename(a.path || a.key) })), more: Math.max(0, list.length - perGroup) });
         }
         const ungrouped = loose.length;
-        const needsLook = groups.filter(g => needsLookOf(g, g.metadata?.value || {})).length;
-        return { revision: doc.revision, canUndo: !!doc.undo, organized, ungrouped, needsLook, divisions };
+        const flagged = groups.filter(g => needsLookOf(g, g.metadata?.value || {}));
+        const needsLookBy = {};
+        for (const g of flagged) needsLookBy[g.division] = (needsLookBy[g.division] || 0) + 1;
+        return { revision: doc.revision, canUndo: !!doc.undo, organized, ungrouped, needsLook: flagged.length, needsLookBy, divisions };
     }
 
     // One pool for the editable review: stable group IDs, card keys, members with tags, and the pool's tag counts.

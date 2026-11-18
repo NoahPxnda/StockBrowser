@@ -144,7 +144,7 @@
     }
     function folderGroups(kind) {
         const list = kind === 'music'
-            ? [folderGroup('album', 'a1', 'Discovery', 14, { author: 'Daft Punk' }), folderGroup('album', 'a2', 'Random Access Memories', 13, { author: 'Daft Punk' })]
+            ? [folderGroup('album', 'a1', 'Discovery', 14, { author: 'Daft Punk' }), folderGroup('album', 'a2', 'Random Access Memories', 13, { author: 'Daft Punk', group: { type: 'album', id: 'mock-group-a2', needsLook: true, lookReasons: ['folder-name'] } })]
             : [folderGroup('series', 's1', 'Cowboy Bebop', 3, { parts: { seasons: 3, episodes: 26, extras: 0, clips: 0 } }), folderGroup('series', 's2', "JoJo's Bizarre Adventure", 6, { group: { type: 'series', franchise: true, tag: 'JOJO', music: 24 }, parts: { seasons: 3, episodes: 113, extras: 2, clips: 19 } })];
         for (const g of list) all.set(g.key, g);
         return list;
@@ -397,7 +397,7 @@
                 groups: groups.map(g => ({ id: g.id, key: 'folders:mock:' + g.id, name: g.name, role: g.role, parentId: g.parentId || null, artist: '', year: '', genre: '', more: 0,
                     files: files.filter(f => f.groupId === g.id).map(f => ({ key: f.key, name: f.title, tags: [] })) })) };
         },
-        organizationOverview: async () => ({ revision: 1, canUndo: false, organized: 62, ungrouped: 20, needsLook: 2, divisions: {
+        organizationOverview: async () => ({ revision: 1, canUndo: false, organized: 62, ungrouped: 20, needsLook: 2, needsLookBy: { music: 1, video: 1 }, divisions: {
             video: [{ name: 'Anime' }, { name: 'Nature clips' }, { name: 'Ungrouped files', unassigned: true, files: [{}, {}], more: 4 }],
             music: [{ name: 'Album one' }, { name: 'Album two' }, { name: 'Album three' }], sfx: [], image: [{ name: 'Ungrouped files', unassigned: true, files: [{}], more: 9 }], texture: [], gif: [] } }),
         organizeInfo: async () => ({ fixes: 2, sent: 'File names, folder names, cached metadata and group labels go to your AI. Media files stay on disk.', rules: { instructions: 'Use clear names and keep manual decisions.' },
@@ -485,6 +485,7 @@
             return true;
         },
         editSections: async () => true,
+        undoOrganizeRun: async () => true,
         undoOrganization: async () => {
             if (orgFixture) { if (!orgState.undo) throw new Error('No organization undo available.'); orgState.groups = orgState.undo.groups; orgState.files = orgState.undo.files; orgState.undo = null; orgState.revision++; saveOrgFixture(); return true; }
             organizationReset = organizationUndo ?? organizationReset; organizationUndo = null; return true;

@@ -53,6 +53,7 @@ function applyFilters(items, filters = {}) {
         if (filters.libShow === 'franchise' && !(a.group && a.group.franchise)) return false;
         if (filters.libShow === 'group' && !(a.playlist && a.playlist.folder === 'series' && !(a.group && a.group.franchise))) return false;
         if (filters.libShow === 'single' && a.playlist) return false;
+        if (filters.needsLook && !a.group?.needsLook) return false;
         // Unknown rights (GIPHY, pasted links) aren't "allowed" either.
         if (filters.commercialOnly && (a.nc || a.rightsUnknown)) return false;
         // Short-form: vertical clips from any site (when their shape is known) and YouTube Shorts.

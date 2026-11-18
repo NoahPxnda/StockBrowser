@@ -33,7 +33,7 @@
     const ALL_KINDS = ['video', 'image', 'illustration', 'texture', 'gif', 'audio', 'music'];
     const DEFAULT_FILTERS = {
         hideAi: true, commercialOnly: false, hideShortForm: false, orientation: '', minQuality: '', maxLength: 0,
-        sort: 'popular', cc0Only: false, exclude: '', gifType: 'gifs', tag: '', project: 'current', libShow: '',
+        sort: 'popular', cc0Only: false, exclude: '', gifType: 'gifs', tag: '', project: 'current', libShow: '', needsLook: false,
     };
     const SD = window.StockSearchDefaults;
     let searchSession = null;
@@ -504,7 +504,9 @@
         filtersChanged();
     }
 
-    const pillLabel = k => FP.label(k, state.filters[k], optText(k));
+    const pillLabel = k => k === 'needsLook' ? `Needs a look (${lookCount()})` : FP.label(k, state.filters[k], optText(k));
+    $('#pillNeedsLook').addEventListener('click', () => setControl('needsLook', true));
+    if (typeof MutationObserver === 'function') new MutationObserver(() => fitPills()).observe($('#pillNeedsLook'), { attributes: true, attributeFilter: ['hidden'] });
     function paintPills() {
         closePillMenu();
         const show = filterShow();
@@ -519,6 +521,7 @@
             return h('span', { class: 'pill-wrap', 'data-key': k }, h('span', { class: 'pill on' }, lbl, x));
         }));
         $('#pillClear').hidden = !keys.length;
+        paintLookPill();
         fitPills();
     }
     function fitPills() {
@@ -530,7 +533,7 @@
         const avail = bar.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
         const w = el => el.getBoundingClientRect().width;
         const gap = parseFloat(cs.columnGap) || 6;
-        const res = FP.fit({ active: act.map(w), quick: [], fixed: [w($('#pillClear'))], arrow: w(more), gap }, avail);
+        const res = FP.fit({ active: act.map(w), quick: [], fixed: [w($('#pillClear')), ...($('#pillNeedsLook').hidden ? [] : [w($('#pillNeedsLook'))])], arrow: w(more), gap }, avail);
         act.forEach((el, i) => { el.hidden = i >= res.active; });
         hiddenActive = act.slice(res.active).map(el => el.dataset.key);
         $('#pillMore .n').textContent = `+${hiddenActive.length}`;
@@ -782,6 +785,7 @@
         const filters = {
             hideAi: f.hideAi, exclude: f.exclude, commercialOnly: f.commercialOnly, hideShortForm: !!f.hideShortForm,
             libShow: state.site === 'folders' && state.kind === 'video' ? f.libShow || '' : '',
+            needsLook: state.site === 'folders' && !!f.needsLook,
             minQuality: audio || (searchSession && state.kind === 'texture') ? '' : f.minQuality,
             maxLength: state.kind === 'video' || audio ? Number(f.maxLength) || 0 : 0,
         };
@@ -1355,6 +1359,8 @@
         if (isFolderGroup(item)) media.append(h('span', { class: `badge src ${item.source}`, text: groupName(item) }));
         else if (!(['library', 'folders'].includes(state.site) && item.source === 'folders')) media.append(h('span', { class: `badge src ${item.source}`, text: SITE_LABEL[item.source] || item.source }));
         if (!item.playlist && item.duration) media.append(h('span', { class: 'badge dur', text: fmtDuration(item.duration, item.kind) }));
+        const look = isFolderGroup(item) ? StockNeedsLook.badge(h, item.group) : null;
+        if (look) media.append(look);
         media.append(h('div', { class: 'flags' }));
         if (!item.playlist) media.append(starButton(item));
         if (!item.playlist) media.append(h('button', { class: 'pick', 'data-act': 'pick', title: 'Pick (or Ctrl-click the card; Shift-click: a range). While anything is picked, a click adds or removes; Esc ends', 'aria-label': 'Pick' }, icon('check')));
@@ -1621,6 +1627,7 @@
             const reason = manualActionReason(items, action);
             return h('button', { type: 'button', class: 'btn small', disabled: !!reason, title: reason || label, onclick: () => openGroupEditor(manualSelection(), action) }, label);
         });
+        if (items.length && items.every(i => i.group?.needsLook)) controls.push(h('button', { type: 'button', class: 'btn small', title: 'Keep these groupings and stop flagging them.', onclick: () => looksRight(manualSelection()) }, 'Looks right'));
         bar.replaceChildren(h('span', { class: 'manual-count', text: items.length + ' selected', 'aria-live': 'polite' }), ...controls,
             h('button', { type: 'button', class: 'btn small ghost', onclick: clearOrganizationSelection }, 'Clear'));
     }
@@ -2001,6 +2008,25 @@
             h('button', { class: 'btn', onclick: () => openGroupEditor(selected(), 'merge') }, 'Merge into…'),
             listView?.item?.group?.stable ? h('button', { class: 'btn', onclick: () => openSectionDialog('assign', null, selected()) }, 'Move to section…') : null,
             h('button', { class: 'btn', onclick: clearGroupSel }, 'Clear')].filter(Boolean));
+    }
+    // "Looks right": confirm flagged groups; a hand edit, so they stay flagged-off after a rescan.
+    async function looksRight(items) {
+        try {
+            for (const item of items) await api.confirmGroup(item.key, (await api.groupEditChoices()).revision);
+            toast(items.length > 1 ? `${items.length} groups confirmed.` : 'Confirmed.', 'ok');
+            await refreshOrganizationActions();
+            if (organizeMode) await refreshManualView(); else await runSearch(true);
+        } catch (err) { toast(err.message, 'err'); }
+    }
+    async function undoOrganizeRun() {
+        try {
+            await api.undoOrganizeRun();
+            clearOrganizationChanges();
+            toast('Organization put back the way it was before organizing.', 'ok');
+            await refreshOrganizationActions();
+            if (listView) leavePlaylistView();
+            await runSearch(true);
+        } catch (err) { toast(err.message, 'err'); }
     }
     async function undoGroupEdit() {
         try {
@@ -3661,6 +3687,7 @@
                 : null,
             h('div', { class: 'menu-sep' }),
             h('div', { class: 'menu-head', text: 'Edit this group' }),
+            item.group.needsLook ? h('button', { role: 'menuitem', title: 'Keep this grouping and stop flagging it.', onclick: () => { closeCardMenu(); looksRight([item]); } }, 'Looks right') : null,
             h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openGroupEditor([item], 'rename'); } }, 'Rename group…'),
             h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openGroupEditor([item], 'merge'); } }, 'Merge into…'),
             !['franchise', 'series'].includes(item.group.type) ? h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openGroupEditor([item], 'create'); } }, 'Create parent group…') : null,
@@ -3736,10 +3763,19 @@
         paintLibraryLine();
     }
     let libraryOverview = null;
+    const lookCount = () => StockNeedsLook.count(libraryOverview, browsingOrganizationScope());
+    // The "Needs a look (N)" pill: only while this division has groups to check and the filter is not already on.
+    function paintLookPill() {
+        const n = lookCount(), pill = $('#pillNeedsLook');
+        if (state.site === 'folders' && state.filters?.needsLook && !n) { setControl('needsLook', false); return; }
+        pill.hidden = state.site !== 'folders' || !n || !!state.filters?.needsLook;
+        pill.textContent = `Needs a look (${n})`;
+    }
     function paintLibraryLine() {
         const o = libraryOverview, show = state.site === 'folders' && !!o?.organized;
         $('#libraryLine').hidden = !show;
         if (show) $('#libraryLine').textContent = ` · ${o.organized.toLocaleString('en-US')} files organized · ${o.ungrouped.toLocaleString('en-US')} need review`;
+        paintLookPill();
     }
     const browsingOrganizationScope = () => state.kind === 'audio' ? 'sfx' : state.kind === 'all' ? '' : state.kind;
     $('#organizationReview').addEventListener('click', () => openOrganizationSetup(OrganizationRoutes.setup('library')));
@@ -3885,6 +3921,7 @@
     api.onOrganizeProgress(p => setupUI.progress(p));
     api.onAutoFiled(({ count, label }) => toast(`Filed ${count} new file${count === 1 ? '' : 's'} into ${label}`, 'ok', { label: 'Undo', run: undoGroupEdit }));
     $('#folderOrganize').addEventListener('click', () => openOrganizationSetup(OrganizationRoutes.setup('settings')));
+    $('#folderUndoOrganize').addEventListener('click', () => undoOrganizeRun());
     $('#folderOrganizeAdvanced').addEventListener('click', () => openOrganizationSetup({ ...OrganizationRoutes.setup('settings'), advanced: true }));
     $('#settingsAlbumReview').addEventListener('click', () => openOrganizationSetup(OrganizationRoutes.albums('settings')));
 

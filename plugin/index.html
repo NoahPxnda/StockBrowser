@@ -111,6 +111,9 @@
                         <select data-f="project"><option value="current">This project</option><option value="all">All projects</option></select></label>
                     <label data-for="gif">GIF type
                         <select data-f="gifType"><option value="gifs">GIFs</option><option value="stickers">Stickers (transparent background)</option></select></label>
+                    <label class="check" data-for="needslook" title="Groups the organizer was not sure about">
+                        <input type="checkbox" data-f="needsLook"> Needs a look
+                    </label>
                     <label class="check" data-for="audio" title="Only CC0 sounds, which need no credit">
                         <input type="checkbox" data-f="cc0Only"> No credit needed
                     </label>
@@ -182,6 +185,7 @@
         <div class="pill-bar" id="pillBar" role="region" aria-label="Filters">
         <div class="pill-left">
             <div class="pill-active" id="pillActive"></div>
+            <button class="pill pill-look" id="pillNeedsLook" type="button" hidden title="Groups the organizer was not sure about"></button>
             <span class="pill-wrap" id="pillMoreWrap" hidden><button class="pill pill-more" id="pillMore" type="button" aria-haspopup="true" aria-expanded="false"><span class="n">+0</span><svg class="ico"><use href="#i-chev"/></svg></button></span>
         </div>
             <div class="pill-right">
@@ -721,7 +725,7 @@
                             <section class="group">
                                 <h2>Library setup options</h2>
                                 <p class="muted small">The full setup guide: media-by-media folders, grouping detail, notes, rules, tagging, AI provider and model, and consent. Setting up from the Library tab never asks for these.</p>
-                                <div class="actions"><button type="button" id="folderOrganizeAdvanced">Advanced setup…</button></div>
+                                <div class="actions"><button type="button" id="folderOrganizeAdvanced">Advanced setup…</button> <button type="button" id="folderUndoOrganize" title="Put the groups back the way they were before the last organize">Undo organize</button></div>
                             </section>
                             <p class="section-intro">Cloud AI sends file names and metadata (not media) to your connected service and may cost money.</p>
                             <section class="group">
@@ -1176,6 +1180,7 @@
     <script src="core/sitesplit.js"></script>
     <script src="core/menunav.js"></script>
     <script src="core/filterpills.js"></script>
+    <script src="core/needslook.js"></script>
     <script src="core/searchdefaults.js"></script>
     <script src="core/cardsize.js"></script>
     <script src="core/masonry.js"></script>

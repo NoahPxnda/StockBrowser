@@ -167,7 +167,7 @@
         async function loadOverview() { try { overview = await api.organizationOverview?.() ?? null; } catch { overview = null; } }
         async function organize() {
             if (!simpleReady()) return;
-            busy = 'Organizing…'; error = ''; paint();
+            busy = 'Organizing…'; error = ''; notice = ''; paint();
             try {
                 await api.rescanFolders?.();
                 await discoverRoots();
@@ -179,6 +179,12 @@
                 }
                 screen = 'simple-done'; await loadOverview();
             } catch (e) { error = 'Could not organize: ' + e.message; screen = 'simple-choose'; }
+            finally { busy = ''; paint(); }
+        }
+        async function undoOrganize() {
+            busy = 'Undoing…'; error = ''; paint();
+            try { await api.undoOrganizeRun(); notice = 'Organization put back the way it was before organizing.'; screen = 'simple-choose'; }
+            catch (e) { error = e.message; }
             finally { busy = ''; paint(); }
         }
         // Done does not pause the jobs: they keep filling in covers and details while you browse.
@@ -213,7 +219,7 @@
                     h('span', { text: [r.groups ? plural(r.groups, 'group') : '', r.loose ? plural(r.loose, 'loose file') : ''].filter(Boolean).join(' · ') })))) : null,
                 look ? p(`${plural(look, 'group')} need${look === 1 ? 's' : ''} a look.`, 'simple-look') : null,
                 p('Covers and details keep filling in while you browse.', 'list-note'),
-                footer(null, button('Open Library', openLibrary, 'primary'))];
+                footer(button('Undo organize', undoOrganize, 'quiet', !!busy), button('Open Library', openLibrary, 'primary'))];
         }
         // Views below share the same host-bound choices and disclosure.
         function content() {

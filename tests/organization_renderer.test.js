@@ -50,7 +50,7 @@ function fixture(overrides = {}, kind = 'music') {
         ...overrides,
     });
     const timers = new Set();
-    const context = { $, h, document, api, devOn: () => true, state: { site: 'folders', kind },
+    const context = { $, h, document, api, StockNeedsLook: require('../plugin/core/needslook'), devOn: () => true, state: { site: 'folders', kind },
         setupUI: { progress: value => calls.push(['setup-progress', value]) },
         setInterval(fn) { timers.add(fn); return fn; }, clearInterval(fn) { timers.delete(fn); },
         openOrganizationSetup() {}, localStorage: { getItem: () => null, setItem() {} }, toast() {}, runSearch() {}, undoGroupEdit() {} };
@@ -200,4 +200,38 @@ test('undo clears session feedback only after a successful mutation and a fresh 
     f.context.api.undoOrganization = async () => {};
     await f.context.undoGroupEdit();
     assert.deepEqual(labels(f.context), []);
+});
+
+test('Needs a look pill count matches flagged groups, Looks right clears the badge, manual groups never get one', () => {
+    const NL = require('../plugin/core/needslook');
+    const { LibraryOrganization } = require('../plugin/core/libraryorganization');
+    const folders = require('../plugin/core/sources/folders');
+    const { tempDir } = require('./helpers');
+    const dir = tempDir(), root = path.join(dir, 'music');
+    const album = (title, evidence) => {
+        const full = path.join(root, title, 'a.mp3');
+        fs.mkdirSync(path.dirname(full), { recursive: true }); fs.writeFileSync(full, title);
+        const file = { path: full, top: root, root, name: 'a.mp3', rel: `${title}/a.mp3`, kind: 'audio' };
+        return { type: 'album', title, artist: 'A', kind: 'audio', dir: path.dirname(full), top: root, files: [file], evidence };
+    };
+    const groups = [album('One', { level: 'medium', reasons: ['folder-name'] }), album('Two', { level: 'medium', reasons: ['single-file'] }), album('Three', { level: 'high', reasons: ['album-tag'] })];
+    const values = { localFolders: [root], folderTypes: { [root]: 'music' }, groupOverrides: {}, coverOverrides: {} };
+    const settings = { get: k => values[k], update: p => Object.assign(values, p) };
+    const org = new LibraryOrganization({ file: path.join(dir, 'organization.json'), downloads: () => [] });
+    const refresh = () => org.refresh(groups.flatMap(g => g.files), settings, groups, f => folders.asset(f, 'music'));
+    const flagged = () => refresh().groups.filter(g => g.needsLook);
+    const h = (tag, attrs, ...kids) => ({ tag, ...attrs, kids });
+    refresh();
+    assert.equal(NL.count(org.overview(), 'music'), 2);
+    assert.equal(flagged().length, NL.count(org.overview(), 'music'));
+    const [one, two] = flagged();
+    assert.match(NL.badge(h, one).title, /folder name/i);
+    assert.equal(NL.badge(h, refresh().groups.find(g => !g.needsLook)), null);
+    org.confirm(one.id, org.doc.revision);
+    assert.equal(NL.badge(h, refresh().groups.find(g => g.id === one.id)), null);
+    assert.equal(NL.count(org.overview(), 'music'), 1);
+    org.change(s => { s.groups.find(g => g.id === two.id).label = { value: 'Mine', origin: 'manual' }; });
+    assert.equal(NL.badge(h, refresh().groups.find(g => g.id === two.id)), null);
+    assert.equal(NL.count(org.overview(), 'music'), 0);
+    assert.equal(NL.count(org.overview(), 'video'), 0);
 });

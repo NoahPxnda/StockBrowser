@@ -524,7 +524,7 @@ function createLibrarySetup({ file, settings, inventory, adapters = {}, statusTo
     return { start, status, pause, resume, continue: continueRun, cancel: cancelRun, info, prepareInfo, scope, enqueue, discover, revoke, settingsChanged, ownsAutomation: () => !!settings.get('librarySetupChoices') || !!journal.doc.runId && !terminal(journal.doc.state), whenIdle: async () => { while (task) await task; return status(); } };
 }
 
-function createGroupingAdapter(run, info) {
+function createGroupingAdapter(run, info, snapshot = null) {
     const outcome = status => {
         const exceptions = (status.unresolved || 0) + (status.failed || 0) + (status.pending || 0);
         const complete = status.state === 'completed' || status.state === 'partial' && !status.reasons?.some(r => r !== 'unavailable');
@@ -534,6 +534,7 @@ function createGroupingAdapter(run, info) {
     };
     const runStage = async ctx => {
         ctx.checkpointTo(ctx.runId);
+        snapshot?.(ctx.runId); // Undo organize goes back to here: before this run's first organization commit
         run.start({ divisions: ctx.divisions, retry: ctx.retry, setup: { owner: ctx.ownerId || ctx.runId, executionId: ctx.runId, options: ctx.options, inventory: ctx.inventory, authorized: ctx.authorized,
             progressTo: s => ctx.progressTo({ total: s.total || 0, processed: s.processed || 0, exceptions: (s.unresolved || 0) + (s.failed || 0), ...(s.phase ? { phase: s.phase } : {}), ...(s.key ? { key: s.key } : {}) }) } });
         return outcome(await run.whenIdle());

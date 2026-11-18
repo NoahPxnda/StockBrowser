@@ -539,7 +539,7 @@ const librarySetup = createLibrarySetup({ file: path.join(path.dirname(settings.
     adapters: { organise: createGroupingAdapter(organizeRun, () => {
         const info = organizeInfo(true);
         return { sent: info.sent, policy: 'metadata-only-v1' };
-    }), tags: require('./core/librarysetuptags').createTaggingAdapter(tagger), details: createDetailsAdapter({ video: tvDetails, film: filmDetails, music: createMusicDetailsAdapter({ file: path.join(path.dirname(settings.file), 'library-details.json'), organization,
+    }, runId => organization.runSnapshot(runId)), tags: require('./core/librarysetuptags').createTaggingAdapter(tagger), details: createDetailsAdapter({ video: tvDetails, film: filmDetails, music: createMusicDetailsAdapter({ file: path.join(path.dirname(settings.file), 'library-details.json'), organization,
         readMetadata: file => localMedia.tags(file), inspectAudio: (file, options) => localMedia.inspectAudio(file, options),
         lookupReleases: (request, options) => enrichmentCovers.releaseEvidence(request, { ...options, fetchFn: fetch }), covers: enrichCovers }) }) },
     statusTo: value => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:librarySetupStatus', value); },

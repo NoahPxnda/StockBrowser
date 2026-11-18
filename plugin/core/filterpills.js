@@ -10,14 +10,14 @@
     // The value of each filter when it is "off" (not the same as the saved default: Hide AI is on by default).
     const OFF = {
         hideAi: false, commercialOnly: false, hideShortForm: false, orientation: '', minQuality: '', maxLength: 0,
-        cc0Only: false, exclude: '', gifType: 'gifs', tag: '', project: 'current', libShow: '',
+        cc0Only: false, exclude: '', gifType: 'gifs', tag: '', project: 'current', libShow: '', needsLook: false,
     };
     // Order of the active pills; the end drops into "+N" first.
-    const ORDER = ['tag', 'project', 'libShow', 'maxLength', 'orientation', 'minQuality', 'gifType', 'cc0Only', 'hideShortForm', 'commercialOnly', 'exclude', 'hideAi'];
+    const ORDER = ['tag', 'project', 'libShow', 'needsLook', 'maxLength', 'orientation', 'minQuality', 'gifType', 'cc0Only', 'hideShortForm', 'commercialOnly', 'exclude', 'hideAi'];
     // Filter -> the panel group (data-for) that must be visible for it to apply. Not listed: always applies.
     const GROUP = {
         maxLength: 'timed', libShow: 'libview', project: 'project', gifType: 'gif', cc0Only: 'audio', tag: 'tagged',
-        hideShortForm: 'shortform', orientation: 'visual', minQuality: 'visual',
+        hideShortForm: 'shortform', orientation: 'visual', minQuality: 'visual', needsLook: 'needslook',
     };
     const QUICK_ORDER = ['project', 'libShow', 'tag', 'maxLength', 'orientation', 'minQuality', 'gifType', 'cc0Only'];
     const QUICK_LABEL = {
@@ -26,7 +26,7 @@
     };
     const TOGGLE = new Set(['cc0Only']);
     const FIXED_LABEL = {
-        hideAi: 'Hide AI', commercialOnly: 'Commercial use', hideShortForm: 'No short-form', cc0Only: 'No credit needed',
+        needsLook: 'Needs a look', hideAi: 'Hide AI', commercialOnly: 'Commercial use', hideShortForm: 'No short-form', cc0Only: 'No credit needed',
     };
     const QUALITY_LABEL = { '720p': 'HD+', '1080p': 'Full HD+', '4k': '4K' };
 
@@ -38,7 +38,7 @@
             visual: !!s.kind && !audio, audio: audio && s.site !== 'library', gif: s.kind === 'gif',
             timed: s.kind === 'video' || audio, search: s.site !== 'library' && !coll,
             shortform: s.kind === 'video' || (audio && !!s.youtube && ['all', 'youtube', 'library'].includes(s.site)),
-            tagged: !coll && !!s.taggable, project: s.site === 'library', libview: s.site === 'folders' && s.kind === 'video',
+            tagged: !coll && !!s.taggable, project: s.site === 'library', needslook: s.site === 'folders', libview: s.site === 'folders' && s.kind === 'video',
         };
     }
 

@@ -812,16 +812,16 @@ const publicSummary = s => JSON.stringify(s.groupId ? { token: s.token, label: s
 
 function buildLeftoverPrompt(division, summaries, names) {
     return `Improve a media library that was already grouped from its folders. Library division: ${division}.
-Only the items below were left undecided. L tokens are loose files clustered by folder (folder, file count, sample names, tags). M tokens are groups made from weak evidence (label, role, member count, sample names). The list after "Other groups:" names every other group in this division as [token, label, role, members, parent token]; use those names for consistent naming and to spot franchises and series.
+Only the items below were left undecided. L tokens are loose files clustered by folder (folder, file count, sample names, tags). M tokens are groups made from weak evidence (label, role, member count, sample names). The list after "Other groups:" names every other group in this division as [token, label, role, members, parent token, {folder, artist} hints]; use those names for consistent naming and to spot franchises and series.
 Answer only JSON {"proposals":[...]} with these forms:
 {"type":"set","items":["L1"],"label":"..."} a new group for loose clusters whose files clearly belong together (two or more files).
 {"type":"join","items":["L2"],"into":"M3"} loose files that clearly belong in an M group.
-{"type":"franchise","sets":["M1","S2"],"label":"..."} two or more distinct groups with role set (albums, seasons, packs; M or S tokens) of one franchise or series under a new parent. Fan games, fan works, remixes and spin-offs belong to the original franchise even when their names do not contain it (for example "The Joy of Creation" and "Five Nights at Candy's" go under "Five Nights at Freddy's"). To use an existing parent instead, give "under" with an S token whose role is umbrella, in place of "label".
+{"type":"franchise","sets":["M1","S2"],"label":"..."} two or more distinct groups with role set (albums, seasons, packs; M or S tokens) of one franchise or series under a new parent. Fan games, fan works, remixes and spin-offs belong to the original franchise even when their names do not contain it (for example "The Joy of Creation" and "Five Nights at Candy's" go under "Five Nights at Freddy's"). Some fan games have unrelated names (for example "Project: Eden's Garden" is a Danganronpa fan game); use your knowledge of the game plus the folder and artist hints. When unsure, leave it out. To use an existing parent instead, give "under" with an S token whose role is umbrella, in place of "label".
 Rules: use only listed tokens; never rename, merge or move existing groups other than giving them a franchise parent; descriptive tags cannot establish album, franchise, person or edition identity; add "unsure":true to any proposal you are not sure about; leave anything uncertain out; return {"proposals":[]} when nothing fits.
 Undecided items:
 ${summaries.map(publicSummary).join('\n')}
 Other groups:
-${JSON.stringify(names.map(n => [n.token, n.label, n.role, n.count, ...(n.parentToken ? [n.parentToken] : [])]))}`;
+${JSON.stringify(names.map(n => [n.token, n.label, n.role, n.count, ...(n.parentToken ? [n.parentToken] : []), ...(n.folder || n.artist ? [{ ...(n.folder ? { folder: n.folder } : {}), ...(n.artist ? { artist: n.artist } : {}) }] : [])]))}`;
 }
 
 // Too big for one request: items fill windows up to half the bound; the related names fill the rest.

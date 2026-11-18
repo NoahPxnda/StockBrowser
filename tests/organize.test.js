@@ -316,7 +316,7 @@ function leftoverFixture(extra = () => {}) {
     for (let i = 1; i <= 2; i++) add('music', 'Misc', `untitled ${i}.mp3`, null);
     for (let i = 1; i <= 3; i++) add('video', 'JoJo/Season 1', `JoJo - S01E0${i}.mkv`, 's1');
     for (let i = 1; i <= 3; i++) add('video', 'clips', `Cooking pasta part ${i}.mp4`, null);
-    extra({ group, add, d, state });
+    extra({ group, add, d, state, inventory });
     const doc = { revision: 1, state };
     return { doc, inventory, input: () => leftoverInput(baseInput(doc, inventory, 'all')) };
 }
@@ -483,4 +483,35 @@ test('leftovers: adding an album to an existing source franchise flags that fran
     assert.equal(state.groups.find(g => g.id === 'dr2').parent.value, 'dru');
     assert.equal(state.groups.filter(g => g.role === 'umbrella' && g.division === 'music').length, 1, 'no twin franchise');
     assert.deepEqual(state.groups.find(g => g.id === 'dru').metadata.value.evidence, { level: 'medium', reasons: ['ai-franchise'] });
+});
+
+// Fan games with unrelated names: folder and artist hints travel with the names list.
+const edens = () => leftoverFixture(({ group, add, inventory }) => {
+    group('peg', 'music', "Project: Eden's Garden OST", 'high');
+    for (let i = 1; i <= 2; i++) inventory.get(add('music', 'Danganronpa fan games/Eden', `0${i} Eden.mp3`, 'peg')).author = 'Team Eden';
+    for (const key of ['k0', 'k1', 'k2']) inventory.get(key).author = 'Masafumi Takada';
+});
+
+test('leftovers: names carry folder and artist hints only when present', () => {
+    const names = new Map(edens().input().setNames.map(n => [n.id, n]));
+    assert.equal(names.get('peg').folder, 'Danganronpa fan games/Eden');
+    assert.equal(names.get('peg').artist, 'Team Eden');
+    assert.equal(names.get('dr1').artist, 'Masafumi Takada');
+    assert.equal('artist' in names.get('dr2'), false, 'no artist tag, no hint');
+    assert.equal('folder' in names.get('jojo'), false, 'an umbrella has no files of its own');
+    assert.ok([...names.values()].every(n => !/Users|Me\//.test(n.folder || '')), 'no user name');
+});
+
+test("leftovers: a fan game with an unrelated name joins its franchise (Project: Eden's Garden)", async () => {
+    const f = edens();
+    let prompt = '';
+    const { run, commits } = leftoverRun(f, text => { if (divisionOfPrompt(text) !== 'music') return { proposals: [] }; prompt = text;
+        return { proposals: [{ type: 'franchise', sets: ['Danganronpa 1 OST', 'Danganronpa 2 OST', "Project: Eden's Garden OST"].map(l => tokenFor(text, l)), label: 'Danganronpa' }] }; });
+    await run.start({ mode: 'leftovers' });
+    assert.match(prompt, /Danganronpa fan games\/Eden/);
+    assert.match(prompt, /Project: Eden's Garden/);
+    const state = commits[0].state;
+    const top = state.groups.find(g => g.role === 'umbrella' && g.label.value === 'Danganronpa');
+    assert.deepEqual(state.groups.filter(g => g.parent?.value === top.id).map(g => g.id).sort(), ['dr1', 'dr2', 'peg']);
+    assert.deepEqual(top.metadata.value.evidence, { level: 'medium', reasons: ['ai-franchise'] });
 });

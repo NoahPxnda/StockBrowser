@@ -61,8 +61,24 @@ function leftoverInput(input) {
     const count = new Map();
     for (const p of input.state.placements) if (p.groupId.value) count.set(p.groupId.value, (count.get(p.groupId.value) || 0) + 1);
     for (const g of input.state.groups) if (g.parent?.value) count.set(g.parent.value, (count.get(g.parent.value) || 0) + 1);
+    // Short hints for fan works with unrelated names: the set's shared folder (last two levels, no user name) and its usual artist.
+    const members = new Map();
+    for (const f of input.files) if (f.groupId) { if (!members.has(f.groupId)) members.set(f.groupId, []); members.get(f.groupId).push(f); }
+    const hints = id => {
+        const list = members.get(id) || [], out = {};
+        const folders = new Set(list.map(f => f.folder));
+        if (list.length && folders.size === 1 && list[0].folder) {
+            const folder = require('./organize').stripProfile(list[0].folder).split(/[\/]/).filter(Boolean).slice(-2).join('/');
+            if (folder && folder !== '~') out.folder = folder.slice(0, 60);
+        }
+        const artists = new Map();
+        for (const f of list) if (f.artist) artists.set(f.artist, (artists.get(f.artist) || 0) + 1);
+        const artist = [...artists].sort((x, y) => y[1] - x[1])[0]?.[0];
+        if (artist) out.artist = String(artist).slice(0, 60);
+        return out;
+    };
     const setNames = input.state.groups.filter(g => input.allowedDivisions.includes(g.division))
-        .map(g => ({ id: g.id, label: g.label.value, role: g.role, division: g.division, count: count.get(g.id) || 0, parent: g.parent?.value || null }));
+        .map(g => ({ id: g.id, label: g.label.value, role: g.role, division: g.division, count: count.get(g.id) || 0, parent: g.parent?.value || null, ...hints(g.id) }));
     return { ...input, files, keys: new Set(files.map(f => f.id)), setNames, leftovers: true };
 }
 

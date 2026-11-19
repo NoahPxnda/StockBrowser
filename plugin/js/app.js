@@ -2016,7 +2016,7 @@
     function paintUngrouped() {
         const list = $('#ungroupedList'), top = list.scrollTop;
         $('#ungroupedCount').textContent = ungroupedPage ? `${ungroupedPage.matching} matching / ${ungroupedPage.total} ungrouped` : 'Choose a media division';
-        list.replaceChildren(...[...ungroupedItems.map(item => h('div', { class: 'ungrouped-file' },
+        list.replaceChildren(...[...ungroupedItems.map(item => h('div', { class: 'ungrouped-file', 'data-key': item.key },
             h('button', { type: 'button', class: 'btn small', draggable: 'true', 'aria-label': 'Pick up ' + item.title,
                 ondragstart: e => beginMoveDrag(e, item), ondragend: () => { if (moveBusy) clearMoveVisuals(); else cancelMoveDrag(); },
                 onclick: e => movePickup(e, item), onkeydown: e => { if (e.key === ' ') movePickup(e, item); } }, icon('grip')),
@@ -2700,6 +2700,121 @@
     window.addEventListener('blur', cancelAltHover);
     document.addEventListener('pointercancel', cancelAltHover);
     document.addEventListener('visibilitychange', () => { if (document.hidden) cancelAltHover(); });
+    // Ungrouped list preview (chunk 212): Alt+click plays a file next to its row at 1x from 0:00; Alt+right-click
+    // pins it; Alt+right-hold scrubs with pointer lock (drag steps the speed ladder), Alt release closes.
+    const ungroupedPreview = { el: null, box: null, scrub: false, down: false, downAt: 0, lastX: 0, rate: { idx: PreviewScrub.ONE, acc: 0 }, raf: 0, last: 0, blockUntil: 0, label: null, line: null, steps: [] };
+    function applyRate(idx) {
+        const u = ungroupedPreview, el = u.el, speed = PreviewScrub.SPEEDS[idx];
+        if (!el) return;
+        u.rate.idx = idx;
+        if (speed > 0) {
+            el.playbackRate = speed;
+            if (el.tagName === 'AUDIO') el.preservesPitch = false;
+            el.play().catch(() => {});
+        } else el.pause(); // reverse: the frame loop steps currentTime back, silently
+        u.label.textContent = speed === 1 ? '1×' : speed < 0 ? `◀◀ ${-speed}×` : `${speed}× ▶▶`;
+        u.steps.forEach((s, i) => s.classList.toggle('on', i === idx));
+    }
+    function ungroupedTick(now) {
+        const u = ungroupedPreview, el = u.el;
+        if (!el) return;
+        const speed = PreviewScrub.SPEEDS[u.rate.idx];
+        if (speed < 0) el.currentTime = Math.max(0, el.currentTime + (now - u.last) / 1000 * speed);
+        u.last = now;
+        u.line.style.width = `${Number.isFinite(el.duration) && el.duration ? Math.min(100, el.currentTime / el.duration * 100) : 0}%`;
+        u.raf = requestAnimationFrame(ungroupedTick);
+    }
+    function closeUngroupedPreview() {
+        const u = ungroupedPreview;
+        cancelAnimationFrame(u.raf);
+        if (u.el) unloadMedia(u.el);
+        u.box?.replaceChildren();
+        if (u.box) u.box.hidden = true;
+        u.el = null; u.scrub = false; u.down = false;
+        u.rate = { idx: PreviewScrub.ONE, acc: 0 };
+        u.blockUntil = performance.now() + 500;
+        document.body.classList.remove('scrubbing');
+        if (document.pointerLockElement) document.exitPointerLock();
+    }
+    function openUngroupedPreview(row, { scrub }) {
+        const u = ungroupedPreview;
+        closeUngroupedPreview();
+        const item = ungroupedItems.find(i => i.key === row.dataset.key);
+        const src = item && item.kind !== 'image' ? (item.localFile ? fileUrl(item.localFile) : item.previewFile ? fileUrl(item.previewFile) : item.preview) : '';
+        if (!src) { toast('No preview for this file yet.'); return false; }
+        const isVideo = item.kind === 'video';
+        const media = trackPreview(isVideo ? h('video', { src, muted: true, playsinline: true, preload: 'auto' }) : new Audio(src), () => ungroupedPreview.el === media);
+        if (isVideo) media.muted = true;
+        else if (window.PreviewLevel) window.PreviewLevel.attach(media, 0);
+        u.el = media; u.scrub = scrub; u.rate = { idx: PreviewScrub.ONE, acc: 0 }; u.last = performance.now();
+        u.label = h('span', { class: 'ung-rate' });
+        u.line = h('i');
+        u.steps = PreviewScrub.SPEEDS.map(s => h('span', { text: s === 1 ? '1×' : String(Math.abs(s)) }));
+        u.box = $('#ungroupedPreview');
+        const panel = row.closest('.correction-ungrouped') || row, top = row.getBoundingClientRect().top;
+        u.box.style.right = `${Math.max(8, window.innerWidth - panel.getBoundingClientRect().left + 8)}px`;
+        u.box.style.top = `${Math.max(8, Math.min(top, window.innerHeight - 200))}px`;
+        u.box.replaceChildren(h('b', { class: 'ung-title', text: item.title }), isVideo ? media : null,
+            h('div', { class: 'ung-ladder' }, ...u.steps, u.label), h('div', { class: 'ung-line' }, u.line));
+        u.box.hidden = false;
+        if (scrub) document.body.classList.add('scrubbing');
+        applyRate(PreviewScrub.ONE);
+        u.raf = requestAnimationFrame(ungroupedTick);
+        return true;
+    }
+    {
+        // The side list is built when edit mode opens, so listen on the document.
+        const rowOf = e => e.target.closest?.('#ungroupedList .ungrouped-file');
+        document.addEventListener('click', e => { if (e.altKey && rowOf(e)) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+        document.addEventListener('pointerdown', e => {
+            const row = rowOf(e);
+            if (!e.altKey || !row || (e.button !== 0 && e.button !== 2)) return;
+            e.preventDefault();
+            if (!openUngroupedPreview(row, { scrub: e.button === 2 }) || e.button !== 2) return;
+            Object.assign(ungroupedPreview, { down: true, downAt: performance.now(), lastX: e.clientX });
+            Promise.resolve($('#ungroupedList').requestPointerLock?.()).catch(() => {}); // refused: clientX deltas still drive it
+        });
+        document.addEventListener('pointermove', e => {
+            const u = ungroupedPreview;
+            if (!u.down) return;
+            const dx = document.pointerLockElement ? e.movementX : e.clientX - u.lastX;
+            u.lastX = e.clientX;
+            if (!dx) return;
+            const next = PreviewScrub.stepRate(u.rate, dx);
+            const moved = next.idx !== u.rate.idx;
+            u.rate = next;
+            if (moved) applyRate(next.idx);
+        });
+        document.addEventListener('pointerup', e => {
+            const u = ungroupedPreview;
+            if (e.button !== 2 || !u.down) return;
+            u.down = false;
+            u.blockUntil = performance.now() + 500;
+            if (PreviewScrub.classifyRelease({ heldMs: performance.now() - u.downAt, rateIdx: u.rate.idx }) !== 'pin') return;
+            u.scrub = false;
+            document.body.classList.remove('scrubbing');
+            if (document.pointerLockElement) document.exitPointerLock();
+        });
+        document.addEventListener('pointerdown', e => {
+            const u = ungroupedPreview;
+            if (u.el && !u.box.contains(e.target) && !(e.altKey && rowOf(e))) closeUngroupedPreview();
+        }, true);
+        document.addEventListener('contextmenu', e => {
+            if (ungroupedPreview.el || performance.now() < ungroupedPreview.blockUntil) { e.preventDefault(); e.stopPropagation(); }
+        }, true);
+        // Chromium toggles the menu focus on a bare Alt press and release; keep it away while previewing.
+        document.addEventListener('keydown', e => {
+            if (!ungroupedPreview.el) return;
+            if (e.key === 'Escape') { e.stopImmediatePropagation(); closeUngroupedPreview(); } else if (e.key === 'Alt') e.preventDefault();
+        }, true);
+        document.addEventListener('keyup', e => {
+            if (e.key === 'Alt' && ungroupedPreview.el) { e.preventDefault(); if (ungroupedPreview.scrub) closeUngroupedPreview(); }
+        }, true);
+        window.addEventListener('blur', () => { if (ungroupedPreview.el) closeUngroupedPreview(); });
+        document.addEventListener('visibilitychange', () => { if (document.hidden && ungroupedPreview.el) closeUngroupedPreview(); });
+        document.addEventListener('dragstart', () => { if (ungroupedPreview.el) closeUngroupedPreview(); }, true);
+        window.matchMedia(`(max-width: ${PreviewScrub.FOLD_WIDTH}px)`).addEventListener('change', e => { if (e.matches && ungroupedPreview.el) closeUngroupedPreview(); });
+    }
     // Double-click opens the player (also on a playing preview, and in selection mode).
     $('#grid').addEventListener('dblclick', e => {
         const card = e.target.closest('.card');

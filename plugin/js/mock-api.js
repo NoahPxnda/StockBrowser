@@ -171,6 +171,25 @@
         for (let i = 0; i < len; i++) v.setInt16(44 + i * 2, Math.round(8000 * Math.sin(2 * Math.PI * 440 * i / sr) * Math.exp(-i / len)), true);
         return URL.createObjectURL(new Blob([v.buffer], { type: 'audio/wav' }));
     })();
+    // A ~3 s counter clip for the video fixture files (no video is bundled), recorded once from a canvas
+    // so frame stepping is visible (chunk 212). Resolves to null where MediaRecorder is missing.
+    const COUNTER_CLIP = (() => {
+        if (typeof MediaRecorder === 'undefined' || !HTMLCanvasElement.prototype.captureStream) return Promise.resolve(null);
+        return new Promise(resolve => {
+            const c = Object.assign(document.createElement('canvas'), { width: 320, height: 180 }), g = c.getContext('2d');
+            const rec = new MediaRecorder(c.captureStream(30)), chunks = [];
+            rec.ondataavailable = e => chunks.push(e.data);
+            rec.onstop = () => resolve(URL.createObjectURL(new Blob(chunks, { type: 'video/webm' })));
+            const t0 = performance.now();
+            const draw = () => {
+                const t = (performance.now() - t0) / 1000;
+                g.fillStyle = '#123'; g.fillRect(0, 0, 320, 180);
+                g.fillStyle = '#fff'; g.font = '72px sans-serif'; g.fillText(t.toFixed(1), 70, 110);
+                if (t < 3) requestAnimationFrame(draw); else rec.stop();
+            };
+            rec.start(); draw();
+        });
+    })();
     let all = new Map();
 
     // Opt-in organization fixture (?orgFixture=repair) for visual drag-and-drop checks: a small
@@ -207,8 +226,9 @@
         orgState.files = setupDivisions.flatMap(division => Array.from({ length: 95 }, (_, n) => ({
             key: `folders:${division}:${n}`, title: `${division === 'music' ? 'Unsorted track' : 'Unsorted clip'} ${String(n + 1).padStart(3, '0')}`,
             source: 'folders', kind: ['music', 'sfx'].includes(division) ? 'audio' : division, division, category: division,
-            downloaded: 'on disk', groupId: null,
+            downloaded: 'on disk', groupId: null, ...(['music', 'sfx'].includes(division) ? { preview: TONE } : {}),
         })));
+        COUNTER_CLIP.then(url => { if (url) orgState.files.filter(f => f.kind === 'video').forEach(f => { f.preview = url; }); });
         // Give the sets some members so opened groups are not empty.
         for (const [id, n] of [['ms1', 6], ['ms2', 5], ['ms3', 4], ['ss1', 6], ['ss2', 5], ['ss3', 4], ['vs1', 4], ['vs2', 3]]) {
             const g = orgState.groups.find(x => x.id === id);

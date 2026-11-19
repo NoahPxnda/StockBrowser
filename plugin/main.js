@@ -1461,7 +1461,7 @@ function createWindow() {
         event.preventDefault();
         restartApp();
     });
-    mainWindow.webContents.session.setPermissionRequestHandler((wc, perm, cb) => cb(perm === 'clipboard-sanitized-write'));
+    mainWindow.webContents.session.setPermissionRequestHandler((wc, perm, cb) => cb(perm === 'clipboard-sanitized-write' || perm === 'pointerLock'));
     fitWindow(); // corrects the frame estimate with the real one
     mainWindow.webContents.setVisualZoomLevelLimits(1, 1); // pinch must not change the zoom
     let scaleTimer = null;

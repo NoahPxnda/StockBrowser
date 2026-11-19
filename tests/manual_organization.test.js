@@ -402,3 +402,14 @@ test('chunk 210: Details needs a name and sends one details edit', async () => {
     assert.equal(edits.length, 1);
     assert.deepEqual([edits[0].label, edits[0].color, Object.keys(edits[0]).includes('hidden')], ['Renamed', 2, false]);
 });
+
+test('chunk 212: ungrouped preview releases pointer lock on every close path; Alt keyup closes only in scrub mode', () => {
+    const app = fs.readFileSync(require.resolve('../plugin/js/app.js'), 'utf8');
+    const close = app.slice(app.indexOf('function closeUngroupedPreview('));
+    const body = close.slice(0, close.search(/\r?\n    \}\r?\n/));
+    assert.match(body, /exitPointerLock/);
+    assert.match(body, /classList\.remove\('scrubbing'\)/);
+    assert.match(app, /e\.key === 'Escape'[^\n]*\n?[^\n]*closeUngroupedPreview/);
+    assert.match(app, /e\.key === 'Alt'[^\n]*ungroupedPreview\.scrub[^\n]*closeUngroupedPreview/);
+    assert.match(fs.readFileSync(require.resolve('../plugin/main.js'), 'utf8'), /perm === 'pointerLock'/);
+});

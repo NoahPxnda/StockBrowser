@@ -139,3 +139,16 @@ test('season folders named like openings and endings get their own sub-group, ne
     assert.strictEqual(groupOf({ title: 'Season 1', number: 1 }), 'Episodes');
     assert.strictEqual(groupOf({ title: 'OVA', number: null }), 'OVA & Movies');
 });
+
+test('series: a one-file unnumbered set joins its OVA & Movies bucket; franchise albums with one label get their folder name', () => {
+    const { groupFiles } = require('../plugin/core/foldergroups');
+    const mk = (kind, ...parts) => { const p = path.join(path.sep, 'lib', ...parts); return { path: p, name: path.basename(p), top: path.join(path.sep, 'lib'), kind }; };
+    const eps = [1, 2, 3].map(n => mk('video', 'Show', 'Season 1', `Show S01E0${n}.mkv`));
+    const files = [...eps, mk('video', 'Show', 'Phantom Blood Movie', 'movie.mkv'), mk('video', 'Show', 'OVA', 'ova1.mkv')];
+    const series = groupFiles(files, () => 'auto').groups.find(g => g.type === 'series');
+    assert.deepEqual(series.seasons.map(x => [x.title, x.files.length]), [['Season 1', 3], ['OVA & Movies', 2]]);
+    const music = [['Disc 1', '8. JoJolion'], ['Disc 2', '8. JoJolion'], ['Disc 1', '9. Other']].map(([a, b]) => mk('audio', 'JoJo', a, b, 't.mp3'));
+    const hand = Object.fromEntries(music.map(f => [f.path.toLowerCase(), 'JoJo']));
+    const titles = groupFiles(music, () => 'music', null, { franchise: hand }).groups.find(g => g.type === 'franchise').albums.map(a => a.title).sort();
+    assert.deepEqual(titles, ['8. JoJolion (Disc 1)', '8. JoJolion (Disc 2)', '9. Other']);
+});

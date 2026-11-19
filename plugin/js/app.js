@@ -5317,7 +5317,7 @@
         // AI tags in the background, only while the panel isn't being used (Settings → AI).
         AiTagger.start(api, {
             settings: () => state.settings,
-            isIdle: () => !$('#settings').open && !state.busy.size && state.playerIndex < 0 && !hover.card && !document.hidden,
+            isIdle: () => !$('#settings').open && !state.busy.size && state.playerIndex < 0 && !hover.card,
             tagged: setTags,
             status: info => { ui.aiInfo = info; paintAiStatus(); },
         });

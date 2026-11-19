@@ -774,7 +774,7 @@ async function proposeOrganization(client, input, { signal = null, shouldStop = 
 // Loose files (clustered by folder) and weak groups go out as short summaries, with every other group of the
 // division by name only, for franchises. One request per division when it fits; otherwise windows plus the
 // cross-batch review. Tokens (L1, M1, S1…) stay opaque: real keys and group IDs never leave the host.
-const LEFTOVERS = { MAX_PROMPT_BYTES: 48 * 1024, OUTPUT_TOKENS: 4000, SAMPLES: 5, TAGS: 6 };
+const LEFTOVERS = { MAX_PROMPT_BYTES: 48 * 1024, OUTPUT_TOKENS: 4000, EXPECTED_OUTPUT: 2500, SAMPLES: 5, TAGS: 6 };
 const bytesOf = text => Buffer.byteLength(text, 'utf8');
 const shortFolder = folder => stripProfile(folder).split(/[\\/]/).filter(Boolean).slice(-2).join('/');
 
@@ -863,11 +863,12 @@ function leftoverPlan(input, bound = LEFTOVERS.MAX_PROMPT_BYTES) {
     });
 }
 
-// What Improve with AI will send: requests and prompt bytes / 4 as tokens. Nothing is sent.
+// What Improve with AI will send: requests, prompt bytes / 4 as tokens, plus the answer typically written back. Nothing is sent.
 function leftoverEstimate(input, bound = LEFTOVERS.MAX_PROMPT_BYTES) {
     const plans = leftoverPlan(input, bound);
     const bytes = plans.reduce((n, p) => n + p.windows.reduce((m, w) => m + bytesOf(w.prompt), 0), 0);
-    return { requests: plans.reduce((n, p) => n + p.windows.length, 0), tokens: Math.ceil(bytes / 4), divisions: plans.map(p => p.division) };
+    const requests = plans.reduce((n, p) => n + p.windows.length, 0);
+    return { requests, tokens: Math.ceil(bytes / 4) + requests * LEFTOVERS.EXPECTED_OUTPUT, divisions: plans.map(p => p.division) };
 }
 
 // Token answers become ordinary proposal rows with real IDs. Unsure, unknown or protected references are dropped.

@@ -21,7 +21,7 @@ function cleanShowName(raw) {
     s = s.replace(/\((?:19|20)\d\d\)|\b(?:19|20)\d\d\b/g, ' ');
     s = s.replace(/\b(?:season|staffel|saison|series|s)[\s._-]*\d{1,2}\b/ig, ' ');
     s = s.replace(/\b(?:complete|batch|bluray|blu-ray|bdrip|brrip|web-?dl|webrip|hdtv|dvdrip|x26[45]|h\.?26[45]|hevc|av1|aac|flac|10bit|8bit|1080p|720p|480p|2160p|4k|uhd|dual[\s._-]*audio|multi[\s._-]*subs?|eng(?:lish)?|jpn|sub(?:bed)?|dub(?:bed)?)\b/ig, ' ');
-    s = s.replace(/[._]+/g, ' ').replace(/\s+-\s+.*$/, '').replace(/\s+/g, ' ').trim();
+    s = s.replace(/[._]+/g, ' ').replace(/\s+-\s+.*$/, '').replace(/\s+/g, ' ').replace(/\s*[(\[]$/, '').trim();
     return s;
 }
 

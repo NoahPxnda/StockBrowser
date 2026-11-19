@@ -281,7 +281,7 @@ test('ai.js turns DeepSeek thinking off for no-thinking asks, retrying without i
     assert.equal(await make('deepseek-old', true).ask('q', null, 100, { effort: 'none' }), 'ok');
     assert.deepEqual(seen.map(b => 'thinking' in b), [true, false]);
     // OpenAI/Gemini unchanged by the no-thinking ask
-    assert.equal(new AiClient({ id: 'openai', model: 'gpt-5-mini', apiKey: 'k' }, { Anthropic: class {}, OpenAI: class {} }).effortParams('none'), null);
+    assert.deepEqual(new AiClient({ id: 'openai', model: 'gpt-5-mini', apiKey: 'k' }, { Anthropic: class {}, OpenAI: class {} }).effortParams('none'), { reasoning_effort: 'minimal' });
 });
 
 // ---- Chunk 204: AI for leftovers ----
@@ -371,7 +371,7 @@ test('leftovers: a franchise over two albums applies with Needs a look; Undo sna
         : { proposals: [{ type: 'franchise', sets: [tokenFor(text, 'Danganronpa 2 OST'), tokenFor(text, 'Danganronpa V3 OST')], label: 'Danganronpa' }] });
     const estimate = await run.start({ mode: 'leftovers', estimate: true });
     assert.equal(estimate.requests, 2);
-    assert.ok(estimate.tokens > 0);
+    assert.ok(estimate.tokens >= 2 * 2500, 'expected output is part of the estimate');
     assert.equal(stub.calls, 0, 'estimating sends nothing');
     const result = await run.start({ mode: 'leftovers' });
     assert.equal(stub.calls, 2);

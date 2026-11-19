@@ -271,7 +271,7 @@ function createTvDetailsAdapter({ file, organization, tv, covers }) {
             if (parseFilm(asset.path)) continue; // film targets belong to the film adapter
             const f = facts(state, asset, view), n = episodeNumber(asset.path);
             const base = path.basename(asset.path, path.extname(asset.path));
-            const marked = /^(.*?)(?:\bS\d{1,3}[\s._-]?E\d{1,4}|\b\d{1,2}x\d{2,3}\b|\b(?:episode|ep|e)[\s._-]*\d+)/i.exec(base);
+            const marked = /^(.*?)(?:\bS\d{1,3}[\s._-]?E\d{1,4}|\b\d{1,2}x\d{2,3}\b|\b(?:episode|ep)[\s._-]*\d+|(?<![\w\[(])e[\s._-]*\d{2,4}\b)/i.exec(base);
             // A season is explicit in the filename or a labelled ancestor, never inferred as Season 1.
             const season = n.season ?? seasonNumber(f.group?.label.value) ?? seasonNumber(path.basename(path.dirname(asset.path)));
             // Stock clips and other unlabelled video are not episodes: skip silently, never look them up.
@@ -448,7 +448,7 @@ function createFilmDetailsAdapter({ file, organization, films, covers }) {
     }
     const counts = list => {
         const rows = list.map(t => journal.records.find(r => r.id === t.id && r.fingerprint === t.fingerprint)).filter(Boolean);
-        return { total: list.length, processed: rows.length, exceptions: rows.filter(r => r.outcome !== 'changed').length };
+        return { total: list.length, processed: rows.length, exceptions: rows.filter(r => !['changed', 'nokey'].includes(r.outcome)).length };
     };
     async function run(ctx) {
         const check = () => { ctx.signal.throwIfAborted(); if (!ctx.authorized()) throw new Error('Details paused'); };

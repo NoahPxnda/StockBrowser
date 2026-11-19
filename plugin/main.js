@@ -544,6 +544,7 @@ const librarySetup = createLibrarySetup({ file: path.join(path.dirname(settings.
         lookupReleases: (request, options) => enrichmentCovers.releaseEvidence(request, { ...options, fetchFn: fetch }), covers: enrichCovers }) }) },
     statusTo: value => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:librarySetupStatus', value); },
 });
+librarySetup.resumeInterrupted().catch(e => devlog.info('library-setup', e.message));
 const pauseOrganizationForUndo = organization.onBeforeUndo;
 organization.onBeforeUndo = () => { librarySetup.pause(); pauseOrganizationForUndo?.(); };
 const organizationDiscovery = require('./core/autofile').organizationDiscovery({ run: organizeRun, setup: librarySetup, refresh: () => folderSource.groupList(settings) });

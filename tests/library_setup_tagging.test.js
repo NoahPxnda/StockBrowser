@@ -272,5 +272,5 @@ test('bottom-left indicator shows background details progress while setup runs',
     hostStatus({ runId: 'run', state: 'running', phase: 'details', processed: 340, totalWork: 2310 });
     assert.equal(seen.at(-1), 'Fetching details · 340/2,310');
     hostStatus({ runId: 'run', state: 'running', phase: 'tags', processed: 1, totalWork: 5 });
-    assert.equal(seen.at(-1), '');
+    assert.equal(seen.at(-1), 'Tagging · 1/5');
 });

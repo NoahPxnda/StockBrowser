@@ -137,6 +137,20 @@ test('a crashed host lease can be reclaimed while committed work is reconciled',
     assert.equal(fs.existsSync(`${f.file}.active`), false);
 });
 
+test('a run that was running at restart resumes by itself, a user-paused one does not', async () => {
+    const f = fixture(); await start(f.setup, ['tags']); await f.setup.whenIdle();
+    const doc = JSON.parse(fs.readFileSync(f.file, 'utf8'));
+    doc.state = 'running'; doc.cursor = 0; doc.stages[0].state = 'running';
+    fs.writeFileSync(f.file, JSON.stringify(doc));
+    f.options.adapters.tags.recover = async () => completed;
+    const next = createLibrarySetup(f.options); assert.equal(next.status().state, 'paused');
+    await next.resumeInterrupted(); assert.equal(next.status().state, 'running'); await next.whenIdle();
+    assert.equal(next.status().state, 'completed');
+    doc.state = 'paused'; fs.writeFileSync(f.file, JSON.stringify(doc));
+    const idle = createLibrarySetup(f.options); await idle.resumeInterrupted();
+    assert.equal(idle.status().state, 'paused');
+});
+
 test('unknown requests need explicit retry and committed adapter results recover without a replay', async () => {
     const f = fixture();
     f.options.adapters.organise.run = async ctx => { ctx.checkpointTo('committed'); return { ...completed, state: 'blocked', reason: 'request-unknown' }; };

@@ -72,9 +72,9 @@ class AiClient {
     effortParams(effort) {
         if (!['low', 'none'].includes(effort) || AiClient.noEffort.has(this.modelKey())) return null;
         if (this.conn.id === 'deepseek') return { thinking: { type: 'disabled' } };
-        if (effort !== 'low') return null;
         const m = String(this.conn.model || '').toLowerCase();
         if (this.conn.id === 'openai' && /^gpt-5/.test(m)) return { reasoning_effort: 'minimal' };
+        if (effort !== 'low') return null;
         if (this.conn.id === 'openai' && /^o\d/.test(m)) return { reasoning_effort: 'low' };
         if (this.conn.id === 'gemini' && /^gemini-(?:2\.5|[3-9])/.test(m)) return { reasoning_effort: 'low' };
         return null;

@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { tempDir, tempSettings } = require('./helpers');
-const { TvInfo } = require('../plugin/core/tvinfo');
+const { TvInfo, cleanShowName } = require('../plugin/core/tvinfo');
 const { createTvDetailsAdapter, createDetailsAdapter } = require('../plugin/core/librarydetails');
 const { LibraryOrganization } = require('../plugin/core/libraryorganization');
 const folders = require('../plugin/core/sources/folders');
@@ -215,4 +215,16 @@ test('stock clips without an episode or season marker are never targeted, looked
     const result = await createTvDetailsAdapter(f.options).run(ctx);
     assert.equal(result.total, 1, 'only the Example show is a target');
     assert.ok(!f.calls.some(u => /drone|city|clip/i.test(decodeURIComponent(u))), 'clip names are never sent to TVmaze');
+});
+
+test('YouTube ids and "E3 2014" are not episodes; show names lose a dangling bracket', async () => {
+    const f = fixture();
+    const extra = ['clip [E3qiyGyEBz0].mp4', 'E3 2014 keynote.mp4'].map(name => {
+        const full = path.join(f.dir, name); fs.writeFileSync(full, 'fixture');
+        return { path: full, name, top: f.dir, root: f.dir, rel: name, kind: 'video' };
+    });
+    f.org.refresh([...f.files, ...extra], tempSettings(), [], x => folders.asset(x, 'video'));
+    const ctx = { ...f.ctx, inventory: f.org.current().state.assets.map(a => ({ key: a.key, fingerprint: digest(a) })) };
+    assert.equal((await createTvDetailsAdapter(f.options).run(ctx)).total, 1);
+    assert.equal(cleanShowName('Show (2005) '), 'Show'); assert.equal(cleanShowName('Show ('), 'Show'); assert.equal(cleanShowName('Show ['), 'Show');
 });

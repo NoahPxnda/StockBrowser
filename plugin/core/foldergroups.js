@@ -262,7 +262,7 @@ function groupFiles(files, typeOf, tagsOf = null, over = {}) {
 
     const shows = mergeShows(allSeries, over.shows || {}, member, over.seasons || {});
     addClips(shows, videos, member, over.clips || {}, over.kinds || {}, { epSeasons: over.episodeSeasons || {}, seasonDirs });
-    for (const s of shows) finishSeries(s);
+    for (const s of shows) { foldSingles(s, member); finishSeries(s); }
     // A series with fewer than 3 videos is not worth a folder, unless you or the AI named it: its videos stay single.
     const named = new Set([...Object.values(over.shows || {}), ...Object.values(over.clips || {})].map(showKey));
     for (let i = shows.length - 1; i >= 0; i--) {
@@ -386,6 +386,23 @@ const kindOf = (kind, file) => {
     if (['episode', 'ova', 'movie', 'special', 'clip'].includes(k)) return k;
     return EXTRA_RE.test(path.basename(String(file))) ? 'ova' : 'clip';
 };
+
+// Unnumbered folders with one extra file each ("Phantom Blood Movie") join their sub-group's loose bucket instead of standing
+// alone; a lone one with no bucket to join keeps its own folder name ("Specials").
+function foldSingles(s, member) {
+    const singles = s.seasons.filter(x => !x.loose && !x.clip && x.number == null && x.files.length === 1 && groupOf(x) !== 'Episodes');
+    for (const group of new Set(singles.map(groupOf))) {
+        const mine = singles.filter(x => groupOf(x) === group);
+        if (mine.length < 2 && !s.seasons.some(x => x.loose === group)) continue;
+        const bucket = looseBucket(s, group);
+        for (const x of mine) {
+            bucket.files.push(...x.files);
+            for (const f of x.files) member.set(f.path, bucket);
+            s.seasons.splice(s.seasons.indexOf(x), 1);
+        }
+        bucket.files.sort((a, b) => byName2(a.name, b.name));
+    }
+}
 
 function finishSeries(s) {
     for (const x of s.seasons) x.group = groupOf(x);
@@ -586,6 +603,10 @@ function addFranchises(groups, named, none, over = {}) {
     for (const b of buckets.values()) {
         if (b.albums.length < (b.hand ? 2 : 3)) continue;
         for (const a of b.albums) a.section = sectionOf(a);
+        // Two folder albums with one label under this card are told apart by the folder above them (named ones keep their name).
+        const same = new Map();
+        for (const a of b.albums) if (!a.how) same.set(lower(a.title), [...(same.get(lower(a.title)) || []), a]);
+        for (const list of same.values()) if (list.length > 1) for (const a of list) if (within(path.dirname(a.dir), a.top)) a.title = `${a.title} (${path.basename(path.dirname(a.dir))})`;
         const meta = (over.groupMeta || {})[showKey(b.name)];
         const names = new Set(b.albums.map(a => a.section).filter(Boolean));
         const sections = sectionOrder(names, (meta && meta.sections) || []);

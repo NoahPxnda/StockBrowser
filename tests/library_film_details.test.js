@@ -60,7 +60,8 @@ test('film details match one exact title-year, keep TV separate, hold remakes fo
 
 test('no key, rejected key and outages are reported truthfully, and recovery needs no repeat work', async () => {
     const f = fixture({ names: ['Heat (1995).mkv'], key: '' }), adapter = createFilmDetailsAdapter(f.options);
-    assert.equal((await adapter.run(f.ctx)).state, 'completed-with-exceptions'); assert.equal(f.filmCalls.length, 0);
+    const first = await adapter.run(f.ctx);
+    assert.deepEqual([first.state, first.exceptions], ['completed', 0]); assert.equal(f.filmCalls.length, 0);
     assert.equal(adapter.outcomes('r1').nokey, 1); assert.equal(adapter.outcomes('r1').unmatched, 0);
     f.opts.key = 'a'.repeat(32); f.opts.status = 401;
     let r = await adapter.run(f.ctx); assert.deepEqual([r.state, r.reason], ['blocked', 'authorization']);

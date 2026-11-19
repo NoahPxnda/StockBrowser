@@ -522,15 +522,17 @@ function createLibrarySetup({ file, settings, inventory, adapters = {}, statusTo
         try { acquire(); save({ ...journal.doc, state: 'cancelled', reason: 'cancelled' }); release(journal.doc.runId, true); fs.unlinkSync(lease); }
         catch (e) { fault = /locked/.test(e.message) ? 'conflict' : 'store'; }
     }
+    let interrupted = false; // the host died mid-run: main.js resumes it, a user pause stays paused
     if (journal.doc.runId && !finished(journal.doc.state) && !fault) {
         try { claim(journal.doc.runId); } catch { fault = 'conflict'; }
+        if (journal.doc.state === 'running') interrupted = true;
         if (journal.doc.state === 'running') journal.doc = { ...journal.doc, state: 'paused', reason: 'paused' };
     }
     const scope = async value => {
         const selected = choices(value), { items } = await collect(selected);
         return { keys: items.map(i => i.key).sort(), fingerprint: digest(items), authorization: info(selected).authorization };
     };
-    return { start, status, pause, resume, continue: continueRun, cancel: cancelRun, info, prepareInfo, scope, enqueue, discover, revoke, settingsChanged, ownsAutomation: () => !!settings.get('librarySetupChoices') || !!journal.doc.runId && !terminal(journal.doc.state), whenIdle: async () => { while (task) await task; return status(); } };
+    return { start, status, pause, resume, resumeInterrupted: () => interrupted ? (interrupted = false, resume({})) : Promise.resolve(status()), continue: continueRun, cancel: cancelRun, info, prepareInfo, scope, enqueue, discover, revoke, settingsChanged, ownsAutomation: () => !!settings.get('librarySetupChoices') || !!journal.doc.runId && !terminal(journal.doc.state), whenIdle: async () => { while (task) await task; return status(); } };
 }
 
 function createGroupingAdapter(run, info, snapshot = null) {

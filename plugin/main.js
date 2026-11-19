@@ -63,10 +63,6 @@ const { Tagger } = require('./core/tagger');
 const { MusicInfo } = require('./core/musicinfo');
 const { ModelFiles } = require('./core/aimodels');
 const ai = require('./core/ai');
-const { Assistant } = require('./core/assistant');
-const { OrganizationAssistant } = require('./core/organizationassistant');
-const { createAlbumResearch } = require('./core/albumresearch');
-const { prepareAlbumCandidates } = require('./core/albumcandidates');
 
 const startup = { modules: Math.round(performance.now() - T0) };
 const PLUGIN_ID = 'com.noahp.stockbrowser';
@@ -126,7 +122,6 @@ const tagNames = key => descriptiveTags(key).map(t => t.name);
 const { TvInfo } = require('./core/tvinfo');
 const tv = new TvInfo({ cacheDir: () => localMedia.cacheDir(), fetchFn: (...a) => fetch(...a) });
 const films = new (require('./core/filminfo').FilmInfo)({ cacheDir: () => localMedia.cacheDir(), fetchFn: (...a) => fetch(...a), key: () => settings.get('tmdbKey') });
-const assistant = new Assistant({ library, tags, settings, groups: () => folderSource.groupList(settings), sources: () => sourceInfo(), tv });
 searcher.tagsOf = tagNames;
 const bridge = new ResolveBridge(WorkflowIntegration, PLUGIN_ID);
 const normalizer = new Normalizer(settings, undefined, devlog);
@@ -552,22 +547,9 @@ organization.onNewAssets = keys => { Promise.resolve(organizationDiscovery.disco
 
 // Manual edits commit to the stable organization store. No media file is touched.
 function organizationEdit(action) { librarySetup.pause(); organizeRun.invalidate(); const result = action(); searcher.cache.clear(); return result; }
-const orgAssistant = new OrganizationAssistant({ organization, tags, library: () => settings.get('libraryDir'), commit: organizationEdit,
-    research: createAlbumResearch({ organization, covers: enrichCovers, prepareCandidates: (input, options) => prepareAlbumCandidates(input, { readMetadata: file => localMedia.tags(file), inspectAudio: (file, o) => localMedia.inspectAudio(file, o),
-        lookup: (request, o) => enrichmentCovers.releaseEvidence(request, { ...o, fetchFn: fetch }), ...options }) }) });
 const ungroupCard = (key, revision) => organizationEdit(() => organization.ungroup(key, revision));
 const moveCard = (key, name, artist, revision) => organizationEdit(() => organization.edit({ action: 'rename', keys: [key], label: name, artist, expectedRevision: revision }));
 const setVideoKind = (keys, kind) => organizationEdit(() => organization.videos(keys, null, kind, false));
-async function regroupFromAssistant(e) {
-    await folderSource.groupList(settings);
-    const g = organization.group(organization.doc.state, e.id);
-    if (g.division !== e.division) throw new Error('Group division changed. Ask again.');
-    if (e.action === 'rename') return moveCard(e.id, e.name, e.artist, e.expectedRevision);
-    if (e.action === 'merge') return organizationEdit(() => organization.edit({ action: 'merge', keys: [e.id], targetId: e.targetId, expectedRevision: e.expectedRevision }));
-    if (e.action === 'join') return organizationEdit(() => organization.edit({ action: e.targetId ? 'move' : 'remove', keys: [e.id], targetId: e.targetId, expectedRevision: e.expectedRevision }));
-    if (e.action === 'ungroup') return ungroupCard(e.id, e.expectedRevision);
-    throw new Error('Unsupported group edit.');
-}
 // A sound Pack links to a Franchise by name (metadata.franchise); everything else joins it.
 const setAlbumFranchise = (key, target, revision) => organizationEdit(() => {
     const g = organization.current().state.groups.find(x => x.id === key);
@@ -1185,7 +1167,7 @@ function registerHandlers() {
     }));
     require('./core/ipc/organization').register(ipcMain, { organization, organizeInfo, organizeRun, librarySetup, ungroupCard, setVideoKind, setAlbumFranchise, setAlbumSection, renameFranchiseSection, removeFranchiseSection, setDivider, setFranchiseTag, folderSource, organizationEdit, tv, searcher, remember, wrap });
     require('./core/ipc/cover').register(ipcMain, { coverImage, setGroupCover, assetFor, localMedia, musicInfo, coverCandidates, tv, youtube, settings, wrap });
-    require('./core/ipc/ai').register(ipcMain, { tagger, tags, settings, descriptive, assistant, ai, devlog, shell, library, regroupFromAssistant, orgAssistant, modelFiles, getMainWindow: () => mainWindow, librarySetup, wrap });
+    require('./core/ipc/ai').register(ipcMain, { tagger, tags, settings, descriptive, ai, devlog, shell, library, modelFiles, getMainWindow: () => mainWindow, librarySetup, wrap });
     ipcMain.handle('stock:chooseLibraryDir', wrap(async () => {
         const r = await dialog.showOpenDialog(mainWindow, {
             title: 'Choose the stock library folder', defaultPath: settings.get('libraryDir'),

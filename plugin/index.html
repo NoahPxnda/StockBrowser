@@ -154,13 +154,6 @@
         <div class="coll-actions" id="collActions"></div>
     </div>
 
-    <div id="organizationActions" class="organization-actions" hidden role="toolbar" aria-label="Library organization">
-        <span class="rb-lbl">Organization</span>
-        <button class="btn small" type="button" id="organizationReview">Organize library…</button>
-        <button class="btn small" type="button" id="organizationReset">Reset organization…</button>
-        <button class="btn small ghost" type="button" id="organizationUndo" disabled title="Restores the previous organization state. Another accepted edit replaces this undo.">Undo last organization change</button>
-    </div>
-
     <div id="editFrame" class="edit-frame" hidden role="region" aria-label="Editing groups">
         <b class="edit-frame-title">● Editing groups</b>
         <span id="editFrameTools" class="edit-frame-tools"></span>
@@ -203,7 +196,6 @@
             </div>
             <select data-f="sort" id="sortSelect" aria-label="Sort by" hidden><option value="popular">Most popular</option><option value="latest">Newest</option></select>
         </div>
-        <span id="libViewNote" class="lib-view-note" hidden>Edit groups uses the Current view</span>
         <div class="menu-wrap">
             <button class="quiet" type="button" id="sizeBtn" data-menu="sizeMenu" aria-haspopup="true" aria-expanded="false" title="Result size. Also Ctrl + mouse wheel over the results, Ctrl + = / Ctrl + −, Ctrl + 0 resets">Size <b id="cardSizeLabel">M</b><svg class="ico"><use href="#i-chev"/></svg></button>
             <div class="menu-panel size-panel" id="sizeMenu" hidden role="group" aria-label="Result size">
@@ -214,7 +206,6 @@
     </div>
 
     <main id="scroller">
-        <nav id="libRail" class="lib-rail" aria-label="Library groups" hidden></nav>
         <div id="grid" class="grid" aria-live="polite"></div>
         <div id="empty" class="empty" hidden></div>
         <div id="sentinel" class="sentinel"><button class="btn" id="moreBtn" hidden>Load more</button></div>
@@ -288,7 +279,6 @@
                         <button type="button" data-tab="downloads">Downloads</button>
                         <button type="button" data-tab="library">Library</button>
                         <button type="button" data-tab="resolve">Resolve</button>
-                        <button type="button" data-tab="organization">Organization</button>
                         <button type="button" data-tab="sound">Sound</button>
                         <button type="button" data-tab="appearance">Appearance</button>
                         <button type="button" data-tab="shortcuts">Keyboard Shortcuts</button>
@@ -305,7 +295,6 @@
                             <option value="downloads">Downloads</option>
                             <option value="library">Library</option>
                             <option value="resolve">Resolve</option>
-                            <option value="organization">Organization</option>
                             <option value="sound">Sound</option>
                             <option value="appearance">Appearance</option>
                             <option value="shortcuts">Keyboard Shortcuts</option>
@@ -417,11 +406,11 @@
                         </section>
                         <section class="group">
                             <h2>AI</h2>
-                            <p class="section-intro">Connect an AI service for Ask AI. Choose how it tags and groups files in Organization.</p>
+                            <p class="section-intro">Connect an AI service. Choose how it tags and groups files in Library.</p>
                             <div id="aiConnList">
                             </div>
-                            <div class="row" data-setting="Ask AI service" id="aiProviderRow">
-                                <label for="aiProvider">Ask AI service</label>
+                            <div class="row" data-setting="AI service" id="aiProviderRow">
+                                <label for="aiProvider">AI service</label>
                                 <select name="aiProvider" id="aiProvider">
                                     <option value="">Choose an AI…</option>
                                     <option value="anthropic">Claude (Anthropic)</option>
@@ -630,6 +619,82 @@
                             <div id="folderSiteToggle">
                             </div>
                         </details>
+                        <section class="group">
+                            <h2>Library setup <span class="help" role="button" tabindex="0" aria-label="Help: Library organization" data-tip="Run grouping, music and TV details, and searchable tags in order.">?</span>
+                            </h2>
+                            <div class="actions">
+                                <button type="button" id="folderOrganize" class="primary">Set up library</button>
+                            </div>
+                            <div class="row" data-setting="Organize future downloads">
+                                <label for="setting-autoFileNew">Organize future downloads                                </label>
+                                <input id="setting-autoFileNew" type="checkbox" class="switch" name="autoFileNew">
+                            </div>
+                        </section>
+                        <details class="advanced">
+                            <summary>Tagging and AI</summary>
+                            <p class="section-intro">Cloud AI sends file names and metadata (not media) to your connected service and may cost money.</p>
+                            <section class="group">
+                                <h2>Tagging</h2>
+                                <div class="row" data-setting="Tag the Library in the background">
+                                    <label for="setting-aiTagging">Tag the Library in the background</label>
+                                    <input id="setting-aiTagging" type="checkbox" class="switch" name="aiTagging">
+                                </div>
+                                <div class="row" data-setting="Tag detail">
+                                    <label for="setting-aiTagDetail">Tag detail</label>
+                                    <select id="setting-aiTagDetail" name="aiTagDetail">
+                                        <option value="few">Few (2 per file)</option>
+                                        <option value="normal">Normal (3 per file)</option>
+                                        <option value="lots">Lots (5 per file)</option>
+                                    </select>
+                                </div>
+                                <div class="row" data-setting="Minimum files per tag">
+                                    <label for="setting-aiTagMinFiles">Minimum files per tag</label>
+                                    <select id="setting-aiTagMinFiles" name="aiTagMinFiles">
+                                        <option value="2">2 files</option>
+                                        <option value="3">3 files</option>
+                                        <option value="5">5 files</option>
+                                        <option value="10">10 files</option>
+                                    </select>
+                                </div>
+                                <div class="row" data-setting="My own tag words">
+                                    <label for="setting-aiExtraTags">My own tag words</label>
+                                    <input id="setting-aiExtraTags" name="aiExtraTags" autocomplete="off" spellcheck="false" placeholder="VHS, Meme, Intro">
+                                </div>
+                                <div class="row" data-setting="Include files in Library folders">
+                                    <label for="setting-aiTagFolders">Include files in Library folders</label>
+                                    <input id="setting-aiTagFolders" type="checkbox" class="switch" name="aiTagFolders">
+                                </div>
+                            </section>
+                            <section class="group">
+                                <h2>AI assistance</h2>
+                                <div class="row" data-setting="Tag with">
+                                    <label for="setting-aiEngine">Tag with</label>
+                                    <select id="setting-aiEngine" name="aiEngine">
+                                        <option value="local">Panel's own models (Recommended)</option>
+                                        <option value="hybrid">Local first, cloud when unsure</option>
+                                        <option value="provider">My own AI</option>
+                                    </select>
+                                </div>
+                                <p id="aiEngineHint" class="muted">
+                                </p>
+                                <p class="muted">The monthly token budget is set in Sites and Keys; 0 means no limit.</p>
+                                <button class="jump" type="button" data-settings-page="sites">Manage AI connections and preferences</button>
+                            </section>
+                            <div id="aiCost" class="actions" hidden>
+                                <span id="aiCostText">
+                                </span>
+                                <button type="button" id="aiCostStart">Start</button>
+                                <button type="button" id="aiCostCancel">Cancel</button>
+                            </div>
+                            <div class="actions">
+                                <span id="aiState" role="status">
+                                </span>
+                                <button type="button" id="aiPause">Pause</button>
+                                <button type="button" id="aiTidy">Tidy tags</button>
+                                <button type="button" id="aiRetagAll">Tag everything again</button>
+                            </div>
+                        </details>
+                    
                     </main>
                     <main data-page="resolve" class="section-lines" aria-labelledby="settingsCurrentPage" hidden>
                         <section class="group">
@@ -704,89 +769,6 @@
                                 <label for="setting-ffmpegPath">ffmpeg path<small class="default-hint">Leave empty to find it automatically.</small>
                                 </label>
                                 <input id="setting-ffmpegPath" name="ffmpegPath" autocomplete="off" spellcheck="false" placeholder="C:\ffmpeg\bin\ffmpeg.exe">
-                            </div>
-                        </details>
-                    </main>
-                    <main data-page="organization" class="section-lines" aria-labelledby="settingsCurrentPage" hidden>
-                        <section class="group">
-                            <h2>Library setup <span class="help" role="button" tabindex="0" aria-label="Help: Library organization" data-tip="Run grouping, music and TV details, and searchable tags in order. Review, reset and album details open in the same guide. Existing undo and manual decisions stay protected.">?</span>
-                            </h2>
-                            <div class="actions">
-                                <button type="button" id="folderOrganize" class="primary">Set up library</button>
-                                <button class="jump" type="button" data-settings-page="library">Choose folders</button>
-                            </div>
-                            <div class="row" data-setting="Organize future downloads">
-                                <label for="setting-autoFileNew">Organize future downloads                                </label>
-                                <input id="setting-autoFileNew" type="checkbox" class="switch" name="autoFileNew">
-                            </div>
-                        </section>
-                        <details class="advanced">
-                            <summary>Advanced organization &amp; tagging</summary>
-                            <section class="group">
-                                <h2>Library setup options</h2>
-                                <p class="muted small">The full setup guide: media-by-media folders, grouping detail, notes, rules, tagging, AI provider and model, and consent. Setting up from the Library tab never asks for these.</p>
-                                <div class="actions"><button type="button" id="folderOrganizeAdvanced">Advanced setup…</button> <button type="button" id="folderUndoOrganize" title="Put the groups back the way they were before the last organize">Undo organize</button></div>
-                            </section>
-                            <p class="section-intro">Cloud AI sends file names and metadata (not media) to your connected service and may cost money.</p>
-                            <section class="group">
-                                <h2>Tagging</h2>
-                                <div class="row" data-setting="Tag the Library in the background">
-                                    <label for="setting-aiTagging">Tag the Library in the background</label>
-                                    <input id="setting-aiTagging" type="checkbox" class="switch" name="aiTagging">
-                                </div>
-                                <div class="row" data-setting="Tag detail">
-                                    <label for="setting-aiTagDetail">Tag detail</label>
-                                    <select id="setting-aiTagDetail" name="aiTagDetail">
-                                        <option value="few">Few (2 per file)</option>
-                                        <option value="normal">Normal (3 per file)</option>
-                                        <option value="lots">Lots (5 per file)</option>
-                                    </select>
-                                </div>
-                                <div class="row" data-setting="Minimum files per tag">
-                                    <label for="setting-aiTagMinFiles">Minimum files per tag</label>
-                                    <select id="setting-aiTagMinFiles" name="aiTagMinFiles">
-                                        <option value="2">2 files</option>
-                                        <option value="3">3 files</option>
-                                        <option value="5">5 files</option>
-                                        <option value="10">10 files</option>
-                                    </select>
-                                </div>
-                                <div class="row" data-setting="My own tag words">
-                                    <label for="setting-aiExtraTags">My own tag words</label>
-                                    <input id="setting-aiExtraTags" name="aiExtraTags" autocomplete="off" spellcheck="false" placeholder="VHS, Meme, Intro">
-                                </div>
-                                <div class="row" data-setting="Include files in Library folders">
-                                    <label for="setting-aiTagFolders">Include files in Library folders</label>
-                                    <input id="setting-aiTagFolders" type="checkbox" class="switch" name="aiTagFolders">
-                                </div>
-                            </section>
-                            <section class="group">
-                                <h2>AI assistance</h2>
-                                <div class="row" data-setting="Tag with">
-                                    <label for="setting-aiEngine">Tag with</label>
-                                    <select id="setting-aiEngine" name="aiEngine">
-                                        <option value="local">Panel's own models (Recommended)</option>
-                                        <option value="hybrid">Local first, cloud when unsure</option>
-                                        <option value="provider">My own AI</option>
-                                    </select>
-                                </div>
-                                <p id="aiEngineHint" class="muted">
-                                </p>
-                                <p class="muted">The monthly token budget is set in Sites and Keys; 0 means no limit.</p>
-                                <button class="jump" type="button" data-settings-page="sites">Manage AI connections and preferences</button>
-                            </section>
-                            <div id="aiCost" class="actions" hidden>
-                                <span id="aiCostText">
-                                </span>
-                                <button type="button" id="aiCostStart">Start</button>
-                                <button type="button" id="aiCostCancel">Cancel</button>
-                            </div>
-                            <div class="actions">
-                                <span id="aiState" role="status">
-                                </span>
-                                <button type="button" id="aiPause">Pause</button>
-                                <button type="button" id="aiTidy">Tidy tags</button>
-                                <button type="button" id="aiRetagAll">Tag everything again</button>
                             </div>
                         </details>
                     </main>
@@ -938,17 +920,7 @@
                         </section>
                         <section class="group">
                             <h2>Library groups</h2>
-                            <p class="section-intro">Choose how groups open, then tailor their cards. This changes presentation; your groups and files stay in place.</p>
-                            <div class="choice">
-                                <h3>Group navigation</h3>
-                                <div class="tiles" data-choices="libraryView" role="radiogroup" aria-label="Group navigation">
-                                </div>
-                                <select id="setting-libraryView" hidden name="libraryView">
-                                    <option value="current">Current</option>
-                                    <option value="rail">Group rail</option>
-                                    <option value="inline">Inline</option>
-                                </select>
-                            </div>
+                            <p class="section-intro">Tailor how group cards look. This changes presentation; your groups and files stay in place.</p>
                             <div class="group-editor" id="groupAppearanceEditor">
                             </div>
                             <div class="row" id="albumLayoutRow" data-setting="Album layout">

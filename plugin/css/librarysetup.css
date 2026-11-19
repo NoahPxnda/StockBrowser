@@ -195,11 +195,6 @@
 .org-guide .review-status { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
 .org-guide .edit-status { font-size:11px; margin:6px 0; color:#bbccb9; }
 .org-guide .keyboard-help { font-size:11px; color:var(--guide-muted); }
-.org-guide .ai-assist-wrap { display:grid; justify-items:end; gap:4px; flex-shrink:0; }
-.org-guide .ai-assist-wrap small { font-size:10px; color:var(--guide-muted); }
-.org-guide .ai-assist { display:flex; align-items:center; gap:6px; background:transparent; border:1px solid #6b5d4c; color:#e9b389; border-radius:var(--r-ctl); padding:7px 10px; font-size:11px; }
-.org-guide .ai-assist span { font-size:18px; line-height:1; }
-.org-guide .ai-assist:disabled { opacity:.35; border-color:#68686b; color:#a0a0a3; }
 .org-guide .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
 .review-dialog label.row { display:block; margin:8px 0; }
 .review-dialog label.row input { width:100%; box-sizing:border-box; }
@@ -216,23 +211,7 @@
     .org-guide .review-tabs { width:100%; }
     .org-guide .review-toolbar { margin-left:0; }
     .org-guide .review-bottom { flex-direction:column; }
-    .org-guide .ai-assist-wrap { justify-items:start; }
-}
-.org-guide .ask-panel { justify-items:stretch; width:min(420px,100%); text-align:left; }
-.org-guide .ask-intro, .org-guide .ask-note { font-size:11px; color:var(--guide-muted); margin:4px 0; }
-.org-guide .ask-log { display:grid; gap:6px; max-height:220px; overflow:auto; }
-.org-guide .ask-msg { font-size:12px; padding:6px 8px; border-radius:var(--r-ctl); background:rgba(255,255,255,.05); }
-.org-guide .ask-msg.user { background:rgba(233,179,137,.12); }
-.org-guide .ask-msg p { margin:0; white-space:pre-wrap; }
-.org-guide .ask-proposal { margin-top:6px; padding-top:6px; border-top:1px solid #505053; }
-.org-guide .ask-diff { font-size:11px; color:var(--guide-muted); margin:4px 0; white-space:pre-wrap; }
-.org-guide .ask-actions { display:flex; gap:6px; margin-top:4px; }
-.org-guide .ask-research, .org-guide .ask-confirm { display:flex; flex-wrap:wrap; gap:6px; align-items:center; font-size:12px; margin:4px 0; }
-.org-guide .ask-research small, .org-guide .ask-source { color:var(--guide-muted); font-size:11px; }
-.org-guide .ask-links { display:grid; gap:2px; font-size:11px; margin:4px 0; }
-.org-guide .ask-links a { color:inherit; text-decoration:underline; cursor:pointer; overflow-wrap:anywhere; }
-.org-guide .ask-thumb { width:96px; height:96px; object-fit:cover; border-radius:var(--r-ctl); display:block; margin:4px 0; }
-.org-guide .ask-input { width:100%; box-sizing:border-box; resize:vertical; font:inherit; font-size:12px; background:transparent; color:inherit; border:1px solid #6b5d4c; border-radius:var(--r-ctl); padding:6px 8px; }
+    }
 
 /* Simple setup (chunk 202): one Choose screen, one Done screen, no rail. */
 .org-guide .layout.simple { display:block; min-height:0; }

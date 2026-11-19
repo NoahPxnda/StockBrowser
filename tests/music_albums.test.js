@@ -5,7 +5,6 @@ const path = require('path');
 const { groupFiles } = require('../plugin/core/foldergroups');
 const folders = require('../plugin/core/sources/folders');
 const { groupCover } = require('../plugin/core/covers');
-const { SYSTEM } = require('../plugin/core/assistant');
 const { tempSettings, tempDir } = require('./helpers');
 
 const top = path.resolve('/music/Racing Apex');
@@ -44,11 +43,6 @@ test('a cover the user chose wins over the folder picture', async () => {
     const group = { id: 'g1', type: 'album', dir };
     assert.equal(await groupCover(group, { custom: () => mine }), mine);
     assert.equal(await groupCover(group, { custom: () => null }), path.join(dir, 'cover.jpg'));
-});
-
-test('the assistant is told grouping songs into albums is a suggestion only', () => {
-    assert.match(SYSTEM, /album/i);
-    assert.match(SYSTEM, /never move, rename or delete files/);
 });
 
 test('cover choices: releases from MusicBrainz with their Cover Art Archive pictures, one per release group', async () => {

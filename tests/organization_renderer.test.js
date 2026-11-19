@@ -8,9 +8,8 @@ const vm = require('node:vm');
 function fixture(overrides = {}, kind = 'music') {
     const source = fs.readFileSync(path.join(__dirname, '../plugin/js/app.js'), 'utf8');
     const html = fs.readFileSync(path.join(__dirname, '../plugin/index.html'), 'utf8');
-    assert.match(html, /id="organizationActions"[^>]*aria-label="Library organization"/);
-    assert.match(source, /\$\('#organizationActions'\)\.hidden = true/);
-    assert.match(source, /id: 'organize-ai'/);
+    assert.doesNotMatch(html, /id="organizationActions"/);
+    assert.doesNotMatch(source, /id: 'organize-ai'|id: 'organize-reset'|Review organization/);
     const document = { activeElement: null, querySelectorAll: () => [] };
     class Element {
         constructor(tag, attrs = {}, children = []) {

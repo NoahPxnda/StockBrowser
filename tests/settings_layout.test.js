@@ -17,16 +17,16 @@ test('Chunk 38: the settings dialog is well formed and its footer is outside eve
     assert.ok(lastPageEnd > dlg.lastIndexOf('data-page='), 'footer comes after the last page');
     // Nothing between the last page and the footer except the closing wrappers.
     assert.match(dlg.slice(dlg.lastIndexOf('data-page='), dlg.indexOf('<footer>')), /^[\s\S]*<\/main>\s*<\/div>\s*<\/div>\s*$/);
-    assert.equal(count(dlg, /<main[\s>]/g), 11);
-    assert.equal(count(dlg, /<\/main>/g), 11);
+    assert.equal(count(dlg, /<main[\s>]/g), 10);
+    assert.equal(count(dlg, /<\/main>/g), 10);
     assert.doesNotMatch(dlg, /class="(?:set-row|set-page|set-body|site-row|keyrow|ai-card)\b/);
     assert.match(html, /href="css\/settings.css"/);
 });
 
-test('Chunk 144: eleven destinations, same order', () => {
+test('Ten destinations, Organization page removed', () => {
     const tabs = [...dlg.matchAll(/data-tab="([^"]+)"/g)].map(m => m[1]);
     const pages = [...dlg.matchAll(/data-page="([^"]+)"/g)].map(m => m[1]);
-    assert.deepStrictEqual(tabs, ['general', 'sites', 'search', 'downloads', 'library', 'resolve', 'organization', 'sound', 'appearance', 'shortcuts', 'developer']);
+    assert.deepStrictEqual(tabs, ['general', 'sites', 'search', 'downloads', 'library', 'resolve', 'sound', 'appearance', 'shortcuts', 'developer']);
     assert.deepStrictEqual(pages, tabs);
 });
 
@@ -36,11 +36,10 @@ test('Chunk 144: existing controls have their inventoried destinations', () => {
         general: ['hoverPreviews', 'hoverKey', 'uiScale', 'hideHelp', 'updateChecks'],
         sites: ['freesoundClientId', 'shutterstockSubscription', 'shutterstockSandbox', 'aiProvider', 'aiBudgetK'],
         downloads: ['videoQuality', 'imageQuality', 'textureQuality', 'soundQuality', 'youtubeMode', 'ytdlpPath'],
-        library: ['tvInfo', 'onlineCovers', 'albumOnlineMatching'],
+        library: ['tvInfo', 'onlineCovers', 'albumOnlineMatching', 'aiTagging', 'aiEngine', 'aiTagDetail', 'aiTagMinFiles', 'aiTagFolders', 'aiExtraTags', 'autoFileNew'],
         resolve: ['movePlayhead', 'convertVideo', 'convertAudio', 'cleanConverted', 'ffmpegPath', 'openWithResolve', 'quitWithResolve'],
-        organization: ['aiTagging', 'aiEngine', 'aiTagDetail', 'aiTagMinFiles', 'aiTagFolders', 'aiExtraTags', 'autoFileNew'],
         sound: ['levelPreviews', 'compressVolume', 'skipSilence', 'normalizeSounds', 'sa.lufs'],
-        appearance: ['accent', 'panelTone', 'tagsOnCards', 'showUngroupedPanel', 'libraryView', 'musicLayout', 'albumTracks', 'playheadStyle'],
+        appearance: ['accent', 'panelTone', 'tagsOnCards', 'showUngroupedPanel', 'musicLayout', 'albumTracks', 'playheadStyle'],
         developer: ['devMode'],
     };
     for (const [page, names] of Object.entries(expected)) for (const name of names) {
@@ -80,11 +79,11 @@ test('Chunk 38: no old page names left in user-facing text', () => {
 
 test('Chunk 144: AI setup and tagging keep their own destinations and actions', () => {
     const sites = dlg.slice(dlg.indexOf('data-page="sites"'), dlg.indexOf('data-page="search"'));
-    const org = dlg.slice(dlg.indexOf('data-page="organization"'), dlg.indexOf('data-page="sound"'));
+    const org = dlg.slice(dlg.indexOf('data-page="library"'), dlg.indexOf('data-page="resolve"'));
+    assert.ok(!dlg.includes('data-page="organization"'));
     for (const id of ['aiConnList', 'aiProvider', 'aiSpendNote']) assert.ok(sites.includes(`id="${id}"`), id);
     for (const id of ['folderOrganize', 'aiCost', 'aiPause', 'aiRetagAll']) assert.ok(org.includes(`id="${id}"`), id);
-    assert.ok(org.includes('id="folderOrganizeAdvanced"') && org.includes('id="folderUndoOrganize"')); // chunks 202-203: Advanced setup and Undo organize replaced Rebuild
-    assert.match(org, /Advanced organization &amp; tagging/);
+    for (const id of ['folderOrganizeAdvanced', 'folderUndoOrganize']) assert.ok(!dlg.includes(`id="${id}"`), id);
     assert.match(org, /name="aiTagFolders"/);
 });
 
@@ -197,12 +196,11 @@ test('touched screens retain essential consent, costs and undo text with Hide he
     assert.match(html, /<p[^>]*>[^<]*Cloud AI[^<]*cost money/);
     assert.match(html, /<p[^>]*>[^<]*0 means no limit/);
     assert.match(html, /aria-label="Help: Library organization"/);
-    assert.match(html, /id="folderUndoOrganize"[^>]*title="Put the groups back/); // chunk 203: Undo organize replaced the direct-confirmation Rebuild copy
 });
 
 test('Chunk 84: Library page has three sections, an exclusion picker, and Backup buttons exist', () => {
     const lib = dlg.slice(dlg.indexOf('data-page="library"'), dlg.indexOf('data-page="resolve"'));
-    assert.strictEqual(count(lib, /<section class="group">/g), 4, 'folders, excluded folders, online lookups, library tools');
+    assert.strictEqual(count(lib, /<section class="group">/g), 7, 'folders, excluded folders, online lookups, library tools, library setup, tagging, AI assistance');
     for (const id of ['excludePick', 'setupExport', 'setupImport']) assert.ok(dlg.includes(`id="${id}"`), id);
 });
 

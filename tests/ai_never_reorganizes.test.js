@@ -5,7 +5,6 @@ const path = require('path');
 const ai = require('../plugin/core/ai');
 const { titleTags, mergeTags } = require('../plugin/core/titletags');
 const { labelsFor } = require('../plugin/core/aivocab');
-const { TOOLS } = require('../plugin/core/assistant');
 const { tempSettings } = require('./helpers');
 
 const core = f => path.join(__dirname, '..', 'plugin', 'core', f);
@@ -15,7 +14,7 @@ const read = f => fs.readFileSync(core(f), 'utf8');
 
 // Everything that sends to or reads from an AI, or turns its answer into tags. (aimodels.js only
 // downloads the panel's OWN model files into its model folder; it never sees user files.)
-const AI_CODE = ['organize.js', 'organizationproposals.js', 'organizerun.js', 'ai.js', 'aiengine.js', 'aiscore.js', 'aivocab.js', 'tagger.js', 'titletags.js', 'assistant.js', 'organizationassistant.js'];
+const AI_CODE = ['organize.js', 'organizationproposals.js', 'organizerun.js', 'ai.js', 'aiengine.js', 'aiscore.js', 'aivocab.js', 'tagger.js', 'titletags.js'];
 const FS_WRITES = /\bfs\.(rename|unlink|rm|rmdir|copyFile|cp|write|append|mkdir|truncate|symlink|link|chmod|utimes|createWriteStream)\w*/;
 const LIBRARY_MOVES = /\.(moveFile|setCategory|relocate|moveTo|rename(File|Folder)?|trash|remove(File|Item)|deleteFile|ensureDerived|ensure)\s*\(/;
 
@@ -25,19 +24,6 @@ test('no AI code path writes, moves, renames or deletes files', () => {
         assert.ok(!FS_WRITES.test(src), `${f} must not write to the file system`);
         assert.ok(!LIBRARY_MOVES.test(src), `${f} must not call library move / rename / download functions`);
     }
-});
-
-test('the assistant\'s tools can only search, propose, tag, collect and open pages: never a file action', () => {
-    const names = TOOLS.map(t => t.name).sort();
-    // Assistant edits use the organization document through main.js, never media files.
-    assert.deepEqual(names, ['add_to_collection', 'create_collection', 'edit_group', 'find_episode', 'list_collections', 'list_groups', 'list_sites', 'open_key_page', 'rename_collection', 'search_library', 'set_search', 'tag_items', 'toggle_site']);
-    assert.ok(!names.some(n => /move|rename_file|delete|remove|reorgan|folder|organi[sz]e/i.test(n)));
-});
-
-test('edit_group has only the four grouping actions and assistant.js never imports groupedit', () => {
-    const e = TOOLS.find(t => t.name === 'edit_group');
-    assert.deepEqual([...e.schema.properties.action.enum].sort(), ['join', 'merge', 'rename', 'ungroup']);
-    assert.ok(!/require\(['"]\.\/groupedit/.test(read('assistant.js')));
 });
 
 // ---- Tags from the words in the title first ----

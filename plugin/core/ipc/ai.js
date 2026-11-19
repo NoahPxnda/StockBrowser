@@ -1,5 +1,5 @@
-// AI tag and "Ask AI" IPC (Settings → AI): the tagging loop, hand tag edits, the assistant and the model files.
-function register(ipcMain, { tagger, tags, settings, descriptive, assistant, orgAssistant, ai, devlog, shell, library, regroupFromAssistant, modelFiles, getMainWindow, librarySetup, wrap }) {
+// AI tag IPC (Settings → AI): the tagging loop, hand tag edits and the model files.
+function register(ipcMain, { tagger, tags, settings, descriptive, ai, devlog, shell, library, modelFiles, getMainWindow, librarySetup, wrap }) {
     // ---------- AI tags (Settings → AI) ----------
     // The panel runs the background loop: one step at a time while the user is idle.
     const tidyTags = apply => {
@@ -45,31 +45,6 @@ function register(ipcMain, { tagger, tags, settings, descriptive, assistant, org
     ipcMain.handle('stock:tagRemove', wrap((key, name) => tags.remove(key, name)));
     ipcMain.handle('stock:tagList', wrap(() => tags.counts(descriptive)));
     ipcMain.handle('stock:tagTidy', wrap(apply => advanced(() => tidyTags(apply))));
-    // "Ask AI" (Settings → AI): the answer plus proposals; nothing changes until aiApply.
-    ipcMain.handle('stock:aiAsk', wrap(text => assistant.ask(new ai.AiClient(ai.connection(settings), null, devlog), text)));
-    ipcMain.handle('stock:aiApply', wrap(async id => {
-        const r = assistant.apply(id);
-        if (r.ui && r.ui.open) { shell.openExternal(r.ui.open); delete r.ui; }
-        if (r.ui && r.ui.regroup) { await regroupFromAssistant(r.ui.regroup); delete r.ui; r.regrouped = true; }
-        return { ...r, collections: library.collections(), settings: settings.all() };
-    }));
-    ipcMain.handle('stock:aiDismiss', wrap(id => assistant.dismiss(id)));
-    ipcMain.handle('stock:aiAskReset', wrap(() => assistant.reset()));
-    // Ask AI inside one media pool of the Library review: bounded, validated proposals; nothing changes until orgAssistantApply.
-    const POOLS = ['video', 'image', 'texture', 'gif', 'music', 'sfx'];
-    const pool = v => { if (!v || typeof v !== 'object' || Array.isArray(v) || !POOLS.includes(v.division)) throw new Error('Invalid media pool.'); return v.division; };
-    ipcMain.handle('stock:orgAssistantStatus', wrap(v => {
-        const division = pool(v), c = ai.connection(settings);
-        const reason = !c ? 'Choose an AI service and model in Settings to use Ask AI.' : !c.model ? 'Pick a model for ' + c.label + ' in Settings to use Ask AI.' : c.key && !c.apiKey ? 'Add a key for ' + c.label + ' in Settings to use Ask AI.' : '';
-        return { available: !reason, reason, transcript: orgAssistant.transcript(division) };
-    }));
-    ipcMain.handle('stock:orgAssistantAsk', wrap(v => {
-        const division = pool(v);
-        if (Object.keys(v).some(k => !['division', 'selection', 'text', 'research'].includes(k)) || typeof v.text !== 'string' || v.research !== undefined && typeof v.research !== 'boolean') throw new Error('Invalid Ask AI request.');
-        return orgAssistant.ask(new ai.AiClient(ai.connection(settings), null, devlog), { division, selection: v.selection, text: v.text, research: v.research === true });
-    }));
-    ipcMain.handle('stock:orgAssistantApply', wrap((id, v) => orgAssistant.apply(String(id), { division: pool(v), confirmAlbumArt: v.confirmAlbumArt === true })));
-    ipcMain.handle('stock:orgAssistantDiscard', wrap(id => orgAssistant.discard(String(id))));
     ipcMain.handle('stock:aiTest', wrap(id => ai.testConnection(settings, null, String(id || ''), devlog)));
     // A model file for the panel's worker (only Hugging Face model files; downloaded once).
     ipcMain.handle('stock:aiModelFile', wrap(async url => {

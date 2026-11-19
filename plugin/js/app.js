@@ -295,8 +295,6 @@
         const show = filterShow();
         for (const el of document.querySelectorAll('#filtersPanel [data-for], #resultsBar [data-for]')) el.hidden = !show[el.dataset.for];
         $('#collBar').hidden = !coll;
-        // Organization lives in Ctrl+K (and Settings) now, so the browsing view stays clean.
-        $('#organizationActions').hidden = true;
         paintLibraryLine();
         syncOrganizeScope();
         if (coll) paintCollBar();
@@ -1894,7 +1892,7 @@
             clearMoveVisuals();
             try {
                 await refreshManualView();
-                toast(`Moved ${session.count} ${session.divider ? 'divider' : session.groupSelection ? 'group' : 'file'}${session.count === 1 ? '' : 's'} to ${plan.label}. Undo is available from Organization.`, 'ok');
+                toast(`Moved ${session.count} ${session.divider ? 'divider' : session.groupSelection ? 'group' : 'file'}${session.count === 1 ? '' : 's'} to ${plan.label}. Undo is in Ctrl+K.`, 'ok');
                 const made = plan.create && manualChoices?.groups.find(g => !known.has(g.id));
                 if (made) openGroupEditor([manualGroupItem(made)], 'rename');
             } catch {
@@ -2117,16 +2115,6 @@
             if (organizeMode) await refreshManualView(); else await runSearch(true);
         } catch (err) { toast(err.message, 'err'); }
     }
-    async function undoOrganizeRun() {
-        try {
-            await api.undoOrganizeRun();
-            clearOrganizationChanges();
-            toast('Organization put back the way it was before organizing.', 'ok');
-            await refreshOrganizationActions();
-            if (listView) leavePlaylistView();
-            await runSearch(true);
-        } catch (err) { toast(err.message, 'err'); }
-    }
     async function undoGroupEdit() {
         try {
             const { revision, canUndo } = await api.groupEditChoices();
@@ -2150,7 +2138,7 @@
             clearOrganizationChanges();
             if (!organizeMode) clearGroupSel();
             await refreshManualView();
-            toast('Section edit saved. Undo is available from Organization.', 'ok');
+            toast('Section edit saved. Undo is in Ctrl+K.', 'ok');
         } catch (err) { if (/stale|changed|refresh/i.test(err.message)) await refreshManualView(); toast(err.message, 'err'); }
     }
     // "ownerGroup" lets a franchise take a divider without being opened (the D key); its revision is read fresh on save.
@@ -2171,7 +2159,7 @@
             try {
                 await api.editSections({ action, groupId: owner.id, sectionId: section?.id, label: name.value, destinationId: destination.value || null, keys, expectedRevision: ownerGroup ? (await api.groupEditChoices()).revision : owner.revision });
                 clearOrganizationChanges();
-                dlg.close(); if (!organizeMode) { clearGroupSel(); clearBasket(); } await refreshManualView(); toast('Section edit saved. Undo is available from Organization.', 'ok');
+                dlg.close(); if (!organizeMode) { clearGroupSel(); clearBasket(); } await refreshManualView(); toast('Section edit saved. Undo is in Ctrl+K.', 'ok');
             } catch (err) {
                 button.disabled = false;
                 if (/stale|changed|refresh/i.test(err.message) && !ownerGroup) {
@@ -2228,7 +2216,7 @@
                     await api.editGroups({ action, keys: action === 'merge' ? keys.filter(key => key !== target.value) : keys, expectedRevision: revision, ...(['create', 'rename'].includes(action) ? { label: name.value } : {}), ...(['move', 'merge'].includes(action) ? { targetId: target.value } : {}) });
                     saved = true; clearOrganizationChanges();
                     dlg.close(); if (!organizeMode) { clearGroupSel(); clearBasket(); } await refreshManualView();
-                    toast('Group edit saved. Undo is available from Organization.', 'ok');
+                    toast('Group edit saved. Undo is in Ctrl+K.', 'ok');
                 } catch (err) {
                     if (saved) { toast('Group edit saved. Refresh the view to see it.', 'err', { label: 'Refresh', run: refreshManualView }); return; }
                     if (/stale|changed|refresh/i.test(err.message)) {
@@ -2410,7 +2398,7 @@
         try {
             await api.editSections({ action: 'remove', groupId, sectionId, destinationId: null, expectedRevision: (await api.groupEditChoices()).revision });
             clearOrganizationChanges(); await refreshManualView();
-            toast('Divider removed. Undo is available from Organization.', 'ok');
+            toast('Divider removed. Undo is in Ctrl+K.', 'ok');
         } catch (err) { if (/stale|changed|refresh/i.test(err.message)) await refreshManualView().catch(() => {}); toast(err.message, 'err'); }
     }
     // Alt+Left / Alt+Right: swap the focused divider, panel row or group with its neighbour. A franchise never moves.
@@ -3759,77 +3747,25 @@
         return { nodes, tracks, soundGrid };
     }
 
-    // ---------- Library view: Current / Group rail / Inline (chunk 80) ----------
-    // Presentation only. Rail and Inline reuse the result cards, openListView and listNodes; Organize
-    // mode and random picks always show Current (see core/libraryview.js).
+    // ---------- Library view: groups expand inline ----------
+    // Presentation only. Edit mode and random picks keep the plain list (see core/libraryview.js).
     const LV = StockLibraryView;
     const inlineOpen = new Set();   // groups expanded inline this session (cleared by a new search)
     const inlineCache = new Map();  // group key -> its openPlaylist result, until the next search
     const franchiseClosed = new Set(); // franchises collapsed by hand during this edit session
     let inlineApplied = false;      // whether the root results currently carry inline expansions
-    const chosenView = () => LV.normalize(state.settings.libraryView);
     const viewRoot = () => listStack[0] || listView;
     const shownView = () => {
-        const eff = LV.effective(chosenView(), { site: state.site, organizeMode, random: !!viewRoot()?.item?.random });
+        const eff = LV.effective({ site: state.site, random: !!viewRoot()?.item?.random });
         return eff === 'inline' && listView ? 'current' : eff;
     };
     const inlineActive = () => shownView() === 'inline';
     const blockOf = key => $('#grid').querySelector(`.inline-group[data-of="${CSS.escape(key)}"]`);
-    const libraryRoot = () => viewRoot() ? viewRoot().saved.items : state.items;
 
     function paintLibView() {
-        const shown = shownView(), lib = state.site === 'folders';
+        const shown = shownView();
         document.body.dataset.libView = shown;
-        $('#libViewNote').hidden = true;
         if (!listView && (shown === 'inline') !== inlineApplied) applyInline(shown === 'inline');
-        const railRoot = shown === 'rail' && !listView;
-        $('#grid').classList.toggle('rail-root', railRoot);
-        $('#grid').classList.toggle('rail-only', railRoot && !state.loading && !state.items.some(i => !i.playlist));
-        paintRail(shown === 'rail');
-    }
-
-    function paintRail(on) {
-        const rail = $('#libRail');
-        rail.hidden = !on;
-        if (!on) { rail.replaceChildren(); return; }
-        const focused = rail.contains(document.activeElement) ? document.activeElement.dataset.key : null;
-        const openKey = viewRoot()?.item.key || '';
-        const more = viewRoot() ? viewRoot().saved.hasMore : state.hasMore;
-        const row = (key, thumb, title, sub, current, onclick, presentation) => h('button', {
-            class: 'rail-row', type: 'button', 'data-key': key, 'aria-current': current ? 'true' : null, title, onclick, 'data-group-size': presentation?.size,
-        }, presentation ? h('span', { class: 'rail-thumb', style: 'position:relative;overflow:hidden' }, groupArtwork(presentation)) : thumb ? h('img', { class: 'rail-thumb', src: thumb, alt: '', draggable: 'false' }) : h('span', { class: 'rail-thumb' }),
-        h('span', { class: 'rail-text' }, h('span', { class: 'rail-title', text: title }), h('span', { class: 'rail-sub', hidden: presentation?.details === false, text: sub })));
-        const rows = LV.railRows(libraryRoot()).map(r => r.ungrouped
-            ? row('', '', 'Ungrouped files', plural(r.count, 'file'), !openKey, railShowRoot)
-            : row(r.key, r.localThumb ? fileUrl(r.localThumb) : r.thumb, cardTitle(r), countText(r) || groupName(r), r.key === openKey, () => railOpen(r.key), groupPresentationFor(r)));
-        if (!rows.length) rows.push(h('div', { class: 'rail-empty', text: state.loading ? 'Loading…' : 'No groups here.' }));
-        if (more) rows.push(h('button', { class: 'btn ghost rail-more', type: 'button', onclick: railMore }, 'Load more groups'));
-        rail.replaceChildren(...rows);
-        if (focused != null) rail.querySelector(`.rail-row[data-key="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
-    }
-    function railShowRoot() { while (listView) leavePlaylistView(true); }
-    function railOpen(key) { railShowRoot(); return openPlaylistView(key); }
-    function railMore() { railShowRoot(); state.page += 1; runSearch(false); }
-    $('#libRail').addEventListener('keydown', e => {
-        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-        const rows = [...$('#libRail').querySelectorAll('button')], at = rows.indexOf(document.activeElement);
-        const next = rows[Math.max(0, Math.min(rows.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1)))];
-        if (next) { e.preventDefault(); next.focus(); }
-    });
-
-    // Switching (in Settings, already saved) keeps the query, filters, size and picks; an open group stays open (Inline: expanded).
-    function applyLibView(before) {
-        const view = chosenView();
-        if (view === before) return;
-        const root = viewRoot(), keep = root && !root.item.random ? root.item.key : null;
-        const held = document.activeElement?.closest?.('#grid > .inline-group')?.dataset.of || null;
-        if (before === 'inline') inlineOpen.clear();
-        const toInline = view === 'inline' && keep && LV.effective(view, { site: state.site, organizeMode }) === 'inline';
-        if (toInline) { inlineOpen.add(keep); railShowRoot(); } // the key first: returning to the root expands it
-        paintLibView();
-        if (before === 'inline' && held && state.site === 'folders' && !organizeMode) openPlaylistView(held);
-        else if (toInline) document.querySelector(`#grid > .card[data-key="${CSS.escape(keep)}"]`)?.scrollIntoView({ block: 'start' });
-        else if (!keep) $('#scroller').scrollTop = 0;
     }
 
     // Inline: a group's members go into state.items right after it (so hover, the player, picking,
@@ -4307,8 +4243,7 @@
             item.group.type === 'album' && item.franchiseName ? h('button', { role: 'menuitem', title: 'File this album under a section of its franchise. Only a heading in this panel.', onclick: () => { closeCardMenu(); item.group.stable ? openSectionDialog('assign', null, [item]) : openMoveDialog(item, 'section'); } }, 'Move to section…') : null,
             item.group.franchise && ['series', 'season', 'franchise'].includes(item.group.type) ? h('button', { role: 'menuitem', title: 'The short tag this franchise puts on its songs, albums and videos.', onclick: () => { closeCardMenu(); openMoveDialog(item, 'tag'); } }, 'Franchise tag…') : null,
             h('button', { role: 'menuitem', title: 'Takes this card apart: its videos, tracks or sounds become single files again. Nothing on disk changes.', onclick: () => { closeCardMenu(); ungroupCard(item); } }, 'Ungroup'),
-            canUndo ? h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); undoGroupEdit(); } }, 'Undo last organization change') : null]),
-            h('button', { role: 'menuitem', title: 'Review this group in its exact media division. No file moves.', onclick: () => { closeCardMenu(); openOrganizationSetup(OrganizationRoutes.group(item)); } }, 'Review organization…'));
+            canUndo ? h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); undoGroupEdit(); } }, 'Undo last organization change') : null]));
     }
 
     // Editable review inside the guide: host reads and edits only; album evidence renders in its detail surface.
@@ -4338,7 +4273,7 @@
         legacyOptions: () => ({ notes: orgNotesGet(), rules: orgRulesGet().instructions || '' }),
         library: async context => {
             $('#organizationGuideDlg').close();
-            if (context.caller === 'settings') openSettings('organization');
+            if (context.caller === 'settings') openSettings('library');
             else goSite('folders');
             setupOpener?.focus();
         } });
@@ -4369,11 +4304,11 @@
     let orgMutation = false;
     async function refreshOrganizationActions() {
         const choices = await api.groupEditChoices().catch(() => null);
-        $('#organizationUndo').disabled = !choices?.canUndo;
+        groupCanUndo = !!choices?.canUndo;
         libraryOverview = await api.organizationOverview().catch(() => null);
         paintLibraryLine();
     }
-    let libraryOverview = null;
+    let libraryOverview = null, groupCanUndo = false;
     const lookCount = () => StockNeedsLook.count(libraryOverview, browsingOrganizationScope());
     // The "Needs a look (N)" pill: only while this division has groups to check and the filter is not already on.
     function paintLookPill() {
@@ -4389,9 +4324,6 @@
         paintLookPill();
     }
     const browsingOrganizationScope = () => state.kind === 'audio' ? 'sfx' : state.kind === 'all' ? '' : state.kind;
-    $('#organizationReview').addEventListener('click', () => openOrganizationSetup(OrganizationRoutes.setup('library')));
-    $('#organizationReset').addEventListener('click', () => openOrganizationSetup(OrganizationRoutes.reset(browsingOrganizationScope())));
-    $('#organizationUndo').addEventListener('click', undoGroupEdit);
     const orgNotesGet = () => { try { return localStorage.getItem('orgNotes') || ''; } catch { return ''; } };
     const orgRulesGet = () => { try { return JSON.parse(localStorage.getItem('orgRules') || '{}') || {}; } catch { return {}; } };
     const orgSkipped = (n, why) => {
@@ -4532,8 +4464,6 @@
     api.onOrganizeProgress(p => setupUI.progress(p));
     api.onAutoFiled(({ count, label }) => toast(`Filed ${count} new file${count === 1 ? '' : 's'} into ${label}`, 'ok', { label: 'Undo', run: undoGroupEdit }));
     $('#folderOrganize').addEventListener('click', () => openOrganizationSetup(OrganizationRoutes.setup('settings')));
-    $('#folderUndoOrganize').addEventListener('click', () => undoOrganizeRun());
-    $('#folderOrganizeAdvanced').addEventListener('click', () => openOrganizationSetup({ ...OrganizationRoutes.setup('settings'), advanced: true }));
     $('#settingsAlbumReview').addEventListener('click', () => openOrganizationSetup(OrganizationRoutes.albums('settings')));
 
     // Metadata and older video-kind actions share a small name dialog. No media file is touched.
@@ -4781,11 +4711,9 @@
     actions.add({ id: 'random', title: ctx => `Random ${Act.noun(ctx.kind, 1)}`, keywords: 'shuffle pick play', hint: 'opens the player', run: ctx => listRandom(ctx, 25, true) });
     actions.add({ id: 'shuffle-again', title: 'Shuffle again', keywords: 'random new', when: ctx => ctx.randomOpen, run: () => shuffleAgain() });
     const inOrganizationScope = ctx => ctx.scope === 'folders' || ctx.scope === 'library';
-    actions.add({ id: 'organize-ai', title: 'Organize library…', keywords: 'organise organization organise with ai review proposals groups albums', hint: 'library', when: inOrganizationScope, run: () => openOrganizationSetup(OrganizationRoutes.setup('library')) });
     actions.add({ id: 'organize-manual', title: () => (organizeMode ? 'Finish editing groups' : 'Edit groups'), keywords: 'organise organization select groups move', hint: 'library', when: inOrganizationScope, run: () => setOrganizeMode(!organizeMode) });
     actions.add({ id: 'organize-album-details', title: 'Review album details…', keywords: 'organise album title artist tags metadata review enrich', hint: 'library', when: inOrganizationScope, run: () => openOrganizationSetup(OrganizationRoutes.albums('library')) });
-    actions.add({ id: 'organize-reset', title: 'Reset organization…', keywords: 'organise organization undo ai groups albums rebuild', hint: 'library', when: inOrganizationScope, run: () => openOrganizationSetup(OrganizationRoutes.reset(browsingOrganizationScope())) });
-    actions.add({ id: 'organize-undo', title: 'Undo last organization change', keywords: 'organise organization undo revert', hint: 'library', when: ctx => inOrganizationScope(ctx) && !$('#organizationUndo').disabled, run: () => undoGroupEdit() });
+    actions.add({ id: 'organize-undo', title: 'Undo last organization change', keywords: 'organise organization undo revert', hint: 'library', when: ctx => inOrganizationScope(ctx) && groupCanUndo, run: () => undoGroupEdit() });
     for (const [scope, label] of [['online', 'Online'], ['folders', 'Library'], ['library', 'Project'], ['collections', 'Collections']]) {
         actions.add({ id: `go-${scope}`, title: `Go to ${label}`, keywords: 'open tab section', hint: 'go', when: ctx => ctx.scope !== scope, run: () => goScope(scope) });
     }
@@ -4858,7 +4786,7 @@
     }, true);
 
     // ---------- settings (plugin/js/settings.js) ----------
-    const { form, esc, SAVE_SUB, status, joinPath, sourceBadges, paintAppearance, paintHelp, paintAiStatus, paintKeyReminder, addFolder, plain, openSettings, flushCredentials } = window.StockSettings({ api, $, ui, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, savePrefs, buildTabs, syncControls, paintMusicLayout, ctl, runSearch, hover, pick, LV, applyLibView, leavePlaylistView, setTags, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, clearOrganizationChanges, paintSoundControls, syncGifAutoplay, paintManualOrganization });
+    const { form, esc, SAVE_SUB, status, joinPath, sourceBadges, paintAppearance, paintHelp, paintAiStatus, paintKeyReminder, addFolder, plain, openSettings, flushCredentials } = window.StockSettings({ api, $, ui, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, savePrefs, buildTabs, syncControls, paintMusicLayout, ctl, runSearch, hover, pick, leavePlaylistView, setTags, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, clearOrganizationChanges, paintSoundControls, syncGifAutoplay, paintManualOrganization });
 
     // ---------- player (plugin/js/player.js) and cover editor (plugin/js/coveredit.js) ----------
     const player = window.StockPlayer({ api, $, ui, SITE_LABEL, state, cardTitle, groupFor, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, applyFilter, showTag, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, armDrag, SAVE_SUB, joinPath, openStarMenu, paintPlayerStar });

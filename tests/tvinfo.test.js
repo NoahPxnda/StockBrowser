@@ -1,7 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { TvInfo, cleanShowName } = require('../plugin/core/tvinfo');
-const { Assistant } = require('../plugin/core/assistant');
 const { tempDir } = require('./helpers');
 
 const SHOW = {
@@ -52,15 +51,10 @@ test('the AI only names the show when the folder name finds nothing; offline ask
     assert.equal(off.read('Anything'), undefined, 'nothing remembered while offline');
 });
 
-test('a plain-words description finds the episode, and the assistant tool is read-only', async () => {
+test('a plain-words description finds the episode', async () => {
     const dir = tempDir();
     const tv = new TvInfo({ cacheDir: () => dir, fetchFn: fakeFetch({ 'Attack on Titan': SHOW }) });
     await tv.show('Attack on Titan');
     const hits = tv.search('the episode where the colossal titan breaches the wall');
     assert.equal(hits[0].number, 1);
-    const a = new Assistant({ library: { list: () => [], collections: () => [] }, tags: { shown: () => [] }, settings: { get: () => [] }, sources: () => [], tv });
-    const proposals = [];
-    const r = a.run('find_episode', { description: 'Reiner reveals the truth' }, proposals);
-    assert.equal(r.episodes[0].name, 'Warrior');
-    assert.equal(proposals.length, 0, 'nothing to confirm: it only looks');
 });

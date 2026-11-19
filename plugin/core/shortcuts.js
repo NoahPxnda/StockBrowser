@@ -33,6 +33,7 @@
         { id: 'edit.group', group: 'Edit mode', scope: 'edit', label: 'Group the selection', def: 'G' },
         { id: 'edit.merge', group: 'Edit mode', scope: 'edit', label: 'Merge the selected groups', def: 'M' },
         { id: 'edit.remove', group: 'Edit mode', scope: 'edit', label: 'Remove from group / ungroup', def: 'Delete' },
+        { id: 'edit.divider', group: 'Edit mode', scope: 'edit', label: 'Add a divider to the franchise', def: 'D' },
         { id: 'edit.view', group: 'Edit mode', scope: 'edit', label: 'Cycle grid, list and row view', def: 'L' },
         { id: 'edit.contents', group: 'Edit mode', scope: 'edit', label: 'Group contents: names or thumbnails', def: 'T' },
         { id: 'edit.ungrouped', group: 'Edit mode', scope: 'edit', label: 'Ungrouped list on / off', def: 'U' },

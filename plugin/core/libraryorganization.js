@@ -575,11 +575,12 @@ class LibraryOrganization {
 
     edit(edit) {
         if (!edit || typeof edit !== 'object' || Array.isArray(edit)
-            || Object.keys(edit).some(k => !['action', 'keys', 'targetId', 'label', 'artist', 'expectedRevision', 'division', 'role', 'parentId', 'order', 'confirmation', 'names', 'fields', 'tags', 'color', 'hidden', 'collage', 'members'].includes(k))
+            || Object.keys(edit).some(k => !['action', 'keys', 'targetId', 'label', 'artist', 'expectedRevision', 'division', 'role', 'parentId', 'order', 'confirmation', 'names', 'fields', 'tags', 'color', 'hidden', 'collage', 'members', 'sectionId'].includes(k))
             || edit.color !== undefined && (!Number.isInteger(edit.color) || edit.color < 0 || edit.color > 6)
             || edit.hidden !== undefined && typeof edit.hidden !== 'boolean'
             || ['collage', 'members'].some(k => edit[k] !== undefined && (!Array.isArray(edit[k]) || edit[k].length > 500 || edit[k].some(x => typeof x !== 'string' || !x)))
             || ['label', 'artist', 'division', 'role'].some(k => edit[k] !== undefined && typeof edit[k] !== 'string')
+            || edit.sectionId !== undefined && edit.sectionId !== null && typeof edit.sectionId !== 'string'
             || edit.targetId !== undefined && edit.targetId !== null && typeof edit.targetId !== 'string'
             || edit.parentId !== undefined && edit.parentId !== null && typeof edit.parentId !== 'string'
             || edit.expectedRevision !== undefined && (!Number.isSafeInteger(edit.expectedRevision) || edit.expectedRevision < 0)) throw new Error('Invalid group edit.');
@@ -695,6 +696,19 @@ class LibraryOrganization {
                     if (!p) throw new Error('A selected file has no placement. Refresh and try again.');
                     if (p.groupId.value !== target.id) { p.groupId = decision(target.id); delete p.section; }
                     s.exclusions = s.exclusions.filter(e => e.assetKey !== a.key || e.kind !== 'ungrouped');
+                }
+                if ('sectionId' in edit) {
+                    const sec = edit.sectionId && s.sections.find(x => x.id === edit.sectionId);
+                    if (!groupSelection || !target || edit.sectionId && sec?.groupId !== target.id) throw new Error('Section changed. Refresh and try again.');
+                    const peers = s.groups.filter(x => x.parent?.value === target.id && !keys.includes(x.id) && (x.section?.value || null) === edit.sectionId);
+                    let next = Math.max(-1, ...peers.map(x => x.order?.value ?? -1)) + 1;
+                    for (const g of groups) { g.section = decision(edit.sectionId); g.order = decision(next++); }
+                }
+                if (edit.members !== undefined) {
+                    if (groupSelection) throw new Error('Only files have member order.');
+                    const own = s.placements.filter(p => p.groupId.value === target.id);
+                    if (!edit.members.length || new Set(edit.members).size !== edit.members.length || edit.members.some(k => !own.some(p => p.assetKey === k))) throw new Error('Group changed. Refresh and try again.');
+                    [...edit.members, ...own.map(p => p.assetKey).filter(k => !edit.members.includes(k))].forEach((k, i) => { own.find(p => p.assetKey === k).order = decision(i); });
                 }
                 if (order !== undefined) { if (!groupSelection) throw new Error('Only groups have sibling order.'); this.orderGroups(s, division, target?.id || null, order); }
             } else if (action === 'remove') {

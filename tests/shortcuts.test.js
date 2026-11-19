@@ -101,3 +101,9 @@ test('chunk 210: details, top, hide, colour and redo keys are edit-scoped', () =
     assert.strictEqual(S.actionFor({ key: '3' }, {}, ids), 'edit.color3');
     assert.strictEqual(S.actionFor({ key: 'z', ctrlKey: true, shiftKey: true }, {}, ids), 'edit.redo');
 });
+
+test('chunk 211: D adds a divider in edit mode only', () => {
+    assert.strictEqual(S.binding({}, 'edit.divider'), 'D');
+    assert.strictEqual(S.actionFor({ key: 'd' }, {}, ['edit.divider']), 'edit.divider');
+    assert.strictEqual(S.conflict({}, 'edit.divider', 'D'), null);
+});

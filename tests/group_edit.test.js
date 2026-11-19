@@ -279,3 +279,34 @@ test('chunk 209: a Sounds group made by name is a collection, not a pack', async
     assert.equal(parent.metadata.value.legacyType, 'collection');
     assert.equal(f.org.project([]).byId.get(parent.id).type, 'collection');
 });
+
+test('chunk 211: move members orders placements; move sectionId sets the section last; foreign section throws; ungroup drops sections', async t => {
+    const f = await editable(t, 'music', ['A/01.mp3', 'A/02.mp3', 'B/01.mp3', 'C/01.mp3']);
+    const edit = value => f.org.edit({ ...value, expectedRevision: f.org.doc.revision });
+    const st = () => f.org.doc.state;
+    const [a, b, c] = st().groups.filter(g => g.role === 'set').sort((x, y) => x.label.value.localeCompare(y.label.value));
+    const own = st().placements.filter(p => p.groupId.value === a.id).map(p => p.assetKey).sort();
+    const bKey = st().placements.find(p => p.groupId.value === b.id).assetKey;
+    const rev = f.org.doc.revision;
+    edit({ action: 'move', keys: [bKey], targetId: a.id, members: [own[0], bKey, own[1]] });
+    assert.equal(f.org.doc.revision, rev + 1);
+    const ordered = st().placements.filter(p => p.groupId.value === a.id).sort((x, y) => x.order.value - y.order.value).map(p => p.assetKey);
+    assert.deepEqual(ordered, [own[0], bKey, own[1]]);
+    edit({ action: 'create', division: 'music', role: 'umbrella', label: 'Parent' });
+    const parent = st().groups.at(-1).id;
+    edit({ action: 'create', division: 'music', role: 'umbrella', label: 'Other' });
+    const other = st().groups.at(-1).id;
+    edit({ action: 'move', keys: [a.id, c.id], targetId: parent });
+    f.org.editSections({ action: 'create', groupId: parent, label: 'Disc', expectedRevision: f.org.doc.revision });
+    f.org.editSections({ action: 'create', groupId: other, label: 'Foreign', expectedRevision: f.org.doc.revision });
+    const sec = st().sections.find(s => s.groupId === parent).id, foreign = st().sections.find(s => s.groupId === other).id;
+    edit({ action: 'move', keys: [a.id], targetId: parent, sectionId: sec });
+    assert.equal(st().groups.find(g => g.id === a.id).section.value, sec);
+    edit({ action: 'move', keys: [c.id], targetId: parent, sectionId: sec });
+    assert.ok(st().groups.find(g => g.id === c.id).order.value > st().groups.find(g => g.id === a.id).order.value);
+    assert.throws(() => edit({ action: 'move', keys: [a.id], targetId: parent, sectionId: foreign }), /section/i);
+    edit({ action: 'move', keys: [a.id], targetId: parent, sectionId: null });
+    assert.equal(st().groups.find(g => g.id === a.id).section.value, null);
+    edit({ action: 'ungroup', keys: [parent] });
+    assert.ok(!st().sections.some(s => s.groupId === parent));
+});

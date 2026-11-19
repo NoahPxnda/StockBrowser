@@ -195,7 +195,9 @@
             { id: 'ss2', name: 'Risers', division: 'sfx', role: 'set', parentId: 'su1' },
             { id: 'ss3', name: 'Door sounds', division: 'sfx', role: 'set', parentId: null },
         ] };
-        for (const g of orgState.groups) if (g.id === 'ms1') g.section = 'Main series'; else if (g.id === 'ms2') g.section = 'Spin-offs';
+        // Chunk 211: dividers are records owned by a franchise; a group points at its divider by id.
+        orgState.sections = [{ id: 'sec-main', groupId: 'mu1', label: 'Main series', order: 0 }, { id: 'sec-spin', groupId: 'mu1', label: 'Spin-offs', order: 1 }];
+        for (const g of orgState.groups) if (g.id === 'ms1') g.sectionId = 'sec-main'; else if (g.id === 'ms2') g.sectionId = 'sec-spin';
         // Chunk 210: one coloured group and one hidden group for the manual check.
         orgState.groups.find(g => g.id === 'ms1').color = 2;
         orgState.groups.find(g => g.id === 'ss2').hidden = true;
@@ -212,14 +214,15 @@
             const g = orgState.groups.find(x => x.id === id);
             orgState.files.filter(f => f.division === g.division && !f.groupId).slice(0, n).forEach(f => { f.groupId = id; });
         }
-        try { const saved = JSON.parse(sessionStorage.getItem('stock-corrections-fixture')); if (saved?.files && saved?.groups) orgState = saved; } catch { /* fresh fixture */ }
+        try { const saved = JSON.parse(sessionStorage.getItem('stock-corrections-fixture')); if (saved?.files && saved?.groups && saved?.sections) orgState = saved; } catch { /* fresh fixture */ }
     }
+    const orgSnap = () => ({ groups: structuredClone(orgState.groups), files: structuredClone(orgState.files), sections: structuredClone(orgState.sections) });
     const saveOrgFixture = () => sessionStorage.setItem('stock-corrections-fixture', JSON.stringify(orgState));
     const fixtureGroupCard = g => ({ key: 'folders:group:' + g.id, title: g.name, source: 'folders',
         kind: ['music', 'sfx'].includes(g.division) ? 'audio' : g.division, category: g.division,
         playlist: { folder: g.role === 'umbrella' ? 'franchise' : g.division === 'music' ? 'album' : g.division === 'sfx' ? 'pack' : 'collection', count: orgState.files.filter(f => f.groupId === g.id).length },
         group: { stable: true, id: g.id, role: g.role, division: g.division, type: g.role === 'umbrella' ? 'franchise' : 'collection', ...(g.color ? { color: g.color } : {}), ...(g.hidden ? { hidden: true } : {}), ...(g.collage ? { collage: g.collage } : {}) },
-        ...(g.section ? { section: g.section } : {}), author: '', tags: [], thumb: '', variants: [], duration: 0 });
+        ...(g.sectionId ? { sectionId: g.sectionId, section: orgState.sections.find(x => x.id === g.sectionId)?.label } : {}), author: '', tags: [], thumb: '', variants: [], duration: 0 });
 
     const cancelled = new Set();
     async function fakeDownload(key) {
@@ -478,9 +481,10 @@
         ungroup: async key => {
             if (!orgFixture) return true;
             const id = String(key).replace('folders:group:', '');
-            orgState.undo = { groups: structuredClone(orgState.groups), files: structuredClone(orgState.files) }; orgState.redo = null;
+            orgState.undo = orgSnap(); orgState.redo = null;
             for (const g of orgState.groups) if (g.parentId === id) g.parentId = null;
             for (const f of orgState.files) if (f.groupId === id) f.groupId = null;
+            orgState.sections = orgState.sections.filter(x => x.groupId !== id);
             orgState.groups = orgState.groups.filter(g => g.id !== id); orgState.revision++; saveOrgFixture();
             return true;
         },
@@ -489,7 +493,7 @@
         editGroups: async edit => {
             if (!orgFixture) return true;
             if (edit.expectedRevision !== orgState.revision) throw new Error('Stale organization revision. Refresh and try again.');
-            orgState.undo = { groups: structuredClone(orgState.groups), files: structuredClone(orgState.files) };
+            orgState.undo = orgSnap();
             orgState.redo = null;
             if (edit.action === 'details') {
                 const g = orgState.groups.find(x => x.id === edit.keys[0]);
@@ -503,11 +507,24 @@
                     if (edit.members) edit.members.forEach((fk, i) => { const f = orgState.files.find(f => f.key === fk); if (f) f.order = i; });
                 }
             }
+            if (edit.action === 'ungroup') {
+                for (const k of edit.keys) {
+                    orgState.groups.filter(c => c.parentId === k).forEach(c => { c.parentId = null; delete c.sectionId; });
+                    orgState.files.filter(f => f.groupId === k).forEach(f => { f.groupId = null; });
+                    orgState.sections = orgState.sections.filter(x => x.groupId !== k);
+                    orgState.groups = orgState.groups.filter(g => g.id !== k);
+                }
+            }
             if (edit.action === 'merge') {
-                for (const k of edit.keys) { orgState.files.filter(f => f.groupId === k).forEach(f => { f.groupId = edit.targetId; }); orgState.groups = orgState.groups.filter(g => g.id !== k); }
+                for (const k of edit.keys) { orgState.groups.filter(c => c.parentId === k).forEach(c => { c.parentId = edit.targetId; }); orgState.sections.filter(x => x.groupId === k).forEach(x => { x.groupId = edit.targetId; }); orgState.files.filter(f => f.groupId === k).forEach(f => { f.groupId = edit.targetId; }); orgState.groups = orgState.groups.filter(g => g.id !== k); }
                 if (edit.label) orgState.groups.find(g => g.id === edit.targetId).name = edit.label;
             }
-            if (edit.action === 'create') orgState.groups.push({ id: 'mock-' + orgState.revision, name: edit.label, division: edit.division, role: edit.role, parentId: edit.parentId || null });
+            if (edit.action === 'create') {
+                const first = orgState.files.find(f => f.key === edit.keys?.[0]);
+                const made = { id: 'mock-' + orgState.revision, name: edit.label, division: edit.division || first?.division, role: edit.role || 'set', parentId: edit.parentId || null };
+                orgState.groups.push(made);
+                for (const f of orgState.files) if (edit.keys?.includes(f.key)) f.groupId = made.id;
+            }
             for (const key of edit.keys || []) {
                 const g = orgState.groups.find(x => x.id === key);
                 if (!g) {
@@ -516,9 +533,15 @@
                     continue;
                 }
                 if (edit.action === 'rename') g.name = edit.label;
-                else if (edit.action === 'move') g.parentId = edit.targetId;
-                else if (edit.action === 'remove') g.parentId = null;
+                else if (edit.action === 'move') { if (g.parentId !== edit.targetId) delete g.sectionId; g.parentId = edit.targetId; }
+                else if (edit.action === 'remove') { g.parentId = null; delete g.sectionId; }
             }
+            if (edit.action === 'move' && 'sectionId' in edit) {
+                const peers = orgState.groups.filter(g => g.parentId === edit.targetId && !edit.keys.includes(g.id) && (g.sectionId || null) === edit.sectionId);
+                let next = Math.max(-1, ...peers.map(g => g.order ?? -1)) + 1;
+                for (const k of edit.keys) { const g = orgState.groups.find(x => x.id === k); if (g) { if (edit.sectionId) g.sectionId = edit.sectionId; else delete g.sectionId; g.order = next++; } }
+            }
+            if (edit.action === 'move' && edit.members) edit.members.forEach((fk, i) => { const f = orgState.files.find(f => f.key === fk); if (f) f.order = i; });
             if (edit.action === 'reorder' || edit.order) {
                 const siblings = orgState.groups.filter(g => g.division === (edit.division || orgState.groups.find(g => g.id === edit.keys?.[0])?.division) && (g.parentId || null) === (edit.action === 'move' ? edit.targetId || null : edit.parentId || null));
                 [...edit.order, ...siblings.map(g => g.id).filter(id => !edit.order.includes(id))].forEach((id, i) => { const g = orgState.groups.find(g => g.id === id); if (g) g.order = i; });
@@ -526,16 +549,39 @@
             orgState.revision++; saveOrgFixture();
             return true;
         },
-        editSections: async () => true,
+        editSections: async edit => {
+            if (!orgFixture) return true;
+            if (edit.expectedRevision !== orgState.revision) throw new Error('Stale organization revision. Refresh and try again.');
+            const owner = orgState.groups.find(g => g.id === edit.groupId);
+            if (!owner) throw new Error('Group changed. Refresh and try again.');
+            const sec = orgState.sections.find(x => x.id === edit.sectionId && x.groupId === owner.id);
+            const mine = orgState.sections.filter(x => x.groupId === owner.id);
+            const members = [...orgState.groups.filter(g => g.parentId === owner.id), ...orgState.files.filter(f => f.groupId === owner.id)];
+            const idOf = m => m.key || m.id;
+            orgState.undo = orgSnap(); orgState.redo = null;
+            if (edit.action === 'create') orgState.sections.push({ id: 'sec-' + orgState.revision, groupId: owner.id, label: edit.label, order: mine.length });
+            else if (edit.action === 'rename' && sec) sec.label = edit.label;
+            else if (edit.action === 'remove' && sec) {
+                for (const m of members.filter(m => m.sectionId === sec.id)) { if (edit.destinationId) m.sectionId = edit.destinationId; else delete m.sectionId; }
+                orgState.sections = orgState.sections.filter(x => x.id !== sec.id);
+            } else if (edit.action === 'assign') for (const m of members.filter(m => edit.keys.includes(idOf(m)))) { if (edit.destinationId) m.sectionId = edit.destinationId; else delete m.sectionId; }
+            else if (edit.action === 'reorderSections') edit.order.forEach((id, i) => { const x = mine.find(x => x.id === id); if (x) x.order = i; });
+            else if (edit.action === 'reorderMembers') {
+                const inSec = members.filter(m => (m.sectionId || null) === (edit.sectionId || null));
+                [...edit.order, ...inSec.map(idOf).filter(k => !edit.order.includes(k))].forEach((k, i) => { const m = inSec.find(m => idOf(m) === k); if (m) m.order = i; });
+            }
+            orgState.revision++; saveOrgFixture();
+            return true;
+        },
         undoOrganizeRun: async () => true,
         startOver: async () => true,
         undoOrganization: async () => {
-            if (orgFixture) { if (!orgState.undo) throw new Error('No organization undo available.'); orgState.redo = { groups: orgState.groups, files: orgState.files }; orgState.groups = orgState.undo.groups; orgState.files = orgState.undo.files; orgState.undo = null; orgState.revision++; saveOrgFixture(); return true; }
+            if (orgFixture) { if (!orgState.undo) throw new Error('No organization undo available.'); orgState.redo = { groups: orgState.groups, files: orgState.files, sections: orgState.sections }; orgState.groups = orgState.undo.groups; orgState.files = orgState.undo.files; orgState.sections = orgState.undo.sections; orgState.undo = null; orgState.revision++; saveOrgFixture(); return true; }
             organizationReset = organizationUndo ?? organizationReset; organizationUndo = null; return true;
         },
         redoOrganization: async () => {
             if (!orgFixture || !orgState.redo) throw new Error('No organization redo available.');
-            orgState.undo = { groups: orgState.groups, files: orgState.files }; orgState.groups = orgState.redo.groups; orgState.files = orgState.redo.files; orgState.redo = null; orgState.revision++; saveOrgFixture(); return true;
+            orgState.undo = { groups: orgState.groups, files: orgState.files, sections: orgState.sections }; orgState.groups = orgState.redo.groups; orgState.files = orgState.redo.files; orgState.sections = orgState.redo.sections; orgState.redo = null; orgState.revision++; saveOrgFixture(); return true;
         },
         setVideoKind: async () => true,
         setFranchise: async () => true,
@@ -592,9 +638,13 @@
             if (orgFixture && key.startsWith('folders:group:')) {
                 const g = orgState.groups.find(g => 'folders:group:' + g.id === key);
                 if (!g) throw new Error('Group changed. Refresh.');
-                const items = [...orgState.groups.filter(c => c.parentId === g.id).map(fixtureGroupCard), ...orgState.files.filter(f => f.groupId === g.id)];
+                const sections = orgState.sections.filter(x => x.groupId === g.id).sort((a, b) => a.order - b.order);
+                const rank = id => (id ? sections.findIndex(x => x.id === id) : sections.length);
+                const byOrder = (a, b) => (a.order ?? Infinity) - (b.order ?? Infinity);
+                const kids = orgState.groups.filter(c => c.parentId === g.id).sort((a, b) => rank(a.sectionId) - rank(b.sectionId) || byOrder(a, b));
+                const items = [...kids.map(fixtureGroupCard), ...orgState.files.filter(f => f.groupId === g.id).sort(byOrder)];
                 items.forEach(i => all.set(i.key, i));
-                return { title: g.name, group: fixtureGroupCard(g), items };
+                return { title: g.name, group: fixtureGroupCard(g), items, sections: sections.map(x => ({ id: x.id, label: x.label })) };
             }
             if (key.startsWith('folders:')) return openFolderGroup(key);
             await wait(700);

@@ -1116,9 +1116,6 @@ body.organizing .card .organization-move-handle:not(:focus-visible) { position: 
 .loose-sep { grid-column: 1 / -1; border-top: 1px solid var(--field-line); margin: 4px 0; }
 body.ungrouped-panel .loose-sep { display: none; }
 .card.loose-first::before { display: none; }
-/* Ordering targets stay (keyboard and drag) but lose their repeated "Place before" text. */
-.card-order-target .move-target { padding: 0; min-height: 8px; }
-.card-order-target .move-path, .card-order-target .move-role { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 /* Sketch colors: franchises are blue frames, groups inside are neutral, a drop target turns orange. */
 body.organizing .inline-group[data-role="umbrella"] { background: #5b9bff0d; border: 1.5px solid #5b9bff88; }
 body.organizing .inline-group:not([data-role="umbrella"]) { background: #212124cc; border: 1px solid #4a4a54; }
@@ -1207,7 +1204,6 @@ body.organizing .edit-thumbs { grid-template-columns: repeat(auto-fill, minmax(v
 body.organizing[data-edit-view="list"] #grid, body.organizing[data-edit-view="list"] #grid .inline-grid:not(.edit-thumbs) { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 4px; }
 body.organizing[data-edit-view="list"] .edit-sec { display: flex; flex-direction: column; gap: 4px; }
 body.organizing[data-edit-view="list"] #grid .card:not(.edit-thumbs .card) { position: relative; display: flex; flex-direction: row; justify-content: flex-start; align-items: center; gap: 12px; padding: 4px 10px 4px 36px; min-height: 56px; text-align: left; }
-body.organizing[data-edit-view="list"] #grid .card:not(.edit-thumbs .card) > .card-order-target { position: absolute; left: 0; right: 0; top: 0; }
 body.organizing[data-edit-view="list"] #grid .card:not(.edit-thumbs .card).is-folder-group[data-role="umbrella"].inline-expanded { display: none; }
 body.organizing[data-edit-view="list"] #grid .card:not(.edit-thumbs .card) > .organization-pick { top: 50%; transform: translateY(-50%); }
 body.organizing[data-edit-view="list"] #grid .card:not(.edit-thumbs .card) .media { flex: none; width: 48px; height: 48px; min-height: 0; aspect-ratio: 1; }
@@ -1364,9 +1360,6 @@ input, textarea, [contenteditable], .err, .error, .status, .toast, pre, .org-log
 .group-editor .new-group-name { width: 100%; }
 .group-editor .new-group-note { padding: 0 16px 16px; line-height: 1.5; }
 
-body.organizing .card:has(.card-order-target) { padding-top: 12px; }
-.card-order-target { position: absolute; top: 0; left: 0; right: 38px; z-index: 3; }
-.card-order-target .move-target { min-height: 22px; padding: 3px 8px; font-size: 10px; }
 
 /* ---------- masonry (chunk 192): Images, Illustrations, Textures and GIFs, image first ---------- */
 /* app.js places each card (left/top/width/height) at its own aspect ratio; other views keep the card grid. */
@@ -1450,3 +1443,13 @@ html:not(.focus-glow) :focus-visible { outline: none !important; }
 #cardMenu .edit-dot, .edit-dlg .edit-dot { flex: none; width: 20px; height: 20px; min-width: 0; padding: 0; border-radius: 50%; }
 .edit-dot[data-color="0"] { border-color: var(--muted); background: transparent; }
 .edit-dlg .edit-collage-pick input, .edit-dlg .edit-merge-row input { width: auto; flex: none; margin: 0; }
+
+/* Chunk 211: drop positions and dividers. A card edge, track row or divider shows where the drop lands. */
+.card[data-drop="before"].move-drag-over, .edit-name[data-drop="before"].move-drag-over { outline: 0; box-shadow: inset 3px 0 0 var(--accent); }
+.card[data-drop="after"].move-drag-over, .edit-name[data-drop="after"].move-drag-over { outline: 0; box-shadow: inset -3px 0 0 var(--accent); }
+.edit-name[data-drop="before"].move-drag-over { box-shadow: inset 0 3px 0 var(--accent); }
+.edit-name[data-drop="after"].move-drag-over { box-shadow: inset 0 -3px 0 var(--accent); }
+.edit-name[draggable="true"], .edit-sec-label[draggable="true"] { cursor: grab; }
+.edit-sec-label.move-drag-over { color: var(--accent); }
+.edit-sec-label:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; border-radius: var(--r-sm); }
+#grid.move-drag-over { outline: 2px dashed var(--accent); outline-offset: -4px; }

@@ -1422,13 +1422,10 @@
         }
         const dropGroup = item.group?.stable ? item.group : (item.inlineOf ? itemByKey(item.inlineOf)?.group : listView?.item?.group);
         if (dropGroup?.stable) {
-            const target = { id: dropGroup.id };
-            card.addEventListener('dragover', e => moveOver(e, target));
-            card.addEventListener('dragleave', e => { e.currentTarget.classList.remove('move-drag-over', 'move-invalid'); });
-            card.addEventListener('drop', e => moveDrop(e, target));
-            card.addEventListener('keydown', e => movePlace(e, target));
-            if (item.group?.stable) card.prepend(h('div', { class: 'card-order-target', hidden: !organizeMode },
-                moveTargetRow({ before: item.group.id }, 'Place before ' + item.title, 'order')));
+            card.addEventListener('dragover', e => moveOver(e, cardDropTarget(e, item)));
+            card.addEventListener('dragleave', e => clearDropMark(e.currentTarget));
+            card.addEventListener('drop', e => moveDrop(e, cardDropTarget(e, item)));
+            card.addEventListener('keydown', e => movePlace(e, { id: dropGroup.id }));
         }
         paintOrganizationChange(card, item);
         paintFlags(card, item);
@@ -1612,8 +1609,6 @@
             const handle = card.querySelector('.organization-move-handle');
             if (handle) handle.hidden = !organizeMode;
             card.draggable = organizeMode && !!handle;
-            const orderTarget = card.querySelector('.card-order-target');
-            if (orderTarget) orderTarget.hidden = !organizeMode;
         }
         for (const d of document.querySelectorAll('#grid > .loose-sep')) d.remove();
         if (firstLoose && firstLoose.previousElementSibling) firstLoose.before(h('div', { class: 'loose-sep', role: 'separator' }));
@@ -1679,6 +1674,10 @@
     document.addEventListener('drag', e => { const badge = $('#moveBadge'); if (!badge.hidden) { badge.style.left = (e.clientX + 14) + 'px'; badge.style.top = (e.clientY + 14) + 'px'; } });
     if (typeof window !== 'undefined') window.addEventListener('blur', () => { moveDrag = null; clearMoveVisuals(); });
 
+    // Empty Library space: a new group for files, out of its franchise for a group.
+    $('#grid').addEventListener('dragover', e => moveOver(e, { empty: true, owner: null }));
+    $('#grid').addEventListener('dragleave', e => { if (e.target === e.currentTarget) clearDropMark(e.currentTarget); });
+    $('#grid').addEventListener('drop', e => moveDrop(e, { empty: true, owner: null }));
     function moveSources(item) {
         if (!item) return [];
         const picked = item.group ? groupSel.has(item.key) : basket.items.has(item.key);
@@ -1706,14 +1705,11 @@
             keys = sources.map(i => i.key);
             groupSelection = false;
         }
-        return { sources, keys, groupSelection, role: groups ? manualChoices.groups.find(g => g.id === keys[0]).role : null, division: division(sources[0]), revision: manualChoices.revision, site: state.site, kind: state.kind, reqId: state.reqId, count: sources.length, token: Math.random().toString(36).slice(2) + Date.now().toString(36) };
+        const owner = !groups && sources.every(i => i.inlineOf && i.inlineOf === sources[0].inlineOf) ? itemByKey(sources[0].inlineOf)?.group?.id || null : null;
+        return { sources, keys, groupSelection, from: owner, role: groups ? manualChoices.groups.find(g => g.id === keys[0]).role : null, division: division(sources[0]), revision: manualChoices.revision, site: state.site, kind: state.kind, reqId: state.reqId, count: sources.length, token: Math.random().toString(36).slice(2) + Date.now().toString(36) };
     }
 
-    function beginMoveDrag(e, item) {
-        if (!organizeMode) { e.preventDefault(); return; }
-        if (!manualChoices) { e.preventDefault(); toast('Group choices are unavailable. Reopen Edit groups to refresh.', 'err'); return; }
-        const session = moveSessionFor(item);
-        if (!session || session.error) { e.preventDefault(); if (session?.error) toast(session.error, 'err'); return; }
+    function startMove(e, session) {
         moveDrag = session;
         e.dataTransfer.setData(MOVE_MIME, session.token);
         e.dataTransfer.effectAllowed = 'move';
@@ -1721,25 +1717,82 @@
         const badge = $('#moveBadge'); badge.textContent = session.keys.length > 1 ? session.keys.length + ' items' : ''; badge.hidden = session.keys.length < 2;
         e.stopPropagation();
     }
-
-    function moveTargetReason(target) {
-        if (!moveDrag) return 'No active move.';
-        if (target.before || target.end) {
-            const sibling = manualChoices?.groups.find(g => g.id === (target.before || target.end));
-            if (!moveDrag.groupSelection || !sibling || (moveDrag.role === 'umbrella' && !!sibling.parentId) || sibling.division !== moveDrag.division || moveDrag.keys.includes(sibling.id)) return 'Choose a different sibling group in the same division.';
-            return '';
-        }
-        if (target.filesOnly && moveDrag.groupSelection || target.groupsOnly && !moveDrag.groupSelection) return 'Choose a compatible destination.';
-        if (moveDrag.role === 'umbrella') return 'Franchises can only be reordered at root.';
-        if (target.root) return '';
-        const g = manualChoices?.groups.find(x => x.id === target.id);
-        if (!g) return 'That destination changed. Refresh and try again.';
-        if (g.division !== moveDrag.division) return 'Different media division.';
-        const need = moveDrag.groupSelection ? 'umbrella' : 'set';
-        if (g.role !== need) return moveDrag.groupSelection ? 'Groups move under an umbrella.' : 'Files move into a set.';
-        return '';
+    function beginMoveDrag(e, item) {
+        if (!organizeMode) { e.preventDefault(); return; }
+        if (!manualChoices) { e.preventDefault(); toast('Group choices are unavailable. Reopen Edit groups to refresh.', 'err'); return; }
+        const session = moveSessionFor(item);
+        if (!session || session.error) { e.preventDefault(); if (session?.error) toast(session.error, 'err'); return; }
+        startMove(e, session);
+    }
+    // A divider drag moves the whole section inside its franchise; "order" is the franchise's dividers as drawn.
+    const dividerOrder = owner => [...document.querySelectorAll(`.edit-sec-label[data-owner="${CSS.escape(owner)}"][data-section]`)].map(el => el.dataset.section).filter(Boolean);
+    function beginDividerDrag(e, owner, id) {
+        if (!organizeMode || !manualChoices) { e.preventDefault(); return; }
+        startMove(e, { divider: id, owner, order: dividerOrder(owner), sources: [], keys: [id], groupSelection: false, role: 'divider', count: 1, revision: manualChoices.revision, site: state.site, kind: state.kind, reqId: state.reqId, token: Math.random().toString(36).slice(2) + Date.now().toString(36) });
     }
 
+    const groupById = id => manualChoices?.groups.find(g => g.id === id);
+    const groupItemById = id => state.items.find(i => i.group?.id === id);
+    // Files shown in a set's open panel, in order; "sectionOf" is the disc divider each belongs to.
+    const membersOf = id => { const key = groupItemById(id)?.key; return key ? state.items.filter(i => i.inlineOf === key && !i.group) : []; };
+    const sectionOf = key => itemByKey(key)?.sectionId || null;
+    const NEW_WORD = { music: 'album', sfx: 'pack', video: 'season' };
+    // One rule table: which drop targets each kind of dragged thing may use. Returns why not, or ''.
+    function moveTargetReason(target) {
+        if (!moveDrag) return 'No active move.';
+        const d = moveDrag;
+        if (d.divider) return target.divider && target.divider !== d.divider && target.owner === d.owner ? '' : 'Dividers only move within their franchise.';
+        if (d.role === 'umbrella') {
+            const g = groupById(target.id);
+            if (g?.role === 'umbrella' && g.division === d.division && !d.keys.includes(g.id)) return '';
+            return 'A franchise can only merge into another franchise.';
+        }
+        if (target.root) return d.groupSelection && d.keys.length > 1 ? 'Ungroup one group at a time.' : '';
+        if (target.empty) {
+            if (!d.groupSelection) return target.owner ? 'Drop files onto an album, or onto empty space outside a franchise.' : '';
+            if (!target.owner) return d.keys.some(k => groupById(k)?.parentId) ? '' : 'Already at the top level.';
+            const owner = groupById(target.owner);
+            return owner?.role === 'umbrella' && owner.division === d.division ? '' : 'Choose a franchise in the same division.';
+        }
+        if (target.member) {
+            const owner = groupById(target.owner);
+            if (d.groupSelection) return 'Groups cannot be placed among tracks.';
+            if (!owner || owner.role !== 'set') return 'That destination changed. Refresh and try again.';
+            if (owner.division !== d.division) return 'Different media division.';
+            if (d.keys.includes(target.member)) return 'Choose a different track.';
+            if (owner.id === d.from && d.keys.some(k => sectionOf(k) !== sectionOf(target.member))) return 'Tracks reorder inside their own section.';
+            return '';
+        }
+        if ('section' in target) {
+            const owner = groupById(target.owner);
+            if (!d.groupSelection) return 'Files move into a set.';
+            return owner?.role === 'umbrella' && owner.division === d.division ? '' : 'Choose a franchise in the same division.';
+        }
+        if (target.before || target.after) {
+            const sibling = groupById(target.before || target.after);
+            return d.groupSelection && sibling?.role === 'set' && sibling.division === d.division && !d.keys.includes(sibling.id) ? '' : 'Choose a different sibling group in the same division.';
+        }
+        const g = groupById(target.id);
+        if (!g) return 'That destination changed. Refresh and try again.';
+        if (g.division !== d.division) return 'Different media division.';
+        if (d.groupSelection) return d.keys.includes(g.id) ? 'A group cannot contain itself.' : '';
+        if (g.role !== 'set') return 'Files move into a set.';
+        return g.id === d.from ? 'Already in that group.' : '';
+    }
+
+    // A set card's middle half is "onto it", its outer quarters are "before" / "after"; a file's card is a position in its group.
+    function cardDropTarget(e, item) {
+        const r = e.currentTarget.getBoundingClientRect?.(), x = r?.width ? (e.clientX - r.left) / r.width : 0.5;
+        if (item.group?.stable) {
+            const id = item.group.id;
+            if (groupById(id)?.role === 'umbrella') return { id };
+            return x < 0.25 ? { before: id } : x > 0.75 ? { after: id } : { id };
+        }
+        const owner = item.inlineOf && itemByKey(item.inlineOf)?.group;
+        if (owner?.stable) return { member: item.key, owner: owner.id, after: x > 0.5 };
+        return listView?.item?.group?.stable ? { id: listView.item.group.id } : {};
+    }
+    const clearDropMark = el => { el.classList.remove('move-drag-over', 'move-invalid'); delete el.dataset.drop; };
     function moveOver(e, target) {
         if (!moveDrag) return;
         // Innermost target wins: an outer franchise frame must not veto a drop onto a season inside it.
@@ -1760,15 +1813,68 @@
             e.dataTransfer.dropEffect = 'move';
             el.classList.add('move-drag-over');
             el.classList.remove('move-invalid');
+            if (target.before || target.after || target.member) el.dataset.drop = target.before || (target.member && !target.after) ? 'before' : 'after'; else delete el.dataset.drop;
             el.title = '';
         }
     }
 
     function clearMoveVisuals() {
         document.body.classList.remove('moving'); $('#moveBadge').hidden = true;
-        for (const el of document.querySelectorAll('.move-drag-over, .move-invalid')) { el.classList.remove('move-drag-over', 'move-invalid'); el.title = ''; }
+        for (const el of document.querySelectorAll('.move-drag-over, .move-invalid')) { clearDropMark(el); el.title = ''; }
     }
     function cancelMoveDrag() { moveDrag = null; clearMoveVisuals(); }
+
+    // Every group edit from a drop goes through here. A "Preview and confirm" refusal becomes a toast that previews, then resends once.
+    async function sendDrop(req) {
+        try { await api.editGroups(req); return true; }
+        catch (err) {
+            if (!/Preview and confirm/.test(err.message)) throw err;
+            toast(err.message, 'err', { label: 'Move anyway', run: async () => {
+                try {
+                    const { revision } = await api.groupEditChoices();
+                    const fresh = { ...req, expectedRevision: revision };
+                    await api.editGroups({ ...fresh, confirmation: (await api.previewGroupEdit(fresh)).confirmation });
+                    clearOrganizationChanges(); await refreshManualView(); toast('Moved.', 'ok');
+                } catch (e) { toast(e.message, 'err'); }
+            } });
+            return false;
+        }
+    }
+    // What a drop sends: { label, merge } for the Merge dialog, else { label, sections | req, create }.
+    function dropPlan(session, target) {
+        const { keys, revision } = session, base = { keys, expectedRevision: revision };
+        if (session.divider) {
+            const order = session.order.filter(id => id !== session.divider), to = session.order.indexOf(target.divider), from = session.order.indexOf(session.divider);
+            order.splice(order.indexOf(target.divider) + (from < to ? 1 : 0), 0, session.divider);
+            return { label: 'the new position', sections: { action: 'reorderSections', groupId: session.owner, order, expectedRevision: revision } };
+        }
+        if (session.role === 'umbrella') return { label: groupById(target.id).name, req: { action: 'merge', targetId: target.id, ...base } };
+        if (target.root) return { label: 'Ungrouped', req: { action: session.groupSelection ? 'ungroup' : 'remove', ...base } };
+        if (target.empty) {
+            if (!session.groupSelection) return { label: 'a new group', create: true, req: { action: 'create', label: 'New ' + (NEW_WORD[session.division] || 'group'), ...base } };
+            return { label: target.owner ? groupById(target.owner).name : 'the top level', req: target.owner ? { action: 'move', targetId: target.owner, ...base } : { action: 'remove', ...base } };
+        }
+        if (target.member) {
+            const own = membersOf(target.owner).map(i => i.key).filter(k => !keys.includes(k));
+            const peers = session.from === target.owner ? own.filter(k => sectionOf(k) === sectionOf(target.member)) : own;
+            const at = peers.indexOf(target.member) + (target.after ? 1 : 0);
+            peers.splice(at, 0, ...keys);
+            const label = groupById(target.owner).name;
+            return session.from === target.owner
+                ? { label, sections: { action: 'reorderMembers', groupId: target.owner, sectionId: sectionOf(target.member), order: peers, expectedRevision: revision } }
+                : { label, req: { action: 'move', targetId: target.owner, members: peers, ...base } };
+        }
+        if ('section' in target) return { label: 'the divider', req: { action: 'move', targetId: target.owner, sectionId: target.section || null, ...base } };
+        if (target.before || target.after) {
+            const sibling = groupById(target.before || target.after), parent = sibling.parentId || null;
+            const order = manualChoices.groups.filter(g => g.division === session.division && (g.parentId || null) === parent && !keys.includes(g.id)).map(g => g.id);
+            order.splice(order.indexOf(sibling.id) + (target.after ? 1 : 0), 0, ...keys);
+            return { label: 'the new position', req: { action: 'move', targetId: parent, order, ...(parent ? { sectionId: sibling.sectionId || null } : {}), ...base } };
+        }
+        const g = groupById(target.id);
+        if (session.groupSelection && g.role === 'set') return { merge: [groupItemById(g.id) || manualGroupItem(g), ...session.sources] };
+        return { label: g.name, req: { action: 'move', targetId: target.id, ...base } };
+    }
 
     async function moveSubmit(target) {
         if (!moveDrag || moveBusy) return;
@@ -1776,20 +1882,21 @@
         const reason = moveTargetReason(target);
         if (reason) { toast(reason, 'err'); return; }
         const session = moveDrag;
-        const label = target.before || target.end ? 'the new position' : target.root ? (session.groupSelection ? 'Root groups' : 'Ungrouped files') : (manualChoices.groups.find(x => x.id === target.id)?.name || 'group');
+        const plan = dropPlan(session, target);
+        if (plan.merge) { cancelMoveDrag(); editDialogs.openMergeDialog(plan.merge); return; }
+        const known = new Set(manualChoices.groups.map(g => g.id));
         moveBusy = true;
         try {
-            const sibling = (target.before || target.end) && manualChoices.groups.find(g => g.id === (target.before || target.end));
-            const order = sibling ? manualChoices.groups.filter(g => g.division === session.division && (g.parentId || null) === (sibling.parentId || null) && !session.keys.includes(g.id)).map(g => g.id) : null;
-            if (order) order.splice(target.end ? order.length : order.indexOf(sibling.id), 0, ...session.keys);
-            await api.editGroups({ action: session.role === 'umbrella' ? 'reorder' : target.root ? 'remove' : 'move', keys: session.keys, expectedRevision: session.revision,
-                ...(sibling ? session.role === 'umbrella' ? { division: session.division, parentId: null, order } : { targetId: sibling.parentId || null, order } : target.root ? {} : { targetId: target.id }) });
+            if (plan.sections) await api.editSections(plan.sections);
+            else if (!await sendDrop(plan.req)) { moveDrag = null; clearMoveVisuals(); return; }
             clearOrganizationChanges();
             moveDrag = null;
             clearMoveVisuals();
             try {
                 await refreshManualView();
-                toast(`Moved ${session.count} ${session.groupSelection ? 'group' : 'file'}${session.count === 1 ? '' : 's'} to ${label}. Undo is available from Organization.`, 'ok');
+                toast(`Moved ${session.count} ${session.divider ? 'divider' : session.groupSelection ? 'group' : 'file'}${session.count === 1 ? '' : 's'} to ${plan.label}. Undo is available from Organization.`, 'ok');
+                const made = plan.create && manualChoices?.groups.find(g => !known.has(g.id));
+                if (made) openGroupEditor([manualGroupItem(made)], 'rename');
             } catch {
                 toast('Move saved. Refresh the view to see it.', 'err', { label: 'Refresh', run: () => refreshManualView() });
             }
@@ -1798,10 +1905,8 @@
             clearMoveVisuals();
             if (/stale|changed|refresh/i.test(err.message)) {
                 try { manualChoices = await api.groupEditChoices().catch(() => null); await refreshManualView(); } catch { /* keep going */ }
-                toast(err.message, 'err');
-            } else {
-                toast(err.message, 'err');
             }
+            toast(err.message, 'err');
         } finally {
             moveBusy = false;
         }
@@ -1885,8 +1990,7 @@
                 onclick: e => movePickup(e, manualGroupItem(g)),
                 onkeydown: e => { if (e.key === ' ') movePickup(e, manualGroupItem(g)); } }, icon('grip')));
             row.append(h('button', { class: 'btn small', type: 'button', onclick: () => openGroupEditor([manualGroupItem(g)], 'rename') }, 'Rename'));
-            return [moveTargetRow({ before: g.id }, 'Place before ' + g.name, 'order'), row,
-                ...(!filtered.some(other => other !== g && (other.parentId || null) === (g.parentId || null) && filtered.indexOf(other) > filtered.indexOf(g)) ? [moveTargetRow({ end: g.id }, 'Place last ' + (parent ? 'in ' + parent.name : 'at root'), 'order')] : [])];
+            return [row];
         });
         $('#moveShelfList').replaceChildren(...(rows.length ? rows : [h('p', { class: 'muted small', text: 'No matching groups. Create a group to start.' })]));
     }
@@ -1930,12 +2034,11 @@
             h('p', { class: 'move-shelf-hint muted small', id: 'manualMoveStatus', role: 'status', 'aria-live': 'polite', text: 'Drag handles to correct groups. Keyboard: Space to pick up, Tab to a target, Enter to place, Escape to cancel.' }),
             h('div', { class: 'correction-columns' },
                 h('section', { class: 'correction-ungrouped', 'aria-label': 'Ungrouped files' },
-                    moveTargetRow({ root: true, filesOnly: true }, 'Ungrouped files', 'drop to remove from group'),
+                    moveTargetRow({ root: true }, 'Ungrouped files', 'drop to ungroup'),
                     h('input', { class: 'move-filter', type: 'search', maxlength: 200, placeholder: 'Search Ungrouped', 'aria-label': 'Search Ungrouped', value: ungroupedQuery, oninput: e => { ungroupedQuery = e.target.value; loadUngrouped(); } }),
                     h('p', { class: 'muted small', id: 'ungroupedCount', role: 'status' }),
                     h('div', { class: 'ungrouped-list', id: 'ungroupedList' })),
                 h('section', { class: 'correction-groups', 'aria-label': 'Groups and franchises' },
-                    moveTargetRow({ root: true, groupsOnly: true }, 'Root groups', 'drop to detach franchise'),
                     h('input', { class: 'move-filter', type: 'search', placeholder: 'Find a group', 'aria-label': 'Filter move destinations', value: moveFilter, oninput: e => { moveFilter = e.target.value; paintMoveShelfList(); } }),
                     h('div', { class: 'move-list', id: 'moveShelfList' }))));
         paintMoveShelfList();
@@ -2050,11 +2153,12 @@
             toast('Section edit saved. Undo is available from Organization.', 'ok');
         } catch (err) { if (/stale|changed|refresh/i.test(err.message)) await refreshManualView(); toast(err.message, 'err'); }
     }
-    function openSectionDialog(action, section = null, selected = []) {
-        let owner = listView?.item?.group;
+    // "ownerGroup" lets a franchise take a divider without being opened (the D key); its revision is read fresh on save.
+    function openSectionDialog(action, section = null, selected = [], ownerGroup = null) {
+        let owner = ownerGroup || listView?.item?.group;
         const opener = document.activeElement;
         if (!owner?.stable) return toast('Open a local group first.', 'err');
-        let sections = listView.sections || [];
+        let sections = ownerGroup ? [] : listView?.sections || [];
         const dlg = h('dialog', { class: 'settings tags-dlg group-editor', 'aria-label': 'Edit section' });
         const name = h('input', { 'aria-label': 'Section name', autocomplete: 'off', placeholder: 'Section name' });
         name.value = action === 'rename' ? section.label : '';
@@ -2065,12 +2169,12 @@
             const button = dlg.querySelector('button[type="submit"]'); button.disabled = true;
             const keys = selected.map(i => i.group?.stable ? i.group.id : i.key);
             try {
-                await api.editSections({ action, groupId: owner.id, sectionId: section?.id, label: name.value, destinationId: destination.value || null, keys, expectedRevision: owner.revision });
+                await api.editSections({ action, groupId: owner.id, sectionId: section?.id, label: name.value, destinationId: destination.value || null, keys, expectedRevision: ownerGroup ? (await api.groupEditChoices()).revision : owner.revision });
                 clearOrganizationChanges();
                 dlg.close(); if (!organizeMode) { clearGroupSel(); clearBasket(); } await refreshManualView(); toast('Section edit saved. Undo is available from Organization.', 'ok');
             } catch (err) {
                 button.disabled = false;
-                if (/stale|changed|refresh/i.test(err.message)) {
+                if (/stale|changed|refresh/i.test(err.message) && !ownerGroup) {
                     try {
                         const fresh = await api.openPlaylist(listView.item.key, { category: listView.item.category });
                         owner = fresh.group?.group; sections = fresh.sections || [];
@@ -2290,12 +2394,60 @@
             return guarded('rename') && openGroupEditor(items, 'rename');
         case 'edit.group': return guarded('create') && openGroupEditor(items, 'create');
         case 'edit.merge': return guarded('merge') && (items.length > 1 ? editDialogs.openMergeDialog(items) : openGroupEditor(items, 'merge'));
-        case 'edit.remove': return items.length === 1 && items[0].group?.role === 'umbrella' ? ungroupCard(items[0]) : editRemove(items);
+        case 'edit.divider': {
+            const first = items[0]?.group, owner = first?.role === 'umbrella' ? first.id : groupById(first?.id)?.parentId;
+            if (!owner) return toast('Select or focus a franchise (or a group in it) to add a divider.', 'err');
+            return openSectionDialog('create', null, [], { id: owner, stable: true });
         }
+        case 'edit.remove': {
+            const label = document.activeElement?.closest?.('.edit-sec-label');
+            if (label?.dataset.section) return removeDivider(label.dataset.owner, label.dataset.section);
+            return items.length === 1 && items[0].group?.role === 'umbrella' ? ungroupCard(items[0]) : editRemove(items);
+        }
+        }
+    }
+    async function removeDivider(groupId, sectionId) {
+        try {
+            await api.editSections({ action: 'remove', groupId, sectionId, destinationId: null, expectedRevision: (await api.groupEditChoices()).revision });
+            clearOrganizationChanges(); await refreshManualView();
+            toast('Divider removed. Undo is available from Organization.', 'ok');
+        } catch (err) { if (/stale|changed|refresh/i.test(err.message)) await refreshManualView().catch(() => {}); toast(err.message, 'err'); }
+    }
+    // Alt+Left / Alt+Right: swap the focused divider, panel row or group with its neighbour. A franchise never moves.
+    async function editReorderKey(dir) {
+        const el = document.activeElement;
+        const swap = (list, key) => { const at = list.indexOf(key), next = at + dir; if (at < 0 || next < 0 || next >= list.length) return null; const out = [...list]; [out[at], out[next]] = [out[next], out[at]]; return out; };
+        try {
+            const choices = await api.groupEditChoices(), expectedRevision = choices.revision, byId = id => choices.groups.find(g => g.id === id);
+            const label = el?.closest?.('.edit-sec-label'), row = el?.closest?.('.edit-name'), card = el?.closest?.('.card');
+            if (label) {
+                const order = swap(dividerOrder(label.dataset.owner), label.dataset.section);
+                if (order) await api.editSections({ action: 'reorderSections', groupId: label.dataset.owner, order, expectedRevision });
+                else return;
+            } else {
+                const key = (row || card)?.dataset.key, item = itemByKey(key);
+                if (!item) return;
+                if (item.inlineOf && !item.group) {
+                    const owner = itemByKey(item.inlineOf)?.group?.id, sec = item.sectionId || null;
+                    const order = owner && swap(membersOf(owner).filter(i => (i.sectionId || null) === sec).map(i => i.key), key);
+                    if (!order) return;
+                    await api.editSections({ action: 'reorderMembers', groupId: owner, sectionId: sec, order, expectedRevision });
+                } else if (item.group?.stable) {
+                    const g = byId(item.group.id);
+                    if (!g || g.role === 'umbrella') return;
+                    const peers = choices.groups.filter(x => x.division === g.division && (x.parentId || null) === (g.parentId || null) && (!g.parentId || (x.sectionId || null) === (g.sectionId || null))).map(x => x.id);
+                    const order = swap(peers, g.id);
+                    if (!order) return;
+                    await api.editGroups({ action: 'reorder', division: g.division, parentId: g.parentId || null, order, expectedRevision });
+                } else return;
+            }
+            clearOrganizationChanges(); await refreshManualView();
+        } catch (err) { if (/stale|changed|refresh/i.test(err.message)) await refreshManualView().catch(() => {}); toast(err.message, 'err'); }
     }
     // Arrow keys move focus between the visible cards (also inside franchise boxes and the open panel); Shift extends the selection.
     function editArrow(e) {
         const dir = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: 'up', ArrowDown: 'down' }[e.key];
+        if (e.altKey && typeof dir === 'number' && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); editReorderKey(dir); return true; }
         if (!dir || e.altKey || e.ctrlKey || e.metaKey) return false;
         const cards = [...document.querySelectorAll('#grid .card')].filter(c => c.offsetParent !== null);
         if (!cards.length) return false;
@@ -2329,11 +2481,18 @@
         return inlineActive() ? toggleInline(item.key, card) : openPlaylistView(item.key);
     }
     // A franchise's section headings become labelled sections laid side by side (grid view).
-    function editSections(nodes) {
+    function editSections(nodes, owner) {
         const out = [];
         let sec = null;
         for (const n of nodes) {
-            if (n.classList?.contains('section-head')) { sec = h('div', { class: 'edit-sec' }, h('div', { class: 'edit-sec-label', text: n.textContent })); out.push(sec); }
+            if (n.classList?.contains('section-head')) {
+                const id = n.dataset.section || '', text = n.textContent;
+                const target = () => (id && moveDrag?.divider ? { divider: id, owner } : { section: id || null, owner });
+                const label = h('div', { class: 'edit-sec-label', text, tabindex: '0', 'data-section': id, 'data-owner': owner, 'aria-label': 'Divider ' + text, draggable: id ? 'true' : 'false',
+                    ondragstart: e => beginDividerDrag(e, owner, id), ondragend: () => { if (moveBusy) clearMoveVisuals(); else cancelMoveDrag(); },
+                    ondragover: e => moveOver(e, target()), ondragleave: e => clearDropMark(e.currentTarget), ondrop: e => moveDrop(e, target()) });
+                sec = h('div', { class: 'edit-sec' }, label); out.push(sec);
+            }
             else if (sec) sec.append(n);
             else out.push(n);
         }
@@ -2414,6 +2573,7 @@
         if (!editOpen?.r) return;
         const { key, item, panel, body, r } = editOpen, mode = editContents();
         const members = state.items.filter(i => i.inlineOf === key);
+        const rowTarget = (e, m) => { const b = e.currentTarget.getBoundingClientRect?.(); return { member: m.key, owner: item.group?.id, after: !!b?.height && e.clientY - b.top > b.height / 2 }; };
         const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Show contents as' },
             ...[['names', 'Names'], ['thumbs', 'Thumbnails']].map(([value, label]) =>
                 h('button', { type: 'button', class: 'btn small' + (mode === value ? ' on' : ''), 'aria-pressed': String(mode === value), onclick: () => setEditContents(value) }, label)));
@@ -2422,7 +2582,10 @@
             h('button', { type: 'button', class: 'btn small ghost', 'aria-label': 'Close ' + cardTitle(item), onclick: () => collapseInline(key) }, 'Close'));
         if (mode === 'names') {
             body.replaceChildren(members.length
-                ? h('ol', { class: 'edit-names' }, ...members.map((m, i) => h('li', { class: 'edit-name', tabindex: '0', 'data-key': m.key }, h('span', { class: 'edit-no', text: String(i + 1) }), h('span', { class: 'edit-name-text', text: cardTitle(m) }))))
+                ? h('ol', { class: 'edit-names' }, ...members.map((m, i) => h('li', { class: 'edit-name', tabindex: '0', 'data-key': m.key, 'data-owner': item.group?.id, draggable: String(organizeMode),
+                    ondragstart: e => beginMoveDrag(e, m), ondragend: () => { if (moveBusy) clearMoveVisuals(); else cancelMoveDrag(); },
+                    ondragover: e => moveOver(e, rowTarget(e, m)), ondragleave: e => clearDropMark(e.currentTarget), ondrop: e => moveDrop(e, rowTarget(e, m)) },
+                    h('span', { class: 'edit-no', text: String(i + 1) }), h('span', { class: 'edit-name-text', text: cardTitle(m) }))))
                 : h('div', { class: 'inline-note', text: `This ${groupWord(item)} is empty.` }));
         } else {
             const { nodes, soundGrid } = listNodes(item, { ...r, items: members }, { editable: false, tiles: true });
@@ -2431,6 +2594,9 @@
             body.replaceChildren(grid);
             fetchAllAhead(members);
         }
+        // Dropping on the panel but not on a row places the files last.
+        const last = members.at(-1), end = () => last ? { member: last.key, owner: item.group?.id, after: true } : { id: item.group?.id };
+        if (item.group?.stable) { body.ondragover = e => moveOver(e, end()); body.ondragleave = e => clearDropMark(e.currentTarget); body.ondrop = e => moveDrop(e, end()); }
         panel.replaceChildren(head, body);
         paintManualOrganization();
     }
@@ -3411,7 +3577,7 @@
         };
         const sectionHead = (sec, name) => {
             const siblings = r.sections || [], index = siblings.findIndex(s => s.id === sec?.id);
-            const head = h('h3', { class: 'grid-head section-head' }, h('span', { text: `${name} · ${secCount(name)}` }));
+            const head = h('h3', { class: 'grid-head section-head', 'data-section': sec?.id || '' }, h('span', { text: `${name} · ${secCount(name)}` }));
             if (sec && editable) {
                 const shift = step => {
                     const order = siblings.map(s => s.id), next = index + step;
@@ -3612,10 +3778,10 @@
         if (organizeMode && organizationEligible(item)) head.addEventListener('contextmenu', e => editMenu(e, item));
         card.after(block);
         if (organizeMode && item.group?.stable) {
-            const target = { id: item.group.id };
-            block.addEventListener('dragover', e => moveOver(e, target));
-            block.addEventListener('dragleave', e => { if (e.target === block) e.currentTarget.classList.remove('move-drag-over', 'move-invalid'); });
-            block.addEventListener('drop', e => moveDrop(e, target));
+            const at = e => (e.target.closest?.('.inline-head') || moveDrag?.role === 'umbrella' ? { id: item.group.id } : { empty: true, owner: item.group.id });
+            block.addEventListener('dragover', e => moveOver(e, at(e)));
+            block.addEventListener('dragleave', e => { if (e.target === block) clearDropMark(e.currentTarget); });
+            block.addEventListener('drop', e => moveDrop(e, at(e)));
         }
         const req = state.reqId;
         try {
@@ -3625,7 +3791,7 @@
             state.items = LV.insertMembers(state.items, key, browseVisible(r.items));
             const members = state.items.filter(i => i.inlineOf === key);
             const { nodes, tracks, soundGrid } = listNodes(item, { ...r, items: members }, { editable: false });
-            grid.replaceChildren(...(members.length ? (organizeMode && item.group?.role === 'umbrella' ? editSections(nodes) : nodes) : [h('div', { class: 'inline-note', text: `This ${groupWord(item)} is empty.` })]));
+            grid.replaceChildren(...(members.length ? (organizeMode && item.group?.role === 'umbrella' ? editSections(nodes, item.group.id) : nodes) : [h('div', { class: 'inline-note', text: `This ${groupWord(item)} is empty.` })]));
             if (organizeMode && item.group?.role === 'umbrella') { const cols = Math.max(1, Math.floor(($('#grid').clientWidth || 900) / 146)); block.style.gridColumn = `auto / span ${Math.min(cols, Math.max(1, members.length))}`; const c = head.querySelector('.inline-count'); c.hidden = false; c.textContent = plural(members.length, groupWord(members[0] || item)); }
             grid.classList.toggle('audio', soundGrid);
             grid.classList.toggle('tracklist', tracks);

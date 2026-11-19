@@ -35,7 +35,7 @@ test('organization IPC forwards to the organizer and the edit helpers', async ()
     assert.deepEqual(calls, ['cancel']);
     assert.equal(h.get('stock:organizeStopHere')(), true);
     assert.deepEqual(calls, ['cancel', 'stop']);
-    assert.deepEqual(h.get('stock:groupEditChoices')(), { revision: 3, canUndo: false, canRedo: false, groups: [{ id: 'g', name: 'N', division: 'd', role: 'r', parentId: null, color: 0, hidden: false }] });
+    assert.deepEqual(h.get('stock:groupEditChoices')(), { revision: 3, canUndo: false, canRedo: false, groups: [{ id: 'g', name: 'N', division: 'd', role: 'r', parentId: null, sectionId: null, color: 0, hidden: false }] });
     assert.deepEqual(h.get('stock:ungroup')('k'), ['u', 'k']);
 });
 

@@ -1,7 +1,7 @@
 // The Settings dialog (all its pages, search, the key checks).
 // app.js creates it once with the panel's helpers; `ui` holds the few values both files change (see its declaration in app.js).
 window.StockSettings = function createSettings(ctx) {
-    const { api, $, ui, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, savePrefs, buildTabs, syncControls, paintMusicLayout, ctl, runSearch, hover, pick, LV, applyLibView, leavePlaylistView, setTags, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, clearOrganizationChanges } = ctx;
+    const { api, $, ui, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, savePrefs, buildTabs, syncControls, paintMusicLayout, ctl, runSearch, hover, pick, leavePlaylistView, setTags, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, clearOrganizationChanges } = ctx;
 
     // ---------- settings ----------
     const form = $('#settingsForm');
@@ -155,7 +155,7 @@ window.StockSettings = function createSettings(ctx) {
         if (playhead === 'line') delete root.dataset.ph; else root.dataset.ph = playhead;
     }
     // Appearance pickers: preset swatches and preview cards. The hidden input/select with the same name stays the saved value.
-    const CHOICE_LABEL = { current: 'Current', rail: 'Group rail', inline: 'Inline', charcoal: 'Charcoal', warm: 'Warm black', slate: 'Cool slate', line: 'Line', glow: 'Glow', capsule: 'Capsule' };
+    const CHOICE_LABEL = { charcoal: 'Charcoal', warm: 'Warm black', slate: 'Cool slate', line: 'Line', glow: 'Glow', capsule: 'Capsule' };
     function paintChoices() {
         const A = window.StockAppearance;
         if (!A) return;
@@ -1367,7 +1367,6 @@ window.StockSettings = function createSettings(ctx) {
             if (changed('musicLayout')) paintMusicLayout();
             if (changed('gifAutoplay')) ctx.syncGifAutoplay?.();
             if (['levelPreviews', 'compressVolume', 'skipSilence'].some(changed)) ctx.paintSoundControls?.();
-            if (changed('libraryView')) applyLibView(LV.normalize(before.libraryView));
             if (changed('keyReminder')) { reminderHidden = false; paintKeyReminder(); }
             if (['aiTagging', 'aiEngine', 'aiTagFolders', 'aiExtraTags', 'aiProvider', 'aiModels'].some(changed)) {
                 // Tagging only starts once Settings is closed with Done. A different AI means the old tags are replaced then.

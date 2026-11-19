@@ -31,7 +31,7 @@ function nearestPreset(hex) {
 }
 
 // Style choices shown as small preview images (inline SVG, drawn in the current theme colours).
-const CHOICES = { panelTone: ['charcoal', 'warm', 'slate'], playheadStyle: PLAYHEAD_STYLES, libraryView: ['current', 'rail', 'inline'] };
+const CHOICES = { panelTone: ['charcoal', 'warm', 'slate'], playheadStyle: PLAYHEAD_STYLES };
 const TONE_FILL = { charcoal: { bg: '#18181a', panel: '#212124', line: '#313137' }, warm: TONES.warm, slate: TONES.slate };
 const svg = body => `<svg viewBox="0 0 64 40" aria-hidden="true">${body}</svg>`;
 const box = (x, y, w, h, f = 'var(--panel-2)') => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="2" fill="${f}"/>`;
@@ -47,8 +47,6 @@ function preview(name, value) {
         return svg(`${bar}<rect class="ph-mark" x="31" y="4" width="2" height="32" fill="var(--accent)"/>`);
     }
     const cards = (x, y, c, r) => Array.from({ length: c * r }, (_, i) => box(x + (i % c) * 14, y + Math.floor(i / c) * 14, 12, 12)).join('');
-    if (value === 'rail') return svg(`${box(3, 3, 16, 34, 'var(--panel)')}${box(5, 6, 12, 4, 'var(--accent)')}${box(5, 13, 12, 4)}${box(5, 20, 12, 4)}${cards(23, 5, 3, 2)}`);
-    if (value === 'inline') return svg(`${box(4, 4, 56, 6, 'var(--accent)')}${cards(4, 13, 4, 1)}${box(4, 29, 56, 6, 'var(--accent)')}`);
     return svg(cards(5, 5, 4, 2));
 }
 
@@ -111,8 +109,8 @@ function groupPresentation(item, settings, children = []) {
     return { ...choice, type, artwork: images.length ? choice.artwork : 'folder', images, explicit: !!settings.groupAppearance?.[type] };
 }
 
-const KEYS = ['accent', 'playheadColor', 'playheadStyle', 'playheadWidth', 'panelTone', 'cardRound', 'groupAppearance', 'musicLayout', 'albumTracks', 'libraryView', 'showResultCount', 'tagsOnCards', 'showUngroupedPanel', 'focusGlow'];
-const DEFAULTS = { accent: '', playheadColor: '', playheadStyle: 'line', playheadWidth: 2, panelTone: 'charcoal', cardRound: 10, groupAppearance: GROUP_DEFAULTS, musicLayout: 'list', albumTracks: 'list', libraryView: 'current', showResultCount: true, tagsOnCards: false, showUngroupedPanel: true, focusGlow: false };
+const KEYS = ['accent', 'playheadColor', 'playheadStyle', 'playheadWidth', 'panelTone', 'cardRound', 'groupAppearance', 'musicLayout', 'albumTracks', 'showResultCount', 'tagsOnCards', 'showUngroupedPanel', 'focusGlow'];
+const DEFAULTS = { accent: '', playheadColor: '', playheadStyle: 'line', playheadWidth: 2, panelTone: 'charcoal', cardRound: 10, groupAppearance: GROUP_DEFAULTS, musicLayout: 'list', albumTracks: 'list', showResultCount: true, tagsOnCards: false, showUngroupedPanel: true, focusGlow: false };
 const api = { GROUP_DEFAULTS, mergeGroupAppearance, groupType, groupChoices, groupPresentation, PRESETS, nearestPreset, CHOICES, preview, derive, DEFAULTS, tone, appearance, KEYS, TONES };
 if (typeof module !== 'undefined') module.exports = api;
 else window.StockAppearance = api;

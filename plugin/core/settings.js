@@ -47,7 +47,6 @@ const DEFAULTS = {
     uiScale: 'auto',           // auto | smaller | larger | fixed: Settings → General → Interface size
     musicLayout: 'list',       // list | grid: Music albums and tracks as compact rows or as cards
     albumTracks: 'list',       // list | grid: the tracks inside an opened album as rows or as cards
-    libraryView: 'current',    // current | rail | inline: how the Library shows its groups (presentation only)
     editView: 'grid',          // grid | list | row: the whole edit-mode page (chunk 209)
     editContents: {},          // media kind -> names | thumbs: how an open group shows its members in edit mode
     onlineCovers: false,      // look up missing album covers on MusicBrainz / Cover Art Archive

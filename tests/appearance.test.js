@@ -61,5 +61,4 @@ test('Chunk 120: every style choice has a preview image; the page has no free co
         assert.ok(page.includes(`data-choices="${name}"`), name);
         for (const v of values) assert.match(A.preview(name, v), /^<svg[\s\S]*<\/svg>$/, `${name}/${v}`);
     }
-    assert.deepStrictEqual(A.CHOICES.libraryView, ['current', 'rail', 'inline']);
 });

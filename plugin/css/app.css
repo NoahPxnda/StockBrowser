@@ -1204,14 +1204,14 @@ body.organizing .edit-thumbs { grid-template-columns: repeat(auto-fill, minmax(v
 /* List view: one row per card (restyled cards), franchises as a header with indented members. */
 body.organizing[data-edit-view="list"] #grid, body.organizing[data-edit-view="list"] #grid .inline-grid:not(.edit-thumbs) { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 4px; }
 body.organizing[data-edit-view="list"] .edit-sec { display: flex; flex-direction: column; gap: 4px; }
-body.organizing[data-edit-view="list"] #grid .card { position: relative; display: flex; flex-direction: row; justify-content: flex-start; align-items: center; gap: 12px; padding: 4px 10px 4px 36px; min-height: 56px; text-align: left; }
-body.organizing[data-edit-view="list"] #grid .card > .card-order-target { position: absolute; left: 0; right: 0; top: 0; }
-body.organizing[data-edit-view="list"] #grid .card.is-folder-group[data-role="umbrella"].inline-expanded { display: none; }
-body.organizing[data-edit-view="list"] #grid .card > .organization-pick { top: 50%; transform: translateY(-50%); }
-body.organizing[data-edit-view="list"] #grid .card .media { flex: none; width: 48px; height: 48px; min-height: 0; aspect-ratio: 1; }
-body.organizing[data-edit-view="list"] #grid .card .info { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 12px; padding: 0; }
-body.organizing[data-edit-view="list"] #grid .card .tags, body.organizing[data-edit-view="list"] #grid .card .organization-move-handle { display: none; }
-body.organizing[data-edit-view="list"] #grid .inline-grid .card { margin-left: 20px; }
+body.organizing[data-edit-view="list"] #grid .card:not(.edit-thumbs .card) { position: relative; display: flex; flex-direction: row; justify-content: flex-start; align-items: center; gap: 12px; padding: 4px 10px 4px 36px; min-height: 56px; text-align: left; }
+body.organizing[data-edit-view="list"] #grid .card:not(.edit-thumbs .card) > .card-order-target { position: absolute; left: 0; right: 0; top: 0; }
+body.organizing[data-edit-view="list"] #grid .card:not(.edit-thumbs .card).is-folder-group[data-role="umbrella"].inline-expanded { display: none; }
+body.organizing[data-edit-view="list"] #grid .card:not(.edit-thumbs .card) > .organization-pick { top: 50%; transform: translateY(-50%); }
+body.organizing[data-edit-view="list"] #grid .card:not(.edit-thumbs .card) .media { flex: none; width: 48px; height: 48px; min-height: 0; aspect-ratio: 1; }
+body.organizing[data-edit-view="list"] #grid .card:not(.edit-thumbs .card) .info { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 12px; padding: 0; }
+body.organizing[data-edit-view="list"] #grid .card:not(.edit-thumbs .card) .tags, body.organizing[data-edit-view="list"] #grid .card:not(.edit-thumbs .card) .organization-move-handle { display: none; }
+body.organizing[data-edit-view="list"] #grid .inline-grid:not(.edit-thumbs) .card { margin-left: 20px; }
 /* Row view: franchises and loose groups are one scrollable strip each; the open panel sits below its strip. */
 body.organizing[data-edit-view="row"] #grid { display: flex; flex-direction: column; gap: 16px; }
 body.organizing[data-edit-view="row"] #grid .inline-grid:not(.edit-thumbs), .edit-strip { display: flex; flex-wrap: nowrap; gap: 14px; overflow-x: auto; padding-bottom: 8px; }

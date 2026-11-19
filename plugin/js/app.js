@@ -867,7 +867,7 @@
             if (req !== state.reqId || !buffered.length) return;
             const lists = buffered; buffered = [];
             clearSkeletons();
-            const all = StockSiteSplit.interleaveLists(lists);
+            const all = browseVisible(StockSiteSplit.interleaveLists(lists));
             // Same key from two sites (or two pages) = same clip: shown once.
             const fresh = all.filter(i => !state.keys.has(i.key));
             for (const i of fresh) state.keys.add(i.key);
@@ -1456,8 +1456,10 @@
         }
         if (media.querySelector('img.pending')) thumbObserver.observe(card);
         // Right-click: star into collections (sounds: also correct music / sound effect).
-        if (!item.playlist) card.addEventListener('contextmenu', e => { e.preventDefault(); if (!e.target.closest('.media')) openCardMenu(e, item); });
-        else if (item.group && item.group.id) card.addEventListener('contextmenu', e => { e.preventDefault(); coverMenu(e, item); });
+        if (!item.playlist) card.addEventListener('contextmenu', e => { e.preventDefault(); if (organizeMode && organizationEligible(item)) editMenu(e, item); else if (!e.target.closest('.media')) openCardMenu(e, item); });
+        else if (item.group && item.group.id) card.addEventListener('contextmenu', e => { e.preventDefault(); if (organizeMode && organizationEligible(item)) editMenu(e, item); else coverMenu(e, item); });
+        if (item.group?.color) { card.dataset.color = String(item.group.color); media.append(h('span', { class: 'tag-dot', 'aria-hidden': 'true' })); }
+        if (item.group?.hidden && organizeMode) { card.dataset.hidden = 'true'; media.append(h('span', { class: 'hidden-badge', text: 'Hidden' })); }
         const addBtn = card.querySelector('.btn.add');
         if (addBtn && canConvert(item)) addBtn.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); openAddMenu(e, item, () => ({})); });
         card.addEventListener('keydown', e => {
@@ -1558,6 +1560,7 @@
         if (typeof drag !== 'undefined') drag = null;
         if (moveDrag) cancelMoveDrag();
         if (!organizeMode) closeEditPanel();
+        if (hiddenDropped || state.items.some(i => i.group?.hidden)) { hiddenDropped = 0; await runSearch(true); } // hidden groups show only while editing
         clearOrganizationSelection(); paintManualOrganization(); paintLibView();
         if (organizeMode) {
             manualChoices = await api.groupEditChoices().catch(() => null);
@@ -1623,7 +1626,8 @@
         $('#editFrameTools').replaceChildren(
             h('button', { type: 'button', class: 'btn small', onclick: () => openEmptyGroup('set') }, 'New group'),
             h('button', { type: 'button', class: 'btn small', onclick: () => openEmptyGroup('umbrella') }, manualDivision() === 'sfx' ? 'New collection' : 'New franchise'),
-            h('button', { type: 'button', class: 'btn small', disabled: !manualChoices?.canUndo, onclick: undoGroupEdit }, 'Undo'));
+            h('button', { type: 'button', class: 'btn small', disabled: !manualChoices?.canUndo, onclick: undoGroupEdit }, 'Undo'),
+            h('button', { type: 'button', class: 'btn small', disabled: !manualChoices?.canRedo, onclick: redoGroupEdit }, 'Redo'));
         // Selection tools float only while something is picked; why an action is off stays in its tooltip.
         bar.hidden = !items.length;
         // Short labels; the tooltip keeps the long wording. Dissolve is deliberately not here.
@@ -2147,6 +2151,94 @@
             (['create', 'rename'].includes(action) ? name : ['move', 'merge'].includes(action) ? target : dlg.querySelector('footer button:last-child')).focus();
         } catch (err) { toast(err.message, 'err'); }
     }
+    // ---------- Edit mode: details, merge, menu, colour, hide, redo (chunk 210) ----------
+    let hiddenDropped = 0;
+    // Hidden groups are for edit mode only; elsewhere they are left out of every result list.
+    function browseVisible(items) {
+        if (organizeMode) return items;
+        const kept = items.filter(i => !i.group?.hidden);
+        hiddenDropped += items.length - kept.length;
+        return kept;
+    }
+    // One manual edit: current revision, one request, then refresh. Throws, so a dialog can show the message.
+    async function applyGroupEdit(edit) {
+        try {
+            const { revision } = await api.groupEditChoices();
+            await api.editGroups({ expectedRevision: revision, ...edit });
+        } catch (err) {
+            if (/stale|changed|refresh/i.test(err.message)) await refreshManualView().catch(() => {});
+            throw err;
+        }
+        clearOrganizationChanges();
+        await refreshManualView();
+        toast('Saved. Ctrl+Z undoes it.', 'ok');
+    }
+    async function runGroupEdit(edit) { try { await applyGroupEdit(edit); } catch (err) { toast(err.message, 'err'); } }
+    async function redoGroupEdit() {
+        try {
+            const { revision, canRedo } = await api.groupEditChoices();
+            if (!canRedo) return toast('No group edit to redo.', 'err');
+            await api.redoOrganization(revision);
+            clearOrganizationChanges();
+            clearOrganizationSelection(); await refreshManualView();
+            toast('Group edit redone.', 'ok');
+            refreshOrganizationActions();
+        } catch (err) {
+            if (/stale|changed|refresh/i.test(err.message)) await refreshManualView().catch(() => {});
+            toast(err.message, 'err');
+        }
+    }
+    // Groups only, in one division: colour, hide and Move to top.
+    function groupTargets(items) {
+        if (!items.length || items.some(i => !i.group?.stable)) { toast('Select groups for this action.', 'err'); return null; }
+        const why = manualActionReason(items, 'create-group');
+        if (why && /division/.test(why)) { toast(why, 'err'); return null; }
+        return items;
+    }
+    const setColor = (items, color) => { const groups = groupTargets(items); if (groups) return runGroupEdit({ action: 'details', keys: groups.map(i => i.group.id), color }); };
+    const toggleHidden = items => { const groups = groupTargets(items); if (groups) return runGroupEdit({ action: 'details', keys: groups.map(i => i.group.id), hidden: !groups.every(i => i.group.hidden) }); };
+    function moveToTop(items) {
+        const groups = groupTargets(items);
+        if (!groups) return;
+        if (groups.length !== 1) return toast('Select one group to move to the top.', 'err');
+        const g = groups[0].group, parentId = manualChoices?.groups.find(x => x.id === g.id)?.parentId || null;
+        return runGroupEdit({ action: 'reorder', division: g.division, parentId, order: [g.id] });
+    }
+    // The edit-mode right-click menu. It acts on the picked cards when the clicked one is picked, otherwise on the clicked card.
+    function editMenu(e, item) {
+        e.preventDefault(); e.stopPropagation();
+        const targets = moveSources(item), one = targets.length === 1;
+        const isGroup = !!item.group?.stable, franchise = item.group?.role === 'umbrella';
+        const entry = (label, id, run, why = '') => h('button', { role: 'menuitem', disabled: !!why, title: why || label, onclick: () => { closeCardMenu(); run(); } },
+            label, id ? h('kbd', { class: 'menu-key', text: Shortcuts.binding(state.settings, id) || '' }) : null);
+        const needOne = () => one ? '' : 'Select one item.';
+        const card = () => document.querySelector(`.card[data-key="${CSS.escape(item.key)}"]`);
+        const dots = () => { const colors = new Set(targets.map(i => i.group?.color || 0)); return editDialogs.colorDots(colors.size === 1 ? [...colors][0] : -1, n => { closeCardMenu(); setColor(targets, n); }); };
+        const entries = !isGroup ? [
+            entry('Details', 'edit.details', () => editDialogs.openDetailsDialog(item), needOne()),
+            entry('Group', 'edit.group', () => openGroupEditor(targets, 'create'), manualActionReason(targets, 'create')),
+            entry('Remove', 'edit.remove', () => editRemove(targets), manualActionReason(targets, 'remove')),
+        ] : franchise ? [
+            entry(editOpen?.key === item.key ? 'Close' : 'Open', 'edit.open', () => playlistCardClick({}, item, card()), needOne()),
+            entry('Rename', 'edit.rename', () => openGroupEditor(targets, 'rename'), manualActionReason(targets, 'rename')),
+            entry('Details', 'edit.details', () => editDialogs.openDetailsDialog(item), needOne()),
+            entry('Dissolve', 'edit.remove', () => ungroupCard(item), needOne()),
+            entry('Move to top', 'edit.top', () => moveToTop(targets), needOne()),
+            entry(targets.every(i => i.group.hidden) ? 'Show' : 'Hide', 'edit.hide', () => toggleHidden(targets)),
+            dots(),
+        ] : [
+            entry(editOpen?.key === item.key ? 'Close' : 'Open', 'edit.open', () => playlistCardClick({}, item, card()), needOne()),
+            entry('Rename', 'edit.rename', () => openGroupEditor(targets, 'rename'), manualActionReason(targets, 'rename')),
+            entry('Details', 'edit.details', () => editDialogs.openDetailsDialog(item), needOne()),
+            entry('Group', 'edit.group', () => openGroupEditor(targets, 'create'), manualActionReason(targets, 'create')),
+            entry('Merge', 'edit.merge', () => targets.length > 1 ? editDialogs.openMergeDialog(targets) : openGroupEditor(targets, 'merge'), manualActionReason(targets, 'merge')),
+            entry('Ungroup', 'edit.remove', () => editRemove(targets), manualActionReason(targets, 'remove')),
+            entry('Move to top', 'edit.top', () => moveToTop(targets), needOne()),
+            entry(targets.every(i => i.group.hidden) ? 'Show' : 'Hide', 'edit.hide', () => toggleHidden(targets)),
+            dots(),
+        ];
+        showMenu(e, ...entries);
+    }
     // ---------- Edit mode: view, keys and the open-group panel (chunk 209) ----------
     const EDIT_IDS = Shortcuts.ACTIONS.filter(a => a.scope === 'edit').map(a => a.id);
     const EDIT_VIEWS = ['grid', 'list', 'row'];
@@ -2166,7 +2258,7 @@
         catch (err) { toast(err.message, 'err'); }
     }
     // Delete / the bar's Remove and Ungroup: files leave their group; a group inside a franchise leaves it; a loose group is taken apart.
-    // A franchise is never removed here (Dissolve arrives with the details dialog).
+    // A franchise is dissolved by Delete (runEditAction), never taken out of anything.
     async function editRemove(items) {
         if (!items.length || items.some(i => i.group?.role === 'umbrella')) return;
         const why = manualActionReason(items, 'remove');
@@ -2183,14 +2275,22 @@
         case 'edit.contents': setEditContents(editContents() === 'thumbs' ? 'names' : 'thumbs'); return;
         case 'edit.ungrouped': saveEditSetting({ showUngroupedPanel: !state.settings.showUngroupedPanel }); paintManualOrganization(); return;
         case 'edit.undo': return undoGroupEdit();
+        case 'edit.redo': return redoGroupEdit();
+        case 'edit.details':
+            if (items.length !== 1) return toast('Select one group or file for Details. Merge handles several groups.', 'err');
+            return editDialogs.openDetailsDialog(items[0]);
+        case 'edit.top': return moveToTop(items);
+        case 'edit.hide': return toggleHidden(items);
+        case 'edit.color0': case 'edit.color1': case 'edit.color2': case 'edit.color3': case 'edit.color4': case 'edit.color5': case 'edit.color6':
+            return setColor(items, Number(act.slice(-1)));
         case 'edit.select': { const key = focusedCard()?.dataset?.key; if (key) toggleOrganizationItem(key); return; }
         case 'edit.open': { const card = focusedCard(), item = itemByKey(card?.dataset?.key); if (item?.playlist) toggleInline(item.key, card); return; }
         case 'edit.rename':
             if (items.some(i => !i.group)) return toast('Rename works on groups.', 'err');
             return guarded('rename') && openGroupEditor(items, 'rename');
         case 'edit.group': return guarded('create') && openGroupEditor(items, 'create');
-        case 'edit.merge': return guarded('merge') && openGroupEditor(items, 'merge');
-        case 'edit.remove': return editRemove(items);
+        case 'edit.merge': return guarded('merge') && (items.length > 1 ? editDialogs.openMergeDialog(items) : openGroupEditor(items, 'merge'));
+        case 'edit.remove': return items.length === 1 && items[0].group?.role === 'umbrella' ? ungroupCard(items[0]) : editRemove(items);
         }
     }
     // Arrow keys move focus between the visible cards (also inside franchise boxes and the open panel); Shift extends the selection.
@@ -3495,17 +3595,21 @@
         paintToggle(card.querySelector('.inline-toggle'), true);
         const grid = h('div', { class: 'grid inline-grid' }, ...Array.from({ length: Math.min(6, item.playlist.count || 6) }, () => h('div', { class: 'skeleton' })));
         const mini = organizeMode ? (item.localThumb ? fileUrl(item.localThumb) : item.thumb || true) : '';
+        const headArt = organizeMode ? groupPresentationFor(item) : null;
         let head;
         const block = h('div', { class: 'inline-group', 'data-of': key, 'data-role': item.group?.role || null, 'data-folder': item.playlist.folder || null, role: 'group', 'aria-label': cardTitle(item) },
             head = h('div', { class: 'inline-head' },
                 organizeMode && organizationEligible(item) ? h('input', { type: 'checkbox', class: 'inline-pick', 'data-key': key, 'aria-label': 'Select ' + cardTitle(item), checked: groupSel.has(key), onchange: () => toggleOrganizationItem(key) }) : null,
-                mini ? (mini === true ? h('span', { class: 'inline-mini', 'aria-hidden': 'true' }) : h('img', { class: 'inline-mini', src: mini, alt: '', draggable: 'false' })) : null,
+                headArt ? h('span', { class: 'inline-mini group-mini', 'aria-hidden': 'true' }, groupArtwork(headArt)) : mini ? (mini === true ? h('span', { class: 'inline-mini', 'aria-hidden': 'true' }) : h('img', { class: 'inline-mini', src: mini, alt: '', draggable: 'false' })) : null,
                 h('span', { class: 'inline-title', text: cardTitle(item), title: item.title }),
+                item.group?.color ? h('span', { class: 'tag-dot inline-dot', 'data-color': String(item.group.color), role: 'img', 'aria-label': 'Colour ' + item.group.color }) : null,
+                item.group?.hidden && organizeMode ? h('span', { class: 'hidden-badge', text: 'Hidden' }) : null,
                 h('span', { class: 'inline-count', hidden: groupPresentationFor(item)?.details === false, text: countText(item) || groupName(item) }),
                 organizeMode ? null : h('button', { class: 'btn', type: 'button', title: 'Open with its sections and editing (Shift+Enter on the card)', onclick: () => openPlaylistView(key) }, `Open ${openWord(item)}`),
                 h('button', { class: organizeMode ? 'inline-chev' : 'btn ghost', type: 'button', 'aria-label': 'Collapse ' + cardTitle(item), onclick: () => collapseInline(key) }, organizeMode ? '▾' : 'Collapse')),
             grid);
         if (organizeMode) head.addEventListener('click', e => { if (!e.target.closest('input, button')) collapseInline(key); });
+        if (organizeMode && organizationEligible(item)) head.addEventListener('contextmenu', e => editMenu(e, item));
         card.after(block);
         if (organizeMode && item.group?.stable) {
             const target = { id: item.group.id };
@@ -3518,7 +3622,7 @@
             let r = inlineCache.get(key);
             if (!r) { r = await api.openPlaylist(key, { category: item.category }); inlineCache.set(key, r); }
             if (req !== state.reqId || !block.isConnected) return;
-            state.items = LV.insertMembers(state.items, key, r.items);
+            state.items = LV.insertMembers(state.items, key, browseVisible(r.items));
             const members = state.items.filter(i => i.inlineOf === key);
             const { nodes, tracks, soundGrid } = listNodes(item, { ...r, items: members }, { editable: false });
             grid.replaceChildren(...(members.length ? (organizeMode && item.group?.role === 'umbrella' ? editSections(nodes) : nodes) : [h('div', { class: 'inline-note', text: `This ${groupWord(item)} is empty.` })]));
@@ -3877,11 +3981,9 @@
     }
 
     // "Change cover" on an album / series card (or a click on its cover in the opened view).
-    async function coverMenu(e, item) {
-        if (!item || !item.group) return;
-        e.stopPropagation();
-        const canUndo = (await api.groupEditChoices().catch(() => ({ canUndo: false }))).canUndo;
-        const go = (how, arg) => async () => {
+    // The cover action for one card: (how, arg) => the function that saves it. after() runs once the cover is saved.
+    function coverGo(item, after) {
+        return (how, arg) => async () => {
             closeCardMenu();
             try {
                 const path = await api.setCover(item.key, how, arg);
@@ -3892,9 +3994,16 @@
                 if (img && path) img.src = `${fileUrl(path)}?${Date.now()}`;
                 else if (!path) { const p = await api.localThumb(item.key).catch(() => null); if (p) { item.localThumb = p; if (img) img.src = `${fileUrl(p)}?${Date.now()}`; } }
                 if (listView && listView.item.key === item.key) paintListBar();
+                after?.();
                 toast(how === 'clear' ? 'Back to the automatic cover.' : 'Cover changed.', 'ok');
             } catch (err) { toast(err.message, 'err'); }
         };
+    }
+    async function coverMenu(e, item) {
+        if (!item || !item.group) return;
+        e.stopPropagation();
+        const canUndo = (await api.groupEditChoices().catch(() => ({ canUndo: false }))).canUndo;
+        const go = coverGo(item);
         const edit = (it, goFn, how, arg) => { closeCardMenu(); openCoverEditor(it, goFn, how, arg); };
         showMenu(e, h('div', { class: 'menu-head', text: 'Cover' }),
             h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openCoverChoices(item, go); } }, 'Find covers online…'),
@@ -4474,6 +4583,7 @@
     const player = window.StockPlayer({ api, $, ui, SITE_LABEL, state, cardTitle, groupFor, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, applyFilter, showTag, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, armDrag, SAVE_SUB, joinPath, openStarMenu, paintPlayerStar });
     const { openPlayer, closePlayer, marks, markFps, canMark, setMark, withPart, paintCardMark, playerOpts, paintPlayer } = player;
     const { openCoverEditor, openCoverChoices } = window.StockCoverEdit({ api, $, h, toast });
+    const editDialogs = window.StockEditDialogs({ api, h, icon, toast, appearance: window.StockAppearance, groupArtwork, fileUrl, state, coverGo, openCoverEditor, openCoverChoices, apply: applyGroupEdit });
 
     // ---------- collections ----------
     function currentCollection() { return state.collections.find(c => c.id === state.collection) || null; }

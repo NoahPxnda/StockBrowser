@@ -38,6 +38,12 @@
         { id: 'edit.ungrouped', group: 'Edit mode', scope: 'edit', label: 'Ungrouped list on / off', def: 'U' },
         { id: 'edit.select', group: 'Edit mode', scope: 'edit', label: 'Select the focused card', def: 'Space' },
         { id: 'edit.undo', group: 'Edit mode', scope: 'edit', label: 'Undo the last group change', def: 'Ctrl+Z' },
+        { id: 'edit.redo', group: 'Edit mode', scope: 'edit', label: 'Redo the undone group change', def: 'Ctrl+Shift+Z' },
+        { id: 'edit.details', group: 'Edit mode', scope: 'edit', label: 'Details of the group or file', def: 'I' },
+        { id: 'edit.top', group: 'Edit mode', scope: 'edit', label: 'Move the group to the top', def: 'P' },
+        { id: 'edit.hide', group: 'Edit mode', scope: 'edit', label: 'Hide / show while browsing', def: 'H' },
+        ...[1, 2, 3, 4, 5, 6].map(n => ({ id: 'edit.color' + n, group: 'Edit mode', scope: 'edit', label: 'Colour tag ' + n, def: String(n) })),
+        { id: 'edit.color0', group: 'Edit mode', scope: 'edit', label: 'Clear colour tag', def: '0' },
     ];
     // Keys that work but cannot be changed here (shown in the list; they also block clashes).
     const FIXED = [

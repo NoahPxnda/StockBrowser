@@ -91,6 +91,7 @@ function validateDocument(doc) {
     if (!doc || doc.schemaVersion !== 1 || !Number.isSafeInteger(doc.revision) || doc.revision < 0) throw new Error('Unsupported organization document');
     validateState(doc.state);
     if (doc.undo !== null) validateState(doc.undo);
+    if (doc.redo) validateState(doc.redo);
     if (!doc.migration || doc.migration.version !== 1 || !doc.migration.original || !doc.migration.groupIds) throw new Error('Invalid organization migration');
     return clone(doc);
 }
@@ -165,6 +166,7 @@ class OrganizationStore {
                 if (Buffer.byteLength(JSON.stringify([before, after])) > 1024 * 1024) throw new Error('Tag selection is too large. Select fewer files.');
                 const undoTags = { file: this.tags.file, before: after, after: before };
                 const next = { ...current, revision: current.revision + 1, undo: current.state, undoTags, lastManualRevision: current.revision + 1 };
+                delete next.redo;
                 const pending = { ...current, pendingTags: { file: this.tags.file, before, after, next } };
                 this.write(pending);
                 return this.recoverTags(pending);
@@ -226,7 +228,8 @@ class OrganizationStore {
             }
             const state = reconcileState(current.state, fresh.state, ids, newIds);
             const undo = current.undo && reconcileState(current.undo, fresh.state, ids, newIds);
-            const next = validateDocument({ ...current, state, undo, migration });
+            const redo = current.redo && reconcileState(current.redo, fresh.state, ids, newIds);
+            const next = validateDocument({ ...current, state, undo, ...(redo ? { redo } : {}), migration });
             if (JSON.stringify(next) === JSON.stringify(current)) return current;
             next.revision++;
             this.write(next);
@@ -244,6 +247,7 @@ class OrganizationStore {
             const next = { ...current, revision: current.revision + 1, state, undo: current.state };
             if (origin === 'manual') next.lastManualRevision = next.revision; // Undo organize refuses once a hand edit follows the run
             delete next.undoTags;
+            delete next.redo;
             this.write(next);
             return clone(next);
         });
@@ -261,6 +265,7 @@ class OrganizationStore {
             delete migration.evidenceVersion;
             const next = { ...current, revision: current.revision + 1, state: validateState(candidateState), migration, undo: current.state };
             delete next.undoTags;
+            delete next.redo;
             this.write(next);
             return clone(next);
         });
@@ -275,6 +280,7 @@ class OrganizationStore {
             if ((current.lastManualRevision || 0) > notBefore) throw new Error('You changed groups after organizing. Use Undo in edit mode for single steps.');
             const next = { ...current, revision: current.revision + 1, state: validateState(snapshot), undo: current.state };
             delete next.undoTags;
+            delete next.redo;
             this.write(next);
             return clone(next);
         });
@@ -288,6 +294,8 @@ class OrganizationStore {
             if (!current.undo) throw new Error('No organization undo available');
             const next = { ...current, revision: current.revision + 1, state: current.undo, undo: null, lastManualRevision: current.revision + 1 };
             delete next.undoTags;
+            delete next.redo;
+            if (!current.undoTags) next.redo = current.state; // a tag undo lives in another file, so it cannot be redone
             if (current.undoTags) {
                 const pending = { ...current, pendingTags: { ...current.undoTags, next } };
                 // Confirm the external state before recording an Undo intent.
@@ -299,6 +307,21 @@ class OrganizationStore {
                     return this.recoverTags(pending);
                 });
             }
+            this.write(next);
+            return clone(next);
+        });
+    }
+
+    // One step, mirroring Undo: puts back the state the last Undo removed.
+    redo(expectedRevision) {
+        return this.withLock(() => {
+            const current = this.load();
+            if (!current) throw new Error('Organization store is uninitialized');
+            if (current.revision !== expectedRevision) throw new Error('Stale organization revision');
+            if (!current.redo) throw new Error('No organization redo available');
+            const next = { ...current, revision: current.revision + 1, state: current.redo, undo: current.state, lastManualRevision: current.revision + 1 };
+            delete next.redo;
+            delete next.undoTags;
             this.write(next);
             return clone(next);
         });

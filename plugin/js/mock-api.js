@@ -196,6 +196,9 @@
             { id: 'ss3', name: 'Door sounds', division: 'sfx', role: 'set', parentId: null },
         ] };
         for (const g of orgState.groups) if (g.id === 'ms1') g.section = 'Main series'; else if (g.id === 'ms2') g.section = 'Spin-offs';
+        // Chunk 210: one coloured group and one hidden group for the manual check.
+        orgState.groups.find(g => g.id === 'ms1').color = 2;
+        orgState.groups.find(g => g.id === 'ss2').hidden = true;
     };
     if (orgFixture) {
         resetOrgFixture();
@@ -215,7 +218,7 @@
     const fixtureGroupCard = g => ({ key: 'folders:group:' + g.id, title: g.name, source: 'folders',
         kind: ['music', 'sfx'].includes(g.division) ? 'audio' : g.division, category: g.division,
         playlist: { folder: g.role === 'umbrella' ? 'franchise' : g.division === 'music' ? 'album' : g.division === 'sfx' ? 'pack' : 'collection', count: orgState.files.filter(f => f.groupId === g.id).length },
-        group: { stable: true, id: g.id, role: g.role, division: g.division, type: g.role === 'umbrella' ? 'franchise' : 'collection' },
+        group: { stable: true, id: g.id, role: g.role, division: g.division, type: g.role === 'umbrella' ? 'franchise' : 'collection', ...(g.color ? { color: g.color } : {}), ...(g.hidden ? { hidden: true } : {}), ...(g.collage ? { collage: g.collage } : {}) },
         ...(g.section ? { section: g.section } : {}), author: '', tags: [], thumb: '', variants: [], duration: 0 });
 
     const cancelled = new Set();
@@ -472,13 +475,38 @@
             tree: [{ label: 'Affected files', items: ['Example 01', 'Example 02'] }] }] }),
         organizeApply: async ({ picks }) => { organizationUndo = organizationReset; organizationReset = organizationMode === 'remove'; return { changes: picks.length, ...(['organize', 'rebuild'].includes(organizationMode) ? { affectedAssetKeys: ['folders:audio:ga1-0', 'folders:audio:ga1-1'], affectedGroupIds: ['mock-group-a1'] } : {}) }; },
         organizeCancel: async () => true,
-        ungroup: async () => true,
+        ungroup: async key => {
+            if (!orgFixture) return true;
+            const id = String(key).replace('folders:group:', '');
+            orgState.undo = { groups: structuredClone(orgState.groups), files: structuredClone(orgState.files) }; orgState.redo = null;
+            for (const g of orgState.groups) if (g.parentId === id) g.parentId = null;
+            for (const f of orgState.files) if (f.groupId === id) f.groupId = null;
+            orgState.groups = orgState.groups.filter(g => g.id !== id); orgState.revision++; saveOrgFixture();
+            return true;
+        },
         confirmGroup: async () => true,
-        groupEditChoices: async () => orgFixture ? { revision: orgState.revision, canUndo: !!orgState.undo, groups: [...orgState.groups].sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || a.name.localeCompare(b.name)).map(g => ({ ...g })) } : { revision: 1, canUndo: organizationUndo !== null, groups: [] },
+        groupEditChoices: async () => orgFixture ? { revision: orgState.revision, canUndo: !!orgState.undo, canRedo: !!orgState.redo, groups: [...orgState.groups].sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || a.name.localeCompare(b.name)).map(g => ({ ...g })) } : { revision: 1, canUndo: organizationUndo !== null, groups: [] },
         editGroups: async edit => {
             if (!orgFixture) return true;
             if (edit.expectedRevision !== orgState.revision) throw new Error('Stale organization revision. Refresh and try again.');
             orgState.undo = { groups: structuredClone(orgState.groups), files: structuredClone(orgState.files) };
+            orgState.redo = null;
+            if (edit.action === 'details') {
+                const g = orgState.groups.find(x => x.id === edit.keys[0]);
+                if (!g) { const f = orgState.files.find(f => f.key === edit.keys[0]); if (f) f.title = edit.label; }
+                else for (const k of edit.keys) {
+                    const x = orgState.groups.find(y => y.id === k);
+                    if (edit.label !== undefined) x.name = edit.label;
+                    if (edit.color !== undefined) { if (edit.color) x.color = edit.color; else delete x.color; }
+                    if (edit.hidden !== undefined) { if (edit.hidden) x.hidden = true; else delete x.hidden; }
+                    if (edit.collage !== undefined) { if (edit.collage.length) x.collage = edit.collage; else delete x.collage; }
+                    if (edit.members) edit.members.forEach((fk, i) => { const f = orgState.files.find(f => f.key === fk); if (f) f.order = i; });
+                }
+            }
+            if (edit.action === 'merge') {
+                for (const k of edit.keys) { orgState.files.filter(f => f.groupId === k).forEach(f => { f.groupId = edit.targetId; }); orgState.groups = orgState.groups.filter(g => g.id !== k); }
+                if (edit.label) orgState.groups.find(g => g.id === edit.targetId).name = edit.label;
+            }
             if (edit.action === 'create') orgState.groups.push({ id: 'mock-' + orgState.revision, name: edit.label, division: edit.division, role: edit.role, parentId: edit.parentId || null });
             for (const key of edit.keys || []) {
                 const g = orgState.groups.find(x => x.id === key);
@@ -502,8 +530,12 @@
         undoOrganizeRun: async () => true,
         startOver: async () => true,
         undoOrganization: async () => {
-            if (orgFixture) { if (!orgState.undo) throw new Error('No organization undo available.'); orgState.groups = orgState.undo.groups; orgState.files = orgState.undo.files; orgState.undo = null; orgState.revision++; saveOrgFixture(); return true; }
+            if (orgFixture) { if (!orgState.undo) throw new Error('No organization undo available.'); orgState.redo = { groups: orgState.groups, files: orgState.files }; orgState.groups = orgState.undo.groups; orgState.files = orgState.undo.files; orgState.undo = null; orgState.revision++; saveOrgFixture(); return true; }
             organizationReset = organizationUndo ?? organizationReset; organizationUndo = null; return true;
+        },
+        redoOrganization: async () => {
+            if (!orgFixture || !orgState.redo) throw new Error('No organization redo available.');
+            orgState.undo = { groups: orgState.groups, files: orgState.files }; orgState.groups = orgState.redo.groups; orgState.files = orgState.redo.files; orgState.redo = null; orgState.revision++; saveOrgFixture(); return true;
         },
         setVideoKind: async () => true,
         setFranchise: async () => true,

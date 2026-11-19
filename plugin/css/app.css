@@ -12,6 +12,8 @@
     --warn: #e8b84a;
     --danger: #e5584f;
     --dev-color: #c9a4f5;
+    /* Colour tags (chunk 210): the order of the keys 1-6; aliases of the existing palette. */
+    --tag-1: var(--danger); --tag-2: var(--accent); --tag-3: var(--warn); --tag-4: var(--ok); --tag-5: var(--info); --tag-6: var(--dev-color);
     --dev-edge: #9c75c9;
     --dev-tint: rgba(165,119,219,.15);
     --dev-hover: rgba(165,119,219,.3);
@@ -1398,3 +1400,53 @@ body.organizing .card:has(.card-order-target) { padding-top: 12px; }
 
 /* Orange focus rings (keyboard) are off unless the developer option "Orange focus highlight" is on. */
 html:not(.focus-glow) :focus-visible { outline: none !important; }
+
+/* Edit mode details, merge, menu, colour tags and hidden groups (chunk 210). */
+.card[data-color] .media { position: relative; }
+.tag-dot { position: absolute; top: 6px; right: 6px; width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 0 0 2px var(--bg); background: var(--tag-1); pointer-events: none; }
+.card[data-color="1"] .tag-dot, .tag-dot[data-color="1"] { background: var(--tag-1); }
+.card[data-color="2"] .tag-dot, .tag-dot[data-color="2"] { background: var(--tag-2); }
+.card[data-color="3"] .tag-dot, .tag-dot[data-color="3"] { background: var(--tag-3); }
+.card[data-color="4"] .tag-dot, .tag-dot[data-color="4"] { background: var(--tag-4); }
+.card[data-color="5"] .tag-dot, .tag-dot[data-color="5"] { background: var(--tag-5); }
+.card[data-color="6"] .tag-dot, .tag-dot[data-color="6"] { background: var(--tag-6); }
+.inline-head .tag-dot.inline-dot { position: static; flex: none; }
+.card[data-hidden] { opacity: .5; }
+.hidden-badge { position: absolute; left: 6px; top: 6px; padding: 1px 6px; border-radius: var(--r-sm); background: var(--bg); color: var(--text); font-size: 11px; pointer-events: none; }
+.inline-head .hidden-badge { position: static; flex: none; }
+.inline-mini.group-mini { display: inline-flex; overflow: hidden; background: none; }
+.inline-mini.group-mini .group-artwork { width: 100%; height: 100%; }
+.edit-menu-dots { display: flex; gap: 6px; padding: 6px 10px; }
+.edit-dot { width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 2px solid transparent; background: var(--tag-1); cursor: pointer; }
+.edit-dot[data-color="0"] { background: transparent; border-color: var(--field-line); }
+.edit-dot[data-color="1"] { background: var(--tag-1); }
+.edit-dot[data-color="2"] { background: var(--tag-2); }
+.edit-dot[data-color="3"] { background: var(--tag-3); }
+.edit-dot[data-color="4"] { background: var(--tag-4); }
+.edit-dot[data-color="5"] { background: var(--tag-5); }
+.edit-dot[data-color="6"] { background: var(--tag-6); }
+.edit-dot[aria-pressed="true"] { border-color: var(--text); }
+.edit-dot:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; }
+.menu-key { float: right; margin-left: 18px; opacity: .6; font: inherit; font-size: .85em; }
+.edit-dlg .edit-field { display: flex; flex-direction: column; gap: 6px; margin: 12px 0; border: 0; padding: 0; }
+.edit-dlg .edit-field > span, .edit-dlg legend { color: var(--muted); font-size: 12px; }
+.edit-dlg .seg { display: inline-flex; gap: 4px; }
+.edit-dlg .seg .btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.edit-preview { position: relative; flex: none; width: 96px; height: 96px; border-radius: var(--r-sm); overflow: hidden; background: var(--panel-2); }
+.edit-art-panel { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.edit-art-panel[hidden] { display: none; }
+.edit-art-panel .muted { flex-basis: 100%; margin: 0; }
+.edit-collage-list { display: flex; flex-direction: column; gap: 4px; max-height: 160px; overflow: auto; width: 100%; }
+.edit-collage-pick { display: flex; align-items: center; gap: 8px; }
+.edit-tracks { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow: auto; border: 1px solid var(--line); border-radius: var(--r-sm); }
+.edit-track { display: flex; gap: 10px; padding: 6px 10px; cursor: grab; border-bottom: 1px solid var(--line); }
+.edit-track:last-child { border-bottom: 0; }
+.edit-track:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: -2px; background: var(--accent-tint); }
+.edit-track-n { color: var(--muted); min-width: 1.6em; text-align: right; }
+.edit-merge-row { display: flex; align-items: center; gap: 10px; padding: 4px 0; }
+.edit-merge-cover { width: 36px; height: 36px; border-radius: var(--r-sm); object-fit: cover; display: inline-flex; align-items: center; justify-content: center; background: var(--panel-2); flex: none; }
+.edit-merge-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#cardMenu .edit-menu-dots { padding: 6px 12px 8px; }
+#cardMenu .edit-dot, .edit-dlg .edit-dot { flex: none; width: 20px; height: 20px; min-width: 0; padding: 0; border-radius: 50%; }
+.edit-dot[data-color="0"] { border-color: var(--muted); background: transparent; }
+.edit-dlg .edit-collage-pick input, .edit-dlg .edit-merge-row input { width: auto; flex: none; margin: 0; }

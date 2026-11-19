@@ -104,7 +104,10 @@ function groupPresentation(item, settings, children = []) {
     const choice = groupChoices(settings, type);
     const cover = item.localThumb || item.thumb;
     const images = choice.artwork === 'folder' ? [] : choice.artwork === 'cover' ? (cover ? [cover] : [])
-        : [...children].sort((a, b) => String(a.key).localeCompare(String(b.key))).map(child => child.localThumb || child.thumb).filter(Boolean).filter((src, i, all) => all.indexOf(src) === i).slice(0, 4);
+        : [...children].sort((a, b) => { // the franchise's own collage picks lead, the rest keep the stable order
+            const pa = item.group?.collage?.indexOf(a.group?.id) ?? -1, pb = item.group?.collage?.indexOf(b.group?.id) ?? -1;
+            return (pa < 0 ? Infinity : pa) - (pb < 0 ? Infinity : pb) || String(a.key).localeCompare(String(b.key));
+        }).map(child => child.localThumb || child.thumb).filter(Boolean).filter((src, i, all) => all.indexOf(src) === i).slice(0, 4);
     return { ...choice, type, artwork: images.length ? choice.artwork : 'folder', images, explicit: !!settings.groupAppearance?.[type] };
 }
 

@@ -183,6 +183,10 @@ class LibraryOrganization {
         if (expectedRevision !== doc.revision) throw new Error('Stale organization revision. Refresh and try again.');
         const state = structuredClone(doc.state);
         action(state);
+        for (const g of state.groups) if (g.collage) { // a collage pick stops counting when its group leaves the franchise
+            const kids = g.collage.value.filter(c => state.groups.some(x => x.id === c && x.parent?.value === g.id));
+            if (!kids.length) delete g.collage; else if (kids.length !== g.collage.value.length) g.collage = { ...g.collage, value: kids };
+        }
         if (origin === 'manual') dropEmptied(doc.state, state); // AI commits may not delete protected groups; they clear their own
         if (JSON.stringify(state) === JSON.stringify(doc.state)) return doc;
         const before = doc.state;
@@ -276,6 +280,12 @@ class LibraryOrganization {
         return this.doc;
     }
 
+    redo(revision) {
+        this.onBeforeUndo?.();
+        this.doc = this.store.redo(revision);
+        return this.doc;
+    }
+
     group(state, key) {
         const g = state.groups.find(x => x.id === idOf(key));
         if (!g) throw new Error('That group has changed. Refresh and select it again.');
@@ -329,7 +339,7 @@ class LibraryOrganization {
             const available = placements.map(p => raw.get(p.assetKey)).filter(Boolean);
             const type = meta.legacyType || groupType(g.division, g.role);
             const first = available[0];
-            const out = { ...meta, id: g.id, stable: true, division: g.division, revision, role: g.role, aliases: g.aliases?.value || [], type, title: g.label.value, kind: ['music', 'sfx'].includes(g.division) ? 'audio' : g.division === 'texture' ? 'image' : g.division, files: available, memberKeys: keys, dir: first ? path.dirname(first.path) : '', top: first?.top || '', virtual: true, artist: meta.artist || '', group: meta.group || '', section: g.section ? sections.get(g.section.value) || '' : '', sectionId: g.section?.value || null, needsLook: needsLookOf(g, meta), mine: g.label.origin === 'manual', ai: g.label.origin === 'ai', parentId: g.parent?.value, sections: (sectionsByGroup.get(g.id) || []).sort(rank).map(s => ({ id: s.id, label: s.label.value })) };
+            const out = { ...meta, id: g.id, stable: true, division: g.division, revision, role: g.role, aliases: g.aliases?.value || [], type, title: g.label.value, kind: ['music', 'sfx'].includes(g.division) ? 'audio' : g.division === 'texture' ? 'image' : g.division, files: available, memberKeys: keys, dir: first ? path.dirname(first.path) : '', top: first?.top || '', virtual: true, artist: meta.artist || '', group: meta.group || '', section: g.section ? sections.get(g.section.value) || '' : '', sectionId: g.section?.value || null, needsLook: needsLookOf(g, meta), ...(g.color ? { color: g.color.value } : {}), ...(g.hidden ? { hidden: true } : {}), ...(g.collage ? { collage: g.collage.value } : {}), mine: g.label.origin === 'manual', ai: g.label.origin === 'ai', parentId: g.parent?.value, sections: (sectionsByGroup.get(g.id) || []).sort(rank).map(s => ({ id: s.id, label: s.label.value })) };
             byId.set(g.id, out);
         }
         for (const g of byId.values()) {
@@ -459,7 +469,7 @@ class LibraryOrganization {
         const flagged = groups.filter(g => needsLookOf(g, g.metadata?.value || {}));
         const needsLookBy = {};
         for (const g of flagged) needsLookBy[g.division] = (needsLookBy[g.division] || 0) + 1;
-        return { revision: doc.revision, canUndo: !!doc.undo, organized, ungrouped, needsLook: flagged.length, needsLookBy, divisions };
+        return { revision: doc.revision, canUndo: !!doc.undo, canRedo: !!doc.redo, organized, ungrouped, needsLook: flagged.length, needsLookBy, divisions };
     }
 
     // One pool for the editable review: stable group IDs, card keys, members with tags, and the pool's tag counts.
@@ -481,7 +491,7 @@ class LibraryOrganization {
         const placed = new Set(placements.filter(p => p.groupId.value).map(p => p.assetKey));
         const loose = assets.filter(a => divisionOf(a) === division && !placed.has(a.key));
         for (const a of loose) for (const t of tagsOf(a.key)) counts.set(t, (counts.get(t) || 0) + 1);
-        return { division, revision: doc.revision, canUndo: !!doc.undo, groups: list, ungrouped: loose.length,
+        return { division, revision: doc.revision, canUndo: !!doc.undo, canRedo: !!doc.redo, groups: list, ungrouped: loose.length,
             tags: [...counts].map(([name, count]) => ({ name, count })).sort((a, b) => a.name.localeCompare(b.name)) };
     }
 
@@ -521,7 +531,7 @@ class LibraryOrganization {
             }
             matching++;
         }
-        return { revision: doc.revision, canUndo: !!doc.undo, restart, offset, limit, total: list.length, matching, items, hasMore: offset + items.length < matching };
+        return { revision: doc.revision, canUndo: !!doc.undo, canRedo: !!doc.redo, restart, offset, limit, total: list.length, matching, items, hasMore: offset + items.length < matching };
     }
 
     rename(key, name, artist, revision) {
@@ -565,7 +575,10 @@ class LibraryOrganization {
 
     edit(edit) {
         if (!edit || typeof edit !== 'object' || Array.isArray(edit)
-            || Object.keys(edit).some(k => !['action', 'keys', 'targetId', 'label', 'artist', 'expectedRevision', 'division', 'role', 'parentId', 'order', 'confirmation', 'names', 'fields', 'tags'].includes(k))
+            || Object.keys(edit).some(k => !['action', 'keys', 'targetId', 'label', 'artist', 'expectedRevision', 'division', 'role', 'parentId', 'order', 'confirmation', 'names', 'fields', 'tags', 'color', 'hidden', 'collage', 'members'].includes(k))
+            || edit.color !== undefined && (!Number.isInteger(edit.color) || edit.color < 0 || edit.color > 6)
+            || edit.hidden !== undefined && typeof edit.hidden !== 'boolean'
+            || ['collage', 'members'].some(k => edit[k] !== undefined && (!Array.isArray(edit[k]) || edit[k].length > 500 || edit[k].some(x => typeof x !== 'string' || !x)))
             || ['label', 'artist', 'division', 'role'].some(k => edit[k] !== undefined && typeof edit[k] !== 'string')
             || edit.targetId !== undefined && edit.targetId !== null && typeof edit.targetId !== 'string'
             || edit.parentId !== undefined && edit.parentId !== null && typeof edit.parentId !== 'string'
@@ -631,9 +644,38 @@ class LibraryOrganization {
                     if (groups[0].metadata?.value.evidence && !groups[0].metadata.value.reviewed) groups[0].metadata = decision({ ...groups[0].metadata.value, reviewed: true }); // a correction is a review
                 }
                 if (artist !== undefined && (groups[0].metadata?.value.artist || '') !== clean(artist)) groups[0].metadata = decision({ ...groups[0].metadata?.value, artist: clean(artist) });
+            } else if (action === 'details') {
+                const { color, hidden, collage, members } = edit;
+                if (!groupSelection) {
+                    if (assets.length !== 1 || [color, hidden, collage, members].some(x => x !== undefined) || !clean(label)) throw new Error('A file can only be renamed here.');
+                    assets[0].display = decision({ ...assets[0].display?.value, title: clean(label) });
+                } else {
+                    if (label !== undefined) {
+                        if (groups.length !== 1 || !clean(label)) throw new Error('Select one group and type a name.');
+                        if (groups[0].label.value !== clean(label)) {
+                            groups[0].label = decision(clean(label));
+                            if (groups[0].metadata?.value.evidence && !groups[0].metadata.value.reviewed) groups[0].metadata = decision({ ...groups[0].metadata.value, reviewed: true }); // a correction is a review
+                        }
+                    }
+                    for (const g of groups) {
+                        if (color !== undefined) { if (color) g.color = decision(color); else delete g.color; }
+                        if (hidden !== undefined) { if (hidden) g.hidden = decision(true); else delete g.hidden; }
+                    }
+                    if (collage !== undefined) {
+                        if (groups.length !== 1 || groups[0].role !== 'umbrella' || collage.length > 4 || new Set(collage).size !== collage.length
+                            || collage.some(c => s.groups.find(x => x.id === c)?.parent?.value !== groups[0].id)) throw new Error('Group changed. Refresh and try again.');
+                        if (collage.length) groups[0].collage = decision(collage); else delete groups[0].collage;
+                    }
+                    if (members !== undefined) {
+                        const own = s.placements.filter(p => p.groupId.value === groups[0].id);
+                        if (groups.length !== 1 || groups[0].role !== 'set' || !members.length || new Set(members).size !== members.length || members.some(k => !own.some(p => p.assetKey === k))) throw new Error('Group changed. Refresh and try again.');
+                        [...members, ...own.map(p => p.assetKey).filter(k => !members.includes(k))].forEach((k, i) => { own.find(p => p.assetKey === k).order = decision(i); });
+                    }
+                }
             } else if (action === 'merge') {
                 if (!groupSelection || !targetId || keys.includes(targetId)) throw new Error('Choose a separate target group.');
                 for (const g of groups) this.mergeState(s, g.id, targetId, true);
+                if (label !== undefined) { if (!clean(label)) throw new Error('Type a name first.'); this.group(s, targetId).label = decision(clean(label)); }
             } else if (action === 'create' || action === 'move') {
                 if (groupSelection && role !== 'set') throw new Error('Only leaf groups can move under a parent.');
                 if (action === 'create' && !clean(label)) throw new Error('Type a group name first.');

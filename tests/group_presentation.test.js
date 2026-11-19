@@ -113,3 +113,10 @@ test('legacy cards retain existing renderer with no explicit presentation overri
     assert.equal(card.querySelector('.group-artwork'), null);
     assert.equal(card.querySelector('img').attrs.src, 'file:///chosen.jpg');
 });
+
+test('chunk 210: a franchise collage lists its picked groups first', () => {
+    const franchise = { ...album, group: { ...album.group, collage: ['c3', 'c1'] } };
+    const s = { groupAppearance: { album: { artwork: 'collage', details: false } } };
+    const kids = [1, 2, 3].map(n => ({ key: 'k' + n, thumb: `/c${n}.jpg`, group: { id: 'c' + n } }));
+    assert.deepEqual(A.groupPresentation(franchise, s, kids).images, ['/c3.jpg', '/c1.jpg', '/c2.jpg']);
+});

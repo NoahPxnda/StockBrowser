@@ -90,3 +90,14 @@ test('chunk 209: edit keys are scoped to edit mode', () => {
     assert.strictEqual(S.actionFor({ key: 'l' }, {}, ids), 'edit.view');
     assert.strictEqual(S.actionFor({ key: 'l' }, {}), 'player.fwd', 'edit ids are skipped unless asked for');
 });
+
+test('chunk 210: details, top, hide, colour and redo keys are edit-scoped', () => {
+    const ids = ['edit.details', 'edit.top', 'edit.hide', 'edit.redo', 'edit.color0', ...[1, 2, 3, 4, 5, 6].map(n => 'edit.color' + n)];
+    for (const id of ids) assert.strictEqual(S.ACTIONS.find(a => a.id === id)?.scope, 'edit', id);
+    assert.strictEqual(S.conflict({}, 'edit.details', 'I'), null); // mark.in is I, but only outside edit mode
+    assert.strictEqual(S.conflict({}, 'edit.hide', 'H'), null);
+    assert.strictEqual(S.conflict({}, 'edit.redo', 'Ctrl+Shift+Z'), null);
+    assert.ok(S.conflict({}, 'edit.redo', 'Ctrl+Z'), 'redo cannot take the undo key');
+    assert.strictEqual(S.actionFor({ key: '3' }, {}, ids), 'edit.color3');
+    assert.strictEqual(S.actionFor({ key: 'z', ctrlKey: true, shiftKey: true }, {}, ids), 'edit.redo');
+});

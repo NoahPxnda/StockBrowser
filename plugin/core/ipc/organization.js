@@ -93,7 +93,7 @@ function register(ipcMain, { organization, organizeInfo, organizeRun, librarySet
     ipcMain.handle('stock:groupNames', wrap(key => ({ names: folderSource.groupNames(key), franchises: folderSource.franchiseNames() })));
     ipcMain.handle('stock:groupEditChoices', wrap(() => {
         const doc = organization.current();
-        return { revision: doc.revision, canUndo: !!doc.undo, groups: [...doc.state.groups].sort((a, b) => (a.order?.value ?? Infinity) - (b.order?.value ?? Infinity) || a.label.value.localeCompare(b.label.value, undefined, { numeric: true })).map(g => ({ id: g.id, name: g.label.value, division: g.division, role: g.role, parentId: g.parent?.value || null })) };
+        return { revision: doc.revision, canUndo: !!doc.undo, canRedo: !!doc.redo, groups: [...doc.state.groups].sort((a, b) => (a.order?.value ?? Infinity) - (b.order?.value ?? Infinity) || a.label.value.localeCompare(b.label.value, undefined, { numeric: true })).map(g => ({ id: g.id, name: g.label.value, division: g.division, role: g.role, parentId: g.parent?.value || null, color: g.color?.value || 0, hidden: !!g.hidden })) };
     }));
     ipcMain.handle('stock:organizationUngrouped', wrap(options => { const result = organization.ungrouped(options); remember?.(result.items); return result; }));
     ipcMain.handle('stock:organizationReview', wrap(options => organization.review(options)));
@@ -108,6 +108,7 @@ function register(ipcMain, { organization, organizeInfo, organizeRun, librarySet
     }));
     ipcMain.handle('stock:undoOrganizeRun', wrap(() => organizationEdit(() => organization.undoRun(organization.lastRunId(), organization.current().revision))));
     ipcMain.handle('stock:undoOrganization', wrap(revision => organizationEdit(() => organization.undo(revision))));
+    ipcMain.handle('stock:redoOrganization', wrap(revision => organizationEdit(() => organization.redo(revision))));
     // A show's information is asked for again (TVmaze, and the AI when the name finds nothing).
     ipcMain.handle('stock:lookupAgain', wrap(key => { const name = folderSource.showNameOf(key); if (name) tv.forget(name); searcher.cache.clear(); return !!name; }));
 }

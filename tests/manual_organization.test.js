@@ -35,9 +35,9 @@ function fixture() {
     const group = { key: 'g', title: 'Album', source: 'folders', playlist: { folder: 'album' }, group: { stable: true, id: 'g', role: 'set', division: 'music' } };
     const second = { ...group, key: 'g2', title: 'Second album', group: { ...group.group, id: 'g2' } };
     let revision = 1, stale = false;
-    const api = { groupEditChoices: async () => ({ revision, canUndo: true, groups: [group, second].map(i => ({ id: i.key, name: i.title, role: 'set', division: 'music' })) }),
+    const api = { groupEditChoices: async () => ({ revision, canUndo: true, canRedo: true, groups: [group, second].map(i => ({ id: i.key, name: i.title, role: 'set', division: 'music' })) }),
         editGroups: async edit => { calls.push(edit); if (stale) { stale = false; revision++; throw new Error('Stale organization revision. Refresh and try again.'); } },
-        undoOrganization: async () => calls.push('undo'), ungroup: async key => calls.push({ ungroup: key }),
+        undoOrganization: async () => calls.push('undo'), redoOrganization: async () => calls.push('redo'), previewGroupEdit: async () => ({ confirmation: 'ok' }), ungroup: async key => calls.push({ ungroup: key }),
         saveSettings: async patch => { Object.assign(context.state.settings, patch); calls.push({ save: patch }); } };
     const basket = { sel: Sel.empty(), items: new Map() };
     const context = { $, document, api, Sel, Shortcuts, basket, state: { site: 'folders', kind: 'music', settings: {}, items: [...files, group, second] },
@@ -47,10 +47,15 @@ function fixture() {
         clearBasket: () => { basket.sel = Sel.empty(); basket.items.clear(); },
         toast: (...args) => calls.push(args), listView: null, listStack: [], refreshOrganizationActions() {}, clearOrganizationChanges() {},
         runSearch: async () => calls.push('search'), reopenAlbum: async () => calls.push('reopen'),
-        leavePlaylistView() {}, paintLibView() {}, organizeFolders() {}, orgDivision: item => item.category, CSS: { escape: key => key } };
+        leavePlaylistView() {}, paintLibView() {}, organizeFolders() {}, orgDivision: item => item.category, CSS: { escape: key => key },
+        showMenu: (e, ...children) => { context.menu = children.flat().filter(Boolean); }, closeCardMenu() {} };
     const source = fs.readFileSync(require.resolve('../plugin/js/app.js'), 'utf8');
     vm.createContext(context);
     vm.runInContext(source.slice(source.indexOf('    // ---------- picked group cards'), source.indexOf('    // Seeks the card')), context);
+    const sandbox = { window: {}, document };
+    vm.runInNewContext(fs.readFileSync(require.resolve('../plugin/js/editdialogs.js'), 'utf8'), sandbox);
+    context.editDialogs = sandbox.window.StockEditDialogs({ api, h: context.h, icon: () => null, toast: context.toast, appearance: require('../plugin/core/appearance'), groupArtwork: () => null, fileUrl: x => x, state: context.state,
+        coverGo: () => () => async () => {}, openCoverEditor() {}, openCoverChoices() {}, apply: edit => context.applyGroupEdit(edit) });
     const run = code => vm.runInContext(code, context);
     const button = label => [...walk($('#manualOrganization')), ...walk($('#editFrameTools'))].find(e => e.tag === 'button' && e.children.includes(label));
     const dialog = () => document.body.children.filter(e => e.tag === 'dialog' && !e.removed).at(-1);
@@ -268,7 +273,7 @@ test('chunk 209: Delete ungroups files and loose groups, skips franchises; F2 on
     f.run("clearOrganizationSelection(); toggleOrganizationItem('g')");
     key(f, 'Delete');
     await new Promise(r => setImmediate(r));
-    assert.equal(f.calls.length, before, 'a franchise is not removed by Delete');
+    assert.deepEqual(f.calls.slice(before).filter(c => c.ungroup), [{ ungroup: 'g' }], 'Delete dissolves a franchise (chunk 210); its groups stay');
     f.group.group.role = 'set';
     f.run("clearOrganizationSelection(); toggleOrganizationItem('a')");
     const open = f.document.body.children.length;
@@ -319,4 +324,81 @@ test('chunk 209: hover previews are not blocked in edit mode, panel thumbnails a
     assert.match(app, /card\.addEventListener\('mouseenter', \(\) => \{ startHover\(card, item\)/);
     const panel = app.slice(app.indexOf('async function openEditPanel('), app.indexOf('function closeEditPanel('));
     assert.match(panel, /listNodes\(item, \{ \.\.\.r, items: members \}, \{ editable: false, tiles: true \}\)/);
+});
+
+const tick = () => new Promise(r => setImmediate(r));
+
+test('chunk 210: colour, hide, top, redo and Delete-on-franchise keys', async () => {
+    const f = fixture();
+    await f.run('setOrganizeMode(true)');
+    f.run("toggleOrganizationItem('g')");
+    key(f, '3'); await tick();
+    assert.deepEqual(f.calls.filter(c => c.action === 'details').map(c => [Array.from(c.keys), c.color]), [[['g'], 3]]);
+    key(f, 'h'); await tick();
+    assert.equal(f.calls.filter(c => c.action === 'details').at(-1).hidden, true);
+    key(f, 'p'); await tick();
+    const top = f.calls.find(c => c.action === 'reorder');
+    assert.deepEqual([top.division, top.parentId, Array.from(top.order)], ['music', null, ['g']]);
+    key(f, 'z', { ctrlKey: true, shiftKey: true }); await tick();
+    assert.ok(f.calls.includes('redo'));
+    f.group.group.role = 'umbrella';
+    f.run("toggleOrganizationItem('g')");
+    key(f, 'Delete'); await tick();
+    assert.deepEqual(f.calls.filter(c => c.ungroup), [{ ungroup: 'g' }]);
+});
+
+test('chunk 210: hidden groups are left out of browsing and kept while editing', async () => {
+    const f = fixture();
+    const list = [{ key: 'x', group: { hidden: true } }, { key: 'y', group: {} }, { key: 'z' }];
+    assert.deepEqual(Array.from(f.run('browseVisible')(list), i => i.key), ['y', 'z']);
+    await f.run('setOrganizeMode(true)');
+    assert.equal(f.run('browseVisible')(list).length, 3);
+    const app = fs.readFileSync(require.resolve('../plugin/js/app.js'), 'utf8');
+    assert.match(app, /if \(item\.group\?\.hidden && organizeMode\) \{ card\.dataset\.hidden = 'true'/);
+    assert.match(app, /const all = browseVisible\(StockSiteSplit\.interleaveLists\(lists\)\)/);
+});
+
+test('chunk 210: edit menu lists the group actions and 7 colour buttons; a franchise dissolves', async () => {
+    const f = fixture();
+    await f.run('setOrganizeMode(true)');
+    const labels = () => f.context.menu.filter(e => e.attrs.role === 'menuitem').map(e => e.children[0]);
+    const dots = () => f.context.menu.flatMap(e => f.walk(e)).filter(e => e.attrs.class === 'edit-dot');
+    f.run("editMenu({ preventDefault() {}, stopPropagation() {} }, itemByKey('g'))");
+    assert.deepEqual(labels(), ['Open', 'Rename', 'Details', 'Group', 'Merge', 'Ungroup', 'Move to top', 'Hide']);
+    assert.equal(dots().length, 7);
+    f.group.group.role = 'umbrella';
+    f.run("editMenu({ preventDefault() {}, stopPropagation() {} }, itemByKey('g'))");
+    assert.ok(labels().includes('Dissolve') && !labels().includes('Ungroup'));
+    f.group.group.role = 'set';
+});
+
+test('chunk 210: Merge sends nothing until pressed, then one merge with the name', async () => {
+    const f = fixture();
+    f.context.editDialogs.openMergeDialog([f.group, f.context.itemByKey('g2')]);
+    const dlg = f.dialog();
+    assert.equal(f.calls.filter(c => c.action).length, 0);
+    const name = f.walk(dlg).find(e => e.attrs['aria-label'] === 'Name');
+    name.value = 'Both albums';
+    await f.walk(dlg).find(e => e.tag === 'form').onsubmit({ preventDefault() {} });
+    const merges = f.calls.filter(c => c.action === 'merge');
+    assert.equal(merges.length, 1);
+    assert.deepEqual([merges[0].label, Array.from(merges[0].keys), merges[0].targetId], ['Both albums', ['g2'], 'g']);
+});
+
+test('chunk 210: Details needs a name and sends one details edit', async () => {
+    const f = fixture();
+    f.context.api.openPlaylist = async () => ({ items: [] });
+    await f.context.editDialogs.openDetailsDialog(f.group);
+    const dlg = f.dialog();
+    const name = f.walk(dlg).find(e => e.attrs['aria-label'] === 'Name');
+    const save = f.walk(dlg).find(e => e.type === 'submit');
+    name.value = ''; name.listeners.input();
+    assert.equal(save.disabled, true);
+    name.value = 'Renamed'; name.listeners.input();
+    assert.equal(save.disabled, false);
+    f.walk(dlg).find(e => e.attrs['aria-label'] === 'Colour 2').onclick();
+    await f.walk(dlg).find(e => e.tag === 'form').onsubmit({ preventDefault() {} });
+    const edits = f.calls.filter(c => c.action === 'details');
+    assert.equal(edits.length, 1);
+    assert.deepEqual([edits[0].label, edits[0].color, Object.keys(edits[0]).includes('hidden')], ['Renamed', 2, false]);
 });

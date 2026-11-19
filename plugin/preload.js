@@ -90,6 +90,7 @@ contextBridge.exposeInMainWorld('stockAPI', {
     undoOrganizeRun: () => call('stock:undoOrganizeRun'),
     startOver: divisions => call('stock:startOver', divisions),
     undoOrganization: expectedRevision => call('stock:undoOrganization', expectedRevision),
+    redoOrganization: expectedRevision => call('stock:redoOrganization', expectedRevision),
     setVideoKind: (keys, kind) => call('stock:setVideoKind', keys, kind),
     setFranchise: (key, name, expectedRevision) => call('stock:setFranchise', key, name, expectedRevision),
     setSection: (key, franchise, name) => call('stock:setSection', key, franchise, name),

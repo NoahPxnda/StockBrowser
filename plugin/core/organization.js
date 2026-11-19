@@ -11,7 +11,7 @@ const clone = value => JSON.parse(JSON.stringify(value));
 
 /** @typedef {'manual'|'ai'|'source'|'legacy'} Origin */
 /** @typedef {{value: *, origin: Origin}} Decision */
-/** @typedef {{id: string, division: string, role: 'umbrella'|'set', label: Decision, aliases?: Decision, metadata?: Decision, parent?: Decision, section?: Decision, order?: Decision}} OrganizationGroup */
+/** @typedef {{id: string, division: string, role: 'umbrella'|'set', label: Decision, aliases?: Decision, metadata?: Decision, parent?: Decision, section?: Decision, order?: Decision, color?: Decision, hidden?: Decision, collage?: Decision}} OrganizationGroup */
 /** @typedef {{id: string, groupId: string, label: Decision, order?: Decision}} OrganizationSection */
 /** @typedef {{key: string, source: string, kind: string, path?: string, division?: string|null}} OrganizationAsset */
 /** @typedef {{assetKey: string, groupId: Decision, section?: Decision, order?: Decision}} OrganizationPlacement */
@@ -137,6 +137,9 @@ function checkState(state, scope) {
         if (g.parent) decision(g.parent, nullableId, 'group parent');
         if (g.section) decision(g.section, nullableId, 'group section');
         if (g.order) decision(g.order, optionalOrder, 'group order');
+        if (g.color) decision(g.color, x => Number.isInteger(x) && x >= 1 && x <= 6, 'group colour');
+        if (g.hidden) decision(g.hidden, x => x === true, 'group hidden');
+        if (g.collage) decision(g.collage, x => Array.isArray(x) && x.length >= 1 && x.length <= 4 && new Set(x).size === x.length && x.every(id), 'group collage');
     }
     const sections = new Map();
     for (const s of state.sections) {
@@ -151,6 +154,7 @@ function checkState(state, scope) {
         const parentId = g.parent?.value;
         const parent = parentId && groups.get(parentId);
         check(!parentId || (parent && parent.role === 'umbrella' && g.role === 'set' && parent.division === g.division), 'group parent');
+        if (g.collage) check(g.role === 'umbrella' && g.collage.value.every(c => groups.get(c)?.parent?.value === g.id), 'group collage children');
         const sectionId = g.section?.value;
         check(!sectionId || (parent && sections.get(sectionId)?.groupId === parent.id), 'group section');
     }

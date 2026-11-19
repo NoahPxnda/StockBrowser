@@ -4,3 +4,8 @@ dist/
 .claude/worktrees/
 .chunk58-temp/
 .handoffs/
+.test-tmp/
+.grill/*.lock
+.grill/*/*.lock
+.grill/*/.*.lock
+.grill/*/server.log

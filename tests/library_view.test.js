@@ -7,30 +7,10 @@ const LV = require('../plugin/core/libraryview.js');
 const g = (key, extra = {}) => ({ key, playlist: { count: 2 }, ...extra });
 const f = (key, extra = {}) => ({ key, ...extra });
 
-test('Chunk 80: unknown views read as Current', () => {
-    assert.strictEqual(LV.normalize('rail'), 'rail');
-    assert.strictEqual(LV.normalize('inline'), 'inline');
-    for (const v of [undefined, null, '', 'grid', 3]) assert.strictEqual(LV.normalize(v), 'current');
-});
-
-test('Chunk 80: the chosen view applies only to the Library, outside Organize and random picks', () => {
-    assert.strictEqual(LV.effective('rail', { site: 'folders' }), 'rail');
-    assert.strictEqual(LV.effective('inline', { site: 'library' }), 'current');
-    // Chunk 173: edit mode always lets groups expand in place, whatever view is chosen.
-    for (const v of ['current', 'rail', 'inline']) assert.strictEqual(LV.effective(v, { site: 'folders', organizeMode: true }), 'inline');
-    assert.strictEqual(LV.effective('rail', { site: 'folders', organizeMode: true, random: true }), 'current');
-    assert.strictEqual(LV.effective('rail', { site: 'folders', random: true }), 'current');
-    assert.strictEqual(LV.effective('bogus', { site: 'folders' }), 'current');
-});
-
-test('Chunk 80: rail rows keep result order and add Ungrouped only with loose files', () => {
-    const rows = LV.railRows([g('b'), f('x'), g('a'), f('y')]);
-    assert.deepStrictEqual(rows.map(r => r.key || 'ungrouped'), ['b', 'a', 'ungrouped']);
-    assert.strictEqual(rows[2].count, 2);
-    assert.deepStrictEqual(LV.railRows([g('a'), g('b')]).map(r => r.key), ['a', 'b']);
-    assert.deepStrictEqual(LV.railRows([]), []);
-    // Inline members are not loose files.
-    assert.strictEqual(LV.railRows([g('a'), f('m', { inlineOf: 'a' })]).length, 1);
+test('groups expand inline only in the Library, never for random picks', () => {
+    assert.strictEqual(LV.effective({ site: 'folders' }), 'inline');
+    assert.strictEqual(LV.effective({ site: 'library' }), 'current');
+    assert.strictEqual(LV.effective({ site: 'folders', random: true }), 'current');
 });
 
 test('Chunk 80: insertMembers places tagged copies right after the group and skips shown keys', () => {
@@ -60,13 +40,10 @@ test('Chunk 80: one shared list builder and the module is loaded by the panel', 
     assert.match(open, /listNodes\(/, 'openListView builds rows with listNodes');
     assert.strictEqual((app.match(/function listNodes\(/g) || []).length, 1);
     assert.match(html, /<script src="core\/libraryview\.js"><\/script>/);
-    assert.match(fs.readFileSync(path.join(__dirname, '../plugin/core/settings.js'), 'utf8'), /libraryView: 'current'/);
 });
 
-test('view modes are a Settings > Appearance select, not a toolbar control', () => {
+test('the view-mode setting is gone from Settings and defaults', () => {
     const html = fs.readFileSync(path.join(__dirname, '../plugin/index.html'), 'utf8');
-    const m = html.match(/<select[^>]*name="libraryView"[^>]*>(.*?)<\/select>/s);
-    assert.ok(m, 'select[name=libraryView] exists');
-    assert.deepStrictEqual([...m[1].matchAll(/value="(\w+)"/g)].map(x => x[1]), [...LV.VIEWS]);
-    assert.ok(!html.includes('id="libView"'));
+    assert.ok(!html.includes('libraryView'));
+    assert.ok(!fs.readFileSync(path.join(__dirname, '../plugin/core/settings.js'), 'utf8').includes('libraryView'));
 });

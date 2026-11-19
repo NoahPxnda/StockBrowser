@@ -71,3 +71,27 @@ test('options: recorded with the copy, returned by missing(); legacy profile-onl
     fs.writeFileSync(out, 'b'); fs.rmSync(out2, { force: true });
     assert.deepEqual(c.missing('P1')[0].options, { res: '720', fps: 0, crf: 23 });
 });
+
+test('sweep: a copy made beside its original is never deleted; an old record without the flag still is', () => {
+    const { c, src, out } = setup();
+    const t0 = Date.now();
+    const beside = path.join(path.dirname(src), 'clip_converted.mov');
+    fs.writeFileSync(beside, 'c');
+    c.record(beside, { source: src, key: 'k', profile: 'dnxhr', beside: true }, { id: 'P1' }, t0 - 40 * DAY);
+    c.record(out, { source: src, key: 'k', profile: 'dnxhr' }, { id: 'P1' }, t0 - 40 * DAY);
+    assert.deepEqual(c.sweep(30, t0), [out]);
+    assert.ok(fs.existsSync(beside));
+    assert.equal(c.read().files[beside].beside, true);
+});
+
+test('find: matches only the same source, profile and options (defaults count as options), in the asked folder', () => {
+    const { c, src, out } = setup();
+    c.record(out, { source: src, key: 'k', profile: 'mp4', options: { res: '720', fps: 0, crf: 23 } }, { id: 'P1' });
+    assert.equal(c.find(src, 'mp4', { res: '720', fps: 0, crf: 23 }), out);
+    assert.equal(c.find(src, 'mp4', { res: '720', crf: 23 }), out, 'fps 0 is its default');
+    assert.equal(c.find(src, 'mp4', { res: '720', fps: 0, crf: 18 }), null, 'other options');
+    assert.equal(c.find(src, 'dnxhr'), null, 'other profile');
+    assert.equal(c.find(path.join(path.dirname(src), 'other.webm'), 'mp4', { res: '720', fps: 0, crf: 23 }), null, 'other source');
+    assert.equal(c.find(src, 'mp4', { res: '720', fps: 0, crf: 23 }, path.dirname(out)), out);
+    assert.equal(c.find(src, 'mp4', { res: '720', fps: 0, crf: 23 }, path.dirname(src)), null, 'other folder');
+});

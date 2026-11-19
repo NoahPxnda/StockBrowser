@@ -13,7 +13,7 @@ function findUninstaller(dir) {
 
 function uninstallMessage({ libraryDir, dataDir }) {
     return 'Stock Browser closes and Windows removes the panel (it may ask for permission).\n\n'
-        + `Kept: your settings, API keys and history (${dataDir}) and your downloads, library and groups (${libraryDir}).\n\n`
+        + `Kept: your settings, API keys, library index, tags and history (${dataDir}) and your downloads and converted files (${libraryDir}).\n\n`
         + 'Installing Stock Browser again brings everything back.';
 }
 

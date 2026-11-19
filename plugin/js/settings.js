@@ -355,8 +355,10 @@ window.StockSettings = function createSettings(ctx) {
             h('div', { class: 'folder-controls' }, h('button', { type: 'button', 'aria-label': `Choose ${label} folder`, onclick: choose }, icon('folder')), extra));
         $('#saveDirs').replaceChildren(...Object.keys(SAVE_LABEL).map(g => folder(SAVE_LABEL[g], dirs[g] || (g === 'texture' && dirs.image ? joinPath(dirs.image, 'Textures') : joinPath(s.libraryDir, SAVE_SUB[g])), () => chooseSaveDir(g, false),
             dirs[g] ? h('button', { type: 'button', text: 'Default', onclick: () => chooseSaveDir(g, true) }) : null)),
-            h('details', { class: 'advanced dev-settings' }, h('summary', { text: 'Library index location' }), h('p', { class: 'muted', text: 'The index and thumbnails live separately from your six download destinations.' }),
-                folder('Library index', s.libraryDir, chooseLibrary, h('button', { type: 'button', text: 'Open', onclick: () => api.openLibraryFolder().catch(e => toast(e.message, 'err')) }))));
+            h('details', { class: 'advanced dev-settings' }, h('summary', { text: 'Library folder and index' }), h('p', { class: 'muted', text: 'The library folder holds your downloads and converted files. The index, tags and thumbnails are kept in the app folders, not next to your media.' }),
+                folder('Library folder', s.libraryDir, chooseLibrary, h('button', { type: 'button', text: 'Open', onclick: () => api.openLibraryFolder().catch(e => toast(e.message, 'err')) })),
+                h('div', { class: 'folder' }, h('span', {}, 'Library index', h('span', { class: 'folder-path', text: state.indexFolder || '' })),
+                    h('div', { class: 'folder-controls' }, h('button', { type: 'button', text: 'Open', onclick: () => api.openLibraryFolder('index').catch(e => toast(e.message, 'err')) })))));
         paintFolders();
         countKnown();
         paintBins();

@@ -96,7 +96,7 @@ test('unwritable destinations and failed downloads leave index and existing medi
     const settings = tempSettings();
     const lib = new Library(settings, fakeFetch({ 'https://example.test/file': Buffer.from('saved') }));
     const saved = await lib.ensure(asset('saved'));
-    const index = fs.readFileSync(path.join(lib.root, 'library.json'), 'utf8');
+    const index = fs.readFileSync(lib.indexFile, 'utf8');
     const blocked = path.join(tempDir(), 'file-not-folder');
     fs.writeFileSync(blocked, 'keep');
     settings.update({ saveDirs: { video: path.join(blocked, 'child') } });
@@ -108,7 +108,7 @@ test('unwritable destinations and failed downloads leave index and existing medi
     await assert.rejects(lib.ensure(asset('http-error')), /HTTP 404/);
     lib.fetchFn = fakeFetch({ 'https://example.test/file': Buffer.alloc(0) });
     await assert.rejects(lib.ensure(asset('empty')), /empty/);
-    assert.equal(fs.readFileSync(path.join(lib.root, 'library.json'), 'utf8'), index);
+    assert.equal(fs.readFileSync(lib.indexFile, 'utf8'), index);
     assert.equal(fs.readFileSync(saved.path, 'utf8'), 'saved');
     assert.deepEqual(fs.readdirSync(output), []);
 });

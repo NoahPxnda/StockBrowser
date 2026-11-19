@@ -79,6 +79,7 @@ const DEFAULTS = {
     normalizeSounds: 'off',    // off | peak | loudness (needs ffmpeg)
     convertVideo: '',          // '' | dnxhr | prores | mp4: videos are converted when added to the timeline / Media Pool (needs ffmpeg)
     convertAudio: '',          // '' | wav
+    convertSaveTo: 'library',  // library (<library>Converted) | beside (next to the original; those copies are never cleaned up)
     cleanConverted: false,     // delete converted copies (whose original still exists) after 30 days without their project open
     ffmpegPath: '',            // empty = find it on PATH
     soundAdvanced: { ...SOUND_DEFAULTS }, // Settings → Sound → Advanced: loudness / peak targets, skip-silence level
@@ -208,4 +209,4 @@ function poolOptions(settings, division, pool = {}) {
         tagging: { detail: light ? 'few' : settings.get('aiTagDetail'), minFiles: String(settings.get('aiTagMinFiles') || '3'), ...pool.tagging } };
 }
 
-module.exports = { Settings, DEFAULTS, poolOptions };
+module.exports = { Settings, DEFAULTS, poolOptions, defaultSettingsPath };

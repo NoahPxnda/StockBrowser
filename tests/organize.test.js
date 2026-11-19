@@ -220,7 +220,7 @@ test('six-media policy uses descriptive evidence in separate validated durable g
     const policies = { music: 'artist/franchise and album/source collection', sfx: 'use/action', video: 'subject/franchise and role', image: 'subject/use', texture: 'material/surface', gif: 'subject/reaction/use' };
     const labels = ['Instrumental', 'Impacts', 'Nature clips', 'Landscapes', 'Stone surfaces', 'Surprised reactions'];
     const dir = tempDir();
-    const settings = { get: key => key === 'libraryDir' ? dir : {} };
+    const settings = { file: path.join(dir, 'settings.json'), get: key => key === 'libraryDir' ? dir : {} };
     const tags = new Tags(settings);
     const downloads = Object.keys(policies).flatMap((division, i) => [0, 1].map(n => ({ key: `sample:${i}:${n}`, source: 'sample', kind: i < 2 ? 'audio' : division === 'texture' ? 'image' : division, category: division, title: `file${i * 2 + n}`, localFile: path.join(dir, `file${i * 2 + n}`), duration: 3 })));
     const org = new LibraryOrganization({ file: path.join(dir, 'organization.json'), downloads: () => downloads, tags });

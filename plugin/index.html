@@ -755,6 +755,13 @@
                                     <option value="wav">WAV 48 kHz</option>
                                 </select>
                             </div>
+                            <div class="row" data-setting="Save converted files">
+                                <label for="setting-convertSaveTo">Save converted files<small class="default-hint">Next to the original, or in the library's Converted folder. Copies next to an original are never cleaned up.</small></label>
+                                <select id="setting-convertSaveTo" name="convertSaveTo">
+                                    <option value="library">In the library's Converted folder</option>
+                                    <option value="beside">Next to the original</option>
+                                </select>
+                            </div>
                             <div class="row" data-setting="Clean up unused converted copies">
                                 <label for="setting-cleanConverted">Clean up unused converted copies<small class="default-hint">After 30 days without their project open, only while originals remain.</small>
                                 </label>

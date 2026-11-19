@@ -35,3 +35,42 @@ test('dragFile: prepared file is used, otherwise pending and never the whole fil
     assert.ok(r.file && r.file !== src && fs.existsSync(r.file));
     fs.rmSync(dir, { recursive: true, force: true });
 });
+
+function prepIn(dir) {
+    const calls = [];
+    const prep = new ClipPrep(() => path.join(dir, 'Converted'), async () => 'ff', async (bin, args) => { calls.push(args); fs.writeFileSync(args[args.length - 1], 'y'); },
+        () => path.join(dir, 'data', 'clips.json'));
+    return { prep, calls };
+}
+
+test('clip names: readable, a taken name gets _2, a repeat finds its file through clips.json', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prep-'));
+    const src = path.join(dir, 'rain.mp4'); fs.writeFileSync(src, 'x');
+    const other = path.join(dir, 'other'); fs.mkdirSync(other);
+    const src2 = path.join(other, 'rain.mp4'); fs.writeFileSync(src2, 'x');
+    const { prep, calls } = prepIn(dir);
+    const range = { start: 1, end: 2.5 };
+    const names = [];
+    for (const [f, part, media] of [[src, range, 'av'], [src2, range, 'av'], [src, range, 'audio'], [src, null, 'audio'], [src, null, 'video']]) names.push(path.basename(await prep.prepare(f, part, media)));
+    assert.deepEqual(names, ['rain_clip_1-2.5.mov', 'rain_clip_1-2.5_2.mov', 'rain_clip_1-2.5_audio.wav', 'rain_audio.wav', 'rain_video.mp4']);
+    const again = prepIn(dir); // a new run: the names come from clips.json
+    assert.equal(path.basename(again.prep.ready(src2, range, 'av')), 'rain_clip_1-2.5_2.mov');
+    assert.equal(await again.prep.prepare(src, range, 'av'), path.join(dir, 'Converted', 'rain_clip_1-2.5.mov'));
+    assert.equal(again.calls.length, 0, 'nothing made twice');
+    assert.equal(calls.length, 5);
+    fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('clip names: an older drag_<key> file is used as it is and never renamed', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prep-'));
+    const src = path.join(dir, 'rain.mp4'); fs.writeFileSync(src, 'x');
+    const range = { start: 1, end: 2 };
+    const old = path.join(dir, 'Converted', 'drag_' + prepKey(src, fs.statSync(src).mtimeMs, range, 'av') + '.mov');
+    fs.mkdirSync(path.dirname(old)); fs.writeFileSync(old, 'old');
+    const { prep, calls } = prepIn(dir);
+    assert.equal(prep.ready(src, range, 'av'), old);
+    assert.equal(await prep.prepare(src, range, 'av'), old);
+    assert.equal(calls.length, 0);
+    assert.deepEqual(fs.readdirSync(path.join(dir, 'Converted')), [path.basename(old)]);
+    fs.rmSync(dir, { recursive: true, force: true });
+});

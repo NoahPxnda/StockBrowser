@@ -26,7 +26,7 @@ function fixture(downloads = []) {
     const series = { type: 'series', title: 'JoJo', kind: 'video', dir: season.dir, top: roots[2], files: videos, seasons: [season] };
     season.series = series;
     const values = { localFolders: roots, folderTypes: Object.fromEntries(roots.map((root, i) => [root, i === 2 ? 'video' : 'music'])), groupOverrides: {}, coverOverrides: {} };
-    const settings = { get: key => values[key], update: patch => Object.assign(values, patch) };
+    const settings = { file: path.join(dir, 'settings.json'), get: key => values[key], update: patch => Object.assign(values, patch) };
     const files = [...songs, ...videos];
     const groups = [...albums, series];
     const makeAsset = f => folders.asset(f, f.kind === 'audio' ? 'music' : 'video');
@@ -53,7 +53,7 @@ test('reset then explicit AI review releases only accepted ungrouped placements 
     tags.setAi(folders.fileKey(f.songs[0]), ['Happy'], { by: 'local' });
     f.refresh();
     const settingsBefore = JSON.stringify(['libraryDir', 'unrelatedSetting', 'groupOverrides', 'coverOverrides'].map(k => f.settings.get(k)));
-    const protectedFiles = [...f.files.map(file => file.path), path.join(f.dir, 'library.json'), tags.file];
+    const protectedFiles = [...f.files.map(file => file.path), require('./helpers').indexFileOf(f.settings), tags.file];
     const protectedBytes = protectedFiles.map(file => fs.readFileSync(file));
     const original = structuredClone(f.org.doc.state);
     let failAI = false;
@@ -496,7 +496,7 @@ test('folder projection is reused until inventory or organization changes', asyn
         await folders.groupList(f.settings);
         assert.equal(refreshes, 4);
 
-        fs.writeFileSync(path.join(saved, 'library.json'), JSON.stringify({ version: 1, items: { changed: { asset: { key: 'changed', kind: 'image', title: 'Changed' } } } }));
+        fs.writeFileSync(require('./helpers').indexFileOf(f.settings), JSON.stringify({ version: 1, items: { changed: { asset: { key: 'changed', kind: 'image', title: 'Changed' } } } }));
         await folders.groupList(f.settings);
         assert.equal(refreshes, 5);
     } finally {

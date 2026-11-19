@@ -66,17 +66,18 @@ test('double click shares one download', async () => {
 
 test('two processes keep every library index write', async () => {
     const root = path.join(tempDir(), 'lib');
+    const settingsFile = path.join(tempDir(), 'settings.json');
     const modulePath = require.resolve('../plugin/core/library');
-    const script = `const { Library } = require(process.argv[1]); const lib = new Library({ get: () => process.argv[2] }); for (let i = 0; i < 30; i++) lib.mutate(idx => { idx.items[process.argv[3] + i] = { files: {} }; });`;
+    const script = `const { Library } = require(process.argv[1]); const lib = new Library({ get: () => process.argv[2], file: process.argv[4] }); for (let i = 0; i < 30; i++) lib.mutate(idx => { idx.items[process.argv[3] + i] = { files: {} }; });`;
     const run = id => new Promise((resolve, reject) => {
-        const child = spawn(process.execPath, ['-e', script, modulePath, root, id]);
+        const child = spawn(process.execPath, ['-e', script, modulePath, root, id, settingsFile]);
         let error = '';
         child.stderr.on('data', chunk => { error += chunk; });
         child.on('error', reject);
         child.on('close', code => code === 0 ? resolve() : reject(new Error(error)));
     });
     await Promise.all([run('a'), run('b')]);
-    assert.equal(Object.keys(new Library({ get: () => root }).readIndex().items).length, 60);
+    assert.equal(Object.keys(new Library({ get: () => root, file: settingsFile }).readIndex().items).length, 60);
 });
 
 test('file deleted from disk -> downloads again', async () => {
@@ -116,7 +117,9 @@ test('library folder can be moved', async () => {
     await lib.ensure(skyAsset());
     const moved = path.join(tempDir(), 'moved-lib');
     fs.cpSync(settings.get('libraryDir'), moved, { recursive: true });
+    const from = settings.get('libraryDir');
     settings.update({ libraryDir: moved });
+    assert.equal(require('../plugin/core/appdirs').adoptMovedLibrary(settings, from, moved), true, 'the index follows the folder');
     const fetchFn = fakeFetch(routes());
     const r = await new Library(settings, fetchFn).ensure(skyAsset());
     assert.equal(r.reused, true);
@@ -237,7 +240,8 @@ test('thumbnail cache name cannot escape through a site ID', async () => {
     await lib.ensure(item);
     const thumb = lib.thumbPath(item.key);
     assert.ok(thumb);
-    assert.equal(path.dirname(thumb), path.join(settings.get('libraryDir'), '.thumbs'));
+    assert.equal(path.dirname(thumb), lib.thumbsDir);
+    assert.ok(path.isAbsolute(lib.readIndex().items[item.key].thumb), 'index points at the cache with a full path');
     assert.match(path.basename(thumb), /^[0-9a-f]{64}\.jpg$/);
     assert.equal(fs.readFileSync(thumb, 'utf8'), 'jpg');
     assert.equal(lib.list({ kind: 'video' })[0].key, item.key);

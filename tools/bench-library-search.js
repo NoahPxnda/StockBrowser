@@ -66,7 +66,7 @@ const show = (label, runs) => {
 
 (async () => {
 
-const index = path.join(root, 'library.json');
+const index = lib.indexFile;
 console.log(`entries: ${N}  index size: ${(fs.statSync(index).size / 1024).toFixed(0)} KB\n`);
 
 show('readIndex', await time(() => lib.readIndex()));

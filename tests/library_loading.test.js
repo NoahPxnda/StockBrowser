@@ -14,7 +14,7 @@ function fixture(t, count) {
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
     const file = path.join(dir, 'sample.mp4');
     fs.writeFileSync(file, 'fixture');
-    const settings = { get: key => key === 'libraryDir' ? dir : undefined };
+    const settings = require('./helpers').settingsFor(dir);
     const library = new Library(settings);
     const organization = new LibraryOrganization({ file: path.join(dir, 'organization.json') });
     const items = {}, assets = [], placements = [];
@@ -25,7 +25,8 @@ function fixture(t, count) {
         assets.push({ key, division: i % 2 ? 'music' : 'video' });
         placements.push({ assetKey: key, groupId: { value: i % 2 ? 'music' : 'video' } });
     }
-    fs.writeFileSync(path.join(dir, 'library.json'), JSON.stringify({ version: 1, items }));
+    fs.mkdirSync(path.dirname(library.indexFile), { recursive: true });
+    fs.writeFileSync(library.indexFile, JSON.stringify({ version: 1, items }));
     organization.doc = { revision: 0, state: { assets, placements, groups: [
         { id: 'video', label: { value: 'Videos' }, aliases: { value: ['Moving pictures'] } },
         { id: 'music', label: { value: 'Music' }, aliases: { value: ['Tracks'] } },
@@ -84,8 +85,10 @@ test('Warm library listings stop re-statting every file; new downloads and exter
         const key = `fixture:video:${i}`;
         entries[key] = { asset: { key, source: 'fixture', kind: 'video', title: `Item ${i}`, tags: '', author: '' }, files: { original: file(`v${i}.mp4`) } };
     }
-    fs.writeFileSync(path.join(dir, 'library.json'), JSON.stringify({ version: 1, items: entries }));
-    const library = new Library({ get: key => key === 'libraryDir' ? dir : undefined });
+    const settings = require('./helpers').settingsFor(dir);
+    const library = new Library(settings);
+    fs.mkdirSync(path.dirname(library.indexFile), { recursive: true });
+    fs.writeFileSync(library.indexFile, JSON.stringify({ version: 1, items: entries }));
 
     library.list();
     const realStat = fs.statSync;
@@ -104,7 +107,7 @@ test('Warm library listings stop re-statting every file; new downloads and exter
     assert.ok(library.list().some(i => i.key === 'fixture:video:new'));
 
     // an index written by another panel (new mtime) is re-read, not served from cache
-    fs.writeFileSync(path.join(dir, 'library.json'), JSON.stringify({ version: 1, items: entries }));
+    fs.writeFileSync(library.indexFile, JSON.stringify({ version: 1, items: entries }));
     assert.equal(library.list().length, 60);
 });
 

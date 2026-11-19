@@ -1,5 +1,7 @@
 // "Convert to…" when a clip goes to Resolve: a copy in a codec Resolve edits well. The original is never touched;
-// the copy goes to <library>/Converted and is reused while it is newer than the original.
+// the copy goes to <library>/Converted (or beside the original, Settings → Resolve) and is reused while it is newer
+// than the original. It is named <original>_converted.<ext>; a name taken by another conversion gets the profile, then
+// a number. conversions.json says which copy came from what, so nothing is ever overwritten by a different conversion.
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -43,37 +45,66 @@ function chooseProfile(kind, choice, settings) {
     return id && PROFILES[id].kind === kind ? id : '';
 }
 
+// Can a file be made in this folder? (read-only folder, drive gone, network error: no)
+function writable(dir) {
+    const probe = path.join(dir, `.stockbrowser-${crypto.randomUUID()}.tmp`);
+    try { fs.writeFileSync(probe, ''); fs.rmSync(probe); return true; } catch { return false; }
+}
+
 class Converter {
-    // normalizer: gives ffmpeg() and run(); libraryDir: () => the current library folder
-    constructor(normalizer, libraryDir) {
+    // normalizer: gives ffmpeg() and run(); libraryDir: () => the current library folder;
+    // conversions: the Conversions store; saveTo: () => 'library' | 'beside' (Settings → Resolve)
+    constructor(normalizer, libraryDir, { conversions, saveTo = () => 'library' } = {}) {
+        if (!conversions) throw new Error('Converter needs a Conversions store.');
         this.normalizer = normalizer;
         this.libraryDir = libraryDir;
-        this.inflight = new Map();
+        this.conversions = conversions;
+        this.saveTo = saveTo;
+        this.inflight = new Map(); // output path -> { job, identity }
     }
 
-    // The name carries a short hash of the source path and the settings: same-named files from different folders,
-    // or the same file with other settings, never share a copy.
-    outputPath(input, id, options) {
-        const p = PROFILES[id];
-        const name = safeName(path.basename(input, path.extname(input)), 100);
+    // Where the copy goes and what it is called: the copy this conversion already made there, else the first free name.
+    // fellBack: the original's folder that could not be written, so the copy went to <library>/Converted instead.
+    plan(input, id, options) {
+        const ext = PROFILES[id].ext;
         const identity = JSON.stringify([path.resolve(input).toLowerCase(), id, Opts.normalize(id, options)]);
-        const tag = crypto.createHash('sha1').update(identity).digest('hex').slice(0, 8);
-        return path.join(this.libraryDir(), 'Converted', `${name}_${id}_${tag}${p.ext}`);
+        let dir = path.join(this.libraryDir(), 'Converted'), beside = false, fellBack = null;
+        if (this.saveTo() === 'beside') {
+            const here = path.dirname(path.resolve(input));
+            if (writable(here)) { dir = here; beside = true; } else fellBack = here;
+        }
+        const known = this.conversions.find(input, id, options, dir);
+        if (known) return { out: known, beside, fellBack };
+        const name = safeName(path.basename(input, path.extname(input)), 100);
+        const records = this.conversions.read().files;
+        const names = function* () {
+            yield `${name}_converted${ext}`;
+            yield `${name}_converted_${id}${ext}`;
+            for (let n = 2; ; n++) yield `${name}_converted_${id}_${n}${ext}`;
+        };
+        for (const file of names()) {
+            const out = path.join(dir, file);
+            const running = this.inflight.get(out);
+            if (running) { if (running.identity === identity) return { out, beside, fellBack }; continue; }
+            if (!fs.existsSync(out) && !records[out]) return { out, beside, fellBack };
+        }
     }
 
-    // Returns the converted file's path ({ path, reused }); the input if it is already such a file.
+    // Returns the converted file's path ({ path, reused, beside, fellBack }); the input if it is already such a file.
     convert(input, id, options) {
-        let args, out;
-        try { args = buildArgs(id, options); out = this.outputPath(input, id, options); } catch (e) { return Promise.reject(e); } // unsupported settings: before any work
-        if (this.inflight.has(out)) return this.inflight.get(out);
-        const job = this._convert(input, id, out, args).finally(() => this.inflight.delete(out));
-        this.inflight.set(out, job);
+        let args, plan;
+        try { args = buildArgs(id, options); plan = this.plan(input, id, options); } catch (e) { return Promise.reject(e); } // unsupported settings: before any work
+        const running = this.inflight.get(plan.out);
+        if (running) return running.job;
+        const job = this._convert(input, id, options, plan, args).finally(() => this.inflight.delete(plan.out));
+        this.inflight.set(plan.out, { job, identity: JSON.stringify([path.resolve(input).toLowerCase(), id, Opts.normalize(id, options)]) });
         return job;
     }
 
-    async _convert(input, id, out, args) {
+    async _convert(input, id, options, { out, beside, fellBack }, args) {
+        const result = reused => ({ path: out, reused, beside, fellBack });
         if (path.resolve(input).toLowerCase() === path.resolve(out).toLowerCase()) return { path: input, reused: true };
-        if (fs.existsSync(out) && fs.statSync(out).mtimeMs >= fs.statSync(input).mtimeMs) return { path: out, reused: true };
+        if (fs.existsSync(out) && fs.statSync(out).mtimeMs >= fs.statSync(input).mtimeMs) return result(true);
         let bin;
         try {
             bin = await this.normalizer.ffmpeg();
@@ -88,7 +119,8 @@ class Converter {
         } finally {
             fs.rmSync(part, { force: true });
         }
-        return { path: out, reused: false };
+        this.conversions.claim(out, { source: input, profile: id, options: options && Opts.normalize(id, options), beside });
+        return result(false);
     }
 }
 

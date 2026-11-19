@@ -95,6 +95,11 @@ if (!settings.get('klipyCustomer')) settings.update({ klipyCustomer: require('cr
 
 const searcher = new Searcher(settings, fetch, devlog);
 const library = new Library(settings, fetch, devlog);
+// The index, tags and conversion records live in the app's data folder, thumbnails in its cache (core/appdirs.js).
+// Moved once, safely: a failed step leaves the old place in use. Runs again when the library folder changes.
+const appdirs = require('./core/appdirs');
+const moveAppData = previous => { try { return appdirs.migrateAll(settings, library, previous); } catch { return null; } };
+moveAppData();
 const { LibraryOrganization } = require('./core/libraryorganization');
 const { resolveGroupCover } = require('./core/groupcover');
 const enrichmentCovers = require('./core/enrichmentcovers');
@@ -125,9 +130,10 @@ const films = new (require('./core/filminfo').FilmInfo)({ cacheDir: () => localM
 searcher.tagsOf = tagNames;
 const bridge = new ResolveBridge(WorkflowIntegration, PLUGIN_ID);
 const normalizer = new Normalizer(settings, undefined, devlog);
-const converter = new Converter(normalizer, () => path.join(settings.get('libraryDir')));
-const conversions = new Conversions(() => path.join(settings.get('libraryDir')));
-const clipPrep = new ClipPrep(() => path.join(settings.get('libraryDir'), 'Converted'), () => normalizer.ffmpeg(), (bin, args) => normalizer.run(bin, args));
+const conversions = new Conversions(() => appdirs.libraryDataDir(settings));
+const converter = new Converter(normalizer, () => path.join(settings.get('libraryDir')), { conversions, saveTo: () => (settings.get('convertSaveTo') === 'beside' ? 'beside' : 'library') });
+const clipPrep = new ClipPrep(() => path.join(settings.get('libraryDir'), 'Converted'), () => normalizer.ffmpeg(), (bin, args) => normalizer.run(bin, args),
+    () => path.join(appdirs.libraryDataDir(settings), 'clips.json'));
 const ytdlp = new YtDlp(settings, () => normalizer.ffmpeg().catch(() => null), devlog);
 const localMedia = new LocalMedia(settings, () => normalizer.ffmpeg(), nativeImage);
 // Music tags (album, genre, year) of your own files: cached ones are used at once, loose tracks are read in the background.
@@ -685,6 +691,7 @@ function registerHandlers() {
     }));
     ipcMain.handle('stock:state', wrap(async () => ({
         settings: settings.all(),
+        indexFolder: appdirs.libraryDataDir(settings), // where this library's index, tags and conversion records are kept
         diagnostics: diagnosticsStatus(),
         sources: sourceInfo(),
         resolve: await statusWithConversions(),
@@ -968,7 +975,9 @@ function registerHandlers() {
         afterSettingsChange(patch);
         if ('groupAppearance' in patch) patch.groupAppearance = require('./core/appearance').mergeGroupAppearance({}, patch.groupAppearance);
         if ('soundAdvanced' in patch) patch = { ...patch, soundAdvanced: soundSettings(patch.soundAdvanced) };
+        const previousDir = settings.get('libraryDir');
         const saved = settings.update(patch);
+        if ('libraryDir' in patch) moveAppData(previousDir);
         librarySetup.settingsChanged();
         organizationDiscovery.refresh().catch(e => devlog.info('autofile', e.message));
         if ('uiScale' in patch) applyUiScale();
@@ -1017,7 +1026,9 @@ function registerHandlers() {
         if ('groupAppearance' in patch) patch.groupAppearance = require('./core/appearance').mergeGroupAppearance({}, patch.groupAppearance);
         if ('soundAdvanced' in patch) patch.soundAdvanced = soundSettings(patch.soundAdvanced);
         afterSettingsChange(patch);
+        const previousDir = settings.get('libraryDir');
         const saved = settings.update(patch);
+        if ('libraryDir' in patch) moveAppData(previousDir);
         if ('uiScale' in patch) applyUiScale();
         return { imported: true, settings: saved };
     }));
@@ -1060,9 +1071,9 @@ function registerHandlers() {
         const c = await converter.convert(r.path, id, options);
         if (c.path !== r.path) {
             const st = known || await bridge.status().catch(() => ({}));
-            try { conversions.record(c.path, { source: r.path, key: r.asset.key, profile: id, options: options && Opts.normalize(id, options) }, { id: st.projectId, name: st.project }); } catch { /* only the clean-up loses track */ }
+            try { conversions.record(c.path, { source: r.path, key: r.asset.key, profile: id, options: options && Opts.normalize(id, options), beside: c.beside }, { id: st.projectId, name: st.project }); } catch { /* only the clean-up loses track */ }
         }
-        return { ...r, path: c.path };
+        return { ...r, path: c.path, convertNote: c.fellBack ? `The original's folder can't be written to, so the converted copy went to ${path.join(settings.get('libraryDir'), 'Converted')}.` : undefined };
     }
 
     // Resolve's status plus how many converted files of the open project are missing (offered as "Restore").
@@ -1125,7 +1136,7 @@ function registerHandlers() {
         const movePlayhead = opts && opts.stack ? false : !!(opts && opts.sequence) || settings.get('movePlayhead');
         const placed = await bridge.addToTimeline(r.path, resolveKind(r), r.asset.duration, { movePlayhead, bin: await binFor(r.asset, st), part, outermost, media, status: st });
         library.markUsed(key, st.projectId ? { id: st.projectId, name: st.project } : null);
-        return { ...placed, reused: r.reused, quality: r.quality, silent: !!r.silent };
+        return { ...placed, reused: r.reused, quality: r.quality, silent: !!r.silent, convertNote: r.convertNote };
     }));
 
     ipcMain.handle('stock:importToPool', wrap(async (key, opts) => {
@@ -1135,7 +1146,7 @@ function registerHandlers() {
         const part = got.part;
         const placed = await bridge.importOnly(r.path, resolveKind(r), { bin: await binFor(r.asset, st), part });
         library.markUsed(key, st.projectId ? { id: st.projectId, name: st.project } : null);
-        return { ...placed, reused: r.reused, quality: r.quality, silent: !!r.silent };
+        return { ...placed, reused: r.reused, quality: r.quality, silent: !!r.silent, convertNote: r.convertNote };
     }));
 
     ipcMain.handle('stock:showInFolder', wrap(key => {
@@ -1174,7 +1185,10 @@ function registerHandlers() {
             properties: ['openDirectory', 'createDirectory'],
         });
         if (r.canceled || !r.filePaths[0]) return settings.all();
-        return settings.update({ libraryDir: r.filePaths[0] });
+        const previousDir = settings.get('libraryDir');
+        const saved = settings.update({ libraryDir: r.filePaths[0] });
+        moveAppData(previousDir);
+        return saved;
     }));
 
     // name: localFolders (searchable as "Folders") or youtubeFolders (only checked for earlier
@@ -1353,10 +1367,11 @@ function registerHandlers() {
 
     ipcMain.handle('stock:openLibraryFolder', wrap(async folder => {
         const root = settings.get('libraryDir');
-        if (folder !== undefined) {
+        if (folder !== undefined && folder !== 'index') {
             const registered = ['localFolders', 'youtubeFolders', 'scanExclude'].flatMap(key => settings.get(key) || []);
             if (typeof folder !== 'string' || !path.isAbsolute(folder) || !registered.includes(folder)) throw new Error('Choose a registered folder.');
-        } else { folder = root; fs.mkdirSync(root, { recursive: true }); }
+        } else if (folder === 'index') { folder = appdirs.libraryDataDir(settings); fs.mkdirSync(folder, { recursive: true }); }
+        else { folder = root; fs.mkdirSync(root, { recursive: true }); }
         const error = await shell.openPath(folder);
         if (error) throw new Error(error);
     }));

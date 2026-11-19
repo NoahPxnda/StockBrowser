@@ -79,7 +79,7 @@ test('readJson throws when the file exists but cannot be read', () => {
 test('a locked library.json is never overwritten', () => {
     const lib = new Library(tempSettings(), () => { throw new Error('no net'); });
     lib.createCollection('a'); lib.createCollection('b'); lib.createCollection('c');
-    const file = lib.abs('library.json');
+    const file = lib.indexFile;
     const before = fs.readFileSync(file, 'utf8');
     const real = fs.readFileSync;
     fs.readFileSync = (p, ...r) => {
@@ -94,7 +94,7 @@ test('a locked library.json is never overwritten', () => {
 test('a corrupt library.json is kept as a new .bad-* copy each time', () => {
     const lib = new Library(tempSettings(), () => { throw new Error('no net'); });
     lib.createCollection('a');
-    const file = lib.abs('library.json');
+    const file = lib.indexFile;
     fs.writeFileSync(file, '{ not json');
     lib.createCollection('b');
     fs.writeFileSync(file, '{ bad again');

@@ -1,4 +1,4 @@
-// Tags on library items and folder files, kept in <libraryDir>/tags.json:
+// Tags on library items and folder files, kept in the library's data folder (appdirs.js) as tags.json:
 //
 //   items: { <asset key>: { ai: [...], own: [...], removed: [...], by, sig, at, failed? } }
 //
@@ -18,7 +18,7 @@ class Tags {
         this.cache = { file: '', mtime: -1, data: null };
     }
 
-    get file() { return path.join(this.settings.get('libraryDir'), FILE); }
+    get file() { return path.join(require('./appdirs').libraryDataDir(this.settings), FILE); }
 
     // Looked at on disk at most once a second (a search asks for every file's tags).
     read() {

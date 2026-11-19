@@ -28,7 +28,7 @@ test('three models are recommended, forget(clear) deletes old AI tags but keeps 
     const rec = AiPick.rank('openai', ['gpt-5.4-mini', 'gpt-5.4-nano', 'gpt-4.1-mini', 'gpt-5-mini', 'gpt-4o']).filter(m => m.recommended);
     assert.strictEqual(rec.length, 3);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tags-'));
-    const t = new Tags({ get: () => dir });
+    const t = new Tags({ file: path.join(dir, 'settings.json'), get: () => dir });
     t.setAi('k', ['Rain', 'Neon'], { by: 'x' });
     t.add('k', 'Mine');
     t.forget(null, { clear: true });

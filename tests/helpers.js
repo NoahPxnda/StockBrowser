@@ -7,6 +7,20 @@ function tempDir() {
     return fs.mkdtempSync(path.join(os.tmpdir(), 'stockbrowser-test-'));
 }
 
+// The library index of these settings (its folder is made): the app keeps it in its data folder, not in the library.
+function indexFileOf(settings) {
+    const file = path.join(require('../plugin/core/appdirs').libraryDataDir(settings), 'library.json');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    return file;
+}
+
+// Real settings (in a temp folder) for a library folder that already exists.
+function settingsFor(libraryDir) {
+    const s = new Settings(path.join(tempDir(), 'settings.json'));
+    s.update({ libraryDir });
+    return s;
+}
+
 function tempSettings(patch = {}) {
     const dir = tempDir();
     const s = new Settings(path.join(dir, 'settings.json'));
@@ -68,4 +82,4 @@ function fakeDevlog(overrides = {}) {
     return Object.assign(log, overrides);
 }
 
-module.exports = { tempDir, tempSettings, fakeFetch, fakeApi, fakeDevlog };
+module.exports = { tempDir, tempSettings, indexFileOf, settingsFor, fakeFetch, fakeApi, fakeDevlog };

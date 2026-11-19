@@ -44,7 +44,7 @@ async function run({ title, tags, ai = [] }) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, 'x');
     const key = 'jamendo:audio:m';
-    fs.writeFileSync(path.join(root, 'library.json'), JSON.stringify({ version: 1, items: { [key]: {
+    fs.writeFileSync(require('./helpers').indexFileOf(settings), JSON.stringify({ version: 1, items: { [key]: {
         asset: { key, source: 'jamendo', kind: 'audio', id: 'm', title, tags: '', category: 'music', duration: 3 },
         files: { original: { file: path.relative(root, file), downloadedAt: '2026-10-01T00:00:00Z' } }, lastUsedAt: '2026-10-01T00:00:00Z' } } }));
     const musicInfo = { lookup: async () => (tags ? { tags, source: 'lastfm' } : null) };

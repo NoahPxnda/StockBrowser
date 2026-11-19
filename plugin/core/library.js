@@ -1,8 +1,8 @@
 // The shared download library. One library for every Resolve project:
 //
-//   <libraryDir>/library.json              index of everything downloaded
 //   <libraryDir>/Videos/pexels/...         the files (each type can go to its own folder, see saveDirs)
-//   <libraryDir>/.thumbs/...               small thumbnails (library tab, drag icon)
+//   <data>/libraries/<id>/library.json     index of everything downloaded (see appdirs.js; id = the library folder)
+//   <cache>/thumbs/...                     small thumbnails (library tab, drag icon)
 //
 // An asset is looked up by its key (source:kind:id), never by URL, so the same
 // clip found through a different search is still recognised. Files inside the library
@@ -18,6 +18,7 @@ const { extractMatching } = require('./unzip');
 const { throwIfCancelled, cancelledError } = require('./cancel');
 const { readJson, replaceFileSync } = require('./jsonfile');
 const { usageText, sidecarPath, writeSidecar } = require('./usage');
+const appdirs = require('./appdirs');
 
 const INDEX = 'library.json';
 // One entry in the index = two `statSync` on a big library tab (the file plus its thumbnail);
@@ -79,6 +80,10 @@ class Library {
 
     get root() { return this.settings.get('libraryDir'); }
 
+    // The index lives in the app's data folder, not next to the media.
+    get indexFile() { return path.join(appdirs.libraryDataDir(this.settings), INDEX); }
+    get thumbsDir() { return path.join(appdirs.cacheDir(this.settings), 'thumbs'); }
+
     // Index paths are relative to the library folder, or absolute for files saved elsewhere.
     abs(ref) { return path.isAbsolute(ref) ? ref : path.join(this.root, ref); }
 
@@ -103,7 +108,7 @@ class Library {
     }
 
     readIndex() {
-        const file = this.abs(INDEX);
+        const file = this.indexFile;
         let mtime = null;
         try { mtime = fs.statSync(file).mtimeMs; } catch { /* not written yet */ }
         if (mtime !== null && this.indexCache && this.indexCache.mtime === mtime) return this.indexCache.data;
@@ -121,7 +126,8 @@ class Library {
         try {
             if (!keepFiles) { this.presence.clear(); this.dirStamp.clear(); }
             fs.mkdirSync(this.root, { recursive: true });
-            const lock = this.abs(INDEX + '.lock');
+            fs.mkdirSync(path.dirname(this.indexFile), { recursive: true });
+            const lock = `${this.indexFile}.lock`;
             const until = Date.now() + 5000;
             let handle;
             for (;;) {
@@ -137,12 +143,12 @@ class Library {
                     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
                 }
             }
-            const tmp = this.abs(`${INDEX}.${crypto.randomUUID()}.tmp`);
+            const tmp = `${this.indexFile}.${crypto.randomUUID()}.tmp`;
             try {
                 const idx = this.readIndex();
                 if (!Object.keys(idx.items).length && Object.keys(idx).every(k => k === 'version' || k === 'items')) {
                     let size = 0;
-                    try { size = fs.statSync(this.abs(INDEX)).size; } catch { /* not written yet */ }
+                    try { size = fs.statSync(this.indexFile).size; } catch { /* not written yet */ }
                     if (size > 64) throw new Error('Library index could not be read. Nothing was changed.');
                 }
                 const before = new Set(Object.keys(idx.items));
@@ -153,8 +159,8 @@ class Library {
                 if (after.length !== before.size || after.some(k => !before.has(k))) this.keysVersion++;
                 const fd = fs.openSync(tmp, 'wx');
                 try { fs.writeFileSync(fd, JSON.stringify(idx)); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
-                replaceFileSync(tmp, this.abs(INDEX));
-                this.indexCache = { mtime: fs.statSync(this.abs(INDEX)).mtimeMs, data: idx };
+                replaceFileSync(tmp, this.indexFile);
+                this.indexCache = { mtime: fs.statSync(this.indexFile).mtimeMs, data: idx };
                 return out;
             } finally {
                 try { fs.rmSync(tmp, { force: true }); }
@@ -516,11 +522,11 @@ class Library {
         const url = asset.thumbLarge || asset.thumb;
         if (!url) return null;
         const ext = /\.png(\?|$)/i.test(url) ? 'png' : 'jpg';
-        const rel = path.join('.thumbs', `${crypto.createHash('sha256').update(asset.key).digest('hex')}.${ext}`);
-        if (this.exists(rel)) return rel;
+        const file = path.join(this.thumbsDir, `${crypto.createHash('sha256').update(asset.key).digest('hex')}.${ext}`);
+        if (this.exists(file)) return file;
         try {
-            await this.download(url, this.abs(rel), {}, null, signal);
-            return rel;
+            await this.download(url, file, {}, null, signal);
+            return file;
         } catch {
             throwIfCancelled(signal);
             return null; // a missing thumbnail is not worth failing the download for

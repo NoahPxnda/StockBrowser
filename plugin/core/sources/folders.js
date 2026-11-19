@@ -417,6 +417,7 @@ let tagEpoch = 0;
 let grouped = { files: null, sig: '', groups: [], member: new Map(), byId: new Map(), tagByKey: new Map() };
 let organization = null;
 function setOrganization(value) { organization = value; grouped.sourceFiles = null; grouped.files = null; }
+const indexStamp = settings => { try { return fileStamp(path.join(require('../appdirs').libraryDataDir(settings), 'library.json')); } catch { return ''; } };
 const fileStamp = file => {
     try { const stat = fs.statSync(file, { bigint: true }); return `${stat.mtimeNs}:${stat.size}`; }
     catch { return ''; }
@@ -426,7 +427,7 @@ function groupsOf(files, settings) {
         const signature = () => JSON.stringify([
             // folderTypes: refresh is cheap while the stored document covers every file; only a folder newly set to Music re-sorts.
             settings.get('folderTypes') || {}, settings.get('libraryDir'), settings.get('groupOverrides') || {}, settings.get('coverOverrides') || {}, tagEpoch,
-            organization.version ? organization.version() : fileStamp(path.join(settings.get('libraryDir') || '', 'library.json')),
+            organization.version ? organization.version() : indexStamp(settings),
             fileStamp(organization.store.file), organization.doc?.revision,
         ]);
         if (grouped.sourceFiles === files && grouped.sig === signature()) { trace('groups.cached', { files: files.length }); return grouped; }

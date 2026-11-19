@@ -189,7 +189,8 @@ async function main() {
             raw = capture(path.join(source, 'organization.json')).toString();
             for (const name of fs.readdirSync(source).filter(name => name.endsWith('.json') && !['settings.json', 'organization.json'].includes(name))) capture(path.join(source, name));
             for (const name of ['tags.json', 'library.json']) {
-                const file = path.join(settings.libraryDir, name);
+                // chunk 213: kept in the app's data folder (the library folder holds an older copy at most)
+                const file = path.join(source, 'libraries', require('crypto').createHash('sha1').update(path.resolve(settings.libraryDir).toLowerCase()).digest('hex').slice(0, 12), name);
                 if (fs.existsSync(file)) { const bytes = capture(file); if (name === 'tags.json') tags = JSON.parse(bytes); }
             }
         }

@@ -28,7 +28,7 @@ function libraryWith(settings, entries) {
             lastUsedAt: e.at,
         };
     }
-    fs.writeFileSync(path.join(root, 'library.json'), JSON.stringify({ version: 1, items }));
+    fs.writeFileSync(require('./helpers').indexFileOf(settings), JSON.stringify({ version: 1, items }));
     return new Library(settings);
 }
 

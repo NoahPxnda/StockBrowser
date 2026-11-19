@@ -37,7 +37,7 @@ test('Chunk 144: existing controls have their inventoried destinations', () => {
         sites: ['freesoundClientId', 'shutterstockSubscription', 'shutterstockSandbox', 'aiProvider', 'aiBudgetK'],
         downloads: ['videoQuality', 'imageQuality', 'textureQuality', 'soundQuality', 'youtubeMode', 'ytdlpPath'],
         library: ['tvInfo', 'onlineCovers', 'albumOnlineMatching', 'aiTagging', 'aiEngine', 'aiTagDetail', 'aiTagMinFiles', 'aiTagFolders', 'aiExtraTags', 'autoFileNew'],
-        resolve: ['movePlayhead', 'convertVideo', 'convertAudio', 'cleanConverted', 'ffmpegPath', 'openWithResolve', 'quitWithResolve'],
+        resolve: ['movePlayhead', 'convertVideo', 'convertAudio', 'convertSaveTo', 'cleanConverted', 'ffmpegPath', 'openWithResolve', 'quitWithResolve'],
         sound: ['levelPreviews', 'compressVolume', 'skipSilence', 'normalizeSounds', 'sa.lufs'],
         appearance: ['accent', 'panelTone', 'tagsOnCards', 'showUngroupedPanel', 'musicLayout', 'albumTracks', 'playheadStyle'],
         developer: ['devMode'],
@@ -55,7 +55,7 @@ test('Chunk 144: existing controls have their inventoried destinations', () => {
 
 test('Chunk 38: every setting name from before is still in the dialog', () => {
     const names = ['tagsOnCards', 'aiBudgetK', 'aiEngine', 'aiExtraTags', 'aiProvider', 'aiTagDetail', 'aiTagMinFiles', 'aiTagFolders', 'aiTagging', 'albumTracks', 'cleanConverted',
-        'convertAudio', 'convertVideo', 'devMode', 'embedCovers', 'ffmpegPath', 'freesoundClientId', 'hideHelp', 'hoverKey', 'hoverPreviews',
+        'convertAudio', 'convertSaveTo', 'convertVideo', 'devMode', 'embedCovers', 'ffmpegPath', 'freesoundClientId', 'hideHelp', 'hoverKey', 'hoverPreviews',
         'imageQuality', 'keyReminder', 'movePlayhead', 'musicLayout', 'normalizeSounds', 'onlineCovers', 'partOnlyDownload',
         'reuseAnyQuality', 'shortAudioSoundSeconds', 'sa.lra', 'sa.lufs', 'sa.peak', 'sa.silenceDb', 'sa.silenceMin', 'sa.truePeak', 'skipSilence', 'soundQuality',
         'textureQuality', 'tvInfo', 'videoQuality', 'youtubeAudioFormat', 'youtubeMaxMinutes', 'youtubeMode', 'youtubePlaylists', 'ytdlpPath'];

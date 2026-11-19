@@ -12,7 +12,7 @@ function haveFfmpeg() {
     try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; }
 }
 
-const settingsFor = dir => ({ get: key => (key === 'libraryDir' ? dir : undefined) });
+const settingsFor = dir => ({ file: path.join(dir, 'settings.json'), get: key => (key === 'libraryDir' ? dir : undefined) });
 
 test('a local item reads its own waveform and never fetches the preview', { skip: !haveFfmpeg() && 'ffmpeg not installed' }, async () => {
     const dir = tempDir();

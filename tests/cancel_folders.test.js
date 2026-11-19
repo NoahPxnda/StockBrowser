@@ -81,7 +81,7 @@ test('cancel: thumbnail fetch stops and does not index the completed media file'
     assert.deepEqual(lib.status([item.key]), {});
     assert.deepEqual(lib.readIndex().items, {});
     assert.deepEqual(fs.readdirSync(path.join(settings.get('libraryDir'), 'Videos', 'pexels')), []);
-    const thumbs = path.join(settings.get('libraryDir'), '.thumbs');
+    const thumbs = lib.thumbsDir;
     assert.deepEqual(fs.existsSync(thumbs) ? fs.readdirSync(thumbs, { recursive: true }) : [], []);
 });
 

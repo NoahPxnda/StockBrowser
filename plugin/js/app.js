@@ -3364,7 +3364,7 @@
     const isCancel = e => /download cancelled/i.test(e && e.message);
 
     // Most stock-site videos come without sound; said so a silent clip isn't taken for a broken download.
-    const silentNote = r => (r.silent ? ' This video has no sound: the site offers it without audio.' : '');
+    const silentNote = r => (r.silent ? ' This video has no sound: the site offers it without audio.' : '') + (r.convertNote ? ` ${r.convertNote}` : '');
 
     // ---------- basket (picked cards) ----------
     // Picking: core/selection.js. The bar at the bottom works on everything picked, also clips

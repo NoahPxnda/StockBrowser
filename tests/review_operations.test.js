@@ -158,7 +158,7 @@ test('a dead process releases locks so its pending tag edit can recover', () => 
     const f = fixture();
     const script = `const { LibraryOrganization } = require('./plugin/core/libraryorganization');
         const { Tags } = require('./plugin/core/tags');
-        const tags = new Tags({ get: () => ${JSON.stringify(f.settings.get('libraryDir'))} });
+        const tags = new Tags({ file: ${JSON.stringify(f.settings.file || path.join(f.dir, 'settings.json'))}, get: () => ${JSON.stringify(f.settings.get('libraryDir'))} });
         const org = new LibraryOrganization({ file: ${JSON.stringify(f.org.store.file)}, tags });
         org.current(); tags.write = () => process.exit(7);
         org.edit({ action: 'tags', keys: ['a'], tags: { add: ['Recovered'] }, expectedRevision: org.doc.revision });`;

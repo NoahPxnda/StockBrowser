@@ -2,21 +2,24 @@
 // Resolve's API can't say afterwards, so this is the only record. Old copies of files that still exist can then be
 // deleted, and a project opened again can have them made again ("Restore N files").
 //
-//   <libraryDir>/conversions.json: { files: { <converted path>: { source, key, profile, options?, removed?, projects: { <project id>: { name, lastSeen } } } } }
+//   <library data folder>/conversions.json (appdirs.js):
+//     { files: { <converted path>: { source, key, profile, options?, beside?, removed?, projects: { <project id>: { name, lastSeen } } } } }
+// beside: the copy sits next to its original instead of in <library>/Converted; the clean-up never deletes those.
 const fs = require('fs');
 const path = require('path');
 const { readJson, replaceFileSync } = require('./jsonfile');
+const Opts = require('./convertopts');
 
 const DAY = 24 * 60 * 60 * 1000;
 const SEEN_EVERY = 60 * 60 * 1000; // a project's "last seen" is written at most this often
 
 class Conversions {
-    // libraryDir: () => the current library folder
-    constructor(libraryDir) {
-        this.libraryDir = libraryDir;
+    // dir: () => the folder holding conversions.json (the library's data folder)
+    constructor(dir) {
+        this.dir = dir;
     }
 
-    get file() { return path.join(this.libraryDir(), 'conversions.json'); }
+    get file() { return path.join(this.dir(), 'conversions.json'); }
 
     read() {
         const d = readJson(this.file, null);
@@ -32,16 +35,39 @@ class Conversions {
     }
 
     // out (a converted file) was made from `source` for `project` ({ id, name }; none = no project open, never cleaned up).
-    record(out, { source, key = '', profile, options }, project, now = Date.now()) {
+    record(out, { source, key = '', profile, options, beside }, project, now = Date.now()) {
         const d = this.read();
         const e = d.files[out] || { projects: {} };
         Object.assign(e, { source, key, profile });
         if (options) e.options = options; else delete e.options;
+        if (beside) e.beside = true;
         delete e.removed;
         if (project && project.id) e.projects[project.id] = { name: project.name || '', lastSeen: now };
         else e.keep = true;
         d.files[out] = e;
         this.write(d);
+    }
+
+    // The converter made `out` from `source` (no project yet): remembers what it is, so the same conversion is found
+    // again and a different one never takes its name. A record that exists is left as it is.
+    claim(out, { source, profile, options, beside }) {
+        const d = this.read();
+        if (d.files[out] && d.files[out].source === source && d.files[out].profile === profile) return;
+        d.files[out] = { source, key: '', profile, ...(options ? { options } : {}), ...(beside ? { beside: true } : {}), projects: {} };
+        this.write(d);
+    }
+
+    // The copy made from this source with this profile and these options (in `dir` when given), or null.
+    find(source, profile, options, dir = null) {
+        const same = JSON.stringify(Opts.normalize(profile, options));
+        const where = dir && path.resolve(dir).toLowerCase();
+        for (const [out, e] of Object.entries(this.read().files)) {
+            if (e.profile !== profile || !e.source || path.resolve(e.source).toLowerCase() !== path.resolve(source).toLowerCase()) continue;
+            if (JSON.stringify(Opts.normalize(profile, e.options)) !== same) continue;
+            if (where && path.dirname(path.resolve(out)).toLowerCase() !== where) continue;
+            return out;
+        }
+        return null;
     }
 
     // This project is open now. Cheap to call often.
@@ -67,7 +93,7 @@ class Conversions {
         const gone = [];
         for (const [out, e] of Object.entries(d.files)) {
             const used = Object.values(e.projects);
-            if (e.keep || e.removed || !used.length) continue;
+            if (e.keep || e.beside || e.removed || !used.length) continue;
             if (used.some(p => now - p.lastSeen < days * DAY)) continue;
             if (!e.source || !fs.existsSync(e.source)) continue;
             try { fs.rmSync(out, { force: true }); } catch { continue; }

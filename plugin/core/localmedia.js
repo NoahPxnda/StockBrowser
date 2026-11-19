@@ -1,6 +1,6 @@
 // Waveforms, loudness and thumbnails for files on disk (your folders, downloads), made outside
 // the panel so scrolling stays smooth. Results are cached by path + size + date, in memory and
-// in <libraryDir>/.thumbs/local, so each file is only looked at once.
+// in <cache>/local (appdirs.js), so each file is only looked at once.
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -64,7 +64,7 @@ class LocalMedia {
     }
 
     cacheDir() {
-        const d = path.join(this.settings.get('libraryDir'), '.thumbs', 'local');
+        const d = path.join(require('./appdirs').cacheDir(this.settings), 'local');
         if (this.madeDir !== d) { fs.mkdirSync(d, { recursive: true }); this.madeDir = d; }
         return d;
     }

@@ -27,6 +27,17 @@
         { id: 'mark.clear', group: 'Marks and trimming', label: 'Clear in / out', def: 'Alt+X' },
         { id: 'player.frameBack', group: 'Marks and trimming', label: 'Step one frame back', def: 'Shift+ArrowLeft' },
         { id: 'player.frameForward', group: 'Marks and trimming', label: 'Step one frame forward', def: 'Shift+ArrowRight' },
+        // Edit mode only (chunk 209): active while editing groups, never while playing, so they may reuse playback keys.
+        { id: 'edit.open', group: 'Edit mode', scope: 'edit', label: 'Open / close the group', def: 'Enter' },
+        { id: 'edit.rename', group: 'Edit mode', scope: 'edit', label: 'Rename the group', def: 'F2' },
+        { id: 'edit.group', group: 'Edit mode', scope: 'edit', label: 'Group the selection', def: 'G' },
+        { id: 'edit.merge', group: 'Edit mode', scope: 'edit', label: 'Merge the selected groups', def: 'M' },
+        { id: 'edit.remove', group: 'Edit mode', scope: 'edit', label: 'Remove from group / ungroup', def: 'Delete' },
+        { id: 'edit.view', group: 'Edit mode', scope: 'edit', label: 'Cycle grid, list and row view', def: 'L' },
+        { id: 'edit.contents', group: 'Edit mode', scope: 'edit', label: 'Group contents: names or thumbnails', def: 'T' },
+        { id: 'edit.ungrouped', group: 'Edit mode', scope: 'edit', label: 'Ungrouped list on / off', def: 'U' },
+        { id: 'edit.select', group: 'Edit mode', scope: 'edit', label: 'Select the focused card', def: 'Space' },
+        { id: 'edit.undo', group: 'Edit mode', scope: 'edit', label: 'Undo the last group change', def: 'Ctrl+Z' },
     ];
     // Keys that work but cannot be changed here (shown in the list; they also block clashes).
     const FIXED = [
@@ -69,16 +80,21 @@
         if (e?.key === ' ' && e.target?.tagName === 'BUTTON' && e.target.id !== 'pClose') return null;
         const c = chord(e);
         if (!c) return null;
-        for (const a of ACTIONS) if ((!ids || ids.includes(a.id)) && bindings(settings, a).includes(c)) return a.id;
+        for (const a of ACTIONS) if ((ids ? ids.includes(a.id) : a.scope !== 'edit') && bindings(settings, a).includes(c)) return a.id;
         return null;
     }
 
     // Who already uses this chord? -> { label } or null. An action's own current key is not a clash.
     function conflict(settings, id, c) {
-        for (const a of ACTIONS) if (a.id !== id && bindings(settings, a).includes(c)) return { label: a.label };
+        // An edit-mode key clashes only with other edit keys and the Interface group; any other key ignores edit keys.
+        const edit = byId[id]?.scope === 'edit';
+        for (const a of ACTIONS) {
+            if (a.id === id || !bindings(settings, a).includes(c)) continue;
+            if (edit ? a.scope === 'edit' || a.group === 'Interface' : a.scope !== 'edit') return { label: a.label };
+        }
         const hover = String((settings && settings.hoverKey) || 'p').toUpperCase();
         if (c === hover) return { label: 'Turn hover previews on / off' };
-        const f = FIXED.find(x => x.chord === c);
+        const f = FIXED.find(x => x.chord === c && !(edit && x.label === 'Native text editing'));
         return f ? { label: f.label } : null;
     }
 

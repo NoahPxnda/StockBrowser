@@ -711,7 +711,7 @@ class LibraryOrganization {
         const matches = s.groups.filter(g => g.division === division && g.role === role && lower(g.label.value) === lower(nameOrId));
         if (matches.length) throw new Error('Select the existing group by ID. Refresh the group choices.');
         if (!clean(nameOrId)) throw new Error('Type a name first.');
-        const g = { id: randomUUID(), division, role, label: decision(clean(nameOrId), origin), parent: decision(null, origin), metadata: decision({ legacyType: type || (division === 'music' ? role === 'umbrella' ? 'franchise' : 'album' : division === 'sfx' ? 'pack' : role === 'umbrella' ? 'series' : 'season') }, origin) };
+        const g = { id: randomUUID(), division, role, label: decision(clean(nameOrId), origin), parent: decision(null, origin), metadata: decision({ legacyType: type || (division === 'music' ? role === 'umbrella' ? 'franchise' : 'album' : division === 'sfx' ? role === 'umbrella' ? 'collection' : 'pack' : role === 'umbrella' ? 'series' : 'season') }, origin) };
         s.groups.push(g);
         return g;
     }

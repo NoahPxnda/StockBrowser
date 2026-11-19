@@ -30,7 +30,7 @@ function fixture() {
     }
     const walk = root => [root, ...root.children.filter(c => c instanceof Element).flatMap(walk)];
     const $ = selector => { if (!elements.has(selector)) elements.set(selector, new Element('div')); return elements.get(selector); };
-    document.body = new Element('body');
+    document.body = new Element('body'); document.body.dataset = {};
 
     const choiceGroups = [
         { id: 'u1', name: 'Music Library', division: 'music', role: 'umbrella', parentId: null },

@@ -211,3 +211,21 @@ test('chunk 203 follow-up: narrow filter bar clips the left pills and keeps Clea
     assert.match(css, /\.pill-left \{[^}]*overflow: hidden/);
     assert.match(css, /\.pill-look \{[^}]*text-overflow: ellipsis/);
 });
+
+test('chunk 209: editView and editContents fall back to defaults', () => {
+    const os = require('os');
+    const { Settings, DEFAULTS } = require('../plugin/core/settings');
+    assert.strictEqual(DEFAULTS.editView, 'grid');
+    assert.deepStrictEqual(DEFAULTS.editContents, {});
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sb209-')), 'settings.json');
+    fs.writeFileSync(file, JSON.stringify({ editView: 'bogus', editContents: { music: 'names', video: 'huge', sfx: 3 } }));
+    const s = new Settings(file);
+    assert.strictEqual(s.get('editView'), 'grid');
+    assert.deepStrictEqual(s.get('editContents'), { music: 'names' });
+    s.update({ editView: 'row', editContents: 'x' });
+    assert.strictEqual(s.get('editView'), 'row');
+    assert.deepStrictEqual(s.get('editContents'), {});
+    s.update({ editView: 'nope', editContents: { video: 'thumbs' } });
+    assert.strictEqual(s.get('editView'), 'grid');
+    assert.deepStrictEqual(s.get('editContents'), { video: 'thumbs' });
+});

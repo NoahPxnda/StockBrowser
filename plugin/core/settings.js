@@ -48,6 +48,8 @@ const DEFAULTS = {
     musicLayout: 'list',       // list | grid: Music albums and tracks as compact rows or as cards
     albumTracks: 'list',       // list | grid: the tracks inside an opened album as rows or as cards
     libraryView: 'current',    // current | rail | inline: how the Library shows its groups (presentation only)
+    editView: 'grid',          // grid | list | row: the whole edit-mode page (chunk 209)
+    editContents: {},          // media kind -> names | thumbs: how an open group shows its members in edit mode
     onlineCovers: false,      // look up missing album covers on MusicBrainz / Cover Art Archive
     albumOnlineMatching: false, // explicit album evidence review only; never enables scan/download lookups
     soundQuality: 'hq-mp3',    // hq-mp3 | original (needs Freesound login)
@@ -133,6 +135,19 @@ function defaultSettingsPath() {
     return path.join(base, 'StockBrowser', 'settings.json');
 }
 
+// Edit-mode presentation choices: anything unknown falls back to the default.
+const EDIT_VIEWS = ['grid', 'list', 'row'];
+function editChoices(patch) {
+    const out = {};
+    if ('editView' in patch) out.editView = EDIT_VIEWS.includes(patch.editView) ? patch.editView : 'grid';
+    if ('editContents' in patch) {
+        const c = patch.editContents, o = {};
+        if (c && typeof c === 'object' && !Array.isArray(c)) for (const [k, v] of Object.entries(c)) if (v === 'names' || v === 'thumbs') o[k] = v;
+        out.editContents = o;
+    }
+    return out;
+}
+
 class Settings {
     constructor(file = defaultSettingsPath()) {
         this.file = file;
@@ -143,6 +158,7 @@ class Settings {
         // Only keys this version knows are carried forward. Old releases left keys behind
         // (e.g. aiOrganizeAsked, 1,888 paths) and every later write paid for them.
         for (const [k, v] of Object.entries(saved)) if (k in DEFAULTS) this.data[k] = v;
+        Object.assign(this.data, editChoices(this.data));
         if (existing && !Object.hasOwn(saved, 'groupAppearance')) this.data.groupAppearance = {};
         if (existing && !['pending', 'offered', 'skipped', 'completed', 'legacy'].includes(saved?.librarySetup)) this.data.librarySetup = 'legacy';
         if (this.data.librarySetupChoices !== null) {
@@ -175,7 +191,9 @@ class Settings {
         const valid = ['pending', 'offered', 'skipped', 'completed', 'legacy'];
         if (!valid.includes(known.librarySetup)) delete known.librarySetup; // keep the grandfathered state
         if ('groupAppearance' in mine) mine.groupAppearance = mergeGroupAppearance(known.groupAppearance || this.data.groupAppearance, mine.groupAppearance);
+        Object.assign(mine, editChoices(mine));
         const next = { ...this.data, ...known, ...mine };
+        Object.assign(next, editChoices(next));
         fs.mkdirSync(path.dirname(this.file), { recursive: true });
         const tmp = `${this.file}.${process.pid}.${Date.now()}.tmp`;
         fs.writeFileSync(tmp, JSON.stringify(next, null, 2));

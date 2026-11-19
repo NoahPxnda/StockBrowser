@@ -1265,7 +1265,7 @@
     // A season folder under OVA & Movies or Clips is not a season: it says what it is.
     const extraSection = item => (item.playlist && item.playlist.folder === 'season' && item.section && item.section !== 'Episodes') ? item.section : '';
     const isFranchiseSeries = item => !!(item.group && item.group.franchise && item.playlist && item.playlist.folder === 'series');
-    const groupName = item => extraSection(item) || (isFranchiseSeries(item) ? 'Franchise' : GROUP_NAME[item.playlist && item.playlist.folder]) || 'Playlist';
+    const groupName = item => extraSection(item) || (item.group?.role === 'umbrella' && item.group.division === 'sfx' ? 'Collection' : isFranchiseSeries(item) ? 'Franchise' : GROUP_NAME[item.playlist && item.playlist.folder]) || 'Playlist';
     const groupWord = item => extraSection(item) ? 'folder' : groupName(item).toLowerCase();
     const openWord = item => extraSection(item) ? (item.section === 'Clips' ? 'clips' : item.section === 'OVA & Movies' ? 'OVAs & movies' : item.section) : groupWord(item);
     // The card's title without the show name a season repeats ("Cowboy Bebop · Season 1": the bar names the show once).
@@ -1462,6 +1462,7 @@
         if (addBtn && canConvert(item)) addBtn.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); openAddMenu(e, item, () => ({})); });
         card.addEventListener('keydown', e => {
             if (e.target !== card) return; // Buttons handle their own keyboard activation.
+            if (e.key === 'Enter' && organizeMode && !e.shiftKey) return; // edit mode: the edit keys (Enter opens, Space picks) are rebindable and handled once, on the document
             if (e.key === 'Enter' && item.playlist && inlineActive() && !e.shiftKey) return toggleInline(item.key, card);
             if (e.key === 'Enter') return item.playlist ? openPlaylistView(item.key) : organizeMode ? toggleOrganizationItem(item.key) : openPlayer(item.key);
         });
@@ -1523,7 +1524,7 @@
         // Playlists aren't picked: a click opens them (their videos can be picked).
         if (!item) return;
         // Group cards (albums, shows, packs): Ctrl / Shift-click, the tick, or any click while some are picked, selects them for Ungroup / Merge.
-        if (item.playlist) return inlineActive() ? toggleInline(key, card) : openPlaylistView(key);
+        if (item.playlist) return playlistCardClick(e, item, card);
         if (organizeMode) return toggleOrganizationItem(key); // Edit mode never previews
         const ctrl = e.ctrlKey || e.metaKey || act === 'pick';
         // A plain click on a playing hover preview moves its playhead there (also in selection mode).
@@ -1556,6 +1557,7 @@
         organizeScope = state.site + ':' + state.kind;
         if (typeof drag !== 'undefined') drag = null;
         if (moveDrag) cancelMoveDrag();
+        if (!organizeMode) closeEditPanel();
         clearOrganizationSelection(); paintManualOrganization(); paintLibView();
         if (organizeMode) {
             manualChoices = await api.groupEditChoices().catch(() => null);
@@ -1589,6 +1591,7 @@
     }
     function paintManualOrganization() {
         document.body.classList.toggle('organizing', organizeMode);
+        paintEditView(); unwrapEditStrips();
         const bar = $('#manualOrganization'), frame = $('#editFrame');
         frame.hidden = !organizeMode; bar.hidden = true;
         document.body.classList.toggle('ungrouped-panel', organizeMode && !!state.settings?.showUngroupedPanel);
@@ -1611,6 +1614,7 @@
         }
         for (const d of document.querySelectorAll('#grid > .loose-sep')) d.remove();
         if (firstLoose && firstLoose.previousElementSibling) firstLoose.before(h('div', { class: 'loose-sep', role: 'separator' }));
+        wrapEditStrips();
         paintMoveShelf();
         if (!organizeMode) return;
         if (state.settings?.showUngroupedPanel) document.documentElement.style.setProperty('--panel-top', Math.round($('#scroller').getBoundingClientRect().top + 8) + 'px');
@@ -1618,13 +1622,15 @@
         $('#editFrameKey').textContent = Shortcuts.binding(state.settings, 'organization.edit') || '';
         $('#editFrameTools').replaceChildren(
             h('button', { type: 'button', class: 'btn small', onclick: () => openEmptyGroup('set') }, 'New group'),
-            h('button', { type: 'button', class: 'btn small', onclick: () => openEmptyGroup('umbrella') }, 'New franchise'),
+            h('button', { type: 'button', class: 'btn small', onclick: () => openEmptyGroup('umbrella') }, manualDivision() === 'sfx' ? 'New collection' : 'New franchise'),
             h('button', { type: 'button', class: 'btn small', disabled: !manualChoices?.canUndo, onclick: undoGroupEdit }, 'Undo'));
         // Selection tools float only while something is picked; why an action is off stays in its tooltip.
         bar.hidden = !items.length;
-        const controls = [['create', 'Create group'], ['remove', 'Remove from group'], ['rename', 'Rename'], ['merge', 'Merge']].map(([action, label]) => {
+        // Short labels; the tooltip keeps the long wording. Dissolve is deliberately not here.
+        const groups = items.length > 0 && items.every(i => i.group);
+        const controls = [['create', 'Group', 'Create group'], ['remove', groups ? 'Ungroup' : 'Remove', groups ? 'Ungroup (or take it out of its franchise)' : 'Remove from group'], ['rename', 'Rename', 'Rename'], ['merge', 'Merge', 'Merge']].map(([action, label, long]) => {
             const reason = manualActionReason(items, action);
-            return h('button', { type: 'button', class: 'btn small', disabled: !!reason, title: reason || label, onclick: () => openGroupEditor(manualSelection(), action) }, label);
+            return h('button', { type: 'button', class: 'btn small', disabled: !!reason, title: reason || long, onclick: () => action === 'remove' ? editRemove(manualSelection()) : openGroupEditor(manualSelection(), action) }, label);
         });
         if (items.length && items.every(i => i.group?.needsLook)) controls.push(h('button', { type: 'button', class: 'btn small', title: 'Keep these groupings and stop flagging them.', onclick: () => looksRight(manualSelection()) }, 'Looks right'));
         bar.replaceChildren(h('span', { class: 'manual-count', text: items.length + ' selected', 'aria-live': 'polite' }), ...controls,
@@ -1933,12 +1939,13 @@
 
     async function openEmptyGroup(role) {
         const division = manualDivision();
+        const noun = role === 'set' ? 'group' : division === 'sfx' ? 'collection' : 'franchise';
         if (!division) return toast('Choose a media division first.', 'err');
         const opener = document.activeElement;
         const choices = await api.groupEditChoices().catch(() => null);
         if (!choices) return toast('Group choices are unavailable. Try again.', 'err');
-        const dlg = h('dialog', { class: 'settings tags-dlg group-editor', 'aria-label': role === 'set' ? 'New group' : 'New franchise' });
-        const name = h('input', { class: 'new-group-name', 'aria-label': 'Group name', placeholder: 'Name', autocomplete: 'off', required: true });
+        const dlg = h('dialog', { class: 'settings tags-dlg group-editor', 'aria-label': 'New ' + noun });
+        const name = h('input', { class: 'new-group-name', 'aria-label': 'Group name', placeholder: noun === 'collection' ? 'Collection name' : 'Name', autocomplete: 'off', required: true });
         const error = h('p', { role: 'alert', class: 'muted small', hidden: true });
         const button = h('button', { type: 'submit', class: 'btn primary' }, 'Create');
         let revision = choices.revision;
@@ -1957,7 +1964,7 @@
                     error.textContent = err.message + ' Check the name and submit again.'; error.hidden = false;
                 }
             } finally { button.disabled = false; }
-        } }, h('header', {}, h('h2', { text: role === 'set' ? 'New group' : 'New franchise' })),
+        } }, h('header', {}, h('h2', { text: 'New ' + noun })),
         h('div', { class: 'row' }, name), error,
         h('div', { class: 'new-group-note muted small', text: 'Nothing changes on disk. Same names remain separate groups.' }),
         h('footer', {}, h('button', { type: 'button', class: 'btn', onclick: () => dlg.close() }, 'Cancel'), button)));
@@ -2140,10 +2147,215 @@
             (['create', 'rename'].includes(action) ? name : ['move', 'merge'].includes(action) ? target : dlg.querySelector('footer button:last-child')).focus();
         } catch (err) { toast(err.message, 'err'); }
     }
+    // ---------- Edit mode: view, keys and the open-group panel (chunk 209) ----------
+    const EDIT_IDS = Shortcuts.ACTIONS.filter(a => a.scope === 'edit').map(a => a.id);
+    const EDIT_VIEWS = ['grid', 'list', 'row'];
+    const editView = () => EDIT_VIEWS.includes(state.settings?.editView) ? state.settings.editView : 'grid';
+    function paintEditView() { if (organizeMode) document.body.dataset.editView = editView(); else delete document.body.dataset.editView; }
+    const saveEditSetting = patch => { Object.assign(state.settings, patch); api.saveSettings(patch).catch(() => {}); };
+    const focusedCard = () => document.activeElement?.closest?.('.card') || null;
+    // The selection wins when there is one, otherwise the focused card.
+    function editTargets() {
+        const picked = manualSelection();
+        if (picked.length) return picked;
+        const item = itemByKey(focusedCard()?.dataset?.key);
+        return item ? [item] : [];
+    }
+    async function ungroupCard(item) {
+        try { await api.ungroup(item.key); clearOrganizationChanges(); toast('Ungrouped.', 'ok'); leavePlaylistView(); runSearch(true); }
+        catch (err) { toast(err.message, 'err'); }
+    }
+    // Delete / the bar's Remove and Ungroup: files leave their group; a group inside a franchise leaves it; a loose group is taken apart.
+    // A franchise is never removed here (Dissolve arrives with the details dialog).
+    async function editRemove(items) {
+        if (!items.length || items.some(i => i.group?.role === 'umbrella')) return;
+        const why = manualActionReason(items, 'remove');
+        if (why) return toast(why, 'err');
+        const loose = items.every(i => i.group && !manualChoices?.groups.find(g => g.id === i.group.id)?.parentId);
+        if (!loose) return openGroupEditor(items, 'remove');
+        for (const item of items) await ungroupCard(item);
+    }
+    async function runEditAction(act) {
+        const items = editTargets();
+        const guarded = action => { const why = manualActionReason(items, action); if (why) toast(why, 'err'); return !why; };
+        switch (act) {
+        case 'edit.view': saveEditSetting({ editView: EDIT_VIEWS[(EDIT_VIEWS.indexOf(editView()) + 1) % EDIT_VIEWS.length] }); repaintEditLayout(); return;
+        case 'edit.contents': setEditContents(editContents() === 'thumbs' ? 'names' : 'thumbs'); return;
+        case 'edit.ungrouped': saveEditSetting({ showUngroupedPanel: !state.settings.showUngroupedPanel }); paintManualOrganization(); return;
+        case 'edit.undo': return undoGroupEdit();
+        case 'edit.select': { const key = focusedCard()?.dataset?.key; if (key) toggleOrganizationItem(key); return; }
+        case 'edit.open': { const card = focusedCard(), item = itemByKey(card?.dataset?.key); if (item?.playlist) toggleInline(item.key, card); return; }
+        case 'edit.rename':
+            if (items.some(i => !i.group)) return toast('Rename works on groups.', 'err');
+            return guarded('rename') && openGroupEditor(items, 'rename');
+        case 'edit.group': return guarded('create') && openGroupEditor(items, 'create');
+        case 'edit.merge': return guarded('merge') && openGroupEditor(items, 'merge');
+        case 'edit.remove': return editRemove(items);
+        }
+    }
+    // Arrow keys move focus between the visible cards (also inside franchise boxes and the open panel); Shift extends the selection.
+    function editArrow(e) {
+        const dir = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: 'up', ArrowDown: 'down' }[e.key];
+        if (!dir || e.altKey || e.ctrlKey || e.metaKey) return false;
+        const cards = [...document.querySelectorAll('#grid .card')].filter(c => c.offsetParent !== null);
+        if (!cards.length) return false;
+        const here = focusedCard(), at = cards.indexOf(here);
+        let next = cards[0];
+        if (at >= 0 && typeof dir === 'number') next = cards[Math.max(0, Math.min(cards.length - 1, at + dir))];
+        else if (at >= 0) {
+            const r = here.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+            const sideways = cards.filter(c => c !== here).map(c => ({ c, r: c.getBoundingClientRect() }))
+                .filter(({ r: b }) => dir === 'down' ? b.top + b.height / 2 > cy + 4 : b.top + b.height / 2 < cy - 4);
+            if (!sideways.length) return true;
+            const row = Math.min(...sideways.map(({ r: b }) => Math.abs(b.top + b.height / 2 - cy)));
+            const inRow = sideways.filter(({ r: b }) => Math.abs(b.top + b.height / 2 - cy) <= row + 8);
+            next = inRow.reduce((best, x) => Math.abs(x.r.left + x.r.width / 2 - cx) < Math.abs(best.r.left + best.r.width / 2 - cx) ? x : best).c;
+        }
+        e.preventDefault();
+        next.focus({ preventScroll: false });
+        if (e.shiftKey && next !== here) {
+            const key = next.dataset.key, item = itemByKey(key);
+            if (item?.group) { groupAnchor ||= here?.dataset.key || key; pickGroup(key, true); }
+            else if (item && organizationEligible(item)) { setBasket(Sel.click(basket.sel, key, { shift: true }, state.items.filter(organizationEligible).map(i => i.key))); paintManualOrganization(); }
+        }
+        return true;
+    }
+    // Edit-mode click rules for a group card: a click opens its contents; Ctrl / Shift picks it.
+    function playlistCardClick(e, item, card) {
+        if (organizeMode && organizationEligible(item)) {
+            if (e.ctrlKey || e.metaKey || e.shiftKey) return pickGroup(item.key, !!e.shiftKey && !e.ctrlKey && !e.metaKey);
+            return toggleInline(item.key, card);
+        }
+        return inlineActive() ? toggleInline(item.key, card) : openPlaylistView(item.key);
+    }
+    // A franchise's section headings become labelled sections laid side by side (grid view).
+    function editSections(nodes) {
+        const out = [];
+        let sec = null;
+        for (const n of nodes) {
+            if (n.classList?.contains('section-head')) { sec = h('div', { class: 'edit-sec' }, h('div', { class: 'edit-sec-label', text: n.textContent })); out.push(sec); }
+            else if (sec) sec.append(n);
+            else out.push(n);
+        }
+        for (const x of out) if (x.classList?.contains('edit-sec')) { const cards = Math.max(1, x.children.length - 1); x.style.setProperty('--n', String(Math.min(4, cards))); x.style.setProperty('--all', String(cards)); }
+        return out;
+    }
+
+    // Row view: consecutive loose cards at the top level share one scrollable strip. Unwrapped again on every paint.
+    function unwrapEditStrips() { for (const strip of document.querySelectorAll('#grid > .edit-strip')) strip.replaceWith(...strip.children); }
+    function wrapEditStrips() {
+        if (!organizeMode || editView() !== 'row') return;
+        let strip = null;
+        for (const el of [...$('#grid').children]) {
+            if (el.classList?.contains('card') && el.dataset.role !== 'umbrella') {
+                if (!strip) { strip = h('div', { class: 'edit-strip' }); el.before(strip); }
+                strip.append(el);
+            } else strip = null;
+        }
+    }
+    // After the view changes the open panel goes back after its (new) row or strip.
+    function replaceEditPanel() {
+        if (!editOpen) return;
+        const card = document.querySelector(`#grid .card[data-key="${CSS.escape(editOpen.key)}"]`);
+        if (card) placeEditPanel(editOpen.panel, card);
+    }
+    function repaintEditLayout() {
+        if (editOpen) editOpen.panel.remove();
+        unwrapEditStrips(); wrapEditStrips(); paintEditView(); replaceEditPanel();
+    }
+    let editOpen = null; // the open group's panel: { key, item, panel, body, r }
+    const editContents = () => state.settings?.editContents?.[state.kind] === 'thumbs' ? 'thumbs' : 'names';
+    const editPanelFor = key => !!editOpen && editOpen.key === key && editOpen.panel.isConnected !== false;
+    function setEditContents(value) {
+        saveEditSetting({ editContents: { ...state.settings.editContents, [state.kind]: value } });
+        renderEditPanel();
+    }
+    // The panel goes after the last card of the card's row (row view: after its strip), with a notch under the card.
+    function placeEditPanel(panel, card) {
+        const parent = card?.parentElement;
+        if (!parent) return;
+        if (editView() === 'row') (parent.closest?.('.edit-strip, .inline-grid') || parent).after(panel);
+        else {
+            // In a franchise's side-by-side sections the "row" is a row of sections, so the panel spans all of them.
+            const unit = editView() === 'grid' && parent.classList?.contains('edit-sec') ? parent : card, kind = unit === card ? 'card' : 'edit-sec';
+            let last = unit;
+            for (let el = unit.nextElementSibling; el && el.classList.contains(kind) && el.offsetTop === unit.offsetTop; el = el.nextElementSibling) last = el;
+            last.after(panel);
+        }
+        const box = card.getBoundingClientRect();
+        panel.style.setProperty('--nx', Math.round(box.left + box.width / 2 - panel.getBoundingClientRect().left) + 'px');
+    }
+    let editPlaceTimer = 0;
+    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => {
+        cancelAnimationFrame(editPlaceTimer);
+        editPlaceTimer = requestAnimationFrame(replaceEditPanel);
+    }).observe($('#grid'));
+    async function openEditPanel(key, card) {
+        const item = itemByKey(key);
+        if (!item?.playlist) return;
+        closeEditPanel();
+        const body = h('div', { class: 'edit-panel-body' }, h('div', { class: 'inline-note', text: 'Loading…' }));
+        const panel = h('section', { class: 'edit-panel', 'data-of': key, role: 'group', 'aria-label': cardTitle(item) }, body);
+        editOpen = { key, item, panel, body, r: null };
+        card.classList?.add('edit-open');
+        placeEditPanel(panel, card);
+        const req = state.reqId;
+        try {
+            const r = await api.openPlaylist(key, { category: item.category });
+            if (editOpen?.panel !== panel || req !== state.reqId) return;
+            state.items = LV.insertMembers(state.items, key, r.items);
+            editOpen.r = r;
+            renderEditPanel();
+        } catch (err) {
+            if (editOpen?.panel === panel) body.replaceChildren(h('div', { class: 'inline-note err', text: `Couldn't open the ${groupWord(item)}: ${err.message}` }));
+        }
+    }
+    function renderEditPanel() {
+        if (!editOpen?.r) return;
+        const { key, item, panel, body, r } = editOpen, mode = editContents();
+        const members = state.items.filter(i => i.inlineOf === key);
+        const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Show contents as' },
+            ...[['names', 'Names'], ['thumbs', 'Thumbnails']].map(([value, label]) =>
+                h('button', { type: 'button', class: 'btn small' + (mode === value ? ' on' : ''), 'aria-pressed': String(mode === value), onclick: () => setEditContents(value) }, label)));
+        const head = h('header', { class: 'edit-panel-head' }, h('strong', { class: 'edit-panel-title', text: cardTitle(item) }),
+            h('span', { class: 'muted small', text: plural(members.length, listUnit(item)) }), seg,
+            h('button', { type: 'button', class: 'btn small ghost', 'aria-label': 'Close ' + cardTitle(item), onclick: () => collapseInline(key) }, 'Close'));
+        if (mode === 'names') {
+            body.replaceChildren(members.length
+                ? h('ol', { class: 'edit-names' }, ...members.map((m, i) => h('li', { class: 'edit-name', tabindex: '0', 'data-key': m.key }, h('span', { class: 'edit-no', text: String(i + 1) }), h('span', { class: 'edit-name-text', text: cardTitle(m) }))))
+                : h('div', { class: 'inline-note', text: `This ${groupWord(item)} is empty.` }));
+        } else {
+            const { nodes, soundGrid } = listNodes(item, { ...r, items: members }, { editable: false, tiles: true });
+            const grid = h('div', { class: 'grid inline-grid edit-thumbs' }, ...(members.length ? nodes : [h('div', { class: 'inline-note', text: `This ${groupWord(item)} is empty.` })]));
+            grid.classList.toggle('audio', soundGrid);
+            body.replaceChildren(grid);
+            fetchAllAhead(members);
+        }
+        panel.replaceChildren(head, body);
+        paintManualOrganization();
+    }
+    function closeEditPanel() {
+        if (!editOpen) return;
+        const { key, panel } = editOpen;
+        editOpen = null;
+        panel.remove();
+        state.items = LV.removeMembers(state.items, key);
+        for (const c of document.querySelectorAll('#grid .card.edit-open')) c.classList.remove('edit-open');
+    }
+    document.addEventListener('mousedown', () => document.body.classList.remove('kbd'));
+
     document.addEventListener('keydown', e => {
         if (document.querySelector('dialog[open]')) return;
         if (e.key !== 'Escape') {
             const typing = e.target?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target?.tagName);
+            if (!typing && ['Tab', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) document.body.classList.add('kbd');
+            // Edit mode has its own key layer; playback keys are not consulted while it is on.
+            if (organizeMode && !typing && !e.defaultPrevented && $('#player')?.hidden !== false) {
+                if (editArrow(e)) return;
+                const act = Shortcuts.actionFor(e, state.settings, EDIT_IDS);
+                const onControl = ['BUTTON', 'A'].includes(e.target?.tagName) && !e.target.closest?.('.card');
+                if (act && !(onControl && ['edit.open', 'edit.select'].includes(act))) { e.preventDefault(); if (!e.repeat) runEditAction(act); return; }
+            }
             if (!e.repeat && !e.defaultPrevented && !typing && ['folders', 'library'].includes(state.site) &&
                 Shortcuts.actionFor(e, state.settings, ['organization.edit']) === 'organization.edit') { e.preventDefault(); setOrganizeMode(!organizeMode); }
             return;
@@ -3082,12 +3294,12 @@
 
     // The rows of an opened group (section headings, disc dividers, track rows; editing controls when
     // `editable`). Current / Group rail use it through openListView, Inline with editable: false.
-    function listNodes(item, r, { editable }) {
+    function listNodes(item, r, { editable, tiles = false }) {
         // A franchise lists its seasons under sub-group headings (Episodes / OVA & Movies / Clips).
         const nodes = [];
         let section = null;
-        const tracks = !item.random && item.kind === 'audio' && listUnit(item) === 'track' && state.settings.albumTracks !== 'grid' && !(organizeMode && r.items.some(i => i.playlist)); // edit mode: a franchise shows its albums as tiles
-        const soundGrid = item.random ? !!r.items.length && r.items.every(i => i.kind === 'audio') : tracks;
+        const tracks = !tiles && !item.random && item.kind === 'audio' && listUnit(item) === 'track' && state.settings.albumTracks !== 'grid' && !(organizeMode && r.items.some(i => i.playlist)); // edit mode: a franchise shows its albums as tiles
+        const soundGrid = item.random || tiles ? !!r.items.length && r.items.every(i => i.kind === 'audio') : tracks;
         const secCount = name => r.items.filter(i => i.section === name).length;
         const inFranchise = item.playlist.folder === 'franchise';
         const memberId = it => it.group?.stable ? it.group.id : it.key;
@@ -3252,7 +3464,7 @@
         if (organizeMode) for (const i of state.items) if (i.group?.role === 'umbrella' && !i.inlineOf && !franchiseClosed.has(i.key)) inlineOpen.add(i.key);
         for (const key of inlineOpen) {
             const card = $('#grid').querySelector(`:scope > .card[data-key="${CSS.escape(key)}"]`);
-            if (card && !blockOf(key)) expandInline(key, card);
+            if (card && !blockOf(key) && !editPanelFor(key)) expandInline(key, card);
         }
     }
     function paintToggle(t, open) {
@@ -3262,7 +3474,7 @@
     }
     function toggleText(open) { return organizeMode ? (open ? '▾' : '▸') : open ? '▾ Collapse' : '▸ Expand'; }
     function toggleInline(key, card) {
-        if (blockOf(key)) return collapseInline(key);
+        if (blockOf(key) || editPanelFor(key)) return collapseInline(key);
         let depth = 0;
         for (let el = card.parentElement; el; el = el.parentElement) if (el.classList.contains('inline-group')) depth++;
         return depth >= 2 ? openPlaylistView(key) : expandInline(key, card);
@@ -3270,6 +3482,14 @@
     async function expandInline(key, card) {
         const item = itemByKey(key);
         if (!item || !item.playlist) return;
+        if (organizeMode && item.group?.role !== 'umbrella') {
+            // Edit mode: a set opens into the row-end panel, one at a time; franchises keep their inline box.
+            for (const k of [...inlineOpen]) if (itemByKey(k)?.group?.role !== 'umbrella') inlineOpen.delete(k);
+            for (const t of $('#grid').querySelectorAll('.card:not([data-role="umbrella"]) .inline-toggle')) paintToggle(t, false);
+            inlineOpen.add(key); franchiseClosed.delete(key);
+            paintToggle(card.querySelector('.inline-toggle'), true);
+            return openEditPanel(key, card);
+        }
         inlineOpen.add(key); franchiseClosed.delete(key);
         card.classList.add('inline-expanded');
         paintToggle(card.querySelector('.inline-toggle'), true);
@@ -3285,6 +3505,7 @@
                 organizeMode ? null : h('button', { class: 'btn', type: 'button', title: 'Open with its sections and editing (Shift+Enter on the card)', onclick: () => openPlaylistView(key) }, `Open ${openWord(item)}`),
                 h('button', { class: organizeMode ? 'inline-chev' : 'btn ghost', type: 'button', 'aria-label': 'Collapse ' + cardTitle(item), onclick: () => collapseInline(key) }, organizeMode ? '▾' : 'Collapse')),
             grid);
+        if (organizeMode) head.addEventListener('click', e => { if (!e.target.closest('input, button')) collapseInline(key); });
         card.after(block);
         if (organizeMode && item.group?.stable) {
             const target = { id: item.group.id };
@@ -3300,7 +3521,7 @@
             state.items = LV.insertMembers(state.items, key, r.items);
             const members = state.items.filter(i => i.inlineOf === key);
             const { nodes, tracks, soundGrid } = listNodes(item, { ...r, items: members }, { editable: false });
-            grid.replaceChildren(...(members.length ? nodes : [h('div', { class: 'inline-note', text: `This ${groupWord(item)} is empty.` })]));
+            grid.replaceChildren(...(members.length ? (organizeMode && item.group?.role === 'umbrella' ? editSections(nodes) : nodes) : [h('div', { class: 'inline-note', text: `This ${groupWord(item)} is empty.` })]));
             if (organizeMode && item.group?.role === 'umbrella') { const cols = Math.max(1, Math.floor(($('#grid').clientWidth || 900) / 146)); block.style.gridColumn = `auto / span ${Math.min(cols, Math.max(1, members.length))}`; const c = head.querySelector('.inline-count'); c.hidden = false; c.textContent = plural(members.length, groupWord(members[0] || item)); }
             grid.classList.toggle('audio', soundGrid);
             grid.classList.toggle('tracklist', tracks);
@@ -3316,6 +3537,11 @@
         }
     }
     function collapseInline(key) {
+        if (editPanelFor(key)) {
+            inlineOpen.delete(key); closeEditPanel();
+            paintToggle($('#grid').querySelector(`.card[data-key="${CSS.escape(key)}"] .inline-toggle`), false);
+            return;
+        }
         inlineOpen.delete(key);
         if (organizeMode) franchiseClosed.add(key);
         $('#grid').querySelector(`.card[data-key="${CSS.escape(key)}"]`)?.classList.remove('inline-expanded');
@@ -3690,7 +3916,7 @@
             item.group.type === 'season' && item.group.stable ? h('button', { role: 'menuitem', title: 'File this season under a divider of its series, such as Clips or Openings & endings.', onclick: () => { closeCardMenu(); openSectionDialog('assign', null, [item]); } }, 'Move to divider…') : null,
             item.group.type === 'album' && item.franchiseName ? h('button', { role: 'menuitem', title: 'File this album under a section of its franchise. Only a heading in this panel.', onclick: () => { closeCardMenu(); item.group.stable ? openSectionDialog('assign', null, [item]) : openMoveDialog(item, 'section'); } }, 'Move to section…') : null,
             item.group.franchise && ['series', 'season', 'franchise'].includes(item.group.type) ? h('button', { role: 'menuitem', title: 'The short tag this franchise puts on its songs, albums and videos.', onclick: () => { closeCardMenu(); openMoveDialog(item, 'tag'); } }, 'Franchise tag…') : null,
-            h('button', { role: 'menuitem', title: 'Takes this card apart: its videos, tracks or sounds become single files again. Nothing on disk changes.', onclick: async () => { closeCardMenu(); try { await api.ungroup(item.key); clearOrganizationChanges(); toast('Ungrouped.', 'ok'); leavePlaylistView(); runSearch(true); } catch (err) { toast(err.message, 'err'); } } }, 'Ungroup'),
+            h('button', { role: 'menuitem', title: 'Takes this card apart: its videos, tracks or sounds become single files again. Nothing on disk changes.', onclick: () => { closeCardMenu(); ungroupCard(item); } }, 'Ungroup'),
             canUndo ? h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); undoGroupEdit(); } }, 'Undo last organization change') : null]),
             h('button', { role: 'menuitem', title: 'Review this group in its exact media division. No file moves.', onclick: () => { closeCardMenu(); openOrganizationSetup(OrganizationRoutes.group(item)); } }, 'Review organization…'));
     }

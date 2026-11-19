@@ -189,7 +189,13 @@
             { id: 'vu2', name: 'JoJo', division: 'video', role: 'umbrella', parentId: null },
             { id: 'vs1', name: 'Season 1', division: 'video', role: 'set', parentId: 'vu1' },
             { id: 'vs2', name: 'Season 2', division: 'video', role: 'set', parentId: 'vu1' },
+            // Chunk 209: a Sounds collection of two packs, a loose pack, and a music franchise with two sections.
+            { id: 'su1', name: 'Transitions', division: 'sfx', role: 'umbrella', parentId: null },
+            { id: 'ss1', name: 'Whooshes', division: 'sfx', role: 'set', parentId: 'su1' },
+            { id: 'ss2', name: 'Risers', division: 'sfx', role: 'set', parentId: 'su1' },
+            { id: 'ss3', name: 'Door sounds', division: 'sfx', role: 'set', parentId: null },
         ] };
+        for (const g of orgState.groups) if (g.id === 'ms1') g.section = 'Main series'; else if (g.id === 'ms2') g.section = 'Spin-offs';
     };
     if (orgFixture) {
         resetOrgFixture();
@@ -198,14 +204,19 @@
             source: 'folders', kind: ['music', 'sfx'].includes(division) ? 'audio' : division, division, category: division,
             downloaded: 'on disk', groupId: null,
         })));
+        // Give the sets some members so opened groups are not empty.
+        for (const [id, n] of [['ms1', 6], ['ms2', 5], ['ms3', 4], ['ss1', 6], ['ss2', 5], ['ss3', 4], ['vs1', 4], ['vs2', 3]]) {
+            const g = orgState.groups.find(x => x.id === id);
+            orgState.files.filter(f => f.division === g.division && !f.groupId).slice(0, n).forEach(f => { f.groupId = id; });
+        }
         try { const saved = JSON.parse(sessionStorage.getItem('stock-corrections-fixture')); if (saved?.files && saved?.groups) orgState = saved; } catch { /* fresh fixture */ }
     }
     const saveOrgFixture = () => sessionStorage.setItem('stock-corrections-fixture', JSON.stringify(orgState));
     const fixtureGroupCard = g => ({ key: 'folders:group:' + g.id, title: g.name, source: 'folders',
         kind: ['music', 'sfx'].includes(g.division) ? 'audio' : g.division, category: g.division,
-        playlist: { folder: g.role === 'umbrella' ? 'franchise' : g.division === 'music' ? 'album' : 'collection', count: orgState.files.filter(f => f.groupId === g.id).length },
+        playlist: { folder: g.role === 'umbrella' ? 'franchise' : g.division === 'music' ? 'album' : g.division === 'sfx' ? 'pack' : 'collection', count: orgState.files.filter(f => f.groupId === g.id).length },
         group: { stable: true, id: g.id, role: g.role, division: g.division, type: g.role === 'umbrella' ? 'franchise' : 'collection' },
-        author: '', tags: [], thumb: '', variants: [], duration: 0 });
+        ...(g.section ? { section: g.section } : {}), author: '', tags: [], thumb: '', variants: [], duration: 0 });
 
     const cancelled = new Set();
     async function fakeDownload(key) {

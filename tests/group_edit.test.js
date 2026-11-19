@@ -268,3 +268,14 @@ test('manual Ungrouped and root-detach choices survive AI commits and refresh', 
     assert.equal(f.org.doc.state.placements.find(p => p.assetKey === key).groupId.value, null);
     assert.equal(f.org.doc.state.groups.find(g => g.id === parent).label.value, 'Manual parent');
 });
+
+test('chunk 209: a Sounds group made by name is a collection, not a pack', async t => {
+    const f = await editable(t, 'music', ['Album/01.mp3']);
+    f.org.edit({ action: 'create', division: 'sfx', role: 'set', label: 'Hits', expectedRevision: f.org.doc.revision });
+    const set = f.org.doc.state.groups.at(-1);
+    f.org.join(set.id, 'Transitions', f.org.doc.revision);
+    const parent = f.org.doc.state.groups.at(-1);
+    assert.equal(parent.role, 'umbrella');
+    assert.equal(parent.metadata.value.legacyType, 'collection');
+    assert.equal(f.org.project([]).byId.get(parent.id).type, 'collection');
+});

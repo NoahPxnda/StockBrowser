@@ -2738,11 +2738,17 @@
     });
     // Where a horizontal position sits in the card's playing preview: seconds into the audio or video,
     // or null when that spot doesn't map to the preview (no preview yet, or an audio cover).
+    // Left of an audio card's waveform: only a shown cover counts as "off the waveform" (it opens the
+    // player); plain margin seeks to the start.
+    function onCover(card, clientX) {
+        const cover = card.querySelector('img.cover');
+        return !!(cover && cover.offsetWidth && clientX < card.querySelector('canvas.wave').getBoundingClientRect().left);
+    }
     function hoverTimeAt(card, item, clientX) {
         const media = item.kind === 'audio' ? hover.audio : item.kind === 'video' ? hover.video : null;
         if (!media || !Number.isFinite(media.duration) || !media.duration) return null;
         const r = (item.kind === 'audio' ? card.querySelector('canvas.wave') || card.querySelector('.media') : card.querySelector('.media')).getBoundingClientRect();
-        if (!r.width || clientX < r.left) return null;
+        if (!r.width || onCover(card, clientX)) return null;
         const at = Math.min(1, Math.max(0, (clientX - r.left) / r.width));
         return at * media.duration;
     }
@@ -2759,8 +2765,7 @@
     function seekHover(e, card, item) {
         if (hover.card !== card || !e.target.closest('.media')) return false;
         if (item.kind === 'audio' && hover.audio) {
-            const r = card.querySelector('canvas.wave').getBoundingClientRect();
-            if (e.clientX < r.left) return false; // on the cover: opens the player
+            if (onCover(card, e.clientX)) return false; // on the cover: opens the player
         }
         return seekHoverAt(card, item, e.clientX);
     }

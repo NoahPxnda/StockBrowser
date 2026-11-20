@@ -1419,6 +1419,7 @@ main#scroller:is([data-kind=image], [data-kind=texture], [data-kind=illustration
 .vcard.scard .media { aspect-ratio: 16 / 8; background: var(--field); border: 1px solid var(--line); }
 .vcard.scard .audio-face { inset: auto; left: 8%; right: 8%; top: 22%; width: 84%; height: 56%; padding: 0; }
 .vcard.scard .audio-face img.cover { display: none; }
+.vcard.scard .media.has-cover::before { display: none; } /* no cover shown, so no blurred smudge of it either */
 .vcard.scard canvas.wave { color: var(--line-2); }
 .vcard.scard:is(:hover, .playing) canvas.wave { color: #5a5a66; }
 .vcard:is(:hover, :focus-within) .media { box-shadow: 0 0 0 1px var(--line-2), 0 10px 26px rgba(0,0,0,.45); }

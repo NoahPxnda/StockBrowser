@@ -60,3 +60,17 @@ test('every kind has at least 10 seed words', () => {
     for (const k of ['video', 'image', 'texture', 'gif', 'audio', 'music']) assert.ok(A.SEED_WORDS[k].length >= 10, k);
     assert.ok(A.SEED_WORDS.music.includes(A.seedWord('music', () => 0)));
 });
+
+test('Chunk 216: "Show collections" is offered in every scope', () => {
+    const r = A.createRegistry();
+    const went = [];
+    A.addScopeActions(r, scope => went.push(scope));
+    for (const scope of ['online', 'disk', 'folders', 'library', 'collections']) {
+        const hit = r.match('show collections', { kind: 'video', scope }).find(m => m.action.id === 'show-collections');
+        assert.ok(hit, scope);
+    }
+    r.match('show collections', { scope: 'online' })[0].action.run();
+    assert.deepEqual(went, ['collections']);
+    assert.ok(!r.match('go to online', { scope: 'online' }).some(m => m.action.id === 'go-online'));
+    assert.ok(r.match('go to folders', { scope: 'online' }).some(m => m.action.id === 'go-disk'));
+});

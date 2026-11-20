@@ -18,11 +18,11 @@ function derive(hex) {
     const [r, g, b] = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
     const lum = 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
     const a = al => `rgba(${r},${g},${b},${al})`;
-    return { accent: h, accentText: lum > 0.35 ? '#1a0d06' : '#ffffff', tint: a(0.16), edge: a(0.6), ring: a(0.28) };
+    return { accent: h, accentInk: lum > 0.35 ? '#1a0d06' : '#ffffff', soft: a(0.14), line: a(0.55), ring: a(0.28) };
 }
 
 // Preset swatches for the main and playhead colours (first = the stock orange).
-const PRESETS = ['#e0703c', '#e5484d', '#e5a23c', '#4cae6a', '#2fa7a0', '#4c8be0', '#8b6be0', '#d65fa0'];
+const PRESETS = ['#e8743f', '#e5484d', '#e5a23c', '#4cae6a', '#2fa7a0', '#4c8be0', '#8b6be0', '#d65fa0'];
 const dist = (a, b) => [1, 3, 5].reduce((n, i) => n + (parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16)) ** 2, 0);
 // Any saved colour → the closest preset ('' and bad input stay '').
 function nearestPreset(hex) {
@@ -56,16 +56,11 @@ const tone = name => TONES[name] || null;
 function appearance(s) {
     const vars = {};
     const d = derive(s.accent);
-    if (d) Object.assign(vars, { '--accent': d.accent, '--accent-text': d.accentText, '--accent-tint': d.tint, '--accent-edge': d.edge, '--accent-ring': d.ring });
-    const t = tone(s.panelTone);
-    if (t) Object.assign(vars, { '--bg': t.bg, '--panel': t.panel, '--panel-2': t.panel2, '--line': t.line,
-        '--field-bg': t.bg, '--btn-bg': t.panel2, '--btn-bg-hover': t.line });
+    if (d) Object.assign(vars, { '--accent': d.accent, '--accent-ink': d.accentInk, '--accent-soft': d.soft, '--accent-line': d.line, '--accent-ring': d.ring });
     const ph = derive(s.playheadColor);
     if (ph) vars['--ph-color'] = ph.accent;
     const w = Math.round(Number(s.playheadWidth));
     if (w >= 1 && w <= 6 && w !== 2) vars['--ph-w'] = w + 'px';
-    const r = Math.round(Number(s.cardRound));
-    if (r >= 4 && r <= 18 && r !== 10) vars['--r-card'] = r + 'px';
     return { vars, playhead: PLAYHEAD_STYLES.includes(s.playheadStyle) ? s.playheadStyle : 'line' };
 }
 

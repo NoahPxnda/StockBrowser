@@ -38,7 +38,7 @@
             visual: !!s.kind && !audio, audio: audio && s.site !== 'library', gif: s.kind === 'gif',
             timed: s.kind === 'video' || audio, search: s.site !== 'library' && !coll,
             shortform: s.kind === 'video' || (audio && !!s.youtube && ['all', 'youtube', 'library'].includes(s.site)),
-            tagged: !coll && !!s.taggable, project: s.site === 'library', needslook: s.site === 'folders', libview: s.site === 'folders' && s.kind === 'video',
+            tagged: !coll && !!s.taggable, project: s.site === 'library' || s.site === 'folders', needslook: s.site === 'folders', libview: s.site === 'folders' && s.kind === 'video',
         };
     }
 

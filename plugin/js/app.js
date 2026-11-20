@@ -29,7 +29,7 @@
     };
     const ORIGIN_LABEL = { jamendo: 'Jamendo', wikimedia: 'Wikimedia', wikimedia_audio: 'Wikimedia', flickr: 'Flickr', ccmixter: 'ccMixter', freesound: 'Freesound' };
     const KIND_LABEL = { video: 'videos', image: 'images', illustration: 'illustrations', texture: 'textures', gif: 'GIFs', audio: 'sound effects', music: 'music' };
-    const COUNT_LABEL = { music: 'tracks' };
+    const COUNT_LABEL = { music: 'tracks', video: 'results', audio: 'sounds' };
     const ALL_KINDS = ['video', 'image', 'illustration', 'texture', 'gif', 'audio', 'music'];
     const DEFAULT_FILTERS = {
         hideAi: true, commercialOnly: false, hideShortForm: false, orientation: '', minQuality: '', maxLength: 0,
@@ -213,18 +213,20 @@
 
     // ---------- controls ----------
     function buildTabs() {
-        const tab = (site, label, tip) => h('button', { type: 'button', class: 'menu-item', role: 'menuitemradio', 'aria-checked': 'false', 'data-site': site, title: tip || null, text: label });
+        const tab = (site, label, tip) => h('button', { type: 'button', role: 'radio', 'aria-checked': 'false', 'data-site': site, title: tip || null, text: label });
         const sites = state.sources.filter(s => s.name !== 'folders');
         const byName = Object.fromEntries(sites.map(s => [s.name, s]));
         const { inAll, others } = StockSiteSplit.splitByAll(sites.map(s => s.name), state.settings.notInAll);
-        const row = n => { const button = tab(n, TAB_LABEL[n] || byName[n].label, TAB_TIP[n]); button.append(...sourceBadges(byName[n]).filter(badge => !badge.classList.contains('recommended'))); return button; };
-        // A plain untitled line between the sites searched under All and the rest; syncControls hides it when it has no neighbours.
-        const divider = inAll.length && others.length ? [h('div', { class: 'menu-sep', role: 'separator', 'data-site-divider': '' })] : [];
+        const row = n => tab(n, TAB_LABEL[n] || byName[n].label, TAB_TIP[n]);
+        // A thin line between the sites searched under All and the rest; syncControls hides it when it has no neighbours.
+        const divider = inAll.length && others.length ? [h('span', { class: 'ssep', 'aria-hidden': 'true', 'data-site-divider': '' })] : [];
         $('#siteTabs').replaceChildren(tab('all', 'All'), ...inAll.map(row), ...divider, ...others.map(row));
     }
 
     // Scopes (where to look) are not sites: Online has the site tabs, the other three are views of your own stuff.
-    const scopeOf = site => ({ folders: 'folders', library: 'library', collections: 'collections' })[site] || 'online';
+    const scopeOf = site => ({ disk: 'disk', folders: 'folders', library: 'library', collections: 'collections' })[site] || 'online';
+    // Three buttons: Online, Folders (your disk), Library. Project is Library with the Project filter; Collections has no button.
+    const scopeButton = site => ({ disk: 'disk', folders: 'folders', library: 'folders', collections: '' })[site] ?? 'online';
     let lastOnline = 'all';
     function goSite(site) {
         if (site === state.site) return;
@@ -244,7 +246,6 @@
         const b = e.target.closest('button[data-scope]');
         if (b) goScope(b.dataset.scope);
     });
-    $('#scopeSelect').addEventListener('change', e => goScope(e.target.value));
 
     const SORT_LABEL = { popular: 'Most popular', latest: 'Newest' };
     function paintSort() {
@@ -262,25 +263,33 @@
         $('#sortSelect').dispatchEvent(new Event('change', { bubbles: true }));
     });
 
+    let syncedSite = '';
     function syncControls() {
-        if (!['all', 'library', 'collections'].includes(state.site) && !siteUsable(state.site)) state.site = 'all';
+        if (!['all', 'disk', 'library', 'collections'].includes(state.site) && !siteUsable(state.site)) state.site = 'all';
         const scope = scopeOf(state.site);
         if (scope === 'online') lastOnline = state.site;
-        for (const b of document.querySelectorAll('#scopeTabs button')) b.setAttribute('aria-selected', String(b.dataset.scope === scope));
-        $('#scopeSelect').value = scope;
-        $('#siteWrap').hidden = scope !== 'online';
-        $('#creditsBtn').hidden = scope !== 'library'; // Credits belong with what you used in the project
-        $('#siteBtnLabel').textContent = state.site === 'all' ? 'All sites' : (TAB_LABEL[state.site] || SITE_LABEL[state.site] || state.site);
+        // The Project filter means different things on its two homes: Library starts at Any, Project at This project.
+        if (syncedSite !== state.site) {
+            if (state.site === 'folders') state.filters.project = '';
+            else if (state.site === 'library' && !state.filters.project) state.filters.project = 'current';
+            syncedSite = state.site;
+        }
+        const selected = scopeButton(state.site);
+        for (const b of document.querySelectorAll('#scopeTabs button')) { const on = b.dataset.scope === selected; b.setAttribute('aria-selected', String(on)); b.classList.toggle('on', on); }
+        $('#siteTabs').hidden = scope !== 'online';
         for (const b of document.querySelectorAll('#siteTabs button')) {
-            b.setAttribute('aria-checked', String(b.dataset.site === state.site));
-            // Only sites that are on, have their key and have the chosen type get a tab, so the row stays short.
-            b.hidden = b.dataset.site !== 'all' && (!siteUsable(b.dataset.site) || !siteKinds(b.dataset.site).includes(state.kind));
+            const site = b.dataset.site, on = site === state.site, needsKey = site !== 'all' && siteOn(site) && !hasKey(site);
+            b.setAttribute('aria-checked', String(on));
+            b.classList.toggle('on', on);
+            // Sites that are on and have the chosen type get a tab; one without its key stays, dimmed, and opens Settings.
+            b.hidden = site !== 'all' && (!siteOn(site) || !siteKinds(site).includes(state.kind));
+            b.classList.toggle('off', needsKey);
+            if (needsKey) b.title = 'Needs a key'; else if (b.title === 'Needs a key') b.removeAttribute('title');
         }
         // The divider only shows when a visible site sits on both sides of it.
         const kids = [...$('#siteTabs').children];
         const div = kids.find(c => c.hasAttribute('data-site-divider'));
         if (div) { const at = kids.indexOf(div); div.hidden = !kids.slice(0, at).some(c => !c.hidden) || !kids.slice(at + 1).some(c => !c.hidden); }
-        if (!$('#siteTabs').hidden && $('#siteTabs button[aria-checked="true"]')?.hidden) closeMenus();
         // Collections hold every type: the type chips there are an optional filter (click the lit one again to see all).
         const coll = state.site === 'collections';
         const kinds = siteKinds(state.site);
@@ -288,6 +297,7 @@
         for (const b of document.querySelectorAll('#kindChips button')) {
             if (b.dataset.kind === 'all') { b.hidden = !coll; b.setAttribute('aria-checked', String(!state.collKind)); b.title = 'Everything you starred'; continue; }
             b.setAttribute('aria-checked', String(b.dataset.kind === curKind));
+            b.classList.toggle('on', b.dataset.kind === curKind);
             b.classList.toggle('unavailable', !kinds.includes(b.dataset.kind));
             b.title = kinds.includes(b.dataset.kind) ? (coll ? 'Show only this type (click again for all)' : '') : `${SITE_LABEL[state.site]} has no ${KIND_LABEL[b.dataset.kind]}`;
         }
@@ -317,7 +327,9 @@
 
     $('#siteTabs').addEventListener('click', e => {
         const b = e.target.closest('button[data-site]');
-        if (b) { closeMenus(); $('#siteBtn').focus(); goSite(b.dataset.site); }
+        if (!b) return;
+        if (b.classList.contains('off')) return openSettings('sites');
+        goSite(b.dataset.site);
     });
 
     $('#kindChips').addEventListener('click', e => {
@@ -361,8 +373,9 @@
         const v = previewVolume();
         if (window.PreviewLevel) window.PreviewLevel.setVolume(v);
         for (const m of plainMedia) { if (m.isConnected || m === hover.audio) m.volume = Math.min(1, v * (m._gain ?? 1)); else plainMedia.delete(m); }
+        $('#volume').style.setProperty('--v', `${Math.round(Number(state.settings.hoverVolume ?? 0.5) * 100)}%`);
         $('#muteBtn').setAttribute('aria-pressed', String(muted));
-        $('#muteBtn').querySelector('use').setAttribute('href', muted || !v ? '#i-mute' : '#i-volume');
+        $('#muteBtn').querySelector('use').setAttribute('href', muted || !v ? '#g-mute' : '#g-volume');
         $('#muteBtn').title = muted ? 'Unmute previews' : 'Mute previews';
         for (const r of document.querySelectorAll('.pvol input')) r.value = String(state.settings.hoverVolume ?? 0.5);
         for (const b of document.querySelectorAll('.pvol button use')) b.setAttribute('href', muted || !v ? '#i-mute' : '#i-volume');
@@ -397,6 +410,8 @@
 
     function paintSoundControls() {
         $('#volume').value = String(state.settings.hoverVolume ?? 0.5);
+        // Images and GIFs have no sound to level: the speaker stays (click mutes, right-click for options), only the slider goes.
+        $('#volume').hidden = ['image', 'texture', 'illustration', 'gif'].includes(state.site === 'collections' ? (state.collKind || 'audio') : state.kind);
         const on = state.settings.levelPreviews !== false;
         $('#normBtn').setAttribute('aria-pressed', String(on));
         $('#compBtn').setAttribute('aria-pressed', String(!!state.settings.compressVolume));
@@ -481,6 +496,7 @@
     // Which filters apply to this view, which are on and how they look as pills: core/filterpills.js.
     let pillMenuKey = '', hiddenActive = [];
     const FP = StockFilterPills;
+    const projectView = () => state.site === 'folders' && !!state.filters.project;
     const filterShow = () => FP.visibleGroups({ site: state.site, kind: state.site === 'collections' ? state.collKind : state.kind, youtube: siteUsable('youtube'), taggable: taggable() });
     const ctl = key => $('#filtersPanel [data-f=' + key + ']');
     const optText = key => {
@@ -509,6 +525,10 @@
         closePillMenu();
         const show = filterShow();
         const keys = FP.activeKeys(state.filters, show);
+        // Library starts at Project: Any (''), which is no filter; This project / All projects / one project is.
+        const projectOn = show.project && (state.site === 'folders' ? !!state.filters.project : keys.includes('project'));
+        $('#filtersCount').textContent = String(keys.filter(k => k !== 'project').length + (projectOn ? 1 : 0));
+        $('#filtersCount').hidden = !keys.filter(k => k !== 'project').length && !projectOn;
         $('#pillActive').replaceChildren(...keys.map(k => {
             const text = pillLabel(k);
             const isCtl = ctl(k)?.tagName === 'SELECT' || k === 'exclude';
@@ -681,7 +701,7 @@
         }
         const opener = e.target.closest('[data-menu][aria-haspopup]');
         if (opener && e.key === 'ArrowDown' && opener.getAttribute('aria-expanded') !== 'true') { e.preventDefault(); opener.click(); return; }
-        const row = e.target.closest('#scopeTabs, #kindChips');
+        const row = e.target.closest('#scopeTabs, #kindChips, #siteTabs');
         if (row) {
             const btns = [...row.querySelectorAll('button')].filter(b => !b.hidden);
             const i = StockMenuNav.step(btns.length, btns.indexOf(e.target), e.key, 'h');
@@ -716,10 +736,11 @@
     async function fillProjectOptions() {
         const list = await api.projectList().catch(() => []);
         const sel = $('#filtersPanel [data-f=project]');
-        const cur = state.filters.project || 'current';
-        sel.replaceChildren(h('option', { value: 'current', text: 'This project' }), h('option', { value: 'all', text: 'All projects' }),
+        // Library offers Any (no filter); on Project itself one project is always chosen.
+        const anyHome = state.site === 'folders', cur = state.filters.project || (anyHome ? '' : 'current');
+        sel.replaceChildren(...(anyHome ? [h('option', { value: '', text: 'Any' })] : []), h('option', { value: 'current', text: 'This project' }), h('option', { value: 'all', text: 'All projects' }),
             ...list.map(p => h('option', { value: p.id, text: `${p.name} (${p.count})` })));
-        sel.value = [...sel.options].some(o => o.value === cur) ? cur : 'current';
+        sel.value = [...sel.options].some(o => o.value === cur) ? cur : (anyHome ? '' : 'current');
     }
 
     // Click on a card's tag: everything with that tag, in the Library or your folders.
@@ -777,7 +798,7 @@
 
     // What a search for `query` on `page` sends: the current type and filters (also used by the action palette's random picks).
     function searchParams(query, page, source = state.site) {
-        const f = searchSession && !['folders', 'library', 'collections'].includes(state.site)
+        const f = searchSession && !['disk', 'folders', 'library', 'collections'].includes(state.site)
             ? { ...state.filters, ...SD.resolve(searchSession.defaults, state.kind, source, searchSession.explicit) } : state.filters;
         const audio = isSound(state.kind);
         const filters = {
@@ -799,6 +820,23 @@
             tag: taggable() ? f.tag || '' : undefined,
             filters,
         };
+    }
+
+    // Same day, type and query give the same order: the day keeps a result list stable, tomorrow shuffles it.
+    const mixSeed = () => { const d = new Date(); return `${window.__mixDay || `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`}|${state.kind}|${state.query}`; };
+
+    // A short note under the sub bar after the first page of an All search: how many each site found. It fades out.
+    let toastTimer = 0, toastHide = 0;
+    function showCountToast(totals) {
+        const toast = $('#countToast');
+        const inAll = new Set(StockSiteSplit.splitByAll(state.sources.map(s => s.name), state.settings.notInAll).inAll);
+        const rows = state.sources.filter(s => inAll.has(s.name) && totals[s.name] > 0);
+        clearTimeout(toastTimer); clearTimeout(toastHide);
+        if (!rows.length) { toast.hidden = true; return; }
+        toast.replaceChildren(...rows.map(s => h('span', { text: s.label }, h('b', { text: Number(totals[s.name]).toLocaleString() }))));
+        toast.classList.remove('fade');
+        toast.hidden = false;
+        toastTimer = setTimeout(() => { toast.classList.add('fade'); toastHide = setTimeout(() => { toast.hidden = true; }, 500); }, 2000);
     }
 
     // "All" asks every site separately and shows each site's results as soon as they arrive,
@@ -828,6 +866,14 @@
         state.loading = true;
         $('#moreBtn').hidden = true;
 
+        if (state.site === 'disk') {
+            state.loading = false;
+            $('#grid').replaceChildren();
+            $('#resultInfo').replaceChildren('');
+            showEmpty('Folders opens here in the next redesign step.', '');
+            paintLibView();
+            return;
+        }
         const params = searchParams(state.query, state.page);
         const filters = params.filters;
 
@@ -835,7 +881,7 @@
         let calls;
         if (state.site === 'collections') {
             calls = currentCollection() ? [{ name: 'collections', run: () => api.collectionItems({ id: state.collection, query: state.query, kind: state.collKind, filters }) }] : [];
-        } else if (state.site === 'library') {
+        } else if (state.site === 'library' || projectView()) {
             calls = [{ name: 'library', run: () => api.library({ query: state.query, kind: state.kind, filters, tag: params.tag, project: state.filters.project || 'current', page: state.page }) }];
         } else if (state.site === 'all') {
             const inAll = n => !(state.settings.notInAll || []).includes(n);
@@ -863,9 +909,10 @@
         let buffered = [];
         const flush = () => {
             if (req !== state.reqId || !buffered.length) return;
-            const lists = buffered; buffered = [];
+            // Sites answer in any order; the mix must not depend on it.
+            const lists = buffered.sort((a, b) => calls.findIndex(c => c.name === a.name) - calls.findIndex(c => c.name === b.name)); buffered = [];
             clearSkeletons();
-            const all = browseVisible(StockSiteSplit.interleaveLists(lists));
+            const all = browseVisible(StockSiteSplit.mixLists(lists.map(l => l.items), lists.map(l => agg.totals[l.name] || l.items.length), mixSeed()));
             // Same key from two sites (or two pages) = same clip: shown once.
             const fresh = all.filter(i => !state.keys.has(i.key));
             for (const i of fresh) state.keys.add(i.key);
@@ -876,6 +923,7 @@
             agg.fresh = (agg.fresh || 0) + fresh.length;
             state.dupeCount += all.length - fresh.length;
             updateResultInfo(agg);
+            if (state.site === 'all' && state.page === 1 && !agg.pending.size) showCountToast(agg.totals);
             if (fresh.length) $('#empty').hidden = true;
             paintLibView();
         };
@@ -883,7 +931,7 @@
         await Promise.all(calls.map(c => c.run().then(r => {
             agg.pending.delete(c.name);
             if (req !== state.reqId) return;
-            buffered.push(r.items);
+            buffered.push({ name: c.name, items: r.items });
             agg.errors.push(...(r.errors || []));
             agg.hidden += r.hidden || 0;
             agg.hasMore = agg.hasMore || !!r.hasMore;
@@ -1044,7 +1092,10 @@
 
     function updateResultInfo(result) {
         const n = state.items.filter(i => !i.inlineOf).length;
-        const txt = n ? `${n} ${state.site === 'collections' ? (n === 1 ? 'item' : 'items') : COUNT_LABEL[state.kind] || KIND_LABEL[state.kind]}` : '';
+        // The sites' own totals are the count when they gave them; otherwise what has loaded so far.
+        const found = Object.values(result.totals || {}).reduce((sum, t) => sum + (Number(t) || 0), 0);
+        const shown = state.site !== 'collections' && found > n ? found.toLocaleString() : n;
+        const txt = n ? `${shown} ${state.site === 'collections' ? (n === 1 ? 'item' : 'items') : COUNT_LABEL[state.kind] || KIND_LABEL[state.kind]}` : '';
         const bits = [];
         // One count; hovering it names how many each site found. Settings → Appearance can switch it off.
         if (txt && state.settings.showResultCount !== false) {
@@ -1063,6 +1114,17 @@
         const wait = StockSearchWait.pendingNote({ site: state.site, pending: [...(result.pending || [])], elapsedMs: performance.now() - (result.started || 0), labels: SITE_LABEL });
         if (wait) bits.push(h('span', { class: 'pending-note', text: wait }));
         $('#resultInfo').replaceChildren(...bits.flatMap((b, i) => (i ? [' · ', b] : [b])));
+        paintLegend();
+    }
+
+    // The licence legend names only the dots on screen; sounds carry their licence in the line under them, and have no Credits link in the footer.
+    function paintLegend() {
+        const shown = state.items.filter(i => !i.playlist && !i.inlineOf);
+        const risky = i => i.rightsUnknown || i.nc || i.credit;
+        const sounds = isSound(state.site === 'collections' ? (state.collKind || 'audio') : state.kind);
+        $('#legendFree').hidden = sounds || !shown.some(i => !risky(i));
+        $('#legendWarn').hidden = sounds || !shown.some(risky);
+        $('#creditsBtn').hidden = sounds;
     }
 
     // Whether this search asks YouTube for its next page (YouTube's tab, or "All" with YouTube in it).
@@ -1127,43 +1189,44 @@
     }
     $('#cardSize').addEventListener('input', e => setCardSize(Number(e.target.value)));
 
-    // ---------- masonry (chunk 192): image-first tabs place each card at its own aspect ratio ----------
-    const isMasonry = () => state.site !== 'collections' && ['image', 'illustration', 'texture', 'gif'].includes(state.kind);
+    // ---------- justified rows (chunk 216): Image, Texture and Illustration keep their real shape, rows fill the width ----------
+    const isMasonry = () => state.site !== 'collections' && ['image', 'illustration', 'texture'].includes(state.kind);
     const cardRatio = card => Number(card.style.getPropertyValue('--ratio')) || 1;
-    let masonry = { cards: [], ratios: [], result: null };
+    const ROW_HEIGHT = [90, 120, 150, 190, 240]; // XS S M L XL
+    let masonry = { cards: [], ratios: [], rows: null, key: '' };
     function layoutMasonry() {
         const grid = $('#grid');
         const cards = [...grid.children].filter(c => c.classList.contains('card'));
         const on = isMasonry() && cards.length > 0 && !grid.classList.contains('tracklist');
         grid.classList.toggle('masonry', on);
         if (!on) {
-            if (masonry.result) {
+            if (masonry.rows) {
                 for (const c of masonry.cards) for (const k of ['left', 'top', 'width', 'height', 'contain-intrinsic-size']) c.style.removeProperty(k);
                 grid.style.removeProperty('height');
             }
-            masonry = { cards: [], ratios: [], result: null };
+            masonry = { cards: [], ratios: [], rows: null, key: '' };
             return;
         }
         const width = grid.clientWidth;
         if (!width) return; // hidden: the ResizeObserver lays it out once it shows
-        const v = StockCardSize.vars(sizeKey(), currentStep());
-        const min = parseFloat(v['--card-min']), gap = parseFloat(v['--grid-gap']);
-        const cols = StockMasonry.columnCount(width, min, gap);
-        const colW = (width - gap * (cols - 1)) / cols;
+        const gap = parseFloat(StockCardSize.vars(sizeKey(), currentStep())['--grid-gap']);
         const ratios = cards.map(cardRatio);
-        let from = 0;
-        if (masonry.result && masonry.width === width && masonry.cols === cols && masonry.gap === gap) {
-            while (from < cards.length && cards[from] === masonry.cards[from] && ratios[from] === masonry.ratios[from]) from++;
-            if (from === cards.length && cards.length === masonry.cards.length) return;
+        const key = [width, gap, currentStep(), cards.length, ratios.join(',')].join('|');
+        if (masonry.rows && masonry.key === key && cards.every((c, i) => c === masonry.cards[i])) return;
+        const rows = StockJustify.rows(ratios, width, ROW_HEIGHT[currentStep()], gap);
+        let top = 0;
+        for (const row of rows) {
+            let left = 0;
+            for (let i = row.start; i < row.end; i++) {
+                const w = ratios[i] * row.height, s = cards[i].style;
+                s.left = `${left}px`; s.top = `${top}px`; s.width = `${w}px`; s.height = `${row.height}px`;
+                s.containIntrinsicSize = `${Math.round(w)}px ${Math.round(row.height)}px`; // content-visibility keeps off-screen tiles at their placed size
+                left += w + gap;
+            }
+            top += row.height + gap;
         }
-        const result = StockMasonry.place(ratios, cols, colW, gap, from, masonry.result);
-        for (let i = from; i < cards.length; i++) {
-            const p = result.pos[i], s = cards[i].style;
-            s.left = `${p.col * (colW + gap)}px`; s.top = `${p.top}px`; s.width = `${colW}px`; s.height = `${p.height}px`;
-            s.containIntrinsicSize = `${Math.round(colW)}px ${p.height}px`; // content-visibility keeps off-screen tiles at their placed size
-        }
-        grid.style.height = `${Math.max(0, ...result.heights)}px`;
-        masonry = { cards, ratios, result, width, cols, gap };
+        grid.style.height = `${Math.max(0, top - gap)}px`;
+        masonry = { cards, ratios, rows, key, gap };
     }
     let masonryRaf = 0;
     const queueMasonry = () => { if (!masonryRaf) masonryRaf = requestAnimationFrame(() => { masonryRaf = 0; layoutMasonry(); }); };
@@ -1182,12 +1245,29 @@
     }, true);
     // Arrow keys move between tiles (only in masonry, only from a focused card, never while the player is open).
     $('#grid').addEventListener('keydown', e => {
-        if (!e.key.startsWith('Arrow') || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || !masonry.result || !$('#player').hidden) return;
-        const i = masonry.cards.indexOf(e.target);
-        if (i < 0) return;
+        if (!e.key.startsWith('Arrow') || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || !$('#player').hidden || organizeMode) return;
+        let cards = masonry.cards, j;
+        const i = cards.indexOf(e.target);
+        if (masonry.rows && i >= 0) j = StockJustify.neighbour(masonry.rows, masonry.ratios, i, e.key, masonry.gap);
+        else {
+            // Other grids: the card whose centre lies nearest in the pressed direction.
+            cards = [...$('#grid').children].filter(c => c.classList.contains('card') && c.offsetParent !== null);
+            const from = cards.indexOf(e.target);
+            if (from < 0) return;
+            const r = e.target.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+            const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+            let best = Infinity; j = from;
+            cards.forEach((c, n) => {
+                if (n === from) return;
+                const b = c.getBoundingClientRect(), dx = b.left + b.width / 2 - cx, dy = b.top + b.height / 2 - cy;
+                if (dx * dir[0] + dy * dir[1] <= 4) return;
+                const along = Math.abs(dx * dir[0] + dy * dir[1]), across = Math.abs(dx * dir[1] + dy * dir[0]);
+                const score = along + across * 3;
+                if (score < best) { best = score; j = n; }
+            });
+        }
         e.preventDefault();
-        const j = StockMasonry.neighbour(masonry.result.pos, i, e.key);
-        if (j !== i) { masonry.cards[j].focus({ preventScroll: true }); masonry.cards[j].scrollIntoView({ block: 'nearest' }); }
+        if (j !== i && j !== undefined && cards[j] && cards[j] !== e.target) { cards[j].focus({ preventScroll: true }); cards[j].scrollIntoView({ block: 'nearest' }); }
     });
 
     // GIF autoplay (Settings → General): GIFs on screen play; off by default, and never with reduced motion.
@@ -1325,8 +1405,35 @@
         }));
         return artwork;
     }
+    // The line under a result's title: site (online only), size or format, then how free it is (green dot: free for commercial use).
+    function vcardSub(item) {
+        const online = !['folders', 'library'].includes(state.site) && item.source !== 'folders';
+        const bits = [];
+        if (online) bits.push(SITE_LABEL[item.source] || item.source);
+        if (item.kind === 'video' && !item.gif && item.width && item.height && !item.sizeIsShape) {
+            const side = Math.min(item.width, item.height);
+            bits.push(side >= 2160 ? '4K' : `${side}p`);
+        }
+        if (item.kind === 'video' && item.fps) bits.push(`${Math.round(item.fps)} fps`);
+        if (item.kind === 'audio') {
+            if (item.format) bits.push(String(item.format).toUpperCase());
+            const lic = /^CC/i.test(item.license || '') ? item.license : /pixabay|free|pexels/i.test(item.license || '') ? 'free' : '';
+            if (lic) bits.push(lic);
+        }
+        const warn = item.rightsUnknown || item.nc || item.credit;
+        return [h('span', { class: 'lic', style: `background: var(--${warn ? 'warn' : 'ok'})` }), bits.join(' · ')];
+    }
+    const hoverActions = item => h('div', { class: 'hovacts' },
+        h('button', { type: 'button', class: 'hov-act', 'data-act': 'add', title: 'Add to timeline', 'aria-label': 'Add to timeline' }, icon('plus')),
+        h('button', { type: 'button', class: 'hov-act', 'data-act': 'import', title: 'Media Pool only', 'aria-label': 'Media Pool only' }, icon('pool')));
+    // An image's size and file type, shown on hover (images have no duration badge).
+    const imageFacts = item => item.kind === 'image' && !item.gif && item.width && item.height
+        ? [h('span', { class: 'badge facts-tip', text: [`${item.width} × ${item.height}`, item.format && String(item.format).toUpperCase()].filter(Boolean).join(' · ') })] : [];
+
     function cardFor(item, opts = {}) {
-        const media = h('div', { class: 'media' });
+        // Plain results (not playlists, folder groups or track rows) are the one Graphite card: thumb, title, a line under it.
+        const plain = !item.playlist && !isFolderGroup(item) && !opts.row;
+        const media = h('div', { class: plain ? 'media thumb' : 'media' });
         const presentation = groupPresentationFor(item);
         const thumb = item.localThumb ? fileUrl(item.localThumb) : item.thumb;
         const customArt = presentation && (presentation.artwork !== 'cover' || !thumb);
@@ -1360,6 +1467,7 @@
         const look = isFolderGroup(item) ? StockNeedsLook.badge(h, item.group) : null;
         if (look) media.append(look);
         media.append(h('div', { class: 'flags' }));
+        if (plain) media.append(hoverActions(item), ...imageFacts(item));
         if (!item.playlist) media.append(starButton(item));
         if (!item.playlist) media.append(h('button', { class: 'pick', 'data-act': 'pick', title: 'Pick (or Ctrl-click the card; Shift-click: a range). While anything is picked, a click adds or removes; Esc ends', 'aria-label': 'Pick' }, icon('check')));
         media.append(h('div', { class: 'playline' }));
@@ -1383,6 +1491,7 @@
         else if (item.nc) sub.append(' · ', h('span', { class: 'credit', text: 'no commercial use', title: item.license }));
         else if (item.credit) sub.append(' · ', h('span', { class: 'credit', text: 'credit needed', title: item.license }));
 
+        if (plain) { sub.replaceChildren(...vcardSub(item)); sub.title = item.license || ''; }
         const actions = h('div', { class: 'actions' },
             isFolderGroup(item) && state.site === 'folders' && organizeMode ? h('button', { class: 'btn inline-toggle', type: 'button', 'data-act': 'inline-toggle', 'aria-expanded': String(inlineOpen.has(item.key)), title: 'Show what is in it here (Shift+Enter: open)', 'aria-label': (inlineOpen.has(item.key) ? 'Collapse ' : 'Expand ') + cardTitle(item) }, toggleText(inlineOpen.has(item.key))) : null,
             isFolderGroup(item) ? null : item.playlist // a folder group opens on a card click
@@ -1393,7 +1502,7 @@
             isFolderGroup(item) ? null : h('button', { class: 'btn icon', 'data-act': 'open', title: 'Preview', 'aria-label': 'Preview' }, icon('expand')));
 
         const card = h('div', {
-            class: `card kind-${item.kind}${opts.row ? ' row' : ''}${item.playlist ? ' is-playlist' : ''}${isFolderGroup(item) ? ' is-folder-group' : ''}${groupSel.has(item.key) ? ' picked' : ''}${item.playlist && item.playlist.folder ? ` is-${item.playlist.folder}` : ''}${item.height > item.width * 1.05 ? ' tall' : ''}`, tabindex: '0', 'data-key': item.key, 'data-role': item.group?.role || null,
+            class: `card${plain ? ` vcard${item.kind === 'audio' ? ' scard' : ''}${item.gif ? ' is-gif' : ''}` : ''} kind-${item.kind}${opts.row ? ' row' : ''}${item.playlist ? ' is-playlist' : ''}${isFolderGroup(item) ? ' is-folder-group' : ''}${groupSel.has(item.key) ? ' picked' : ''}${item.playlist && item.playlist.folder ? ` is-${item.playlist.folder}` : ''}${item.height > item.width * 1.05 ? ' tall' : ''}`, tabindex: '0', 'data-key': item.key, 'data-role': item.group?.role || null,
         },
         opts.row ? h('span', { class: 'trk-num', text: String(opts.row) }) : null,
         media,
@@ -1437,7 +1546,10 @@
         card.addEventListener('mousedown', e => {
             // A mouse click shouldn't leave the card focused: that keeps its "Add to timeline" actions
             // on screen after the pointer moves on. Tab still focuses it for keyboard users.
-            if (e.button === 0 && !e.target.closest('button, input, select, a, textarea, [data-act]')) e.preventDefault();
+            if (e.button === 0 && !e.target.closest('button, input, select, a, textarea, [data-act]')) {
+                e.preventDefault();
+                if (document.activeElement?.tagName === 'INPUT') document.activeElement.blur(); // so Esc clears picks instead of being read as typing
+            }
         });
         if (item.kind === 'audio' && !item.playlist) waveObserver.observe(card);
         if (presentation) {
@@ -1475,7 +1587,12 @@
         // Your own files are on disk by definition, and everything in the Library is: a badge only when a file is missing.
         const inLib = state.site === 'library';
         if (inLib && !item.downloaded && item.source !== 'folders') flags.append(h('span', { class: 'badge missing', title: 'The file is not on this PC any more', text: 'Not on disk' }));
-        if (item.downloaded && !inLib && item.downloaded !== 'on disk') flags.append(h('span', { class: 'badge have', title: `In your library (${qualityText(item.downloaded)}), no download needed` }, icon('check'), qualityText(item.downloaded)));
+        const media = card.querySelector('.media');
+        media.querySelector('.ear')?.remove();
+        if (item.downloaded && !inLib && state.site !== 'folders' && item.downloaded !== 'on disk') {
+            if (card.classList.contains('vcard')) media.append(h('span', { class: 'ear', title: `Already downloaded (${qualityText(item.downloaded)})` }));
+            else flags.append(h('span', { class: 'badge have', title: `In your library (${qualityText(item.downloaded)}), no download needed` }, icon('check'), qualityText(item.downloaded)));
+        }
         const add = card.querySelector('[data-act=add]');
         if (add) {
             add.disabled = !state.resolve.connected;
@@ -1505,6 +1622,7 @@
         const key = card.dataset.key;
         const act = e.target.closest('[data-act]')?.dataset.act;
         if (act === 'add') { const item = itemByKey(key); return doAction('add', key, item && hasSound(item) ? trackMode(e) : undefined); }
+        if (act === 'import') return doAction('import', key);
         if (act === 'download') return doAction('download', key);
         if (act === 'playlist') return downloadAll(key);
         if (act === 'openlist') return openPlaylistView(key);
@@ -3420,19 +3538,22 @@
         const btn = (label, ico, attrs) => h('button', { type: 'button', class: 'btn', ...attrs }, ico ? icon(ico) : null, label);
         $('#basketBar').replaceChildren(
             h('button', { type: 'button', class: 'basket-count', 'aria-expanded': String(!$('#basketList').hidden), title: 'See what\'s picked', onclick: toggleBasketList },
-                h('span', { class: 'n', text: String(n) }), 'picked'),
+                h('span', { class: 'n', text: `${n} picked` })),
             ...(run ? [
                 h('span', { class: 'basket-progress', text: `${run.label} ${run.done} / ${run.total}…` }),
                 btn(run.stop ? 'Stopping…' : 'Stop', 'close', { disabled: run.stop, onclick: stopBasket }),
             ] : [
-                btn(`Download ${fetchable}`, 'down', { disabled: !fetchable, title: fetchable < n ? 'Your own files are skipped: they\'re already on this PC' : 'Download to your library', onclick: () => runBasket('download') }),
-                btn(`Add ${n} to timeline`, 'plus', { class: 'btn primary', disabled: !connected, title: connected ? 'Place them at the playhead' : 'Open this panel from Resolve to add to the timeline', onclick: askAddBasket }),
-                btn(`Import ${n}`, 'pool', { disabled: !connected, title: connected ? 'Into the Media Pool, not on the timeline' : 'Open this panel from Resolve to import', onclick: () => runBasket('import') }),
-                h('button', { type: 'button', class: 'btn icon', title: 'Star them into a collection', 'aria-label': 'Add to collection', onclick: openBasketCollectMenu }, icon('star')),
-                h('button', { type: 'button', class: 'btn ghost', title: 'Empty the basket (Esc)', onclick: clearBasket }, 'Clear'),
+                h('span', { class: 'vsep' }),
+                btn('Add to timeline', null, { class: 'btn primary sm', disabled: !connected, title: connected ? `Place ${n} at the playhead` : 'Open this panel from Resolve to add to the timeline', onclick: askAddBasket }),
+                btn('Media Pool only', null, { class: 'btn sm', disabled: !connected, title: connected ? 'Into the Media Pool, not on the timeline' : 'Open this panel from Resolve to import', onclick: () => runBasket('import') }),
+                btn('Download', null, { class: 'btn sm', disabled: !fetchable, title: fetchable < n ? 'Your own files are skipped: they\'re already on this PC' : 'Download to your library', onclick: () => runBasket('download') }),
+                btn('Clear', null, { class: 'btn ghost sm', title: 'Empty the basket (Esc)', onclick: clearBasket }),
             ]));
         if (!$('#basketList').hidden) paintBasketList();
     }
+
+    // Right-click the picks bar to star the picks into a collection (the bar itself keeps to the board's five controls).
+    $('#basketBar').addEventListener('contextmenu', e => { e.preventDefault(); if (basketItems().length && !basket.run) openBasketCollectMenu(e); });
 
     function toggleBasketList() {
         $('#basketList').hidden = !$('#basketList').hidden;
@@ -4714,9 +4835,7 @@
     actions.add({ id: 'organize-manual', title: () => (organizeMode ? 'Finish editing groups' : 'Edit groups'), keywords: 'organise organization select groups move', hint: 'library', when: inOrganizationScope, run: () => setOrganizeMode(!organizeMode) });
     actions.add({ id: 'organize-album-details', title: 'Review album details…', keywords: 'organise album title artist tags metadata review enrich', hint: 'library', when: inOrganizationScope, run: () => openOrganizationSetup(OrganizationRoutes.albums('library')) });
     actions.add({ id: 'organize-undo', title: 'Undo last organization change', keywords: 'organise organization undo revert', hint: 'library', when: ctx => inOrganizationScope(ctx) && groupCanUndo, run: () => undoGroupEdit() });
-    for (const [scope, label] of [['online', 'Online'], ['folders', 'Library'], ['library', 'Project'], ['collections', 'Collections']]) {
-        actions.add({ id: `go-${scope}`, title: `Go to ${label}`, keywords: 'open tab section', hint: 'go', when: ctx => ctx.scope !== scope, run: () => goScope(scope) });
-    }
+    Act.addScopeActions(actions, goScope);
     for (const kind of ALL_KINDS) {
         actions.add({ id: `show-${kind}`, title: `Show ${KIND_LABEL[kind]}`, keywords: `type ${kind}`, hint: 'type', when: ctx => ctx.kind !== kind && siteKinds(ctx.site).includes(kind), run: () => $(`#kindChips button[data-kind="${kind}"]`).click() });
     }

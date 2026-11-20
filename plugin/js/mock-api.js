@@ -71,6 +71,66 @@
         disabledSources: ['unsplash', 'cleveland', 'shutterstock', 'wikimedia', 'met'], knownSources: [], levelPreviews: true, compressVolume: false, normalizeSounds: 'off', ffmpegPath: '', textureQuality: '2k', localFolders: ['C:/Textures/Texturelabs', 'D:/Music', 'D:/Anime'], folderTypes: { 'D:/Music': 'music' }, onlineCovers: false, filters: { hideAi: true, minQuality: '', maxLength: 0, sort: 'popular', exclude: '' },
     };
     if (mockSetup === 'fresh') settings.localFolders = [];
+
+    // ?fixture=browse|images|sounds (chunk 216): the sample results of the redesign boards, for reports/redesign-check.cjs.
+    // Only the board's sites are on, the day for result mixing is pinned, and the lists below are split between sites
+    // so that the seeded mix of that day comes out in the board's order.
+    const fixtureName = mockParams.get('fixture');
+    const grey = (w, h, shade = '#2a2a30') => 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="${shade}"/></svg>`);
+    // A CSS linear-gradient as an SVG picture, so the fixture thumbnails stand in for the boards' art (v1..v8).
+    const gradient = (w, h, deg, stops) => {
+        const a = (deg - 90) * Math.PI / 180, len = Math.abs(w * Math.sin((deg * Math.PI) / 180)) + Math.abs(h * Math.cos((deg * Math.PI) / 180));
+        const cx = w / 2, cy = h / 2, dx = Math.cos(a) * len / 2, dy = Math.sin(a) * len / 2;
+        const body = stops.map(([c, p], i) => `<stop offset="${p ?? i / (stops.length - 1)}" stop-color="${c}"/>`).join('');
+        return 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"><defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="${cx - dx}" y1="${cy - dy}" x2="${cx + dx}" y2="${cy + dy}">${body}</linearGradient></defs><rect width="${w}" height="${h}" fill="url(#g)"/></svg>`);
+    };
+    const ART = [[180, [['#6d8aa8', 0], ['#2d3e52', .55], ['#1a1f26', 1]]], [160, [['#e3a45c', 0], ['#5a2f2a', .6], ['#1c1416', 1]]], [180, [['#1f3b2f', 0], ['#4f7a4a', .6], ['#9db36b', 1]]], [200, [['#202850', 0], ['#6a4c8f', .55], ['#e08a70', 1]]],
+        [170, [['#9cc9d9', 0], ['#3b6f86', .6], ['#163242', 1]]], [190, [['#3a3a40', 0], ['#8a8a90', .5], ['#2a2a30', 1]]], [160, [['#c94f3c', 0], ['#3d1612', 1]]], [170, [['#2f5f8f', 0], ['#0f1f33', .7]]]];
+    const art = (n, w, h) => gradient(w, h, ART[n - 1][0], ART[n - 1][1]);
+    const FIXTURE = (() => {
+        if (!['browse', 'images', 'sounds'].includes(fixtureName)) return null;
+        const video = ([title, source, side, fps, d, extra], i) => ({ key: `${source}:video:fx${i}`, source, id: `fx${i}`, kind: 'video', title, tags: '', author: '', pageUrl: 'https://example.com/', thumb: art([4, 1, 7, 5, 8, 2, 6, 3][i] || 1, 320, 180), get preview() { return fixtureClip; },
+            duration: d, width: side === 2160 ? 3840 : side === 1080 ? 1920 : 1280, height: side, fps, license: source === 'youtube' ? 'Standard YouTube license (not free to reuse)' : 'Free license', credit: source === 'youtube',
+            downloaded: null, ready: false, inProject: false, ...(extra || {}) });
+        const sound = ([title, source, format, license, d], i) => ({ key: `${source}:audio:fx${i}`, source, id: `fx${i}`, kind: 'audio', title, tags: '', author: '', pageUrl: 'https://example.com/', thumb: thumb('wave', i, 'audio'), get preview() { return TONE; },
+            duration: d, width: 0, height: 0, format, license, credit: false, category: 'sfx', downloaded: null, ready: false, inProject: false });
+        const image = (ratio, i) => ({ key: `pexels:image:fx${i}`, source: 'pexels', id: `fx${i}`, kind: 'image', title: `Mountain lake ${i + 1}`, tags: '', author: '', pageUrl: 'https://example.com/', thumb: art([5, 3, 1, 8, 6, 4, 7, 2, 1, 5, 3, 8][i], 300, Math.round(300 / ratio)), preview: '',
+            duration: 0, width: Math.round(1000 * ratio), height: 1000, format: 'jpg', license: 'Free license', downloaded: null, ready: false, inProject: false });
+        const cards = {
+            browse: [['Neon street in the rain, slow pan', 'pexels', 2160, 25, 18], ['Umbrellas crossing, top down', 'pixabay', 2160, 30, 12], ['Wet asphalt with tail lights', 'archive', 1080, 0, 22], ['Window rain, city bokeh', 'pexels', 2160, 25, 31, { downloaded: '4k', ready: true }],
+                ['Tokyo crossing timelapse', 'pexels', 2160, 30, 15], ['Rainy night drive POV', 'youtube', 1080, 0, 222], ['Puddle reflections, close', 'pixabay', 2160, 60, 9], ['Taxi passing in the rain', 'pexels', 2160, 25, 14]].map(video),
+            sounds: [['Whoosh, fast air pass', 'freesound', 'WAV', 'CC0', 1.8], ['Cinematic swoosh transition', 'pixabay', 'MP3', 'Pixabay Content License', 2.4], ['Reverse cymbal whoosh', 'freesound', 'FLAC', 'CC BY', 3.1], ['Sword swing whoosh set', 'openverse', 'WAV', 'CC BY', 4],
+                ['Low boom transition', 'freesound', 'WAV', 'CC0', 2.9], ['Glitch whoosh', 'pixabay', 'MP3', 'Pixabay Content License', 1.2], ['Wind gust pass by', 'freesound', 'WAV', 'CC BY', 5.6], ['Riser into hit', 'openverse', 'MP3', 'CC0', 6.3],
+                ['Paper flip whoosh', 'freesound', 'WAV', 'CC0', 0.9], ['Spaceship fly-by', 'pixabay', 'MP3', 'Pixabay Content License', 4.8], ['Ambient swell, long', 'freesound', 'WAV', 'CC0', 12], ['Tape stop whoosh', 'pixabay', 'MP3', 'Pixabay Content License', 1.6],
+                ['Arrow fly-by', 'freesound', 'WAV', 'CC BY', 1.1], ['Air release hiss', 'openverse', 'WAV', 'CC0', 2.2], ['Magic sparkle sweep', 'freesound', 'WAV', 'CC0', 3.4]].map(sound),
+            images: [1.5, 0.67, 1.5, 1.33, 1, 1.78, 0.75, 1.5, 1.33, 0.8, 1.78, 1].map(image),
+        };
+        // Which site's answer carries which card (positions in the board's order), from tools: the seeded mix of that day.
+        const split = {
+            browse: { pixabay: [0, 4, 6], pexels: [1, 3, 5], archive: [2], nasa: [7] },
+            sounds: { pixabay: [1, 6, 10, 13], freesound: [0, 2, 3, 4, 5, 7, 8, 9, 11, 12, 14] },
+            images: { pexels: [0, 3, 6, 9, 11], unsplash: [1, 8], pixabay: [2, 4, 7, 10], nasa: [5] },
+        };
+        const totals = {
+            browse: { pexels: 412, pixabay: 388, nasa: 96, archive: 144 },
+            sounds: { freesound: 204, pixabay: 71 },
+            images: { pexels: 900, pixabay: 800, unsplash: 410, nasa: 200 },
+        };
+        const kind = { browse: 'video', sounds: 'audio', images: 'image' }[fixtureName];
+        const sites = { browse: ['pexels', 'pixabay', 'nasa', 'archive', 'youtube', 'vimeo'], sounds: ['freesound', 'pixabay', 'openverse'], images: ['pexels', 'pixabay', 'unsplash', 'nasa', 'wikimedia', 'brave'] }[fixtureName];
+        const notInAll = { browse: ['youtube', 'vimeo', 'folders'], sounds: ['openverse', 'folders'], images: ['wikimedia', 'brave', 'folders'] }[fixtureName];
+        const extra = { browse: { nasa: { vimeo: 200 } }, sounds: { freesound: { openverse: 43 } }, images: {} }[fixtureName]; // totals of sites outside All still count in the footer
+        return { kind, extra, cards: cards[fixtureName], split: split[fixtureName], totals: totals[fixtureName], sites: [...sites, 'giphy'], notInAll };
+    })();
+    if (FIXTURE) {
+        if (!SOURCES.some(x => x.name === 'vimeo')) SOURCES.push({ name: 'vimeo', label: 'Vimeo', kinds: ['video'], keyUrl: 'https://vimeo.com/', needsKey: true, keySetting: 'vimeoKey' });
+        SOURCES.find(x => x.name === 'pixabay').kinds.push('audio');
+        Object.assign(settings, {
+            uiScale: 'fixed', hoverVolume: 0.64, lastKind: FIXTURE.kind, lastSite: 'all', notInAll: FIXTURE.notInAll, pexelsKey: 'x', unsplashKey: 'x', keyReminder: false, skipSilence: true, localFolders: [], librarySetup: 'completed',
+            disabledSources: SOURCES.map(x => x.name).filter(n => !FIXTURE.sites.includes(n) && n !== 'folders'),
+        });
+        window.__mixDay = '2026-11-20';
+    }
     if (setupStorage) {
         try {
             const saved = JSON.parse(localStorage.getItem(setupStorage));
@@ -190,6 +250,8 @@
             rec.start(); draw();
         });
     })();
+    let fixtureClip = ''; // the fixture videos' hover preview, once the counter clip is recorded
+    COUNTER_CLIP.then(url => { fixtureClip = url || ''; });
     let all = new Map();
 
     // Opt-in organization fixture (?orgFixture=repair) for visual drag-and-drop checks: a small
@@ -271,6 +333,12 @@
                 return { items, errors: [], hasMore: false, exhausted: [] };
             }
             window.__mockFilters = filters;
+            if (FIXTURE && kind === FIXTURE.kind) {
+                await wait(350);
+                const mine = page === 1 && FIXTURE.split[site] ? FIXTURE.split[site].map(i => FIXTURE.cards[i]) : [];
+                for (const it of mine) all.set(it.key, it);
+                return { items: mine, errors: [], hasMore: false, exhausted: [site], totals: FIXTURE.totals[site] ? { [site]: FIXTURE.totals[site], ...(FIXTURE.extra[site] || {}) } : {} };
+            }
             await wait(site === 'openverse' ? 1800 : 350);
             const names = (site === 'all' ? SOURCES.map(s => s.name).filter(n => !settings.notInAll.includes(n)) : [site]).filter(n => SOURCES.find(s => s.name === n).kinds.includes(kind));
             if (!names.length) return { items: [], errors: [], hasMore: false, exhausted: [], unsupported: `${site} offers no ${kind}.` };
@@ -300,6 +368,7 @@
             const items = fake('pexels', kind || 'video', 'random', 1 + Math.floor(Math.random() * 50), Math.min(Number(count) || 20, 200));
             return { items: items.map(i => ({ ...i, downloaded: null, ready: false })), total: 1240 };
         },
+        startup: () => {},
         collections: async () => collList(),
         collectionItems: async ({ id, query }) => ({
             items: ((collections.find(c => c.id === id) || {}).items || []).filter(i => !query || i.title.includes(query))

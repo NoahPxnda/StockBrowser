@@ -1189,8 +1189,8 @@
     }
     $('#cardSize').addEventListener('input', e => setCardSize(Number(e.target.value)));
 
-    // ---------- justified rows (chunk 216): Image, Texture and Illustration keep their real shape, rows fill the width ----------
-    const isMasonry = () => state.site !== 'collections' && ['image', 'illustration', 'texture'].includes(state.kind);
+    // ---------- justified rows (chunk 216): Image, Texture, Illustration and GIF keep their real shape, rows fill the width ----------
+    const isMasonry = () => state.site !== 'collections' && ['image', 'illustration', 'texture', 'gif'].includes(state.kind);
     const cardRatio = card => Number(card.style.getPropertyValue('--ratio')) || 1;
     const ROW_HEIGHT = [90, 120, 150, 190, 240]; // XS S M L XL
     let masonry = { cards: [], ratios: [], rows: null, key: '' };

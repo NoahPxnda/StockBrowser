@@ -12,6 +12,7 @@ Stock Browser is a panel inside DaVinci Resolve Studio. You type what you're loo
 | Sound effects | Freesound, Internet Archive, Openverse |
 | Music | Openverse, Internet Archive, Jamendo, YouTube |
 | Textures | Poly Haven, ambientCG |
+| Illustrations and vectors | Openverse, Wikimedia Commons |
 | GIFs and stickers | GIPHY, KLIPY |
 | Your own files | Any folder on your computer, searched without copying anything |
 
@@ -58,7 +59,7 @@ Tip: for original-quality WAV/FLAC sound effects instead of MP3s, also paste the
 ## Using it
 
 ### Search and browse
-1. Pick a **type** (Video, Image, Texture, GIF, Sound or Music).
+1. Pick a **type** (Video, Image, Illustration, Texture, GIF, Sound or Music).
 2. Type your search. Use the **tabs** to look at one site at a time, or **All** to search everything at once.
 3. Use **Filters** to narrow things down (for example "commercial use only").
 

@@ -1630,13 +1630,13 @@
         if (organizeScope === scope) return;
         organizeScope = scope;
         if (!organizeMode) return;
-        if (!['folders', 'library'].includes(state.site)) organizeMode = false;
+        if (state.site !== 'folders') organizeMode = false;
         if (moveDrag) cancelMoveDrag();
         clearOrganizationSelection(); paintManualOrganization();
         loadUngrouped();
     }
     async function setOrganizeMode(enabled) {
-        organizeMode = enabled && ['folders', 'library'].includes(state.site) && !basket.run;
+        organizeMode = enabled && state.site === 'folders' && !basket.run;
         organizeScope = state.site + ':' + state.kind;
         if (typeof drag !== 'undefined') drag = null;
         if (moveDrag) cancelMoveDrag();
@@ -1674,7 +1674,7 @@
         return '';
     }
     function paintManualOrganization() {
-        document.body.classList.toggle('organizing', organizeMode);
+        document.body.classList.toggle('organizing', organizeMode); document.body.classList.toggle('editing', organizeMode);
         paintEditView(); unwrapEditStrips();
         const bar = $('#manualOrganization'), frame = $('#editFrame');
         frame.hidden = !organizeMode; bar.hidden = true;
@@ -1701,24 +1701,24 @@
         if (!organizeMode) return;
         if (state.settings?.showUngroupedPanel) document.documentElement.style.setProperty('--panel-top', Math.round($('#scroller').getBoundingClientRect().top + 8) + 'px');
         const items = manualSelection();
-        $('#editFrameKey').textContent = Shortcuts.binding(state.settings, 'organization.edit') || '';
-        $('#editFrameTools').replaceChildren(
-            h('button', { type: 'button', class: 'btn small', onclick: () => openEmptyGroup('set') }, 'New group'),
-            h('button', { type: 'button', class: 'btn small', onclick: () => openEmptyGroup('umbrella') }, manualDivision() === 'sfx' ? 'New collection' : 'New franchise'),
-            h('button', { type: 'button', class: 'btn small', disabled: !manualChoices?.canUndo, onclick: undoGroupEdit }, 'Undo'),
-            h('button', { type: 'button', class: 'btn small', disabled: !manualChoices?.canRedo, onclick: redoGroupEdit }, 'Redo'));
+        $('#editKind').textContent = cap(KIND_LABEL[state.kind] || state.kind);
+        $('#editFootL').textContent = 'Editing ' + cap(KIND_LABEL[state.kind] || state.kind);
+        $('#editUndo').disabled = !manualChoices?.canUndo; $('#editRedo').disabled = !manualChoices?.canRedo;
         // Selection tools float only while something is picked; why an action is off stays in its tooltip.
         bar.hidden = !items.length;
         // Short labels; the tooltip keeps the long wording. Dissolve is deliberately not here.
         const groups = items.length > 0 && items.every(i => i.group);
-        const controls = [['create', 'Group', 'Create group'], ['remove', groups ? 'Ungroup' : 'Remove', groups ? 'Ungroup (or take it out of its franchise)' : 'Remove from group'], ['rename', 'Rename', 'Rename'], ['merge', 'Merge', 'Merge']].map(([action, label, long]) => {
+        const controls = [['merge', 'Merge', 'Merge'], ['create', 'Group', 'Create group'], ['remove', groups ? 'Ungroup' : 'Remove', groups ? 'Ungroup (or take it out of its franchise)' : 'Remove from group']].map(([action, label, long]) => {
             const reason = manualActionReason(items, action);
-            return h('button', { type: 'button', class: 'btn small', disabled: !!reason, title: reason || long, onclick: () => action === 'remove' ? editRemove(manualSelection()) : openGroupEditor(manualSelection(), action) }, label);
+            return h('button', { type: 'button', class: 'btn sm', disabled: !!reason, title: reason || long, onclick: () => action === 'remove' ? editRemove(manualSelection()) : action === 'merge' && items.length > 1 ? editDialogs.openMergeDialog(manualSelection()) : openGroupEditor(manualSelection(), action) }, label);
         });
-        if (items.length && items.every(i => i.group?.needsLook)) controls.push(h('button', { type: 'button', class: 'btn small', title: 'Keep these groupings and stop flagging them.', onclick: () => looksRight(manualSelection()) }, 'Looks right'));
-        bar.replaceChildren(h('span', { class: 'manual-count', text: items.length + ' selected', 'aria-live': 'polite' }), ...controls,
-            h('button', { type: 'button', class: 'btn small ghost', onclick: clearOrganizationSelection }, 'Clear'));
+        controls.push(h('button', { type: 'button', class: 'btn sm', disabled: items.length !== 1, title: items.length === 1 ? 'Details' : 'Select one group or file for Details.', onclick: () => editDialogs.openDetailsDialog(items[0]) }, 'Details'));
+        bar.replaceChildren(h('span', { class: 'manual-count', text: items.length + ' selected', 'aria-live': 'polite' }), h('span', { class: 'vsep', style: 'margin: 0 6px' }), ...controls,
+            h('button', { type: 'button', class: 'ib', 'aria-label': 'Clear selection, Esc', onclick: clearOrganizationSelection }, icon('close')));
     }
+    $('#editUndo').addEventListener('click', () => undoGroupEdit());
+    $('#editRedo').addEventListener('click', () => redoGroupEdit());
+    $('#editLibraryBtn').addEventListener('click', () => setOrganizeMode(true));
     $('#editFinish').addEventListener('click', () => { setOrganizeMode(false); $('#q').focus(); });
     async function refreshManualView() {
         const top = $('#scroller').scrollTop;
@@ -2099,28 +2099,29 @@
     }
     function paintUngrouped() {
         const list = $('#ungroupedList'), top = list.scrollTop;
-        $('#ungroupedCount').textContent = ungroupedPage ? `${ungroupedPage.matching} matching / ${ungroupedPage.total} ungrouped` : 'Choose a media division';
-        list.replaceChildren(...[...ungroupedItems.map(item => h('div', { class: 'ungrouped-file', 'data-key': item.key },
-            h('button', { type: 'button', class: 'btn small', draggable: 'true', 'aria-label': 'Pick up ' + item.title,
+        $('#ungroupedCount').textContent = ungroupedPage ? String(ungroupedPage.matching === ungroupedPage.total ? ungroupedPage.total : `${ungroupedPage.matching} / ${ungroupedPage.total}`) : '';
+        list.replaceChildren(...[...ungroupedItems.map(item => h('div', { class: 'ungrouped-file lrow', 'data-key': item.key, tabindex: '0', draggable: 'true', 'aria-label': 'Pick up ' + item.title,
                 ondragstart: e => beginMoveDrag(e, item), ondragend: () => { if (moveBusy) clearMoveVisuals(); else cancelMoveDrag(); },
-                onclick: e => movePickup(e, item), onkeydown: e => { if (e.key === ' ') movePickup(e, item); } }, icon('grip')),
-            h('span', { text: item.title, title: item.title }))),
+                onclick: e => movePickup(e, item), onkeydown: e => { if (e.key === ' ') movePickup(e, item); } },
+            h('span', { class: 'trunc', text: item.title, title: item.title }), h('span', { class: 'd', text: item.duration ? fmtTrackTime(item.duration) : '' }))),
             ungroupedPage?.hasMore ? h('button', { type: 'button', class: 'btn small', onclick: () => loadUngrouped(true) }, 'Load more') : null].filter(Boolean));
         list.scrollTop = top;
     }
     function paintMoveShelf() {
         const shelf = $('#moveShelf');
         shelf.hidden = !organizeMode; $('#moveShelfBox').hidden = !organizeMode;
+        if (organizeMode && state.settings?.showUngroupedPanel) $('#moveShelfBox').open = true;
         if (!organizeMode) return;
         if (moveShelfBuilt) { paintMoveShelfList(); return; }
         moveShelfBuilt = true;
         shelf.replaceChildren(
             h('p', { class: 'move-shelf-hint muted small', id: 'manualMoveStatus', role: 'status', 'aria-live': 'polite', text: 'Drag handles to correct groups. Keyboard: Space to pick up, Tab to a target, Enter to place, Escape to cancel.' }),
             h('div', { class: 'correction-columns' },
-                h('section', { class: 'correction-ungrouped', 'aria-label': 'Ungrouped files' },
-                    moveTargetRow({ root: true }, 'Ungrouped files', 'drop to ungroup'),
-                    h('input', { class: 'move-filter', type: 'search', maxlength: 200, placeholder: 'Search Ungrouped', 'aria-label': 'Search Ungrouped', value: ungroupedQuery, oninput: e => { ungroupedQuery = e.target.value; loadUngrouped(); } }),
-                    h('p', { class: 'muted small', id: 'ungroupedCount', role: 'status' }),
+                h('section', { class: 'correction-ungrouped side', 'aria-label': 'Ungrouped files',
+                    ondragover: e => moveOver(e, { root: true }), ondragleave: e => e.currentTarget.classList.remove('move-drag-over', 'move-invalid'), ondrop: e => moveDrop(e, { root: true }) },
+                    h('div', { class: 'row ung-head' }, h('b', { class: 'grow', text: 'Ungrouped' }), h('span', { class: 'mono t3', id: 'ungroupedCount', role: 'status' }),
+                        h('button', { type: 'button', class: 'ib', 'aria-label': 'Hide list, U', title: 'Hide list (U)', onclick: () => { saveEditSetting({ showUngroupedPanel: false }); paintManualOrganization(); } }, icon('close'))),
+                    h('label', { class: 'mini-search' }, icon('filter'), h('input', { type: 'search', maxlength: 200, placeholder: 'Filter', 'aria-label': 'Filter ungrouped', value: ungroupedQuery, oninput: e => { ungroupedQuery = e.target.value; loadUngrouped(); } })),
                     h('div', { class: 'ungrouped-list', id: 'ungroupedList' })),
                 h('section', { class: 'correction-groups', 'aria-label': 'Groups and franchises' },
                     h('input', { class: 'move-filter', type: 'search', placeholder: 'Find a group', 'aria-label': 'Filter move destinations', value: moveFilter, oninput: e => { moveFilter = e.target.value; paintMoveShelfList(); } }),
@@ -2391,31 +2392,45 @@
             label, id ? h('kbd', { class: 'menu-key', text: Shortcuts.binding(state.settings, id) || '' }) : null);
         const needOne = () => one ? '' : 'Select one item.';
         const card = () => document.querySelector(`.card[data-key="${CSS.escape(item.key)}"]`);
-        const dots = () => { if (!franchise) return null;  const colors = new Set(targets.map(i => i.group?.color || 0)); return editDialogs.colorDots(colors.size === 1 ? [...colors][0] : -1, n => { closeCardMenu(); setColor(targets, n); }); };
+        const dots = () => { if (!franchise) return null; const colors = new Set(targets.map(i => i.group?.color || 0)), cur = colors.size === 1 ? [...colors][0] : -1; const dot = (n, title) => h('i', { class: (n === 0 ? 'none ' : '') + (cur === n ? 'y' : ''), style: n ? `background: var(--tag-${n})` : null, title, role: 'radio', 'aria-checked': String(cur === n), onclick: () => { closeCardMenu(); setColor(targets, n); } }); return h('div', { class: 'cdots', role: 'radiogroup', 'aria-label': 'Colour' }, ...['Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Lilac'].map((t, i) => dot(i + 1, t)), dot(0, 'None')); };
+        const sep = () => h('div', { class: 'msep', role: 'separator' });
+        const danger = el => { el.classList.add('danger'); return el; };
         const entries = !isGroup ? [
-            entry('Details', 'edit.details', () => editDialogs.openDetailsDialog(item), needOne()),
+            entry('Create group…', 'edit.group', () => openGroupEditor(targets, 'create'), manualActionReason(targets, 'create')),
+            entry('Move to group…', null, () => openGroupEditor(targets, 'move'), manualActionReason(targets, 'move')),
+            sep(),
+            entry('Details…', 'edit.details', () => editDialogs.openDetailsDialog(item), needOne()),
+            entry('Open in Explorer', null, () => api.showInFolder(item.key).catch(err => toast(err.message, 'err')), needOne()),
+        ] : targets.length > 1 ? [
+            entry('Merge', 'edit.merge', () => editDialogs.openMergeDialog(targets), manualActionReason(targets, 'merge')),
             entry('Group', 'edit.group', () => openGroupEditor(targets, 'create'), manualActionReason(targets, 'create')),
-            entry('Remove', 'edit.remove', () => editRemove(targets), manualActionReason(targets, 'remove')),
+            entry('Ungroup', null, () => editRemove(targets), manualActionReason(targets, 'remove')),
+            entry('Details…', 'edit.details', () => editDialogs.openDetailsDialog(item), needOne()),
+            entry('Hide', 'edit.hide', () => toggleHidden(targets)),
         ] : franchise ? [
-            entry(editOpen?.key === item.key ? 'Close' : 'Open', 'edit.open', () => playlistCardClick({}, item, card()), needOne()),
-            entry('Rename', 'edit.rename', () => openGroupEditor(targets, 'rename'), manualActionReason(targets, 'rename')),
-            entry('Details', 'edit.details', () => editDialogs.openDetailsDialog(item), needOne()),
-            entry('Dissolve', 'edit.remove', () => ungroupCard(item), needOne()),
+            h('div', { class: 'mh', text: 'Colour' }), dots(), sep(),
+            entry('Rename…', 'edit.rename', () => openGroupEditor(targets, 'rename'), manualActionReason(targets, 'rename')),
+            entry('Add divider', 'edit.divider', () => openSectionDialog('create', null, [], { id: item.group.id, stable: true })),
+            entry('Franchise tag…', null, () => openMoveDialog(item, 'tag')),
             entry('Move to top', 'edit.top', () => moveToTop(targets), needOne()),
-            entry(targets.every(i => i.group.hidden) ? 'Show' : 'Hide', 'edit.hide', () => toggleHidden(targets)),
-            dots(),
+            entry('Hide', 'edit.hide', () => toggleHidden(targets)),
+            sep(), danger(entry('Dissolve franchise', 'edit.remove', () => ungroupCard(item), needOne())),
         ] : [
-            entry(editOpen?.key === item.key ? 'Close' : 'Open', 'edit.open', () => playlistCardClick({}, item, card()), needOne()),
-            entry('Rename', 'edit.rename', () => openGroupEditor(targets, 'rename'), manualActionReason(targets, 'rename')),
-            entry('Details', 'edit.details', () => editDialogs.openDetailsDialog(item), needOne()),
-            entry('Group', 'edit.group', () => openGroupEditor(targets, 'create'), manualActionReason(targets, 'create')),
-            entry('Merge', 'edit.merge', () => targets.length > 1 ? editDialogs.openMergeDialog(targets) : openGroupEditor(targets, 'merge'), manualActionReason(targets, 'merge')),
-            entry('Ungroup', 'edit.remove', () => editRemove(targets), manualActionReason(targets, 'remove')),
+            item.group.needsLook ? entry('Looks right', null, () => looksRight(targets)) : null,
+            entry('Rename…', 'edit.rename', () => openGroupEditor(targets, 'rename'), manualActionReason(targets, 'rename')),
+            entry('Details…', 'edit.details', () => editDialogs.openDetailsDialog(item), needOne()),
+            sep(),
+            entry('Merge into…', 'edit.merge', () => openGroupEditor(targets, 'merge'), manualActionReason(targets, 'merge')),
+            entry('Create parent group…', 'edit.group', () => openGroupEditor(targets, 'create'), manualActionReason(targets, 'create')),
+            entry('Move to group…', null, () => openGroupEditor(targets, 'move'), manualActionReason(targets, 'move')),
+            entry('File under section…', null, () => openSectionDialog('assign', null, targets), item.group.parentId ? '' : 'Only albums in a franchise have sections.'),
+            entry('Remove from parent group', null, () => editRemove(targets), item.group.parentId ? '' : 'It has no parent group.'),
+            sep(),
             entry('Move to top', 'edit.top', () => moveToTop(targets), needOne()),
-            entry(targets.every(i => i.group.hidden) ? 'Show' : 'Hide', 'edit.hide', () => toggleHidden(targets)),
-            dots(),
+            entry('Hide', 'edit.hide', () => toggleHidden(targets)),
+            danger(entry('Ungroup', 'edit.remove', () => ungroupCard(item), needOne())),
         ];
-        showMenu(e, ...entries);
+        showMenu(e, ...entries.filter(Boolean));
     }
     // ---------- Edit mode: view, keys and the open-group panel (chunk 209) ----------
     const EDIT_IDS = Shortcuts.ACTIONS.filter(a => a.scope === 'edit').map(a => a.id);
@@ -2606,7 +2621,9 @@
     function placeEditPanel(panel, card) {
         const parent = card?.parentElement;
         if (!parent) return;
-        if (editView() === 'row') (parent.closest?.('.edit-strip, .inline-grid') || parent).after(panel);
+        const hold = card.closest('.fr.band, .fr.plain');
+        if (hold) hold.append(panel);
+        else if (editView() === 'row') (parent.closest?.('.edit-strip, .inline-grid') || parent).after(panel);
         else {
             // In a franchise's side-by-side sections the "row" is a row of sections, so the panel spans all of them.
             const unit = editView() === 'grid' && parent.classList?.contains('edit-sec') ? parent : card, kind = unit === card ? 'card' : 'edit-sec';
@@ -2695,7 +2712,7 @@
                 const onControl = ['BUTTON', 'A'].includes(e.target?.tagName) && !e.target.closest?.('.card');
                 if (act && !(onControl && ['edit.open', 'edit.select'].includes(act))) { e.preventDefault(); if (!e.repeat) runEditAction(act); return; }
             }
-            if (!e.repeat && !e.defaultPrevented && !typing && ['folders', 'library'].includes(state.site) &&
+            if (!e.repeat && !e.defaultPrevented && !typing && state.site === 'folders' &&
                 Shortcuts.actionFor(e, state.settings, ['organization.edit']) === 'organization.edit') { e.preventDefault(); setOrganizeMode(!organizeMode); }
             return;
         }
@@ -3998,8 +4015,8 @@
     function albNode(item, { sectioned = false } = {}) {
         const card = cardFor(item), n = item.playlist?.count || 0, year = item.albumInfo?.year || '';
         card.classList.add('alb'); card.classList.toggle('open', albumPanel.key === item.key);
-        card.replaceChildren(coverEl(item), h('div', { class: 'col', style: 'min-width: 0' }, h('div', { class: 't', text: cardTitle(item), title: item.title }),
-            h('div', { class: 's', text: [year, n ? (sectioned && year ? String(n) : trackWord(n)) : ''].filter(Boolean).join(' · ') })));
+        card.replaceChildren(...(organizeMode ? [h('span', { class: 'ring', 'aria-hidden': 'true' })] : []), coverEl(item), h('div', { class: 'col', style: 'min-width: 0' }, h('div', { class: 't', text: cardTitle(item), title: item.title }),
+            h('div', { class: 's', text: [organizeMode ? '' : year, n ? (sectioned && year && !organizeMode ? String(n) : trackWord(n)) : ''].filter(Boolean).join(' · ') })));
         return card;
     }
     const fmtTrackTime = s => { s = Math.round(s || 0); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
@@ -4037,11 +4054,11 @@
         const chev = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         for (const [k, v] of Object.entries({ width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', stroke: 'var(--text-3)', 'stroke-width': 1.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })) chev.setAttribute(k, v);
         chev.innerHTML = shut ? '<path d="M4 6l4 4 4-4"/>' : '<path d="M4 10l4-4 4 4"/>';
-        const head = h('button', { type: 'button', class: 'fr-head', 'aria-expanded': String(!shut), onclick: () => toggleBand(f.key) },
-            h('span', { class: 'fr-thumb' }, ...thumbs), h('span', { class: 'fr-name', text: cardTitle(f), title: f.title }),
-            h('span', { class: 'fr-meta', text: loading ? 'Franchise' : shut ? `Franchise · ${plural(albums.length, 'album')} · ${plural(sections.length, 'section')}` : `Franchise · ${plural(albums.length, 'album')} · ${plural(tracks, 'track')}` }), h('span', { class: 'grow' }), chev);
+        const head = h('div', { class: 'fr-head', role: 'button', tabindex: '0', 'aria-expanded': String(!shut), onclick: e => { if (!e.target.closest('.fr-add')) toggleBand(f.key); }, onkeydown: e => { if (e.key === 'Enter' && e.target === e.currentTarget) toggleBand(f.key); } },
+            organizeMode ? h('span', { class: 'fc-dot' }) : null, h('span', { class: 'fr-thumb' }, ...thumbs), h('span', { class: 'fr-name', text: cardTitle(f), title: f.title }),
+            h('span', { class: 'fr-meta', text: loading ? 'Franchise' : organizeMode ? `Franchise · ${plural(albums.length, 'album')}` : shut ? `Franchise · ${plural(albums.length, 'album')} · ${plural(sections.length, 'section')}` : `Franchise · ${plural(albums.length, 'album')} · ${plural(tracks, 'track')}` }), h('span', { class: 'grow' }), organizeMode && !shut ? h('button', { type: 'button', class: 'btn ghost sm fr-add', onclick: () => openSectionDialog('create', null, [], { id: f.group.id, stable: true }) }, '+ Divider') : chev);
         const band = h('section', { class: 'fr band' + (shut ? ' shut' : ''), 'data-key': f.key, 'data-role': 'umbrella', ...(color ? { 'data-color': String(color) } : {}), style: color ? `--fc: ${tagColour(color)}` : null }, head);
-        band.addEventListener('contextmenu', e => { if (!e.target.closest('.card')) { e.preventDefault(); bandMenu(e, f); } });
+        band.addEventListener('contextmenu', e => { if (!e.target.closest('.card')) { e.preventDefault(); if (organizeMode) editMenu(e, f); else bandMenu(e, f); } });
         if (!shut && albums.length) {
             const order = [...sections.map(s => ({ id: s.id, label: s.label })), { id: null, label: 'Albums' }];
             band.append(h('div', { class: 'fr-secs' }, ...order.map(s => [s, albums.filter(a => (a.sectionId || null) === s.id)]).filter(([, list]) => list.length)
@@ -4062,6 +4079,7 @@
             ...(loose.length ? [secBlock('Albums', h('div', { class: 'loose' }, ...loose.map(a => albNode(a))), 'loose-albums')] : []),
             ...(ungrouped.length ? [secBlock('Ungrouped', h('div', { class: 'ugrid' }, ...ungrouped.map(i => strkNode(i))), 'ungrouped-files')] : []));
         grid.classList.remove('audio');
+        if (editOpen) { const c = grid.querySelector(`.card[data-key="${CSS.escape(editOpen.key)}"]`); if (c) { c.classList.add('edit-open'); placeEditPanel(editOpen.panel, c); } }
         fetchAllAhead(ungrouped);
         $('#scroller').scrollTop = scroll;
         paintCrumb();

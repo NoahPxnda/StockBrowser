@@ -48,7 +48,7 @@ function fixture() {
         toast: (...args) => calls.push(args), listView: null, listStack: [], refreshOrganizationActions() {}, clearOrganizationChanges() {},
         runSearch: async () => calls.push('search'), reopenAlbum: async () => calls.push('reopen'),
         leavePlaylistView() {}, paintLibView() {}, organizeFolders() {}, orgDivision: item => item.category, CSS: { escape: key => key },
-        showMenu: (e, ...children) => { context.menu = children.flat().filter(Boolean); }, closeCardMenu() {} };
+        showMenu: (e, ...children) => { context.menu = children.flat().filter(Boolean); }, closeCardMenu() {}, cap: s => s[0].toUpperCase() + s.slice(1), KIND_LABEL: {} };
     const source = fs.readFileSync(require.resolve('../plugin/js/app.js'), 'utf8');
     vm.createContext(context);
     vm.runInContext(source.slice(source.indexOf('    // ---------- picked group cards'), source.indexOf('    // Seeks the card')), context);

@@ -136,7 +136,7 @@
         });
         window.__mixDay = '2026-11-20';
     }
-    if (libFixture) Object.assign(settings, { uiScale: 'fixed', hoverVolume: 0.64, lastKind: 'music', lastSite: 'folders', keyReminder: false, localFolders: ['C:\\Music'], librarySetup: 'completed' });
+    if (libFixture) Object.assign(settings, { uiScale: 'fixed', hoverVolume: 0.64, lastKind: 'music', lastSite: 'folders', showUngroupedPanel: true, keyReminder: false, localFolders: ['C:\\Music'], librarySetup: 'completed' });
     if (setupStorage) {
         try {
             const saved = JSON.parse(localStorage.getItem(setupStorage));
@@ -301,7 +301,7 @@
         groups: [
             g('fa', 'Danganronpa', { role: 'umbrella', color: 5, order: 0, art: 'a4' }), g('fb', "JoJo's Bizarre Adventure", { role: 'umbrella', color: 3, order: 1, art: 'a2' }),
             g('a1', 'Danganronpa OST', { parentId: 'fa', sectionId: 'sec-off', order: 0, art: 'a4', year: '2010', tracks: 48 }),
-            g('a2', 'Goodbye Despair', { parentId: 'fa', sectionId: 'sec-off', order: 1, art: 'a5', year: '2012', tracks: 52 }),
+            g('a2', 'Goodbye Despair', { parentId: 'fa', sectionId: 'sec-off', order: 1, art: 'a5', year: '2012', tracks: fixtureName === 'edit' ? 12 : 52 }),
             g('a3', 'Danganronpa V3', { parentId: 'fa', sectionId: 'sec-off', order: 2, art: 'a1', year: '2017', fullTitle: 'Danganronpa V3 Original Soundtrack', artist: 'Masafumi Takada', tracks: 13, discs: [8, 'Disc 2'] }),
             g('a4', 'Despair Remixed', { parentId: 'fa', sectionId: 'sec-fan', order: 3, art: 'a6', year: '2021', tracks: 14 }),
             g('a5', 'Hope Piano', { parentId: 'fa', sectionId: 'sec-fan', order: 4, art: 'a10', year: '2023', tracks: 12 }),
@@ -315,11 +315,10 @@
             grp.cover = cv[grp.art] ? gradient(132, 132, 150, [[cv[grp.art][0], 0], [cv[grp.art][1], 1]]) : '';
             for (let n = 0; n < (grp.tracks || 0); n++) orgState.files.push({
                 key: `folders:music:${grp.id}-${n}`, title: grp.discs || grp.tracks < 20 ? names[n % names.length] : `${grp.name} ${n + 1}`, source: 'folders', kind: 'audio', division: 'music', category: 'music', downloaded: 'on disk',
-                groupId: grp.id, order: n, duration: grp.id === 'a3' && n === 2 ? 62 : durs[n % durs.length], preview: TONE, ...(grp.discs && n === 0 ? { divider: 'Disc 1' } : grp.discs && n === grp.discs[0] ? { divider: grp.discs[1] } : {}) });
+                groupId: grp.id, order: n, ...(fixtureName === 'edit' && grp.id === 'a2' ? { title: ['New World Order', 'Beautiful Days', 'Island Ruins', 'Ekoro Kun', 'Daily Life', 'Sunny Despair', 'Monomi Theme', 'Trial Start', 'Nonstop Debate', 'Logic Dive', 'Panic Talk Action', 'Closing Argument'][n] } : {}), duration: grp.id === 'a3' && n === 2 ? 62 : durs[n % durs.length], preview: TONE, ...(grp.discs && n === 0 ? { divider: 'Disc 1' } : grp.discs && n === grp.discs[0] ? { divider: grp.discs[1] } : {}) });
         }
-        const loose = [['rain_loop_soft.wav', 72], ['Untitled theme demo', 160], ['crowd_murmur_bed.mp3', 185], ['piano_sketch_03.wav', 58], ['Boss Fight (cut)', 104], ['wind_low_drone.wav', 130],
-            ...(fixtureName === 'edit' ? [['harp_loop_a.wav', 44], ['sub_boom_01.wav', 8], ['tape_hiss_room.mp3', 215], ['market_walla.wav', 97], ['bell_tower_far.wav', 66], ['synth_pad_cm.wav', 150]] : [])];
-        loose.forEach(([title, duration], n) => orgState.files.push({ key: `folders:music:u${n}`, title, source: 'folders', kind: 'audio', division: 'music', category: 'music', downloaded: 'on disk', groupId: null, duration, preview: TONE, order: n }));
+        const loose = fixtureName === 'edit' ? [['Monokuma Rap (fan cover).mp3', 192], ['dr2_ost_bonus_07.flac', 108], ['Trial theme orchestral.wav', 260], ['untitled_track_03.mp3', 122], ['Hope remix extended.mp3', 341], ['Lo-fi despair beat.mp3', 175], ['ambient_rain_loop.wav', 60], ['V3 piano medley.mp3', 374], ['Opening TV size.mp3', 90], ['bgm_school_day.ogg', 138], ['Killing harmony live.mp3', 242], ['Boss rush mix.mp3', 453]]
+            : [['rain_loop_soft.wav', 72], ['Untitled theme demo', 160], ['crowd_murmur_bed.mp3', 185], ['piano_sketch_03.wav', 58], ['Boss Fight (cut)', 104], ['wind_low_drone.wav', 130]];        loose.forEach(([title, duration], n) => orgState.files.push({ key: `folders:music:u${n}`, title, source: 'folders', kind: 'audio', division: 'music', category: 'music', downloaded: 'on disk', groupId: null, duration, preview: TONE, order: n }));
     }
     if (orgFixture && !libFixture) {
         resetOrgFixture();

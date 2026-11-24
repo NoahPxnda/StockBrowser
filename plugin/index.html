@@ -122,13 +122,15 @@
         <div class="coll-actions" id="collActions"></div>
     </div>
 
-    <div id="editFrame" class="edit-frame" hidden role="region" aria-label="Editing groups">
-        <b class="edit-frame-title">● Editing groups</b>
-        <span id="editFrameTools" class="edit-frame-tools"></span>
-        <span class="rb-spacer"></span>
-        <kbd id="editFrameKey" class="edit-frame-key"></kbd>
-        <button class="btn small primary" type="button" id="editFinish">Finish</button>
-    </div>
+    <header id="editFrame" class="editbar" hidden role="region" aria-label="Editing library">
+        <span class="badge-e">Editing</span>
+        <div class="crumb"><span>Library</span><span>/</span><b id="editKind"></b></div>
+        <span class="t3" style="font-size: 12px">Changes save as you go</span>
+        <div class="grow"></div>
+        <button type="button" class="ib" id="editUndo" aria-label="Undo, Ctrl+Z" title="Undo (Ctrl+Z)"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3L2 6l3 3"/><path d="M2 6h7a4 4 0 010 8H6"/></svg></button>
+        <button type="button" class="ib" id="editRedo" aria-label="Redo, Ctrl+Shift+Z" title="Redo (Ctrl+Shift+Z)"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 3l3 3-3 3"/><path d="M14 6H7a4 4 0 000 8h3"/></svg></button>
+        <button type="button" class="btn primary sm" id="editFinish">Finish</button>
+    </header>
 
     <div id="manualOrganization" class="organization-actions manual-organization" hidden role="toolbar" aria-label="Manual organization"></div>
 
@@ -157,7 +159,7 @@
         <span class="row legend" id="legendWarn"><span class="lic" style="background: var(--warn)"></span>Check the rights yourself</span>
         <span class="grow"></span>
         <button class="quiet" type="button" id="creditsBtn" title="Credits for the clips on your timeline">Credits for this timeline</button>
-        <span class="mono" id="librarySize" hidden></span>
+        <span class="mono" id="librarySize" hidden></span><span id="editFootL" class="edit-foot"></span><span class="grow edit-foot"></span><span id="editFootR" class="edit-foot">Changes save as you go</span>
     </footer>
 
     <div id="player" class="player scrim" hidden role="dialog" aria-modal="true" aria-labelledby="pTitle">

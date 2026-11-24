@@ -97,8 +97,12 @@
         const image = (ratio, i) => ({ key: `pexels:image:fx${i}`, source: 'pexels', id: `fx${i}`, kind: 'image', title: `Mountain lake ${i + 1}`, tags: '', author: '', pageUrl: 'https://example.com/', thumb: art([5, 3, 1, 8, 6, 4, 7, 2, 1, 5, 3, 8][i], 300, Math.round(300 / ratio)), preview: '',
             duration: 0, width: Math.round(1000 * ratio), height: 1000, format: 'jpg', license: 'Free license', downloaded: null, ready: false, inProject: false });
         const cards = {
-            browse: [['Neon street in the rain, slow pan', 'pexels', 2160, 25, 18], ['Umbrellas crossing, top down', 'pixabay', 2160, 30, 12], ['Wet asphalt with tail lights', 'archive', 1080, 0, 22], ['Window rain, city bokeh', 'pexels', 2160, 25, 31, { downloaded: '4k', ready: true }],
-                ['Tokyo crossing timelapse', 'pexels', 2160, 30, 15], ['Rainy night drive POV', 'youtube', 1080, 0, 222], ['Puddle reflections, close', 'pixabay', 2160, 60, 9], ['Taxi passing in the rain', 'pexels', 2160, 25, 14]].map(video),
+            browse: [['Neon street in the rain, slow pan', 'pexels', 2160, 25, 18], ['Umbrellas crossing, top down', 'pixabay', 2160, 30, 12], ['Wet asphalt with tail lights', 'archive', 1080, 0, 22], ['Window rain, city bokeh', 'pexels', 2160, 25, 31, { downloaded: '4k', ready: true, author: 'Ana Lima', tags: 'rain, night, bokeh, city', codec: 'H.264', variants: [{ quality: '4k', width: 3840, height: 2160, bytes: 84000000 }],
+                    aiTags: ['rain', 'night', 'bokeh', 'city'].map(name => ({ name, ai: false })) }],
+                ['Tokyo crossing timelapse', 'pexels', 2160, 30, 15], ['Rainy night drive POV', 'youtube', 1080, 0, 222], ['Puddle reflections, close', 'pixabay', 2160, 60, 9], ['Taxi passing in the rain', 'pexels', 2160, 25, 14]].map(video).concat([{
+                // Only the YouTube tab lists it: a playlist card for the right-click menu.
+                key: 'youtube:playlist:PLfx', source: 'youtube', id: 'PLfx', kind: 'video', playlist: { id: 'PLfx', count: 24 }, title: 'City rain, long takes', tags: '', author: 'Night Roads', pageUrl: 'https://example.com/',
+                thumb: art(2, 320, 180), embed: 'https://www.youtube-nocookie.com/embed/videoseries?list=PLfx', ytdlp: true, license: 'Standard YouTube license (not free to reuse)', credit: true, duration: 0, width: 0, height: 0 }]),
             sounds: [['Whoosh, fast air pass', 'freesound', 'WAV', 'CC0', 1.8], ['Cinematic swoosh transition', 'pixabay', 'MP3', 'Pixabay Content License', 2.4], ['Reverse cymbal whoosh', 'freesound', 'FLAC', 'CC BY', 3.1], ['Sword swing whoosh set', 'openverse', 'WAV', 'CC BY', 4],
                 ['Low boom transition', 'freesound', 'WAV', 'CC0', 2.9], ['Glitch whoosh', 'pixabay', 'MP3', 'Pixabay Content License', 1.2], ['Wind gust pass by', 'freesound', 'WAV', 'CC BY', 5.6], ['Riser into hit', 'openverse', 'MP3', 'CC0', 6.3],
                 ['Paper flip whoosh', 'freesound', 'WAV', 'CC0', 0.9], ['Spaceship fly-by', 'pixabay', 'MP3', 'Pixabay Content License', 4.8], ['Ambient swell, long', 'freesound', 'WAV', 'CC0', 12], ['Tape stop whoosh', 'pixabay', 'MP3', 'Pixabay Content License', 1.6],
@@ -107,7 +111,7 @@
         };
         // Which site's answer carries which card (positions in the board's order), from tools: the seeded mix of that day.
         const split = {
-            browse: { pixabay: [0, 4, 6], pexels: [1, 3, 5], archive: [2], nasa: [7] },
+            browse: { pixabay: [0, 4, 6], pexels: [1, 3, 5], archive: [2], nasa: [7], youtube: [8] },
             sounds: { pixabay: [1, 6, 10, 13], freesound: [0, 2, 3, 4, 5, 7, 8, 9, 11, 12, 14] },
             images: { pexels: [0, 3, 6, 9, 11], unsplash: [1, 8], pixabay: [2, 4, 7, 10], nasa: [5] },
         };
@@ -335,6 +339,12 @@
             window.__mockFilters = filters;
             if (FIXTURE && kind === FIXTURE.kind) {
                 await wait(350);
+                if (site === 'folders' && kind === 'video') { // Library: one group the organizer was not sure about
+                    const groups = folderGroups('video').map((g, i) => (i ? g : { ...g, group: { ...g.group, needsLook: true } }));
+                    const shown = filters?.needsLook ? groups.filter(g => g.group.needsLook) : groups;
+                    for (const it of shown) all.set(it.key, it);
+                    return { items: shown, errors: [], hasMore: false, exhausted: [site], totals: {} };
+                }
                 const mine = page === 1 && FIXTURE.split[site] ? FIXTURE.split[site].map(i => FIXTURE.cards[i]) : [];
                 for (const it of mine) all.set(it.key, it);
                 return { items: mine, errors: [], hasMore: false, exhausted: [site], totals: FIXTURE.totals[site] ? { [site]: FIXTURE.totals[site], ...(FIXTURE.extra[site] || {}) } : {} };

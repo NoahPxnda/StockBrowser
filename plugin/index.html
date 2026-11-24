@@ -87,54 +87,8 @@
             <button class="btn sm" type="button" id="filtersBtn" aria-expanded="false" aria-controls="filtersPanel">
                 <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3 4.5h10M5 8h6M7 11.5h2"/></svg>Filters<span class="mono acc" id="filtersCount" hidden></span>
             </button>
-                <div class="filters-panel" id="filtersPanel" hidden>
-                    <label class="check" title="Hides results tagged or titled as AI-generated. The sites don't mark AI content themselves, so untagged AI clips can still show up.">
-                        <input type="checkbox" data-f="hideAi"> Hide AI-generated
-                    </label>
-                    <label class="check" data-for="shortform" title="Hides vertical clips from every site, and YouTube Shorts">
-                        <input type="checkbox" data-f="hideShortForm"> Hide short-form (vertical) videos
-                    </label>
-                    <label class="check" title="Hides results whose license forbids commercial use (CC ...-NC), e.g. for monetized videos">
-                        <input type="checkbox" data-f="commercialOnly"> Commercial use allowed only
-                    </label>
-                    <label data-for="timed">Length
-                        <select data-f="maxLength">
-                            <option value="0">Any</option><option value="3">Up to 3 s</option><option value="10">Up to 10 s</option>
-                            <option value="30">Up to 30 s</option><option value="60">Up to 1 min</option><option value="120">Up to 2 min</option>
-                        </select></label>
-                    <label data-for="libview">Show
-                        <select data-f="libShow"><option value="">Everything</option><option value="shows">All groups</option><option value="franchise">Franchises only</option><option value="group">Regular groups only</option><option value="single">Single videos only</option></select></label>
-                    <label data-for="project">Project
-                        <select data-f="project"><option value="current">This project</option><option value="all">All projects</option></select></label>
-                    <label data-for="gif">GIF type
-                        <select data-f="gifType"><option value="gifs">GIFs</option><option value="stickers">Stickers (transparent background)</option></select></label>
-                    <label class="check" data-for="needslook" title="Groups the organizer was not sure about">
-                        <input type="checkbox" data-f="needsLook"> Needs a look
-                    </label>
-                    <label class="check" data-for="audio" title="Only CC0 sounds, which need no credit">
-                        <input type="checkbox" data-f="cc0Only"> No credit needed
-                    </label>
-                    <label data-for="tagged" title="Tags are labels (yours and the AI's) on library and folder files, used to filter. The Library tab is where your downloaded files live. Click a tag on a card to pick it.">Tag
-                        <input type="search" id="tagSearch" placeholder="Search tags…" autocomplete="off" spellcheck="false" aria-label="Search tags">
-                        <select data-f="tag"><option value="">Any</option></select></label>
-                    <details class="more-filters" id="moreFilters">
-                        <summary>More filters</summary>
-                        <div class="more-body">
-                            <label data-for="visual">Shape
-                                <select data-f="orientation">
-                                    <option value="">Any</option><option value="landscape">Landscape</option>
-                                    <option value="portrait">Vertical</option><option value="square">Square</option>
-                                </select></label>
-                            <label data-for="visual">Minimum quality
-                                <select data-f="minQuality">
-                                    <option value="">Any</option><option value="720p">HD (720p)</option>
-                                    <option value="1080p">Full HD (1080p)</option><option value="4k">4K</option>
-                                </select></label>
-                            <label>Hide results with these words
-                                <input type="text" data-f="exclude" placeholder="e.g. cartoon, 3d, render…" spellcheck="false"></label>
-                        </div>
-                    </details>
-                    <div class="row"><button class="btn ghost" type="button" id="filtersReset">Reset</button><button class="btn primary" type="button" id="filtersDone">Done</button></div>
+                <div class="menu fpanel" id="filtersPanel" hidden role="dialog" aria-label="Filters">
+                    <div class="row ffoot"><span class="t3 grow" id="filtersOnCount"></span><button class="btn ghost sm" type="button" id="filtersReset">Reset</button><button class="btn primary sm" type="button" id="filtersDone">Done</button></div>
                 </div>
         </div>
         <div class="menu-wrap" data-for="search">
@@ -185,21 +139,6 @@
 
     <div id="listBar" class="list-bar" hidden role="toolbar" aria-label="Opened playlist"></div>
 
-    <!-- shortcut: the old active-filter pill row stays in the page, hidden, so its filter code keeps working; chunk 220 rebuilds Filters as pills inside the panel and deletes it. -->
-    <div hidden aria-hidden="true">
-        <div class="pill-bar" id="pillBar">
-        <div class="pill-left">
-            <div class="pill-active" id="pillActive"></div>
-            <button class="pill pill-look" id="pillNeedsLook" type="button" hidden title="Groups the organizer was not sure about"></button>
-            <span class="pill-wrap" id="pillMoreWrap" hidden><button class="pill pill-more" id="pillMore" type="button" aria-haspopup="true" aria-expanded="false"><span class="n">+0</span><svg class="ico"><use href="#i-chev"/></svg></button></span>
-        </div>
-            <div class="pill-right">
-                <button class="pill pill-clear" id="pillClear" type="button" hidden><svg class="ico"><use href="#i-close"/></svg><span>Clear all</span></button>
-            </div>
-            <div class="menu-panel pill-menu" id="pillMenu" hidden role="menu"></div>
-        </div>
-    </div>
-
     <main id="scroller">
         <div id="grid" class="grid" aria-live="polite"></div>
         <div id="empty" class="empty" hidden></div>
@@ -215,51 +154,48 @@
         <button class="quiet" type="button" id="creditsBtn" title="Credits for the clips on your timeline">Credits for this timeline</button>
     </footer>
 
-    <div id="player" class="player" hidden role="dialog" aria-modal="true" aria-labelledby="pTitle">
-        <div class="player-card" tabindex="-1">
-            <button class="btn icon close" id="pClose" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button>
-            <div class="stage" id="pStage"></div>
-            <div class="pinfo">
-                <div class="pmeta">
-                    <h2 id="pTitle"></h2>
-                    <p id="pByline" class="muted"></p>
-                    <div class="chip-row" id="pChips"></div>
-                    <dl id="pFacts" class="facts"></dl>
+    <div id="player" class="player scrim" hidden role="dialog" aria-modal="true" aria-labelledby="pTitle">
+        <section class="pop" tabindex="-1" aria-label="Player">
+            <div class="row phead">
+                <b class="grow trunc"><span id="pTitle"></span> <span id="pByline" class="t3"></span></b>
+                <span class="t3 mono" id="pCount"></span>
+                <button type="button" class="ib" id="pPrev" aria-label="Previous result, up arrow" title="Previous result (↑)"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10l4-4 4 4"/></svg></button>
+                <button type="button" class="ib" id="pNext" aria-label="Next result, down arrow" title="Next result (↓)"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
+                <button type="button" class="ib" id="pClose" aria-label="Close, Esc" title="Close (Esc)"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+            </div>
+            <div class="pbody">
+                <div class="pmain">
+                    <div class="stage" id="pStage"></div>
+                    <div class="row ptransport" id="pTransport"></div>
                 </div>
-                <div class="pactions">
-                    <div class="drag-handle" id="pDrag" title="Drag into Resolve's Media Pool or timeline">
-                        <svg class="ico"><use href="#i-grip"/></svg><span>Drag into Resolve</span>
-                    </div>
+                <aside>
+                    <div class="pfacts" id="pFacts"></div>
+                    <div class="row ptags" id="pTags"></div>
                     <label class="save-as" id="pSaveAsRow" hidden>Save as
                         <select id="pSaveAs"><option value="sfx">Sound effect</option><option value="music">Music</option></select></label>
-                    <div class="list-info" id="pListInfo" hidden></div>
-                    <button class="btn primary" id="pOpenList" hidden><svg class="ico"><use href="#i-stack"/></svg>Open playlist</button>
-                    <button class="btn" id="pDownloadAll" hidden><svg class="ico"><use href="#i-down"/></svg>Download all</button>
-                    <button class="btn primary" id="pAdd"><svg class="ico"><use href="#i-plus"/></svg>Add to timeline</button>
-                    <button class="btn" id="pImport"><svg class="ico"><use href="#i-pool"/></svg>Media Pool only</button>
-                    <button class="btn" id="pStar"><svg class="ico"><use href="#i-star"/></svg><span>Star</span></button>
-                    <details class="more-menu" id="pMore"><summary class="btn">More <span aria-hidden="true">▾</span></summary>
-                        <div class="more-pop">
-                            <div class="yt-options" id="pYt" hidden>
-                        <label>Download <select id="pYtMode"><option value="av">Video with audio</option><option value="video">Video only</option><option value="audio">Audio only</option></select></label>
+                    <div class="yt-options" id="pYt" hidden>
+                        <label>Download as <select id="pYtMode"><option value="av">Video with audio</option><option value="video">Video only</option><option value="audio">Audio only</option></select></label>
                     </div>
-                            <button class="btn" id="pDownload"><svg class="ico"><use href="#i-down"/></svg>Download</button>
-                            <button class="btn" id="pSimilar"><svg class="ico"><use href="#i-search"/></svg>Find similar</button>
-                            <button class="btn" id="pFolder"><svg class="ico"><use href="#i-folder"/></svg>Show file</button>
-                            <button class="btn ghost" id="pPage"><svg class="ico"><use href="#i-link"/></svg>Open on site</button>
+                    <div class="list-info" id="pListInfo" hidden></div>
+                    <div class="pacts">
+                        <div class="pghost">
+                            <button type="button" class="btn ghost sm" id="pSimilar">Find similar</button>
+                            <button type="button" class="btn ghost sm" id="pFolder">Show in folder</button>
+                            <button type="button" class="btn ghost sm" id="pPage">Open on site ↗</button>
                         </div>
-                    </details>
-                    <div class="pprogress" id="pProgress" hidden><span></span></div>
-                    <button class="btn ghost" id="pCancel" hidden title="Stop the download and remove the half file"><svg class="ico"><use href="#i-close"/></svg>Cancel download</button>
-                </div>
+                        <button type="button" class="btn primary" id="pOpenList" hidden>Open playlist</button>
+                        <button type="button" class="btn primary" id="pAdd">Add to timeline</button>
+                        <div class="pgrid">
+                            <button type="button" class="btn sm" id="pImport">Media Pool only</button>
+                            <button type="button" class="btn sm" id="pDownload">Download</button>
+                        </div>
+                        <button type="button" class="btn sm" id="pDownloadAll" hidden>Download all</button>
+                        <div class="pprogress" id="pProgress" hidden><span></span></div>
+                        <button type="button" class="btn ghost sm" id="pCancel" hidden title="Stop the download and remove the half file">Cancel download</button>
+                    </div>
+                </aside>
             </div>
-            <div class="pnav">
-                <button class="btn ghost" id="pPrev" aria-label="Previous">‹ Prev</button>
-                <span class="muted small explain" id="pKeys" hidden>↑ ↓ / ← → to browse · Space play · J K L speed · Shift + ← → frame · I / O in and out · Alt+X clear · Esc close</span>
-                <button class="btn ghost icon explain" id="pKeysBtn" aria-label="Keyboard shortcuts" title="Keyboard shortcuts">?</button>
-                <button class="btn ghost" id="pNext" aria-label="Next">Next ›</button>
-            </div>
-        </div>
+        </section>
     </div>
 
     <dialog id="settings" class="shell">
@@ -1139,7 +1075,7 @@
         </form>
     </dialog>
     <div id="aiStatus" class="ai-status" hidden><span id="aiStatusText"></span><button class="btn ghost" type="button" id="aiStatusPause">Pause</button></div>
-    <div id="cardMenu" class="card-menu" role="menu" hidden></div>
+    <div id="cardMenu" class="menu card-menu" role="menu" hidden></div>
 
     <div id="basket" class="basket" hidden>
         <div id="basketList" class="basket-list" hidden></div>

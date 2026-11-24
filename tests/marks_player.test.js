@@ -53,15 +53,15 @@ test('marked part: frame-accurate on the timeline, In / Out on "Media Pool only"
     assert.equal(f.log.filter(l => l[0] === 'MarkInOut').length, 1, 'no marks: nothing set');
 });
 
-test('player facts: chips lead, rows keep the long facts (source check, app.js is not importable)', () => {
+test('player facts: rows for the facts, chips for tags and status (source check, app.js is not importable)', () => {
     const fs = require('node:fs');
     const src = ['app', 'player'].map(f => fs.readFileSync(require.resolve('../plugin/js/' + f + '.js'), 'utf8')).join(' ');
     const html = fs.readFileSync(require.resolve('../plugin/index.html'), 'utf8');
-    assert.match(html, /id="pChips"/);
-    for (const t of ["'Credit needed'", "'No credit needed'", "'Show'", "'About'", "'Saved to'", "'Library'", "'This project'", 'Not downloaded yet', 'will be reused', 'will be used'])
+    assert.match(html, /id="pTags"/);
+    for (const t of ["['Size',", "['License',", "['Credit',", "['Show',", "['About',", "['Saved to',", "'In library'", "'In this project'", 'Not downloaded'])
         assert.ok(src.includes(t), `paintPlayer still has ${t}`);
-    for (const dropped of ["['Type',", "['Length',", "['Shape',", "['Size',", "['License',"])
-        assert.ok(!src.includes(dropped), `${dropped} is a chip now, not a row`);
+    for (const dropped of ["['Type',", "['Length',", "['Shape',"])
+        assert.ok(!src.includes(dropped), `${dropped} is not a fact row any more`);
 });
 
 test('chunk 93: no mark note, player volume slider, right-drag blocks the context menu', () => {

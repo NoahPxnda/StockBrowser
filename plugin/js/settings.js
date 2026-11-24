@@ -1,7 +1,7 @@
 // The Settings dialog (all its pages, search, the key checks).
 // app.js creates it once with the panel's helpers; `ui` holds the few values both files change (see its declaration in app.js).
 window.StockSettings = function createSettings(ctx) {
-    const { api, $, ui, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, savePrefs, buildTabs, syncControls, paintMusicLayout, ctl, runSearch, hover, pick, leavePlaylistView, setTags, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, clearOrganizationChanges } = ctx;
+    const { api, $, ui, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, savePrefs, buildTabs, syncControls, paintMusicLayout, runSearch, hover, pick, leavePlaylistView, setTags, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, clearOrganizationChanges } = ctx;
 
     // ---------- settings ----------
     const form = $('#settingsForm');

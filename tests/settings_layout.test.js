@@ -204,12 +204,6 @@ test('Chunk 84: Library page has three sections, an exclusion picker, and Backup
     for (const id of ['excludePick', 'setupExport', 'setupImport']) assert.ok(dlg.includes(`id="${id}"`), id);
 });
 
-test('chunk 203 follow-up: narrow filter bar clips the left pills and keeps Clear all visible', () => {
-    const css = fs.readFileSync(path.join(root, 'css/app.css'), 'utf8');
-    assert.match(css, /\.pill-left \{[^}]*overflow: hidden/);
-    assert.match(css, /\.pill-look \{[^}]*text-overflow: ellipsis/);
-});
-
 test('chunk 209: editView and editContents fall back to defaults', () => {
     const os = require('os');
     const { Settings, DEFAULTS } = require('../plugin/core/settings');

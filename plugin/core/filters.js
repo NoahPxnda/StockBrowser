@@ -53,6 +53,8 @@ function applyFilters(items, filters = {}) {
         if (filters.libShow === 'franchise' && !(a.group && a.group.franchise)) return false;
         if (filters.libShow === 'group' && !(a.playlist && a.playlist.folder === 'series' && !(a.group && a.group.franchise))) return false;
         if (filters.libShow === 'single' && a.playlist) return false;
+        // No credit needed: the sites without a no-credit search filter are covered here.
+        if (filters.cc0Only && a.credit) return false;
         if (filters.needsLook && !a.group?.needsLook) return false;
         // Unknown rights (GIPHY, pasted links) aren't "allowed" either.
         if (filters.commercialOnly && (a.nc || a.rightsUnknown)) return false;

@@ -94,7 +94,7 @@
     function capabilities(source, kind) {
         const audio = kind === 'audio' || kind === 'music';
         return { sort: SORT.has(source), hideAi: 'metadata', commercialOnly: COMMERCIAL.has(source) ? 'native' : 'metadata',
-            cc0Only: audio && CC0.has(source), maxLength: kind === 'video' || audio ? 'metadata' : false,
+            cc0Only: CC0.has(source), maxLength: kind === 'video' || audio ? 'metadata' : false,
             minQuality: !audio && kind !== 'texture' ? 'metadata' : false,
             notes: { hideAi: 'Uses available tags and descriptions; unmarked AI may remain.',
                 commercialOnly: 'Checks available license metadata; this is not a legal guarantee.',
@@ -107,7 +107,7 @@
         return { orientation: audio ? undefined : filters.orientation || undefined,
             minQuality: audio || kind === 'texture' ? undefined : filters.minQuality || undefined,
             sort: filters.sort, maxDuration: audio && filters.maxLength ? filters.maxLength : undefined,
-            cc0Only: audio && filters.cc0Only, commercialOnly: filters.commercialOnly,
+            cc0Only: filters.cc0Only, commercialOnly: filters.commercialOnly,
             gifType: kind === 'gif' ? filters.gifType || 'gifs' : undefined,
             filters: { ...filters, minQuality: audio || kind === 'texture' ? '' : filters.minQuality,
                 maxLength: kind === 'video' || audio ? filters.maxLength : 0 } };

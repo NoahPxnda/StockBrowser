@@ -46,7 +46,7 @@
         const defaults = JSON.parse(JSON.stringify(state.settings.searchDefaults));
         state.filters = { ...state.filters, ...SD.resolve(defaults, state.kind, state.site) };
         searchSession = { defaults, explicit: {}, lastFilters: { ...state.filters } };
-        fillFilters();
+        paintFilters();
     }
     // The Tag filter (AI and own tags) is for what's on this computer: the Library and your folders.
     const taggable = () => ['library', 'folders'].includes(state.site);
@@ -303,7 +303,7 @@
         }
         const audio = isSound(curKind);
         const show = filterShow();
-        for (const el of document.querySelectorAll('#filtersPanel [data-for], #resultsBar [data-for]')) el.hidden = !show[el.dataset.for];
+        for (const el of document.querySelectorAll('#resultsBar [data-for]')) el.hidden = !show[el.dataset.for];
         $('#collBar').hidden = !coll;
         paintLibraryLine();
         syncOrganizeScope();
@@ -318,7 +318,7 @@
         $('#giphyMark').hidden = state.kind !== 'gif' || !gifSites.length;
         $('#giphyMark').textContent = `Powered by ${gifSites.map(n => SITE_LABEL[n]).join(' · ')}`;
         paintSoundControls();
-        paintPills();
+        paintFilters();
     }
 
     // Settings → Music layout: "grid" shows albums as covers-on-top cards and an opened album's tracks as cards; "list" as rows.
@@ -354,9 +354,16 @@
         $('#searchForm').classList.toggle('is-link', isLink($('#q').value));
         if (!$('#q').value.trim() && state.query) { state.query = ''; beginSearchSession(); runSearch(true); }
     });
+    // "/needs-look" in the Library search bar: only the groups the organizer flagged, for this search. Never saved.
+    function searchQuery() {
+        const raw = $('#q').value.trim();
+        const on = state.site === 'folders' && /(^|\s)\/needs-look(?=\s|$)/i.test(raw);
+        state.filters.needsLook = on;
+        return on ? raw.replace(/(^|\s)\/needs-look(?=\s|$)/gi, ' ').replace(/\s+/g, ' ').trim() : raw;
+    }
     $('#searchForm').addEventListener('submit', e => {
         e.preventDefault();
-        const query = $('#q').value.trim();
+        const query = searchQuery();
         if (query !== state.query) { state.query = query; beginSearchSession(); }
         runSearch(true);
     });
@@ -377,7 +384,9 @@
         $('#muteBtn').setAttribute('aria-pressed', String(muted));
         $('#muteBtn').querySelector('use').setAttribute('href', muted || !v ? '#g-mute' : '#g-volume');
         $('#muteBtn').title = muted ? 'Unmute previews' : 'Mute previews';
-        for (const r of document.querySelectorAll('.pvol input')) r.value = String(state.settings.hoverVolume ?? 0.5);
+        const pct = Math.round(Number(state.settings.hoverVolume ?? 0.5) * 100);
+        for (const r of document.querySelectorAll('.pvol input')) { r.value = String(state.settings.hoverVolume ?? 0.5); r.style.setProperty('--v', `${pct}%`); }
+        for (const r of document.querySelectorAll('.pvol .pv-n')) r.textContent = String(pct);
         for (const b of document.querySelectorAll('.pvol button use')) b.setAttribute('href', muted || !v ? '#i-mute' : '#i-volume');
     }
 
@@ -493,171 +502,136 @@
     const playFraction = (el, dur = el.duration) => (el.skipTo != null ? el.skipTo : dur ? Math.min(1, el.currentTime / dur) : 0);
 
     // ---------- filters ----------
-    // Which filters apply to this view, which are on and how they look as pills: core/filterpills.js.
-    let pillMenuKey = '', hiddenActive = [];
+    // Which filters apply to this view and which are on: core/filterpills.js. The Filters panel is pills built below.
     const FP = StockFilterPills;
     const projectView = () => state.site === 'folders' && !!state.filters.project;
     const filterShow = () => FP.visibleGroups({ site: state.site, kind: state.site === 'collections' ? state.collKind : state.kind, youtube: siteUsable('youtube'), taggable: taggable() });
-    const ctl = key => $('#filtersPanel [data-f=' + key + ']');
-    const optText = key => {
-        const el = ctl(key);
-        if (!el || el.tagName !== 'SELECT') return '';
-        const o = [...el.options].find(x => x.value === String(state.filters[key] ?? ''));
-        return o ? o.textContent : '';
-    };
-    // The one way to change a filter from a pill: write the panel control and let onFilterChange do the rest.
-    function setControl(key, v) {
-        const el = ctl(key);
-        if (!el) return;
-        if (el.type === 'checkbox') el.checked = !!v; else el.value = String(v);
-        el.dispatchEvent(new Event('change', { bubbles: true }));
+    // How many filters are on. Library starts at Project: Any (''), which is no filter; This project / All projects / one project is.
+    function activeFilterCount() {
+        const show = filterShow(), keys = FP.activeKeys(state.filters, show);
+        const projectOn = show.project && (state.site === 'folders' ? !!state.filters.project : keys.includes('project'));
+        return keys.filter(k => k !== 'project').length + (projectOn ? 1 : 0);
     }
     function clearFilters() {
         state.filters = FP.clearAll(state.filters, FP.activeKeys(state.filters, filterShow()));
-        fillFilters();
+        if (state.site === 'folders') state.filters.project = ''; // Library's "off" is Any
         filtersChanged();
     }
 
-    const pillLabel = k => k === 'needsLook' ? `Needs a look (${lookCount()})` : FP.label(k, state.filters[k], optText(k));
-    $('#pillNeedsLook').addEventListener('click', () => setControl('needsLook', true));
-    if (typeof MutationObserver === 'function') new MutationObserver(() => fitPills()).observe($('#pillNeedsLook'), { attributes: true, attributeFilter: ['hidden'] });
-    function paintPills() {
-        closePillMenu();
-        const show = filterShow();
-        const keys = FP.activeKeys(state.filters, show);
-        // Library starts at Project: Any (''), which is no filter; This project / All projects / one project is.
-        const projectOn = show.project && (state.site === 'folders' ? !!state.filters.project : keys.includes('project'));
-        $('#filtersCount').textContent = String(keys.filter(k => k !== 'project').length + (projectOn ? 1 : 0));
-        $('#filtersCount').hidden = !keys.filter(k => k !== 'project').length && !projectOn;
-        $('#pillActive').replaceChildren(...keys.map(k => {
-            const text = pillLabel(k);
-            const isCtl = ctl(k)?.tagName === 'SELECT' || k === 'exclude';
-            const lbl = isCtl
-                ? h('button', { class: 'pill-lbl', type: 'button', 'data-act': 'open', 'aria-haspopup': 'true', 'aria-expanded': 'false', text })
-                : h('span', { class: 'pill-lbl', text });
-            const x = h('button', { class: 'pill-x', type: 'button', 'data-act': 'remove', 'aria-label': `Remove ${text}`, text: '×' });
-            return h('span', { class: 'pill-wrap', 'data-key': k }, h('span', { class: 'pill on' }, lbl, x));
-        }));
-        $('#pillClear').hidden = !keys.length;
-        paintLookPill();
-        fitPills();
-    }
-    function fitPills() {
-        const bar = $('#pillBar');
-        const act = [...$('#pillActive').children], more = $('#pillMoreWrap');
-        for (const el of act) el.hidden = false;
-        more.hidden = false;
-        const cs = getComputedStyle(bar);
-        const avail = bar.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
-        const w = el => el.getBoundingClientRect().width;
-        const gap = parseFloat(cs.columnGap) || 6;
-        const res = FP.fit({ active: act.map(w), quick: [], fixed: [w($('#pillClear')), ...($('#pillNeedsLook').hidden ? [] : [w($('#pillNeedsLook'))])], arrow: w(more), gap }, avail);
-        act.forEach((el, i) => { el.hidden = i >= res.active; });
-        hiddenActive = act.slice(res.active).map(el => el.dataset.key);
-        $('#pillMore .n').textContent = `+${hiddenActive.length}`;
-        $('#pillMore').setAttribute('aria-label', `${hiddenActive.length} more filters`);
-        more.hidden = !hiddenActive.length;
-    }
-    if (typeof ResizeObserver === 'function') new ResizeObserver(() => requestAnimationFrame(fitPills)).observe($('#pillBar'));
+    const FILTER_LENGTHS = [[0, 'Any'], [3, '3 s'], [10, '10 s'], [30, '30 s'], [60, '1 min'], [120, '2 min']];
+    const FILTER_SHAPES = [['', 'Any'], ['landscape', 'Landscape'], ['portrait', 'Vertical'], ['square', 'Square']];
+    const FILTER_QUALITIES = [['', 'Any'], ['720p', 'HD'], ['1080p', 'Full HD'], ['4k', '4K']];
+    const FILTER_LIBSHOW = [['', 'Everything'], ['shows', 'All groups'], ['franchise', 'Franchises only'], ['group', 'Regular groups only'], ['single', 'Single videos only']];
+    const filterLists = { tags: [], projects: [] };
 
-    function closePillMenu() {
-        const m = $('#pillMenu');
-        m.hidden = true;
-        if (m.parentElement !== $('#pillBar')) $('#pillBar').appendChild(m);
-        pillMenuKey = '';
-        for (const b of document.querySelectorAll('#pillBar [aria-haspopup][aria-expanded]')) b.setAttribute('aria-expanded', 'false');
+    // The filter pills carry data-key / data-value, so a click only repaints their state, never the panel (a click that
+    // lands while the panel is rebuilt would be lost).
+    const pillOn = b => {
+        const key = b.dataset.key, v = state.filters[key];
+        if (b.hasAttribute('data-toggle')) return !!v;
+        if (key === 'tag') return String(v || '').toLowerCase() === b.dataset.value.toLowerCase();
+        return String(v ?? '') === b.dataset.value;
+    };
+    function syncFilterPills() {
+        for (const b of document.querySelectorAll('#filtersPanel .pill[data-key]')) {
+            const on = pillOn(b);
+            b.classList.toggle('y', on);
+            b.setAttribute('aria-pressed', String(on));
+        }
+        const n = activeFilterCount();
+        $('#filtersCount').textContent = String(n);
+        $('#filtersCount').hidden = !n;
+        $('#filtersOnCount').textContent = `${n} on`;
+        const words = $('#filtersWords');
+        if (words && document.activeElement !== words) words.value = state.filters.exclude || '';
     }
-    function renderPillMenu() {
-        const m = $('#pillMenu'), key = pillMenuKey;
-        if (key === '+more') {
-            m.replaceChildren(...hiddenActive.map(k => h('div', { class: 'pm-row' },
-                h('span', { class: 'menu-item', text: pillLabel(k) }),
-                h('button', { class: 'pill-x', type: 'button', 'data-act': 'remove', 'data-key': k, 'aria-label': `Remove ${pillLabel(k)}`, text: '×' }))));
-            return;
-        }
-        const sel = ctl(key);
-        const cur = String(state.filters[key] ?? '');
-        const search = key === 'tag' ? $('#pillTagSearch') || h('input', { type: 'search', id: 'pillTagSearch', placeholder: 'Search tags…', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Search tags' }) : null;
-        const q = search ? search.value.trim().toLowerCase() : '';
-        const items = [...sel.options].filter(o => !q || o.value === ' more' || o.textContent.toLowerCase().includes(q))
-            .map(o => h('button', { class: 'menu-item', type: 'button', role: 'menuitemradio', 'aria-checked': String(o.value === cur), 'data-v': o.value }, h('span', { text: o.textContent })));
-        for (const c of [...m.children]) if (c !== search) c.remove();
-        if (search && search.parentElement !== m) m.prepend(search);
-        m.append(...items);
+    function setFilter(key, value) {
+        state.filters[key] = value;
+        filtersChanged(key);
     }
-    async function openPillMenu(wrap, key) {
-        if (pillMenuKey === key && !$('#pillMenu').hidden) { closePillMenu(); return; }
-        if (key === 'exclude') {
-            closePillMenu(); closeMenus();
-            setFiltersOpen(true);
-            $('#moreFilters').open = true;
-            ctl('exclude').focus();
-            return;
-        }
-        closeMenus(); setFiltersOpen(false);
-        pillMenuKey = key;
-        if (key === 'tag') await fillTagOptions();
-        else if (key === 'project') await fillProjectOptions();
-        if (pillMenuKey !== key) return;
-        const m = $('#pillMenu'), bar = $('#pillBar');
-        wrap.appendChild(m);
-        m.classList.toggle('end', wrap.getBoundingClientRect().left - bar.getBoundingClientRect().left > bar.clientWidth / 2);
-        m.hidden = false;
-        wrap.querySelector('[aria-expanded]')?.setAttribute('aria-expanded', 'true');
-        if (key === 'tag') $('#pillTagSearch')?.remove();
-        renderPillMenu();
-        (key === 'tag' ? $('#pillTagSearch') : m.querySelector('.menu-item, .pill-x'))?.focus();
+    function fpill(key, value, label, { toggle = false, title, n } = {}) {
+        const b = h('button', { type: 'button', class: 'pill', 'data-key': key, 'data-value': String(value), 'data-toggle': toggle, title }, label, n != null ? h('span', { class: 'n', text: String(n) }) : null);
+        b.addEventListener('click', () => setFilter(key, toggle ? !state.filters[key] : key === 'tag' && pillOn(b) ? '' : key === 'maxLength' ? Number(value) : value));
+        return b;
     }
-    $('#pillBar').addEventListener('input', e => { if (e.target.id === 'pillTagSearch') renderPillMenu(); });
-    $('#pillBar').addEventListener('click', async e => {
-        const t = e.target.closest('button');
-        if (!t) return;
-        if (t.id === 'pillClear') { clearFilters(); return; }
-        if (t.id === 'pillMore') { openPillMenu(t.closest('.pill-wrap'), '+more'); return; }
-        const act = t.dataset.act;
-        if (act === 'remove') {
-            const key = t.dataset.key || t.closest('.pill-wrap').dataset.key;
-            setControl(key, FP.OFF[key]);
-            return;
-        }
-        if (act === 'open') { openPillMenu(t.closest('.pill-wrap'), t.closest('.pill-wrap').dataset.key); return; }
-        if (act === 'toggle') { setControl(t.closest('.pill-wrap').dataset.key, true); return; }
-        if (t.closest('#pillMenu') && t.dataset.v !== undefined) {
-            const key = pillMenuKey, v = t.dataset.v;
-            if (key === 'tag' && v === ' more') {
-                ui.rareTags = true;
-                await fillTagOptions();
-                renderPillMenu();
-                return;
-            }
-            closePillMenu();
-            setControl(key, v);
-            $(`#pillBar [data-key=${key}] button`)?.focus();
-        }
-    });
-    document.addEventListener('mousedown', e => { if (!e.target.closest('.pill-wrap')) closePillMenu(); });
-    $('#pillBar').addEventListener('keydown', e => {
-        if (e.key !== 'Escape' || $('#pillMenu').hidden) return;
-        e.stopPropagation();
-        const wrap = $('#pillMenu').parentElement;
-        closePillMenu();
-        wrap?.querySelector('button')?.focus();
-    });
+    const fchoices = (key, list) => h('div', { class: 'pr' }, ...list.map(([v, label]) => fpill(key, v, label)));
+    const fgroup = (name, ...rows) => h('div', { class: 'fgroup', 'data-group': name }, h('div', { class: 'fl', text: name }), ...rows);
 
-    function fillFilters() {
-        for (const el of document.querySelectorAll('#filtersPanel [data-f], #resultsBar [data-f]')) {
-            const v = state.filters[el.dataset.f];
-            if (el.type === 'checkbox') el.checked = !!v;
-            else el.value = String(v ?? '');
+    // The Tag filter's pills: tags used more than once (and yours), most used first; the rest under "More tags…".
+    function tagPills() {
+        const list = filterLists.tags, cur = state.filters.tag || '';
+        const q = ($('#filtersTagSearch')?.value || '').trim().toLowerCase();
+        // Typing in the search box looks through every tag, rare ones too.
+        const common = q ? list.filter(t => t.name.toLowerCase().includes(q))
+            : list.filter(t => ui.rareTags || t.count > 1 || !t.ai || t.name.toLowerCase() === cur.toLowerCase());
+        const names = common.map(t => t.name);
+        if (cur && !q && !names.some(n => n.toLowerCase() === cur.toLowerCase())) names.unshift(cur);
+        const pills = names.map(name => { const t = list.find(x => x.name === name); return fpill('tag', name, name, { n: t ? t.count : null }); });
+        if (!q && !ui.rareTags && common.length < list.length) {
+            const more = h('button', { type: 'button', class: 'pill', text: `More tags… (${list.length - common.length} used once)` });
+            more.addEventListener('click', () => { ui.rareTags = true; paintTagPills(); });
+            pills.push(more);
         }
-        // A rarely used filter that is in use is never hidden behind "More filters".
-        const more = $('#moreFilters');
-        if ([...more.querySelectorAll('[data-f]')].some(el => (el.type === 'checkbox' ? el.checked : el.value !== ''))) more.open = true;
+        if (!list.length) pills.push(h('span', { class: 't3', text: 'No tags yet: see Settings → AI → Tagging.' }));
+        return pills;
+    }
+    function paintTagPills() {
+        $('#filtersTagRow')?.replaceChildren(...tagPills());
+        syncFilterPills();
+    }
+
+    // Builds the panel's groups for this view (see visibleGroups) in front of the footer row.
+    function paintFiltersPanel() {
+        const panel = $('#filtersPanel'), show = filterShow();
+        for (const g of panel.querySelectorAll(':scope > .fgroup')) g.remove();
+        const groups = [];
+        const showRows = [h('div', { class: 'pr' },
+            fpill('hideAi', true, 'Hide AI-generated', { toggle: true, title: 'Hides results tagged or titled as AI-generated. The sites don\'t mark AI content themselves, so untagged AI clips can still show up.' }),
+            show.shortform ? fpill('hideShortForm', true, 'Hide short-form', { toggle: true, title: 'Hides vertical clips from every site, and YouTube Shorts' }) : null,
+            fpill('commercialOnly', true, 'Commercial use only', { toggle: true, title: 'Hides results whose license forbids commercial use (CC ...-NC), e.g. for monetized videos' }),
+            show.audio ? fpill('cc0Only', true, 'No credit needed', { toggle: true, title: 'Only results that need no credit' }) : null)];
+        if (show.libview) showRows.push(fchoices('libShow', FILTER_LIBSHOW));
+        groups.push(fgroup('Show', ...showRows));
+        if (show.project) {
+            const anyHome = state.site === 'folders';
+            groups.push(fgroup('Project', h('div', { class: 'pr' },
+                ...(anyHome ? [fpill('project', '', 'Any')] : []), fpill('project', 'current', 'This project'), fpill('project', 'all', 'All projects'),
+                ...filterLists.projects.map(p => fpill('project', p.id, p.name, { n: p.count })))));
+        }
+        if (show.tagged) {
+            const search = h('label', { class: 'mini-search', title: 'Tags are labels (yours and the AI\'s) on library and folder files. Click a tag on a card to pick it.' },
+                h('input', { id: 'filtersTagSearch', type: 'search', placeholder: 'Search tags…', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Search tags' }));
+            search.querySelector('input').addEventListener('input', paintTagPills);
+            groups.push(fgroup('Tag', search, h('div', { class: 'pr', id: 'filtersTagRow' }, ...tagPills())));
+        }
+        if (show.gif) groups.push(fgroup('Type', fchoices('gifType', [['gifs', 'GIFs'], ['stickers', 'Stickers']])));
+        if (show.timed) groups.push(fgroup('Length', fchoices('maxLength', FILTER_LENGTHS)));
+        if (show.visual) {
+            groups.push(fgroup('Shape', fchoices('orientation', FILTER_SHAPES)));
+            groups.push(fgroup('Minimum quality', fchoices('minQuality', FILTER_QUALITIES)));
+        }
+        const words = h('input', { id: 'filtersWords', type: 'text', placeholder: 'cartoon, 3d, render', spellcheck: 'false', 'aria-label': 'Hide words', value: state.filters.exclude || '' });
+        words.addEventListener('change', () => setFilter('exclude', words.value.trim()));
+        groups.push(fgroup('Hide results with these words', h('label', { class: 'mini-search' }, words)));
+        panel.querySelector('.ffoot').before(...groups);
+        syncFilterPills();
+    }
+    // Everything that shows filter state: the button's count, and the open panel's groups (rebuilt only when the view changes).
+    let filtersPaintedFor = '';
+    function paintFilters() {
+        if ($('#filtersPanel').hidden) {
+            const n = activeFilterCount();
+            $('#filtersCount').textContent = String(n);
+            $('#filtersCount').hidden = !n;
+            filtersPaintedFor = '';
+            return;
+        }
+        const view = `${state.site}|${state.kind}|${state.collKind}`;
+        if (view !== filtersPaintedFor) { filtersPaintedFor = view; paintFiltersPanel(); } else syncFilterPills();
     }
 
     // Small popover menus (sound, more): one open at a time, closed by a click elsewhere or Escape.
     function closeMenus(except) {
-        closePillMenu();
         if ($('#soundMenu') !== except) $('#soundMenu').hidden = true; // opened by right-click, so it has no button in the loop below
         for (const b of document.querySelectorAll('[data-menu]')) {
             const panel = $('#' + b.dataset.menu);
@@ -709,38 +683,30 @@
         }
     });
 
+    // Under the sub bar, 150 px in from the right edge (12 px on a narrow window).
+    function placeFilters() {
+        const p = $('#filtersPanel'), wrap = p.parentElement.getBoundingClientRect();
+        const w = Math.min(400, window.innerWidth - 24);
+        p.style.left = `${Math.round(window.innerWidth - Math.min(150, Math.max(12, window.innerWidth - 12 - w)) - w) - wrap.left}px`;
+        p.style.top = `${Math.round($('#resultsBar').getBoundingClientRect().bottom + 6) - wrap.top}px`; // whole screen pixels keep the text sharp
+    }
+    window.addEventListener('resize', () => { if (!$('#filtersPanel').hidden) placeFilters(); });
     function setFiltersOpen(open) {
         $('#filtersPanel').hidden = !open;
         $('#filtersBtn').setAttribute('aria-expanded', String(open));
-        if (open) { closePillMenu(); closeMenus(); fillFilters(); fillTagOptions(); fillProjectOptions(); }
+        filtersPaintedFor = '';
+        if (!open) return;
+        closeMenus();
+        placeFilters();
+        paintFilters();
+        loadFilterLists();
     }
-
-    // The Tag filter's list: tags used more than once (and yours), most used first; the rest under "More tags…".
-    async function fillTagOptions() {
-        const list = await api.tagList().catch(() => []);
-        const sel = $('#filtersPanel [data-f=tag]');
-        const cur = state.filters.tag || '';
-        const q = ($('#tagSearch')?.value || '').trim().toLowerCase();
-        // Typing in the search box looks through every tag, rare ones too.
-        const common = q ? list.filter(t => t.name.toLowerCase().includes(q))
-            : list.filter(t => ui.rareTags || t.count > 1 || !t.ai || t.name.toLowerCase() === cur.toLowerCase());
-        const names = common.map(t => t.name);
-        if (cur && !names.some(n => n.toLowerCase() === cur.toLowerCase())) names.unshift(cur);
-        const opts = names.map(n => { const t = list.find(x => x.name === n); return h('option', { value: n, text: t ? `${n} (${t.count})` : n }); });
-        if (!q && !ui.rareTags && common.length < list.length) opts.push(h('option', { value: '\0more', text: `More tags… (${list.length - common.length} used once)` }));
-        sel.replaceChildren(h('option', { value: '', text: list.length ? 'Any' : 'Any (no tags yet: see Settings → AI → Tagging)' }), ...opts);
-        sel.value = cur;
-    }
-
-    // The Project filter's list: this project, all, then every project that has used something.
-    async function fillProjectOptions() {
-        const list = await api.projectList().catch(() => []);
-        const sel = $('#filtersPanel [data-f=project]');
-        // Library offers Any (no filter); on Project itself one project is always chosen.
-        const anyHome = state.site === 'folders', cur = state.filters.project || (anyHome ? '' : 'current');
-        sel.replaceChildren(...(anyHome ? [h('option', { value: '', text: 'Any' })] : []), h('option', { value: 'current', text: 'This project' }), h('option', { value: 'all', text: 'All projects' }),
-            ...list.map(p => h('option', { value: p.id, text: `${p.name} (${p.count})` })));
-        sel.value = [...sel.options].some(o => o.value === cur) ? cur : (anyHome ? '' : 'current');
+    // The Tag and Project pills need the library's lists; the panel shows at once and fills them in.
+    async function loadFilterLists() {
+        const [tags, projects] = await Promise.all([api.tagList().catch(() => []), api.projectList().catch(() => [])]);
+        filterLists.tags = tags;
+        filterLists.projects = projects;
+        if (!$('#filtersPanel').hidden) { filtersPaintedFor = ''; paintFilters(); }
     }
 
     // Click on a card's tag: everything with that tag, in the Library or your folders.
@@ -768,25 +734,22 @@
             }
             searchSession.lastFilters = { ...state.filters };
         }
-        paintPills();
-        api.saveSettings({ filters: state.filters }).catch(() => {});
+        paintFilters();
+        api.saveSettings({ filters: { ...state.filters, needsLook: false } }).catch(() => {}); // /needs-look is for one search only
         runSearch(true);
     }
 
     $('#filtersBtn').addEventListener('click', () => setFiltersOpen($('#filtersPanel').hidden));
     $('#filtersDone').addEventListener('click', () => setFiltersOpen(false));
     $('#filtersReset').addEventListener('click', clearFilters);
+    // Sort is the one filter left on a form control: a hidden select the sort menu drives.
     function onFilterChange(e) {
         const el = e.target.closest('[data-f]');
         if (!el) return;
-        const k = el.dataset.f;
-        if (k === 'tag' && el.value === '\0more') { ui.rareTags = true; el.value = state.filters.tag || ''; fillTagOptions(); return; }
-        state.filters[k] = el.type === 'checkbox' ? el.checked : k === 'maxLength' ? Number(el.value) : el.value;
-        filtersChanged(k);
+        state.filters[el.dataset.f] = el.value;
+        filtersChanged(el.dataset.f);
     }
-    $('#filtersPanel').addEventListener('change', onFilterChange);
     $('#resultsBar').addEventListener('change', onFilterChange);
-    $('#tagSearch').addEventListener('input', () => fillTagOptions());
     $('#filtersPanel').addEventListener('keydown', e => {
         if (e.key === 'Escape') { setFiltersOpen(false); $('#filtersBtn').focus(); }
     });
@@ -844,7 +807,7 @@
     async function runSearch(reset) {
         // A new search (also a tab or type switch) is for what the bar shows now.
         if (reset) {
-            const query = $('#q').value.trim();
+            const query = searchQuery();
             if (query !== state.query) { state.query = query; beginSearchSession(); }
         }
         if (reset) { leavePlaylistView(); if (groupSel.size) clearGroupSel(); inlineOpen.clear(); inlineCache.clear(); inlineApplied = false; }
@@ -1095,6 +1058,7 @@
         // The sites' own totals are the count when they gave them; otherwise what has loaded so far.
         const found = Object.values(result.totals || {}).reduce((sum, t) => sum + (Number(t) || 0), 0);
         const shown = state.site !== 'collections' && found > n ? found.toLocaleString() : n;
+        state.resultTotal = shown; state.resultTotalFor = state.items; // the pop-up player's "N of M" uses the same count
         const txt = n ? `${shown} ${state.site === 'collections' ? (n === 1 ? 'item' : 'items') : COUNT_LABEL[state.kind] || KIND_LABEL[state.kind]}` : '';
         const bits = [];
         // One count; hovering it names how many each site found. Settings → Appearance can switch it off.
@@ -1563,8 +1527,9 @@
         }
         if (media.querySelector('img.pending')) thumbObserver.observe(card);
         // Right-click: star into collections (sounds: also correct music / sound effect).
-        if (!item.playlist) card.addEventListener('contextmenu', e => { e.preventDefault(); if (organizeMode && organizationEligible(item)) editMenu(e, item); else if (!e.target.closest('.media')) openCardMenu(e, item); });
+        if (!item.playlist) card.addEventListener('contextmenu', e => { e.preventDefault(); if (organizeMode && organizationEligible(item)) editMenu(e, item); else if (!e.altKey) openCardMenu(e, item); });
         else if (item.group && item.group.id) card.addEventListener('contextmenu', e => { e.preventDefault(); if (organizeMode && organizationEligible(item)) editMenu(e, item); else coverMenu(e, item); });
+        else if (item.ytdlp && item.source === 'youtube') card.addEventListener('contextmenu', e => { e.preventDefault(); playlistMenu(e, item); });
         if (item.group?.color) { card.dataset.color = String(item.group.color); media.append(h('span', { class: 'tag-dot', 'aria-hidden': 'true' })); }
         if (item.group?.hidden && organizeMode) { card.dataset.hidden = 'true'; media.append(h('span', { class: 'hidden-badge', text: 'Hidden' })); }
         const addBtn = card.querySelector('.btn.add');
@@ -1573,7 +1538,7 @@
             if (e.target !== card) return; // Buttons handle their own keyboard activation.
             if (e.key === 'Enter' && organizeMode && !e.shiftKey) return; // edit mode: the edit keys (Enter opens, Space picks) are rebindable and handled once, on the document
             if (e.key === 'Enter' && item.playlist && inlineActive() && !e.shiftKey) return toggleInline(item.key, card);
-            if (e.key === 'Enter') return item.playlist ? openPlaylistView(item.key) : organizeMode ? toggleOrganizationItem(item.key) : openPlayer(item.key);
+            if (e.key === 'Enter') { e.preventDefault(); return item.playlist ? openPlaylistView(item.key) : organizeMode ? toggleOrganizationItem(item.key) : openPlayer(item.key); } // handled: the pop-up's own Enter (add) must not also see it
         });
         return card;
     }
@@ -3551,7 +3516,7 @@
                 btn(run.stop ? 'Stopping…' : 'Stop', 'close', { disabled: run.stop, onclick: stopBasket }),
             ] : [
                 h('span', { class: 'vsep' }),
-                btn('Add to timeline', null, { class: 'btn primary sm', disabled: !connected, title: connected ? `Place ${n} at the playhead` : 'Open this panel from Resolve to add to the timeline', onclick: askAddBasket }),
+                btn('Add to timeline', null, { class: 'btn primary sm', disabled: !connected, title: connected ? `Place ${n} at the playhead` : 'Open this panel from Resolve to add to the timeline', onclick: e => askAddBasket(e.currentTarget.getBoundingClientRect()), oncontextmenu: addBasketMenu }),
                 btn('Media Pool only', null, { class: 'btn sm', disabled: !connected, title: connected ? 'Into the Media Pool, not on the timeline' : 'Open this panel from Resolve to import', onclick: () => runBasket('import') }),
                 btn('Download', null, { class: 'btn sm', disabled: !fetchable, title: fetchable < n ? 'Your own files are skipped: they\'re already on this PC' : 'Download to your library', onclick: () => runBasket('download') }),
                 btn('Clear', null, { class: 'btn ghost sm', title: 'Empty the basket (Esc)', onclick: clearBasket }),
@@ -3581,15 +3546,20 @@
         $('#basketList').replaceChildren(h('ul', {}, ...rows));
     }
 
-    // "Add N to timeline" asks once how: one after another, or stacked on top of each other.
-    function askAddBasket(e) {
+    // "Add N to timeline": left-click asks how to place several (one after another, or stacked on their own tracks);
+    // right-click first picks which tracks, video only or audio only. rect: the button's, for where the menu opens (above it).
+    function askAddBasket(rect, mode) {
         const n = basketItems().length;
-        if (n === 1) return runBasket('add', 'single');
-        const r = e.currentTarget.getBoundingClientRect();
-        const opt = (how, label, note) => h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); runBasket('add', how); } }, label, h('div', { class: 'menu-sub', text: note }));
-        showMenu({ clientX: r.left, clientY: r.top - 140 }, h('div', { class: 'menu-head', text: `Add ${n} to the timeline` }),
-            opt('sequence', 'One after another', 'From the playhead, each after the one before'),
-            opt('stack', 'Stacked', 'All at the playhead, each on its own track'));
+        if (n === 1) return runBasket('add', 'single', mode);
+        showMenu({ clientX: rect.left, clientY: rect.top - 6, above: true }, h('div', { class: 'mh', text: `Add ${n} to timeline` }),
+            mi('One after another', () => runBasket('add', 'sequence', mode)), mi('Stacked, each on its own track', () => runBasket('add', 'stack', mode)));
+    }
+    function addBasketMenu(e) {
+        e.preventDefault(); e.stopPropagation();
+        const rect = e.currentTarget.getBoundingClientRect();
+        if (e.currentTarget.disabled) return;
+        showMenu({ clientX: rect.left, clientY: rect.top - 6, above: true }, h('div', { class: 'mh', text: `Add ${basketItems().length} to timeline` }),
+            mi('Video only', () => askAddBasket(rect, 'video')), mi('Audio only', () => askAddBasket(rect, 'audio')));
     }
 
     function stopBasket() {
@@ -3599,8 +3569,8 @@
         paintBasket();
     }
 
-    // act: download | add | import; how (add): sequence | stack | single.
-    async function runBasket(act, how) {
+    // act: download | add | import; how (add): sequence | stack | single; mode (add): video | audio, for the clips that have sound.
+    async function runBasket(act, how, mode) {
         if (basket.run) return;
         const items = basketItems();
         const label = { download: 'Downloading', add: 'Adding', import: 'Importing' }[act];
@@ -3641,7 +3611,8 @@
                 if (!got.has(item.key)) { run.done += 1; continue; }
                 state.busy.set(item.key, null); repaint(item.key);
                 try {
-                    const o = withPart(item, opts) || opts; // a clip whose marks make no part goes on whole
+                    const base = mode && hasSound(item) ? { ...(opts || {}), mode } : opts;
+                    const o = withPart(item, base) || base; // a clip whose marks make no part goes on whole
                     const r = act === 'add' ? await api.addToTimeline(item.key, o) : await api.importToPool(item.key, o);
                     item.downloaded = r.quality; item.ready = true; item.inProject = true;
                     placed += 1;
@@ -3692,7 +3663,7 @@
             add.replaceWith(h('div', { class: 'menu-field' }, field));
             field.focus();
         } }, icon('plus'), 'New collection…');
-        showMenu({ clientX: r.left, clientY: r.top - 44 - 30 * (ticks.length + 1) }, h('div', { class: 'menu-head', text: `Star ${plural(keys.length, 'clip')} into` }), ...ticks, add);
+        showMenu({ clientX: r.left, clientY: r.top - 44 - 30 * (ticks.length + 1) }, h('div', { class: 'mh', text: `Star ${plural(keys.length, 'clip')} into` }), ...ticks, add);
     }
 
     // Esc empties the basket, unless it first closes something else (a menu, the player, a dialog).
@@ -4097,6 +4068,7 @@
         const open = state.items[state.playerIndex] === item && !$('#player').hidden;
         const opts = {};
         if (open && item.kind !== 'audio') opts.mode = $('#pYtMode').value;
+        else if (item.ytMode && item.kind !== 'audio') opts.mode = item.ytMode;
         if (open && !$('#pSaveAsRow').hidden) opts.category = $('#pSaveAs').value;
         return opts;
     }
@@ -4208,27 +4180,40 @@
     async function openCardMenu(e, item) {
         const canUndo = (item.source === 'folders' || item.downloaded) && (await api.groupEditChoices().catch(() => ({ canUndo: false }))).canUndo;
         const music = item.category === 'music';
-        const opt = (cat, label) => h('button', { role: 'menuitemradio', 'aria-checked': String((cat === 'music') === music), onclick: () => { closeCardMenu(); setCategory(item, cat); } }, label);
-        const sound = item.kind === 'audio' ? [h('div', { class: 'menu-head', text: 'This is…' }), opt('sfx', 'A sound effect'), opt('music', 'Music'), h('div', { class: 'menu-sep' })] : [];
-        const tagItem = h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openTags(item); } }, 'Edit tags…');
-        const similar = item.playlist ? null : h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); findSimilar(item); } }, 'Find similar');
-        const site = item.key ? [h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); api.showInFolder(item.key).catch(e => toast(e.message, 'err')); } }, 'Open in Explorer'), h('div', { class: 'menu-sep' })] : [];
+        const thisIs = (cat, label) => mi(label, () => setCategory(item, cat), { checked: (cat === 'music') === music });
+        const connected = state.resolve.connected, why = connected ? undefined : 'Open this panel from Resolve to add to the timeline';
+        const put = item.kind === 'audio' ? [mi('This is…', null, { sub: [thisIs('sfx', 'A sound effect'), thisIs('music', 'Music')] }), h('div', { class: 'msep' })]
+            : [mi('Add to timeline', () => doAction('add', item.key), { k: 'Enter', disabled: !connected, title: why }), mi('Media Pool only', () => doAction('import', item.key), { disabled: !connected, title: why }), h('div', { class: 'msep' })];
+        const tagItem = mi('Edit tags…', () => openTags(item));
+        const similar = item.playlist ? null : mi('Find similar', () => findSimilar(item));
+        const site = item.gif && item.pageUrl ? mi('Open page', () => api.openExternal(item.pageUrl))
+            : item.key ? mi('Open in Explorer', () => api.showInFolder(item.key).catch(err => toast(err.message, 'err'))) : null;
         const grouping = organizeMode && (item.source === 'folders' || item.downloaded) && !item.playlist ? [
-            h('div', { class: 'menu-head', text: 'Grouping' }),
+            h('div', { class: 'mh', text: 'Grouping' }),
             ...[['create', 'Create group…'], ['move', 'Move to group…'], ['remove', 'Remove from group']].map(([action, label]) => h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openGroupEditor([item], action); } }, label)),
             canUndo ? h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); undoGroupEdit(); } }, 'Undo last organization change') : null,
-            h('div', { class: 'menu-sep' })] : [];
+            h('div', { class: 'msep' })] : [];
         const mine = item.source === 'folders' && item.kind === 'video' && !item.playlist ? [
-            h('div', { class: 'menu-head', text: 'Group' }),
+            h('div', { class: 'mh', text: 'Group' }),
             ...[['episode', 'An episode'], ['ova', 'An OVA / movie'], ['clip', 'A clip']].map(([k, label]) => h('button', { role: 'menuitem', title: 'Keep it in its franchise, in this sub-group.', onclick: async () => { closeCardMenu(); try { await api.setVideoKind([item.key], k); toast(`Now ${label.toLowerCase()}.`, 'ok'); runSearch(true); } catch (err) { toast(err.message, 'err'); } } }, `Make this ${label.toLowerCase()}`)),
-            h('div', { class: 'menu-sep' })] : [];
+            h('div', { class: 'msep' })] : [];
         const song = item.source === 'folders' && item.kind === 'audio' && !item.playlist ? [
-            h('div', { class: 'menu-head', text: 'Franchise' }),
+            h('div', { class: 'mh', text: 'Franchise' }),
             h('button', { role: 'menuitem', title: 'Link this song to a franchise (a game or anime): it gets the franchise tag.', onclick: () => { closeCardMenu(); openMoveDialog(item, 'franchise'); } }, 'Add to franchise…'),
-            h('div', { class: 'menu-sep' })] : [];
+            h('div', { class: 'msep' })] : [];
         const inAlbum = !!(listView && listView.item.playlist && listView.item.playlist.folder === 'album' && item.source === 'folders' && item.kind === 'audio' && !item.playlist);
-        const divider = inAlbum ? [h('div', { class: 'menu-head', text: 'Divider' }), ...dividerButtons(item), h('div', { class: 'menu-sep' })] : [];
-        showMenu(e, ...sound, tagItem, similar, h('div', { class: 'menu-sep' }), ...grouping, ...mine, ...song, ...divider, ...site, ...collectionMenuItems(item));
+        const divider = inAlbum ? [h('div', { class: 'mh', text: 'Divider' }), ...dividerButtons(item), h('div', { class: 'msep' })] : [];
+        const extras = [...grouping, ...mine, ...song, ...divider];
+        showMenu(e, ...put, tagItem, similar, extras.length ? h('div', { class: 'msep' }) : null, ...extras, site, h('div', { class: 'msep' }),
+            mi('Star into', null, { sub: collectionMenuItems(item).slice(1) }));
+    }
+
+    // Right-click on a YouTube playlist card: open it or download it all, in the way chosen here (kept on the card).
+    function playlistMenu(e, item) {
+        const cur = item.ytMode || state.settings.youtubeMode || 'av';
+        const mode = (v, label) => mi(label, () => { item.ytMode = v; }, { checked: cur === v });
+        showMenu(e, mi('Open playlist', () => openPlaylistView(item.key), { k: 'Enter' }), mi('Download all', () => downloadAll(item.key, playlistOpts(item))),
+            ...(item.kind === 'audio' ? [] : [h('div', { class: 'msep' }), h('div', { class: 'mh', text: 'Download as' }), mode('av', 'Video and audio'), mode('video', 'Only video'), mode('audio', 'Only audio')]));
     }
 
     // Disc / part divider lines inside an opened album (panel only: never a bin or folder in Resolve).
@@ -4310,19 +4295,13 @@
     // Right-click on "Add to timeline". baseOpts: the player's other choices (a part), or {} on cards;
     // returns null when they don't make sense (the player says why).
     function openAddMenu(e, item, baseOpts) {
-        const add = (extra, label) => h('button', { role: 'menuitem', onclick: () => {
-            closeCardMenu();
+        const add = (label, extra, k) => mi(label, () => {
             const opts = baseOpts();
             if (opts !== null) doAction('add', item.key, { ...opts, ...extra });
-        } }, label);
-        const modes = hasSound(item)
-            ? [add({ mode: 'av' }, 'Video and audio'), add({ mode: 'video' }, 'Only video'), add({ mode: 'audio' }, 'Only audio'), h('div', { class: 'menu-sep' })]
-            : [];
-        const convert = canConvert(item)
-            ? [h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openConvertDialog(item, baseOpts); } }, 'Convert to…'),
-                h('div', { class: 'menu-sep' })]
-            : [];
-        showMenu(e, h('div', { class: 'menu-head', text: 'Add to timeline' }), ...modes, ...convert, ...collectionMenuItems(item));
+        }, { k });
+        showMenu(e, h('div', { class: 'mh', text: 'Add to timeline' }),
+            ...(hasSound(item) ? [add('Video and audio', { mode: 'av' }), add('Only video', { mode: 'video' }, 'Shift'), add('Only audio', { mode: 'audio' }, 'Alt'), h('div', { class: 'msep' })] : []),
+            canConvert(item) ? mi('Convert to…', () => openConvertDialog(item, baseOpts)) : null);
     }
 
     // "Change cover" on an album / series card (or a click on its cover in the opened view).
@@ -4350,17 +4329,17 @@
         const canUndo = (await api.groupEditChoices().catch(() => ({ canUndo: false }))).canUndo;
         const go = coverGo(item);
         const edit = (it, goFn, how, arg) => { closeCardMenu(); openCoverEditor(it, goFn, how, arg); };
-        showMenu(e, h('div', { class: 'menu-head', text: 'Cover' }),
+        showMenu(e, h('div', { class: 'mh', text: 'Cover' }),
             h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openCoverChoices(item, go); } }, 'Find covers online…'),
             h('button', { role: 'menuitem', onclick: () => edit(item, go, 'pick') }, 'Choose a picture from a file…'),
             h('button', { role: 'menuitem', onclick: () => edit(item, go, 'paste') }, 'Paste a picture from the clipboard'),
             h('button', { role: 'menuitem', onclick: go('clear') }, 'Use the automatic cover'),
-            h('div', { class: 'menu-sep' }),
+            h('div', { class: 'msep' }),
             ['series', 'season'].includes(item.group.type)
                 ? h('button', { role: 'menuitem', onclick: async () => { closeCardMenu(); try { await api.lookupAgain(item.key); toast('Asking TVmaze again. Open the show again to see it.', 'ok'); } catch (err) { toast(err.message, 'err'); } } }, 'Look this show up again')
                 : null,
-            h('div', { class: 'menu-sep' }),
-            ...(!organizeMode ? [] : [h('div', { class: 'menu-head', text: 'Edit this group' }),
+            h('div', { class: 'msep' }),
+            ...(!organizeMode ? [] : [h('div', { class: 'mh', text: 'Edit this group' }),
             item.group.needsLook ? h('button', { role: 'menuitem', title: 'Keep this grouping and stop flagging it.', onclick: () => { closeCardMenu(); looksRight([item]); } }, 'Looks right') : null,
             h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openGroupEditor([item], 'rename'); } }, 'Rename group…'),
             h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openGroupEditor([item], 'merge'); } }, 'Merge into…'),
@@ -4437,19 +4416,10 @@
         paintLibraryLine();
     }
     let libraryOverview = null, groupCanUndo = false;
-    const lookCount = () => StockNeedsLook.count(libraryOverview, browsingOrganizationScope());
-    // The "Needs a look (N)" pill: only while this division has groups to check and the filter is not already on.
-    function paintLookPill() {
-        const n = lookCount(), pill = $('#pillNeedsLook');
-        if (state.site === 'folders' && state.filters?.needsLook && !n) { setControl('needsLook', false); return; }
-        pill.hidden = state.site !== 'folders' || !n || !!state.filters?.needsLook;
-        pill.textContent = `Needs a look (${n})`;
-    }
     function paintLibraryLine() {
         const o = libraryOverview, show = state.site === 'folders' && !!o?.organized;
         $('#libraryLine').hidden = !show;
         if (show) $('#libraryLine').textContent = ` · ${o.organized.toLocaleString('en-US')} files organized · ${o.ungrouped.toLocaleString('en-US')} need review`;
-        paintLookPill();
     }
     const browsingOrganizationScope = () => state.kind === 'audio' ? 'sfx' : state.kind === 'all' ? '' : state.kind;
     const orgNotesGet = () => { try { return localStorage.getItem('orgNotes') || ''; } catch { return ''; } };
@@ -4658,24 +4628,66 @@
         };
     }
 
+    // Graphite menu pieces. mi: one row (a label, a key hint, or a fly-out list); div.mh is a heading and div.msep a rule.
+    function mi(label, run, { k, sub, checked, disabled, danger, title } = {}) {
+        const cls = ['mi', checked !== undefined && 'chk', checked && 'y', danger && 'danger', disabled && 'dis'].filter(Boolean).join(' ');
+        if (sub) {
+            const fly = h('div', { class: 'menu fly', role: 'menu' }, ...sub.flat());
+            return h('div', { class: cls, role: 'menuitem', tabindex: '0', 'aria-haspopup': 'true', 'aria-expanded': 'false' }, h('span', { text: label }), h('span', { class: 'arr', text: '›' }), fly);
+        }
+        const b = h('button', { type: 'button', role: checked === undefined ? 'menuitem' : 'menuitemradio', class: cls, disabled, title, 'aria-checked': checked === undefined ? null : String(!!checked) },
+            h('span', { text: label }), k ? h('kbd', { text: k }) : null);
+        if (run) b.addEventListener('click', () => { closeCardMenu(); run(); });
+        return b;
+    }
+    // Menus built the old way (plain buttons) get the same look.
+    function menuRow(c) {
+        if (c.tagName !== 'BUTTON' || c.classList.contains('mi')) return;
+        c.classList.add('mi');
+        if (c.hasAttribute('aria-checked')) { c.classList.add('chk'); if (c.getAttribute('aria-checked') === 'true') c.classList.add('y'); }
+    }
     function showMenu(e, ...children) {
         const menu = $('#cardMenu');
         // Skip empty entries (a conditional item that doesn't apply) and doubled or edge separators.
         const kept = [];
         for (const c of children.flat()) {
             if (c == null || c === false) continue;
-            const sep = c.classList && c.classList.contains('menu-sep');
-            if (sep && (!kept.length || kept[kept.length - 1].classList.contains('menu-sep'))) continue;
+            const sep = c.classList && c.classList.contains('msep');
+            if (sep && (!kept.length || kept[kept.length - 1].classList.contains('msep'))) continue;
             kept.push(c);
         }
-        while (kept.length && kept[kept.length - 1].classList.contains('menu-sep')) kept.pop();
+        while (kept.length && kept[kept.length - 1].classList.contains('msep')) kept.pop();
+        kept.forEach(menuRow);
         menu.replaceChildren(...kept);
         menu.hidden = false;
         const r = menu.getBoundingClientRect();
-        menu.style.left = `${Math.min(e.clientX, window.innerWidth - r.width - 8)}px`;
-        menu.style.top = `${Math.min(e.clientY, window.innerHeight - r.height - 8)}px`;
-        menu.querySelector('button').focus();
+        menu.style.left = `${Math.max(8, Math.min(e.clientX, window.innerWidth - r.width - 8))}px`;
+        menu.style.top = `${Math.max(8, Math.min(e.above ? e.clientY - r.height : e.clientY, window.innerHeight - r.height - 8))}px`;
+        // A fly-out that would run off the right edge opens to the left.
+        for (const fly of menu.querySelectorAll('.fly')) fly.classList.toggle('left', fly.parentElement.getBoundingClientRect().right + 212 > window.innerWidth - 8);
+        menu.querySelector(':scope > .mi')?.focus();
     }
+    // Arrows: up and down move, right or Enter opens a fly-out, left or Escape closes it.
+    $('#cardMenu').addEventListener('keydown', e => {
+        const t = e.target.closest('.mi');
+        if (!t) return;
+        const fly = t.closest('.fly');
+        const rows = [...(fly || $('#cardMenu')).querySelectorAll(':scope > .mi')].filter(x => !x.classList.contains('dis'));
+        if (t.hasAttribute('aria-haspopup') && ['ArrowRight', 'Enter', ' '].includes(e.key)) {
+            e.preventDefault();
+            t.classList.add('open'); t.setAttribute('aria-expanded', 'true');
+            t.querySelector('.fly > .mi')?.focus();
+        } else if (fly && ['ArrowLeft', 'Escape'].includes(e.key)) {
+            e.preventDefault(); e.stopPropagation();
+            const row = fly.parentElement;
+            row.classList.remove('open'); row.setAttribute('aria-expanded', 'false');
+            row.focus();
+        } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            const i = rows.indexOf(t);
+            rows[(i + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length]?.focus();
+        }
+    });
     function closeCardMenu() { $('#cardMenu').hidden = true; }
     document.addEventListener('mousedown', e => { if (!e.target.closest('#cardMenu')) closeCardMenu(); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape') closeCardMenu(); });
@@ -4912,10 +4924,10 @@
     }, true);
 
     // ---------- settings (plugin/js/settings.js) ----------
-    const { form, esc, SAVE_SUB, status, joinPath, sourceBadges, paintAppearance, paintHelp, paintAiStatus, paintKeyReminder, addFolder, plain, openSettings, flushCredentials } = window.StockSettings({ api, $, ui, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, savePrefs, buildTabs, syncControls, paintMusicLayout, ctl, runSearch, hover, pick, leavePlaylistView, setTags, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, clearOrganizationChanges, paintSoundControls, syncGifAutoplay, paintManualOrganization });
+    const { form, esc, SAVE_SUB, status, joinPath, sourceBadges, paintAppearance, paintHelp, paintAiStatus, paintKeyReminder, addFolder, plain, openSettings, flushCredentials } = window.StockSettings({ api, $, ui, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, savePrefs, buildTabs, syncControls, paintMusicLayout, runSearch, hover, pick, leavePlaylistView, setTags, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, clearOrganizationChanges, paintSoundControls, syncGifAutoplay, paintManualOrganization });
 
     // ---------- player (plugin/js/player.js) and cover editor (plugin/js/coveredit.js) ----------
-    const player = window.StockPlayer({ api, $, ui, SITE_LABEL, state, cardTitle, groupFor, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, applyFilter, showTag, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, armDrag, SAVE_SUB, joinPath, openStarMenu, paintPlayerStar });
+    const player = window.StockPlayer({ api, $, ui, SITE_LABEL, state, cardTitle, groupFor, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, applyFilter, showTag, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, trackMode, SAVE_SUB, joinPath });
     const { openPlayer, closePlayer, marks, markFps, canMark, setMark, withPart, paintCardMark, playerOpts, paintPlayer } = player;
     const { openCoverEditor, openCoverChoices } = window.StockCoverEdit({ api, $, h, toast });
     const editDialogs = window.StockEditDialogs({ api, h, icon, toast, appearance: window.StockAppearance, groupArtwork, fileUrl, state, coverGo, openCoverEditor, openCoverChoices, apply: applyGroupEdit });
@@ -4948,15 +4960,15 @@
     function collectionMenuItems(item) {
         const ticks = state.collections.map(c => {
             const has = c.keys.includes(item.key);
-            return h('button', { role: 'menuitemcheckbox', 'aria-checked': String(has), onclick: () => { closeCardMenu(); collect(item, c.id, !has); } }, c.name);
+            return h('button', { role: 'menuitemcheckbox', class: 'mi chk' + (has ? ' y' : ''), 'aria-checked': String(has), onclick: () => { closeCardMenu(); collect(item, c.id, !has); } }, c.name);
         });
-        const add = h('button', { role: 'menuitem', class: 'menu-new', onclick: e => {
+        const add = h('button', { role: 'menuitem', class: 'mi menu-new', onclick: e => {
             e.stopPropagation();
             const field = nameField('', name => { closeCardMenu(); if (name) newCollection(name, item); }, true);
             add.replaceWith(h('div', { class: 'menu-field' }, field));
             field.focus();
         } }, icon('plus'), 'New collection…');
-        return [h('div', { class: 'menu-head', text: state.collections.length ? 'Star into' : 'No collections yet' }), ...ticks, add];
+        return [h('div', { class: 'mh', text: state.collections.length ? 'Star into' : 'No collections yet' }), ...ticks, add];
     }
 
     // From the card's star or the player's Star button: the menu opens under the button.
@@ -4989,7 +5001,6 @@
     function afterCollect(key, id, on) {
         const card = document.querySelector(`.card[data-key="${CSS.escape(key)}"]`);
         if (card) card.querySelector('.star-btn')?.replaceWith(starButton({ key }));
-        if (state.items[state.playerIndex]?.key === key) paintPlayerStar(state.items[state.playerIndex]);
         if (state.site !== 'collections') return;
         paintCollBar();
         if (id !== state.collection) return;
@@ -5004,14 +5015,6 @@
         card?.remove();
         updateResultInfo({});
         if (!state.items.length) showCollectionsEmpty();
-    }
-
-    function paintPlayerStar(item) {
-        const on = isStarred(item.key);
-        $('#pStar').hidden = !!item.playlist;
-        $('#pStar').classList.toggle('on', on);
-        $('#pStar').querySelector('span').textContent = on ? 'Starred' : 'Star';
-        $('#pStar').title = on ? `In ${state.collections.filter(c => c.keys.includes(item.key)).map(c => `“${c.name}”`).join(', ')}` : 'Star into a collection';
     }
 
     function openCollection(id) {
@@ -5064,11 +5067,11 @@
         const r = e.currentTarget.getBoundingClientRect();
         const at = { clientX: r.right - 190, clientY: r.bottom + 4 };
         const confirm = () => showMenu(at,
-            h('div', { class: 'menu-head', text: `Delete “${c.name}”?` }),
+            h('div', { class: 'mh', text: `Delete “${c.name}”?` }),
             h('div', { class: 'menu-note', text: `Its ${c.keys.length} item${c.keys.length === 1 ? '' : 's'} stay in your library and on the sites.` }),
             h('button', { role: 'menuitem', class: 'danger', onclick: () => { closeCardMenu(); deleteCollection(c); } }, 'Delete collection'),
             h('button', { role: 'menuitem', onclick: closeCardMenu }, 'Cancel'));
-        showMenu(at, h('div', { class: 'menu-head', text: c.name }),
+        showMenu(at, h('div', { class: 'mh', text: c.name }),
             h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); startRename(c); } }, 'Rename…'),
             h('button', { role: 'menuitem', class: 'danger', onclick: confirm }, 'Delete…'));
     }
@@ -5349,7 +5352,7 @@
             state.version = s.version;
             state.pluginDir = s.pluginDir;
             state.changedAt = s.changedAt;
-            state.filters = { ...DEFAULT_FILTERS, ...(s.settings.filters || {}) };
+            state.filters = { ...DEFAULT_FILTERS, ...(s.settings.filters || {}), needsLook: false };
             if (state.filters.hideShorts && !state.filters.hideShortForm) state.filters.hideShortForm = true;
             // The panel always opens on Videos, Online, All (the last tab is not restored).
             state.site = 'all';

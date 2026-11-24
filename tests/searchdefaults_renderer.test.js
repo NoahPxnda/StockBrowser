@@ -15,7 +15,7 @@ function fixture(defaults = null) {
     const state = { site: 'all', kind: 'video', query: '', settings: { searchDefaults: defaults },
         filters: { ...D.DEFAULT_FILTERS, hideAi: false, tag: 'keep', project: 'current', libShow: '' } };
     const calls = [];
-    const context = { window: { StockSearchDefaults: D }, state, $, fillFilters() {}, paintPills() {},
+    const context = { window: { StockSearchDefaults: D }, state, $, paintFilters() {},
         api: { saveSettings: async patch => { calls.push(['save', patch]); } },
         runSearch: reset => { calls.push(['search', reset]); }, savePrefs() {}, syncControls() {},
         siteKinds: () => ['video', 'gif', 'audio', 'image'], isSound: k => k === 'audio' || k === 'music',
@@ -26,7 +26,7 @@ function fixture(defaults = null) {
     run('    function goSite(', '    function goScope(');
     run("    $('#kindChips').addEventListener", '    // ---------- preview volume');
     run('    function filtersChanged(', "    $('#filtersBtn').addEventListener");
-    run('    function onFilterChange(', "    $('#filtersPanel').addEventListener('change'");
+    run('    function onFilterChange(', "    $('#resultsBar').addEventListener('change'");
     run('    function searchParams(', '    // "All" asks every site');
     run('    function switchTo(', '    function showEmpty(');
     run('    function findSimilar(', '    async function openCardMenu(');

@@ -51,7 +51,9 @@ test('capabilities describe real metadata filtering and keep audio-only rights a
         assert.equal(support.hideAi, 'metadata');
         assert.deepEqual(applyFilters(candidates, { hideAi: true, commercialOnly: true, maxLength: 10, minQuality: '1080p' }).map(a => a.key), ['keep']);
     }
-    assert.equal(D.capabilities('flickr', 'image').cc0Only, false);
+    assert.equal(D.capabilities('flickr', 'image').cc0Only, true);
+    assert.equal(D.capabilities('openverse', 'image').cc0Only, true);
+    assert.equal(D.request({ cc0Only: true }, 'video').cc0Only, true);
     assert.equal(D.capabilities('freesound', 'audio').cc0Only, true);
     assert.equal(D.capabilities('youtube', 'audio').cc0Only, false);
     assert.equal(D.capabilities('openverse', 'image').sort, false);

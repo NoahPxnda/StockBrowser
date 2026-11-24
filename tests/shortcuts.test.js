@@ -31,8 +31,8 @@ test('actionFor finds the action a key press triggers, within a set', () => {
     const e = { key: 'l' };
     assert.strictEqual(S.actionFor(e, {}), 'player.fwd');
     assert.strictEqual(S.actionFor(e, {}, ['card.bigger']), null);
-    assert.strictEqual(S.actionFor({ key: 'l' }, { shortcuts: { 'player.fwd': 'M' } }), null);
-    assert.strictEqual(S.actionFor({ key: 'm' }, { shortcuts: { 'player.fwd': 'M' } }), 'player.fwd');
+    assert.strictEqual(S.actionFor({ key: 'l' }, { shortcuts: { 'player.fwd': 'N' } }), null);
+    assert.strictEqual(S.actionFor({ key: 'n' }, { shortcuts: { 'player.fwd': 'N' } }), 'player.fwd');
     assert.strictEqual(S.actionFor({ key: '=', ctrlKey: true }, {}), 'card.bigger');
 });
 
@@ -40,15 +40,15 @@ test('conflict: another action or a fixed key already uses the chord', () => {
     assert.strictEqual(S.conflict({}, 'palette', 'Ctrl+=').label, 'Bigger results');
     assert.strictEqual(S.conflict({}, 'palette', 'Ctrl+K'), null); // own current binding is fine
     assert.match(S.conflict({}, 'player.fwd', 'I').label, /in point/i); // fixed key
-    assert.strictEqual(S.conflict({}, 'player.fwd', 'M'), null);
-    assert.match(S.conflict({ hoverKey: 'm' }, 'player.fwd', 'M').label, /hover/i);
+    assert.strictEqual(S.conflict({}, 'player.fwd', 'N'), null);
+    assert.match(S.conflict({ hoverKey: 'n' }, 'player.fwd', 'N').label, /hover/i);
 });
 
 test('setBinding / reset keep only real overrides', () => {
     let sc = S.setBinding({}, 'palette', 'Ctrl+J');
     assert.deepStrictEqual(sc, { palette: 'Ctrl+J' });
     assert.deepStrictEqual(S.setBinding(sc, 'palette', 'Ctrl+K'), {}); // back to default = no override
-    assert.deepStrictEqual(S.setBinding(sc, 'player.fwd', 'M'), { palette: 'Ctrl+J', 'player.fwd': 'M' });
+    assert.deepStrictEqual(S.setBinding(sc, 'player.fwd', 'N'), { palette: 'Ctrl+J', 'player.fwd': 'N' });
 });
 
 test('settings default, general page list, and wiring', () => {
@@ -106,4 +106,10 @@ test('chunk 211: D adds a divider in edit mode only', () => {
     assert.strictEqual(S.binding({}, 'edit.divider'), 'D');
     assert.strictEqual(S.actionFor({ key: 'd' }, {}, ['edit.divider']), 'edit.divider');
     assert.strictEqual(S.conflict({}, 'edit.divider', 'D'), null);
+});
+
+test('chunk 220: M mutes the player and clashes with nothing', () => {
+    assert.strictEqual(S.binding({}, 'player.mute'), 'M');
+    assert.strictEqual(S.conflict({}, 'player.mute', 'M'), null);
+    assert.strictEqual(S.actionFor({ key: 'm' }, {}), 'player.mute');
 });

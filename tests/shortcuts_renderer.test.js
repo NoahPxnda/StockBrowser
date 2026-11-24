@@ -53,9 +53,9 @@ for (const mode of ['modifier', 'repeat', 'ambiguous', 'Escape', 'Tab', 'blur', 
 test('conflicts and rejected saves keep previous binding; capture retry works', async () => {
     const f = fixture(); await f.start(); await f.down(f.event('p')); await f.up(f.event('p'));
     assert.equal(f.saved.length, 0); assert.match(f.errors[0], /hover/i);
-    await f.start(); await f.down(f.event('m')); await f.up(f.event('m'));
-    assert.equal(f.saved.length, 1); assert.equal(f.state.settings.shortcuts.palette, 'M');
-    const rejected = fixture({ fail: true }); await rejected.start(); await rejected.down(rejected.event('m')); await rejected.up(rejected.event('m'));
+    await f.start(); await f.down(f.event('n')); await f.up(f.event('n'));
+    assert.equal(f.saved.length, 1); assert.equal(f.state.settings.shortcuts.palette, 'N');
+    const rejected = fixture({ fail: true }); await rejected.start(); await rejected.down(rejected.event('n')); await rejected.up(rejected.event('n'));
     assert.equal(rejected.state.settings.shortcuts.palette, undefined); assert.match(rejected.errors[0], /Save rejected/);
 });
 

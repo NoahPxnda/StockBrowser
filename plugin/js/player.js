@@ -1,7 +1,7 @@
 // The player (stage, transport, scrub bar, J K L), the in / out marks and the player's save-as panel.
 // app.js creates it once with the panel's helpers; `ui` holds the values both files change.
 window.StockPlayer = function createPlayer(ctx) {
-    const { api, $, ui, SITE_LABEL, state, cardTitle, groupFor, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, applyFilter, showTag, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, armDrag, SAVE_SUB, joinPath, openStarMenu, paintPlayerStar } = ctx;
+    const { api, $, ui, SITE_LABEL, state, cardTitle, groupFor, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, applyFilter, showTag, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, trackMode, SAVE_SUB, joinPath } = ctx;
 
     // ---------- player ----------
     let playerMedia = null;
@@ -19,7 +19,7 @@ window.StockPlayer = function createPlayer(ctx) {
         buildStage();
         paintPlayer();
         // Focus the player itself, not the X: Space would press the focused button and close the clip.
-        $('#player .player-card').focus({ preventScroll: true });
+        $('#player .pop').focus({ preventScroll: true });
         refreshLazyStage();
     }
 
@@ -36,6 +36,7 @@ window.StockPlayer = function createPlayer(ctx) {
         for (const el of [...previewEls]) unloadMedia(el);
         ui.hoverQuietUntil = performance.now() + 400;
         $('#pStage').replaceChildren();
+        $('#pTransport').replaceChildren();
         $('#player').hidden = true;
         const key = state.items[state.playerIndex]?.key;
         state.playerIndex = -1;
@@ -61,6 +62,7 @@ window.StockPlayer = function createPlayer(ctx) {
 
     function buildStage() {
         cancelAnimationFrame(playerRaf);
+        $('#pTransport').replaceChildren();
         if (playerMedia) unloadMedia(playerMedia);
         const item = state.items[state.playerIndex];
         const stage = $('#pStage');
@@ -127,7 +129,7 @@ window.StockPlayer = function createPlayer(ctx) {
                 }, { once: true });
             }
             v.addEventListener('click', togglePlay);
-            stage.replaceChildren(playerMedia, buildTransport(item, v, false)); applyVolume();
+            stage.replaceChildren(playerMedia, ...buildTransport(item, v, false));
         } else if (item.kind === 'image') {
             playerMedia = null;
             stage.replaceChildren(h('img', { src: local || item.previewLarge || item.preview || item.thumb, alt: item.title }),
@@ -163,7 +165,7 @@ window.StockPlayer = function createPlayer(ctx) {
                 }
                 if (me.src) { skipLeadingSilence(me, item); me.play().catch(() => {}); }
             })();
-            stage.replaceChildren(buildTransport(item, me, true), note); applyVolume();
+            stage.replaceChildren(...buildTransport(item, me, true), note);
         }
         paintYtRow(item);
         paintPlayerMarks(item);
@@ -182,29 +184,48 @@ window.StockPlayer = function createPlayer(ctx) {
     const mediaDur = () => (playerMedia && Number.isFinite(playerMedia.duration) && playerMedia.duration) || current()?.duration || 0;
     const canMark = item => (item.kind === 'audio' || item.kind === 'video') && !item.playlist && !item.sticker && !item.gif && !item.texture;
 
+    // Inline icons of the transport row (the board's own shapes; play and pause swap in one button).
+    const svgIcon = (size, inner, attrs = '') => {
+        const t = document.createElement('template');
+        t.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 16 16" aria-hidden="true" ${attrs}>${inner}</svg>`;
+        return t.content.firstChild;
+    };
+    const ICON_BACK = () => svgIcon(15, '<path d="M12 2.5L2 8l10 5.5z" fill="currentColor"/>');
+    const ICON_FWD = () => svgIcon(15, '<path d="M4 2.5l10 5.5-10 5.5z" fill="currentColor"/>');
+    const ICON_PLAY = () => svgIcon(13, '<path d="M4 2.5l10 5.5-10 5.5z" fill="currentColor"/>');
+    const ICON_PAUSE = () => svgIcon(13, '<rect x="3" y="2.5" width="3.5" height="11" rx="1"/><rect x="9.5" y="2.5" width="3.5" height="11" rx="1"/>', 'fill="currentColor"');
+
+    // The playback line on the stage (sound: over the waveform) and the transport row under it. Returns what goes on the stage.
     function buildTransport(item, media, isWave) {
-        const canvas = h('canvas', { class: isWave ? 'wave' : 'thumbs' });
-        const bar = h('div', { class: `scrub${isWave ? ' wave-box' : ''}` }, canvas,
-            h('div', { class: 'mark-range', hidden: true }),
+        const canvas = isWave ? h('canvas', { class: 'wave' }) : null;
+        const line = h('div', { class: 'pline' },
+            h('i', { class: 'fill' }),
+            h('div', { class: 'rg mark-range', hidden: true }),
             h('div', { class: 'handle h-in unset', title: 'In (I) · drag to move it · double right-click to remove' }),
             h('div', { class: 'handle h-out unset', title: 'Out (O) · drag to move it · double right-click to remove' }),
-            h('div', { class: 'playline' }));
-        const chip = (which, label) => h('button', {
-            class: 'mark-chip', type: 'button', 'data-mark': which, title: `Go to the ${label} point · double right-click to remove`,
+            h('div', { class: 'ph playline' }));
+        const mark = (which, label) => h('button', {
+            class: 'mk', type: 'button', 'data-mark': which, title: `Go to the ${label.toLowerCase()} point · double right-click to remove`,
             onclick: () => { const m = marks.get(item.key); if (m && m[which] != null) seekTo(m[which]); },
-        });
-        const el = h('div', { class: 'transport' }, bar,
-            h('div', { class: 'tbar' },
-                h('button', { class: 'btn icon tplay', type: 'button', 'aria-label': 'Play or pause (Space)', onclick: togglePlay }, icon('pause')),
-                h('span', { class: 'tc' }),
-                h('span', { class: 'speed' }),
-                h('span', { class: 'pvol' },
-                    h('button', { class: 'btn icon ghost', type: 'button', 'aria-label': 'Mute', title: 'Mute', onclick: toggleMute }, icon('volume')),
-                    h('input', { id: 'pVolume', type: 'range', min: 0, max: 1, step: 0.01, value: String(state.settings.hoverVolume ?? 0.5), 'aria-label': 'Volume', oninput: e => setVolumeFromUi(Number(e.target.value)) })),
-                h('span', { class: 'marks', title: 'Mark In / Out with I and O, or right-drag on the picture' }, chip('in', 'in'), chip('out', 'out'), h('span', { class: 'mark-len muted' }),
-                    h('button', { class: 'btn ghost small', type: 'button', 'data-clear': '', title: 'Clear in and out (Alt+X)', onclick: () => setMark(item, null) }, 'Clear'))));
+        }, h('span', { class: 't3', text: label }), ' ', h('span', { class: 'acc', text: '–' }));
+        const row = [
+            h('button', { class: 'ib tj', type: 'button', title: 'Play backward (J)', 'aria-label': 'Play backward, J', onclick: () => setShuttle(Marks.shuttle(playRate(), 'j')) }, ICON_BACK()),
+            h('button', { class: 'ib tplay', type: 'button', onclick: togglePlay }),
+            h('button', { class: 'ib tl', type: 'button', title: 'Play forward (L)', 'aria-label': 'Play forward, L', onclick: () => setShuttle(Marks.shuttle(playRate(), 'l')) }, ICON_FWD()),
+            h('span', { class: 'tc mono' }, h('span', { class: 'now' }), h('span', { class: 't3 dur' })),
+            h('span', { class: 'speed mono' }),
+            h('span', { class: 'pvol', role: 'group', 'aria-label': 'Volume' },
+                h('button', { class: 'ib', type: 'button', 'aria-label': 'Mute, M', title: 'Mute (M)', onclick: toggleMute }, icon('volume')),
+                h('input', { id: 'pVolume', class: 'rng', type: 'range', min: 0, max: 1, step: 0.01, value: String(state.settings.hoverVolume ?? 0.5), 'aria-label': 'Volume', oninput: e => setVolumeFromUi(Number(e.target.value)) }),
+                h('span', { class: 'mono t3 pv-n' })),
+            h('span', { class: 'grow' }),
+            h('span', { class: 'marks mono', title: 'Mark In / Out with I and O, or right-drag on the picture' }, mark('in', 'In'), mark('out', 'Out')),
+            h('button', { class: 'btn ghost sm', type: 'button', 'data-clear': '', title: 'Clear in and out (Alt+X)', onclick: () => setMark(item, null) }, 'Clear'),
+        ];
+        $('#pTransport').replaceChildren(...row);
+        applyVolume();
 
-        // Two right-clicks within 400 ms on a handle or chip remove that one point.
+        // Two right-clicks within 400 ms on a handle or readout value remove that one point.
         const clearOnDoubleRightClick = (target, which) => {
             let last = 0;
             target.addEventListener('contextmenu', e => {
@@ -213,11 +234,12 @@ window.StockPlayer = function createPlayer(ctx) {
                 if (now - last < 400) { last = 0; setMark(item, Marks.clearOne(marks.get(item.key), which), mediaDur()); } else last = now;
             });
         };
-        clearOnDoubleRightClick(bar.querySelector('.h-in'), 'in');
-        clearOnDoubleRightClick(bar.querySelector('.h-out'), 'out');
-        el.querySelectorAll('.mark-chip').forEach(c => clearOnDoubleRightClick(c, c.dataset.mark));
+        clearOnDoubleRightClick(line.querySelector('.h-in'), 'in');
+        clearOnDoubleRightClick(line.querySelector('.h-out'), 'out');
+        $('#pTransport').querySelectorAll('.mk').forEach(c => clearOnDoubleRightClick(c, c.dataset.mark));
 
-        // Drag on the bar: scrub. On a handle: move that mark. Shift-drag: mark the dragged range.
+        // Drag on the line: scrub. On a handle: move that mark. Shift-drag: mark the dragged range.
+        const bar = line;
         const at = e => { const r = bar.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * mediaDur(); };
         let drag = null;
         bar.addEventListener('pointerdown', e => {
@@ -253,31 +275,31 @@ window.StockPlayer = function createPlayer(ctx) {
 
         media.addEventListener('loadedmetadata', () => paintMarks(item));
         for (const ev of ['play', 'pause', 'ratechange']) media.addEventListener(ev, paintSpeed);
+        paintSpeed();
         if (isWave) requestAnimationFrame(() => drawWave(canvas, waves.get(item.key) || null));
-        else {
-            media.addEventListener('loadedmetadata', () => drawThumbs(canvas, media), { once: true });
-            watchFps(item, media);
-        }
+        else watchFps(item, media);
         lastTick = 0;
         playerRaf = requestAnimationFrame(tick);
         requestAnimationFrame(() => paintMarks(item));
-        return el;
+        return isWave ? [canvas, line] : [line];
     }
 
     // The playhead and the clock every frame; backward shuttle steps the media back meanwhile.
     function tick(now) {
         const m = playerMedia;
-        const el = $('#pStage .transport');
-        if (m && el) {
+        const line = $('#pStage .pline'), row = $('#pTransport');
+        if (m && line) {
             if (shuttleRate < 0 && lastTick) {
                 const t = Math.max(0, m.currentTime + shuttleRate * (now - lastTick) / 1000);
                 m.currentTime = t;
                 if (t <= 0) setShuttle(0);
             }
             const dur = mediaDur();
-            const fps = markFps(current() || {});
-            el.querySelector('.playline').style.left = `${playFraction(m, dur) * 100}%`;
-            el.querySelector('.tc').textContent = `${Marks.timecode(m.currentTime, fps)} / ${Marks.timecode(dur, fps)}`;
+            const pct = `${playFraction(m, dur) * 100}%`;
+            line.querySelector('.fill').style.width = pct;
+            line.querySelector('.ph').style.left = pct;
+            row.querySelector('.tc .now').textContent = Marks.timecode(m.currentTime);
+            row.querySelector('.tc .dur').textContent = ` / ${Marks.timecode(dur)}`;
         }
         lastTick = now;
         playerRaf = requestAnimationFrame(tick);
@@ -311,11 +333,14 @@ window.StockPlayer = function createPlayer(ctx) {
     }
 
     function paintSpeed() {
-        const el = $('#pStage .transport');
-        if (!el) return;
+        const row = $('#pTransport');
+        const play = row.querySelector('.tplay');
+        if (!play) return;
         const rate = playRate();
-        el.querySelector('.tplay use').setAttribute('href', rate > 0 ? '#i-pause' : '#i-play');
-        el.querySelector('.speed').textContent = rate && rate !== 1 ? `${rate < 0 ? '◀' : '▶'} ${Math.abs(rate)}×` : '';
+        play.replaceChildren(rate > 0 ? ICON_PAUSE() : ICON_PLAY());
+        play.setAttribute('aria-label', rate > 0 ? 'Pause, K or Space' : 'Play, Space');
+        play.title = rate > 0 ? 'Pause (Space)' : 'Play (Space)';
+        row.querySelector('.speed').textContent = rate && rate !== 1 ? `${rate < 0 ? '◀' : '▶'} ${Math.abs(rate)}×` : '';
     }
 
     // Frame rate of a video from the frames it shows (sites rarely say), for frame steps and timecode.
@@ -332,35 +357,6 @@ window.StockPlayer = function createPlayer(ctx) {
             if (fps) { item.guessedFps = fps; paintMarks(item); }
         };
         v.requestVideoFrameCallback(onFrame);
-    }
-
-    // A row of frames along a video's bar, taken from a second, silent copy of the preview.
-    async function drawThumbs(canvas, media) {
-        const src = media.currentSrc || media.src;
-        const w = canvas.clientWidth;
-        const hgt = canvas.clientHeight;
-        if (!src || !w || !hgt || !media.videoWidth) return;
-        const dpr = window.devicePixelRatio || 1;
-        canvas.width = Math.round(w * dpr);
-        canvas.height = Math.round(hgt * dpr);
-        const g = canvas.getContext('2d');
-        g.scale(dpr, dpr);
-        const tw = hgt * (media.videoWidth / media.videoHeight);
-        const n = Math.min(24, Math.ceil(w / tw));
-        const v = h('video', { src, muted: true, preload: 'auto', playsinline: true });
-        v.muted = true;
-        try {
-            await new Promise((res, rej) => { v.addEventListener('loadeddata', res, { once: true }); v.addEventListener('error', rej, { once: true }); });
-            for (let i = 0; i < n; i++) {
-                if (playerMedia !== media) break; // moved on
-                v.currentTime = Math.min(v.duration - 0.05, ((i + 0.5) * tw / w) * v.duration);
-                await new Promise(res => v.addEventListener('seeked', res, { once: true }));
-                g.drawImage(v, i * tw, 0, tw, hgt);
-            }
-        } catch { /* no frames: the bar stays plain */ } finally {
-            v.removeAttribute('src');
-            v.load();
-        }
     }
 
     // ---------- in / out marks ----------
@@ -415,26 +411,24 @@ window.StockPlayer = function createPlayer(ctx) {
     }
 
     function paintPlayerMarks(item) {
-        const el = $('#pStage .transport');
-        if (!el) return;
+        const line = $('#pStage .pline'), row = $('#pTransport');
+        if (!line || !row.firstChild) return;
         const dur = mediaDur();
         const m = marks.get(item.key) || {};
-        const fps = markFps(item);
         const pct = t => `${dur ? Math.min(1, Math.max(0, t / dur)) * 100 : 0}%`;
         const inT = m.in ?? 0;
         const outT = m.out ?? dur;
         const set = Marks.isSet(m) && dur > 0;
-        const hin = el.querySelector('.h-in');
-        const hout = el.querySelector('.h-out');
+        const hin = line.querySelector('.h-in');
+        const hout = line.querySelector('.h-out');
         hin.style.left = pct(inT); hin.classList.toggle('unset', m.in == null);
         hout.style.left = pct(outT); hout.classList.toggle('unset', m.out == null);
-        const range = el.querySelector('.mark-range');
+        const range = line.querySelector('.mark-range');
         range.hidden = !set;
         if (set) { range.style.left = pct(inT); range.style.width = `calc(${pct(outT)} - ${pct(inT)})`; }
-        el.querySelector('[data-mark=in]').textContent = `In ${m.in != null ? Marks.timecode(m.in, fps) : '–'}`;
-        el.querySelector('[data-mark=out]').textContent = `Out ${m.out != null ? Marks.timecode(m.out, fps) : '–'}`;
-        el.querySelector('.mark-len').textContent = set ? `${Marks.timecode(outT - inT, fps)} long` : '';
-        el.querySelector('[data-clear]').disabled = !Marks.isSet(m);
+        row.querySelector('[data-mark=in] .acc').textContent = m.in != null ? Marks.timecode(m.in) : '–';
+        row.querySelector('[data-mark=out] .acc').textContent = m.out != null ? Marks.timecode(m.out) : '–';
+        row.querySelector('[data-clear]').disabled = !Marks.isSet(m);
     }
 
     // The marked part on a card: across its waveform (beside the cover, if any) or along the video's bottom.
@@ -518,78 +512,77 @@ window.StockPlayer = function createPlayer(ctx) {
         return opts;
     }
 
-    function playerAction(act) {
+    // e: the click, for Shift (only video) and Alt (only audio) on clips that have sound.
+    function playerAction(act, e) {
         const item = current();
         const opts = playerOpts(item);
         if (opts === null) return;
-        doAction(act, item.key, opts);
+        const mode = e && act === 'add' && hasSound(item) ? trackMode(e) : undefined;
+        doAction(act, item.key, mode ? { ...(opts || {}), ...mode } : opts);
+    }
+
+    // Size on disk for the file facts: the downloaded copy's, else the first variant that says.
+    const fmtFileSize = b => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${Math.round(b / 1e6)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`);
+    function fileFact(item) {
+        const vs = item.variants || [];
+        const v = vs.find(x => x.quality === item.downloaded && x.bytes) || vs.find(x => x.bytes);
+        return [item.codec || (item.format ? String(item.format).toUpperCase() : ''), v ? fmtFileSize(v.bytes) : ''].filter(Boolean).join(' · ');
     }
 
     function paintPlayer() {
         const item = state.items[state.playerIndex];
         if (!item) return;
-        $('#pTitle').replaceChildren(
-            item.kind === 'audio' && item.thumbIsArt && item.thumb ? h('img', { class: 'p-cover', src: item.thumb, alt: '' }) : '',
-            h('span', { text: cardTitle(item) }));
+        $('#pTitle').textContent = cardTitle(item);
         const by = $('#pByline');
-        by.replaceChildren('by ');
+        by.replaceChildren('· ');
         by.append(item.authorUrl ? h('a', { text: item.author || 'unknown', onclick: () => api.openExternal(item.authorUrl) }) : (item.author || 'unknown'));
         by.append(` on ${SITE_LABEL[item.source]}`);
+        // The count the footer shows, when this list is the one it counts.
+        $('#pCount').textContent = `${state.playerIndex + 1} of ${state.resultTotalFor === state.items ? state.resultTotal : state.items.length}`;
 
-        const typeLong = item.playlist ? `Playlist${item.playlist.count ? ` · ${item.playlist.count} videos` : ''}` : item.texture ? 'Texture' : item.gif ? (item.sticker ? 'Sticker (see-through background)' : 'GIF (downloads as MP4)') : { video: 'Video', image: 'Image', audio: item.category === 'music' ? 'Music' : 'Sound effect' }[item.kind];
-        const typeShort = item.playlist ? 'Playlist' : item.texture ? 'Texture' : item.gif ? (item.sticker ? 'Sticker' : 'GIF') : typeLong;
-        const shape = item.kind === 'video' ? (shapeText(item.width, item.height) || 'shown once the video loads') : '';
         const size = item.width && item.height && !item.sizeIsShape ? `${item.width} × ${item.height}` : '';
-        const group = groupFor(item);
-        const chips = [
-            group?.ai ? ['Grouped by AI', 'Organization assigned by AI'] : group?.mine ? ['Edited by you', 'Organization edited by you'] : null,
-            [typeShort, typeLong],
-            item.ai || item.aiGenerated ? ['AI', item.ai ? 'Everything on this site is AI-generated' : 'Tagged or titled as AI-generated', 'ai'] : null,
-            item.duration ? [StockDuration.roughDuration(item.duration), `Length ${fmtDuration(item.duration, item.kind)}`, '', item.duration < 30 ? ['maxLength', 30] : item.duration < 90 ? ['maxLength', 120] : null] : null,
-            shape ? [shape, 'Shape', '', item.width && item.height ? ['orientation', item.width > item.height * 1.05 ? 'landscape' : item.height > item.width * 1.05 ? 'portrait' : 'square'] : null] : null,
-            size ? [size, 'Size in pixels'] : null,
-            ['720p', '1080p', '4k'].includes(item.downloaded) ? [qualityText(item.downloaded), 'Quality of your downloaded copy', '', ['minQuality', item.downloaded]] : null,
-            item.license ? [item.license, 'License'] : null,
-            [item.credit ? 'Credit needed' : 'No credit needed', item.credit ? 'Credit the author' : 'No credit needed', item.credit ? 'warn' : 'ok', item.credit ? null : ['cc0Only', true]],
-        ].filter(Boolean);
-        $('#pChips').replaceChildren(...chips.map(([text, title, tone, f]) => f
-            ? h('button', { class: `chip act${tone ? ` ${tone}` : ''}`, type: 'button', title: `${title}: click to show more like this`, text, onclick: () => { closePlayer(); applyFilter(f[0], f[1]); } })
-            : h('span', { class: `chip${tone ? ` ${tone}` : ''}`, title, text })));
-
-        $('#pChips').append(...(item.aiTags || []).map(t => h('button', { class: `chip act${t.franchise ? ' franchise' : t.ai ? ' ai' : ''}`, type: 'button', title: `Show everything tagged “${t.name}”`, text: t.name, onclick: () => { closePlayer(); showTag(t.name, item); } })));
-
-        const dot = h('span', { class: `status-dot ${item.downloaded ? 'on' : 'off'}` });
+        const file = fileFact(item);
+        // License: the dot and words say what the card's dot says; the title is the license itself.
+        const lic = item.nc ? ['var(--danger)', 'Not for commercial use'] : item.rightsUnknown ? ['var(--warn)', 'Check the rights yourself'] : ['var(--ok)', 'Commercial OK'];
+        const inLibrary = !!item.downloaded;
+        const status = [inLibrary ? h('span', { class: 'chip ok', text: 'In library' }) : null, item.inProject && state.resolve.connected && !item.playlist ? h('span', { class: 'chip', text: 'In this project' }) : null].filter(Boolean);
         const rows = [
-            item.show ? ['Show', `${item.show} · season ${item.season}${item.episode != null ? `, episode ${item.episode}` : ''}${item.epTitle ? ` · ${item.epTitle}` : ''}`] : null,
-            item.summary ? ['About', h('span', { class: 'about' }, item.summary), item.attribution ? h('a', { text: `from ${item.attribution.label}`, onclick: () => api.openExternal(item.infoUrl || item.attribution.url) }) : 'from TVmaze'] : null,
-            item.playlist ? ['Saved to', `${playlistFolder(item)}\${item.title}`, 'tracks you already have are skipped']
-                : ['Library', h('span', {}, dot, item.downloaded === 'your file' ? 'Found in your folder, will be used' : item.downloaded ? `Downloaded (${qualityText(item.downloaded)}), will be reused` : 'Not downloaded yet')],
-            state.resolve.connected && !item.playlist ? ['This project', item.inProject ? 'Already in the Media Pool' : 'Not in the Media Pool yet'] : null,
+            size ? ['Size', h('span', { class: 'mono', text: size })] : null,
+            item.kind === 'video' && item.fps ? ['Rate', h('span', { class: 'mono', text: `${item.fps} fps` })] : null,
+            file ? ['File', h('span', { class: 'mono', text: file })] : null,
+            ['License', h('span', { title: item.license || '' }, h('span', { class: 'lic', style: `background: ${lic[0]}` }), lic[1])],
+            ['Credit', h('span', { text: item.credit ? 'Required' : 'Not required' })],
+            item.playlist ? null : ['Status', status.length ? h('span', { class: 'row pstatus' }, ...status) : h('span', { text: 'Not downloaded' })],
+            item.show ? ['Show', h('span', { text: `${item.show} · season ${item.season}${item.episode != null ? `, episode ${item.episode}` : ''}${item.epTitle ? ` · ${item.epTitle}` : ''}` })] : null,
+            item.summary ? ['About', h('span', {}, h('span', { class: 'about' }, item.summary), ' ', item.attribution ? h('a', { text: `from ${item.attribution.label}`, onclick: () => api.openExternal(item.infoUrl || item.attribution.url) }) : 'from TVmaze')] : null,
+            item.playlist ? ['Saved to', h('span', {}, `${playlistFolder(item)}\\${item.title}`, h('span', { class: 't3' }, ' · tracks you already have are skipped'))] : null,
         ].filter(Boolean);
-        $('#pFacts').replaceChildren(...rows.flatMap(([k, v, note]) => [
-            h('dt', { text: k }),
-            h('dd', {}, v, note ? h('span', { class: 'muted' }, ' · ', note) : null),
-        ]));
+        $('#pFacts').replaceChildren(...rows.flatMap(([k, v]) => [h('span', { class: 't3', text: k }), v]));
         const about = $('#pFacts .about');
         if (about && item.summary.length > 280) {
             about.classList.add('clamp');
             about.after(h('button', { class: 'link', text: ' More', onclick: e => { e.currentTarget.remove(); about.classList.remove('clamp'); } }));
         }
 
+        // Tags: the clickable ones (everything with that tag), and a note for AI-generated results.
+        $('#pTags').replaceChildren(
+            ...(item.aiTags || []).map(t => h('button', { class: `chip${t.franchise ? ' franchise' : t.ai ? ' ai' : ''}`, type: 'button', title: `Show everything tagged “${t.name}”`, text: t.name, onclick: () => { closePlayer(); showTag(t.name, item); } })),
+            ...(item.ai || item.aiGenerated ? [h('span', { class: 'chip warn', title: item.ai ? 'Everything on this site is AI-generated' : 'Tagged or titled as AI-generated', text: 'AI-generated' })] : []));
+        $('#pTags').hidden = !$('#pTags').children.length;
+
         const pl = !!item.playlist;
-        for (const id of ['#pAdd', '#pImport', '#pDownload', '#pFolder', '#pDrag', '#pSimilar']) $(id).hidden = pl;
+        for (const id of ['#pAdd', '#pImport', '#pDownload', '#pFolder', '#pSimilar']) $(id).hidden = pl;
         $('#pDownloadAll').hidden = !pl;
         $('#pOpenList').hidden = !pl;
         $('#pDownloadAll').disabled = state.busy.has(item.key);
         $('#pAdd').disabled = !state.resolve.connected;
-        $('#pAdd').title = !state.resolve.connected ? 'Open this panel from Resolve to add to the timeline' : canConvert(item) || hasSound(item) ? 'Right-click for more options: convert, only video or only audio' : '';
+        $('#pAdd').title = !state.resolve.connected ? 'Open this panel from Resolve to add to the timeline' : hasSound(item) || canConvert(item) ? 'Shift: only video · Alt: only audio · right-click for more options' : '';
         $('#pImport').disabled = !state.resolve.connected;
-        $('#pDownload').disabled = !!item.downloaded && item.source !== 'youtube';
         $('#pDownload').hidden = pl || item.source === 'folders';
-        $('#pDownload').lastChild.textContent = item.downloaded ? 'In library' : 'Download';
-        // Show file only makes sense for a file that is actually on this PC.
-        $('#pFolder').hidden = !(item.localFile || item.source === 'folders' || item.downloaded);
+        // Show in folder only makes sense for a file that is actually on this PC.
+        $('#pFolder').hidden = pl || !(item.localFile || item.source === 'folders' || item.downloaded);
         $('#pPage').disabled = !item.pageUrl;
+        $('#pPage').textContent = `Open on ${item.source === 'youtube' || /youtube\.com/.test(item.pageUrl || '') ? 'YouTube' : item.pageUrl && SITE_LABEL[item.source] || 'site'} ↗`;
         $('#pPrev').disabled = state.playerIndex <= 0;
         $('#pNext').disabled = state.playerIndex >= state.items.length - 1;
         const busy = state.busy.has(item.key);
@@ -597,9 +590,6 @@ window.StockPlayer = function createPlayer(ctx) {
         $('#pCancel').hidden = !busy;
         const f = state.busy.get(item.key);
         $('#pProgress').firstChild.style.width = f != null ? `${Math.round(f * 100)}%` : '35%';
-        $('#pDrag').querySelector('span').textContent = item.ready ? 'Drag into Resolve' : item.downloaded ? 'Drag into Resolve (prepares the file first)' : 'Drag into Resolve (downloads first)';
-        $('#pPage').lastChild.textContent = item.source === 'youtube' || /youtube\.com/.test(item.pageUrl || '') ? 'Open on YouTube' : 'Open on site';
-        paintPlayerStar(item);
     }
 
     // Where a playlist's folder goes, for the player's facts (the main process decides for real).
@@ -611,9 +601,6 @@ window.StockPlayer = function createPlayer(ctx) {
 
     const current = () => state.items[state.playerIndex];
     $('#pClose').addEventListener('click', closePlayer);
-    $('#pKeysBtn').addEventListener('click', () => { $('#pKeys').hidden = !$('#pKeys').hidden; });
-    $('#pMore').addEventListener('click', e => { if (e.target.closest('.more-pop button, .more-pop select') && !e.target.closest('select')) $('#pMore').open = false; });
-    document.addEventListener('click', e => { const m = $('#pMore'); if (m.open && !m.contains(e.target)) m.open = false; });
     $('#pCancel').addEventListener('click', () => { const it = current(); if (it) cancelDownload(it.key); });
     $('#player').addEventListener('click', e => { if (e.target.id === 'player') closePlayer(); });
     $('#pPrev').addEventListener('click', () => stepPlayer(-1));
@@ -656,7 +643,7 @@ window.StockPlayer = function createPlayer(ctx) {
     $('#pStage').addEventListener('pointerup', endPlayerRange);
     $('#pStage').addEventListener('pointercancel', endPlayerRange);
     $('#pStage').addEventListener('contextmenu', e => e.preventDefault());
-    $('#pAdd').addEventListener('click', () => playerAction('add'));
+    $('#pAdd').addEventListener('click', e => playerAction('add', e));
     $('#pAdd').addEventListener('contextmenu', e => {
         const item = current();
         if (!item || !canConvert(item) || $('#pAdd').disabled) return;
@@ -670,17 +657,18 @@ window.StockPlayer = function createPlayer(ctx) {
     $('#pDownloadAll').addEventListener('click', () => { const item = current(); if (item) downloadAll(item.key, playlistOpts(item)); });
     $('#pFolder').addEventListener('click', () => api.showInFolder(current().key).catch(e => toast(e.message, 'err')));
     $('#pPage').addEventListener('click', () => api.openExternal(current().pageUrl));
-    $('#pStar').addEventListener('click', e => { const item = current(); if (item) openStarMenu(e, item); });
-    $('#pDrag').addEventListener('pointerdown', e => armDrag(e, $('#pDrag'), current));
 
-    const PLAYER_ACTS = ['player.play', 'player.back', 'player.pause', 'player.fwd', 'player.start', 'player.end', 'player.previous', 'player.next', 'player.frameBack', 'player.frameForward', 'search.focus'];
+    const PLAYER_ACTS = ['player.play', 'player.back', 'player.pause', 'player.fwd', 'player.start', 'player.end', 'player.previous', 'player.next', 'player.frameBack', 'player.frameForward', 'player.mute', 'search.focus'];
     const PLAYER_SHUTTLE = { 'player.back': 'j', 'player.pause': 'k', 'player.fwd': 'l' };
     document.addEventListener('keydown', e => {
         if (e.defaultPrevented || $('#player').hidden || document.querySelector('dialog[open]') || e.target.isContentEditable || ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
         if (e.key === 'Escape') { closePlayer(); return; }
+        // Enter adds to the timeline (a focused button or list keeps its own Enter).
+        if (e.key === 'Enter' && !e.ctrlKey && !e.altKey && !e.metaKey && !['BUTTON', 'A'].includes(e.target.tagName)) { e.preventDefault(); if (!$('#pAdd').hidden && !$('#pAdd').disabled) playerAction('add', e); return; }
         const act = Shortcuts.actionFor(e, state.settings, PLAYER_ACTS);
         if (!act) return;
         if (act === 'search.focus') { e.preventDefault(); $('#q').focus(); }
+        else if (act === 'player.mute') { e.preventDefault(); toggleMute(); }
         else if (act === 'player.previous' || act === 'player.next') { e.preventDefault(); stepPlayer(act === 'player.next' ? 1 : -1); }
         else if (act === 'player.frameBack' || act === 'player.frameForward') {
             e.preventDefault();

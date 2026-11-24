@@ -35,6 +35,9 @@ test('applyFilters', () => {
     assert.deepEqual(keys({ maxLength: 30 }), ['a', 'ai', 'hd', 'vert4k', 'cartoon']);
     assert.deepEqual(keys({ exclude: 'Cartoon, 3d' }), ['a', 'ai', 'hd', 'vert4k', 'long']);
     assert.equal(applyFilters(items, {}).length, items.length);
+    const paid = [vid({ key: 'free', credit: false }), vid({ key: 'credit', credit: true })];
+    assert.deepEqual(applyFilters(paid, { cc0Only: true }).map(i => i.key), ['free']);
+    assert.equal(applyFilters(paid, {}).length, 2);
 });
 
 function haveFfmpeg() {

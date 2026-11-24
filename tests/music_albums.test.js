@@ -60,5 +60,5 @@ test('cover choices: releases from MusicBrainz with their Cover Art Archive pict
 test('the player takes focus itself, not the X button, so Space cannot close a clip', () => {
     const app = fs.readFileSync(path.join(__dirname, '..', 'plugin', 'js', 'app.js'), 'utf8');
     assert.ok(!/\$\('#pClose'\)\.focus\(\)/.test(app));
-    assert.match(fs.readFileSync(path.join(__dirname, '..', 'plugin', 'index.html'), 'utf8'), /class="player-card" tabindex="-1"/);
+    assert.match(fs.readFileSync(path.join(__dirname, '..', 'plugin', 'index.html'), 'utf8'), /class="pop" tabindex="-1"/);
 });

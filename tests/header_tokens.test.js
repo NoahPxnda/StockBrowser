@@ -42,7 +42,7 @@ test('status bar gone', () => {
     const slot = html.slice(html.indexOf('id="noticeSlot"'), html.indexOf('id="collBar"'));
     assert.ok(slot.includes('id="resolveNotice"'));
     const bar = html.slice(html.indexOf('id="resultsBar"'), html.indexOf('<main'));
-    assert.ok(bar.includes('id="sortBtn"') && bar.includes('id="sizeBtn"') && html.includes('id="pillBar"'));
+    assert.ok(bar.includes('id="sortBtn"') && bar.includes('id="sizeBtn"') && html.includes('id="filtersPanel"'));
     assert.ok(html.indexOf('core/menunav.js') > 0 && html.indexOf('core/menunav.js') < html.indexOf('js/app.js'));
 });
 
@@ -73,7 +73,7 @@ test('spacing guard on layout shells', () => {
         assert.ok(i >= 0, sel);
         return css.slice(i, css.indexOf('}', i));
     };
-    const sels = ['.pill-bar', 'main', '.notice', '.coll-bar', '.list-bar', '.filters-panel', '.settings header, .settings footer', '.settings section'];
+    const sels = ['main', '.notice', '.coll-bar', '.list-bar', '.settings header, .settings footer', '.settings section'];
     for (const sel of sels) {
         for (const m of rule(sel).matchAll(/(?:^|[\s;{])(?:padding|gap)\s*:\s*([^;}]*)/g)) {
             assert.ok(m[1].trim().split(/\s+/).every(v => v === '0' || /^var\(--s\d\)$/.test(v)), `${sel}: ${m[1]}`);

@@ -17,6 +17,7 @@
         { id: 'player.back', group: 'Playback', label: 'Shuttle backward', def: 'J' },
         { id: 'player.pause', group: 'Playback', label: 'Pause (shuttle stop)', def: 'K' },
         { id: 'player.fwd', group: 'Playback', label: 'Shuttle forward', def: 'L' },
+        { id: 'player.mute', group: 'Playback', label: 'Mute / unmute', def: 'M' },
         { id: 'player.start', group: 'Playback', label: 'Jump to the start', def: 'Home' },
         { id: 'player.end', group: 'Playback', label: 'Jump to the end', def: 'End' },
         { id: 'search.focus', group: 'Search and navigation', label: 'Focus search', def: '/' },

@@ -1393,6 +1393,13 @@ main#scroller[data-bands] { padding: 18px 10px 18px 20px; }
 .alb .cover { position: relative; aspect-ratio: 1; border-radius: var(--r-art); overflow: hidden; background: #333 center / cover; box-shadow: 0 1px 2px rgba(0,0,0,.5), 0 6px 16px rgba(0,0,0,.25); }
 .alb .cover::after { content: ""; position: absolute; right: -18%; bottom: -24%; width: 72%; aspect-ratio: 1; border-radius: 50%; background: rgba(255,255,255,.09); }
 .alb .cover::before { content: ""; position: absolute; left: 12%; top: 12%; width: 26%; height: 3px; border-radius: 2px; background: rgba(255,255,255,.35); }
+/* Coverless albums use the board's tints; real art hides the placeholder marks. */
+.cover.a1{background-image:linear-gradient(150deg,#d9544a,#5b1630)}.cover.a2{background-image:linear-gradient(150deg,#e9c25a,#8a4a12)}
+.cover.a3{background-image:linear-gradient(150deg,#56b8a3,#163e4a)}.cover.a4{background-image:linear-gradient(150deg,#7c78e8,#241d55)}
+.cover.a5{background-image:linear-gradient(150deg,#e07ab0,#4a1a44)}.cover.a6{background-image:linear-gradient(150deg,#9fb0c0,#2a3440)}
+.cover.a7{background-image:linear-gradient(150deg,#6fbf5a,#1e3d1c)}.cover.a8{background-image:linear-gradient(150deg,#f08a3c,#4a1f10)}
+.cover.a9{background-image:linear-gradient(150deg,#4aa0e8,#10284a)}.cover.a10{background-image:linear-gradient(150deg,#c8b8a0,#3d3226)}
+.cover.art::before, .cover.art::after { display: none; }
 .alb .t { font-size: 12.5px; font-weight: 500; margin-top: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-transform: none; }
 .alb .s { font-size: 11.5px; color: var(--text-3); margin-top: 1px; }
 .card.alb.open .cover { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); }

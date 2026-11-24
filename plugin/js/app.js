@@ -4026,9 +4026,11 @@
     const tagColour = n => `var(--tag-${n})`;
     function coverEl(item) {
         const el = h('div', { class: 'cover' });
-        const src = item.localThumb ? fileUrl(item.localThumb) : item.thumb;
-        if (src) el.style.backgroundImage = `url("${src}")`;
-        else if (item.source === 'folders') Promise.resolve(api.localThumb?.(item.key)).then(p => { if (p) { item.localThumb = p; el.style.backgroundImage = `url("${fileUrl(p)}")`; } }).catch(() => {});
+        const src = item.localThumb ? fileUrl(item.localThumb) : item.thumb, tint = 'a' + LV.coverTint(item.key);
+        const show = url => { el.classList.remove(tint); el.classList.add('art'); el.style.backgroundImage = `url("${url}")`; };
+        el.classList.add(tint);
+        if (src) show(src);
+        else if (item.source === 'folders') Promise.resolve(api.localThumb?.(item.key)).then(p => { if (p) { item.localThumb = p; show(fileUrl(p)); } }).catch(() => {});
         return el;
     }
     const trackWord = n => plural(n, 'track');
@@ -4045,7 +4047,7 @@
         const card = cardFor(item);
         card.className = 'card strk kind-audio' + (basket.items.has(item.key) ? ' picked' : '');
         card.replaceChildren(h('span', { class: 'no', text: String(no) }),
-            h('span', { class: 'st' }, h('canvas', { class: 'wave' }), h('span', { class: 'nm', text: cardTitle(item), title: item.title }), h('div', { class: 'playline' }), h('div', { class: 'mark-band', hidden: true, title: 'Marked in / out: only this part is added' }),
+            h('span', { class: 'st' }, h('canvas', { class: 'wave' }), h('span', { class: 'nm', text: no ? LV.trackName(cardTitle(item), no) : cardTitle(item), title: item.title }), h('div', { class: 'playline' }), h('div', { class: 'mark-band', hidden: true, title: 'Marked in / out: only this part is added' }),
                 h('span', { class: 'ha' },
                     h('button', { type: 'button', class: 'hov-act', 'data-act': 'add', title: 'Add to timeline', 'aria-label': 'Add to timeline' }, icon('plus')),
                     h('button', { type: 'button', class: 'hov-act', 'data-act': 'import', title: 'Media Pool only', 'aria-label': 'Media Pool only' }, icon('pool')))),

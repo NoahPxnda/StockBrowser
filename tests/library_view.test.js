@@ -58,3 +58,14 @@ test('the view-mode setting is gone from Settings and defaults', () => {
     assert.ok(!html.includes('libraryView'));
     assert.ok(!fs.readFileSync(path.join(__dirname, '../plugin/core/settings.js'), 'utf8').includes('libraryView'));
 });
+
+test('chunk 217: track names lose the leading number the panel already shows', () => {
+    const LV = require('../plugin/core/libraryview.js');
+    assert.equal(LV.trackName('1. Day by Day', 1), 'Day by Day');
+    assert.equal(LV.trackName('01 - Intro', 1), 'Intro');
+    assert.equal(LV.trackName('1-03 Theme', 3), 'Theme');
+    assert.equal(LV.trackName('12 Title', 12), 'Title');
+    assert.equal(LV.trackName('99 Luftballons', 1), '99 Luftballons');
+    assert.equal(LV.trackName('3', 3), '3');
+    assert.ok(LV.coverTint('x') >= 1 && LV.coverTint('x') <= 10);
+});

@@ -43,5 +43,25 @@
         return { franchises, loose, ungrouped: showUngroupedBelow === false ? [] : ungrouped };
     }
 
-    return { effective, insertMembers, removeMembers, bandLayout };
+    // A track's shown name without the number the file name starts with ("1. Day by Day", "01 - Intro", "1-03 Theme"):
+    // the panel already numbers the rows. A bare "12 Title" loses its number only when it is the row's own number
+    // or zero-padded, so "99 Luftballons" stays. Never returns an empty name.
+    function trackName(title, no) {
+        const t = String(title || '');
+        const m = t.match(/^\s*(?:\d{1,2}[-.]\d{1,3}|\d{1,3})(?:\s*[.)\]:_\-–—]\s*|\s+)/);
+        if (!m) return t;
+        const rest = t.slice(m[0].length).trim();
+        if (!rest) return t;
+        const num = m[0].trim().replace(/[^\d.-]+$/, '');
+        const punct = /[.)\]:_\-–—]\s*$/.test(m[0].trimEnd()) || /^\d{1,2}[-.]\d/.test(num);
+        return punct || /^0\d/.test(num) || Number(num) === Number(no) ? rest : t;
+    }
+    // A coverless album gets one of the 10 board tints (theme.css .a1-.a10), stable per key.
+    function coverTint(key) {
+        let h = 0;
+        for (const c of String(key || '')) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+        return 1 + h % 10;
+    }
+
+    return { effective, insertMembers, removeMembers, bandLayout, trackName, coverTint };
 });

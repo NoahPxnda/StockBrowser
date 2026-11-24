@@ -15,6 +15,7 @@ test('vars per group', () => {
     assert.deepStrictEqual([C.vars('video', 2)['--card-min'], C.vars('video', 2)['--grid-gap']], ['232px', '14px']);
     assert.strictEqual(C.vars('music', 2)['--card-min'], '200px');
     assert.strictEqual(C.vars('music', 2)['--group-cover'], '64px');
+    assert.deepStrictEqual([C.vars('music', 0)['--cover'], C.vars('music', 2)['--cover'], C.vars('music', 4)['--cover']], ['96px', '132px', '196px']);
     assert.strictEqual(C.vars('audio', 4)['--card-min'], '400px');
     assert.strictEqual(C.vars('coll', 0)['--card-min'], '140px');
 });

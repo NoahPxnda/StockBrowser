@@ -399,11 +399,12 @@ test('chunk 210: Details needs a name and sends one details edit', async () => {
     assert.equal(save.disabled, true);
     name.value = 'Renamed'; name.listeners.input();
     assert.equal(save.disabled, false);
-    f.walk(dlg).find(e => e.attrs['aria-label'] === 'Colour 2').onclick();
+    // Only franchises have a colour (chunk 217), so an album's Details has no colour dots.
+    assert.equal(f.walk(dlg).some(e => e.attrs['aria-label'] === 'Colour 2'), false);
     await f.walk(dlg).find(e => e.tag === 'form').onsubmit({ preventDefault() {} });
     const edits = f.calls.filter(c => c.action === 'details');
     assert.equal(edits.length, 1);
-    assert.deepEqual([edits[0].label, edits[0].color, Object.keys(edits[0]).includes('hidden')], ['Renamed', 2, false]);
+    assert.deepEqual([edits[0].label, Object.keys(edits[0]).includes('color'), Object.keys(edits[0]).includes('hidden')], ['Renamed', false, false]);
 });
 
 test('chunk 212: ungrouped preview releases pointer lock on every close path; Alt keyup closes only in scrub mode', () => {

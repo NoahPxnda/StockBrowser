@@ -2622,7 +2622,13 @@
         const parent = card?.parentElement;
         if (!parent) return;
         const hold = card.closest('.fr.band, .fr.plain');
-        if (hold) hold.append(panel);
+        if (hold && parent.classList.contains('loose')) {
+            // Loose albums wrap: the panel goes after the last cover on the clicked cover's row, as on the board.
+            panel.remove();
+            let last = card;
+            for (let el = card.nextElementSibling; el?.classList.contains('card') && el.offsetTop === card.offsetTop; el = el.nextElementSibling) last = el;
+            last.after(panel);
+        } else if (hold) hold.append(panel);
         else if (editView() === 'row') (parent.closest?.('.edit-strip, .inline-grid') || parent).after(panel);
         else {
             // In a franchise's side-by-side sections the "row" is a row of sections, so the panel spans all of them.

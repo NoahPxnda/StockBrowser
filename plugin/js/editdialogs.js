@@ -106,7 +106,7 @@ window.StockEditDialogs = function createEditDialogs({ api, h, icon, toast, appe
         save.disabled = !name.value.trim();
         const sections = [
             h('label', { class: 'edit-field' }, h('span', { text: 'Name' }), name),
-            group ? h('div', { class: 'edit-field' }, h('span', { text: 'Colour tag' }), colorDots(color, n => { color = n; })) : null,
+            franchise ? h('div', { class: 'edit-field' }, h('span', { text: 'Colour' }), colorDots(color, n => { color = n; })) : null,
             group ? h('label', { class: 'check' }, hide, h('span', { text: 'Hide while browsing' })) : null,
             type ? h('div', { class: 'edit-field' }, h('span', { text: 'Thumbnail' }), preview, seg, panels.cover, panels.collage, panels.folder) : null,
             group && !franchise && members.length > 1 ? h('div', { class: 'edit-field' }, h('span', { text: 'Track order' }), trackList(members, keys => { order = keys; }), h('p', { class: 'muted small', text: 'Drag a row, or press Alt+Up / Alt+Down.' })) : null,
@@ -117,7 +117,7 @@ window.StockEditDialogs = function createEditDialogs({ api, h, icon, toast, appe
             const edit = { action: 'details', keys: [group?.id || item.key] };
             if (name.value.trim() !== item.title) edit.label = name.value.trim();
             if (group) {
-                if (color !== (group.color || 0)) edit.color = color;
+                if (franchise && color !== (group.color || 0)) edit.color = color;
                 if (hidden !== !!group.hidden) edit.hidden = hidden;
                 if (franchise && !sameList(collage, group.collage || [])) edit.collage = collage;
                 if (!franchise && !sameList(order, members.map(m => m.key))) edit.members = order;

@@ -1161,7 +1161,12 @@ html:not(.focus-glow) :focus-visible { outline: none !important; }
 .edit-dot[aria-pressed="true"] { border-color: var(--text); }
 .edit-dot:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; }
 .menu-key { float: right; margin-left: 18px; opacity: .6; font: inherit; font-size: .85em; }
-.edit-dlg .edit-field { display: flex; flex-direction: column; gap: 6px; margin: 12px 0; border: 0; padding: 0; }
+.edit-dlg .edit-field { display: flex; flex-direction: column; gap: 6px; margin: 12px var(--s5); border: 0; padding: 0; }
+.edit-dlg form > label.check, .edit-dlg form > p[role=alert] { margin: 4px var(--s5) 8px; }
+.edit-dlg form { overflow-y: auto; }
+.edit-dlg form > header, .edit-dlg form > footer { position: sticky; z-index: 1; background: var(--panel); }
+.edit-dlg form > header { top: 0; }
+.edit-dlg form > footer { bottom: 0; margin-top: auto; }
 .edit-dlg .edit-field > span, .edit-dlg legend { color: var(--muted); font-size: 12px; }
 .edit-dlg .seg { display: inline-flex; gap: 4px; }
 .edit-dlg .seg .btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
@@ -1495,6 +1500,7 @@ body.editing .fr .edit-names { columns: 3; font-size: 12px; }
 .ungrouped-list .lrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; height: 30px; padding: 0 8px; border-radius: var(--r); font-size: 12px; cursor: grab; margin: 0 6px; }
 .ungrouped-list .lrow:hover { background: var(--hover); }
 .ungrouped-list .lrow .d { color: var(--text-3); font: 11px var(--mono); }
+.trunc { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #ungroupedSide .ungrouped-list { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 0 0 8px; }
 
 body.editing #cardMenu { min-width: 240px; }

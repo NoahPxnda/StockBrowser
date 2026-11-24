@@ -109,6 +109,16 @@
         </div>
         <button class="btn sm" type="button" id="editLibraryBtn" hidden title="Edit library (Ctrl+Shift+E)"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 2.5l3 3L6 13H3v-3z"/></svg>Edit library</button>
     </div>
+    <header id="editFrame" class="editbar" hidden role="region" aria-label="Editing library">
+        <span class="badge-e">Editing</span>
+        <div class="crumb"><span>Library</span><span>/</span><b id="editKind"></b></div>
+        <span class="t3" style="font-size: 12px">Changes save as you go</span>
+        <div class="grow"></div>
+        <button type="button" class="ib" id="editUndo" aria-label="Undo, Ctrl+Z" title="Undo (Ctrl+Z)"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3L2 6l3 3"/><path d="M2 6h7a4 4 0 010 8H6"/></svg></button>
+        <button type="button" class="ib" id="editRedo" aria-label="Redo, Ctrl+Shift+Z" title="Redo (Ctrl+Shift+Z)"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 3l3 3-3 3"/><path d="M14 6H7a4 4 0 000 8h3"/></svg></button>
+        <button type="button" class="btn primary sm" id="editFinish">Finish</button>
+    </header>
+
     <div class="ctoast" id="countToast" role="status" hidden></div>
     <div id="noticeSlot" class="notices" role="region" aria-label="Notices">
         <div id="notices"></div>
@@ -122,24 +132,10 @@
         <div class="coll-actions" id="collActions"></div>
     </div>
 
-    <header id="editFrame" class="editbar" hidden role="region" aria-label="Editing library">
-        <span class="badge-e">Editing</span>
-        <div class="crumb"><span>Library</span><span>/</span><b id="editKind"></b></div>
-        <span class="t3" style="font-size: 12px">Changes save as you go</span>
-        <div class="grow"></div>
-        <button type="button" class="ib" id="editUndo" aria-label="Undo, Ctrl+Z" title="Undo (Ctrl+Z)"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3L2 6l3 3"/><path d="M2 6h7a4 4 0 010 8H6"/></svg></button>
-        <button type="button" class="ib" id="editRedo" aria-label="Redo, Ctrl+Shift+Z" title="Redo (Ctrl+Shift+Z)"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 3l3 3-3 3"/><path d="M14 6H7a4 4 0 000 8h3"/></svg></button>
-        <button type="button" class="btn primary sm" id="editFinish">Finish</button>
-    </header>
 
     <div id="manualOrganization" class="organization-actions manual-organization" hidden role="toolbar" aria-label="Manual organization"></div>
 
     <div id="moveBadge" class="move-badge" hidden aria-hidden="true"></div>
-
-    <details id="moveShelfBox" class="move-shelf-box" hidden>
-        <summary>Move destinations</summary>
-        <div id="moveShelf" class="move-shelf" hidden role="region" aria-label="Library corrections"></div>
-    </details>
 
     <div id="listBar" class="list-bar" hidden role="toolbar" aria-label="Opened playlist"></div>
 
@@ -150,6 +146,8 @@
         <div id="sentinel" class="sentinel"><button class="btn" id="moreBtn" hidden>Load more</button></div>
     </main>
     <aside class="side" id="albumPanel" aria-label="Open album" hidden></aside>
+    <aside class="side ungrouped-side" id="ungroupedSide" aria-label="Ungrouped files" hidden></aside>
+    <button type="button" class="ungrouped-rail" id="ungroupedRail" hidden title="Show the Ungrouped list (U)" aria-label="Show the Ungrouped list, U"><span>Ungrouped</span><span class="mono" id="ungroupedRailCount"></span></button>
     </div>
 
     <footer class="footbar" id="statusBar">

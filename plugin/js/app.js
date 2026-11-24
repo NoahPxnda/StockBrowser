@@ -1494,15 +1494,8 @@
             const checkbox = h('input', { type: 'checkbox', 'data-act': 'organize-pick', 'aria-label': 'Select ' + item.title });
             checkbox.checked = groupSel.has(item.key) || basket.items.has(item.key);
             card.prepend(h('label', { class: 'organization-pick', 'data-act': 'organize-pick', hidden: !organizeMode }, checkbox, 'Select'));
-            card.prepend(h('button', {
-                class: 'organization-move-handle', type: 'button', draggable: 'true',
-                title: 'Drag to move', 'aria-label': 'Move ' + item.title, hidden: !organizeMode,
-                ondragstart: e => beginMoveDrag(e, item),
-                ondragend: () => { if (moveBusy) clearMoveVisuals(); else cancelMoveDrag(); },
-                onclick: e => movePickup(e, item),
-                onkeydown: e => { if (e.key === ' ') movePickup(e, item); },
-            }, icon('grip')));
             card.draggable = organizeMode; // cards built after Edit starts (inline members) must drag too
+            card.addEventListener('dragend', () => { if (moveBusy) clearMoveVisuals(); else cancelMoveDrag(); });
         }
         const dropGroup = item.group?.stable ? item.group : (item.inlineOf ? itemByKey(item.inlineOf)?.group : listView?.item?.group);
         if (dropGroup?.stable) {
@@ -1702,16 +1695,14 @@
             if (organizeMode) card.classList.toggle('picked', groupSel.has(card.dataset.key) || basket.items.has(card.dataset.key));
             const label = card.querySelector('.organization-pick');
             if (label) { label.hidden = !organizeMode; label.querySelector('input').checked = groupSel.has(card.dataset.key) || basket.items.has(card.dataset.key); }
-            const handle = card.querySelector('.organization-move-handle');
-            if (handle) handle.hidden = !organizeMode;
-            card.draggable = organizeMode && !!handle;
+            // No handles (chunk 217): the card itself drags; band covers are rebuilt without the old grip.
+            card.draggable = organizeMode && !!it && organizationEligible(it);
         }
         for (const d of document.querySelectorAll('#grid > .loose-sep')) d.remove();
         if (firstLoose && firstLoose.previousElementSibling) firstLoose.before(h('div', { class: 'loose-sep', role: 'separator' }));
         wrapEditStrips();
-        paintMoveShelf();
+        paintUngroupedSide();
         if (!organizeMode) return;
-        if (state.settings?.showUngroupedPanel) document.documentElement.style.setProperty('--panel-top', Math.round($('#scroller').getBoundingClientRect().top + 8) + 'px');
         const items = manualSelection();
         const kindName = state.kind[0].toUpperCase() + state.kind.slice(1); $('#editKind').textContent = kindName;
         $('#editFootL').textContent = 'Editing ' + kindName;
@@ -1763,9 +1754,8 @@
     }
     // ---------- Move destinations (drag and drop) ----------
     const MOVE_MIME = 'application/x-stock-browser-organization';
-    let moveDrag = null, moveBusy = false, moveFilter = '', moveShelfBuilt = false;
+    let moveDrag = null, moveBusy = false;
     let ungroupedQuery = '', ungroupedPage = null, ungroupedItems = [], ungroupedRequest = 0;
-    let moveShelfSignature = '';
     const manualDivision = () => state.kind === 'audio' ? 'sfx' : ['music', 'sfx', 'video', 'image', 'texture', 'gif'].includes(state.kind) ? state.kind : null;
     document.addEventListener('drag', e => { const badge = $('#moveBadge'); if (!badge.hidden) { badge.style.left = (e.clientX + 14) + 'px'; badge.style.top = (e.clientY + 14) + 'px'; } });
     if (typeof window !== 'undefined') window.addEventListener('blur', () => { moveDrag = null; clearMoveVisuals(); });
@@ -2013,9 +2003,7 @@
         const session = moveSessionFor(item);
         if (!session || session.error) return toast(session?.error || 'Choose a local file or group.', 'err');
         moveDrag = { ...session, keyboard: true };
-        $('#moveShelfBox').open = true; // the destination list is where Tab goes next
-        toast('Picked up. Tab to a destination, Enter to place, Escape to cancel.', 'ok');
-        $('#manualMoveStatus').textContent = 'Picked up ' + item.title + '. Tab to a destination, Enter to place, Escape to cancel.';
+        toast('Picked up ' + item.title + '. Tab to a group, Enter to place, Escape to cancel.', 'ok');
     }
     function movePlace(e, target) {
         if (e.key !== 'Enter' || !moveDrag?.keyboard || e.target?.closest?.('input, textarea, select, button')) return;
@@ -2061,35 +2049,6 @@
             if (r.added || r.filed) await refreshManualView();
         } catch (err) { toast(err.message, 'err'); }
     }, true);
-    function moveTargetRow(target, label, roleLabel) {
-        return h('div', {
-            class: 'move-target', tabindex: '0', role: 'button', 'aria-label': label,
-            ondragover: e => { e.stopPropagation(); moveOver(e, target); },
-            ondragleave: e => e.currentTarget.classList.remove('move-drag-over', 'move-invalid'),
-            ondrop: e => moveDrop(e, target), onkeydown: e => movePlace(e, target),
-        }, h('span', { class: 'move-path', text: label }), roleLabel ? h('span', { class: 'move-role muted', text: roleLabel }) : null);
-    }
-
-    function paintMoveShelfList() {
-        const groups = manualChoices?.groups || [];
-        const q = moveFilter.toLowerCase();
-        const signature = JSON.stringify([manualDivision(), q, groups]);
-        if (signature === moveShelfSignature) return;
-        moveShelfSignature = signature;
-        const filtered = groups.filter(g => g.division === manualDivision() && (!q || g.name.toLowerCase().includes(q)));
-        const rows = filtered.flatMap(g => {
-            const parent = g.parentId ? groups.find(p => p.id === g.parentId) : null;
-            const row = moveTargetRow({ id: g.id }, parent ? `${parent.name} / ${g.name}` : g.name, g.role === 'umbrella' ? 'Franchise' : 'Group');
-            row.append(h('button', { class: 'btn small', type: 'button', draggable: 'true',
-                'aria-label': 'Pick up ' + g.name, title: 'Drag to move; Space to pick up',
-                ondragstart: e => beginMoveDrag(e, manualGroupItem(g)), ondragend: () => { if (moveBusy) clearMoveVisuals(); else cancelMoveDrag(); },
-                onclick: e => movePickup(e, manualGroupItem(g)),
-                onkeydown: e => { if (e.key === ' ') movePickup(e, manualGroupItem(g)); } }, icon('grip')));
-            row.append(h('button', { class: 'btn small', type: 'button', onclick: () => openGroupEditor([manualGroupItem(g)], 'rename') }, 'Rename'));
-            return [row];
-        });
-        $('#moveShelfList').replaceChildren(...(rows.length ? rows : [h('p', { class: 'muted small', text: 'No matching groups. Create a group to start.' })]));
-    }
     function manualGroupItem(g) {
         return { key: g.id, title: g.name, source: 'folders', category: g.division, group: { stable: true, id: g.id, division: g.division, role: g.role } };
     }
@@ -2111,6 +2070,7 @@
     }
     function paintUngrouped() {
         const list = $('#ungroupedList'), top = list.scrollTop;
+        $('#ungroupedRailCount').textContent = ungroupedPage ? String(ungroupedPage.total) : '';
         $('#ungroupedCount').textContent = ungroupedPage ? String(ungroupedPage.matching === ungroupedPage.total ? ungroupedPage.total : `${ungroupedPage.matching} / ${ungroupedPage.total}`) : '';
         list.replaceChildren(...[...ungroupedItems.map(item => h('div', { class: 'ungrouped-file lrow', 'data-key': item.key, tabindex: '0', draggable: 'true', 'aria-label': 'Pick up ' + item.title,
                 ondragstart: e => beginMoveDrag(e, item), ondragend: () => { if (moveBusy) clearMoveVisuals(); else cancelMoveDrag(); },
@@ -2119,26 +2079,24 @@
             ungroupedPage?.hasMore ? h('button', { type: 'button', class: 'btn small', onclick: () => loadUngrouped(true) }, 'Load more') : null].filter(Boolean));
         list.scrollTop = top;
     }
-    function paintMoveShelf() {
-        const shelf = $('#moveShelf');
-        shelf.hidden = !organizeMode; $('#moveShelfBox').hidden = !organizeMode;
-        if (organizeMode && state.settings?.showUngroupedPanel) $('#moveShelfBox').open = true;
-        if (!organizeMode) return;
-        if (moveShelfBuilt) { paintMoveShelfList(); return; }
-        moveShelfBuilt = true;
-        shelf.replaceChildren(
-            h('p', { class: 'move-shelf-hint muted small', id: 'manualMoveStatus', role: 'status', 'aria-live': 'polite', text: 'Drag handles to correct groups. Keyboard: Space to pick up, Tab to a target, Enter to place, Escape to cancel.' }),
-            h('div', { class: 'correction-columns' },
-                h('section', { class: 'correction-ungrouped side', 'aria-label': 'Ungrouped files',
-                    ondragover: e => moveOver(e, { root: true }), ondragleave: e => e.currentTarget.classList.remove('move-drag-over', 'move-invalid'), ondrop: e => moveDrop(e, { root: true }) },
-                    h('div', { class: 'row ung-head' }, h('b', { class: 'grow', text: 'Ungrouped' }), h('span', { class: 'mono t3', id: 'ungroupedCount', role: 'status' }),
-                        h('button', { type: 'button', class: 'ib', 'aria-label': 'Hide list, U', title: 'Hide list (U)', onclick: () => { saveEditSetting({ showUngroupedPanel: false }); paintManualOrganization(); } }, icon('chev'))),
-                    h('label', { class: 'mini-search' }, icon('search'), h('input', { type: 'search', maxlength: 200, placeholder: 'Filter', 'aria-label': 'Filter ungrouped', value: ungroupedQuery, oninput: e => { ungroupedQuery = e.target.value; loadUngrouped(); } })),
-                    h('div', { class: 'ungrouped-list', id: 'ungroupedList' })),
-                h('section', { class: 'correction-groups', 'aria-label': 'Groups and franchises' },
-                    h('input', { class: 'move-filter', type: 'search', placeholder: 'Find a group', 'aria-label': 'Filter move destinations', value: moveFilter, oninput: e => { moveFilter = e.target.value; paintMoveShelfList(); } }),
-                    h('div', { class: 'move-list', id: 'moveShelfList' }))));
-        paintMoveShelfList();
+    // Edit library's Ungrouped list (EditMode board): an aside beside the grid; U folds it to a rail on the right edge.
+    let ungroupedSideBuilt = false;
+    function paintUngroupedSide() {
+        const side = $('#ungroupedSide'), rail = $('#ungroupedRail'), open = organizeMode && !!state.settings?.showUngroupedPanel;
+        side.hidden = !open; rail.hidden = !organizeMode || open;
+        document.body.classList.toggle('ungrouped-panel', open);
+        if (!organizeMode || ungroupedSideBuilt) return;
+        ungroupedSideBuilt = true;
+        const toggle = () => runEditAction('edit.ungrouped');
+        rail.onclick = toggle;
+        side.ondragover = e => moveOver(e, { root: true });
+        side.ondragleave = e => { if (e.target === e.currentTarget) e.currentTarget.classList.remove('move-drag-over', 'move-invalid'); };
+        side.ondrop = e => moveDrop(e, { root: true });
+        side.replaceChildren(
+            h('div', { class: 'row ung-head' }, h('b', { class: 'grow', text: 'Ungrouped' }), h('span', { class: 'mono t3', id: 'ungroupedCount', role: 'status' }),
+                h('button', { type: 'button', class: 'ib', 'aria-label': 'Hide list, U', title: 'Hide list (U)', onclick: toggle }, icon('chev'))),
+            h('label', { class: 'mini-search' }, icon('search'), h('input', { type: 'search', maxlength: 200, placeholder: 'Filter', 'aria-label': 'Filter ungrouped', value: ungroupedQuery, oninput: e => { ungroupedQuery = e.target.value; loadUngrouped(); } })),
+            h('div', { class: 'ungrouped-list', id: 'ungroupedList' }));
     }
 
     async function openEmptyGroup(role) {
@@ -2899,9 +2857,9 @@
         u.pin = h('span', { class: 'chip acc', text: 'Pinned', hidden: true });
         u.steps = PreviewScrub.SPEEDS.map(s => h('span', { class: 'speed', text: s === 1 ? '1×' : s < 0 ? String(s) : s + '×' }));
         u.box = $('#ungroupedPreview');
-        const panel = row.closest('.correction-ungrouped') || row, top = row.getBoundingClientRect().top;
+        const panel = row.closest('#ungroupedSide') || row, top = row.getBoundingClientRect().top;
         u.box.style.right = `${Math.max(8, window.innerWidth - panel.getBoundingClientRect().left + 12)}px`;
-        const side = row.closest('.correction-ungrouped.side') ? $('#mainRow').getBoundingClientRect().top + 214 : top;
+        const side = row.closest('#ungroupedSide') ? $('#mainRow').getBoundingClientRect().top + 214 : top;
         u.box.style.top = `${Math.max(8, Math.min(side, window.innerHeight - 200))}px`;
         u.box.replaceChildren(h('div', { class: 'row', style: 'gap: 8px' }, h('b', { class: 'grow trunc ung-title', text: item.title }), u.pin), ...(isVideo ? [media] : []),
             h('div', { class: 'pv-wave' }, wave, u.line), h('div', { class: 'row', style: 'gap: 4px' }, u.label, h('span', { class: 'grow' }), ...u.steps));
@@ -4123,9 +4081,18 @@
         if (!shut && albums.length) {
             const order = [...sections.map(s => ({ id: s.id, label: s.label })), { id: null, label: 'Albums' }];
             band.append(h('div', { class: 'fr-secs' }, ...order.map(s => [s, albums.filter(a => (a.sectionId || null) === s.id)]).filter(([, list]) => list.length)
-                .map(([s, list]) => h('div', { class: 'sec', 'data-section': s.id || '' }, h('div', { class: 'sec-label', text: s.label }), h('div', { class: 'sec-row' }, ...list.map(a => albNode(a, { sectioned: true })))))));
+                .map(([s, list]) => dropZone(h('div', { class: 'sec', 'data-section': s.id || '' }, h('div', { class: 'sec-label', text: s.label }), h('div', { class: 'sec-row' }, ...list.map(a => albNode(a, { sectioned: true })))),
+                    { section: s.id, owner: f.group?.id }))));
         }
-        return band;
+        // Edit library: drop on the band files into the franchise, on a section files under it (cards inside keep their own targets).
+        return dropZone(band, { id: f.group?.id });
+    }
+    function dropZone(el, target) {
+        if (!organizeMode || !target.id && !target.owner) return el;
+        el.addEventListener('dragover', e => moveOver(e, target));
+        el.addEventListener('dragleave', e => { if (!el.contains(e.relatedTarget)) clearDropMark(el); });
+        el.addEventListener('drop', e => moveDrop(e, target));
+        return el;
     }
     function toggleBand(key) {
         if (franchiseClosed.has(key)) franchiseClosed.delete(key); else franchiseClosed.add(key);

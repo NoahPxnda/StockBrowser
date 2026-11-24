@@ -137,6 +137,39 @@
         window.__mixDay = '2026-11-20';
     }
     if (libFixture) Object.assign(settings, { uiScale: 'fixed', hoverVolume: 0.64, lastKind: 'music', lastSite: 'folders', showUngroupedPanel: true, keyReminder: false, localFolders: ['C:\\Music'], librarySetup: 'completed' });
+    // ?fixture=setup: the Organize your library question screen (Setup board). Answers change this list.
+    const setupFx = fixtureName === 'setup';
+    if (setupFx) Object.assign(settings, { uiScale: 'fixed', hoverVolume: 0.64, keyReminder: false, aiProvider: 'mock', aiModels: { mock: 'mock' }, librarySetup: 'completed', localFolders: [], lastKind: 'music', lastSite: 'folders' });
+    let setupGroups = [];
+    if (setupFx) {
+        const mem = (parentId, names, flag) => names.map((name, i) => ({ id: parentId + '-' + i, name, division: 'music', parentId, role: 'set', more: 9 + i, ...(flag === i ? { needsLook: true, why: 'folder-name' } : {}) }));
+        const fr = (id, name, division = 'music') => ({ id, name, division, role: 'umbrella' });
+        const albums = ['Lo-fi Beds Vol. 2', 'Cinematic Rises', 'Chiptune Pack', 'Nordic Ambience', 'Trailer Hits', 'Hope Piano'];
+        const sounds = [['Transitions', 140, 'sfx'], ['Ambience', 62, 'sfx'], ['Interview B-roll', 34, 'video'], ['Risers', 28, 'sfx'], ['Drone shots', 19, 'video'], ['UI clicks', 41, 'sfx']];
+        const counts = [24, 18, 30, 11, 20, 9];
+        setupGroups = [
+            { id: 'j-sbr', name: 'Steel Ball Run Fan OST', division: 'music', parentId: 'j', role: 'set', more: 14, folder: 'Downloads/fan', needsLook: true, why: 'series-by-title' },
+            fr('j', "JoJo's Bizarre Adventure"), ...mem('j', ['Stardust Crusaders', 'Diamond Is Unbreakable', 'Golden Wind', 'Stone Ocean', 'Phantom Blood']),
+            fr('d', 'Danganronpa'), ...mem('d', ['Danganronpa OST', 'Goodbye Despair', 'Danganronpa V3', 'Despair Remixed', 'Hope Piano II']),
+            fr('f', 'FNAF fan soundtracks'), ...mem('f', ['Night One', 'Night Two', 'Night Three', 'Night Four'], 1),
+            ...albums.map((name, i) => ({ id: 'a' + i, name, division: 'music', role: 'set', more: counts[i], ...(name === 'Chiptune Pack' ? { needsLook: true, why: 'folder-name' } : {}) })),
+            ...Array.from({ length: 18 }, (_, i) => ({ id: 'x' + i, name: 'Album ' + (i + 7), division: 'music', role: 'set', more: 8 + i })),
+            ...sounds.map(([name, n, division], i) => ({ id: 's' + i, name, division, role: 'set', more: n })),
+            ...Array.from({ length: 5 }, (_, i) => ({ id: 'sx' + i, name: 'Sound set ' + (i + 7), division: 'sfx', role: 'set', more: 12 + i }))
+        ];
+    }
+    const setupOverview = () => {
+        const divisions = { video: [], image: [], texture: [], gif: [], music: [], sfx: [] };
+        for (const g of setupGroups) divisions[g.division].push({ ...g });
+        return { revision: 1, canUndo: false, organized: 62, ungrouped: 22, needsLook: setupGroups.filter(g => g.needsLook).length, divisions };
+    };
+    const setupAnswer = (key, how) => {
+        const id = String(key).split(':').pop(), g = setupGroups.find(x => x.id === id);
+        if (!g) return;
+        g.needsLook = false; delete g.why;
+        if (how === 'remove') g.parentId = null;
+        if (how === 'ungroup') setupGroups = setupGroups.filter(x => x !== g);
+    };
     if (setupStorage) {
         try {
             const saved = JSON.parse(localStorage.getItem(setupStorage));
@@ -549,7 +582,7 @@
                 groups: groups.map(g => ({ id: g.id, key: 'folders:mock:' + g.id, name: g.name, role: g.role, parentId: g.parentId || null, artist: '', year: '', genre: '', more: 0,
                     files: files.filter(f => f.groupId === g.id).map(f => ({ key: f.key, name: f.title, tags: [] })) })) };
         },
-        organizationOverview: async () => ({ ...(libFixture ? { bytes: 19757000000 } : {}), revision: 1, canUndo: false, organized: 62, ungrouped: 20, needsLook: 2, needsLookBy: { music: 1, video: 1 }, divisions: {
+        organizationOverview: async () => setupFx ? setupOverview() : ({ ...(libFixture ? { bytes: 19757000000 } : {}), revision: 1, canUndo: false, organized: 62, ungrouped: 20, needsLook: 2, needsLookBy: { music: 1, video: 1 }, divisions: {
             video: [{ name: 'Anime' }, { name: 'Nature clips' }, { name: 'Ungrouped files', unassigned: true, files: [{}, {}], more: 4 }],
             music: [{ name: 'Album one' }, { name: 'Album two' }, { name: 'Album three' }], sfx: [], image: [{ name: 'Ungrouped files', unassigned: true, files: [{}], more: 9 }], texture: [], gif: [] } }),
         organizeInfo: async () => ({ fixes: 2, sent: 'File names, folder names, cached metadata and group labels go to your AI. Media files stay on disk.', rules: { instructions: 'Use clear names and keep manual decisions.' },
@@ -611,6 +644,7 @@
         organizeApply: async ({ picks }) => { organizationUndo = organizationReset; organizationReset = organizationMode === 'remove'; return { changes: picks.length, ...(['organize', 'rebuild'].includes(organizationMode) ? { affectedAssetKeys: ['folders:audio:ga1-0', 'folders:audio:ga1-1'], affectedGroupIds: ['mock-group-a1'] } : {}) }; },
         organizeCancel: async () => true,
         ungroup: async key => {
+            if (setupFx) { setupAnswer(key, 'ungroup'); return true; }
             if (!orgFixture) return true;
             const id = String(key).replace('folders:group:', '');
             orgState.undo = orgSnap(); orgState.redo = null;
@@ -620,9 +654,10 @@
             orgState.groups = orgState.groups.filter(g => g.id !== id); orgState.revision++; saveOrgFixture();
             return true;
         },
-        confirmGroup: async () => true,
+        confirmGroup: async key => { if (setupFx) setupAnswer(key, 'confirm'); return true; },
         groupEditChoices: async () => orgFixture ? { revision: orgState.revision, canUndo: !!orgState.undo, canRedo: !!orgState.redo, groups: [...orgState.groups].sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || a.name.localeCompare(b.name)).map(g => ({ ...g })) } : { revision: 1, canUndo: organizationUndo !== null, groups: [] },
         editGroups: async edit => {
+            if (setupFx && edit.action === 'remove') { for (const k of edit.keys || []) setupAnswer(k, 'remove'); return true; }
             if (!orgFixture) return true;
             if (edit.expectedRevision !== orgState.revision) throw new Error('Stale organization revision. Refresh and try again.');
             orgState.undo = orgSnap();

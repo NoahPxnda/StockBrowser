@@ -226,7 +226,8 @@
         // Organize your library: the library as it will look (left) and one question at a time (right).
         const WHY = { 'folder-name': 'Its folder name suggests this grouping.', 'title-prefix': 'Its title starts like the other albums here.', named: 'You named it, but the files could fit elsewhere.',
             'show-from-names': 'The file names suggest one show.', 'merged-by-name': 'Folders with similar names were joined.', 'season-loose': 'The season is guessed from loose folders.',
-            'ai-season-number': 'Your AI guessed the season number.', 'episode-markers': 'Episode markers in the names suggest this grouping.' };
+            'ai-season-number': 'Your AI guessed the season number.', 'episode-markers': 'Episode markers in the names suggest this grouping.',
+            'series-by-title': 'Its title matches the series, but it sits outside its folder and has no series tag.' };
         const cardKey = (division, id) => `folders:${division === 'video' ? 'video' : division === 'gif' ? 'gif' : ['image', 'texture'].includes(division) ? 'image' : 'audio'}:${id}`;
         const sets = () => MEDIA.flatMap(([id]) => (overview?.divisions?.[id] || []).filter(g => !g.unassigned).map(g => ({ ...g, division: id })));
         const queue = () => sets().filter(g => g.needsLook);
@@ -258,11 +259,12 @@
             const all = queue(), now = current(), i = now ? all.findIndex(g => g.id === now.id) : -1, parent = now?.parentId && sets().find(g => g.id === now.parentId);
             const word = now?.division === 'music' ? 'album' : 'group';
             const v = active() ? progressValue() : null;
-            const kinds = [['Franchises', sets().filter(g => g.role === 'umbrella')], ['Albums', sets().filter(g => g.role !== 'umbrella' && g.division === 'music')],
+            const kinds = [['Franchises', sets().filter(g => g.role === 'umbrella')], ['Albums', sets().filter(g => g.role !== 'umbrella' && g.division === 'music' && !g.parentId)],
                 ['Sound and video groups', sets().filter(g => g.role !== 'umbrella' && g.division !== 'music')]].filter(([, list]) => list.length);
-            const tile = g => h('div', { class: 'tile' + (g.needsLook ? ' ask' : '') + (g.id === now?.id ? ' cur' : ''), 'data-key': g.id },
-                g.needsLook ? h('span', { class: 'q', text: '?' }) : null, g.role === 'umbrella' ? frThumb(g) : cover(g), h('div', { class: 't', text: g.name }),
-                h('div', { class: 's', text: g.role === 'umbrella' ? plural(sets().filter(m => m.parentId === g.id).length, 'album') : plural((g.files?.length || 0) + (g.more || 0), g.division === 'video' ? 'clip' : g.division === 'music' ? 'track' : 'file') }));
+            const asks = g => g.needsLook || (g.role === 'umbrella' && sets().some(x => x.parentId === g.id && x.needsLook)), unit = d => ({ music: 'track', video: 'clip', sfx: 'sound' }[d] || 'file');
+            const tile = g => h('div', { class: 'tile' + (asks(g) ? ' ask' : '') + (g.id === now?.id || g.id === now?.parentId ? ' cur' : ''), 'data-key': g.id },
+                asks(g) ? h('span', { class: 'q', text: '?' }) : null, g.role === 'umbrella' ? frThumb(g) : cover(g), h('div', { class: 't', text: g.name }),
+                h('div', { class: 's', text: g.role === 'umbrella' ? plural(sets().filter(m => m.parentId === g.id).length, 'album') : plural((g.files?.length || 0) + (g.more || 0), unit(g.division)) }));
             const leftover = overview?.ungrouped || 0;
             const choice = (n, rec, title, sub) => h('button', { type: 'button', class: 'choice' + (rec ? ' rec' : ''), disabled: !!busy, onclick: () => answer(n) }, h('span', { class: 'grow' }, h('b', { text: title }), h('span', { class: 'sub', text: sub })), h('kbd', { text: String(n) }));
             const side = h('aside', { class: 'og-side' },
@@ -270,7 +272,7 @@
                         button('Skip', () => { skipped.add(now.id); paint(); }, 'ghost sm')),
                     h('div', { class: 'item' }, cover(now), h('div', { class: 'grow' }, h('div', { class: 'nm', text: now.name }), h('div', { class: 'mt', text: [plural((now.files?.length || 0) + (now.more || 0), now.division === 'music' ? 'track' : 'file'), now.folder].filter(Boolean).join(' · ') }))),
                     h('div', { class: 'ask-q', text: parent ? `Is this part of ${parent.name}?` : `Is this one ${word}?` }), WHY[now.why] ? h('div', { class: 'why', text: WHY[now.why] }) : null,
-                    h('div', { class: 'choices' }, parent ? [choice(1, true, `Yes, keep it in ${parent.name}`, 'Stays a section of the franchise'), choice(2, false, 'No, keep it as its own album', `Shows under ${kinds.length > 1 ? 'Albums' : 'your groups'}`)]
+                    h('div', { class: 'choices' }, parent ? [choice(1, true, `Yes, add it to ${parent.name.split(/[s']/)[0]}`, 'Stays a section of the franchise'), choice(2, false, 'No, keep it as its own album', `Shows under ${kinds.length > 1 ? 'Albums' : 'your groups'}`)]
                         : [choice(1, true, 'Yes, keep it together', `Stays one ${word}`), choice(2, false, 'No, ungroup its files', 'They show below your groups')])]
                     : h('div', { class: 'nothing', text: 'Nothing to ask. Edit library is there for anything else.' }),
                 leftover || !modelReady() ? h('div', { class: 'card-p leftover' }, h('div', { class: 'grow' }, h('div', { class: 'nm', text: leftover ? `${plural(leftover, 'file')} fit${leftover === 1 ? 's' : ''} no group` : 'Loose files and unsure groups' }), h('div', { class: 'mt', text: leftover ? 'They show below your groups.' : 'Connect an AI to let it sort them.' })),

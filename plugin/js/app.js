@@ -2102,7 +2102,7 @@
         $('#ungroupedCount').textContent = ungroupedPage ? String(ungroupedPage.matching === ungroupedPage.total ? ungroupedPage.total : `${ungroupedPage.matching} / ${ungroupedPage.total}`) : '';
         list.replaceChildren(...[...ungroupedItems.map(item => h('div', { class: 'ungrouped-file lrow', 'data-key': item.key, tabindex: '0', draggable: 'true', 'aria-label': 'Pick up ' + item.title,
                 ondragstart: e => beginMoveDrag(e, item), ondragend: () => { if (moveBusy) clearMoveVisuals(); else cancelMoveDrag(); },
-                onclick: e => movePickup(e, item), onkeydown: e => { if (e.key === ' ') movePickup(e, item); } },
+                onclick: e => movePickup(e, item), onkeydown: e => { if (e.key === ' ') movePickup(e, item); }, oncontextmenu: e => ungroupedMenu(e, item, e.currentTarget) },
             h('span', { class: 'trunc', text: item.title, title: item.title }), h('span', { class: 'd', text: item.duration ? fmtTrackTime(item.duration) : '' }))),
             ungroupedPage?.hasMore ? h('button', { type: 'button', class: 'btn small', onclick: () => loadUngrouped(true) }, 'Load more') : null].filter(Boolean));
         list.scrollTop = top;
@@ -2432,6 +2432,36 @@
         ];
         showMenu(e, ...entries.filter(Boolean));
     }
+    const keyOf = id => Shortcuts.binding(state.settings, id) || '';
+    // Section label: rename, or remove it (its albums stay, unsectioned).
+    function sectionMenu(e, f, s) {
+        e.preventDefault(); e.stopPropagation();
+        showMenu(e, mi('Rename section…', () => openSectionDialog('rename', s, [], { id: f.group.id, stable: true }), { k: keyOf('edit.rename') }),
+            mi('Remove section', () => removeDivider(f.group.id, s.id)), h('div', { class: 'msep' }), mi('Albums stay, just unsectioned', null, { disabled: true }));
+    }
+    // A track row in the open group's panel: dividers, take it out of the group, Details.
+    function trackEditMenu(e, m) {
+        e.preventDefault(); e.stopPropagation();
+        showMenu(e, mi('Start a divider here…', () => openMoveDialog(m, 'divider')),
+            mi('Rename divider…', () => openMoveDialog(m, 'divider'), { disabled: !m.divider }),
+            mi('Remove divider', async () => { try { await api.setDivider(m.key, ''); clearOrganizationChanges(); await reopenAlbum(); } catch (err) { toast(err.message, 'err'); } }, { disabled: !m.divider }),
+            h('div', { class: 'msep' }), mi('Remove from group', () => editRemove([m])), mi('Details…', () => editDialogs.openDetailsDialog(m), { k: keyOf('edit.details') }));
+    }
+    // A file in the Ungrouped list.
+    function ungroupedMenu(e, item, row) {
+        e.preventDefault(); e.stopPropagation();
+        const music = item.category === 'music', thisIs = (cat, label) => mi(label, () => setCategory(item, cat), { checked: (cat === 'music') === music });
+        showMenu(e, mi('Preview', () => openUngroupedPreview(row, { scrub: false }), { k: 'Alt+click' }), mi('Create group…', () => openGroupEditor([item], 'create')), mi('Move to group…', () => openGroupEditor([item], 'move')),
+            h('div', { class: 'msep' }), mi('This is…', null, { sub: [thisIs('sfx', 'A sound effect'), thisIs('music', 'Music')] }),
+            h('div', { class: 'msep' }), mi('Open in Explorer', () => api.showInFolder(item.key).catch(err => toast(err.message, 'err'))));
+    }
+    // Empty space in the grid while editing.
+    function emptyEditMenu(e) {
+        e.preventDefault();
+        showMenu(e, mi('New group from selection', () => openGroupEditor(manualSelection(), 'create'), { k: keyOf('edit.group'), disabled: !!manualActionReason(manualSelection(), 'create') }),
+            mi('Add divider', () => runEditAction('edit.divider'), { k: keyOf('edit.divider') }), h('div', { class: 'msep' }),
+            mi('Undo', () => undoGroupEdit(), { k: keyOf('edit.undo') || 'Ctrl+Z', disabled: !manualChoices?.canUndo }), mi('Redo', () => redoGroupEdit(), { k: keyOf('edit.redo') || 'Ctrl+Shift+Z', disabled: !manualChoices?.canRedo }));
+    }
     // ---------- Edit mode: view, keys and the open-group panel (chunk 209) ----------
     const EDIT_IDS = Shortcuts.ACTIONS.filter(a => a.scope === 'edit').map(a => a.id);
     const editView = () => 'grid'; // one layout; the list and row views are gone (chunk 217)
@@ -2672,7 +2702,7 @@
             h('button', { type: 'button', class: 'btn small ghost', 'aria-label': 'Close ' + cardTitle(item), onclick: () => collapseInline(key) }, 'Close'));
         if (mode === 'names') {
             body.replaceChildren(members.length
-                ? h('ol', { class: 'edit-names' }, ...members.map((m, i) => h('li', { class: 'edit-name', tabindex: '0', 'data-key': m.key, 'data-owner': item.group?.id, draggable: String(organizeMode),
+                ? h('ol', { class: 'edit-names' }, ...members.map((m, i) => h('li', { class: 'edit-name', tabindex: '0', 'data-key': m.key, 'data-owner': item.group?.id, draggable: String(organizeMode), oncontextmenu: e => trackEditMenu(e, m),
                     ondragstart: e => beginMoveDrag(e, m), ondragend: () => { if (moveBusy) clearMoveVisuals(); else cancelMoveDrag(); },
                     ondragover: e => moveOver(e, rowTarget(e, m)), ondragleave: e => clearDropMark(e.currentTarget), ondrop: e => moveDrop(e, rowTarget(e, m)) },
                     h('span', { class: 'edit-no', text: String(i + 1) }), h('span', { class: 'edit-name-text', text: cardTitle(m) }))))
@@ -2974,6 +3004,7 @@
         card.classList.remove('marking');
         if (card.hasPointerCapture?.(pointerId)) card.releasePointerCapture(pointerId);
     }
+    $('#grid').addEventListener('contextmenu', e => { if (organizeMode && !e.target.closest('.card, .fr, .edit-name, .edit-panel, .edit-sec-label')) emptyEditMenu(e); });
     for (const root of [$('#grid'), $('#albumPanel')]) {
         root.addEventListener('pointerdown', rangeDown); root.addEventListener('pointermove', rangeMove);
         root.addEventListener('pointerup', endCardRange); root.addEventListener('pointercancel', endCardRange);
@@ -4069,7 +4100,13 @@
             organizeMode ? h('span', { class: 'fc-dot' }) : null, h('span', { class: 'fr-thumb' }, ...thumbs), h('span', { class: 'fr-name', text: cardTitle(f), title: f.title }),
             h('span', { class: 'fr-meta', text: loading ? 'Franchise' : organizeMode ? `Franchise · ${plural(albums.length, 'album')}` : shut ? `Franchise · ${plural(albums.length, 'album')} · ${plural(sections.length, 'section')}` : `Franchise · ${plural(albums.length, 'album')} · ${plural(tracks, 'track')}` }), h('span', { class: 'grow' }), organizeMode && !shut ? h('button', { type: 'button', class: 'btn ghost sm fr-add', onclick: () => openSectionDialog('create', null, [], { id: f.group.id, stable: true }) }, '+ Divider') : chev);
         const band = h('section', { class: 'fr band' + (shut ? ' shut' : ''), 'data-key': f.key, 'data-role': 'umbrella', ...(color ? { 'data-color': String(color) } : {}), style: color ? `--fc: ${tagColour(color)}` : null }, head);
-        band.addEventListener('contextmenu', e => { if (!e.target.closest('.card')) { e.preventDefault(); if (organizeMode) editMenu(e, f); else bandMenu(e, f); } });
+        band.addEventListener('contextmenu', e => {
+            if (e.target.closest('.card')) return;
+            e.preventDefault();
+            const lab = e.target.closest('.sec-label'), sid = lab?.parentElement.dataset.section;
+            if (organizeMode && sid) return sectionMenu(e, f, { id: sid, label: lab.textContent });
+            if (organizeMode) editMenu(e, f); else bandMenu(e, f);
+        });
         if (!shut && albums.length) {
             const order = [...sections.map(s => ({ id: s.id, label: s.label })), { id: null, label: 'Albums' }];
             band.append(h('div', { class: 'fr-secs' }, ...order.map(s => [s, albums.filter(a => (a.sectionId || null) === s.id)]).filter(([, list]) => list.length)
@@ -4380,7 +4417,10 @@
         const music = item.category === 'music';
         const thisIs = (cat, label) => mi(label, () => setCategory(item, cat), { checked: (cat === 'music') === music });
         const connected = state.resolve.connected, why = connected ? undefined : 'Open this panel from Resolve to add to the timeline';
-        const put = item.kind === 'audio' ? [mi('This is…', null, { sub: [thisIs('sfx', 'A sound effect'), thisIs('music', 'Music')] }), h('div', { class: 'msep' })]
+        const inPanel = item.kind === 'audio' && !item.playlist && e.target?.closest?.('#albumPanel');
+        const put = inPanel ? [mi('Add to timeline', () => doAction('add', item.key), { k: 'Enter', disabled: !connected, title: why }), mi('Media Pool only', () => doAction('import', item.key), { disabled: !connected, title: why }),
+            mi('Clear In and Out', () => setMark(item, null), { k: 'Alt+X' }), h('div', { class: 'msep' }), mi('This is…', null, { sub: [thisIs('sfx', 'A sound effect'), thisIs('music', 'Music')] }), h('div', { class: 'msep' })]
+            : item.kind === 'audio' ? [mi('This is…', null, { sub: [thisIs('sfx', 'A sound effect'), thisIs('music', 'Music')] }), h('div', { class: 'msep' })]
             : [mi('Add to timeline', () => doAction('add', item.key), { k: 'Enter', disabled: !connected, title: why }), mi('Media Pool only', () => doAction('import', item.key), { disabled: !connected, title: why }), h('div', { class: 'msep' })];
         const tagItem = mi('Edit tags…', () => openTags(item));
         const similar = item.playlist ? null : mi('Find similar', () => findSimilar(item));
@@ -4537,7 +4577,7 @@
                 ? h('button', { role: 'menuitem', onclick: async () => { closeCardMenu(); try { await api.lookupAgain(item.key); toast('Asking TVmaze again. Open the show again to see it.', 'ok'); } catch (err) { toast(err.message, 'err'); } } }, 'Look this show up again')
                 : null,
             h('div', { class: 'msep' }),
-            ...(!organizeMode ? [] : [h('div', { class: 'mh', text: 'Edit this group' }),
+            ...(!organizeMode ? [state.site === 'folders' ? mi('Edit library…', () => setOrganizeMode(true), { k: keyOf('organization.edit') }) : null] : [h('div', { class: 'mh', text: 'Edit this group' }),
             item.group.needsLook ? h('button', { role: 'menuitem', title: 'Keep this grouping and stop flagging it.', onclick: () => { closeCardMenu(); looksRight([item]); } }, 'Looks right') : null,
             h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openGroupEditor([item], 'rename'); } }, 'Rename group…'),
             h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openGroupEditor([item], 'merge'); } }, 'Merge into…'),

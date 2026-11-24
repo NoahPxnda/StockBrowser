@@ -2747,6 +2747,7 @@
             return;
         }
         if (moveDrag) { e.preventDefault(); cancelMoveDrag(); return; }
+        if ($('#cardMenu')?.hidden === false) return; // Esc closes an open menu first (its own listener)
         if (organizeMode) { e.preventDefault(); setOrganizeMode(false); $('#q').focus(); }
         else if (groupSel.size) clearGroupSel();
     });
@@ -4609,7 +4610,8 @@
                 renderAlbumReview(plan, { scope: 'music' }, { body: panel, accept, reject, extra: [], close: done });
             } catch (err) { body.replaceChildren(h('p', { class: 'validation', role: 'alert', text: 'Could not read album evidence: ' + err.message })); }
         } });
-    $('#organizationGuideDlg').addEventListener('keydown', e => { if (setupUI.reviewing()) reviewUI.keydown(e); else setupUI.key(e); });
+    // On document: a repaint drops focus to the body, and the 1 / 2 answer keys must keep working.
+document.addEventListener('keydown', e => { if (!$('#organizationGuideDlg').open) return; if (setupUI.reviewing()) reviewUI.keydown(e); else setupUI.key(e); });
     const setupUI = LibrarySetupUI({ $, h, api, fileUrl, settings: () => state.settings, flushCredentials: () => flushCredentials(), reviewer: reviewUI,
         browse: () => { $('#organizationGuideDlg').close(); goSite('all'); },
         dev: devOn,
@@ -4799,6 +4801,8 @@
 
     api.onOrganizeProgress(p => setupUI.progress(p));
     api.onAutoFiled(({ count, label }) => toast(`Filed ${count} new file${count === 1 ? '' : 's'} into ${label}`, 'ok', { label: 'Undo', run: undoGroupEdit }));
+    // Check hook: ?openSetup=1 opens the Organize your library guide once the mock app has started.
+    if (/[?&]openSetup=/.test(globalThis.location?.search || '')) setTimeout(() => openOrganizationSetup(OrganizationRoutes.setup('library')), 800);
     $('#folderOrganize').addEventListener('click', () => openOrganizationSetup(OrganizationRoutes.setup('settings')));
     $('#settingsAlbumReview').addEventListener('click', () => openOrganizationSetup(OrganizationRoutes.albums('settings')));
 

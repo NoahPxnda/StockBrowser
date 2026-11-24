@@ -82,6 +82,7 @@
     </header>
     <div class="subbar" id="resultsBar">
         <nav class="kinds" id="siteTabs" aria-label="Sites"></nav>
+        <div class="crumb" id="libraryCrumb" hidden></div>
         <div class="grow"></div>
         <div class="filters menu-wrap">
             <button class="btn sm" type="button" id="filtersBtn" aria-expanded="false" aria-controls="filtersPanel">
@@ -106,6 +107,7 @@
                 <div class="size-ticks" aria-hidden="true"><span>XS</span><span>S</span><span>M</span><span>L</span><span>XL</span></div>
             </div>
         </div>
+        <button class="btn sm" type="button" id="editLibraryBtn" hidden title="Edit library (Ctrl+Shift+E)"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 2.5l3 3L6 13H3v-3z"/></svg>Edit library</button>
     </div>
     <div class="ctoast" id="countToast" role="status" hidden></div>
     <div id="noticeSlot" class="notices" role="region" aria-label="Notices">
@@ -139,11 +141,14 @@
 
     <div id="listBar" class="list-bar" hidden role="toolbar" aria-label="Opened playlist"></div>
 
+    <div id="mainRow">
     <main id="scroller">
         <div id="grid" class="grid" aria-live="polite"></div>
         <div id="empty" class="empty" hidden></div>
         <div id="sentinel" class="sentinel"><button class="btn" id="moreBtn" hidden>Load more</button></div>
     </main>
+    <aside class="side" id="albumPanel" aria-label="Open album" hidden></aside>
+    </div>
 
     <footer class="footbar" id="statusBar">
         <span id="resultInfo" class="result-info"></span><span id="libraryLine" class="result-info" hidden></span><span id="giphyMark" class="giphy-mark" hidden>Powered by GIPHY</span>
@@ -152,6 +157,7 @@
         <span class="row legend" id="legendWarn"><span class="lic" style="background: var(--warn)"></span>Check the rights yourself</span>
         <span class="grow"></span>
         <button class="quiet" type="button" id="creditsBtn" title="Credits for the clips on your timeline">Credits for this timeline</button>
+        <span class="mono" id="librarySize" hidden></span>
     </footer>
 
     <div id="player" class="player scrim" hidden role="dialog" aria-modal="true" aria-labelledby="pTitle">

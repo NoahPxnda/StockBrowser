@@ -277,6 +277,7 @@
         const selected = scopeButton(state.site);
         for (const b of document.querySelectorAll('#scopeTabs button')) { const on = b.dataset.scope === selected; b.setAttribute('aria-selected', String(on)); b.classList.toggle('on', on); }
         $('#siteTabs').hidden = scope !== 'online';
+        paintCrumb();
         for (const b of document.querySelectorAll('#siteTabs button')) {
             const site = b.dataset.site, on = site === state.site, needsKey = site !== 'all' && siteOn(site) && !hasKey(site);
             b.setAttribute('aria-checked', String(on));
@@ -810,7 +811,7 @@
             const query = searchQuery();
             if (query !== state.query) { state.query = query; beginSearchSession(); }
         }
-        if (reset) { leavePlaylistView(); if (groupSel.size) clearGroupSel(); inlineOpen.clear(); inlineCache.clear(); inlineApplied = false; }
+        if (reset) { closeAlbumPanel(); bandsApplied = false; $('#grid').classList.remove('bands'); delete $('#scroller').dataset.bands; leavePlaylistView(); if (groupSel.size) clearGroupSel(); inlineOpen.clear(); inlineCache.clear(); inlineApplied = false; }
         if (isLink(state.query)) return runLink(state.query);
         const req = ++state.reqId;
         if (reset) {
@@ -880,7 +881,7 @@
             const fresh = all.filter(i => !state.keys.has(i.key));
             for (const i of fresh) state.keys.add(i.key);
             state.items.push(...fresh);
-            $('#grid').append(...fresh.map(cardFor));
+            if (!bandsOn()) $('#grid').append(...fresh.map(cardFor));
             if (fresh.length) startupMark('firstResults');
             fetchAllAhead(fresh);
             agg.fresh = (agg.fresh || 0) + fresh.length;
@@ -1088,7 +1089,7 @@
         const sounds = isSound(state.site === 'collections' ? (state.collKind || 'audio') : state.kind);
         $('#legendFree').hidden = sounds || !shown.some(i => !risky(i));
         $('#legendWarn').hidden = sounds || !shown.some(risky);
-        $('#creditsBtn').hidden = sounds;
+        $('#creditsBtn').hidden = sounds && state.site !== 'folders';
     }
 
     // Whether this search asks YouTube for its next page (YouTube's tab, or "All" with YouTube in it).
@@ -1580,7 +1581,7 @@
         if (state.playerIndex >= 0 && state.items[state.playerIndex]?.key === key) paintPlayer();
     }
 
-    $('#grid').addEventListener('click', e => {
+    const gridClick = e => {
         const card = e.target.closest('.card');
         if (!card) return;
         if (dragJustHappened) { dragJustHappened = false; return; }
@@ -1613,7 +1614,9 @@
         const mods = !basket.run && Sel.intent(basket.sel, { ctrl, shift: e.shiftKey });
         if (mods) return pick(key, mods);
         openPlayer(key);
-    });
+    };
+    $('#grid').addEventListener('click', gridClick);
+    $('#albumPanel').addEventListener('click', gridClick);
     // ---------- picked group cards (Ungroup / Merge several at once) ----------
     const groupSel = new Set();
     let groupAnchor = null;
@@ -2547,6 +2550,7 @@
             if (e.ctrlKey || e.metaKey || e.shiftKey) return pickGroup(item.key, !!e.shiftKey && !e.ctrlKey && !e.metaKey);
             return toggleInline(item.key, card);
         }
+        if (bandsOn() && item.kind === 'audio' && item.group?.role !== 'umbrella') return openAlbumPanel(item);
         return inlineActive() ? toggleInline(item.key, card) : openPlaylistView(item.key);
     }
     // A franchise's section headings become labelled sections laid side by side (grid view).
@@ -2907,10 +2911,10 @@
     document.addEventListener('contextmenu', e => {
         if (performance.now() < ui.markMenuBlockUntil || cardRangeDrag || player.rangeDragging()) { e.preventDefault(); e.stopPropagation(); }
     }, true);
-    $('#grid').addEventListener('pointerdown', e => {
+    const rangeDown = e => {
         if (e.button !== 2 || !e.altKey) return;
         const card = e.target.closest('.card');
-        if (!card || card !== hover.card || !e.target.closest('.media')) return;
+        if (!card || card !== hover.card || !e.target.closest('.media, .st')) return;
         const item = itemByKey(card.dataset.key);
         const from = item && hoverTimeAt(card, item, e.clientX);
         if (from == null || !canMark(item)) return;
@@ -2919,8 +2923,8 @@
         cardRangeDrag = { card, item, from, moved: false, pointerId: e.pointerId, dur: item.kind === 'audio' ? hover.audio.duration : hover.video.duration };
         card.setPointerCapture(e.pointerId);
         card.classList.add('marking');
-    });
-    $('#grid').addEventListener('pointermove', e => {
+    };
+    const rangeMove = e => {
         if (!cardRangeDrag) return;
         const { card, item } = cardRangeDrag;
         const t = hoverTimeAt(card, item, e.clientX);
@@ -2931,7 +2935,7 @@
         const a = Marks.snap(Math.min(t, cardRangeDrag.from), fps);
         const b = Marks.snap(Math.max(t, cardRangeDrag.from), fps);
         setMark(item, { in: a, out: b }, cardRangeDrag.dur);
-    });
+    };
     function endCardRange() {
         if (!cardRangeDrag) return;
         const { card, item, moved, pointerId } = cardRangeDrag;
@@ -2942,11 +2946,13 @@
         card.classList.remove('marking');
         if (card.hasPointerCapture?.(pointerId)) card.releasePointerCapture(pointerId);
     }
-    $('#grid').addEventListener('pointerup', endCardRange);
-    $('#grid').addEventListener('pointercancel', endCardRange);
-    $('#grid').addEventListener('contextmenu', e => {
-        if (cardRangeDrag || (e.altKey && e.target.closest('.card .media'))) e.preventDefault();
-    });
+    for (const root of [$('#grid'), $('#albumPanel')]) {
+        root.addEventListener('pointerdown', rangeDown); root.addEventListener('pointermove', rangeMove);
+        root.addEventListener('pointerup', endCardRange); root.addEventListener('pointercancel', endCardRange);
+        root.addEventListener('contextmenu', e => {
+            if (cardRangeDrag || (e.altKey && e.target.closest('.card .media, .card .st'))) e.preventDefault();
+        });
+    }
 
     // ---------- hover previews ----------
     const hover = { card: null, timer: null, video: null, audio: null, raf: 0 };
@@ -3862,7 +3868,10 @@
     function paintLibView() {
         const shown = shownView();
         document.body.dataset.libView = shown;
+        if (bandsOn()) { if (inlineApplied) applyInline(false); paintBands(); return; }
+        if (bandsApplied) { closeAlbumPanel(); leaveBands(); }
         if (!listView && (shown === 'inline') !== inlineApplied) applyInline(shown === 'inline');
+        paintCrumb();
     }
 
     // Inline: a group's members go into state.items right after it (so hover, the player, picking,
@@ -3968,6 +3977,168 @@
         state.items = LV.removeMembers(state.items, key);
         const card = $('#grid').querySelector(`.card[data-key="${CSS.escape(key)}"]`);
         paintToggle(card?.querySelector('.inline-toggle'), false);
+    }
+
+    // ---------- Library bands and the album side panel (chunk 217) ----------
+    // Music and sound-pack Library: franchises on bands (sections side by side), loose albums, ungrouped files below.
+    // Every node is a normal card made by cardFor with its children swapped, so hover, picking, menus and drag keep working.
+    const bandsOn = () => inlineActive() && !listView && ['music', 'audio'].includes(state.kind);
+    let bandsApplied = false;
+    const bandLoading = new Set();
+    const franchiseOf = item => (item.inlineOf ? itemByKey(item.inlineOf) : null);
+    const tagColour = n => `var(--tag-${n})`;
+    function coverEl(item) {
+        const el = h('div', { class: 'cover' });
+        const src = item.localThumb ? fileUrl(item.localThumb) : item.thumb;
+        if (src) el.style.backgroundImage = `url("${src}")`;
+        else if (item.source === 'folders') Promise.resolve(api.localThumb?.(item.key)).then(p => { if (p) { item.localThumb = p; el.style.backgroundImage = `url("${fileUrl(p)}")`; } }).catch(() => {});
+        return el;
+    }
+    const trackWord = n => plural(n, 'track');
+    function albNode(item, { sectioned = false } = {}) {
+        const card = cardFor(item), n = item.playlist?.count || 0, year = item.albumInfo?.year || '';
+        card.classList.add('alb'); card.classList.toggle('open', albumPanel.key === item.key);
+        card.replaceChildren(coverEl(item), h('div', { class: 'col', style: 'min-width: 0' }, h('div', { class: 't', text: cardTitle(item), title: item.title }),
+            h('div', { class: 's', text: [year, n ? (sectioned && year ? String(n) : trackWord(n)) : ''].filter(Boolean).join(' · ') })));
+        return card;
+    }
+    const fmtTrackTime = s => { s = Math.round(s || 0); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+    // A track or an ungrouped file: its name on its own faint waveform; hovering swaps the name for the preview waveform.
+    function strkNode(item, no = '') {
+        const card = cardFor(item);
+        card.className = 'card strk kind-audio' + (basket.items.has(item.key) ? ' picked' : '');
+        card.replaceChildren(h('span', { class: 'no', text: String(no) }),
+            h('span', { class: 'st' }, h('canvas', { class: 'wave' }), h('span', { class: 'nm', text: cardTitle(item), title: item.title }), h('div', { class: 'playline' }), h('div', { class: 'mark-band', hidden: true, title: 'Marked in / out: only this part is added' }),
+                h('span', { class: 'ha' },
+                    h('button', { type: 'button', class: 'hov-act', 'data-act': 'add', title: 'Add to timeline', 'aria-label': 'Add to timeline' }, icon('plus')),
+                    h('button', { type: 'button', class: 'hov-act', 'data-act': 'import', title: 'Media Pool only', 'aria-label': 'Media Pool only' }, icon('pool')))),
+            h('span', { class: 'd', text: item.duration ? fmtTrackTime(item.duration) : '' }));
+        return card;
+    }
+    // Members of a franchise: loaded once per search, then kept in state.items right after it (like inline expansion).
+    function bandMembers(f) {
+        const r = inlineCache.get(f.key);
+        if (!r) {
+            if (!bandLoading.has(f.key)) {
+                bandLoading.add(f.key);
+                api.openPlaylist(f.key, { category: f.category }).then(res => { inlineCache.set(f.key, res); }).catch(() => { inlineCache.set(f.key, { items: [], sections: [] }); })
+                    .finally(() => { bandLoading.delete(f.key); if (bandsOn()) paintBands(); });
+            }
+            return { items: [], sections: [], loading: true };
+        }
+        state.items = LV.insertMembers(state.items, f.key, browseVisible(r.items));
+        return { items: state.items.filter(i => i.inlineOf === f.key), sections: r.sections || [] };
+    }
+    function bandNode(f) {
+        const { items: members, sections, loading } = bandMembers(f), shut = franchiseClosed.has(f.key);
+        const albums = members.filter(i => i.playlist), tracks = albums.reduce((n, i) => n + (i.playlist.count || 0), 0);
+        const color = f.group?.color;
+        const thumbs = albums.slice(0, 4).map(a => { const i = h('i'), src = a.localThumb ? fileUrl(a.localThumb) : a.thumb; if (src) i.style.backgroundImage = `url("${src}")`; return i; });
+        const chev = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        for (const [k, v] of Object.entries({ width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', stroke: 'var(--text-3)', 'stroke-width': 1.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })) chev.setAttribute(k, v);
+        chev.innerHTML = shut ? '<path d="M4 6l4 4 4-4"/>' : '<path d="M4 10l4-4 4 4"/>';
+        const head = h('button', { type: 'button', class: 'fr-head', 'aria-expanded': String(!shut), onclick: () => toggleBand(f.key) },
+            h('span', { class: 'fr-thumb' }, ...thumbs), h('span', { class: 'fr-name', text: cardTitle(f), title: f.title }),
+            h('span', { class: 'fr-meta', text: loading ? 'Franchise' : shut ? `Franchise · ${plural(albums.length, 'album')} · ${plural(sections.length, 'section')}` : `Franchise · ${plural(albums.length, 'album')} · ${plural(tracks, 'track')}` }), h('span', { class: 'grow' }), chev);
+        const band = h('section', { class: 'fr band' + (shut ? ' shut' : ''), 'data-key': f.key, 'data-role': 'umbrella', ...(color ? { 'data-color': String(color) } : {}), style: color ? `--fc: ${tagColour(color)}` : null }, head);
+        band.addEventListener('contextmenu', e => { if (!e.target.closest('.card')) { e.preventDefault(); bandMenu(e, f); } });
+        if (!shut && albums.length) {
+            const order = [...sections.map(s => ({ id: s.id, label: s.label })), { id: null, label: 'Albums' }];
+            band.append(h('div', { class: 'fr-secs' }, ...order.map(s => [s, albums.filter(a => (a.sectionId || null) === s.id)]).filter(([, list]) => list.length)
+                .map(([s, list]) => h('div', { class: 'sec', 'data-section': s.id || '' }, h('div', { class: 'sec-label', text: s.label }), h('div', { class: 'sec-row' }, ...list.map(a => albNode(a, { sectioned: true })))))));
+        }
+        return band;
+    }
+    function toggleBand(key) {
+        if (franchiseClosed.has(key)) franchiseClosed.delete(key); else franchiseClosed.add(key);
+        paintBands();
+    }
+    function paintBands() {
+        const grid = $('#grid'), scroll = $('#scroller').scrollTop;
+        const { franchises, loose, ungrouped } = LV.bandLayout(state.items, { showUngroupedBelow: state.settings.showUngroupedBelow !== false && !(organizeMode && state.settings.showUngroupedPanel) });
+        bandsApplied = true; grid.classList.add('bands'); $('#scroller').dataset.bands = '1';
+        const secBlock = (label, body, cls = '') => h('section', { class: 'fr plain ' + cls }, h('div', { class: 'sec-label', text: label }), body);
+        grid.replaceChildren(...franchises.map(bandNode),
+            ...(loose.length ? [secBlock('Albums', h('div', { class: 'loose' }, ...loose.map(a => albNode(a))), 'loose-albums')] : []),
+            ...(ungrouped.length ? [secBlock('Ungrouped', h('div', { class: 'ugrid' }, ...ungrouped.map(i => strkNode(i))), 'ungrouped-files')] : []));
+        grid.classList.remove('audio');
+        fetchAllAhead(ungrouped);
+        $('#scroller').scrollTop = scroll;
+        paintCrumb();
+    }
+    function leaveBands() {
+        if (!bandsApplied) return;
+        bandsApplied = false; $('#grid').classList.remove('bands'); delete $('#scroller').dataset.bands;
+        state.items = state.items.filter(i => !i.inlineOf);
+        $('#grid').replaceChildren(...state.items.map(cardFor));
+    }
+    function paintCrumb() {
+        const inLib = state.site === 'folders';
+        $('#libraryCrumb').hidden = !inLib; $('#editLibraryBtn').hidden = !inLib || organizeMode;
+        $('#librarySize').hidden = !inLib;
+        const q = $('#q'); if (!q.dataset.ph) q.dataset.ph = q.placeholder;
+        q.placeholder = inLib && ['music', 'audio'].includes(state.kind) ? `Search your ${state.kind === 'music' ? 'music' : 'sounds'}, groups, moods` : q.dataset.ph;
+        if (!inLib) return;
+        const top = state.items.filter(i => !i.inlineOf), albums = state.items.filter(i => i.playlist && i.group?.role !== 'umbrella');
+        const n = albums.reduce((s, i) => s + (i.playlist.count || 0), 0) + top.filter(i => !i.playlist).length;
+        $('#libraryCrumb').replaceChildren(h('span', { text: 'Library' }), h('span', { text: '/' }), h('b', { text: cap(KIND_LABEL[state.kind] || state.kind) }),
+            n ? h('span', { class: 'mono', style: 'font-size: 11px; margin-left: 4px', text: `${trackWord(n)} · ${plural(albums.length, 'album')}` }) : null);
+        const o = libraryOverview;
+        $('#librarySize').textContent = o ? `Library · ${o.bytes ? `${(o.bytes / 2 ** 30).toFixed(1)} GB` : plural((o.organized || 0) + (o.ungrouped || 0), 'file')}` : '';
+    }
+
+    // The album side panel: audio groups open beside the grid, never full screen.
+    const albumPanel = { key: null, req: 0 };
+    function paintOpenCover() {
+        for (const c of $('#grid').querySelectorAll('.card.alb')) c.classList.toggle('open', c.dataset.key === albumPanel.key);
+    }
+    function closeAlbumPanel() {
+        if (!albumPanel.key) return;
+        stopHover();
+        state.items = LV.removeMembers(state.items, albumPanel.key);
+        albumPanel.key = null; ++albumPanel.req;
+        $('#albumPanel').hidden = true; $('#albumPanel').replaceChildren();
+        paintOpenCover();
+    }
+    async function openAlbumPanel(item) {
+        if (albumPanel.key === item.key) return closeAlbumPanel();
+        if (albumPanel.key) state.items = LV.removeMembers(state.items, albumPanel.key);
+        albumPanel.key = item.key; const req = ++albumPanel.req;
+        const panel = $('#albumPanel'), fr = franchiseOf(item);
+        paintOpenCover();
+        const close = h('button', { type: 'button', class: 'ib sp-close', 'aria-label': 'Close album', onclick: closeAlbumPanel }, icon('close'));
+        const head = facts => h('div', { class: 'sp-head' }, coverEl(item), h('div', { class: 'col' },
+            h('div', { class: 'sp-crumb', text: [fr ? cardTitle(fr) : 'Albums', item.section].filter(Boolean).join(' · ') }), h('div', { class: 'sp-title', text: item.albumInfo?.title || cardTitle(item), title: item.title }),
+            item.author ? h('div', { class: 'sp-artist', text: item.author }) : null, h('div', { class: 'sp-facts', text: facts })), close);
+        const body = h('div', { class: 'tracks' }, h('div', { class: 'sp-note', text: 'Opening…' }));
+        panel.hidden = false; panel.replaceChildren(head([item.albumInfo?.year, trackWord(item.playlist?.count || 0)].filter(Boolean).join(' · ')), body);
+        try {
+            const r = await api.openPlaylist(item.key, { category: item.category });
+            if (req !== albumPanel.req) return;
+            state.items = LV.insertMembers(state.items, item.key, browseVisible(r.items));
+            const members = state.items.filter(i => i.inlineOf === item.key), discs = members.filter(i => i.divider).length;
+            body.replaceChildren(...(members.length ? members.flatMap((m, n) => [...(m.divider && discs > 1 ? [h('div', { class: 'disc', text: m.divider })] : []), strkNode(m, n + 1 - (discs > 1 ? Math.max(0, members.slice(0, n + 1).map(x => !!x.divider).lastIndexOf(true)) : 0))]) : [h('div', { class: 'sp-note', text: `This ${groupWord(item)} is empty.` })]));
+            panel.firstChild.replaceWith(head([item.albumInfo?.year, discs > 1 ? `${discs} discs` : '', trackWord(members.length)].filter(Boolean).join(' · ')));
+            fetchAllAhead(members);
+        } catch (e) {
+            if (req !== albumPanel.req) return;
+            body.replaceChildren(h('div', { class: 'sp-note', text: `Couldn't open the ${groupWord(item)}: ${e.message}` }));
+        }
+    }
+    document.addEventListener('keydown', e => {
+        if (e.key !== 'Escape' || !albumPanel.key || e.defaultPrevented) return;
+        if (!$('#cardMenu').hidden || !$('#player').hidden || document.querySelector('dialog[open]') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) || basket.sel.keys.length) return;
+        closeAlbumPanel();
+    });
+
+    // A franchise band's own menu (Menus board, "In the library").
+    function bandMenu(e, f) {
+        const shut = franchiseClosed.has(f.key);
+        showMenu(e,
+            h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); toggleBand(f.key); } }, h('span', { text: shut ? 'Expand' : 'Collapse' })),
+            h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); for (const o of state.items) if (o.group?.role === 'umbrella' && !o.inlineOf && o.key !== f.key) franchiseClosed.add(o.key); franchiseClosed.delete(f.key); paintBands(); } }, h('span', { text: 'Collapse all others' })),
+            h('div', { class: 'msep', role: 'separator' }),
+            h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); setOrganizeMode(true); } }, h('span', { text: 'Edit library…' }), h('kbd', { text: Shortcuts.binding(state.settings, 'organization.edit') || '' })));
     }
 
     // Back to the results the playlist was opened from (restore: false = a new search replaces them).

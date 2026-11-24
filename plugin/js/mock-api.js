@@ -76,6 +76,7 @@
     // Only the board's sites are on, the day for result mixing is pinned, and the lists below are split between sites
     // so that the seeded mix of that day comes out in the board's order.
     const fixtureName = mockParams.get('fixture');
+    const libFixture = ['library', 'edit', 'setup'].includes(fixtureName); // chunk 217, see below
     const grey = (w, h, shade = '#2a2a30') => 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="${shade}"/></svg>`);
     // A CSS linear-gradient as an SVG picture, so the fixture thumbnails stand in for the boards' art (v1..v8).
     const gradient = (w, h, deg, stops) => {
@@ -135,6 +136,7 @@
         });
         window.__mixDay = '2026-11-20';
     }
+    if (libFixture) Object.assign(settings, { uiScale: 'fixed', hoverVolume: 0.64, lastKind: 'music', lastSite: 'folders', keyReminder: false, localFolders: ['C:\\Music'], librarySetup: 'completed' });
     if (setupStorage) {
         try {
             const saved = JSON.parse(localStorage.getItem(setupStorage));
@@ -260,7 +262,8 @@
 
     // Opt-in organization fixture (?orgFixture=repair) for visual drag-and-drop checks: a small
     // deterministic two-level store (umbrellas, sets, revision and undo) in its own namespace.
-    const orgFixture = mockParams.get('orgFixture') === 'repair';
+    // ?fixture=library|edit|setup (chunk 217): a small music library on the same store, for reports/redesign-check.cjs.
+    const orgFixture = mockParams.get('orgFixture') === 'repair' || libFixture;
     let orgState = null;
     const resetOrgFixture = () => { orgState = {
         revision: 1, undo: null,
@@ -287,7 +290,38 @@
         orgState.groups.find(g => g.id === 'ms1').color = 2;
         orgState.groups.find(g => g.id === 'ss2').hidden = true;
     };
-    if (orgFixture) {
+    if (libFixture) {
+        // Neutral names. Shapes match the Library and Edit library boards: an indigo franchise with sections of 3 and 2 albums
+        // (the third has two discs and 13 tracks), a second franchise, 5 loose albums and ungrouped tracks.
+        const g = (id, name, extra = {}) => ({ id, name, division: 'music', role: 'set', parentId: null, ...extra });
+        const cv = { a1: ['#d9544a', '#5b1630'], a2: ['#e9c25a', '#8a4a12'], a3: ['#56b8a3', '#163e4a'], a4: ['#7c78e8', '#241d55'], a5: ['#e07ab0', '#4a1a44'], a6: ['#9fb0c0', '#2a3440'], a7: ['#6fbf5a', '#1e3d1c'], a8: ['#f08a3c', '#4a1f10'], a9: ['#4aa0e8', '#10284a'], a10: ['#c8b8a0', '#3d3226'] };
+        orgState = { revision: 1, undo: null, sections: [
+            { id: 'sec-off', groupId: 'fa', label: 'Official', order: 0 }, { id: 'sec-fan', groupId: 'fa', label: 'Fan albums', order: 1 },
+            { id: 'sec-b1', groupId: 'fb', label: 'Part one', order: 0 }, { id: 'sec-b2', groupId: 'fb', label: 'Part two', order: 1 }, { id: 'sec-b3', groupId: 'fb', label: 'Part three', order: 2 }],
+        groups: [
+            g('fa', 'Danganronpa', { role: 'umbrella', color: 5, order: 0, art: 'a4' }), g('fb', "JoJo's Bizarre Adventure", { role: 'umbrella', color: 3, order: 1, art: 'a2' }),
+            g('a1', 'Danganronpa OST', { parentId: 'fa', sectionId: 'sec-off', order: 0, art: 'a4', year: '2010', tracks: 48 }),
+            g('a2', 'Goodbye Despair', { parentId: 'fa', sectionId: 'sec-off', order: 1, art: 'a5', year: '2012', tracks: 52 }),
+            g('a3', 'Danganronpa V3', { parentId: 'fa', sectionId: 'sec-off', order: 2, art: 'a1', year: '2017', fullTitle: 'Danganronpa V3 Original Soundtrack', artist: 'Masafumi Takada', tracks: 13, discs: [8, 'Disc 2'] }),
+            g('a4', 'Despair Remixed', { parentId: 'fa', sectionId: 'sec-fan', order: 3, art: 'a6', year: '2021', tracks: 14 }),
+            g('a5', 'Hope Piano', { parentId: 'fa', sectionId: 'sec-fan', order: 4, art: 'a10', year: '2023', tracks: 12 }),
+            ...[['b1', 'Lumen Dawn', 'sec-b1', 'a2'], ['b2', 'Lumen Noon', 'sec-b1', 'a8'], ['b3', 'Lumen Dusk', 'sec-b2', 'a3'], ['b4', 'Lumen Night', 'sec-b2', 'a9'], ['b5', 'Lumen Echo', 'sec-b3', 'a5'], ['b6', 'Lumen Finale', 'sec-b3', 'a1']]
+                .map(([id, n, sec, a], i) => g(id, n, { parentId: 'fb', sectionId: sec, order: 10 + i, art: a, year: String(2001 + i), tracks: 3 })),
+            ...[['l1', 'Lo-fi Beds Vol. 2', 'a3', 24], ['l2', 'Cinematic Rises', 'a9', 18], ['l3', 'Chiptune Pack', 'a7', 30], ['l4', 'Nordic Ambience', 'a6', 11], ['l5', 'Trailer Hits', 'a8', 20]].map(([id, n, a, t], i) => g(id, n, { order: 20 + i, art: a, tracks: t })),
+        ] };
+        const names = ['Welcome to the Killing Game', 'Discussion -BREAK-', 'Truth or Lies', 'Ultimate Academy for Gifted Juveniles', 'Mind Mine', 'Climax Reasoning', 'Hope Is Despair', 'Thriller Act', 'Dangan V3 Opening', 'Trial Underground', 'Discussion -HEAT UP-', 'Despair Syndrome', 'Rebuttal Showdown'], durs = [134, 182, 167, 118, 211, 140, 245, 104, 129, 192, 175, 158, 200];
+        orgState.files = [];
+        for (const grp of orgState.groups) {
+            grp.cover = cv[grp.art] ? gradient(132, 132, 150, [[cv[grp.art][0], 0], [cv[grp.art][1], 1]]) : '';
+            for (let n = 0; n < (grp.tracks || 0); n++) orgState.files.push({
+                key: `folders:music:${grp.id}-${n}`, title: grp.discs || grp.tracks < 20 ? names[n % names.length] : `${grp.name} ${n + 1}`, source: 'folders', kind: 'audio', division: 'music', category: 'music', downloaded: 'on disk',
+                groupId: grp.id, order: n, duration: grp.id === 'a3' && n === 2 ? 62 : durs[n % durs.length], preview: TONE, ...(grp.discs && n === 0 ? { divider: 'Disc 1' } : grp.discs && n === grp.discs[0] ? { divider: grp.discs[1] } : {}) });
+        }
+        const loose = [['rain_loop_soft.wav', 72], ['Untitled theme demo', 160], ['crowd_murmur_bed.mp3', 185], ['piano_sketch_03.wav', 58], ['Boss Fight (cut)', 104], ['wind_low_drone.wav', 130],
+            ...(fixtureName === 'edit' ? [['harp_loop_a.wav', 44], ['sub_boom_01.wav', 8], ['tape_hiss_room.mp3', 215], ['market_walla.wav', 97], ['bell_tower_far.wav', 66], ['synth_pad_cm.wav', 150]] : [])];
+        loose.forEach(([title, duration], n) => orgState.files.push({ key: `folders:music:u${n}`, title, source: 'folders', kind: 'audio', division: 'music', category: 'music', downloaded: 'on disk', groupId: null, duration, preview: TONE, order: n }));
+    }
+    if (orgFixture && !libFixture) {
         resetOrgFixture();
         orgState.files = setupDivisions.flatMap(division => Array.from({ length: 95 }, (_, n) => ({
             key: `folders:${division}:${n}`, title: `${division === 'music' ? 'Unsorted track' : 'Unsorted clip'} ${String(n + 1).padStart(3, '0')}`,
@@ -308,7 +342,7 @@
         kind: ['music', 'sfx'].includes(g.division) ? 'audio' : g.division, category: g.division,
         playlist: { folder: g.role === 'umbrella' ? 'franchise' : g.division === 'music' ? 'album' : g.division === 'sfx' ? 'pack' : 'collection', count: orgState.files.filter(f => f.groupId === g.id).length },
         group: { stable: true, id: g.id, role: g.role, division: g.division, type: g.role === 'umbrella' ? 'franchise' : 'collection', ...(g.color ? { color: g.color } : {}), ...(g.hidden ? { hidden: true } : {}), ...(g.collage ? { collage: g.collage } : {}) },
-        ...(g.sectionId ? { sectionId: g.sectionId, section: orgState.sections.find(x => x.id === g.sectionId)?.label } : {}), author: '', tags: [], thumb: '', variants: [], duration: 0 });
+        ...(g.sectionId ? { sectionId: g.sectionId, section: orgState.sections.find(x => x.id === g.sectionId)?.label } : {}), author: g.artist || '', tags: [], thumb: g.cover || '', ...(g.year ? { albumInfo: { year: g.year, ...(g.fullTitle ? { title: g.fullTitle } : {}) } } : {}), variants: [], duration: 0 });
 
     const cancelled = new Set();
     async function fakeDownload(key) {
@@ -516,7 +550,7 @@
                 groups: groups.map(g => ({ id: g.id, key: 'folders:mock:' + g.id, name: g.name, role: g.role, parentId: g.parentId || null, artist: '', year: '', genre: '', more: 0,
                     files: files.filter(f => f.groupId === g.id).map(f => ({ key: f.key, name: f.title, tags: [] })) })) };
         },
-        organizationOverview: async () => ({ revision: 1, canUndo: false, organized: 62, ungrouped: 20, needsLook: 2, needsLookBy: { music: 1, video: 1 }, divisions: {
+        organizationOverview: async () => ({ ...(libFixture ? { bytes: 19757000000 } : {}), revision: 1, canUndo: false, organized: 62, ungrouped: 20, needsLook: 2, needsLookBy: { music: 1, video: 1 }, divisions: {
             video: [{ name: 'Anime' }, { name: 'Nature clips' }, { name: 'Ungrouped files', unassigned: true, files: [{}, {}], more: 4 }],
             music: [{ name: 'Album one' }, { name: 'Album two' }, { name: 'Album three' }], sfx: [], image: [{ name: 'Ungrouped files', unassigned: true, files: [{}], more: 9 }], texture: [], gif: [] } }),
         organizeInfo: async () => ({ fixes: 2, sent: 'File names, folder names, cached metadata and group labels go to your AI. Media files stay on disk.', rules: { instructions: 'Use clear names and keep manual decisions.' },

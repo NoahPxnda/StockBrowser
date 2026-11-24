@@ -476,7 +476,7 @@
 #settings .folder-count { align-self:center;white-space:nowrap }
 
 /* ===== Chunk 219: Graphite sheet (Settings, SitesKeys, SearchSet boards) ===== */
-#settings.sheet { position: fixed; inset: 0 0 0 auto; margin: 0; width: 720px; max-width: 100vw; height: 100dvh; max-height: 100dvh; border: 0; border-left: 1px solid var(--line-2); border-radius: 0; background: var(--surface); color: var(--text); box-shadow: -24px 0 50px rgba(0,0,0,.45); font: 13px/1.45 var(--font, 'Segoe UI', sans-serif); }
+#settings.sheet { position: fixed; inset: 0; margin: auto; width: min(960px, calc(100vw - 48px)); height: min(760px, calc(100dvh - 48px)); border: 1px solid var(--line-2); border-radius: 12px; background: var(--surface); color: var(--text); box-shadow: 0 24px 60px rgba(0,0,0,.55); font: 13px/1.45 var(--font, 'Segoe UI', sans-serif); }
 #settings.sheet.wide { width: 100vw; border-left: 0; box-shadow: none; }
 #settings.sheet::backdrop { background: transparent; backdrop-filter: none; }
 #settings.sheet button, #settings.sheet select, #settings.sheet input:not([type]), #settings.sheet input[type=text], #settings.sheet input[type=number], #settings.sheet input[type=password], #settings.sheet input[type=search] { background: var(--field, var(--bg)); border: 1px solid var(--line-2); border-radius: var(--r, 6px); color: var(--text); }
@@ -670,7 +670,7 @@
 #settings.sheet details.credential .key-row { padding: 0; gap: 6px; }
 #settings.sheet details.credential .key-row input { height: 32px; }
 #settings.sheet details.credential .error-line:empty { display: none; }
-@media (max-width: 800px) { #settings.sheet { width: 100vw; border-left: 0; box-shadow: none; } }
+@media (max-width: 800px) { #settings.sheet { width: calc(100vw - 16px); height: calc(100dvh - 16px); } }
 
 /* chunk 219 look pass 2 */
 #settings.sheet main[data-page=sites] .st-group { margin: 0; }

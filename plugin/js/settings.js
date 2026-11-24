@@ -840,7 +840,7 @@ window.StockSettings = function createSettings(ctx) {
                     c = { add, needed, on, all, pv, identity, row: h('div', { class: 'provider', 'data-site': src.name, 'data-setting': src.label }, identity, h('label', { class: 'provider-option' }, on), h('label', { class: 'provider-option dependent-option' }, all), h('label', { class: 'provider-option dependent-option' }, pv)) };
                     providerRows.set(src.name, c);
                 }
-                c.needed.hidden = !needKey;
+                if (needKey) c.identity.append(c.needed); else c.needed.parentNode?.removeChild(c.needed); // not in the DOM when no key is needed
                 c.row.className = 'provider' + (needKey ? ' unavailable' : !siteOn(src.name) ? ' site-off' : '');
                 if (c.on.checked === siteOn(src.name)) c.onDirty = false;
                 if (c.all.checked === !notInAll.includes(src.name)) c.allDirty = false;
@@ -870,7 +870,7 @@ window.StockSettings = function createSettings(ctx) {
         const k = globalThis.KeySteps?.KEY_STEPS?.[src.name];
         if (!k) return Welcome.credentialGuide(h, src.name, src);
         const bold = text => text.split('**').map((part, i) => i % 2 ? h('b', { text: part }) : part);
-        const host = k.url.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+        const host = k.url.replace(/^https?:\/\//, '').replace(/\/$/, '');
         return h('div', { class: 'tutorial' },
             h('div', { class: 'ktitle', text: `How to get a ${src.label} key · about ${k.minutes} minutes` }),
             h('ol', { class: 'howto' }, ...k.steps.map(t => h('li', {}, h('span', {}, ...bold(t))))),
@@ -880,12 +880,16 @@ window.StockSettings = function createSettings(ctx) {
 
     function paintKeys() {
         const s = state.settings;
-        const keyed = state.sources.filter(x => x.needsKey).sort((a, b) => Number(KEY_RECOMMENDED.has(b.name)) - Number(KEY_RECOMMENDED.has(a.name)));
+        // The board's sites first, in its order; other keyed sites follow the "Also uses a key" rows.
+        const KEY_ORDER = ['pixabay', 'pexels', 'youtube', 'freesound', 'unsplash', 'brave'];
+        const needing = state.sources.filter(x => x.needsKey), keyed = KEY_ORDER.map(n => needing.find(x => x.name === n)).filter(Boolean);
+        const more = needing.filter(x => !KEY_ORDER.includes(x.name)).sort((a, b) => Number(KEY_RECOMMENDED.has(b.name)) - Number(KEY_RECOMMENDED.has(a.name)));
         const freesoundExtras = $('#freesoundExtras'), shutterstockExtras = $('#shutterstockExtras');
+        shutterstockExtras.hidden = !needing.some(x => x.name === 'shutterstock');
         const row = src => {
             let c = credentialRows.get(src.name);
             if (!c) {
-                const input = h('input', { name: src.keySetting, type: 'password', autocomplete: 'off', spellcheck: 'false', 'aria-label': `${src.label} key` });
+                const input = h('input', { name: src.keySetting, type: 'password', placeholder: 'Paste your key', autocomplete: 'off', spellcheck: 'false', 'aria-label': `${src.label} key` });
                 const out = h('span', { class: 'connection', 'data-test-result': src.name, role: 'status', 'aria-live': 'polite' });
                 const error = h('p', { class: 'error-line', role: 'status' });
                 const test = h('button', { type: 'button', text: 'Test', onclick: () => checkKey(input) });
@@ -913,7 +917,7 @@ window.StockSettings = function createSettings(ctx) {
         const lastfm = { name: 'lastfm', label: 'Last.fm', keySetting: 'lastfmKey', keyUrl: 'https://www.last.fm/api/account/create', paid: false };
         const tmdb = { name: 'tmdb', label: 'TMDB', keySetting: 'tmdbKey', keyUrl: 'https://www.themoviedb.org/settings/api', paid: false };
         if (!paintKeys.also) paintKeys.also = h('div', { class: 'st-group', text: 'Also uses a key' });
-        const rows = [...keyed.map(row), paintKeys.also, row(lastfm), row(tmdb)], host = $('#keyRows');
+        const rows = [...keyed.map(row), paintKeys.also, row(lastfm), row(tmdb), ...more.map(row)], host = $('#keyRows');
         if (host.children.length !== rows.length || rows.some((item, i) => host.children[i] !== item)) host.replaceChildren(...rows);
     }
 

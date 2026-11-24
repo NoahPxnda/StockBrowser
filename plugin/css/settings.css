@@ -671,3 +671,38 @@
 #settings.sheet details.credential .key-row input { height: 32px; }
 #settings.sheet details.credential .error-line:empty { display: none; }
 @media (max-width: 800px) { #settings.sheet { width: 100vw; border-left: 0; box-shadow: none; } }
+
+/* chunk 219 look pass 2 */
+#settings.sheet main[data-page=sites] .st-group { margin: 0; }
+#settings.sheet main[data-page=sites] .provider-description { order: 1; }
+#settings.sheet main[data-page=sites] .provider .key-needed { order: 2; display: inline-flex; margin: 0; padding: 0; flex: none; gap: 0; }
+#settings.sheet main[data-page=sites] .provider.unavailable .provider-identity strong, #settings.sheet main[data-page=sites] .provider.unavailable .provider-description { opacity: .4; }
+#settings.sheet main[data-page=sites] .provider input[type=checkbox]:disabled, #settings.sheet main[data-page=sites] .provider input[type=checkbox]:disabled:checked { background: var(--field, var(--bg)); border-color: var(--line); opacity: .5; }
+#settings.sheet main[data-page=sites] .provider input[type=checkbox]:disabled::after { display: none; }
+#settings.sheet details.credential .credential-use, #settings.sheet details.credential .pill { display: none; }
+#settings.sheet details.credential .connection::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+#settings.sheet details.credential .connection.connected { color: var(--ok, #4cbf7a); }
+#settings.sheet details.credential .connection.error { color: var(--danger, #ef6a60); }
+#settings.sheet details.credential .connection.need::before { display: none; }
+/* Recommended keys: a gold star at the far left of the row instead of a pill */
+#settings.sheet details.credential > summary { position: relative; }
+#settings.sheet details.credential .pill.recommended { display: block; position: absolute; left: 0; top: 0; width: 12px; height: 40px; padding: 0; border: 0; background: none; font-size: 0; line-height: 0; overflow: visible; }
+#settings.sheet details.credential .pill.recommended::before { content: "\2605"; position: absolute; left: 1px; top: 50%; transform: translateY(-50%); font-size: 10px; line-height: 1; color: #f0c04a; }
+#settings.sheet details.credential > .tutorial { margin: 0 12px; padding: 0; max-width: none; display: flex; flex-direction: column; gap: 8px; line-height: normal; }
+#settings.sheet details.credential > .tutorial .ktitle { margin-top: 4px; }
+#settings.sheet details.credential > .tutorial ol.howto { margin: 2px 0 0; }
+#settings.sheet details.credential > .tutorial .kact { margin: 0; display: flex; align-items: center; gap: 8px; }
+#settings.sheet details.credential .howto li { padding: 0; margin: 0; }
+#settings.sheet details.credential > .key-row { margin: 0 12px; }
+#settings.sheet details.credential > .tutorial { line-height: 1.45; }
+#settings.sheet details.credential .pill.recommended::before { font-size: 8px; left: 2px; }
+#settings.sheet main[data-page=sites] .st-group { line-height: 16px; }
+#settings.sheet #helpBtn { display: none; }
+#settings.sheet main[data-page=sites] h2 .help { display: none; }
+#settings.sheet details.credential[open] { gap: 0; }
+#settings.sheet details.credential > .tutorial { margin-top: 16px; }
+#settings.sheet details.credential > summary { height: 38px; min-height: 38px; }
+#settings.sheet details.credential + details.credential { margin-top: 8px; }
+#settings.sheet details.credential > .key-row { margin-top: 2px; }
+#settings.sheet details.credential > .tutorial { margin-top: 8px; }
+#settings.sheet details.credential .credential-heading, #settings.sheet details.credential .credential-heading > span, #settings.sheet main[data-page=sites] .provider-identity strong { font-weight: 500; }

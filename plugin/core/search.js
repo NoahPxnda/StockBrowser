@@ -130,7 +130,28 @@ class Searcher {
     // `skip` lists sources already exhausted on earlier pages.
     // `this.categoryOverrides()` (set by main.js): the user's music / sound effect corrections by key.
     // `this.tagsOf(key)` (set by main.js): a file's tag names, for "Your folders" (search and the Tag filter).
-    async search({ site = 'all', kind = 'video', skip = [], filters = {}, forAll = false, signal, defaultsContext, ...params }) {
+    // `alsoKinds` (an Image search that also covers Textures / Illustrations): one search per kind, results interleaved.
+    async search({ alsoKinds, ...args }) {
+        const extra = (alsoKinds || []).filter(k => k && k !== (args.kind || 'video'));
+        if (!extra.length) return this.searchKind(args);
+        const runs = await Promise.all([args.kind, ...extra].map(kind => this.searchKind({ ...args, kind })));
+        if (args.signal?.aborted) return runs[0];
+        const ok = runs.filter(r => !r.unsupported);
+        if (!ok.length) return runs[0];
+        const seen = new Set();
+        const lists = ok.map(r => r.items.filter(a => !seen.has(a.key) && seen.add(a.key)));
+        return { ...ok[0],
+            items: interleave(lists),
+            hidden: ok.reduce((n, r) => n + (r.hidden || 0), 0),
+            duplicates: ok.reduce((n, r) => n + (r.duplicates || 0), 0) + lists.reduce((n, l, i) => n + ok[i].items.length - l.length, 0),
+            missingKeys: [...new Set(ok.flatMap(r => r.missingKeys || []))],
+            errors: ok.flatMap(r => r.errors || []),
+            hasMore: ok.some(r => r.hasMore),
+            exhausted: ok[0].exhausted.filter(n => ok.every(r => r.exhausted.includes(n))),
+            totals: Object.fromEntries(Object.keys(ok[0].totals || {}).map(n => [n, ok.reduce((t, r) => t + (r.totals?.[n] || 0), 0)])) };
+    }
+
+    async searchKind({ site = 'all', kind = 'video', skip = [], filters = {}, forAll = false, signal, defaultsContext, ...params }) {
         const names = this.sourcesFor(site, kind);
         if (!names.length) {
             const which = site === 'all' ? 'None of the sites' : SOURCES[site]?.label || site;

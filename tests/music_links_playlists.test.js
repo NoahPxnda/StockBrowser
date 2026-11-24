@@ -329,3 +329,10 @@ test('chunk 43: game soundtracks on YouTube are music; a short Gaming clip and s
     assert.equal(youtube.classify(det({ title: 'Explosion sound effect', categoryId: '20' }, dur('PT3M'))), 'sfx');
     assert.equal(youtube.classify(det({ title: 'Hollow Knight full soundtrack' })), 'music');
 });
+
+test('chunk 219: a list of kinds matches any of them', () => {
+    const texture = { kind: 'image', texture: true };
+    assert.ok(kindMatches(texture, ['image', 'texture']));
+    assert.ok(!kindMatches(texture, 'image'));
+    assert.ok(kindMatches({ kind: 'image' }, ['image', 'texture']));
+});

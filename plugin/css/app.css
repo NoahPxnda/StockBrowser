@@ -1581,3 +1581,7 @@ body.editing .fr .edit-names { margin-left: -2px; }
 body.editing .fr .edit-panel-head { min-height: 28px; margin-bottom: 8px; align-items: center; }
 body.editing .fr .edit-panel-head { min-height: 0; margin-bottom: 9px; padding-top: 1px; }
 body.editing .fr .edit-names { margin-right: 2px; }
+
+/* Settings > Library > Titles on music covers: On hover hides the title and meta lines until the cover is hovered or focused. */
+body.music-titles-hover .alb .t, body.music-titles-hover .alb .s { opacity: 0; transition: opacity .12s; }
+body.music-titles-hover .alb:hover .t, body.music-titles-hover .alb:hover .s, body.music-titles-hover .alb:focus-within .t, body.music-titles-hover .alb:focus-within .s { opacity: 1; }

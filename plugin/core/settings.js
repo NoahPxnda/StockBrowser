@@ -116,6 +116,10 @@ const DEFAULTS = {
     tagsOnCards: false,        // tags show on result cards too; off = only in the full preview
     showUngroupedPanel: true, // edit mode: list ungrouped files in a side panel instead of loose cards
     showUngroupedBelow: true,  // Library: files that fit no group show below the groups
+    textureTab: 'own',         // own | image: Textures get their own tab, or show as part of Image
+    illustrationTab: 'own',    // own | image: same for Illustrations
+    musicCoverTitles: 'always', // always | hover: title and meta lines on music album covers
+    showAppearancePage: false, // developer switch: brings the hidden Settings > Appearance page back
     focusGlow: false,          // developer option: the accent border / ring on a focused search bar and settings field
     aiTagDetail: 'normal',     // few | normal | lots: how many tags a file gets (2 / 3 / 5)
     aiTagMinFiles: '3',        // '2' | '3' | '5' | '10' (a select, so text): AI tags used by fewer files are dropped after tagging
@@ -149,6 +153,15 @@ function editChoices(patch) {
     return out;
 }
 
+// Choice settings: anything unknown falls back to the default.
+const CHOICES = { textureTab: ['own', 'image'], illustrationTab: ['own', 'image'], musicCoverTitles: ['always', 'hover'] };
+function choiceValues(patch) {
+    const out = {};
+    for (const [k, ok] of Object.entries(CHOICES)) if (k in patch) out[k] = ok.includes(patch[k]) ? patch[k] : DEFAULTS[k];
+    if ('showAppearancePage' in patch) out.showAppearancePage = patch.showAppearancePage === true;
+    return out;
+}
+
 class Settings {
     constructor(file = defaultSettingsPath()) {
         this.file = file;
@@ -159,7 +172,7 @@ class Settings {
         // Only keys this version knows are carried forward. Old releases left keys behind
         // (e.g. aiOrganizeAsked, 1,888 paths) and every later write paid for them.
         for (const [k, v] of Object.entries(saved)) if (k in DEFAULTS) this.data[k] = v;
-        Object.assign(this.data, editChoices(this.data));
+        Object.assign(this.data, editChoices(this.data), choiceValues(this.data));
         if (existing && !Object.hasOwn(saved, 'groupAppearance')) this.data.groupAppearance = {};
         if (existing && !['pending', 'offered', 'skipped', 'completed', 'legacy'].includes(saved?.librarySetup)) this.data.librarySetup = 'legacy';
         if (this.data.librarySetupChoices !== null) {
@@ -192,9 +205,9 @@ class Settings {
         const valid = ['pending', 'offered', 'skipped', 'completed', 'legacy'];
         if (!valid.includes(known.librarySetup)) delete known.librarySetup; // keep the grandfathered state
         if ('groupAppearance' in mine) mine.groupAppearance = mergeGroupAppearance(known.groupAppearance || this.data.groupAppearance, mine.groupAppearance);
-        Object.assign(mine, editChoices(mine));
+        Object.assign(mine, editChoices(mine), choiceValues(mine));
         const next = { ...this.data, ...known, ...mine };
-        Object.assign(next, editChoices(next));
+        Object.assign(next, editChoices(next), choiceValues(next));
         fs.mkdirSync(path.dirname(this.file), { recursive: true });
         const tmp = `${this.file}.${process.pid}.${Date.now()}.tmp`;
         fs.writeFileSync(tmp, JSON.stringify(next, null, 2));

@@ -965,6 +965,7 @@ function registerHandlers() {
         return (await decorate(items)).map(a => ({ key: a.key, downloaded: a.downloaded, ready: a.ready, inProject: a.inProject }));
     }));
 
+    ipcMain.handle('stock:settingsDefaults', wrap(() => JSON.parse(JSON.stringify(require('./core/settings').DEFAULTS))));
     ipcMain.handle('stock:saveSettings', wrap(patch => {
         delete patch.organizationAuthorization; delete patch.organizationSpendSettlements;
         patch = { ...patch };

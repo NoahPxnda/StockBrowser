@@ -474,3 +474,163 @@
 #settings .track i { width: var(--preview-width, 2px); }
 #settings .track.capsule i { width: max(6px, var(--preview-width, 2px)); }
 #settings .folder-count { align-self:center;white-space:nowrap }
+
+/* ===== Chunk 219: Graphite sheet (Settings, SitesKeys, SearchSet boards) ===== */
+#settings.sheet { position: fixed; inset: 0 0 0 auto; margin: 0; width: 720px; max-width: 100vw; height: 100dvh; max-height: 100dvh; border: 0; border-left: 1px solid var(--line-2); border-radius: 0; background: var(--surface); color: var(--text); box-shadow: -24px 0 50px rgba(0,0,0,.45); font: 13px/1.45 var(--font, 'Segoe UI', sans-serif); }
+#settings.sheet.wide { width: 100vw; border-left: 0; box-shadow: none; }
+#settings.sheet::backdrop { background: transparent; backdrop-filter: none; }
+#settings.sheet button, #settings.sheet select, #settings.sheet input:not([type]), #settings.sheet input[type=text], #settings.sheet input[type=number], #settings.sheet input[type=password], #settings.sheet input[type=search] { background: var(--field, var(--bg)); border: 1px solid var(--line-2); border-radius: var(--r, 6px); color: var(--text); }
+#settings.sheet header { padding: 14px 22px 10px 210px; border-bottom: 0; align-items: flex-end; gap: 10px; }
+#settings.sheet.wide header { padding-left: 226px; padding-right: 26px; }
+#settings.sheet .settings-heading { display: flex; align-items: flex-end; gap: 12px; flex: 1; }
+#settings.sheet h1 { font-size: 19px; }
+#settings.sheet .set-changed { font-size: 12px; color: var(--text-3); }
+#settings.sheet .set-changed .acc { color: var(--accent); }
+#settings.sheet header { position: relative; z-index: 2; pointer-events: none; } /* sits over the page column; only its buttons take clicks */
+#settings.sheet header > * { pointer-events: auto; }
+#settings.sheet header button[value=done] { width: 28px; height: 28px; padding: 0; border: 0; background: none; color: var(--text-2); font-size: 18px; }
+#settings.sheet header button[value=done]:hover { background: var(--hover); color: var(--text); }
+#settings.sheet header .btn.sm { height: 26px; padding: 0 9px; font-size: 12px; }
+#settings.sheet footer { display: none; }
+#settings.sheet .layout { margin-top: -50px; }
+#settings.sheet nav { width: 190px; padding: 14px 10px; background: var(--surface); border-right: 1px solid var(--line); display: flex; flex-direction: column; gap: 1px; }
+#settings.sheet.wide nav { width: 200px; }
+#settings.sheet .set-nav-title { font-weight: 700; font-size: 14px; padding: 0 6px 10px; }
+#settings.sheet nav #settingsSearchHost > .searchbar { padding: 0 2px 10px; margin: 0; }
+#settings.sheet nav #setTabs button { display: flex; align-items: center; gap: 8px; height: 28px; min-height: 28px; margin: 0; padding: 0 8px; border: 0; background: none; border-radius: var(--r, 6px); font-size: 12.5px; color: var(--text-2); text-align: left; width: 100%; }
+#settings.sheet nav #setTabs button:hover { background: var(--hover); }
+#settings.sheet nav #setTabs button[aria-current=page] { background: var(--raised); color: var(--text); font-weight: 600; }
+#settings.sheet nav #setTabs button[data-tab=developer], #settings.sheet nav #setTabs button:last-child { margin-top: 0; border-top: 0; }
+#settings.sheet nav #setTabs button[hidden] { display: none; }
+#settings.sheet nav .cnt { margin-left: auto; font: 11px var(--mono, monospace); color: var(--accent); }
+#settings.sheet .searchbar input { background: var(--field, var(--bg)); border: 1px solid var(--line-2); color: var(--text); height: 26px; font-size: 12px; }
+#settings.sheet .searchbar input::placeholder { color: var(--text-3); }
+#settings.sheet .content { padding-top: 58px; }
+#settings.sheet [data-page] { padding: 4px 22px 22px; }
+#settings.sheet.wide [data-page] { padding: 4px 26px 22px; }
+#settings.sheet .group { padding: 0 0 18px; margin-bottom: 18px; border-bottom: 1px solid var(--line); }
+#settings.sheet h2, #settings.sheet .sec-label { font-size: 10.5px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--text-3); margin: 14px 0 6px; }
+#settings.sheet .row { min-height: 0; padding: 9px 0; border-bottom: 1px solid var(--line); gap: 14px; }
+#settings.sheet .row .label, #settings.sheet .row > label { font-weight: 500; max-width: none; flex: 1; }
+#settings.sheet .row.changed > label, #settings.sheet .row.changed .label { color: var(--accent); }
+#settings.sheet .row small, #settings.sheet .row .default-hint { display: block; font-weight: 400; font-size: 11.5px; color: var(--text-3); margin-top: 1px; }
+#settings.sheet .row .seg { flex: none; }
+#settings.sheet .seg { display: inline-flex; padding: 2px; gap: 2px; background: var(--field, var(--bg)); border-radius: var(--r, 6px); }
+#settings.sheet .seg button { height: 26px; padding: 0 11px; border: 0; background: none; color: var(--text-3); font-size: 12px; border-radius: 4px; }
+#settings.sheet .seg button:hover { color: var(--text); background: var(--hover); }
+#settings.sheet .seg button.on { background: var(--raised); color: var(--text); }
+#settings.sheet .row.changed .seg button.on { color: var(--accent); }
+#settings.sheet .switch { background: var(--raised); }
+#settings.sheet .switch:checked { background: var(--accent); }
+#settings.sheet .switch:before { background: var(--surface); }
+#settings.sheet .folder { display: flex; align-items: center; gap: 14px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+#settings.sheet .folder > span { flex: 1; font-weight: 500; }
+#settings.sheet .folder-path { display: block; font-weight: 400; font-size: 11.5px; color: var(--text-3); margin-top: 1px; }
+#settings.sheet .set-note, #settings.sheet .muted, #settings.sheet .section-intro { color: var(--text-3); font-size: 12px; }
+
+/* Sites and keys */
+#settings.sheet [data-page=sites]:not([hidden]) { display: grid; grid-template-columns: minmax(0,1.15fr) minmax(0,1fr); gap: 0 28px; align-content: start; }
+#settings.sheet [data-page=sites] > .group { border: 0; margin: 0; padding: 0; }
+#settings.sheet [data-page=sites] > .group:nth-child(1) { grid-column: 1; grid-row: 1; }
+#settings.sheet [data-page=sites] > .group:nth-child(2) { grid-column: 2; grid-row: 1 / span 3; }
+#settings.sheet [data-page=sites] > .row, #settings.sheet [data-page=sites] > #helpBtn { grid-column: 1; }
+.st-row { display: grid; align-items: center; gap: 12px; padding: 0 4px; border-bottom: 1px solid var(--line); grid-template-columns: minmax(0,1fr) 44px 44px 60px; min-height: 40px; }
+.st-head { font-size: 10.5px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--text-3); min-height: 26px; border-bottom-color: var(--line-2); }
+.st-head span:not(:first-child) { text-align: center; }
+.st-group { font-size: 11.5px; font-weight: 600; color: var(--text-3); padding: 12px 4px 4px; }
+.st-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.st-name b { font-weight: 500; }
+.st-name .st-what { font-size: 11.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-row.nokey .st-name b, .st-row.nokey .st-what { opacity: .4; }
+#settings.sheet .st-addkey { flex: none; height: 20px; padding: 0 8px; font-size: 11px; border-radius: 10px; color: var(--warn, #e6b450); border-color: currentColor; background: none; }
+#settings.sheet input.cbx { appearance: none; width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid var(--line-2); background: var(--field, var(--bg)); justify-self: center; margin: 0; cursor: pointer; display: grid; place-items: center; }
+#settings.sheet input.cbx:checked { background: var(--accent); border-color: var(--accent); }
+#settings.sheet input.cbx:checked::after { content: ""; width: 8px; height: 4px; border-left: 2px solid var(--accent-ink, #151518); border-bottom: 2px solid var(--accent-ink, #151518); transform: translateY(-1px) rotate(-45deg); }
+#settings.sheet input.cbx:disabled { opacity: .35; cursor: default; }
+.kr { border: 1px solid var(--line); border-radius: var(--r-lg, 8px); background: var(--bg); }
+.kr + .kr { margin-top: 6px; }
+.kr.open { border-color: var(--line-2); }
+#settings.sheet .kr .kh { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 12px; width: 100%; border: 0; background: none; text-align: left; border-radius: var(--r-lg, 8px); }
+.kr .kh .grow { flex: 1; font-weight: 500; }
+.kr.open .kh .grow { font-weight: 600; }
+.kr .kh .plan { font-size: 11.5px; color: var(--text-3); }
+.kr .kh .stat { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.okdot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: currentColor; }
+.kr .kbody { padding: 0 12px 12px; display: flex; flex-direction: column; gap: 8px; }
+.kr .kbody .krow { display: flex; gap: 6px; }
+.kr .kbody .krow input { flex: 1; min-width: 0; height: 28px; padding: 0 9px; }
+.kr .kbody .krow button, .kr .kbody .kact button { height: 26px; padding: 0 9px; font-size: 12px; }
+.kr .kbody .kact { display: flex; align-items: center; gap: 8px; }
+.kr .kbody .ktitle { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); margin-top: 4px; }
+.howto { counter-reset: st; display: flex; flex-direction: column; gap: 7px; margin: 2px 0 0; padding: 10px 12px; border-radius: var(--r, 6px); background: var(--surface); list-style: none; }
+.howto li { counter-increment: st; display: flex; gap: 9px; font-size: 12px; line-height: 1.4; color: var(--text-2); }
+.howto li::before { content: counter(st); flex: none; width: 17px; height: 17px; border-radius: 50%; display: grid; place-items: center; font: 600 10.5px var(--mono, monospace); background: var(--raised); color: var(--text); }
+.howto b { color: var(--text); font-weight: 500; }
+.kr .knote { font-size: 11.5px; color: var(--text-3); }
+
+/* Search page */
+#settings.sheet .sd-pick { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+#settings.sheet .sd-pick .lab { width: 46px; font-size: 12px; color: var(--text-3); }
+#settings.sheet .sd-pick .kinds { display: flex; gap: 2px; flex-wrap: wrap; }
+#settings.sheet .sd-pick .kinds button { height: 30px; border: 0; background: none; padding: 0 10px; color: var(--text-3); position: relative; }
+#settings.sheet .sd-pick .kinds button.on { color: var(--text); }
+#settings.sheet .sd-pick .kinds button .dot { color: var(--accent); margin-left: 5px; }
+.sr { display: flex; align-items: center; gap: 14px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.sr .grow { flex: 1; min-width: 0; }
+.sr .sr-name { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+.sr.own .sr-name > span { color: var(--accent); }
+#settings.sheet .sr .sr-use { font-size: 11px; color: var(--text-3); text-decoration: underline; background: none; border: 0; padding: 0; cursor: pointer; }
+.sr .sr-desc { font-size: 11.5px; color: var(--text-3); margin-top: 1px; }
+.sr.own .seg button.on { color: var(--accent); }
+.sr.cant { opacity: .45; }
+
+/* Sites table on the existing .provider markup */
+#settings.sheet .provider-head, #settings.sheet .provider { display: grid; grid-template-columns: minmax(0,1fr) 44px 44px 60px; align-items: center; gap: 12px; padding: 0 4px; min-height: 40px; border-bottom: 1px solid var(--line); }
+#settings.sheet .provider-head { min-height: 30px; padding-top: 8px; border-bottom-color: var(--line-2); font-size: 10.5px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--text-3); }
+#settings.sheet .provider-head > span { text-align: center; }
+#settings.sheet .provider-category { font-size: 11.5px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text-3); margin: 0; padding: 0; }
+#settings.sheet .provider-identity { display: flex; align-items: center; gap: 8px; min-width: 0; }
+#settings.sheet .provider strong { font-size: 13px; font-weight: 500; color: var(--text); }
+#settings.sheet .provider-description { font-size: 11.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#settings.sheet .provider.unavailable strong, #settings.sheet .provider.unavailable .provider-description { opacity: .4; }
+#settings.sheet .key-needed { margin: 0; }
+#settings.sheet .key-needed button { height: 20px; min-height: 0; padding: 0 8px; font-size: 11px; border-radius: 10px; color: var(--warn, #e6b450); border-color: currentColor; background: none; }
+#settings.sheet .provider input[type=checkbox] { appearance: none; width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid var(--line-2); background: var(--field, var(--bg)); justify-self: center; margin: 0; cursor: pointer; display: grid; place-items: center; }
+#settings.sheet .provider input[type=checkbox]:checked { background: var(--accent); border-color: var(--accent); }
+#settings.sheet .provider input[type=checkbox]:checked::after { content: ""; width: 8px; height: 4px; border-left: 2px solid var(--accent-ink, #151518); border-bottom: 2px solid var(--accent-ink, #151518); transform: translateY(-1px) rotate(-45deg); }
+#settings.sheet .provider input:disabled { opacity: .35; cursor: default; }
+#settings.sheet .provider-option { display: grid; place-items: center; }
+
+/* Key rows on the existing details.credential markup */
+#settings.sheet details.credential { border: 1px solid var(--line); border-radius: var(--r-lg, 8px); background: var(--bg); padding: 0; margin: 0 0 6px; }
+#settings.sheet details.credential[open] { border-color: var(--line-2); }
+#settings.sheet details.credential > summary { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 12px; cursor: pointer; list-style: none; }
+#settings.sheet details.credential > summary::-webkit-details-marker { display: none; }
+#settings.sheet .credential-heading { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; font-weight: 500; }
+#settings.sheet .credential-use { font-size: 11.5px; font-weight: 400; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#settings.sheet details.credential > :not(summary) { margin-left: 12px; margin-right: 12px; }
+#settings.sheet details.credential > :last-child { margin-bottom: 12px; }
+#settings.sheet details.credential .key-row { display: flex; gap: 6px; margin-top: 8px; }
+#settings.sheet details.credential .key-row input { flex: 1; min-width: 0; height: 28px; padding: 0 9px; }
+#settings.sheet details.credential .key-row button { height: 28px; padding: 0 10px; font-size: 12px; }
+#settings.sheet .tutorial .ktitle { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); margin-top: 4px; }
+#settings.sheet .tutorial .kact { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+#settings.sheet .tutorial .kact button { height: 26px; padding: 0 10px; font-size: 12px; }
+#settings.sheet .tutorial ol.howto { margin: 6px 0 0; }
+#settings.sheet .st-group { margin-top: 10px; }
+
+/* Search page: native selects hold the value, the segmented buttons show it */
+#settings.sheet .sr-native { display: none; }
+
+/* Chunk 219 look fixes: section labels with a rule, plain groups, bordered segmented control (boards Settings, SitesKeys, SearchSet) */
+#settings.sheet .group { padding: 0; margin-bottom: 18px; border-bottom: 0; }
+#settings.sheet .section-lines > .group > h2:before { display: none; }
+#settings.sheet h2, #settings.sheet .sec-label { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; padding: 0; }
+#settings.sheet h2::after, #settings.sheet .sec-label::after { content: ""; flex: 1; min-width: 24px; border-top: 1px solid var(--line-2); }
+#settings.sheet .seg { border: 1px solid var(--line); border-radius: calc(var(--r, 6px) + 2px); }
+#settings.sheet .seg button { font-size: 12.5px; font-weight: 500; border-radius: var(--r, 6px); }
+#settings.sheet .seg button.on { background: var(--raised); color: var(--text); }
+/* Chunk 219 attempt 2: Search editor sits straight on the page like the board; no native select row; scrollbar takes no width from the columns */
+#settings.sheet .sd-pick select { display: none; }
+#settings.sheet .search-editor { border: 0; border-radius: 0; padding: 0; margin: 0 0 28px; background: none; }
+#settings.sheet .content, #settings.sheet main[data-page] { scrollbar-width: none; }

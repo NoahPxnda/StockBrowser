@@ -835,6 +835,7 @@ class Library {
 // Textures are images and GIFs are videos, but the Library keeps them under their own type,
 // like search does. Sounds are under Music when marked as music, else under Sound.
 function kindMatches(a, kind) {
+    if (Array.isArray(kind)) return !kind.length || kind.some(k => kindMatches(a, k)); // an Image search that also covers Textures
     if (!kind || kind === 'any') return true;
     if (kind === 'texture') return !!a.texture;
     if (kind === 'gif') return !!a.gif;

@@ -283,3 +283,21 @@ test('144: invalid imported playhead colour stays stored without entering previe
     assert.equal(new Settings(settings.file).get('playheadColor'), invalid, 'viewing Settings does not rewrite imported data');
     assert.equal(r.saves, 0);
 });
+
+test('chunk 219 settings default, reject bad values and keep older files intact', () => {
+    const dir = tempDir();
+    const file = path.join(dir, 'settings.json');
+    fs.writeFileSync(file, JSON.stringify({ uiScale: 'larger', textureTab: 'bogus', musicCoverTitles: 7 }));
+    const s = new Settings(file);
+    assert.equal(s.get('uiScale'), 'larger');
+    assert.equal(s.get('textureTab'), 'own');
+    assert.equal(s.get('illustrationTab'), 'own');
+    assert.equal(s.get('musicCoverTitles'), 'always');
+    assert.equal(s.get('showAppearancePage'), false);
+    s.update({ illustrationTab: 'image', musicCoverTitles: 'hover', showAppearancePage: true });
+    assert.equal(s.get('illustrationTab'), 'image');
+    assert.equal(s.get('musicCoverTitles'), 'hover');
+    assert.equal(s.get('showAppearancePage'), true);
+    s.update({ illustrationTab: 'nope' });
+    assert.equal(s.get('illustrationTab'), 'own');
+});

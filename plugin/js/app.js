@@ -133,7 +133,11 @@
     function toast(msg, kind = '', action = null) {
         const el = h('div', { class: `toast ${kind}` }, h('span', { text: msg }),
             action ? h('button', { class: 'btn', text: action.label, onclick: () => { el.remove(); action.run(); } }) : null);
-        $('#toasts').append(el);
+        const stack = $('#toasts');
+        const modal = [...document.querySelectorAll('dialog[open]')].find(d => d.matches(':modal')); // a modal dialog makes the rest of the page inert: the stack moves inside it
+        const host = modal || document.body;
+        if (stack.parentNode !== host) host.append(stack);
+        stack.append(el);
         setTimeout(() => el.remove(), action ? 12000 : kind === 'err' ? 7000 : 3800);
     }
 
@@ -295,7 +299,12 @@
         const coll = state.site === 'collections';
         const kinds = siteKinds(state.site);
         const curKind = coll ? state.collKind : state.kind;
+        // Textures / Illustrations set to "Part of Image" have no tab of their own; their results show under Image.
+        const shownKinds = StockKinds.tabKinds(state.settings, ALL_KINDS);
+        if (!shownKinds.includes(state.kind)) state.kind = 'image';
+        document.body.classList.toggle('music-titles-hover', state.settings.musicCoverTitles === 'hover');
         for (const b of document.querySelectorAll('#kindChips button')) {
+            if (b.dataset.kind !== 'all') b.hidden = !shownKinds.includes(b.dataset.kind);
             if (b.dataset.kind === 'all') { b.hidden = !coll; b.setAttribute('aria-checked', String(!state.collKind)); b.title = 'Everything you starred'; continue; }
             b.setAttribute('aria-checked', String(b.dataset.kind === curKind));
             b.classList.toggle('on', b.dataset.kind === curKind);
@@ -843,10 +852,13 @@
 
         const agg = { errors: [], hidden: 0, hasMore: false, exhausted: [...state.exhausted], totals: {}, unsupported: null, missingKeys: [] };
         let calls;
+        const extraKinds = StockKinds.withMerged(state.settings, state.kind).slice(1);
+        const also = extraKinds.length ? { alsoKinds: extraKinds } : {};
         if (state.site === 'collections') {
             calls = currentCollection() ? [{ name: 'collections', run: () => api.collectionItems({ id: state.collection, query: state.query, kind: state.collKind, filters }) }] : [];
         } else if (state.site === 'library' || projectView()) {
-            calls = [{ name: 'library', run: () => api.library({ query: state.query, kind: state.kind, filters, tag: params.tag, project: state.filters.project || 'current', page: state.page }) }];
+            const merged = StockKinds.withMerged(state.settings, state.kind);
+            calls = [{ name: 'library', run: () => api.library({ query: state.query, kind: merged.length > 1 ? merged : state.kind, filters, tag: params.tag, project: state.filters.project || 'current', page: state.page }) }];
         } else if (state.site === 'all') {
             const inAll = n => !(state.settings.notInAll || []).includes(n);
             const names = state.sources.filter(src => siteOn(src.name) && inAll(src.name) && src.kinds.includes(state.kind) && !state.exhausted.includes(src.name)).map(src => src.name);
@@ -855,11 +867,11 @@
             calls = names.filter(n => !agg.missingKeys.includes(n))
                 .map(n => {
                     const ownParams = searchParams(state.query, state.page, n);
-                    return { name: n, run: () => api.search({ ...ownParams, site: n, forAll: true, gen: req }) };
+                    return { name: n, run: () => api.search({ ...ownParams, ...also, site: n, forAll: true, gen: req }) };
                 });
             if (!calls.length && !agg.missingKeys.length) agg.unsupported = `None of the sites offer ${KIND_LABEL[state.kind]}.`;
         } else {
-            calls = [{ name: state.site, run: () => api.search({ ...params, site: state.site, skip: state.exhausted, gen: req }) }];
+            calls = [{ name: state.site, run: () => api.search({ ...params, ...also, site: state.site, skip: state.exhausted, gen: req }) }];
         }
 
         agg.pending = new Set(state.site === 'all' ? calls.map(c => c.name) : []);
@@ -5166,7 +5178,7 @@ document.addEventListener('keydown', e => { if (!$('#organizationGuideDlg').open
     }, true);
 
     // ---------- settings (plugin/js/settings.js) ----------
-    const { form, esc, SAVE_SUB, status, joinPath, sourceBadges, paintAppearance, paintHelp, paintAiStatus, paintKeyReminder, addFolder, plain, openSettings, flushCredentials } = window.StockSettings({ api, $, ui, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, savePrefs, buildTabs, syncControls, paintMusicLayout, runSearch, hover, pick, leavePlaylistView, setTags, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, clearOrganizationChanges, paintSoundControls, syncGifAutoplay, paintManualOrganization });
+    const { form, esc, SAVE_SUB, status, joinPath, sourceBadges, paintAppearance, paintHelp, paintAiStatus, paintKeyReminder, addFolder, plain, openSettings, flushCredentials } = window.StockSettings({ api, $, ui, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, savePrefs, buildTabs, syncControls, paintMusicLayout, runSearch, hover, pick, leavePlaylistView, setTags, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, clearOrganizationChanges, paintSoundControls, syncGifAutoplay, paintManualOrganization, paintLibrary: () => { if (bandsOn()) paintBands(); } });
 
     // ---------- player (plugin/js/player.js) and cover editor (plugin/js/coveredit.js) ----------
     const player = window.StockPlayer({ api, $, ui, SITE_LABEL, state, cardTitle, groupFor, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, applyFilter, showTag, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, trackMode, SAVE_SUB, joinPath });

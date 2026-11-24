@@ -10,7 +10,8 @@ const BOARDS = path.resolve(__dirname, '../plans/redesign/boards');
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // ---- template engine: {{expr}}, <sc-for list as>, <sc-if value>; hint-* attributes are ignored ----
-const evaluate = (expr, scope) => new Function('scope', `with (scope) { return (${expr}); }`)(scope);
+// A name the board's renderVals never returns (the Settings board's `pages`) renders as nothing, as in the designer, instead of throwing.
+const evaluate = (expr, scope) => { try { return new Function('scope', `with (scope) { return (${expr}); }`)(scope); } catch (e) { if (e instanceof ReferenceError) return undefined; throw e; } };
 const TAG = /<(\/?)sc-(for|if)\b([^>]*)>/g;
 
 function parse(html) {

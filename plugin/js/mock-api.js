@@ -69,7 +69,10 @@
         unsplashKey: '', flickrKey: 'x', smithsonianKey: 'x', shutterstockKey: 'x', youtubeKey: 'x', jamendoKey: 'x', giphyKey: 'x', youtubePlaylists: true, embedCovers: true, keyReminder: true, poolBins: { video: '', sfx: 'SFX', music: '', image: '', gif: '' }, poolBinsCurrent: false, projectBins: {}, notInAll: ['folders', 'brave'], youtubeMode: 'av', youtubeAudioFormat: 'mp3', youtubeFolders: ['C:/Users/you/Videos/yt-dlp'], ytdlpPath: '', videoQuality: '1080p', imageQuality: 'large',
         soundQuality: 'hq-mp3', reuseAnyQuality: true, movePlayhead: true, searchDefaults: null, hoverVolume: 0.5, aiTagMinFiles: '3', lastSite: 'all', lastKind: 'video', cardSize: {},
         disabledSources: ['unsplash', 'cleveland', 'shutterstock', 'wikimedia', 'met'], knownSources: [], levelPreviews: true, compressVolume: false, normalizeSounds: 'off', ffmpegPath: '', textureQuality: '2k', localFolders: ['C:/Textures/Texturelabs', 'D:/Music', 'D:/Anime'], folderTypes: { 'D:/Music': 'music' }, onlineCovers: false, filters: { hideAi: true, minQuality: '', maxLength: 0, sort: 'popular', exclude: '' },
+        // Chunk 219 defaults.
+        textureTab: 'own', illustrationTab: 'own', musicCoverTitles: 'always', gifAutoplay: true, showUngroupedBelow: true, showAppearancePage: false,
     };
+    const settingsDefaults = JSON.parse(JSON.stringify(settings)); // what Reset page puts back
     if (mockSetup === 'fresh') settings.localFolders = [];
 
     // ?fixture=browse|images|sounds (chunk 216): the sample results of the redesign boards, for reports/redesign-check.cjs.
@@ -136,6 +139,8 @@
         });
         window.__mixDay = '2026-11-20';
     }
+    // ?fixture=keys (chunk 219): the SitesKeys board. Keys for Pexels, YouTube, Freesound, Unsplash and Last.fm; none for Pixabay, Brave, TMDB.
+    if (fixtureName === 'keys') Object.assign(settings, { disabledSources: [], notInAll: ['folders', 'brave', 'youtube'], pexelsKey: 'fixture-key-pexels', pixabayKey: '', braveKey: '', youtubeKey: 'fixture-key-youtube', freesoundKey: 'fixture-key-freesound', unsplashKey: 'fixture-key-unsplash', flickrKey: '', smithsonianKey: '', shutterstockKey: '', jamendoKey: '', giphyKey: '', lastfmKey: 'fixture-key-lastfm', tmdbKey: '' });
     if (libFixture) Object.assign(settings, { uiScale: 'fixed', hoverVolume: 0.64, lastKind: 'music', lastSite: 'folders', showUngroupedPanel: true, keyReminder: false, localFolders: ['C:\\Music'], librarySetup: 'completed' });
     // ?fixture=setup: the Organize your library question screen (Setup board). Answers change this list.
     const setupFx = fixtureName === 'setup';
@@ -392,6 +397,7 @@
 
     window.stockAPI = {
         state: async () => ({ settings: { ...settings }, indexFolder: 'C:\Users\you\AppData\Roaming\StockBrowser\libraries\0d1738b8ec86', sources: SOURCES, resolve: mockResolveInfo(), inResolve: mockResolve !== 'solo', version: '1.1.0' }),
+        settingsDefaults: async () => JSON.parse(JSON.stringify(settingsDefaults)),
         resolveStatus: async () => mockResolveInfo(),
         restoreConversions: async () => ({ done: 2, failed: [] }),
         search: async ({ query, site, kind, page, skip = [], filters }) => {

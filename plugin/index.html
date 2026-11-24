@@ -206,31 +206,33 @@
         </section>
     </div>
 
-    <dialog id="settings" class="shell">
+    <dialog id="settings" class="shell sheet">
         <form method="dialog" id="settingsForm" novalidate>
             <header>
                 <div class="settings-heading">
-                    <h1>Settings</h1>
-                    <span aria-hidden="true">/</span>
-                    <h2 id="settingsCurrentPage">General</h2>
+                    <h1 id="settingsCurrentPage">General</h1>
+                    <span id="setChanged" class="set-changed" hidden></span>
                 </div>
+                <button type="button" class="btn sm" id="setResetPage" hidden>Reset page</button>
                 <button aria-label="Close settings" value="done">×</button>
             </header>
             <div class="layout">
                 <nav id="setNav" aria-label="Settings pages">
+                    <div class="set-nav-title">Settings</div>
                     <div id="settingsSearchHost">
                     </div>
                     <div id="setTabs">
                         <button type="button" data-tab="general">General</button>
-                        <button type="button" data-tab="sites">Sites and Keys</button>
+                        <button type="button" data-tab="sites">Sites and keys</button>
                         <button type="button" data-tab="search">Search</button>
                         <button type="button" data-tab="downloads">Downloads</button>
                         <button type="button" data-tab="library">Library</button>
                         <button type="button" data-tab="resolve">Resolve</button>
                         <button type="button" data-tab="sound">Sound</button>
-                        <button type="button" data-tab="appearance">Appearance</button>
-                        <button type="button" data-tab="shortcuts">Keyboard Shortcuts</button>
+                        <button type="button" data-tab="shortcuts">Shortcuts</button>
+                        <button type="button" data-tab="ai">AI</button>
                         <button type="button" data-tab="developer">Developer</button>
+                        <button type="button" data-tab="appearance" hidden>Appearance</button>
                     </div>
                 </nav>
                 <div class="content">
@@ -238,20 +240,21 @@
                         <label for="setPage">Page</label>
                         <select id="setPage">
                             <option value="general">General</option>
-                            <option value="sites">Sites and Keys</option>
+                            <option value="sites">Sites and keys</option>
                             <option value="search">Search</option>
                             <option value="downloads">Downloads</option>
                             <option value="library">Library</option>
                             <option value="resolve">Resolve</option>
                             <option value="sound">Sound</option>
-                            <option value="appearance">Appearance</option>
-                            <option value="shortcuts">Keyboard Shortcuts</option>
+                            <option value="shortcuts">Shortcuts</option>
+                            <option value="ai">AI</option>
                             <option value="developer">Developer</option>
+                            <option value="appearance" hidden>Appearance</option>
                         </select>
                     </div>
                     <div id="settingsMobileSearchHost">
                         <div class="searchbar" id="settingsSearch">
-                            <input type="search" id="setSearch" placeholder="Search settings…" aria-label="Search all settings" autocomplete="off" spellcheck="false">
+                            <input type="search" id="setSearch" placeholder="Find a setting" aria-label="Search all settings" autocomplete="off" spellcheck="false">
                             <button type="button" id="settingsClear" aria-label="Clear search" hidden>×</button>
                             <div class="settings-matches" id="setResults" role="listbox" hidden>
                             </div>
@@ -261,14 +264,6 @@
                     <main data-page="general" class="section-lines general-page" aria-labelledby="settingsCurrentPage">
                         <section class="group">
                             <h2>Previews</h2>
-                            <div class="row" data-setting="Play a preview when I hover a card">
-                                <label for="setting-hoverPreviews">Play a preview when I hover a card</label>
-                                <input id="setting-hoverPreviews" type="checkbox" class="switch" name="hoverPreviews">
-                            </div>
-                            <div class="row" data-setting="Play GIFs automatically while they are on screen">
-                                <label for="setting-gifAutoplay">Play GIFs automatically while they are on screen</label>
-                                <input id="setting-gifAutoplay" type="checkbox" class="switch" name="gifAutoplay">
-                            </div>
                             <div class="row" data-setting="Hover key">
                                 <label for="hoverKey">Hover key
                                 </label>
@@ -351,31 +346,6 @@
                                     <input id="setting-shutterstockSandbox" name="shutterstockSandbox" type="checkbox">
                                 </div>
                             </div>
-                        </section>
-                        <section class="group">
-                            <h2>AI</h2>
-                            <p class="section-intro">Connect an AI service. Choose how it tags and groups files in Library.</p>
-                            <div id="aiConnList">
-                            </div>
-                            <div class="row" data-setting="AI service" id="aiProviderRow">
-                                <label for="aiProvider">AI service</label>
-                                <select name="aiProvider" id="aiProvider">
-                                    <option value="">Choose an AI…</option>
-                                    <option value="anthropic">Claude (Anthropic)</option>
-                                    <option value="openai">OpenAI</option>
-                                    <option value="gemini">Google Gemini</option>
-                                    <option value="deepseek">DeepSeek (no pictures)</option>
-                                    <option value="ollama">Ollama (on this computer)</option>
-                                    <option value="lmstudio">LM Studio (on this computer)</option>
-                                </select>
-                            </div>
-                            <div class="row" data-setting="Monthly token limit">
-                                <label for="setting-aiBudgetK">Monthly token limit<small class="default-hint">In thousands of tokens; 0 means no limit.</small>
-                                </label>
-                                <input id="setting-aiBudgetK" name="aiBudgetK" type="number" min="0" step="50" placeholder="0 = no limit">
-                            </div>
-                            <span id="aiSpendNote" class="muted">
-                            </span>
                         </section>
                         <div class="row" data-setting="Remind me about missing keys">
                             <label for="setting-keyReminder">Remind me about missing keys</label>
@@ -515,6 +485,37 @@
                         </details>
                     </main>
                     <main data-page="library" class="section-lines" aria-labelledby="settingsCurrentPage" hidden>
+                        <section class="group">
+                            <h2 class="sec-label">Storage</h2>
+                            <div id="libraryStorage"></div>
+                        </section>
+                        <section class="group">
+                            <h2 class="sec-label">Appearance</h2>
+                            <div class="row" data-setting="Hover previews">
+                                <label for="setting-hoverPreviews">Hover previews<small class="default-hint">Play video and sound when the pointer rests on a card.</small></label>
+                                <input id="setting-hoverPreviews" type="checkbox" class="switch" name="hoverPreviews">
+                            </div>
+                            <div class="row" data-setting="Autoplay GIFs">
+                                <label for="setting-gifAutoplay">Autoplay GIFs<small class="default-hint">Animate GIF results without hovering.</small></label>
+                                <input id="setting-gifAutoplay" type="checkbox" class="switch" name="gifAutoplay">
+                            </div>
+                            <div class="row" data-setting="Textures">
+                                <label>Textures<small class="default-hint">Their own tab, or mixed into Image.</small></label>
+                                <span class="seg" data-seg="textureTab" role="group" aria-label="Textures"><input type="hidden" name="textureTab"><button type="button" data-value="own">Own tab</button><button type="button" data-value="image">Part of Image</button></span>
+                            </div>
+                            <div class="row" data-setting="Illustrations">
+                                <label>Illustrations<small class="default-hint">Their own tab, or mixed into Image.</small></label>
+                                <span class="seg" data-seg="illustrationTab" role="group" aria-label="Illustrations"><input type="hidden" name="illustrationTab"><button type="button" data-value="own">Own tab</button><button type="button" data-value="image">Part of Image</button></span>
+                            </div>
+                            <div class="row" data-setting="Show ungrouped files below groups">
+                                <label for="setting-showUngroupedBelow">Show ungrouped files below groups<small class="default-hint">In Library, under the albums and groups.</small></label>
+                                <input id="setting-showUngroupedBelow" type="checkbox" class="switch" name="showUngroupedBelow">
+                            </div>
+                            <div class="row" data-setting="Titles on music covers">
+                                <label>Titles on music covers<small class="default-hint">Always, or only on hover.</small></label>
+                                <span class="seg" data-seg="musicCoverTitles" role="group" aria-label="Titles on music covers"><input type="hidden" name="musicCoverTitles"><button type="button" data-value="always">Always</button><button type="button" data-value="hover">On hover</button></span>
+                            </div>
+                        </section>
                         <section class="group">
                             <h2>Library folders</h2>
                             <p class="section-intro">Scan these folders for media to include in your Library.</p>
@@ -940,6 +941,33 @@
                         </div>
                         <button type="button" id="shortcutsReset">Restore shortcut defaults</button>
                     </main>
+                    <main data-page="ai" class="section-lines" aria-labelledby="settingsCurrentPage" hidden>
+                        <section class="group">
+                            <h2>AI</h2>
+                            <p class="section-intro">Connect an AI service. Choose how it tags and groups files in Library.</p>
+                            <div id="aiConnList">
+                            </div>
+                            <div class="row" data-setting="AI service" id="aiProviderRow">
+                                <label for="aiProvider">AI service</label>
+                                <select name="aiProvider" id="aiProvider">
+                                    <option value="">Choose an AI…</option>
+                                    <option value="anthropic">Claude (Anthropic)</option>
+                                    <option value="openai">OpenAI</option>
+                                    <option value="gemini">Google Gemini</option>
+                                    <option value="deepseek">DeepSeek (no pictures)</option>
+                                    <option value="ollama">Ollama (on this computer)</option>
+                                    <option value="lmstudio">LM Studio (on this computer)</option>
+                                </select>
+                            </div>
+                            <div class="row" data-setting="Monthly token limit">
+                                <label for="setting-aiBudgetK">Monthly token limit<small class="default-hint">In thousands of tokens; 0 means no limit.</small>
+                                </label>
+                                <input id="setting-aiBudgetK" name="aiBudgetK" type="number" min="0" step="50" placeholder="0 = no limit">
+                            </div>
+                            <span id="aiSpendNote" class="muted">
+                            </span>
+                        </section>
+                    </main>
                     <main data-page="developer" class="developer" aria-labelledby="settingsCurrentPage" hidden>
                         <div class="notice">
                             <p id="devRecording" role="status">Checking recording status…</p>
@@ -952,6 +980,11 @@
                             <label for="setting-devMode">Developer notices<small class="default-hint">Logs remain available when notices are off.</small>
                             </label>
                             <input id="setting-devMode" type="checkbox" class="switch" name="devMode">
+                        </div>
+                        <div class="row" data-setting="Show the Appearance page">
+                            <label for="setting-showAppearancePage">Show the Appearance page<small class="default-hint">Brings back the page for panel tone, accent, cards and playhead.</small>
+                            </label>
+                            <input id="setting-showAppearancePage" type="checkbox" class="switch" name="showAppearancePage">
                         </div>
                         <div class="actions">
                             <button type="button" id="devLogOpen">Show developer log</button>
@@ -1112,6 +1145,8 @@
     <script src="core/filterpills.js"></script>
     <script src="core/needslook.js"></script>
     <script src="core/searchdefaults.js"></script>
+    <script src="core/kinds.js"></script>
+    <script src="core/keysteps.js"></script>
     <script src="core/cardsize.js"></script>
     <script src="core/justify.js"></script>
     <script src="core/duration.js"></script>

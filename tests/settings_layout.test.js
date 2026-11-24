@@ -17,26 +17,27 @@ test('Chunk 38: the settings dialog is well formed and its footer is outside eve
     assert.ok(lastPageEnd > dlg.lastIndexOf('data-page='), 'footer comes after the last page');
     // Nothing between the last page and the footer except the closing wrappers.
     assert.match(dlg.slice(dlg.lastIndexOf('data-page='), dlg.indexOf('<footer>')), /^[\s\S]*<\/main>\s*<\/div>\s*<\/div>\s*$/);
-    assert.equal(count(dlg, /<main[\s>]/g), 10);
-    assert.equal(count(dlg, /<\/main>/g), 10);
+    assert.equal(count(dlg, /<main[\s>]/g), 11);
+    assert.equal(count(dlg, /<\/main>/g), 11);
     assert.doesNotMatch(dlg, /class="(?:set-row|set-page|set-body|site-row|keyrow|ai-card)\b/);
     assert.match(html, /href="css\/settings.css"/);
 });
 
-test('Ten destinations, Organization page removed', () => {
+test('Eleven destinations (Appearance hidden behind a developer switch), Organization page removed', () => {
     const tabs = [...dlg.matchAll(/data-tab="([^"]+)"/g)].map(m => m[1]);
     const pages = [...dlg.matchAll(/data-page="([^"]+)"/g)].map(m => m[1]);
-    assert.deepStrictEqual(tabs, ['general', 'sites', 'search', 'downloads', 'library', 'resolve', 'sound', 'appearance', 'shortcuts', 'developer']);
-    assert.deepStrictEqual(pages, tabs);
+    assert.deepStrictEqual(tabs, ['general', 'sites', 'search', 'downloads', 'library', 'resolve', 'sound', 'shortcuts', 'ai', 'developer', 'appearance']);
+    assert.deepStrictEqual([...pages].sort(), [...tabs].sort());
 });
 
 test('Chunk 144: existing controls have their inventoried destinations', () => {
     const pages = Object.fromEntries([...dlg.matchAll(/data-page="([^"]+)"([\s\S]*?)(?=data-page=|<footer>)/g)].map(m => [m[1], m[2]]));
     const expected = {
-        general: ['hoverPreviews', 'hoverKey', 'uiScale', 'hideHelp', 'updateChecks'],
-        sites: ['freesoundClientId', 'shutterstockSubscription', 'shutterstockSandbox', 'aiProvider', 'aiBudgetK'],
+        general: ['hoverKey', 'uiScale', 'hideHelp', 'updateChecks'],
+        sites: ['freesoundClientId', 'shutterstockSubscription', 'shutterstockSandbox'],
+        ai: ['aiProvider', 'aiBudgetK'],
         downloads: ['videoQuality', 'imageQuality', 'textureQuality', 'soundQuality', 'youtubeMode', 'ytdlpPath'],
-        library: ['tvInfo', 'onlineCovers', 'albumOnlineMatching', 'aiTagging', 'aiEngine', 'aiTagDetail', 'aiTagMinFiles', 'aiTagFolders', 'aiExtraTags', 'autoFileNew'],
+        library: ['hoverPreviews', 'tvInfo', 'onlineCovers', 'albumOnlineMatching', 'aiTagging', 'aiEngine', 'aiTagDetail', 'aiTagMinFiles', 'aiTagFolders', 'aiExtraTags', 'autoFileNew'],
         resolve: ['movePlayhead', 'convertVideo', 'convertAudio', 'convertSaveTo', 'cleanConverted', 'ffmpegPath', 'openWithResolve', 'quitWithResolve'],
         sound: ['levelPreviews', 'compressVolume', 'skipSilence', 'normalizeSounds', 'sa.lufs'],
         appearance: ['accent', 'panelTone', 'tagsOnCards', 'showUngroupedPanel', 'musicLayout', 'albumTracks', 'playheadStyle'],
@@ -78,7 +79,7 @@ test('Chunk 38: no old page names left in user-facing text', () => {
 });
 
 test('Chunk 144: AI setup and tagging keep their own destinations and actions', () => {
-    const sites = dlg.slice(dlg.indexOf('data-page="sites"'), dlg.indexOf('data-page="search"'));
+    const sites = dlg.slice(dlg.indexOf('data-page="ai"'), dlg.indexOf('data-page="developer"'));
     const org = dlg.slice(dlg.indexOf('data-page="library"'), dlg.indexOf('data-page="resolve"'));
     assert.ok(!dlg.includes('data-page="organization"'));
     for (const id of ['aiConnList', 'aiProvider', 'aiSpendNote']) assert.ok(sites.includes(`id="${id}"`), id);
@@ -200,7 +201,7 @@ test('touched screens retain essential consent, costs and undo text with Hide he
 
 test('Chunk 84: Library page has three sections, an exclusion picker, and Backup buttons exist', () => {
     const lib = dlg.slice(dlg.indexOf('data-page="library"'), dlg.indexOf('data-page="resolve"'));
-    assert.strictEqual(count(lib, /<section class="group">/g), 7, 'folders, excluded folders, online lookups, library tools, library setup, tagging, AI assistance');
+    assert.strictEqual(count(lib, /<section class="group">/g), 9, 'storage, appearance, folders, excluded folders, online lookups, library tools, library setup, tagging, AI assistance');
     for (const id of ['excludePick', 'setupExport', 'setupImport']) assert.ok(dlg.includes(`id="${id}"`), id);
 });
 
@@ -220,4 +221,19 @@ test('chunk 209: editView and editContents fall back to defaults', () => {
     s.update({ editView: 'nope', editContents: { video: 'thumbs' } });
     assert.strictEqual(s.get('editView'), 'grid');
     assert.deepStrictEqual(s.get('editContents'), { video: 'thumbs' });
+});
+
+test('chunk 219: Appearance link is hidden until the developer switch, and the nav order is fixed', () => {
+    const nav = dlg.slice(dlg.indexOf('id="setTabs"'), dlg.indexOf('</nav>'));
+    assert.match(nav, /<button[^>]*data-tab="appearance"[^>]*\bhidden\b|<button[^>]*\bhidden\b[^>]*data-tab="appearance"/);
+    for (const tab of ['general', 'sites', 'search', 'ai']) assert.doesNotMatch(nav, new RegExp(`data-tab="${tab}"[^>]*\bhidden\b`));
+    const src = fs.readFileSync(path.join(root, 'js/settings.js'), 'utf8');
+    assert.match(src, /name === 'appearance' && !state\.settings\.showAppearancePage/, 'a hidden Appearance page cannot be opened');
+    assert.match(src, /appearance\.hidden = !state\.settings\.showAppearancePage/, 'the nav link follows the switch');
+});
+
+test('chunk 219: Library page has Storage then Appearance, with a Textures and Illustrations choice each', () => {
+    const lib = dlg.slice(dlg.indexOf('data-page="library"'), dlg.indexOf('data-page="resolve"'));
+    assert.ok(lib.indexOf('>Storage<') < lib.indexOf('>Appearance<'), 'Storage before Appearance');
+    for (const name of ['textureTab', 'illustrationTab', 'musicCoverTitles', 'gifAutoplay', 'showUngroupedBelow']) assert.ok(lib.includes(`data-seg="${name}"`) || lib.includes(`name="${name}"`), name);
 });

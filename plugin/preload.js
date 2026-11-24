@@ -42,6 +42,7 @@ contextBridge.exposeInMainWorld('stockAPI', {
     deleteCollection: id => call('stock:deleteCollection', id),
     collect: (id, key, on) => call('stock:collect', id, key, on),
     refreshFlags: keys => call('stock:refreshFlags', keys),
+    settingsDefaults: () => call('stock:settingsDefaults'),
     saveSettings: patch => call('stock:saveSettings', patch),
     download: (key, opts) => call('stock:download', key, opts),
     addToTimeline: (key, opts) => call('stock:addToTimeline', key, opts),

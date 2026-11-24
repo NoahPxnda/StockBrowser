@@ -1410,6 +1410,9 @@ main#scroller[data-bands] { padding: 18px 10px 18px 20px; }
 .card.strk { display: grid; grid-template-columns: 22px minmax(0, 1fr) 40px; align-items: center; gap: 8px; height: 34px; padding: 0 6px; border: 0; border-radius: var(--r); background: none; overflow: visible; cursor: pointer; content-visibility: visible; container: none; position: relative; }
 .card.strk:hover { background: var(--hover); }
 .strk .no { color: var(--text-3); font: 11px var(--mono); text-align: right; }
+#albumPanel .strk .no { cursor: pointer; border-radius: 3px; }
+#albumPanel .strk .no:hover { color: var(--accent); }
+#albumPanel .strk .st { cursor: col-resize; }
 .strk .d { color: var(--text-3); font: 11px var(--mono); text-align: right; }
 .strk .st { position: relative; height: 26px; border-radius: 4px; overflow: hidden; display: block; }
 .strk .st > canvas.wave { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .22; color: var(--text-2); }

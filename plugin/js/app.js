@@ -1614,6 +1614,11 @@
         if (item.playlist) return playlistCardClick(e, item, card);
         if (organizeMode) return toggleOrganizationItem(key); // Edit mode never previews
         const ctrl = e.ctrlKey || e.metaKey || act === 'pick';
+        // An album track row: the waveform moves the playhead, the track number opens the full preview.
+        if (!ctrl && !e.shiftKey && card.classList.contains('strk') && card.querySelector('.no')?.textContent) {
+            if (e.target.closest('.no')) return openPlayer(key);
+            if (e.target.closest('.st')) return void seekHover(e, card, item);
+        }
         // A plain click on a playing hover preview moves its playhead there (also in selection mode).
         if (!ctrl && !e.shiftKey && seekHover(e, card, item)) return;
         // Elsewhere a click opens the player; Ctrl / Shift-click (or the tick) picks, see Sel.intent.
@@ -2755,7 +2760,7 @@
     // Seeks the card's playing hover preview to the clicked spot: an audio card's waveform, or a
     // video's picture (it stays silent). False when the click wasn't on a playing preview.
     function seekHover(e, card, item) {
-        if (hover.card !== card || !e.target.closest('.media')) return false;
+        if (hover.card !== card || !e.target.closest('.media, .strk .st')) return false;
         if (item.kind === 'audio' && hover.audio) {
             if (onCover(card, e.clientX)) return false; // on the cover: opens the player
         }
@@ -4046,13 +4051,34 @@
     function strkNode(item, no = '') {
         const card = cardFor(item);
         card.className = 'card strk kind-audio' + (basket.items.has(item.key) ? ' picked' : '');
-        card.replaceChildren(h('span', { class: 'no', text: String(no) }),
+        card.replaceChildren(h('span', { class: 'no', text: String(no), title: no ? 'Open the full preview' : undefined }),
             h('span', { class: 'st' }, h('canvas', { class: 'wave' }), h('span', { class: 'nm', text: no ? LV.trackName(cardTitle(item), no) : cardTitle(item), title: item.title }), h('div', { class: 'playline' }), h('div', { class: 'mark-band', hidden: true, title: 'Marked in / out: only this part is added' }),
                 h('span', { class: 'ha' },
                     h('button', { type: 'button', class: 'hov-act', 'data-act': 'add', title: 'Add to timeline', 'aria-label': 'Add to timeline' }, icon('plus')),
                     h('button', { type: 'button', class: 'hov-act', 'data-act': 'import', title: 'Media Pool only', 'aria-label': 'Media Pool only' }, icon('pool')))),
             h('span', { class: 'd', text: item.duration ? fmtTrackTime(item.duration) : '' }));
         return card;
+    }
+    // Track lengths the background Details pass has not read yet: read each local file's header, four at a time.
+    async function fillLengths(items, live) {
+        const todo = items.filter(i => !i.duration && i.localFile && i.kind === 'audio');
+        const one = i => new Promise(done => {
+            const a = new Audio(), end = () => { clearTimeout(t); a.removeAttribute('src'); a.load(); done(); };
+            const t = setTimeout(end, 8000);
+            a.preload = 'metadata';
+            a.onloadedmetadata = () => {
+                if (Number.isFinite(a.duration) && a.duration > 0 && live()) {
+                    i.duration = a.duration;
+                    const d = document.querySelector(`#albumPanel .strk[data-key="${CSS.escape(i.key)}"] .d`);
+                    if (d) d.textContent = fmtTrackTime(a.duration);
+                }
+                end();
+            };
+            a.onerror = end;
+            a.src = fileUrl(i.localFile);
+        });
+        const run = async () => { while (todo.length && live()) await one(todo.shift()); };
+        await Promise.all([run(), run(), run(), run()]);
     }
     // Members of a franchise: loaded once per search, then kept in state.items right after it (like inline expansion).
     function bandMembers(f) {
@@ -4175,6 +4201,7 @@
             body.replaceChildren(...(members.length ? members.flatMap((m, n) => [...(m.divider && discs > 1 ? [h('div', { class: 'disc', text: m.divider })] : []), strkNode(m, n + 1 - (discs > 1 ? Math.max(0, members.slice(0, n + 1).map(x => !!x.divider).lastIndexOf(true)) : 0))]) : [h('div', { class: 'sp-note', text: `This ${groupWord(item)} is empty.` })]));
             panel.firstChild.replaceWith(head([item.albumInfo?.year, discs > 1 ? `${discs} discs` : '', trackWord(members.length)].filter(Boolean).join(' · ')));
             fetchAllAhead(members);
+            fillLengths(members, () => req === albumPanel.req);
         } catch (e) {
             if (req !== albumPanel.req) return;
             body.replaceChildren(h('div', { class: 'sp-note', text: `Couldn't open the ${groupWord(item)}: ${e.message}` }));

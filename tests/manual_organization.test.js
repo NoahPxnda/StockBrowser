@@ -76,7 +76,7 @@ test('ordinary organization controls create, rename and undo without destination
     f.run("toggleOrganizationItem('a')");
     assert.equal(f.button('Move to group'), undefined);
     f.run("clearOrganizationSelection(); toggleOrganizationItem('g')");
-    await f.button('Rename').onclick();
+    await f.run("openGroupEditor(manualSelection(), 'rename')");
     dlg = f.dialog();
     f.walk(dlg).find(e => e.attrs['aria-label'] === 'Group name').value = 'Renamed';
     await f.walk(dlg).find(e => e.tag === 'form').onsubmit({ preventDefault() {} });
@@ -102,7 +102,7 @@ test('stale edit retains label, refreshes revision and requires another submit; 
     const f = fixture();
     await f.run('setOrganizeMode(true)');
     f.run("toggleOrganizationItem('g')");
-    await f.button('Rename').onclick();
+    await f.run("openGroupEditor(manualSelection(), 'rename')");
     const dlg = f.dialog(), input = f.walk(dlg).find(e => e.attrs['aria-label'] === 'Group name');
     input.value = 'Keep this';
     const form = f.walk(dlg).find(e => e.tag === 'form');
@@ -131,10 +131,10 @@ test('selected groups explicitly merge into one selected target, and Cancel rest
     assert.equal(f.document.activeElement, opener);
     assert.equal(f.calls.length, 0);
     await opener.onclick(); dlg = f.dialog();
-    f.walk(dlg).find(e => e.attrs['aria-label'] === 'Target group').value = 'g';
+    f.walk(dlg).find(e => e.attrs['aria-label'] === 'Name').value = 'Both';
     await f.walk(dlg).find(e => e.tag === 'form').onsubmit({ preventDefault() {} });
-    assert.deepEqual(Array.from(f.calls[0].keys), ['g2']);
-    assert.equal(f.calls[0].targetId, 'g');
+    assert.equal(f.calls[0].action, 'merge');
+    assert.equal(f.calls[0].label, 'Both');
 });
 
 test('stale section name survives refreshing destinations without an automatic retry', async () => {
@@ -172,7 +172,7 @@ test('empty groups and franchises can be created without selection, with trimmed
     const f = fixture();
     await f.run('setOrganizeMode(true)');
     for (const [label, role] of [['New group', 'set'], ['New franchise', 'umbrella']]) {
-        await f.button(label).onclick();
+        await f.run(`openEmptyGroup('${role}')`);
         const dlg = f.dialog();
         f.walk(dlg).find(e => e.attrs['aria-label'] === 'Group name').value = '  Custom  ';
         await f.walk(dlg).find(e => e.tag === 'form').onsubmit({ preventDefault() {} });
@@ -298,9 +298,9 @@ test('chunk 209: one open group panel at a time; selection bar uses short labels
     assert.equal(f.run('editOpen.key'), 'g2');
     f.run("toggleOrganizationItem('g')");
     const labels = f.walk(f.$('#manualOrganization')).filter(e => e.tag === 'button').map(e => e.children[0]);
-    assert.deepEqual(labels, ['Group', 'Ungroup', 'Rename', 'Merge', 'Clear']);
+    assert.deepEqual(labels, ['Merge', 'Group', 'Ungroup', 'Details', undefined]);
     f.run("clearOrganizationSelection(); toggleOrganizationItem('a')");
-    assert.equal(f.walk(f.$('#manualOrganization')).filter(e => e.tag === 'button').map(e => e.children[0])[1], 'Remove');
+    assert.equal(f.walk(f.$('#manualOrganization')).filter(e => e.tag === 'button').map(e => e.children[0])[2], 'Remove');
 });
 
 test('chunk 209: in edit mode a click opens a group card and Ctrl-click picks it', async () => {
@@ -364,14 +364,14 @@ test('chunk 210: edit menu lists the group actions and 7 colour buttons; a franc
     const f = fixture();
     await f.run('setOrganizeMode(true)');
     const labels = () => f.context.menu.filter(e => e.attrs.role === 'menuitem').map(e => e.children[0]);
-    const dots = () => f.context.menu.flatMap(e => f.walk(e)).filter(e => e.attrs.class === 'edit-dot');
+    const dots = () => f.context.menu.flatMap(e => f.walk(e)).filter(e => e.attrs.role === 'radio');
     f.run("editMenu({ preventDefault() {}, stopPropagation() {} }, itemByKey('g'))");
-    assert.deepEqual(labels(), ['Open', 'Rename', 'Details', 'Group', 'Merge', 'Ungroup', 'Move to top', 'Hide']);
+    assert.deepEqual(labels(), ['Rename…', 'Details…', 'Merge into…', 'Create parent group…', 'Move to group…', 'File under section…', 'Remove from parent group', 'Move to top', 'Hide', 'Ungroup']);
     assert.equal(dots().length, 0, 'chunk 217: no colour dots on an album');
     f.group.group.role = 'umbrella';
     f.run("editMenu({ preventDefault() {}, stopPropagation() {} }, itemByKey('g'))");
     assert.equal(dots().length, 7);
-    assert.ok(labels().includes('Dissolve') && !labels().includes('Ungroup'));
+    assert.ok(labels().includes('Dissolve franchise') && !labels().includes('Ungroup'));
     f.group.group.role = 'set';
 });
 

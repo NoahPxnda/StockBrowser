@@ -1701,8 +1701,8 @@
         if (!organizeMode) return;
         if (state.settings?.showUngroupedPanel) document.documentElement.style.setProperty('--panel-top', Math.round($('#scroller').getBoundingClientRect().top + 8) + 'px');
         const items = manualSelection();
-        $('#editKind').textContent = cap(KIND_LABEL[state.kind] || state.kind);
-        $('#editFootL').textContent = 'Editing ' + cap(KIND_LABEL[state.kind] || state.kind);
+        const kindName = state.kind[0].toUpperCase() + state.kind.slice(1); $('#editKind').textContent = kindName;
+        $('#editFootL').textContent = 'Editing ' + kindName;
         $('#editUndo').disabled = !manualChoices?.canUndo; $('#editRedo').disabled = !manualChoices?.canRedo;
         // Selection tools float only while something is picked; why an action is off stays in its tooltip.
         bar.hidden = !items.length;

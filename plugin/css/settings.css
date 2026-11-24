@@ -476,8 +476,8 @@
 #settings .folder-count { align-self:center;white-space:nowrap }
 
 /* ===== Chunk 219: Graphite sheet (Settings, SitesKeys, SearchSet boards) ===== */
-#settings.sheet { position: fixed; inset: 0; margin: auto; width: min(960px, calc(100vw - 48px)); height: min(760px, calc(100dvh - 48px)); border: 1px solid var(--line-2); border-radius: 12px; background: var(--surface); color: var(--text); box-shadow: 0 24px 60px rgba(0,0,0,.55); font: 13px/1.45 var(--font, 'Segoe UI', sans-serif); }
-#settings.sheet.wide { width: 100vw; border-left: 0; box-shadow: none; }
+#settings.sheet { position: fixed; inset: 0; margin: auto; width: min(720px, calc(100vw - 48px)); height: min(760px, calc(100dvh - 48px)); border: 1px solid var(--line-2); border-radius: 12px; background: var(--surface); color: var(--text); box-shadow: 0 24px 60px rgba(0,0,0,.55); font: 13px/1.45 var(--font, 'Segoe UI', sans-serif); }
+#settings.sheet.wide { width: min(1080px, calc(100vw - 48px)); }
 #settings.sheet::backdrop { background: transparent; backdrop-filter: none; }
 #settings.sheet button, #settings.sheet select, #settings.sheet input:not([type]), #settings.sheet input[type=text], #settings.sheet input[type=number], #settings.sheet input[type=password], #settings.sheet input[type=search] { background: var(--field, var(--bg)); border: 1px solid var(--line-2); border-radius: var(--r, 6px); color: var(--text); }
 #settings.sheet header { padding: 14px 22px 10px 210px; border-bottom: 0; align-items: flex-end; gap: 10px; }

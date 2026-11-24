@@ -1238,7 +1238,7 @@ window.StockSettings = function createSettings(ctx) {
         for (const b of document.querySelectorAll('#setTabs button')) { b.setAttribute('aria-selected', String(b.dataset.tab === name)); b.setAttribute('aria-current', b.dataset.tab === name ? 'page' : 'false'); }
         $('#setPage').value = name;
         $('#settingsCurrentPage').textContent = tabLabel(name) || 'General';
-        $('#settings').classList.toggle('wide', name === 'sites' || name === 'search');
+        $('#settings').classList.add('wide');
         paintChanged();
     }
     // A nav link's own words (its count badge is a child element).

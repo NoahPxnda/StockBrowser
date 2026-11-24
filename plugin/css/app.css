@@ -13,7 +13,7 @@
     --r-card: var(--r-art); --r-ctl: var(--r); --r-dlg: var(--r-lg); --card-min: var(--card); --grid-gap: var(--gap);
     --dev-color: #c9a4f5;
     /* Colour tags (chunk 210): the order of the keys 1-6; aliases of the existing palette. */
-    --tag-1: var(--danger); --tag-2: var(--accent); --tag-3: var(--warn); --tag-4: var(--ok); --tag-5: var(--info); --tag-6: var(--dev-color);
+    --tag-1: var(--danger); --tag-2: var(--accent); --tag-3: #e9c25a; --tag-4: var(--ok); --tag-5: #7c78e8; --tag-6: var(--dev-color);
     --dev-edge: #9c75c9;
     --dev-tint: rgba(165,119,219,.15);
     --dev-hover: rgba(165,119,219,.3);
@@ -1555,3 +1555,29 @@ body.editing.ungrouped-panel #manualOrganization { left: calc(50% - 145px); bott
 .cdots i { width: 16px; height: 16px; border-radius: 50%; flex: none; cursor: pointer; }
 .cdots i.y { box-shadow: 0 0 0 2px var(--raised), 0 0 0 3.5px var(--text); }
 .cdots i.none { border: 1.5px solid var(--line-2); background: linear-gradient(135deg, transparent 45%, var(--text-3) 45%, var(--text-3) 55%, transparent 55%); }
+
+#ungroupedPreview { width: 300px; padding: 10px 12px; gap: 0; background: var(--raised); border: 1px solid var(--accent-line); border-radius: var(--r-lg); box-shadow: 0 18px 40px rgba(0,0,0,.6); display: block; }
+#ungroupedPreview .ung-title { font-size: 12.5px; }
+#ungroupedPreview video { margin: 8px 0 0; }
+#ungroupedPreview .pv-wave { position: relative; height: 40px; margin: 8px 0; border-radius: var(--r); background: var(--field); overflow: hidden; }
+#ungroupedPreview .pv-wave svg { position: absolute; inset: 3px 6px; width: calc(100% - 12px); height: 34px; }
+#ungroupedPreview .pv-line { position: absolute; top: 0; bottom: 0; left: 0; width: 2px; background: #fff; }
+.speed { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: 4px; font: 600 10.5px var(--mono); color: var(--text-3); background: var(--raised); }
+.speed.on { background: var(--accent); color: var(--accent-ink); }
+#ungroupedPreview .chip { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 4px; font-size: 11px; font-weight: 600; background: var(--accent-soft); color: #f3a27c; }
+#ungroupedPreview .chip[hidden] { display: none; }
+#ungroupedPreview .speed { padding: 0 4px; } #ungroupedPreview .row { gap: 3px; } #ungroupedPreview .mono { white-space: nowrap; }
+#cardMenu kbd.menu-key { float: none; margin-left: auto; opacity: 1; font: 11px var(--mono); }
+.ung-head .ib .ico { transform: rotate(-90deg); }
+.ungrouped-list .lrow { border: 0; }
+.ungrouped-list .lrow.prev { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+#manualOrganization .ib .ico { width: 12px; height: 12px; stroke-width: 2.4; }
+body.editing .fr .edit-names { column-gap: 24px; }
+body.editing .fr .edit-name { padding: 3px 0; gap: 8px; align-items: center; }
+body.editing .fr .edit-no { width: 18px; text-align: right; font: 11px var(--mono); color: var(--text-3); flex: none; }
+
+body.editing .fr .edit-panel-head { margin-bottom: 10px; }
+body.editing .fr .edit-names { margin-left: -2px; }
+body.editing .fr .edit-panel-head { min-height: 28px; margin-bottom: 8px; align-items: center; }
+body.editing .fr .edit-panel-head { min-height: 0; margin-bottom: 9px; padding-top: 1px; }
+body.editing .fr .edit-names { margin-right: 2px; }

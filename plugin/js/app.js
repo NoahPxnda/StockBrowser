@@ -1712,7 +1712,7 @@
             const reason = manualActionReason(items, action);
             return h('button', { type: 'button', class: 'btn sm', disabled: !!reason, title: reason || long, onclick: () => action === 'remove' ? editRemove(manualSelection()) : action === 'merge' && items.length > 1 ? editDialogs.openMergeDialog(manualSelection()) : openGroupEditor(manualSelection(), action) }, label);
         });
-        controls.push(h('button', { type: 'button', class: 'btn sm', disabled: items.length !== 1, title: items.length === 1 ? 'Details' : 'Select one group or file for Details.', onclick: () => editDialogs.openDetailsDialog(items[0]) }, 'Details'));
+        controls.push(h('button', { type: 'button', class: 'btn sm', title: items.length === 1 ? 'Details' : 'Select one group or file for Details.', onclick: () => items.length === 1 ? editDialogs.openDetailsDialog(items[0]) : toast('Select one group or file for Details.') }, 'Details'));
         bar.replaceChildren(h('span', { class: 'manual-count', text: items.length + ' selected', 'aria-live': 'polite' }), h('span', { class: 'vsep', style: 'margin: 0 6px' }), ...controls,
             h('button', { type: 'button', class: 'ib', 'aria-label': 'Clear selection, Esc', onclick: clearOrganizationSelection }, icon('close')));
     }
@@ -2120,8 +2120,8 @@
                 h('section', { class: 'correction-ungrouped side', 'aria-label': 'Ungrouped files',
                     ondragover: e => moveOver(e, { root: true }), ondragleave: e => e.currentTarget.classList.remove('move-drag-over', 'move-invalid'), ondrop: e => moveDrop(e, { root: true }) },
                     h('div', { class: 'row ung-head' }, h('b', { class: 'grow', text: 'Ungrouped' }), h('span', { class: 'mono t3', id: 'ungroupedCount', role: 'status' }),
-                        h('button', { type: 'button', class: 'ib', 'aria-label': 'Hide list, U', title: 'Hide list (U)', onclick: () => { saveEditSetting({ showUngroupedPanel: false }); paintManualOrganization(); } }, icon('close'))),
-                    h('label', { class: 'mini-search' }, icon('filter'), h('input', { type: 'search', maxlength: 200, placeholder: 'Filter', 'aria-label': 'Filter ungrouped', value: ungroupedQuery, oninput: e => { ungroupedQuery = e.target.value; loadUngrouped(); } })),
+                        h('button', { type: 'button', class: 'ib', 'aria-label': 'Hide list, U', title: 'Hide list (U)', onclick: () => { saveEditSetting({ showUngroupedPanel: false }); paintManualOrganization(); } }, icon('chev'))),
+                    h('label', { class: 'mini-search' }, icon('search'), h('input', { type: 'search', maxlength: 200, placeholder: 'Filter', 'aria-label': 'Filter ungrouped', value: ungroupedQuery, oninput: e => { ungroupedQuery = e.target.value; loadUngrouped(); } })),
                     h('div', { class: 'ungrouped-list', id: 'ungroupedList' })),
                 h('section', { class: 'correction-groups', 'aria-label': 'Groups and franchises' },
                     h('input', { class: 'move-filter', type: 'search', placeholder: 'Find a group', 'aria-label': 'Filter move destinations', value: moveFilter, oninput: e => { moveFilter = e.target.value; paintMoveShelfList(); } }),
@@ -2389,10 +2389,10 @@
         const targets = moveSources(item), one = targets.length === 1;
         const isGroup = !!item.group?.stable, franchise = item.group?.role === 'umbrella';
         const entry = (label, id, run, why = '') => h('button', { role: 'menuitem', disabled: !!why, title: why || label, onclick: () => { closeCardMenu(); run(); } },
-            label, id ? h('kbd', { class: 'menu-key', text: Shortcuts.binding(state.settings, id) || '' }) : null);
+            h('span', { text: label }), id ? h('kbd', { class: 'menu-key', text: (Shortcuts.binding(state.settings, id) || '').replace('Delete', 'Del') }) : null);
         const needOne = () => one ? '' : 'Select one item.';
         const card = () => document.querySelector(`.card[data-key="${CSS.escape(item.key)}"]`);
-        const dots = () => { if (!franchise) return null; const colors = new Set(targets.map(i => i.group?.color || 0)), cur = colors.size === 1 ? [...colors][0] : -1; const dot = (n, title) => h('i', { class: (n === 0 ? 'none ' : '') + (cur === n ? 'y' : ''), style: n ? `background: var(--tag-${n})` : null, title, role: 'radio', 'aria-checked': String(cur === n), onclick: () => { closeCardMenu(); setColor(targets, n); } }); return h('div', { class: 'cdots', role: 'radiogroup', 'aria-label': 'Colour' }, ...['Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Lilac'].map((t, i) => dot(i + 1, t)), dot(0, 'None')); };
+        const dots = () => { if (!franchise) return null; const colors = new Set(targets.map(i => i.group?.color || 0)), cur = colors.size === 1 ? [...colors][0] : -1; const dot = (n, title) => h('i', { class: (n === 0 ? 'none ' : '') + (cur === n ? 'y' : ''), style: n ? `background: ${['var(--danger)', 'var(--accent)', '#e9c25a', 'var(--ok)', '#7c78e8', '#c9a4f5'][n - 1]}` : null, title, role: 'radio', 'aria-checked': String(cur === n), onclick: () => { closeCardMenu(); setColor(targets, n); } }); return h('div', { class: 'cdots', role: 'radiogroup', 'aria-label': 'Colour' }, ...['Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Lilac'].map((t, i) => dot(i + 1, t)), dot(0, 'None')); };
         const sep = () => h('div', { class: 'msep', role: 'separator' });
         const danger = el => { el.classList.add('danger'); return el; };
         const entries = !isGroup ? [
@@ -2409,7 +2409,7 @@
             entry('Hide', 'edit.hide', () => toggleHidden(targets)),
         ] : franchise ? [
             h('div', { class: 'mh', text: 'Colour' }), dots(), sep(),
-            entry('Rename…', 'edit.rename', () => openGroupEditor(targets, 'rename'), manualActionReason(targets, 'rename')),
+            entry('Rename', 'edit.rename', () => openGroupEditor(targets, 'rename'), manualActionReason(targets, 'rename')),
             entry('Add divider', 'edit.divider', () => openSectionDialog('create', null, [], { id: item.group.id, stable: true })),
             entry('Franchise tag…', null, () => openMoveDialog(item, 'tag')),
             entry('Move to top', 'edit.top', () => moveToTop(targets), needOne()),
@@ -2668,7 +2668,7 @@
             ...[['names', 'Names'], ['thumbs', 'Thumbnails']].map(([value, label]) =>
                 h('button', { type: 'button', class: 'btn small' + (mode === value ? ' on' : ''), 'aria-pressed': String(mode === value), onclick: () => setEditContents(value) }, label)));
         const head = h('header', { class: 'edit-panel-head' }, h('strong', { class: 'edit-panel-title', text: cardTitle(item) }),
-            h('span', { class: 'muted small', text: plural(members.length, listUnit(item)) }), seg,
+            h('span', { class: 'muted small', text: plural(item.playlist?.count > members.length ? item.playlist.count : members.length, listUnit(item)) }), seg,
             h('button', { type: 'button', class: 'btn small ghost', 'aria-label': 'Close ' + cardTitle(item), onclick: () => collapseInline(key) }, 'Close'));
         if (mode === 'names') {
             body.replaceChildren(members.length
@@ -2807,7 +2807,6 @@
             if (el.tagName === 'AUDIO') el.preservesPitch = false;
             el.play().catch(() => {});
         } else el.pause(); // reverse: the frame loop steps currentTime back, silently
-        u.label.textContent = speed === 1 ? '1×' : speed < 0 ? `◀◀ ${-speed}×` : `${speed}× ▶▶`;
         u.steps.forEach((s, i) => s.classList.toggle('on', i === idx));
     }
     function ungroupedTick(now) {
@@ -2816,13 +2815,16 @@
         const speed = PreviewScrub.SPEEDS[u.rate.idx];
         if (speed < 0) el.currentTime = Math.max(0, el.currentTime + (now - u.last) / 1000 * speed);
         u.last = now;
-        u.line.style.width = `${Number.isFinite(el.duration) && el.duration ? Math.min(100, el.currentTime / el.duration * 100) : 0}%`;
+        const frac = Number.isFinite(el.duration) && el.duration ? Math.min(1, el.currentTime / el.duration) : 0;
+        u.line.style.left = `${frac * 100}%`; u.done.setAttribute('width', String(frac * 600));
+        u.label.textContent = `${fmtTrackTime(el.currentTime || 0)} / ${fmtTrackTime(Number.isFinite(el.duration) ? el.duration : u.total || 0)}`;
         u.raf = requestAnimationFrame(ungroupedTick);
     }
     function closeUngroupedPreview() {
         const u = ungroupedPreview;
         cancelAnimationFrame(u.raf);
         if (u.el) unloadMedia(u.el);
+        document.querySelector('#ungroupedList .prev')?.classList.remove('prev');
         u.box?.replaceChildren();
         if (u.box) u.box.hidden = true;
         u.el = null; u.scrub = false; u.down = false;
@@ -2842,16 +2844,25 @@
         if (isVideo) media.muted = true;
         else if (window.PreviewLevel) window.PreviewLevel.attach(media, 0);
         u.el = media; u.scrub = scrub; u.rate = { idx: PreviewScrub.ONE, acc: 0 }; u.last = performance.now();
-        u.label = h('span', { class: 'ung-rate' });
-        u.line = h('i');
-        u.steps = PreviewScrub.SPEEDS.map(s => h('span', { text: s === 1 ? '1×' : String(Math.abs(s)) }));
+        u.label = h('span', { class: 'mono t3', style: 'font-size: 11px' });
+        u.line = h('span', { class: 'pv-line' });
+        u.total = item.duration || 0;
+        const barsAt = (from, to) => { let d = ''; for (let i = from; i < to; i++) { const env = Math.sin(i / 120 * Math.PI) * 0.6 + 0.4, hh = Math.max(2, Math.abs(Math.sin(i * 1.3 + 5) * Math.cos(i * 0.27 + 10)) * 30 * env + 2); d += `M${i * 5} ${(17 - hh / 2).toFixed(1)}h3v${hh.toFixed(1)}h-3z`; } return d; };
+        const svgNS = 'http://www.w3.org/2000/svg', mk = (tag, attrs) => { const n = document.createElementNS(svgNS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };
+        u.done = mk('rect', { x: 0, y: 0, width: 0, height: 34 });
+        const clip = mk('clipPath', { id: 'pvClip' }); clip.append(u.done);
+        const wave = mk('svg', { viewBox: '0 0 600 34', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
+        wave.append(clip, mk('path', { d: barsAt(0, 120), fill: '#4a4a55' }), mk('path', { d: barsAt(0, 120), fill: 'var(--accent)', 'clip-path': 'url(#pvClip)' }));
+        u.pin = h('span', { class: 'chip acc', text: 'Pinned', hidden: true });
+        u.steps = PreviewScrub.SPEEDS.map(s => h('span', { class: 'speed', text: s === 1 ? '1×' : s < 0 ? String(s) : s + '×' }));
         u.box = $('#ungroupedPreview');
         const panel = row.closest('.correction-ungrouped') || row, top = row.getBoundingClientRect().top;
-        u.box.style.right = `${Math.max(8, window.innerWidth - panel.getBoundingClientRect().left + 8)}px`;
-        u.box.style.top = `${Math.max(8, Math.min(top, window.innerHeight - 200))}px`;
-        u.box.replaceChildren(h('b', { class: 'ung-title', text: item.title }), isVideo ? media : null,
-            h('div', { class: 'ung-ladder' }, ...u.steps, u.label), h('div', { class: 'ung-line' }, u.line));
-        u.box.hidden = false;
+        u.box.style.right = `${Math.max(8, window.innerWidth - panel.getBoundingClientRect().left + 12)}px`;
+        const side = row.closest('.correction-ungrouped.side') ? $('#mainRow').getBoundingClientRect().top + 214 : top;
+        u.box.style.top = `${Math.max(8, Math.min(side, window.innerHeight - 200))}px`;
+        u.box.replaceChildren(h('div', { class: 'row', style: 'gap: 8px' }, h('b', { class: 'grow trunc ung-title', text: item.title }), u.pin), ...(isVideo ? [media] : []),
+            h('div', { class: 'pv-wave' }, wave, u.line), h('div', { class: 'row', style: 'gap: 4px' }, u.label, h('span', { class: 'grow' }), ...u.steps));
+        u.box.hidden = false; row.classList.add('prev');
         if (scrub) document.body.classList.add('scrubbing');
         applyRate(PreviewScrub.ONE);
         u.raf = requestAnimationFrame(ungroupedTick);
@@ -2886,7 +2897,7 @@
             u.down = false;
             u.blockUntil = performance.now() + 500;
             if (PreviewScrub.classifyRelease({ heldMs: performance.now() - u.downAt, rateIdx: u.rate.idx }) !== 'pin') return;
-            u.scrub = false;
+            u.scrub = false; u.pin.hidden = false;
             document.body.classList.remove('scrubbing');
             if (document.pointerLockElement) document.exitPointerLock();
         });

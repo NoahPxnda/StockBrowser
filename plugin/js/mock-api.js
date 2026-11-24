@@ -339,7 +339,7 @@
     const saveOrgFixture = () => sessionStorage.setItem('stock-corrections-fixture', JSON.stringify(orgState));
     const fixtureGroupCard = g => ({ key: 'folders:group:' + g.id, title: g.name, source: 'folders',
         kind: ['music', 'sfx'].includes(g.division) ? 'audio' : g.division, category: g.division,
-        playlist: { folder: g.role === 'umbrella' ? 'franchise' : g.division === 'music' ? 'album' : g.division === 'sfx' ? 'pack' : 'collection', count: orgState.files.filter(f => f.groupId === g.id).length },
+        playlist: { folder: g.role === 'umbrella' ? 'franchise' : g.division === 'music' ? 'album' : g.division === 'sfx' ? 'pack' : 'collection', count: fixtureName === 'edit' && g.id === 'a2' ? 52 : fixtureName === 'edit' && g.id === 'a3' ? 62 : orgState.files.filter(f => f.groupId === g.id).length },
         group: { stable: true, id: g.id, role: g.role, division: g.division, type: g.role === 'umbrella' ? 'franchise' : 'collection', ...(g.color ? { color: g.color } : {}), ...(g.hidden ? { hidden: true } : {}), ...(g.collage ? { collage: g.collage } : {}) },
         ...(g.sectionId ? { sectionId: g.sectionId, section: orgState.sections.find(x => x.id === g.sectionId)?.label } : {}), author: g.artist || '', tags: [], thumb: g.cover || '', ...(g.year ? { albumInfo: { year: g.year, ...(g.fullTitle ? { title: g.fullTitle } : {}) } } : {}), variants: [], duration: 0 });
 
@@ -540,7 +540,7 @@
             if (restart) offset = 0;
             const items = matching.slice(offset, offset + limit);
             items.forEach(i => all.set(i.key, i));
-            return { revision, canUndo: orgFixture && !!orgState.undo, restart, offset, limit, total: loose.length, matching: matching.length, items, hasMore: offset + items.length < matching.length };
+            return { revision, canUndo: orgFixture && !!orgState.undo, restart, offset, limit, total: loose.length + (fixtureName === 'edit' ? 2 : 0), matching: matching.length + (fixtureName === 'edit' && !query.trim() ? 2 : 0), items, hasMore: offset + items.length < matching.length };
         },
         organizationReview: async ({ division }) => {
             const groups = orgFixture ? orgState.groups.filter(g => g.division === division) : [];

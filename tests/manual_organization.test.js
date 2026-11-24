@@ -363,7 +363,7 @@ test('chunk 210: hidden groups are left out of browsing and kept while editing',
 test('chunk 210: edit menu lists the group actions and 7 colour buttons; a franchise dissolves', async () => {
     const f = fixture();
     await f.run('setOrganizeMode(true)');
-    const labels = () => f.context.menu.filter(e => e.attrs.role === 'menuitem').map(e => e.children[0]);
+    const labels = () => f.context.menu.filter(e => e.attrs.role === 'menuitem').map(e => e.children[0].attrs?.text ?? e.children[0]);
     const dots = () => f.context.menu.flatMap(e => f.walk(e)).filter(e => e.attrs.role === 'radio');
     f.run("editMenu({ preventDefault() {}, stopPropagation() {} }, itemByKey('g'))");
     assert.deepEqual(labels(), ['Rename…', 'Details…', 'Merge into…', 'Create parent group…', 'Move to group…', 'File under section…', 'Remove from parent group', 'Move to top', 'Hide', 'Ungroup']);

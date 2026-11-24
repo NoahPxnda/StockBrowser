@@ -115,6 +115,7 @@ const DEFAULTS = {
     showResultCount: true,     // the "N videos" count on the results line (hover it for a count per site)
     tagsOnCards: false,        // tags show on result cards too; off = only in the full preview
     showUngroupedPanel: true, // edit mode: list ungrouped files in a side panel instead of loose cards
+    showUngroupedBelow: true,  // Library: files that fit no group show below the groups
     focusGlow: false,          // developer option: the accent border / ring on a focused search bar and settings field
     aiTagDetail: 'normal',     // few | normal | lots: how many tags a file gets (2 / 3 / 5)
     aiTagMinFiles: '3',        // '2' | '3' | '5' | '10' (a select, so text): AI tags used by fewer files are dropped after tagging

@@ -30,5 +30,18 @@
         return items.filter(i => !(i.inlineOf && gone.has(i.inlineOf)));
     }
 
-    return { effective, insertMembers, removeMembers };
+    // Library browse order: franchises, then loose groups, then ungrouped files (dropped when the setting is off).
+    // Members of a franchise are not in `items` until it opens, so their sections are laid out by the caller.
+    function bandLayout(items, { showUngroupedBelow = true } = {}) {
+        const franchises = [], loose = [], ungrouped = [];
+        for (const i of items) {
+            if (i.inlineOf) continue;
+            if (i.group?.role === 'umbrella') franchises.push(i);
+            else if (i.playlist) loose.push(i);
+            else ungrouped.push(i);
+        }
+        return { franchises, loose, ungrouped: showUngroupedBelow === false ? [] : ungrouped };
+    }
+
+    return { effective, insertMembers, removeMembers, bandLayout };
 });

@@ -1530,7 +1530,7 @@
         if (!item.playlist) card.addEventListener('contextmenu', e => { e.preventDefault(); if (organizeMode && organizationEligible(item)) editMenu(e, item); else if (!e.altKey) openCardMenu(e, item); });
         else if (item.group && item.group.id) card.addEventListener('contextmenu', e => { e.preventDefault(); if (organizeMode && organizationEligible(item)) editMenu(e, item); else coverMenu(e, item); });
         else if (item.ytdlp && item.source === 'youtube') card.addEventListener('contextmenu', e => { e.preventDefault(); playlistMenu(e, item); });
-        if (item.group?.color) { card.dataset.color = String(item.group.color); media.append(h('span', { class: 'tag-dot', 'aria-hidden': 'true' })); }
+        if (item.group?.color && item.group.role === 'umbrella') { card.dataset.color = String(item.group.color); media.append(h('span', { class: 'tag-dot', 'aria-hidden': 'true' })); }
         if (item.group?.hidden && organizeMode) { card.dataset.hidden = 'true'; media.append(h('span', { class: 'hidden-badge', text: 'Hidden' })); }
         const addBtn = card.querySelector('.btn.add');
         if (addBtn && canConvert(item)) addBtn.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); openAddMenu(e, item, () => ({})); });
@@ -2370,7 +2370,7 @@
         if (why && /division/.test(why)) { toast(why, 'err'); return null; }
         return items;
     }
-    const setColor = (items, color) => { const groups = groupTargets(items); if (groups) return runGroupEdit({ action: 'details', keys: groups.map(i => i.group.id), color }); };
+    const setColor = (items, color) => { const groups = groupTargets(items)?.filter(i => i.group.role === 'umbrella'); if (groups?.length) return runGroupEdit({ action: 'details', keys: groups.map(i => i.group.id), color }); };
     const toggleHidden = items => { const groups = groupTargets(items); if (groups) return runGroupEdit({ action: 'details', keys: groups.map(i => i.group.id), hidden: !groups.every(i => i.group.hidden) }); };
     function moveToTop(items) {
         const groups = groupTargets(items);
@@ -2388,7 +2388,7 @@
             label, id ? h('kbd', { class: 'menu-key', text: Shortcuts.binding(state.settings, id) || '' }) : null);
         const needOne = () => one ? '' : 'Select one item.';
         const card = () => document.querySelector(`.card[data-key="${CSS.escape(item.key)}"]`);
-        const dots = () => { const colors = new Set(targets.map(i => i.group?.color || 0)); return editDialogs.colorDots(colors.size === 1 ? [...colors][0] : -1, n => { closeCardMenu(); setColor(targets, n); }); };
+        const dots = () => { if (!franchise) return null;  const colors = new Set(targets.map(i => i.group?.color || 0)); return editDialogs.colorDots(colors.size === 1 ? [...colors][0] : -1, n => { closeCardMenu(); setColor(targets, n); }); };
         const entries = !isGroup ? [
             entry('Details', 'edit.details', () => editDialogs.openDetailsDialog(item), needOne()),
             entry('Group', 'edit.group', () => openGroupEditor(targets, 'create'), manualActionReason(targets, 'create')),
@@ -2416,9 +2416,8 @@
     }
     // ---------- Edit mode: view, keys and the open-group panel (chunk 209) ----------
     const EDIT_IDS = Shortcuts.ACTIONS.filter(a => a.scope === 'edit').map(a => a.id);
-    const EDIT_VIEWS = ['grid', 'list', 'row'];
-    const editView = () => EDIT_VIEWS.includes(state.settings?.editView) ? state.settings.editView : 'grid';
-    function paintEditView() { if (organizeMode) document.body.dataset.editView = editView(); else delete document.body.dataset.editView; }
+    const editView = () => 'grid'; // one layout; the list and row views are gone (chunk 217)
+    function paintEditView() { if (organizeMode) document.body.dataset.editView = 'grid'; else delete document.body.dataset.editView; }
     const saveEditSetting = patch => { Object.assign(state.settings, patch); api.saveSettings(patch).catch(() => {}); };
     const focusedCard = () => document.activeElement?.closest?.('.card') || null;
     // The selection wins when there is one, otherwise the focused card.
@@ -2446,7 +2445,6 @@
         const items = editTargets();
         const guarded = action => { const why = manualActionReason(items, action); if (why) toast(why, 'err'); return !why; };
         switch (act) {
-        case 'edit.view': saveEditSetting({ editView: EDIT_VIEWS[(EDIT_VIEWS.indexOf(editView()) + 1) % EDIT_VIEWS.length] }); repaintEditLayout(); return;
         case 'edit.contents': setEditContents(editContents() === 'thumbs' ? 'names' : 'thumbs'); return;
         case 'edit.ungrouped': saveEditSetting({ showUngroupedPanel: !state.settings.showUngroupedPanel }); paintManualOrganization(); return;
         case 'edit.undo': return undoGroupEdit();
@@ -3918,7 +3916,7 @@
                 organizeMode && organizationEligible(item) ? h('input', { type: 'checkbox', class: 'inline-pick', 'data-key': key, 'aria-label': 'Select ' + cardTitle(item), checked: groupSel.has(key), onchange: () => toggleOrganizationItem(key) }) : null,
                 headArt ? h('span', { class: 'inline-mini group-mini', 'aria-hidden': 'true' }, groupArtwork(headArt)) : mini ? (mini === true ? h('span', { class: 'inline-mini', 'aria-hidden': 'true' }) : h('img', { class: 'inline-mini', src: mini, alt: '', draggable: 'false' })) : null,
                 h('span', { class: 'inline-title', text: cardTitle(item), title: item.title }),
-                item.group?.color ? h('span', { class: 'tag-dot inline-dot', 'data-color': String(item.group.color), role: 'img', 'aria-label': 'Colour ' + item.group.color }) : null,
+                item.group?.color && item.group.role === 'umbrella' ? h('span', { class: 'tag-dot inline-dot', 'data-color': String(item.group.color), role: 'img', 'aria-label': 'Colour ' + item.group.color }) : null,
                 item.group?.hidden && organizeMode ? h('span', { class: 'hidden-badge', text: 'Hidden' }) : null,
                 h('span', { class: 'inline-count', hidden: groupPresentationFor(item)?.details === false, text: countText(item) || groupName(item) }),
                 organizeMode ? null : h('button', { class: 'btn', type: 'button', title: 'Open with its sections and editing (Shift+Enter on the card)', onclick: () => openPlaylistView(key) }, `Open ${openWord(item)}`),
@@ -4371,8 +4369,8 @@
                 renderAlbumReview(plan, { scope: 'music' }, { body: panel, accept, reject, extra: [], close: done });
             } catch (err) { body.replaceChildren(h('p', { class: 'validation', role: 'alert', text: 'Could not read album evidence: ' + err.message })); }
         } });
-    $('#organizationGuideDlg').addEventListener('keydown', e => { if (setupUI.reviewing()) reviewUI.keydown(e); });
-    const setupUI = LibrarySetupUI({ $, h, api, settings: () => state.settings, flushCredentials: () => flushCredentials(), reviewer: reviewUI,
+    $('#organizationGuideDlg').addEventListener('keydown', e => { if (setupUI.reviewing()) reviewUI.keydown(e); else setupUI.key(e); });
+    const setupUI = LibrarySetupUI({ $, h, api, fileUrl, settings: () => state.settings, flushCredentials: () => flushCredentials(), reviewer: reviewUI,
         browse: () => { $('#organizationGuideDlg').close(); goSite('all'); },
         dev: devOn,
         save: async patch => { state.settings = await api.saveSettings(patch); AiTagger.settingsChanged(); },

@@ -982,6 +982,18 @@ test('overview counts groups that need a look', () => {
     assert.equal(f.org.overview().needsLook, 1);
 });
 
+test('Chunk 217: overview marks each group needsLook with its why code', () => {
+    const f = fixture();
+    f.groups.find(g => g.type === 'album').evidence = { level: 'medium', reasons: ['folder-name'] };
+    f.refresh();
+    const music = f.org.overview().divisions.music.filter(g => !g.unassigned);
+    const look = music.filter(g => g.needsLook);
+    assert.equal(look.length, 1);
+    assert.equal(look[0].why, 'folder-name');
+    f.org.confirm(look[0].id, f.org.doc.revision);
+    assert.ok(f.org.overview().divisions.music.every(g => !g.needsLook));
+});
+
 test('undoRun restores the pre-run organization after AI commits, refuses after a hand edit, and touches no media', () => {
     const f = fixture();
     f.refresh();

@@ -179,41 +179,52 @@ test('Organize without an AI provider saves choices without organise, rescans an
     assert.deepEqual(request.pools.video.roots, ['library', 'root-fixture']);
     assert.equal(Object.keys(request.pools).includes('image'), true);
     assert.equal(f.settings.librarySetupChoices.pools.video.jobs.includes('organise'), false);
-    assert.match(f.text(), /Open Library/);
+    assert.match(f.text(), /Organize your library/);
 });
 
-test('Done shows per-type counts and the Needs a look count and Open Library leaves without pausing', async () => {
-    const overview = { organized: 40, ungrouped: 5, needsLook: 3, divisions: {
-        video: [{ name: 'A' }, { name: 'B' }, { name: 'Ungrouped files', unassigned: true, files: [{}, {}], more: 3 }], music: [{ name: 'Album' }], image: [] } };
-    const f = simple({ api: { organizationOverview: async () => overview } });
+const questionOverview = () => ({ organized: 40, ungrouped: 22, needsLook: 2, divisions: {
+    music: [{ key: 'fr1', id: 'fr1', name: 'JoJo', role: 'umbrella', parentId: null, files: [], more: 0 },
+        { key: 'al1', id: 'al1', name: 'Steel Ball Run Fan OST', role: 'set', parentId: 'fr1', folder: '~/fan', needsLook: true, why: 'folder-name', files: [{}], more: 13 },
+        { key: 'al2', id: 'al2', name: 'Chiptune Pack', role: 'set', parentId: null, needsLook: true, why: 'folder-name', files: [], more: 29 },
+        { name: 'Ungrouped files', unassigned: true, files: [{}, {}], more: 20 }], video: [], image: [] } });
+
+test('Chunk 217: after a run the guide asks one question at a time and keys answer it', async () => {
+    const overview = questionOverview(), edits = [], music = () => overview.divisions.music;
+    const f = simple({ api: { organizationOverview: async () => overview,
+        confirmGroup: async key => { edits.push(['confirm', key]); music().find(g => `folders:audio:${g.key}` === key).needsLook = false; return true; },
+        groupEditChoices: async () => ({ revision: 7, groups: [] }), previewGroupEdit: async () => ({ confirmation: 'ok' }),
+        editGroups: async r => { edits.push(['edit', r]); music().find(g => `folders:audio:${g.key}` === r.keys[0]).needsLook = false; return true; } } });
     await f.controller.enter(); await f.click('Organize');
-    assert.match(f.text(), /Video.*2 groups.*5 loose files/); assert.match(f.text(), /Music.*1 group/); assert.doesNotMatch(f.text(), /Images/);
-    assert.match(f.text(), /3 groups need a look/); assert.match(f.text(), /keep filling in while you browse/);
-    await f.click('Open Library');
-    assert.equal(f.calls.some(c => c[0] === 'pause'), false);
-    assert.equal(f.calls.find(c => c[0] === 'library')[1].cancelled, false);
+    assert.match(f.text(), /Organize your library/); assert.match(f.text(), /1 of 2/);
+    assert.match(f.text(), /Is this part of JoJo\?/); assert.match(f.text(), /22 files fit no group/);
+    assert.equal(f.controller.key({ key: '2', preventDefault() {} }), true);
+    await new Promise(setImmediate); await new Promise(setImmediate);
+    assert.equal(edits[0][1].action, 'remove'); assert.deepEqual(edits[0][1].keys, ['folders:audio:al1']);
+    assert.match(f.text(), /Is this one album\?/); assert.match(f.text(), /1 of 1/);
+    f.controller.key({ key: '1', preventDefault() {} }); await new Promise(setImmediate); await new Promise(setImmediate);
+    assert.deepEqual(edits[1], ['confirm', 'folders:audio:al2']);
+    assert.match(f.text(), /Nothing to ask/);
+    await f.click('Done'); assert.equal(f.calls.find(c => c[0] === 'library')[1].cancelled, false);
+});
+
+test('Chunk 217: question screen offers Sort with AI from the estimate, or Set up AI without a model', async () => {
+    const asked = [];
+    const organizeStart = async opts => { asked.push(opts); return opts.estimate ? { requests: 2, tokens: 3400, sent: 'Names go to your AI.' } : { requests: 2, applied: 1 }; };
+    const api = { organizeStart, organizationOverview: async () => questionOverview() };
+    const f = simple({ api });
+    await f.controller.enter(); await f.click('Organize');
+    assert.deepEqual(asked, [{ mode: 'leftovers', estimate: true }], 'estimating sends nothing to the AI');
+    await f.click('Sort with AI');
+    assert.deepEqual(asked[1], { mode: 'leftovers' });
+    const none = simple({ settings: { aiProvider: '', aiModels: {} }, api });
+    await none.controller.enter(); await none.click('Organize');
+    assert.doesNotMatch(none.text(), /Sort with AI/); assert.match(none.text(), /Set up AI/);
 });
 
 test('Settings Advanced still renders the pool options and the old mode toggle', async () => {
     const f = simple(); await f.controller.enter({ advanced: true });
     assert.ok(f.find('job-video-tags')); assert.ok(f.find('video-depth')); assert.ok(f.descendants().some(n => n.class === 'flow-toggle'));
     assert.equal(f.find('simple-media-video'), undefined);
-});
-
-test('Done offers Improve with AI with its estimate, or a Settings link when no AI is connected', async () => {
-    const asked = [];
-    const organizeStart = async opts => { asked.push(opts); return opts.estimate ? { requests: 2, tokens: 3400, sent: 'Names go to your AI.' } : { requests: 2, applied: 1 }; };
-    const f = simple({ api: { organizeStart } });
-    await f.controller.enter(); await f.click('Organize');
-    assert.match(f.text(), /about 2 requests and 3k tokens/);
-    assert.deepEqual(asked, [{ mode: 'leftovers', estimate: true }], 'estimating sends nothing to the AI');
-    await f.click('Improve with AI');
-    assert.deepEqual(asked[1], { mode: 'leftovers' });
-    assert.match(f.text(), /made 1 change/);
-    const none = simple({ settings: { aiProvider: '', aiModels: {} }, api: { organizeStart } });
-    await none.controller.enter(); await none.click('Organize');
-    assert.doesNotMatch(none.text(), /Improve with AI/);
-    assert.match(none.text(), /Set up AI/);
 });
 
 test('Start over shows only when groups exist, is off by default and regroups before the rescan', async () => {

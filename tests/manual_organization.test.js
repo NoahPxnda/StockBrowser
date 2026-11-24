@@ -240,7 +240,7 @@ test('the permanent Edit groups button is gone', () => {
 
 const key = (f, k, extra = {}) => { const e = { key: k, preventDefault() { e.prevented = true; }, target: { tagName: 'BODY' }, ...extra }; f.listeners.keydown(e); return e; };
 
-test('chunk 209: L cycles the edit view while editing and still reaches playback otherwise', async () => {
+test('chunk 217: L no longer cycles an edit view and still reaches playback', async () => {
     const f = fixture();
     const press = () => f.listeners.keydown({ key: 'l', preventDefault() {}, target: { tagName: 'BODY' } });
     press();
@@ -248,10 +248,8 @@ test('chunk 209: L cycles the edit view while editing and still reaches playback
     assert.equal(Shortcuts.actionFor({ key: 'l' }, {}, ['player.fwd']), 'player.fwd');
     await f.run('setOrganizeMode(true)');
     const e = key(f, 'l');
-    assert.equal(e.prevented, true);
-    assert.deepEqual(f.calls.filter(c => c.save).map(c => c.save.editView), ['list']);
-    key(f, 'l'); key(f, 'l');
-    assert.deepEqual(f.calls.filter(c => c.save).map(c => c.save.editView), ['list', 'row', 'grid']);
+    assert.equal(e.prevented, undefined);
+    assert.equal(f.calls.filter(c => c.save).length, 0);
     assert.equal(f.context.document.body.dataset.editView, 'grid');
 });
 
@@ -333,7 +331,11 @@ test('chunk 210: colour, hide, top, redo and Delete-on-franchise keys', async ()
     await f.run('setOrganizeMode(true)');
     f.run("toggleOrganizationItem('g')");
     key(f, '3'); await tick();
+    assert.equal(f.calls.filter(c => c.action === 'details').length, 0, 'chunk 217: colour is for franchises only');
+    f.group.group.role = 'umbrella';
+    key(f, '3'); await tick();
     assert.deepEqual(f.calls.filter(c => c.action === 'details').map(c => [Array.from(c.keys), c.color]), [[['g'], 3]]);
+    f.group.group.role = 'set';
     key(f, 'h'); await tick();
     assert.equal(f.calls.filter(c => c.action === 'details').at(-1).hidden, true);
     key(f, 'p'); await tick();
@@ -355,7 +357,7 @@ test('chunk 210: hidden groups are left out of browsing and kept while editing',
     assert.equal(f.run('browseVisible')(list).length, 3);
     const app = fs.readFileSync(require.resolve('../plugin/js/app.js'), 'utf8');
     assert.match(app, /if \(item\.group\?\.hidden && organizeMode\) \{ card\.dataset\.hidden = 'true'/);
-    assert.match(app, /const all = browseVisible\(StockSiteSplit\.interleaveLists\(lists\)\)/);
+    assert.match(app, /const all = browseVisible\(StockSiteSplit\.mixLists\(/);
 });
 
 test('chunk 210: edit menu lists the group actions and 7 colour buttons; a franchise dissolves', async () => {
@@ -365,9 +367,10 @@ test('chunk 210: edit menu lists the group actions and 7 colour buttons; a franc
     const dots = () => f.context.menu.flatMap(e => f.walk(e)).filter(e => e.attrs.class === 'edit-dot');
     f.run("editMenu({ preventDefault() {}, stopPropagation() {} }, itemByKey('g'))");
     assert.deepEqual(labels(), ['Open', 'Rename', 'Details', 'Group', 'Merge', 'Ungroup', 'Move to top', 'Hide']);
-    assert.equal(dots().length, 7);
+    assert.equal(dots().length, 0, 'chunk 217: no colour dots on an album');
     f.group.group.role = 'umbrella';
     f.run("editMenu({ preventDefault() {}, stopPropagation() {} }, itemByKey('g'))");
+    assert.equal(dots().length, 7);
     assert.ok(labels().includes('Dissolve') && !labels().includes('Ungroup'));
     f.group.group.role = 'set';
 });

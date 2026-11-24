@@ -455,7 +455,9 @@ class LibraryOrganization {
             organized += list.length;
             const dirs = [...new Set(list.filter(a => a.path).map(a => path.dirname(a.path)))];
             const folder = dirs.length === 1 ? shown(dirs[0]) : '';
+            const meta = g.metadata?.value || {};
             divisions[g.division].push({ key: g.id, id: g.id, name: g.label.value, folder, role: g.role, parentId: g.parent?.value || null, order: g.order?.value ?? null, type: g.metadata?.value.legacyType || groupType(g.division, g.role),
+                needsLook: needsLookOf(g, meta), why: meta.evidence?.reasons?.[0] || '',
                 files: list.slice(0, perGroup).map(a => ({ key: a.key, name: a.display?.value.title || path.basename(a.path || a.key) })), more: Math.max(0, list.length - perGroup) });
         }
         const placed = new Set(placements.filter(p => p.groupId.value).map(p => p.assetKey));

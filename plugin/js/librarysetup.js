@@ -5,12 +5,12 @@
     const done = s => ['completed', 'completed-with-exceptions', 'cancelled'].includes(s?.state);
     const copy = v => JSON.parse(JSON.stringify(v));
     function create({ $, h, api, settings, flushCredentials, changed = () => {}, browse, library, review, reviewer = null,
-        save = async () => {}, addFolder, connections, dev = () => false, legacyOptions = () => ({}) }) {
+        save = async () => {}, addFolder, connections, fileUrl = x => x, dev = () => false, legacyOptions = () => ({}) }) {
         let status = { state: 'idle', stages: [] }, legacy = null, choices, info = null, roots = [], rootCounts = {};
         let screen = 'choose', pool = 'video', busy = '', error = '', notice = '', activity = '', consent = false, sequence = 0, draftChanged = false;
         let context = {}, reset = null, includeProtected = false, resetConfirmed = false, visible = false, paintedScreen = '';
         // Simple setup (Choose, Done) is the default; the old multi-step flow only opens with { advanced: true }.
-        let simple = false, startOver = false, ticked = new Set(), poolCounts = {}, folderCount = {}, overview = null, leftovers = null;
+        let simple = false, startOver = false, ticked = new Set(), poolCounts = {}, folderCount = {}, overview = null, leftovers = null, skipped = new Set(), thumbs = {};
         const name = id => MEDIA.find(m => m[0] === id)?.[1] || id;
         const selected = () => MEDIA.map(m => m[0]).filter(id => choices?.pools?.[id]);
         const active = () => !!status.runId && !done(status);
@@ -190,7 +190,7 @@
                     const fresh = await api.librarySetupInfo(copy(next));
                     receive(await api.librarySetupStart({ ...copy(next), authorization: fresh.authorization, expectedRevision: status.revision }));
                 }
-                screen = 'simple-done'; await loadOverview(); await loadLeftovers();
+                screen = 'simple-done'; skipped.clear(); await loadOverview(); await loadLeftovers();
             } catch (e) { error = 'Could not organize: ' + e.message; screen = 'simple-choose'; }
             finally { busy = ''; paint(); }
         }
@@ -223,29 +223,69 @@
                     h('span', {}, h('strong', { text: 'Start over' }), h('small', { text: 'Regroup everything from folders. Your own edits stay.' }))) : null,
                 footer(button('Cancel', close, 'quiet', !!busy), button(busy === 'Organizing…' ? busy : 'Organize', organize, 'primary', !simpleReady()))];
         }
-        function simpleDone() {
-            const rows = !overview ? [] : MEDIA.map(([id, title]) => {
-                const list = overview.divisions?.[id] || [];
-                return { id, title, groups: list.filter(g => !g.unassigned).length, loose: list.filter(g => g.unassigned).reduce((n, g) => n + (g.files?.length || 0) + (g.more || 0), 0) };
-            }).filter(r => r.groups || r.loose);
-            const look = overview?.needsLook || 0;
-            return [h('div', { class: 'completion-page' }, h('span', { class: 'completion-mark', 'aria-hidden': 'true', text: '✓' }), h('div', { class: 'eyebrow', text: 'Library setup' }), h('h1', { text: 'Your library is organized' }),
-                    p('Source files stay exactly where they are.')),
-                rows.length ? h('div', { class: 'simple-counts' }, ...rows.map(r => h('div', { class: 'simple-count ' + r.id }, h('strong', { text: r.title }),
-                    h('span', { text: [r.groups ? plural(r.groups, 'group') : '', r.loose ? plural(r.loose, 'loose file') : ''].filter(Boolean).join(' · ') })))) : null,
-                look ? p(`${plural(look, 'group')} need${look === 1 ? 's' : ''} a look.`, 'simple-look') : null,
-                p('Covers and details keep filling in while you browse.', 'list-note'),
-                !modelReady() ? p('Connect an AI in Settings to let it sort loose files and name franchises.', 'list-note simple-ai')
-                    : leftovers?.requests ? p(`Improve with AI looks only at loose files and unsure groups: about ${plural(leftovers.requests, 'request')} and ${Math.max(1, Math.round(leftovers.tokens / 1000)).toLocaleString('en-US')}k tokens. ${leftovers.sent || ''}`, 'list-note simple-ai') : null,
-                footer(button('Undo organize', undoOrganize, 'quiet', !!busy), [
-                    !modelReady() ? button('Set up AI…', () => connections?.(), 'quiet', !!busy)
-                        : leftovers?.requests ? button(busy === 'Improving…' ? busy : 'Improve with AI', improve, '', !!busy) : null,
-                    button('Open Library', openLibrary, 'primary')])];
+        // Organize your library: the library as it will look (left) and one question at a time (right).
+        const WHY = { 'folder-name': 'Its folder name suggests this grouping.', 'title-prefix': 'Its title starts like the other albums here.', named: 'You named it, but the files could fit elsewhere.',
+            'show-from-names': 'The file names suggest one show.', 'merged-by-name': 'Folders with similar names were joined.', 'season-loose': 'The season is guessed from loose folders.',
+            'ai-season-number': 'Your AI guessed the season number.', 'episode-markers': 'Episode markers in the names suggest this grouping.' };
+        const cardKey = (division, id) => `folders:${division === 'video' ? 'video' : division === 'gif' ? 'gif' : ['image', 'texture'].includes(division) ? 'image' : 'audio'}:${id}`;
+        const sets = () => MEDIA.flatMap(([id]) => (overview?.divisions?.[id] || []).filter(g => !g.unassigned).map(g => ({ ...g, division: id })));
+        const queue = () => sets().filter(g => g.needsLook);
+        const current = () => queue().find(g => !skipped.has(g.id));
+        function loadThumbs() {
+            for (const g of sets()) if (!(g.id in thumbs)) { thumbs[g.id] = null; Promise.resolve(api.localThumb?.(g.id)).then(v => { if (v) { thumbs[g.id] = v; if (visible && screen === 'simple-done') paint(); } }).catch(() => {}); }
+        }
+        const cover = g => h('div', { class: 'cover', ...(thumbs[g.id] ? { style: `background-image:url("${fileUrl(thumbs[g.id])}");background-size:cover` } : {}) });
+        const frThumb = g => h('span', { class: 'fr-thumb' }, ...sets().filter(m => m.parentId === g.id).slice(0, 4).map(cover));
+        async function answer(choice) {
+            const g = current();
+            if (!g || busy) return;
+            busy = 'Saving…'; error = ''; paint();
+            try {
+                const key = cardKey(g.division, g.id), { revision } = await api.groupEditChoices();
+                if (choice === 1) await api.confirmGroup(key, revision);
+                else if (g.parentId) { const req = { action: 'remove', keys: [key], expectedRevision: revision }; await api.editGroups({ ...req, confirmation: (await api.previewGroupEdit(req)).confirmation }); }
+                else await api.ungroup(key);
+                await loadOverview();
+            } catch (e) { error = 'Could not save that answer: ' + e.message; }
+            finally { busy = ''; paint(); }
+        }
+        function answerKey(e) {
+            if (!visible || screen !== 'simple-done' || !['1', '2'].includes(e.key) || e.ctrlKey || e.metaKey || e.altKey || !current()) return false;
+            e.preventDefault(); answer(Number(e.key)); return true;
+        }
+        function questions() {
+            loadThumbs();
+            const all = queue(), now = current(), i = now ? all.findIndex(g => g.id === now.id) : -1, parent = now?.parentId && sets().find(g => g.id === now.parentId);
+            const word = now?.division === 'music' ? 'album' : 'group';
+            const v = active() ? progressValue() : null;
+            const kinds = [['Franchises', sets().filter(g => g.role === 'umbrella')], ['Albums', sets().filter(g => g.role !== 'umbrella' && g.division === 'music')],
+                ['Sound and video groups', sets().filter(g => g.role !== 'umbrella' && g.division !== 'music')]].filter(([, list]) => list.length);
+            const tile = g => h('div', { class: 'tile' + (g.needsLook ? ' ask' : '') + (g.id === now?.id ? ' cur' : ''), 'data-key': g.id },
+                g.needsLook ? h('span', { class: 'q', text: '?' }) : null, g.role === 'umbrella' ? frThumb(g) : cover(g), h('div', { class: 't', text: g.name }),
+                h('div', { class: 's', text: g.role === 'umbrella' ? plural(sets().filter(m => m.parentId === g.id).length, 'album') : plural((g.files?.length || 0) + (g.more || 0), g.division === 'video' ? 'clip' : g.division === 'music' ? 'track' : 'file') }));
+            const leftover = overview?.ungrouped || 0;
+            const choice = (n, rec, title, sub) => h('button', { type: 'button', class: 'choice' + (rec ? ' rec' : ''), disabled: !!busy, onclick: () => answer(n) }, h('span', { class: 'grow' }, h('b', { text: title }), h('span', { class: 'sub', text: sub })), h('kbd', { text: String(n) }));
+            const side = h('aside', { class: 'og-side' },
+                now ? [h('div', { class: 'steps-row' }, h('span', { class: 'steps' }, ...all.slice(0, 12).map((g, n) => h('i', { class: n === i ? 'on' : n < i ? 'done' : '' }))), h('span', { class: 'of', text: `${i + 1} of ${all.length}` }), h('span', { class: 'grow' }),
+                        button('Skip', () => { skipped.add(now.id); paint(); }, 'ghost sm')),
+                    h('div', { class: 'item' }, cover(now), h('div', { class: 'grow' }, h('div', { class: 'nm', text: now.name }), h('div', { class: 'mt', text: [plural((now.files?.length || 0) + (now.more || 0), now.division === 'music' ? 'track' : 'file'), now.folder].filter(Boolean).join(' · ') }))),
+                    h('div', { class: 'ask-q', text: parent ? `Is this part of ${parent.name}?` : `Is this one ${word}?` }), WHY[now.why] ? h('div', { class: 'why', text: WHY[now.why] }) : null,
+                    h('div', { class: 'choices' }, parent ? [choice(1, true, `Yes, keep it in ${parent.name}`, 'Stays a section of the franchise'), choice(2, false, 'No, keep it as its own album', `Shows under ${kinds.length > 1 ? 'Albums' : 'your groups'}`)]
+                        : [choice(1, true, 'Yes, keep it together', `Stays one ${word}`), choice(2, false, 'No, ungroup its files', 'They show below your groups')])]
+                    : h('div', { class: 'nothing', text: 'Nothing to ask. Edit library is there for anything else.' }),
+                leftover || !modelReady() ? h('div', { class: 'card-p leftover' }, h('div', { class: 'grow' }, h('div', { class: 'nm', text: leftover ? `${plural(leftover, 'file')} fit${leftover === 1 ? 's' : ''} no group` : 'Loose files and unsure groups' }), h('div', { class: 'mt', text: leftover ? 'They show below your groups.' : 'Connect an AI to let it sort them.' })),
+                    !modelReady() ? button('Set up AI…', () => connections?.(), 'sm', !!busy) : leftovers?.requests ? button(busy === 'Improving…' ? busy : 'Sort with AI', improve, 'sm accent', !!busy) : null) : null);
+            return [h('div', { class: 'og-page' },
+                h('header', { class: 'og-top' }, h('div', {}, h('b', { text: 'Organize your library' }), h('div', { class: 'mt', text: 'From your folders and tags. Nothing on disk moves or gets renamed.' })), h('span', { class: 'grow' }),
+                    v ? h('span', { class: 'run' }, h('i', { class: 'dot' }), v.phase || 'Working', ' ', h('span', { class: 'mono', text: v.percent === null ? '' : v.percent + '%' })) : null,
+                    button('Undo organize', undoOrganize, 'ghost sm', !!busy), button('Done', openLibrary, 'primary sm')),
+                error ? h('p', { class: 'validation', role: 'alert', text: error }) : null, notice ? p(notice, 'notice') : null,
+                h('div', { class: 'og-body' }, h('main', { class: 'og-main' }, ...kinds.map(([title, list]) => h('div', { class: 'og-kind' }, h('div', { class: 'sec-label' }, title, ' ', h('span', { class: 'mono', text: String(list.length) })), h('div', { class: 'og' }, ...list.map(tile))))), side))];
         }
         // Views below share the same host-bound choices and disclosure.
         function content() {
             if (screen === 'simple-choose') return simpleChoose();
-            if (screen === 'simple-done') return simpleDone();
+            if (screen === 'simple-done') return questions();
             const modeButton = (mode, text) => h('button', { type: 'button', text, class: choices.mode === mode ? 'selected' : '', 'aria-pressed': choices.mode === mode, disabled: locked(), onclick: () => { if (choices.mode !== mode) update(() => { choices.mode = mode; }); } });
             if (reset) return [h('h1', { text: reset.kind === 'tidy' ? 'Tidy automatic tags' : reset.kind === 'retag' ? 'Tag these files again' : reset.kind === 'cancel' ? 'Cancel organisation?' : 'Existing organisation' }), p(reset.description), ...(reset.evidence || []).map(v => p(v)),
                 reset.kind === 'remove' ? check('include-protected', 'Also reset protected/manual decisions', includeProtected, v => { includeProtected = v; return previewReset(reset.pool, v); }, !!busy) : null,
@@ -297,7 +337,10 @@
             const buttonIndex = sameScreen && container.contains?.(focused) ? [...container.querySelectorAll('button')].indexOf(focused) : -1;
             const folds = sameScreen && container.querySelectorAll ? [...container.querySelectorAll('details')].map(el => el.open) : [];
             const body = h('main', { class: 'main' }, top, error ? h('p', { class: 'validation', role: 'alert', text: error }) : null, notice ? p(notice, 'notice') : null, ...content());
-            container.replaceChildren(screen.startsWith('simple') ? h('div', { class: 'layout simple' }, body) : h('div', { class: 'layout' }, rail, body));
+            const dlg = $('#organizationGuideDlg'), asking = screen === 'simple-done';
+            dlg?.classList?.toggle('questions', asking);
+            if (asking) container.replaceChildren(...content());
+            else container.replaceChildren(screen.startsWith('simple') ? h('div', { class: 'layout simple' }, body) : h('div', { class: 'layout' }, rail, body));
             container.querySelectorAll?.('details').forEach((el, i) => { if (folds[i]) el.open = true; });
             const nextFocus = focusControl ? [...container.querySelectorAll('[data-control]')].find(el => el.getAttribute('data-control') === focusControl) : buttonIndex >= 0 ? container.querySelectorAll('button')[buttonIndex] : null;
             nextFocus?.focus({ preventScroll: true });
@@ -462,7 +505,7 @@
         function progress(value) { if ((legacy || status).state !== 'running') return; activity = String(value?.label || '').slice(0, 512); paint(); }
         api.onLibrarySetupStatus(receive); api.onOrganizationStatus(receiveOrganization);
         const ready = api.librarySetupStatus().then(receive).catch(e => { error = 'Could not recover setup: ' + e.message; });
-        return { ready, enter, canStart, progress, close, reviewing: () => visible && screen === 'review' && !!reviewer, refreshInfo: () => choices ? loadInfo() : Promise.resolve(), start: () => action('start'), getStatus: () => status };
+        return { ready, enter, key: answerKey, canStart, progress, close, reviewing: () => visible && screen === 'review' && !!reviewer, refreshInfo: () => choices ? loadInfo() : Promise.resolve(), start: () => action('start'), getStatus: () => status };
     }
     if (typeof module !== 'undefined' && module.exports) module.exports = create;
     else root.LibrarySetupUI = create;

@@ -42,6 +42,17 @@ test('Chunk 80: one shared list builder and the module is loaded by the panel', 
     assert.match(html, /<script src="core\/libraryview\.js"><\/script>/);
 });
 
+test('Chunk 217: bandLayout orders franchises, loose groups, then ungrouped files', () => {
+    const fr = { key: 'fr', group: { role: 'umbrella' }, playlist: { count: 2 } };
+    const loose = { key: 'loose', group: { role: 'set' }, playlist: { count: 1 } };
+    const file = { key: 'file' };
+    const out = LV.bandLayout([loose, file, fr, { key: 'm', inlineOf: 'fr', playlist: { count: 1 } }], { showUngroupedBelow: true });
+    assert.deepStrictEqual(out.franchises.map(x => x.key), ['fr']);
+    assert.deepStrictEqual(out.loose.map(x => x.key), ['loose']);
+    assert.deepStrictEqual(out.ungrouped.map(x => x.key), ['file']);
+    assert.deepStrictEqual(LV.bandLayout([loose, file], { showUngroupedBelow: false }).ungrouped, []);
+});
+
 test('the view-mode setting is gone from Settings and defaults', () => {
     const html = fs.readFileSync(path.join(__dirname, '../plugin/index.html'), 'utf8');
     assert.ok(!html.includes('libraryView'));

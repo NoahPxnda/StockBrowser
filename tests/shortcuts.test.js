@@ -80,14 +80,13 @@ test('Ctrl+Shift+R restarts the panel by default and can be rebound', () => {
 });
 
 test('chunk 209: edit keys are scoped to edit mode', () => {
-    const ids = ['edit.open', 'edit.rename', 'edit.group', 'edit.merge', 'edit.remove', 'edit.view', 'edit.contents', 'edit.ungrouped', 'edit.select', 'edit.undo'];
+    const ids = ['edit.open', 'edit.rename', 'edit.group', 'edit.merge', 'edit.remove', 'edit.contents', 'edit.ungrouped', 'edit.select', 'edit.undo'];
     for (const id of ids) assert.strictEqual(S.ACTIONS.find(a => a.id === id)?.scope, 'edit', id);
-    assert.strictEqual(S.binding({}, 'edit.view'), 'L');
-    assert.strictEqual(S.conflict({}, 'edit.view', 'L'), null); // player.fwd is L, but only outside edit mode
-    assert.strictEqual(S.conflict({}, 'edit.view', 'Ctrl+K').label, 'Open the action palette');
+    assert.strictEqual(S.ACTIONS.find(a => a.id === 'edit.view'), undefined, 'the view switch is gone (chunk 217)');
+    assert.strictEqual(S.conflict({}, 'edit.contents', 'Ctrl+K').label, 'Open the action palette');
     assert.ok(S.conflict({}, 'edit.group', 'M'), 'two edit keys cannot share a chord');
     assert.strictEqual(S.conflict({}, 'player.fwd', 'G'), null, 'a global key may reuse an edit key');
-    assert.strictEqual(S.actionFor({ key: 'l' }, {}, ids), 'edit.view');
+    assert.strictEqual(S.actionFor({ key: 'l' }, {}, ids), null, 'L is not an edit key any more');
     assert.strictEqual(S.actionFor({ key: 'l' }, {}), 'player.fwd', 'edit ids are skipped unless asked for');
 });
 

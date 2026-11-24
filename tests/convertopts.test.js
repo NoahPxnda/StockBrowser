@@ -44,3 +44,16 @@ test('dialog markup: the convert dialog, Cancel does nothing', () => {
     assert.equal((dlg.match(/doAction\(/g) || []).length, 1);
     assert.match(html, /id="convertGo">Convert and add</);
 });
+
+test('dialog labels: segments drop the bracketed detail', () => {
+    assert.equal(O.shortLabel('1080p (no upscaling)'), '1080p');
+    assert.equal(O.shortLabel('Standard (CRF 18)'), 'Standard');
+    assert.equal(O.shortLabel('DNxHR HQ (.mov)'), 'DNxHR HQ');
+    assert.equal(O.shortLabel('48 kHz'), '48 kHz');
+});
+
+test('dialog output line follows the Save next to the original switch', () => {
+    assert.equal(O.outputLine({ saveTo: 'library', title: 'Neon street', format: 'mp4' }), 'Converted / Neon street.mp4');
+    assert.equal(O.outputLine({ saveTo: 'beside', title: 'Neon street', format: 'prores', folder: 'Rain' }), 'Rain / Neon street.mov');
+    assert.equal(O.outputLine({ saveTo: 'beside', title: 'Whoosh', format: 'wav' }), 'Next to the original / Whoosh.wav');
+});

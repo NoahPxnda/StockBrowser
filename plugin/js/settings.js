@@ -976,7 +976,7 @@ window.StockSettings = function createSettings(ctx) {
         const all = [...document.querySelectorAll('#noticeSlot .notice')].sort((a, b) => noticeRank(a) - noticeRank(b));
         all.forEach((n, i) => {
             n.hidden = i > 0;
-            if (!n.querySelector(':scope > .notice-x')) n.append(h('button', { class: 'btn icon ghost notice-x', type: 'button', title: 'Close', 'aria-label': 'Close', onclick: () => n.remove() }, icon('close')));
+            if (!n.dataset.notice && !n.querySelector(':scope > .notice-x')) n.append(h('button', { class: 'btn icon ghost notice-x', type: 'button', title: 'Close', 'aria-label': 'Close', onclick: () => n.remove() }, icon('close')));
         });
     }
     new MutationObserver(arbitrateNotices).observe($('#noticeSlot'), { childList: true, subtree: true });

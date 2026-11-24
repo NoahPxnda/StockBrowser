@@ -709,6 +709,14 @@
                                     <option value="beside">Next to the original</option>
                                 </select>
                             </div>
+                            <div class="row" data-setting="Credit style">
+                                <label for="setting-creditsStyle">Credit style<small class="default-hint">How Copy writes credits in the Credits for this timeline dialog.</small></label>
+                                <select id="setting-creditsStyle" name="creditsStyle">
+                                    <option value="youtube">YouTube description</option>
+                                    <option value="endcard">End card (names only)</option>
+                                    <option value="lines">Plain lines</option>
+                                </select>
+                            </div>
                             <div class="row" data-setting="Clean up unused converted copies">
                                 <label for="setting-cleanConverted">Clean up unused converted copies<small class="default-hint">After 30 days without their project open, only while originals remain.</small>
                                 </label>
@@ -1007,30 +1015,22 @@
         </form>
     </dialog>
 
-    <dialog id="creditsDlg" class="settings credits">
+    <dialog id="creditsDlg" class="dlg credits" aria-labelledby="creditsTitle">
         <form method="dialog">
-            <header role="none"><h2 id="creditsTitle">Credits</h2><button class="btn icon" value="close" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
-            <p id="creditsNote" class="muted small credits-note"></p>
-            <p class="muted small credits-note">Film details: This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.</p>
+            <div class="dlg-h"><span class="grow" id="creditsTitle">Credits for this timeline</span><button class="btn sm" type="button" id="creditsCopyAll">Copy all</button><button class="btn icon ghost sm" value="close" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></div>
             <section id="creditsBody"></section>
-            <details class="credits-preview"><summary id="creditsPreviewHead"></summary><pre id="creditsPreview"></pre></details>
-            <footer>
-                <button class="btn primary" type="button" id="creditsCopy">Copy credits needed</button>
-                <button class="btn" type="button" id="creditsCopyTimeline" title="Only the clips on the current timeline that need a credit">Copy credits for timeline</button>
-                <button class="btn ghost" type="button" id="creditsCopyAll">Copy all</button>
-                <label class="credits-style">Copy as <select id="creditsStyle"></select></label>
-            </footer>
+            <p class="t3 credits-tmdb">Film details: This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.</p>
         </form>
     </dialog>
 
-    <dialog id="convertDlg" class="settings convert-dlg" aria-labelledby="convertTitle">
+    <dialog id="convertDlg" class="dlg convert-dlg" aria-labelledby="convertTitle">
         <form method="dialog" id="convertForm">
-            <header role="none"><h2 id="convertTitle">Convert to…</h2></header>
+            <div class="dlg-h"><span class="grow" id="convertTitle">Convert to…</span><span class="t3 convert-kind" id="convertKind"></span></div>
             <section id="convertBody"></section>
-            <footer>
-                <button class="btn" type="button" id="convertCancel">Cancel</button>
+            <div class="dlg-f">
+                <button class="btn ghost" type="button" id="convertCancel">Cancel</button>
                 <button class="btn primary" type="submit" id="convertGo">Convert and add</button>
-            </footer>
+            </div>
         </form>
     </dialog>
     <dialog id="healthDlg" class="settings" aria-labelledby="healthTitle">
@@ -1135,6 +1135,7 @@
     <script src="js/coveredit.js"></script>
     <script src="js/editdialogs.js"></script>
     <script src="core/credits.js"></script>
+    <script src="core/noticequeue.js"></script>
     <script src="core/appearance.js"></script>
     <script src="core/loadmore.js"></script>
     <script src="core/searchwait.js"></script>

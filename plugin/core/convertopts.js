@@ -34,5 +34,13 @@
         return out;
     }
 
-    return { FORMATS, FIELDS, fieldsFor, formatsFor, normalize };
+    // Dialog helpers: a short label for a segment, and the line that says where the copy will land.
+    const shortLabel = label => String(label).replace(/\s*\(.*\)$/, '');
+    const EXT = { mp4: 'mp4', wav: 'wav' };
+    function outputLine({ saveTo, title, format, folder }) {
+        const name = `${title}.${EXT[format] || 'mov'}`;
+        return `${saveTo === 'beside' ? folder || 'Next to the original' : 'Converted'} / ${name}`;
+    }
+
+    return { FORMATS, FIELDS, fieldsFor, formatsFor, normalize, shortLabel, outputLine };
 });

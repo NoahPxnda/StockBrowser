@@ -66,5 +66,12 @@
         return { hasTimeline: on.length > 0, timeline: split(on), rest: split(list.filter(c => !c.onTimeline)) };
     }
 
-    return { STYLES, format, plainLine, groupCredits };
+    // The three buckets of the Credits dialog: clips that need credit, clips with no licence text (check the rights), the rest.
+    function bucketCredits(list) {
+        list = (list || []).filter(Boolean);
+        const needs = list.filter(c => c.credit), rest = list.filter(c => !c.credit);
+        return { needs, rights: rest.filter(c => !clean(c.license)), free: rest.filter(c => clean(c.license)) };
+    }
+
+    return { STYLES, format, plainLine, groupCredits, bucketCredits };
 });

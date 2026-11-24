@@ -94,3 +94,19 @@ test('groupCredits: no timeline clips gives hasTimeline false; empty list gives 
     const e = groupCredits([]);
     assert.deepStrictEqual([e.hasTimeline, e.timeline.needs, e.timeline.free, e.rest.needs, e.rest.free], [false, [], [], [], []]);
 });
+
+test('credits: buckets split clips into needs credit, check the rights and no credit needed', () => {
+    const { bucketCredits } = require('../plugin/core/credits');
+    const list = [
+        { title: 'A', credit: true, license: 'CC BY' },
+        { title: 'B', credit: false, license: 'Pexels License' },
+        { title: 'C', credit: false, license: '' },
+        { title: 'D', credit: false },
+        { title: 'E', credit: true, license: '' },
+    ];
+    const b = bucketCredits(list);
+    assert.deepStrictEqual(b.needs.map(c => c.title), ['A', 'E']);
+    assert.deepStrictEqual(b.rights.map(c => c.title), ['C', 'D']);
+    assert.deepStrictEqual(b.free.map(c => c.title), ['B']);
+    assert.strictEqual(bucketCredits(null).needs.length, 0);
+});

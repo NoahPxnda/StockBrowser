@@ -132,7 +132,7 @@
 
     function toast(msg, kind = '', action = null) {
         const el = h('div', { class: `toast ${kind}` }, h('span', { text: msg }),
-            action ? h('button', { class: 'btn', text: action.label, onclick: () => { el.remove(); action.run(); } }) : null);
+            action ? h('button', { class: 'btn ghost sm acc', text: action.label, onclick: () => { el.remove(); action.run(); } }) : null);
         const stack = $('#toasts');
         const modal = [...document.querySelectorAll('dialog[open]')].find(d => d.matches(':modal')); // a modal dialog makes the rest of the page inert: the stack moves inside it
         const host = modal || document.body;
@@ -833,7 +833,7 @@
             $('#grid').classList.remove('tracklist');
             $('#resultInfo').replaceChildren(''); // the old count must not name the new type
             $('#empty').hidden = true;
-            $('#notices').replaceChildren();
+            clearSearchNotices();
             $('#scroller').scrollTop = 0;
         }
         state.loading = true;
@@ -983,7 +983,7 @@
         stopHover();
         $('#grid').replaceChildren(h('div', { class: 'skeleton' }));
         $('#empty').hidden = true;
-        $('#notices').replaceChildren();
+        clearSearchNotices();
         $('#moreBtn').hidden = true;
         $('#resultInfo').replaceChildren('Looking up the link…');
         try {
@@ -1024,47 +1024,48 @@
         el.hidden = false;
     }
 
+    // One notice at a time under the top bar (core/noticequeue.js decides which). A notice is
+    // { title, text, tone: danger | warn | info | muted, action: { label, run }, closable }.
+    const notices = window.StockNoticeQueue.createNoticeQueue(paintNotice);
+    const TONES = { danger: 'var(--danger)', warn: 'var(--warn)', info: 'var(--info)', muted: 'var(--text-3)' };
+    function paintNotice() {
+        const n = notices.current(), box = $('#notices');
+        if (!n) { box.replaceChildren(); return; }
+        box.replaceChildren(h('div', { class: 'notice card-p', 'data-notice': n.id },
+            h('span', { class: 'notice-dot', style: `background:${TONES[n.tone] || TONES.muted}` }),
+            h('div', { class: 'grow' }, h('div', { class: 'notice-t', text: n.title }), n.text ? h('div', { class: 'notice-d t2', text: n.text }) : null),
+            n.action ? h('button', { class: 'btn sm', type: 'button', text: n.action.label, onclick: () => { n.action.run?.(); if (n.action.dismiss !== false) notices.dismiss(n.id); } }) : null,
+            n.closable ? h('button', { class: 'btn icon ghost sm', type: 'button', 'aria-label': 'Hide this notice', onclick: () => notices.dismiss(n.id) }, icon('close')) : null));
+    }
+    function clearSearchNotices() { notices.set('error', null); if (!hintDismissed) notices.set('key', null); }
     function showNotices(errors, missingKeys = []) {
-        const box = $('#notices');
-        const rows = errors.map(e => h('div', { class: 'notice' },
-            h('span', { text: e.message }),
-            e.needsKey ? h('button', { class: 'btn', text: 'Open settings', onclick: () => openSettings('sites') }) : null));
-        if (missingKeys.length && !hintDismissed) {
-            rows.push(h('div', { class: 'notice soft' },
-                h('span', { text: `Also searching ${missingKeys.join(' and ')} needs a free API key.` }),
-                h('button', { class: 'btn', text: 'Add keys', onclick: () => openSettings('sites') }),
-                h('button', { class: 'btn ghost', text: 'Hide', onclick: e => { hintDismissed = true; e.target.closest('.notice').remove(); } })));
-        }
-        const bot = botNotice();
-        if (bot) rows.unshift(bot);
-        box.replaceChildren(...rows);
+        const e = errors[0];
+        notices.set('error', e ? { title: e.message, text: errors.length > 1 ? `${errors.length - 1} more problem${errors.length > 2 ? 's' : ''} with this search.` : '', tone: 'danger',
+            action: e.needsKey ? { label: 'Open settings', run: () => openSettings('sites') } : { label: 'OK' } } : null);
+        const site = missingKeys[0];
+        if (site && !hintDismissed) {
+            notices.set('key', { title: `${site} has no key yet`, text: missingKeys.length > 1 ? `Also needed for ${missingKeys.slice(1).join(' and ')}. Paste a free key to search, or turn the site off.` : 'Paste a free key to search it, or turn it off.', tone: 'muted',
+                action: { label: 'Add key', run: () => { hintDismissed = true; openSettings('sites'); setTimeout(() => document.querySelector(`#settings [aria-label="Add API key for ${site}"]`)?.click(), 80); } }, closable: true });
+        } else if (!site) notices.set('key', null);
     }
     let hintDismissed = false;
 
     // YouTube's bot check: one message (kept over new searches) while the main process pauses its
     // lookups, instead of previews quietly not playing.
     let botUntil = 0;
-    function botNotice() {
-        if (Date.now() >= botUntil) return null;
-        const at = new Date(botUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-        return h('div', { class: 'notice', 'data-bot': '' },
-            h('span', { text: `YouTube asked for a “not a bot” check. To avoid making it worse, the panel won't contact YouTube until ${at}: no new YouTube previews or downloads until then. Cached previews and files you already have still work. Updating yt-dlp can help.` }),
-            h('button', { class: 'btn', text: 'Update yt-dlp', onclick: async e => {
-                e.target.disabled = true;
-                try { const r = await api.updateYtdlp(); toast(r.message, r.ok ? 'ok' : 'err'); } catch (err) { toast(err.message, 'err'); }
-                e.target.disabled = false;
-            } }));
+    function paintBotNotice() {
+        const mins = Math.max(1, Math.ceil((botUntil - Date.now()) / 60000));
+        notices.set('bot', Date.now() >= botUntil ? null : { title: `YouTube paused for ${mins} minute${mins === 1 ? '' : 's'}`, text: 'It asked for a not-a-bot check. Other sites keep working.', tone: 'danger', action: { label: 'OK' } });
     }
     api.onYtdlpNotice(({ botCheckUntil, resumed }) => {
         const fresh = Date.now() >= botUntil;
         botUntil = botCheckUntil;
-        $('#notices').querySelector('[data-bot]')?.remove();
-        const n = botNotice();
-        if (n) $('#notices').prepend(n);
+        paintBotNotice();
         if (fresh && !resumed) toast('YouTube asked for a bot check: YouTube previews are paused for a few minutes.', 'err');
-        clearTimeout(botNotice.timer);
-        botNotice.timer = setTimeout(() => $('#notices').querySelector('[data-bot]')?.remove(), Math.max(0, botUntil - Date.now()));
+        clearTimeout(paintBotNotice.timer);
+        paintBotNotice.timer = setTimeout(paintBotNotice, Math.max(0, botUntil - Date.now()));
     });
+    window.__notices = notices; // test hook: the notice queue
 
     function updateResultInfo(result) {
         const n = state.items.filter(i => !i.inlineOf).length;
@@ -4479,25 +4480,30 @@
         const mode0 = sound ? (baseOpts() || {}).mode : null;
         const chosen = { mode: ['av', 'video', 'audio'].includes(mode0) ? mode0 : 'av', format: preset, values: {} };
         const kindNow = () => (item.kind === 'audio' || chosen.mode === 'audio' ? 'audio' : 'video');
-        const select = (choices, value, onchange) => {
-            const s = h('select', {}, ...choices.map(([v, label]) => h('option', { value: String(v) }, label)));
-            s.value = String(value);
-            s.addEventListener('change', () => onchange(s.value));
-            return s;
-        };
+        const seg = (name, choices, value, onpick) => h('div', { class: 'cv-row' }, h('span', { class: 'lab', text: name }),
+            h('div', { class: 'seg', role: 'radiogroup', 'aria-label': name }, ...choices.map(([v, label]) =>
+                h('button', { type: 'button', role: 'radio', 'aria-checked': String(String(v) === String(value)), class: String(v) === String(value) ? 'on' : '', 'data-value': String(v), text: O.shortLabel(label), onclick: () => onpick(v) }))));
+        const siteOf = SITE_LABEL[item.source] || item.source || '';
+        const facts = [siteOf, item.width && item.height ? `${item.width} × ${item.height}` : '', item.fps ? `${Math.round(item.fps)} fps` : '', item.format && item.kind === 'audio' ? String(item.format).toUpperCase() : '', item.duration ? fmtDuration(item.duration, item.kind) : ''].filter(Boolean).join(' · ');
+        $('#convertKind').textContent = kindNow() === 'audio' && item.kind === 'audio' ? 'Sound' : 'Video';
         const paint = () => {
             const formats = O.formatsFor(kindNow());
             if (!formats.some(f => f[0] === chosen.format)) chosen.format = formats[0][0];
-            const rows = [];
-            if (sound) rows.push(h('label', {}, 'Add', select([['av', 'Video and audio'], ['video', 'Only video'], ['audio', 'Only audio']], chosen.mode, v => { chosen.mode = v; paint(); })));
-            rows.push(h('label', {}, 'Format', select(formats.map(f => [f[0], f[1]]), chosen.format, v => { chosen.format = v; paint(); })));
+            const thumb = item.localThumb ? fileUrl(item.localThumb) : item.thumb;
+            const rows = [h('div', { class: 'cv-clip' }, thumb ? h('img', { class: 'thumb cv-thumb', src: thumb, alt: '', draggable: 'false' }) : null,
+                h('div', { class: 'grow' }, h('div', { class: 'trunc cv-title', text: item.title }), h('div', { class: 't3 trunc cv-facts', text: facts })))];
+            if (sound) rows.push(seg('Add', [['av', 'Video and audio'], ['video', 'Only video'], ['audio', 'Only audio']], chosen.mode, v => { chosen.mode = v; paint(); }));
+            rows.push(seg('Format', formats.map(f => [f[0], f[1]]), chosen.format, v => { chosen.format = v; paint(); }));
             for (const k of O.fieldsFor(chosen.format)) {
                 const f = O.FIELDS[k];
-                const cur = chosen.values[k] === undefined ? f.def : chosen.values[k];
-                rows.push(h('label', {}, f.label, select(f.choices, cur, v => { chosen.values[k] = f.choices.find(c => String(c[0]) === v)[0]; })));
+                rows.push(seg(f.label, f.choices, chosen.values[k] === undefined ? f.def : chosen.values[k], v => { chosen.values[k] = v; paint(); }));
             }
-            const ext = chosen.format === 'mp4' ? '.mp4' : chosen.format === 'wav' ? '.wav' : '.mov';
-            rows.push(h('p', { class: 'convert-note', text: `A converted copy (${ext}) is saved in your library's Converted folder and added to the timeline. The original file is not changed.` }));
+            const beside = state.settings.convertSaveTo === 'beside';
+            const toggle = h('button', { type: 'button', class: `toggle${beside ? ' on' : ''}`, role: 'switch', 'aria-checked': String(beside), 'aria-label': 'Save next to the original file',
+                onclick: () => { state.settings.convertSaveTo = beside ? 'library' : 'beside'; api.saveSettings({ convertSaveTo: state.settings.convertSaveTo }).catch(() => {}); const sel = document.getElementById('setting-convertSaveTo'); if (sel) sel.value = state.settings.convertSaveTo; paint(); } });
+            rows.push(h('div', { class: 'row cv-save' }, toggle, h('span', { class: 'grow', text: 'Save next to the original file' })));
+            const folder = (item.path || item.file || '').split(/[\/]/).slice(-2, -1)[0];
+            rows.push(h('div', { class: 'cv-out' }, icon('folder'), h('span', { class: 'trunc', text: O.outputLine({ saveTo: beside ? 'beside' : 'library', title: item.title, format: chosen.format, folder }) })));
             body.replaceChildren(...rows);
         };
         paint();
@@ -5367,77 +5373,44 @@ document.addEventListener('keydown', e => { if (!$('#organizationGuideDlg').open
     let creditList = [];
 
     const creditStyle = () => (Credits.STYLES[state.settings.creditsStyle] ? state.settings.creditsStyle : 'youtube');
-    const creditText = (all, timelineOnly = false) => Credits.format((timelineOnly ? creditList.filter(c => c.onTimeline) : creditList).filter(c => all || c.credit), creditStyle());
 
-    // The preview shows what "Copy credits needed" gives, or all of them when none need credit.
-    function paintCreditPreview() {
-        const pre = $('#creditsPreview');
-        if (!pre) return;
-        const needed = creditList.some(c => c.credit);
-        pre.textContent = creditText(!needed);
-        $('#creditsPreviewHead').textContent = `Preview: ${needed ? 'credits needed' : 'all credits'}, as ${Credits.STYLES[creditStyle()]}`;
-    }
-
-    $('#creditsStyle').replaceChildren(...Object.entries(Credits.STYLES).map(([v, label]) => h('option', { value: v, text: label })));
-    $('#creditsStyle').addEventListener('change', e => {
-        state.settings.creditsStyle = e.target.value;
-        api.saveSettings({ creditsStyle: e.target.value }).catch(() => {});
-        paintCreditPreview();
-    });
-
+    // The credit style lives in Settings › Resolve (creditsStyle); Copy all uses it.
     async function openCredits() {
         const body = $('#creditsBody');
-        body.replaceChildren(h('p', { class: 'muted', text: 'Reading the timeline…' }));
-        $('#creditsNote').textContent = '';
-        $('#creditsStyle').value = creditStyle();
+        body.replaceChildren(h('p', { class: 't3 credits-pad', text: 'Reading the timeline…' }));
         creditList = [];
+        $('#creditsCopyAll').disabled = true;
         $('#creditsDlg').showModal();
         try {
             const r = await api.timelineCredits();
-            $('#creditsTitle').textContent = r.timeline ? `Credits · timeline “${r.timeline}”` : 'Credits';
             creditList = r.list;
-            if (!r.list.length) {
-                body.replaceChildren(h('p', { text: 'Nothing downloaded from Stock Browser yet.' }));
-            } else {
-                const row = c => h('li', { class: c.credit ? 'needs' : '' },
-                    h('div', { class: 'c-head' }, h('div', { class: 'c-title', text: c.title }),
-                        h('button', {
-                            class: 'btn c-copy', type: 'button', text: 'Copy', title: c.usage ? "Copy the site's credit text" : 'Copy this credit line',
-                            onclick: async () => { await api.copyText(c.usage || Credits.plainLine(c)); toast(`Copied the credit for “${c.title}”.`, 'ok'); },
-                        })),
-                    h('div', { class: 'c-meta', text: [c.author, c.site, c.license].filter(Boolean).join(' · ') }),
-                    c.usage ? h('div', { class: 'c-usage', title: "The site's own credit text, used instead of the line above when copying", text: c.usage }) : null,
-                    c.link ? h('a', { class: 'c-link', text: c.link, onclick: () => api.openExternal(c.link) }) : null);
-                const list = items => h('ul', { class: 'credit-list' }, ...items.map(row));
-                const section = (name, g) => {
-                    const total = g.needs.length + g.free.length;
-                    if (!total) return [];
-                    return [name ? h('h3', { class: 'credits-h', text: `${name} (${total})` }) : null,
-                        g.needs.length ? h('h4', { class: 'credits-h2', text: `Needs credit (${g.needs.length})` }) : null,
-                        g.needs.length ? list(g.needs) : null,
-                        g.free.length ? h('details', { class: 'credits-free' }, h('summary', { text: `No credit needed (${g.free.length})` }), list(g.free)) : null];
-                };
-                const g = Credits.groupCredits(r.list);
-                body.replaceChildren(...(g.hasTimeline
-                    ? [...section('On this timeline', g.timeline), ...section('Rest of your library', g.rest)]
-                    : section('', g.rest)).filter(Boolean));
-                paintCreditPreview();
-            }
-            const n = r.list.filter(c => c.credit).length;
-            const tl = r.list.filter(c => c.onTimeline), tlNeeded = tl.filter(c => c.credit).length;
-            $('#creditsNote').textContent = !r.list.length ? '' : `${r.list.length} in your library, ${n} need credit · ${tl.length} on the timeline, ${tlNeeded} of them need credit`
-                + (r.otherClips > 0 ? ` · ${r.otherClips} other clip${r.otherClips === 1 ? '' : 's'} not from here` : '');
-            $('#creditsCopy').disabled = !n;
-            $('#creditsCopyTimeline').disabled = !tlNeeded;
-            $('#creditsCopyAll').disabled = !r.list.length;
+            if (!r.list.length) { body.replaceChildren(h('p', { class: 't3 credits-pad', text: 'Nothing downloaded from Stock Browser yet.' })); return; }
+            const shown = r.list.some(c => c.onTimeline) ? r.list.filter(c => c.onTimeline) : r.list;
+            const b = Credits.bucketCredits(shown);
+            const row = (c, rights) => h('div', { class: 'row credit-row' },
+                c.localThumb || c.thumb ? h('img', { class: 'thumb', src: c.localThumb ? fileUrl(c.localThumb) : c.thumb, alt: '', draggable: 'false' }) : null,
+                h('div', { class: 'grow' }, h('div', { class: 'trunc credit-t', text: c.title }),
+                    h('div', { class: 'trunc t3 credit-s', style: rights ? 'color:var(--warn)' : '', text: rights ? `${c.site || 'Unknown site'} · rights unclear` : [c.site, c.license, c.author ? `credit ${c.author}` : ''].filter(Boolean).join(' · ') })),
+                h('button', { class: 'btn ghost sm', type: 'button', text: 'Copy', title: c.usage ? "Copy the site's credit text" : 'Copy this credit line',
+                    onclick: async () => { await api.copyText(c.usage || Credits.plainLine(c)); toast(`Copied the credit for “${c.title}”.`, 'ok'); } }));
+            const names = b.free.map(c => c.title), lead = names.slice(0, 2);
+            body.replaceChildren(...[
+                b.needs.length ? h('div', { class: 'disc', text: 'Needs credit' }) : null, ...b.needs.map(c => row(c, false)),
+                b.rights.length ? h('div', { class: 'disc', text: 'Check the rights' }) : null, ...b.rights.map(c => row(c, true)),
+                b.free.length ? h('div', { class: 'disc', text: `No credit needed · ${b.free.length}` }) : null,
+                b.free.length ? h('div', { class: 't3 credit-free', text: names.length <= 2 ? `${names.join(' and ')}.` : `${lead.join(', ')}, and ${names.length - 2} more.` }) : null,
+            ].filter(Boolean));
+            $('#creditsCopyAll').disabled = false;
         } catch (e) {
-            body.replaceChildren(h('p', { class: 'bad', text: e.message }));
+            body.replaceChildren(h('p', { class: 'bad credits-pad', text: e.message }));
         }
     }
     $('#creditsBtn').addEventListener('click', openCredits);
-    $('#creditsCopy').addEventListener('click', async () => { await api.copyText(creditText(false)); toast(`Copied the credits that are needed (${Credits.STYLES[creditStyle()]}).`, 'ok'); });
-    $('#creditsCopyTimeline').addEventListener('click', async () => { await api.copyText(creditText(false, true)); toast(`Copied the credits needed for this timeline (${Credits.STYLES[creditStyle()]}).`, 'ok'); });
-    $('#creditsCopyAll').addEventListener('click', async () => { await api.copyText(creditText(true)); toast(`Copied all credits (${Credits.STYLES[creditStyle()]}).`, 'ok'); });
+    $('#creditsCopyAll').addEventListener('click', async () => {
+        const shown = creditList.some(c => c.onTimeline) ? creditList.filter(c => c.onTimeline) : creditList;
+        await api.copyText(Credits.format(shown, creditStyle()));
+        toast(`Copied all credits (${Credits.STYLES[creditStyle()]}).`, 'ok');
+    });
 
     // ---------- updates ----------
     async function checkUpdates(force) {
@@ -5451,35 +5424,23 @@ document.addEventListener('keydown', e => { if (!$('#organizationGuideDlg').open
     }
 
     function paintUpdateNotice(info) {
-        const box = $('#updateNotice');
-        if (!info) { box.replaceChildren(); return; }
-        const go = h('button', { class: 'btn primary', type: 'button', text: 'Update', onclick: async () => {
-            go.disabled = true;
-            go.textContent = 'Updating…';
-            try {
-                const r = await api.installUpdate();
-                box.replaceChildren(h('div', { class: 'notice soft' }, h('span', { text: r.updated ? `Updated to ${r.version}. Close this panel and open it again (Workspace → Workflow Integrations) to use it.` : 'You already have the latest version.' })));
-            } catch (e) {
-                go.disabled = false;
-                go.textContent = 'Update';
-                toast(e.message, 'err');
-            }
-        } });
-        box.replaceChildren(h('div', { class: 'notice soft' },
-            h('span', { text: `Stock Browser ${info.version} is available (you have ${info.current}).${info.notes ? ` ${info.notes}` : ''}` }),
-            go, h('button', { class: 'btn ghost', type: 'button', text: 'Later', onclick: () => box.replaceChildren() })));
+        if (!info) { notices.set('update', null); return; }
+        notices.set('update', { title: 'Update ready', text: `Stock Browser ${info.version} is available (you have ${info.current}).${info.notes ? ` ${info.notes}` : ''}`, tone: 'info', closable: true,
+            action: { label: 'Update', dismiss: false, run: async () => {
+                try {
+                    const r = await api.installUpdate();
+                    notices.set('update', { title: r.updated ? `Updated to ${r.version}` : 'You already have the latest version', text: r.updated ? 'Close this panel and open it again (Workspace → Workflow Integrations) to use it.' : '', tone: 'info', action: { label: 'OK' } });
+                } catch (e) { toast(e.message, 'err'); }
+            } } });
     }
     $('#updateCheck').addEventListener('click', () => { status($('#updateState'), null, 'Checking…'); checkUpdates(true); });
 
     // ---------- Resolve status ----------
     // Shown as a closable notice while no project is open; after the x it stays closed until the text changes.
-    let resolveNoticeFor = '';
     function paintResolveNotice(txt, warn) {
-        const box = $('#resolveNotice');
-        if (!txt) { box.replaceChildren(); resolveNoticeFor = ''; return; }
-        if (txt === resolveNoticeFor) return;
-        resolveNoticeFor = txt;
-        box.replaceChildren(h('div', { class: warn ? 'notice' : 'notice soft' }, h('span', { text: txt })));
+        if (!txt) { notices.set('resolve', null); return; }
+        notices.set('resolve', { title: warn ? 'No project open in Resolve' : 'Resolve is not connected', text: warn ? 'Browsing works. Adding to the timeline needs a project open.' : 'Browsing works. Adding to the timeline needs Resolve open.',
+            tone: 'warn', action: { label: 'Retry', dismiss: false, run: () => pollResolve() }, closable: true });
     }
     function paintResolve() {
         paintBasket(); // its Add / Import need Resolve

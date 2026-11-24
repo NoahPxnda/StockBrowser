@@ -146,7 +146,10 @@
         keep.forEach(n => { const x = all.find(y => y.name === n); if (x) SOURCES.push(x); });
         const gp = SOURCES.find(y => y.name === 'giphy'); if (gp) gp.needsKey = false; // the board lists no GIPHY key row
     }
-    if (fixtureName === 'keys') Object.assign(settings, { disabledSources: ['brave'], notInAll: ['folders', 'youtube', 'openverse'], noPreview: ['unsplash'], pexelsKey: 'fixture-key-pexels', pixabayKey: '', braveKey: '', youtubeKey: 'fixture-key-youtube', freesoundKey: 'fixture-key-freesound', unsplashKey: 'fixture-key-unsplash', flickrKey: '', smithsonianKey: '', shutterstockKey: '', jamendoKey: '', giphyKey: 'fixture-key-giphy', lastfmKey: 'fixture-key-lastfm', tmdbKey: '' });
+    if (fixtureName === 'keys') Object.assign(settings, { disabledSources: ['brave'], notInAll: ['folders', 'youtube', 'openverse'], noPreview: ['unsplash'], pexelsKey: 'fixture-key-pexels', pixabayKey: '', braveKey: '', youtubeKey: 'fixture-key-youtube', freesoundKey: 'fixture-key-freesound', unsplashKey: 'fixture-key-unsplash', flickrKey: '', smithsonianKey: '', shutterstockKey: '', jamendoKey: '', giphyKey: 'fixture-key-giphy', lastfmKey: 'fixture-key-lastfm', tmdbKey: '',
+        // SearchSet board: Video max length 1 min; Pexels and YouTube video have their own minimum resolution.
+        searchDefaults: { version: 1, common: { hideAi: true, commercialOnly: false, hideShortForm: false, orientation: '', minQuality: '', maxLength: 0, sort: 'popular', cc0Only: false, exclude: '', gifType: 'gifs' },
+            media: { video: { maxLength: 60 } }, sites: {}, siteMedia: { pexels: { video: { minQuality: '4k' } }, youtube: { video: { minQuality: '1080p' } } } } });
     if (libFixture) Object.assign(settings, { uiScale: 'fixed', hoverVolume: 0.64, lastKind: 'music', lastSite: 'folders', showUngroupedPanel: true, keyReminder: false, localFolders: ['C:\\Music'], librarySetup: 'completed' });
     // ?fixture=setup: the Organize your library question screen (Setup board). Answers change this list.
     const setupFx = fixtureName === 'setup';

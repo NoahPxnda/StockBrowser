@@ -714,3 +714,46 @@
 #settings.sheet main[data-page=general] #uiScaleNow { display: block; margin: -4px 0 0; font-size: 11.5px; color: var(--text-3); }
 #settings.sheet main[data-page=general] .backup-actions button { height: 32px; padding: 0 14px; }
 #settings.sheet main[data-page=general] details.dev-settings { margin-top: 20px; }
+/* chunk 219 close: recommended star sits after the site name; the Open button and note wrap instead of squeezing */
+#settings.sheet details.credential .pill.recommended { position: static; display: inline-flex; align-items: center; width: auto; height: auto; font-size: 0; }
+#settings.sheet details.credential .pill.recommended::before { position: static; transform: none; font-size: 11px; color: #f0c04a; }
+#settings.sheet details.credential > .tutorial .kact { flex-wrap: wrap; row-gap: 6px; }
+#settings.sheet details.credential > .tutorial .kact button { flex: none; white-space: nowrap; }
+#settings.sheet details.credential .knote { flex: 1 1 180px; min-width: 0; }
+#settings.sheet details.credential .key-row button { height: 32px; flex: none; }
+#settings.sheet .settings-heading .set-changed { margin-left: auto; }
+#settings.sheet details.credential > summary { font-size: 13px; }
+#settings.sheet details.credential .credential-heading { font-weight: 400; }
+#settings.sheet details.credential[open] .credential-heading { font-weight: 600; }
+#settings.sheet details.credential .tutorial ol.howto { padding: 10px 12px; }
+#settings.sheet details.credential .knote { flex: 1 1 120px; }
+/* Layout flush under the dialog border (the header overlays it); inner positions unchanged */
+#settings.sheet .layout { margin-top: -52px; }
+#settings.sheet .content { padding-top: 60px; }
+#settings.sheet nav { padding-top: 16px; }
+/* Board sizes: 13 px labels, 30 x 18 switches, small buttons in folder rows */
+#settings.sheet .row > label, #settings.sheet .row .label, #settings.sheet .folder > span { font-size: 13px; }
+#settings.sheet .switch { width: 30px; height: 18px; border-radius: 999px; background: var(--line-2); }
+#settings.sheet .switch:before { top: 2px; left: 2px; width: 14px; height: 14px; background: #d8d8de; }
+#settings.sheet .switch:checked { background: var(--accent); }
+#settings.sheet .switch:checked:before { left: 14px; background: #fff; }
+#settings.sheet .folder > button { height: 26px; min-height: 0; padding: 0 9px; font-size: 12px; font-weight: 500; background: var(--raised); }
+#settings.sheet { line-height: 1.4; }
+#settings.sheet .row small, #settings.sheet .row .default-hint { line-height: 1.4; }
+#settings.sheet header { padding-top: 21px; }
+#settings.sheet header { padding-bottom: 3px; }
+#settings.sheet .row > label, #settings.sheet .row .label, #settings.sheet .folder > span { line-height: 1.4; }
+#settings.sheet .folder-path { line-height: 1.4; }
+#settings.sheet .folder .folder-controls button { height: 26px; min-height: 0; padding: 0 9px; font-size: 12px; font-weight: 500; line-height: normal; background: var(--raised); }
+#settings.sheet .content { padding-top: 57px; }
+#settings.sheet nav .searchbar #setSearch { background: var(--field) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16' fill='none' stroke='%237d7d86' stroke-width='1.7' stroke-linecap='round'%3E%3Ccircle cx='7' cy='7' r='4.5'/%3E%3Cpath d='M10.5 10.5L14 14'/%3E%3C/svg%3E") no-repeat 8px 50% !important; border-color: var(--line-2) !important; }
+#settings.sheet nav { padding-top: 14px; }
+/* Search page per the SearchSet board: picker spacing, 30 px site buttons, 1.4 line rows */
+#settings.sheet .sd-pick:nth-child(2) { margin-bottom: 16px; }
+#settings.sheet .sd-pick .kinds button { height: 30px; min-height: 0; }
+#settings.sheet .sr .sr-name, #settings.sheet .sr .sr-desc, #settings.sheet .sr .sr-use { line-height: 1.4; }
+#settings.sheet .sr .sr-use { height: auto; min-height: 0; }
+#settings.sheet .sr .sr-desc { font-size: 11.5px; margin: 1px 0 0; }
+#settings.sheet .sd-pick .lab { font-weight: 600; color: var(--text); font-size: 12.5px; }
+#settings.sheet .sd-pick .kinds button .dot { display: inline; width: auto; height: auto; border-radius: 0; background: none; box-shadow: none; margin-left: 5px; color: var(--accent); }
+#settings.sheet .sd-pick .kinds button .dot[hidden] { display: none; }

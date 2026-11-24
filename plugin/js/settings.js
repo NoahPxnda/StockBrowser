@@ -264,13 +264,12 @@ window.StockSettings = function createSettings(ctx) {
             const supported = state.sources.find(s => s.name === searchSource)?.kinds || [];
             for (const key of ['sort', 'maxLength', 'minQuality', 'commercialOnly', 'cc0Only']) cap[key] = supported.map(kind => D.capabilities(searchSource, kind)[key]).find(Boolean) || false;
         }
-        const fields = {
-            commercialOnly: ['Usage rights', [[false, 'Any usage rights'], [true, 'Commercial use only']]],
-            hideAi: ['AI-generated results', [[false, 'Show all'], [true, 'Hide AI']]],
-            sort: ['Sort results by', [['popular', 'Popular'], ['latest', 'Latest']]],
-        };
-        if (['common', 'video', 'audio', 'music'].includes(searchKind)) fields.maxLength = ['Maximum result length', [[0, 'No limit'], [30, '30 seconds'], [60, '1 minute'], [120, '2 minutes'], [300, '5 minutes'], [600, '10 minutes']]];
+        // Rows in the SearchSet board's order: sort, resolution, length, usage rights, AI.
+        const fields = { sort: ['Sort results by', [['popular', 'Popular'], ['latest', 'Latest']]] };
         if (['common', 'video', 'image', 'gif'].includes(searchKind)) fields.minQuality = ['Minimum resolution', [['', 'Any resolution'], ['720p', '720p'], ['1080p', '1080p'], ['4k', '4K']]];
+        if (['common', 'video', 'audio', 'music'].includes(searchKind)) fields.maxLength = ['Maximum length', [[0, 'No limit'], [30, '30 seconds'], [60, '1 minute'], [120, '2 minutes'], [300, '5 minutes'], [600, '10 minutes']]];
+        fields.commercialOnly = ['Usage rights', [[false, 'Any usage rights'], [true, 'Commercial use only']]];
+        fields.hideAi = ['AI-generated results', [[false, 'Show all'], [true, 'Hide AI']]];
         if (['audio', 'music'].includes(searchKind) && (!cap || cap.cc0Only)) fields.cc0Only = ['No-credit license filter', [[false, 'Off'], [true, 'On (supported sites only)']]];
         const values = (key, value) => fields[key]?.[1].find(([v]) => v === value)?.[1] ?? String(value);
         async function save(patch, reset = false) {
@@ -906,7 +905,7 @@ window.StockSettings = function createSettings(ctx) {
             sourceConnection(c);
             // A saved key nobody has checked yet gets checked once, so a working key reads Connected without a click.
             const saved = (s[src.keySetting] || '').trim();
-            if (src.needsKey && saved && !c.entry.dirty && !c.checking && !c.out.textContent && c.autoChecked !== saved) {
+            if (src.needsKey !== false && saved && !c.entry.dirty && !c.checking && !c.out.textContent && c.autoChecked !== saved) {
                 c.autoChecked = saved;
                 queueMicrotask(() => checkKey(c.input));
             }
@@ -1382,13 +1381,15 @@ window.StockSettings = function createSettings(ctx) {
             const page = tab.dataset.tab;
             let n = 0;
             for (const { row, input } of pageRows(page)) { const c = isChanged(input.name); row.classList.toggle('changed', c); if (c) n++; }
+            // Sites and keys counts switched-on sites still waiting for a key instead of changed values.
+            if (page === 'sites') n = state.sources.filter(x => x.needsKey && siteOn(x.name) && !hasKey(x.name)).length;
             let badge = tab.querySelector('.cnt');
-            if (n && page !== 'sites') { if (!badge) tab.append(badge = h('span', { class: 'cnt mono acc' })); badge.textContent = String(n); } else badge?.remove();
+            if (n) { if (!badge) tab.append(badge = h('span', { class: 'cnt mono acc' })); badge.textContent = String(n); } else badge?.remove();
             if (page === current) here = n;
         }
         const label = $('#setChanged');
         label.hidden = !here;
-        label.replaceChildren(h('span', { class: 'acc mono', text: String(here) }), ' changed');
+        label.replaceChildren(h('span', { class: 'acc mono', text: String(here) }), current === 'sites' ? ' need a key' : ' changed');
         $('#setResetPage').hidden = !here || current === 'sites';
     }
     async function afterReset() {

@@ -71,7 +71,7 @@ function boardHtml(name) {
 }
 
 // cdp(method, params) -> result. Loads the board, hides notes, returns { png, boxes, run }.
-async function renderBoard(cdp, name, { width = 1280, height = 800, dir } = {}) {
+async function renderBoard(cdp, name, { width = 1280, height = 800, dir, css = '' } = {}) {
     const out = dir || path.resolve('.test-tmp/redesign/boards');
     fs.mkdirSync(out, { recursive: true });
     const file = path.join(out, `${name}.html`);
@@ -85,6 +85,8 @@ async function renderBoard(cdp, name, { width = 1280, height = 800, dir } = {}) 
     };
     for (let i = 0; i < 50 && (await run('document.readyState')) !== 'complete'; i++) await sleep(50);
     await run(`document.querySelectorAll('.fyi').forEach(n => n.remove())`);
+    // css: a chunk's user-approved size override (e.g. a board drawn as a docked sheet, built as a dialog).
+    if (css) { await run(`document.head.append(Object.assign(document.createElement('style'), { textContent: ${JSON.stringify(css)} }))`); await sleep(100); }
     const shot = await cdp('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width, height, scale: 1 } });
     const boxes = selectors => run(`(${(map => Object.fromEntries(Object.entries(map).map(([k, sel]) => {
         const el = document.querySelector(sel);

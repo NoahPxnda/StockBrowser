@@ -634,3 +634,40 @@
 #settings.sheet .sd-pick select { display: none; }
 #settings.sheet .search-editor { border: 0; border-radius: 0; padding: 0; margin: 0 0 28px; background: none; }
 #settings.sheet .content, #settings.sheet main[data-page] { scrollbar-width: none; }
+#settings.sheet header { background: transparent; }
+
+/* ===== Chunk 219 look pass: nav search, Sites table, key rows (beats the older #settings rules) ===== */
+#settings.sheet nav #setTabs { display: flex; flex-direction: column; gap: 1px; }
+#settings.sheet nav #settingsSearchHost > .searchbar { padding: 0; margin: 0 2px 10px; display: block; }
+#settings.sheet nav #setSearch { width: 100%; height: 26px; padding: 0 8px 0 26px; font-size: 12px; background: var(--field, var(--bg)) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16' fill='none' stroke='%237d7d86' stroke-width='1.7' stroke-linecap='round'%3E%3Ccircle cx='7' cy='7' r='4.5'/%3E%3Cpath d='M10.5 10.5L14 14'/%3E%3C/svg%3E") no-repeat 8px 50%; }
+#settings.sheet main[data-page=sites] .section-intro, #settings.sheet main[data-page=sites] > section.group:nth-of-type(1) > h2 { display: none; }
+#settings.sheet main[data-page=sites] > section.group:nth-of-type(2) > h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; }
+#settings.sheet main[data-page=sites] > section.group:nth-of-type(2) > h2::after { content: ""; flex: 1; min-width: 24px; border-top: 1px solid var(--line-2); }
+#settings.sheet #keyRows > .st-group { display: flex; align-items: center; gap: 8px; font-size: 10.5px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--text-3); padding: 0; margin: 18px 0 10px; }
+#settings.sheet #keyRows > .st-group::after { content: ""; flex: 1; min-width: 24px; border-top: 1px solid var(--line-2); }
+#settings.sheet main[data-page=sites] .st-row { display: grid; grid-template-columns: minmax(0,1fr) 44px 44px 60px; align-items: center; gap: 12px; padding: 0 4px; height: 40px; min-height: 40px; border-bottom: 1px solid var(--line); }
+#settings.sheet main[data-page=sites] .st-head { height: 26px; min-height: 26px; border-bottom-color: var(--line-2); font-size: 10.5px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--text-3); }
+#settings.sheet main[data-page=sites] .st-head > span:not(:first-child) { text-align: center; }
+#settings.sheet main[data-page=sites] .st-group { padding: 12px 4px 4px; font-size: 11.5px; font-weight: 600; color: var(--text-3); }
+#settings.sheet main[data-page=sites] .provider-identity { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: nowrap; }
+#settings.sheet main[data-page=sites] .provider-identity strong { font-size: 14px; font-weight: 500; color: var(--text); flex: none; }
+#settings.sheet main[data-page=sites] .provider-description { margin: 0; font-size: 11.5px; color: var(--text-3); line-height: normal; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#settings.sheet main[data-page=sites] .provider .key-needed button { height: 20px; min-height: 0; padding: 0 7px; border: 0; border-radius: 4px; font-size: 11px; font-weight: 600; line-height: 20px; background: rgba(232,184,74,.14); color: #f0cd7a; text-decoration: none; }
+#settings.sheet main[data-page=sites] .provider-option { display: grid; place-items: center; min-height: 0; min-width: 0; }
+#settings.sheet details.credential { border: 1px solid var(--line); border-radius: var(--r-lg, 8px); background: var(--bg); padding: 0; margin: 0; }
+#settings.sheet details.credential + details.credential { margin-top: 6px; }
+#settings.sheet details.credential[open] { border-color: var(--line-2); display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; }
+#settings.sheet details.credential > summary { display: flex; align-items: center; gap: 10px; height: 40px; min-height: 40px; padding: 0 12px; font-size: 14px; }
+#settings.sheet details.credential > summary::before { display: none; }
+#settings.sheet details.credential > summary::after { content: "\25BE"; color: var(--text-3); font-weight: 400; }
+#settings.sheet details.credential[open] > summary::after { content: "\25B4"; }
+#settings.sheet details.credential .credential-heading { flex: 1; font-weight: 500; }
+#settings.sheet details.credential .plan { font-size: 11.5px; font-weight: 400; color: var(--text-3); }
+#settings.sheet details.credential .connection { margin: 0; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 400; color: var(--text-3); }
+#settings.sheet details.credential .connection:empty { display: none; }
+#settings.sheet details.credential .connection.need { height: 20px; padding: 0 7px; border-radius: 4px; font-size: 11px; font-weight: 600; background: rgba(232,184,74,.14); color: #f0cd7a; }
+#settings.sheet details.credential > :not(summary) { margin-left: 12px; margin-right: 12px; }
+#settings.sheet details.credential .key-row { padding: 0; gap: 6px; }
+#settings.sheet details.credential .key-row input { height: 32px; }
+#settings.sheet details.credential .error-line:empty { display: none; }
+@media (max-width: 800px) { #settings.sheet { width: 100vw; border-left: 0; box-shadow: none; } }

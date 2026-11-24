@@ -140,6 +140,11 @@
         window.__mixDay = '2026-11-20';
     }
     // ?fixture=keys (chunk 219): the SitesKeys board. Keys for Pexels, YouTube, Freesound, Unsplash and Last.fm; none for Pixabay, Brave, TMDB.
+    if (fixtureName === 'keys') { // only the board's sites, in its order; Your folders stays for the search machinery
+        const keep = ['pexels', 'pixabay', 'nasa', 'youtube', 'unsplash', 'brave', 'freesound', 'archive', 'openverse', 'polyhaven', 'giphy', 'folders'];
+        const all = SOURCES.splice(0, SOURCES.length);
+        keep.forEach(n => { const x = all.find(y => y.name === n); if (x) SOURCES.push(x); });
+    }
     if (fixtureName === 'keys') Object.assign(settings, { disabledSources: [], notInAll: ['folders', 'brave', 'youtube'], pexelsKey: 'fixture-key-pexels', pixabayKey: '', braveKey: '', youtubeKey: 'fixture-key-youtube', freesoundKey: 'fixture-key-freesound', unsplashKey: 'fixture-key-unsplash', flickrKey: '', smithsonianKey: '', shutterstockKey: '', jamendoKey: '', giphyKey: '', lastfmKey: 'fixture-key-lastfm', tmdbKey: '' });
     if (libFixture) Object.assign(settings, { uiScale: 'fixed', hoverVolume: 0.64, lastKind: 'music', lastSite: 'folders', showUngroupedPanel: true, keyReminder: false, localFolders: ['C:\\Music'], librarySetup: 'completed' });
     // ?fixture=setup: the Organize your library question screen (Setup board). Answers change this list.

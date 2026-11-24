@@ -106,7 +106,7 @@ test('late tests cannot verify edited or cleared keys and configured disabled te
         assert.equal(c.out.textContent, 'Checking');
         c.input.value = replacement; await c.input.emit('input');
         response.resolve({ ok: true }); await checking;
-        assert.equal(c.out.textContent, replacement ? '' : 'No key'); // cleared: the row says there is no key, never Connected
+        assert.equal(c.out.textContent, replacement ? '' : 'Needs a key'); // cleared: the row says there is no key, never Connected
     }
     const f = fixture({ pexelsKey: 'dummy-a', disabledSources: ['pexels'] }); f.controller.paintKeys();
     await f.controller.credentialRows.get('pexels').test.emit('click');
@@ -198,7 +198,7 @@ test('full runtime catalog has stable provider rows, all masked key fields and n
         assert.equal(c.input.type, 'password');
         assert.equal(c.row.tagName, 'DETAILS');
         assert.equal(c.row.className, 'credential');
-        assert.ok(c.row.children.findIndex(n => n?.attrs?.class === 'tutorial' || n?.className === 'tutorial') < c.row.children.findIndex(n => n?.className === 'key-row'));
+        assert.ok(c.row.children.findIndex(n => n?.attrs?.class === 'tutorial' || n?.className === 'tutorial') > c.row.children.findIndex(n => n?.className === 'key-row'));
     }
     assert.ok(f.nodes(f.controller.credentialRows.get('freesound').row).includes(f.$('#freesoundExtras')));
     assert.ok(f.nodes(f.controller.credentialRows.get('shutterstock').row).includes(f.$('#shutterstockExtras')));

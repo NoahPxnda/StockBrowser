@@ -183,10 +183,10 @@
     }
 
     const SITE_WHAT = {
-        pexels: 'videos, images', pixabay: 'videos, images', brave: 'web images · metered search · check reuse rights', freesound: 'sound effects',
+        pexels: 'videos, images', pixabay: 'videos, images', brave: 'web images', freesound: 'sound effects',
         nasa: 'space videos, images', archive: 'old films, audio', openverse: 'music, sounds, images',
         polyhaven: 'textures', ambientcg: 'textures', folders: 'files on this PC',
-        unsplash: 'photos', youtube: 'videos, music, sounds', wikimedia: 'photos, video, audio', met: 'public-domain art', cleveland: 'CC0 art',
+        unsplash: 'images', youtube: 'videos', wikimedia: 'photos, video, audio', met: 'public-domain art', cleveland: 'CC0 art',
         flickr: 'CC photos', smithsonian: 'CC0 museum images', shutterstock: 'paid stock images',
         jamendo: 'music', giphy: 'GIFs, stickers', klipy: 'GIFs, stickers (what Discord uses)',
         lastfm: 'music moods',
@@ -4138,7 +4138,7 @@
         const secBlock = (label, body, cls = '') => h('section', { class: 'fr plain ' + cls }, h('div', { class: 'sec-label', text: label }), body);
         grid.replaceChildren(...franchises.map(bandNode),
             ...(loose.length ? [secBlock('Albums', h('div', { class: 'loose' }, ...loose.map(a => albNode(a))), 'loose-albums')] : []),
-            ...(ungrouped.length ? [secBlock('Ungrouped', h('div', { class: 'ugrid' }, ...ungrouped.map(i => strkNode(i))), 'ungrouped-files')] : []));
+            ...(ungrouped.length ? [secBlock('Ungrouped', h('div', { class: 'grid audio ugrid' }, ...ungrouped.map(i => cardFor(i))), 'ungrouped-files')] : []));
         grid.classList.remove('audio');
         if (editOpen) { const c = grid.querySelector(`.card[data-key="${CSS.escape(editOpen.key)}"]`); if (c) { c.classList.add('edit-open'); placeEditPanel(editOpen.panel, c); } }
         fetchAllAhead(ungrouped);

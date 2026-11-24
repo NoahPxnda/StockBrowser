@@ -681,9 +681,9 @@ window.StockSettings = function createSettings(ctx) {
     // ---------- sites and keys ----------
     // Stable media categories include every site, including sites awaiting a key.
     const SITE_GROUPS = [
-        ['Video & images', ['pexels', 'pixabay', 'brave', 'unsplash', 'flickr', 'nasa', 'youtube', 'coverr', 'europeana', 'loc', 'met', 'cleveland', 'smithsonian', 'wikimedia', 'shutterstock']],
-        ['Sound & music', ['freesound', 'jamendo', 'archive', 'openverse', 'ccmixter', 'sfxmint', 'magnific']],
-        ['Textures & GIFs', ['polyhaven', 'ambientcg', 'texel3d', 'matlib', 'giphy', 'klipy']],
+        ['Video and images', ['pexels', 'pixabay', 'nasa', 'youtube', 'unsplash', 'brave', 'flickr', 'coverr', 'europeana', 'loc', 'met', 'cleveland', 'smithsonian', 'wikimedia', 'shutterstock']],
+        ['Sound and music', ['freesound', 'jamendo', 'archive', 'openverse', 'ccmixter', 'sfxmint', 'magnific']],
+        ['Textures and GIFs', ['polyhaven', 'ambientcg', 'texel3d', 'matlib', 'giphy', 'klipy']],
     ];
     // Key sites by what they offer (Settings and the welcome step share this). Recommended sites
     // lead their group and carry a tag; each credential guide explains access and pricing.
@@ -693,6 +693,7 @@ window.StockSettings = function createSettings(ctx) {
         ['GIFs', ['giphy', 'klipy']],
         ['Paid (your own account)', ['shutterstock']],
     ];
+    const KEY_PLAN = { brave: 'metered', shutterstock: 'paid', lastfm: 'music moods', tmdb: 'film posters' };
     const KEY_RECOMMENDED = new Set(['youtube', 'pixabay', 'freesound', 'giphy', 'brave']);
     const recTag = name => KEY_RECOMMENDED.has(name) ? h('span', { class: 'pill recommended rec', text: 'Recommended' }) : null;
     const sourceBadges = src => [recTag(src.name), src.aiOnly ? h('span', { class: 'pill rec ai', text: 'AI only' }) : null, src.paid ? h('span', { class: 'pill rec paid', text: 'Paid' }) : null].filter(Boolean);
@@ -798,8 +799,8 @@ window.StockSettings = function createSettings(ctx) {
         const value = c.input.value.trim(), entry = c.entry;
         if (!entry.dirty) recallKeyResult(c.src.name, value);
         const result = keyTested.get(c.src.name) === value && !entry.dirty ? keyResults.get(c.src.name) : null;
-        c.out.textContent = credentialState(result, value, c.checking, entry.error) || (c.test && !value ? 'No key' : '');
-        c.out.className = 'connection' + (result?.ok ? ' connected' : result && !result.ok || entry.error ? ' error' : ' muted');
+        c.out.textContent = credentialState(result, value, c.checking, entry.error) || (c.test && !value ? (c.src.needsKey !== false && siteOn(c.src.name) && c.src.name !== 'lastfm' && c.src.name !== 'tmdb' ? 'Needs a key' : 'No key') : '');
+        c.out.className = 'connection' + (result?.ok ? ' connected' : result && !result.ok || entry.error ? ' error' : c.out.textContent === 'Needs a key' ? ' need' : ' muted');
         c.error.textContent = entry.error || (result && !result.ok ? 'Connection could not be verified. Check this credential and try again.' : '');
         c.retry.hidden = !entry.error;
         if (c.test) c.test.disabled = !value || !!c.checking;
@@ -814,13 +815,15 @@ window.StockSettings = function createSettings(ctx) {
         for (const [title, names] of groups) {
             const srcs = names.map(n => state.sources.find(x => x.name === n)).filter(Boolean);
             if (!srcs.length) continue;
-            if (!providerRows.has('heading:' + title)) providerRows.set('heading:' + title, h('div', { class: 'provider-head' }, h('h3', { class: 'provider-category', text: title }), h('span', { text: 'On' }), h('span', { text: 'In All' }), h('span', { text: 'Previews' })));
+            if (!providerRows.has('head')) providerRows.set('head', h('div', { class: 'st-row st-head' }, h('span', { text: 'Site' }), h('span', { text: 'On' }), h('span', { text: 'In All' }), h('span', { text: 'Previews' })));
+            if (!rows.length) rows.push(providerRows.get('head'));
+            if (!providerRows.has('heading:' + title)) providerRows.set('heading:' + title, h('div', { class: 'st-group', text: title }));
             rows.push(providerRows.get('heading:' + title));
             for (const src of srcs) {
                 const needKey = src.needsKey && !(state.settings[src.keySetting] || '').trim();
                 let c = providerRows.get(src.name);
                 if (!c) {
-                    const add = h('button', { type: 'button', text: 'Add API key', 'aria-label': `Add API key for ${src.label}`, onclick: async () => {
+                    const add = h('button', { type: 'button', text: 'Add key', 'aria-label': `Add API key for ${src.label}`, onclick: async () => {
                         if (!await flushCredentials()) return;
                         showSettingsPage('sites'); paintKeys();
                         const key = credentialRows.get(src.name);
@@ -869,11 +872,10 @@ window.StockSettings = function createSettings(ctx) {
         const bold = text => text.split('**').map((part, i) => i % 2 ? h('b', { text: part }) : part);
         const host = k.url.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
         return h('div', { class: 'tutorial' },
-            h('div', { class: 'ktitle', text: `How to get a ${src.label} key` }),
-            h('p', { class: 'knote', text: `About ${k.minutes} minutes. ${k.note}` }),
+            h('div', { class: 'ktitle', text: `How to get a ${src.label} key · about ${k.minutes} minutes` }),
             h('ol', { class: 'howto' }, ...k.steps.map(t => h('li', {}, h('span', {}, ...bold(t))))),
-            h('div', { class: 'kact' }, h('button', { type: 'button', text: `Open ${host}`, onclick: () => api.openExternal(k.url) }),
-                h('span', { class: 'knote', text: k.checked ? `Steps checked ${k.checked}` : 'Steps not checked against the site yet' })));
+            h('div', { class: 'kact' }, h('button', { type: 'button', text: `Open ${host} ↗`, onclick: () => api.openExternal(k.url) }),
+                h('span', { class: 'knote', text: k.note })));
     }
 
     function paintKeys() {
@@ -886,13 +888,13 @@ window.StockSettings = function createSettings(ctx) {
                 const input = h('input', { name: src.keySetting, type: 'password', autocomplete: 'off', spellcheck: 'false', 'aria-label': `${src.label} key` });
                 const out = h('span', { class: 'connection', 'data-test-result': src.name, role: 'status', 'aria-live': 'polite' });
                 const error = h('p', { class: 'error-line', role: 'status' });
-                const test = h('button', { type: 'button', text: 'Test connection', onclick: () => checkKey(input) });
+                const test = h('button', { type: 'button', text: 'Test', onclick: () => checkKey(input) });
                 const retry = h('button', { type: 'button', text: 'Retry save', hidden: true, onclick: () => flushCredentials() });
                 c = { src, input, out, error, test, retry, checking: false, enableEligible: !(s[src.keySetting] || '').trim(), enableRevision: disableRevision.get(src.name) || 0 };
                 c.entry = bindCredential('site:' + src.name, input, src.keySetting, '', () => { c.checking = false; keyResults.delete(src.name); keyTested.delete(src.name); sourceConnection(c); });
                 c.row = h('details', { class: 'credential', 'data-site': src.name, 'data-setting': `${src.label} API key` },
-                    h('summary', {}, h('span', { class: 'credential-heading' }, h('span', { text: src.label }), h('span', { class: 'credential-use', text: SITE_WHAT[src.name] || Welcome.keyHowTo(src.name)?.purpose || '' }), ...sourceBadges(src)), out),
-                    keyGuide(src), h('div', { class: 'key-row' }, input, test, retry), error,
+                    h('summary', {}, h('span', { class: 'credential-heading' }, h('span', { text: src.label }), h('span', { class: 'credential-use', text: SITE_WHAT[src.name] || Welcome.keyHowTo(src.name)?.purpose || '' }), ...sourceBadges(src)), h('span', { class: 'plan', text: KEY_PLAN[src.name] || 'free' }), out),
+                    h('div', { class: 'key-row' }, input, test, retry), error, keyGuide(src),
                     src.name === 'freesound' ? freesoundExtras : src.name === 'shutterstock' ? shutterstockExtras : null);
                 credentialRows.set(src.name, c);
             }

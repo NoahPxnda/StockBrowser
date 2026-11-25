@@ -427,7 +427,7 @@ class LibraryOrganization {
         const eligible = new Map(items.map(a => [a.key, a]));
         const projection = this.project([]);
         const grouped = new Set();
-        const cards = [];
+        const cards = [], franchiseCards = [];
         const keep = g => g.files.some(f => eligible.has(f.key || f.asset?.key)) || !g.files.length && g.mine && project === 'all' && (!division || g.division === division) && (!kind || kind === 'all' || g.kind === (kind === 'texture' ? 'image' : kind));
         const trim = g => {
             const out = { ...g, files: g.files.filter(f => eligible.has(f.key || f.asset?.key)) };
@@ -439,10 +439,11 @@ class LibraryOrganization {
         for (const raw of projection.groups) {
             if (!keep(raw)) continue;
             const g = trim(raw);
-            cards.push(require('./sources/folders').groupAsset(g));
+            // Franchises first: a page is 120 cards, so one sorted among many groups would only load after a deep scroll.
+            (g.role === 'umbrella' || g.type === 'franchise' ? franchiseCards : cards).push(require('./sources/folders').groupAsset(g));
             for (const f of g.files) grouped.add(f.key || f.asset?.key);
         }
-        return [...cards, ...items.filter(a => !grouped.has(a.key))];
+        return [...franchiseCards, ...cards, ...items.filter(a => !grouped.has(a.key))];
     }
 
     // Read-only compact view for the welcome flow: set groups with their file names, per division.

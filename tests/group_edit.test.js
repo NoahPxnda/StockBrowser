@@ -210,6 +210,16 @@ test('empty cards respect Library division and project scope without showing fil
     assert.deepEqual(f.org.groupItems([], { kind: 'image' }).map(a => a.title), ['Empty images']);
 });
 
+test('Library cards list franchises before other groups so they land on the first page', async t => {
+    const f = await editable(t, 'music', ['Album/01.mp3']);
+    const edit = value => f.org.edit({ ...value, expectedRevision: f.org.doc.revision });
+    edit({ action: 'create', division: 'music', role: 'set', label: 'AAA album' });
+    edit({ action: 'create', division: 'music', role: 'umbrella', label: 'ZZZ franchise' });
+    const titles = f.org.groupItems([], { division: 'music' }).map(a => a.title);
+    assert.equal(titles[0], 'ZZZ franchise');
+    assert.ok(titles.includes('AAA album'));
+});
+
 test('overview includes empty umbrellas and stable hierarchy in saved order without double-counting files', async t => {
     const f = await editable(t, 'music', ['A/01.mp3', 'B/01.mp3']);
     const edit = value => f.org.edit({ ...value, expectedRevision: f.org.doc.revision });

@@ -604,7 +604,7 @@ async function openFolderGroup(key) {
     const items = await folderCards(r.items);
     if (r.showName && !items.some(a => a.playlist)) await episodeInfo(items, r.showName, r.seasonNumber);
     remember(items);
-    return { title: r.title, items: await decorate(items) };
+    return { title: r.title, items: await decorate(items), sections: r.sections || [] };
 }
 
 // Browsing only projects authorized setup evidence; it cannot launch unmetered AI or disabled jobs.

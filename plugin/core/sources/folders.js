@@ -538,7 +538,8 @@ async function search({ query, kind, division, page, perPage, sample = 0, groups
         if (want === 'audio') readLooseTags(files, settings, readTags);
         const g = current || groupsOf(files, settings);
         list = g.groups.filter(x => !q.length && !low && (!division || x.division === (division === 'audio' ? 'sfx' : division) || (!organization && x.kind === want)) && x.kind === want)
-            .map(x => () => groupAsset(x));
+            .map((x, n) => [x.role === 'umbrella' || x.type === 'franchise' ? 0 : 1, n, x]).sort((a, b) => a[0] - b[0] || a[1] - b[1]) // franchises first, so page 1 holds them
+            .map(([, , x]) => () => groupAsset(x));
         list.push(...files.filter(f => fits(f) && (q.length || low || !g.member.has(f.path)) && matches(organization ? f.name : f.rel, f) && tagged(f)).map(f => () => organization ? organization.asset(asset(f, typeOf(f))) : asset(f, typeOf(f))));
     } else {
         list = files.filter(f => fits(f) && matches(f.rel, f) && tagged(f)).map(f => () => organization ? organization.asset(asset(f, typeOf(f))) : asset(f, typeOf(f)));

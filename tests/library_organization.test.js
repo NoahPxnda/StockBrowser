@@ -1139,3 +1139,33 @@ test('Rebuild clears a manually created divider and Undo restores it', () => {
     f.org.undoRun(f.org.lastRunId(), f.org.current().revision, f.settings);
     assert.ok(f.org.doc.state.sections.some(s => s.label.value === 'Araki extras'));
 });
+
+test('library group search lists franchises before loose groups and files, so page 1 holds them', async () => {
+    const f = fixture();
+    folders.setOrganization(f.org);
+    try {
+        const ids = f.refresh().groups.filter(g => g.division === 'music').map(g => g.id);
+        // Franchise over the last album only; the first stays loose.
+        f.org.edit({ action: 'create', keys: [ids[1]], label: 'Franchise', expectedRevision: f.org.doc.revision });
+        const find = perPage => folders.search({ query: '', kind: 'audio', division: 'music', page: 1, perPage, groups: true }, { settings: f.settings });
+        const rank = a => (a.group?.role === 'umbrella' || a.playlist?.folder === 'franchise' ? 0 : a.playlist ? 1 : 2);
+        const all = (await find(100)).items;
+        assert.ok(all.some(a => rank(a) === 0), 'has a franchise');
+        assert.deepEqual(all.map(rank), all.map(rank).sort((a, b) => a - b));
+        assert.equal(rank((await find(1)).items[0]), 0);
+    } finally {
+        folders.setOrganization(null);
+    }
+});
+
+test('franchises without a colour get a random one on refresh, without a new revision; a chosen colour stays', () => {
+    const f = fixture();
+    f.refresh();
+    const umbrellas = () => f.org.doc.state.groups.filter(g => g.role === 'umbrella');
+    assert.ok(umbrellas().length && umbrellas().every(g => g.color.value >= 1 && g.color.value <= 6));
+    assert.equal(f.org.doc.revision, 0);
+    const id = umbrellas()[0].id;
+    f.org.edit({ action: 'details', keys: [id], color: 2, expectedRevision: 0 });
+    f.refresh();
+    assert.equal(umbrellas().find(g => g.id === id).color.value, 2);
+});

@@ -260,6 +260,19 @@ class OrganizationStore {
         });
     }
 
+    // Fills in franchise colours ({ groupId: 1..6 }) without a new revision or undo step: it is cosmetic,
+    // so open panels and pending edits stay valid.
+    paint(colours) {
+        return this.withLock(() => {
+            const current = this.load();
+            if (!current) return null;
+            const next = clone(current);
+            let changed = false;
+            for (const g of next.state.groups) if (colours[g.id]) { g.color = { value: colours[g.id], origin: 'manual' }; changed = true; }
+            return changed ? JSON.parse(this.write(validateDocument(next))) : current;
+        });
+    }
+
     // Start the next scan with a fresh organization and no previous folder-to-group mappings.
     restart(expectedRevision) {
         return this.withLock(() => {

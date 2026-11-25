@@ -111,6 +111,7 @@ class LibraryOrganization {
             this.inventory = new Map(downloads.map(a => [a.key, a]));
             this.inventoryComplete = false;
             this.hydrate = { files, makeAsset };
+            this.colourFranchises();
             const projectAt = Date.now();
             const result = this.project(files);
             if (this.trace) { try { this.trace('organization.refresh', { files: files.length, inventory: downloads.length, groups: result.groups.length, fast: true, projectMs: Date.now() - projectAt, ms: Date.now() - started }); } catch { /* diagnostics only */ } }
@@ -134,11 +135,25 @@ class LibraryOrganization {
         const before = this.store.load();
         this.doc = this.store.reconcile(input);
         this.reportNew(before);
+        this.colourFranchises();
         const reconcileMs = Date.now() - reconcileAt;
         const projectAt = Date.now();
         const result = this.project(files);
         if (this.trace) { try { this.trace('organization.refresh', { files: files.length, inventory: inventory.length, groups: result.groups.length, fast: false, prepMs, reconcileMs, projectMs: Date.now() - projectAt, ms: Date.now() - started }); } catch { /* diagnostics only */ } }
         return result;
+    }
+
+    // Every franchise has a colour. One without (made before this rule, or by a scan) gets a random one,
+    // dealt from a shuffled 1..6 so neighbours rarely match. After that a colour is only the user's choice.
+    colourFranchises() {
+        try {
+            const todo = (this.doc?.state.groups || []).filter(g => g.role === 'umbrella' && !g.color);
+            if (!todo.length) return;
+            let bag = [];
+            const next = () => { if (!bag.length) { bag = [1, 2, 3, 4, 5, 6]; for (let i = 5; i > 0; i--) { const j = randomInt(0, i + 1); [bag[i], bag[j]] = [bag[j], bag[i]]; } } return bag.pop(); };
+            const doc = this.store.paint(Object.fromEntries(todo.map(g => [g.id, next()])));
+            if (doc) this.doc = doc;
+        } catch { /* colours are cosmetic: never block opening the Library */ }
     }
 
     // A first scan (nothing stored yet) counts nothing as new.
@@ -211,10 +226,11 @@ class LibraryOrganization {
         if (origin === 'manual') {
             // AI commits may not delete protected groups; they clear their own.
             dropEmptied(doc.state, state);
+        }
+        // A new franchise starts with a random colour; AI and scan ones get theirs on the next refresh (colourFranchises).
+        if (origin === 'manual') {
             const existing = new Set(doc.state.groups.map(g => g.id));
-            for (const g of state.groups) {
-                if (g.role === 'umbrella' && !g.color && !existing.has(g.id)) g.color = decision(randomInt(1, 7));
-            }
+            for (const g of state.groups) if (g.role === 'umbrella' && !g.color && !existing.has(g.id)) g.color = decision(randomInt(1, 7));
         }
         if (JSON.stringify(state) === JSON.stringify(doc.state)) return doc;
         const before = doc.state;

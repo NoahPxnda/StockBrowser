@@ -929,7 +929,7 @@
             clearSkeletons();
             const mixed = StockSiteSplit.mixLists(lists.map(l => l.items), mixSeed());
             state.mixCarry = new Map(lists.map((l, i) => [l.name, mixed.carry[i]]).filter(([, c]) => c.length));
-            const all = browseVisible(mixed.items);
+            const all = state.site === 'folders' ? LV.libraryOrder(browseVisible(mixed.items)) : browseVisible(mixed.items);
             // Same key from two sites (or two pages) = same clip: shown once.
             const fresh = all.filter(i => !state.keys.has(i.key));
             for (const i of fresh) state.keys.add(i.key);
@@ -2634,6 +2634,7 @@
             return toggleInline(item.key, card);
         }
         if (bandsOn() && item.kind === 'audio' && !LV.isFranchise(item)) return openAlbumPanel(item);
+        if (bandsOn() && item.kind === 'video') return openPlaylistView(item.key);
         return inlineActive() ? toggleInline(item.key, card) : openPlaylistView(item.key);
     }
     // A franchise's section headings become labelled sections laid side by side (grid view).
@@ -3986,7 +3987,7 @@
     const LV = StockLibraryView;
     const inlineOpen = new Set();   // groups expanded inline this session (cleared by a new search)
     const inlineCache = new Map();  // group key -> its openPlaylist result, until the next search
-    const franchiseClosed = new Set(); // franchises collapsed by hand during this edit session
+    const franchiseOpen = new Set(); // franchises the user opened; every franchise starts collapsed
     let inlineApplied = false;      // whether the root results currently carry inline expansions
     const viewRoot = () => listStack[0] || listView;
     const shownView = () => {
@@ -4015,7 +4016,7 @@
             for (const t of $('#grid').querySelectorAll('.inline-toggle')) paintToggle(t, false);
             return;
         }
-        if (editMode) for (const i of state.items) if (i.group?.role === 'umbrella' && !i.inlineOf && !franchiseClosed.has(i.key)) inlineOpen.add(i.key);
+        if (editMode) for (const i of state.items) if (i.group?.role === 'umbrella' && !i.inlineOf && franchiseOpen.has(i.key)) inlineOpen.add(i.key);
         for (const key of inlineOpen) {
             const card = $('#grid').querySelector(`:scope > .card[data-key="${CSS.escape(key)}"]`);
             if (card && !blockOf(key) && !editPanelFor(key)) expandInline(key, card);
@@ -4040,11 +4041,11 @@
             // Edit mode: a set opens into the row-end panel, one at a time; franchises keep their inline box.
             for (const k of [...inlineOpen]) if (itemByKey(k)?.group?.role !== 'umbrella') inlineOpen.delete(k);
             for (const t of $('#grid').querySelectorAll('.card:not([data-role="umbrella"]) .inline-toggle')) paintToggle(t, false);
-            inlineOpen.add(key); franchiseClosed.delete(key);
+            inlineOpen.add(key); franchiseOpen.add(key);
             paintToggle(card.querySelector('.inline-toggle'), true);
             return openEditPanel(key, card);
         }
-        inlineOpen.add(key); franchiseClosed.delete(key);
+        inlineOpen.add(key); franchiseOpen.add(key);
         card.classList.add('inline-expanded');
         paintToggle(card.querySelector('.inline-toggle'), true);
         const grid = h('div', { class: 'grid inline-grid' }, ...Array.from({ length: Math.min(6, item.playlist.count || 6) }, () => h('div', { class: 'skeleton' })));
@@ -4101,7 +4102,7 @@
             return;
         }
         inlineOpen.delete(key);
-        if (editMode) franchiseClosed.add(key);
+        if (editMode) franchiseOpen.delete(key);
         $('#grid').querySelector(`.card[data-key="${CSS.escape(key)}"]`)?.classList.remove('inline-expanded');
         const block = blockOf(key);
         if (block) { for (const b of block.querySelectorAll('.inline-group')) inlineOpen.delete(b.dataset.of); block.remove(); }
@@ -4115,8 +4116,10 @@
     // Every node is a normal card made by cardFor with its children swapped, so hover, picking, menus and drag keep working.
     // Online Music and Sound (chunk 240) use the same bands: albums / packs above, single tracks below.
     const onlineAudio = () => !['folders', 'library', 'collections', 'disk'].includes(state.site) && ['music', 'audio'].includes(state.kind);
-    const bandsOn = () => !listView && ['music', 'audio'].includes(state.kind) && (inlineActive() || onlineAudio());
-    const GROUP_LABEL = { music: 'Albums', audio: 'Packs' }, TRACK_LABEL = { music: 'Tracks', audio: 'Sounds' };
+    // Video's Library uses the same bands (franchise boxes, sections side by side); its members are series / seasons on 16:9 tiles.
+    const bandsOn = () => !listView && (['music', 'audio'].includes(state.kind) ? inlineActive() || onlineAudio() : state.kind === 'video' && inlineActive());
+    const GROUP_LABEL = { music: 'Albums', audio: 'Packs', video: 'Series' }, TRACK_LABEL = { music: 'Tracks', audio: 'Sounds' };
+    const MEMBER_WORD = { music: 'album', audio: 'pack', video: 'series' };
     let bandsApplied = false;
     const bandLoading = new Set();
     const franchiseOf = item => (item.inlineOf ? itemByKey(item.inlineOf) : null);
@@ -4134,6 +4137,11 @@
     function albNode(item, { sectioned = false } = {}) {
         const card = cardFor(item), n = item.playlist?.count || 0, year = item.albumInfo?.year || '';
         card.classList.add('alb'); card.classList.toggle('open', albumPanel.key === item.key);
+        if (item.kind === 'video') {
+            card.classList.add('vid');
+            card.replaceChildren(coverEl(item), h('div', { class: 'col', style: 'min-width: 0' }, h('div', { class: 't', text: cardTitle(item), title: item.title }), h('div', { class: 's', text: countText(item) })));
+            return card;
+        }
         card.replaceChildren(coverEl(item), h('div', { class: 'col', style: 'min-width: 0' }, h('div', { class: 't', text: cardTitle(item), title: item.title }),
             h('div', { class: 's', text: [editMode ? '' : year, n ? (sectioned && year && !editMode ? String(n) : trackWord(n)) : ''].filter(Boolean).join(' · ') })));
         return card;
@@ -4144,11 +4152,11 @@
         const card = cardFor(item);
         card.className = 'card strk kind-audio' + (basket.items.has(item.key) ? ' picked' : '');
         card.replaceChildren(h('span', { class: 'no', text: String(no), title: no ? 'Open the full preview' : undefined }),
-            h('span', { class: 'st' }, h('canvas', { class: 'wave' }), h('span', { class: 'nm', text: no ? LV.trackName(cardTitle(item), no) : cardTitle(item), title: item.title }), h('div', { class: 'playline' }), h('div', { class: 'mark-band', hidden: true, title: 'Marked in / out: only this part is added' }),
-                h('span', { class: 'ha' },
-                    h('button', { type: 'button', class: 'hov-act', 'data-act': 'add', title: 'Add to timeline', 'aria-label': 'Add to timeline' }, icon('plus')),
-                    h('button', { type: 'button', class: 'hov-act', 'data-act': 'import', title: 'Media Pool only', 'aria-label': 'Media Pool only' }, icon('pool')))),
-            h('span', { class: 'd', text: item.duration ? fmtTrackTime(item.duration) : '' }));
+            h('span', { class: 'st' }, h('canvas', { class: 'wave' }), h('span', { class: 'nm', text: no ? LV.trackName(cardTitle(item), no) : cardTitle(item), title: item.title }), h('div', { class: 'playline' }), h('div', { class: 'mark-band', hidden: true, title: 'Marked in / out: only this part is added' })),
+            h('span', { class: 'd', text: item.duration ? fmtTrackTime(item.duration) : '' }),
+            h('span', { class: 'ha' },
+                h('button', { type: 'button', class: 'hov-act', 'data-act': 'add', title: 'Add to timeline', 'aria-label': 'Add to timeline' }, icon('plus')),
+                h('button', { type: 'button', class: 'hov-act', 'data-act': 'import', title: 'Media Pool only', 'aria-label': 'Media Pool only' }, icon('pool'))));
         return card;
     }
     // Track lengths the background Details pass has not read yet: read each local file's header, four at a time.
@@ -4187,8 +4195,10 @@
         return { items: state.items.filter(i => i.inlineOf === f.key), sections: r.sections || [] };
     }
     function bandNode(f) {
-        const { items: members, sections, loading } = bandMembers(f), shut = franchiseClosed.has(f.key);
+        const { items: members, sections, loading } = bandMembers(f), shut = !franchiseOpen.has(f.key);
         const albums = members.filter(i => i.playlist), tracks = albums.reduce((n, i) => n + (i.playlist.count || 0), 0);
+        const word = MEMBER_WORD[state.kind] || 'album', total = state.kind === 'video' ? plural(tracks, 'video') : plural(tracks, 'track');
+        const count = n => (word === 'series' ? `${n} series` : plural(n, word));
         const color = f.group?.color;
         const thumbs = albums.slice(0, 4).map(a => { const i = h('i'), src = a.localThumb ? fileUrl(a.localThumb) : a.thumb; if (src) i.style.backgroundImage = `url("${src}")`; return i; });
         const chev = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -4196,7 +4206,7 @@
         chev.innerHTML = shut ? '<path d="M4 6l4 4 4-4"/>' : '<path d="M4 10l4-4 4 4"/>';
         const head = h('div', { class: 'fr-head', role: 'button', tabindex: '0', 'aria-expanded': String(!shut), onclick: e => { if (!e.target.closest('.fr-add')) toggleBand(f.key); }, onkeydown: e => { if (e.key === 'Enter' && e.target === e.currentTarget) toggleBand(f.key); } },
             editMode ? h('span', { class: 'fc-dot' }) : null, h('span', { class: 'fr-thumb' }, ...thumbs), h('span', { class: 'fr-name', text: cardTitle(f), title: f.title }),
-            h('span', { class: 'fr-meta', text: loading ? 'Franchise' : editMode ? `Franchise · ${plural(albums.length, 'album')}` : shut ? `Franchise · ${plural(albums.length, 'album')} · ${plural(sections.length, 'section')}` : `Franchise · ${plural(albums.length, 'album')} · ${plural(tracks, 'track')}` }), h('span', { class: 'grow' }), editMode && !shut ? h('button', { type: 'button', class: 'btn ghost sm fr-add', onclick: () => openSectionDialog('create', null, [], { id: f.group.id, stable: true }) }, '+ Divider') : chev);
+            h('span', { class: 'fr-meta', text: loading ? 'Franchise' : editMode ? `Franchise · ${count(albums.length)}` : shut ? `Franchise · ${count(albums.length)} · ${plural(sections.length, 'section')}` : `Franchise · ${count(albums.length)} · ${total}` }), h('span', { class: 'grow' }), editMode && !shut ? h('button', { type: 'button', class: 'btn ghost sm fr-add', onclick: () => openSectionDialog('create', null, [], { id: f.group.id, stable: true }) }, '+ Divider') : chev);
         const band = h('section', { class: 'fr band' + (shut ? ' shut' : ''), 'data-key': f.key, ...(f.group?.role === 'umbrella' ? { 'data-role': 'umbrella' } : {}), ...(color ? { 'data-color': String(color) } : {}), style: color ? `--fc: ${tagColour(color)}` : null }, head);
         band.addEventListener('contextmenu', e => {
             if (e.target.closest('.card')) return;
@@ -4206,8 +4216,9 @@
             if (editMode && f.group?.stable) editMenu(e, f); else bandMenu(e, f);
         });
         if (!shut && albums.length) {
-            const order = [...sections.map(s => ({ id: s.id, label: s.label })), { id: null, label: 'Albums' }];
-            band.append(h('div', { class: 'fr-secs' }, ...order.map(s => [s, albums.filter(a => (a.sectionId || null) === s.id)]).filter(([, list]) => list.length)
+            const order = [...sections.map(s => ({ id: s.id, label: s.label })), { id: null, label: GROUP_LABEL[state.kind] || 'Albums' }];
+            const known = new Set(sections.map(s => s.id)), secOf = a => (known.has(a.sectionId) ? a.sectionId : null); // a member under an unknown section still shows
+            band.append(h('div', { class: 'fr-secs' }, ...order.map(s => [s, albums.filter(a => secOf(a) === s.id)]).filter(([, list]) => list.length)
                 .map(([s, list]) => dropZone(h('div', { class: 'sec', 'data-section': s.id || '' }, h('div', { class: 'sec-label', text: s.label }), h('div', { class: 'sec-row' }, ...list.map(a => albNode(a, { sectioned: true })))),
                     { section: s.id, owner: f.group?.id }))));
         }
@@ -4222,7 +4233,7 @@
         return el;
     }
     function toggleBand(key) {
-        if (franchiseClosed.has(key)) franchiseClosed.delete(key); else franchiseClosed.add(key);
+        if (franchiseOpen.has(key)) franchiseOpen.delete(key); else franchiseOpen.add(key);
         paintBands();
     }
     // Repainting rebuilds every card. Keep the one the user is looking at where it is, so albums joining the top
@@ -4242,7 +4253,7 @@
         const secBlock = (label, body, cls = '') => h('section', { class: 'fr plain ' + cls }, h('div', { class: 'sec-label', text: label }), body);
         grid.replaceChildren(...franchises.map(bandNode),
             ...(loose.length ? [secBlock(GROUP_LABEL[state.kind] || 'Albums', h('div', { class: 'loose' }, ...loose.map(a => albNode(a))), 'loose-albums')] : []),
-            ...(ungrouped.length ? [secBlock(online ? TRACK_LABEL[state.kind] || 'Tracks' : 'Ungrouped', h('div', { class: 'grid audio ugrid' }, ...ungrouped.map(i => cardFor(i))), online ? 'online-tracks' : 'ungrouped-files')] : []));
+            ...(ungrouped.length ? [secBlock(online ? TRACK_LABEL[state.kind] || 'Tracks' : 'Ungrouped', h('div', { class: state.kind === 'video' ? 'grid ugrid' : 'grid audio ugrid' }, ...ungrouped.map(i => cardFor(i))), online ? 'online-tracks' : 'ungrouped-files')] : []));
         grid.classList.remove('audio');
         if (editOpen) { const c = grid.querySelector(`.card[data-key="${CSS.escape(editOpen.key)}"]`); if (c) { c.classList.add('edit-open'); placeEditPanel(editOpen.panel, c); } }
         // Online results were queued as they arrived (runSearch); the new cards only need watching again.
@@ -4325,10 +4336,10 @@
 
     // A franchise band's own menu (Menus board, "In the library").
     function bandMenu(e, f) {
-        const shut = franchiseClosed.has(f.key);
+        const shut = !franchiseOpen.has(f.key);
         showMenu(e,
             h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); toggleBand(f.key); } }, h('span', { text: shut ? 'Expand' : 'Collapse' })),
-            h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); for (const o of state.items) if (o.group?.role === 'umbrella' && !o.inlineOf && o.key !== f.key) franchiseClosed.add(o.key); franchiseClosed.delete(f.key); paintBands(); } }, h('span', { text: 'Collapse all others' })),
+            h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); for (const o of state.items) if (o.group?.role === 'umbrella' && !o.inlineOf && o.key !== f.key) franchiseOpen.delete(o.key); franchiseOpen.add(f.key); paintBands(); } }, h('span', { text: 'Collapse all others' })),
             h('div', { class: 'msep', role: 'separator' }),
             h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); setEditMode(true); } }, h('span', { text: 'Edit library…' }), h('kbd', { text: Shortcuts.binding(state.settings, 'organization.edit') || '' })));
     }
@@ -5536,7 +5547,14 @@ document.addEventListener('keydown', e => { if (!$('#organizationGuideDlg').open
             if (pal.rows.length) { pal.sel = (pal.sel + (e.key === 'ArrowDown' ? 1 : pal.rows.length - 1)) % pal.rows.length; renderPalette(); }
         } else if (e.key === 'Enter') { e.preventDefault(); runPalette(pal.sel); }
     });
-    $('#actionDlg').addEventListener('click', e => { if (e.target === $('#actionDlg')) $('#actionDlg').close(); });
+    // Clicking outside any open modal dialog acts like Esc: the dialog's own 'cancel' handler can veto it (unsaved Settings, setup guide).
+    document.addEventListener('click', e => {
+        const dlg = e.target;
+        if (!(dlg instanceof HTMLDialogElement) || !dlg.open) return;
+        const r = dlg.getBoundingClientRect();
+        if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) return;
+        if (dlg.dispatchEvent(new Event('cancel', { cancelable: true }))) dlg.close();
+    });
     document.addEventListener('keydown', e => {
         if (e.defaultPrevented || e.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) || document.querySelector('dialog[open]')) return;
         if (Shortcuts.actionFor(e, state.settings, ['palette']) !== 'palette') return;

@@ -53,6 +53,12 @@ test('Chunk 217: bandLayout orders franchises, loose groups, then ungrouped file
     assert.deepStrictEqual(LV.bandLayout([loose, file], { showUngroupedBelow: false }).ungrouped, []);
 });
 
+test('libraryOrder puts franchises, then loose groups, then files, stable inside each', () => {
+    const fr = k => ({ key: k, group: { role: 'umbrella' }, playlist: { count: 1 } });
+    const out = LV.libraryOrder([{ key: 'f1' }, { key: 'a1', playlist: { count: 1 } }, fr('x1'), { key: 'f2' }, { key: 'a2', playlist: { count: 1 } }, fr('x2')]);
+    assert.deepStrictEqual(out.map(i => i.key), ['x1', 'x2', 'a1', 'a2', 'f1', 'f2']);
+});
+
 test('the view-mode setting is gone from Settings and defaults', () => {
     const html = fs.readFileSync(path.join(__dirname, '../plugin/index.html'), 'utf8');
     assert.ok(!html.includes('libraryView'));

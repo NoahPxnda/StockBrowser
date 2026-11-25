@@ -908,7 +908,7 @@ window.StockSettings = function createSettings(ctx) {
 
     function paintKeys() {
         const s = state.settings;
-        // The board's sites first, in its order; other keyed sites follow the "Also uses a key" rows.
+        // The board's sites first, in its order; other keyed sites, then Last.fm and TMDB, follow in one list.
         const KEY_ORDER = ['pixabay', 'pexels', 'youtube', 'freesound', 'unsplash', 'brave'];
         const needing = state.sources.filter(x => x.needsKey), keyed = KEY_ORDER.map(n => needing.find(x => x.name === n)).filter(Boolean);
         const more = needing.filter(x => !KEY_ORDER.includes(x.name)).sort((a, b) => Number(KEY_RECOMMENDED.has(b.name)) - Number(KEY_RECOMMENDED.has(a.name)));
@@ -944,8 +944,7 @@ window.StockSettings = function createSettings(ctx) {
         // Last.fm isn't a search site: its key only fills in music moods, so it sits in its own group.
         const lastfm = { name: 'lastfm', label: 'Last.fm', keySetting: 'lastfmKey', keyUrl: 'https://www.last.fm/api/account/create', paid: false };
         const tmdb = { name: 'tmdb', label: 'TMDB', keySetting: 'tmdbKey', keyUrl: 'https://www.themoviedb.org/settings/api', paid: false };
-        if (!paintKeys.also) paintKeys.also = h('div', { class: 'st-group', text: 'Also uses a key' });
-        const rows = [...keyed.map(row), paintKeys.also, row(lastfm), row(tmdb), ...more.map(row)], host = $('#keyRows');
+        const rows = [...keyed.map(row), ...more.map(row), row(lastfm), row(tmdb)], host = $('#keyRows');
         if (host.children.length !== rows.length || rows.some((item, i) => host.children[i] !== item)) host.replaceChildren(...rows);
     }
 

@@ -45,6 +45,10 @@
         return { franchises, loose, ungrouped: showUngroupedBelow === false ? [] : ungrouped };
     }
 
+    // Any media type: franchises first, then loose groups, then ungrouped files. Stable within each rank.
+    const libraryRank = i => (isFranchise(i) ? 0 : i.playlist ? 1 : 2);
+    const libraryOrder = items => items.map((i, n) => [libraryRank(i), n, i]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
+
     // A track's shown name without the number the file name starts with ("1. Day by Day", "01 - Intro", "1-03 Theme"):
     // the panel already numbers the rows. A bare "12 Title" loses its number only when it is the row's own number
     // or zero-padded, so "99 Luftballons" stays. Never returns an empty name.
@@ -65,5 +69,5 @@
         return 1 + h % 10;
     }
 
-    return { effective, insertMembers, removeMembers, isFranchise, bandLayout, trackName, coverTint };
+    return { effective, insertMembers, removeMembers, isFranchise, bandLayout, libraryOrder, trackName, coverTint };
 });

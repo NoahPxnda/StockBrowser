@@ -1066,6 +1066,7 @@
         paintBotNotice.timer = setTimeout(paintBotNotice, Math.max(0, botUntil - Date.now()));
     });
     window.__notices = notices; // test hook: the notice queue
+    window.__toast = toast; // test hook: raise a toast with exact text (redesign check)
 
     function updateResultInfo(result) {
         const n = state.items.filter(i => !i.inlineOf).length;
@@ -2386,6 +2387,7 @@
         ] : franchise ? [
             h('div', { class: 'mh', text: 'Colour' }), dots(), sep(),
             entry('Rename', 'edit.rename', () => openGroupEditor(targets, 'rename'), manualActionReason(targets, 'rename')),
+            entry('Details…', 'edit.details', () => editDialogs.openDetailsDialog(item), needOne()),
             entry('Add divider', 'edit.divider', () => openSectionDialog('create', null, [], { id: item.group.id, stable: true })),
             entry('Franchise tag…', null, () => openMoveDialog(item, 'tag')),
             entry('Move to top', 'edit.top', () => moveToTop(targets), needOne()),
@@ -5191,8 +5193,8 @@ document.addEventListener('keydown', e => { if (!$('#organizationGuideDlg').open
     // ---------- player (plugin/js/player.js) and cover editor (plugin/js/coveredit.js) ----------
     const player = window.StockPlayer({ api, $, ui, SITE_LABEL, state, cardTitle, groupFor, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, applyFilter, showTag, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, trackMode, SAVE_SUB, joinPath });
     const { openPlayer, closePlayer, marks, markFps, canMark, setMark, withPart, paintCardMark, playerOpts, paintPlayer } = player;
-    const { openCoverEditor, openCoverChoices } = window.StockCoverEdit({ api, $, h, toast });
-    const editDialogs = window.StockEditDialogs({ api, h, icon, toast, appearance: window.StockAppearance, groupArtwork, fileUrl, state, coverGo, openCoverEditor, openCoverChoices, apply: applyGroupEdit });
+    const { openCoverEditor, openCoverChoices, frameEditor } = window.StockCoverEdit({ api, $, h, toast });
+    const editDialogs = window.StockEditDialogs({ api, h, icon, toast, appearance: window.StockAppearance, groupArtwork, fileUrl, state, coverGo, openCoverEditor, openCoverChoices, frameEditor, apply: applyGroupEdit });
 
     // ---------- collections ----------
     function currentCollection() { return state.collections.find(c => c.id === state.collection) || null; }
@@ -5416,8 +5418,9 @@ document.addEventListener('keydown', e => { if (!$('#organizationGuideDlg').open
             if (!r.list.length) { body.replaceChildren(h('p', { class: 't3 credits-pad', text: 'Nothing downloaded from Stock Browser yet.' })); return; }
             const shown = r.list.some(c => c.onTimeline) ? r.list.filter(c => c.onTimeline) : r.list;
             const b = Credits.bucketCredits(shown);
+            $('#creditsTmdb').hidden = !shown.some(c => /tmdb/i.test(c.site || '')); // shortcut: film credits are spotted by site name, fix when films carry their own flag
             const row = (c, rights) => h('div', { class: 'row credit-row' },
-                c.localThumb || c.thumb ? h('img', { class: 'thumb', src: c.localThumb ? fileUrl(c.localThumb) : c.thumb, alt: '', draggable: 'false' }) : null,
+                c.localThumb || c.thumb ? h('img', { class: 'thumb', src: c.localThumb ? fileUrl(c.localThumb) : c.thumb, alt: '', draggable: 'false' }) : h('div', { class: 'thumb' }),
                 h('div', { class: 'grow' }, h('div', { class: 'trunc credit-t', text: c.title }),
                     h('div', { class: 'trunc t3 credit-s', style: rights ? 'color:var(--warn)' : '', text: rights ? `${c.site || 'Unknown site'} · rights unclear` : [c.site, c.license, c.author ? `credit ${c.author}` : ''].filter(Boolean).join(' · ') })),
                 h('button', { class: 'btn ghost sm', type: 'button', text: 'Copy', title: c.usage ? "Copy the site's credit text" : 'Copy this credit line',

@@ -1,25 +1,29 @@
 // Edit mode dialogs (chunk 210): Details for a group, franchise or file, and Merge for several groups.
 // app.js creates it once with the panel's helpers. Both dialogs change nothing until their button is pressed;
-// cover buttons in Details are the one exception (covers live outside Undo and save right away).
-window.StockEditDialogs = function createEditDialogs({ api, h, icon, toast, appearance, groupArtwork, fileUrl, state, coverGo, openCoverEditor, openCoverChoices, apply }) {
+// Details changes (cover included) apply on Save; Cancel discards them.
+window.StockEditDialogs = function createEditDialogs({ api, h, icon, toast, appearance, groupArtwork, fileUrl, state, coverGo, openCoverEditor, openCoverChoices, frameEditor, apply }) {
     const COLORS = [1, 2, 3, 4, 5, 6];
     const sameList = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 
-    // A row of 7 buttons: none, then colour 1-6. The current one is aria-pressed.
+    // A row of 7 buttons: colours 1-6, then none. The current one is aria-pressed.
+    const COLOUR_NAMES = ['None', 'Red', 'Orange', 'Yellow', 'Green', 'Indigo', 'Lilac'];
     function colorDots(current, pick) {
-        const row = h('div', { class: 'edit-menu-dots', role: 'group', 'aria-label': 'Colour tag' });
+        const row = h('div', { class: 'cdots', role: 'group', 'aria-label': 'Colour tag', style: 'padding:2px 0' });
         let value = current || 0;
-        const dots = [0, ...COLORS].map(n => h('button', { type: 'button', class: 'edit-dot', 'data-color': n, 'aria-label': n ? 'Colour ' + n : 'No colour', 'aria-pressed': String(n === value),
-            onclick: () => { value = n; dots.forEach((b, i) => b.setAttribute('aria-pressed', String(i === n))); pick(n); } }));
+        const dots = [...COLORS, 0].map(n => h('button', { type: 'button', class: 'edit-dot', 'data-color': n, title: COLOUR_NAMES[n], 'aria-label': n ? 'Colour ' + n : 'No colour', 'aria-pressed': String(n === value),
+            onclick: () => { value = n; dots.forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.color) === n))); pick(n); } }));
         row.append(...dots);
         return row;
     }
 
-    function shell(label, opener) {
-        const dlg = h('dialog', { class: 'settings tags-dlg group-editor edit-dlg', 'aria-label': label });
+    function shell(label, opener, width) {
+        const dlg = h('dialog', { class: width ? 'dlg edit-dlg' : 'settings tags-dlg group-editor edit-dlg', 'aria-label': label, ...(width ? { style: `width:${width}px` } : {}) });
         dlg.addEventListener('close', () => { dlg.remove(); opener?.focus?.({ preventScroll: true }); }, { once: true });
         return dlg;
     }
+
+    const GRIP = () => { const n = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); n.setAttribute('width', '10'); n.setAttribute('height', '14'); n.setAttribute('viewBox', '0 0 10 14'); n.setAttribute('fill', 'var(--text-3)'); n.setAttribute('aria-hidden', 'true'); n.innerHTML = [3, 7, 11].flatMap(y => [3, 7].map(x => `<circle cx="${x}" cy="${y}" r="1.2"/>`)).join(''); return n; };
+    const clock = sec => Number.isFinite(sec) && sec > 0 ? `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}` : '';
 
     // Drag rows (or Alt+Up / Alt+Down on a focused row) to reorder the tracks.
     function trackList(members, onChange) {
@@ -31,105 +35,211 @@ window.StockEditDialogs = function createEditDialogs({ api, h, icon, toast, appe
             paint(focusKey); onChange(order.map(m => m.key));
         };
         function paint(focusKey) {
-            ol.replaceChildren(...order.map((m, i) => h('li', { class: 'edit-track', tabindex: '0', draggable: 'true', 'data-key': m.key, 'aria-label': `${i + 1}. ${m.title}`,
+            ol.replaceChildren(...order.map((m, i) => h('li', { class: 'trk edit-track', style: 'grid-template-columns:14px 22px minmax(0,1fr) auto;height:30px', tabindex: '0', draggable: 'true', 'data-key': m.key, 'aria-label': `${i + 1}. ${m.title}`,
                 onkeydown: e => { if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); e.stopPropagation(); move(i, i + (e.key === 'ArrowUp' ? -1 : 1), m.key); } },
                 ondragstart: e => { dragging = i; e.dataTransfer?.setData('text/plain', m.key); },
                 ondragover: e => e.preventDefault(),
                 ondrop: e => { e.preventDefault(); if (dragging !== null) move(dragging, i, m.key); dragging = null; } },
-            h('span', { class: 'edit-track-n', text: String(i + 1) }), h('span', { class: 'edit-track-title', text: m.title }))));
+            GRIP(), h('span', { class: 'no', text: String(i + 1) }), h('span', { class: 'nm trunc', text: m.title }), h('span', { class: 'd', text: clock(m.duration) }))));
             if (focusKey) [...ol.children].find(li => li.dataset.key === focusKey)?.focus?.();
         }
         paint();
         return ol;
     }
 
+    const coverUrl = m => m?.localThumb ? fileUrl(m.localThumb) : (m?.thumb || '');
+    const coverTile = (m, extra = {}) => { const u = coverUrl(m); return h('div', { class: 'cover', style: u ? `background:center/cover url("${u}")` : 'background:var(--raised)', ...extra }); };
+
+    // Details for a file (rename only), an album (cover frame, name, artist, track order) or a franchise (name, colour, sections).
     async function openDetailsDialog(item) {
         if (!item) return;
-        const opener = document.activeElement, group = item.group, franchise = group?.role === 'umbrella';
-        let members = [];
-        if (group) { try { members = (await api.openPlaylist(item.key, { category: item.category })).items || []; } catch { /* the lists below stay empty */ } }
-        const dlg = shell('Details', opener);
-        const name = h('input', { class: 'new-group-name', 'aria-label': 'Name', autocomplete: 'off', required: true, value: item.title || '' });
-        name.value = item.title || '';
-        const error = h('p', { role: 'alert', class: 'muted small', hidden: true });
+        const group = item.group;
+        if (!group) return openFileDetails(item);
+        return group.role === 'umbrella' ? openFranchiseDetails(item) : openAlbumDetails(item);
+    }
+
+    function dialogBody(dlg, { title, sub, body, onSave, canSave, error, width }) {
         const save = h('button', { type: 'submit', class: 'btn primary' }, 'Save');
-        let color = group?.color || 0, hidden = !!group?.hidden, collage = [...(group?.collage || [])], order = members.map(m => m.key);
-        const type = group && appearance.groupType(item);
-        const real = type ? appearance.groupChoices(state.settings, type).artwork : 'cover';
-        let artwork = real;
-        const preview = h('div', { class: 'edit-preview' });
-        const paintPreview = () => {
-            if (!type) return;
-            const shown = { ...item, group: { ...group, collage } };
-            const settings = { ...state.settings, groupAppearance: { ...(state.settings.groupAppearance || {}), [type]: { ...appearance.groupChoices(state.settings, type), artwork } } };
-            const presentation = appearance.groupPresentation(shown, settings, members);
-            preview.replaceChildren(presentation ? groupArtwork(presentation) : icon('folder'));
-        };
-        const panels = {
-            cover: h('div', { class: 'edit-art-panel', 'data-for': 'cover' },
-                h('button', { type: 'button', class: 'btn small', onclick: () => openCoverEditor(item, coverGo(item, paintPreview), 'pick') }, 'Choose file…'),
-                h('button', { type: 'button', class: 'btn small', onclick: () => openCoverChoices(item, coverGo(item, paintPreview)) }, 'Find online…'),
-                franchise ? h('select', { class: 'edit-use-cover', 'aria-label': 'Use a group\'s cover', onchange: async e => {
-                    const child = members.find(m => m.key === e.target.value); e.target.value = '';
-                    if (child) await useChildCover(child);
-                } }, h('option', { value: '', text: 'Use a group\'s cover…' }), ...members.filter(m => m.localThumb || m.thumb).map(m => h('option', { value: m.key, text: m.title }))) : null,
-                h('button', { type: 'button', class: 'btn small ghost', onclick: () => coverGo(item, paintPreview)('clear')() }, 'Automatic'),
-                h('p', { class: 'muted small', text: 'Cover changes save right away.' })),
-            collage: h('div', { class: 'edit-art-panel', 'data-for': 'collage' },
-                franchise ? h('div', { class: 'edit-collage-list', role: 'group', 'aria-label': 'Groups in the collage' }, ...members.map(m => h('label', { class: 'edit-collage-pick' },
-                    h('input', { type: 'checkbox', 'data-id': m.group?.id, checked: collage.includes(m.group?.id), onchange: e => {
-                        const id = m.group?.id; if (!id) return;
-                        if (e.target.checked && collage.length >= 4) { e.target.checked = false; return; }
-                        collage = e.target.checked ? [...collage, id] : collage.filter(x => x !== id); paintPreview();
-                    } }), h('span', { text: m.title })))) : h('p', { class: 'muted small', text: 'A collage uses the covers of the groups inside a franchise.' }),
-                h('p', { class: 'muted small', text: 'Pick up to 4. Unpicked groups fill the rest.' })),
-            folder: h('div', { class: 'edit-art-panel', 'data-for': 'folder' }, h('p', { class: 'muted small', text: 'The picked cover is kept for when the setting changes.' })),
-        };
-        async function useChildCover(child) {
-            try {
-                const img = new Image();
-                await new Promise((ok, bad) => { img.onload = ok; img.onerror = () => bad(new Error('That cover could not be opened.')); img.src = child.localThumb ? fileUrl(child.localThumb) : child.thumb; });
-                const side = Math.min(img.width, img.height), canvas = document.createElement('canvas');
-                canvas.width = canvas.height = 600;
-                canvas.getContext('2d').drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 600, 600);
-                const path = await api.setCover(item.key, 'data', canvas.toDataURL('image/jpeg', 0.9));
-                if (path) { item.localThumb = path; paintPreview(); toast('Cover changed.', 'ok'); }
-            } catch (err) { toast(err.message, 'err'); }
-        }
-        const choices = ['cover', 'collage', 'folder'];
-        const buttons = choices.map(v => h('button', { type: 'button', class: 'btn small', 'data-art': v, 'aria-pressed': String(v === artwork),
-            onclick: () => { artwork = v; buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(choices[i] === v))); for (const [k, p] of Object.entries(panels)) p.hidden = k !== v; paintPreview(); } }, v[0].toUpperCase() + v.slice(1)));
-        const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Thumbnail preview' }, ...buttons);
-        for (const [k, p] of Object.entries(panels)) p.hidden = k !== artwork;
-        const hide = h('input', { type: 'checkbox', 'aria-label': 'Hide while browsing', checked: hidden, onchange: e => { hidden = e.target.checked; } });
-        name.addEventListener('input', () => { save.disabled = !name.value.trim(); });
-        save.disabled = !name.value.trim();
-        const sections = [
-            h('label', { class: 'edit-field' }, h('span', { text: 'Name' }), name),
-            franchise ? h('div', { class: 'edit-field' }, h('span', { text: 'Colour' }), colorDots(color, n => { color = n; })) : null,
-            group ? h('label', { class: 'check' }, hide, h('span', { text: 'Hide while browsing' })) : null,
-            type ? h('div', { class: 'edit-field' }, h('span', { text: 'Thumbnail' }), preview, seg, panels.cover, panels.collage, panels.folder) : null,
-            group && !franchise && members.length > 1 ? h('div', { class: 'edit-field' }, h('span', { text: 'Track order' }), trackList(members, keys => { order = keys; }), h('p', { class: 'muted small', text: 'Drag a row, or press Alt+Up / Alt+Down.' })) : null,
-        ];
-        dlg.append(h('form', { onsubmit: async e => {
+        const form = h('form', { onsubmit: async e => {
             e.preventDefault();
-            if (!name.value.trim()) { error.textContent = 'Type a name first.'; error.hidden = false; return; }
-            const edit = { action: 'details', keys: [group?.id || item.key] };
-            if (name.value.trim() !== item.title) edit.label = name.value.trim();
-            if (group) {
-                if (franchise && color !== (group.color || 0)) edit.color = color;
-                if (hidden !== !!group.hidden) edit.hidden = hidden;
-                if (franchise && !sameList(collage, group.collage || [])) edit.collage = collage;
-                if (!franchise && !sameList(order, members.map(m => m.key))) edit.members = order;
-            }
-            if (Object.keys(edit).length === 2) return dlg.close();
+            if (!canSave()) return;
             save.disabled = true;
-            try { await apply(edit); dlg.close(); } catch (err) { error.textContent = err.message; error.hidden = false; save.disabled = false; }
-        } }, h('header', {}, h('h2', { text: 'Details' }), h('button', { class: 'btn icon', type: 'button', 'aria-label': 'Close', onclick: () => dlg.close() }, icon('close'))),
-        ...sections, error,
-        h('footer', {}, h('button', { type: 'button', class: 'btn', onclick: () => dlg.close() }, 'Cancel'), save)));
-        paintPreview();
-        document.body.append(dlg); dlg.showModal(); name.focus();
+            try { await onSave(); dlg.close(); } catch (err) { error.textContent = err.message; error.hidden = false; save.disabled = false; }
+        } },
+        h('div', { class: 'dlg-h' }, h('span', { class: 'grow', text: title }), h('span', { class: 't3', style: 'font-size:12px;font-weight:400', text: sub })),
+        body, error,
+        h('div', { class: 'dlg-f' }, h('button', { type: 'button', class: 'btn ghost', onclick: () => dlg.close() }, 'Cancel'), save));
+        dlg.append(form);
+        document.body.append(dlg); dlg.showModal();
+        return save;
+    }
+
+    function openFileDetails(item) {
+        const dlg = shell('Details', document.activeElement, 400);
+        const name = h('input', { class: 'input', 'aria-label': 'Name', autocomplete: 'off', required: true, value: item.title || '' });
+        name.value = item.title || '';
+        const error = h('p', { role: 'alert', class: 'muted small', hidden: true, style: 'margin:0 16px 8px' });
+        const save = dialogBody(dlg, { title: 'Details', sub: 'File', error, canSave: () => !!name.value.trim(),
+            body: h('div', { style: 'padding:14px 16px' }, h('div', { class: 'field' }, h('label', { text: 'Name' }), name)),
+            onSave: async () => { if (name.value.trim() !== item.title) await apply({ action: 'details', keys: [item.key], label: name.value.trim() }); } });
+        name.addEventListener('input', () => { save.disabled = !name.value.trim(); });
+        name.focus();
+    }
+
+    async function openAlbumDetails(item) {
+        const group = item.group, opener = document.activeElement;
+        let members = [];
+        try { members = (await api.openPlaylist(item.key, { category: item.category })).items || []; } catch { /* the lists below stay empty */ }
+        const dlg = shell('Details', opener, 660);
+        const name = h('input', { class: 'input', 'aria-label': 'Name', autocomplete: 'off', required: true, value: item.title || '' });
+        const artist = h('input', { class: 'input', 'aria-label': 'Artist', autocomplete: 'off', value: item.artist || item.author || '' });
+        name.value = item.title || ''; artist.value = item.artist || item.author || '';
+        const startArtist = artist.value, error = h('p', { role: 'alert', class: 'muted small', hidden: true, style: 'margin:0 16px 8px' });
+        let order = members.map(m => m.key);
+        // The framing tool: every cover source loads into it; nothing is saved before Save.
+        const frame = frameEditor();
+        const load = async src => { if (src === undefined) return; try { await frame.load(src); } catch (err) { toast(err.message, 'err'); } };
+        const first = coverUrl(item);
+        if (first) load(first);
+        const fit = h('button', { type: 'button', 'aria-checked': 'false', onclick: () => setFit(true) }, 'Fit'), fill = h('button', { type: 'button', 'aria-checked': 'true', class: 'on', onclick: () => setFit(false) }, 'Fill');
+        const setFit = on => { on ? frame.fit() : frame.fill(); fit.classList.toggle('on', on); fill.classList.toggle('on', !on); fit.setAttribute('aria-checked', String(on)); fill.setAttribute('aria-checked', String(!on)); };
+        const withCovers = members.filter(m => m.localThumb || m.thumb);
+        const fromTrack = h('div', { class: 'menu', role: 'menu', hidden: true, style: 'position:absolute;z-index:5;max-height:200px;overflow:auto' });
+        const sources = h('div', { class: 'srcs', style: 'position:relative' },
+            h('button', { type: 'button', class: 'btn sm', 'data-src': 'pick', onclick: async () => load(await api.coverImage('pick').catch(err => { toast(err.message, 'err'); })) }, 'Choose image…'),
+            h('button', { type: 'button', class: 'btn sm', 'data-src': 'paste', onclick: async () => load(await api.coverImage('paste').catch(err => { toast(err.message, 'err'); })) }, 'Paste'),
+            h('button', { type: 'button', class: 'btn sm', 'data-src': 'online', onclick: () => openCoverChoices(item, null, async url => load(await api.coverImage('url', url).catch(err => { toast(err.message, 'err'); }))) }, 'Find online…'),
+            h('button', { type: 'button', class: 'btn sm', 'data-src': 'track', disabled: !withCovers.length, onclick: () => { fromTrack.hidden = !fromTrack.hidden; } }, 'From a track', h('span', { class: 't3', style: 'margin-left:4px', text: '▾' })), fromTrack);
+        fromTrack.replaceChildren(...withCovers.map(m => h('button', { type: 'button', role: 'menuitem', class: 'mi', onclick: async () => { fromTrack.hidden = true; load(m.localThumb ? fileUrl(m.localThumb) : await api.coverImage('url', m.thumb).catch(() => m.thumb)); } }, m.title)));
+        // In franchise: read only.
+        const franchiseRow = h('div', { class: 'row', style: 'gap:8px;height:32px' }, h('span', { class: 't3', text: 'None' }));
+        const parentId = item.parentId || item.group?.parentId;
+        if (parentId) {
+            (async () => {
+                try {
+                    const key = item.key.replace(/[^:]*$/, parentId), pl = await api.openPlaylist(key);
+                    const thumbs = (pl.items || []).slice(0, 4).map(m => h('i', { style: `background-image:url("${coverUrl(m)}")` }));
+                    franchiseRow.replaceChildren(h('span', { class: 'fr-thumb' }, ...thumbs), h('span', { class: 'grow', text: pl.title || '' }), item.section ? h('span', { class: 't3', style: 'font-size:12px', text: 'section ' + item.section }) : null);
+                } catch { /* stays "None" */ }
+            })();
+        }
+        const body = h('div', { style: 'padding:16px;display:flex;gap:18px;align-items:flex-start' },
+            h('div', { class: 'col', style: 'gap:10px;flex:none' }, frame.el,
+                h('div', { class: 'row', style: 'gap:8px' }, h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Cover fit' }, fill, fit), h('div', { class: 'grow' }),
+                    h('button', { type: 'button', class: 'btn ghost sm', 'data-act': 'reset', onclick: () => { frame.reset(); setFit(false); fill.classList.add('on'); } }, 'Reset')), sources),
+            h('div', { class: 'col grow', style: 'gap:14px;min-width:0' },
+                h('div', { class: 'field' }, h('label', { text: 'Name' }), name), h('div', { class: 'field' }, h('label', { text: 'Artist' }), artist),
+                h('div', { class: 'field' }, h('span', { class: 'lab', text: 'In franchise' }), franchiseRow),
+                members.length > 1 ? h('div', { class: 'field' }, h('span', { class: 'lab', text: 'Track order' }), h('div', { class: 'card-p', style: 'background:var(--bg);padding:4px;max-height:210px;overflow:auto' }, trackList(members, keys => { order = keys; }))) : null));
+        const save = dialogBody(dlg, { title: 'Details', sub: 'Album', body, error, canSave: () => !!name.value.trim(),
+            onSave: async () => {
+                if (frame.changed()) { const path = await api.setCover(item.key, 'data', frame.toDataURL()); if (path) item.localThumb = path; }
+                const label = name.value.trim(), edit = { action: 'details', keys: [group.id] };
+                if (label !== item.title) edit.label = label;
+                if (artist.value.trim() !== startArtist.trim()) { await apply({ action: 'rename', keys: [group.id], label, artist: artist.value.trim() }); delete edit.label; }
+                if (!sameList(order, members.map(m => m.key))) edit.members = order;
+                if (Object.keys(edit).length > 2) await apply(edit);
+            } });
+        name.addEventListener('input', () => { save.disabled = !name.value.trim(); });
+        name.focus();
+    }
+
+    async function openFranchiseDetails(item) {
+        const group = item.group, opener = document.activeElement;
+        let pl = { items: [], sections: [] };
+        try { pl = await api.openPlaylist(item.key, { category: item.category }); } catch { /* an empty franchise */ }
+        const dlg = shell('Details', opener, 400);
+        const name = h('input', { class: 'input', 'aria-label': 'Name', autocomplete: 'off', required: true, value: item.title || '' });
+        name.value = item.title || '';
+        const error = h('p', { role: 'alert', class: 'muted small', hidden: true, style: 'margin:0 16px 8px' });
+        let color = group.color || 0;
+        // Pending layout: sections in order, each with its album cards. Members without a section start in "Albums".
+        const real = pl.sections || [], albums = (pl.items || []).filter(m => m.group);
+        const layout = real.map(x => ({ id: x.id, label: x.label, items: albums.filter(m => m.sectionId === x.id) }));
+        const loose = albums.filter(m => !m.sectionId || !real.some(x => x.id === m.sectionId));
+        if (loose.length || !layout.length) layout.unshift({ id: null, label: 'Albums', items: loose });
+        const original = new Map(layout.flatMap(sec => sec.items.map(m => [m.group.id, sec.id])));
+        const added = new Set();
+        const list = h('div', { class: 'card-p', style: 'background:var(--bg);padding:4px;position:relative' });
+        let hover = null, slotAt = null, lift = null;
+        const paintSections = () => {
+            list.replaceChildren(...layout.map((sec, si) => h('div', { class: 'fsec' + (hover === si ? ' drop' : ''), 'data-section': sec.id || '', 'data-index': String(si) },
+                h('div', { class: 'row', style: 'gap:10px;height:22px' }, GRIP(), h('span', { class: 'grow trunc', style: 'font-weight:500', text: sec.label }), h('span', { class: 't3 mono', style: 'font-size:11px', text: String(sec.items.length) })),
+                h('div', { class: 'fcov' }, ...sec.items.flatMap((m, i) => [hover === si && slotAt === i ? h('span', { class: 'slot' }) : null,
+                    Object.assign(coverTile(m, { title: m.title, 'data-id': m.group.id, class: 'cover' + (lift?.id === m.group.id ? ' gone' : '') }), { onpointerdown: e => startDrag(e, m) })]),
+                    hover === si && slotAt >= sec.items.length ? h('span', { class: 'slot' }) : null))));
+        };
+        const startDrag = (e, m) => {
+            if (e.button) return;
+            e.preventDefault();
+            lift = { id: m.group.id, m };
+            const ghost = coverTile(m, { class: 'cover flift', 'aria-hidden': 'true' }); ghost.style.position = 'fixed'; ghost.style.zIndex = 9999; document.body.append(ghost);
+            const place = ev => {
+                ghost.style.left = ev.clientX - 20 + 'px'; ghost.style.top = ev.clientY - 20 + 'px';
+                const secEl = document.elementsFromPoint(ev.clientX, ev.clientY).find(n => n.classList?.contains('fsec') && list.contains(n));
+                hover = secEl ? Number(secEl.dataset.index) : null; slotAt = null;
+                if (secEl) { const covers = [...secEl.querySelectorAll('.fcov .cover')].filter(c => c.dataset.id !== m.group.id); slotAt = covers.filter(c => c.getBoundingClientRect().left + c.getBoundingClientRect().width / 2 < ev.clientX).length; }
+                paintSections();
+            };
+            const done = ev => {
+                document.removeEventListener('pointermove', place); document.removeEventListener('pointerup', done); ghost.remove();
+                const to = hover; lift = null;
+                if (to !== null) {
+                    const from = layout.find(sec => sec.items.includes(m));
+                    from.items.splice(from.items.indexOf(m), 1);
+                    layout[to].items.splice(Math.min(slotAt ?? layout[to].items.length, layout[to].items.length), 0, m);
+                }
+                hover = null; slotAt = null; paintSections();
+            };
+            document.addEventListener('pointermove', place); document.addEventListener('pointerup', done); place(e);
+        };
+        // Add a group: groups outside this franchise, matched by title; Add puts it in the last section.
+        let candidates = null, shown = [];
+        const find = h('input', { 'aria-label': 'Find a group to add', autocomplete: 'off' });
+        const results = h('div', { class: 'card-p', style: 'padding:4px;margin-top:6px', hidden: true });
+        const lastName = () => layout[layout.length - 1].label;
+        const addGroup = c => {
+            if (added.has(c.id)) return;
+            added.add(c.id);
+            layout[layout.length - 1].items.push({ title: c.name, thumb: c.cover || '', group: { id: c.id, role: 'set' } });
+            find.value = ''; showResults(); paintSections();
+        };
+        const showResults = async () => {
+            const q = find.value.trim().toLowerCase();
+            if (!q) { results.hidden = true; shown = []; return; }
+            if (!candidates) { try { candidates = (await api.organizationReview({ division: group.division })).groups || []; } catch { candidates = []; } }
+            shown = candidates.filter(c => c.role === 'set' && c.parentId !== group.id && !added.has(c.id) && c.name.toLowerCase().includes(q)).slice(0, 6);
+            const parentName = c => candidates.find(p => p.id === c.parentId)?.name;
+            results.replaceChildren(...shown.map((c, i) => h('div', { class: 'row', 'data-result': c.id, style: `gap:10px;height:38px;padding:0 6px;border-radius:var(--r);background:${i ? 'transparent' : 'var(--raised)'}` },
+                coverTile({ thumb: c.cover }, { style: `width:28px;flex:none;border-radius:3px;${c.cover ? `background:center/cover url("${c.cover}")` : 'background:var(--raised)'}` }),
+                h('div', { class: 'grow', style: 'min-width:0' }, h('div', { class: 'trunc', style: 'font-weight:500', text: c.name }),
+                    h('div', { class: 't3 trunc', style: 'font-size:11px', text: `${group.division === 'music' ? 'Album' : 'Group'} · ${c.files.length + (c.more || 0)} tracks · ${c.parentId ? 'in ' + (parentName(c) || 'a franchise') : 'in no franchise'}` })),
+                h('button', { type: 'button', class: 'btn sm', onmousedown: e => e.preventDefault(), onclick: () => addGroup(c) }, 'Add'))),
+                ...(shown.length ? [] : [h('div', { class: 't3', style: 'font-size:11.5px;padding:6px' }, 'Nothing to add.')]),
+                h('div', { class: 't3', style: 'font-size:11.5px;padding:6px 6px 2px', text: `Adds to the last section, ${lastName()}. Enter adds the top one.` }));
+            results.hidden = false;
+        };
+        find.addEventListener('input', showResults);
+        find.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (shown[0]) addGroup(shown[0]); } });
+        find.addEventListener('blur', () => { find.value = ''; results.hidden = true; shown = []; });
+        const body = h('div', { style: 'padding:14px 16px;display:flex;flex-direction:column;gap:12px' },
+            h('div', { class: 'field' }, h('label', { text: 'Name' }), name),
+            h('div', { class: 'field' }, h('span', { class: 'lab', text: 'Colour' }), colorDots(color, n => { color = n; })),
+            h('div', { class: 'field' }, h('span', { class: 'lab', text: 'Sections' }), list),
+            h('div', { class: 'field' }, h('span', { class: 'lab', text: 'Add a group' }), h('label', { class: 'mini-search', style: 'width:auto;height:30px;margin:0' }, icon('search'), find), results));
+        paintSections();
+        const save = dialogBody(dlg, { title: 'Details', sub: `Franchise · ${albums.length} album${albums.length === 1 ? '' : 's'}`, body, error, canSave: () => !!name.value.trim(),
+            onSave: async () => {
+                const moves = new Map();
+                for (const sec of layout) for (const m of sec.items) if (m.group.id && original.get(m.group.id) !== sec.id || added.has(m.group.id)) { const k = sec.id; moves.set(k, [...(moves.get(k) || []), m.group.id]); }
+                for (const [sectionId, keys] of moves) await apply({ action: 'move', keys, targetId: group.id, sectionId });
+                const edit = { action: 'details', keys: [group.id] };
+                if (name.value.trim() !== item.title) edit.label = name.value.trim();
+                if (color !== (group.color || 0)) edit.color = color;
+                if (Object.keys(edit).length > 2) await apply(edit);
+            } });
+        name.addEventListener('input', () => { save.disabled = !name.value.trim(); });
+        name.focus();
     }
 
     // Merge several groups into one. Nothing is sent before Merge is pressed.

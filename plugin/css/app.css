@@ -324,7 +324,7 @@ main { flex: 1; overflow-y: auto; padding: var(--s4); }
 /* ---------- toasts ---------- */
 .toasts { position: fixed; left: 14px; bottom: 14px; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; z-index: 30; pointer-events: none; }
 .toast {
-    pointer-events: auto; max-width: 420px; padding: 10px 12px 10px 14px; border-radius: var(--r-lg); font-size: 12.5px;
+    pointer-events: auto; max-width: 420px; padding: 10px 12px 10px 14px; border-radius: var(--r-lg); font-size: 13px;
     background: var(--raised); border: 1px solid var(--line-2); box-shadow: 0 10px 30px rgba(0,0,0,.45);
     animation: pop .15s ease-out;
 }
@@ -393,8 +393,8 @@ button.link:hover { text-decoration: underline; }
 .credits-free summary { cursor: pointer; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
 .credits footer .btn { flex: 1 1 auto; }
 
-.toast { display: flex; gap: 10px; align-items: center; }
-.toast .btn { height: 24px; font-size: 12px; flex: none; }
+.toast { display: flex; gap: 12px; align-items: center; }
+.toast .btn { font-size: 12px; flex: none; }
 
 .card .media img.thumb.pending { opacity: 0; }
 .card .media img.thumb { transition: opacity .15s; }
@@ -1552,7 +1552,7 @@ body.music-titles-hover .alb:hover .t, body.music-titles-hover .alb:hover .s, bo
 
 /* ---- chunk 221: dialogs, notices, credits ---- */
 .card-p { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); }
-dialog.dlg { padding: 0; color: var(--text); width: 440px; max-width: calc(100vw - 32px); max-height: calc(100vh - 32px); overflow: hidden; background: var(--surface); border: 1px solid var(--line-2); border-radius: calc(var(--r-lg) + 2px); box-shadow: 0 24px 60px rgba(0,0,0,.6); }
+dialog.dlg { padding: 0; color: var(--text); width: 440px; max-width: calc(100vw - 32px); max-height: calc(100vh - 32px); background: var(--surface); border: 1px solid var(--line-2); border-radius: 0; /* shortcut: square corners, no overflow:hidden or box-shadow. Any rounding makes Chrome draw dialog text greyscale instead of subpixel (Chunk 221 pixel check); restore the board radius if the board text becomes greyscale too. */ }
 dialog.dlg[open] { display: flex; flex-direction: column; }
 dialog.dlg > form { display: flex; flex-direction: column; min-height: 0; flex: 1; }
 .dlg-h { display: flex; align-items: center; gap: 8px; padding: 14px 16px; border-bottom: 1px solid var(--line); font-weight: var(--head-w); font-size: 14px; flex: none; }
@@ -1571,7 +1571,7 @@ dialog.dlg > form { display: flex; flex-direction: column; min-height: 0; flex: 
 .credits-tmdb { font-size: 11px; margin: 0; padding: 0 18px 12px; }
 /* One notice under the top bar */
 #notices .notice.card-p { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; margin: 8px 12px 0; border-bottom-color: var(--line); background: var(--surface); color: var(--text); font-size: 12.5px; flex-wrap: nowrap; }
-.notice-dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; flex: none; }
+.notice > .notice-dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; flex: none; }
 .notice-t { font-weight: 600; font-size: 13px; }
 .notice-d { margin-top: 2px; }
 
@@ -1588,3 +1588,48 @@ dialog.dlg > form { display: flex; flex-direction: column; min-height: 0; flex: 
 .cv-save { gap: 10px; padding-top: 2px; display: flex; align-items: center; }
 .cv-out { display: flex; align-items: center; gap: 7px; font: 11.5px var(--mono); color: var(--text-3); padding-top: 2px; }
 .cv-out svg { width: 13px; height: 13px; flex: none; }
+
+/* Chunk 221: Details dialogs (Dialogs board), cover framing tool */
+.field { display: flex; flex-direction: column; gap: 6px; }
+.field > label, .lab { font-size: 11.5px; font-weight: 500; color: var(--text-2); }
+.col { display: flex; flex-direction: column; }
+.input { height: 32px; padding: 0 10px; background: var(--field); border: 1px solid var(--line-2); border-radius: var(--r); color: var(--text); font: inherit; outline: 0; min-width: 0; }
+.input:focus { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
+.trk { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto auto; align-items: center; gap: 10px; height: 34px; padding: 0 8px; border-radius: var(--r); font-size: 12.5px; cursor: grab; }
+.trk .no, .trk .d { color: var(--text-3); font-family: var(--mono); font-size: 11px; }
+.trk .no { text-align: right; }
+.trk:hover, .trk:focus-visible { background: var(--hover); outline: 0; }
+.ce { position: relative; width: 248px; height: 248px; margin: 24px; }
+.ce-ghost { position: absolute; inset: -24px; overflow: hidden; border-radius: 6px; }
+.ce-ghost img, .ce-clip img { position: absolute; max-width: none; user-select: none; }
+.ce-ghost img { opacity: .28; }
+.ce-clip { position: absolute; inset: 0; overflow: hidden; border-radius: var(--r-art); cursor: grab; background: #0f0f10; touch-action: none; }
+.ce-clip:active { cursor: grabbing; }
+.ce-frame { position: absolute; inset: 0; border-radius: var(--r-art); box-shadow: 0 0 0 1.5px rgba(255,255,255,.85); pointer-events: none;
+  background: linear-gradient(90deg, transparent calc(33.33% - .5px), rgba(255,255,255,.28) calc(33.33% - .5px), rgba(255,255,255,.28) calc(33.33% + .5px), transparent calc(33.33% + .5px), transparent calc(66.66% - .5px), rgba(255,255,255,.28) calc(66.66% - .5px), rgba(255,255,255,.28) calc(66.66% + .5px), transparent calc(66.66% + .5px)),
+  linear-gradient(0deg, transparent calc(33.33% - .5px), rgba(255,255,255,.28) calc(33.33% - .5px), rgba(255,255,255,.28) calc(33.33% + .5px), transparent calc(33.33% + .5px), transparent calc(66.66% - .5px), rgba(255,255,255,.28) calc(66.66% - .5px), rgba(255,255,255,.28) calc(66.66% + .5px), transparent calc(66.66% + .5px)); }
+.ce-wrap { background: #0c0c0f; border: 1px solid var(--line); border-radius: var(--r-lg); width: 298px; flex: none; overflow: hidden; }
+.zoom { display: flex; align-items: center; gap: 10px; padding: 0 14px 12px; }
+.zoom .zr { flex: 1; accent-color: var(--accent); }
+.srcs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.srcs .btn { justify-content: center; }
+.fsec { padding: 6px 8px 8px; border-radius: var(--r); }
+.fsec.drop { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent-line); }
+.fcov { display: flex; gap: 6px; align-items: center; margin-top: 5px; padding-left: 20px; min-height: 36px; }
+.fcov .cover { width: 36px; height: 36px; flex: none; border-radius: 4px; cursor: grab; touch-action: none; }
+.fcov .cover.gone { opacity: .15; box-shadow: inset 0 0 0 1px var(--text-3); }
+.fcov .slot { width: 3px; height: 36px; border-radius: 2px; background: var(--accent); flex: none; }
+.flift { width: 42px; height: 42px; border-radius: 4px; transform: rotate(-5deg); box-shadow: 0 10px 24px rgba(0,0,0,.6), 0 0 0 1.5px #fff; pointer-events: none; }
+.cdots .edit-dot { width: 16px; height: 16px; border: 0; padding: 0; }
+.cdots .edit-dot[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--text); }
+.cdots .edit-dot[data-color="0"] { border: 1.5px solid var(--line-2); background: linear-gradient(135deg, transparent 45%, var(--text-3) 45%, var(--text-3) 55%, transparent 55%); }
+.card-p .edit-tracks { border: 0; max-height: none; overflow: visible; border-radius: 0; }
+.trk.edit-track { padding: 0 8px; border-bottom: 0; }
+.zoom svg { flex: none; }
+.zoom .zr { -webkit-appearance: none; appearance: none; height: 4px; border-radius: 2px; margin: 0; background: linear-gradient(90deg, var(--accent) var(--p, 0%), var(--line-2) var(--p, 0%)); outline: 0; }
+.zoom .zr::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.6); border: 0; }
+.edit-dlg .mini-search:focus-within { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
+
+.dlg-h > .btn { font-weight: var(--head-w); }
+.credits-tmdb[hidden] { display: none; }
+.toast .btn.acc { color: var(--accent); }

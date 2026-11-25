@@ -79,7 +79,8 @@
     // Only the board's sites are on, the day for result mixing is pinned, and the lists below are split between sites
     // so that the seeded mix of that day comes out in the board's order.
     const fixtureName = mockParams.get('fixture');
-    const libFixture = ['library', 'edit', 'setup'].includes(fixtureName); // chunk 217, see below
+    const libFixture = ['library', 'edit', 'setup', 'dialogs'].includes(fixtureName); // chunk 217, see below
+    const editFx = fixtureName === 'edit' || fixtureName === 'dialogs'; // chunk 221: Dialogs board = the Edit library data plus a 6-track album
     const grey = (w, h, shade = '#2a2a30') => 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="${shade}"/></svg>`);
     // A CSS linear-gradient as an SVG picture, so the fixture thumbnails stand in for the boards' art (v1..v8).
     const gradient = (w, h, deg, stops) => {
@@ -101,7 +102,7 @@
         const image = (ratio, i) => ({ key: `pexels:image:fx${i}`, source: 'pexels', id: `fx${i}`, kind: 'image', title: `Mountain lake ${i + 1}`, tags: '', author: '', pageUrl: 'https://example.com/', thumb: art([5, 3, 1, 8, 6, 4, 7, 2, 1, 5, 3, 8][i], 300, Math.round(300 / ratio)), preview: '',
             duration: 0, width: Math.round(1000 * ratio), height: 1000, format: 'jpg', license: 'Free license', downloaded: null, ready: false, inProject: false });
         const cards = {
-            browse: [['Neon street in the rain, slow pan', 'pexels', 2160, 25, 18], ['Umbrellas crossing, top down', 'pixabay', 2160, 30, 12], ['Wet asphalt with tail lights', 'archive', 1080, 0, 22], ['Window rain, city bokeh', 'pexels', 2160, 25, 31, { downloaded: '4k', ready: true, author: 'Ana Lima', tags: 'rain, night, bokeh, city', codec: 'H.264', variants: [{ quality: '4k', width: 3840, height: 2160, bytes: 84000000 }],
+            browse: [['Neon street in the rain', 'pexels', 2160, 25, 18], ['Umbrellas crossing, top down', 'pixabay', 2160, 30, 12], ['Wet asphalt with tail lights', 'archive', 1080, 0, 22], ['Window rain, city bokeh', 'pexels', 2160, 25, 31, { downloaded: '4k', ready: true, author: 'Ana Lima', tags: 'rain, night, bokeh, city', codec: 'H.264', variants: [{ quality: '4k', width: 3840, height: 2160, bytes: 84000000 }],
                     aiTags: ['rain', 'night', 'bokeh', 'city'].map(name => ({ name, ai: false })) }],
                 ['Tokyo crossing timelapse', 'pexels', 2160, 30, 15], ['Rainy night drive POV', 'youtube', 1080, 0, 222], ['Puddle reflections, close', 'pixabay', 2160, 60, 9], ['Taxi passing in the rain', 'pexels', 2160, 25, 14]].map(video).concat([{
                 // Only the YouTube tab lists it: a playlist card for the right-click menu.
@@ -343,17 +344,18 @@
         const g = (id, name, extra = {}) => ({ id, name, division: 'music', role: 'set', parentId: null, ...extra });
         const cv = { a1: ['#d9544a', '#5b1630'], a2: ['#e9c25a', '#8a4a12'], a3: ['#56b8a3', '#163e4a'], a4: ['#7c78e8', '#241d55'], a5: ['#e07ab0', '#4a1a44'], a6: ['#9fb0c0', '#2a3440'], a7: ['#6fbf5a', '#1e3d1c'], a8: ['#f08a3c', '#4a1f10'], a9: ['#4aa0e8', '#10284a'], a10: ['#c8b8a0', '#3d3226'] };
         orgState = { revision: 1, undo: null, sections: [
-            { id: 'sec-off', groupId: 'fa', label: 'Official', order: 0 }, { id: 'sec-fan', groupId: 'fa', label: 'Fan albums', order: 1 },
+            { id: 'sec-off', groupId: 'fa', label: fixtureName === 'dialogs' ? 'Trigger Happy Havoc' : 'Official', order: 0 }, ...(fixtureName === 'dialogs' ? [{ id: 'sec-gd', groupId: 'fa', label: 'Goodbye Despair', order: 1 }] : []), { id: 'sec-fan', groupId: 'fa', label: fixtureName === 'dialogs' ? 'V3' : 'Fan albums', order: 2 },
             { id: 'sec-b1', groupId: 'fb', label: 'Part one', order: 0 }, { id: 'sec-b2', groupId: 'fb', label: 'Part two', order: 1 }, { id: 'sec-b3', groupId: 'fb', label: 'Part three', order: 2 }],
         groups: [
             g('fa', 'Danganronpa', { role: 'umbrella', color: 5, order: 0, art: 'a4' }), g('fb', "JoJo's Bizarre Adventure", { role: 'umbrella', color: 3, order: 1, art: 'a2' }),
             g('a1', 'Danganronpa OST', { parentId: 'fa', sectionId: 'sec-off', order: 0, art: 'a4', year: '2010', tracks: 48 }),
-            g('a2', 'Goodbye Despair', { parentId: 'fa', sectionId: 'sec-off', order: 1, art: 'a5', year: '2012', tracks: fixtureName === 'edit' ? 12 : 52 }),
+            g('a2', 'Goodbye Despair', { parentId: 'fa', sectionId: fixtureName === 'dialogs' ? 'sec-gd' : 'sec-off', order: 1, art: 'a5', year: '2012', tracks: fixtureName === 'dialogs' ? 6 : editFx ? 12 : 52, ...(fixtureName === 'dialogs' ? { artist: 'Masafumi Takada' } : {}) }),
             g('a3', 'Danganronpa V3', { parentId: 'fa', sectionId: 'sec-off', order: 2, art: 'a1', year: '2017', fullTitle: 'Danganronpa V3 Original Soundtrack', artist: 'Masafumi Takada', tracks: 13, discs: [8, 'Disc 2'] }),
-            g('a4', 'Despair Remixed', { parentId: 'fa', sectionId: 'sec-fan', order: 3, art: 'a6', year: '2021', tracks: 14 }),
+            g('a4', 'Despair Remixed', { parentId: 'fa', sectionId: fixtureName === 'dialogs' ? 'sec-gd' : 'sec-fan', order: 3, art: 'a6', year: '2021', tracks: 14 }),
             g('a5', 'Hope Piano', { parentId: 'fa', sectionId: 'sec-fan', order: 4, art: 'a10', year: '2023', tracks: 12 }),
             ...[['b1', 'Lumen Dawn', 'sec-b1', 'a2'], ['b2', 'Lumen Noon', 'sec-b1', 'a8'], ['b3', 'Lumen Dusk', 'sec-b2', 'a3'], ['b4', 'Lumen Night', 'sec-b2', 'a9'], ['b5', 'Lumen Echo', 'sec-b3', 'a5'], ['b6', 'Lumen Finale', 'sec-b3', 'a1']]
                 .map(([id, n, sec, a], i) => g(id, n, { parentId: 'fb', sectionId: sec, order: 10 + i, art: a, year: String(2001 + i), tracks: 3 })),
+            ...(fixtureName === 'dialogs' ? [g('u1', 'Ultra Despair Girls OST', { order: 30, art: 'a7', tracks: 22 }), g('u2', 'Ultra Despair Remixes', { parentId: 'fb', sectionId: 'sec-b3', order: 31, art: 'a9', tracks: 8 })] : []),
             ...[['l1', 'Lo-fi Beds Vol. 2', 'a3', 24], ['l2', 'Cinematic Rises', 'a9', 18], ['l3', 'Chiptune Pack', 'a7', 30], ['l4', 'Nordic Ambience', 'a6', 11], ['l5', 'Trailer Hits', 'a8', 20]].map(([id, n, a, t], i) => g(id, n, { order: 20 + i, art: a, tracks: t })),
         ] };
         const names = ['Welcome to the Killing Game', 'Discussion -BREAK-', 'Truth or Lies', 'Ultimate Academy for Gifted Juveniles', 'Mind Mine', 'Climax Reasoning', 'Hope Is Despair', 'Thriller Act', 'Dangan V3 Opening', 'Trial Underground', 'Discussion -HEAT UP-', 'Despair Syndrome', 'Rebuttal Showdown'], durs = [134, 182, 167, 118, 211, 140, 245, 104, 129, 192, 175, 158, 200];
@@ -362,9 +364,9 @@
             grp.cover = cv[grp.art] ? gradient(132, 132, 150, [[cv[grp.art][0], 0], [cv[grp.art][1], 1]]) : '';
             for (let n = 0; n < (grp.tracks || 0); n++) orgState.files.push({
                 key: `folders:music:${grp.id}-${n}`, title: grp.discs || grp.tracks < 20 ? names[n % names.length] : `${grp.name} ${n + 1}`, source: 'folders', kind: 'audio', division: 'music', category: 'music', downloaded: 'on disk',
-                groupId: grp.id, order: n, ...(fixtureName === 'edit' && grp.id === 'a2' ? { title: ['New World Order', 'Beautiful Days', 'Island Ruins', 'Ekoro Kun', 'Daily Life', 'Sunny Despair', 'Monomi Theme', 'Trial Start', 'Nonstop Debate', 'Logic Dive', 'Panic Talk Action', 'Closing Argument'][n] } : {}), duration: grp.id === 'a3' && n === 2 ? 62 : durs[n % durs.length], preview: TONE, ...(grp.discs && n === 0 ? { divider: 'Disc 1' } : grp.discs && n === grp.discs[0] ? { divider: grp.discs[1] } : {}) });
+                groupId: grp.id, order: n, ...(editFx && grp.id === 'a2' ? { title: ['New World Order', 'Beautiful Days', 'Island Ruins', 'Ekoro Kun', 'Daily Life', 'Box 15', 'Monomi Theme', 'Trial Start', 'Nonstop Debate', 'Logic Dive', 'Panic Talk Action', 'Closing Argument'][n] } : {}), duration: grp.id === 'a3' && n === 2 ? 62 : durs[n % durs.length], preview: TONE, ...(fixtureName === 'dialogs' && grp.id === 'a2' ? { duration: [151, 184, 132, 115, 160, 178][n], thumb: grp.cover } : {}), ...(grp.discs && n === 0 ? { divider: 'Disc 1' } : grp.discs && n === grp.discs[0] ? { divider: grp.discs[1] } : {}) });
         }
-        const loose = fixtureName === 'edit' ? [['Monokuma Rap (fan cover).mp3', 192], ['dr2_ost_bonus_07.flac', 108], ['Trial theme orchestral.wav', 260], ['untitled_track_03.mp3', 122], ['Hope remix extended.mp3', 341], ['Lo-fi despair beat.mp3', 175], ['ambient_rain_loop.wav', 60], ['V3 piano medley.mp3', 374], ['Opening TV size.mp3', 90], ['bgm_school_day.ogg', 138], ['Killing harmony live.mp3', 242], ['Boss rush mix.mp3', 453]]
+        const loose = editFx ? [['Monokuma Rap (fan cover).mp3', 192], ['dr2_ost_bonus_07.flac', 108], ['Trial theme orchestral.wav', 260], ['untitled_track_03.mp3', 122], ['Hope remix extended.mp3', 341], ['Lo-fi despair beat.mp3', 175], ['ambient_rain_loop.wav', 60], ['V3 piano medley.mp3', 374], ['Opening TV size.mp3', 90], ['bgm_school_day.ogg', 138], ['Killing harmony live.mp3', 242], ['Boss rush mix.mp3', 453]]
             : [['rain_loop_soft.wav', 72], ['Untitled theme demo', 160], ['crowd_murmur_bed.mp3', 185], ['piano_sketch_03.wav', 58], ['Boss Fight (cut)', 104], ['wind_low_drone.wav', 130]];        loose.forEach(([title, duration], n) => orgState.files.push({ key: `folders:music:u${n}`, title, source: 'folders', kind: 'audio', division: 'music', category: 'music', downloaded: 'on disk', groupId: null, duration, preview: TONE, order: n }));
     }
     if (orgFixture && !libFixture) {
@@ -384,9 +386,9 @@
     }
     const orgSnap = () => ({ groups: structuredClone(orgState.groups), files: structuredClone(orgState.files), sections: structuredClone(orgState.sections) });
     const saveOrgFixture = () => sessionStorage.setItem('stock-corrections-fixture', JSON.stringify(orgState));
-    const fixtureGroupCard = g => ({ key: 'folders:group:' + g.id, title: g.name, source: 'folders',
+    const fixtureGroupCard = g => ({ key: 'folders:group:' + g.id, title: g.name, source: 'folders', parentId: g.parentId || null,
         kind: ['music', 'sfx'].includes(g.division) ? 'audio' : g.division, category: g.division,
-        playlist: { folder: g.role === 'umbrella' ? 'franchise' : g.division === 'music' ? 'album' : g.division === 'sfx' ? 'pack' : 'collection', count: fixtureName === 'edit' && g.id === 'a2' ? 52 : fixtureName === 'edit' && g.id === 'a3' ? 62 : orgState.files.filter(f => f.groupId === g.id).length },
+        playlist: { folder: g.role === 'umbrella' ? 'franchise' : g.division === 'music' ? 'album' : g.division === 'sfx' ? 'pack' : 'collection', count: editFx && g.id === 'a2' ? 52 : editFx && g.id === 'a3' ? 62 : orgState.files.filter(f => f.groupId === g.id).length },
         group: { stable: true, id: g.id, role: g.role, division: g.division, type: g.role === 'umbrella' ? 'franchise' : 'collection', ...(g.color ? { color: g.color } : {}), ...(g.hidden ? { hidden: true } : {}), ...(g.collage ? { collage: g.collage } : {}) },
         ...(g.sectionId ? { sectionId: g.sectionId, section: orgState.sections.find(x => x.id === g.sectionId)?.label } : {}), author: g.artist || '', tags: [], thumb: g.cover || '', ...(g.year ? { albumInfo: { year: g.year, ...(g.fullTitle ? { title: g.fullTitle } : {}) } } : {}), variants: [], duration: 0 });
 
@@ -539,9 +541,10 @@
         installYtdlp: async () => ({ installed: true, path: 'C:/Users/me/AppData/Local/StockBrowser/bin/yt-dlp.exe' }),
         updateYtdlp: async () => ({ ok: false, message: 'yt-dlp was installed with winget. Update it with: winget upgrade yt-dlp' }),
         timelineCredits: async () => ({ timeline: 'Timeline 1', otherClips: 3, list: [
-            { title: 'Thunder 01', author: 'Jo', site: 'Wikimedia Commons', license: 'CC BY-SA 4.0', link: 'https://commons.wikimedia.org/', credit: true, onTimeline: true },
-            { title: 'Popular Timelapse', author: 'Ana Lee', site: 'Pexels', license: 'Pexels License', link: 'https://example.com/', credit: false },
-            { title: 'Calm Piano', author: 'Marta', site: 'Pixabay', license: 'Pixabay Content License', link: 'https://example.com/', credit: true, usage: 'Music by Marta from Pixabay' },
+            { title: 'Thunder 01', author: 'Jo', site: 'Wikimedia Commons', license: 'CC BY-SA 4.0', ...(fixtureName === 'dialogs' ? { title: 'Neon street in the rain', author: 'Jonas K.', site: 'Openverse', license: 'CC BY' } : {}), link: 'https://commons.wikimedia.org/', credit: true, onTimeline: true },
+            { title: fixtureName === 'dialogs' ? 'Window rain' : 'Popular Timelapse', author: 'Ana Lee', site: 'Pexels', license: 'Pexels License', link: 'https://example.com/', credit: false, ...(fixtureName === 'dialogs' ? { onTimeline: true } : {}) },
+            { title: 'Calm Piano', author: 'Marta', site: 'Pixabay', license: 'Pixabay Content License', ...(fixtureName === 'dialogs' ? { title: 'Reverse cymbal whoosh', author: 'user cmh', site: 'Freesound', license: 'CC BY' } : {}), link: 'https://example.com/', credit: true, ...(fixtureName === 'dialogs' ? {} : { usage: 'Music by Marta from Pixabay' }), ...(fixtureName === 'dialogs' ? { onTimeline: true } : {}) },
+            ...(fixtureName === 'dialogs' ? [{ title: 'Rainy night drive POV', author: '', site: 'YouTube', license: '', link: '', credit: false, onTimeline: true }, ...['Umbrellas crossing', 'Street Hum', 'Soft Pad', 'Birdsong', 'Wind Bed'].map(t => ({ title: t, author: 'Ana Lee', site: 'Pexels', license: 'Pexels License', link: 'https://example.com/', credit: false, onTimeline: true }))] : []),
         ] }),
         copyText: async () => {},
         checkUpdate: async force => (force ? { available: false, current: '1.1.0', reason: 'This copy has no update address (it was not made by the installer).' } : { available: true, current: '1.1.0', version: '1.2.0', notes: '' }),
@@ -588,13 +591,13 @@
             if (restart) offset = 0;
             const items = matching.slice(offset, offset + limit);
             items.forEach(i => all.set(i.key, i));
-            return { revision, canUndo: orgFixture && !!orgState.undo, restart, offset, limit, total: loose.length + (fixtureName === 'edit' ? 2 : 0), matching: matching.length + (fixtureName === 'edit' && !query.trim() ? 2 : 0), items, hasMore: offset + items.length < matching.length };
+            return { revision, canUndo: orgFixture && !!orgState.undo, restart, offset, limit, total: loose.length + (editFx ? 2 : 0), matching: matching.length + (editFx && !query.trim() ? 2 : 0), items, hasMore: offset + items.length < matching.length };
         },
         organizationReview: async ({ division }) => {
             const groups = orgFixture ? orgState.groups.filter(g => g.division === division) : [];
             const files = orgFixture ? orgState.files.filter(f => f.division === division) : [];
             return { division, revision: orgFixture ? orgState.revision : 1, canUndo: orgFixture && !!orgState.undo, tags: [], ungrouped: files.filter(f => !f.groupId).length,
-                groups: groups.map(g => ({ id: g.id, key: 'folders:mock:' + g.id, name: g.name, role: g.role, parentId: g.parentId || null, artist: '', year: '', genre: '', more: 0,
+                groups: groups.map(g => ({ id: g.id, key: 'folders:mock:' + g.id, name: g.name, role: g.role, parentId: g.parentId || null, cover: g.cover || '', artist: g.artist || '', year: '', genre: '', more: 0,
                     files: files.filter(f => f.groupId === g.id).map(f => ({ key: f.key, name: f.title, tags: [] })) })) };
         },
         organizationOverview: async () => setupFx ? setupOverview() : ({ ...(libFixture ? { bytes: 19757000000 } : {}), revision: 1, canUndo: false, organized: 62, ungrouped: 20, needsLook: 2, needsLookBy: { music: 1, video: 1 }, divisions: {
@@ -774,7 +777,7 @@
         setDivider: async () => true,
         groupNames: async () => ({ names: [{ id: 'group:jojo', division: 'video', name: "JoJo's Bizarre Adventure", artist: '', revision: 1 }, { id: 'group:bebop', division: 'video', name: 'Cowboy Bebop', artist: '', revision: 1 }], franchises: [{ id: 'group:danganronpa', division: 'music', name: 'Danganronpa', artist: '', revision: 1 }] }),
         onOrganizeProgress: fn => { organizeProgress = fn; },
-        onAutoFiled: () => {},
+        onAutoFiled: cb => { (window.__fire ||= {}).autoFiled = cb; }, // test hook: raises the Filed toast
         lookupAgain: async () => true,
         previewWave: async () => null,
         previewLevel: async () => null,
@@ -866,6 +869,6 @@
                         aiModelFile: async () => ({ status: 404, bytes: null }),
         onAiDownload: () => {},
         onProgress: fn => { progressFn = fn; },
-        onYtdlpNotice: () => {},
+        onYtdlpNotice: cb => { (window.__fire ||= {}).ytdlp = cb; }, // test hook: raises the bot notice
     };
 })();

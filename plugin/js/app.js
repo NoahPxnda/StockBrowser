@@ -1595,7 +1595,7 @@
         // Right-click: star into collections (sounds: also correct music / sound effect).
         if (!item.playlist) card.addEventListener('contextmenu', e => { e.preventDefault(); if (editMode && editEligible(item)) editMenu(e, item); else if (!e.altKey) openCardMenu(e, item); });
         else if (item.group && item.group.id) card.addEventListener('contextmenu', e => { e.preventDefault(); if (editMode && editEligible(item)) editMenu(e, item); else coverMenu(e, item); });
-        else if (item.ytdlp && item.source === 'youtube') card.addEventListener('contextmenu', e => { e.preventDefault(); playlistMenu(e, item); });
+        else if (item.ytdlp && item.source === 'youtube' || item.kind === 'audio' && item.source !== 'folders') card.addEventListener('contextmenu', e => { e.preventDefault(); playlistMenu(e, item); });
         if (item.group?.color && item.group.role === 'umbrella') { card.dataset.color = String(item.group.color); media.append(h('span', { class: 'tag-dot', 'aria-hidden': 'true' })); }
         if (item.group?.hidden && editMode) { card.dataset.hidden = 'true'; media.append(h('span', { class: 'hidden-badge', text: 'Hidden' })); }
         const addBtn = card.querySelector('.btn.add');
@@ -1603,6 +1603,7 @@
         card.addEventListener('keydown', e => {
             if (e.target !== card) return; // Buttons handle their own keyboard activation.
             if (e.key === 'Enter' && editMode && !e.shiftKey) return; // edit mode: the edit keys (Enter opens, Space picks) are rebindable and handled once, on the document
+            if (e.key === 'Enter' && item.playlist && bandsOn() && item.kind === 'audio' && !LV.isFranchise(item) && !e.shiftKey) { e.preventDefault(); return openAlbumPanel(item); }
             if (e.key === 'Enter' && item.playlist && inlineActive() && !e.shiftKey) return toggleInline(item.key, card);
             if (e.key === 'Enter') { e.preventDefault(); return item.playlist ? openPlaylistView(item.key) : editMode ? toggleEditItem(item.key) : openPlayer(item.key); } // handled: the pop-up's own Enter (add) must not also see it
         });
@@ -3228,14 +3229,18 @@
         const i = aheadQueue.indexOf(item);
         if (i > 0) { aheadQueue.splice(i, 1); aheadQueue.unshift(item); }
     }
-    function fetchAllAhead(items, reset = false) {
-        if (reset) { aheadQueue = []; nearObserver.disconnect(); api.dropPreviewQueue(); } // the old results' links aren't needed now
-        const wanted = items.filter(i => !i.playlist && !i.gif && !i.sticker && (i.kind === 'audio' || i.kind === 'video') && !i.localFile && !i.ready && !tooLongAhead(i));
-        for (const i of wanted) {
+    const aheadWanted = items => items.filter(i => !i.playlist && !i.gif && !i.sticker && (i.kind === 'audio' || i.kind === 'video') && !i.localFile && !i.ready && !tooLongAhead(i));
+    // Links not looked up yet start when their card nears the screen (cards rebuilt by a repaint need watching again).
+    function observeAhead(items) {
+        for (const i of aheadWanted(items)) {
             const card = i.ytdlp && !i.preview && document.querySelector(`.card[data-key="${CSS.escape(i.key)}"]`);
             if (card) nearObserver.observe(card);
         }
-        aheadQueue.push(...wanted.filter(i => !i.ytdlp || i.preview));
+    }
+    function fetchAllAhead(items, reset = false) {
+        if (reset) { aheadQueue = []; nearObserver.disconnect(); api.dropPreviewQueue(); } // the old results' links aren't needed now
+        observeAhead(items);
+        aheadQueue.push(...aheadWanted(items).filter(i => !i.ytdlp || i.preview));
         pumpAhead();
     }
     // About a screen around what's shown (the main process looks the links up in batches).
@@ -4106,7 +4111,10 @@
     // ---------- Library bands and the album side panel (chunk 217) ----------
     // Music and sound-pack Library: franchises on bands (sections side by side), loose albums, ungrouped files below.
     // Every node is a normal card made by cardFor with its children swapped, so hover, picking, menus and drag keep working.
-    const bandsOn = () => inlineActive() && !listView && ['music', 'audio'].includes(state.kind);
+    // Online Music and Sound (chunk 240) use the same bands: albums / packs above, single tracks below.
+    const onlineAudio = () => !['folders', 'library', 'collections', 'disk'].includes(state.site) && ['music', 'audio'].includes(state.kind);
+    const bandsOn = () => !listView && ['music', 'audio'].includes(state.kind) && (inlineActive() || onlineAudio());
+    const GROUP_LABEL = { music: 'Albums', audio: 'Packs' }, TRACK_LABEL = { music: 'Tracks', audio: 'Sounds' };
     let bandsApplied = false;
     const bandLoading = new Set();
     const franchiseOf = item => (item.inlineOf ? itemByKey(item.inlineOf) : null);
@@ -4215,18 +4223,29 @@
         if (franchiseClosed.has(key)) franchiseClosed.delete(key); else franchiseClosed.add(key);
         paintBands();
     }
+    // Repainting rebuilds every card. Keep the one the user is looking at where it is, so albums joining the top
+    // (Load more) never make the page jump. At the very top nothing is held: new albums should show.
+    function anchorView(scroller, grid) {
+        if (scroller.scrollTop < 4) return null;
+        const top = scroller.getBoundingClientRect().top;
+        const a = [...grid.querySelectorAll('.card[data-key]')].find(c => c.getBoundingClientRect().bottom > top);
+        if (!a) return null;
+        const key = a.dataset.key, at = a.getBoundingClientRect().top;
+        return () => { const n = grid.querySelector(`.card[data-key="${CSS.escape(key)}"]`); if (n) scroller.scrollTop += n.getBoundingClientRect().top - at; };
+    }
     function paintBands() {
-        const grid = $('#grid'), scroll = $('#scroller').scrollTop;
-        const { franchises, loose, ungrouped } = LV.bandLayout(state.items, { showUngroupedBelow: state.settings.showUngroupedBelow !== false && !(editMode && state.settings.showUngroupedPanel) });
-        bandsApplied = true; grid.classList.add('bands'); $('#scroller').dataset.bands = '1';
+        const grid = $('#grid'), scroller = $('#scroller'), scroll = scroller.scrollTop, restore = anchorView(scroller, grid), online = onlineAudio();
+        const { franchises, loose, ungrouped } = LV.bandLayout(state.items, { showUngroupedBelow: online || (state.settings.showUngroupedBelow !== false && !(editMode && state.settings.showUngroupedPanel)) });
+        bandsApplied = true; grid.classList.add('bands'); scroller.dataset.bands = '1';
         const secBlock = (label, body, cls = '') => h('section', { class: 'fr plain ' + cls }, h('div', { class: 'sec-label', text: label }), body);
         grid.replaceChildren(...franchises.map(bandNode),
-            ...(loose.length ? [secBlock('Albums', h('div', { class: 'loose' }, ...loose.map(a => albNode(a))), 'loose-albums')] : []),
-            ...(ungrouped.length ? [secBlock('Ungrouped', h('div', { class: 'grid audio ugrid' }, ...ungrouped.map(i => cardFor(i))), 'ungrouped-files')] : []));
+            ...(loose.length ? [secBlock(GROUP_LABEL[state.kind] || 'Albums', h('div', { class: 'loose' }, ...loose.map(a => albNode(a))), 'loose-albums')] : []),
+            ...(ungrouped.length ? [secBlock(online ? TRACK_LABEL[state.kind] || 'Tracks' : 'Ungrouped', h('div', { class: 'grid audio ugrid' }, ...ungrouped.map(i => cardFor(i))), online ? 'online-tracks' : 'ungrouped-files')] : []));
         grid.classList.remove('audio');
         if (editOpen) { const c = grid.querySelector(`.card[data-key="${CSS.escape(editOpen.key)}"]`); if (c) { c.classList.add('edit-open'); placeEditPanel(editOpen.panel, c); } }
-        fetchAllAhead(ungrouped);
-        $('#scroller').scrollTop = scroll;
+        // Online results were queued as they arrived (runSearch); the new cards only need watching again.
+        if (online) observeAhead(ungrouped); else fetchAllAhead(ungrouped);
+        scroller.scrollTop = scroll; restore?.();
         paintCrumb();
     }
     function leaveBands() {
@@ -4278,7 +4297,7 @@
         paintOpenCover();
         const close = h('button', { type: 'button', class: 'ib sp-close', 'aria-label': 'Close album', onclick: closeAlbumPanel }, icon('close'));
         const head = facts => h('div', { class: 'sp-head' }, coverEl(item), h('div', { class: 'col' },
-            h('div', { class: 'sp-crumb', text: [fr ? cardTitle(fr) : 'Albums', item.section].filter(Boolean).join(' · ') }), h('div', { class: 'sp-title', text: item.albumInfo?.title || cardTitle(item), title: item.title }),
+            h('div', { class: 'sp-crumb', text: [fr ? cardTitle(fr) : GROUP_LABEL[state.kind] || 'Albums', item.section].filter(Boolean).join(' · ') }), h('div', { class: 'sp-title', text: item.albumInfo?.title || cardTitle(item), title: item.title }),
             item.author ? h('div', { class: 'sp-artist', text: item.author }) : null, h('div', { class: 'sp-facts', text: facts })), close);
         const body = h('div', { class: 'tracks' }, h('div', { class: 'sp-note', text: 'Opening…' }));
         panel.hidden = false; panel.replaceChildren(head([item.albumInfo?.year, trackWord(item.playlist?.count || 0)].filter(Boolean).join(' · ')), body);

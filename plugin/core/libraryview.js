@@ -32,11 +32,13 @@
 
     // Library browse order: franchises, then loose groups, then ungrouped files (dropped when the setting is off).
     // Members of a franchise are not in `items` until it opens, so their sections are laid out by the caller.
+    // A franchise is a stable umbrella group or a folder-scan franchise (its members are albums).
+    const isFranchise = i => !!i && (i.group?.role === 'umbrella' || i.playlist?.folder === 'franchise');
     function bandLayout(items, { showUngroupedBelow = true } = {}) {
         const franchises = [], loose = [], ungrouped = [];
         for (const i of items) {
             if (i.inlineOf) continue;
-            if (i.group?.role === 'umbrella') franchises.push(i);
+            if (isFranchise(i)) franchises.push(i);
             else if (i.playlist) loose.push(i);
             else ungrouped.push(i);
         }
@@ -63,5 +65,5 @@
         return 1 + h % 10;
     }
 
-    return { effective, insertMembers, removeMembers, bandLayout, trackName, coverTint };
+    return { effective, insertMembers, removeMembers, isFranchise, bandLayout, trackName, coverTint };
 });

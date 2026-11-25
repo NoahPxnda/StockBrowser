@@ -63,7 +63,8 @@
         </nav>
         <form class="search" id="searchForm" autocomplete="off">
             <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
-            <input id="q" type="search" aria-label="Search" title="Ctrl+K: actions" placeholder="Search, e.g. sky, rain, whoosh, or paste a link" spellcheck="false">
+            <input id="q" type="search" aria-label="Search" title="Ctrl+K: actions" placeholder="Search, or type / for filters" spellcheck="false" role="combobox" aria-controls="slashList" aria-expanded="false">
+            <div id="slashList" class="menu" role="listbox" aria-label="Filters" hidden></div>
         </form>
         <div class="row bar-right">
             <div class="vol vol-inline menu-wrap" title="Preview volume. Right-click for sound options">
@@ -1149,6 +1150,7 @@
     <script src="core/sitesplit.js"></script>
     <script src="core/menunav.js"></script>
     <script src="core/filterpills.js"></script>
+    <script src="core/slashfilters.js"></script>
     <script src="core/needslook.js"></script>
     <script src="core/searchdefaults.js"></script>
     <script src="core/kinds.js"></script>

@@ -112,6 +112,13 @@ button:focus:not(:focus-visible), input:focus:not(:focus-visible), select:focus:
     background: var(--field); border: 1px solid var(--line-2); border-radius: var(--r); color: var(--text-3);
 }
 .search:focus-within { border-color: var(--text-3); }
+.search { position: relative; }
+#slashList { position: absolute; left: 0; top: calc(100% + 4px); z-index: 40; min-width: 260px; max-height: 280px; overflow: auto; }
+#slashList[hidden] { display: none; }
+#slashList .mi { display: flex; align-items: center; gap: 12px; height: 30px; padding: 0 10px; border-radius: var(--r); color: var(--text); cursor: pointer; }
+#slashList .mi.sel, #slashList .mi:hover { background: var(--hover); }
+#slashList .mi .mono { font: 12px var(--mono); }
+#slashList .sl-label { color: var(--text-3); margin-left: auto; white-space: nowrap; }
 html.focus-glow .search:focus-within { border-color: var(--accent); }
 .search svg { flex: none; }
 .search input { flex: 1; min-width: 0; background: none; border: 0; color: var(--text); font: inherit; outline: 0; }

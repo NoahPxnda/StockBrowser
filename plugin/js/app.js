@@ -59,7 +59,7 @@
         filters: { ...DEFAULT_FILTERS },
         filteredPages: 0,    // pages in a row where the filters hid everything
         hiddenCount: 0,
-        page: 1, items: [], keys: new Set(), exhausted: [], hasMore: false,
+        page: 1, items: [], keys: new Set(), exhausted: [], mixCarry: new Map(), slash: {}, slashBad: [], hasMore: false,
         loading: false, reqId: 0,
         settings: {}, sources: [], resolve: { connected: false }, inResolve: false,
         busy: new Map(),     // key -> fraction (null = unknown)
@@ -367,15 +367,49 @@
         if (!$('#q').value.trim() && state.query) { state.query = ''; beginSearchSession(); runSearch(true); }
     });
     // "/needs-look" in the Library search bar: only the groups the organizer flagged, for this search. Never saved.
+    const SL = StockSlashFilters;
+    const slashCtx = () => ({ site: state.site, kind: state.site === 'collections' ? state.collKind : state.kind, youtube: siteUsable('youtube'), taggable: taggable() });
     function searchQuery() {
-        const raw = $('#q').value.trim();
-        const on = state.site === 'folders' && /(^|\s)\/needs-look(?=\s|$)/i.test(raw);
-        state.filters.needsLook = on;
-        return on ? raw.replace(/(^|\s)\/needs-look(?=\s|$)/gi, ' ').replace(/\s+/g, ' ').trim() : raw;
+        const p = SL.parse($('#q').value, slashCtx());
+        state.slash = p.filters; state.slashBad = p.bad;
+        state.filters.needsLook = !!p.filters.needsLook;
+        return p.query;
     }
+    const slashList = { rows: [], sel: 0 };
+    function paintSlash() {
+        const box = $('#slashList'), q = $('#q');
+        slashList.rows = document.activeElement === q ? SL.suggest(q.value.slice(0, q.selectionStart ?? q.value.length), slashCtx()) : [];
+        slashList.sel = Math.min(slashList.sel, Math.max(0, slashList.rows.length - 1));
+        box.hidden = !slashList.rows.length;
+        box.replaceChildren(...slashList.rows.map((r, i) => h('div', { class: 'mi' + (i === slashList.sel ? ' sel' : ''), role: 'option', 'aria-selected': String(i === slashList.sel),
+            onmousedown: e => { e.preventDefault(); pickSlash(i); } }, h('span', { class: 'mono', text: r.token }), h('span', { class: 'sl-label', text: r.label }))));
+        q.setAttribute('aria-expanded', String(!box.hidden));
+    }
+    function pickSlash(i) {
+        const q = $('#q'), r = slashList.rows[i]; if (!r) return;
+        const at = q.selectionStart ?? q.value.length;
+        q.value = SL.complete(q.value.slice(0, at), r.token) + q.value.slice(at);
+        q.dispatchEvent(new Event('input', { bubbles: true }));
+        q.focus(); paintSlash();
+    }
+    $('#q').addEventListener('keydown', e => {
+        if ($('#slashList').hidden) return;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); slashList.sel = (slashList.sel + (e.key === 'ArrowDown' ? 1 : slashList.rows.length - 1)) % slashList.rows.length; paintSlash(); }
+        else if (e.key === 'Tab' || e.key === 'Enter') { e.preventDefault(); pickSlash(slashList.sel); }
+        else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); slashList.rows = []; $('#slashList').hidden = true; }
+    });
+    $('#q').addEventListener('input', paintSlash);
+    $('#q').addEventListener('click', paintSlash);
+    $('#q').addEventListener('blur', () => { $('#slashList').hidden = true; });
     $('#searchForm').addEventListener('submit', e => {
         e.preventDefault();
+        $('#slashList').hidden = true;
         const query = searchQuery();
+        if (state.slashBad.length) {
+            const t = state.slashBad[0], lt = t.toLowerCase();
+            const known = SL.COMMANDS.some(c => c.token === lt || c.alias.includes(lt)) || lt.startsWith('/not:');
+            return toast(known ? `${t} doesn't apply here` : `Unknown filter: ${t}`, 'err');
+        }
         if (query !== state.query) { state.query = query; beginSearchSession(); }
         runSearch(true);
     });
@@ -772,8 +806,9 @@
 
     // What a search for `query` on `page` sends: the current type and filters (also used by the action palette's random picks).
     function searchParams(query, page, source = state.site) {
-        const f = searchSession && !['disk', 'folders', 'library', 'collections'].includes(state.site)
-            ? { ...state.filters, ...SD.resolve(searchSession.defaults, state.kind, source, searchSession.explicit) } : state.filters;
+        // Slash picks win for this search only: never saved, never written into searchSession.explicit.
+        const f = { ...(searchSession && !['disk', 'folders', 'library', 'collections'].includes(state.site)
+            ? { ...state.filters, ...SD.resolve(searchSession.defaults, state.kind, source, searchSession.explicit) } : state.filters), ...state.slash };
         const audio = isSound(state.kind);
         const filters = {
             hideAi: f.hideAi, exclude: f.exclude, commercialOnly: f.commercialOnly, hideShortForm: !!f.hideShortForm,
@@ -827,7 +862,7 @@
         const req = ++state.reqId;
         if (reset) {
             state.filteredPages = 0;
-            state.page = 1; state.items = []; state.keys = new Set(); state.exhausted = []; state.hasMore = false;
+            state.page = 1; state.items = []; state.keys = new Set(); state.exhausted = []; state.mixCarry = new Map(); state.hasMore = false;
             state.dupeCount = 0; state.hiddenCount = 0;
             stopHover();
             fetchAllAhead([], true);
@@ -879,11 +914,16 @@
         // mixed (a1 b1 a2 ...) instead of one site's block after another. Cards already shown never move.
         let buffered = [];
         const flush = () => {
-            if (req !== state.reqId || !buffered.length) return;
+            if (req !== state.reqId || (!buffered.length && !(!calls.length && state.mixCarry.size))) return;
             // Sites answer in any order; the mix must not depend on it.
-            const lists = buffered.sort((a, b) => calls.findIndex(c => c.name === a.name) - calls.findIndex(c => c.name === b.name)); buffered = [];
+            const answered = buffered.sort((a, b) => calls.findIndex(c => c.name === a.name) - calls.findIndex(c => c.name === b.name)); buffered = [];
+            // Items a site could not show last time (kept so no site fills a page) go in front of its new page.
+            const lists = answered.map(l => ({ name: l.name, items: [...(state.mixCarry.get(l.name) || []), ...l.items] }));
+            for (const [n, c] of state.mixCarry) if (!lists.some(l => l.name === n)) lists.push({ name: n, items: c });
             clearSkeletons();
-            const all = browseVisible(StockSiteSplit.mixLists(lists.map(l => l.items), lists.map(l => agg.totals[l.name] || l.items.length), mixSeed()));
+            const mixed = StockSiteSplit.mixLists(lists.map(l => l.items), mixSeed());
+            state.mixCarry = new Map(lists.map((l, i) => [l.name, mixed.carry[i]]).filter(([, c]) => c.length));
+            const all = browseVisible(mixed.items);
             // Same key from two sites (or two pages) = same clip: shown once.
             const fresh = all.filter(i => !state.keys.has(i.key));
             for (const i of fresh) state.keys.add(i.key);
@@ -927,7 +967,7 @@
         if (['folders', 'library'].includes(state.site)) refreshEditActions();
         clearSkeletons();
         state.exhausted = agg.exhausted;
-        state.hasMore = agg.hasMore;
+        state.hasMore = agg.hasMore || state.mixCarry.size > 0;
         // Sites without a key are simply left out (Settings → Sites says "needs a free key").
         if (reset || agg.errors.length) showNotices(agg.errors);
         updateResultInfo(agg);
@@ -973,7 +1013,7 @@
         leavePlaylistView();
         inlineOpen.clear(); inlineCache.clear(); inlineApplied = false;
         const req = ++state.reqId;
-        state.page = 1; state.items = []; state.keys = new Set(); state.exhausted = []; state.hasMore = false;
+        state.page = 1; state.items = []; state.keys = new Set(); state.exhausted = []; state.mixCarry = new Map(); state.hasMore = false;
         state.dupeCount = 0; state.hiddenCount = 0; state.loading = true;
         stopHover();
         $('#grid').replaceChildren(h('div', { class: 'skeleton' }));
@@ -2570,7 +2610,7 @@
             if (e.ctrlKey || e.metaKey || e.shiftKey) return pickGroup(item.key, !!e.shiftKey && !e.ctrlKey && !e.metaKey);
             return toggleInline(item.key, card);
         }
-        if (bandsOn() && item.kind === 'audio' && item.group?.role !== 'umbrella') return openAlbumPanel(item);
+        if (bandsOn() && item.kind === 'audio' && !LV.isFranchise(item)) return openAlbumPanel(item);
         return inlineActive() ? toggleInline(item.key, card) : openPlaylistView(item.key);
     }
     // A franchise's section headings become labelled sections laid side by side (grid view).
@@ -3773,7 +3813,7 @@
         if (listView && listView.item.key !== key) { listStack.push(listView); listView = null; }
         if (!listView) {
             listView = { saved: {
-                items: state.items, keys: state.keys, hasMore: state.hasMore, page: state.page, exhausted: state.exhausted,
+                items: state.items, keys: state.keys, hasMore: state.hasMore, page: state.page, exhausted: state.exhausted, mixCarry: state.mixCarry,
                 dupeCount: state.dupeCount, hiddenCount: state.hiddenCount, scroll: $('#scroller').scrollTop,
                 nodes: [...$('#grid').children], info: [...$('#resultInfo').childNodes], more: !$('#moreBtn').hidden, empty: !$('#empty').hidden,
                 audio: $('#grid').classList.contains('audio'),
@@ -4100,13 +4140,13 @@
         const head = h('div', { class: 'fr-head', role: 'button', tabindex: '0', 'aria-expanded': String(!shut), onclick: e => { if (!e.target.closest('.fr-add')) toggleBand(f.key); }, onkeydown: e => { if (e.key === 'Enter' && e.target === e.currentTarget) toggleBand(f.key); } },
             editMode ? h('span', { class: 'fc-dot' }) : null, h('span', { class: 'fr-thumb' }, ...thumbs), h('span', { class: 'fr-name', text: cardTitle(f), title: f.title }),
             h('span', { class: 'fr-meta', text: loading ? 'Franchise' : editMode ? `Franchise · ${plural(albums.length, 'album')}` : shut ? `Franchise · ${plural(albums.length, 'album')} · ${plural(sections.length, 'section')}` : `Franchise · ${plural(albums.length, 'album')} · ${plural(tracks, 'track')}` }), h('span', { class: 'grow' }), editMode && !shut ? h('button', { type: 'button', class: 'btn ghost sm fr-add', onclick: () => openSectionDialog('create', null, [], { id: f.group.id, stable: true }) }, '+ Divider') : chev);
-        const band = h('section', { class: 'fr band' + (shut ? ' shut' : ''), 'data-key': f.key, 'data-role': 'umbrella', ...(color ? { 'data-color': String(color) } : {}), style: color ? `--fc: ${tagColour(color)}` : null }, head);
+        const band = h('section', { class: 'fr band' + (shut ? ' shut' : ''), 'data-key': f.key, ...(f.group?.role === 'umbrella' ? { 'data-role': 'umbrella' } : {}), ...(color ? { 'data-color': String(color) } : {}), style: color ? `--fc: ${tagColour(color)}` : null }, head);
         band.addEventListener('contextmenu', e => {
             if (e.target.closest('.card')) return;
             e.preventDefault();
             const lab = e.target.closest('.sec-label'), sid = lab?.parentElement.dataset.section;
             if (editMode && sid) return sectionMenu(e, f, { id: sid, label: lab.textContent });
-            if (editMode) editMenu(e, f); else bandMenu(e, f);
+            if (editMode && f.group?.stable) editMenu(e, f); else bandMenu(e, f);
         });
         if (!shut && albums.length) {
             const order = [...sections.map(s => ({ id: s.id, label: s.label })), { id: null, label: 'Albums' }];
@@ -4155,7 +4195,7 @@
         const q = $('#q'); if (!q.dataset.ph) q.dataset.ph = q.placeholder;
         q.placeholder = inLib && ['music', 'audio'].includes(state.kind) ? `Search your ${state.kind === 'music' ? 'music' : 'sounds'}, groups, moods` : q.dataset.ph;
         if (!inLib) return;
-        const top = state.items.filter(i => !i.inlineOf), albums = state.items.filter(i => i.playlist && i.group?.role !== 'umbrella');
+        const top = state.items.filter(i => !i.inlineOf), albums = state.items.filter(i => i.playlist && !LV.isFranchise(i));
         const n = albums.reduce((s, i) => s + (i.playlist.count || 0), 0) + top.filter(i => !i.playlist).length;
         $('#libraryCrumb').replaceChildren(h('span', { text: 'Library' }), h('span', { text: '/' }), h('b', { text: cap(KIND_LABEL[state.kind] || state.kind) }),
             n ? h('span', { class: 'mono', style: 'font-size: 11px; margin-left: 4px', text: `${trackWord(n)} · ${plural(albums.length, 'album')}` }) : null);
@@ -4230,7 +4270,7 @@
         ++state.reqId;
         stopHover();
         Object.assign(state, {
-            items: saved.items, keys: saved.keys, hasMore: saved.hasMore, page: saved.page, exhausted: saved.exhausted,
+            items: saved.items, keys: saved.keys, hasMore: saved.hasMore, page: saved.page, exhausted: saved.exhausted, mixCarry: saved.mixCarry || new Map(),
             dupeCount: saved.dupeCount, hiddenCount: saved.hiddenCount, loading: false,
         });
         $('#grid').replaceChildren(...saved.nodes);

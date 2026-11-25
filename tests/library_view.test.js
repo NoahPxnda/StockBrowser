@@ -69,3 +69,16 @@ test('chunk 217: track names lose the leading number the panel already shows', (
     assert.equal(LV.trackName('3', 3), '3');
     assert.ok(LV.coverTint('x') >= 1 && LV.coverTint('x') <= 10);
 });
+
+test('Chunk 223: a folder franchise is a franchise, an album is not', () => {
+    const f = { key: 'f', playlist: { folder: 'franchise', unit: 'album', count: 4 } };
+    const album = { key: 'a', playlist: { folder: 'album', count: 9 } };
+    const file = { key: 'file' };
+    const out = LV.bandLayout([f, album, file]);
+    assert.deepStrictEqual(out.franchises.map(x => x.key), ['f']);
+    assert.deepStrictEqual(out.loose.map(x => x.key), ['a']);
+    assert.ok(LV.isFranchise({ group: { role: 'umbrella' } }));
+    assert.ok(LV.isFranchise(f));
+    assert.ok(!LV.isFranchise(album));
+    assert.ok(!LV.isFranchise(file));
+});

@@ -50,7 +50,8 @@ function treeRows(dirs, roots, open, added = new Set()) {
     }
     const byName = (a, b) => path.basename(a).localeCompare(path.basename(b), undefined, { numeric: true, sensitivity: 'base' });
     const rows = [];
-    const add = (p, name, depth, parent) => {
+    const label = r => (r.name === r.path && path.basename(r.path)) || r.name; // a root named by its path shows its folder name
+    const add =(p, name, depth, parent) => {
         const k = norm(p), sub = (kids.get(k) || []).sort(byName), n = count.get(k) || 0;
         rows.push({ path: p, name, depth, count: n, on: k === o, parent, kids: sub.length, empty: n === 0, added: added.has(k) });
         for (const s of sub) add(s, path.basename(s), depth + 1, p);
@@ -62,7 +63,7 @@ function treeRows(dirs, roots, open, added = new Set()) {
     const done = new Set();
     for (const r of roots) {
         const up = path.dirname(r.path), mates = shared.get(norm(up));
-        if (mates.length < 2 || path.dirname(up) === up) { add(r.path, r.name, 0, null); continue; }
+        if (mates.length < 2 || path.dirname(up) === up) { add(r.path, label(r), 0, null); continue; }
         if (done.has(norm(up))) continue;
         done.add(norm(up));
         const at = rows.length;

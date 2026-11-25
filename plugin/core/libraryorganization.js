@@ -22,12 +22,18 @@ const divisionOf = a => a.division || a.category || (a.kind === 'audio' ? null :
 // Empty groups never exist: a group that had members before an edit and has none after is removed, and a parent
 // that loses its last group goes with it. Groups that were already empty (just created) are left for the edit to fill.
 function dropEmptied(before, after) {
-    const members = (state, g) => g.role === 'umbrella'
-        ? state.groups.filter(c => c.parent?.value === g.id).length
-        : state.placements.filter(p => p.groupId.value === g.id).length;
-    const had = new Set(before.groups.filter(g => members(before, g)).map(g => g.id));
+    // Members per group id in one pass: children of an umbrella, placements of anything else.
+    const counter = state => {
+        const kids = new Map(), placed = new Map();
+        for (const c of state.groups) if (c.parent?.value) kids.set(c.parent.value, (kids.get(c.parent.value) || 0) + 1);
+        for (const p of state.placements) placed.set(p.groupId.value, (placed.get(p.groupId.value) || 0) + 1);
+        return g => (g.role === 'umbrella' ? kids : placed).get(g.id) || 0;
+    };
+    const countBefore = counter(before);
+    const had = new Set(before.groups.filter(g => countBefore(g)).map(g => g.id));
     for (let gone = true; gone;) {
-        const empty = new Set(after.groups.filter(g => had.has(g.id) && !members(after, g)).map(g => g.id));
+        const members = counter(after);
+        const empty = new Set(after.groups.filter(g => had.has(g.id) && !members(g)).map(g => g.id));
         gone = empty.size > 0;
         if (gone) {
             after.groups = after.groups.filter(g => !empty.has(g.id));
@@ -342,11 +348,12 @@ class LibraryOrganization {
             const out = { ...meta, id: g.id, stable: true, division: g.division, revision, role: g.role, aliases: g.aliases?.value || [], type, title: g.label.value, kind: ['music', 'sfx'].includes(g.division) ? 'audio' : g.division === 'texture' ? 'image' : g.division, files: available, memberKeys: keys, dir: first ? path.dirname(first.path) : '', top: first?.top || '', virtual: true, artist: meta.artist || '', group: meta.group || '', section: g.section ? sections.get(g.section.value) || '' : '', sectionId: g.section?.value || null, needsLook: needsLookOf(g, meta), ...(g.color ? { color: g.color.value } : {}), ...(g.hidden ? { hidden: true } : {}), ...(g.collage ? { collage: g.collage.value } : {}), mine: g.label.origin === 'manual', ai: g.label.origin === 'ai', parentId: g.parent?.value, sections: (sectionsByGroup.get(g.id) || []).sort(rank).map(s => ({ id: s.id, label: s.label.value })) };
             byId.set(g.id, out);
         }
+        const stateGroup = new Map(state.groups.map(x => [x.id, x]));
         for (const g of byId.values()) {
             const children = (childrenByParent.get(g.id) || []).map(id => byId.get(id)).filter(Boolean);
             const sectionRank = child => child.sectionId ? g.sections.findIndex(s => s.id === child.sectionId) : g.sections.length;
             const ordered = children.sort((a, b) => {
-                const left = state.groups.find(x => x.id === a.id)?.order, right = state.groups.find(x => x.id === b.id)?.order;
+                const left = stateGroup.get(a.id)?.order, right = stateGroup.get(b.id)?.order;
                 return sectionRank(a) - sectionRank(b) || (left?.origin === 'manual' ? left.value : Infinity) - (right?.origin === 'manual' ? right.value : Infinity) || (left?.value ?? Infinity) - (right?.value ?? Infinity) || natural(a.title, b.title) || natural(a.id, b.id);
             });
             if (g.type === 'series') { g.seasons = ordered; for (const c of ordered) c.series = g; }
@@ -877,4 +884,4 @@ class LibraryOrganization {
 
 }
 
-module.exports = { LibraryOrganization, divisionOf };
+module.exports = { LibraryOrganization, divisionOf, dropEmptied };

@@ -103,23 +103,41 @@ function outsideCrumb(dir) {
 
 // One folder (total = every file below it, what the tree counts): its subfolder tiles, its files (by name, A-Z, optionally of one kind) and what the tree and crumb need.
 // With a query (chunk 225) the files are every match below the folder, at any depth, and no folder tiles; `searched` is true.
+const SEARCH_CAP = 500; // matches returned for a query; `matches` is the full count
+const byFileName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+
+// One pass over the directory facts: normalised path -> entry, direct subfolders, and files below (every depth).
+function indexDirs(dirs) {
+    const entry = new Map(), kids = new Map(), below = new Map();
+    for (const [d, c] of dirs) {
+        const k = norm(d), up = norm(path.dirname(d));
+        entry.set(k, c);
+        if (up !== k) (kids.get(up) || kids.set(up, []).get(up)).push(d);
+        for (let p = k; ; p = path.dirname(p)) {
+            below.set(p, (below.get(p) || 0) + c.files.length);
+            if (path.dirname(p) === p) break;
+        }
+    }
+    return { entry, kids, below };
+}
+
 function view(dirs, allRoots, dir, { kind = '', query = '' } = {}) {
     const { roots, added } = mergeRoots(allRoots);
     const open = dir && roots.some(r => within(norm(dir), norm(r.path))) ? dir : (roots[0] && roots[0].path) || '';
     const words = String(query).toLowerCase().split(/\s+/).filter(Boolean), base = norm(open);
+    const ix = indexDirs(dirs);
     let files;
     if (words.length) {
         files = [];
         for (const [d, c] of dirs) if (within(norm(d), base)) files.push(...c.files);
         files = files.filter(f => words.every(w => `${f.name} ${path.dirname(f.path)}`.toLowerCase().includes(w)));
-    } else {
-        const cache = [...dirs].find(([d]) => norm(d) === base);
-        files = (cache && cache[1].files) || [];
-    }
-    files = files.filter(f => !kind || f.kind === kind)
-        .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
-    const subs = words.length ? [] : subfolders(dirs, open).map(s => ({ path: s, name: path.basename(s), files: countUnder(dirs, s), folders: subfolders(dirs, s).length }));
-    return { path: open, up: open ? parentOf(roots, open) : null, crumb: crumb(roots, open), tree: treeRows(dirs, roots, open, added), subs, files, total: countUnder(dirs, open), searched: words.length > 0 };
+    } else files = ix.entry.get(base)?.files || [];
+    files = files.filter(f => !kind || f.kind === kind).sort(byFileName);
+    const matches = files.length;
+    if (words.length) files = files.slice(0, SEARCH_CAP);
+    const subOf = d => (ix.kids.get(norm(d)) || []).sort((a, b) => path.basename(a).localeCompare(path.basename(b), undefined, { numeric: true, sensitivity: 'base' }));
+    const subs = words.length ? [] : subOf(open).map(s => ({ path: s, name: path.basename(s), files: ix.below.get(norm(s)) || 0, folders: (ix.kids.get(norm(s)) || []).length }));
+    return { path: open, up: open ? parentOf(roots, open) : null, crumb: crumb(roots, open), tree: treeRows(dirs, roots, open, added), subs, files, total: ix.below.get(base) || 0, searched: words.length > 0, matches };
 }
 
 module.exports = { outsideCrumb, view, treeRows, mergeRoots, subfolders, countUnder, crumb, parentOf };

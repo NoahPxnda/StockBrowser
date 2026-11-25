@@ -4637,7 +4637,7 @@
         // The list view shows the files as rows in #diskTop; a search always shows cards.
         $('#grid').replaceChildren(...(u.view === 'list' && !v.searched ? [] : sortedFiles(v.files).map(f => cardFor(f))));
         const here = v.crumb.length ? v.crumb[v.crumb.length - 1].name : 'this folder';
-        $('#resultInfo').replaceChildren(v.searched ? `${v.files.length} ${v.files.length === 1 ? 'match' : 'matches'} in ${here} and below` : `${plural(v.subs.length, 'folder')} · ${plural(v.total, 'file')}`);
+        $('#resultInfo').replaceChildren(v.searched ? (v.matches > v.files.length ? `${v.files.length} of ${v.matches} matches in ${here} and below — refine search` : `${v.files.length} ${v.files.length === 1 ? 'match' : 'matches'} in ${here} and below`) : `${plural(v.subs.length, 'folder')} · ${plural(v.total, 'file')}`);
         $('#empty').hidden = true;
         if (!v.tree.length) showEmpty('No folders added yet', 'Add one in Settings › Library.');
         else if (v.searched && !v.files.length) showEmpty(`Nothing in ${here} matches “${state.query}”`, 'Clear the search to see the folder again.');

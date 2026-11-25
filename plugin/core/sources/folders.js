@@ -108,15 +108,19 @@ class FolderIndex {
         if (!this.sig && this.dirs.size === 0) this.load(sig);
         const fresh = sig === this.sig && !this.dirty && Date.now() - this.at < STALE_MS;
         if (fresh) { trace('index.fresh', { files: this.files.length, dirs: this.dirs.size }); return this.files; }
+        // A scan for another folder list cannot answer this call: scan again once it is done.
+        if (this.scanning && this.scanSig !== sig) { await this.scanning.catch(() => {}); return this.get(folders, skip, exclude); }
         if (!this.scanning) {
             // Same folder list and cached directory facts: revalidate per directory, not from zero.
             const warm = sig === this.sig && !this.capped && this.dirs.size > 0;
             trace('index.get', { warm, dirty: this.dirty, stale: Date.now() - this.at >= STALE_MS, sigMatch: sig === this.sig, dirs: this.dirs.size, files: this.files.length });
             const started = Date.now();
             const before = this.files;
+            this.dirty = false; // a watcher event during the scan marks the next get for a rescan
+            this.scanSig = sig;
             this.scanning = (warm ? this.revalidate(folders, skip, exclude) : this.scan(folders, skip, exclude)).then(files => {
                 const unchanged = files === before;
-                this.files = files; this.sig = sig; this.at = Date.now(); this.dirty = false;
+                this.files = files; this.sig = sig; this.at = Date.now();
                 this.watch(folders);
                 if (!unchanged) this.save(); else trace('index.save', { skipped: true });
                 trace('index.done', { mode: warm ? 'revalidate' : 'scan', files: files.length, dirs: this.dirs.size, unchanged, ms: Date.now() - started });
@@ -248,7 +252,14 @@ class FolderIndex {
             if (skipNorm && path.resolve(dir).toLowerCase() === skipNorm) return;
             if (depth > 0 && isExcluded(dir, path.basename(dir))) return;
             let entries;
-            try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { return; }
+            try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch {
+                // An unplugged drive: keep a root's cached facts (and its subfolders') and do not persist a smaller cache.
+                if (depth === 0 && this.dirs.has(dir)) {
+                    const base = normPath(dir);
+                    for (const [d, c] of this.dirs) { const n = normPath(d); if (n === base || n.startsWith(base + path.sep)) { next.set(d, c); out.push(...c.files); } }
+                }
+                return;
+            }
             readdirs += 1;
             const live = entfilter(entries);
             const sig = readEntrySig(live);
@@ -543,7 +554,7 @@ async function assetByKey(key, { settings }) {
     const files = visible(await index.get((settings.get('localFolders') || []).filter(Boolean), settings.get('libraryDir'), settings.get('scanExclude')));
     const g = groupsOf(files, settings).byId.get(String(key).split(':').pop());
     if (g) return groupAsset(g);
-    const f = files.find(x => fileKey(x) === key);
+    const f = files.find(x => fileKey(x) === key); // shortcut: one scan per call, only for cards the panel never listed
     return f ? asset(f, 'auto') : null;
 }
 
@@ -584,11 +595,12 @@ async function openGroup(key, { settings, readTags = null }) {
     if (g.type === 'season') items.forEach(a => { a.author = g.series.title; });
     if (g.stable) {
         const rank = new Map(g.files.map((f, i) => [fileKey(f), i]));
-        const manualOrder = g.files.some(f => organization.doc.state.placements.find(p => p.assetKey === fileKey(f))?.order?.origin === 'manual');
+        const placed = organization.index().placements;
+        const manualOrder = g.files.some(f => placed.get(fileKey(f))?.order?.origin === 'manual');
         if (g.type !== 'album' || manualOrder) items.sort((a, b) => rank.get(a.key) - rank.get(b.key));
         const sections = new Map((g.sections || []).map(s => [s.id, s.label]));
         for (const item of items) {
-            const placement = organization.doc.state.placements.find(p => p.assetKey === item.key);
+            const placement = placed.get(item.key);
             item.sectionId = placement?.section?.value || null;
             item.section = sections.get(item.sectionId) || '';
         }
@@ -670,8 +682,16 @@ async function diskView(settings, dir, kind = '', query = '') {
     await diskIndex.get(roots.map(r => r.path), null, settings.get('scanExclude'));
     const v = require('../diskview').view(diskIndex.dirs, roots, dir, { kind, query });
     // Dates only for what is listed (the index keeps none): this folder's subfolders and files, for "Date modified".
-    const when = async p => { try { return (await fs.promises.stat(p)).mtimeMs; } catch { return 0; } };
-    const [subs, files] = await Promise.all([Promise.all(v.subs.map(async s => ({ ...s, mtime: await when(s.path) }))), Promise.all(v.files.map(async f => ({ ...asset(f), mtime: await when(f.path) })))]);
+    const subs = v.subs.map(s => ({ ...s })), files = v.files.map(f => ({ ...asset(f) }));
+    const todo = [...subs.map(s => [s, s.path]), ...files.map((f, i) => [f, v.files[i].path])];
+    let next = 0;
+    const run = async () => {
+        while (next < todo.length) {
+            const [o, p] = todo[next++];
+            try { o.mtime = (await fs.promises.stat(p)).mtimeMs; } catch { o.mtime = 0; }
+        }
+    };
+    await Promise.all(Array.from({ length: Math.min(STAT_LIMIT, todo.length) }, run));
     return { ...v, subs, files };
 }
 

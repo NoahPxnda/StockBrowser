@@ -282,7 +282,8 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
         organization.hydrateInventory();
         const input = organization.proposalInput(jobs.doc.divisions || 'all', null, 'automatic');
         const files = new Map(input.files.map(f => [f.id, f]));
-        for (const key of new Set(keys)) if ((!jobs.doc.divisions || files.has(key)) && !jobs.doc.work.some(w => w.key === key)) {
+        const queued = new Set(jobs.doc.work.map(w => w.key));
+        for (const key of new Set(keys)) if ((!jobs.doc.divisions || files.has(key)) && !queued.has(key)) {
             jobs.doc.work.push({ key, fingerprint: files.has(key) ? fingerprint(files.get(key)) : digest(key), outcome: 'pending', reason: null });
             if (automatic) followOn = true;
         }
@@ -334,9 +335,10 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
     };
     const acknowledge = (keys, changed) => {
         const input = organization.proposalInput('all', { assetKeys: keys }, 'automatic');
-        for (const w of jobs.doc.work.filter(w => keys.includes(w.key))) {
-            const f = input.files.find(f => f.id === w.key);
-            w.outcome = changed.includes(w.key) ? 'changed' : f && (f.groupId || ['manual', 'legacy'].includes(f.groupOrigin) || f.excluded.length) ? 'unchanged' : 'unresolved';
+        const keySet = new Set(keys), changedSet = new Set(changed), byId = new Map(input.files.map(f => [f.id, f]));
+        for (const w of jobs.doc.work.filter(w => keySet.has(w.key))) {
+            const f = byId.get(w.key);
+            w.outcome = changedSet.has(w.key) ? 'changed' : f && (f.groupId || ['manual', 'legacy'].includes(f.groupOrigin) || f.excluded.length) ? 'unchanged' : 'unresolved';
             w.reason = w.outcome === 'unresolved' ? 'uncertain' : null;
             if (f) w.fingerprint = fingerprint(f);
         }
@@ -363,7 +365,8 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
         await enrichInput(input, check); check();
         if (inputFingerprint(input) !== c.input) { block('conflict'); return true; }
         // Candidate passed the compiler before journaling; commitCandidate rechecks revision and inventory.
-        const state = { ...c.state, assets: c.state.assets.map(a => ({ ...a, ...(doc.state.assets.find(x => x.key === a.key)?.path ? { path: doc.state.assets.find(x => x.key === a.key).path } : {}) })) };
+        const docAssets = new Map(doc.state.assets.map(a => [a.key, a]));
+        const state = { ...c.state, assets: c.state.assets.map(a => ({ ...a, ...(docAssets.get(a.key)?.path ? { path: docAssets.get(a.key).path } : {}) })) };
         check();
         if (!authorized() || setupOwner && !setupAuthorized?.()) { block('authorization'); return true; }
         organization.commitCandidate(input, state, 'ai');
@@ -410,7 +413,8 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
             await enrichInput(input, check);
             const fingerprintBefore = inputFingerprint(input);
             const { moves, rest } = siblingMoves(input.state, organization.inventory, [...input.keys]);
-            const siblings = moves.map(m => ({ id: randomUUID(), create: [], changes: [{ kind: 'placement', id: m.key, field: 'groupId', before: input.state.placements.find(p => p.assetKey === m.key).groupId.value, after: m.groupId }], evidence: [m.key], affected: [m.key] }));
+            const placedBy = new Map(input.state.placements.map(p => [p.assetKey, p]));
+            const siblings = moves.map(m => ({ id: randomUUID(), create: [], changes: [{ kind: 'placement', id: m.key, field: 'groupId', before: placedBy.get(m.key).groupId.value, after: m.groupId }], evidence: [m.key], affected: [m.key] }));
             let proposals = [];
             let blockedReason = null;
             const unread = new Set();
@@ -419,7 +423,8 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
                 else if (spend.over()) blockedReason = 'budget';
                 else {
                     jobs.doc.phase = 'grouping'; save();
-                    const scoped = { ...input, keys: new Set(rest), files: input.files.filter(f => rest.includes(f.id)) };
+                    const restSet = new Set(rest);
+                    const scoped = { ...input, keys: restSet, files: input.files.filter(f => restSet.has(f.id)) };
                     const reviewed = await proposeOrganization(checkpointClient(token, fingerprintBefore), scoped, { signal: token.signal, examples: setupOptions?.useFixes === false ? [] : organization.fixes.recent(20), depth: setupOptions?.depth, notes: [setupOptions?.rules, setupOptions?.notes].filter(Boolean).join('\n'), onProgress: progressTo });
                     check();
                     // Unreadable batches keep only their own files pending; the readable ones are applied.

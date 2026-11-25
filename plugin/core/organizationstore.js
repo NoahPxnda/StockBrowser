@@ -45,9 +45,10 @@ function reconcileState(previous, fresh, ids, newIds) {
     // A folder you set to Music after the first scan: its tracks follow it, whatever the old guess was. A track you
     // placed by hand in a Sound group stays there.
     const freshBy = new Map(fresh.assets.map(a => [a.key, a]));
+    const placedBy = new Map(state.placements.map(x => [x.assetKey, x]));
     for (const a of state.assets) {
         if (a.kind !== 'audio' || a.division === 'music' || freshBy.get(a.key)?.division !== 'music') continue;
-        const p = state.placements.find(x => x.assetKey === a.key);
+        const p = placedBy.get(a.key);
         const g = p?.groupId.value && groups.get(p.groupId.value);
         if (g && g.division !== 'music' && p.groupId.origin === 'manual') continue;
         a.division = 'music';
@@ -78,9 +79,10 @@ function reconcileState(previous, fresh, ids, newIds) {
     }
     const pending = new Set(fresh.pending.map(p => `${p.map}\0${p.key}`));
     const addedGroups = fresh.groups.filter(g => newIds.has(ids.get(g.id)));
+    const addedPaths = new Set(addedAssets.map(a => a.path?.toLowerCase()).filter(Boolean));
     state.pending = state.pending.filter(p => {
         if (pending.has(`${p.map}\0${p.key}`)) return true;
-        if (addedAssets.some(a => a.path?.toLowerCase() === p.key.toLowerCase())) return false;
+        if (addedPaths.has(p.key.toLowerCase())) return false;
         return !addedGroups.some(g => (p.map === 'groupMeta' && showKey(g.label.value) === p.key)
             || Object.prototype.hasOwnProperty.call(g.metadata?.value?.[p.map] || {}, p.key));
     });
@@ -217,8 +219,10 @@ class OrganizationStore {
             migration.evidenceVersion = 2;
             const ids = new Map();
             const newIds = new Set();
+            const keysByGroup = new Map();
+            for (const [k, id] of Object.entries(fresh.migration.groupIds)) (keysByGroup.get(id) || keysByGroup.set(id, []).get(id)).push(k);
             for (const g of fresh.state.groups) {
-                const keys = Object.keys(fresh.migration.groupIds).filter(k => fresh.migration.groupIds[k] === g.id);
+                const keys = keysByGroup.get(g.id) || [];
                 const matches = [...new Set(keys.map(k => migration.groupIds[k]).filter(Boolean))];
                 if (!keys.length || matches.length > 1 || keys.some(k => migration.ambiguousGroupIds?.includes(k))) continue;
                 const id = matches[0] || g.id;

@@ -107,7 +107,7 @@ const DEFAULTS = {
     lastKind: 'video',
     lastCollection: '',        // the collection open on the Collections tab
     creditsStyle: 'youtube',   // youtube | endcard | lines: how the Credits dialog copies
-    // AI (Settings → AI): optional, everything works without it.
+    // AI (Settings → AI and tagging): optional, everything works without it.
     autoFileNew: true,         // file new downloads into an existing group by themselves
     organizationAuthorization: null, // versioned metadata-only consent, written only by explicit Start
     organizationSpendSettlements: [], // atomic usage acknowledgment for recoverable organization requests

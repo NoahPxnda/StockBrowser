@@ -1,6 +1,6 @@
 // The words AI tags are picked from. The local models (CLIP for pictures, CLAP for sounds) can
 // only choose from a list, so each kind of file has its own; a connected AI gets the same list as
-// its preferred words. The user's own words (Settings → AI) are added to every list.
+// its preferred words. The user's own words (Settings → AI and tagging) are added to every list.
 //
 // An entry is a tag name, or [name, prompt] when the name alone describes it badly to the model.
 
@@ -82,7 +82,7 @@ function labelsFor(list, extra = []) {
     return out;
 }
 
-// "Tag detail" (Settings -> AI): how many tags a file gets at most, and how sure the local model must be.
+// "Tag detail" (Settings -> AI and tagging): how many tags a file gets at most, and how sure the local model must be.
 const DETAIL = { few: { max: 2, minP: 0.2, rel: 0.6 }, normal: { max: 3, minP: 0.12, rel: 0.5 }, lots: { max: 5, minP: 0.06, rel: 0.25 } };
 const detailOf = d => DETAIL[d] || DETAIL.normal;
 

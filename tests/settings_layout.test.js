@@ -26,7 +26,7 @@ test('Chunk 38: the settings dialog is well formed and its footer is outside eve
 test('Eleven destinations (Appearance hidden behind a developer switch), Organization page removed', () => {
     const tabs = [...dlg.matchAll(/data-tab="([^"]+)"/g)].map(m => m[1]);
     const pages = [...dlg.matchAll(/data-page="([^"]+)"/g)].map(m => m[1]);
-    assert.deepStrictEqual(tabs, ['general', 'sites', 'search', 'browsing', 'downloads', 'library', 'resolve', 'ai', 'shortcuts', 'developer', 'appearance']);
+    assert.deepStrictEqual(tabs, ['general', 'sites', 'search', 'browsing', 'downloads', 'places', 'library', 'ai', 'shortcuts', 'developer', 'appearance']);
     assert.deepStrictEqual([...pages].sort(), [...tabs].sort());
 });
 
@@ -36,21 +36,27 @@ test('Chunk 144: existing controls have their inventoried destinations', () => {
         general: ['uiScale', 'hideHelp', 'updateChecks'],
         browsing: ['hoverKey', 'hoverPreviews', 'gifAutoplay', 'textureTab', 'illustrationTab', 'musicCoverTitles', 'showUngroupedBelow', 'levelPreviews', 'compressVolume', 'skipSilence', 'sa.silenceDb', 'sa.silenceMin'],
         sites: ['freesoundClientId', 'shutterstockSubscription', 'shutterstockSandbox'],
-        ai: ['aiProvider', 'aiBudgetK'],
+        ai: ['aiProvider', 'aiBudgetK', 'aiTagging', 'aiEngine', 'aiTagDetail', 'aiTagMinFiles', 'aiTagFolders', 'aiExtraTags'],
         downloads: ['videoQuality', 'imageQuality', 'textureQuality', 'soundQuality', 'youtubeMode', 'ytdlpPath', 'normalizeSounds', 'sa.lufs', 'sa.truePeak', 'sa.lra', 'sa.peak', 'convertVideo', 'convertAudio', 'convertSaveTo', 'cleanConverted', 'ffmpegPath'],
-        library: ['tvInfo', 'onlineCovers', 'albumOnlineMatching', 'aiTagging', 'aiEngine', 'aiTagDetail', 'aiTagMinFiles', 'aiTagFolders', 'aiExtraTags', 'autoFileNew'],
-        resolve: ['movePlayhead', 'creditsStyle', 'openWithResolve', 'quitWithResolve'],
+        library: ['tvInfo', 'onlineCovers', 'albumOnlineMatching', 'autoFileNew'],
+        places: ['movePlayhead', 'creditsStyle', 'openWithResolve', 'quitWithResolve'],
         appearance: ['accent', 'panelTone', 'tagsOnCards', 'showUngroupedPanel', 'musicLayout', 'albumTracks', 'playheadStyle'],
-        developer: ['devMode'],
+        developer: ['devMode', 'showAppearancePage'],
     };
     for (const [page, names] of Object.entries(expected)) for (const name of names) {
         assert.ok(pages[page].includes(`name="${name}"`), `${page}/${name}`);
         assert.equal(count(dlg, new RegExp(`name="${name.replace('.', '\\.')}"`, 'g')), 1, `${name} has one owner`);
     }
-    assert.match(pages.downloads, /id="saveDirs"/);
-    assert.match(pages.downloads, /id="knownList"/);
-    assert.match(pages.resolve, /id="poolBins"/);
-    assert.match(pages.library, /id="healthOpen"/);
+    const ids = {
+        places: ['libraryStorage', 'saveDirs', 'binsProject', 'binsProjectText', 'binsCurrent', 'poolBins'],
+        library: ['folderOrganize', 'folderList', 'freesoundNote', 'folderRescan', 'folderAdd', 'excludeList', 'excludeInput', 'excludeAdd', 'excludePick', 'settingsAlbumReview', 'healthOpen', 'dupOpen'],
+        ai: ['aiCost', 'aiCostText', 'aiCostStart', 'aiCostCancel', 'aiState', 'aiPause', 'aiTidy', 'aiRetagAll', 'aiEngineHint', 'aiCloudNote', 'aiConnList', 'aiProvider', 'aiSpendNote'],
+        developer: ['devRecording', 'devLogOpen', 'devReportOpen', 'folderSiteToggle', 'knownList', 'knownAdd', 'devResetOpen'],
+    };
+    for (const [page, list] of Object.entries(ids)) for (const id of list) {
+        assert.ok(pages[page].includes(`id="${id}"`), `${page}/#${id}`);
+        assert.equal(count(dlg, new RegExp(`id="${id}"`, 'g')), 1, `#${id} once`);
+    }
     assert.match(pages.shortcuts, /id="shortcutList"/);
 });
 
@@ -58,10 +64,11 @@ test('Chunk 38: every setting name from before is still in the dialog', () => {
     const names = ['tagsOnCards', 'aiBudgetK', 'aiEngine', 'aiExtraTags', 'aiProvider', 'aiTagDetail', 'aiTagMinFiles', 'aiTagFolders', 'aiTagging', 'albumTracks', 'cleanConverted',
         'convertAudio', 'convertSaveTo', 'convertVideo', 'devMode', 'embedCovers', 'ffmpegPath', 'freesoundClientId', 'hideHelp', 'hoverKey', 'hoverPreviews',
         'imageQuality', 'keyReminder', 'movePlayhead', 'musicLayout', 'normalizeSounds', 'onlineCovers', 'partOnlyDownload',
-        'reuseAnyQuality', 'shortAudioSoundSeconds', 'sa.lra', 'sa.lufs', 'sa.peak', 'sa.silenceDb', 'sa.silenceMin', 'sa.truePeak', 'skipSilence', 'soundQuality',
+        'reuseAnyQuality', 'shortAudioSoundSeconds', 'sa.lra', 'sa.lufs', 'sa.peak', 'sa.silenceDb', 'sa.silenceMin', 'sa.truePeak', 'skipSilence', 'openWithResolve', 'quitWithResolve', 'creditsStyle', 'autoFileNew', 'albumOnlineMatching', 'showAppearancePage', 'soundQuality',
         'textureQuality', 'tvInfo', 'videoQuality', 'youtubeAudioFormat', 'youtubeMaxMinutes', 'youtubeMode', 'youtubePlaylists', 'ytdlpPath'];
     const missing = names.filter(n => !dlg.includes(` name="${n}"`));
     assert.deepStrictEqual(missing, []);
+    assert.deepStrictEqual(names.filter(n => dlg.split(` name="${n}"`).length !== 2), [], 'each setting has exactly one control');
     // lastfmKey moved into the JS-built key rows (it shares their layout), so check the renderer keeps it.
     assert.ok(fs.readFileSync(path.join(root, 'js/settings.js'), 'utf8').includes("keySetting: 'lastfmKey'"), 'lastfmKey key row');
     for (const id of ['aiProviderRow', 'aiCost', 'ytdlpUpdate', 'aiEngineHint', 'aiSpendNote', 'folderOrganize', 'saveDirs', 'poolBins']) {
@@ -76,16 +83,25 @@ test('Chunk 38: no old page names left in user-facing text', () => {
         assert.doesNotMatch(text, /under Your folders/);
         assert.doesNotMatch(text, /AI tagging\)/);
     }
+    const core = fs.readdirSync(path.join(root, 'core')).filter(f => f.endsWith('.js')).map(f => 'core/' + f);
+    for (const file of ['index.html', 'js/app.js', 'js/settings.js', 'js/librarysetup.js', ...core]) {
+        const text = fs.readFileSync(path.join(root, file), 'utf8');
+        assert.doesNotMatch(text, /Settings (→|->|>) (AI(?! and tagging)|Resolve\b)/, file);
+        assert.doesNotMatch(text, /Sites (and|&) [Kk]eys (→|->|>) AI/, file);
+    }
 });
 
-test('Chunk 144: AI setup and tagging keep their own destinations and actions', () => {
-    const sites = dlg.slice(dlg.indexOf('data-page="ai"'), dlg.indexOf('data-page="developer"'));
-    const org = dlg.slice(dlg.indexOf('data-page="library"'), dlg.indexOf('data-page="resolve"'));
+test('chunk 248: retired page names open the page that now holds their content', () => {
+    const src = fs.readFileSync(path.join(root, 'js/settings.js'), 'utf8');
+    const alias = vm.runInNewContext('(' + src.match(/const SET_PAGE_ALIAS = (\{[^}]*\})/)[1] + ')');
+    assert.deepStrictEqual({ ...alias }, { files: 'places', resolve: 'places', folders: 'library', youtube: 'downloads', sound: 'browsing' });
+});
+
+test('Chunk 144: AI setup and tagging share the AI page; library setup stays in Library', () => {
+    const page = (a, b) => dlg.slice(dlg.indexOf(`<main data-page="${a}"`), dlg.indexOf(`<main data-page="${b}"`));
     assert.ok(!dlg.includes('data-page="organization"'));
-    for (const id of ['aiConnList', 'aiProvider', 'aiSpendNote']) assert.ok(sites.includes(`id="${id}"`), id);
-    for (const id of ['folderOrganize', 'aiCost', 'aiPause', 'aiRetagAll']) assert.ok(org.includes(`id="${id}"`), id);
     for (const id of ['folderOrganizeAdvanced', 'folderUndoOrganize']) assert.ok(!dlg.includes(`id="${id}"`), id);
-    assert.match(org, /name="aiTagFolders"/);
+    for (const value of ['local', 'hybrid', 'provider']) assert.match(page('ai', 'appearance'), new RegExp(`data-value="${value}"`));
 });
 
 
@@ -194,14 +210,25 @@ test('initial help paint sees developer default before any developer marker is e
 
 test('touched screens retain essential consent, costs and undo text with Hide help', () => {
     assert.match(html, /id="aiEngineHint"/);
-    assert.match(html, /<p[^>]*>[^<]*Cloud AI[^<]*cost money/);
-    assert.match(html, /<p[^>]*>[^<]*0 means no limit/);
+    assert.match(html, /<p[^>]*>[^<]*cloud service receives file names[^<]*cost money/);
+    assert.match(html, /<small[^>]*>[^<]*0 means no limit/);
     assert.match(html, /aria-label="Help: Library organization"/);
 });
 
-test('Chunk 84: Library page has eight sections, an exclusion picker, and Backup buttons exist', () => {
-    const lib = dlg.slice(dlg.indexOf('data-page="library"'), dlg.indexOf('data-page="resolve"'));
-    assert.strictEqual(count(lib, /<section class="group">/g), 8, 'storage, folders, excluded folders, online lookups, library tools, library setup, tagging, AI assistance');
+test('chunk 248: the redrawn pages use the prototype cards, and Backup buttons exist', () => {
+    const cards = {
+        places: ['Folders on your computer', 'Bins in DaVinci Resolve', 'In Resolve'],
+        library: ['Set up library', 'Folders in your Library', 'Online details', 'Maintenance'],
+        ai: ['Tagging', 'Who does the tagging', 'AI service (optional)'],
+        developer: ['Diagnostics', 'Hidden features', 'Already downloaded', 'Reset'],
+    };
+    for (const [name, heads] of Object.entries(cards)) {
+        const start = dlg.indexOf(`<main data-page="${name}" class="redrawn"`);
+        assert.ok(start >= 0, name);
+        const page = dlg.slice(start, dlg.indexOf('</main>', start));
+        assert.match(page, /<p class="page-sub">/, name);
+        assert.deepStrictEqual([...page.matchAll(/<h3>([^<]+?)(?: <span|<\/h3>)/g)].map(m => m[1]), heads, name);
+    }
     for (const id of ['excludePick', 'setupExport', 'setupImport']) assert.ok(dlg.includes(`id="${id}"`), id);
 });
 
@@ -234,14 +261,14 @@ test('chunk 219: Appearance link is hidden until the developer switch, and the n
 
 test('chunk 247: General holds the app rows and Browsing the look and preview rows', () => {
     const page = (a, b) => dlg.slice(dlg.indexOf(`<main data-page="${a}"`), dlg.indexOf(`<main data-page="${b}"`));
-    const general = page('general', 'sites'), browsing = page('browsing', 'downloads'), downloads = page('downloads', 'library');
+    const general = page('general', 'sites'), browsing = page('browsing', 'downloads'), downloads = page('downloads', 'places');
     for (const id of ['setupExport', 'setupImport', 'versionText', 'updateCheck', 'updateState', 'helpBtn', 'uninstallBtn']) {
         assert.ok(general.includes(`id="${id}"`), id);
         assert.equal(count(dlg, new RegExp(`id="${id}"`, 'g')), 1, `${id} once`);
     }
     for (const name of ['textureTab', 'illustrationTab', 'musicCoverTitles']) assert.ok(browsing.includes(`data-seg="${name}"`), name);
     assert.match(browsing, /<details[^>]*id="silenceSettings"[\s\S]*?name="sa\.silenceDb"/);
-    for (const id of ['saveDirs', 'knownList', 'ytdlpState', 'ytdlpUpdate', 'ffmpegState', 'soundReset']) assert.ok(downloads.includes(`id="${id}"`), id);
+    for (const id of ['ytdlpState', 'ytdlpUpdate', 'ffmpegState', 'soundReset']) assert.ok(downloads.includes(`id="${id}"`), id);
     assert.match(general, /<h3>About and updates<\/h3>/);
     assert.match(downloads, /<h3>Processing<\/h3>/);
 });

@@ -1,4 +1,4 @@
-// AI tagging in the background (Settings → AI). The main process picks what to tag next
+// AI tagging in the background (Settings → AI and tagging). The main process picks what to tag next
 // (core/tagger.js); with the panel's own models, the picture or sound comes back here and runs in
 // a worker (vendor/ai/worker.js: CLIP / CLAP on the CPU), so the page itself stays smooth.
 // It only works while nobody is using the panel: after a few seconds without a click, key or

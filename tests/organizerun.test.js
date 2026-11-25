@@ -348,7 +348,7 @@ test('cancellation during inventory refresh prevents input and retains exclusivi
 
 test('missing provider directs users to connections at bottom of AI settings', async () => {
     const { run } = fixture({ provider: '' });
-    await assert.rejects(run.preview({ scope: 'video' }), /connections at the bottom of Settings → AI/);
+    await assert.rejects(run.preview({ scope: 'video' }), /under Settings → AI and tagging/);
 });
 
 test('pass 2 coverage reaches the preview and refine results', async () => {

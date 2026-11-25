@@ -1,6 +1,6 @@
-// AI tag IPC (Settings → AI): the tagging loop, hand tag edits and the model files.
+// AI tag IPC (Settings → AI and tagging): the tagging loop, hand tag edits and the model files.
 function register(ipcMain, { tagger, tags, settings, descriptive, ai, devlog, shell, library, modelFiles, getMainWindow, librarySetup, wrap }) {
-    // ---------- AI tags (Settings → AI) ----------
+    // ---------- AI tags (Settings → AI and tagging) ----------
     // The panel runs the background loop: one step at a time while the user is idle.
     const tidyTags = apply => {
         const min = Number(settings.get('aiTagMinFiles'));

@@ -121,7 +121,7 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
             let proposals = [];
             const examples = useFixes && mode === 'organize' ? organization.fixes.recent(20) : [];
             if (mode !== 'remove') {
-                if (!settings.get('aiProvider')) throw new Error('Connect an AI first using AI connections at the bottom of Settings → AI.');
+                if (!settings.get('aiProvider')) throw new Error('Connect an AI first under Settings → AI and tagging.');
                 needBudget();
                 if (readMetadata) {
                     const pending = input.files.filter(f => f.kind === 'audio' && f.path && !f.album);
@@ -484,7 +484,7 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
     // under the automatic safety rules. New groups get medium evidence, so they show Needs a look; Undo organize reverts the run.
     async function leftovers({ estimate = false } = {}) {
         if (automatic || scheduled || busy || review) throw new Error('Organize is already running.');
-        if (!settings.get('aiProvider')) throw new Error('Connect an AI first using AI connections at the bottom of Settings → AI.');
+        if (!settings.get('aiProvider')) throw new Error('Connect an AI first under Settings → AI and tagging.');
         busy = true;
         const token = new AbortController();
         stopped = false;

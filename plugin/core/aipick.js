@@ -1,4 +1,4 @@
-// Which of an AI's models to suggest (Settings -> AI). The panel only needs a cheap, quick model
+// Which of an AI's models to suggest (Settings -> AI and tagging). The panel only needs a cheap, quick model
 // (tags from names and pictures, short answers), so the newest small one of each family is marked
 // Recommended and listed first. Pure: the panel loads it as a plain script (window.StockAiPick)
 // and the tests require() it.

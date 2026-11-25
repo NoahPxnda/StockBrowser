@@ -106,7 +106,7 @@ async function propose(client, prepared, { check = () => {}, settings = null } =
         if (!kept.length) continue;
         const prompt = build(rowsOf(kept));
         const reserve = Buffer.byteLength(prompt) + LIMITS.OUTPUT_TOKENS * (client?.conn?.id === 'openai' ? 4 : 1);
-        if (spend?.budget() && spend.used() + reserve * LIMITS.ATTEMPTS > spend.budget()) throw new Error('The monthly AI budget would be exceeded by this review. Raise it under Settings → AI.');
+        if (spend?.budget() && spend.used() + reserve * LIMITS.ATTEMPTS > spend.budget()) throw new Error('The monthly AI budget would be exceeded by this review. Raise it under Settings → AI and tagging.');
         check();
         usage.calls++;
         const answer = await client.ask(prompt, null, LIMITS.OUTPUT_TOKENS, { effort: 'low' });

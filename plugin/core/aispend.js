@@ -46,7 +46,7 @@ class Spend {
 
 // The sentence shown when the monthly budget is used up; `what` is the work that stops ("Tagging", "Organize").
 const budgetNote = (spend, what = 'Tagging') =>
-    `The monthly AI budget (${Math.round(spend.budget() / 1000).toLocaleString('en-US')},000 tokens) is used up. ${what} goes on next month, or raise it under Settings → AI.`;
+    `The monthly AI budget (${Math.round(spend.budget() / 1000).toLocaleString('en-US')},000 tokens) is used up. ${what} goes on next month, or raise it under Settings → AI and tagging.`;
 
 function priceOf(model) {
     const hit = PRICES.find(([re]) => re.test(String(model || '')));

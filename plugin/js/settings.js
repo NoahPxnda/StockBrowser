@@ -25,7 +25,7 @@ window.StockSettings = function createSettings(ctx) {
             const rows = Shortcuts.ACTIONS.filter(a => a.group === group).filter(a =>
                 `${a.label} ${a.group} ${Shortcuts.binding(state.settings, a.id)} ${Shortcuts.binding(state.settings, a.id) === a.def ? (a.aliases || []).join(' ') : ''}`.toLowerCase().includes(query));
             if (!rows.length) continue;
-            parts.push(`<section class="shortcut-section"><h3>${esc(group)}</h3>`);
+            parts.push(`<section class="card"><div class="head"><div><h3>${esc(group)}</h3></div></div><div class="keys">`);
             for (const action of rows) {
                 const key = Shortcuts.binding(state.settings, action.id);
                 const aliases = key === action.def && action.aliases?.length ? `<small>Also ${esc(action.aliases.join(' / '))}</small>` : '';
@@ -33,13 +33,13 @@ window.StockSettings = function createSettings(ctx) {
                     + (key !== action.def ? `<button class="text-button" type="button" data-sc-reset="${action.id}" title="Back to ${esc(action.def)}">Reset</button>` : '')
                     + `<button class="key-button" type="button" data-sc="${action.id}" aria-label="${esc(action.label)} shortcut" title="Click, then hold and release a key combination">${esc(key)}</button></div></div>`);
             }
-            parts.push('</section>');
+            parts.push('</div></section>');
         }
         const fixed = [...Shortcuts.FIXED, { chord: String(state.settings.hoverKey || 'p').toUpperCase(), label: 'Preview the card under the pointer, hover previews off (change in Browsing)' }]
             .filter(item => `${item.label} ${item.chord}`.toLowerCase().includes(query));
-        if (fixed.length) parts.push('<section class="shortcut-section"><h3>Reserved and preview keys</h3>', ...fixed.map(item =>
-            `<div class="row shortcut-row"><div class="label">${esc(item.label)}</div><kbd class="key-button">${esc(item.chord)}</kbd></div>`), '</section>');
-        $('#shortcutList').innerHTML = parts.join('') || '<p class="muted">No matching shortcuts.</p>';
+        if (fixed.length) parts.push('<section class="card"><div class="head"><div><h3>Fixed keys</h3><p>These cannot be changed.</p></div></div><div class="keys">', ...fixed.map(item =>
+            `<div class="row shortcut-row"><div class="label">${esc(item.label)}</div><kbd class="key-button">${esc(item.chord)}</kbd></div>`), '</div></section>');
+        $('#shortcutList').innerHTML = parts.join('') || '<p class="muted">No shortcut matches. Clear the search to see all.</p>';
         if (focusId) $('#shortcutList').querySelector(`[data-sc="${focusId}"]`)?.focus();
     }
     function cancelShortcutCapture(restore = true) {
@@ -377,15 +377,13 @@ window.StockSettings = function createSettings(ctx) {
         paintSites();
         // Where files go
         const dirs = s.saveDirs || {};
-        const folder = (label, path, choose, extra) => h('div', { class: 'folder' },
-            h('span', {}, label, h('span', { class: 'folder-path', text: path })),
-            h('div', { class: 'folder-controls' }, h('button', { type: 'button', 'aria-label': `Choose ${label} folder`, onclick: choose }, icon('folder')), extra));
-        $('#saveDirs').replaceChildren(...Object.keys(SAVE_LABEL).map(g => folder(SAVE_LABEL[g], dirs[g] || (g === 'texture' && dirs.image ? joinPath(dirs.image, 'Textures') : joinPath(s.libraryDir, SAVE_SUB[g])), () => chooseSaveDir(g, false),
-            dirs[g] ? h('button', { type: 'button', text: 'Default', onclick: () => chooseSaveDir(g, true) }) : null)),
-            h('details', { class: 'advanced dev-settings' }, h('summary', { text: 'Library folder and index' }), h('p', { class: 'muted', text: 'The library folder holds your downloads and converted files. The index, tags and thumbnails are kept in the app folders, not next to your media.' }),
-                folder('Library folder', s.libraryDir, chooseLibrary, h('button', { type: 'button', text: 'Open', onclick: () => api.openLibraryFolder().catch(e => toast(e.message, 'err')) })),
-                h('div', { class: 'folder' }, h('span', {}, 'Library index', h('span', { class: 'folder-path', text: state.indexFolder || '' })),
-                    h('div', { class: 'folder-controls' }, h('button', { type: 'button', text: 'Open', onclick: () => api.openLibraryFolder('index').catch(e => toast(e.message, 'err')) })))));
+        const folder = (label, path, ...buttons) => h('div', { class: 'folder' },
+            h('span', {}, label, h('span', { class: 'folder-path mono', text: path })),
+            h('div', { class: 'folder-controls' }, ...buttons));
+        $('#saveDirs').replaceChildren(...Object.keys(SAVE_LABEL).map(g => folder(SAVE_LABEL[g], dirs[g] || (g === 'texture' && dirs.image ? joinPath(dirs.image, 'Textures') : joinPath(s.libraryDir, SAVE_SUB[g])),
+            dirs[g] ? h('button', { type: 'button', text: 'Default', onclick: () => chooseSaveDir(g, true) }) : null,
+            h('button', { type: 'button', text: 'Change…', 'aria-label': `Choose ${SAVE_LABEL[g]} folder`, onclick: () => chooseSaveDir(g, false) }))),
+            folder('Library index', state.indexFolder || '', h('button', { type: 'button', text: 'Open', 'aria-label': 'Open the Library index folder', onclick: () => api.openLibraryFolder('index').catch(e => toast(e.message, 'err')) })));
         paintFolders();
         countKnown();
         paintBins();
@@ -396,7 +394,7 @@ window.StockSettings = function createSettings(ctx) {
         for (const el of form.elements) if (el.name && el.tagName !== 'BUTTON') fieldBaseline.set(el, fieldValue(el));
     }
 
-    // ---------- Settings → AI ----------
+    // ---------- Settings → AI and tagging ----------
     const AI_KEYS = { anthropic: 'https://platform.claude.com/settings/keys', openai: 'https://platform.openai.com/api-keys', gemini: 'https://aistudio.google.com/apikey', deepseek: 'https://platform.deepseek.com/api_keys' };
     const AI_LOCAL = { ollama: ['http://localhost:11434/v1', 'https://ollama.com/download'], lmstudio: ['http://localhost:1234/v1', 'https://lmstudio.ai/'] };
     const AI_NAMES = { anthropic: 'Claude (Anthropic)', openai: 'OpenAI', gemini: 'Google Gemini', deepseek: 'DeepSeek', ollama: 'Ollama (on this computer)', lmstudio: 'LM Studio (on this computer)' };
@@ -479,14 +477,11 @@ window.StockSettings = function createSettings(ctx) {
         c.retry.hidden = !error;
         c.test.disabled = !value || c.checking;
     }
-    // What the chosen "Tag with" option means (the options themselves stay short).
-    const AI_ENGINE_HINT = {
-        local: 'Free, private, works offline. About 300 MB to download once.',
-        hybrid: 'Cheap: only pictures the local model is unsure about are sent to your AI.',
-        provider: 'Pictures are sent to your AI; sounds are tagged from their names only.'
-    };
+    // The three choices describe themselves; this line only says what is still missing.
     function paintEngineHint() {
-        $('#aiEngineHint').textContent = AI_ENGINE_HINT[form.elements.aiEngine.value] || '';
+        const provider = $('#aiProvider').value;
+        $('#aiEngineHint').textContent = form.elements.aiEngine.value !== 'local' && !provider ? 'Choose one, or switch back to Built-in AI.' : '';
+        $('#aiCloudNote').hidden = !provider || !!AI_LOCAL[provider];
     }
     function paintAi() {
         const s = state.settings;
@@ -582,14 +577,14 @@ window.StockSettings = function createSettings(ctx) {
         } catch (e) { toast(e.message, 'err'); }
     });
 
-    // The status line (Settings → AI) and the small chip at the bottom while tagging runs.
+    // The status line (Settings → AI and tagging) and the small chip at the bottom while tagging runs.
     function paintAiStatus() {
         const i = ui.aiInfo;
         const c = i.counts;
         const left = c ? c.total - c.done : 0;
         let text = '';
         if (!i.on) text = 'Tagging is off';
-        else if (i.confirm) text = 'Waiting for your OK (see below)';
+        else if (i.confirm) text = 'Waiting for your OK (see above)';
         else if (i.note) text = i.note;
         else if (!c) text = 'Starting…';
         else if (!left) text = `All ${c.total} files are tagged`;
@@ -616,7 +611,7 @@ window.StockSettings = function createSettings(ctx) {
     const BIN_LABEL = { video: 'Videos', sfx: 'Sound effects', music: 'Music', image: 'Images & textures', gif: 'GIFs' };
     const BIN_DEFAULT = { video: 'Stock Library/Videos', sfx: 'Stock Library/Sounds', music: 'Stock Library/Music', image: 'Stock Library/Images', gif: 'Stock Library/GIFs' };
 
-    // The bins being edited: this project's own (when "Only for this project" is on), else everyone's.
+    // The bins being edited: this project's own (when "Use these bins for this project only" is on), else everyone's.
     function binConfig() {
         const s = state.settings;
         const own = state.resolve.projectId && (s.projectBins || {})[state.resolve.projectId];
@@ -628,7 +623,7 @@ window.StockSettings = function createSettings(ctx) {
         const pid = state.resolve.projectId;
         $('#binsProject').disabled = !pid;
         $('#binsProject').checked = cfg.own;
-        $('#binsProjectText').textContent = pid ? `Only for this project (${state.resolve.project})` : 'Only for this project (open the panel from Resolve with a project open)';
+        $('#binsProjectText').textContent = pid ? `Other projects keep their own bins. Open project: ${state.resolve.project}` : 'Open the panel from Resolve with a project open to use this.';
         $('#binsCurrent').checked = cfg.current;
         $('#poolBins').replaceChildren(...Object.keys(BIN_LABEL).map(g => h('div', { class: 'row bin-row' },
             h('label', { for: `pool-bin-${g}`, text: BIN_LABEL[g] }),
@@ -887,9 +882,14 @@ window.StockSettings = function createSettings(ctx) {
         const folders = state.sources.find(src => src.name === 'folders');
         if (folders && !providerRows.has('library-folders')) {
             providerRows.set('library-folders', true);
-            $('#folderSiteToggle').replaceChildren(
-                h('label', { class: 'row' }, h('span', { text: 'Enable Your folders' }), h('input', { class: 'switch', type: 'checkbox', 'data-on': 'folders', checked: siteOn('folders') })),
-                h('label', { class: 'row' }, h('span', { text: 'Include Your folders in All searches' }), h('input', { class: 'switch', type: 'checkbox', 'data-all': 'folders', checked: !notInAll.includes('folders') })));
+            const option = (label, attr, checked) => h('div', { class: 'row', 'data-setting': label },
+                h('label', { class: 'lbl', for: `folders-${attr}`, text: label }),
+                h('input', { id: `folders-${attr}`, class: 'switch', type: 'checkbox', [`data-${attr}`]: 'folders', checked }));
+            const rows = [option('Enable “Your folders” as a site', 'on', siteOn('folders')), option('Include “Your folders” in All searches', 'all', !notInAll.includes('folders'))];
+            const [on, all] = rows.map(r => r.querySelector('input'));
+            all.disabled = !on.checked;
+            on.addEventListener('change', () => { all.disabled = !on.checked; });
+            $('#folderSiteToggle').replaceChildren(...rows);
         }
     }
 
@@ -1024,7 +1024,7 @@ window.StockSettings = function createSettings(ctx) {
             h('button', { class: 'btn ghost', type: 'button', text: 'Don\'t remind me again', onclick: async () => {
                 state.settings = await saveSettings({ keyReminder: false }).catch(() => state.settings);
                 paintKeyReminder();
-                toast('No more key reminders. You can turn them back on in Settings → Sites & keys.');
+                toast('No more key reminders. You can turn them back on in Settings → Sites and keys.');
             } })));
     }
 
@@ -1051,14 +1051,19 @@ window.StockSettings = function createSettings(ctx) {
                 ...FOLDER_TYPES.map(([v, label]) => h('option', { value: v, text: label, selected: (types[f] || 'auto') === v }))) : null,
             /^(?:[a-z]:[\\/]|[\\/]{2}|\/)/i.test(f) ? h('button', { type: 'button', title: 'Open folder', 'aria-label': `Open ${f}`, onclick: () => api.openLibraryFolder(f).catch(e => toast(e.message, 'err')) }, icon('folder')) : null,
             h('button', { type: 'button', title: 'Remove', 'aria-label': `Remove ${f}`, onclick: () => remove(f) }, icon('close')))))
-            : [h('span', { class: 'muted small', text: 'None yet.' })];
+            : [h('span', { class: 'muted small', text: 'No folders yet.' })];
     }
 
     function paintFolders() {
         api.folderCounts?.().then(c => { if (JSON.stringify(c) !== JSON.stringify(folderCounts)) { folderCounts = c; paintFolders(); } }).catch(() => {});
         $('#folderList').replaceChildren(...folderRows(state.settings.localFolders || [], removeFolder, true));
         $('#knownList').replaceChildren(...folderRows(state.settings.youtubeFolders || [], removeKnownFolder));
-        $('#excludeList').replaceChildren(...folderRows(state.settings.scanExclude || [], removeExclude));
+        const excluded = state.settings.scanExclude || [];
+        $('#excludeList').replaceChildren(...excluded.map(f => h('span', { class: 'xchip' }, h('span', { text: f }),
+            h('button', { type: 'button', title: 'Remove', 'aria-label': `Remove ${f}`, onclick: () => removeExclude(f) }, icon('close')))));
+        $('#excludeSummary').textContent = `Excluded folders (${excluded.length})`;
+        const counted = (state.settings.localFolders || []).filter(f => folderCounts[f]);
+        $('#folderCount').textContent = counted.length ? `${counted.reduce((n, f) => n + folderCounts[f].shown, 0).toLocaleString()} files in ${counted.length} folder${counted.length === 1 ? '' : 's'}.` : '';
     }
 
     async function saveExclude(list) {
@@ -1253,7 +1258,7 @@ window.StockSettings = function createSettings(ctx) {
 
     // Settings come in pages (tabs); the last one you looked at opens again.
     // Pages that were renamed or merged: a remembered page or an old openSettings('…') still lands in the right place.
-    const SET_PAGE_ALIAS = { files: 'resolve', folders: 'library', youtube: 'downloads', sound: 'browsing' };
+    const SET_PAGE_ALIAS = { files: 'places', resolve: 'places', folders: 'library', youtube: 'downloads', sound: 'browsing' };
     function showSettingsPage(name) {
         cancelShortcutCapture(false);
         name = SET_PAGE_ALIAS[name] || name;
@@ -1297,7 +1302,7 @@ window.StockSettings = function createSettings(ctx) {
 
     // Search: a list of matching settings (page › section); clicking one opens its page and scrolls to it.
     const OPTION_SEL = '.row, summary, .provider, .credential, .folder, .choice';
-    const plain = el => { const t = el.querySelector('label, .label'); if (t) return t.textContent.replace(/\s+/g, ' ').trim(); const c = el.cloneNode(true); c.querySelectorAll('.help, input, select, textarea, option, script, .folder-path').forEach(x => x.remove()); return c.textContent.replace(/\s+/g, ' ').trim(); };
+    const plain = el => { if (el.matches('.choice-row')) return el.dataset.setting; const t = el.querySelector('label, .label')?.cloneNode(true); if (t) { t.querySelectorAll('.folder-path').forEach(x => x.remove()); return t.textContent.replace(/\s+/g, ' ').trim(); } const c = el.cloneNode(true); c.querySelectorAll('.help, input, select, textarea, option, script, .folder-path').forEach(x => x.remove()); return c.textContent.replace(/\s+/g, ' ').trim(); };
     let setHits = [];
     function searchSettings(raw) {
         const q = raw.trim().toLowerCase();
@@ -1526,7 +1531,8 @@ window.StockSettings = function createSettings(ctx) {
         const s = state.settings;
         $('#libraryStorage').replaceChildren(h('div', { class: 'folder' },
             h('span', {}, 'Library folder', h('span', { class: 'folder-path mono', text: s.libraryDir })),
-            h('div', { class: 'folder-controls' }, h('button', { type: 'button', text: 'Change…', onclick: chooseLibrary }))));
+            h('div', { class: 'folder-controls' }, h('button', { type: 'button', text: 'Open', 'aria-label': 'Open the Library folder', onclick: () => api.openLibraryFolder().catch(e => toast(e.message, 'err')) }),
+                h('button', { type: 'button', text: 'Change…', 'aria-label': 'Change the Library folder', onclick: chooseLibrary }))));
     }
 
     function collectSettings() {
@@ -1628,7 +1634,7 @@ window.StockSettings = function createSettings(ctx) {
 
     form.addEventListener('change', e => {
         endPreview(); // a click on a switch keeps what was being tried; saving compares against the real settings
-        if (e.target.name === 'aiEngine') paintEngineHint();
+        if (e.target.name === 'aiEngine' || e.target.name === 'aiProvider') paintEngineHint();
         if (e.target.dataset.credential || e.target.closest('.dir-btns, #poolBins, #binsCurrent, #binsProject, .ai-fields, .ai-ask')) return; // these save themselves
         applySettings();
     });

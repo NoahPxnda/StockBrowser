@@ -619,7 +619,7 @@
             more.addEventListener('click', () => { ui.rareTags = true; paintTagPills(); });
             pills.push(more);
         }
-        if (!list.length) pills.push(h('span', { class: 't3', text: 'No tags yet: see Settings → AI → Tagging.' }));
+        if (!list.length) pills.push(h('span', { class: 't3', text: 'No tags yet: see Settings → AI and tagging → Tagging.' }));
         return pills;
     }
     function paintTagPills() {
@@ -4505,7 +4505,7 @@
         const list = tagsFor.aiTags || [];
         $('#tagsList').replaceChildren(...(list.length ? list.map(t => h('span', { class: `tag${t.franchise ? ' franchise' : t.ai ? ' ai' : ''}`, title: t.franchise ? 'Franchise tag: change it from the card\'s menu' : t.ai ? 'Made by the AI' : 'Added by you' }, t.name,
             t.franchise ? null : h('button', { type: 'button', title: `Remove “${t.name}”`, 'aria-label': `Remove ${t.name}`, text: '×', onclick: () => editTags(api.tagRemove(tagsFor.key, t.name)) })))
-            : [h('span', { class: 'none', text: state.settings.aiTagging ? 'No tags yet: the AI tags it when it gets to it, or add your own.' : 'No tags yet. Add your own, or switch on AI tags under Settings → AI.' })]));
+            : [h('span', { class: 'none', text: state.settings.aiTagging ? 'No tags yet: the AI tags it when it gets to it, or add your own.' : 'No tags yet. Add your own, or switch on AI tags under Settings → AI and tagging.' })]));
     }
     async function editTags(promise) {
         try {
@@ -4526,7 +4526,7 @@
     $('#tagsRetag').addEventListener('click', async () => {
         await editTags(api.aiRetag(tagsFor.key));
         AiTagger.poke();
-        toast(state.settings.aiTagging ? 'It gets new AI tags in a moment (your own edits stay).' : 'Switch on AI tags under Settings → AI → Tagging to tag it.');
+        toast(state.settings.aiTagging ? 'It gets new AI tags in a moment (your own edits stay).' : 'Switch on AI tags under Settings → AI and tagging → Tagging to tag it.');
     });
 
     // ---------- Folders: your disk (chunks 218, 226): tree with chevrons and pins, clickable path, tiles or list ----------
@@ -4994,7 +4994,7 @@ document.addEventListener('keydown', e => { if (!$('#organizationGuideDlg').open
         browse: () => { $('#organizationGuideDlg').close(); goSite('all'); },
         dev: devOn,
         save: async patch => { state.settings = await api.saveSettings(patch); AiTagger.settingsChanged(); },
-        addFolder: () => addFolder(), connections: () => { $('#organizationGuideDlg').close(); openSettings('sites'); },
+        addFolder: () => addFolder(), connections: () => { $('#organizationGuideDlg').close(); openSettings('ai'); },
         legacyOptions: () => ({ notes: orgNotesGet(), rules: orgRulesGet().instructions || '' }),
         library: async context => {
             $('#organizationGuideDlg').close();
@@ -5948,7 +5948,7 @@ document.addEventListener('keydown', e => { if (!$('#organizationGuideDlg').open
         startupMark('firstPaint');
         runSearch(true);
         paintKeyReminder();
-        // AI tags in the background, only while the panel isn't being used (Settings → AI).
+        // AI tags in the background, only while the panel isn't being used (Settings → AI and tagging).
         AiTagger.start(api, {
             settings: () => state.settings,
             isIdle: () => !$('#settings').open && !state.busy.size && state.playerIndex < 0 && !hover.card,

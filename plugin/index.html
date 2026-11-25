@@ -240,9 +240,9 @@
                         <button type="button" data-tab="browsing">Browsing</button>
                         <h2>Your files</h2>
                         <button type="button" data-tab="downloads">Downloads</button>
+                        <button type="button" data-tab="places">Folders and bins</button>
                         <button type="button" data-tab="library">Library</button>
-                        <button type="button" data-tab="resolve">Resolve</button>
-                        <button type="button" data-tab="ai">AI</button>
+                        <button type="button" data-tab="ai">AI and tagging</button>
                         <h2>Controls</h2>
                         <button type="button" data-tab="shortcuts">Shortcuts</button>
                         <button type="button" data-tab="developer">Developer</button>
@@ -261,9 +261,9 @@
                             </optgroup>
                             <optgroup label="Your files">
                                 <option value="downloads">Downloads</option>
+                                <option value="places">Folders and bins</option>
                                 <option value="library">Library</option>
-                                <option value="resolve">Resolve</option>
-                                <option value="ai">AI</option>
+                                <option value="ai">AI and tagging</option>
                             </optgroup>
                             <optgroup label="Controls">
                                 <option value="shortcuts">Shortcuts</option>
@@ -388,12 +388,6 @@
                     </main>
                     <main data-page="downloads" class="redrawn" aria-labelledby="settingsCurrentPage" hidden>
                         <p class="page-sub">What you get when you download, and what happens to the file.</p>
-                        <section class="group">
-                            <h2>Save folders</h2>
-                            <p class="section-intro">New downloads save directly into the folder for their media type.</p>
-                            <div id="saveDirs">
-                            </div>
-                        </section>
                         <section class="card">
                             <div class="head"><div><h3>Quality</h3></div></div>
                             <div class="rows">
@@ -444,202 +438,98 @@
                                 </details>
                             </div>
                         </section>
-                        <details class="advanced dev-settings">
-                            <summary>Dev Settings</summary>
-                            <section class="group">
-                                <h2>Already downloaded</h2>
-                                <p class="section-intro">Recognize existing yt-dlp files by their video IDs without copying them.</p>
-                                <div id="knownList">
-                                </div>
-                                <div class="actions">
-                                    <button type="button" id="knownAdd" class="plus-button">+</button>
-                                </div>
-                            </section>
-                        </details>
                     </main>
-                    <main data-page="library" class="section-lines" aria-labelledby="settingsCurrentPage" hidden>
-                        <section class="group">
-                            <h2 class="sec-label">Storage</h2>
-                            <div id="libraryStorage"></div>
-                        </section>
-                        <section class="group">
-                            <h2>Library folders</h2>
-                            <p class="section-intro">Scan these folders for media to include in your Library. Subfolders you add use their own media type.</p>
-                            <div id="folderList">
-                            </div>
-                            <p id="freesoundNote" class="muted" hidden>
-                            </p>
-                            <div class="folder-add actions">
-                                <button type="button" id="folderRescan">Scan again</button>
-                                <button type="button" id="folderAdd" class="plus-button">+</button>
+                    <main data-page="places" class="redrawn" aria-labelledby="settingsCurrentPage" hidden>
+                        <p class="page-sub">Where each file lands, on disk and in Resolve.</p>
+                        <section class="card">
+                            <div class="head"><div><h3>Folders on your computer</h3><p>Where downloaded files are saved.</p></div></div>
+                            <div class="rows">
+                                <div id="libraryStorage"></div>
+                                <div id="saveDirs"></div>
                             </div>
                         </section>
-                        <section class="group">
-                            <h2>Excluded folders</h2>
-                            <p class="section-intro">These folders are skipped when scanning your Library.</p>
-                            <div id="excludeList">
-                            </div>
-                            <div class="folder-add actions">
-                                <input id="excludeInput" type="text" placeholder="Folder name, pattern or path" aria-label="Excluded folder">
-                                <button type="button" id="excludeAdd">Add</button>
-                                <button type="button" id="excludePick" class="plus-button">+</button>
+                        <section class="card">
+                            <div class="head"><div><h3>Bins in DaVinci Resolve</h3><p>Where added clips appear in the Media Pool. Files on disk do not move. A slash makes a nested bin.</p></div></div>
+                            <div class="rows">
+                                <div id="poolBins"></div>
+                                <div class="row" data-setting="Add to the open Media Pool bin instead"><label class="lbl" for="binsCurrent">Add to the open Media Pool bin instead<small class="default-hint">Clips go into the bin you have open. The names above are ignored.</small></label><input id="binsCurrent" type="checkbox" class="switch"></div>
+                                <div class="row" data-setting="Use these bins for this project only"><label class="lbl" for="binsProject">Use these bins for this project only<small class="default-hint" id="binsProjectText">Other projects keep their own bins.</small></label><input id="binsProject" type="checkbox" class="switch"></div>
                             </div>
                         </section>
-                        <section class="group">
-                            <h2>Online lookups</h2>
-                            <div class="row" data-setting="Show episode names and summaries">
-                                <label for="setting-tvInfo">Show episode names and summaries</label>
-                                <input id="setting-tvInfo" type="checkbox" class="switch" name="tvInfo">
-                            </div>
-                            <div class="row" data-setting="Look up missing album covers">
-                                <label for="setting-onlineCovers">Look up missing album covers</label>
-                                <input id="setting-onlineCovers" type="checkbox" class="switch" name="onlineCovers">
-                            </div>
-                            <div class="row" data-setting="Match album details online">
-                                <label for="setting-albumOnlineMatching">Match album details online<small class="default-hint">Optional metadata lookup; manual details stay protected.</small>
-                                </label>
-                                <input id="setting-albumOnlineMatching" type="checkbox" class="switch" name="albumOnlineMatching">
-                            </div>
-                            <button type="button" id="settingsAlbumReview">Review album details and covers</button>
-                        </section>
-                        <section class="group">
-                            <h2>Library tools</h2>
-                            <div class="actions">
-                                <button type="button" id="healthOpen">Check library health</button>
-                                <button type="button" id="dupOpen">Find duplicates</button>
+                        <section class="card">
+                            <div class="head"><div><h3>In Resolve</h3></div></div>
+                            <div class="rows">
+                                <div class="row" data-setting="Move playhead to the end after adding"><label class="lbl" for="setting-movePlayhead">Move playhead to the end after adding</label><input id="setting-movePlayhead" type="checkbox" class="switch" name="movePlayhead"></div>
+                                <div class="row" data-windows-only data-setting="Open with Resolve"><label class="lbl" for="setting-openWithResolve">Open with Resolve<small class="default-hint">Off closes the panel when Resolve reopens it by itself while starting. Opening it from Workspace still works.</small></label><input id="setting-openWithResolve" type="checkbox" class="switch" name="openWithResolve"></div>
+                                <div class="row" data-windows-only data-setting="Close when Resolve closes"><label class="lbl" for="setting-quitWithResolve">Close when Resolve closes<small class="default-hint">Panels started on their own stay open.</small></label><input id="setting-quitWithResolve" type="checkbox" class="switch" name="quitWithResolve"></div>
+                                <div class="row" data-setting="Credit style"><label class="lbl" for="setting-creditsStyle">Credit style<small class="default-hint">Format used when you copy a timeline’s credits.</small></label><select id="setting-creditsStyle" name="creditsStyle"><option value="youtube">YouTube description</option><option value="endcard">End card (names only)</option><option value="lines">Plain lines</option></select></div>
                             </div>
                         </section>
-                        <details class="advanced dev-settings">
-                            <summary>Dev Settings</summary>
-                            <div id="folderSiteToggle">
-                            </div>
-                        </details>
-                        <section class="group">
-                            <h2>Library setup <span class="help" role="button" tabindex="0" aria-label="Help: Library organization" data-tip="Run grouping, music and TV details, and searchable tags in order.">?</span>
-                            </h2>
-                            <div class="actions">
-                                <button type="button" id="folderOrganize" class="primary">Set up library</button>
-                            </div>
-                            <div class="row" data-setting="Organize future downloads">
-                                <label for="setting-autoFileNew">Organize future downloads                                </label>
-                                <input id="setting-autoFileNew" type="checkbox" class="switch" name="autoFileNew">
-                            </div>
-                        </section>
-                        <details class="advanced">
-                            <summary>Tagging and AI</summary>
-                            <p class="section-intro">Cloud AI sends file names and metadata (not media) to your connected service and may cost money.</p>
-                            <section class="group">
-                                <h2>Tagging</h2>
-                                <div class="row" data-setting="Tag the Library in the background">
-                                    <label for="setting-aiTagging">Tag the Library in the background</label>
-                                    <input id="setting-aiTagging" type="checkbox" class="switch" name="aiTagging">
-                                </div>
-                                <div class="row" data-setting="Tag detail">
-                                    <label for="setting-aiTagDetail">Tag detail</label>
-                                    <select id="setting-aiTagDetail" name="aiTagDetail">
-                                        <option value="few">Few (2 per file)</option>
-                                        <option value="normal">Normal (3 per file)</option>
-                                        <option value="lots">Lots (5 per file)</option>
-                                    </select>
-                                </div>
-                                <div class="row" data-setting="Minimum files per tag">
-                                    <label for="setting-aiTagMinFiles">Minimum files per tag</label>
-                                    <select id="setting-aiTagMinFiles" name="aiTagMinFiles">
-                                        <option value="2">2 files</option>
-                                        <option value="3">3 files</option>
-                                        <option value="5">5 files</option>
-                                        <option value="10">10 files</option>
-                                    </select>
-                                </div>
-                                <div class="row" data-setting="My own tag words">
-                                    <label for="setting-aiExtraTags">My own tag words</label>
-                                    <input id="setting-aiExtraTags" name="aiExtraTags" autocomplete="off" spellcheck="false" placeholder="VHS, Meme, Intro">
-                                </div>
-                                <div class="row" data-setting="Include files in Library folders">
-                                    <label for="setting-aiTagFolders">Include files in Library folders</label>
-                                    <input id="setting-aiTagFolders" type="checkbox" class="switch" name="aiTagFolders">
-                                </div>
-                            </section>
-                            <section class="group">
-                                <h2>AI assistance</h2>
-                                <div class="row" data-setting="Tag with">
-                                    <label for="setting-aiEngine">Tag with</label>
-                                    <select id="setting-aiEngine" name="aiEngine">
-                                        <option value="local">Panel's own models (Recommended)</option>
-                                        <option value="hybrid">Local first, cloud when unsure</option>
-                                        <option value="provider">My own AI</option>
-                                    </select>
-                                </div>
-                                <p id="aiEngineHint" class="muted">
-                                </p>
-                                <p class="muted">The monthly token budget is set in Sites and Keys; 0 means no limit.</p>
-                                <button class="jump" type="button" data-settings-page="sites">Manage AI connections and preferences</button>
-                            </section>
-                            <div id="aiCost" class="actions" hidden>
-                                <span id="aiCostText">
-                                </span>
-                                <button type="button" id="aiCostStart">Start</button>
-                                <button type="button" id="aiCostCancel">Cancel</button>
-                            </div>
-                            <div class="actions">
-                                <span id="aiState" role="status">
-                                </span>
-                                <button type="button" id="aiPause">Pause</button>
-                                <button type="button" id="aiTidy">Tidy tags</button>
-                                <button type="button" id="aiRetagAll">Tag everything again</button>
-                            </div>
-                        </details>
-                    
                     </main>
-                    <main data-page="resolve" class="section-lines" aria-labelledby="settingsCurrentPage" hidden>
-                        <section class="group">
-                            <h2>Save locations</h2>
-                            <button class="jump" type="button" data-settings-page="downloads">Set download folders by media type</button>
-                        </section>
-                        <section class="group">
-                            <h2>Media Pool bins</h2>
-                            <p class="section-intro">Choose where each media type lands in Resolve. These are project bins, separate from download folders.</p>
-                            <div class="row">
-                                <label for="binsProject" id="binsProjectText">Only for this project</label>
-                                <input id="binsProject" type="checkbox" class="switch">
-                            </div>
-                            <div class="row">
-                                <label for="binsCurrent">Use the open Media Pool bin</label>
-                                <input id="binsCurrent" type="checkbox" class="switch">
-                            </div>
-                            <div id="poolBins">
-                            </div>
-                            <p class="scope-note">A slash creates nested bins. Existing clips are reused where they are.</p>
-                        </section>
-                        <section class="group">
-                            <h2>Timeline</h2>
-                            <div class="row" data-setting="Move playhead to the end after adding">
-                                <label for="setting-movePlayhead">Move playhead to the end after adding</label>
-                                <input id="setting-movePlayhead" type="checkbox" class="switch" name="movePlayhead">
+                    <main data-page="library" class="redrawn" aria-labelledby="settingsCurrentPage" hidden>
+                        <p class="page-sub">Which files are in your Library and how they are organized.</p>
+                        <section class="card hero">
+                            <div class="head"><div><h3>Set up library <span class="help" role="button" tabindex="0" aria-label="Help: Library organization" data-tip="Run grouping, music and TV details, and searchable tags in order.">?</span></h3><p>Groups your files, adds music and TV details, then tags them.</p></div><button type="button" id="folderOrganize" class="primary">Set up library</button></div>
+                            <div class="rows">
+                                <div class="row" data-setting="Organize future downloads"><label class="lbl" for="setting-autoFileNew">Organize future downloads<small class="default-hint">New downloads join a matching group.</small></label><input id="setting-autoFileNew" type="checkbox" class="switch" name="autoFileNew"></div>
                             </div>
                         </section>
-                        <section class="group" data-windows-only>
-                            <h2>Start and stop</h2>
-                            <div class="row" data-setting="Open with Resolve">
-                                <label for="setting-openWithResolve">Open with Resolve<small class="default-hint">When Resolve restarts and reopens the panel by itself. Opening it from Workspace still works.</small>
-                                </label>
-                                <input id="setting-openWithResolve" type="checkbox" class="switch" name="openWithResolve">
-                            </div>
-                            <div class="row" data-setting="Close when Resolve closes">
-                                <label for="setting-quitWithResolve">Close when Resolve closes<small class="default-hint">Quit the panel when Resolve quits. Panels started on their own stay open.</small>
-                                </label>
-                                <input id="setting-quitWithResolve" type="checkbox" class="switch" name="quitWithResolve">
+                        <section class="card">
+                            <div class="head"><div><h3>Folders in your Library</h3><p><span id="folderCount"></span> A folder added inside another keeps its own media type.</p></div><span class="actions"><button type="button" id="folderRescan">Scan again</button><button type="button" id="folderAdd">+ Add folder</button></span></div>
+                            <div class="rows">
+                                <div id="folderList"></div>
+                                <p id="freesoundNote" class="muted" hidden></p>
+                                <details class="more"><summary id="excludeSummary">Excluded folders</summary>
+                                    <p class="muted">These folders are skipped when scanning your Library.</p>
+                                    <div id="excludeList" class="chips"></div>
+                                    <div class="addline"><input id="excludeInput" type="text" placeholder="Folder name, pattern or path" aria-label="Excluded folder"><button type="button" id="excludeAdd">Exclude</button><button type="button" id="excludePick">Browse…</button></div>
+                                </details>
                             </div>
                         </section>
-                        <section class="group">
-                            <h2>Credits</h2>
-                            <div class="row" data-setting="Credit style">
-                                <label for="setting-creditsStyle">Credit style<small class="default-hint">How Copy writes credits in the Credits for this timeline dialog.</small></label>
-                                <select id="setting-creditsStyle" name="creditsStyle">
-                                    <option value="youtube">YouTube description</option>
-                                    <option value="endcard">End card (names only)</option>
-                                    <option value="lines">Plain lines</option>
-                                </select>
+                        <section class="card">
+                            <div class="head"><div><h3>Online details</h3><p>Optional lookups. Your manual edits stay protected.</p></div></div>
+                            <div class="rows">
+                                <div class="row" data-setting="Episode names and summaries"><label class="lbl" for="setting-tvInfo">Episode names and summaries<small class="default-hint">Sends the show name to TVmaze.</small></label><input id="setting-tvInfo" type="checkbox" class="switch" name="tvInfo"></div>
+                                <div class="row" data-setting="Missing album covers"><label class="lbl" for="setting-onlineCovers">Missing album covers<small class="default-hint">Searches MusicBrainz and Cover Art Archive.</small></label><input id="setting-onlineCovers" type="checkbox" class="switch" name="onlineCovers"></div>
+                                <div class="row" data-setting="Match album details"><label class="lbl" for="setting-albumOnlineMatching">Match album details<small class="default-hint">Only when you review albums. Never during scans.</small></label><input id="setting-albumOnlineMatching" type="checkbox" class="switch" name="albumOnlineMatching"></div>
+                                <div class="row" data-setting="Review what was found"><div class="label lbl">Review what was found</div><button type="button" id="settingsAlbumReview">Review albums and covers…</button></div>
+                            </div>
+                        </section>
+                        <section class="card">
+                            <div class="head"><div><h3>Maintenance</h3></div></div>
+                            <div class="rows">
+                                <div class="row" data-setting="Library health"><div class="label lbl">Library health<small class="default-hint">Finds missing or broken files.</small></div><button type="button" id="healthOpen">Check health</button></div>
+                                <div class="row" data-setting="Duplicates"><div class="label lbl">Duplicates<small class="default-hint">Finds files you have twice.</small></div><button type="button" id="dupOpen">Find duplicates</button></div>
+                            </div>
+                        </section>
+                    </main>
+                    <main data-page="ai" class="redrawn" aria-labelledby="settingsCurrentPage" hidden>
+                        <p class="page-sub">Tags help you find files by what is in them.</p>
+                        <section class="card">
+                            <div class="head"><div><h3>Tagging</h3><p>Downloads keep the site’s own tags. Built-in AI can add more, without an account.</p></div></div>
+                            <div class="rows">
+                                <div class="row" data-setting="Add AI tags to your files"><label class="lbl" for="setting-aiTagging">Add AI tags to your files<small class="default-hint">Runs in the background while you are not busy.</small></label><input id="setting-aiTagging" type="checkbox" class="switch" name="aiTagging"></div>
+                                <div class="row" data-setting="Tags per file"><div class="label lbl">Tags per file</div><span class="seg" data-seg="aiTagDetail" role="group" aria-label="Tags per file"><input type="hidden" name="aiTagDetail"><button type="button" data-value="few">2</button><button type="button" data-value="normal">3</button><button type="button" data-value="lots">5</button></span></div>
+                                <div class="row" data-setting="Keep a tag only when used on"><label class="lbl" for="setting-aiTagMinFiles">Keep a tag only when used on<small class="default-hint">Rarer tags are removed.</small></label><select id="setting-aiTagMinFiles" name="aiTagMinFiles"><option value="2">2 files or more</option><option value="3">3 files or more</option><option value="5">5 files or more</option><option value="10">10 files or more</option></select></div>
+                                <div class="row" data-setting="My own tag words"><label class="lbl" for="setting-aiExtraTags">My own tag words<small class="default-hint">Extra words the AI may use. Separate with commas.</small></label><input id="setting-aiExtraTags" name="aiExtraTags" type="text" autocomplete="off" spellcheck="false" placeholder="VHS, Meme, Intro"></div>
+                                <div class="row" data-setting="Also tag your folders"><label class="lbl" for="setting-aiTagFolders">Also tag your folders<small class="default-hint">After your downloads.</small></label><input id="setting-aiTagFolders" type="checkbox" class="switch" name="aiTagFolders"></div>
+                                <div id="aiCost" class="row" hidden><span id="aiCostText" class="lbl"></span><span class="actions"><button type="button" id="aiCostStart">Start</button><button type="button" id="aiCostCancel">Cancel</button></span></div>
+                                <div class="row" data-setting="Existing tags"><div class="label lbl">Existing tags<small class="default-hint"><span id="aiState" role="status"></span></small></div><span class="actions"><button type="button" id="aiPause">Pause</button><button type="button" id="aiTidy">Tidy tags</button><button type="button" id="aiRetagAll">Tag everything again</button></span></div>
+                            </div>
+                        </section>
+                        <section class="card">
+                            <div class="head"><div><h3>Who does the tagging</h3></div></div>
+                            <div class="rows">
+                                <div class="row choice-row" data-setting="Who does the tagging"><span class="seg choices" data-seg="aiEngine" role="group" aria-label="Who does the tagging"><input type="hidden" name="aiEngine"><button type="button" data-value="local"><b>Built-in AI</b><small>Recommended. Free and private. Downloads about 300 MB once, then works offline.</small></button><button type="button" data-value="hybrid"><b>Built-in, cloud when unsure</b><small>Sends only unsure pictures to your AI service.</small></button><button type="button" data-value="provider"><b>Your AI service</b><small>Pictures are sent to it. Sounds are tagged from their names.</small></button></span></div>
+                            </div>
+                        </section>
+                        <section class="card">
+                            <div class="head"><div><h3>AI service (optional)</h3><p>Used by Set up library to group files, and by the two cloud tagging choices.</p></div></div>
+                            <p id="aiCloudNote" class="note" hidden>A cloud service receives file names and details, plus pictures when it tags them. It may cost money.</p>
+                            <div class="rows">
+                                <div class="row" data-setting="AI service" id="aiProviderRow"><label class="lbl" for="aiProvider">Service<small class="default-hint" id="aiEngineHint"></small></label><select name="aiProvider" id="aiProvider"><option value="">Choose an AI…</option><option value="anthropic">Claude (Anthropic)</option><option value="openai">OpenAI</option><option value="gemini">Google Gemini</option><option value="deepseek">DeepSeek (no pictures)</option><option value="ollama">Ollama (on this computer)</option><option value="lmstudio">LM Studio (on this computer)</option></select></div>
+                                <div id="aiConnList"></div>
+                                <div class="row" data-setting="Monthly token limit (thousands)"><label class="lbl" for="setting-aiBudgetK">Monthly token limit (thousands)<small class="default-hint">0 means no limit.</small></label><span id="aiSpendNote" class="muted"></span><input id="setting-aiBudgetK" name="aiBudgetK" type="number" min="0" step="50" placeholder="0 = no limit"></div>
                             </div>
                         </section>
                     </main>
@@ -790,65 +680,45 @@
                         </section>
                         <button type="button" id="appearanceReset">Restore appearance defaults</button>
                     </main>
-                    <main data-page="shortcuts" class="section-lines" aria-labelledby="settingsCurrentPage" hidden>
+                    <main data-page="shortcuts" class="redrawn" aria-labelledby="settingsCurrentPage" hidden>
+                        <p class="page-sub">Click a key, then press the new one. Esc cancels.</p>
                         <input id="shortcutSearch" type="search" class="shortcut-search" aria-label="Find a keyboard shortcut" placeholder="Search actions or keys…">
-                        <div id="shortcutList">
-                        </div>
+                        <div id="shortcutList"></div>
                         <button type="button" id="shortcutsReset">Restore shortcut defaults</button>
                     </main>
-                    <main data-page="ai" class="section-lines" aria-labelledby="settingsCurrentPage" hidden>
-                        <section class="group">
-                            <h2>AI</h2>
-                            <p class="section-intro">Connect an AI service. Choose how it tags and groups files in Library.</p>
-                            <div id="aiConnList">
+                    <main data-page="developer" class="redrawn" aria-labelledby="settingsCurrentPage" hidden>
+                        <p class="page-sub">Diagnostics and every developer-only switch, in one place.</p>
+                        <section class="card">
+                            <div class="head"><div><h3>Diagnostics</h3><p>Logs stay on this computer.</p></div></div>
+                            <div class="note">
+                                <p id="devRecording" role="status">Checking recording status…</p>
+                                <p id="devLogPath"></p>
+                                <p id="devLastWrite"></p>
                             </div>
-                            <div class="row" data-setting="AI service" id="aiProviderRow">
-                                <label for="aiProvider">AI service</label>
-                                <select name="aiProvider" id="aiProvider">
-                                    <option value="">Choose an AI…</option>
-                                    <option value="anthropic">Claude (Anthropic)</option>
-                                    <option value="openai">OpenAI</option>
-                                    <option value="gemini">Google Gemini</option>
-                                    <option value="deepseek">DeepSeek (no pictures)</option>
-                                    <option value="ollama">Ollama (on this computer)</option>
-                                    <option value="lmstudio">LM Studio (on this computer)</option>
-                                </select>
+                            <div class="rows">
+                                <div class="row" data-setting="Developer notices"><label class="lbl" for="setting-devMode">Developer notices<small class="default-hint">Shows extra developer messages. Logs are kept either way.</small></label><input id="setting-devMode" type="checkbox" class="switch" name="devMode"></div>
+                                <div class="row" data-setting="Logs"><div class="label lbl">Logs</div><span class="actions"><button type="button" id="devLogOpen">Show developer log</button><button type="button" id="devReportOpen">Open incident report</button></span></div>
                             </div>
-                            <div class="row" data-setting="Monthly token limit">
-                                <label for="setting-aiBudgetK">Monthly token limit<small class="default-hint">In thousands of tokens; 0 means no limit.</small>
-                                </label>
-                                <input id="setting-aiBudgetK" name="aiBudgetK" type="number" min="0" step="50" placeholder="0 = no limit">
-                            </div>
-                            <span id="aiSpendNote" class="muted">
-                            </span>
                         </section>
-                    </main>
-                    <main data-page="developer" class="developer" aria-labelledby="settingsCurrentPage" hidden>
-                        <div class="notice">
-                            <p id="devRecording" role="status">Checking recording status…</p>
-                            <p id="devLogPath">
-                            </p>
-                            <p id="devLastWrite">
-                            </p>
-                        </div>
-                        <div class="row" data-setting="Developer notices">
-                            <label for="setting-devMode">Developer notices<small class="default-hint">Logs remain available when notices are off.</small>
-                            </label>
-                            <input id="setting-devMode" type="checkbox" class="switch" name="devMode">
-                        </div>
-                        <div class="row" data-setting="Show the Appearance page">
-                            <label for="setting-showAppearancePage">Show the Appearance page<small class="default-hint">Brings back the page for panel tone, accent, cards and playhead.</small>
-                            </label>
-                            <input id="setting-showAppearancePage" type="checkbox" class="switch" name="showAppearancePage">
-                        </div>
-                        <div class="actions">
-                            <button type="button" id="devLogOpen">Show developer log</button>
-                            <button type="button" id="devReportOpen">Open incident report</button>
-                        </div>
-                        <div class="row" data-setting="Reset to default">
-                            <div class="label">Reset to default<small class="default-hint">Restore Stock Browser to its initial settings.</small></div>
-                            <button type="button" id="devResetOpen" hidden>Reset to default…</button>
-                        </div>
+                        <section class="card">
+                            <div class="head"><div><h3>Hidden features</h3></div></div>
+                            <div class="rows">
+                                <div class="row" data-setting="Show the Appearance page"><label class="lbl" for="setting-showAppearancePage">Show the Appearance page<small class="default-hint">Panel tone, accent, cards and playhead.</small></label><input id="setting-showAppearancePage" type="checkbox" class="switch" name="showAppearancePage"></div>
+                                <div id="folderSiteToggle"></div>
+                            </div>
+                        </section>
+                        <section class="card">
+                            <div class="head"><div><h3>Already downloaded</h3><p>Finds files you already got with yt-dlp, without copying them.</p></div><button type="button" id="knownAdd">+ Add folder</button></div>
+                            <div class="rows">
+                                <div id="knownList"></div>
+                            </div>
+                        </section>
+                        <section class="card">
+                            <div class="head"><div><h3>Reset</h3></div></div>
+                            <div class="rows">
+                                <div class="row" data-setting="Reset to default"><div class="label lbl">Reset to default<small class="default-hint">Restores all settings. Media files stay on disk.</small></div><button type="button" class="danger" id="devResetOpen" hidden>Reset to default…</button></div>
+                            </div>
+                        </section>
                     </main>
                 </div>
             </div>

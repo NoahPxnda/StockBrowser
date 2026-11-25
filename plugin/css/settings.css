@@ -604,7 +604,7 @@
 /* Key rows on the existing details.credential markup */
 #settings.sheet details.credential { border: 1px solid var(--line); border-radius: var(--r-lg, 8px); background: var(--bg); padding: 0; margin: 0 0 6px; }
 #settings.sheet details.credential[open] { border-color: var(--line-2); }
-#settings.sheet details.credential > summary { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 12px; cursor: pointer; list-style: none; }
+#settings.sheet details.credential > summary { display: flex; align-items: center; gap: 10px; height: 38px; min-height: 38px; padding: 0 12px; font-size: 13px; cursor: pointer; list-style: none; }
 #settings.sheet details.credential > summary::-webkit-details-marker { display: none; }
 #settings.sheet .credential-heading { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; font-weight: 500; }
 #settings.sheet .credential-use { font-size: 11.5px; font-weight: 400; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -657,7 +657,6 @@
 #settings.sheet details.credential { border: 1px solid var(--line); border-radius: var(--r-lg, 8px); background: var(--bg); padding: 0; margin: 0; }
 #settings.sheet details.credential + details.credential { margin-top: 6px; }
 #settings.sheet details.credential[open] { border-color: var(--line-2); display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; }
-#settings.sheet details.credential > summary { display: flex; align-items: center; gap: 10px; height: 40px; min-height: 40px; padding: 0 12px; font-size: 14px; }
 #settings.sheet details.credential > summary::before { display: none; }
 #settings.sheet details.credential > summary::after { content: "\25BE"; color: var(--text-3); font-weight: 400; }
 #settings.sheet details.credential[open] > summary::after { content: "\25B4"; }
@@ -685,9 +684,8 @@
 #settings.sheet details.credential .connection.error { color: var(--danger, #ef6a60); }
 #settings.sheet details.credential .connection.need::before { display: none; }
 /* Recommended keys: a gold star at the far left of the row instead of a pill */
-#settings.sheet details.credential > summary { position: relative; }
-#settings.sheet details.credential .pill.recommended { display: block; position: absolute; left: 0; top: 0; width: 12px; height: 100%; padding: 0; border: 0; background: none; font-size: 0; line-height: 0; overflow: visible; }
-#settings.sheet details.credential .pill.recommended::before { content: "\2605"; position: absolute; left: 1px; top: 50%; transform: translateY(-50%); font-size: 10px; line-height: 1; color: #f0c04a; }
+#settings.sheet details.credential .pill.recommended { display: inline-block; flex: none; width: auto; padding: 0; border: 0; background: none; font-size: 0; line-height: 0; }
+#settings.sheet details.credential .pill.recommended::before { content: "\2605"; font-size: 10px; line-height: 1; color: #f0c04a; }
 #settings.sheet details.credential > .tutorial { margin: 0 12px; padding: 0; max-width: none; display: flex; flex-direction: column; gap: 8px; line-height: normal; }
 #settings.sheet details.credential > .tutorial .ktitle { margin-top: 4px; }
 #settings.sheet details.credential > .tutorial ol.howto { margin: 2px 0 0; }
@@ -695,13 +693,11 @@
 #settings.sheet details.credential .howto li { padding: 0; margin: 0; }
 #settings.sheet details.credential > .key-row { margin: 0 12px; }
 #settings.sheet details.credential > .tutorial { line-height: 1.45; }
-#settings.sheet details.credential .pill.recommended::before { font-size: 8px; left: 2px; }
 #settings.sheet main[data-page=sites] .st-group { line-height: 16px; }
 #settings.sheet #helpBtn { display: none; }
 #settings.sheet main[data-page=sites] h2 .help { display: none; }
 #settings.sheet details.credential[open] { gap: 0; }
 #settings.sheet details.credential > .tutorial { margin-top: 16px; }
-#settings.sheet details.credential > summary { height: 38px; min-height: 38px; }
 #settings.sheet details.credential + details.credential { margin-top: 8px; }
 #settings.sheet details.credential > .key-row { margin-top: 2px; }
 #settings.sheet details.credential > .tutorial { margin-top: 8px; }
@@ -716,11 +712,10 @@
 #settings.sheet main[data-page=general] details.dev-settings { margin-top: 20px; }
 /* recommended star: far left edge of the row (absolute, in the row padding, so names stay aligned); the Open button and note wrap instead of squeezing */
 #settings.sheet details.credential > .tutorial .kact { flex-wrap: wrap; row-gap: 6px; }
-#settings.sheet details.credential > .tutorial .kact button { flex: none; white-space: nowrap; }
+#settings.sheet details.credential > .tutorial .kact button { flex: 0 1 auto; max-width: 100%; height: auto; min-height: 28px; padding-top: 4px; padding-bottom: 4px; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 #settings.sheet details.credential .knote { flex: 1 1 180px; min-width: 0; }
 #settings.sheet details.credential .key-row button { height: 32px; flex: none; }
 #settings.sheet .settings-heading .set-changed { margin-left: auto; }
-#settings.sheet details.credential > summary { font-size: 13px; }
 #settings.sheet details.credential .credential-heading { font-weight: 400; }
 #settings.sheet details.credential[open] .credential-heading { font-weight: 600; }
 #settings.sheet details.credential .tutorial ol.howto { padding: 10px 12px; }

@@ -55,7 +55,22 @@ function treeRows(dirs, roots, open, added = new Set()) {
         rows.push({ path: p, name, depth, count: n, on: k === o, parent, kids: sub.length, empty: n === 0, added: added.has(k) });
         for (const s of sub) add(s, path.basename(s), depth + 1, p);
     };
-    for (const r of roots) add(r.path, r.name, 0, null);
+    // Two or more roots in the same parent folder (Music\JoJo, Music\Sounds) sit under one group named after that
+    // parent, so only what was added shows, not the rest of the parent. A group is not a real folder: it has `group`.
+    const shared = new Map();
+    for (const r of roots) { const k = norm(path.dirname(r.path)); (shared.get(k) || shared.set(k, []).get(k)).push(r); }
+    const done = new Set();
+    for (const r of roots) {
+        const up = path.dirname(r.path), mates = shared.get(norm(up));
+        if (mates.length < 2 || path.dirname(up) === up) { add(r.path, r.name, 0, null); continue; }
+        if (done.has(norm(up))) continue;
+        done.add(norm(up));
+        const at = rows.length;
+        rows.push({ path: up, name: path.basename(up), depth: 0, count: 0, on: false, parent: null, kids: mates.length, empty: false, added: false, group: true });
+        for (const m of [...mates].sort((a, b) => byName(a.path, b.path))) add(m.path, path.basename(m.path), 1, up);
+        rows[at].count = rows.slice(at + 1).filter(x => x.depth === 1).reduce((n, x) => n + x.count, 0);
+        rows[at].empty = rows[at].count === 0;
+    }
     return rows;
 }
 

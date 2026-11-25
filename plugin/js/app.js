@@ -4547,7 +4547,7 @@
     }
     function treeRowHtml(r, i) {
         const on = dkey(r.path) === dkey(disk.path), q = !!disk.filter.trim(), open = q || isOpenDir(r.path), pin = isPinned(r.path);
-        return `<div class="ti${r.depth ? '' : ' root'}${on ? ' on' : ''}${r.empty ? ' empty' : ''}${disk.kb === i ? ' kb' : ''}" role="treeitem" aria-level="${r.depth + 1}"${r.kids ? ` aria-expanded="${open}"` : ''} aria-selected="${on}" data-path="${escD(r.path)}" style="--pad:${6 + r.depth * 22}px" title="${escD(r.path)}"><button type="button" class="chev${r.kids ? (open ? ' open' : '') : ' none'}" data-chev tabindex="-1" aria-label="${open ? 'Collapse' : 'Expand'} ${escD(r.name)}">${CHEV_SVG}</button><span class="ico">${FOLDER_SVG(15)}</span><span class="nm">${escD(r.name)}${r.added ? '<small title="Also added on its own in Settings. Listed once, here.">· also added</small>' : ''}</span>${r.empty ? '<span class="tag">empty</span>' : `<span class="cnt">${compact(r.count)}</span>`}<button type="button" class="pin${pin ? ' is' : ''}" data-pin tabindex="-1" aria-label="${pin ? 'Unpin' : 'Pin'} ${escD(r.name)}" title="${pin ? 'Unpin' : 'Pin to top'}">${PIN_SVG(pin)}</button></div>`;
+        return `<div class="ti${r.depth ? '' : ' root'}${r.group ? ' group' : ''}${on ? ' on' : ''}${r.empty ? ' empty' : ''}${disk.kb === i ? ' kb' : ''}" role="treeitem" aria-level="${r.depth + 1}"${r.kids ? ` aria-expanded="${open}"` : ''} aria-selected="${on}" data-path="${escD(r.path)}" style="--pad:${6 + r.depth * 22}px" title="${escD(r.path)}"><button type="button" class="chev${r.kids ? (open ? ' open' : '') : ' none'}" data-chev tabindex="-1" aria-label="${open ? 'Collapse' : 'Expand'} ${escD(r.name)}">${CHEV_SVG}</button><span class="ico">${FOLDER_SVG(15)}</span><span class="nm">${escD(r.name)}${r.added ? '<small title="Also added on its own in Settings. Listed once, here.">· also added</small>' : ''}</span>${r.empty ? '<span class="tag">empty</span>' : `<span class="cnt">${compact(r.count)}</span>`}${r.group ? '' : `<button type="button" class="pin${pin ? ' is' : ''}" data-pin tabindex="-1" aria-label="${pin ? 'Unpin' : 'Pin'} ${escD(r.name)}" title="${pin ? 'Unpin' : 'Pin to top'}">${PIN_SVG(pin)}</button>`}</div>`;
     }
     // Only the scrolling part (the filter box keeps its focus while you type).
     function paintTreeRows() {
@@ -4565,7 +4565,7 @@
         t.classList.toggle('rail', u.rail);
         t.style.setProperty('--sw', `${u.width}px`);
         if (u.rail) {
-            const pins = u.pins.map(rowOf).filter(Boolean), roots = (v ? v.tree : []).filter(r => !r.depth);
+            const pins = u.pins.map(rowOf).filter(Boolean), roots = (v ? v.tree : []).filter(r => !r.group && (!r.depth || (r.depth === 1 && (rowOf(r.parent) || {}).group)));
             const ico = r => `<div class="ti${dkey(r.path) === dkey(disk.path) ? ' on' : ''}" data-path="${escD(r.path)}" title="${escD(r.name)}"><span class="ico">${FOLDER_SVG(16)}</span></div>`;
             t.innerHTML = `<div class="t-head"><button type="button" class="ib" data-act="rail" title="Show folder panel" aria-label="Show folder panel">${PANEL_SVG}</button></div><div class="t-scroll">${pins.map(ico).join('')}${pins.length ? '<hr>' : ''}${roots.map(ico).join('')}</div>`;
             return;
@@ -4653,13 +4653,14 @@
             else if (k === 'add') openSettings('library');
             return;
         }
-        if (row) openFolder(row.dataset.path);
+        const g = row && rowOf(row.dataset.path);
+        if (g && g.group) { setOpen([g.path], !isOpenDir(g.path)); paintTreeRows(); } else if (row) openFolder(row.dataset.path);
     });
     $('#diskTree').addEventListener('dblclick', e => {
         const row = e.target.closest('.ti[data-path]'), r = row && rowOf(row.dataset.path);
         if (r && r.kids && !e.target.closest('[data-pin], [data-chev]')) { setOpen([r.path], !isOpenDir(r.path)); paintTreeRows(); }
     });
-    $('#diskTree').addEventListener('contextmenu', e => { const row = e.target.closest('.ti[data-path]'); if (row) diskFolderMenu(e, row.dataset.path); });
+    $('#diskTree').addEventListener('contextmenu', e => { const row = e.target.closest('.ti[data-path]:not(.group)'); if (row) diskFolderMenu(e, row.dataset.path); });
     $('#diskTree').addEventListener('input', e => { if (e.target.id === 'diskFilter') { disk.filter = e.target.value; disk.kb = null; paintTreeRows(); } });
     // Keyboard in the tree: arrows move and open/close, Enter opens, P pins, * opens everything below.
     $('#diskTree').addEventListener('keydown', e => {
@@ -4672,8 +4673,9 @@
         else if (e.key === 'ArrowUp') disk.kb = Math.max(0, i - 1);
         else if (e.key === 'ArrowRight') { if (r.kids && !isOpenDir(r.path)) setOpen([r.path], true); else if (r.kids) disk.kb = i + 1; }
         else if (e.key === 'ArrowLeft') { if (r.kids && isOpenDir(r.path)) setOpen([r.path], false); else if (r.parent) disk.kb = rows.findIndex(x => dkey(x.path) === dkey(r.parent)); }
-        else if (e.key === 'Enter') return openFolder(r.path);
+        else if (e.key === 'Enter') { if (!r.group) return openFolder(r.path); setOpen([r.path], !isOpenDir(r.path)); }
         else if (e.key === '*') setOpen([r.path, ...below(r.path).filter(x => x.kids).map(x => x.path)], true);
+        else if (r.group) return;
         else return togglePin(r.path);
         paintTreeRows();
         $('#diskTree .ti.kb')?.scrollIntoView({ block: 'nearest' });

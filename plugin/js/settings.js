@@ -207,7 +207,7 @@ window.StockSettings = function createSettings(ctx) {
     function paintGroupEditor() {
         const A = window.StockAppearance, box = $('#groupAppearanceEditor');
         if (!A?.groupChoices || !box) return;
-        const labels = { regular: 'Regular groups', franchise: 'Franchises', album: 'Albums' };
+        const labels = { regular: 'Groups', franchise: 'Franchises', album: 'Albums' };
         const singular = { regular: 'Group', franchise: 'Franchise', album: 'Album' }[groupKind];
         const names = { regular: ['Rain & storms', 'City textures'], franchise: ['Orbital archive', 'Wild coast'], album: ['Night drive', 'Coastal light'] }[groupKind];
         const choice = A.groupChoices(state.settings, groupKind);

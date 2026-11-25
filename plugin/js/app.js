@@ -568,7 +568,7 @@
     const FILTER_LENGTHS = [[0, 'Any'], [3, '3 s'], [10, '10 s'], [30, '30 s'], [60, '1 min'], [120, '2 min']];
     const FILTER_SHAPES = [['', 'Any'], ['landscape', 'Landscape'], ['portrait', 'Vertical'], ['square', 'Square']];
     const FILTER_QUALITIES = [['', 'Any'], ['720p', 'HD'], ['1080p', 'Full HD'], ['4k', '4K']];
-    const FILTER_LIBSHOW = [['', 'Everything'], ['shows', 'All groups'], ['franchise', 'Franchises only'], ['group', 'Regular groups only'], ['single', 'Single videos only']];
+    const FILTER_LIBSHOW = [['', 'Everything'], ['shows', 'All groups'], ['franchise', 'Franchises only'], ['group', 'Groups only'], ['single', 'Single videos only']];
     const filterLists = { tags: [], projects: [] };
 
     // The filter pills carry data-key / data-value, so a click only repaints their state, never the panel (a click that
@@ -4220,6 +4220,12 @@
         state.items = state.items.filter(i => !i.inlineOf);
         $('#grid').replaceChildren(...state.items.map(cardFor));
     }
+    // Each media type counts in its own words; the group part only when there are groups.
+    const CRUMB_WORDS = { music: ['track', 'album'], audio: ['sound', 'pack'], video: ['video'], image: ['image'], texture: ['texture'], gif: ['GIF'], illustration: ['illustration'] };
+    function crumbCounts(kind, n, groups) {
+        const [unit, group] = CRUMB_WORDS[kind] || ['item'];
+        return [n ? plural(n, unit) : '', groups && group ? plural(groups, group) : ''].filter(Boolean).join(' · ');
+    }
     function paintCrumb() {
         const inLib = state.site === 'folders';
         $('#libraryCrumb').hidden = !inLib; $('#editLibraryBtn').hidden = !inLib || editMode;
@@ -4229,8 +4235,9 @@
         if (!inLib) return;
         const top = state.items.filter(i => !i.inlineOf), albums = state.items.filter(i => i.playlist && !LV.isFranchise(i));
         const n = albums.reduce((s, i) => s + (i.playlist.count || 0), 0) + top.filter(i => !i.playlist).length;
+        const counts = crumbCounts(state.kind, n, albums.length);
         $('#libraryCrumb').replaceChildren(h('span', { text: 'Library' }), h('span', { text: '/' }), h('b', { text: cap(KIND_LABEL[state.kind] || state.kind) }),
-            n ? h('span', { class: 'mono', style: 'font-size: 11px; margin-left: 4px', text: `${trackWord(n)} · ${plural(albums.length, 'album')}` }) : null);
+            ...(counts ? [h('span', { class: 'mono', style: 'font-size: 11px; margin-left: 4px', text: counts })] : []));
         const o = libraryOverview;
         $('#librarySize').textContent = o ? `Library · ${o.bytes ? `${(o.bytes / 2 ** 30).toFixed(1)} GB` : plural((o.organized || 0) + (o.ungrouped || 0), 'file')}` : '';
     }
@@ -4991,7 +4998,7 @@ document.addEventListener('keydown', e => { if (!$('#organizationGuideDlg').open
     function paintLibraryLine() {
         const o = libraryOverview, show = state.site === 'folders' && !!o?.organized;
         $('#libraryLine').hidden = !show;
-        if (show) $('#libraryLine').textContent = ` · ${o.organized.toLocaleString('en-US')} files organized · ${o.ungrouped.toLocaleString('en-US')} need review`;
+        if (show) $('#libraryLine').textContent = [`${o.organized.toLocaleString('en-US')} ${o.organized === 1 ? 'file' : 'files'} organized`, o.ungrouped ? `${o.ungrouped.toLocaleString('en-US')} need review` : ''].filter(Boolean).join(' · ');
     }
     const browsingEditScope = () => state.kind === 'audio' ? 'sfx' : state.kind === 'all' ? '' : state.kind;
     const orgNotesGet = () => { try { return localStorage.getItem('orgNotes') || ''; } catch { return ''; } };

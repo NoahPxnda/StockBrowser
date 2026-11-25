@@ -214,6 +214,7 @@ html.focus-glow .search:focus-within { border-color: var(--accent); }
 .size-ticks span { flex: 0 0 0; display: flex; justify-content: center; white-space: nowrap; }
 /* Hover the count for a count per site: fades in like the other popovers. */
 .result-info:has(.count-tip) { overflow: visible; }
+#resultInfo:not(:empty) + #libraryLine::before { content: ' · '; }
 .count-tip { position: relative; outline: none; }
 .count-tip .tip {
     position: absolute; left: 0; top: calc(100% + 10px); z-index: 30; min-width: 200px; padding: var(--s2) var(--s3);

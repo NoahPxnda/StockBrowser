@@ -115,8 +115,34 @@ const stats = { fullChecks: 0 };
 
 // scope = { groups, sections, assets } (Sets of touched IDs) limits the per-entity checks to those entities and what points at them;
 // global uniqueness (group/section/asset IDs, one placement per asset, exclusions) is still checked on every call. No scope = full walk.
+// Key-to-index map of a validated base's assets, built once per base (the base must not be mutated after it was checked).
+const baseIndexes = new WeakMap();
+function baseAssets(state, base) {
+    let index = baseIndexes.get(base.assets);
+    if (!index) baseIndexes.set(base.assets, index = new Map(base.assets.map((a, i) => [a.key, i])));
+    return { has: key => index.has(key), get: key => state.assets[index.get(key)], values: () => state.assets.values() };
+}
+
+// Walks rows against a fully validated base of the same length. A row that is the very same object as the base row at
+// its index needs no global check (its key is already unique there); `shared` still sees it for scoped checks.
+// A differing row must keep the base row's key, which keeps the whole key set (and uniqueness) equal to the base's.
+// Returns false, before throwing anything a full walk would not, when that proof fails, so the caller walks fully.
+function sameKeys(rows, baseRows, key, differing, shared) {
+    if (rows.length !== baseRows.length) return false;
+    for (let i = 0; i < rows.length; i++) {
+        const row = rows[i], was = baseRows[i];
+        if (row === was) { shared?.(row); continue; }
+        if (!record(row) || row[key] !== was[key]) return false;
+        differing(row);
+    }
+    return true;
+}
+
+// scope.base (unit previews): a state validated by a full checkState and not mutated since; rows shared with it by
+// reference skip the global walk, with exactly the same rejections as without it.
 function checkState(state, scope) {
     if (!scope) stats.fullChecks++;
+    const base = scope?.base;
     const inScope = (set, key) => !scope || set.has(key);
     check(record(state), 'state');
     if (state.albumHistory) check(Array.isArray(state.albumHistory) && state.albumHistory.length <= 200 && state.albumHistory.every(g => record(g) && id(g.id) && g.division === 'music' && g.role === 'set'), 'album history');
@@ -158,30 +184,43 @@ function checkState(state, scope) {
         const sectionId = g.section?.value;
         check(!sectionId || (parent && sections.get(sectionId)?.groupId === parent.id), 'group section');
     }
-    const assets = new Map();
-    for (const a of state.assets) {
-        check(record(a) && id(a.key) && id(a.source) && id(a.kind) && !assets.has(a.key), 'asset key');
-        assets.set(a.key, a);
-        if (!inScope(scope?.assets, a.key)) continue;
+    const assetRow = a => {
+        if (!inScope(scope?.assets, a.key)) return;
         check(a.path === undefined || string(a.path), 'asset path');
         check(a.division === undefined || a.division === null || DIVISIONS.has(a.division), 'asset division');
         if (a.legacy) decision(a.legacy, record, 'asset legacy metadata');
         if (a.display) { check(a.display.origin === 'manual', 'display origin'); decision(a.display, v => record(v) && Object.keys(v).length === 1 && title(v.title), 'display metadata'); }
+    };
+    const assetHead = a => record(a) && id(a.key) && id(a.source) && id(a.kind);
+    let assets = base && sameKeys(state.assets, base.assets, 'key', a => { check(assetHead(a), 'asset key'); assetRow(a); }) && baseAssets(state, base);
+    if (!assets) {
+        assets = new Map();
+        for (const a of state.assets) {
+            check(assetHead(a) && !assets.has(a.key), 'asset key');
+            assets.set(a.key, a);
+            assetRow(a);
+        }
     }
-    const placed = new Set();
-    for (const p of state.placements) {
-        check(record(p) && assets.has(p.assetKey) && !placed.has(p.assetKey), 'asset placement');
-        placed.add(p.assetKey);
-        if (scope && !scope.assets.has(p.assetKey) && !scope.groups.has(p.groupId?.value) && !scope.sections.has(p.section?.value)) continue;
+    const placementRow = p => {
+        if (scope && !scope.assets.has(p.assetKey) && !scope.groups.has(p.groupId?.value) && !scope.sections.has(p.section?.value)) return;
         decision(p.groupId, nullableId, 'placement group');
         if (p.section) decision(p.section, nullableId, 'placement section');
         if (p.order) decision(p.order, optionalOrder, 'placement order');
         const group = p.groupId.value && groups.get(p.groupId.value);
         check(!p.groupId.value || (group && compatible(assets.get(p.assetKey), group.division)), 'placement division or group');
         check(!p.section?.value || (group && sections.get(p.section.value)?.groupId === group.id), 'placement section owner');
+    };
+    // Shared rows stay unchecked by the global walk, but in-scope ones (e.g. members of a changed group) still get their scoped checks.
+    if (!(base && sameKeys(state.placements, base.placements, 'assetKey', p => { check(assets.has(p.assetKey), 'asset placement'); placementRow(p); }, placementRow))) {
+        const placed = new Set();
+        for (const p of state.placements) {
+            check(record(p) && assets.has(p.assetKey) && !placed.has(p.assetKey), 'asset placement');
+            placed.add(p.assetKey);
+            placementRow(p);
+        }
     }
     const excluded = new Set();
-    for (const e of state.exclusions) {
+    if (!(base && state.exclusions.length === base.exclusions.length && state.exclusions.every((e, i) => e === base.exclusions[i]))) for (const e of state.exclusions) {
         check(record(e) && assets.has(e.assetKey) && ['ungrouped', 'noUmbrella'].includes(e.kind), 'exclusion');
         if (inScope(scope?.assets, e.assetKey)) decision(e.decision, x => x === true, 'exclusion decision');
         check(!excluded.has(`${e.assetKey}|${e.kind}`), 'duplicate exclusion');

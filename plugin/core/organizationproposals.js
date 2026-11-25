@@ -156,7 +156,8 @@ function apply(state, input, proposals, picks, mutate = true, final = false, opt
         return rows[hit];
     };
     const changed = new Set();
-    const scope = { groups: new Set(), sections: new Set(), assets: new Set() };
+    // opts.base: a fully checked state this one shares rows with (see checkState scope.base).
+    const scope = { groups: new Set(), sections: new Set(), assets: new Set(), base: opts.base };
     const touch = (kind, ...ids) => { for (const v of ids) if (v) scope[kind].add(v); };
     for (const p of selected) {
         for (const c of p.create) touch(c.kind === 'group' ? 'groups' : 'sections', c.id);
@@ -476,7 +477,7 @@ function candidate(input, proposals, picks, { mode = 'organize', includeProtecte
     if (mode === 'rebuild') assert(input.proposalState, 'rebuild baseline');
     const fileNames = new Map(input.files.map(f => [f.id, f.name || f.path || f.id]));
     // share: unit previews copy rows on write (see apply opts.share); the final build keeps eager row copies because callers write into the returned state.
-    const build = (selections, share = false) => {
+    const build = (selections, share = false, base = undefined) => {
         const chosen = proposals.filter(p => selections.has(p.id));
         let next;
         if (mode === 'organize') {
@@ -500,11 +501,13 @@ function candidate(input, proposals, picks, { mode = 'organize', includeProtecte
             next.placements.forEach((p, i) => { if (released.has(p.assetKey)) next.placements[i] = { ...p, groupId: decision(null) }; });
             next.exclusions = next.exclusions.filter(e => e.kind !== 'ungrouped' || !released.has(e.assetKey));
         }
-        if (chosen.length) apply(next, input, proposals, chosen.map(p => ({ id: p.id })), true, true, { share });
+        if (chosen.length) apply(next, input, proposals, chosen.map(p => ({ id: p.id })), true, true, { share, base });
         return next;
     };
+    // Unit previews share rows with the original, so one full check of it lets each preview check only rows it changed.
+    const base = mode === 'organize' && proposals.length ? (checkState(original), original) : undefined;
     const units = proposals.map(p => {
-        const local = build(new Set([p.id]), mode === 'organize');
+        const local = build(new Set([p.id]), mode === 'organize', base);
         const diff = stateDiff(original, local);
         return { ...p, ...displayDiff(diff, input, original, local, fileNames), affected: [...new Set([...p.affected, ...diff.map(x => x.after.id)])], status: diff.length ? 'changed' : 'unchanged' };
     });

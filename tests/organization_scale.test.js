@@ -90,7 +90,7 @@ test('folder index: an unreadable root keeps its cached facts', async () => {
     assert.equal(index.files.length, 1);
 });
 
-test('candidate previews 200 one-file proposals on a 10k-asset library under 2.5 s', () => {
+test('candidate previews 200 one-file proposals on a 10k-asset library under 1.5 s', () => {
     const P = require('../plugin/core/organizationproposals');
     const state = bigState(10000, 200);
     for (const a of state.assets) { a.source = 'folders'; a.division = 'music'; }
@@ -103,7 +103,7 @@ test('candidate previews 200 one-file proposals on a 10k-asset library under 2.5
     const out = P.candidate(input, proposals, proposals.map(p => ({ id: p.id })), { includeProtected: true });
     const ms = Date.now() - t;
     assert.equal(out.outcomes.changed, 200);
-    assert.ok(ms < 2500, `candidate took ${ms} ms`);
+    assert.ok(ms < 1500, `candidate took ${ms} ms`);
 });
 
 test('apply with share leaves the input state untouched and matches the default path', () => {
@@ -122,4 +122,34 @@ test('apply with share leaves the input state untouched and matches the default 
     const plain = P.apply(input.state, input, proposals, [{ id: 'p0' }], false).state;
     assert.deepEqual(shared, plain);
     assert.equal(shared.placements[0].groupId.value, 'g5');
+});
+
+test('shared-base check rejects a scoped invalid change with the same message as the full check', () => {
+    const P = require('../plugin/core/organizationproposals');
+    const { checkState } = require('../plugin/core/organization');
+    const state = bigState(300, 20);
+    for (const a of state.assets) { a.source = 'folders'; a.division = 'music'; }
+    for (const p of state.placements) p.groupId.origin = 'ai';
+    const inventory = new Map(state.assets.map(a => [a.key, { ...a, path: a.key }]));
+    const input = P.proposalInput({ revision: 1, state }, inventory, 'all');
+    const base = input.state;
+    checkState(base);
+    const p0 = base.placements[0];
+    const proposals = [{ id: 'p0', name: 'move', create: [], evidence: [p0.assetKey], affected: [p0.assetKey], why: '', status: 'changed',
+        changes: [{ kind: 'placement', id: p0.assetKey, field: 'groupId', before: p0.groupId.value, after: 'missing' }] }];
+    const message = opts => { try { P.apply(base, input, proposals, [{ id: 'p0' }], false, false, opts); } catch (e) { return e.message; } return 'ok'; };
+    assert.equal(message({ share: true, base }), message({ fullCheck: true }));
+    assert.match(message({ share: true, base }), /placement division or group/);
+    // A shared row moved to another index has a different key from the base row there: the full walk must catch the duplicate.
+    const none = { groups: new Set(), sections: new Set(), assets: new Set(), base };
+    const dupAsset = { ...base, assets: [...base.assets] };
+    dupAsset.assets[1] = base.assets[0];
+    const fullAsset = (() => { try { checkState(dupAsset); } catch (e) { return e.message; } })();
+    assert.match(fullAsset, /asset key/);
+    assert.throws(() => checkState(dupAsset, none), { message: fullAsset });
+    const dupPlacement = { ...base, placements: [...base.placements] };
+    dupPlacement.placements[1] = base.placements[0];
+    const fullPlacement = (() => { try { checkState(dupPlacement); } catch (e) { return e.message; } })();
+    assert.match(fullPlacement, /asset placement/);
+    assert.throws(() => checkState(dupPlacement, none), { message: fullPlacement });
 });

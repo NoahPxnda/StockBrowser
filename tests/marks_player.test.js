@@ -60,8 +60,10 @@ test('player facts: rows for the facts, chips for tags and status (source check,
     assert.match(html, /id="pTags"/);
     for (const t of ["['Size',", "['License',", "['Credit',", "['Show',", "['About',", "['Saved to',", "'In library'", "'In this project'", 'Not downloaded'])
         assert.ok(src.includes(t), `paintPlayer still has ${t}`);
-    for (const dropped of ["['Type',", "['Length',", "['Shape',"])
+    for (const dropped of ["['Type',", "['Shape',"])
         assert.ok(!src.includes(dropped), `${dropped} is not a fact row any more`);
+    // Length came back for sounds only (audio full view, SPEC Player).
+    assert.match(src, /item\.kind === 'audio' && item\.duration \? \['Length',/);
 });
 
 test('chunk 93: no mark note, player volume slider, right-drag blocks the context menu', () => {

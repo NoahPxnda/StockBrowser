@@ -73,6 +73,8 @@ window.StockPlayer = function createPlayer(ctx) {
         const embedded = item.kind !== 'image' && item.embed && !local && !item.playerSrc
             && (ytVideo ? item.noVideoStream : item.kind !== 'audio' || item.playlist || item.noStream);
         shuttleRate = 0;
+        // Audio: a waveform stage instead of the 16:9 picture; the pop-up keeps one height for every sound.
+        $('#player .pop').classList.toggle('audio', !(item.stillPreview && !local) && item.kind === 'audio' && !embedded);
         if (item.stillPreview && !local) {
             // Stickers: the animated picture on a checkerboard, so the see-through parts show.
             playerMedia = null;
@@ -300,9 +302,48 @@ window.StockPlayer = function createPlayer(ctx) {
             line.querySelector('.ph').style.left = pct;
             row.querySelector('.tc .now').textContent = Marks.timecode(m.currentTime);
             row.querySelector('.tc .dur').textContent = ` / ${Marks.timecode(dur)}`;
+            paintStageWave(dur ? playFraction(m, dur) : 0, dur);
         }
         lastTick = now;
         playerRaf = requestAnimationFrame(tick);
+    }
+
+    // The sound's waveform on the stage: one filled, mirrored shape. Played part accent, inside In / Out
+    // mid grey, outside dark grey. The shape is cached; only the three colour passes run every frame.
+    let waveShape = null;
+    function paintStageWave(played, dur) {
+        const canvas = $('#pStage canvas.wave');
+        const item = current();
+        if (!canvas || !item) return;
+        const w = canvas.clientWidth, hgt = canvas.clientHeight, dpr = window.devicePixelRatio || 1;
+        if (!w || !hgt) return;
+        const peaks = waves.get(item.key) || null;
+        if (!waveShape || waveShape.peaks !== peaks || waveShape.w !== w || waveShape.h !== hgt || canvas.width !== Math.round(w * dpr)) {
+            canvas.width = Math.round(w * dpr);
+            canvas.height = Math.round(hgt * dpr);
+            const p = new Path2D(), mid = hgt / 2, amp = hgt / 2 - 10;
+            // Peaks are 0..255, a few hundred of them: sampled per pixel so the edge stays smooth.
+            const at = x => (peaks ? Math.max(0.01, peaks[Math.min(peaks.length - 1, Math.floor(x / w * peaks.length))] / 255) : 0.01) * amp;
+            p.moveTo(0, mid);
+            for (let x = 0; x <= w; x++) p.lineTo(x, mid - Math.max(0.5, at(x)));
+            for (let x = w; x >= 0; x--) p.lineTo(x, mid + Math.max(0.5, at(x)));
+            p.closePath();
+            waveShape = { peaks, w, h: hgt, path: p };
+        }
+        const g = canvas.getContext('2d');
+        g.setTransform(dpr, 0, 0, dpr, 0, 0);
+        g.clearRect(0, 0, w, hgt);
+        const m = marks.get(item.key) || {};
+        const set = Marks.isSet(m) && dur > 0;
+        const a = set ? Math.max(0, (m.in ?? 0) / dur) : 0, b = set ? Math.min(1, (m.out ?? dur) / dur) : 1;
+        const pass = (color, from, to) => {
+            if (to <= from) return;
+            g.save(); g.beginPath(); g.rect(from * w, 0, (to - from) * w, hgt); g.clip();
+            g.fillStyle = color; g.fill(waveShape.path); g.restore();
+        };
+        pass(set ? '#34343c' : '#4a4a54', 0, 1);
+        if (set) pass('#4a4a54', a, b);
+        pass(getComputedStyle(canvas).getPropertyValue('--accent').trim() || '#e8743f', 0, played);
     }
 
     function seekTo(t) {
@@ -547,6 +588,7 @@ window.StockPlayer = function createPlayer(ctx) {
         const inLibrary = !!item.downloaded;
         const status = [inLibrary ? h('span', { class: 'chip ok', text: 'In library' }) : null, item.inProject && state.resolve.connected && !item.playlist ? h('span', { class: 'chip', text: 'In this project' }) : null].filter(Boolean);
         const rows = [
+            item.kind === 'audio' && item.duration ? ['Length', h('span', { class: 'mono', text: fmtDuration(item.duration, 'audio') })] : null,
             size ? ['Size', h('span', { class: 'mono', text: size })] : null,
             item.kind === 'video' && item.fps ? ['Rate', h('span', { class: 'mono', text: `${item.fps} fps` })] : null,
             file ? ['File', h('span', { class: 'mono', text: file })] : null,

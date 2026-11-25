@@ -686,7 +686,7 @@
 #settings.sheet details.credential .connection.need::before { display: none; }
 /* Recommended keys: a gold star at the far left of the row instead of a pill */
 #settings.sheet details.credential > summary { position: relative; }
-#settings.sheet details.credential .pill.recommended { display: block; position: absolute; left: 0; top: 0; width: 12px; height: 40px; padding: 0; border: 0; background: none; font-size: 0; line-height: 0; overflow: visible; }
+#settings.sheet details.credential .pill.recommended { display: block; position: absolute; left: 0; top: 0; width: 12px; height: 100%; padding: 0; border: 0; background: none; font-size: 0; line-height: 0; overflow: visible; }
 #settings.sheet details.credential .pill.recommended::before { content: "\2605"; position: absolute; left: 1px; top: 50%; transform: translateY(-50%); font-size: 10px; line-height: 1; color: #f0c04a; }
 #settings.sheet details.credential > .tutorial { margin: 0 12px; padding: 0; max-width: none; display: flex; flex-direction: column; gap: 8px; line-height: normal; }
 #settings.sheet details.credential > .tutorial .ktitle { margin-top: 4px; }
@@ -714,9 +714,7 @@
 #settings.sheet main[data-page=general] #uiScaleNow { display: block; margin: -4px 0 0; font-size: 11.5px; color: var(--text-3); }
 #settings.sheet main[data-page=general] .backup-actions button { height: 32px; padding: 0 14px; }
 #settings.sheet main[data-page=general] details.dev-settings { margin-top: 20px; }
-/* chunk 219 close: recommended star sits after the site name; the Open button and note wrap instead of squeezing */
-#settings.sheet details.credential .pill.recommended { position: static; display: inline-flex; align-items: center; width: auto; height: auto; font-size: 0; }
-#settings.sheet details.credential .pill.recommended::before { position: static; transform: none; font-size: 11px; color: #f0c04a; }
+/* recommended star: far left edge of the row (absolute, in the row padding, so names stay aligned); the Open button and note wrap instead of squeezing */
 #settings.sheet details.credential > .tutorial .kact { flex-wrap: wrap; row-gap: 6px; }
 #settings.sheet details.credential > .tutorial .kact button { flex: none; white-space: nowrap; }
 #settings.sheet details.credential .knote { flex: 1 1 180px; min-width: 0; }

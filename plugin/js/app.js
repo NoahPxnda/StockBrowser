@@ -286,8 +286,8 @@
             const site = b.dataset.site, on = site === state.site, needsKey = site !== 'all' && siteOn(site) && !hasKey(site);
             b.setAttribute('aria-checked', String(on));
             b.classList.toggle('on', on);
-            // Sites that are on and have the chosen type get a tab; one without its key stays, dimmed, and opens Settings.
-            b.hidden = site !== 'all' && (!siteOn(site) || !siteKinds(site).includes(state.kind));
+            // Sites that are on, have their key and the chosen type get a tab; one still missing its key stays out of the list.
+            b.hidden = site !== 'all' && (!siteOn(site) || needsKey || !siteKinds(site).includes(state.kind));
             b.classList.toggle('off', needsKey);
             if (needsKey) b.title = 'Needs a key'; else if (b.title === 'Needs a key') b.removeAttribute('title');
         }
@@ -2942,8 +2942,8 @@
         if ((e.target === $('#scroller') || e.target === $('#grid')) && basket.sel.keys.length && !basket.run) clearBasket();
     });
 
-    // Alt + right-click drag across a playing preview sets In and Out, like the player's scrub bar.
-    // A single Alt + right-click (no drag) clears the marks; while dragging, the preview seeks so you
+    // Right-click drag across a playing preview sets In and Out, like the player's scrub bar.
+    // A plain right-click (no drag) opens the menu; Alt + right-click (no drag) clears the marks; while dragging, the preview seeks so you
     // can see the frame each point lands on.
     let cardRangeDrag = null;
     // The context menu opens on mouse-up, after the drag already ended: block it for a moment, and while a drag is on.
@@ -2951,7 +2951,7 @@
         if (performance.now() < ui.markMenuBlockUntil || cardRangeDrag || player.rangeDragging()) { e.preventDefault(); e.stopPropagation(); }
     }, true);
     const rangeDown = e => {
-        if (e.button !== 2 || !e.altKey) return;
+        if (e.button !== 2) return;
         const card = e.target.closest('.card');
         if (!card || card !== hover.card || !e.target.closest('.media, .st')) return;
         const item = itemByKey(card.dataset.key);
@@ -2959,13 +2959,14 @@
         if (from == null || !canMark(item)) return;
         e.preventDefault();
         e.stopPropagation();
-        cardRangeDrag = { card, item, from, moved: false, pointerId: e.pointerId, dur: item.kind === 'audio' ? hover.audio.duration : hover.video.duration };
+        cardRangeDrag = { card, item, from, moved: false, x0: e.clientX, alt: e.altKey, pointerId: e.pointerId, dur: item.kind === 'audio' ? hover.audio.duration : hover.video.duration };
         card.setPointerCapture(e.pointerId);
         card.classList.add('marking');
     };
     const rangeMove = e => {
         if (!cardRangeDrag) return;
         const { card, item } = cardRangeDrag;
+        if (!cardRangeDrag.moved && Math.abs(e.clientX - cardRangeDrag.x0) < 4) return; // a still right-click stays a click
         const t = hoverTimeAt(card, item, e.clientX);
         if (t == null) return;
         cardRangeDrag.moved = true;
@@ -2977,10 +2978,10 @@
     };
     function endCardRange() {
         if (!cardRangeDrag) return;
-        const { card, item, moved, pointerId } = cardRangeDrag;
-        ui.markMenuBlockUntil = performance.now() + 500;
-        // A click with no drag clears the marks (a drag already set them in pointermove).
-        if (!moved) setMark(item, null);
+        const { card, item, moved, pointerId, alt } = cardRangeDrag;
+        // A drag already set the marks; swallow the menu that follows it. Alt + click with no drag clears the marks.
+        if (moved) ui.markMenuBlockUntil = performance.now() + 500;
+        else if (alt) { ui.markMenuBlockUntil = performance.now() + 500; setMark(item, null); }
         cardRangeDrag = null;
         card.classList.remove('marking');
         if (card.hasPointerCapture?.(pointerId)) card.releasePointerCapture(pointerId);

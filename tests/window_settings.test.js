@@ -31,7 +31,7 @@ test('Chunk 164: the top bar doubles as the title bar (native caption buttons st
     assert.match(body, /titleBarStyle: 'hidden'/);
     assert.match(body, /titleBarOverlay: \{[^}]*color: '#212124'[^}]*height: \d+/);
     const css = fs.readFileSync(path.join(__dirname, '../plugin/css/app.css'), 'utf8');
-    assert.match(css, /\.top\s*\{[^}]*-webkit-app-region:\s*drag/);
+    assert.match(css, /\.titlebar\s*\{[^}]*-webkit-app-region:\s*drag/);
     assert.match(css, /\.top (button|:is\([^)]*button)[^{]*\{[^}]*-webkit-app-region:\s*no-drag/);
     assert.match(css, /titlebar-area-width/);
 });

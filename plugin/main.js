@@ -1448,7 +1448,7 @@ function createWindow() {
         width: init.width, height: init.height, x: init.x, y: init.y, minWidth: init.minWidth, minHeight: init.minHeight,
         useContentSize: true, show: false, backgroundColor: '#1b1b1d', title: 'Stock Browser',
         // The top bar is the title bar; Windows keeps the native caption buttons, snap layouts and Alt+Space.
-        ...(process.platform === 'win32' ? { titleBarStyle: 'hidden', titleBarOverlay: { color: '#212124', symbolColor: '#e6e6e8', height: 40 } } : {}),
+        ...(process.platform === 'win32' ? { titleBarStyle: 'hidden', titleBarOverlay: { color: '#212124', symbolColor: '#e6e6e8', height: 32 } } : {}),
         icon: path.join(__dirname, 'img', 'app.ico'),
         webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: path.join(__dirname, 'preload.js'), zoomFactor: uiScale({ displayHeightDip: display.size.height, contentW: init.width, contentH: init.height, mode: settings.get('uiScale') }) },
     });

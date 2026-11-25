@@ -1,6 +1,9 @@
 // Everything that talks to DaVinci Resolve. Works with both the sync and the
 // promise flavour of WorkflowIntegration.node because every call is awaited.
 const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const { fileURLToPath } = require('url');
 
 // Where imports go in the Media Pool, per type (Settings -> Where files go -> Media Pool bins).
 // A path like "Stock Library/Videos" is made when it's missing; '' = the bin open in the Media Pool.
@@ -11,6 +14,35 @@ const POOL_REFRESH_MS = 60000; // how often the Media Pool map is refreshed in t
 function samePath(a, b) {
     if (!a || !b) return false;
     return path.normalize(a).toLowerCase() === path.normalize(b).toLowerCase();
+}
+
+// Media files named by Loader / MediaIn tools of a Fusion comp. TOOLST_Clip_Name is a Lua table
+// ({1: path}), which arrives as an object or an array.
+async function compFiles(comp) {
+    const out = [];
+    const tools = comp && comp.GetToolList ? await comp.GetToolList(false) : null;
+    for (const tool of tools ? Object.values(tools) : []) {
+        const name = tool && tool.GetAttrs ? (await tool.GetAttrs() || {}).TOOLST_Clip_Name : null;
+        for (const p of name && typeof name === 'object' ? Object.values(name) : [name]) if (typeof p === 'string' && p) out.push(p);
+    }
+    return out;
+}
+
+// File paths from an OTIO timeline export (Resolve 21 writes plain paths in `target_url`, compound
+// clip contents included; the FCP7 XML export leaves compound contents out).
+function otioFiles(text) {
+    const out = [];
+    const walk = v => {
+        if (Array.isArray(v)) return v.forEach(walk);
+        if (!v || typeof v !== 'object') return;
+        for (const [k, x] of Object.entries(v)) {
+            if (k !== 'target_url') { walk(x); continue; }
+            if (typeof x !== 'string' || !x) continue;
+            try { out.push(/^file:/i.test(x) ? fileURLToPath(x.replace(/^file:\/\/localhost\//i, 'file:///')) : x); } catch { /* not a usable URL */ }
+        }
+    };
+    walk(JSON.parse(text));
+    return out;
 }
 
 // "01:00:10:12" (or ";" for drop frame) -> frame number at `fps`.
@@ -185,28 +217,69 @@ class ResolveBridge {
         return { item, imported: true };
     }
 
-    // Every source file used on the current timeline (video and audio tracks), for credits.
+    // Every source file used on the current timeline, for credits: clips on video and audio
+    // tracks, Loader/MediaIn nodes in Fusion comps (clips, titles, generators), nested timelines
+    // and compound clips.
+    // shortcut: Fusion comps on clips inside a compound clip are not reached (Resolve has no API
+    // for compound contents; the OTIO export only lists media files). Effects-library Fusion
+    // effects are not scanned either. Upgrade when Resolve exposes compound contents.
     async timelineFiles() {
         const project = await this.project();
         if (!project) throw new Error('No project is open in Resolve.');
         const tl = await project.GetCurrentTimeline();
         if (!tl) throw new Error('No timeline is open in Resolve.');
         const files = new Set();
+        const ctx = { compound: false, timelines: new Map(), seen: new Set() };
+        // Media Pool item id -> timeline, to follow nested timeline clips.
+        const count = project.GetTimelineCount ? (await project.GetTimelineCount()) || 0 : 0;
+        for (let i = 1; i <= count; i++) {
+            try {
+                const other = await project.GetTimelineByIndex(i);
+                const id = await (await other.GetMediaPoolItem()).GetUniqueId();
+                ctx.timelines.set(id, other);
+            } catch { /* skip a timeline we cannot identify */ }
+        }
+        try { ctx.seen.add(await (await tl.GetMediaPoolItem()).GetUniqueId()); } catch { /* current timeline id unknown */ }
+        await this.walkTimeline(tl, files, ctx);
+        if (ctx.compound && tl.Export && this.resolve) {
+            const tmp = path.join(os.tmpdir(), `stockbrowser-credits-${process.pid}.otio`);
+            try {
+                if (await tl.Export(tmp, this.resolve.EXPORT_OTIO, this.resolve.EXPORT_NONE)) {
+                    for (const p of otioFiles(fs.readFileSync(tmp, 'utf8'))) files.add(p);
+                }
+            } catch { /* credits still return what the walk found */ }
+            finally { try { fs.unlinkSync(tmp); } catch { /* no file written */ } }
+        }
+        return { timeline: await tl.GetName(), files: [...files] };
+    }
+
+    async walkTimeline(tl, files, ctx) {
         for (const type of ['video', 'audio']) {
             const count = (await tl.GetTrackCount(type)) || 0;
             for (let i = 1; i <= count; i++) {
                 for (const it of (await tl.GetItemListInTrack(type, i)) || []) {
+                    try {
+                        const n = it.GetFusionCompCount ? (await it.GetFusionCompCount()) || 0 : 0;
+                        for (let c = 1; c <= n; c++) for (const p of await compFiles(await it.GetFusionCompByIndex(c))) files.add(p);
+                    } catch { /* no Fusion comp */ }
                     // Titles, generators, adjustment clips etc. have no media: Resolve answers
                     // "Item is not a media" with an error, so those are skipped.
                     try {
                         const mpi = it.GetMediaPoolItem ? await it.GetMediaPoolItem() : null;
-                        const p = mpi && (await mpi.GetClipProperty('File Path'));
-                        if (p) files.add(p);
+                        if (!mpi) continue;
+                        const p = await mpi.GetClipProperty('File Path');
+                        if (p) { files.add(p); continue; }
+                        if ((await mpi.GetClipProperty('Type')) === 'Compound') { ctx.compound = true; continue; }
+                        const id = mpi.GetUniqueId ? await mpi.GetUniqueId() : null;
+                        const nested = id && ctx.timelines.get(id);
+                        if (nested && !ctx.seen.has(id)) {
+                            ctx.seen.add(id);
+                            await this.walkTimeline(nested, files, ctx);
+                        }
                     } catch { /* not a media item */ }
                 }
             }
         }
-        return { timeline: await tl.GetName(), files: [...files] };
     }
 
     // part: { start, end } in seconds: set as the clip's In / Out in the Media Pool (one undo step), so

@@ -1,5 +1,5 @@
 // A small fake of Resolve's object model, for ResolveBridge tests.
-function fakeResolve({ clips = [], tracks = { video: [[]], audio: [[]] }, playhead = '01:00:10:00', fps = 24, clipFps = null } = {}) {
+function fakeResolve({ clips = [], tracks = { video: [[]], audio: [[]] }, playhead = '01:00:10:00', fps = 24, clipFps = null, timelines = [] } = {}) {
     const log = [];
     const mkClip = p => ({
         path: p, GetClipProperty: async k => (k === 'File Path' ? p : k === 'FPS' ? clipFps : null),
@@ -46,7 +46,10 @@ function fakeResolve({ clips = [], tracks = { video: [[]], audio: [[]] }, playhe
         GetName: async () => 'My Project', GetUniqueId: async () => 'p1',
         GetMediaPool: async () => pool, GetCurrentTimeline: async () => tl, SetCurrentTimeline: async () => true,
     };
-    const resolve = { GetProjectManager: async () => ({ GetCurrentProject: async () => project }) };
+    // Other project timelines (nested-timeline tests): each needs GetMediaPoolItem, like Resolve's.
+    project.GetTimelineCount = async () => timelines.length;
+    project.GetTimelineByIndex = async i => timelines[i - 1];
+    const resolve = { EXPORT_OTIO: 'otio', EXPORT_NONE: 'none', GetProjectManager: async () => ({ GetCurrentProject: async () => project }) };
     const wi = { Initialize: async () => true, GetResolve: async () => resolve };
     return { wi, log, root, tl };
 }

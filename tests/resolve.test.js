@@ -92,6 +92,65 @@ test('timeline credits skip titles, generators and other items that are not medi
     assert.deepEqual(r.files, ['C:\Lib\a.mp4', 'C:\Lib\b.wav']);
 });
 
+// Items for the credits walk: media clips, Fusion clips/titles, nested and compound clips.
+const mediaItem = (p, extra = {}) => ({ GetMediaPoolItem: async () => ({ GetClipProperty: async k => (k === 'File Path' ? p : ''), ...extra }) });
+const compOf = (...attrs) => ({ GetToolList: async () => Object.fromEntries(attrs.map((a, i) => [i + 1, { GetAttrs: async () => a }])) });
+const fusionTitle = comp => ({
+    GetMediaPoolItem: async () => { throw new Error('Item is not a media'); },
+    GetFusionCompCount: async () => 1, GetFusionCompByIndex: async () => comp,
+});
+
+test('timeline credits read Loader and MediaIn files inside Fusion comps', async () => {
+    const f = fakeResolve();
+    const comp = compOf({ TOOLST_Clip_Name: { 1: 'C:\\Lib\\l.png' } }, { TOOLST_Clip_Name: ['C:\\Lib\\m.mp4'] }, { TOOLB_Other: 1 });
+    f.tl.GetItemListInTrack = async t => (t === 'video' ? [fusionTitle(comp)] : []);
+    const r = await new ResolveBridge(f.wi, 'id').timelineFiles();
+    assert.deepEqual(r.files, ['C:\\Lib\\l.png', 'C:\\Lib\\m.mp4']);
+});
+
+test('timeline credits follow nested timelines and survive a cycle', async () => {
+    const uid = id => ({ GetUniqueId: async () => id, GetClipProperty: async () => '' });
+    const inner = { GetName: async () => 'Inner', GetMediaPoolItem: async () => uid('t2'), GetTrackCount: async t => (t === 'video' ? 1 : 0),
+        GetItemListInTrack: async () => [mediaItem('C:\\Lib\\n.mp4'), { GetMediaPoolItem: async () => uid('t1') }] };
+    const main = { GetMediaPoolItem: async () => uid('t1') };
+    const f = fakeResolve({ timelines: [main, inner] });
+    f.tl.GetMediaPoolItem = main.GetMediaPoolItem;
+    f.tl.GetItemListInTrack = async t => (t === 'video' ? [{ GetMediaPoolItem: async () => uid('t2') }] : []);
+    const r = await new ResolveBridge(f.wi, 'id').timelineFiles();
+    assert.deepEqual(r.files, ['C:\\Lib\\n.mp4']);
+});
+
+test('timeline credits read compound clips through an OTIO export, then delete it', async () => {
+    const f = fakeResolve();
+    const compound = mediaItem('', { GetClipProperty: async k => (k === 'Type' ? 'Compound' : '') });
+    f.tl.GetItemListInTrack = async t => (t === 'video' ? [mediaItem('C:\\Lib\\top.mp4'), compound] : []);
+    let exported = null;
+    f.tl.Export = async (file, type, sub) => {
+        exported = file;
+        assert.deepEqual([type, sub], ['otio', 'none']);
+        const ref = u => ({ OTIO_SCHEMA: 'ExternalReference.1', target_url: u });
+        const clip = u => ({ OTIO_SCHEMA: 'Clip.2', media_references: { DEFAULT_MEDIA: ref(u) } });
+        require('fs').writeFileSync(file, JSON.stringify({ tracks: { children: [{ children: [clip('C:\\Lib\\c one.mp4'), { children: [clip('file://localhost/C:/Lib/deep.wav')] }] }] } }));
+        return true;
+    };
+    const r = await new ResolveBridge(f.wi, 'id').timelineFiles();
+    assert.deepEqual(r.files.map(p => p.replace(/\\/g, '/')), ['C:/Lib/top.mp4', 'C:/Lib/c one.mp4', 'C:/Lib/deep.wav']);
+    assert.equal(require('fs').existsSync(exported), false);
+
+    // A failed export costs only the compound contents.
+    f.tl.Export = async () => false;
+    assert.deepEqual((await new ResolveBridge(f.wi, 'id').timelineFiles()).files, ['C:\\Lib\\top.mp4']);
+});
+
+test('timeline credits do not export when there is no compound clip', async () => {
+    const f = fakeResolve();
+    let exports = 0;
+    f.tl.Export = async () => { exports++; return true; };
+    f.tl.GetItemListInTrack = async t => (t === 'video' ? [mediaItem('C:\\Lib\\a.mp4')] : []);
+    await new ResolveBridge(f.wi, 'id').timelineFiles();
+    assert.equal(exports, 0);
+});
+
 test('sound effects: outermost free audio track; none free -> new track', async () => {
     const start = timecodeToFrames('01:00:10:00', 24);
     const busy = [[start - 10, start + 50]];

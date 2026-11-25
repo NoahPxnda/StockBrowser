@@ -866,6 +866,7 @@
             state.dupeCount = 0; state.hiddenCount = 0;
             stopHover();
             fetchAllAhead([], true);
+            releaseCardObservers();
             $('#grid').replaceChildren(...Array.from({ length: 12 }, () => h('div', { class: 'skeleton' })));
             $('#grid').classList.remove('tracklist');
             $('#resultInfo').replaceChildren(''); // the old count must not name the new type
@@ -1016,6 +1017,7 @@
         state.page = 1; state.items = []; state.keys = new Set(); state.exhausted = []; state.mixCarry = new Map(); state.hasMore = false;
         state.dupeCount = 0; state.hiddenCount = 0; state.loading = true;
         stopHover();
+        releaseCardObservers();
         $('#grid').replaceChildren(h('div', { class: 'skeleton' }));
         $('#empty').hidden = true;
         clearSearchNotices();
@@ -1197,11 +1199,26 @@
         clearTimeout(sizeSaveTimer);
         sizeSaveTimer = setTimeout(() => api.saveSettings({ cardSize: state.settings.cardSize }).catch(() => {}), 400);
     }
+    // Only cards near the screen are redrawn now; the rest redraw when they scroll close (dirtyWaves).
     function redrawWaves() {
         requestAnimationFrame(() => {
-            for (const c of $('#grid').querySelectorAll('.card.kind-audio')) { const p = waves.get(c.dataset.key); if (p) drawWave(c.querySelector('canvas.wave'), p); }
+            const cards = [...$('#grid').querySelectorAll('.card.kind-audio')].filter(c => waves.has(c.dataset.key));
+            const rects = cards.map(c => c.getBoundingClientRect()); // all reads before any canvas write
+            const edge = window.innerHeight + 300;
+            cards.forEach((c, i) => {
+                if (rects[i].bottom > -300 && rects[i].top < edge) drawWave(c.querySelector('canvas.wave'), waves.get(c.dataset.key));
+                else dirtyWaves.observe(c);
+            });
         });
     }
+    const dirtyWaves = new IntersectionObserver(entries => {
+        for (const en of entries) {
+            if (!en.isIntersecting) continue;
+            dirtyWaves.unobserve(en.target);
+            const p = waves.get(en.target.dataset.key);
+            if (p) drawWave(en.target.querySelector('canvas.wave'), p);
+        }
+    }, { rootMargin: '300px' });
     $('#cardSize').addEventListener('input', e => setCardSize(Number(e.target.value)));
 
     // ---------- justified rows (chunk 216): Image, Texture, Illustration and GIF keep their real shape, rows fill the width ----------
@@ -3053,6 +3070,7 @@
     }
     function unloadMedia(el) {
         previewEls.delete(el);
+        plainMedia.delete(el);
         el.pause();
         if (el.hasAttribute('src')) { el.removeAttribute('src'); el.load?.(); }
     }
@@ -3162,7 +3180,13 @@
             return url;
         });
         known.set(item.key, p);
+        capSize(known);
         return p;
+    }
+
+    // Per-item caches only grow while the panel stays open: forget the oldest past this many.
+    function capSize(c, max = 2000) {
+        while (c.size > max) c.delete(c.keys().next().value);
     }
 
     // ---------- previews fetched ahead ----------
@@ -3237,7 +3261,7 @@
             const w = await backgroundWave(item, 'preview', true);
             if (w && w.peaks) setPeaks(item, w.peaks, true);
             // The measurement may be remembered from an earlier day: make sure the file is here too.
-            if (await api.previewFile(item.key).catch(() => null)) cachedAhead.add(item.key);
+            if (await api.previewFile(item.key).catch(() => null)) { cachedAhead.add(item.key); capSize(cachedAhead); }
         } else if (item.ytdlp) {
             if (item.source === 'youtube') await videoStream(item);
         } else if (item.preview) {
@@ -3248,6 +3272,8 @@
 
     // Levels already measured this session (key|which -> result), so the next play is levelled from the start.
     const levelsKnown = new Map();
+    // playback.js frees a preview's blob URL when it evicts it: forget the level that held that URL.
+    if (window.PreviewLevel) window.PreviewLevel.onEvict = id => levelsKnown.delete(id.split('|').slice(0, 2).join('|'));
     function knownLevel(item, which) {
         return state.settings.levelPreviews === false ? null : levelsKnown.get(`${item.key}|${which}`) || null;
     }
@@ -3293,7 +3319,7 @@
         const r = await measureLevel(item, which);
         if (!r) return null;
         const out = normalize ? r : { url: r.url, gainDb: 0, peaks: r.peaks };
-        if (normalize) levelsKnown.set(id, out);
+        if (normalize) { levelsKnown.set(id, out); capSize(levelsKnown); }
         return out;
     }
 
@@ -3317,9 +3343,10 @@
         const call = local ? api.localWave : forLevel ? api.previewLevel : api.previewWave;
         if (!bgWaves.has(id)) {
             bgWaves.set(id, call(item.key).catch(() => null).then(w => {
-                if (forLevel && !local && w && w.gainDb != null) measured.add(item.key);
+                if (forLevel && !local && w && w.gainDb != null) { measured.add(item.key); capSize(measured); }
                 return w;
             }));
+            capSize(bgWaves);
         }
         return bgWaves.get(id);
     }
@@ -3364,12 +3391,14 @@
         if (card) drawWave(card.querySelector('canvas.wave'), peaks);
         if (state.playerIndex >= 0 && state.items[state.playerIndex] === item) drawWave($('#pStage canvas.wave'), peaks);
         clearTimeout(wavesSave);
-        wavesSave = setTimeout(() => {
+        const write = () => {
             try {
                 while (waves.size > 1500) waves.delete(waves.keys().next().value);
                 localStorage.setItem(WAVES_KEY, JSON.stringify(Object.fromEntries(waves)));
             } catch { /* storage full or blocked: waveforms are just redrawn next time */ }
-        }, 1000);
+        };
+        // Up to 1500 waveforms are rewritten each time: wait for a lull, then do it when idle.
+        wavesSave = setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(write, { timeout: 5000 }) : write()), 5000);
     }
 
     function drawWave(canvas, peaks) {
@@ -3421,6 +3450,8 @@
     // past before their turn leave the queue, so the ones you're looking at come first.
     let waveQueue = [];
     let waveBusy = 0;
+    // A new search drops the old cards: stop watching them so they can be freed.
+    function releaseCardObservers() { thumbObserver.disconnect(); waveObserver.disconnect(); dirtyWaves.disconnect(); waveQueue = []; }
     const waveObserver = new IntersectionObserver(entries => {
         for (const en of entries) {
             const item = itemByKey(en.target.dataset.key);
@@ -3813,7 +3844,7 @@
         if (listView && listView.item.key !== key) { listStack.push(listView); listView = null; }
         if (!listView) {
             listView = { saved: {
-                items: state.items, keys: state.keys, hasMore: state.hasMore, page: state.page, exhausted: state.exhausted, mixCarry: state.mixCarry,
+                items: state.items, keys: state.keys, hasMore: state.hasMore, page: StockLoadMore.resumePage(state), exhausted: state.exhausted, mixCarry: state.mixCarry,
                 dupeCount: state.dupeCount, hiddenCount: state.hiddenCount, scroll: $('#scroller').scrollTop,
                 nodes: [...$('#grid').children], info: [...$('#resultInfo').childNodes], more: !$('#moreBtn').hidden, empty: !$('#empty').hidden,
                 audio: $('#grid').classList.contains('audio'),

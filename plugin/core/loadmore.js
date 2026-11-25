@@ -23,5 +23,9 @@
     // A whole page hidden by the filters: how many more pages to fetch by themselves.
     function filteredRetries(youtube) { return youtube ? 1 : 4; }
 
-    return { shouldLoad, filteredRetries, YOUTUBE_AUTO_PAGES };
+    // The page to come back to when the results are set aside (a playlist opens) while a page is
+    // loading: that page was counted before it arrived and is abandoned, so ask for it again.
+    function resumePage(s) { return s.loading && s.page > 1 ? s.page - 1 : s.page; }
+
+    return { shouldLoad, filteredRetries, resumePage, YOUTUBE_AUTO_PAGES };
 });

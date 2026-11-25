@@ -54,11 +54,27 @@ const AiTagger = (() => {
         if (data.type === 'result') p.resolve({ tags: data.tags, p: data.p }); else p.reject(new Error(data.message));
     }
 
+    // The CLIP/CLAP WASM heap never shrinks: end the worker when tagging is off or has been idle.
+    const WORKER_IDLE_MS = 5 * 60 * 1000;
+    let workerIdle = 0;
+    function stopWorker() {
+        clearTimeout(workerIdle);
+        if (!worker) return;
+        const err = new Error('The AI worker was stopped.');
+        for (const p of pending.values()) p.reject(err);
+        pending.clear();
+        worker.terminate();
+        worker = null; modelWorked.clear();
+    }
+
     function runJob(job) {
         return new Promise((resolve, reject) => {
             const id = ++jobId;
             pending.set(id, { resolve, reject, job });
+            clearTimeout(workerIdle);
             ensureWorker().postMessage({ type: 'tag', id, job });
+        }).finally(() => {
+            if (!pending.size) { clearTimeout(workerIdle); workerIdle = setTimeout(() => { if (!pending.size) stopWorker(); }, WORKER_IDLE_MS); }
         });
     }
 
@@ -179,7 +195,7 @@ const AiTagger = (() => {
 
     // Switched on / off, other engine, other words: start (again) or stop.
     function settingsChanged() {
-        if (!enabled()) { clearTimeout(timer); timer = 0; confirm = null; return paint(); }
+        if (!enabled()) { clearTimeout(timer); timer = 0; confirm = null; stopWorker(); return paint(); }
         refreshCounts();
         if (!running) schedule(1000);
     }

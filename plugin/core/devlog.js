@@ -312,7 +312,7 @@ class DevLog {
         const context = { operationId: randomUUID() };
         return this.context.run(context, async () => {
             const start = performance.now();
-            this.info(area, name, { ...detail, event: `${label(name)}.start`, parentId });
+            if (this.checks) this.info(area, name, { ...detail, event: `${label(name)}.start`, parentId });
             let result, thrown;
             try { result = await fn(); return result; }
             catch (error) { thrown = error; throw error; }

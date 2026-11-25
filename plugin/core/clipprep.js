@@ -36,9 +36,17 @@ class ClipPrep {
     }
 
     // key -> file, for every clip named so far.
+    // Parsed once per file change (a drag asks several times); entries whose file is gone are dropped on load.
     clips() {
-        const d = readJson(this.clipsFile(), null);
-        return d && d.files ? d : { version: 1, files: {} };
+        const file = this.clipsFile();
+        let stamp = '';
+        try { const st = fs.statSync(file); stamp = `${st.mtimeMs}:${st.size}`; } catch { /* no file yet */ }
+        if (this.parsed && this.parsed.file === file && this.parsed.stamp === stamp) return this.parsed.data;
+        const d = readJson(file, null);
+        const data = d && d.files ? d : { version: 1, files: {} };
+        for (const [k, out] of Object.entries(data.files)) if (!this.jobs.has(k) && !fs.existsSync(out)) delete data.files[k];
+        this.parsed = { file, stamp, data };
+        return data;
     }
 
     // The readable name of this job's file: remembered in clips.json the first time, so the same job always gets it.
@@ -58,6 +66,7 @@ class ClipPrep {
         const tmp = `${clips}.${process.pid}.${Date.now()}.tmp`;
         fs.writeFileSync(tmp, JSON.stringify(d));
         replaceFileSync(tmp, clips);
+        this.parsed = null;
         return out;
     }
 

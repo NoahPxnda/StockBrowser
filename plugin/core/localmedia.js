@@ -51,16 +51,26 @@ function peaksOf(samples) {
     return out.map(v => (max ? Math.round((v / max) * 255) : 0));
 }
 
+// A Map that forgets its oldest entries past 5000, so a long session over a big folder stays small.
+class CappedMap extends Map {
+    set(key, value) {
+        super.delete(key);
+        super.set(key, value);
+        while (this.size > 5000) this.delete(this.keys().next().value);
+        return this;
+    }
+}
+
 class LocalMedia {
     constructor(settings, ffmpegPath, nativeImage = null) {
         this.settings = settings;
         this.ffmpegPath = ffmpegPath; // async () => path or throws
         this.nativeImage = nativeImage;
-        this.waves = new Map();
+        this.waves = new CappedMap();
         this.jobs = new Map();
-        this.sigMemo = new Map(); // path -> file signature (cachedTags)
-        this.tagMemo = new Map(); // file signature -> tags read earlier (or null)
-        this.audioHeaders = new Map(); // measured input durations, keyed by the current file signature
+        this.sigMemo = new CappedMap(); // path -> file signature (cachedTags)
+        this.tagMemo = new CappedMap(); // file signature -> tags read earlier (or null)
+        this.audioHeaders = new CappedMap(); // measured input durations, keyed by the current file signature
     }
 
     cacheDir() {

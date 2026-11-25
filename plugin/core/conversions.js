@@ -21,10 +21,13 @@ class Conversions {
 
     get file() { return path.join(this.dir(), 'conversions.json'); }
 
+    // Parsed once; only write() changes the file, so the Resolve poll doesn't re-read it every 4 s.
     read() {
+        if (this.cached && this.cached.file === this.file) return this.cached.data;
         const d = readJson(this.file, null);
-        if (d && d.files) return d;
-        return { version: 1, files: {} };
+        const data = d && d.files ? d : { version: 1, files: {} };
+        this.cached = { file: this.file, data };
+        return data;
     }
 
     write(data) {
@@ -32,6 +35,8 @@ class Conversions {
         const tmp = `${this.file}.${process.pid}.${Date.now()}.tmp`;
         fs.writeFileSync(tmp, JSON.stringify(data));
         replaceFileSync(tmp, this.file);
+        this.cached = { file: this.file, data };
+        this.absent = null;
     }
 
     // out (a converted file) was made from `source` for `project` ({ id, name }; none = no project open, never cleaned up).
@@ -105,6 +110,15 @@ class Conversions {
     }
 
     // Converted files this project uses that are no longer there.
+    // The same list, re-checked only when the project or the record changes (the 4 s Resolve poll uses this one).
+    missingCached(projectId) {
+        if (!projectId) return [];
+        if (this.absent && this.absent.id === projectId) return this.absent.list;
+        const list = this.missing(projectId);
+        this.absent = { id: projectId, list };
+        return list;
+    }
+
     missing(projectId) {
         if (!projectId) return [];
         return Object.entries(this.read().files)

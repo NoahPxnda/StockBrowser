@@ -91,17 +91,18 @@ class Converter {
     }
 
     // Returns the converted file's path ({ path, reused, beside, fellBack }); the input if it is already such a file.
-    convert(input, id, options) {
+    // signal: cancels the ffmpeg run (the first caller's signal serves callers that share the job).
+    convert(input, id, options, signal) {
         let args, plan;
         try { args = buildArgs(id, options); plan = this.plan(input, id, options); } catch (e) { return Promise.reject(e); } // unsupported settings: before any work
         const running = this.inflight.get(plan.out);
         if (running) return running.job;
-        const job = this._convert(input, id, options, plan, args).finally(() => this.inflight.delete(plan.out));
+        const job = this._convert(input, id, options, plan, args, signal).finally(() => this.inflight.delete(plan.out));
         this.inflight.set(plan.out, { job, identity: JSON.stringify([path.resolve(input).toLowerCase(), id, Opts.normalize(id, options)]) });
         return job;
     }
 
-    async _convert(input, id, options, { out, beside, fellBack }, args) {
+    async _convert(input, id, options, { out, beside, fellBack }, args, signal) {
         const result = reused => ({ path: out, reused, beside, fellBack });
         if (path.resolve(input).toLowerCase() === path.resolve(out).toLowerCase()) return { path: input, reused: true };
         if (fs.existsSync(out) && fs.statSync(out).mtimeMs >= fs.statSync(input).mtimeMs) return result(true);
@@ -114,7 +115,7 @@ class Converter {
         fs.mkdirSync(path.dirname(out), { recursive: true });
         const part = `${out}.part${PROFILES[id].ext}`;
         try {
-            await this.normalizer.run(bin, ['-hide_banner', '-y', '-i', input, ...args, part]);
+            await this.normalizer.run(bin, ['-hide_banner', '-y', '-i', input, ...args, part], signal);
             fs.renameSync(part, out);
         } finally {
             fs.rmSync(part, { force: true });

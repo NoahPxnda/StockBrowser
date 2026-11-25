@@ -30,6 +30,7 @@ const { isMusic } = require('./core/sources/common');
 const { ResolveBridge, DEFAULT_BINS } = require('./core/resolve');
 const { scanHealth, findMovedMany } = require('./core/libraryhealth');
 const dup = require('./core/duplicates');
+const { affectsOrganization } = require('./core/settingsgate');
 const freesoundAuth = require('./core/freesoundAuth');
 const groupcover = require('./core/groupcover');
 const { Normalizer, soundSettings, modeKey } = require('./core/normalize');
@@ -194,11 +195,12 @@ function assetFor(key) {
 // YouTube videos found in your yt-dlp folders count as "your file" (never downloaded again).
 let fsEarlier = new Map(); // Freesound id -> earlier files (see freesound.existingFiles)
 const fsUsers = new Map(); // freesound key -> uploader of the latest result seen
-function libraryStatus(keys) {
+// onDisk: Set of folder-result keys already known to exist (decorate checks them without blocking); otherwise checked here.
+function libraryStatus(keys, onDisk = null) {
     const out = library.status(keys.filter(k => !k.startsWith('folders:')), { normalize: modeKey(settings.get('normalizeSounds'), settings.get('soundAdvanced')) });
     for (const k of keys) {
         const a = k.startsWith('folders:') && assets.get(k);
-        if (a && fs.existsSync(a.localFile)) out[k] = { quality: 'on disk', path: a.localFile, usePath: a.localFile };
+        if (a && (onDisk ? onDisk.has(k) : fs.existsSync(a.localFile))) out[k] = { quality: 'on disk', path: a.localFile, usePath: a.localFile };
         // The same kind of file a download would make (video with sound by default), so dragging a card
         // never picks a silent video-only file that Download would have skipped.
         const earlier = !out[k] && k.startsWith('youtube:') && earlierFile(k, settings.get('youtubeMode'));
@@ -209,6 +211,16 @@ function libraryStatus(keys) {
         if (fsFile) out[k] = { quality: 'your file', path: fsFile, usePath: fsFile };
     }
     return out;
+}
+
+// The same, with the per-file existence checks done in parallel off the main thread (a NAS folder makes the sync ones visible while scrolling).
+async function libraryStatusAsync(keys) {
+    const onDisk = new Set();
+    await Promise.all(keys.map(async k => {
+        const a = k.startsWith('folders:') && assets.get(k);
+        if (a && a.localFile && await fs.promises.access(a.localFile).then(() => true, () => false)) onDisk.add(k);
+    }));
+    return libraryStatus(keys, onDisk);
 }
 
 function poolFresh() {
@@ -275,9 +287,10 @@ async function decorate(items) {
     if (items.some(a => a.source === 'youtube')) ytEarlier = youtube.existingFiles(settings, poolFresh);
     if (items.some(a => a.source === 'freesound')) {
         fsEarlier = freesound.existingFiles(settings, poolFresh);
-        for (const a of items) if (a.source === 'freesound') fsUsers.set(a.key, a.author);
+        for (const a of items) if (a.source === 'freesound') { fsUsers.delete(a.key); fsUsers.set(a.key, a.author); }
+        while (fsUsers.size > 5000) fsUsers.delete(fsUsers.keys().next().value);
     }
-    const status = libraryStatus(items.map(a => a.key));
+    const status = await libraryStatusAsync(items.map(a => a.key));
     const paths = Object.values(status).map(s => s.usePath).filter(Boolean);
     // From the cached Media Pool map only; when a fresh one is ready the panel is told to update its badges.
     const inProject = new Set((await bridge.inProject(paths, { onFresh: poolFresh }).catch(() => [])).map(p => p.toLowerCase()));
@@ -451,11 +464,13 @@ async function ensureFile(key, opts, signal) {
 
 const playlistFolders = new Map(); // playlist key -> its folder, for "Show folder"
 const playlistTracks = new Map();  // playlist key -> { title, keys } once opened (yt-dlp takes a few seconds)
+// Oldest entries out, so the maps above stay small over a long session.
+function capMap(map, max = 200) { while (map.size > max) map.delete(map.keys().next().value); }
 
 // The folder exists, with the playlist's cover as folder.jpg (Windows shows it as the folder's picture).
 async function playlistFolderReady(plKey, folder) {
     fs.mkdirSync(folder, { recursive: true });
-    playlistFolders.set(plKey, folder);
+    playlistFolders.set(plKey, folder); capMap(playlistFolders);
     const pl = assets.get(plKey);
     const cover = path.join(folder, 'folder.jpg');
     const url = pl && (pl.thumbLarge || pl.thumb);
@@ -610,7 +625,7 @@ async function openPlaylist(key, { category } = {}) {
         remember(r.tracks);
         items = r.tracks;
         known = { title: r.title, keys: items.map(t => t.key), category: category || '' };
-        playlistTracks.set(key, known);
+        playlistTracks.set(key, known); capMap(playlistTracks);
     }
     return { title: known.title, items: await decorate(items) };
 }
@@ -624,7 +639,7 @@ async function downloadPlaylist(key, opts = {}) {
         variantFor: (track, o) => ytdlpVariant(track, o),
         progress: progressSender(key),
     }));
-    playlistFolders.set(key, out.folder);
+    playlistFolders.set(key, out.folder); capMap(playlistFolders);
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:progress', { key, fraction: 1, done: true });
     return out;
 }
@@ -829,12 +844,13 @@ function registerHandlers() {
     };
     // Hash only files whose size collides with another library file.
     const dupPrepareHashes = async items => {
-        const bySize = new Map();
+        const bySize = new Map(), current = new Set();
         for (const e of Object.values(items)) {
             if (!e.asset || e.asset.source === 'folders') continue;
             for (const f of Object.values(e.files || {})) {
                 const file = library.abs(f.file);
                 let st; try { st = await fs.promises.stat(file); } catch { continue; }
+                current.add(file);
                 (bySize.get(st.size) || bySize.set(st.size, []).get(st.size)).push({ file, sig: dupSig(st) });
             }
         }
@@ -845,15 +861,18 @@ function registerHandlers() {
                 try { dupHashes.set(file, { sig, hash: await hashFile(file) }); } catch { dupHashes.delete(file); }
             }
         }
+        for (const f of dupHashes.keys()) if (!current.has(f)) dupHashes.delete(f); // deleted files
     };
     // 8x8 grey average hash (64 bits) of a file's thumbnail, remembered per file size + date.
     const dupPrepare = async items => {
+        const current = new Set();
         for (const e of Object.values(items)) {
             const kind = e.asset && e.asset.kind;
             if (kind !== 'video' && kind !== 'image') continue;
             for (const f of Object.values(e.files || {})) {
                 const file = library.abs(f.file);
-                let st; try { st = fs.statSync(file); } catch { continue; }
+                let st; try { st = await fs.promises.stat(file); } catch { continue; }
+                current.add(file);
                 const sig = `${st.size}:${st.mtimeMs}`;
                 if (dupFp.get(file)?.sig === sig) continue;
                 const jpg = await localMedia.thumb(file, kind).catch(() => null);
@@ -870,6 +889,7 @@ function registerHandlers() {
                 dupFp.set(file, { sig, fp, thumb: jpg });
             }
         }
+        for (const f of dupFp.keys()) if (!current.has(f)) dupFp.delete(f);
     };
     const dupCtx = async () => {
         const placements = (() => {
@@ -988,8 +1008,10 @@ function registerHandlers() {
         const previousDir = settings.get('libraryDir');
         const saved = settings.update(patch);
         if ('libraryDir' in patch) moveAppData(previousDir);
-        librarySetup.settingsChanged();
-        organizationDiscovery.refresh().catch(e => devlog.info('autofile', e.message));
+        if (affectsOrganization(patch)) {
+            librarySetup.settingsChanged();
+            organizationDiscovery.refresh().catch(e => devlog.info('autofile', e.message));
+        }
         if ('uiScale' in patch) applyUiScale();
         return saved;
     }));
@@ -1078,7 +1100,7 @@ function registerHandlers() {
         const id = chooseProfile(kind, opts && opts.convert, settings.all());
         if (!id) return r;
         const options = opts && opts.convertOptions;
-        const c = await converter.convert(r.path, id, options);
+        const c = await cancellable(`${r.asset.key}|convert`, signal => converter.convert(r.path, id, options, signal));
         if (c.path !== r.path) {
             const st = known || await bridge.status().catch(() => ({}));
             try { conversions.record(c.path, { source: r.path, key: r.asset.key, profile: id, options: options && Opts.normalize(id, options), beside: c.beside }, { id: st.projectId, name: st.project }); } catch { /* only the clean-up loses track */ }
@@ -1091,7 +1113,7 @@ function registerHandlers() {
         const st = await bridge.status();
         try {
             conversions.seen({ id: st.projectId, name: st.project });
-            st.restorable = conversions.missing(st.projectId).length;
+            st.restorable = conversions.missingCached(st.projectId).length;
         } catch { /* no clean-up info */ }
         return st;
     }

@@ -19,6 +19,7 @@ class ListCache {
     constructor(ttl = 30000) { this.ttl = ttl; this.key = null; this.at = 0; this.value = null; }
     get(key, make, now = Date.now()) {
         if (this.key === key && now - this.at < this.ttl) return this.value;
+        this.value = null; // an expired list is not kept while the next one is made
         this.value = make(); this.key = key; this.at = now;
         return this.value;
     }

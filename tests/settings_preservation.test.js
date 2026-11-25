@@ -130,13 +130,13 @@ test('157: public group editor preserves false and sibling types through selecti
         coverOverrides: { album: '/fixture/chosen.jpg' }, cardSize: { music: 1 }, musicLayout: 'grid', albumTracks: 'grid' });
     const r = renderer(settings); r.controller.openSettings('appearance');
     const editor = r.nodes.get('#groupAppearanceEditor');
-    const details = descendant(editor, el => el['aria-label'] === 'Regular groups Show details');
+    const details = descendant(editor, el => el['aria-label'] === 'Groups Show details');
     assert.equal(details.checked, false);
     const albums = descendant(editor, el => el.text === 'Albums'); await albums.fire('click');
     assert.equal(r.saves, 0, 'changing group type is UI state only');
     const size = descendant(editor, el => el['aria-label'] === 'Albums Card size'); size.value = 'compact'; await size.fire('change');
-    const regular = descendant(editor, el => el.text === 'Regular groups'); await regular.fire('click');
-    assert.equal(descendant(editor, el => el['aria-label'] === 'Regular groups Show details').checked, false);
+    const regular = descendant(editor, el => el.text === 'Groups'); await regular.fire('click');
+    assert.equal(descendant(editor, el => el['aria-label'] === 'Groups Show details').checked, false);
     await r.nodes.get('#settings').close();
     const saved = new Settings(settings.file).all();
     assert.deepEqual(saved.groupAppearance.regular, { artwork: 'folder', size: 'compact', details: false });
@@ -246,7 +246,7 @@ test('145: first explicit inherited reset seeds saved filters; returning to inhe
 test('157: failed second group edit restores the latest saved choice', async () => {
     const settings = new Settings(path.join(tempDir(), 'settings.json'));
     const r = renderer(settings); r.controller.openSettings('appearance');
-    const size = descendant(r.nodes.get('#groupAppearanceEditor'), el => el['aria-label'] === 'Regular groups Card size');
+    const size = descendant(r.nodes.get('#groupAppearanceEditor'), el => el['aria-label'] === 'Groups Card size');
     size.value = 'compact'; await size.fire('change');
     assert.equal(settings.get('groupAppearance').regular.size, 'compact');
     r.reject(); size.value = 'comfortable'; await size.fire('change');

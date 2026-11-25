@@ -796,6 +796,10 @@
         filtersChanged(el.dataset.f);
     }
     $('#resultsBar').addEventListener('change', onFilterChange);
+    // Escape closes Filters from its button too (focus stays there after a mouse click).
+    $('#filtersBtn').addEventListener('keydown', e => {
+        if (e.key === 'Escape' && !$('#filtersPanel').hidden) { e.preventDefault(); setFiltersOpen(false); }
+    });
     $('#filtersPanel').addEventListener('keydown', e => {
         if (e.key === 'Escape') { setFiltersOpen(false); $('#filtersBtn').focus(); }
     });
@@ -4801,7 +4805,7 @@
         const tagItem = mi('Edit tags…', () => openTags(item));
         const similar = item.playlist ? null : mi('Find similar', () => findSimilar(item));
         const site = item.gif && item.pageUrl ? mi('Open page', () => api.openExternal(item.pageUrl))
-            : item.key ? mi('Open in Explorer', () => api.showInFolder(item.key).catch(err => toast(err.message, 'err'))) : null;
+            : item.key && item.downloaded ? mi('Open in Explorer', () => api.showInFolder(item.key).catch(err => toast(err.message, 'err'))) : null;
         showMenu(e, ...put, tagItem, similar, site, h('div', { class: 'msep' }),
             mi('Star into', null, { sub: collectionMenuItems(item).slice(1) }));
     }

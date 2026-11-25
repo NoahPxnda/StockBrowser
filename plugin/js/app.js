@@ -4571,7 +4571,7 @@
             return;
         }
         t.innerHTML = `<div class="t-head"><label class="t-filter"><input id="diskFilter" placeholder="Filter folders" value="${escD(disk.filter)}" aria-label="Filter folders" autocomplete="off"></label>
-            <button type="button" class="ib" data-act="collapseAll" title="Collapse all" aria-label="Collapse all"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4-3 4 3M4 10l4 3 4-3"/></svg></button>
+            <button type="button" class="ib" data-act="collapseAll" title="Collapse / expand all" aria-label="Collapse or expand all"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4-3 4 3M4 10l4 3 4-3"/></svg></button>
             <button type="button" class="ib" data-act="rail" title="Shrink the folder panel to a rail" aria-label="Collapse panel">${PANEL_SVG}</button></div>
             <div class="t-scroll" role="tree" aria-label="Folders" tabindex="0"></div>
             <div class="t-foot"><span>${v ? plural(v.tree.filter(r => !r.depth).length, 'location') : ''}</span><span class="grow"></span><button type="button" class="btn ghost sm" data-act="add" title="Add a folder in Settings">+ Add folder</button></div>
@@ -4647,7 +4647,13 @@
         if (act) {
             const u = diskUi(), v = disk.view, k = act.dataset.act;
             if (k === 'rail') { u.rail = !u.rail; saveDiskUi(); paintTree(); }
-            else if (k === 'collapseAll') { u.open = []; for (let r = rowOf(disk.path); r && r.parent; r = rowOf(r.parent)) u.open.push(r.parent); saveDiskUi(); paintTreeRows(); }
+            else if (k === 'collapseAll') {
+                const keep = []; // the open folder's ancestors stay open so it stays visible
+                for (let r = rowOf(disk.path); r && r.parent; r = rowOf(r.parent)) keep.push(r.parent);
+                if (v.tree.every(r => !r.kids || keep.includes(r.path) || !isOpenDir(r.path))) setOpen(v.tree.filter(r => r.kids).map(r => r.path), true); // already collapsed: expand
+                else { u.open = keep; saveDiskUi(); }
+                paintTreeRows();
+            }
             else if (k === 'expandAll') { setOpen(v.tree.filter(r => r.kids).map(r => r.path), true); paintTreeRows(); }
             else if (k === 'secPins') { u.pinsHidden = !u.pinsHidden; saveDiskUi(); paintTreeRows(); }
             else if (k === 'add') openSettings('library');

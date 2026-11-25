@@ -32,7 +32,7 @@ test('reconcile keeps accepted decisions, stable IDs, missing files and undo whi
     assert.deepEqual(next.migration.original, initial.migration.original);
     let writes = 0;
     const write = f.store.write.bind(f.store);
-    f.store.write = doc => { writes++; write(doc); };
+    f.store.write = doc => { writes++; return write(doc); };
     assert.deepEqual(f.store.reconcile(f.input([f.first, f.second])), next);
     assert.equal(writes, 0);
     assert.deepEqual(f.store.reconcile({ inventory: [], groups: [] }), next);

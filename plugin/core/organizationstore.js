@@ -148,8 +148,7 @@ class OrganizationStore {
                 }
                 this.tags.write(data);
             }
-            this.write(next);
-            return clone(next);
+            return JSON.parse(this.write(next)); // the text just written: no second stringify
         });
     }
 
@@ -178,15 +177,19 @@ class OrganizationStore {
 
     write(document) {
         const temporary = `${this.file}.${crypto.randomUUID()}.tmp`;
-        let handle;
+        let handle, text;
         try {
             handle = fs.openSync(temporary, 'wx');
-            fs.writeFileSync(handle, JSON.stringify(document, null, 2));
+            text = JSON.stringify(document);
+            fs.writeFileSync(handle, text);
             fs.fsyncSync(handle);
             fs.closeSync(handle);
             handle = null;
             replaceFileSync(temporary, this.file);
-            this.cache = null;
+            // Every caller passes a fresh document it no longer mutates (callers get a parsed copy), so the cache may hold it.
+            const stat = fs.statSync(this.file);
+            this.cache = document.pendingTags ? null : { mtimeMs: stat.mtimeMs, size: stat.size, doc: document };
+            return text;
         } catch (error) {
             if (handle !== null && handle !== undefined) fs.closeSync(handle);
             try { fs.unlinkSync(temporary); } catch (cleanupError) { if (cleanupError.code !== 'ENOENT') throw cleanupError; }
@@ -200,8 +203,7 @@ class OrganizationStore {
             if (existing) return existing;
             const { state, migration } = migrateLegacy(input);
             const doc = validateDocument({ schemaVersion: 1, revision: 0, state, undo: null, migration });
-            this.write(doc);
-            return clone(doc);
+            return JSON.parse(this.write(doc)); // the text just written: no second stringify
         });
     }
 
@@ -212,8 +214,7 @@ class OrganizationStore {
             if (!current) {
                 fresh.migration.evidenceVersion = 2;
                 const initial = validateDocument({ schemaVersion: 1, revision: 0, ...fresh, undo: null });
-                this.write(initial);
-                return clone(initial);
+                return JSON.parse(this.write(initial)); // the text just written: no second stringify
             }
             const migration = clone(current.migration);
             migration.evidenceVersion = 2;
@@ -236,8 +237,7 @@ class OrganizationStore {
             const next = validateDocument({ ...current, state, undo, ...(redo ? { redo } : {}), migration });
             if (JSON.stringify(next) === JSON.stringify(current)) return current;
             next.revision++;
-            this.write(next);
-            return clone(next);
+            return JSON.parse(this.write(next)); // the text just written: no second stringify
         });
     }
 
@@ -252,8 +252,7 @@ class OrganizationStore {
             if (origin === 'manual') next.lastManualRevision = next.revision; // Undo organize refuses once a hand edit follows the run
             delete next.undoTags;
             delete next.redo;
-            this.write(next);
-            return clone(next);
+            return JSON.parse(this.write(next)); // the text just written: no second stringify
         });
     }
 
@@ -270,8 +269,7 @@ class OrganizationStore {
             const next = { ...current, revision: current.revision + 1, state: validateState(candidateState), migration, undo: current.state };
             delete next.undoTags;
             delete next.redo;
-            this.write(next);
-            return clone(next);
+            return JSON.parse(this.write(next)); // the text just written: no second stringify
         });
     }
 
@@ -285,8 +283,7 @@ class OrganizationStore {
             const next = { ...current, revision: current.revision + 1, state: validateState(snapshot), undo: current.state };
             delete next.undoTags;
             delete next.redo;
-            this.write(next);
-            return clone(next);
+            return JSON.parse(this.write(next)); // the text just written: no second stringify
         });
     }
 
@@ -311,8 +308,7 @@ class OrganizationStore {
                     return this.recoverTags(pending);
                 });
             }
-            this.write(next);
-            return clone(next);
+            return JSON.parse(this.write(next)); // the text just written: no second stringify
         });
     }
 
@@ -326,8 +322,7 @@ class OrganizationStore {
             const next = { ...current, revision: current.revision + 1, state: current.redo, undo: current.state, lastManualRevision: current.revision + 1 };
             delete next.redo;
             delete next.undoTags;
-            this.write(next);
-            return clone(next);
+            return JSON.parse(this.write(next)); // the text just written: no second stringify
         });
     }
 }

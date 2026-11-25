@@ -56,6 +56,22 @@ test('migration keeps scoped IDs, every asset once, legacy records and original 
     assert.deepEqual(f.input.inventory.map(x => fs.readFileSync(x.path)), before);
 });
 
+test('a commit does not re-read the document it just wrote', () => {
+    const f = fixture();
+    const store = new OrganizationStore(path.join(f.dir, 'organization.json'));
+    const initial = store.migrate(f.input);
+    store.commit(0, initial.state, 'manual');
+    const read = fs.readFileSync;
+    let reads = 0;
+    fs.readFileSync = (...args) => { reads++; return read(...args); };
+    try {
+        const next = store.commit(1, initial.state, 'manual');
+        assert.equal(store.load().revision, next.revision);
+    } finally { fs.readFileSync = read; }
+    assert.equal(reads, 0);
+    assert.equal(new OrganizationStore(store.file).load().revision, 2);
+});
+
 test('validation, provenance, stale revision and durable undo are atomic', () => {
     const f = fixture();
     const store = new OrganizationStore(path.join(f.dir, 'organization.json'));

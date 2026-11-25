@@ -38,7 +38,9 @@
     const SD = window.StockSearchDefaults;
     let searchSession = null;
 
-    function beginSearchSession() {
+    // fresh: a restart or a switch of media, site or scope drops every filter and tag back to the defaults.
+    function beginSearchSession(fresh) {
+        if (fresh) state.filters = { ...DEFAULT_FILTERS, project: state.site === 'folders' ? '' : 'current' };
         if (!SD || !state.settings.searchDefaults || ['folders', 'library', 'collections'].includes(state.site)) {
             searchSession = null;
             return;
@@ -238,7 +240,7 @@
         // Picking Freesound while on Video jumps to Sound, and back.
         const kinds = siteKinds(state.site);
         if (!kinds.includes(state.kind)) state.kind = kinds[0];
-        beginSearchSession();
+        beginSearchSession(true);
         savePrefs();
         syncControls();
         runSearch(true);
@@ -355,7 +357,7 @@
         if (!b || b.dataset.kind === state.kind) return;
         state.kind = b.dataset.kind;
         if (!siteKinds(state.site).includes(state.kind)) state.site = 'all';
-        beginSearchSession();
+        beginSearchSession(true);
         savePrefs();
         syncControls();
         runSearch(true);
@@ -780,7 +782,6 @@
             searchSession.lastFilters = { ...state.filters };
         }
         paintFilters();
-        api.saveSettings({ filters: { ...state.filters, needsLook: false } }).catch(() => {}); // /needs-look is for one search only
         runSearch(true);
     }
 
@@ -1051,7 +1052,7 @@
     function switchTo(site, kind) {
         const changed = state.site !== site || state.kind !== kind;
         state.site = site; state.kind = kind;
-        if (changed) beginSearchSession();
+        if (changed) beginSearchSession(true);
         savePrefs(); syncControls(); runSearch(true);
     }
 
@@ -5882,12 +5883,10 @@ document.addEventListener('keydown', e => { if (!$('#organizationGuideDlg').open
             state.version = s.version;
             state.pluginDir = s.pluginDir;
             state.changedAt = s.changedAt;
-            state.filters = { ...DEFAULT_FILTERS, ...(s.settings.filters || {}), needsLook: false };
-            if (state.filters.hideShorts && !state.filters.hideShortForm) state.filters.hideShortForm = true;
             // The panel always opens on Videos, Online, All (the last tab is not restored).
             state.site = 'all';
             state.kind = 'video';
-            beginSearchSession();
+            beginSearchSession(true);
             state.collections = collections;
             const lastColl = state.collections.find(c => c.id === s.settings.lastCollection);
             state.collection = (lastColl || state.collections[0] || {}).id || '';

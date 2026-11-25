@@ -7,7 +7,7 @@ const D = require('../plugin/core/searchdefaults');
 const SF = require('../plugin/core/slashfilters');
 
 function fixture(defaults = null) {
-    const source = fs.readFileSync(path.join(__dirname, '../plugin/js/app.js'), 'utf8');
+    const source = fs.readFileSync(path.join(__dirname, '../plugin/js/app.js'), 'utf8').replace(/\r\n/g, '\n'); // the anchors below assume LF
     const elements = new Map();
     const $ = selector => {
         if (!elements.has(selector)) elements.set(selector, { value: '', handlers: {}, classList: { toggle() {} }, replaceChildren() {}, setAttribute() {}, addEventListener(event, fn) { const prev = this.handlers[event]; this.handlers[event] = prev ? e => { prev(e); fn(e); } : fn; } });
@@ -63,7 +63,7 @@ test('editing defaults preserves current Video search; future GIF session inheri
     f.$('#searchForm').handlers.submit({ preventDefault() {} });
     assert.equal(f.state.filters.hideAi, false);
     assert.equal(f.state.filters.sort, 'latest');
-    assert.equal(f.state.filters.tag, 'keep');
+    assert.equal(f.state.filters.tag, '', 'the GIF switch dropped the tag');
 });
 
 test('All baseline and each provider retain explicit false, zero, cleared text and stable snapshots', () => {
@@ -98,7 +98,7 @@ test('explicitly selecting the displayed All value also overrides a different pr
     assert.equal(f.context.searchParams('', 1, 'pixabay').sort, 'popular');
 });
 
-test('legacy null defaults and local scopes retain last-used filters; returning online and clearing query start sessions', () => {
+test('legacy null defaults keep current filters; switching scope resets them; returning online and clearing query start sessions', () => {
     const f = fixture();
     const before = JSON.stringify(f.state.filters);
     f.context.beginSearchSession();
@@ -106,7 +106,7 @@ test('legacy null defaults and local scopes retain last-used filters; returning 
     assert.equal(f.context.searchParams('', 1).filters.hideAi, false);
     f.state.settings.searchDefaults = D.seed({ hideAi: true });
     f.context.goSite('library');
-    assert.equal(f.state.filters.hideAi, false);
+    assert.equal(f.state.filters.hideAi, true);
     f.context.goSite('all');
     assert.equal(f.state.filters.hideAi, true);
     f.state.filters.hideAi = false;
@@ -127,4 +127,23 @@ test('suggested type/site switches and Find Similar start new online sessions', 
     f.context.filtersChanged();
     f.context.findSimilar({});
     assert.equal(f.state.filters.hideAi, false);
+});
+
+test('filters and tags are dropped on media, site or scope switch and never saved', () => {
+    const f = fixture(D.seed({ hideAi: true }));
+    f.context.beginSearchSession(true);
+    f.state.filters.tag = 'old tag';
+    f.state.filters.exclude = 'cats';
+    f.context.filtersChanged('exclude');
+    assert.ok(!f.calls.some(([kind, patch]) => kind === 'save' && patch.filters), 'filters are not persisted');
+    f.$('#kindChips').handlers.click({ target: { closest: () => ({ dataset: { kind: 'gif' } }) } });
+    assert.equal(f.state.filters.tag, '');
+    assert.equal(f.state.filters.exclude, '');
+    assert.equal(f.state.filters.hideAi, true, 'defaults come back');
+    f.state.filters.tag = 'again';
+    f.context.goSite('library');
+    assert.equal(f.state.filters.tag, '');
+    f.state.filters.tag = 'again';
+    f.context.goSite('all');
+    assert.equal(f.state.filters.tag, '');
 });

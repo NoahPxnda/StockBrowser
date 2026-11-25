@@ -7,7 +7,7 @@ const { migrateLegacy } = require('./organizationmigration');
 const { showKey } = require('./foldergroups');
 
 // Scans only add discoveries. Accepted decisions, including removed mapped groups, remain authoritative.
-function reconcileState(previous, fresh, ids, newIds) {
+function reconcileState(previous, fresh, ids, newIds, soundKeys) {
     const state = clone(previous);
     const groups = new Map(state.groups.map(g => [g.id, g]));
     const sections = new Map();
@@ -42,17 +42,21 @@ function reconcileState(previous, fresh, ids, newIds) {
         const added = groups.get(ids.get(g.id));
         if (added && newIds.has(added.id) && added.parent?.value && sections.has(g.section?.value)) added.section = { ...g.section, value: sections.get(g.section.value) };
     }
-    // A folder you set to Music after the first scan: its tracks follow it, whatever the old guess was. A track you
-    // placed by hand in a Sound group stays there.
+    // An explicit audio type supersedes an earlier automatic classification.
     const freshBy = new Map(fresh.assets.map(a => [a.key, a]));
     const placedBy = new Map(state.placements.map(x => [x.assetKey, x]));
     for (const a of state.assets) {
-        if (a.kind !== 'audio' || a.division === 'music' || freshBy.get(a.key)?.division !== 'music') continue;
+        if (a.kind !== 'audio') continue;
+        const division = freshBy.get(a.key)?.division;
+        if (division === a.division || !(division === 'music' || division === 'sfx' && soundKeys?.has(a.key))) continue;
         const p = placedBy.get(a.key);
         const g = p?.groupId.value && groups.get(p.groupId.value);
-        if (g && g.division !== 'music' && p.groupId.origin === 'manual') continue;
-        a.division = 'music';
-        if (g && g.division !== 'music') p.groupId = { ...p.groupId, value: null };
+        if (g && g.division !== division && (p.groupId.origin === 'manual' || (division === 'sfx' && p.groupId.origin === 'legacy'))) continue;
+        a.division = division;
+        if (g && g.division !== division) {
+            p.groupId = { ...p.groupId, value: null };
+            delete p.section;
+        }
     }
     const knownAssets = new Set(state.assets.map(a => a.key));
     const addedAssets = fresh.assets.filter(a => !knownAssets.has(a.key));
@@ -231,9 +235,9 @@ class OrganizationStore {
                 ids.set(g.id, id);
                 for (const key of keys) migration.groupIds[key] = id;
             }
-            const state = reconcileState(current.state, fresh.state, ids, newIds);
-            const undo = current.undo && reconcileState(current.undo, fresh.state, ids, newIds);
-            const redo = current.redo && reconcileState(current.redo, fresh.state, ids, newIds);
+            const state = reconcileState(current.state, fresh.state, ids, newIds, input.soundKeys);
+            const undo = current.undo && reconcileState(current.undo, fresh.state, ids, newIds, input.soundKeys);
+            const redo = current.redo && reconcileState(current.redo, fresh.state, ids, newIds, input.soundKeys);
             const next = validateDocument({ ...current, state, undo, ...(redo ? { redo } : {}), migration });
             if (JSON.stringify(next) === JSON.stringify(current)) return current;
             next.revision++;
@@ -256,17 +260,14 @@ class OrganizationStore {
         });
     }
 
-    // Start over: writes a pruned state and forgets the folder mapping of every group that no longer exists, so the next scan creates them anew.
-    restart(expectedRevision, candidateState) {
+    // Start the next scan with a fresh organization and no previous folder-to-group mappings.
+    restart(expectedRevision) {
         return this.withLock(() => {
             const current = this.load();
             if (!current) throw new Error('Organization store is uninitialized');
             if (current.revision !== expectedRevision) throw new Error('Stale organization revision');
-            const migration = clone(current.migration);
-            const live = new Set(candidateState.groups.map(g => g.id));
-            for (const [k, id] of Object.entries(migration.groupIds || {})) if (!live.has(id)) delete migration.groupIds[k];
-            delete migration.evidenceVersion;
-            const next = { ...current, revision: current.revision + 1, state: validateState(candidateState), migration, undo: current.state };
+            const fresh = migrateLegacy({ inventory: [], groups: [] });
+            const next = { ...current, ...fresh, revision: current.revision + 1, lastRebuildRevision: current.revision + 1, undo: null };
             delete next.undoTags;
             delete next.redo;
             return JSON.parse(this.write(next)); // the text just written: no second stringify
@@ -274,13 +275,14 @@ class OrganizationStore {
     }
 
     // Puts back a saved state wholesale (Undo organize). Not a hand edit; the single-step Undo can still reverse it.
-    restore(expectedRevision, snapshot, notBefore) {
+    restore(expectedRevision, snapshot, notBefore, rebuild) {
         return this.withLock(() => {
             const current = this.load();
             if (!current) throw new Error('Organization store is uninitialized');
             if (current.revision !== expectedRevision) throw new Error('Stale organization revision');
             if ((current.lastManualRevision || 0) > notBefore) throw new Error('You changed groups after organizing. Use Undo in edit mode for single steps.');
-            const next = { ...current, revision: current.revision + 1, state: validateState(snapshot), undo: current.state };
+            const next = { ...current, revision: current.revision + 1, state: validateState(snapshot), undo: current.state,
+                ...(rebuild && { migration: rebuild.migration, lastRebuildRevision: rebuild.lastRebuildRevision }) };
             delete next.undoTags;
             delete next.redo;
             return JSON.parse(this.write(next)); // the text just written: no second stringify

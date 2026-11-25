@@ -65,12 +65,12 @@ test('saved unknown request needs explicit renewed consent and Retry, never Star
     assert.equal(f.calls.some(c => c[0] === 'start'), false);
 });
 
-test('opening setup drops a stuck legacy organizer job and starts at the choose screen', async () => {
+test('advanced setup drops a stuck legacy organizer job and starts at the choose screen', async () => {
     const f = fixture({ organization: { state: 'blocked', pending: 12, divisions: ['video'], retryNotice: 'Explicit Retry may incur extra cost.' } });
-    await f.controller.enter();
+    await f.controller.enter({ advanced: true });
     assert.ok(f.calls.some(c => c[0] === 'organize-cancel'));
     assert.doesNotMatch(f.text(), /Recover previous organisation/);
-    assert.match(f.text(), /Set up your library/);
+    assert.match(f.text(), /How would you like to set up/);
     assert.equal(f.calls.some(c => c[0] === 'organize-start'), false);
 });
 
@@ -227,16 +227,55 @@ test('Settings Advanced still renders the pool options and the old mode toggle',
     assert.equal(f.find('simple-media-video'), undefined);
 });
 
-test('Start over shows only when groups exist, is off by default and regroups before the rescan', async () => {
-    const none = simple({ api: { organizationOverview: async () => ({ organized: 0, divisions: { video: [] } }) } });
-    await none.controller.enter(); assert.equal(none.find('simple-start-over'), undefined);
+test('Organize asks for confirmation only when the rebuild checkbox is checked', async () => {
     const seen = [], overview = { organized: 3, divisions: { video: [{ name: 'A' }] } };
-    const f = simple({ api: { organizationOverview: async () => overview, startOver: async d => { seen.push(['startOver', d]); }, rescanFolders: async () => { seen.push(['rescan']); return {}; } } });
-    await f.controller.enter(); assert.equal(f.find('simple-start-over').checked, false);
-    assert.match(f.text(), /Regroup everything from folders\. Your own edits stay\./);
+    const api = { organizationOverview: async () => overview, startOver: async () => { seen.push(['rebuild']); }, rescanFolders: async () => { seen.push(['rescan']); return {}; } };
+    const f = simple({ api });
+    await f.controller.enter(); assert.equal(f.find('simple-rebuild-layout').checked, false);
     await f.click('Organize'); assert.deepEqual(seen.map(s => s[0]), ['rescan']);
     seen.length = 0;
-    const g = simple({ api: { organizationOverview: async () => overview, startOver: async d => { seen.push(['startOver', d]); }, rescanFolders: async () => { seen.push(['rescan']); return {}; } } });
-    await g.controller.enter(); g.find('simple-start-over').onchange({ target: { checked: true } }); await g.click('Organize');
-    assert.deepEqual(seen.map(s => s[0]), ['startOver', 'rescan']); assert.ok(seen[0][1].includes('video'));
+    const g = simple({ api });
+    await g.controller.enter(); await g.find('simple-media-video').emit('change', false);
+    await g.find('simple-rebuild-layout').emit('change', true);
+    assert.doesNotMatch(g.text(), /Are you sure/);
+    await g.click('Organize');
+    assert.match(g.text(), /Are you sure/);
+    assert.match(g.text(), /manual and AI edits/); assert.deepEqual(seen, []);
+    await g.click('Go back'); assert.deepEqual(seen, []);
+    await g.click('Organize'); await g.click('Rebuild entire library');
+    assert.deepEqual(seen.map(s => s[0]), ['rebuild', 'rescan']);
+    assert.ok(g.calls.find(c => c[0] === 'start')[1].pools.video);
+});
+
+test('simple setup exposes unfinished organizer work even after a completed setup run', async () => {
+    let pending = true;
+    const f = simple({ api: {
+        librarySetupStatus: async () => ({ state: 'completed', runId: 'old-setup', revision: 3 }),
+        organizeStatus: async () => ({ state: 'paused', canDiscardPending: pending }),
+        organizeCancel: async options => { assert.equal(options.discardPending, true); pending = false; },
+    } });
+    await f.controller.enter();
+    await f.click('Organize');
+    assert.equal(f.calls.some(c => c[0] === 'start'), false);
+    await f.click('Discard unfinished run');
+    await f.click('Organize');
+    assert.equal(f.calls.some(c => c[0] === 'start'), true);
+});
+
+test('Set up library opens its controls during an existing run and can stop that run', async () => {
+    const f = simple({ api: { organizationOverview: async () => questionOverview() } });
+    const running = { state: 'running', runId: 'previous-setup', revision: 7, job: 'tags', percent: 0, stages: [] };
+    await f.event(running);
+    await f.controller.enter();
+    assert.match(f.text(), /Set up your library/);
+    assert.ok(f.find('simple-rebuild-layout').disabled);
+    await f.click('Review current run');
+    assert.match(f.text(), /Organize your library/);
+    await f.click('Back to setup');
+    await f.click('Stop current run');
+    assert.deepEqual(f.calls.find(c => c[0] === 'cancel')[1], { runId: 'previous-setup', expectedRevision: 7 });
+    assert.match(f.text(), /Stopping the current setup/);
+    await f.event({ ...running, revision: 9, state: 'cancelled' });
+    assert.equal(f.find('simple-rebuild-layout').disabled, false);
+    assert.equal(f.calls.some(c => c[0] === 'start'), false);
 });

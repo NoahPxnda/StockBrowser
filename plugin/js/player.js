@@ -6,12 +6,14 @@ window.StockPlayer = function createPlayer(ctx) {
     // ---------- player ----------
     let playerMedia = null;
     let playerRaf = 0;
+    let autoplayPreview = true;
 
     function openPlayer(key) {
         const idx = state.items.findIndex(i => i.key === key);
         if (idx < 0) return;
         stopHover();
         state.playerIndex = idx;
+        autoplayPreview = true;
         $('#player').hidden = false;
         // A failed lookup (timeout, pause, dropped) isn't permanent: opening again tries the custom player again.
         state.items[idx].noVideoStream = false;
@@ -53,6 +55,7 @@ window.StockPlayer = function createPlayer(ctx) {
         const n = state.playerIndex + d;
         if (n < 0 || n >= state.items.length) return;
         state.playerIndex = n;
+        autoplayPreview = true;
         // Keep the card behind the player on screen so closing lands focus on a visible card.
         document.querySelector(`.card[data-key="${CSS.escape(state.items[n].key)}"]`)?.scrollIntoView({ block: 'nearest' });
         buildStage();
@@ -87,10 +90,15 @@ window.StockPlayer = function createPlayer(ctx) {
         if (embedded) {
             // YouTube before downloading (videos and sounds): their own player.
             playerMedia = null;
-            stage.replaceChildren(h('iframe', {
-                src: item.embed, class: 'yt-frame', title: item.title, allow: 'autoplay; encrypted-media; picture-in-picture', allowfullscreen: true,
+            const url = new URL(item.embed);
+            url.searchParams.set('enablejsapi', '1');
+            if (!autoplayPreview) url.searchParams.set('autoplay', '0');
+            const frame = h('iframe', {
+                src: url.href, class: 'yt-frame', title: item.title, allow: 'autoplay; encrypted-media; picture-in-picture', allowfullscreen: true,
                 referrerpolicy: 'strict-origin-when-cross-origin',
-            }), ytVideo ? h('div', { class: 'level-note muted small', text: 'Playing on YouTube: the panel’s own player could not get this video just now. Reopen it to try again.' }) : '');
+            });
+            frame.addEventListener('load', () => { if (!autoplayPreview) pauseEmbeddedPreview(frame); }, { once: true });
+            stage.replaceChildren(frame, ytVideo ? h('div', { class: 'level-note muted small', text: 'Playing on YouTube: the panel’s own player could not get this video just now. Reopen it to try again.' }) : '');
         } else if (ytVideo && item.embed && !local && !item.playerSrc) {
             playerMedia = null;
             stage.replaceChildren(item.thumb ? h('img', { src: item.thumb, alt: item.title }) : '', h('div', { class: 'level-note muted small', text: 'Loading the preview…' }));
@@ -105,7 +113,7 @@ window.StockPlayer = function createPlayer(ctx) {
             playerMedia = null;
             stage.replaceChildren(item.thumb ? h('img', { src: item.thumb, alt: item.title }) : '', h('div', { class: 'level-note muted small', text: 'Download it (or press Add to timeline) to watch it here, or open it on the site.' }));
         } else if (item.kind === 'video') {
-            const v = trackPreview(h('video', { src: local || item.playerSrc || item.previewLarge || item.preview, poster: item.thumb || '', autoplay: true, loop: true, playsinline: true }), () => playerMedia === v);
+            const v = trackPreview(h('video', { src: local || item.playerSrc || item.previewLarge || item.preview, poster: item.thumb || '', autoplay: autoplayPreview, loop: true, playsinline: true }), () => playerMedia === v);
             playerMedia = v;
             playPlain(playerMedia);
             levelLocalVideo(item, v, !!local);
@@ -116,7 +124,7 @@ window.StockPlayer = function createPlayer(ctx) {
                 const file = await api.previewFile(item.key, item.previewLarge ? 'previewLarge' : 'preview').catch(() => null);
                 if (!file || playerMedia !== v) return;
                 const t = v.currentTime, playing = !v.paused;
-                v.addEventListener('loadedmetadata', () => { v.currentTime = t; if (playing) v.play().catch(() => {}); }, { once: true });
+                v.addEventListener('loadedmetadata', () => { v.currentTime = t; if (playing && autoplayPreview) v.play().catch(() => {}); }, { once: true });
                 v.src = fileUrl(file);
             }, { once: true });
             if (ytVideo && item.playerSrc && !local) {
@@ -138,7 +146,7 @@ window.StockPlayer = function createPlayer(ctx) {
                 item.previewNote ? h('div', { class: 'level-note muted small', text: item.previewNote }) : '');
         } else {
             const note = h('div', { class: 'level-note muted small' });
-            const me = trackPreview(h('audio', { autoplay: true }), () => playerMedia === me);
+            const me = trackPreview(h('audio', { autoplay: autoplayPreview }), () => playerMedia === me);
             playerMedia = me;
             const which = item.localFile || item.ready ? 'local' : item.previewLarge ? 'previewLarge' : 'preview';
             (async () => {
@@ -165,7 +173,10 @@ window.StockPlayer = function createPlayer(ctx) {
                 } else {
                     note.textContent = item.ytdlp ? 'Download it (or press Add to timeline) to hear it here, or open it on the site.' : 'No preview available.';
                 }
-                if (me.src) { skipLeadingSilence(me, item); me.play().catch(() => {}); }
+                if (me.src) {
+                    skipLeadingSilence(me, item);
+                    if (autoplayPreview) me.play().catch(() => {});
+                }
             })();
             stage.replaceChildren(...buildTransport(item, me, true), note);
         }
@@ -356,8 +367,29 @@ window.StockPlayer = function createPlayer(ctx) {
         const m = playerMedia;
         if (!m) return;
         shuttleRate = rate < 0 ? rate : 0;
-        if (rate > 0) { m.playbackRate = rate; m.play().catch(() => {}); } else { m.pause(); m.playbackRate = 1; }
+        if (rate > 0) {
+            autoplayPreview = true;
+            m.playbackRate = rate;
+            m.play().catch(() => {});
+        } else {
+            m.pause();
+            m.playbackRate = 1;
+        }
         paintSpeed();
+    }
+
+    function pauseEmbeddedPreview(frame) {
+        frame.contentWindow?.postMessage(JSON.stringify({ event: 'command', func: 'pauseVideo', args: [] }), 'https://www.youtube-nocookie.com');
+    }
+
+    function pausePlayback() {
+        autoplayPreview = false;
+        if (playerMedia) {
+            playerMedia.autoplay = false;
+            setShuttle(0);
+        }
+        const frame = $('#pStage .yt-frame');
+        if (frame) pauseEmbeddedPreview(frame);
     }
 
     // The speed now, counting plain play (Space, autoplay) as 1×.
@@ -723,5 +755,5 @@ window.StockPlayer = function createPlayer(ctx) {
         else if (act === 'player.play' && (e.target.tagName !== 'BUTTON' || e.target.id === 'pClose')) { e.preventDefault(); togglePlay(); }
     });
 
-    return { openPlayer, closePlayer, marks, markFps, canMark, setMark, withPart, paintCardMark, playerOpts, paintPlayer, media: () => playerMedia, rangeDragging: () => !!playerRangeDrag };
+    return { openPlayer, closePlayer, pausePlayback, marks, markFps, canMark, setMark, withPart, paintCardMark, playerOpts, paintPlayer, media: () => playerMedia, rangeDragging: () => !!playerRangeDrag };
 };

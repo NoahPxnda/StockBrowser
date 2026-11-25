@@ -995,7 +995,26 @@ function registerHandlers() {
     }));
 
     ipcMain.handle('stock:settingsDefaults', wrap(() => JSON.parse(JSON.stringify(require('./core/settings').DEFAULTS))));
+    let resetting = false;
+    const resetToDefaults = wrap(async (options, browserSession) => {
+        if (resetting || restarting) throw new Error('Stock Browser is already restarting.');
+        if (cancels.size || ['running', 'cancelling'].includes(librarySetup.status().state)) {
+            throw new Error('Wait for active downloads and Library setup to finish before resetting.');
+        }
+        settings.resetToDefaults(options);
+        resetting = true;
+        try { await browserSession.clearStorageData({ storages: ['localstorage'] }); }
+        catch (e) { devlog.warn('app', 'could not clear panel storage during reset', { error: e.message }); }
+        restartApp();
+    });
+    ipcMain.handle('stock:resetToDefaults', (event, options) => {
+        if (!mainWindow || event.sender !== mainWindow.webContents || event.senderFrame !== event.sender.mainFrame) {
+            return { ok: false, error: 'Reset can only be started from Stock Browser Settings.' };
+        }
+        return resetToDefaults(event, options, event.sender.session);
+    });
     ipcMain.handle('stock:saveSettings', wrap(patch => {
+        if (resetting) throw new Error('Stock Browser is restarting.');
         delete patch.organizationAuthorization; delete patch.organizationSpendSettlements;
         patch = safeFolderPatch(patch, { localFolders: settings.get('localFolders'), youtubeFolders: settings.get('youtubeFolders') });
         delete patch.updateFeed; // only the installer sets the feed
@@ -1217,7 +1236,7 @@ function registerHandlers() {
         return { added: copied.length, filed: targetGroupId ? keys.length : 0, folders: [...new Set(copied.map(c => path.dirname(c.dest)))],
             refused: [...plan.refused, ...failed] };
     }));
-    require('./core/ipc/organization').register(ipcMain, { organization, organizeInfo, organizeRun, librarySetup, ungroupCard, setVideoKind, setAlbumFranchise, setAlbumSection, renameFranchiseSection, removeFranchiseSection, setDivider, setFranchiseTag, folderSource, organizationEdit, tv, searcher, remember, wrap });
+    require('./core/ipc/organization').register(ipcMain, { organization, organizeInfo, organizeRun, librarySetup, ungroupCard, setVideoKind, setAlbumFranchise, setAlbumSection, renameFranchiseSection, removeFranchiseSection, setDivider, setFranchiseTag, folderSource, organizationEdit, tv, searcher, remember, settings, wrap });
     require('./core/ipc/cover').register(ipcMain, { coverImage, setGroupCover, assetFor, localMedia, musicInfo, coverCandidates, tv, youtube, settings, wrap });
     require('./core/ipc/ai').register(ipcMain, { tagger, tags, settings, descriptive, ai, devlog, shell, library, modelFiles, getMainWindow: () => mainWindow, librarySetup, wrap });
     ipcMain.handle('stock:chooseLibraryDir', wrap(async () => {
@@ -1239,7 +1258,8 @@ function registerHandlers() {
         const r = await dialog.showOpenDialog(mainWindow, { title, properties: ['openDirectory', 'multiSelections'] });
         if (r.canceled || !r.filePaths.length) return settings.all();
         const list = [...(settings.get(name) || [])];
-        // Same folder (any slash style, trailing slash, letter case) or one inside / around a folder already listed.
+        // Library roots can overlap so each registered subfolder can have its own type.
+        // Earlier yt-dlp download roots still disallow overlap.
         const norm = p => path.resolve(p).replace(/[\\/]+$/, '').toLowerCase();
         const notes = [];
         let added = 0;
@@ -1249,8 +1269,10 @@ function registerHandlers() {
             for (const f of list) {
                 const have = norm(f);
                 if (have === picked) note = `“${f}” is already in the list.`;
-                else if (picked.startsWith(have + path.sep)) note = `That folder is already included through “${f}”.`;
-                else if (have.startsWith(picked + path.sep)) note = `That folder contains “${f}”, which is already in the list. Remove it first to add the larger folder.`;
+                else if (name === 'youtubeFolders') {
+                    if (picked.startsWith(have + path.sep)) note = `That folder is already included through “${f}”.`;
+                    else if (have.startsWith(picked + path.sep)) note = `That folder contains “${f}”, which is already in the list. Remove it first to add the larger folder.`;
+                }
                 if (note) break;
             }
             if (note) { notes.push(note); continue; }

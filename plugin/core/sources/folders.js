@@ -256,7 +256,11 @@ class FolderIndex {
                 // An unplugged drive: keep a root's cached facts (and its subfolders') and do not persist a smaller cache.
                 if (depth === 0 && this.dirs.has(dir)) {
                     const base = normPath(dir);
-                    for (const [d, c] of this.dirs) { const n = normPath(d); if (n === base || n.startsWith(base + path.sep)) { next.set(d, c); out.push(...c.files); } }
+                    for (const [d, c] of this.dirs) {
+                        if (normPath(c.top) !== base) continue;
+                        next.set(d, c);
+                        out.push(...c.files);
+                    }
                 }
                 return;
             }
@@ -344,14 +348,15 @@ function typeFor(settings) {
     return f => (TYPES.includes(types[f.top]) ? types[f.top] : 'auto');
 }
 
-// Whether a file's own kind fits the type of the folder it sits in (the nearest typed folder wins).
+// Whether a file's own kind fits its nearest registered root, including roots set to Auto.
 // The same rule hides files in browse and in `allFiles`, so setup pools use it too (chunk 198).
 function typeAllows(settings) {
     const types = settings.get('folderTypes') || {};
-    const roots = Object.keys(types).filter(r => TYPE_KIND[types[r]]).map(r => [path.resolve(r), TYPE_KIND[types[r]]]).sort((a, b) => b[0].length - a[0].length);
+    const roots = (settings.get('localFolders') || []).filter(Boolean)
+        .map(r => [path.resolve(r), TYPE_KIND[types[r]]]).sort((a, b) => b[0].length - a[0].length);
     return f => {
         const hit = roots.find(([r]) => { const rel = path.relative(r, f.path || ''); return !!f.path && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel); });
-        return !hit || hit[1] === f.kind;
+        return !hit?.[1] || hit[1] === f.kind;
     };
 }
 
@@ -419,7 +424,7 @@ function groupAsset(g) {
         duration: 0, width: 0, height: 0, license: 'Your file', licenseUrl: '', credit: false, nc: false, variants: [],
         playlist: { count, unit: g.type === 'season' ? SEASON_UNIT[dividerOf(g)] || 'video' : (UNIT[g.type] || (g.type === 'collection' ? 'group' : 'file')), folder: g.type, ...(g.type === 'series' ? { parts: seriesParts(g) } : {}) },
         ...(g.type === 'season' ? { section: g.stable ? g.section : g.group || 'Episodes', show: g.series.title } : {}), // the sub-group a season is listed under
-        group: { ...franchiseOf(g), id, stable: !!g.stable, division: g.division, revision: g.revision, virtual: !!g.virtual && g.type !== 'franchise', type: g.type, dir: g.dir, first: g.files[0] ? g.files[0].path : null, album: g.type === 'franchise' ? g.albums[0]?.title || g.title : g.title, artist: (g.type === 'franchise' ? g.albums[0]?.artist : g.artist) || '', ...(g.type === 'franchise' && g.albums[0] ? { firstAlbumId: groupAsset(g.albums[0]).id } : {}), seriesDir: g.series ? (g.series.coverDir || g.series.dir) : (g.coverDir || null), clip: !!g.clip, needsLook: !!g.needsLook, ...(g.color ? { color: g.color } : {}), ...(g.hidden ? { hidden: true } : {}), ...(g.collage ? { collage: g.collage } : {}), ...(g.needsLook ? { lookReasons: g.evidence?.reasons || [] } : {}), ai: !!(g.ai || (g.series && g.series.ai)), mine: !!(g.mine || (g.series && g.series.mine)) },
+        group: { ...franchiseOf(g), id, stable: !!g.stable, ...(g.stable ? { role: g.role } : {}), division: g.division, revision: g.revision, virtual: !!g.virtual && g.type !== 'franchise', type: g.type, dir: g.dir, first: g.files[0] ? g.files[0].path : null, album: g.type === 'franchise' ? g.albums[0]?.title || g.title : g.title, artist: (g.type === 'franchise' ? g.albums[0]?.artist : g.artist) || '', ...(g.type === 'franchise' && g.albums[0] ? { firstAlbumId: groupAsset(g.albums[0]).id } : {}), seriesDir: g.series ? (g.series.coverDir || g.series.dir) : (g.coverDir || null), clip: !!g.clip, needsLook: !!g.needsLook, ...(g.color ? { color: g.color } : {}), ...(g.hidden ? { hidden: true } : {}), ...(g.collage ? { collage: g.collage } : {}), ...(g.needsLook ? { lookReasons: g.evidence?.reasons || [] } : {}), ai: !!(g.ai || (g.series && g.series.ai)), mine: !!(g.mine || (g.series && g.series.mine)) },
     };
 }
 
@@ -436,7 +441,7 @@ const fileStamp = file => {
 function groupsOf(files, settings) {
     if (organization) {
         const signature = () => JSON.stringify([
-            // folderTypes: refresh is cheap while the stored document covers every file; only a folder newly set to Music re-sorts.
+            // Folder type edits stay cheap when all tracks already match the stored organization.
             settings.get('folderTypes') || {}, settings.get('libraryDir'), settings.get('groupOverrides') || {}, settings.get('coverOverrides') || {}, tagEpoch,
             organization.version ? organization.version() : indexStamp(settings),
             fileStamp(organization.store.file), organization.doc?.revision,
@@ -450,7 +455,14 @@ function groupsOf(files, settings) {
             groupMs = Date.now() - groupAt;
             return result.groups;
         };
-        grouped = organization.refresh(files, settings, discover, f => asset(f, typeFor(settings)(f)));
+        const typeOf = typeFor(settings);
+        const fresh = settings.get('legacyFolderGrouping') === false;
+        grouped = organization.refresh(files, settings, discover, f => {
+            const type = typeOf(f);
+            const media = asset(f, type);
+            if (fresh) media.division = media.division || media.category || CATEGORY[type] || (f.kind === 'audio' ? 'sfx' : f.kind);
+            return media;
+        });
         grouped.sourceFiles = files;
         grouped.sig = signature();
         trace('groups.refresh', { files: files.length, groups: grouped.groups.length, groupFilesMs: groupMs, refreshMs: Date.now() - started - groupMs, ms: Date.now() - started });

@@ -10,7 +10,7 @@
         let screen = 'choose', pool = 'video', busy = '', error = '', notice = '', activity = '', consent = false, sequence = 0, draftChanged = false;
         let context = {}, reset = null, includeProtected = false, resetConfirmed = false, visible = false, paintedScreen = '';
         // Simple setup (Choose, Done) is the default; the old multi-step flow only opens with { advanced: true }.
-        let simple = false, startOver = false, ticked = new Set(), poolCounts = {}, folderCount = {}, overview = null, leftovers = null, skipped = new Set(), thumbs = {};
+        let simple = false, rebuildLayout = false, pendingOrganization = false, ticked = new Set(), poolCounts = {}, folderCount = {}, overview = null, leftovers = null, skipped = new Set(), thumbs = {};
         const name = id => MEDIA.find(m => m[0] === id)?.[1] || id;
         const selected = () => MEDIA.map(m => m[0]).filter(id => choices?.pools?.[id]);
         const active = () => !!status.runId && !done(status);
@@ -150,7 +150,7 @@
             paint();
         }
         function loadFolderCounts() { api.folderCounts?.().then(c => { folderCount = c || {}; paint(); }).catch(() => {}); }
-        const simpleReady = () => !busy && !active() && [...ticked].some(id => (poolCounts[id] || 0) > 0);
+        const simpleReady = () => !busy && !active() && !pendingOrganization && [...ticked].some(id => (poolCounts[id] || 0) > 0);
         // New pools get the plain jobs; pools tuned under Advanced keep their choices. AI grouping never starts without a model.
         function simpleChoices() {
             const saved = settings().librarySetupChoices?.pools || {};
@@ -176,14 +176,16 @@
             } catch (e) { error = 'Could not improve with AI: ' + e.message; }
             finally { busy = ''; paint(); }
         }
-        async function organize() {
-            if (!simpleReady()) return;
-            busy = 'Organizing…'; error = ''; notice = ''; paint();
+        const canRebuild = () => !busy && !active() && !pendingOrganization && !!overview && Object.values(poolCounts).some(count => count > 0);
+        async function organize(rebuild = false) {
+            if (rebuild ? screen !== 'simple-confirm-rebuild' || !canRebuild() : !simpleReady()) return;
+            screen = 'simple-choose';
+            busy = rebuild ? 'Rebuilding…' : 'Organizing…'; error = ''; notice = ''; paint();
             try {
-                if (startOver && hasGroups()) await api.startOver?.([...ticked]);
-                startOver = false;
+                if (rebuild) { await api.startOver(); rebuildLayout = false; }
                 await api.rescanFolders?.();
                 await discoverRoots();
+                if (rebuild) ticked = new Set(MEDIA.map(([id]) => id).filter(id => poolCounts[id] > 0));
                 const next = simpleChoices();
                 if (Object.keys(next.pools).length) {
                     choices = next;
@@ -191,7 +193,19 @@
                     receive(await api.librarySetupStart({ ...copy(next), authorization: fresh.authorization, expectedRevision: status.revision }));
                 }
                 screen = 'simple-done'; skipped.clear(); await loadOverview(); await loadLeftovers();
-            } catch (e) { error = 'Could not organize: ' + e.message; screen = 'simple-choose'; }
+            } catch (e) {
+                error = 'Could not organize: ' + e.message; screen = 'simple-choose';
+                try { pendingOrganization = !!(await api.organizeStatus()).canDiscardPending; } catch { /* keep the original error */ }
+            }
+            finally { busy = ''; paint(); }
+        }
+        async function discardPendingOrganization() {
+            if (busy || !pendingOrganization) return;
+            busy = 'Discarding…'; error = ''; paint();
+            try {
+                await api.organizeCancel({ discardPending: true });
+                pendingOrganization = false;
+            } catch (e) { error = e.message; }
             finally { busy = ''; paint(); }
         }
         async function undoOrganize() {
@@ -202,26 +216,39 @@
         }
         // Done does not pause the jobs: they keep filling in covers and details while you browse.
         function openLibrary() { visible = false; return library?.({ ...context, caller: 'library', cancelled: false, returnOnly: true }); }
-        const hasGroups = () => !!overview && Object.values(overview.divisions || {}).some(list => list.some(g => !g.unassigned));
+        function currentSetup() {
+            const stopping = status.state === 'cancelling';
+            const summary = { running: 'Library setup is running.', paused: 'Library setup is paused.', blocked: 'The current setup needs attention.',
+                review: 'The current setup is waiting for review.', cancelling: 'Stopping the current setup…' }[status.state] || 'A setup run is open.';
+            const v = progressValue();
+            return h('div', { class: 'notice' }, p(summary + (status.state === 'running' && v.phase ? ` ${v.phase}${v.percent === null ? '' : ` · ${v.percent}%`}` : '')),
+                p(stopping ? 'You can start again after it stops.' : 'Stopping keeps changes the run has already saved.'),
+                button('Review current run', () => navigate('simple-done'), 'quiet', !!busy || stopping),
+                button('Stop current run', () => action('cancel'), 'quiet', !!busy || stopping));
+        }
         function simpleChoose() {
             const list = settings().localFolders || [], types = settings().folderTypes || {};
             return [h('div', { class: 'eyebrow', text: 'Library setup' }), h('h1', { text: 'Set up your library' }),
                 p('Stock Browser groups albums, shows and packs from how your folders are laid out. Files never move.', 'intro'),
+                active() ? currentSetup() : null,
                 h('h3', { text: 'Your folders' }),
                 h('div', { class: 'simple-folders' }, ...(list.length ? list.map((f, i) => h('div', { class: 'simple-folder' },
                     h('div', { class: 'simple-folder-name' }, h('strong', { text: folderName(f) }), h('small', { text: f })),
                     h('small', { class: 'simple-folder-count', text: folderCount[f] ? plural(folderCount[f].shown, 'file') : '' }),
-                    select(`simple-type-${i}`, 'Holds', types[f] || 'auto', FOLDER_TYPES, v => setFolderType(f, v), !!busy),
-                    button('Remove', () => removeFolder(f), 'quiet', !!busy))) : [p('No folders yet. Add the folders that hold your media.', 'list-note')]),
-                    button('+ Add folder…', addFolderSimple, 'quiet', !!busy)),
+                    select(`simple-type-${i}`, 'Holds', types[f] || 'auto', FOLDER_TYPES, v => setFolderType(f, v), !!busy || active()),
+                    button('Remove', () => removeFolder(f), 'quiet', !!busy || active()))) : [p('No folders yet. Add the folders that hold your media.', 'list-note')]),
+                    button('+ Add folder…', addFolderSimple, 'quiet', !!busy || active())),
                 h('h3', { text: 'Media to organise' }),
                 h('div', { class: 'media-grid' }, ...MEDIA.map(([id, title, icon]) => h('label', { class: 'media-choice ' + id },
                     h('input', control(`simple-media-${id}`, { type: 'checkbox', checked: ticked.has(id), disabled: !!busy || active(), onchange: e => { if (e.target.checked) ticked.add(id); else ticked.delete(id); paint(); } })),
                     h('span', { class: 'icon', 'aria-hidden': 'true', text: icon }), h('div', {}, h('strong', { text: title }), h('small', { text: plural(poolCounts[id] || 0, 'file') }))))),
                 !list.length || !Object.values(poolCounts).some(n => n > 0) ? p('Add a folder with media to continue.', 'list-note') : null,
-                hasGroups() ? h('label', { class: 'start-over' }, h('input', control('simple-start-over', { type: 'checkbox', checked: startOver, disabled: !!busy, onchange: e => { startOver = e.target.checked; paint(); } })),
-                    h('span', {}, h('strong', { text: 'Start over' }), h('small', { text: 'Regroup everything from folders. Your own edits stay.' }))) : null,
-                footer(button('Cancel', close, 'quiet', !!busy), button(busy === 'Organizing…' ? busy : 'Organize', organize, 'primary', !simpleReady()))];
+                overview ? check('simple-rebuild-layout', 'Rebuild the entire library from folders', rebuildLayout, v => { rebuildLayout = v; paint(); }, !!busy || active()) : null,
+                pendingOrganization ? h('div', { class: 'rebuild-library' },
+                    p('A previous organizer run has unfinished work. Discard it to continue. Any changes it already saved stay in your library.'),
+                    button('Discard unfinished run', discardPendingOrganization, 'quiet', !!busy)) : null,
+                footer(button('Cancel', close, 'quiet', !!busy), button(busy || 'Organize',
+                    () => rebuildLayout ? navigate('simple-confirm-rebuild') : organize(), 'primary', rebuildLayout ? !canRebuild() : !simpleReady()))];
         }
         // Organize your library: the library as it will look (left) and one question at a time (right).
         const WHY = { 'folder-name': 'Its folder name suggests this grouping.', 'title-prefix': 'Its title starts like the other albums here.', named: 'You named it, but the files could fit elsewhere.',
@@ -280,6 +307,7 @@
             return [h('div', { class: 'og-page' },
                 h('header', { class: 'og-top' }, h('div', {}, h('b', { text: 'Organize your library' }), h('div', { class: 'mt', text: 'From your folders and tags. Nothing on disk moves or gets renamed.' })), h('span', { class: 'grow' }),
                     v ? h('span', { class: 'run' }, h('i', { class: 'dot' }), v.phase || 'Working', ' ', h('span', { class: 'mono', text: v.percent === null ? '' : v.percent + '%' })) : null,
+                    button('Back to setup', () => navigate('simple-choose'), 'ghost sm', !!busy),
                     button('Undo organize', undoOrganize, 'ghost sm', !!busy), button('Done', openLibrary, 'primary sm')),
                 error ? h('p', { class: 'validation', role: 'alert', text: error }) : null, notice ? p(notice, 'notice') : null,
                 h('div', { class: 'og-body' }, h('main', { class: 'og-main' }, ...kinds.map(([title, list]) => h('div', { class: 'og-kind' }, h('div', { class: 'sec-label' }, title, ' ', h('span', { class: 'mono', text: String(list.length) })), h('div', { class: 'og' }, ...list.map(tile))))), side))];
@@ -287,6 +315,10 @@
         // Views below share the same host-bound choices and disclosure.
         function content() {
             if (screen === 'simple-choose') return simpleChoose();
+            if (screen === 'simple-confirm-rebuild') return [
+                h('h1', { text: 'Are you sure?' }),
+                p('This rebuilds all media types from folders and clears manual and AI edits to groups, names, placements, and covers. Files stay on disk.'),
+                footer(button('Go back', () => navigate('simple-choose'), 'quiet'), button('Rebuild entire library', () => organize(true), 'danger', !canRebuild()))];
             if (screen === 'simple-done') return questions();
             const modeButton = (mode, text) => h('button', { type: 'button', text, class: choices.mode === mode ? 'selected' : '', 'aria-pressed': choices.mode === mode, disabled: locked(), onclick: () => { if (choices.mode !== mode) update(() => { choices.mode = mode; }); } });
             if (reset) return [h('h1', { text: reset.kind === 'tidy' ? 'Tidy automatic tags' : reset.kind === 'retag' ? 'Tag these files again' : reset.kind === 'cancel' ? 'Cancel organisation?' : 'Existing organisation' }), p(reset.description), ...(reset.evidence || []).map(v => p(v)),
@@ -365,7 +397,15 @@
             if (next.reason === 'authorization') { draftChanged = true; error = 'Connection or sharing changed. Review and agree again.'; }
             paint();
         }
-        function receiveOrganization(next) { if (active()) return; legacy = next.pending || next.retryNotice || ['running', 'blocked'].includes(next.state) ? next : null; if (legacy && !simple) screen = 'run'; paint(); }
+        function receiveOrganization(next) {
+            if (active()) return;
+            if (simple) pendingOrganization = !!next.canDiscardPending;
+            else {
+                legacy = next.pending || next.retryNotice || ['running', 'blocked'].includes(next.state) ? next : null;
+                if (legacy) screen = 'run';
+            }
+            paint();
+        }
         async function discoverRoots() {
             let value = await api.librarySetupInfo();
             roots = value.roots || []; rootCounts = value.rootCounts || {};
@@ -376,23 +416,25 @@
             for (const [id] of MEDIA) if ((poolCounts[id] || 0) > 0 && !(before[id] > 0)) ticked.add(id); // only newly populated types tick themselves
         }
         async function enter(value = {}) {
-            context = value; visible = true; await ready; error = ''; reset = null;
+            context = value; visible = true; await ready; error = ''; notice = ''; reset = null;
             simple = !value.advanced && !value.pool && !value.target && !value.reset && !value.mode;
-            ticked = new Set(); poolCounts = {}; folderCount = {}; overview = null;
+            screen = simple ? 'simple-choose' : 'choose';
+            rebuildLayout = false; pendingOrganization = false; ticked = new Set(); poolCounts = {}; folderCount = {}; overview = null;
             try {
                 await discoverRoots(); const current = await api.librarySetupStatus();
                 choices = init(current.runId && !done(current) ? current.choices || current : choices || settings().librarySetupChoices);
                 if (value.pool && !current.runId) choices.pools = { [value.pool]: choices.pools[value.pool] || defaults(value.pool) };
                 if (value.target) { if (!reviewer || !MEDIA.some(m => m[0] === value.target.division)) { choices.pools = {}; throw Error('Choose one media type to review. No wider setup was started.'); } receive(current); return openReview([value.target.division], 'Library'); }
                 if (value.mode && !active()) choices.mode = value.mode;
-                screen = simple ? 'simple-choose' : 'choose'; pool = selected()[0] || 'video'; receive(current);
-                if (!active() && !done(current)) {
+                pool = selected()[0] || 'video'; receive(current);
+                if (simple && !active()) {
+                    pendingOrganization = !!(await api.organizeStatus()).canDiscardPending;
+                } else if (!active() && !done(current)) {
                     receiveOrganization(await api.organizeStatus());
                     // A stuck previous job must not trap setup: drop it so a new setup starts at 0.
                     if (legacy?.state === 'blocked' && legacy.reason !== 'store' && !(legacy.reasons || []).includes('store')) { await api.organizeCancel(); legacy = null; screen = simple ? 'simple-choose' : 'choose'; }
                 }
                 if (simple) {
-                    if (active()) screen = 'simple-done';
                     await loadOverview(); loadFolderCounts(); paint(); return;
                 }
                 await loadInfo();

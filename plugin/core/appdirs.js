@@ -22,6 +22,32 @@ function libraryDataDirFor(settings, libraryDir) {
 }
 const libraryDataDir = settings => libraryDataDirFor(settings, settings.get('libraryDir'));
 
+function resetLibraryData(settings, commitSettings) {
+    const root = dataDir(settings);
+    const files = ['organization.json', 'library-setup.json', 'library-details.json', 'library-tv-details.json', 'library-film-details.json']
+        .map(name => path.join(root, name));
+    const libraries = path.join(root, 'libraries');
+    if (fs.lstatSync(libraries, { throwIfNoEntry: false })?.isDirectory()) {
+        for (const entry of fs.readdirSync(libraries, { withFileTypes: true })) {
+            if (!entry.isDirectory() || !/^[a-f0-9]{12}$/.test(entry.name)) continue;
+            for (const name of [...Object.keys(FILES), 'clips.json']) files.push(path.join(libraries, entry.name, name));
+        }
+    }
+    const suffix = `.reset-${crypto.randomUUID()}`;
+    const moved = [];
+    try {
+        for (const file of files) {
+            if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isFile()) continue;
+            fs.renameSync(file, file + suffix);
+            moved.push(file);
+        }
+        commitSettings();
+    } catch (error) {
+        for (const file of moved.reverse()) fs.renameSync(file + suffix, file);
+        throw error;
+    }
+}
+
 function cacheDir(settings) {
     const { defaultSettingsPath } = require('./settings');
     if (path.resolve(settings.file).toLowerCase() !== path.resolve(defaultSettingsPath()).toLowerCase()) return path.join(dataDir(settings), 'cache');
@@ -158,4 +184,4 @@ function migrateAll(settings, library, previousDir = null) {
     return done;
 }
 
-module.exports = { adoptMovedLibrary, dataDir, libraryDataDir, libraryDataDirFor, cacheDir, migrateLibraryData, migrateLocal, migrateThumbs, migrateAll, MOVED };
+module.exports = { adoptMovedLibrary, dataDir, libraryDataDir, libraryDataDirFor, cacheDir, migrateLibraryData, migrateLocal, migrateThumbs, migrateAll, resetLibraryData, MOVED };

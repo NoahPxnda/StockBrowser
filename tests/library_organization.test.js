@@ -9,6 +9,7 @@ const { Tags } = require('../plugin/core/tags');
 const { compile } = require('../plugin/core/organizationproposals');
 const { createOrganizeRun } = require('../plugin/core/organizerun');
 const { Library } = require('../plugin/core/library');
+const { Settings } = require('../plugin/core/settings');
 
 function fixture(downloads = []) {
     const dir = tempDir();
@@ -34,6 +35,36 @@ function fixture(downloads = []) {
     const refresh = (nextFiles = files, nextGroups = groups) => org.refresh(nextFiles, settings, nextGroups, makeAsset);
     return { dir, roots, songs, videos, files, groups, settings, org, refresh, makeAsset };
 }
+
+test('a new install scans existing and newly added media as ungrouped and keeps manual groups', t => {
+    const f = fixture();
+    const settings = new Settings(f.settings.file);
+    settings.update({ localFolders: f.roots, folderTypes: { [f.roots[0]]: 'music', [f.roots[2]]: 'video' } });
+    t.after(() => folders.setOrganization(null));
+    const refresh = (org, config) => {
+        folders.setOrganization(org);
+        return folders.groupsOf(f.files, config);
+    };
+    assert.equal(refresh(f.org, settings).groups.length, 0);
+    assert.equal(f.org.overview().ungrouped, f.files.length);
+    assert.equal(f.org.overview().divisions.sfx[0].files[0].key, folders.fileKey(f.songs[1]));
+
+    const keys = [folders.fileKey(f.songs[0])];
+    f.org.edit({ action: 'create', keys, label: 'My album', expectedRevision: f.org.current().revision });
+    f.files.push({ ...f.videos[0], path: path.join(f.roots[2], 'JoJo', 'S01E03.mkv'), name: 'S01E03.mkv' });
+    const reopened = new LibraryOrganization({ file: f.org.store.file });
+    assert.deepEqual(refresh(reopened, new Settings(settings.file)).groups.map(g => g.title), ['My album']);
+    assert.equal(reopened.overview().ungrouped, f.files.length - keys.length);
+});
+
+test('existing settings still migrate folder-derived groups', () => {
+    const f = fixture();
+    fs.writeFileSync(f.settings.file, JSON.stringify({ localFolders: f.roots, folderTypes: f.settings.get('folderTypes') }));
+    const settings = new Settings(f.settings.file);
+    const projection = f.org.refresh(f.files, settings, f.groups, f.makeAsset);
+    assert.equal(projection.groups.filter(g => g.type === 'album').length, 2);
+    assert.equal(f.org.overview().ungrouped, 0);
+});
 
 test('reset then explicit AI review releases only accepted ungrouped placements durably', async () => {
     const f = fixture();
@@ -391,6 +422,37 @@ test('download projection preserves original asset keys, paths and import metada
     assert.deepEqual(folders.asset(raw), downloaded);
     assert.ok(f.org.keys(f.org.doc.state, album.id).includes(downloaded.key));
     assert.equal(fs.readFileSync(localFile, 'utf8'), 'original');
+});
+
+test('removing downloads hides their emptied albums from Library and franchise cards', () => {
+    const downloads = [];
+    const f = fixture(downloads);
+    f.settings.update({ libraryDir: f.dir });
+    const library = new Library(f.settings, () => { throw Error('Unexpected fetch'); });
+    const tracks = ['loose', 'nested', 'kept'].map(id => {
+        const localFile = path.join(f.dir, `${id}.mp3`);
+        fs.writeFileSync(localFile, id);
+        return { key: `provider:audio:${id}`, source: 'provider', id, kind: 'audio', category: 'music', title: id, localFile };
+    });
+    library.mutate(index => {
+        for (const asset of tracks) index.items[asset.key] = { asset, files: { original: { file: asset.localFile } }, used: true };
+    });
+    downloads.push(...library.list());
+    assert.equal(downloads.length, 3);
+    f.refresh([], []);
+    const edit = request => f.org.edit({ ...request, expectedRevision: f.org.doc.revision });
+    for (const track of tracks) edit({ action: 'create', keys: [track.key], label: track.title });
+    const byTitle = title => f.org.doc.state.groups.find(g => g.label.value === title);
+    edit({ action: 'create', keys: [byTitle('nested').id, byTitle('kept').id], label: 'Franchise' });
+    edit({ action: 'create', division: 'music', role: 'set', label: 'Empty draft' });
+    library.removeEntries(tracks.slice(0, 2).map(track => track.key));
+    downloads.splice(0, downloads.length, ...library.list());
+
+    const projection = f.refresh([], []);
+    assert.deepEqual(projection.groups.map(g => g.title), ['Empty draft', 'Franchise']);
+    assert.deepEqual(projection.byId.get(byTitle('Franchise').id).albums.map(g => g.title), ['kept']);
+    assert.deepEqual(f.org.groupItems(downloads, { division: 'music' }).map(card => card.title), ['Franchise', 'Empty draft']);
+    assert.equal(fs.readFileSync(tracks[0].localFile, 'utf8'), 'loose');
 });
 
 test('join, section edits and divider adapters preserve explicit decisions', () => {
@@ -1031,7 +1093,7 @@ test('runSnapshot keeps the first snapshot of a run and overview reports Needs a
     assert.deepEqual(f.org.overview().needsLookBy, { music: 1 });
 });
 
-test('Start over regroups from folders like a fresh library, keeps hand edits and can be undone', () => {
+test('Rebuild regroups from folders like a fresh library, clears hand edits and can be undone', () => {
     const f = fixture(), fresh = fixture();
     const expected = fresh.refresh().groups.length;
     f.refresh();
@@ -1043,18 +1105,27 @@ test('Start over regroups from folders like a fresh library, keeps hand edits an
         s.exclusions = s.placements.filter(p => !p.groupId.value).map(p => ({ assetKey: p.assetKey, kind: 'ungrouped', decision: { value: true, origin: 'manual' } }));
     });
     assert.ok(before.state.placements.some(p => p.groupId.value === null));
-    f.org.runSnapshot('run-1');
-    f.org.startOver('all');
+    const oldIds = new Set(before.state.groups.map(g => g.id));
+    f.org.fixes.record([{ action: 'rename' }], before.revision);
+    assert.ok(f.org.fixes.count() > 0);
+    f.settings.update({ coverOverrides: { fixture: 'previous-cover' } });
+    f.org.startOver(f.settings);
+    const run = f.org.lastRunId();
     const after = f.refresh();
     assert.equal(f.org.doc.state.placements.filter(p => !p.groupId.value).length, 0, JSON.stringify([f.org.doc.state.placements.filter(p => !p.groupId.value), f.org.doc.state.groups.map(g=>[g.id,g.label,g.role])]));
     assert.equal(f.org.doc.state.exclusions.length, 0);
-    assert.ok(f.org.doc.state.groups.some(g => g.label.value === 'My JoJo'));
+    assert.ok(f.org.doc.state.groups.every(g => g.label.value !== 'My JoJo' && !oldIds.has(g.id)));
+    assert.deepEqual(f.settings.get('coverOverrides'), {});
+    assert.equal(f.org.fixes.count(), 0);
     assert.equal(after.groups.length, expected);
-    f.org.undoRun('run-1', f.org.current().revision);
+    f.org.undoRun(run, f.org.current().revision, f.settings);
+    assert.ok(f.org.doc.state.groups.some(g => g.label.value === 'My JoJo'));
+    assert.deepEqual(f.settings.get('coverOverrides'), { fixture: 'previous-cover' });
+    assert.ok(f.org.fixes.count() > 0);
     assert.ok(f.org.doc.state.placements.some(p => p.groupId.value === null));
 });
 
-test('a video moved to Clips lands in the franchise Clips divider; your own divider survives Start over and Undo', () => {
+test('Rebuild clears a manually created divider and Undo restores it', () => {
     const f = fixture(); f.refresh();
     f.org.videos([folders.fileKey(f.videos[0])], null, 'clip');
     const state = f.org.doc.state, umbrella = state.groups.find(g => g.role === 'umbrella' && g.division === 'video');
@@ -1063,9 +1134,8 @@ test('a video moved to Clips lands in the franchise Clips divider; your own divi
     assert.equal(divider.label.value, 'Clips');
     assert.equal(divider.groupId, umbrella.id);
     f.org.editSections({ action: 'create', groupId: umbrella.id, label: 'Araki extras', expectedRevision: f.org.doc.revision });
-    f.org.runSnapshot('run-2');
-    f.org.startOver('all'); f.refresh();
-    assert.ok(f.org.doc.state.sections.some(s => s.label.value === 'Araki extras'), 'your divider stays');
-    f.org.undoRun('run-2', f.org.current().revision);
+    f.org.startOver(f.settings); f.refresh();
+    assert.ok(!f.org.doc.state.sections.some(s => s.label.value === 'Araki extras'));
+    f.org.undoRun(f.org.lastRunId(), f.org.current().revision, f.settings);
     assert.ok(f.org.doc.state.sections.some(s => s.label.value === 'Araki extras'));
 });

@@ -7,7 +7,7 @@ const { Settings, DEFAULTS } = require('../plugin/core/settings');
 const { tempDir } = require('./helpers');
 
 // Small renderer fixture: real StockSettings, real JSON persistence, no host or credentials.
-function renderer(settings, { rejectSave = false } = {}) {
+function renderer(settings, { rejectSave = false, enableReset = false } = {}) {
     class Element {
         constructor(tag = 'div', attrs = {}) { Object.assign(this, { tagName: tag.toUpperCase(), value: '', dataset: {}, children: [], listeners: {}, classList: { toggle() {}, add() {}, remove() {} }, style: { setProperty() {}, removeProperty() {} } }, attrs); }
         set value(v) { this._value = String(v); }
@@ -40,6 +40,15 @@ function renderer(settings, { rejectSave = false } = {}) {
         saveSettings: async patch => { saves++; if (rejectSave) throw Error('Fixture save rejected'); settings.update(patch); return settings.all(); },
         diagnosticsStatus: async () => ({}), knownDownloads: async () => ({}), toolStatus: async () => ({ ffmpeg: { ok: true }, ytdlp: { ok: true } }),
     };
+    if (enableReset) {
+        const dialog = $('#devResetDlg'), resetForm = new Element('form');
+        dialog.querySelector = () => resetForm;
+        resetForm.reset = () => {
+            $('#devResetKeepKeys').checked = true;
+            $('#devResetKeepLibrary').checked = false;
+        };
+        api.resetToDefaults = async options => settings.resetToDefaults(options);
+    }
     const noop = () => {};
     const context = vm.createContext({ window: { StockAppearance: require('../plugin/core/appearance'), StockSearchDefaults: require('../plugin/core/searchdefaults'), addEventListener: noop }, document: { addEventListener: noop, documentElement: new Element(), querySelectorAll: () => [], querySelector: () => null, getElementById: id => $('#' + id) },
         localStorage: { getItem: () => null, setItem() {} }, setTimeout: () => 0, clearTimeout: noop, console,
@@ -56,6 +65,29 @@ function renderer(settings, { rejectSave = false } = {}) {
     const controller = context.window.StockSettings(ctx);
     return { controller, form, nodes, elements, state, get saves() { return saves; }, get searches() { return searches; }, retry: () => { rejectSave = false; }, reject: () => { rejectSave = true; } };
 }
+
+test('developer reset dialog cancels without changes and submits the selected keep options', async () => {
+    const settings = new Settings(path.join(tempDir(), 'settings.json'));
+    settings.update({ pixabayKey: 'fixture-key', localFolders: ['fixture-folder'], hoverKey: 'q' });
+    const r = renderer(settings, { enableReset: true });
+    const open = r.nodes.get('#devResetOpen'), dialog = r.nodes.get('#devResetDlg');
+    const keys = r.nodes.get('#devResetKeepKeys'), library = r.nodes.get('#devResetKeepLibrary');
+    assert.equal(open.hidden, false);
+    await open.fire('click');
+    assert.equal(dialog.open, true);
+    assert.equal(keys.checked, true);
+    keys.checked = false;
+    await r.nodes.get('#devResetCancel').fire('click');
+    assert.equal(dialog.open, false);
+    assert.equal(settings.get('hoverKey'), 'q');
+    await open.fire('click');
+    assert.equal(keys.checked, true);
+    library.checked = true;
+    await dialog.querySelector('form').fire('submit');
+    assert.equal(settings.get('pixabayKey'), 'fixture-key');
+    assert.deepEqual(settings.get('localFolders'), ['fixture-folder']);
+    assert.equal(settings.get('hoverKey'), DEFAULTS.hoverKey);
+});
 
 test('144: opening and unrelated edits preserve every persisted value', async () => {
     const file = path.join(tempDir(), 'settings.json');

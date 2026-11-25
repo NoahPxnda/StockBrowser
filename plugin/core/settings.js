@@ -69,6 +69,7 @@ const DEFAULTS = {
     embedCovers: true,
     keyReminder: true,
     librarySetup: 'pending',   // pending | offered | skipped | completed | legacy: optional first-use organization
+    legacyFolderGrouping: false, // older installs keep their folder-derived groups
     librarySetupChoices: null, // preferences only; consent and execution stay in library-setup.json
     // Media Pool bins per type ('' = the default "Stock Library/..." one), or the bin open in the Media Pool;
     // projectBins: { <project id>: { bins, current } } for projects that have their own.
@@ -141,6 +142,11 @@ function defaultSettingsPath() {
     return path.join(base, 'StockBrowser', 'settings.json');
 }
 
+const EXTRA_SECRETS = new Set(['aiKeys', 'freesoundToken', 'freesoundClientId', 'shutterstockSubscription']);
+const isSecret = k => /Key$/.test(k) || EXTRA_SECRETS.has(k);
+const LIBRARY_SETTINGS = ['libraryDir', 'saveDirs', 'localFolders', 'folderUi', 'scanExclude',
+    'folderTypes', 'youtubeFolders', 'groupOverrides', 'coverOverrides', 'legacyFolderGrouping'];
+
 // Edit-mode presentation choices: anything unknown falls back to the default.
 const EDIT_VIEWS = ['grid', 'list', 'row'];
 function editChoices(patch) {
@@ -175,6 +181,7 @@ class Settings {
         for (const [k, v] of Object.entries(saved)) if (k in DEFAULTS) this.data[k] = v;
         Object.assign(this.data, editChoices(this.data), choiceValues(this.data));
         if (existing && !Object.hasOwn(saved, 'groupAppearance')) this.data.groupAppearance = {};
+        if (existing && !Object.hasOwn(saved, 'legacyFolderGrouping')) this.data.legacyFolderGrouping = true;
         if (existing && !['pending', 'offered', 'skipped', 'completed', 'legacy'].includes(saved?.librarySetup)) this.data.librarySetup = 'legacy';
         if (this.data.librarySetupChoices !== null) {
             try { this.data.librarySetupChoices = require('./librarysetup').choices(this.data.librarySetupChoices); }
@@ -185,6 +192,17 @@ class Settings {
     get(key) { return this.data[key]; }
 
     all() { return { ...this.data }; }
+
+    resetToDefaults({ keepKeys, keepLibrary } = {}) {
+        if (typeof keepKeys !== 'boolean' || typeof keepLibrary !== 'boolean') throw new Error('Choose what to keep before resetting.');
+        const disk = readJson(this.file, {}, () => { throw new Error('Saved settings are unreadable.'); });
+        const next = structuredClone(DEFAULTS);
+        const kept = [...(keepKeys ? Object.keys(DEFAULTS).filter(key => key !== 'hoverKey' && isSecret(key)) : []),
+            ...(keepLibrary ? LIBRARY_SETTINGS : [])];
+        for (const key of kept) if (Object.hasOwn(disk, key)) next[key] = disk[key];
+        if (keepLibrary) this.write(next);
+        else require('./appdirs').resetLibraryData(this, () => this.write(next));
+    }
 
     update(patch) {
         if ('librarySetupChoices' in patch && patch.librarySetupChoices !== null) {
@@ -209,12 +227,20 @@ class Settings {
         Object.assign(mine, editChoices(mine), choiceValues(mine));
         const next = { ...this.data, ...known, ...mine };
         Object.assign(next, editChoices(next), choiceValues(next));
+        this.write(next);
+        return this.all();
+    }
+
+    write(next) {
         fs.mkdirSync(path.dirname(this.file), { recursive: true });
         const tmp = `${this.file}.${process.pid}.${Date.now()}.tmp`;
-        fs.writeFileSync(tmp, JSON.stringify(next, null, 2));
-        replaceFileSync(tmp, this.file);
+        try {
+            fs.writeFileSync(tmp, JSON.stringify(next, null, 2));
+            replaceFileSync(tmp, this.file);
+        } finally {
+            fs.rmSync(tmp, { force: true });
+        }
         this.data = next;
-        return this.all();
     }
 }
 
@@ -224,4 +250,4 @@ function poolOptions(settings, division, pool = {}) {
         tagging: { detail: light ? 'few' : settings.get('aiTagDetail'), minFiles: String(settings.get('aiTagMinFiles') || '3'), ...pool.tagging } };
 }
 
-module.exports = { Settings, DEFAULTS, poolOptions, defaultSettingsPath };
+module.exports = { Settings, DEFAULTS, poolOptions, defaultSettingsPath, isSecret };

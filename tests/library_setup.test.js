@@ -261,7 +261,7 @@ test('a new setup supersedes the organise job a cancelled earlier setup left beh
         const dir = tempDir(), settings = tempSettings({ aiProvider: 'fake' });
         fs.writeFileSync(path.join(dir, 'organization-jobs.json'), JSON.stringify(leftover(setup)));
         const run = createOrganizeRun({ settings, organization: new LibraryOrganization({ file: path.join(dir, 'organization.json') }), refreshInventory: () => {}, ai: {} });
-        if (!setup) { assert.throws(() => run.setupClaim('new'), /Finish or recover/); continue; }
+        if (!setup) { assert.throws(() => run.setupClaim('new'), /Discard the unfinished organizer run/); continue; }
         run.setupClaim('new'); run.setupRelease('new');
         const jobs = JSON.parse(fs.readFileSync(path.join(dir, 'organization-jobs.json'), 'utf8'));
         assert.deepEqual([jobs.requests.length, jobs.work.length, jobs.state, jobs.undoRevision, jobs.undoKeys], [0, 0, 'idle', 3, ['k']]);

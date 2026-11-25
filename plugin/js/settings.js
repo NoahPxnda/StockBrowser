@@ -530,6 +530,38 @@ window.StockSettings = function createSettings(ctx) {
     });
     $('#aiStatusPause').addEventListener('click', () => AiTagger.setPaused(!AiTagger.isPaused()));
     $('#devLogOpen').addEventListener('click', () => api.openLog().catch(e => toast(e.message, 'err')));
+    if (api.resetToDefaults) {
+        const open = $('#devResetOpen'), dialog = $('#devResetDlg'), resetForm = dialog.querySelector('form');
+        const keys = $('#devResetKeepKeys'), library = $('#devResetKeepLibrary'), error = $('#devResetError');
+        const cancel = $('#devResetCancel'), go = $('#devResetGo');
+        open.hidden = false;
+        open.addEventListener('click', () => {
+            resetForm.reset();
+            error.hidden = true;
+            dialog.showModal();
+        });
+        cancel.addEventListener('click', () => dialog.close());
+        dialog.addEventListener('cancel', event => { if (go.disabled) event.preventDefault(); });
+        resetForm.addEventListener('submit', async event => {
+            event.preventDefault();
+            if (go.disabled) return;
+            const options = { keepKeys: keys.checked, keepLibrary: library.checked };
+            go.disabled = cancel.disabled = keys.disabled = library.disabled = true;
+            go.textContent = 'Resetting…';
+            error.hidden = true;
+            try {
+                if (options.keepKeys && !await flushCredentials()) throw new Error('Could not save the latest API key changes. Retry before resetting.');
+                await writing;
+                await api.resetToDefaults(options);
+            } catch (e) {
+                error.textContent = e.message;
+                error.hidden = false;
+                go.textContent = 'Reset and restart';
+                go.disabled = cancel.disabled = keys.disabled = library.disabled = false;
+                go.focus();
+            }
+        });
+    }
     $('#devReportOpen').addEventListener('click', () => api.openReport().catch(e => toast(e.message, 'err')));
     $('#aiTidy').addEventListener('click', async () => {
         try {
@@ -1097,7 +1129,8 @@ window.StockSettings = function createSettings(ctx) {
             const types = { ...(state.settings.folderTypes || {}) };
             if (type === 'auto') delete types[f]; else types[f] = type;
             state.settings = await saveSettings({ folderTypes: types });
-            if (state.site === 'folders') runSearch(true);
+            paintFolders();
+            if (state.site === 'library' || state.site === 'folders') runSearch(true);
         } catch (e) { toast(e.message, 'err'); }
     }
 

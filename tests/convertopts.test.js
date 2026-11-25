@@ -52,6 +52,14 @@ test('dialog labels: segments drop the bracketed detail', () => {
     assert.equal(O.shortLabel('48 kHz'), '48 kHz');
 });
 
+test('opening Convert to pauses the player and silences card previews before showing the dialog', () => {
+    const app = fs.readFileSync(path.join(__dirname, '../plugin/js/app.js'), 'utf8');
+    const open = app.slice(app.indexOf('function openConvertDialog'), app.indexOf('dlg.showModal()', app.indexOf('function openConvertDialog')));
+    assert.match(open, /stopHover\(\)/);
+    assert.match(open, /closeUngroupedPreview\(\)/);
+    assert.match(open, /player\.pausePlayback\(\)/);
+});
+
 test('dialog output line follows the Save next to the original switch', () => {
     assert.equal(O.outputLine({ saveTo: 'library', title: 'Neon street', format: 'mp4' }), 'Converted / Neon street.mp4');
     assert.equal(O.outputLine({ saveTo: 'beside', title: 'Neon street', format: 'prores', folder: 'Rain' }), 'Rain / Neon street.mov');

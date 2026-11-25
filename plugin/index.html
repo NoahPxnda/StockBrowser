@@ -529,7 +529,7 @@
                         </section>
                         <section class="group">
                             <h2>Library folders</h2>
-                            <p class="section-intro">Scan these folders for media to include in your Library.</p>
+                            <p class="section-intro">Scan these folders for media to include in your Library. Subfolders you add use their own media type.</p>
                             <div id="folderList">
                             </div>
                             <p id="freesoundNote" class="muted" hidden>
@@ -1009,6 +1009,10 @@
                             <button type="button" id="devLogOpen">Show developer log</button>
                             <button type="button" id="devReportOpen">Open incident report</button>
                         </div>
+                        <div class="row" data-setting="Reset to default">
+                            <div class="label">Reset to default<small class="default-hint">Restore Stock Browser to its initial settings.</small></div>
+                            <button type="button" id="devResetOpen" hidden>Reset to default…</button>
+                        </div>
                     </main>
                 </div>
             </div>
@@ -1024,6 +1028,23 @@
                     </span>
                 </span>
                 <button class="primary" id="settingsDone" value="done">Done</button>
+            </footer>
+        </form>
+    </dialog>
+
+    <dialog id="devResetDlg" class="dlg" aria-labelledby="devResetTitle" aria-describedby="devResetDescription">
+        <form>
+            <header class="dlg-h" id="devResetTitle">Reset to default</header>
+            <div class="dev-reset-body">
+                <p id="devResetDescription">Choose what to keep. Stock Browser will restart with default settings.</p>
+                <label><input id="devResetKeepKeys" type="checkbox" checked> API keys and sign-ins</label>
+                <label><input id="devResetKeepLibrary" type="checkbox"> Library folders, collections, tags, and edits</label>
+                <p class="t3">Media files stay on disk. If you clear library data, existing downloads may disappear from the Library view.</p>
+                <p id="devResetError" class="bad" role="alert" hidden></p>
+            </div>
+            <footer class="dlg-f">
+                <button class="btn" type="button" id="devResetCancel" autofocus>Cancel</button>
+                <button class="btn danger" type="submit" id="devResetGo">Reset and restart</button>
             </footer>
         </form>
     </dialog>

@@ -14,7 +14,7 @@ async function editable(t, rels) {
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.writeFileSync(file, 'x');
     }
-    const settings = tempSettings({ localFolders: [lib], folderTypes: { [lib]: 'music' } });
+    const settings = tempSettings({ legacyFolderGrouping: true, localFolders: [lib], folderTypes: { [lib]: 'music' } });
     const org = new LibraryOrganization({ file: path.join(settings.get('libraryDir'), 'organization.json') });
     folders.setOrganization(org);
     t.after(() => folders.setOrganization(null));

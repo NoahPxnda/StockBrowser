@@ -25,7 +25,7 @@ const JOJO = ["JoJo's Bizarre Adventure Part 1 OST", "JoJo's Bizarre Adventure P
 async function editable(t, type, rels) {
     const lib = path.join(tempDir(), type);
     make(lib, rels);
-    const settings = tempSettings({ localFolders: [lib], folderTypes: { [lib]: type } });
+    const settings = tempSettings({ legacyFolderGrouping: true, localFolders: [lib], folderTypes: { [lib]: type } });
     const org = new LibraryOrganization({ file: path.join(settings.get('libraryDir'), 'organization.json') });
     folders.setOrganization(org);
     t.after(() => folders.setOrganization(null));
@@ -60,6 +60,27 @@ test('manual tools create, rename, merge, move and ungroup through the persisted
     assert.deepEqual(f.org.doc.state, before);
     assert.deepEqual(f.settings.get('groupOverrides'), {}, 'manual tools never write the retired overrides');
     assert.deepEqual(original.map(([file]) => [file, fs.readFileSync(file, 'utf8')]), original);
+});
+
+test('Library album cards can be selected to create a franchise', async t => {
+    const f = await editable(t, 'music', ['Album A/01.mp3', 'Album A/02.mp3', 'Album B/01.mp3', 'Album B/02.mp3']);
+    const tracks = f.org.doc.state.assets.map(({ key }) => ({ key }));
+    const albums = f.org.groupItems(tracks, { division: 'music', kind: 'audio' });
+    assert.deepEqual(titles({ items: albums }), ['Album A', 'Album B']);
+    assert.ok(albums.every(card => card.group.stable && card.group.role === 'set' && card.group.division === 'music'));
+
+    f.org.edit({ action: 'create', keys: albums.map(card => card.group.id), label: 'Game soundtrack', expectedRevision: f.org.doc.revision });
+    const [franchise] = f.org.groupItems(tracks, { division: 'music', kind: 'audio' });
+    assert.equal(franchise.group.role, 'umbrella');
+    assert.ok(Number.isInteger(franchise.group.color) && franchise.group.color >= 1 && franchise.group.color <= 6);
+    f.org.undo(f.org.doc.revision);
+    f.org.redo(f.org.doc.revision);
+    const restarted = new LibraryOrganization({ file: f.org.store.file });
+    assert.equal(restarted.current().state.groups.find(group => group.id === franchise.group.id).color.value, franchise.group.color);
+    await f.refresh();
+    const opened = await folders.openGroup(franchise.key, { settings: f.settings });
+    assert.deepEqual(titles(opened), ['Album A', 'Album B']);
+    assert.ok(opened.items.every(card => card.group.role === 'set' && card.playlist.count === 2));
 });
 
 test('manual video kind changes and moves use stable IDs without rewriting overrides', async t => {
@@ -133,13 +154,17 @@ test('empty manual groups persist with division-aware cards and independent dupl
     for (const division of ['music', 'sfx', 'video', 'image', 'texture', 'gif']) {
         edit({ action: 'create', division, role: 'umbrella', label: 'Custom' });
         const parent = f.org.doc.state.groups.at(-1);
+        assert.ok(Number.isInteger(parent.color?.value) && parent.color.value >= 1 && parent.color.value <= 6);
         edit({ action: 'create', division, role: 'set', parentId: parent.id, label: 'Custom' });
         const child = f.org.doc.state.groups.at(-1);
         assert.equal(child.parent.value, parent.id);
+        assert.equal(child.color, undefined);
         const projected = f.org.project([]).byId;
         assert.equal(projected.get(parent.id).type, division === 'music' ? 'franchise' : division === 'video' ? 'series' : 'collection');
         assert.equal(projected.get(child.id).type, division === 'music' ? 'album' : division === 'video' ? 'season' : division === 'sfx' ? 'pack' : 'folder');
         assert.equal(f.org.groupItems([]).find(a => a.group.id === parent.id).playlist.count, 1);
+        edit({ action: 'details', keys: [parent.id], color: 0 });
+        assert.equal(f.org.doc.state.groups.find(g => g.id === parent.id).color, undefined);
     }
     edit({ action: 'create', division: 'music', role: 'set', label: 'Custom' });
     const id = f.org.doc.state.groups.at(-1).id;

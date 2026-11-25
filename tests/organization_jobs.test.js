@@ -5,6 +5,25 @@ const path = require('node:path');
 const { tempDir } = require('./helpers');
 const { OrganizationJobs, digest } = require('../plugin/core/organizationjobs');
 
+test('unfinished organizer work can be discarded to unblock Library Setup without undoing saved changes', () => {
+    const dir = tempDir(), file = path.join(dir, 'organization-jobs.json');
+    const jobs = new OrganizationJobs(file);
+    Object.assign(jobs.doc, { runId: 'prior', state: 'paused', reason: 'paused', undoRevision: 5, undoKeys: ['local:saved'] });
+    jobs.doc.work.push({ key: 'local:unfinished', fingerprint: digest('unfinished'), outcome: 'pending', reason: null });
+    jobs.save();
+    const { createOrganizeRun } = require('../plugin/core/organizerun');
+    const run = createOrganizeRun({ settings: { get: () => null }, organization: { store: { file: path.join(dir, 'organization.json') } } });
+    assert.equal(run.status().canDiscardPending, true);
+    assert.throws(() => run.setupClaim('new-setup'), /unfinished organizer run/);
+    run.discardPending();
+    assert.equal(run.status().canDiscardPending, false);
+    assert.doesNotThrow(() => run.setupClaim('new-setup'));
+    const saved = new OrganizationJobs(file).doc;
+    assert.deepEqual(saved.work, []);
+    assert.equal(saved.undoRevision, 5);
+    assert.deepEqual(saved.undoKeys, ['local:saved']);
+});
+
 test('jobs missing file initializes, persists and validates work without paths', () => {
     const file = path.join(tempDir(), 'organization-jobs.json');
     const jobs = new OrganizationJobs(file);

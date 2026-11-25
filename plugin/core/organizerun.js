@@ -227,7 +227,10 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
     const authorization = () => ({ version: 1, provider: String(settings.get('aiProvider') || ''),
         policy: 'metadata-only-v1', endpoint: digest((settings.get('aiServers') || {})[settings.get('aiProvider')] || '') });
     const authorized = () => JSON.stringify(settings.get('organizationAuthorization')) === JSON.stringify(authorization());
+    const hasPendingWork = () => !!jobs && (jobs.doc.requests.length > 0 || !!jobs.doc.candidate || jobs.doc.work.some(w => w.outcome === 'pending'));
+    const canDiscardPending = () => !!jobs && !jobs.error && !jobs.doc.setup && !automatic && !scheduled && !busy && !review && !setupOwner && hasPendingWork();
     const status = ({ exceptions = false } = {}) => ({ ...(jobs?.snapshot(exceptions) || { state: 'idle', pending: 0 }), tagging: taggingStatus(),
+        canDiscardPending: canDiscardPending(),
         ...(jobs?.doc.reason === 'invalid-response' ? { retryNotice: 'Some AI replies were unreadable. Readable results were saved; the other files stay pending. Explicit Retry may incur extra cost.' } : {}),
         ...(jobs?.doc.reason === 'request-unknown' || !automatic && jobs?.doc.requests.some(r => r.state === 'sent') ? { retryNotice: 'Request outcome unknown. Explicit Retry may incur extra cost.' } : {}) });
     const publish = () => { const snapshot = status(); statusTo(snapshot); if (setupOwner) { const key = jobs?.doc.work.find(w => w.outcome === 'pending')?.key; setupProgress?.({ ...snapshot, ...(key ? { key } : {}) }); } };
@@ -578,7 +581,17 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
         stopRequested = true;
         return true;
     };
-    return { preview, refine, apply, stopHere, cancel: () => {
+    const assertSetupReady = owner => {
+        if (automatic || scheduled || busy || review || setupOwner && setupOwner !== owner) throw new Error('Organization is already running.');
+        if (!jobs?.doc.setup && hasPendingWork()) throw new Error('Discard the unfinished organizer run before starting Library Setup.');
+    };
+    return { preview, refine, apply, stopHere, assertSetupReady, discardPending: () => {
+        if (!canDiscardPending()) throw new Error('No unfinished organizer run is available to discard.');
+        for (const request of jobs.doc.requests) if (request.state === 'answered') settlement(request);
+        const { undoRevision, undoKeys } = jobs.doc;
+        jobs.doc = { version: 1, runId: '', state: 'idle', phase: 'idle', reason: null, baseline: [], work: [], requests: [], candidate: null, undoRevision, undoKeys };
+        save();
+    }, cancel: () => {
             if (automatic || scheduled) pause(); cancel(); drain();
             // A blocked job has no live run to stop; Cancel drops it so Recover does not come back. Undo of earlier changes stays.
             if (jobs && jobs.doc.state === 'blocked' && jobs.doc.reason !== 'store') { const { undoRevision, undoKeys } = jobs.doc; jobs.doc = { version: 1, runId: '', state: 'idle', phase: 'idle', reason: null, baseline: [], work: [], requests: [], candidate: null, undoRevision, undoKeys }; save(); }
@@ -600,10 +613,9 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
             })).map(f => ({ key: f.id, fingerprint: fingerprint(f), filename: path.basename(f.path || f.name || '').replace(/[\\/\x00-\x1f]/g, '').slice(0, 256) }));
         },
         setupClaim: owner => {
-            if (automatic || scheduled || busy || review || setupOwner && setupOwner !== owner) throw new Error('Organization is already running.');
+            assertSetupReady(owner);
             // An earlier setup run's leftover job cannot be resumed once a new setup replaces that run; drop it like a cancelled blocked job. Undo stays.
             if (jobs && jobs.doc.setup && jobs.doc.setup.owner !== owner) { const { undoRevision, undoKeys } = jobs.doc; jobs.doc = { version: 1, runId: '', state: 'idle', phase: 'idle', reason: null, baseline: [], work: [], requests: [], candidate: null, undoRevision, undoKeys }; save(); }
-            if (jobs && jobs.doc.setup?.owner !== owner && (jobs.doc.requests.length || jobs.doc.candidate || jobs.doc.work.some(w => w.outcome === 'pending'))) throw new Error('Finish or recover the existing organization run before Library setup.');
             setupOwner = owner;
         },
         setupRelease: (owner, { cancelled = false } = {}) => {

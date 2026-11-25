@@ -10,7 +10,7 @@ const { createLibrarySetup } = require('../plugin/core/librarysetup');
 const { createMusicDetailsAdapter } = require('../plugin/core/librarydetails');
 
 function fixture(count = 1) {
-    const dir = tempDir(), settings = tempSettings(), files = [], groups = [], metadata = new Map();
+    const dir = tempDir(), settings = tempSettings({ legacyFolderGrouping: true }), files = [], groups = [], metadata = new Map();
     for (let n = 0; n < count; n++) {
         const albumDir = path.join(dir, `album${n}`); fs.mkdirSync(albumDir);
         const mine = [1, 2].map(track => {

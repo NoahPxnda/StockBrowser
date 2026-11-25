@@ -15,7 +15,7 @@ const { Tags } = require('../plugin/core/tags');
 const { digest } = require('../plugin/core/organizationjobs');
 
 test('all real stage adapters survive reload, preserve a correction and ingest a future image once', async () => {
-    const dir = tempDir(), settings = tempSettings({ aiProvider: 'fake', aiTagging: false });
+    const dir = tempDir(), settings = tempSettings({ aiProvider: 'fake', aiTagging: false, legacyFolderGrouping: true });
     const files = [], metadata = new Map();
     function add(name, kind) {
         const full = path.join(dir, name); fs.writeFileSync(full, `fixture:${name}`);

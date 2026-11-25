@@ -4,7 +4,7 @@ const { INFO: ENRICH_INFO } = require('../enrichment');
 const { INFO: ALBUM_INFO } = require('../albumreview');
 const { divisionsOK } = require('../organizationjobs');
 const { choices } = require('../librarysetup');
-function register(ipcMain, { organization, organizeInfo, organizeRun, librarySetup, ungroupCard, setVideoKind, setAlbumFranchise, setAlbumSection, renameFranchiseSection, removeFranchiseSection, setDivider, setFranchiseTag, folderSource, organizationEdit, tv, searcher, remember, wrap }) {
+function register(ipcMain, { organization, organizeInfo, organizeRun, librarySetup, ungroupCard, setVideoKind, setAlbumFranchise, setAlbumSection, renameFranchiseSection, removeFranchiseSection, setDivider, setFranchiseTag, folderSource, organizationEdit, tv, searcher, remember, settings, wrap }) {
     const setupOptions = (value, allowed, selected = false) => {
         if (value === undefined) value = {};
         if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(k => !allowed.includes(k))
@@ -79,7 +79,11 @@ function register(ipcMain, { organization, organizeInfo, organizeRun, librarySet
     ipcMain.handle('stock:organizeRefine', wrap(opts => organizeRun.refine(opts || {})));
     ipcMain.handle('stock:organizePreview', wrap(opts => organizeRun.preview(opts || {})));
     ipcMain.handle('stock:organizeApply', wrap(opts => organizeRun.apply(opts || {})));
-    ipcMain.handle('stock:organizeCancel', wrap(() => { organizeRun.cancel(); return true; }));
+    ipcMain.handle('stock:organizeCancel', wrap(opts => {
+        if (options(opts, 'discardPending').discardPending === true) organizeRun.discardPending();
+        else organizeRun.cancel();
+        return true;
+    }));
     ipcMain.handle('stock:organizeStopHere', wrap(() => organizeRun.stopHere()));
     ipcMain.handle('stock:ungroup', wrap(key => ungroupCard(key)));
     ipcMain.handle('stock:confirmGroup', wrap((key, revision) => organizationEdit(() => organization.confirm(key, revision))));
@@ -101,12 +105,13 @@ function register(ipcMain, { organization, organizeInfo, organizeRun, librarySet
     ipcMain.handle('stock:editGroups', wrap(edit => organizationEdit(() => organization.edit(edit))));
     ipcMain.handle('stock:previewGroupEdit', wrap(edit => organization.previewEdit(edit)));
     ipcMain.handle('stock:editSections', wrap(edit => organizationEdit(() => organization.editSections(edit))));
-    // Start over: snapshot for Undo organize, then drop scan/AI-only grouping and Reset's hand-ungrouping; the rescan that follows regroups.
-    ipcMain.handle('stock:startOver', wrap(divisions => {
-        if (!divisionsOK(divisions)) throw new Error('Invalid organization options');
-        return organizationEdit(() => { organization.runSnapshot(require('node:crypto').randomUUID()); return organization.startOver(divisions); });
+    ipcMain.handle('stock:startOver', wrap(() => {
+        const status = librarySetup.status();
+        if (status.runId && !['completed', 'completed-with-exceptions', 'cancelled'].includes(status.state)) throw Error('Finish or cancel setup before rebuilding.');
+        organizeRun.assertSetupReady();
+        return organizationEdit(() => organization.startOver(settings));
     }));
-    ipcMain.handle('stock:undoOrganizeRun', wrap(() => organizationEdit(() => organization.undoRun(organization.lastRunId(), organization.current().revision))));
+    ipcMain.handle('stock:undoOrganizeRun', wrap(() => organizationEdit(() => organization.undoRun(organization.lastRunId(), organization.current().revision, settings))));
     ipcMain.handle('stock:undoOrganization', wrap(revision => organizationEdit(() => organization.undo(revision))));
     ipcMain.handle('stock:redoOrganization', wrap(revision => organizationEdit(() => organization.redo(revision))));
     // A show's information is asked for again (TVmaze, and the AI when the name finds nothing).

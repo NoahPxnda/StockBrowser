@@ -36,7 +36,7 @@ function fixExamples(before, after, nameOf) {
 
 // Recent manual examples in a side file (the organization document's schema is validated strictly).
 class FixLog {
-    constructor(file) { this.file = file; }
+    constructor(file, since = () => 0) { this.file = file; this.since = since; }
     list() { const d = readJson(this.file, []); return Array.isArray(d) ? d : []; }
     save(list) {
         fs.mkdirSync(path.dirname(this.file), { recursive: true });
@@ -48,9 +48,12 @@ class FixLog {
         const at = new Date().toISOString();
         this.save([...examples.map(e => ({ revision, at, ...e })), ...this.list()].slice(0, MAX_KEPT));
     }
-    recent(n = 20) { return this.list().slice(0, n); }
+    recent(n = 20) {
+        const since = this.since();
+        return this.list().filter(e => !since || e.revision >= since).slice(0, n);
+    }
     dropRevision(revision) { const all = this.list(), kept = all.filter(e => e.revision !== revision); if (kept.length !== all.length) this.save(kept); }
-    count() { return this.list().length; }
+    count() { return this.recent(MAX_KEPT).length; }
 }
 
 module.exports = { fixExamples, FixLog };

@@ -1,11 +1,9 @@
 // Export / import of the whole configuration as one JSON file (Settings → General → Backup).
-const { DEFAULTS } = require('./settings');
+const { DEFAULTS, isSecret } = require('./settings');
 
 const ALWAYS_DROPPED = new Set(['aiSpend', 'klipyCustomer', 'organizationAuthorization', 'organizationSpendSettlements']); // this install's ledger, consent and identity
 // Programs, feeds and servers belong to this computer: exported for backups, never imported.
 const LOCAL_ONLY = new Set(['ffmpegPath', 'ytdlpPath', 'updateFeed', 'aiServers', 'libraryDir']);
-const EXTRA_SECRETS = new Set(['aiKeys', 'freesoundToken', 'freesoundClientId', 'shutterstockSubscription']);
-const isSecret = k => /Key$/.test(k) || EXTRA_SECRETS.has(k);
 
 function buildSetup(all, { keys = false } = {}) {
     const settings = {};

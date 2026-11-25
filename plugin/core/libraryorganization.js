@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { readJson, replaceFileSync } = require('./jsonfile');
-const { randomUUID } = require('crypto');
+const { randomInt, randomUUID } = require('crypto');
 const { OrganizationStore } = require('./organizationstore');
 const { clean, KINDS, DIVISIONS } = require('./organization');
 const { franchiseInfo, showKey, episodeNumber } = require('./foldergroups');
@@ -45,7 +45,7 @@ function dropEmptied(before, after) {
 class LibraryOrganization {
     constructor({ file, downloads = () => [], version = null, tags = null }) {
         this.store = new OrganizationStore(file, tags);
-        this.fixes = new FixLog(path.join(path.dirname(file), 'organization-fixes.json'));
+        this.fixes = new FixLog(path.join(path.dirname(file), 'organization-fixes.json'), () => this.doc?.lastRebuildRevision || 0);
         this.downloads = downloads;
         this.tags = tags;
         this.version = version; // () => value that changes when the downloads change; null = unknown
@@ -81,9 +81,19 @@ class LibraryOrganization {
         const keys = new Set(doc.state.assets.map(a => a.key));
         const { fileKey } = require('./sources/folders');
         for (const f of files) if (!keys.has(fileKey(f))) return false;
-        // A folder set to Music after it was scanned: its tracks must be re-sorted.
-        const stored = new Map(doc.state.assets.map(a => [a.key, a]));
-        for (const f of files) if (f.kind === 'audio' && folderTypes[f.top] === 'music' && stored.get(fileKey(f))?.division !== 'music') return false;
+        // Re-sort audio when its registered root changes type. Keep manual and legacy placements.
+        const stored = new Map(doc.state.assets.map(a => [a.key, a.division]));
+        let placed;
+        for (const f of files) {
+            if (f.kind !== 'audio') continue;
+            const type = folderTypes[f.top];
+            const key = fileKey(f);
+            if (type === 'music' && stored.get(key) !== 'music') return false;
+            if (type !== 'sound' || stored.get(key) !== 'music') continue;
+            placed ||= new Map(doc.state.placements.map(p => [p.assetKey, p.groupId]));
+            const group = placed.get(key);
+            if (!group?.value || !['manual', 'legacy'].includes(group.origin)) return false;
+        }
         for (const a of downloads) if (!keys.has(a.key)) return false;
         return true;
     }
@@ -114,7 +124,12 @@ class LibraryOrganization {
         this.inventory = new Map(inventory.map(a => [a.key, a]));
         this.inventoryComplete = true;
         this.hydrate = null;
-        const input = { inventory, groups: typeof legacyGroups === 'function' ? legacyGroups() : legacyGroups, ...overrides };
+        const folderTypes = settings.get('folderTypes') || {};
+        const { fileKey } = require('./sources/folders');
+        const soundKeys = new Set(files.filter(f => f.kind === 'audio' && folderTypes[f.top] === 'sound').map(fileKey));
+        const groups = settings.get('legacyFolderGrouping') === false ? []
+            : typeof legacyGroups === 'function' ? legacyGroups() : legacyGroups;
+        const input = { inventory, groups, soundKeys, ...overrides };
         const reconcileAt = Date.now();
         const before = this.store.load();
         this.doc = this.store.reconcile(input);
@@ -128,7 +143,7 @@ class LibraryOrganization {
 
     // A first scan (nothing stored yet) counts nothing as new.
     reportNew(before) {
-        if (!before || !this.onNewAssets) return;
+        if (!before || before.revision === before.lastRebuildRevision || !this.onNewAssets) return;
         const known = new Set(before.state.assets.map(a => a.key));
         const added = this.doc.state.assets.map(a => a.key).filter(k => !known.has(k));
         if (added.length) { try { this.onNewAssets(added); } catch { /* diagnostics only */ } }
@@ -193,7 +208,14 @@ class LibraryOrganization {
             const kids = g.collage.value.filter(c => state.groups.some(x => x.id === c && x.parent?.value === g.id));
             if (!kids.length) delete g.collage; else if (kids.length !== g.collage.value.length) g.collage = { ...g.collage, value: kids };
         }
-        if (origin === 'manual') dropEmptied(doc.state, state); // AI commits may not delete protected groups; they clear their own
+        if (origin === 'manual') {
+            // AI commits may not delete protected groups; they clear their own.
+            dropEmptied(doc.state, state);
+            const existing = new Set(doc.state.groups.map(g => g.id));
+            for (const g of state.groups) {
+                if (g.role === 'umbrella' && !g.color && !existing.has(g.id)) g.color = decision(randomInt(1, 7));
+            }
+        }
         if (JSON.stringify(state) === JSON.stringify(doc.state)) return doc;
         const before = doc.state;
         this.doc = this.store.commit(expectedRevision, state, origin, reviewUngrouped);
@@ -216,65 +238,49 @@ class LibraryOrganization {
     }
 
     // The organization as it was before a setup run's first commit; kept for Undo organize. A resumed run keeps its first snapshot.
-    runSnapshot(runId) {
+    runSnapshot(runId, rebuild) {
         const doc = this.store.load();
         if (!doc) return null;
         const file = path.join(path.dirname(this.store.file), 'organization-run.json');
         const saved = readJson(file, null);
         if (saved?.runId === runId) return saved;
-        const snapshot = { runId, revision: doc.revision, state: doc.state };
+        const snapshot = { runId, revision: doc.revision, state: doc.state,
+            ...(rebuild && { rebuild, migration: doc.migration, lastRebuildRevision: doc.lastRebuildRevision || 0 }) };
         const temporary = `${file}.${randomUUID()}.tmp`;
         fs.writeFileSync(temporary, JSON.stringify(snapshot));
         replaceFileSync(temporary, file);
         return snapshot;
     }
 
-    // Regroup from folders: drops what only the scan or the AI decided (and Reset's hand-ungrouping) and keeps your own
-    // edits. The next refresh() places those files again like a fresh library.
-    startOver(scope = 'all') {
-        const input = this.proposalInput(scope, null, 'automatic');
-        const doc = this.current(), state = structuredClone(doc.state);
-        const { personalAlbum } = require('./organization');
-        const own = o => o === 'manual' || o === 'legacy';
-        const ownFields = x => x && Object.values(x).some(v => v && own(v.origin));
-        const drop = new Set();
-        for (const p of state.placements) {
-            if (!input.keys.has(p.assetKey)) continue;
-            const group = state.groups.find(g => g.id === p.groupId.value);
-            const ex = state.exclusions.filter(e => e.assetKey === p.assetKey);
-            const reset = p.groupId.value === null && p.groupId.origin === 'manual' && ex.some(e => e.kind === 'ungrouped');
-            const decided = !(p.groupId.origin === 'source' || p.groupId.origin === 'ai' || reset) || (group && personalAlbum(group))
-                || ownFields({ section: p.section, order: p.order }) || ex.some(e => !(e.kind === 'ungrouped' && reset) && own(e.decision?.origin));
-            if (!decided) drop.add(p.assetKey);
+    startOver(settings) {
+        const doc = this.current();
+        const overrides = { groupOverrides: settings.get('groupOverrides') || {}, coverOverrides: settings.get('coverOverrides') || {} };
+        this.runSnapshot(randomUUID(), overrides);
+        const hasOverrides = Object.values(overrides).some(value => Object.keys(value).length);
+        if (hasOverrides) settings.update({ groupOverrides: {}, coverOverrides: {} });
+        try { this.doc = this.store.restart(doc.revision); }
+        catch (error) {
+            if (hasOverrides) settings.update(overrides);
+            throw error;
         }
-        state.assets = state.assets.filter(a => !drop.has(a.key));
-        state.placements = state.placements.filter(p => !drop.has(p.assetKey));
-        state.exclusions = state.exclusions.filter(e => !drop.has(e.assetKey));
-        const dropped = new Set();
-        for (let changed = true; changed;) {
-            changed = false;
-            const used = new Set([...state.placements.map(p => p.groupId.value), ...state.groups.map(g => g.parent?.value)]);
-            for (const g of state.groups) {
-                if (dropped.has(g.id) || used.has(g.id) || !input.allowedDivisions.includes(g.division) || g.enrichment || personalAlbum(g)
-                    || Object.values(g).some(v => v && own(v.origin)) || state.sections.some(s => s.groupId === g.id && s.label.origin === 'manual')) continue;
-                dropped.add(g.id); changed = true;
-            }
-            state.groups = state.groups.filter(g => !dropped.has(g.id));
-        }
-        state.sections = state.sections.filter(s => !dropped.has(s.groupId));
-        // Groups Reset removed earlier are gone from the state but still mapped to their folder; restart forgets that mapping.
-        this.doc = this.store.restart(doc.revision, state);
         return this.doc;
     }
 
     lastRunId() { return readJson(path.join(path.dirname(this.store.file), 'organization-run.json'), null)?.runId || null; }
 
-    undoRun(runId, revision) {
+    undoRun(runId, revision, settings) {
         const file = path.join(path.dirname(this.store.file), 'organization-run.json');
         const saved = readJson(file, null);
         if (!saved || saved.runId !== runId) throw new Error('There is no organize run to undo.');
         this.onBeforeUndo?.();
-        this.doc = this.store.restore(revision, saved.state, saved.revision);
+        const overrides = saved.rebuild && settings && Object.values(saved.rebuild).some(value => Object.keys(value).length)
+            ? Object.fromEntries(Object.keys(saved.rebuild).map(key => [key, settings.get(key) || {}])) : null;
+        if (overrides) settings.update(saved.rebuild);
+        try { this.doc = this.store.restore(revision, saved.state, saved.revision, saved.migration && saved); }
+        catch (error) {
+            if (overrides) settings.update(overrides);
+            throw error;
+        }
         try { fs.unlinkSync(file); } catch { /* a stale snapshot is refused by runId next time */ }
         return this.doc;
     }
@@ -349,6 +355,8 @@ class LibraryOrganization {
             byId.set(g.id, out);
         }
         const stateGroup = new Map(state.groups.map(x => [x.id, x]));
+        // Keep missing placements for relinking, but omit albums that have lost all available tracks.
+        const showGroup = g => g.type !== 'album' || g.files.length > 0 || g.memberKeys.length === 0;
         for (const g of byId.values()) {
             const children = (childrenByParent.get(g.id) || []).map(id => byId.get(id)).filter(Boolean);
             const sectionRank = child => child.sectionId ? g.sections.findIndex(s => s.id === child.sectionId) : g.sections.length;
@@ -357,12 +365,12 @@ class LibraryOrganization {
                 return sectionRank(a) - sectionRank(b) || (left?.origin === 'manual' ? left.value : Infinity) - (right?.origin === 'manual' ? right.value : Infinity) || (left?.value ?? Infinity) - (right?.value ?? Infinity) || natural(a.title, b.title) || natural(a.id, b.id);
             });
             if (g.type === 'series') { g.seasons = ordered; for (const c of ordered) c.series = g; }
-            if (g.type === 'franchise') g.albums = ordered;
+            if (g.type === 'franchise') g.albums = ordered.filter(showGroup);
             if (g.type === 'collection') g.children = ordered;
             if (g.type === 'season' && !g.series) g.series = byId.get(g.parentId) || { title: g.title, dir: g.dir };
         }
         for (const p of state.placements) { const f = raw.get(p.assetKey), g = byId.get(p.groupId.value); if (f && g) member.set(f.path, g); }
-        const groups = [...byId.values()].filter(g => !g.parentId);
+        const groups = [...byId.values()].filter(g => !g.parentId && showGroup(g));
         const groupMeta = Object.fromEntries(state.groups.map(g => [showKey(g.label.value), { tag: g.metadata?.value?.tag, type: g.metadata?.value?.typeHint, franchise: g.metadata?.value?.franchise }]));
         const franchise = Object.fromEntries(state.assets.filter(a => a.path && a.legacy?.value?.franchise).map(a => [lower(a.path), a.legacy.value.franchise]));
         const { tagByPath } = franchiseInfo(groups, { groupMeta, franchise });

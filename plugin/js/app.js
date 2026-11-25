@@ -3514,8 +3514,12 @@
         for (const k of [...basket.items.keys()]) if (!now.has(k)) basket.items.delete(k);
         for (const k of sel.keys) if (!basket.items.has(k)) { const it = itemByKey(k); if (it) basket.items.set(k, it); }
         for (const k of new Set([...before, ...now])) {
+        let ripple = 0; // a range ripples: 15ms per card, 150ms at most (see .card --dl)
             if (before.has(k) === now.has(k)) continue;
-            document.querySelector(`.card[data-key="${CSS.escape(k)}"]`)?.classList.toggle('picked', now.has(k));
+            const card = document.querySelector(`.card[data-key="${CSS.escape(k)}"]`);
+            if (!card) continue;
+            card.style.setProperty('--dl', `${Math.min(ripple++ * 15, 150)}ms`);
+            card.classList.toggle('picked', now.has(k));
         }
         paintBasket();
         if (organizeMode) paintManualOrganization();

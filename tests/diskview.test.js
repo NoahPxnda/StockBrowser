@@ -22,11 +22,11 @@ test('a folder lists its subfolders, then its files A-Z', () => {
     assert.deepEqual(v.subs.map(x => [x.name, x.files]), [['Drone', 1]]);
 });
 
-test('breadcrumb and up follow the path; a root has no up', () => {
+test('breadcrumb and up follow the path; you can walk up out of a root', () => {
     const v = view(dirs, roots, Q('proj', 'Footage', 'B-roll'));
     assert.deepEqual(v.crumb.map(c => c.name), ['proj', 'Footage', 'B-roll']);
     assert.equal(v.up, Q('proj', 'Footage'));
-    assert.equal(view(dirs, roots, P('lib')).up, null);
+    assert.equal(view(dirs, roots, P('lib')).up, path.dirname(P('lib'))); // a root can be left
 });
 
 test('tree: every folder once, pre-order, with recursive counts, kid counts and the open one marked', () => {
@@ -74,4 +74,11 @@ test('roots that share a parent folder sit under one group named after it', () =
     assert.deepEqual(t.map(r => [r.name, r.depth, !!r.group, r.count]), [['Stock Library', 0, false, 3], ['Music', 0, true, 3], ['Edens', 1, false, 1], ['JoJo', 1, false, 1], ['Sounds', 1, false, 1]]);
     assert.equal(t.find(r => r.name === 'Music').kids, 3);
     assert.equal(t.find(r => r.name === 'Sounds').parent, P('Music'));
+});
+
+test('a root named by its path has a crumb that opens every folder above it', () => {
+    const root = path.resolve('/disk', 'a', 'b');
+    const v = view(new Map([[root, { files: [] }]]), [{ path: root, name: root }], root);
+    assert.equal(v.crumb[v.crumb.length - 2].path, path.resolve('/disk', 'a'));
+    assert.equal(v.up, path.resolve('/disk', 'a'));
 });

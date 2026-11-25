@@ -79,18 +79,26 @@ function treeRows(dirs, roots, open, added = new Set()) {
 function crumb(roots, dir) {
     const root = roots.filter(r => within(norm(dir), norm(r.path))).sort((a, b) => b.path.length - a.path.length)[0];
     if (!root) return [];
-    // A root named by its own path (D:\Projects) reads as D: › Projects; each part opens the root.
-    const parts = (root.name === root.path ? root.path.split(/[\\/]+/).filter(Boolean) : [root.name]).map(name => ({ path: root.path, name }));
+    // A root named by its own path (D:\Projects) reads as D: › Projects; every part opens that folder (the ones above the root too).
+    const parts = [];
+    if (root.name === root.path) parts.push(...outsideCrumb(root.path));
+    else parts.push({ path: root.path, name: root.name });
     let cur = root.path;
     for (const seg of path.relative(root.path, dir).split(/[\\/]/).filter(Boolean)) { cur = path.join(cur, seg); parts.push({ path: cur, name: seg }); }
     return parts;
 }
 
-// Where "up" goes: the parent folder, or null at a root.
+// Where "up" goes: the parent folder (above a root too, so you can walk out of your library), or null at a drive root.
 function parentOf(roots, dir) {
-    if (roots.some(r => norm(r.path) === norm(dir))) return null;
     const up = path.dirname(dir);
-    return roots.some(r => within(norm(up), norm(r.path))) ? up : null;
+    return up === dir ? null : up;
+}
+
+// A folder that is not under any root (you walked out of one): its crumb from the drive down, every part opens it.
+function outsideCrumb(dir) {
+    const parts = [];
+    for (let p = dir; ; p = path.dirname(p)) { parts.unshift({ path: p, name: path.basename(p) || p.replace(/[\\/]+$/, '') || p }); if (path.dirname(p) === p) break; }
+    return parts;
 }
 
 // One folder (total = every file below it, what the tree counts): its subfolder tiles, its files (by name, A-Z, optionally of one kind) and what the tree and crumb need.
@@ -114,4 +122,4 @@ function view(dirs, allRoots, dir, { kind = '', query = '' } = {}) {
     return { path: open, up: open ? parentOf(roots, open) : null, crumb: crumb(roots, open), tree: treeRows(dirs, roots, open, added), subs, files, total: countUnder(dirs, open), searched: words.length > 0 };
 }
 
-module.exports = { view, treeRows, mergeRoots, subfolders, countUnder, crumb, parentOf };
+module.exports = { outsideCrumb, view, treeRows, mergeRoots, subfolders, countUnder, crumb, parentOf };

@@ -661,14 +661,14 @@ async function allFiles(settings) {
 // The Folders scope (chunk 218): one folder of your disk, from a second index (the Library folder included, no
 // dates needed). Same scanner as above; the listing itself is core/diskview.js.
 const diskIndex = new FolderIndex({ withTimes: false });
-async function diskView(settings, dir, kind = '') {
+async function diskView(settings, dir, kind = '', query = '') {
     const lib = settings.get('libraryDir');
     const roots = [lib, ...(settings.get('localFolders') || [])].filter(Boolean)
         .filter((r, i, all) => all.findIndex(x => path.resolve(x).toLowerCase() === path.resolve(r).toLowerCase()) === i)
         .map(r => ({ path: r, name: r === lib ? 'Stock Library' : r }));
     if (!roots.length) return { path: '', up: null, crumb: [], tree: [], subs: [], files: [] };
     await diskIndex.get(roots.map(r => r.path), null, settings.get('scanExclude'));
-    const v = require('../diskview').view(diskIndex.dirs, roots, dir, { kind });
+    const v = require('../diskview').view(diskIndex.dirs, roots, dir, { kind, query });
     return { ...v, files: v.files.map(f => asset(f)) };
 }
 

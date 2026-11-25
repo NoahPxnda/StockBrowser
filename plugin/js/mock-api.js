@@ -454,7 +454,7 @@
             const shown = items.filter((it, i) => !(window.__mockFilters?.hideAi !== false && i % 7 === 6));
             return { items: shown, hidden: items.length - shown.length, errors: [], hasMore: site !== 'brave' && page < 3, exhausted: site === 'brave' || page >= 3 ? names : [], totals: Object.fromEntries(names.map(n => [n, 1234])) };
         },
-        disk: async ({ path: dir, kind } = {}) => {
+        disk: async ({ path: dir, kind, query = '' } = {}) => {
             const D = (path, name, count, kids = [], up = null) => ({ path, name, count, kids, up });
             const dirs = [D('C:\\Stock Library', 'Stock Library', 1900, ['Videos', 'Music', 'Sound Effects'].map(n => 'C:\\Stock Library\\' + n)),
                 ...['Videos', 'Music', 'Sound Effects'].map(n => D('C:\\Stock Library\\' + n, n, 640, [], 'C:\\Stock Library')),
@@ -476,7 +476,8 @@
                 duration: d, width: k === 'image' ? 6000 : 3840, height: k === 'image' ? 4000 : 2160, fps: 50, license: '', credit: false, downloaded: null, ready: true, inProject: false });
             const files = open === 'D:\\Projects\\Footage\\B-roll' ? [['C0042.MP4', '4K', 3, 24], ['C0043.MP4', '4K', 1, 21], ['bridge_wide.mov', '4K', 8, 40], ['market_pan.mp4', '1080p', 2, 16], ['sunset_tl.mp4', '4K', 4, 12], ['still_01.jpg', '6000', 5, 0, 'image']].map(F) : [];
             const crumb = trail.flatMap((d, i) => i ? [{ path: d.path, name: d.name }] : d.path.startsWith('D:') ? [{ path: d.path, name: 'D:' }, { path: d.path, name: 'Projects' }] : [{ path: d.path, name: d.name }]);
-            return { path: open, up: by[open].up, crumb, tree, subs, total: by[open].count, files: files.filter(f => !kind || f.kind === kind) };
+            const words = query.toLowerCase().split(/\s+/).filter(Boolean), hit = f => words.every(w => f.title.toLowerCase().includes(w));
+            return { path: open, up: by[open].up, crumb, tree, subs: words.length ? [] : subs, total: by[open].count, searched: words.length > 0, files: files.filter(f => (!kind || f.kind === kind) && hit(f)) };
         },
         library: async ({ kind, query }) => ({
             items: [...all.values()].filter(i => library.has(i.key) && (kind === 'music' ? i.kind === 'audio' && i.category === 'music' : kind === 'audio' ? i.kind === 'audio' && i.category !== 'music' : kind === 'gif' ? i.gif : i.kind === kind && !i.gif) && (!query || i.title.includes(query)))

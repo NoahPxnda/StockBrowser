@@ -4494,16 +4494,18 @@
     }
     async function paintDisk(req) {
         let v;
-        try { v = await api.disk({ path: disk.path, kind: state.collKind }); }
+        try { v = await api.disk({ path: disk.path, kind: state.collKind, query: state.query }); }
         catch (err) { if (req === state.reqId) { state.loading = false; $('#grid').replaceChildren(); showEmpty('Could not read the folders', err.message); } return; }
         if (req !== state.reqId) return;
         state.loading = false;
         disk.view = v; disk.path = v.path;
         state.items = v.files; state.keys = new Set(v.files.map(f => f.key));
         $('#grid').replaceChildren(...v.subs.map(diskTile), ...v.files.map(f => cardFor(f)));
-        $('#resultInfo').replaceChildren(`${plural(v.subs.length, 'folder')} · ${plural(v.total, 'file')}`);
+        const here = v.crumb.length ? v.crumb[v.crumb.length - 1].name : 'this folder';
+        $('#resultInfo').replaceChildren(v.searched ? `${v.files.length} ${v.files.length === 1 ? 'match' : 'matches'} in ${here} and below` : `${plural(v.subs.length, 'folder')} · ${plural(v.total, 'file')}`);
         $('#empty').hidden = true;
         if (!v.tree.length) showEmpty('No folders added yet', 'Add one in Settings › Library.');
+        else if (v.searched && !v.files.length) showEmpty(`Nothing in ${here} matches “${state.query}”`, 'Clear the search to see the folder again.');
         else if (!v.subs.length && !v.files.length) showEmpty('This folder is empty', '');
         paintDiskChrome();
         paintLegend();
@@ -4518,7 +4520,8 @@
         const dir = b.dataset.path, roots = state.settings.localFolders || [];
         const norm = x => String(x).replace(/[\\/]+$/, '').toLowerCase();
         const root = roots.find(x => norm(x) === norm(dir));
-        showMenu(e, mi('Open in Explorer', () => api.openFolder(dir).catch(err => toast(err.message, 'err'))),
+        showMenu(e, mi('Search in this folder', () => { if (norm(dir) !== norm(disk.path)) openFolder(dir); $('#q').focus(); }),
+            mi('Open in Explorer', () => api.openFolder(dir).catch(err => toast(err.message, 'err'))),
             root ? h('div', { class: 'msep' }) : null,
             root ? mi('Remove from Stock Browser', async () => {
                 try {

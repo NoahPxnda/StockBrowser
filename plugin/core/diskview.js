@@ -51,13 +51,23 @@ function parentOf(roots, dir) {
 }
 
 // One folder (total = every file below it, what the tree counts): its subfolder tiles, its files (by name, A-Z, optionally of one kind) and what the tree and crumb need.
-function view(dirs, roots, dir, { kind = '' } = {}) {
+// With a query (chunk 225) the files are every match below the folder, at any depth, and no folder tiles; `searched` is true.
+function view(dirs, roots, dir, { kind = '', query = '' } = {}) {
     const open = dir && roots.some(r => within(norm(dir), norm(r.path))) ? dir : (roots[0] && roots[0].path) || '';
-    const cache = [...dirs].find(([d]) => norm(d) === norm(open));
-    const files = ((cache && cache[1].files) || []).filter(f => !kind || f.kind === kind)
+    const words = String(query).toLowerCase().split(/\s+/).filter(Boolean), base = norm(open);
+    let files;
+    if (words.length) {
+        files = [];
+        for (const [d, c] of dirs) if (within(norm(d), base)) files.push(...c.files);
+        files = files.filter(f => words.every(w => `${f.name} ${path.dirname(f.path)}`.toLowerCase().includes(w)));
+    } else {
+        const cache = [...dirs].find(([d]) => norm(d) === base);
+        files = (cache && cache[1].files) || [];
+    }
+    files = files.filter(f => !kind || f.kind === kind)
         .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
-    const subs = subfolders(dirs, open).map(s => ({ path: s, name: path.basename(s), files: countUnder(dirs, s), folders: subfolders(dirs, s).length }));
-    return { path: open, up: open ? parentOf(roots, open) : null, crumb: crumb(roots, open), tree: treeRows(dirs, roots, open), subs, files, total: countUnder(dirs, open) };
+    const subs = words.length ? [] : subfolders(dirs, open).map(s => ({ path: s, name: path.basename(s), files: countUnder(dirs, s), folders: subfolders(dirs, s).length }));
+    return { path: open, up: open ? parentOf(roots, open) : null, crumb: crumb(roots, open), tree: treeRows(dirs, roots, open), subs, files, total: countUnder(dirs, open), searched: words.length > 0 };
 }
 
 module.exports = { view, treeRows, subfolders, countUnder, crumb, parentOf };

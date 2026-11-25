@@ -38,3 +38,11 @@ test('kind filter keeps folders and one kind of file; an unknown path opens the 
     assert.deepEqual(view(dirs, roots, P('lib', 'Videos'), { kind: 'image' }).files.map(x => x.name), ['c.jpg']);
     assert.equal(view(dirs, roots, P('elsewhere')).path, P('lib'));
 });
+
+test('a query lists matches under the folder and below, nowhere else', () => {
+    const v = view(dirs, roots, P('proj', 'Footage'), { query: 'mp4' });
+    assert.deepEqual(v.files.map(x => x.name), ['C0042.mp4', 'C0043.mp4', 'd.mp4']);
+    assert.deepEqual([v.subs.length, v.searched], [0, true]);
+    assert.deepEqual(view(dirs, roots, P('proj', 'Footage', 'B-roll'), { query: 'mp4 drone' }).files.map(x => x.name), ['d.mp4']);
+    assert.deepEqual(view(dirs, roots, P('proj'), { query: 'b.mp4' }).files, []);
+});

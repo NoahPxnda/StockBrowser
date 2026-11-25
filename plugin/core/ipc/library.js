@@ -55,8 +55,8 @@ function register(ipcMain, { bridge, devlog, decorate, library, folderSource, se
     }));
 
     // Folders scope: one folder of the disk, read-only (chunk 218).
-    ipcMain.handle('stock:disk', wrap(async ({ path: dir = '', kind = '' } = {}) => {
-        const v = await folderSource.diskView(settings, dir, kind);
+    ipcMain.handle('stock:disk', wrap(async ({ path: dir = '', kind = '', query = '' } = {}) => {
+        const v = await folderSource.diskView(settings, dir, kind, String(query));
         remember(v.files);
         return { ...v, files: await decorate(v.files) };
     }));

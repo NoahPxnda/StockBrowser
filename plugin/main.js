@@ -2,7 +2,7 @@ const T0 = performance.now(); // start-up timings: see "startup" in the dev log
 // Stock Browser: Electron main process.
 // Runs as a DaVinci Resolve Workflow Integration plugin, or standalone with `electron .`
 // (then "Add to timeline" is off, but search, previews, downloads and dragging all work).
-const { app, BrowserWindow, ipcMain, shell, dialog, nativeImage, clipboard, session, screen, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, shell, dialog, nativeImage, clipboard, session, screen, nativeTheme } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -169,6 +169,7 @@ let ytEarlier = new Map(); // video ID -> files from earlier yt-dlp downloads (r
 // Assets the panel has been shown, by key. The panel only ever sends keys back,
 // so download URLs always come from the sites' own responses.
 const assets = new Map();
+const TEXT_MENU = [{ role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { type: 'separator' }, { role: 'selectAll' }];
 let mainWindow = null;
 
 function remember(items) { rememberAssets(assets, items); }
@@ -1156,6 +1157,15 @@ function registerHandlers() {
         shell.showItemInFolder(s.usePath || s.path);
     }));
 
+    // A folder from the Folders tree: only inside the folders added in Settings.
+    ipcMain.handle('stock:openFolder', wrap(async dir => {
+        const roots = (settings.get('localFolders') || []).map(r => path.resolve(r));
+        const p = typeof dir === 'string' ? path.resolve(dir) : '';
+        if (!p || !roots.some(r => p === r || p.startsWith(r + path.sep))) throw new Error('That folder is not one of yours.');
+        const err = await shell.openPath(p);
+        if (err) throw new Error(err);
+    }));
+
     ipcMain.handle('stock:openExternal', wrap(url => {
         if (!/^https:\/\//i.test(url)) throw new Error('Only web links can be opened.');
         return shell.openExternal(url);
@@ -1454,6 +1464,8 @@ function createWindow() {
     });
     mainWindow.once('ready-to-show', () => mainWindow.show()); // no white flash while the panel loads
     mainWindow.setMenu(null);
+    // Electron shows no right-click menu in text boxes by itself.
+    mainWindow.webContents.on('context-menu', (e, params) => { if (params.isEditable) Menu.buildFromTemplate(TEXT_MENU).popup(); });
     // Ctrl+Shift+R is read here, before the page, so it works whatever has focus.
     mainWindow.webContents.on('before-input-event', (event, i) => {
         if (i.type !== 'keyDown' || !shortcuts.actionFor({ key: i.key, code: i.code, ctrlKey: i.control, metaKey: i.meta, altKey: i.alt, shiftKey: i.shift }, { shortcuts: settings.get('shortcuts') }, ['app.restart'])) return;

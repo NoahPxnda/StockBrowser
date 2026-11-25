@@ -60,7 +60,7 @@ function fixture() {
         basketItems: () => [...basket.items.values()],
         setBasket: sel => { basket.sel = sel; basket.items = new Map(sel.keys.map(k => [k, items.find(i => i.key === k)])); },
         clearBasket: () => { basket.sel = Sel.empty(); basket.items.clear(); },
-        toast: (...args) => calls.push(['toast', ...args]), listView: null, listStack: [], refreshOrganizationActions() {},
+        toast: (...args) => calls.push(['toast', ...args]), listView: null, listStack: [], refreshEditActions() {},
         runSearch: async () => calls.push('search'), reopenAlbum: async () => calls.push('reopen'),
         clearOrganizationChanges() {}, leavePlaylistView() {}, paintLibView() {}, organizeFolders() {}, orgDivision: item => item.category,
         CSS: { escape: key => key }, failRefresh: () => { failRefresh = true; } };
@@ -78,8 +78,8 @@ function fixture() {
 
 test('a selected two-file drag sends exactly one move with exact keys, target and frozen revision', async () => {
     const f = fixture();
-    await f.run('setOrganizeMode(true)');
-    f.run("toggleOrganizationItem('a'); toggleOrganizationItem('b')");
+    await f.run('setEditMode(true)');
+    f.run("toggleEditItem('a'); toggleEditItem('b')");
     const ev = f.dragEvent();
     f.context.beginMoveDrag(ev, f.file('a'));
     assert.equal(ev.dataTransfer.getData('application/x-stock-browser-organization').length > 0, true, 'live token written');
@@ -96,13 +96,13 @@ test('a selected two-file drag sends exactly one move with exact keys, target an
 
 test('an unselected file moves alone; Ungrouped removes files and ungroups a set', async () => {
     const f = fixture();
-    await f.run('setOrganizeMode(true)');
+    await f.run('setEditMode(true)');
     f.context.beginMoveDrag(f.dragEvent(), f.file('a'));
     await f.context.moveSubmit({ root: true });
     assert.deepEqual(f.calls.find(c => c.action), { action: 'remove', keys: ['a'], expectedRevision: 1 });
 
-    f.run('clearOrganizationSelection()');
-    f.run("toggleOrganizationItem('s1')");
+    f.run('clearEditSelection()');
+    f.run("toggleEditItem('s1')");
     f.context.beginMoveDrag(f.dragEvent(), f.file('s1'));
     await f.context.moveSubmit({ root: true });
     assert.deepEqual(f.calls.filter(c => c.action === 'ungroup').at(-1), { action: 'ungroup', keys: ['s1'], expectedRevision: 2 });
@@ -110,8 +110,8 @@ test('an unselected file moves alone; Ungrouped removes files and ungroups a set
 
 test('sets move under a same-division umbrella; a set onto a set merges', async () => {
     const f = fixture();
-    await f.run('setOrganizeMode(true)');
-    f.run("toggleOrganizationItem('s1')");
+    await f.run('setEditMode(true)');
+    f.run("toggleEditItem('s1')");
     f.context.beginMoveDrag(f.dragEvent(), f.file('s1'));
     assert.equal(f.run('moveTargetReason({ id: "u2" })'), '', 'umbrella accepts a set');
     assert.equal(f.run('moveTargetReason({ id: "s2" })'), '', 'a set onto a set is a merge');
@@ -121,7 +121,7 @@ test('sets move under a same-division umbrella; a set onto a set merges', async 
 
 test('a franchise only merges into another franchise; a mixed selection cannot be dragged', async () => {
     const f = fixture();
-    await f.run('setOrganizeMode(true)');
+    await f.run('setEditMode(true)');
     f.context.beginMoveDrag(f.dragEvent(), f.file('u1'));
     assert.equal(f.run('moveDrag.role'), 'umbrella');
     assert.equal(f.run('moveTargetReason({ id: "u2" })'), '');
@@ -129,16 +129,16 @@ test('a franchise only merges into another franchise; a mixed selection cannot b
     await f.context.moveSubmit({ id: 'u2' });
     assert.deepEqual(f.calls.find(c => c.action), { action: 'merge', keys: ['u1'], targetId: 'u2', expectedRevision: 1 });
     f.run('cancelMoveDrag()');
-    f.run("toggleOrganizationItem('s1')");
-    f.run("toggleOrganizationItem('a')");
+    f.run("toggleEditItem('s1')");
+    f.run("toggleEditItem('a')");
     f.context.beginMoveDrag(f.dragEvent(), f.file('a'));
     assert.equal(f.run('moveDrag'), null, 'a mixed selection cannot be dragged');
 });
 
 test('stale drop refreshes choices and view without retrying the mutation', async () => {
     const f = fixture();
-    await f.run('setOrganizeMode(true)');
-    f.run("toggleOrganizationItem('a')");
+    await f.run('setEditMode(true)');
+    f.run("toggleEditItem('a')");
     f.context.beginMoveDrag(f.dragEvent(), f.file('a'));
     f.stale();
     await f.context.moveSubmit({ id: 's1' });
@@ -148,8 +148,8 @@ test('stale drop refreshes choices and view without retrying the mutation', asyn
 
 test('a changed scope cancels the drop without a mutation', async () => {
     const f = fixture();
-    await f.run('setOrganizeMode(true)');
-    f.run("toggleOrganizationItem('a')");
+    await f.run('setEditMode(true)');
+    f.run("toggleEditItem('a')");
     f.context.beginMoveDrag(f.dragEvent(), f.file('a'));
     f.context.state.reqId = 99;
     await f.context.moveSubmit({ id: 's1' });
@@ -159,7 +159,7 @@ test('a changed scope cancels the drop without a mutation', async () => {
 
 test('ordering a group before a sibling uses one atomic move with complete sibling order', async () => {
     const f = fixture();
-    await f.run('setOrganizeMode(true)');
+    await f.run('setEditMode(true)');
     f.context.beginMoveDrag(f.dragEvent(), f.file('s1'));
     await f.context.moveSubmit({ before: 's2' });
     assert.deepEqual(f.calls.find(c => c.action), { action: 'move', keys: ['s1'], expectedRevision: 1, targetId: 'u2', order: ['s1', 's2'], sectionId: null });
@@ -167,7 +167,7 @@ test('ordering a group before a sibling uses one atomic move with complete sibli
 
 test('keyboard pickup and placement share native validation; forged drops cannot submit', async () => {
     const f = fixture();
-    await f.run('setOrganizeMode(true)');
+    await f.run('setEditMode(true)');
     f.context.movePickup({ preventDefault() {}, stopPropagation() {} }, f.file('a'));
     await f.context.movePlace({ key: 'Enter', preventDefault() {}, stopPropagation() {} }, { id: 's1' });
     assert.equal(f.calls.filter(c => c.action).length, 1);
@@ -180,14 +180,14 @@ test('keyboard pickup and placement share native validation; forged drops cannot
 
 test('placing after a sibling keeps every sibling in the complete order', async () => {
     const f = fixture();
-    await f.run('setOrganizeMode(true)');
+    await f.run('setEditMode(true)');
     f.context.beginMoveDrag(f.dragEvent(), f.file('s1'));
     await f.context.moveSubmit({ after: 's2' });
     assert.deepEqual(f.calls.find(c => c.action), { action: 'move', keys: ['s1'], expectedRevision: 1, targetId: 'u2', order: ['s2', 's1'], sectionId: null });
 });
 
 // Chunk 211: every drop rule is one payload.
-const drag = async (f, key) => { await f.run('setOrganizeMode(true)'); f.context.beginMoveDrag(f.dragEvent(), f.file(key)); };
+const drag = async (f, key) => { await f.run('setEditMode(true)'); f.context.beginMoveDrag(f.dragEvent(), f.file(key)); };
 const sent = f => f.calls.filter(c => c.action);
 const tracks = f => f.context.state.items.push(...['t1', 't2'].map(key => ({ key, title: key, source: 'folders', kind: 'audio', category: 'music', downloaded: 'on disk', inlineOf: 's1' })));
 
@@ -228,7 +228,7 @@ test('211: group edges, dividers, franchises and Ungrouped', async () => {
     await drag(f, 's1');
     await f.context.moveSubmit({ root: true });
     assert.deepEqual(sent(f).at(-1), { action: 'ungroup', keys: ['s1'], expectedRevision: 4 });
-    f.run("toggleOrganizationItem('s1'); toggleOrganizationItem('s2')");
+    f.run("toggleEditItem('s1'); toggleEditItem('s2')");
     f.context.beginMoveDrag(f.dragEvent(), f.file('s1'));
     const n = sent(f).length;
     await f.context.moveSubmit({ root: true });
@@ -246,7 +246,7 @@ test('211: an Ungrouped file lands in a panel row at that position or on empty s
 });
 
 test('211: dividers move only inside their franchise', async () => {
-    const f = fixture(); await f.run('setOrganizeMode(true)');
+    const f = fixture(); await f.run('setEditMode(true)');
     f.run('document.querySelectorAll = s => s.includes("edit-sec-label") ? [{ dataset: { section: "d1" } }, { dataset: { section: "d2" } }, { dataset: { section: "d3" } }] : []');
     f.context.beginDividerDrag(f.dragEvent(), 'u1', 'd1');
     assert.notEqual(f.run('moveTargetReason({ divider: "d3", owner: "u2" })'), '', 'another franchise');
@@ -256,12 +256,12 @@ test('211: dividers move only inside their franchise', async () => {
 });
 
 test('211: D adds a divider to the focused franchise, Del removes the focused divider', async () => {
-    const f = fixture(); await f.run('setOrganizeMode(true)');
-    f.run('clearOrganizationSelection()');
+    const f = fixture(); await f.run('setEditMode(true)');
+    f.run('clearEditSelection()');
     await f.context.runEditAction('edit.divider');
     assert.ok(f.calls.some(c => c[0] === 'toast' && c[2] === 'err'), 'no franchise: toast');
     assert.equal(f.calls.filter(c => c[0] === 'sections').length, 0);
-    f.run("toggleOrganizationItem('s1')"); // a set inside u1 counts as its franchise
+    f.run("toggleEditItem('s1')"); // a set inside u1 counts as its franchise
     await f.context.runEditAction('edit.divider');
     const dlg = f.context.document.body.children.at(-1), form = dlg.children[0];
     form.children[2].children[0].value = 'Disc 2';
@@ -269,13 +269,13 @@ test('211: D adds a divider to the focused franchise, Del removes the focused di
     const call = f.calls.find(c => c[0] === 'sections')[1];
     assert.deepEqual({ action: call.action, groupId: call.groupId, label: call.label, expectedRevision: call.expectedRevision }, { action: 'create', groupId: 'u1', label: 'Disc 2', expectedRevision: 1 });
     f.context.document.activeElement = { closest: s => s === '.edit-sec-label' ? { dataset: { section: 'sec1', owner: 'u1' } } : null };
-    f.run('clearOrganizationSelection()');
+    f.run('clearEditSelection()');
     await f.context.runEditAction('edit.remove');
     assert.deepEqual(f.calls.filter(c => c[0] === 'sections').at(-1)[1], { action: 'remove', groupId: 'u1', sectionId: 'sec1', destinationId: null, expectedRevision: 2 });
 });
 
 test('211: Alt+arrows reorder a set, a panel row or a divider; a franchise sends nothing', async () => {
-    const f = fixture(); tracks(f); await f.run('setOrganizeMode(true)');
+    const f = fixture(); tracks(f); await f.run('setEditMode(true)');
     const focus = (sel, dataset) => { f.context.document.activeElement = { closest: s => s === sel ? { dataset } : null }; };
     focus('.card', { key: 's1' });
     await f.context.editReorderKey(1);
@@ -307,7 +307,7 @@ test('211: a Preview and confirm error offers Move anyway, which previews and re
 function explorerDrop(f, { files = true, groupKey = null, organize = false } = {}) {
     const { context } = f;
     const grid = { id: 'grid' }, card = groupKey ? { dataset: { key: groupKey } } : null;
-    f.run(`organizeMode = ${organize}; manualChoices = { revision: 5, groups: [] }`);
+    f.run(`editMode = ${organize}; manualChoices = { revision: 5, groups: [] }`);
     Object.assign(context, { plural: (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`, refreshManualView: async () => f.calls.push('refreshed'), Element: Object });
     context.api.pathsForFiles = list => list.map(x => x.path);
     context.api.importDropped = async drop => { f.calls.push(['import', drop]); return { added: 1, filed: groupKey ? 1 : 0, refused: [{ name: 'a.txt', reason: 'Unsupported file type.' }] }; };

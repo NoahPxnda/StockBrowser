@@ -49,6 +49,7 @@ contextBridge.exposeInMainWorld('stockAPI', {
     addToTimeline: (key, opts) => call('stock:addToTimeline', key, opts),
     importToPool: (key, opts) => call('stock:importToPool', key, opts),
     showInFolder: key => call('stock:showInFolder', key),
+    openFolder: dir => call('stock:openFolder', dir),
     openExternal: url => call('stock:openExternal', url),
     setCover: (key, how, arg, revision) => call('stock:setCover', key, how, arg, revision),
     coverImage: (how, arg) => call('stock:coverImage', how, arg),

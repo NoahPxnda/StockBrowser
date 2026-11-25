@@ -176,7 +176,7 @@ test('accepted organization markers appear only for accepted results and survive
     assert.deepEqual(changed({ key: 'track' }).labels, []);
     f.context.acceptOrganizationResult({ changes: 1, affectedAssetKeys: ['track'], affectedGroupIds: ['album'] });
     assert.deepEqual(changed({ key: 'track' }).labels, ['Changed this session']);
-    assert.equal(changed({ group: { id: 'album' } }).classes.has('organization-changed'), true);
+    assert.equal(changed({ group: { id: 'album' } }).classes.has('edit-changed'), true);
     assert.deepEqual(changed({ key: 'unchanged' }).labels, []);
     assert.deepEqual(changed({ key: 'track' }).labels, ['Changed this session'], 'rerender retains marker');
 });
@@ -184,7 +184,7 @@ test('accepted organization markers appear only for accepted results and survive
 test('undo clears session feedback only after a successful mutation and a fresh renderer starts empty', async () => {
     const f = fixture({ groupEditChoices: async () => ({ canUndo: true, revision: 1 }), undoOrganization: async () => { throw Error('failed'); } });
     const source = fs.readFileSync(path.join(__dirname, '../plugin/js/app.js'), 'utf8');
-    f.context.clearOrganizationSelection = () => {};
+    f.context.clearEditSelection = () => {};
     vm.runInNewContext(source.slice(source.indexOf('    async function undoGroupEdit()'), source.indexOf('    async function saveSectionEdit')), f.context);
     const labels = context => {
         const result = [];

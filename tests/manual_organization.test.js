@@ -45,7 +45,7 @@ function fixture() {
         itemByKey: key => [...files, group, second].find(i => i.key === key), basketItems: () => [...basket.items.values()],
         setBasket: sel => { basket.sel = sel; basket.items = new Map(sel.keys.map(k => [k, files.find(i => i.key === k)])); },
         clearBasket: () => { basket.sel = Sel.empty(); basket.items.clear(); },
-        toast: (...args) => calls.push(args), listView: null, listStack: [], refreshOrganizationActions() {}, clearOrganizationChanges() {},
+        toast: (...args) => calls.push(args), listView: null, listStack: [], refreshEditActions() {}, clearOrganizationChanges() {},
         runSearch: async () => calls.push('search'), reopenAlbum: async () => calls.push('reopen'),
         leavePlaylistView() {}, paintLibView() {}, organizeFolders() {}, orgDivision: item => item.category, CSS: { escape: key => key },
         showMenu: (e, ...children) => { context.menu = children.flat().filter(Boolean); }, closeCardMenu() {}, cap: s => s[0].toUpperCase() + s.slice(1), KIND_LABEL: {} };
@@ -55,17 +55,17 @@ function fixture() {
     const sandbox = { window: {}, document };
     vm.runInNewContext(fs.readFileSync(require.resolve('../plugin/js/editdialogs.js'), 'utf8'), sandbox);
     context.editDialogs = sandbox.window.StockEditDialogs({ api, h: context.h, icon: () => null, toast: context.toast, appearance: require('../plugin/core/appearance'), groupArtwork: () => null, fileUrl: x => x, state: context.state,
-        coverGo: () => () => async () => {}, openCoverEditor() {}, openCoverChoices() {}, apply: edit => context.applyGroupEdit(edit) });
+        coverGo: () => () => async () => {}, openCoverEditor() {}, openCoverChoices() {}, frameEditor: () => ({ el: context.h('div'), load: async () => {}, fit() {}, fill() {}, reset() {}, changed: () => false, toDataURL: () => '' }), apply: edit => context.applyGroupEdit(edit) });
     const run = code => vm.runInContext(code, context);
-    const button = label => [...walk($('#manualOrganization')), ...walk($('#editFrameTools'))].find(e => e.tag === 'button' && e.children.includes(label));
+    const button = label => [...walk($('#editBar')), ...walk($('#editFrameTools'))].find(e => e.tag === 'button' && e.children.includes(label));
     const dialog = () => document.body.children.filter(e => e.tag === 'dialog' && !e.removed).at(-1);
     return { $, context, calls, files, group, run, button, dialog, walk, document, listeners, stale: () => { stale = true; } };
 }
 
 test('ordinary organization controls create, rename and undo without destination dropdowns', async () => {
     const f = fixture();
-    await f.run('setOrganizeMode(true)');
-    f.run("toggleOrganizationItem('a'); toggleOrganizationItem('b')");
+    await f.run('setEditMode(true)');
+    f.run("toggleEditItem('a'); toggleEditItem('b')");
     assert.equal(f.button('Group').disabled, false);
     await f.button('Group').onclick();
     let dlg = f.dialog();
@@ -73,9 +73,9 @@ test('ordinary organization controls create, rename and undo without destination
     await f.walk(dlg).find(e => e.tag === 'form').onsubmit({ preventDefault() {} });
     assert.deepEqual(Array.from(f.calls[0].keys), ['a', 'b']);
     assert.equal(f.calls[0].label, 'New album');
-    f.run("toggleOrganizationItem('a')");
+    f.run("toggleEditItem('a')");
     assert.equal(f.button('Move to group'), undefined);
-    f.run("clearOrganizationSelection(); toggleOrganizationItem('g')");
+    f.run("clearEditSelection(); toggleEditItem('g')");
     await f.run("openGroupEditor(manualSelection(), 'rename')");
     dlg = f.dialog();
     f.walk(dlg).find(e => e.attrs['aria-label'] === 'Group name').value = 'Renamed';
@@ -87,21 +87,21 @@ test('ordinary organization controls create, rename and undo without destination
 
 test('mixed selection is explained, division navigation clears selections, Escape exits mode', async () => {
     const f = fixture();
-    await f.run('setOrganizeMode(true)');
-    f.run("toggleOrganizationItem('a'); toggleOrganizationItem('g')");
+    await f.run('setEditMode(true)');
+    f.run("toggleEditItem('a'); toggleEditItem('g')");
     assert.equal(f.button('Group').disabled, true);
     assert.match(f.button('Group').title, /groups or files/);
     f.context.state.kind = 'video';
-    f.run('syncOrganizeScope()');
+    f.run('syncEditScope()');
     assert.equal(f.context.basket.sel.keys.length, 0);
     f.listeners.keydown({ key: 'Escape', preventDefault() {} });
-    assert.equal(f.run('organizeMode'), false);
+    assert.equal(f.run('editMode'), false);
 });
 
 test('stale edit retains label, refreshes revision and requires another submit; opened group survives', async () => {
     const f = fixture();
-    await f.run('setOrganizeMode(true)');
-    f.run("toggleOrganizationItem('g')");
+    await f.run('setEditMode(true)');
+    f.run("toggleEditItem('g')");
     await f.run("openGroupEditor(manualSelection(), 'rename')");
     const dlg = f.dialog(), input = f.walk(dlg).find(e => e.attrs['aria-label'] === 'Group name');
     input.value = 'Keep this';
@@ -121,8 +121,8 @@ test('stale edit retains label, refreshes revision and requires another submit; 
 
 test('selected groups explicitly merge into one selected target, and Cancel restores focus', async () => {
     const f = fixture();
-    await f.run('setOrganizeMode(true)');
-    f.run("toggleOrganizationItem('g'); toggleOrganizationItem('g2')");
+    await f.run('setEditMode(true)');
+    f.run("toggleEditItem('g'); toggleEditItem('g2')");
     assert.equal(f.button('Merge').disabled, false);
     const opener = f.button('Merge'); opener.focus();
     await opener.onclick();
@@ -156,8 +156,8 @@ test('stale section name survives refreshing destinations without an automatic r
 
 test('keyboard Remove sends no targetId, the same payload as a drag to the root', async () => {
     const f = fixture();
-    await f.run('setOrganizeMode(true)');
-    f.run("toggleOrganizationItem('a'); toggleOrganizationItem('b')");
+    await f.run('setEditMode(true)');
+    f.run("toggleEditItem('a'); toggleEditItem('b')");
     await f.button('Remove').onclick();
     const dlg = f.dialog();
     await f.walk(dlg).find(e => e.tag === 'form').onsubmit({ preventDefault() {} });
@@ -170,7 +170,7 @@ test('keyboard Remove sends no targetId, the same payload as a drag to the root'
 
 test('empty groups and franchises can be created without selection, with trimmed names and revision guards', async () => {
     const f = fixture();
-    await f.run('setOrganizeMode(true)');
+    await f.run('setEditMode(true)');
     for (const [label, role] of [['New group', 'set'], ['New franchise', 'umbrella']]) {
         await f.run(`openEmptyGroup('${role}')`);
         const dlg = f.dialog();
@@ -196,7 +196,7 @@ test('Ungrouped queries cover all divisions, paginate without duplicates, restar
         const rows = Array.from({ length: 85 }, (_, n) => ({ key: 'loose-' + n, title: 'Track ' + n, source: 'folders', category: opts.division }));
         return { revision, restart: offset !== opts.offset, matching: 85, total: 85, items: rows.slice(offset, offset + opts.limit), hasMore: offset + opts.limit < 85 };
     };
-    await f.run('setOrganizeMode(true)');
+    await f.run('setEditMode(true)');
     await f.run('loadUngrouped(true)');
     await f.run('loadUngrouped(true)');
     assert.equal(f.run('ungroupedItems.length'), 85);
@@ -218,19 +218,19 @@ test('Ungrouped queries cover all divisions, paginate without duplicates, restar
 
 test('edit mode starts off and Ctrl+Shift+E toggles it, except while typing, repeating or with a dialog open', async () => {
     const f = fixture();
-    assert.equal(f.run('organizeMode'), false);
+    assert.equal(f.run('editMode'), false);
     const press = (extra = {}) => f.listeners.keydown({ key: 'E', ctrlKey: true, shiftKey: true, target: { tagName: 'DIV' }, preventDefault() {}, ...extra });
     press({ target: { tagName: 'INPUT' } }); press({ repeat: true });
-    assert.equal(f.run('organizeMode'), false);
+    assert.equal(f.run('editMode'), false);
     press();
-    assert.equal(f.run('organizeMode'), true);
+    assert.equal(f.run('editMode'), true);
     press();
-    assert.equal(f.run('organizeMode'), false);
+    assert.equal(f.run('editMode'), false);
     f.context.state.settings = { shortcuts: { 'organization.edit': 'Ctrl+Shift+G' } };
     press();
-    assert.equal(f.run('organizeMode'), false);
+    assert.equal(f.run('editMode'), false);
     press({ key: 'G' });
-    assert.equal(f.run('organizeMode'), true);
+    assert.equal(f.run('editMode'), true);
 });
 
 test('the permanent Edit groups button is gone', () => {
@@ -246,7 +246,7 @@ test('chunk 217: L no longer cycles an edit view and still reaches playback', as
     press();
     assert.equal(f.calls.filter(c => c.save).length, 0, 'not editing: L is left alone');
     assert.equal(Shortcuts.actionFor({ key: 'l' }, {}, ['player.fwd']), 'player.fwd');
-    await f.run('setOrganizeMode(true)');
+    await f.run('setEditMode(true)');
     const e = key(f, 'l');
     assert.equal(e.prevented, undefined);
     assert.equal(f.calls.filter(c => c.save).length, 0);
@@ -255,25 +255,25 @@ test('chunk 217: L no longer cycles an edit view and still reaches playback', as
 
 test('chunk 209: Delete ungroups files and loose groups, skips franchises; F2 on a file explains', async () => {
     const f = fixture();
-    await f.run('setOrganizeMode(true)');
-    f.run("toggleOrganizationItem('a')");
+    await f.run('setEditMode(true)');
+    f.run("toggleEditItem('a')");
     key(f, 'Delete');
     await new Promise(r => setImmediate(r));
     assert.equal(f.dialog()?.attrs['aria-label'], 'Edit grouping');
     assert.ok(f.walk(f.dialog()).some(e => e.tag === 'h2' && e.attrs.text === 'Remove from group'));
     f.dialog().close();
-    f.run("clearOrganizationSelection(); toggleOrganizationItem('g')");
+    f.run("clearEditSelection(); toggleEditItem('g')");
     key(f, 'Delete');
     await new Promise(r => setImmediate(r));
     assert.deepEqual(f.calls.filter(c => c.ungroup), [{ ungroup: 'g' }]);
     const before = f.calls.length;
     f.group.group.role = 'umbrella';
-    f.run("clearOrganizationSelection(); toggleOrganizationItem('g')");
+    f.run("clearEditSelection(); toggleEditItem('g')");
     key(f, 'Delete');
     await new Promise(r => setImmediate(r));
     assert.deepEqual(f.calls.slice(before).filter(c => c.ungroup), [{ ungroup: 'g' }], 'Delete dissolves a franchise (chunk 210); its groups stay');
     f.group.group.role = 'set';
-    f.run("clearOrganizationSelection(); toggleOrganizationItem('a')");
+    f.run("clearEditSelection(); toggleEditItem('a')");
     const open = f.document.body.children.length;
     key(f, 'F2');
     await new Promise(r => setImmediate(r));
@@ -290,23 +290,23 @@ function panelStubs(f) {
 
 test('chunk 209: one open group panel at a time; selection bar uses short labels', async () => {
     const f = fixture(); panelStubs(f);
-    await f.run('setOrganizeMode(true)');
+    await f.run('setEditMode(true)');
     await f.run("openEditPanel('g', { parentElement: null })");
     const a = f.run('editOpen.panel');
     await f.run("openEditPanel('g2', { parentElement: null })");
     assert.equal(a.removed, true, 'the first panel is gone');
     assert.equal(f.run('editOpen.key'), 'g2');
-    f.run("toggleOrganizationItem('g')");
-    const labels = f.walk(f.$('#manualOrganization')).filter(e => e.tag === 'button').map(e => e.children[0]);
+    f.run("toggleEditItem('g')");
+    const labels = f.walk(f.$('#editBar')).filter(e => e.tag === 'button').map(e => e.children[0]);
     assert.deepEqual(labels, ['Merge', 'Group', 'Ungroup', 'Details', undefined]);
-    f.run("clearOrganizationSelection(); toggleOrganizationItem('a')");
-    assert.equal(f.walk(f.$('#manualOrganization')).filter(e => e.tag === 'button').map(e => e.children[0])[2], 'Remove');
+    f.run("clearEditSelection(); toggleEditItem('a')");
+    assert.equal(f.walk(f.$('#editBar')).filter(e => e.tag === 'button').map(e => e.children[0])[2], 'Remove');
 });
 
 test('chunk 209: in edit mode a click opens a group card and Ctrl-click picks it', async () => {
     const f = fixture(), opened = [];
     Object.assign(f.context, { toggleInline: k => opened.push(k), openPlaylistView: k => opened.push('view:' + k), inlineActive: () => true });
-    await f.run('setOrganizeMode(true)');
+    await f.run('setEditMode(true)');
     f.run("playlistCardClick({ ctrlKey: true }, itemByKey('g'), {})");
     assert.equal(f.run('groupSel.has("g")'), true);
     assert.deepEqual(opened, [], 'picking does not open');
@@ -318,7 +318,7 @@ test('chunk 209: hover previews are not blocked in edit mode, panel thumbnails a
     const app = fs.readFileSync(require.resolve('../plugin/js/app.js'), 'utf8');
     const start = app.indexOf('function startHover(');
     assert.ok(start > 0);
-    assert.doesNotMatch(app.slice(start, start + app.slice(start).search(/\r?\n    \}\r?\n/)), /organizeMode/);
+    assert.doesNotMatch(app.slice(start, start + app.slice(start).search(/\r?\n    \}\r?\n/)), /editMode/);
     assert.match(app, /card\.addEventListener\('mouseenter', \(\) => \{ startHover\(card, item\)/);
     const panel = app.slice(app.indexOf('async function openEditPanel('), app.indexOf('function closeEditPanel('));
     assert.match(panel, /listNodes\(item, \{ \.\.\.r, items: members \}, \{ editable: false, tiles: true \}\)/);
@@ -328,8 +328,8 @@ const tick = () => new Promise(r => setImmediate(r));
 
 test('chunk 210: colour, hide, top, redo and Delete-on-franchise keys', async () => {
     const f = fixture();
-    await f.run('setOrganizeMode(true)');
-    f.run("toggleOrganizationItem('g')");
+    await f.run('setEditMode(true)');
+    f.run("toggleEditItem('g')");
     key(f, '3'); await tick();
     assert.equal(f.calls.filter(c => c.action === 'details').length, 0, 'chunk 217: colour is for franchises only');
     f.group.group.role = 'umbrella';
@@ -344,7 +344,7 @@ test('chunk 210: colour, hide, top, redo and Delete-on-franchise keys', async ()
     key(f, 'z', { ctrlKey: true, shiftKey: true }); await tick();
     assert.ok(f.calls.includes('redo'));
     f.group.group.role = 'umbrella';
-    f.run("toggleOrganizationItem('g')");
+    f.run("toggleEditItem('g')");
     key(f, 'Delete'); await tick();
     assert.deepEqual(f.calls.filter(c => c.ungroup), [{ ungroup: 'g' }]);
 });
@@ -353,16 +353,16 @@ test('chunk 210: hidden groups are left out of browsing and kept while editing',
     const f = fixture();
     const list = [{ key: 'x', group: { hidden: true } }, { key: 'y', group: {} }, { key: 'z' }];
     assert.deepEqual(Array.from(f.run('browseVisible')(list), i => i.key), ['y', 'z']);
-    await f.run('setOrganizeMode(true)');
+    await f.run('setEditMode(true)');
     assert.equal(f.run('browseVisible')(list).length, 3);
     const app = fs.readFileSync(require.resolve('../plugin/js/app.js'), 'utf8');
-    assert.match(app, /if \(item\.group\?\.hidden && organizeMode\) \{ card\.dataset\.hidden = 'true'/);
+    assert.match(app, /if \(item\.group\?\.hidden && editMode\) \{ card\.dataset\.hidden = 'true'/);
     assert.match(app, /const all = browseVisible\(StockSiteSplit\.mixLists\(/);
 });
 
 test('chunk 210: edit menu lists the group actions and 7 colour buttons; a franchise dissolves', async () => {
     const f = fixture();
-    await f.run('setOrganizeMode(true)');
+    await f.run('setEditMode(true)');
     const labels = () => f.context.menu.filter(e => e.attrs.role === 'menuitem').map(e => e.children[0].attrs?.text ?? e.children[0]);
     const dots = () => f.context.menu.flatMap(e => f.walk(e)).filter(e => e.attrs.role === 'radio');
     f.run("editMenu({ preventDefault() {}, stopPropagation() {} }, itemByKey('g'))");

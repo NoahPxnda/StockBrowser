@@ -12,18 +12,6 @@ class Element {
 }
 const h = (tag, attrs, ...children) => new Element(tag, attrs, children);
 
-test('picked-group toolbar never renders a null section action', () => {
-    const bar = new Element('div');
-    const context = { h, $: () => bar, document: { querySelectorAll: () => [] }, organizeMode: false,
-        groupSel: new Set(['album']), itemByKey: () => ({}), listView: null, clearGroupSel() {} };
-    vm.runInNewContext(app.slice(app.indexOf('    function paintGroupSel()'), app.indexOf('    async function undoGroupEdit()')) + '\npaintGroupSel();', context);
-    assert.equal(bar.children.includes('null'), false);
-    assert.equal(bar.children.at(-1).children[0], 'Clear');
-    context.listView = { item: { group: { stable: true } } };
-    vm.runInNewContext('paintGroupSel();', context);
-    assert.ok(bar.children.some(child => child.children?.includes('Move to section…')));
-});
-
 test('album track titles drop hierarchical numbering without changing stored names or numeric song titles', () => {
     const context = { listView: { item: { group: { type: 'album', ai: true } } }, itemByKey: () => ({ group: { type: 'album' } }) };
     vm.createContext(context);

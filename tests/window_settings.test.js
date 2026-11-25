@@ -35,3 +35,10 @@ test('Chunk 164: the top bar doubles as the title bar (native caption buttons st
     assert.match(css, /\.top (button|:is\([^)]*button)[^{]*\{[^}]*-webkit-app-region:\s*no-drag/);
     assert.match(css, /titlebar-area-width/);
 });
+
+test('Chunk 222: text boxes get a cut, copy, paste, select all menu; nothing else does', () => {
+    const main = fs.readFileSync(path.join(__dirname, '../plugin/main.js'), 'utf8');
+    const roles = main.match(/const TEXT_MENU = \[(.*)\];/)[1].match(/role: '(\w+)'/g).map(r => r.slice(7, -1));
+    assert.deepStrictEqual(roles, ['cut', 'copy', 'paste', 'selectAll']);
+    assert.match(main, /on\('context-menu', \(e, params\) => \{ if \(params\.isEditable\) Menu\.buildFromTemplate\(TEXT_MENU\)\.popup\(\)/);
+});

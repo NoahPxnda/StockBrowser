@@ -89,3 +89,37 @@ test('folder index: an unreadable root keeps its cached facts', async () => {
     assert.equal(index.dirs.size, 1);
     assert.equal(index.files.length, 1);
 });
+
+test('candidate previews 200 one-file proposals on a 10k-asset library under 2.5 s', () => {
+    const P = require('../plugin/core/organizationproposals');
+    const state = bigState(10000, 200);
+    for (const a of state.assets) { a.source = 'folders'; a.division = 'music'; }
+    for (const p of state.placements) p.groupId.origin = 'ai';
+    const inventory = new Map(state.assets.map(a => [a.key, { ...a, path: a.key }]));
+    const input = P.proposalInput({ revision: 1, state }, inventory, 'all');
+    const proposals = input.state.placements.slice(0, 200).map((p, i) => ({ id: `p${i}`, name: 'move', create: [], evidence: [p.assetKey], affected: [p.assetKey], why: '', status: 'changed',
+        changes: [{ kind: 'placement', id: p.assetKey, field: 'groupId', before: p.groupId.value, after: `g${(Number(p.groupId.value.slice(1)) + 1) % 200}` }] }));
+    const t = Date.now();
+    const out = P.candidate(input, proposals, proposals.map(p => ({ id: p.id })), { includeProtected: true });
+    const ms = Date.now() - t;
+    assert.equal(out.outcomes.changed, 200);
+    assert.ok(ms < 2500, `candidate took ${ms} ms`);
+});
+
+test('apply with share leaves the input state untouched and matches the default path', () => {
+    const P = require('../plugin/core/organizationproposals');
+    const state = bigState(300, 20);
+    for (const a of state.assets) { a.source = 'folders'; a.division = 'music'; }
+    for (const p of state.placements) p.groupId.origin = 'ai';
+    const inventory = new Map(state.assets.map(a => [a.key, { ...a, path: a.key }]));
+    const input = P.proposalInput({ revision: 1, state }, inventory, 'all');
+    const p0 = input.state.placements[0];
+    const proposals = [{ id: 'p0', name: 'move', create: [], evidence: [p0.assetKey], affected: [p0.assetKey], why: '', status: 'changed',
+        changes: [{ kind: 'placement', id: p0.assetKey, field: 'groupId', before: p0.groupId.value, after: 'g5' }] }];
+    const frozen = JSON.stringify(input.state);
+    const shared = P.apply(input.state, input, proposals, [{ id: 'p0' }], false, false, { share: true }).state;
+    assert.equal(JSON.stringify(input.state), frozen);
+    const plain = P.apply(input.state, input, proposals, [{ id: 'p0' }], false).state;
+    assert.deepEqual(shared, plain);
+    assert.equal(shared.placements[0].groupId.value, 'g5');
+});

@@ -135,15 +135,25 @@ function apply(state, input, proposals, picks, mutate = true, final = false, opt
         return byId.get(p.id);
     });
     // apply() only replaces whole fields on assets and placements, so a one-level row copy is enough; the small collections are cloned fully.
-    const next = { ...clone({ ...state, assets: [], placements: [] }), assets: state.assets.map(a => ({ ...a })), placements: state.placements.map(p => ({ ...p })) };
+    // opts.share (unit previews): rows are copied on first write, groups and sections one level deep, the rest is shared with state.
+    // apply() must never write into a nested object (e.g. group.parent.value), or shared state leaks.
+    const share = opts.share === true;
+    const next = share
+        ? { ...state, assets: [...state.assets], placements: [...state.placements], groups: state.groups.map(g => ({ ...g })), sections: state.sections.map(s => ({ ...s })) }
+        : { ...clone({ ...state, assets: [], placements: [] }), assets: state.assets.map(a => ({ ...a })), placements: state.placements.map(p => ({ ...p })) };
+    const owned = new Set();
     // Indexed by first match (same as find); group/section indexes are dropped when this loop creates new ones.
     const index = {};
     const lookup = (kind, id) => {
+        const rows = next[`${kind}s`], byPosition = share && (kind === 'asset' || kind === 'placement');
         if (!index[kind]) {
             index[kind] = new Map();
-            for (const x of next[`${kind}s`]) { const k = kind === 'asset' ? x.key : kind === 'placement' ? x.assetKey : x.id; if (!index[kind].has(k)) index[kind].set(k, x); }
+            rows.forEach((x, i) => { const k = kind === 'asset' ? x.key : kind === 'placement' ? x.assetKey : x.id; if (!index[kind].has(k)) index[kind].set(k, byPosition ? i : x); });
         }
-        return index[kind].get(id);
+        const hit = index[kind].get(id);
+        if (!byPosition || hit === undefined) return hit;
+        if (!owned.has(rows[hit])) { rows[hit] = { ...rows[hit] }; owned.add(rows[hit]); }
+        return rows[hit];
     };
     const changed = new Set();
     const scope = { groups: new Set(), sections: new Set(), assets: new Set() };
@@ -257,7 +267,7 @@ function apply(state, input, proposals, picks, mutate = true, final = false, opt
         if (!target) { parents.set(key, g); continue; }
         if (!createdGroups.has(g.id)) continue;
         touch('groups', g.id, target.id);
-        for (const child of next.groups) if (child.parent?.value === g.id) { child.parent.value = target.id; touch('groups', child.id); }
+        for (const child of next.groups) if (child.parent?.value === g.id) { child.parent = { ...child.parent, value: target.id }; touch('groups', child.id); }
         for (const section of next.sections) if (section.groupId === g.id) { section.groupId = target.id; touch('sections', section.id); }
         next.groups = next.groups.filter(v => v.id !== g.id);
     }
@@ -326,17 +336,27 @@ function clearScope(state, input, { mode, includeProtected = false, keys = input
 
 function stateDiff(before, after) {
     const changes = [];
-    for (const [kind, key] of [['group', 'id'], ['section', 'id'], ['placement', 'assetKey'], ['exclusion', 'assetKey']]) {
-        const prior = new Map(before[`${kind}s`].map(x => [x[key] + (kind === 'exclusion' ? `:${x.kind}` : ''), x]));
-        const next = new Map(after[`${kind}s`].map(x => [x[key] + (kind === 'exclusion' ? `:${x.kind}` : ''), x]));
-        for (const id of new Set([...prior.keys(), ...next.keys()])) {
-            const a = prior.get(id), b = next.get(id);
-            for (const field of new Set([...Object.keys(a || {}), ...Object.keys(b || {})])) {
-                if (JSON.stringify(a?.[field]) === JSON.stringify(b?.[field])) continue;
-                const entry = value => ({ kind, id, field, value: value && typeof value === 'object' && !Array.isArray(value) && 'value' in value ? value.value ?? null : value ?? null, origin: value?.origin || null });
-                changes.push({ before: entry(a?.[field]), after: entry(b?.[field]) });
-            }
+    const compare = (kind, id, a, b) => {
+        if (a === b) return;
+        const fields = a ? Object.keys(a) : [];
+        if (b) for (const field of Object.keys(b)) if (!a || !Object.hasOwn(a, field)) fields.push(field);
+        for (const field of fields) {
+            if (a?.[field] === b?.[field] || JSON.stringify(a?.[field]) === JSON.stringify(b?.[field])) continue;
+            const entry = value => ({ kind, id, field, value: value && typeof value === 'object' && !Array.isArray(value) && 'value' in value ? value.value ?? null : value ?? null, origin: value?.origin || null });
+            changes.push({ before: entry(a?.[field]), after: entry(b?.[field]) });
         }
+    };
+    for (const [kind, key] of [['group', 'id'], ['section', 'id'], ['placement', 'assetKey'], ['exclusion', 'assetKey']]) {
+        const rowKey = x => x[key] + (kind === 'exclusion' ? `:${x.kind}` : '');
+        const xs = before[`${kind}s`], ys = after[`${kind}s`];
+        // Same rows in the same order (the common preview case): walk by index, no Maps. Keys are unique, so the order matches the Map path.
+        if (xs.length === ys.length && xs.every((x, i) => rowKey(x) === rowKey(ys[i]))) {
+            xs.forEach((x, i) => compare(kind, rowKey(x), x, ys[i]));
+            continue;
+        }
+        const prior = new Map(xs.map(x => [rowKey(x), x]));
+        const next = new Map(ys.map(x => [rowKey(x), x]));
+        for (const id of new Set([...prior.keys(), ...next.keys()])) compare(kind, id, prior.get(id), next.get(id));
     }
     return changes;
 }
@@ -379,9 +399,12 @@ function affectedGrouping(before, after) {
     return { affectedAssetKeys: [...assets], affectedGroupIds: [...groups].filter(id => next.groups.has(id)) };
 }
 
-function displayDiff(diff, input, before, after) {
-    const namesOf = state => new Map([...input.files.map(f => [f.id, f.name || f.path || f.id]),
-        ...state.groups.map(g => [g.id, g.label.value]), ...state.sections.map(s => [s.id, s.label.value])]);
+function displayDiff(diff, input, before, after, fileNames = new Map(input.files.map(f => [f.id, f.name || f.path || f.id]))) {
+    // Same precedence as one merged Map (sections, then groups, then files); a section label can be '', so test with has().
+    const namesOf = state => {
+        const groups = new Map(state.groups.map(g => [g.id, g.label.value])), sections = new Map(state.sections.map(s => [s.id, s.label.value]));
+        return { get: id => sections.has(id) ? sections.get(id) : groups.has(id) ? groups.get(id) : fileNames.get(id) };
+    };
     const beforeNames = namesOf(before), afterNames = namesOf(after);
     const decorate = (row, names) => {
         const subject = names.get(row.id.split(':')[0]) || row.id;
@@ -434,13 +457,13 @@ function candidate(input, proposals, picks, { mode = 'organize', includeProtecte
         assert(proposals.length === 0 && picks.length <= 1 && (!picks.length || picks[0].id === 'remove-scope'), 'removal selection');
         const removed = clearScope(original, input, { mode, includeProtected });
         const diff = stateDiff(original, removed);
-        const display = displayDiff(diff, input, original, removed);
+        const fileNames = new Map(input.files.map(f => [f.id, f.name || f.path || f.id]));
+        const display = displayDiff(diff, input, original, removed, fileNames);
         const retained = removed.placements.filter(p => input.keys.has(p.assetKey) && p.groupId.value).map(p => p.assetKey);
         const placed = new Set(removed.placements.filter(p => p.groupId.value).map(p => p.assetKey));
         const ungrouped = original.placements.filter(p => input.keys.has(p.assetKey) && p.groupId.value && !placed.has(p.assetKey)).length;
         const counts = { items: input.keys.size, ungrouped, groups: original.groups.length - removed.groups.length,
             sections: original.sections.length - removed.sections.length, retained: retained.length };
-        const fileNames = new Map(input.files.map(f => [f.id, f.name || f.path || f.id]));
         const names = keys => keys.map(key => fileNames.get(key) || key);
         const unit = { id: 'remove-scope', name: 'Reset organization', status: diff.length ? 'changed' : 'unchanged', counts,
             ...display, affected: [...input.keys], evidence: [...input.keys],
@@ -451,30 +474,39 @@ function candidate(input, proposals, picks, { mode = 'organize', includeProtecte
     const selected = new Set(picks.map(p => p.id));
     assert(selected.size === picks.length && picks.every(p => proposals.some(x => x.id === p.id)), 'unknown or duplicate selection');
     if (mode === 'rebuild') assert(input.proposalState, 'rebuild baseline');
-    const build = selections => {
+    const fileNames = new Map(input.files.map(f => [f.id, f.name || f.path || f.id]));
+    // share: unit previews copy rows on write (see apply opts.share); the final build keeps eager row copies because callers write into the returned state.
+    const build = (selections, share = false) => {
         const chosen = proposals.filter(p => selections.has(p.id));
-        const keys = new Set(chosen.flatMap(p => p.evidence.filter(id => input.keys.has(id))));
-        const groupIds = new Set(chosen.flatMap(p => p.changes.filter(c => c.kind === 'group').map(c => c.id)));
-        for (const p of original.placements) if (keys.has(p.assetKey) && p.groupId.value) groupIds.add(p.groupId.value);
-        // Rebuilding selected files must preserve shared context for every untouched member.
-        const retainedGroups = new Set(original.placements.filter(p => !keys.has(p.assetKey)).map(p => p.groupId.value));
-        let expanded;
-        do { expanded = false; for (const g of original.groups) if (retainedGroups.has(g.id) && g.parent?.value && !retainedGroups.has(g.parent.value)) { retainedGroups.add(g.parent.value); expanded = true; } } while (expanded);
-        for (const id of retainedGroups) groupIds.delete(id);
-        const next = mode === 'organize' ? clone(original) : clearScope(original, input, { mode, keys, groupIds });
+        let next;
+        if (mode === 'organize') {
+            // Only whole fields are reassigned here and apply() copies rows again.
+            next = !chosen.length ? clone(original)
+                : { ...original, placements: share ? [...original.placements] : original.placements.map(p => ({ ...p })), exclusions: [...original.exclusions] };
+        } else {
+            const keys = new Set(chosen.flatMap(p => p.evidence.filter(id => input.keys.has(id))));
+            const groupIds = new Set(chosen.flatMap(p => p.changes.filter(c => c.kind === 'group').map(c => c.id)));
+            for (const p of original.placements) if (keys.has(p.assetKey) && p.groupId.value) groupIds.add(p.groupId.value);
+            // Rebuilding selected files must preserve shared context for every untouched member.
+            const retainedGroups = new Set(original.placements.filter(p => !keys.has(p.assetKey)).map(p => p.groupId.value));
+            let expanded;
+            do { expanded = false; for (const g of original.groups) if (retainedGroups.has(g.id) && g.parent?.value && !retainedGroups.has(g.parent.value)) { retainedGroups.add(g.parent.value); expanded = true; } } while (expanded);
+            for (const id of retainedGroups) groupIds.delete(id);
+            next = clearScope(original, input, { mode, keys, groupIds });
+        }
         if (mode === 'organize' && input.reviewUngrouped?.size) {
             const released = new Set(chosen.flatMap(p => p.changes.filter(c => c.kind === 'placement' && c.field === 'groupId'
                 && c.before === null && c.after !== null && input.reviewUngrouped.has(c.id)).map(c => c.id)));
-            for (const p of next.placements) if (released.has(p.assetKey)) p.groupId = decision(null);
+            next.placements.forEach((p, i) => { if (released.has(p.assetKey)) next.placements[i] = { ...p, groupId: decision(null) }; });
             next.exclusions = next.exclusions.filter(e => e.kind !== 'ungrouped' || !released.has(e.assetKey));
         }
-        if (chosen.length) apply(next, input, proposals, chosen.map(p => ({ id: p.id })), true, true);
+        if (chosen.length) apply(next, input, proposals, chosen.map(p => ({ id: p.id })), true, true, { share });
         return next;
     };
     const units = proposals.map(p => {
-        const local = build(new Set([p.id]));
+        const local = build(new Set([p.id]), mode === 'organize');
         const diff = stateDiff(original, local);
-        return { ...p, ...displayDiff(diff, input, original, local), affected: [...new Set([...p.affected, ...diff.map(x => x.after.id)])], status: diff.length ? 'changed' : 'unchanged' };
+        return { ...p, ...displayDiff(diff, input, original, local, fileNames), affected: [...new Set([...p.affected, ...diff.map(x => x.after.id)])], status: diff.length ? 'changed' : 'unchanged' };
     });
     const state = build(selected);
     validateState(state);

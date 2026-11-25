@@ -54,13 +54,13 @@ if (mode === 'all' || mode === 'jobs') {
     fs.writeFileSync(jfile, JSON.stringify({ ...base, state: 'running', reason: null, requests: [] }));
     const jobs = new OrganizationJobs(jfile);
     const answer = 'x'.repeat(6000);
-    let total = 0, saves = 0, written = 0;
-    const save = r => { const s = process.hrtime.bigint(); (jobs.saveRequest ? jobs.saveRequest(r) : jobs.save()); total += Number(process.hrtime.bigint() - s) / 1e6; saves++; written += fs.statSync(jfile).size; };
+    let total = 0, saves = 0, written = 0, logSize = 0;
+    const save = r => { const s = process.hrtime.bigint(); (jobs.saveRequest ? jobs.saveRequest(r) : jobs.save()); total += Number(process.hrtime.bigint() - s) / 1e6; saves++; written += jobs.saveRequest ? fs.statSync(jobs.logFile).size - logSize : fs.statSync(jfile).size; logSize = jobs.saveRequest ? fs.statSync(jobs.logFile).size : 0; };
     for (let i = 0; i < 300; i++) {
         const r = { id: crypto.createHash('sha256').update(`r${i}`).digest('hex'), state: 'sent', settled: false };
         jobs.doc.requests.push(r); save(r);
         Object.assign(r, { state: 'answered', answer, usage: { input: 1, output: 1 }, facts: { finish: 'complete' } }); save(r);
         r.settled = true; save(r);
     }
-    console.log(`jobs: ${saves} saves for 300 requests, ${total | 0} ms total, ~${written / 1048576 | 0} MB of journal rewritten (main file size summed)`);
+    console.log(`jobs: ${saves} saves for 300 requests, ${total | 0} ms total, ~${written / 1048576 | 0} MB of journal rewritten (bytes written per save, summed)`);
 }

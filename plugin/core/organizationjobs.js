@@ -15,6 +15,28 @@ const divisionsOK = value => Array.isArray(value) && value.length > 0 && value.l
     && value.every(d => ['video', 'music', 'sfx', 'image', 'texture', 'gif'].includes(d));
 const fresh = () => ({ version: 1, runId: '', state: 'idle', phase: 'idle', reason: null, baseline: [], work: [], requests: [], candidate: null, undoRevision: null, undoKeys: [] });
 
+const validRequest = r => !!r && hashOK(r.id) && ['sent', 'answered'].includes(r.state) && typeof r.settled === 'boolean'
+    && !(r.state === 'answered' && (typeof r.answer !== 'string' || Buffer.byteLength(r.answer) > 512000))
+    && !(r.usage && ['input', 'output'].some(k => !Number.isSafeInteger(r.usage[k]) || r.usage[k] < 0))
+    && !(r.facts && !['complete', 'length', 'refusal', 'unknown'].includes(r.facts.finish));
+
+// Fold the request log: last line per id wins, other runs ignored, a torn final line dropped.
+function foldRequests(text, runId) {
+    const lines = text.split('\n'), torn = !text.endsWith('\n');
+    const folded = new Map();
+    lines.forEach((line, i) => {
+        if (!line) return;
+        let rec;
+        try { rec = JSON.parse(line); } catch (e) { if (torn && i === lines.length - 1) return; throw e; }
+        if (!rec || rec.runId !== runId) return;
+        const { runId: ignored, ...r } = rec;
+        folded.set(r.id, r);
+    });
+    const list = [...folded.values()];
+    if (list.length > 3000 || !list.every(validRequest)) throw new Error('Invalid organization jobs');
+    return list;
+}
+
 function validate(doc) {
     const fail = () => { throw new Error('Invalid organization jobs'); };
     if (!doc || doc.version !== 1 || !states.includes(doc.state) || typeof doc.runId !== 'string' || doc.runId.length > 80
@@ -35,10 +57,7 @@ function validate(doc) {
     }
     const ids = new Set();
     for (const r of doc.requests) {
-        if (!r || !hashOK(r.id) || ids.has(r.id) || !['sent', 'answered'].includes(r.state) || typeof r.settled !== 'boolean'
-            || r.state === 'answered' && (typeof r.answer !== 'string' || Buffer.byteLength(r.answer) > 512000)
-            || r.usage && ['input', 'output'].some(k => !Number.isSafeInteger(r.usage[k]) || r.usage[k] < 0)
-            || r.facts && (!['complete', 'length', 'refusal', 'unknown'].includes(r.facts.finish))) fail();
+        if (!validRequest(r) || ids.has(r.id)) fail();
         ids.add(r.id);
     }
     if (doc.candidate) {
@@ -55,17 +74,54 @@ class OrganizationJobs {
     constructor(file) {
         this.file = file;
         this.error = null;
-        try { this.doc = validate(JSON.parse(fs.readFileSync(file, 'utf8'))); }
-        catch (e) { this.doc = fresh(); if (e.code !== 'ENOENT') { this.error = e; this.doc.state = 'blocked'; this.doc.reason = 'store'; } }
+        this.logFile = file.replace(/\.json$/, '') + '.requests.jsonl';
+        try {
+            this.doc = validate(JSON.parse(fs.readFileSync(file, 'utf8')));
+            // Old journals kept requests inline: leave logged unset so the next save moves them to the log.
+            if (this.doc.requests.length) this.logged = null;
+            else {
+                try { this.doc.requests = foldRequests(fs.readFileSync(this.logFile, 'utf8'), this.doc.runId); }
+                catch (e) { if (e.code !== 'ENOENT') throw e; }
+                this.logged = this.doc.requests;
+            }
+        } catch (e) { this.doc = fresh(); this.logged = this.doc.requests; if (e.code !== 'ENOENT') { this.error = e; this.doc.state = 'blocked'; this.doc.reason = 'store'; } }
+    }
+    writeLog(requests) {
+        if (!requests.length && !fs.existsSync(this.logFile)) { this.logged = requests; return; }
+        fs.mkdirSync(path.dirname(this.logFile), { recursive: true });
+        const temporary = `${this.logFile}.${randomUUID()}.tmp`;
+        let handle;
+        try {
+            handle = fs.openSync(temporary, 'wx');
+            fs.writeFileSync(handle, requests.map(r => JSON.stringify({ runId: this.doc.runId, ...r }) + '\n').join('')); fs.fsyncSync(handle);
+            fs.closeSync(handle); handle = null; replaceFileSync(temporary, this.logFile);
+            this.logged = requests;
+        } catch (e) {
+            if (handle != null) fs.closeSync(handle);
+            try { fs.unlinkSync(temporary); } catch (cleanup) { if (cleanup.code !== 'ENOENT') throw cleanup; }
+            throw e;
+        }
+    }
+    // Append one request state change; durable (fsync) before it returns.
+    saveRequest(r) {
+        if (this.error) throw this.error;
+        if (!validRequest(r)) throw new Error('Invalid organization jobs');
+        if (this.logged !== this.doc.requests) return this.writeLog(this.doc.requests);
+        fs.mkdirSync(path.dirname(this.logFile), { recursive: true });
+        const handle = fs.openSync(this.logFile, 'a');
+        try { fs.writeSync(handle, JSON.stringify({ runId: this.doc.runId, ...r }) + '\n'); fs.fsyncSync(handle); }
+        finally { fs.closeSync(handle); }
     }
     save(next = this.doc) {
         if (this.error) throw this.error;
         validate(next);
+        // Log first: a crash between the two writes never loses requests the old journal still needs.
+        if (next.requests !== this.logged) { const keep = this.doc; this.doc = next; try { this.writeLog(next.requests); } finally { this.doc = keep; } }
         fs.mkdirSync(path.dirname(this.file), { recursive: true });
         const temporary = `${this.file}.${randomUUID()}.tmp`;
         let handle;
         try {
-            handle = fs.openSync(temporary, 'wx'); fs.writeFileSync(handle, JSON.stringify(next)); fs.fsyncSync(handle);
+            handle = fs.openSync(temporary, 'wx'); fs.writeFileSync(handle, JSON.stringify({ ...next, requests: [] })); fs.fsyncSync(handle);
             fs.closeSync(handle); handle = null; replaceFileSync(temporary, this.file);
             this.doc = next;
         } catch (e) {

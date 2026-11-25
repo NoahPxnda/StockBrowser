@@ -236,6 +236,10 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
         catch (e) { jobs.error = e; jobs.doc.state = 'blocked'; jobs.doc.reason = 'store'; publish(); throw e; }
         publish();
     };
+    const saveRequest = r => {
+        try { jobs.saveRequest(r); }
+        catch (e) { jobs.error = e; jobs.doc.state = 'blocked'; jobs.doc.reason = 'store'; publish(); throw e; }
+    };
     const block = reason => { jobs.doc.state = 'blocked'; jobs.doc.reason = reason; save(); };
     const fingerprint = file => {
         let facts = null;
@@ -310,7 +314,7 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
             settings.update({ aiSpend: { month: l.month, input: l.input + r.usage.input, output: l.output + r.usage.output, calls: l.calls + 1 },
                 organizationSpendSettlements: [...settled, r.id] });
         }
-        r.settled = true; save();
+        r.settled = true; saveRequest(r);
     };
     const checkpointClient = (token, inputHash) => {
         const c = new ai.AiClient(ai.connection(settings), null, log);
@@ -322,13 +326,13 @@ function createOrganizeRun({ settings, organization, ai, searcher, refreshInvent
             if (token.signal.aborted) throw new Error('Organization paused');
             if (!authorized() || setupOwner && !setupAuthorized?.()) { block('authorization'); throw new Error('Organization authorization changed'); }
             if (spend.over()) { block('budget'); throw budgetError(); }
-            r = { id, state: 'sent', settled: false }; jobs.doc.requests.push(r); save();
+            r = { id, state: 'sent', settled: false }; jobs.doc.requests.push(r); saveRequest(r);
             let usage = { input: 0, output: 0 }, facts = { finish: 'unknown' };
             c.onUsage = u => { usage = { input: u.input || 0, output: u.output || 0 }; };
             let answer;
             try { answer = await c.ask(text, image, n, { ...options, signal: token.signal, onResponse: f => { facts = { finish: f.finish || 'unknown' }; if (f.usage) usage = { input: f.usage.input || 0, output: f.usage.output || 0 }; } }); }
             catch (e) { if (jobs.doc.state !== 'paused') block('request-unknown'); throw e; }
-            Object.assign(r, { state: 'answered', answer, usage, facts }); save(); settlement(r);
+            Object.assign(r, { state: 'answered', answer, usage, facts }); saveRequest(r); settlement(r);
             options.onResponse?.(facts);
             return answer;
         } };

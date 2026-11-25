@@ -234,14 +234,17 @@
                     </div>
                     <div id="setTabs">
                         <button type="button" data-tab="general">General</button>
+                        <h2>Finding media</h2>
                         <button type="button" data-tab="sites">Sites and keys</button>
                         <button type="button" data-tab="search">Search</button>
+                        <button type="button" data-tab="browsing">Browsing</button>
+                        <h2>Your files</h2>
                         <button type="button" data-tab="downloads">Downloads</button>
                         <button type="button" data-tab="library">Library</button>
                         <button type="button" data-tab="resolve">Resolve</button>
-                        <button type="button" data-tab="sound">Sound</button>
-                        <button type="button" data-tab="shortcuts">Shortcuts</button>
                         <button type="button" data-tab="ai">AI</button>
+                        <h2>Controls</h2>
+                        <button type="button" data-tab="shortcuts">Shortcuts</button>
                         <button type="button" data-tab="developer">Developer</button>
                         <button type="button" data-tab="appearance" hidden>Appearance</button>
                     </div>
@@ -251,14 +254,20 @@
                         <label for="setPage">Page</label>
                         <select id="setPage">
                             <option value="general">General</option>
-                            <option value="sites">Sites and keys</option>
-                            <option value="search">Search</option>
-                            <option value="downloads">Downloads</option>
-                            <option value="library">Library</option>
-                            <option value="resolve">Resolve</option>
-                            <option value="sound">Sound</option>
-                            <option value="shortcuts">Shortcuts</option>
-                            <option value="ai">AI</option>
+                            <optgroup label="Finding media">
+                                <option value="sites">Sites and keys</option>
+                                <option value="search">Search</option>
+                                <option value="browsing">Browsing</option>
+                            </optgroup>
+                            <optgroup label="Your files">
+                                <option value="downloads">Downloads</option>
+                                <option value="library">Library</option>
+                                <option value="resolve">Resolve</option>
+                                <option value="ai">AI</option>
+                            </optgroup>
+                            <optgroup label="Controls">
+                                <option value="shortcuts">Shortcuts</option>
+                            </optgroup>
                             <option value="developer">Developer</option>
                             <option value="appearance" hidden>Appearance</option>
                         </select>
@@ -272,52 +281,30 @@
                             <p class="muted" id="setNone" hidden>No settings match that.</p>
                         </div>
                     </div>
-                    <main data-page="general" class="section-lines general-page" aria-labelledby="settingsCurrentPage">
-                        <section class="group">
-                            <h2>Previews</h2>
-                            <div class="row" data-setting="Hover key">
-                                <label for="hoverKey">Hover key<small class="default-hint" id="hoverKeyHint">Not needed while Play on hover is on.</small>
-                                </label>
-                                <input name="hoverKey" id="hoverKey" aria-label="Hover key" readonly autocomplete="off" spellcheck="false" maxlength="1" title="Click, then press a key">
+                    <main data-page="general" class="redrawn" aria-labelledby="settingsCurrentPage">
+                        <p class="page-sub">The app itself: size, help, backup and updates.</p>
+                        <section class="card">
+                            <div class="head"><div><h3>Interface</h3></div></div>
+                            <div class="rows">
+                                <div class="row" data-setting="Interface size"><div class="label lbl">Interface size<small class="default-hint"><span id="uiScaleHint">Auto matches your screen.</span> <span id="uiScaleNow"></span></small></div><span class="seg" data-seg="uiScale" role="group" aria-label="Interface size"><input type="hidden" name="uiScale"><button type="button" data-value="auto">Auto</button><button type="button" data-value="smaller">Smaller</button><button type="button" data-value="larger">Larger</button><button type="button" data-value="fixed">100%</button></span></div>
+                                <div class="row" data-setting="Show help buttons"><label class="lbl" for="setting-hideHelp">Show help buttons<small class="default-hint">The small ? next to settings.</small></label><input id="setting-hideHelp" type="checkbox" class="switch" name="hideHelp"></div>
                             </div>
                         </section>
-                        <section class="group">
-                            <h2>Display</h2>
-                            <div class="row" data-setting="Interface size">
-                                <label for="setting-uiScale">Interface size<small class="default-hint">Scales text and controls. Auto follows your screen.</small></label>
-                                <select id="setting-uiScale" name="uiScale">
-                                    <option value="auto">Auto</option>
-                                    <option value="smaller">Smaller</option>
-                                    <option value="larger">Larger</option>
-                                    <option value="fixed">Fixed 100%</option>
-                                </select>
-                            </div>
-                            <span id="uiScaleNow" class="muted">
-                            </span>
-                        </section>
-                        <section class="group">
-                            <h2>Help</h2>
-                            <div class="row" data-setting="Show help buttons">
-                                <label for="setting-hideHelp">Show help buttons<small class="default-hint">The small ? icons next to settings.</small></label>
-                                <input id="setting-hideHelp" type="checkbox" class="switch" name="hideHelp">
+                        <section class="card">
+                            <div class="head"><div><h3>Setup backup</h3><p>Saves your settings and connections. Media files are not included.</p></div></div>
+                            <div class="rows">
+                                <div class="row" data-setting="Back up or restore"><div class="label lbl">Back up or restore<small class="default-hint">You choose whether the backup includes API keys.</small></div><span class="actions"><button type="button" id="setupExport">Export setup…</button><button type="button" id="setupImport">Import setup…</button></span></div>
                             </div>
                         </section>
-                        <section class="group">
-                            <h2>Setup backup <span class="help" role="button" tabindex="0" aria-label="Help: Setup backup" data-tip="A setup backup restores preferences and connections. It does not copy media files. Credentials are only included if you choose so when exporting.">?</span>
-                            </h2>
-                            <p class="section-intro">Keep a copy of your settings, or restore a setup you saved earlier. Backups can optionally include credentials; they do not copy media files.</p>
-                            <div class="backup-actions actions">
-                                <button type="button" id="setupExport">Export setup</button>
-                                <button type="button" id="setupImport">Import setup</button>
+                        <section class="card">
+                            <div class="head"><div><h3>About and updates</h3></div></div>
+                            <div class="rows">
+                                <div class="row" data-setting="Stock Browser"><div class="label lbl">Stock Browser<small class="default-hint"><span id="versionText"></span></small></div><span class="actions"><span id="updateState" role="status"></span><button type="button" id="updateCheck">Check for updates</button></span></div>
+                                <div class="row" data-setting="Check for updates automatically"><label class="lbl" for="setting-updateChecks">Check for updates automatically</label><input id="setting-updateChecks" type="checkbox" class="switch" name="updateChecks"></div>
+                                <div class="row" data-setting="Sources and licensing"><div class="label lbl">Sources and licensing<small class="default-hint">How you may use files from each site.</small></div><button type="button" id="helpBtn">Open</button></div>
+                                <div class="row" data-setting="Uninstall"><div class="label lbl">Uninstall<small class="default-hint">Removes the app. Your media files stay.</small></div><button type="button" class="danger" id="uninstallBtn" hidden>Uninstall…</button></div>
                             </div>
                         </section>
-                        <details class="advanced dev-settings">
-                            <summary>Dev Settings</summary>
-                            <div class="row" data-setting="Check for updates automatically">
-                                <label for="setting-updateChecks">Check for updates automatically</label>
-                                <input id="setting-updateChecks" type="checkbox" class="switch" name="updateChecks">
-                            </div>
-                        </details>
                     </main>
                     <main data-page="sites" class="section-lines" aria-labelledby="settingsCurrentPage" hidden>
                         <section class="group">
@@ -362,126 +349,101 @@
                             <label for="setting-keyReminder">Remind me about missing keys</label>
                             <input id="setting-keyReminder" type="checkbox" class="switch" name="keyReminder">
                         </div>
-                        <button type="button" id="helpBtn">Sources and licensing</button>
                     </main>
                     <main data-page="search" class="" aria-labelledby="settingsCurrentPage" hidden>
                         <div id="searchDefaultsEditor">
                         </div>
                     </main>
-                    <main data-page="downloads" class="section-lines" aria-labelledby="settingsCurrentPage" hidden>
+                    <main data-page="browsing" class="redrawn" aria-labelledby="settingsCurrentPage" hidden>
+                        <p class="page-sub">How results look, move and sound while you pick.</p>
+                        <section class="card">
+                            <div class="head"><div><h3>Cards</h3></div></div>
+                            <div class="rows">
+                                <div class="row" data-setting="Play on hover"><label class="lbl" for="setting-hoverPreviews">Play on hover<small class="default-hint">Videos and sounds play when the pointer rests on a card.</small></label><input id="setting-hoverPreviews" type="checkbox" class="switch" name="hoverPreviews"></div>
+                                <div class="row" data-setting="Preview key"><label class="lbl" for="hoverKey">Preview key<small class="default-hint" id="hoverKeyHint">Not needed while Play on hover is on.</small></label><input name="hoverKey" id="hoverKey" aria-label="Preview key" readonly autocomplete="off" spellcheck="false" maxlength="1" title="Click, then press a key"></div>
+                                <div class="row" data-setting="Autoplay GIFs"><label class="lbl" for="setting-gifAutoplay">Autoplay GIFs<small class="default-hint">GIFs move without hovering.</small></label><input id="setting-gifAutoplay" type="checkbox" class="switch" name="gifAutoplay"></div>
+                                <div class="row" data-setting="Titles on music covers"><div class="label lbl">Titles on music covers</div><span class="seg" data-seg="musicCoverTitles" role="group" aria-label="Titles on music covers"><input type="hidden" name="musicCoverTitles"><button type="button" data-value="always">Always</button><button type="button" data-value="hover">On hover</button></span></div>
+                                <div class="row" data-setting="Show ungrouped files"><label class="lbl" for="setting-showUngroupedBelow">Show ungrouped files<small class="default-hint">Listed below your groups in the Library.</small></label><input id="setting-showUngroupedBelow" type="checkbox" class="switch" name="showUngroupedBelow"></div>
+                            </div>
+                        </section>
+                        <section class="card">
+                            <div class="head"><div><h3>Media type tabs</h3><p>Applies to Online, Folders and Library.</p></div></div>
+                            <div class="rows">
+                                <div class="row" data-setting="Textures"><div class="label lbl">Textures</div><span class="seg" data-seg="textureTab" role="group" aria-label="Textures"><input type="hidden" name="textureTab"><button type="button" data-value="own">Own tab</button><button type="button" data-value="image">Inside Image</button></span></div>
+                                <div class="row" data-setting="Illustrations"><div class="label lbl">Illustrations</div><span class="seg" data-seg="illustrationTab" role="group" aria-label="Illustrations"><input type="hidden" name="illustrationTab"><button type="button" data-value="own">Own tab</button><button type="button" data-value="image">Inside Image</button></span></div>
+                            </div>
+                        </section>
+                        <section class="card">
+                            <div class="head"><div><h3>Preview sound</h3><p>Changes only what you hear here. Files stay unchanged.</p></div></div>
+                            <div class="rows">
+                                <div class="row" data-setting="Even out loudness"><span class="ico" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 3h12M4 6.5v7M8 6.5v7M12 6.5v7"/></svg></span><label class="lbl" for="setting-levelPreviews">Even out loudness<small class="default-hint">Plays every preview at a similar volume.</small></label><input id="setting-levelPreviews" type="checkbox" class="switch" name="levelPreviews"></div>
+                                <div class="row" data-setting="Compress volume"><span class="ico" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 8h12M8 1.5v4M6 3.5l2 2 2-2M8 14.5v-4M6 12.5l2-2 2 2"/></svg></span><label class="lbl" for="setting-compressVolume">Compress volume<small class="default-hint">Brings quiet and loud parts closer together.</small></label><input id="setting-compressVolume" type="checkbox" class="switch" name="compressVolume"></div>
+                                <div class="row" data-setting="Skip silence"><span class="ico" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3 3.5L9.5 8 3 12.5zM12.5 3.5v9"/></svg></span><label class="lbl" for="setting-skipSilence">Skip silence<small class="default-hint">Starts each preview at the first sound.</small></label><input id="setting-skipSilence" type="checkbox" class="switch" name="skipSilence"></div>
+                                <details class="more" id="silenceSettings" hidden><summary>Silence settings</summary>
+                                    <div class="row" data-setting="Silence threshold (dB)"><label class="lbl" for="setting-sa.silenceDb">Silence threshold (dB)<small class="default-hint">Anything quieter counts as silence.</small></label><input id="setting-sa.silenceDb" name="sa.silenceDb" type="number" step="1" min="-60" max="-6"></div>
+                                    <div class="row" data-setting="Shortest silence to skip (seconds)"><label class="lbl" for="setting-sa.silenceMin">Shortest silence to skip (seconds)<small class="default-hint">0 skips any silence.</small></label><input id="setting-sa.silenceMin" name="sa.silenceMin" type="number" step="0.1" min="0" max="10"></div>
+                                </details>
+                            </div>
+                        </section>
+                    </main>
+                    <main data-page="downloads" class="redrawn" aria-labelledby="settingsCurrentPage" hidden>
+                        <p class="page-sub">What you get when you download, and what happens to the file.</p>
                         <section class="group">
                             <h2>Save folders</h2>
                             <p class="section-intro">New downloads save directly into the folder for their media type.</p>
                             <div id="saveDirs">
                             </div>
                         </section>
-                        <section class="group">
-                            <h2>Quality</h2>
-                            <div class="row" data-setting="Video quality">
-                                <label for="setting-videoQuality">Video quality</label>
-                                <select id="setting-videoQuality" name="videoQuality">
-                                    <option value="sd">SD</option>
-                                    <option value="720p">720p</option>
-                                    <option value="1080p">1080p</option>
-                                    <option value="1440p">1440p</option>
-                                    <option value="4k">4K</option>
-                                    <option value="best">Best available</option>
-                                </select>
-                            </div>
-                            <div class="row" data-setting="Image size">
-                                <label for="setting-imageQuality">Image size</label>
-                                <select id="setting-imageQuality" name="imageQuality">
-                                    <option value="large">Large (fast)</option>
-                                    <option value="original">Original</option>
-                                </select>
-                            </div>
-                            <div class="row" data-setting="Texture size">
-                                <label for="setting-textureQuality">Texture size</label>
-                                <select id="setting-textureQuality" name="textureQuality">
-                                    <option value="1k">1K</option>
-                                    <option value="2k">2K</option>
-                                    <option value="4k">4K</option>
-                                    <option value="8k">8K</option>
-                                </select>
-                            </div>
-                            <div class="row" data-setting="Sound quality">
-                                <label for="setting-soundQuality">Sound quality</label>
-                                <select id="setting-soundQuality" name="soundQuality">
-                                    <option value="hq-mp3">High-quality MP3</option>
-                                    <option value="original">Original (needs Freesound login)</option>
-                                </select>
+                        <section class="card">
+                            <div class="head"><div><h3>Quality</h3></div></div>
+                            <div class="rows">
+                                <div class="row" data-setting="Video"><label class="lbl" for="setting-videoQuality">Video</label><select id="setting-videoQuality" name="videoQuality"><option value="sd">SD</option><option value="720p">720p</option><option value="1080p">1080p</option><option value="1440p">1440p</option><option value="4k">4K</option><option value="best">Best available</option></select></div>
+                                <div class="row" data-setting="Images"><div class="label lbl">Images</div><span class="seg" data-seg="imageQuality" role="group" aria-label="Images"><input type="hidden" name="imageQuality"><button type="button" data-value="large">Large (fast)</button><button type="button" data-value="original">Original</button></span></div>
+                                <div class="row" data-setting="Textures"><div class="label lbl">Textures</div><span class="seg" data-seg="textureQuality" role="group" aria-label="Textures"><input type="hidden" name="textureQuality"><button type="button" data-value="1k">1K</button><button type="button" data-value="2k">2K</button><button type="button" data-value="4k">4K</button><button type="button" data-value="8k">8K</button></span></div>
+                                <div class="row" data-setting="Sounds"><label class="lbl" for="setting-soundQuality">Sounds<small class="default-hint" id="soundQualityHint"></small></label><select id="setting-soundQuality" name="soundQuality"><option value="hq-mp3">High-quality MP3</option><option value="original">Original</option></select></div>
+                                <div class="row" data-setting="Reuse an existing download"><label class="lbl" for="setting-reuseAnyQuality">Reuse an existing download<small class="default-hint">If you have the file in another quality, use that one.</small></label><input id="setting-reuseAnyQuality" type="checkbox" class="switch" name="reuseAnyQuality"></div>
+                                <div class="row" data-setting="Embed thumbnail or album cover"><label class="lbl" for="setting-embedCovers">Embed thumbnail or album cover</label><input id="setting-embedCovers" type="checkbox" class="switch" name="embedCovers"></div>
                             </div>
                         </section>
-                        <section class="group">
-                            <h2>YouTube</h2>
-                            <div class="row" data-setting="Download">
-                                <label for="setting-youtubeMode">Download</label>
-                                <select id="setting-youtubeMode" name="youtubeMode">
-                                    <option value="av">Video with audio</option>
-                                    <option value="video">Video only</option>
-                                    <option value="audio">Audio only</option>
-                                </select>
-                            </div>
-                            <div class="row" data-setting="Audio as">
-                                <label for="setting-youtubeAudioFormat">Audio as</label>
-                                <select id="setting-youtubeAudioFormat" name="youtubeAudioFormat">
-                                    <option value="mp3">MP3</option>
-                                    <option value="wav">WAV</option>
-                                </select>
-                            </div>
-                            <div class="row" data-setting="Download only the marked In / Out range">
-                                <label for="setting-partOnlyDownload">Download only the marked In / Out range</label>
-                                <input id="setting-partOnlyDownload" type="checkbox" class="switch" name="partOnlyDownload">
-                            </div>
-                            <div class="row" data-setting="Show playlists">
-                                <label for="setting-youtubePlaylists">Show playlists</label>
-                                <input id="setting-youtubePlaylists" type="checkbox" class="switch" name="youtubePlaylists">
-                            </div>
-                            <div class="row" data-setting="Short unlabelled audio">
-                                <label for="setting-shortAudioSoundSeconds">Short unlabelled audio</label>
-                                <select id="setting-shortAudioSoundSeconds" name="shortAudioSoundSeconds">
-                                    <option value="0">Off</option>
-                                    <option value="15">Under 15 seconds</option>
-                                    <option value="30">Under 30 seconds (recommended)</option>
-                                    <option value="60">Under 60 seconds</option>
-                                </select>
-                            </div>
-                            <div class="row" data-setting="Longest Sound or Music result">
-                                <label for="setting-youtubeMaxMinutes">Longest Sound or Music result</label>
-                                <select id="setting-youtubeMaxMinutes" name="youtubeMaxMinutes">
-                                    <option value="10">10 minutes</option>
-                                    <option value="30">30 minutes</option>
-                                    <option value="60">1 hour</option>
-                                    <option value="120">2 hours</option>
-                                    <option value="0">No limit</option>
-                                </select>
+                        <section class="card">
+                            <div class="head"><div><h3>YouTube</h3></div></div>
+                            <div class="rows">
+                                <div class="row" data-setting="Download"><div class="label lbl">Download</div><span class="seg" data-seg="youtubeMode" role="group" aria-label="Download"><input type="hidden" name="youtubeMode"><button type="button" data-value="av">Video + audio</button><button type="button" data-value="video">Video only</button><button type="button" data-value="audio">Audio only</button></span></div>
+                                <div class="row" data-setting="Audio format"><div class="label lbl">Audio format<small class="default-hint" id="audioFormatHint"></small></div><span class="seg" data-seg="youtubeAudioFormat" role="group" aria-label="Audio format"><input type="hidden" name="youtubeAudioFormat"><button type="button" data-value="mp3">MP3</button><button type="button" data-value="wav">WAV</button></span></div>
+                                <div class="row" data-setting="Download only the marked In / Out range"><label class="lbl" for="setting-partOnlyDownload">Download only the marked In / Out range<small class="default-hint">YouTube and pasted links. Off downloads the whole file.</small></label><input id="setting-partOnlyDownload" type="checkbox" class="switch" name="partOnlyDownload"></div>
+                                <div class="row" data-setting="Show playlists in results"><label class="lbl" for="setting-youtubePlaylists">Show playlists in results</label><input id="setting-youtubePlaylists" type="checkbox" class="switch" name="youtubePlaylists"></div>
+                                <div class="row" data-setting="Treat short unlabelled audio as Sound"><label class="lbl" for="setting-shortAudioSoundSeconds">Treat short unlabelled audio as Sound</label><select id="setting-shortAudioSoundSeconds" name="shortAudioSoundSeconds"><option value="0">Off</option><option value="15">Under 15 seconds</option><option value="30">Under 30 seconds (recommended)</option><option value="60">Under 60 seconds</option></select></div>
+                                <div class="row" data-setting="Longest YouTube result in Sound and Music"><label class="lbl" for="setting-youtubeMaxMinutes">Longest YouTube result in Sound and Music</label><select id="setting-youtubeMaxMinutes" name="youtubeMaxMinutes"><option value="10">10 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option><option value="0">No limit</option></select></div>
                             </div>
                         </section>
-                        <section class="group">
-                            <h2>Reuse and covers</h2>
-                            <div class="row" data-setting="Reuse an existing download">
-                                <label for="setting-reuseAnyQuality">Reuse an existing download</label>
-                                <input id="setting-reuseAnyQuality" type="checkbox" class="switch" name="reuseAnyQuality">
-                            </div>
-                            <div class="row" data-setting="Embed thumbnail or album cover">
-                                <label for="setting-embedCovers">Embed thumbnail or album cover</label>
-                                <input id="setting-embedCovers" type="checkbox" class="switch" name="embedCovers">
+                        <section class="card">
+                            <div class="head"><div><h3>Processing</h3><p>Originals always stay unchanged.</p></div></div>
+                            <div class="rows">
+                                <div class="row" data-setting="Normalize new sounds"><div class="label lbl">Normalize new sounds<small class="default-hint" id="normalizeHint"></small></div><span class="seg" data-seg="normalizeSounds" role="group" aria-label="Normalize new sounds"><input type="hidden" name="normalizeSounds"><button type="button" data-value="off">Off</button><button type="button" data-value="peak">Peak</button><button type="button" data-value="loudness">Loudness</button></span></div>
+                                <div class="row" data-setting="Convert videos to"><label class="lbl" for="setting-convertVideo">Convert videos to<small class="default-hint">Applied when a video is added to Resolve. Needs ffmpeg.</small></label><select id="setting-convertVideo" name="convertVideo"><option value="">Leave as is</option><option value="dnxhr">DNxHR HQ (.mov)</option><option value="prores">ProRes 422 (.mov)</option><option value="mp4">MP4 H.264</option></select></div>
+                                <div class="row" data-setting="Convert sounds to"><label class="lbl" for="setting-convertAudio">Convert sounds to<small class="default-hint">Applied when a sound is added to Resolve. Needs ffmpeg.</small></label><select id="setting-convertAudio" name="convertAudio"><option value="">Leave as is</option><option value="wav">WAV 48 kHz</option></select></div>
+                                <div class="row" data-setting="Save converted files"><div class="label lbl">Save converted files<small class="default-hint" id="convertSaveHint"></small></div><span class="seg" data-seg="convertSaveTo" role="group" aria-label="Save converted files"><input type="hidden" name="convertSaveTo"><button type="button" data-value="library">Converted folder</button><button type="button" data-value="beside">Next to original</button></span></div>
+                                <div class="row" data-setting="Clean up unused converted copies"><label class="lbl" for="setting-cleanConverted">Clean up unused converted copies<small class="default-hint">Deletes copies whose project stayed closed for 30 days. Originals are kept.</small></label><input id="setting-cleanConverted" type="checkbox" class="switch" name="cleanConverted"></div>
+                                <details class="more"><summary>Audio targets</summary>
+                                    <div class="row" data-setting="Loudness target (LUFS)"><label class="lbl" for="setting-sa.lufs">Loudness target (LUFS)</label><input id="setting-sa.lufs" name="sa.lufs" type="number" step="0.5" min="-40" max="-5"></div>
+                                    <div class="row" data-setting="True peak (dBTP)"><label class="lbl" for="setting-sa.truePeak">True peak (dBTP)</label><input id="setting-sa.truePeak" name="sa.truePeak" type="number" step="0.1" min="-9" max="0"></div>
+                                    <div class="row" data-setting="Loudness range (LU)"><label class="lbl" for="setting-sa.lra">Loudness range (LU)</label><input id="setting-sa.lra" name="sa.lra" type="number" step="1" min="1" max="20"></div>
+                                    <div class="row" data-setting="Peak mode level (dB)"><label class="lbl" for="setting-sa.peak">Peak mode level (dB)</label><input id="setting-sa.peak" name="sa.peak" type="number" step="0.1" min="-20" max="0"></div>
+                                    <div class="row" data-setting="Audio targets"><div class="label lbl">Audio targets</div><button type="button" id="soundReset">Restore audio defaults</button></div>
+                                </details>
                             </div>
                         </section>
-                        <details class="advanced">
-                            <summary>Download tools</summary>
-                            <div class="actions">
-                                <span id="ytdlpState" role="status">
-                                </span>
-                                <button type="button" id="ytdlpInstall">Install yt-dlp</button>
-                                <button type="button" id="ytdlpUpdate">Update yt-dlp</button>
+                        <section class="card">
+                            <div class="head"><div><h3>Download tools</h3><p>yt-dlp downloads from sites. ffmpeg converts files.</p></div><span id="toolsReady" class="status" role="status"></span></div>
+                            <div class="rows">
+                                <div class="row" data-setting="yt-dlp"><div class="label lbl">yt-dlp</div><span class="actions"><span id="ytdlpState" class="status" role="status"></span><button type="button" id="ytdlpInstall">Install yt-dlp</button><button type="button" id="ytdlpUpdate">Update</button></span></div>
+                                <div class="row" data-setting="ffmpeg"><div class="label lbl">ffmpeg</div><span id="ffmpegState" class="status" role="status"></span></div>
+                                <details class="more"><summary>Custom tool paths</summary>
+                                    <div class="row" data-setting="yt-dlp path"><label class="lbl" for="setting-ytdlpPath">yt-dlp path<small class="default-hint">Leave empty to find it automatically.</small></label><input id="setting-ytdlpPath" name="ytdlpPath" autocomplete="off" spellcheck="false" placeholder="C:\tools\yt-dlp.exe"></div>
+                                    <div class="row" data-setting="ffmpeg path"><label class="lbl" for="setting-ffmpegPath">ffmpeg path<small class="default-hint">Leave empty to find it automatically.</small></label><input id="setting-ffmpegPath" name="ffmpegPath" autocomplete="off" spellcheck="false" placeholder="C:\ffmpeg\bin\ffmpeg.exe"></div>
+                                </details>
                             </div>
-                            <div class="row" data-setting="yt-dlp path">
-                                <label for="setting-ytdlpPath">yt-dlp path<small class="default-hint">Leave empty to find it automatically.</small>
-                                </label>
-                                <input id="setting-ytdlpPath" name="ytdlpPath" autocomplete="off" spellcheck="false" placeholder="C:\tools\yt-dlp.exe">
-                            </div>
-                        </details>
+                        </section>
                         <details class="advanced dev-settings">
                             <summary>Dev Settings</summary>
                             <section class="group">
@@ -499,33 +461,6 @@
                         <section class="group">
                             <h2 class="sec-label">Storage</h2>
                             <div id="libraryStorage"></div>
-                        </section>
-                        <section class="group">
-                            <h2 class="sec-label">Appearance</h2>
-                            <div class="row" data-setting="Hover previews">
-                                <label for="setting-hoverPreviews">Hover previews<small class="default-hint">Play video and sound when the pointer rests on a card.</small></label>
-                                <input id="setting-hoverPreviews" type="checkbox" class="switch" name="hoverPreviews">
-                            </div>
-                            <div class="row" data-setting="Autoplay GIFs">
-                                <label for="setting-gifAutoplay">Autoplay GIFs<small class="default-hint">Animate GIF results without hovering.</small></label>
-                                <input id="setting-gifAutoplay" type="checkbox" class="switch" name="gifAutoplay">
-                            </div>
-                            <div class="row" data-setting="Textures">
-                                <label>Textures<small class="default-hint">Their own tab, or mixed into Image.</small></label>
-                                <span class="seg" data-seg="textureTab" role="group" aria-label="Textures"><input type="hidden" name="textureTab"><button type="button" data-value="own">Own tab</button><button type="button" data-value="image">Part of Image</button></span>
-                            </div>
-                            <div class="row" data-setting="Illustrations">
-                                <label>Illustrations<small class="default-hint">Their own tab, or mixed into Image.</small></label>
-                                <span class="seg" data-seg="illustrationTab" role="group" aria-label="Illustrations"><input type="hidden" name="illustrationTab"><button type="button" data-value="own">Own tab</button><button type="button" data-value="image">Part of Image</button></span>
-                            </div>
-                            <div class="row" data-setting="Show ungrouped files below groups">
-                                <label for="setting-showUngroupedBelow">Show ungrouped files below groups<small class="default-hint">In Library, under the albums and groups.</small></label>
-                                <input id="setting-showUngroupedBelow" type="checkbox" class="switch" name="showUngroupedBelow">
-                            </div>
-                            <div class="row" data-setting="Titles on music covers">
-                                <label>Titles on music covers<small class="default-hint">Always, or only on hover.</small></label>
-                                <span class="seg" data-seg="musicCoverTitles" role="group" aria-label="Titles on music covers"><input type="hidden" name="musicCoverTitles"><button type="button" data-value="always">Always</button><button type="button" data-value="hover">On hover</button></span>
-                            </div>
                         </section>
                         <section class="group">
                             <h2>Library folders</h2>
@@ -697,31 +632,7 @@
                             </div>
                         </section>
                         <section class="group">
-                            <h2>Default conversion settings</h2>
-                            <p class="section-intro">Starting choices for Convert to. You can change them for each conversion.</p>
-                            <div class="row" data-setting="Videos">
-                                <label for="setting-convertVideo">Videos</label>
-                                <select id="setting-convertVideo" name="convertVideo">
-                                    <option value="">Leave as is</option>
-                                    <option value="dnxhr">DNxHR HQ (.mov)</option>
-                                    <option value="prores">ProRes 422 (.mov)</option>
-                                    <option value="mp4">MP4 H.264</option>
-                                </select>
-                            </div>
-                            <div class="row" data-setting="Sounds">
-                                <label for="setting-convertAudio">Sounds</label>
-                                <select id="setting-convertAudio" name="convertAudio">
-                                    <option value="">Leave as is</option>
-                                    <option value="wav">WAV 48 kHz</option>
-                                </select>
-                            </div>
-                            <div class="row" data-setting="Save converted files">
-                                <label for="setting-convertSaveTo">Save converted files<small class="default-hint">Next to the original, or in the library's Converted folder. Copies next to an original are never cleaned up.</small></label>
-                                <select id="setting-convertSaveTo" name="convertSaveTo">
-                                    <option value="library">In the library's Converted folder</option>
-                                    <option value="beside">Next to the original</option>
-                                </select>
-                            </div>
+                            <h2>Credits</h2>
                             <div class="row" data-setting="Credit style">
                                 <label for="setting-creditsStyle">Credit style<small class="default-hint">How Copy writes credits in the Credits for this timeline dialog.</small></label>
                                 <select id="setting-creditsStyle" name="creditsStyle">
@@ -730,82 +641,7 @@
                                     <option value="lines">Plain lines</option>
                                 </select>
                             </div>
-                            <div class="row" data-setting="Clean up unused converted copies">
-                                <label for="setting-cleanConverted">Clean up unused converted copies<small class="default-hint">After 30 days without their project open, only while originals remain.</small>
-                                </label>
-                                <input id="setting-cleanConverted" type="checkbox" class="switch" name="cleanConverted">
-                            </div>
                         </section>
-                        <details class="advanced">
-                            <summary>Conversion tools</summary>
-                            <span id="ffmpegState" role="status">
-                            </span>
-                            <div class="row" data-setting="ffmpeg path">
-                                <label for="setting-ffmpegPath">ffmpeg path<small class="default-hint">Leave empty to find it automatically.</small>
-                                </label>
-                                <input id="setting-ffmpegPath" name="ffmpegPath" autocomplete="off" spellcheck="false" placeholder="C:\ffmpeg\bin\ffmpeg.exe">
-                            </div>
-                        </details>
-                    </main>
-                    <main data-page="sound" class="section-lines" aria-labelledby="settingsCurrentPage" hidden>
-                        <section class="group">
-                            <h2>Preview playback</h2>
-                            <p class="section-intro">These affect what you hear in Stock Browser. Your files stay unchanged.</p>
-                            <div class="row" data-setting="Normalize preview loudness">
-                                <label for="setting-levelPreviews">Normalize preview loudness</label>
-                                <input id="setting-levelPreviews" type="checkbox" class="switch" name="levelPreviews">
-                            </div>
-                            <div class="row" data-setting="Compress volume">
-                                <label for="setting-compressVolume">Compress volume</label>
-                                <input id="setting-compressVolume" type="checkbox" class="switch" name="compressVolume">
-                            </div>
-                            <div class="row" data-setting="Skip silence">
-                                <label for="setting-skipSilence">Skip silence<small class="default-hint">Start previews at the first sound. Adjust the threshold under Advanced.</small>
-                                </label>
-                                <input id="setting-skipSilence" type="checkbox" class="switch" name="skipSilence">
-                            </div>
-                        </section>
-                        <section class="group">
-                            <h2>File normalization</h2>
-                            <p class="section-intro">Choose whether to create a normalized copy when a sound is downloaded or added. Originals stay unchanged.</p>
-                            <div class="row" data-setting="When downloaded or added">
-                                <label for="setting-normalizeSounds">When downloaded or added<small class="default-hint">Peak suits short hits; loudness suits longer sounds. Requires ffmpeg.</small>
-                                </label>
-                                <select id="setting-normalizeSounds" name="normalizeSounds">
-                                    <option value="off">Leave as is</option>
-                                    <option value="peak">Peak to −1 dB</option>
-                                    <option value="loudness">Loudness to −16 LUFS</option>
-                                </select>
-                            </div>
-                        </section>
-                        <details class="advanced">
-                            <summary>Advanced audio settings</summary>
-                            <div class="row" data-setting="Loudness target (LUFS)">
-                                <label for="setting-sa.lufs">Loudness target (LUFS)</label>
-                                <input id="setting-sa.lufs" name="sa.lufs" type="number" step="0.5" min="-40" max="-5">
-                            </div>
-                            <div class="row" data-setting="True peak (dBTP)">
-                                <label for="setting-sa.truePeak">True peak (dBTP)</label>
-                                <input id="setting-sa.truePeak" name="sa.truePeak" type="number" step="0.1" min="-9" max="0">
-                            </div>
-                            <div class="row" data-setting="Loudness range (LU)">
-                                <label for="setting-sa.lra">Loudness range (LU)</label>
-                                <input id="setting-sa.lra" name="sa.lra" type="number" step="1" min="1" max="20">
-                            </div>
-                            <div class="row" data-setting="Peak mode level (dB)">
-                                <label for="setting-sa.peak">Peak mode level (dB)</label>
-                                <input id="setting-sa.peak" name="sa.peak" type="number" step="0.1" min="-20" max="0">
-                            </div>
-                            <div class="row" data-setting="Silence threshold (dB)">
-                                <label for="setting-sa.silenceDb">Silence threshold (dB)</label>
-                                <input id="setting-sa.silenceDb" name="sa.silenceDb" type="number" step="1" min="-60" max="-6">
-                            </div>
-                            <div class="row" data-setting="Shortest silence to skip (seconds)">
-                                <label for="setting-sa.silenceMin">Shortest silence to skip (seconds)</label>
-                                <input id="setting-sa.silenceMin" name="sa.silenceMin" type="number" step="0.1" min="0" max="10">
-                            </div>
-                            <button type="button" id="soundReset">Restore audio defaults</button>
-                        </details>
                     </main>
                     <main data-page="appearance" class="section-lines" aria-labelledby="settingsCurrentPage" hidden>
                         <section class="group">
@@ -1019,12 +855,6 @@
             <footer>
                 <span>
                     <span id="settingsSaved" role="status" hidden>
-                    </span>
-                    <span id="versionText">
-                    </span>
-                    <button type="button" class="jump" id="updateCheck">Check for updates</button>
-                    <button type="button" class="jump" id="uninstallBtn" hidden>Uninstall…</button>
-                    <span id="updateState" role="status">
                     </span>
                 </span>
                 <button class="primary" id="settingsDone" value="done">Done</button>

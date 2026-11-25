@@ -3,7 +3,7 @@
 //
 //   peak      -> loudest sample at -1 dBFS (good for short hits, clicks, whooshes)
 //   loudness  -> -16 LUFS integrated, true peak -1.5 dBTP (two-pass loudnorm, linear)
-// The numbers can be changed in Settings → Sound → Advanced (settings.soundAdvanced).
+// The numbers can be changed in Settings → Browsing and Downloads (settings.soundAdvanced).
 const { execFile } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -12,7 +12,7 @@ const PEAK_TARGET = -1;
 const LUFS_TARGET = -16;
 const TP_TARGET = -1.5;
 
-// Settings → Sound → Advanced. The skip-silence ones only change what you hear (js/loudness.js).
+// Settings → Browsing and Downloads. The skip-silence ones only change what you hear (js/loudness.js).
 const SOUND_DEFAULTS = { lufs: LUFS_TARGET, truePeak: TP_TARGET, lra: 11, peak: PEAK_TARGET, silenceDb: -24, silenceMin: 0 };
 const SOUND_LIMITS = { lufs: [-40, -5], truePeak: [-9, 0], lra: [1, 20], peak: [-20, 0], silenceDb: [-60, -6], silenceMin: [0, 10] };
 

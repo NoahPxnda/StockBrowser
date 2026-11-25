@@ -1,5 +1,5 @@
 // "Convert to…" when a clip goes to Resolve: a copy in a codec Resolve edits well. The original is never touched;
-// the copy goes to <library>/Converted (or beside the original, Settings → Resolve) and is reused while it is newer
+// the copy goes to <library>/Converted (or beside the original, Settings → Downloads) and is reused while it is newer
 // than the original. It is named <original>_converted.<ext>; a name taken by another conversion gets the profile, then
 // a number. conversions.json says which copy came from what, so nothing is ever overwritten by a different conversion.
 const fs = require('fs');
@@ -53,7 +53,7 @@ function writable(dir) {
 
 class Converter {
     // normalizer: gives ffmpeg() and run(); libraryDir: () => the current library folder;
-    // conversions: the Conversions store; saveTo: () => 'library' | 'beside' (Settings → Resolve)
+    // conversions: the Conversions store; saveTo: () => 'library' | 'beside' (Settings → Downloads)
     constructor(normalizer, libraryDir, { conversions, saveTo = () => 'library' } = {}) {
         if (!conversions) throw new Error('Converter needs a Conversions store.');
         this.normalizer = normalizer;

@@ -101,7 +101,7 @@ Stock Browser remembers every item across all your Resolve projects, so nothing 
 
 Your media stays in those folders; the app's own data does not. The index of what you downloaded, your tags and the record of converted files are kept in `%APPDATA%StockBrowserlibraries<id>` (one folder per library), and thumbnails in `%LOCALAPPDATA%StockBrowsercache`. Settings → Library shows both. Older libraries are moved there once when the app starts; the old files are renamed `.moved-to-appdata`, never deleted.
 
-Converted files (Settings → Resolve) are named `<original>_converted.<ext>`, and go to the library's `Converted` folder or next to the original, as you choose. Trimmed copies made for dragging are named like `<original>_clip_<start>-<end>.mov`. Existing converted and drag files keep their names.
+Converted files (Settings → Downloads) are named `<original>_converted.<ext>`, and go to the library's `Converted` folder or next to the original, as you choose. Trimmed copies made for dragging are named like `<original>_clip_<start>-<end>.mov`. Existing converted and drag files keep their names.
 
 ## Settings at a glance
 

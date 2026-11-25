@@ -26,20 +26,20 @@ test('Chunk 38: the settings dialog is well formed and its footer is outside eve
 test('Eleven destinations (Appearance hidden behind a developer switch), Organization page removed', () => {
     const tabs = [...dlg.matchAll(/data-tab="([^"]+)"/g)].map(m => m[1]);
     const pages = [...dlg.matchAll(/data-page="([^"]+)"/g)].map(m => m[1]);
-    assert.deepStrictEqual(tabs, ['general', 'sites', 'search', 'downloads', 'library', 'resolve', 'sound', 'shortcuts', 'ai', 'developer', 'appearance']);
+    assert.deepStrictEqual(tabs, ['general', 'sites', 'search', 'browsing', 'downloads', 'library', 'resolve', 'ai', 'shortcuts', 'developer', 'appearance']);
     assert.deepStrictEqual([...pages].sort(), [...tabs].sort());
 });
 
 test('Chunk 144: existing controls have their inventoried destinations', () => {
     const pages = Object.fromEntries([...dlg.matchAll(/data-page="([^"]+)"([\s\S]*?)(?=data-page=|<footer>)/g)].map(m => [m[1], m[2]]));
     const expected = {
-        general: ['hoverKey', 'uiScale', 'hideHelp', 'updateChecks'],
+        general: ['uiScale', 'hideHelp', 'updateChecks'],
+        browsing: ['hoverKey', 'hoverPreviews', 'gifAutoplay', 'textureTab', 'illustrationTab', 'musicCoverTitles', 'showUngroupedBelow', 'levelPreviews', 'compressVolume', 'skipSilence', 'sa.silenceDb', 'sa.silenceMin'],
         sites: ['freesoundClientId', 'shutterstockSubscription', 'shutterstockSandbox'],
         ai: ['aiProvider', 'aiBudgetK'],
-        downloads: ['videoQuality', 'imageQuality', 'textureQuality', 'soundQuality', 'youtubeMode', 'ytdlpPath'],
-        library: ['hoverPreviews', 'tvInfo', 'onlineCovers', 'albumOnlineMatching', 'aiTagging', 'aiEngine', 'aiTagDetail', 'aiTagMinFiles', 'aiTagFolders', 'aiExtraTags', 'autoFileNew'],
-        resolve: ['movePlayhead', 'convertVideo', 'convertAudio', 'convertSaveTo', 'cleanConverted', 'ffmpegPath', 'openWithResolve', 'quitWithResolve'],
-        sound: ['levelPreviews', 'compressVolume', 'skipSilence', 'normalizeSounds', 'sa.lufs'],
+        downloads: ['videoQuality', 'imageQuality', 'textureQuality', 'soundQuality', 'youtubeMode', 'ytdlpPath', 'normalizeSounds', 'sa.lufs', 'sa.truePeak', 'sa.lra', 'sa.peak', 'convertVideo', 'convertAudio', 'convertSaveTo', 'cleanConverted', 'ffmpegPath'],
+        library: ['tvInfo', 'onlineCovers', 'albumOnlineMatching', 'aiTagging', 'aiEngine', 'aiTagDetail', 'aiTagMinFiles', 'aiTagFolders', 'aiExtraTags', 'autoFileNew'],
+        resolve: ['movePlayhead', 'creditsStyle', 'openWithResolve', 'quitWithResolve'],
         appearance: ['accent', 'panelTone', 'tagsOnCards', 'showUngroupedPanel', 'musicLayout', 'albumTracks', 'playheadStyle'],
         developer: ['devMode'],
     };
@@ -199,9 +199,9 @@ test('touched screens retain essential consent, costs and undo text with Hide he
     assert.match(html, /aria-label="Help: Library organization"/);
 });
 
-test('Chunk 84: Library page has three sections, an exclusion picker, and Backup buttons exist', () => {
+test('Chunk 84: Library page has eight sections, an exclusion picker, and Backup buttons exist', () => {
     const lib = dlg.slice(dlg.indexOf('data-page="library"'), dlg.indexOf('data-page="resolve"'));
-    assert.strictEqual(count(lib, /<section class="group">/g), 9, 'storage, appearance, folders, excluded folders, online lookups, library tools, library setup, tagging, AI assistance');
+    assert.strictEqual(count(lib, /<section class="group">/g), 8, 'storage, folders, excluded folders, online lookups, library tools, library setup, tagging, AI assistance');
     for (const id of ['excludePick', 'setupExport', 'setupImport']) assert.ok(dlg.includes(`id="${id}"`), id);
 });
 
@@ -232,8 +232,23 @@ test('chunk 219: Appearance link is hidden until the developer switch, and the n
     assert.match(src, /appearance\.hidden = !state\.settings\.showAppearancePage/, 'the nav link follows the switch');
 });
 
-test('chunk 219: Library page has Storage then Appearance, with a Textures and Illustrations choice each', () => {
-    const lib = dlg.slice(dlg.indexOf('data-page="library"'), dlg.indexOf('data-page="resolve"'));
-    assert.ok(lib.indexOf('>Storage<') < lib.indexOf('>Appearance<'), 'Storage before Appearance');
-    for (const name of ['textureTab', 'illustrationTab', 'musicCoverTitles', 'gifAutoplay', 'showUngroupedBelow']) assert.ok(lib.includes(`data-seg="${name}"`) || lib.includes(`name="${name}"`), name);
+test('chunk 247: General holds the app rows and Browsing the look and preview rows', () => {
+    const page = (a, b) => dlg.slice(dlg.indexOf(`<main data-page="${a}"`), dlg.indexOf(`<main data-page="${b}"`));
+    const general = page('general', 'sites'), browsing = page('browsing', 'downloads'), downloads = page('downloads', 'library');
+    for (const id of ['setupExport', 'setupImport', 'versionText', 'updateCheck', 'updateState', 'helpBtn', 'uninstallBtn']) {
+        assert.ok(general.includes(`id="${id}"`), id);
+        assert.equal(count(dlg, new RegExp(`id="${id}"`, 'g')), 1, `${id} once`);
+    }
+    for (const name of ['textureTab', 'illustrationTab', 'musicCoverTitles']) assert.ok(browsing.includes(`data-seg="${name}"`), name);
+    assert.match(browsing, /<details[^>]*id="silenceSettings"[\s\S]*?name="sa\.silenceDb"/);
+    for (const id of ['saveDirs', 'knownList', 'ytdlpState', 'ytdlpUpdate', 'ffmpegState', 'soundReset']) assert.ok(downloads.includes(`id="${id}"`), id);
+    assert.match(general, /<h3>About and updates<\/h3>/);
+    assert.match(downloads, /<h3>Processing<\/h3>/);
+});
+
+test('chunk 247: grouped navigation, page dropdown groups and the retired Sound page', () => {
+    const nav = dlg.slice(dlg.indexOf('id="setTabs"'), dlg.indexOf('</nav>'));
+    assert.deepStrictEqual([...nav.matchAll(/<h2>([^<]+)<\/h2>/g)].map(m => m[1]), ['Finding media', 'Your files', 'Controls']);
+    assert.deepStrictEqual([...dlg.matchAll(/<optgroup label="([^"]+)"/g)].map(m => m[1]), ['Finding media', 'Your files', 'Controls']);
+    assert.match(fs.readFileSync(path.join(root, 'js/settings.js'), 'utf8'), /sound: 'browsing'/);
 });

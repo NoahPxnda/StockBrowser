@@ -35,9 +35,9 @@ window.StockSettings = function createSettings(ctx) {
             }
             parts.push('</section>');
         }
-        const fixed = [...Shortcuts.FIXED, { chord: String(state.settings.hoverKey || 'p').toUpperCase(), label: 'Preview the card under the pointer, hover previews off (change in General)' }]
+        const fixed = [...Shortcuts.FIXED, { chord: String(state.settings.hoverKey || 'p').toUpperCase(), label: 'Preview the card under the pointer, hover previews off (change in Browsing)' }]
             .filter(item => `${item.label} ${item.chord}`.toLowerCase().includes(query));
-        if (fixed.length) parts.push('<section class="shortcut-section"><h3>Reserved and General keys</h3>', ...fixed.map(item =>
+        if (fixed.length) parts.push('<section class="shortcut-section"><h3>Reserved and preview keys</h3>', ...fixed.map(item =>
             `<div class="row shortcut-row"><div class="label">${esc(item.label)}</div><kbd class="key-button">${esc(item.chord)}</kbd></div>`), '</section>');
         $('#shortcutList').innerHTML = parts.join('') || '<p class="muted">No matching shortcuts.</p>';
         if (focusId) $('#shortcutList').querySelector(`[data-sc="${focusId}"]`)?.focus();
@@ -125,17 +125,12 @@ window.StockSettings = function createSettings(ctx) {
 
     function joinPath(a, b) { return `${String(a).replace(/[\\/]+$/, '')}\\${b}`; }
 
-    // Settings → Sound → Advanced: inputs named "sa.<key>" for the keys of settings.soundAdvanced.
+    // Settings → Browsing and Downloads: inputs named "sa.<key>" for the keys of settings.soundAdvanced.
     const SOUND_DEFAULTS = { lufs: -16, truePeak: -1.5, lra: 11, peak: -1, silenceDb: -24, silenceMin: 0 };
     function paintSoundAdvanced() {
         const adv = { ...SOUND_DEFAULTS, ...(state.settings.soundAdvanced || {}) };
         for (const el of form.querySelectorAll('[name^="sa."]')) el.value = String(adv[el.name.slice(3)]);
-        const peak = form.querySelector('select[name=normalizeSounds] option[value=peak]');
-        const loud = form.querySelector('select[name=normalizeSounds] option[value=loudness]');
-        if (peak) peak.textContent = `Peak to ${fmtDb(adv.peak)} dB (best for short hits, clicks, whooshes)`;
-        if (loud) loud.textContent = `Loudness to ${fmtDb(adv.lufs)} LUFS (best for longer sounds and ambiences)`;
     }
-    const fmtDb = v => String(v).replace('-', '−');
     $('#soundReset').addEventListener('click', () => {
         for (const el of form.querySelectorAll('[name^="sa."]')) el.value = String(SOUND_DEFAULTS[el.name.slice(3)]);
         applySettings();
@@ -374,7 +369,7 @@ window.StockSettings = function createSettings(ctx) {
         paintChoices();
         paintSegs();
         paintLibraryStorage();
-        paintHoverKey();
+        paintDependents();
         paintChanged();
         paintGroupEditor();
         paintSearchDefaults();
@@ -679,6 +674,7 @@ window.StockSettings = function createSettings(ctx) {
             const t = await api.toolStatus();
             status($('#ffmpegState'), t.ffmpeg.ok, t.ffmpeg.ok ? 'ffmpeg found' : t.ffmpeg.message);
             status($('#ytdlpState'), t.ytdlp.ok, t.ytdlp.message);
+            status($('#toolsReady'), t.ffmpeg.ok && t.ytdlp.ok ? true : null, t.ffmpeg.ok && t.ytdlp.ok ? 'Both ready' : '');
             $('#ytdlpUpdate').hidden = !t.ytdlp.ok;
             $('#ytdlpInstall').hidden = !!t.ytdlp.ok;
         } catch (e) {
@@ -1257,7 +1253,7 @@ window.StockSettings = function createSettings(ctx) {
 
     // Settings come in pages (tabs); the last one you looked at opens again.
     // Pages that were renamed or merged: a remembered page or an old openSettings('…') still lands in the right place.
-    const SET_PAGE_ALIAS = { files: 'resolve', folders: 'library', youtube: 'downloads' };
+    const SET_PAGE_ALIAS = { files: 'resolve', folders: 'library', youtube: 'downloads', sound: 'browsing' };
     function showSettingsPage(name) {
         cancelShortcutCapture(false);
         name = SET_PAGE_ALIAS[name] || name;
@@ -1287,7 +1283,7 @@ window.StockSettings = function createSettings(ctx) {
     $('#setPage').addEventListener('change', async e => { if (await flushCredentials()) showSettingsPage(e.target.value); });
     function placeSettingsSearch() {
         if (!window.matchMedia) return;
-        const narrow = window.matchMedia('(max-width:620px)').matches;
+        const narrow = window.matchMedia('(max-width:700px)').matches;
         const host = $(narrow ? '#settingsMobileSearchHost' : '#settingsSearchHost');
         if (narrow) host.parentElement.insertBefore(host, host.parentElement.querySelector('.mobile-page'));
         host.append($('#settingsSearch'));
@@ -1317,10 +1313,10 @@ window.StockSettings = function createSettings(ctx) {
             if (document.querySelector(`#setTabs [data-tab="${page.dataset.page}"]`)?.hidden) continue;
             const tab = tabLabel(page.dataset.page) || page.dataset.page;
             for (const sec of page.querySelectorAll('section')) {
-                const head = sec.querySelector(':scope > h2, :scope > h3');
+                const head = sec.querySelector(':scope > h2, :scope > h3, :scope > .head h3');
                 const secName = head ? plain(head) : '';
                 if (head && text(head).includes(q)) setHits.push({ page: page.dataset.page, el: head, label: secName, where: tab });
-                const all = [...sec.querySelectorAll(OPTION_SEL)].filter(o => o.closest('section') === sec);
+                const all = [...sec.querySelectorAll(OPTION_SEL)].filter(o => o.closest('section') === sec && !o.closest('.row[hidden]'));
                 for (const o of all.filter(o => !o.matches('details') || !o.querySelector('.row'))) {
                     if (!text(o).includes(q)) continue;
                     const label = plain(o.matches('details') ? o.querySelector('summary') || o : o).slice(0, 70) || secName;
@@ -1340,14 +1336,16 @@ window.StockSettings = function createSettings(ctx) {
         $('#setSearch').value = '';
         searchSettings('');
         showSettingsPage(hit.page);
-        for (let node = hit.el; node; node = node.parentElement) if (node.matches('details')) node.open = true;
-        hit.el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-        hit.el.classList.remove('set-found');
-        void hit.el.offsetWidth;
-        hit.el.classList.add('set-found');
-        setTimeout(() => hit.el.classList.remove('set-found'), 2000);
-        const input = hit.el.matches('summary, input, select, button') ? hit.el : hit.el.querySelector('input:not([type=hidden]), select:not([hidden]), textarea, button');
-        const target = input || hit.el;
+        // A setting inside a hidden disclosure (silence settings) lands on the switch that reveals it.
+        const el = hit.el.closest('details[hidden]')?.previousElementSibling || hit.el;
+        for (let node = el; node; node = node.parentElement) if (node.matches('details')) node.open = true;
+        el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        el.classList.remove('set-found');
+        void el.offsetWidth;
+        el.classList.add('set-found');
+        setTimeout(() => el.classList.remove('set-found'), 2000);
+        const input = el.matches('summary, input, select, button') ? el : el.querySelector('input:not([type=hidden]), select:not([hidden]), textarea, button');
+        const target = input || el;
         if (!input) target.tabIndex = -1;
         target.focus({ preventScroll: true });
     }
@@ -1391,7 +1389,7 @@ window.StockSettings = function createSettings(ctx) {
         $('#setSearch').value = '';
         searchSettings('');
         fillSettings();
-        $('#versionText').textContent = state.version ? `Version ${state.version}${state.changedAt ? `, code from ${new Date(state.changedAt).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''} ·` : '';
+        $('#versionText').textContent = state.version ? `Version ${state.version}${state.changedAt ? `, code from ${new Date(state.changedAt).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}` : '';
         $('#versionText').title = state.pluginDir ? `Running from ${state.pluginDir}` : '';
         showSettingsPage(typeof page === 'string' ? page : 'general');
         placeSettingsSearch();
@@ -1430,10 +1428,24 @@ window.StockSettings = function createSettings(ctx) {
         reset.textContent = `Reset changes (${here})`;
     }
     const currentPage = () => document.querySelector('#settings main[data-page]:not([hidden])')?.dataset.page;
-    function paintHoverKey() {
+    function paintDependents() {
         const on = state.settings.hoverPreviews !== false;
         $('#hoverKey').disabled = on;
         $('#hoverKeyHint').textContent = on ? 'Not needed while Play on hover is on.' : 'Press it over a card to preview that card.';
+        $('#hoverKey').closest('.row')?.classList.toggle('off', on);
+        const s = state.settings, hint = (id, text) => { $(id).textContent = text; };
+        $('#silenceSettings').hidden = !s.skipSilence;
+        hint('#uiScaleHint', (s.uiScale || 'auto') === 'auto' ? 'Auto matches your screen.' : 'Sets the size of text and buttons.');
+        hint('#soundQualityHint', s.soundQuality === 'original' ? 'Needs a Freesound login (Sites and keys).' : '');
+        const noAudio = s.youtubeMode !== 'audio', format = form.querySelector('.seg[data-seg=youtubeAudioFormat]');
+        for (const b of format.querySelectorAll('button')) b.disabled = noAudio;
+        format.closest('.row')?.classList.toggle('off', noAudio);
+        hint('#audioFormatHint', noAudio ? 'Only used with Audio only.' : '');
+        hint('#normalizeHint', { peak: 'Best for short hits.', loudness: 'Best for longer sounds.' }[s.normalizeSounds] || 'Makes an even-volume copy. Needs ffmpeg.');
+        const beside = s.convertSaveTo === 'beside';
+        hint('#convertSaveHint', beside ? 'Copies next to an original are never cleaned up.' : 'In the Library’s Converted folder.');
+        form.elements.cleanConverted.disabled = beside;
+        form.elements.cleanConverted.closest('.row')?.classList.toggle('off', beside);
     }
     async function afterReset() {
         fillSettings(); buildTabs(); syncControls(); ctx.syncGifAutoplay?.(); paintMusicTitles(); ctx.paintLibrary?.();
@@ -1472,7 +1484,7 @@ window.StockSettings = function createSettings(ctx) {
         for (const x of b.parentElement.querySelectorAll('button')) x.classList.toggle('on', x === b);
         input.dispatchEvent(new Event('change', { bubbles: true }));
     });
-    // Hover or focus a choice in Library > Appearance to try it in the panel; click keeps it.
+    // Hover or focus a choice in Browsing to try it in the panel; click keeps it.
     let saved = null;
     const PREVIEWED = ['textureTab', 'illustrationTab', 'musicCoverTitles', 'gifAutoplay', 'showUngroupedBelow'];
     function repaintFor(name) {
@@ -1594,7 +1606,7 @@ window.StockSettings = function createSettings(ctx) {
             else if (['normalizeSounds', 'saveDirs', 'soundAdvanced'].some(changed)) refreshAllFlags();
             if (changed('soundAdvanced') || patch.soundAdvanced) paintSoundAdvanced(); // shows the numbers as kept (in range)
             paintChoices();
-            paintSegs(); paintHoverKey(); paintChanged();
+            paintSegs(); paintDependents(); paintChanged();
             if (['textureTab', 'illustrationTab'].some(changed)) { buildTabs(); syncControls(); runSearch(true); }
             if (changed('musicCoverTitles')) paintMusicTitles();
             if (changed('showUngroupedBelow')) ctx.paintLibrary?.();
@@ -1655,10 +1667,12 @@ window.StockSettings = function createSettings(ctx) {
     });
 
 
-    // Footer → Uninstall…: only for installed copies; main asks for confirmation and says what stays.
+    // General → Uninstall…: only for installed copies; main asks for confirmation and says what stays.
     const uninstallBtn = $('#uninstallBtn');
+    const row = uninstallBtn?.closest?.('.row');
+    if (row) row.hidden = true;
     if (uninstallBtn && api.canUninstall) {
-        api.canUninstall().then(ok => { uninstallBtn.hidden = !ok; }).catch(() => {});
+        api.canUninstall().then(ok => { uninstallBtn.hidden = row.hidden = !ok; }).catch(() => {});
         uninstallBtn.addEventListener('click', () => api.uninstall().catch(e => toast(e.message, 'err')));
     }
 

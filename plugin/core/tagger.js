@@ -273,7 +273,7 @@ class Tagger {
             if (!pcm) {
                 // No ffmpeg: sounds wait (not marked as failed, so they're tagged once it's there).
                 this.inFlight.delete(c.key);
-                this.lastError = 'Sounds need ffmpeg (Settings → Sound).';
+                this.lastError = 'Sounds need ffmpeg (Settings → Downloads).';
                 return this.stepVisualOnly();
             }
             return { job: { key: c.key, lease, list, labels, pcm, pick: this.detail() } };

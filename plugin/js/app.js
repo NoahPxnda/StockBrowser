@@ -532,7 +532,7 @@
         const adv = state.settings.soundAdvanced || {};
         const f = window.Loudness.firstSoundAt(waves.get(item.key) || item.peaks, adv.silenceDb ?? -24);
         if (!f) return;
-        // Settings → Sound → Advanced: a silent start shorter than this is kept.
+        // Settings → Browsing and Downloads: a silent start shorter than this is kept.
         const minSec = Number(adv.silenceMin) || 0;
         if (minSec && item.duration && f * item.duration < minSec) return;
         el.skipTo = f;
@@ -1307,7 +1307,7 @@
         if (j !== i && j !== undefined && cards[j] && cards[j] !== e.target) { cards[j].focus({ preventScroll: true }); cards[j].scrollIntoView({ block: 'nearest' }); }
     });
 
-    // GIF autoplay (Settings → General): GIFs on screen play; off by default, and never with reduced motion.
+    // GIF autoplay (Settings → Browsing): GIFs on screen play; off by default, and never with reduced motion.
     const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
     let gifObserver = null;
     function gifPlay(card) {
@@ -5391,7 +5391,7 @@ document.addEventListener('keydown', e => { if (!$('#organizationGuideDlg').open
     });
 
 
-    // With hover previews off, the preview key plays the card under the pointer (rebindable in Settings → General).
+    // With hover previews off, the preview key plays the card under the pointer (rebindable in Settings → Browsing).
     const RESERVED_KEYS = { has: key => !!Shortcuts.conflict({ ...state.settings, hoverKey: '\u0000' }, 'hover', key === ' ' ? 'Space' : key.toUpperCase()) };
     function setHoverPreviews(on) {
         state.settings.hoverPreviews = on;

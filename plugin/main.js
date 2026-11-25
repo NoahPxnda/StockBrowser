@@ -1577,7 +1577,7 @@ app.whenReady().then(() => {
     // Previews older than a day go, at start and every hour.
     setTimeout(() => previewCache.sweep(), 5000);
     setInterval(() => previewCache.sweep(), 60 * 60 * 1000).unref();
-    // Converted copies of untouched projects go too, when switched on (Settings → Sound → Convert when added).
+    // Converted copies of untouched projects go too, when switched on (Settings → Downloads → Processing).
     const cleanConverted = () => { if (settings.get('cleanConverted')) try { conversions.sweep(30); } catch { /* try again next hour */ } };
     setTimeout(cleanConverted, 10000);
     setInterval(cleanConverted, 60 * 60 * 1000).unref();

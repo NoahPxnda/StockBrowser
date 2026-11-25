@@ -123,7 +123,7 @@ class Normalizer {
     // Most stock-site videos (Pexels, Pixabay, Mixkit...) are silent by design.
     async hasAudio(file) {
         try {
-            const { stderr } = await this.run(await this.ffmpeg(), ['-hide_banner', '-i', file, '-t', '0', '-f', 'null', '-']);
+            const { stderr } = await this.run(await this.ffmpeg(), ['-hide_banner', '-i', file, '-t', '0', '-f', 'null', '-'], AbortSignal.timeout(30000));
             return /Stream #\d+:\d+[^\n]*: Audio:/.test(stderr);
         } catch {
             return null;
@@ -227,7 +227,7 @@ class Normalizer {
         }
         args.push(part);
         try {
-            await this.run(bin, args);
+            await this.run(bin, args, AbortSignal.timeout(30000));
             fs.renameSync(part, file);
             return true;
         } catch {

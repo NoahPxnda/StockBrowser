@@ -47,7 +47,7 @@ async function search({ query, orientation, sort, page, perPage }, { key, fetchF
 // Unsplash asks to be told about each download.
 function beforeDownload(a, key, fetchFn) {
     if (!a.downloadPing || !key) return Promise.resolve();
-    return fetchFn(a.downloadPing, { headers: { Authorization: `Client-ID ${key}` } }).then(() => {}, () => {});
+    return fetchFn(a.downloadPing, { headers: { Authorization: `Client-ID ${key}` }, signal: AbortSignal.timeout(10000) }).then(() => {}, () => {});
 }
 
 module.exports = { NAME, KINDS, DEFAULT_OFF, search, asset, beforeDownload, label: 'Unsplash', keyUrl: 'https://unsplash.com/oauth/applications' };

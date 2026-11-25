@@ -61,16 +61,20 @@ function exchangeCode(fetchFn, { clientId, clientSecret, code }) {
 }
 
 // Returns a valid token, refreshing it when it has expired. Saves the new one via `save`.
+// Parallel downloads share one refresh: a second request with the same refresh token would fail.
+let refreshing = null;
 async function validToken(fetchFn, settings) {
     const tok = settings.get('freesoundToken');
     if (!tok) return null;
     if (tok.expires_at > Date.now()) return tok.access_token;
-    const fresh = await tokenRequest(fetchFn, {
-        client_id: settings.get('freesoundClientId'), client_secret: settings.get('freesoundKey'),
-        grant_type: 'refresh_token', refresh_token: tok.refresh_token,
-    });
-    settings.update({ freesoundToken: fresh });
-    return fresh.access_token;
+    if (!refreshing) {
+        refreshing = tokenRequest(fetchFn, {
+            client_id: settings.get('freesoundClientId'), client_secret: settings.get('freesoundKey'),
+            grant_type: 'refresh_token', refresh_token: tok.refresh_token,
+        }).then(fresh => { settings.update({ freesoundToken: fresh }); return fresh.access_token; })
+            .finally(() => { refreshing = null; });
+    }
+    return refreshing;
 }
 
 // The login window. Electron's BrowserWindow is passed in so this file loads (and tests run) without Electron.

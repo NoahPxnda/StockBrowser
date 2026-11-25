@@ -302,6 +302,8 @@ class Tagger {
         if (scope !== this.setupScope || !this.permitted()) return { waiting: 'setup' };
         const finish = this.log?.begin?.('ai', 'tagger.batch', { provider: client.conn.id, model: client.conn.model, batchCount: batch.length, kind: list });
         const leases = new Map(batch.map(b => { this.inFlight.add(b.key); return [b.key, this.leaseFor(b)]; }));
+        // Leaving without sending: free the batch now instead of leaving it stuck until its lease expires.
+        const release = () => { for (const [key, token] of leases) this.discardLease(key, token); return { waiting: 'setup' }; };
         try {
             if (list === 'music') for (const b of batch) await this.lookupMood(b);
             if (list === 'visual') {
@@ -313,7 +315,7 @@ class Tagger {
                     else this.fail(b, 'no picture', leases.get(b.key));
                 }
                 const got = this.usageSince(client);
-                if (scope !== this.setupScope || !this.permitted()) return { waiting: 'setup' };
+                if (scope !== this.setupScope || !this.permitted()) return release();
                 if (items.length) this.requestBegin();
                 const out = items.length ? await client.tagImages(items, this.labels(c.asset), this.detail().max) : {};
                 this.checkTokens(items.length, got);
@@ -331,7 +333,7 @@ class Tagger {
                         artist: (t && (t.artist || t.album_artist)) || '', album: (t && t.album) || b.asset.album || '', year: String((t && (t.date || t.year)) || b.asset.year || '').slice(0, 4),
                     };
                 }));
-                if (scope !== this.setupScope || !this.permitted()) return { waiting: 'setup' };
+                if (scope !== this.setupScope || !this.permitted()) return release();
                 this.requestBegin();
                 const out = await client.tagSounds(items, this.labels(c.asset), list === 'music', this.detail().max);
                 for (const b of batch) this.save(b.key, out[b.key] || [], `ai:${client.conn.id}`, b.sig, leases.get(b.key));

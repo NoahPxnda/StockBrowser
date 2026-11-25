@@ -52,6 +52,14 @@ function killTree(p) {
     } catch { /* gone */ }
 }
 
+// execFile's own timeout kills only the parent, which leaves the helpers holding the pipes: time out by killing the tree.
+function execTree(bin, args, { timeout, ...options }, done) {
+    let timer;
+    const child = execFile(bin, args, { ...options, killSignal: 'SIGKILL' }, (...result) => { clearTimeout(timer); done(...result); });
+    if (timeout) timer = setTimeout(() => killTree(child), timeout);
+    return child;
+}
+
 function candidates(custom) {
     const list = [];
     if (custom) list.push(custom);
@@ -154,7 +162,7 @@ class YtDlp {
             ...(Number.isSafeInteger(batchCount) && batchCount > 0 ? { batchCount } : {}) });
         return new Promise(res => {
             try {
-                const child = execFile(bin, args, { windowsHide: true, timeout, maxBuffer, killSignal: 'SIGKILL' }, (e, so, se) => {
+                const child = execTree(bin, args, { windowsHide: true, timeout, maxBuffer }, (e, so, se) => {
                     this.children.delete(child);
                     finish?.(e, { ...exitDetail(e, se, this.cancelledChildren.has(child)), ...(!e ? { exitCode: 0 } : {}) });
                     res([String(so || ''), String(se || (e && e.message) || '')]);
@@ -242,7 +250,7 @@ class YtDlp {
             const finish = this.log?.begin?.('tool', 'ytdlp.discovery', { tool: 'ytdlp', phase: 'discovery' });
             const v = await new Promise(res => {
                 try {
-                    execFile(c, ['--version'], { windowsHide: true, timeout: 20000 }, (e, out, stderr) => {
+                    execTree(c, ['--version'], { windowsHide: true, timeout: 20000 }, (e, out, stderr) => {
                         const version = !e && String(out).trim();
                         finish?.(e, { ...exitDetail(e, stderr), available: !!version, ...versionDetail(version) });
                         res(version || null);
@@ -517,7 +525,7 @@ class YtDlp {
         const finish = this.log?.begin?.('tool', 'ytdlp.update', { tool: 'ytdlp', phase: 'update', ...versionDetail(this.version) });
         return new Promise(resolve => {
             try {
-                execFile(bin, ['-U'], { windowsHide: true, timeout: 180000 }, (e, out, errOut) => {
+                execTree(bin, ['-U'], { windowsHide: true, timeout: 180000 }, (e, out, errOut) => {
                     finish?.(e, { ...exitDetail(e, errOut), ...(!e ? { exitCode: 0 } : {}) });
                     const text = `${out}\n${errOut}`;
                     this.bin = null;

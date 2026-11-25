@@ -2695,7 +2695,16 @@
             let last = card;
             for (let el = card.nextElementSibling; el?.classList.contains('card') && el.offsetTop === card.offsetTop; el = el.nextElementSibling) last = el;
             last.after(panel);
-        } else if (hold) hold.append(panel);
+        } else if (hold) {
+            // A franchise's sections can wrap: the panel follows the row of sections the card sits in.
+            panel.remove();
+            let last = parent.classList.contains('edit-sec') ? parent : null;
+            if (!last) hold.append(panel);
+            else {
+                for (let el = last.nextElementSibling; el?.classList.contains('edit-sec') && el.offsetTop === parent.offsetTop; el = el.nextElementSibling) last = el;
+                last.after(panel);
+            }
+        }
         else if (editView() === 'row') (parent.closest?.('.edit-strip, .inline-grid') || parent).after(panel);
         else {
             // In a franchise's side-by-side sections the "row" is a row of sections, so the panel spans all of them.
@@ -2721,6 +2730,7 @@
         editOpen = { key, item, panel, body, r: null };
         card.classList?.add('edit-open');
         placeEditPanel(panel, card);
+        panel.scrollIntoView?.({ block: 'nearest' });
         const req = state.reqId;
         try {
             const r = await api.openPlaylist(key, { category: item.category });
@@ -2728,6 +2738,7 @@
             state.items = LV.insertMembers(state.items, key, r.items);
             editOpen.r = r;
             renderEditPanel();
+            panel.scrollIntoView?.({ block: 'nearest' }); // the loaded contents are taller than "Loading…"
         } catch (err) {
             if (editOpen?.panel === panel) body.replaceChildren(h('div', { class: 'inline-note err', text: `Couldn't open the ${groupWord(item)}: ${err.message}` }));
         }
@@ -4113,7 +4124,7 @@
     function albNode(item, { sectioned = false } = {}) {
         const card = cardFor(item), n = item.playlist?.count || 0, year = item.albumInfo?.year || '';
         card.classList.add('alb'); card.classList.toggle('open', albumPanel.key === item.key);
-        card.replaceChildren(...(editMode ? [h('span', { class: 'ring', 'aria-hidden': 'true' })] : []), coverEl(item), h('div', { class: 'col', style: 'min-width: 0' }, h('div', { class: 't', text: cardTitle(item), title: item.title }),
+        card.replaceChildren(coverEl(item), h('div', { class: 'col', style: 'min-width: 0' }, h('div', { class: 't', text: cardTitle(item), title: item.title }),
             h('div', { class: 's', text: [editMode ? '' : year, n ? (sectioned && year && !editMode ? String(n) : trackWord(n)) : ''].filter(Boolean).join(' · ') })));
         return card;
     }
@@ -4883,6 +4894,9 @@
             dlg.close();
             doAction('add', item.key, { ...base, ...(sound ? { mode: chosen.mode } : {}), convert: chosen.format, convertOptions: settings });
         };
+        stopHover();
+        if (ungroupedPreview.el) closeUngroupedPreview();
+        player.pausePlayback();
         dlg.showModal();
     }
 

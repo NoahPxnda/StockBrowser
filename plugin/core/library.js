@@ -416,7 +416,7 @@ class Library {
                 const zip = dest + '.zip';
                 try {
                     await this.download(variant.url, zip, headers, onProgress, signal);
-                    extractMatching(zip, variant.extract, dest);
+                    await extractMatching(zip, variant.extract, dest);
                     bytes = fs.statSync(dest).size;
                 } finally {
                     fs.rmSync(zip, { force: true });

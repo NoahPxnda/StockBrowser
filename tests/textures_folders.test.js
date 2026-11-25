@@ -53,37 +53,96 @@ const ZIP = makeZip([
     { name: 'Wood096.usdc', data: Buffer.from('x') },
 ]);
 
-test('unzip finds and inflates the colour map', () => {
+test('unzip finds and inflates the colour map', async () => {
     const dir = tempDir();
     const zip = path.join(dir, 'a.zip');
     fs.writeFileSync(zip, ZIP);
     assert.equal(entries(ZIP).length, 3);
-    extractMatching(zip, '_Color\\.(jpg|png)$', path.join(dir, 'c.jpg'));
+    await extractMatching(zip, '_Color\\.(jpg|png)$', path.join(dir, 'c.jpg'));
     assert.deepEqual(fs.readFileSync(path.join(dir, 'c.jpg')), COLOR);
-    assert.throws(() => extractMatching(zip, '_Nope\\.jpg$', path.join(dir, 'x.jpg')), /colour map/);
+    await assert.rejects(() => extractMatching(zip, '_Nope\\.jpg$', path.join(dir, 'x.jpg')), /colour map/);
 });
 
-test('unzip refuses oversized archives, entry counts and expanded sizes', () => {
+test('unzip streams one entry without loading the archive', async () => {
+    const dir = tempDir();
+    const zip = path.join(dir, 's.zip');
+    fs.writeFileSync(zip, makeZip([
+        { name: 'filler.bin', data: Buffer.alloc(1024 * 1024, 7) },
+        { name: 'Wood_Color.jpg', data: COLOR, deflate: true },
+    ]));
+    const real = fs.readFileSync;
+    let reads = 0;
+    fs.readFileSync = function (p, ...rest) { if (p === zip) reads++; return real.call(this, p, ...rest); };
+    try { await extractMatching(zip, '_Color\\.jpg$', path.join(dir, 'c.jpg')); }
+    finally { fs.readFileSync = real; }
+    assert.equal(reads, 0);
+    assert.deepEqual(real(path.join(dir, 'c.jpg')), COLOR);
+});
+
+test('unzip pulls one entry out of a 200 MB archive without a spike or a stall', async (t) => {
+    const dir = tempDir();
+    const zip = path.join(dir, 'big.zip');
+    const MB = 1024 * 1024;
+    const chunk = require('crypto').randomBytes(MB);
+    const name = Buffer.from('Big_Color.jpg');
+    const total = 200 * MB;
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt32LE(total, 18);
+    local.writeUInt32LE(total, 22);
+    local.writeUInt16LE(name.length, 26);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt32LE(total, 20);
+    central.writeUInt32LE(total, 24);
+    central.writeUInt16LE(name.length, 28);
+    const end = Buffer.alloc(22);
+    end.writeUInt32LE(0x06054b50, 0);
+    end.writeUInt16LE(1, 8);
+    end.writeUInt16LE(1, 10);
+    end.writeUInt32LE(46 + name.length, 12);
+    end.writeUInt32LE(30 + name.length + total, 16);
+    const fd = fs.openSync(zip, 'w');
+    try {
+        fs.writeSync(fd, local); fs.writeSync(fd, name);
+        for (let i = 0; i < 200; i++) fs.writeSync(fd, chunk);
+        fs.writeSync(fd, central); fs.writeSync(fd, name); fs.writeSync(fd, end);
+    } finally { fs.closeSync(fd); }
+    const { monitorEventLoopDelay } = require('perf_hooks');
+    const delay = monitorEventLoopDelay({ resolution: 10 });
+    if (global.gc) global.gc();
+    const before = process.memoryUsage().rss;
+    let peak = before;
+    const timer = setInterval(() => { peak = Math.max(peak, process.memoryUsage().rss); }, 20);
+    delay.enable();
+    try { await extractMatching(zip, '_Color\\.jpg$', path.join(dir, 'c.jpg')); }
+    finally { delay.disable(); clearInterval(timer); }
+    assert.equal(fs.statSync(path.join(dir, 'c.jpg')).size, total);
+    assert.ok(peak - before < 64 * MB, `RSS grew ${((peak - before) / MB).toFixed(0)} MB`);
+    assert.ok(delay.max / 1e6 < 100, `event loop blocked ${(delay.max / 1e6).toFixed(0)} ms`);
+});
+
+test('unzip refuses oversized archives, entry counts and expanded sizes', async () => {
     const dir = tempDir();
     const zip = path.join(dir, 'oversized.zip');
     const handle = fs.openSync(zip, 'w');
     try { fs.ftruncateSync(handle, 256 * 1024 * 1024 + 1); }
     finally { fs.closeSync(handle); }
-    assert.throws(() => extractMatching(zip, 'x', path.join(dir, 'x')), /compressed size limit/);
+    await assert.rejects(() => extractMatching(zip, 'x', path.join(dir, 'x')), /compressed size limit/);
     fs.writeFileSync(zip, makeZip(Array.from({ length: 2001 }, (_, i) => ({ name: `${i}.jpg`, data: Buffer.from('x') }))));
-    assert.throws(() => extractMatching(zip, 'x', path.join(dir, 'x')), /entry limit/);
+    await assert.rejects(() => extractMatching(zip, 'x', path.join(dir, 'x')), /entry limit/);
     const inflated = makeZip([{ name: 'x.jpg', data: Buffer.from('x'), deflate: true }]);
     const central = inflated.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
     inflated.writeUInt32LE(512 * 1024 * 1024 + 1, central + 24);
     fs.writeFileSync(zip, inflated);
-    assert.throws(() => extractMatching(zip, 'x', path.join(dir, 'x')), /expanded size limit/);
+    await assert.rejects(() => extractMatching(zip, 'x', path.join(dir, 'x')), /expanded size limit/);
 });
 
-test('unzip accepts an empty deflated entry', () => {
+test('unzip accepts an empty deflated entry', async () => {
     const dir = tempDir();
     const zip = path.join(dir, 'empty.zip');
     fs.writeFileSync(zip, makeZip([{ name: 'x.jpg', data: Buffer.alloc(0), deflate: true }]));
-    extractMatching(zip, 'x.jpg', path.join(dir, 'x.jpg'));
+    await extractMatching(zip, 'x.jpg', path.join(dir, 'x.jpg'));
     assert.equal(fs.statSync(path.join(dir, 'x.jpg')).size, 0);
 });
 

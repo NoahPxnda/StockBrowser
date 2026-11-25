@@ -8,6 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const { DevLog } = require('./core/devlog');
 const { folderToOpen } = require('./core/folderopen');
+const { safeFolderPatch } = require('./core/folderpatch');
 const VERSION = require('./package.json').version;
 // Capture startup failures before settings, migrations and services are loaded.
 const uninstall = require('./core/uninstall');
@@ -976,7 +977,7 @@ function registerHandlers() {
     ipcMain.handle('stock:settingsDefaults', wrap(() => JSON.parse(JSON.stringify(require('./core/settings').DEFAULTS))));
     ipcMain.handle('stock:saveSettings', wrap(patch => {
         delete patch.organizationAuthorization; delete patch.organizationSpendSettlements;
-        patch = { ...patch };
+        patch = safeFolderPatch(patch, { localFolders: settings.get('localFolders'), youtubeFolders: settings.get('youtubeFolders') });
         delete patch.updateFeed; // only the installer sets the feed
         if ('searchDefaults' in patch) patch.searchDefaults = require('./core/searchdefaults').validate(patch.searchDefaults, sourceInfo(), settings.get('searchDefaults'));
         for (const k of ['ffmpegPath', 'ytdlpPath']) if (k in patch && !toolPathOk(k, patch[k])) throw new Error('That is not an ' + (k === 'ffmpegPath' ? 'ffmpeg' : 'yt-dlp') + ' program.');

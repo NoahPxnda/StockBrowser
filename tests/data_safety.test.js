@@ -212,3 +212,10 @@ test('settings saved by another running copy survive a stale copy saving', () =>
     assert.strictEqual(c.get('pexelsKey'), 'a');
     assert.strictEqual(c.get('uiScale'), 'large');
 });
+
+test('renderer settings patch can remove folders but never add them or move the library', () => {
+    const saved = { localFolders: ['/a', '/b'], youtubeFolders: ['/y'] };
+    const { safeFolderPatch } = require('../plugin/core/folderpatch');
+    const out = safeFolderPatch({ localFolders: ['/a', '/evil'], youtubeFolders: [], libraryDir: '/x', hoverVolume: 1 }, saved);
+    assert.deepStrictEqual(out, { localFolders: ['/a'], youtubeFolders: [], hoverVolume: 1 });
+});

@@ -630,10 +630,9 @@
 #settings.sheet .seg { border: 1px solid var(--line); border-radius: calc(var(--r, 6px) + 2px); }
 #settings.sheet .seg button { font-size: 12.5px; font-weight: 500; border-radius: var(--r, 6px); }
 #settings.sheet .seg button.on { background: var(--raised); color: var(--text); }
-/* Chunk 219 attempt 2: Search editor sits straight on the page like the board; no native select row; scrollbar takes no width from the columns */
+/* Chunk 219 attempt 2: Search editor sits straight on the page like the board; no native select row */
 #settings.sheet .sd-pick select { display: none; }
 #settings.sheet .search-editor { border: 0; border-radius: 0; padding: 0; margin: 0 0 28px; background: none; }
-#settings.sheet .content, #settings.sheet main[data-page] { scrollbar-width: none; }
 #settings.sheet header { background: transparent; }
 
 /* ===== Chunk 219 look pass: nav search, Sites table, key rows (beats the older #settings rules) ===== */

@@ -43,7 +43,6 @@ contextBridge.exposeInMainWorld('stockAPI', {
     deleteCollection: id => call('stock:deleteCollection', id),
     collect: (id, key, on) => call('stock:collect', id, key, on),
     refreshFlags: keys => call('stock:refreshFlags', keys),
-    settingsDefaults: () => call('stock:settingsDefaults'),
     saveSettings: patch => call('stock:saveSettings', patch),
     resetToDefaults: options => call('stock:resetToDefaults', options),
     download: (key, opts) => call('stock:download', key, opts),

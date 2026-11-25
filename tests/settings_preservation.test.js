@@ -50,7 +50,8 @@ function renderer(settings, { rejectSave = false, enableReset = false } = {}) {
         api.resetToDefaults = async options => settings.resetToDefaults(options);
     }
     const noop = () => {};
-    const context = vm.createContext({ window: { StockAppearance: require('../plugin/core/appearance'), StockSearchDefaults: require('../plugin/core/searchdefaults'), addEventListener: noop }, document: { addEventListener: noop, documentElement: new Element(), querySelectorAll: () => [], querySelector: () => null, getElementById: id => $('#' + id) },
+    const document = { addEventListener: noop, documentElement: new Element(), body: new Element(), querySelectorAll: () => [], querySelector: () => null, getElementById: id => $('#' + id) };
+    const context = vm.createContext({ window: { StockAppearance: require('../plugin/core/appearance'), StockSearchDefaults: require('../plugin/core/searchdefaults'), addEventListener: noop }, document,
         localStorage: { getItem: () => null, setItem() {} }, setTimeout: () => 0, clearTimeout: noop, console,
         MutationObserver: class { observe() {} }, Shortcuts: require('../plugin/core/shortcuts'), Welcome: require('../plugin/js/welcome'), StockAiPick: { rank: () => [] }, AiTagger: { settingsChanged: noop },
     });
@@ -63,7 +64,7 @@ function renderer(settings, { rejectSave = false, enableReset = false } = {}) {
     };
     const ctx = new Proxy({ api, $, ui: { aiInfo: {} }, state, h, devOn: () => true, RESERVED_KEYS: new Set(), runSearch: () => { searches++; } }, { get: (o, key) => key in o ? o[key] : noop });
     const controller = context.window.StockSettings(ctx);
-    return { controller, form, nodes, elements, state, get saves() { return saves; }, get searches() { return searches; }, retry: () => { rejectSave = false; }, reject: () => { rejectSave = true; } };
+    return { controller, form, nodes, elements, state, document, $, settled: () => new Promise(setImmediate), get saves() { return saves; }, get searches() { return searches; }, retry: () => { rejectSave = false; }, reject: () => { rejectSave = true; } };
 }
 
 test('developer reset dialog cancels without changes and submits the selected keep options', async () => {
@@ -332,4 +333,40 @@ test('chunk 219 settings default, reject bad values and keep older files intact'
     assert.equal(s.get('showAppearancePage'), true);
     s.update({ illustrationTab: 'nope' });
     assert.equal(s.get('illustrationTab'), 'own');
+});
+
+test('246: markers count from the values at open time and reset restores them', async () => {
+    const settings = new Settings(path.join(tempDir(), 'settings.json'));
+    settings.update({ updateChecks: false });
+    const r = renderer(settings);
+    // One General row stands in for the page so the real counting code has something to count.
+    const input = r.elements.updateChecks, row = { classList: { toggle() {} }, querySelector: () => input };
+    const badge = { dataset: { tab: 'general' }, querySelector: () => null, append(el) { this.count = el; } };
+    r.document.querySelectorAll = selector => selector === '#settings main[data-page="general"] .row' ? [row]
+        : selector === '#setTabs button[data-tab]' ? [badge] : [];
+    r.document.querySelector = selector => selector === '#settings main[data-page]:not([hidden])' ? { dataset: { page: 'general' } } : null;
+    const reset = r.nodes.get('#setResetPage') || r.$('#setResetPage');
+
+    r.controller.openSettings();
+    assert.equal(reset.hidden, true, 'a value that differs from the default is not a change');
+    input.checked = true; await r.form.fire('change', input); await r.settled();
+    assert.equal(reset.hidden, false);
+    assert.equal(reset.textContent, 'Reset changes (1)');
+    assert.equal(badge.count.textContent, '1');
+
+    await r.$('#settings').close(); r.controller.openSettings();
+    assert.equal(reset.hidden, true, 'reopening clears the markers');
+    assert.equal(settings.get('updateChecks'), true, 'saved value stays');
+
+    input.checked = false; await r.form.fire('change', input); await r.settled();
+    await reset.fire('click');
+    assert.equal(r.$('#resetChangesDlg').open, true, 'asks first');
+    assert.equal(settings.get('updateChecks'), false);
+    await r.$('#resetChangesGo').fire('click'); await r.settled();
+    assert.equal(settings.get('updateChecks'), true, 'open-time value is back');
+    assert.equal(reset.hidden, true);
+});
+
+test('246: skip silence is on by default', () => {
+    assert.equal(DEFAULTS.skipSilence, true);
 });

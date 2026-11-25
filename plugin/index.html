@@ -224,7 +224,7 @@
                     <h1 id="settingsCurrentPage">General</h1>
                     <span id="setChanged" class="set-changed" hidden></span>
                 </div>
-                <button type="button" class="btn sm" id="setResetPage" hidden>Reset page</button>
+                <button type="button" class="btn sm" id="setResetPage" hidden>Reset changes</button>
                 <button aria-label="Close settings" value="done">×</button>
             </header>
             <div class="layout">
@@ -276,7 +276,7 @@
                         <section class="group">
                             <h2>Previews</h2>
                             <div class="row" data-setting="Hover key">
-                                <label for="hoverKey">Hover key<small class="default-hint">Press this key over a card to preview it.</small>
+                                <label for="hoverKey">Hover key<small class="default-hint" id="hoverKeyHint">Not needed while Play on hover is on.</small>
                                 </label>
                                 <input name="hoverKey" id="hoverKey" aria-label="Hover key" readonly autocomplete="off" spellcheck="false" maxlength="1" title="Click, then press a key">
                             </div>
@@ -1028,6 +1028,19 @@
                     </span>
                 </span>
                 <button class="primary" id="settingsDone" value="done">Done</button>
+            </footer>
+        </form>
+    </dialog>
+
+    <dialog id="resetChangesDlg" class="dlg" aria-labelledby="resetChangesTitle" aria-describedby="resetChangesText">
+        <form method="dialog">
+            <header class="dlg-h" id="resetChangesTitle">Reset changes?</header>
+            <div class="dev-reset-body">
+                <p id="resetChangesText">Settings on this page go back to how they were when you opened Settings. Media files stay on disk.</p>
+            </div>
+            <footer class="dlg-f">
+                <button class="btn" value="cancel" autofocus>Cancel</button>
+                <button class="btn primary" type="button" id="resetChangesGo">Reset changes</button>
             </footer>
         </form>
     </dialog>

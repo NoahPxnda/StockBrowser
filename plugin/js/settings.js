@@ -35,7 +35,7 @@ window.StockSettings = function createSettings(ctx) {
             }
             parts.push('</section>');
         }
-        const fixed = [...Shortcuts.FIXED, { chord: String(state.settings.hoverKey || 'p').toUpperCase(), label: 'Turn hover previews on / off (change in General)' }]
+        const fixed = [...Shortcuts.FIXED, { chord: String(state.settings.hoverKey || 'p').toUpperCase(), label: 'Preview the card under the pointer, hover previews off (change in General)' }]
             .filter(item => `${item.label} ${item.chord}`.toLowerCase().includes(query));
         if (fixed.length) parts.push('<section class="shortcut-section"><h3>Reserved and General keys</h3>', ...fixed.map(item =>
             `<div class="row shortcut-row"><div class="label">${esc(item.label)}</div><kbd class="key-button">${esc(item.chord)}</kbd></div>`), '</section>');
@@ -374,6 +374,7 @@ window.StockSettings = function createSettings(ctx) {
         paintChoices();
         paintSegs();
         paintLibraryStorage();
+        paintHoverKey();
         paintChanged();
         paintGroupEditor();
         paintSearchDefaults();
@@ -1383,7 +1384,9 @@ window.StockSettings = function createSettings(ctx) {
         }).catch(() => { status.textContent = 'Recording status unavailable.'; });
     }
 
+    let opened = null; // values when Settings was opened: change markers and Reset changes count from here
     function openSettings(page) {
+        if (!$('#settings').open) opened = JSON.parse(JSON.stringify(state.settings));
         refreshDiagnostics();
         $('#setSearch').value = '';
         searchSettings('');
@@ -1396,18 +1399,17 @@ window.StockSettings = function createSettings(ctx) {
     }
 
 
-    // ---------- changed values, Reset page, hover to try ----------
-    // Credentials, folders and shortcuts never count as "changed" and Reset page never touches them.
-    const NEVER_CHANGED = new Set(['libraryDir', 'localFolders', 'scanExclude', 'saveDirs', 'shortcuts', 'devMode', 'aiProvider', 'hoverKey']);
+    // ---------- changed values, Reset changes, hover to try ----------
+    // Credentials, folders and shortcuts never count as "changed" and Reset changes never touches them.
+    const NEVER_CHANGED = new Set(['libraryDir', 'localFolders', 'scanExclude', 'saveDirs', 'shortcuts', 'devMode', 'aiProvider']);
     const pageRows = page => [...document.querySelectorAll(`#settings main[data-page="${page}"] .row`)].map(row => ({ row, input: row.querySelector('[name]') }))
-        .filter(({ input }) => input && !input.dataset.credential && !NEVER_CHANGED.has(input.name) && !/Key$/.test(input.name));
+        .filter(({ input }) => input && !input.dataset.credential && !NEVER_CHANGED.has(input.name) && (input.name === 'hoverKey' || !/Key$/.test(input.name)));
     const settingNow = name => name.startsWith('sa.') ? state.settings.soundAdvanced?.[name.slice(3)] : state.settings[name];
-    const settingDefault = name => name.startsWith('sa.') ? state.defaults?.soundAdvanced?.[name.slice(3)] : state.defaults?.[name];
-    const isChanged = name => !!state.defaults && JSON.stringify(settingNow(name)) !== JSON.stringify(settingDefault(name));
+    const settingOpened = name => name.startsWith('sa.') ? opened?.soundAdvanced?.[name.slice(3)] : opened?.[name];
+    const isChanged = name => !!opened && JSON.stringify(settingNow(name)) !== JSON.stringify(settingOpened(name));
     function paintChanged() {
         const appearance = document.querySelector('#setTabs [data-tab="appearance"]');
         if (appearance) appearance.hidden = !state.settings.showAppearancePage;
-        if (!state.defaults) return;
         let here = 0;
         const current = document.querySelector('#settings main[data-page]:not([hidden])')?.dataset.page;
         for (const tab of document.querySelectorAll('#setTabs button[data-tab]')) {
@@ -1423,28 +1425,36 @@ window.StockSettings = function createSettings(ctx) {
         const label = $('#setChanged');
         label.hidden = !here;
         label.replaceChildren(h('span', { class: 'acc mono', text: String(here) }), current === 'sites' ? ' need a key' : ' changed');
-        $('#setResetPage').hidden = !here || current === 'sites';
+        const reset = $('#setResetPage');
+        reset.hidden = !here || current === 'sites';
+        reset.textContent = `Reset changes (${here})`;
+    }
+    const currentPage = () => document.querySelector('#settings main[data-page]:not([hidden])')?.dataset.page;
+    function paintHoverKey() {
+        const on = state.settings.hoverPreviews !== false;
+        $('#hoverKey').disabled = on;
+        $('#hoverKeyHint').textContent = on ? 'Not needed while Play on hover is on.' : 'Press it over a card to preview that card.';
     }
     async function afterReset() {
         fillSettings(); buildTabs(); syncControls(); ctx.syncGifAutoplay?.(); paintMusicTitles(); ctx.paintLibrary?.();
     }
-    $('#setResetPage').addEventListener('click', async () => {
-        const page = document.querySelector('#settings main[data-page]:not([hidden])')?.dataset.page;
-        const patch = {}, undo = {};
-        for (const { input } of pageRows(page)) {
+    $('#setResetPage').addEventListener('click', () => {
+        $('#resetChangesTitle').textContent = `Reset changes on ${tabLabel(currentPage()) || 'this page'}?`;
+        $('#resetChangesDlg').showModal();
+    });
+    $('#resetChangesGo').addEventListener('click', async () => {
+        $('#resetChangesDlg').close();
+        await applying;
+        const patch = {};
+        for (const { input } of pageRows(currentPage())) {
             if (!isChanged(input.name)) continue;
-            if (input.name.startsWith('sa.')) {
-                patch.soundAdvanced = { ...(patch.soundAdvanced || state.settings.soundAdvanced), [input.name.slice(3)]: settingDefault(input.name) };
-                undo.soundAdvanced = state.settings.soundAdvanced;
-            } else { patch[input.name] = settingDefault(input.name); undo[input.name] = state.settings[input.name]; }
+            if (input.name.startsWith('sa.')) (patch.soundAdvanced ||= { ...state.settings.soundAdvanced })[input.name.slice(3)] = settingOpened(input.name);
+            else patch[input.name] = settingOpened(input.name);
         }
         if (!Object.keys(patch).length) return;
         try { state.settings = await saveSettings(patch); } catch (e) { toast(e.message, 'err'); return; }
         await afterReset();
-        toast(`Reset ${tabLabel(page)}`, '', { label: 'Undo', run: async () => {
-            try { state.settings = await saveSettings(undo); } catch (e) { toast(e.message, 'err'); return; }
-            await afterReset();
-        } });
+        toast('Changes reset');
     });
     function paintMusicTitles() { document.body.classList.toggle('music-titles-hover', state.settings.musicCoverTitles === 'hover'); }
     function paintSegs() {
@@ -1499,7 +1509,6 @@ window.StockSettings = function createSettings(ctx) {
             if (enter) previewSetting(...t); else endPreview();
         });
     }
-    api.settingsDefaults?.().then(d => { state.defaults = d; paintChanged(); }).catch(() => {});
 
     function paintLibraryStorage() {
         const s = state.settings;
@@ -1585,7 +1594,7 @@ window.StockSettings = function createSettings(ctx) {
             else if (['normalizeSounds', 'saveDirs', 'soundAdvanced'].some(changed)) refreshAllFlags();
             if (changed('soundAdvanced') || patch.soundAdvanced) paintSoundAdvanced(); // shows the numbers as kept (in range)
             paintChoices();
-            paintSegs(); paintChanged();
+            paintSegs(); paintHoverKey(); paintChanged();
             if (['textureTab', 'illustrationTab'].some(changed)) { buildTabs(); syncControls(); runSearch(true); }
             if (changed('musicCoverTitles')) paintMusicTitles();
             if (changed('showUngroupedBelow')) ctx.paintLibrary?.();

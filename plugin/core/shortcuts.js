@@ -100,7 +100,7 @@
             if (edit ? a.scope === 'edit' || a.group === 'Interface' : a.scope !== 'edit') return { label: a.label };
         }
         const hover = String((settings && settings.hoverKey) || 'p').toUpperCase();
-        if (c === hover) return { label: 'Turn hover previews on / off' };
+        if (c === hover) return { label: 'Preview the card under the pointer (hover previews off)' };
         const f = FIXED.find(x => x.chord === c && !(edit && x.label === 'Native text editing'));
         return f ? { label: f.label } : null;
     }

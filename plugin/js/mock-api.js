@@ -72,7 +72,6 @@
         // Chunk 219 defaults.
         textureTab: 'own', illustrationTab: 'own', musicCoverTitles: 'always', gifAutoplay: true, showUngroupedBelow: true, showAppearancePage: false,
     };
-    const settingsDefaults = JSON.parse(JSON.stringify(settings)); // what Reset page puts back
     if (mockSetup === 'fresh') settings.localFolders = [];
 
     // ?fixture=browse|images|sounds (chunk 216): the sample results of the redesign boards, for reports/redesign-check.cjs.
@@ -410,7 +409,6 @@
 
     window.stockAPI = {
         state: async () => ({ settings: { ...settings }, indexFolder: 'C:\Users\you\AppData\Roaming\StockBrowser\libraries\0d1738b8ec86', sources: SOURCES, resolve: mockResolveInfo(), inResolve: mockResolve !== 'solo', version: '1.1.0' }),
-        settingsDefaults: async () => JSON.parse(JSON.stringify(settingsDefaults)),
         resolveStatus: async () => mockResolveInfo(),
         restoreConversions: async () => ({ done: 2, failed: [] }),
         search: async ({ query, site, kind, page, skip = [], filters }) => {

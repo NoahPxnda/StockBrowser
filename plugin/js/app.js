@@ -1567,9 +1567,9 @@
         paintOrganizationChange(card, item);
         paintFlags(card, item);
         if (basket.items.has(item.key)) { basket.items.set(item.key, item); card.classList.add('picked'); }
-        card.addEventListener('mouseenter', () => { startHover(card, item); if (marks.has(item.key)) paintCardMark(card, item); });
+        card.addEventListener('mouseenter', () => { startHover(card, item); hovered = { card, item }; if (marks.has(item.key)) paintCardMark(card, item); });
         if (marks.has(item.key)) requestAnimationFrame(() => paintCardMark(card, item));
-        card.addEventListener('mouseleave', () => stopHover(card));
+        card.addEventListener('mouseleave', () => { if (hovered?.card === card) hovered = null; stopHover(card); });
         // Dragging is handled below (needs a clear move). In edit mode the whole card carries the move.
         card.addEventListener('dragstart', e => { if (editMode && editEligible(item)) beginMoveDrag(e, item); else e.preventDefault(); });
         card.addEventListener('pointerdown', e => armDrag(e, card, () => item));
@@ -3072,6 +3072,7 @@
 
     // ---------- hover previews ----------
     const hover = { card: null, timer: null, video: null, audio: null, raf: 0 };
+    let hovered = null; // the card under the pointer, for the preview key
 
     // Every preview element made (hover, player), so closing can silence them all. Each one also
     // stops itself if it starts while no longer the current one (its audio, levelled copy or
@@ -3093,8 +3094,9 @@
     }
     // Closing the player leaves the pointer over a card: no preview starts from that for a moment.
 
-    function startHover(card, item) {
-        if (state.settings.hoverPreviews === false || performance.now() < ui.hoverQuietUntil || !$('#player').hidden || card.classList.contains('autoplay')) return;
+    // force: asked for with the preview key, so neither the off switch nor the quiet moment applies.
+    function startHover(card, item, force) {
+        if ((!force && (state.settings.hoverPreviews === false || performance.now() < ui.hoverQuietUntil)) || !$('#player').hidden || card.classList.contains('autoplay')) return;
         if (previewsOff(item)) return;
         stopHover();
         hover.card = card;
@@ -5389,20 +5391,22 @@ document.addEventListener('keydown', e => { if (!$('#organizationGuideDlg').open
     });
 
 
-    // The hover key switches hover previews on and off (rebindable in Settings → General).
+    // With hover previews off, the preview key plays the card under the pointer (rebindable in Settings → General).
     const RESERVED_KEYS = { has: key => !!Shortcuts.conflict({ ...state.settings, hoverKey: '\u0000' }, 'hover', key === ' ' ? 'Space' : key.toUpperCase()) };
     function setHoverPreviews(on) {
         state.settings.hoverPreviews = on;
         if (!on) stopHover();
         api.saveSettings({ hoverPreviews: on }).catch(e => toast(e.message, 'err'));
-        toast(on ? 'Hover previews on.' : 'Hover previews off. Press the hover key again to switch them back on.');
+        toast(on ? 'Hover previews on.' : 'Hover previews off.');
     }
     document.addEventListener('keydown', e => {
         if (e.defaultPrevented || e.target.isContentEditable || e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.key.length !== 1 || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
         if (e.key.toLowerCase() !== String(state.settings.hoverKey || 'p').toLowerCase()) return;
         if (!$('#player').hidden || document.querySelector('dialog[open]')) return;
+        // :hover also rules out a card that was redrawn away without a mouseleave.
+        if (state.settings.hoverPreviews !== false || !hovered?.card.matches(':hover')) return;
         e.preventDefault();
-        setHoverPreviews(state.settings.hoverPreviews === false);
+        if (hover.card === hovered.card) stopHover(); else startHover(hovered.card, hovered.item, true);
     });
 
     document.addEventListener('keydown', e => {

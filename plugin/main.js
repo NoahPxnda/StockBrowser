@@ -994,7 +994,6 @@ function registerHandlers() {
         return (await decorate(items)).map(a => ({ key: a.key, downloaded: a.downloaded, ready: a.ready, inProject: a.inProject }));
     }));
 
-    ipcMain.handle('stock:settingsDefaults', wrap(() => JSON.parse(JSON.stringify(require('./core/settings').DEFAULTS))));
     let resetting = false;
     const resetToDefaults = wrap(async (options, browserSession) => {
         if (resetting || restarting) throw new Error('Stock Browser is already restarting.');

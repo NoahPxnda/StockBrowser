@@ -91,14 +91,14 @@ const DEFAULTS = {
     filters: { hideAi: true, minQuality: '', maxLength: 0, sort: 'popular', exclude: '', gifType: 'gifs' },
     searchDefaults: null, // opt-in layered defaults; null keeps last-used filters
     hoverVolume: 0.5,
-    hoverPreviews: true,       // hover previews on/off (also toggled by the hover key)
+    hoverPreviews: true,       // hover previews on/off
     gifAutoplay: true,         // GIFs on screen play by themselves (off: they play on hover)
     shortcuts: {},             // keys the user changed: action id -> chord (core/shortcuts.js); missing = default
-    hoverKey: 'p',            // the key that switches hover previews on and off
+    hoverKey: 'p',            // with hover previews off, this key previews the card under the pointer
     devMode: null,             // developer notices (e.g. normalize toasts); null = on in the dev build only
     levelPreviews: true,       // even out how loud sound previews play (hover + player)
     compressVolume: false,     // narrow the loud/quiet range of previews (hover + player; files unchanged)
-    skipSilence: false,        // sound previews start at the first sound, not a silent run-up (only what you hear)
+    skipSilence: true,         // sound previews start at the first sound, not a silent run-up (only what you hear)
     updateChecks: true,        // look for a new version (at most once a day)
     updateCheckedAt: 0,
     updateLatest: null,        // { version, zip, sha256, notes } from the last check

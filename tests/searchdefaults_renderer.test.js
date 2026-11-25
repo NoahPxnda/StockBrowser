@@ -4,18 +4,19 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const D = require('../plugin/core/searchdefaults');
+const SF = require('../plugin/core/slashfilters');
 
 function fixture(defaults = null) {
     const source = fs.readFileSync(path.join(__dirname, '../plugin/js/app.js'), 'utf8');
     const elements = new Map();
     const $ = selector => {
-        if (!elements.has(selector)) elements.set(selector, { value: '', handlers: {}, classList: { toggle() {} }, addEventListener(event, fn) { this.handlers[event] = fn; } });
+        if (!elements.has(selector)) elements.set(selector, { value: '', handlers: {}, classList: { toggle() {} }, replaceChildren() {}, setAttribute() {}, addEventListener(event, fn) { const prev = this.handlers[event]; this.handlers[event] = prev ? e => { prev(e); fn(e); } : fn; } });
         return elements.get(selector);
     };
-    const state = { site: 'all', kind: 'video', query: '', settings: { searchDefaults: defaults },
+    const state = { site: 'all', kind: 'video', query: '', sources: [], settings: { searchDefaults: defaults },
         filters: { ...D.DEFAULT_FILTERS, hideAi: false, tag: 'keep', project: 'current', libShow: '' } };
     const calls = [];
-    const context = { window: { StockSearchDefaults: D }, state, $, paintFilters() {},
+    const context = { window: { StockSearchDefaults: D }, StockSlashFilters: SF, document: { activeElement: null }, state, $, paintFilters() {},
         api: { saveSettings: async patch => { calls.push(['save', patch]); } },
         runSearch: reset => { calls.push(['search', reset]); }, savePrefs() {}, syncControls() {},
         siteKinds: () => ['video', 'gif', 'audio', 'image'], isSound: k => k === 'audio' || k === 'music',
@@ -24,12 +25,15 @@ function fixture(defaults = null) {
     const run = (start, end) => vm.runInContext(source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start))), context);
     run('    const DEFAULT_FILTERS =', '    // The Tag filter');
     run('    function goSite(', '    function goScope(');
+    run('    function siteOn(', '    // Sites that need a key');
+    run('    function hasKey(', '    function siteUsable(');
+    run('    function siteUsable(', '\n\n');
     run("    $('#kindChips').addEventListener", '    // ---------- preview volume');
     run('    function filtersChanged(', "    $('#filtersBtn').addEventListener");
     run('    function onFilterChange(', "    $('#resultsBar').addEventListener('change'");
     run('    function searchParams(', '    // "All" asks every site');
     run('    function switchTo(', '    function showEmpty(');
-    run('    function findSimilar(', '    async function openCardMenu(');
+    run('    function findSimilar(', '    function openCardMenu(');
     context.Similar = { similarQuery: () => 'similar query' };
     $('#player').hidden = true;
     return { context, state, calls, $, source };

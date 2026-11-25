@@ -21,7 +21,7 @@ function fixture(kind) {
     const card = { dataset: { key: 'clip' }, querySelector: () => surface, classList: { add() {}, remove() {}, contains: () => false } };
     const item = { key: 'clip', kind, preview: 'fixture' }, player = { hidden: true };
     const context = { document: { addEventListener: on, querySelector: () => null, hidden: false },
-        window: { addEventListener: on, PreviewLevel: { attach() {} } },
+        window: { addEventListener: on, PreviewLevel: { attach() {} }, matchMedia: () => ({ matches: false, addEventListener() {} }) }, PreviewScrub: require('../plugin/core/previewscrub'),
         $: () => player, itemByKey: () => item, cardRangeDrag: null,
         state: { settings: {} }, ui: { hoverQuietUntil: 0 }, performance: { now: () => 1000 },
         setTimeout: fn => { timers.push(fn); return timers.length; }, clearTimeout() {},
@@ -30,7 +30,7 @@ function fixture(kind) {
         knownLevel: () => null, startQuiet() {}, playPlain() {}, whenLevelled() {}, skipLeadingSilence() {},
         playFraction: () => 0, learnShape() {}, previewsOff: () => false };
     vm.createContext(context);
-    vm.runInContext(app.slice(app.indexOf('    function hoverTimeAt('), app.indexOf('    // Double-click opens')) +
+    vm.runInContext(app.slice(app.indexOf('    function onCover('), app.indexOf('    // Double-click opens')) +
         app.slice(app.indexOf('    const hover ='), app.indexOf('    // The audio link of a yt-dlp result')) +
         app.slice(app.indexOf('    function stopHover('), app.indexOf('    // ---------- actions ----------')) +
         '\nglobalThis.preview = { hover, startHover, stopHover };', context);

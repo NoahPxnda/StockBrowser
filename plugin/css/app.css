@@ -1626,7 +1626,7 @@ dialog.dlg > form { display: flex; flex-direction: column; min-height: 0; flex: 
 .trk .no { text-align: right; }
 .trk:hover, .trk:focus-visible { background: var(--hover); outline: 0; }
 .ce { position: relative; width: 248px; height: 248px; margin: 24px; }
-.ce-ghost { position: absolute; inset: -24px; overflow: hidden; border-radius: 6px; }
+.ce-ghost { position: absolute; inset: -24px; overflow: hidden; border-radius: var(--r); }
 .ce-ghost img, .ce-clip img { position: absolute; max-width: none; user-select: none; }
 .ce-ghost img { opacity: .28; }
 .ce-clip { position: absolute; inset: 0; overflow: hidden; border-radius: var(--r-art); cursor: grab; background: #0f0f10; touch-action: none; }
@@ -1720,7 +1720,7 @@ main#scroller[data-disk] { padding: 18px 20px; }
 .fgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); gap: 10px; margin-bottom: 22px; }
 .ft { position: relative; display: flex; align-items: center; gap: 10px; padding: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); cursor: pointer; }
 .ft:is(:hover, :focus-visible) { border-color: var(--line-2); background: var(--raised); }
-.ft .fi { width: 34px; height: 34px; display: grid; place-items: center; flex: none; border-radius: 8px; background: var(--raised); color: var(--text-2); }
+.ft .fi { width: 34px; height: 34px; display: grid; place-items: center; flex: none; border-radius: 8px; /* r-ok */ background: var(--raised); color: var(--text-2); }
 .ft .tx { flex: 1; min-width: 0; }
 .ft .n { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 500; }
 .ft .s { display: block; font-size: 11.5px; color: var(--text-3); }

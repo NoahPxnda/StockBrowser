@@ -357,7 +357,7 @@ test('chunk 210: hidden groups are left out of browsing and kept while editing',
     assert.equal(f.run('browseVisible')(list).length, 3);
     const app = fs.readFileSync(require.resolve('../plugin/js/app.js'), 'utf8');
     assert.match(app, /if \(item\.group\?\.hidden && editMode\) \{ card\.dataset\.hidden = 'true'/);
-    assert.match(app, /const all = browseVisible\(StockSiteSplit\.mixLists\(/);
+    assert.match(app, /const mixed = StockSiteSplit\.mixLists\([\s\S]*?const all = browseVisible\(mixed\.items\)/);
 });
 
 test('chunk 210: edit menu lists the group actions and 7 colour buttons; a franchise dissolves', async () => {

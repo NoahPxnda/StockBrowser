@@ -61,6 +61,27 @@ function moveFile(from, to) {
     return to;
 }
 
+// A file extension from an API is only used when it is plain letters/digits: it must not reach outside the save folder.
+function safeExt(ext) {
+    return /^[a-z0-9]{1,5}$/i.test(ext || '') ? ext : 'bin';
+}
+
+// A save name is taken when a file starts with it. Unfinished downloads (.part) never take a name.
+function occupiedStem(candidate) {
+    const dir = path.dirname(candidate), base = path.basename(candidate).toLowerCase() + '.';
+    return fs.existsSync(dir) && fs.readdirSync(dir)
+        .some(name => name.toLowerCase().startsWith(base) && !name.endsWith('.part'));
+}
+
+// Same folder, so a hard link gives the finished name with no second write. Drives without hard links (FAT, exFAT) copy.
+function linkOrCopy(from, to) {
+    try { fs.linkSync(from, to); }
+    catch (e) {
+        if (!['EPERM', 'EXDEV', 'ENOTSUP', 'EMLINK'].includes(e.code)) throw e;
+        fs.copyFileSync(from, to, fs.constants.COPYFILE_EXCL);
+    }
+}
+
 function slug(s) {
     return (s || '').normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_]+/g, '-').slice(0, 40).replace(/-+$/, '') || 'clip';
 }
@@ -112,10 +133,19 @@ class Library {
         let mtime = null;
         try { mtime = fs.statSync(file).mtimeMs; } catch { /* not written yet */ }
         if (mtime !== null && this.indexCache && this.indexCache.mtime === mtime) return this.indexCache.data;
-        const data = readJson(file, null);
+        let broken = null;
+        const data = readJson(file, null, copy => { broken = copy; });
+        // A corrupt index (or its kept .bad-* copy, after a restart) blocks saves until a valid index is back.
+        this.indexBroken = broken || (data ? null : this.findBadCopy());
         if (!data || !data.items) return { version: 1, items: {} };
         if (mtime !== null) { this.indexCache = { mtime, data }; this.keysVersion++; }
         return data;
+    }
+
+    findBadCopy() {
+        const dir = path.dirname(this.indexFile);
+        try { return fs.readdirSync(dir).find(name => name.startsWith(`${INDEX}.bad-`)) ?? null; }
+        catch { return null; }
     }
 
     // Read-modify-write so a second running copy (standalone app + Resolve panel) doesn't get overwritten.
@@ -146,20 +176,22 @@ class Library {
             const tmp = `${this.indexFile}.${crypto.randomUUID()}.tmp`;
             try {
                 const idx = this.readIndex();
-                if (!Object.keys(idx.items).length && Object.keys(idx).every(k => k === 'version' || k === 'items')) {
-                    let size = 0;
-                    try { size = fs.statSync(this.indexFile).size; } catch { /* not written yet */ }
-                    if (size > 64) throw new Error('Library index could not be read. Nothing was changed.');
-                }
+                if (this.indexBroken) throw new Error('Library index could not be read. Nothing was changed.');
                 const before = new Set(Object.keys(idx.items));
                 entryCount = before.size;
-                const out = fn(idx);
-                const after = Object.keys(idx.items);
-                entryCount = after.length;
-                if (after.length !== before.size || after.some(k => !before.has(k))) this.keysVersion++;
-                const fd = fs.openSync(tmp, 'wx');
-                try { fs.writeFileSync(fd, JSON.stringify(idx)); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
-                replaceFileSync(tmp, this.indexFile);
+                let out;
+                try {
+                    out = fn(idx); // edits the cached object in place: dropped below if the save fails
+                    const after = Object.keys(idx.items);
+                    entryCount = after.length;
+                    if (after.length !== before.size || after.some(k => !before.has(k))) this.keysVersion++;
+                    const fd = fs.openSync(tmp, 'wx');
+                    try { fs.writeFileSync(fd, JSON.stringify(idx)); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+                    replaceFileSync(tmp, this.indexFile);
+                } catch (error) {
+                    this.indexCache = null;
+                    throw error;
+                }
                 this.indexCache = { mtime: fs.statSync(this.indexFile).mtimeMs, data: idx };
                 return out;
             } finally {
@@ -353,10 +385,8 @@ class Library {
                 `${slug(asset.title)}_${String(asset.id).replace(/[^\w-]/g, '').slice(0, 40)}_${variant.quality.replace(/[^\w-]/g, '-')}`);
             const originalStem = stem;
             let collision = 0;
-            const occupied = candidate => fs.existsSync(path.dirname(candidate)) && fs.readdirSync(path.dirname(candidate))
-                .some(name => name.toLowerCase().startsWith(path.basename(candidate).toLowerCase() + '.'));
-            while (occupied(stem)) stem = `${originalStem}_${++collision}`;
-            let dest = `${stem}.${variant.ext || 'bin'}`;
+            while (occupiedStem(stem)) stem = `${originalStem}_${++collision}`;
+            let dest = `${stem}.${safeExt(variant.ext)}`;
             const headers = variant.auth === 'freesound-oauth' ? { Authorization: `Bearer ${authToken}` } : {};
             if (variant.paid || variant.signed) {
                 // Paid: the licence is bought only now (nothing on disk, user confirmed) and gives the file's address.
@@ -369,7 +399,7 @@ class Library {
                     this.mutate(idx => { (idx.licences ||= {})[asset.key] = rec; });
                 }
                 variant = { ...variant, url: lic.url, ext: lic.ext || variant.ext, extract: lic.extract };
-                dest = `${stem}.${variant.ext || 'bin'}`;
+                dest = `${stem}.${safeExt(variant.ext)}`;
                 paidUrl = true;
             }
             if (beforeDownload) await beforeDownload(asset, variant).catch(() => {});
@@ -506,7 +536,7 @@ class Library {
             await complete;
             if (total && done !== total) throw new Error('Download was cut off. Try again.');
             if (!done) throw new Error('Download was empty. Try again.');
-            fs.copyFileSync(part, dest, fs.constants.COPYFILE_EXCL);
+            linkOrCopy(part, dest);
             fs.rmSync(part);
         } catch (e) {
             out.destroy();
@@ -537,15 +567,34 @@ class Library {
         this.mutate(idx => { if (idx.items[key]) idx.items[key].lastUsedAt = new Date().toISOString(); }, { keepFiles: true });
     }
 
+    // Removes unfinished downloads left by a crash (a `.part` older than a day) from the library and its save folders.
+    async cleanStaleParts(maxAgeMs = 86400e3) {
+        const roots = [...new Set([this.root, ...Object.values(this.settings.get('saveDirs') || {})].filter(Boolean))];
+        const cutoff = Date.now() - maxAgeMs;
+        const walk = async dir => {
+            for (const entry of await fs.promises.readdir(dir, { withFileTypes: true }).catch(() => [])) {
+                const full = path.join(dir, entry.name);
+                if (entry.isDirectory()) await walk(full);
+                else if (entry.name.endsWith('.part') && (await fs.promises.stat(full).catch(() => null))?.mtimeMs < cutoff) {
+                    await fs.promises.rm(full, { force: true });
+                }
+            }
+        };
+        for (const root of roots) await walk(root);
+    }
+
     // Put into a Resolve project (added, imported or dragged): from now on its file is never moved,
     // because Resolve projects point at it.
     // `project` ({ id, name }) is remembered too, so the Project tab can show what each project used.
     markUsed(key, project) {
+        const name = project && project.id ? project.name || '' : null;
+        const e = this.readIndex().items[key];
+        if (!this.indexBroken && (!e || (e.used && (name === null || (e.projects || {})[project.id] === name)))) return; // nothing new: no write
         this.mutate(idx => {
-            const e = idx.items[key];
-            if (!e) return;
-            e.used = true;
-            if (project && project.id) e.projects = { ...(e.projects || {}), [project.id]: project.name || '' };
+            const entry = idx.items[key];
+            if (!entry) return;
+            entry.used = true;
+            if (name !== null) entry.projects = { ...(entry.projects || {}), [project.id]: name };
         }, { keepFiles: true });
     }
 
@@ -888,4 +937,4 @@ function migrateIndex(oldDir, newDir) {
     return true;
 }
 
-module.exports = { looksLikeHtml, Library, slug, saveGroup, kindMatches, migrateIndex, moveFile, SAVE_DIRS };
+module.exports = { looksLikeHtml, Library, slug, saveGroup, kindMatches, migrateIndex, moveFile, SAVE_DIRS, safeExt, occupiedStem };

@@ -10,7 +10,8 @@ test('Settings folder buttons open only registered folders, and never create arb
     const code = source.slice(start, source.indexOf('\n    }));', start) + '\n    }));'.length);
     const values = { libraryDir: 'C:/fixture/index', localFolders: ['D:/fixture/media'], youtubeFolders: ['E:/fixture/downloads'], scanExclude: ['Samples', '*backup*', 'D:/fixture/excluded'] };
     let handler; const opened = [], created = [];
-    vm.runInNewContext(code, { ipcMain: { handle: (_name, fn) => { handler = fn; } }, wrap: fn => fn,
+    // The folder check itself is tested with real folders in data_safety.test.js; here only the allowlist.
+    vm.runInNewContext(code, { ipcMain: { handle: (_name, fn) => { handler = fn; } }, wrap: fn => fn, folderToOpen: async folder => folder,
         settings: { get: key => values[key] }, fs: { mkdirSync: folder => created.push(folder) }, path,
         shell: { openPath: async folder => { opened.push(folder); return ''; } } });
     for (const folder of [values.localFolders[0], values.youtubeFolders[0], values.scanExclude[2]]) await handler(folder);

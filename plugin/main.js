@@ -7,6 +7,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { DevLog } = require('./core/devlog');
+const { folderToOpen } = require('./core/folderopen');
 const VERSION = require('./package.json').version;
 // Capture startup failures before settings, migrations and services are loaded.
 const uninstall = require('./core/uninstall');
@@ -95,6 +96,12 @@ if (!settings.get('klipyCustomer')) settings.update({ klipyCustomer: require('cr
 
 const searcher = new Searcher(settings, fetch, devlog);
 const library = new Library(settings, fetch, devlog);
+// Bookkeeping after a placement that already happened: its failure is logged, never fails the placement.
+const markUsedSafely = (key, project) => {
+    try { library.markUsed(key, project); } catch (e) { devlog.warn('library', 'markUsed failed', { key, error: e.message }); }
+};
+// Unfinished downloads from a crash: removed in the background, a day after they stopped growing.
+setTimeout(() => library.cleanStaleParts().catch(e => devlog.warn('library', 'stale part cleanup failed', { error: e.message })), 15000).unref();
 // The index, tags and conversion records live in the app's data folder, thumbnails in its cache (core/appdirs.js).
 // Moved once, safely: a failed step leaves the old place in use. Runs again when the library folder changes.
 const appdirs = require('./core/appdirs');
@@ -1137,7 +1144,7 @@ function registerHandlers() {
         // on the next free track, so it never moves.
         const movePlayhead = opts && opts.stack ? false : !!(opts && opts.sequence) || settings.get('movePlayhead');
         const placed = await bridge.addToTimeline(r.path, resolveKind(r), r.asset.duration, { movePlayhead, bin: await binFor(r.asset, st), part, outermost, media, status: st });
-        library.markUsed(key, st.projectId ? { id: st.projectId, name: st.project } : null);
+        markUsedSafely(key, st.projectId ? { id: st.projectId, name: st.project } : null);
         return { ...placed, reused: r.reused, quality: r.quality, silent: !!r.silent, convertNote: r.convertNote };
     }));
 
@@ -1147,7 +1154,7 @@ function registerHandlers() {
         const r = await convertedFor(got.r, opts, st);
         const part = got.part;
         const placed = await bridge.importOnly(r.path, resolveKind(r), { bin: await binFor(r.asset, st), part });
-        library.markUsed(key, st.projectId ? { id: st.projectId, name: st.project } : null);
+        markUsedSafely(key, st.projectId ? { id: st.projectId, name: st.project } : null);
         return { ...placed, reused: r.reused, quality: r.quality, silent: !!r.silent, convertNote: r.convertNote };
     }));
 
@@ -1162,7 +1169,7 @@ function registerHandlers() {
         const roots = (settings.get('localFolders') || []).map(r => path.resolve(r));
         const p = typeof dir === 'string' ? path.resolve(dir) : '';
         if (!p || !roots.some(r => p === r || p.startsWith(r + path.sep))) throw new Error('That folder is not one of yours.');
-        const err = await shell.openPath(p);
+        const err = await shell.openPath(await folderToOpen(p));
         if (err) throw new Error(err);
     }));
 
@@ -1383,7 +1390,7 @@ function registerHandlers() {
             if (typeof folder !== 'string' || !path.isAbsolute(folder) || !registered.includes(folder)) throw new Error('Choose a registered folder.');
         } else if (folder === 'index') { folder = appdirs.libraryDataDir(settings); fs.mkdirSync(folder, { recursive: true }); }
         else { folder = root; fs.mkdirSync(root, { recursive: true }); }
-        const error = await shell.openPath(folder);
+        const error = await shell.openPath(await folderToOpen(folder));
         if (error) throw new Error(error);
     }));
 
@@ -1399,7 +1406,7 @@ function registerHandlers() {
         const d = dragFile(clipPrep, s.usePath, opts);
         if (d.file) {
             event.sender.startDrag({ file: d.file, icon: dragIcon(key) });
-            currentProject().then(p => library.markUsed(key, p)); // it may now be in a project: never move its file
+            currentProject().then(p => markUsedSafely(key, p)); // it may now be in a project: never move its file
         }
         event.returnValue = d;
     });

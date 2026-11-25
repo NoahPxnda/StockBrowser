@@ -83,7 +83,13 @@
     <div class="subbar" id="resultsBar">
         <nav class="kinds" id="siteTabs" aria-label="Sites"></nav>
         <div class="crumb" id="libraryCrumb" hidden></div>
+        <div class="row" id="diskNav" hidden>
+            <button class="ib" type="button" id="diskBack" title="Back" aria-label="Back"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg></button>
+            <button class="ib" type="button" id="diskUp" title="Up one folder" aria-label="Up one folder"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10l4-4 4 4"/></svg></button>
+            <div class="crumb mono" id="diskCrumb"></div>
+        </div>
         <div class="grow"></div>
+        <button class="btn ghost sm" type="button" id="diskSort" hidden title="Folders are listed by name">Sort: Name</button>
         <div class="filters menu-wrap">
             <button class="btn sm" type="button" id="filtersBtn" aria-expanded="false" aria-controls="filtersPanel">
                 <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3 4.5h10M5 8h6M7 11.5h2"/></svg>Filters<span class="mono acc" id="filtersCount" hidden></span>
@@ -140,6 +146,7 @@
     <div id="listBar" class="list-bar" hidden role="toolbar" aria-label="Opened playlist"></div>
 
     <div id="mainRow">
+    <nav class="tree" id="diskTree" aria-label="Folders" hidden></nav>
     <main id="scroller">
         <div id="grid" class="grid" aria-live="polite"></div>
         <div id="empty" class="empty" hidden></div>

@@ -151,6 +151,8 @@
         // SearchSet board: Video max length 1 min; Pexels and YouTube video have their own minimum resolution.
         searchDefaults: { version: 1, common: { hideAi: true, commercialOnly: false, hideShortForm: false, orientation: '', minQuality: '', maxLength: 0, sort: 'popular', cc0Only: false, exclude: '', gifType: 'gifs' },
             media: { video: { maxLength: 60 } }, sites: {}, siteMedia: { pexels: { video: { minQuality: '4k' } }, youtube: { video: { minQuality: '1080p' } } } } });
+    // ?fixture=folders (chunk 218): the Folders board, your disk read-only. Roots: the library and two folders.
+    if (fixtureName === 'folders') Object.assign(settings, { uiScale: 'fixed', hoverVolume: 0.64, lastSite: 'disk', lastKind: 'video', keyReminder: false, libraryDir: 'C:\\Stock Library', localFolders: ['D:\\Projects', 'E:\\Samples'], librarySetup: 'completed' });
     if (libFixture) Object.assign(settings, { uiScale: 'fixed', hoverVolume: 0.64, lastKind: 'music', lastSite: 'folders', showUngroupedPanel: true, keyReminder: false, localFolders: ['C:\\Music'], librarySetup: 'completed' });
     // ?fixture=setup: the Organize your library question screen (Setup board). Answers change this list.
     const setupFx = fixtureName === 'setup';
@@ -451,6 +453,30 @@
             // Every 7th result pretends to be tagged AI-generated, to see the filter work.
             const shown = items.filter((it, i) => !(window.__mockFilters?.hideAi !== false && i % 7 === 6));
             return { items: shown, hidden: items.length - shown.length, errors: [], hasMore: site !== 'brave' && page < 3, exhausted: site === 'brave' || page >= 3 ? names : [], totals: Object.fromEntries(names.map(n => [n, 1234])) };
+        },
+        disk: async ({ path: dir, kind } = {}) => {
+            const D = (path, name, count, kids = [], up = null) => ({ path, name, count, kids, up });
+            const dirs = [D('C:\\Stock Library', 'Stock Library', 1900, ['Videos', 'Music', 'Sound Effects'].map(n => 'C:\\Stock Library\\' + n)),
+                ...['Videos', 'Music', 'Sound Effects'].map(n => D('C:\\Stock Library\\' + n, n, 640, [], 'C:\\Stock Library')),
+                D('D:\\Projects', 'D:\\Projects', 140, ['D:\\Projects\\Footage', 'D:\\Projects\\Music beds']),
+                D('D:\\Projects\\Footage', 'Footage', 96, ['D:\\Projects\\Footage\\B-roll', 'D:\\Projects\\Footage\\Interviews'], 'D:\\Projects'),
+                D('D:\\Projects\\Footage\\B-roll', 'B-roll', 42, ['Drone', 'City nights', 'Rejected'].map(n => 'D:\\Projects\\Footage\\B-roll\\' + n), 'D:\\Projects\\Footage'),
+                ...[['Drone', 14], ['City nights', 9], ['Rejected', 13]].map(([n, c]) => D('D:\\Projects\\Footage\\B-roll\\' + n, n, c, [], 'D:\\Projects\\Footage\\B-roll')),
+                D('D:\\Projects\\Footage\\Interviews', 'Interviews', 12, [], 'D:\\Projects\\Footage'), D('D:\\Projects\\Music beds', 'Music beds', 0, [], 'D:\\Projects'),
+                D('E:\\Samples', 'E:\\Samples', 31, [])];
+            const by = Object.fromEntries(dirs.map(d => [d.path, d]));
+            const open = by[dir] ? dir : 'D:\\Projects\\Footage\\B-roll'; // the board's open folder
+            const trail = []; for (let d = by[open]; d; d = d.up && by[d.up]) trail.unshift(d);
+            const onPath = new Set(trail.map(d => d.path));
+            const tree = [];
+            const add = (d, depth) => { tree.push({ path: d.path, name: d.name, depth, count: d.count, on: d.path === open }); if (depth === 0 || (onPath.has(d.path) && d.path !== open)) for (const k of d.kids) by[k] ? add(by[k], depth + 1) : null; };
+            for (const r of ['C:\\Stock Library', 'D:\\Projects', 'E:\\Samples']) add(by[r], 0);
+            const subs = by[open].kids.map(k => by[k] ? { path: k, name: by[k].name, files: by[k].count, folders: by[k].kids.length } : { path: k, name: k.split('\\').pop(), files: { Drone: 14, 'City nights': 9, Rejected: 6 }[k.split('\\').pop()], folders: 0 });
+            const F = ([name, sub, art_, d, k = 'video'], i) => ({ key: `${open}\\${name}`, path: `${open}\\${name}`, source: 'folders', id: `d${i}`, kind: k, title: name, tags: '', author: '', pageUrl: '', thumb: art(art_, 320, 180), get preview() { return fixtureClip; },
+                duration: d, width: k === 'image' ? 6000 : 3840, height: k === 'image' ? 4000 : 2160, fps: 50, license: '', credit: false, downloaded: null, ready: true, inProject: false });
+            const files = open === 'D:\\Projects\\Footage\\B-roll' ? [['C0042.MP4', '4K', 3, 24], ['C0043.MP4', '4K', 1, 21], ['bridge_wide.mov', '4K', 8, 40], ['market_pan.mp4', '1080p', 2, 16], ['sunset_tl.mp4', '4K', 4, 12], ['still_01.jpg', '6000', 5, 0, 'image']].map(F) : [];
+            const crumb = trail.flatMap((d, i) => i ? [{ path: d.path, name: d.name }] : d.path.startsWith('D:') ? [{ path: d.path, name: 'D:' }, { path: d.path, name: 'Projects' }] : [{ path: d.path, name: d.name }]);
+            return { path: open, up: by[open].up, crumb, tree, subs, total: by[open].count, files: files.filter(f => !kind || f.kind === kind) };
         },
         library: async ({ kind, query }) => ({
             items: [...all.values()].filter(i => library.has(i.key) && (kind === 'music' ? i.kind === 'audio' && i.category === 'music' : kind === 'audio' ? i.kind === 'audio' && i.category !== 'music' : kind === 'gif' ? i.gif : i.kind === kind && !i.gif) && (!query || i.title.includes(query)))

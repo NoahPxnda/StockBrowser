@@ -207,7 +207,7 @@
     }
 
     function siteKinds(site) {
-        if (['all', 'library', 'collections'].includes(site)) return ALL_KINDS;
+        if (['all', 'library', 'collections', 'disk'].includes(site)) return ALL_KINDS;
         return (state.sources.find(s => s.name === site) || {}).kinds || [];
     }
 
@@ -296,24 +296,26 @@
         const div = kids.find(c => c.hasAttribute('data-site-divider'));
         if (div) { const at = kids.indexOf(div); div.hidden = !kids.slice(0, at).some(c => !c.hidden) || !kids.slice(at + 1).some(c => !c.hidden); }
         // Collections hold every type: the type chips there are an optional filter (click the lit one again to see all).
-        const coll = state.site === 'collections';
+        const coll = state.site === 'collections', onDisk = state.site === 'disk', anyKind = coll || onDisk;
         const kinds = siteKinds(state.site);
-        const curKind = coll ? state.collKind : state.kind;
+        const curKind = anyKind ? state.collKind : state.kind;
         // Textures / Illustrations set to "Part of Image" have no tab of their own; their results show under Image.
         const shownKinds = StockKinds.tabKinds(state.settings, ALL_KINDS);
         if (!shownKinds.includes(state.kind)) state.kind = 'image';
         document.body.classList.toggle('music-titles-hover', state.settings.musicCoverTitles === 'hover');
         for (const b of document.querySelectorAll('#kindChips button')) {
             if (b.dataset.kind !== 'all') b.hidden = !shownKinds.includes(b.dataset.kind);
-            if (b.dataset.kind === 'all') { b.hidden = !coll; b.setAttribute('aria-checked', String(!state.collKind)); b.title = 'Everything you starred'; continue; }
+            if (b.dataset.kind === 'all') { b.hidden = !anyKind; b.setAttribute('aria-checked', String(!state.collKind)); b.title = onDisk ? 'Every file in this folder' : 'Everything you starred'; continue; }
             b.setAttribute('aria-checked', String(b.dataset.kind === curKind));
             b.classList.toggle('on', b.dataset.kind === curKind);
             b.classList.toggle('unavailable', !kinds.includes(b.dataset.kind));
-            b.title = kinds.includes(b.dataset.kind) ? (coll ? 'Show only this type (click again for all)' : '') : `${SITE_LABEL[state.site]} has no ${KIND_LABEL[b.dataset.kind]}`;
+            b.title = kinds.includes(b.dataset.kind) ? (anyKind ? 'Show only this type (click again for all)' : '') : `${SITE_LABEL[state.site]} has no ${KIND_LABEL[b.dataset.kind]}`;
         }
-        const audio = isSound(curKind);
+        const audio = !onDisk && isSound(curKind);
         const show = filterShow();
-        for (const el of document.querySelectorAll('#resultsBar [data-for]')) el.hidden = !show[el.dataset.for];
+        for (const el of document.querySelectorAll('#resultsBar [data-for]')) el.hidden = onDisk || !show[el.dataset.for];
+        $('#resultsBar .filters').hidden = onDisk;
+        paintDiskChrome();
         $('#collBar').hidden = !coll;
         paintLibraryLine();
         syncOrganizeScope();
@@ -344,7 +346,7 @@
 
     $('#kindChips').addEventListener('click', e => {
         const b = e.target.closest('button[data-kind]');
-        if (b && state.site === 'collections') {
+        if (b && (state.site === 'collections' || state.site === 'disk')) {
             state.collKind = b.dataset.kind === 'all' || state.collKind === b.dataset.kind ? '' : b.dataset.kind;
             syncControls();
             runSearch(true);
@@ -839,14 +841,7 @@
         state.loading = true;
         $('#moreBtn').hidden = true;
 
-        if (state.site === 'disk') {
-            state.loading = false;
-            $('#grid').replaceChildren();
-            $('#resultInfo').replaceChildren('');
-            showEmpty('Folders opens here in the next redesign step.', '');
-            paintLibView();
-            return;
-        }
+        if (state.site === 'disk') return paintDisk(req);
         const params = searchParams(state.query, state.page);
         const filters = params.filters;
 
@@ -1101,9 +1096,10 @@
         const shown = state.items.filter(i => !i.playlist && !i.inlineOf);
         const risky = i => i.rightsUnknown || i.nc || i.credit;
         const sounds = isSound(state.site === 'collections' ? (state.collKind || 'audio') : state.kind);
-        $('#legendFree').hidden = sounds || !shown.some(i => !risky(i));
-        $('#legendWarn').hidden = sounds || !shown.some(risky);
-        $('#creditsBtn').hidden = sounds && state.site !== 'folders';
+        const disk = state.site === 'disk'; // your own files: no licence dots, no credits
+        $('#legendFree').hidden = disk || sounds || !shown.some(i => !risky(i));
+        $('#legendWarn').hidden = disk || sounds || !shown.some(risky);
+        $('#creditsBtn').hidden = disk || (sounds && state.site !== 'folders');
     }
 
     // Whether this search asks YouTube for its next page (YouTube's tab, or "All" with YouTube in it).
@@ -1169,7 +1165,7 @@
     $('#cardSize').addEventListener('input', e => setCardSize(Number(e.target.value)));
 
     // ---------- justified rows (chunk 216): Image, Texture, Illustration and GIF keep their real shape, rows fill the width ----------
-    const isMasonry = () => state.site !== 'collections' && ['image', 'illustration', 'texture', 'gif'].includes(state.kind);
+    const isMasonry = () => state.site !== 'collections' && state.site !== 'disk' && ['image', 'illustration', 'texture', 'gif'].includes(state.kind);
     const cardRatio = card => Number(card.style.getPropertyValue('--ratio')) || 1;
     const ROW_HEIGHT = [90, 120, 150, 190, 240]; // XS S M L XL
     let masonry = { cards: [], ratios: [], rows: null, key: '' };
@@ -4421,6 +4417,74 @@
         toast(state.settings.aiTagging ? 'It gets new AI tags in a moment (your own edits stay).' : 'Switch on AI tags under Settings → AI → Tagging to tag it.');
     });
 
+    // ---------- Folders: your disk (chunk 218): read-only tree, breadcrumb, folder tiles, then the result card ----------
+    const disk = { path: '', back: [], view: null };
+    const FOLDER_SVG = w => `<svg width="${w}" height="${w}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="${w > 20 ? 1 : 1.4}" stroke-linejoin="round" aria-hidden="true"><path d="M2 4.5h4l1.5 1.5H14v6.5H2z"/></svg>`;
+    const svgNode = markup => { const t = document.createElement('template'); t.innerHTML = markup; return t.content.firstChild; };
+    const compact = n => n >= 1000 ? `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k` : String(n);
+    function openFolder(path, { push = true } = {}) {
+        if (push && disk.path && path !== disk.path) disk.back.push(disk.path);
+        disk.path = path;
+        runSearch(true);
+    }
+    function diskTile(d) {
+        const t = h('div', { class: 'dtile', tabindex: '0', role: 'button', 'data-path': d.path, 'aria-label': `Open folder ${d.name}` },
+            h('div', { class: 'fold' }), h('div', { class: 't', text: d.name }), h('div', { class: 's', text: d.files ? plural(d.files, 'file') : 'Empty' }));
+        t.firstChild.append(svgNode(FOLDER_SVG(34)));
+        t.addEventListener('click', () => openFolder(d.path));
+        t.addEventListener('keydown', e => { if (e.key === 'Enter') openFolder(d.path); });
+        return t;
+    }
+    // The bar parts that follow the open folder: back, up, breadcrumb, tree. Called from syncControls and after a listing.
+    function paintDiskChrome() {
+        const on = state.site === 'disk', v = disk.view;
+        $('#diskNav').hidden = !on; $('#diskSort').hidden = !on; $('#diskTree').hidden = !on; $('#sizeBtn').parentElement.hidden = on; $('#scroller').toggleAttribute('data-disk', on);
+        if (!on) return;
+        $('#diskBack').disabled = !disk.back.length;
+        $('#diskUp').disabled = !(v && v.up);
+        const parts = v ? v.crumb : [];
+        $('#diskCrumb').replaceChildren(...parts.flatMap((c, i) => {
+            const last = i === parts.length - 1, btn = h('button', { type: 'button', 'data-path': c.path, text: c.name });
+            return [i ? h('span', { text: '›' }) : null, last ? h('b', {}, btn) : btn].filter(Boolean);
+        }));
+        const tree = $('#diskTree');
+        tree.replaceChildren(h('div', { class: 'sec-label', text: 'Your folders' }), ...(v ? v.tree : []).map(r => {
+            const b = h('button', { type: 'button', class: `ti${r.on ? ' on' : ''}`, 'data-path': r.path, style: `padding-left: ${8 + r.depth * 14}px`, title: r.path },
+                h('span', { class: 'grow', text: r.name }), h('span', { class: 'cnt mono', text: compact(r.count) }));
+            b.prepend(svgNode(FOLDER_SVG(14)));
+            return b;
+        }));
+    }
+    async function paintDisk(req) {
+        let v;
+        try { v = await api.disk({ path: disk.path, kind: state.collKind }); }
+        catch (err) { if (req === state.reqId) { state.loading = false; $('#grid').replaceChildren(); showEmpty('Could not read the folders', err.message); } return; }
+        if (req !== state.reqId) return;
+        state.loading = false;
+        disk.view = v; disk.path = v.path;
+        state.items = v.files; state.keys = new Set(v.files.map(f => f.key));
+        $('#grid').replaceChildren(...v.subs.map(diskTile), ...v.files.map(f => cardFor(f)));
+        $('#resultInfo').replaceChildren(`${plural(v.subs.length, 'folder')} · ${plural(v.total, 'file')}`);
+        $('#empty').hidden = true;
+        if (!v.tree.length) showEmpty('No folders added yet', 'Add one in Settings › Library.');
+        else if (!v.subs.length && !v.files.length) showEmpty('This folder is empty', '');
+        paintDiskChrome();
+        paintLegend();
+        paintLibView();
+    }
+    $('#diskTree').addEventListener('click', e => { const b = e.target.closest('[data-path]'); if (b) openFolder(b.dataset.path); });
+    $('#diskCrumb').addEventListener('click', e => { const b = e.target.closest('[data-path]'); if (b) openFolder(b.dataset.path); });
+    $('#diskBack').addEventListener('click', () => { if (disk.back.length) openFolder(disk.back.pop(), { push: false }); });
+    $('#diskUp').addEventListener('click', () => { if (disk.view && disk.view.up) openFolder(disk.view.up); });
+    function diskMenu(e, item) {
+        const connected = state.resolve.connected, why = connected ? undefined : 'Open this panel from Resolve to add to the timeline';
+        showMenu(e, mi('Add to timeline', () => doAction('add', item.key), { k: 'Enter', disabled: !connected, title: why }), mi('Media Pool only', () => doAction('import', item.key), { disabled: !connected, title: why }),
+            h('div', { class: 'msep' }), mi('Open pop-up', () => openPlayer(item.key)), mi('Find similar', () => findSimilar(item)),
+            mi('Star into', null, { sub: collectionMenuItems(item).slice(1) }), h('div', { class: 'msep' }),
+            mi('Open in Explorer', () => api.showInFolder(item.key).catch(err => toast(err.message, 'err'))),
+            mi('Copy path', () => api.copyText(item.path || item.key).then(() => toast('Path copied'), () => toast('Could not copy'))));
+    }
+
     function findSimilar(item) {
         const q = Similar.similarQuery(item);
         if (!q) { toast('Nothing to compare this with.'); return; }
@@ -4431,6 +4495,7 @@
     }
 
     async function openCardMenu(e, item) {
+        if (state.site === 'disk') return diskMenu(e, item);
         const canUndo = (item.source === 'folders' || item.downloaded) && (await api.groupEditChoices().catch(() => ({ canUndo: false }))).canUndo;
         const music = item.category === 'music';
         const thisIs = (cat, label) => mi(label, () => setCategory(item, cat), { checked: (cat === 'music') === music });

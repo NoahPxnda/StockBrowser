@@ -658,6 +658,20 @@ async function allFiles(settings) {
         .map(f => ({ asset: asset(f, typeOf(f)), mtime: f.mtime || 0 }));
 }
 
+// The Folders scope (chunk 218): one folder of your disk, from a second index (the Library folder included, no
+// dates needed). Same scanner as above; the listing itself is core/diskview.js.
+const diskIndex = new FolderIndex({ withTimes: false });
+async function diskView(settings, dir, kind = '') {
+    const lib = settings.get('libraryDir');
+    const roots = [lib, ...(settings.get('localFolders') || [])].filter(Boolean)
+        .filter((r, i, all) => all.findIndex(x => path.resolve(x).toLowerCase() === path.resolve(r).toLowerCase()) === i)
+        .map(r => ({ path: r, name: r === lib ? 'Stock Library' : r }));
+    if (!roots.length) return { path: '', up: null, crumb: [], tree: [], subs: [], files: [] };
+    await diskIndex.get(roots.map(r => r.path), null, settings.get('scanExclude'));
+    const v = require('../diskview').view(diskIndex.dirs, roots, dir, { kind });
+    return { ...v, files: v.files.map(f => asset(f)) };
+}
+
 // Per library folder: files it shows and files its type skips, from the index (a scan only if stale or dirty).
 async function folderCounts(settings) {
     const roots = (settings.get('localFolders') || []).filter(Boolean);
@@ -731,4 +745,4 @@ function memberKeys(key) {
     return g ? g.memberKeys || g.files.map(fileKey) : [];
 }
 
-module.exports = { typeAllows, setOrganization, setCacheFile, setTrace, groupsOf, NAME, KINDS, TYPES, setTagsReader, visible, search, asset, assetByKey, openGroup, withTags, rescan, allFiles, folderCounts, memberKeys, soundKeyOf, groupNames, franchiseNames, groupList, franchiseTagOf, franchiseTagCounts, albumIdOf, showNameOf, FolderIndex, makeExcluder, groupAsset, fileKey, __setIndex, flush: () => index.flush(), label: 'Your folders', keyUrl: '' };
+module.exports = { typeAllows, setOrganization, setCacheFile, setTrace, groupsOf, NAME, KINDS, TYPES, setTagsReader, visible, search, asset, assetByKey, openGroup, withTags, rescan, allFiles, folderCounts, diskView, memberKeys, soundKeyOf, groupNames, franchiseNames, groupList, franchiseTagOf, franchiseTagCounts, albumIdOf, showNameOf, FolderIndex, makeExcluder, groupAsset, fileKey, __setIndex, flush: () => index.flush(), label: 'Your folders', keyUrl: '' };

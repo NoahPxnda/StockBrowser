@@ -54,6 +54,13 @@ function register(ipcMain, { bridge, devlog, decorate, library, folderSource, se
         return { items: await libraryStage('decorate', () => decorate(items)), errors: [], hasMore, exhausted: [] };
     }));
 
+    // Folders scope: one folder of the disk, read-only (chunk 218).
+    ipcMain.handle('stock:disk', wrap(async ({ path: dir = '', kind = '' } = {}) => {
+        const v = await folderSource.diskView(settings, dir, kind);
+        remember(v.files);
+        return { ...v, files: await decorate(v.files) };
+    }));
+
     return { currentProject, libraryItems };
 }
 

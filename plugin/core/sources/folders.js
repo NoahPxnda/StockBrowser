@@ -669,7 +669,10 @@ async function diskView(settings, dir, kind = '', query = '') {
     if (!roots.length) return { path: '', up: null, crumb: [], tree: [], subs: [], files: [] };
     await diskIndex.get(roots.map(r => r.path), null, settings.get('scanExclude'));
     const v = require('../diskview').view(diskIndex.dirs, roots, dir, { kind, query });
-    return { ...v, files: v.files.map(f => asset(f)) };
+    // Dates only for what is listed (the index keeps none): this folder's subfolders and files, for "Date modified".
+    const when = async p => { try { return (await fs.promises.stat(p)).mtimeMs; } catch { return 0; } };
+    const [subs, files] = await Promise.all([Promise.all(v.subs.map(async s => ({ ...s, mtime: await when(s.path) }))), Promise.all(v.files.map(async f => ({ ...asset(f), mtime: await when(f.path) })))]);
+    return { ...v, subs, files };
 }
 
 // Per library folder: files it shows and files its type skips, from the index (a scan only if stale or dirty).

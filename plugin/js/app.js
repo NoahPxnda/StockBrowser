@@ -4454,43 +4454,142 @@
         toast(state.settings.aiTagging ? 'It gets new AI tags in a moment (your own edits stay).' : 'Switch on AI tags under Settings → AI → Tagging to tag it.');
     });
 
-    // ---------- Folders: your disk (chunk 218): read-only tree, breadcrumb, folder tiles, then the result card ----------
-    const disk = { path: '', back: [], view: null };
+    // ---------- Folders: your disk (chunks 218, 226): tree with chevrons and pins, clickable path, tiles or list ----------
     const FOLDER_SVG = w => `<svg width="${w}" height="${w}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="${w > 20 ? 1 : 1.4}" stroke-linejoin="round" aria-hidden="true"><path d="M2 4.5h4l1.5 1.5H14v6.5H2z"/></svg>`;
-    const svgNode = markup => { const t = document.createElement('template'); t.innerHTML = markup; return t.content.firstChild; };
+    const CHEV_SVG = '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 1.5L7 5l-3.5 3.5"/></svg>';
+    const PIN_SVG = on => `<svg width="13" height="13" viewBox="0 0 16 16" fill="${on ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M6 2h4l-.6 4 2.1 2.5v1H4.5v-1L6.6 6zM8 9.5V14"/></svg>`;
+    const PANEL_SVG = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.6"/><path d="M6 3v10"/></svg>';
     const compact = n => n >= 1000 ? `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k` : String(n);
+    const escD = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+    const dkey = p => String(p).replace(/[\\/]+$/, '').toLowerCase();
+    const SORT_LABELS = { name: 'Name', files: 'Files', mod: 'Date modified' };
+    const NAT = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+    const disk = { path: '', back: [], view: null, filter: '', kb: null, ui: null };
+    // What the panel remembers (settings.folderUi): folders left open (null = just the roots), pins, sort, tiles or list, width, rail.
+    const diskUi = () => disk.ui || (disk.ui = { open: null, pins: [], sort: 'name', dir: 1, view: 'grid', rail: false, width: 252, pinsHidden: false, ...(state.settings.folderUi || {}) });
+    let diskUiTimer;
+    const saveDiskUi = () => { clearTimeout(diskUiTimer); diskUiTimer = setTimeout(() => api.saveSettings({ folderUi: diskUi() }).catch(() => {}), 400); };
+    const isPinned = p => diskUi().pins.some(x => dkey(x) === dkey(p));
+    const rowOf = p => disk.view && disk.view.tree.find(r => dkey(r.path) === dkey(p));
+    const isOpenDir = p => (diskUi().open || []).some(x => dkey(x) === dkey(p));
+    function setOpen(paths, on) {
+        const u = diskUi(), keys = new Set(paths.map(dkey));
+        u.open = [...(u.open || []).filter(x => !keys.has(dkey(x))), ...(on ? paths : [])];
+        saveDiskUi();
+    }
+    const below = p => (disk.view ? disk.view.tree : []).filter(r => dkey(r.path).startsWith(`${dkey(p)}\\`) || dkey(r.path).startsWith(`${dkey(p)}/`));
+    function togglePin(p) {
+        const u = diskUi(), on = isPinned(p);
+        u.pins = on ? u.pins.filter(x => dkey(x) !== dkey(p)) : [...u.pins, p];
+        saveDiskUi(); paintDiskChrome();
+        if (!on) toast(`Pinned “${(rowOf(p) || { name: p }).name}” to the top`);
+    }
     function openFolder(path, { push = true } = {}) {
         if (push && disk.path && path !== disk.path) disk.back.push(disk.path);
         disk.path = path;
         runSearch(true);
     }
-    function diskTile(d) {
-        const t = h('div', { class: 'dtile', tabindex: '0', role: 'button', 'data-path': d.path, 'aria-label': `Open folder ${d.name}` },
-            h('div', { class: 'fold' }), h('div', { class: 't', text: d.name }), h('div', { class: 's', text: d.files ? plural(d.files, 'file') : 'Empty' }));
-        t.firstChild.append(svgNode(FOLDER_SVG(34)));
-        t.addEventListener('click', () => openFolder(d.path));
-        t.addEventListener('keydown', e => { if (e.key === 'Enter') openFolder(d.path); });
-        return t;
+    const fmtDay = ms => ms ? new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+    // Subfolders / files in the chosen order (name, files below, date), either way.
+    function sortedSubs(subs) {
+        const { sort, dir } = diskUi(), by = { name: (a, b) => NAT(a.name, b.name), files: (a, b) => a.files - b.files, mod: (a, b) => (a.mtime || 0) - (b.mtime || 0) }[sort];
+        return [...subs].sort((a, b) => by(a, b) * dir || NAT(a.name, b.name));
     }
-    // The bar parts that follow the open folder: back, up, breadcrumb, tree. Called from syncControls and after a listing.
+    function sortedFiles(files) {
+        const { sort, dir } = diskUi();
+        return sort === 'mod' ? [...files].sort((a, b) => ((a.mtime || 0) - (b.mtime || 0)) * dir) : sort === 'name' && dir < 0 ? [...files].reverse() : files;
+    }
+    function tileHtml(d) {
+        const pin = isPinned(d.path);
+        return `<div class="ft" role="button" tabindex="0" data-path="${escD(d.path)}" aria-label="Open folder ${escD(d.name)}"><span class="fi">${FOLDER_SVG(18)}</span><span class="tx"><span class="n">${escD(d.name)}</span><span class="s">${d.files ? `${compact(d.files)} files` : 'empty'}${d.folders ? ` · ${plural(d.folders, 'folder')}` : ''}</span></span><button type="button" class="pin${pin ? ' is' : ''}" data-pin aria-label="${pin ? 'Unpin' : 'Pin'} ${escD(d.name)}" title="${pin ? 'Unpin' : 'Pin to top'}">${PIN_SVG(pin)}</button></div>`;
+    }
+    function folderRowHtml(d) {
+        const pin = isPinned(d.path);
+        return `<div class="fr" data-path="${escD(d.path)}" tabindex="0"><span class="ico">${FOLDER_SVG(16)}</span><span class="trunc">${escD(d.name)}</span><span class="num">${d.folders || '–'}</span><span class="num">${compact(d.files)}</span><span class="num l">${fmtDay(d.mtime)}</span><button type="button" class="pin${pin ? ' is' : ''}" data-pin aria-label="${pin ? 'Unpin' : 'Pin'} ${escD(d.name)}">${PIN_SVG(pin)}</button></div>`;
+    }
+    function fileRowHtml(f) {
+        return `<div class="fr file" data-key="${escD(f.key)}" tabindex="0"><span class="th">${f.thumb ? `<img src="${escD(f.thumb)}" alt="" loading="lazy">` : ''}</span><span class="trunc">${escD(f.title || f.name || '')}</span><span class="num l">${escD(f.kind || '')}${f.duration ? ` · ${fmtDuration(f.duration, f.kind)}` : ''}</span><span class="num">${f.width ? `${f.width}×${f.height}` : ''}</span><span class="num l">${fmtDay(f.mtime)}</span><span></span></div>`;
+    }
+    // The open folder's header (clickable path, counts, Pin) and, above the cards, its subfolders (in the list view its files too).
+    function paintDiskTop() {
+        const v = disk.view, top = $('#diskTop'), u = diskUi();
+        top.hidden = state.site !== 'disk' || !v || !v.path;
+        if (top.hidden) return;
+        const parts = v.crumb, pin = isPinned(v.path);
+        const path = parts.map((c, i) => `${i ? '<span class="sep">›</span>' : ''}${i === parts.length - 1 ? `<h2>${escD(c.name)}</h2>` : `<button type="button" data-path="${escD(c.path)}" title="${escD(c.path)}">${escD(c.name)}</button>`}`).join('');
+        const meta = v.searched ? '' : `${v.subs.length ? `${plural(v.subs.length, 'folder')} · ` : ''}${plural(v.total, 'file')}`;
+        const subs = v.searched ? [] : sortedSubs(v.subs), list = u.view === 'list' && !v.searched;
+        const head = `<div class="fhead"><div class="path" aria-label="Folder path">${path}</div><span class="meta">${meta}</span><span class="grow"></span><button type="button" class="btn sm" data-pin aria-pressed="${pin}">${PIN_SVG(pin)} ${pin ? 'Pinned' : 'Pin folder'}</button></div>`;
+        const label = t => `<p class="sh">${t}</p>`;
+        const folders = !subs.length ? '' : label('Folders in here') + (list
+            ? `<div class="flist"><div class="fr h"><span></span><span>Name</span><span class="num">Folders</span><span class="num">Files</span><span class="num l">Modified</span><span></span></div>${subs.map(folderRowHtml).join('')}</div>`
+            : `<div class="fgrid">${subs.map(tileHtml).join('')}</div>`);
+        const files = list && v.files.length ? label(subs.length ? 'Files directly in this folder' : 'Files') + `<div class="flist"><div class="fr h file"><span></span><span>Name</span><span class="num l">Type</span><span class="num">Size</span><span class="num l">Modified</span><span></span></div>${sortedFiles(v.files).map(fileRowHtml).join('')}</div>` : '';
+        top.innerHTML = head + folders + files;
+    }
+    // Rows the tree shows: every folder whose parents are open; a filter shows the matches and the folders above them.
+    function visibleRows() {
+        const v = disk.view;
+        if (!v) return [];
+        const q = disk.filter.trim().toLowerCase();
+        if (q) {
+            const by = new Map(v.tree.map(r => [dkey(r.path), r])), hit = new Set();
+            for (const r of v.tree) if (r.name.toLowerCase().includes(q)) for (let x = r; x; x = x.parent && by.get(dkey(x.parent))) hit.add(dkey(x.path));
+            return v.tree.filter(r => hit.has(dkey(r.path)));
+        }
+        const out = []; let hide = Infinity;
+        for (const r of v.tree) {
+            if (r.depth > hide) continue;
+            hide = isOpenDir(r.path) ? Infinity : r.depth;
+            out.push(r);
+        }
+        return out;
+    }
+    function treeRowHtml(r, i) {
+        const on = dkey(r.path) === dkey(disk.path), q = !!disk.filter.trim(), open = q || isOpenDir(r.path), pin = isPinned(r.path);
+        return `<div class="ti${r.depth ? '' : ' root'}${on ? ' on' : ''}${r.empty ? ' empty' : ''}${disk.kb === i ? ' kb' : ''}" role="treeitem" aria-level="${r.depth + 1}"${r.kids ? ` aria-expanded="${open}"` : ''} aria-selected="${on}" data-path="${escD(r.path)}" style="--pad:${6 + r.depth * 22}px" title="${escD(r.path)}"><button type="button" class="chev${r.kids ? (open ? ' open' : '') : ' none'}" data-chev tabindex="-1" aria-label="${open ? 'Collapse' : 'Expand'} ${escD(r.name)}">${CHEV_SVG}</button><span class="ico">${FOLDER_SVG(15)}</span><span class="nm">${escD(r.name)}${r.added ? '<small title="Also added on its own in Settings. Listed once, here.">· also added</small>' : ''}</span>${r.empty ? '<span class="tag">empty</span>' : `<span class="cnt">${compact(r.count)}</span>`}<button type="button" class="pin${pin ? ' is' : ''}" data-pin tabindex="-1" aria-label="${pin ? 'Unpin' : 'Pin'} ${escD(r.name)}" title="${pin ? 'Unpin' : 'Pin to top'}">${PIN_SVG(pin)}</button></div>`;
+    }
+    // Only the scrolling part (the filter box keeps its focus while you type).
+    function paintTreeRows() {
+        const v = disk.view, box = $('#diskTree .t-scroll');
+        if (!box) return;
+        const u = diskUi(), rows = visibleRows(), pins = u.pins.map(rowOf).filter(Boolean);
+        const pinRow = r => { const up = r.parent && rowOf(r.parent); return `<div class="ti${dkey(r.path) === dkey(disk.path) ? ' on' : ''}" data-path="${escD(r.path)}" style="--pad:6px" title="${escD(r.path)}"><span class="ico">${FOLDER_SVG(15)}</span><span class="nm">${escD(r.name)}${up ? `<small>${escD(up.name)}</small>` : ''}</span><button type="button" class="pin is" data-pin tabindex="-1" aria-label="Unpin ${escD(r.name)}" title="Unpin">${PIN_SVG(true)}</button></div>`; };
+        box.innerHTML = (pins.length ? `<div class="sec"><span>Pinned</span><i class="ln"></i><button type="button" data-act="secPins">${u.pinsHidden ? 'Show' : 'Hide'}</button></div>${u.pinsHidden ? '' : pins.map(pinRow).join('')}`
+            : '<div class="sec"><span>Pinned</span><i class="ln"></i></div><div class="hint">Click the pin on any folder to keep it here.</div>')
+            + '<div class="sec"><span>Your folders</span><i class="ln"></i><button type="button" data-act="expandAll">Expand all</button></div>'
+            + (rows.length ? rows.map(treeRowHtml).join('') : `<div class="hint">${v && v.tree.length ? `No folder named “${escD(disk.filter)}”.` : 'No folders added yet.'}</div>`);
+    }
+    function paintTree() {
+        const v = disk.view, t = $('#diskTree'), u = diskUi();
+        t.classList.toggle('rail', u.rail);
+        t.style.setProperty('--sw', `${u.width}px`);
+        if (u.rail) {
+            const pins = u.pins.map(rowOf).filter(Boolean), roots = (v ? v.tree : []).filter(r => !r.depth);
+            const ico = r => `<div class="ti${dkey(r.path) === dkey(disk.path) ? ' on' : ''}" data-path="${escD(r.path)}" title="${escD(r.name)}"><span class="ico">${FOLDER_SVG(16)}</span></div>`;
+            t.innerHTML = `<div class="t-head"><button type="button" class="ib" data-act="rail" title="Show folder panel" aria-label="Show folder panel">${PANEL_SVG}</button></div><div class="t-scroll">${pins.map(ico).join('')}${pins.length ? '<hr>' : ''}${roots.map(ico).join('')}</div>`;
+            return;
+        }
+        t.innerHTML = `<div class="t-head"><label class="t-filter"><input id="diskFilter" placeholder="Filter folders" value="${escD(disk.filter)}" aria-label="Filter folders" autocomplete="off"></label>
+            <button type="button" class="ib" data-act="collapseAll" title="Collapse all" aria-label="Collapse all"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4-3 4 3M4 10l4 3 4-3"/></svg></button>
+            <button type="button" class="ib" data-act="rail" title="Shrink the folder panel to a rail" aria-label="Collapse panel">${PANEL_SVG}</button></div>
+            <div class="t-scroll" role="tree" aria-label="Folders" tabindex="0"></div>
+            <div class="t-foot"><span>${v ? plural(v.tree.filter(r => !r.depth).length, 'location') : ''}</span><span class="grow"></span><button type="button" class="btn ghost sm" data-act="add" title="Add a folder in Settings">+ Add folder</button></div>
+            <div class="rz" role="separator" aria-orientation="vertical" aria-label="Resize folder panel"></div>`;
+        paintTreeRows();
+    }
+    // The bar parts that follow the open folder: back, up, sort, view, tree. Called from syncControls and after a listing.
     function paintDiskChrome() {
-        const on = state.site === 'disk', v = disk.view;
-        $('#diskNav').hidden = !on; $('#diskSort').hidden = !on; $('#diskTree').hidden = !on; $('#sizeBtn').parentElement.hidden = on; $('#scroller').toggleAttribute('data-disk', on);
-        if (!on) return;
+        const on = state.site === 'disk';
+        $('#diskNav').hidden = !on; $('#diskSort').hidden = !on; $('#diskView').hidden = !on; $('#diskTree').hidden = !on; $('#sizeBtn').parentElement.hidden = on; $('#scroller').toggleAttribute('data-disk', on);
+        if (!on) { $('#diskTop').hidden = true; return; }
+        const v = disk.view, u = diskUi();
         $('#diskBack').disabled = !disk.back.length;
         $('#diskUp').disabled = !(v && v.up);
-        const parts = v ? v.crumb : [];
-        $('#diskCrumb').replaceChildren(...parts.flatMap((c, i) => {
-            const last = i === parts.length - 1, btn = h('button', { type: 'button', 'data-path': c.path, text: c.name });
-            return [i ? h('span', { text: '›' }) : null, last ? h('b', {}, btn) : btn].filter(Boolean);
-        }));
-        const tree = $('#diskTree');
-        tree.replaceChildren(h('div', { class: 'sec-label', text: 'Your folders' }), ...(v ? v.tree : []).map(r => {
-            const b = h('button', { type: 'button', class: `ti${r.on ? ' on' : ''}`, 'data-path': r.path, style: `padding-left: ${8 + r.depth * 14}px`, title: r.path },
-                h('span', { class: 'grow', text: r.name }), h('span', { class: 'cnt mono', text: compact(r.count) }));
-            b.prepend(svgNode(FOLDER_SVG(14)));
-            return b;
-        }));
+        $('#diskSort').textContent = `Sort: ${SORT_LABELS[u.sort]} ${u.dir > 0 ? '↑' : '↓'}`;
+        $('#diskView').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.mode === u.view));
+        paintTree();
+        paintDiskTop();
     }
     async function paintDisk(req) {
         let v;
@@ -4498,9 +4597,14 @@
         catch (err) { if (req === state.reqId) { state.loading = false; $('#grid').replaceChildren(); showEmpty('Could not read the folders', err.message); } return; }
         if (req !== state.reqId) return;
         state.loading = false;
-        disk.view = v; disk.path = v.path;
+        disk.view = v; disk.path = v.path; disk.kb = null;
+        const u = diskUi();
+        if (!u.open) u.open = v.tree.filter(r => !r.depth).map(r => r.path);
+        // Opening a folder opens the folders above it.
+        for (let r = rowOf(v.path); r && r.parent; r = rowOf(r.parent)) if (!isOpenDir(r.parent)) setOpen([r.parent], true);
         state.items = v.files; state.keys = new Set(v.files.map(f => f.key));
-        $('#grid').replaceChildren(...v.subs.map(diskTile), ...v.files.map(f => cardFor(f)));
+        // The list view shows the files as rows in #diskTop; a search always shows cards.
+        $('#grid').replaceChildren(...(u.view === 'list' && !v.searched ? [] : sortedFiles(v.files).map(f => cardFor(f))));
         const here = v.crumb.length ? v.crumb[v.crumb.length - 1].name : 'this folder';
         $('#resultInfo').replaceChildren(v.searched ? `${v.files.length} ${v.files.length === 1 ? 'match' : 'matches'} in ${here} and below` : `${plural(v.subs.length, 'folder')} · ${plural(v.total, 'file')}`);
         $('#empty').hidden = true;
@@ -4511,17 +4615,19 @@
         paintLegend();
         paintLibView();
     }
-    $('#diskTree').addEventListener('click', e => { const b = e.target.closest('[data-path]'); if (b) openFolder(b.dataset.path); });
-    // Right-click a folder in the tree: show it in Explorer; a folder added in Settings can also be taken out again.
-    $('#diskTree').addEventListener('contextmenu', e => {
-        const b = e.target.closest('[data-path]');
-        if (!b) return;
+    const repaintDisk = () => { if (disk.view) paintDisk(state.reqId); };
+    function diskFolderMenu(e, dir) {
         e.preventDefault();
-        const dir = b.dataset.path, roots = state.settings.localFolders || [];
-        const norm = x => String(x).replace(/[\\/]+$/, '').toLowerCase();
-        const root = roots.find(x => norm(x) === norm(dir));
-        showMenu(e, mi('Search in this folder', () => { if (norm(dir) !== norm(disk.path)) openFolder(dir); $('#q').focus(); }),
+        const roots = state.settings.localFolders || [], root = roots.find(x => dkey(x) === dkey(dir)), r = rowOf(dir), pin = isPinned(dir), open = isOpenDir(dir);
+        showMenu(e, mi('Open', () => openFolder(dir)),
+            mi(pin ? 'Unpin from top' : 'Pin to top', () => togglePin(dir), { k: 'P' }), h('div', { class: 'msep' }),
+            r && r.kids ? mi(open ? 'Collapse' : 'Expand', () => { setOpen([dir], !open); paintTreeRows(); }, { k: open ? '←' : '→' }) : null,
+            r && r.kids ? mi('Expand all below', () => { setOpen([dir, ...below(dir).filter(x => x.kids).map(x => x.path)], true); paintTreeRows(); }) : null,
+            r && r.kids ? mi('Collapse all below', () => { setOpen([dir, ...below(dir).map(x => x.path)], false); paintTreeRows(); }) : null,
+            h('div', { class: 'msep' }),
+            mi('Search in this folder', () => { if (dkey(dir) !== dkey(disk.path)) openFolder(dir); $('#q').focus(); }),
             mi('Open in Explorer', () => api.openFolder(dir).catch(err => toast(err.message, 'err'))),
+            mi('Copy path', () => api.copyText(dir).then(() => toast('Path copied'), () => toast('Could not copy'))),
             root ? h('div', { class: 'msep' }) : null,
             root ? mi('Remove from Stock Browser', async () => {
                 try {
@@ -4531,10 +4637,92 @@
                     runSearch(true);
                 } catch (err) { toast(err.message, 'err'); }
             }, { danger: true }) : null);
+    }
+    const dirOf = el => { const b = el.closest('[data-path]'); return b ? b.dataset.path : ''; };
+    $('#diskTree').addEventListener('click', e => {
+        const t = e.target, row = t.closest('.ti[data-path]');
+        if (t.closest('[data-chev]') && row) { const p = row.dataset.path; setOpen([p], !isOpenDir(p)); disk.kb = null; paintTreeRows(); return; }
+        if (t.closest('[data-pin]') && row) return togglePin(row.dataset.path);
+        const act = t.closest('[data-act]');
+        if (act) {
+            const u = diskUi(), v = disk.view, k = act.dataset.act;
+            if (k === 'rail') { u.rail = !u.rail; saveDiskUi(); paintTree(); }
+            else if (k === 'collapseAll') { u.open = []; for (let r = rowOf(disk.path); r && r.parent; r = rowOf(r.parent)) u.open.push(r.parent); saveDiskUi(); paintTreeRows(); }
+            else if (k === 'expandAll') { setOpen(v.tree.filter(r => r.kids).map(r => r.path), true); paintTreeRows(); }
+            else if (k === 'secPins') { u.pinsHidden = !u.pinsHidden; saveDiskUi(); paintTreeRows(); }
+            else if (k === 'add') openSettings('library');
+            return;
+        }
+        if (row) openFolder(row.dataset.path);
     });
-    $('#diskCrumb').addEventListener('click', e => { const b = e.target.closest('[data-path]'); if (b) openFolder(b.dataset.path); });
+    $('#diskTree').addEventListener('dblclick', e => {
+        const row = e.target.closest('.ti[data-path]'), r = row && rowOf(row.dataset.path);
+        if (r && r.kids && !e.target.closest('[data-pin], [data-chev]')) { setOpen([r.path], !isOpenDir(r.path)); paintTreeRows(); }
+    });
+    $('#diskTree').addEventListener('contextmenu', e => { const row = e.target.closest('.ti[data-path]'); if (row) diskFolderMenu(e, row.dataset.path); });
+    $('#diskTree').addEventListener('input', e => { if (e.target.id === 'diskFilter') { disk.filter = e.target.value; disk.kb = null; paintTreeRows(); } });
+    // Keyboard in the tree: arrows move and open/close, Enter opens, P pins, * opens everything below.
+    $('#diskTree').addEventListener('keydown', e => {
+        if (e.target.id === 'diskFilter') { if (e.key === 'Escape' && disk.filter) { disk.filter = ''; e.target.value = ''; paintTreeRows(); } return; }
+        if (!e.target.closest('.t-scroll')) return;
+        const rows = visibleRows(), i = disk.kb != null ? disk.kb : Math.max(0, rows.findIndex(r => dkey(r.path) === dkey(disk.path))), r = rows[i];
+        if (!r || !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'p', 'P', '*'].includes(e.key)) return;
+        e.preventDefault();
+        if (e.key === 'ArrowDown') disk.kb = Math.min(rows.length - 1, i + 1);
+        else if (e.key === 'ArrowUp') disk.kb = Math.max(0, i - 1);
+        else if (e.key === 'ArrowRight') { if (r.kids && !isOpenDir(r.path)) setOpen([r.path], true); else if (r.kids) disk.kb = i + 1; }
+        else if (e.key === 'ArrowLeft') { if (r.kids && isOpenDir(r.path)) setOpen([r.path], false); else if (r.parent) disk.kb = rows.findIndex(x => dkey(x.path) === dkey(r.parent)); }
+        else if (e.key === 'Enter') return openFolder(r.path);
+        else if (e.key === '*') setOpen([r.path, ...below(r.path).filter(x => x.kids).map(x => x.path)], true);
+        else return togglePin(r.path);
+        paintTreeRows();
+        $('#diskTree .ti.kb')?.scrollIntoView({ block: 'nearest' });
+    });
+    // Drag the panel's right edge (200-420 px).
+    $('#diskTree').addEventListener('mousedown', e => {
+        const z = e.target.closest('.rz');
+        if (!z) return;
+        e.preventDefault();
+        const u = diskUi(), x0 = e.clientX, w0 = u.width;
+        z.classList.add('drag');
+        const move = ev => { u.width = Math.max(200, Math.min(420, w0 + ev.clientX - x0)); $('#diskTree').style.setProperty('--sw', `${u.width}px`); };
+        const up = () => { z.classList.remove('drag'); removeEventListener('mousemove', move); removeEventListener('mouseup', up); saveDiskUi(); };
+        addEventListener('mousemove', move); addEventListener('mouseup', up);
+    });
+    // The open folder's header, tiles and list rows.
+    $('#diskTop').addEventListener('click', e => {
+        const t = e.target;
+        if (t.closest('[data-pin]')) { const row = t.closest('[data-path]'); return togglePin(row ? row.dataset.path : disk.path); }
+        const file = t.closest('.fr.file[data-key]');
+        if (file) return void openPlayer(file.dataset.key);
+        const p = dirOf(t);
+        if (p) openFolder(p);
+    });
+    $('#diskTop').addEventListener('keydown', e => {
+        if (e.key !== 'Enter') return;
+        const file = e.target.closest('.fr.file[data-key]');
+        if (file) openPlayer(file.dataset.key); else if (e.target.closest('.ft, .fr')) openFolder(dirOf(e.target));
+    });
+    $('#diskTop').addEventListener('contextmenu', e => {
+        const file = e.target.closest('.fr.file[data-key]');
+        if (file) { e.preventDefault(); return openCardMenu(e, itemByKey(file.dataset.key)); }
+        const p = e.target.closest('.ft, .fr') ? dirOf(e.target) : '';
+        if (p) diskFolderMenu(e, p);
+    });
     $('#diskBack').addEventListener('click', () => { if (disk.back.length) openFolder(disk.back.pop(), { push: false }); });
     $('#diskUp').addEventListener('click', () => { if (disk.view && disk.view.up) openFolder(disk.view.up); });
+    $('#diskView').addEventListener('click', e => {
+        const b = e.target.closest('[data-mode]');
+        if (!b || diskUi().view === b.dataset.mode) return;
+        diskUi().view = b.dataset.mode; saveDiskUi(); repaintDisk();
+    });
+    $('#diskSort').addEventListener('click', e => {
+        const u = diskUi(), pick = s => () => { if (u.sort === s) u.dir *= -1; else { u.sort = s; u.dir = 1; } saveDiskUi(); paintDiskChrome(); };
+        const r = e.currentTarget.getBoundingClientRect();
+        showMenu({ clientX: r.left, clientY: r.bottom + 4 },
+            ...Object.entries(SORT_LABELS).map(([s, label]) => mi(label, pick(s), { checked: u.sort === s })), h('div', { class: 'msep' }),
+            mi(u.dir > 0 ? 'Descending' : 'Ascending', () => { u.dir *= -1; saveDiskUi(); paintDiskChrome(); }));
+    });
     function diskMenu(e, item) {
         const connected = state.resolve.connected, why = connected ? undefined : 'Open this panel from Resolve to add to the timeline';
         showMenu(e, mi('Add to timeline', () => doAction('add', item.key), { k: 'Enter', disabled: !connected, title: why }), mi('Media Pool only', () => doAction('import', item.key), { disabled: !connected, title: why }),

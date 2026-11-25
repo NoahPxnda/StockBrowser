@@ -88,10 +88,13 @@
         <div class="row" id="diskNav" hidden>
             <button class="ib" type="button" id="diskBack" title="Back" aria-label="Back"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg></button>
             <button class="ib" type="button" id="diskUp" title="Up one folder" aria-label="Up one folder"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10l4-4 4 4"/></svg></button>
-            <div class="crumb mono" id="diskCrumb"></div>
         </div>
         <div class="grow"></div>
-        <button class="btn ghost sm" type="button" id="diskSort" hidden title="Folders are listed by name">Sort: Name</button>
+        <button class="btn sm" type="button" id="diskSort" hidden title="Sort folders and files" aria-haspopup="menu">Sort: Name</button>
+        <div class="seg" id="diskView" role="group" aria-label="Show folders as" hidden>
+            <button type="button" data-mode="grid" title="Tiles" aria-label="Tiles"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg></button>
+            <button type="button" data-mode="list" title="List" aria-label="List"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/></svg></button>
+        </div>
         <div class="filters menu-wrap">
             <button class="btn sm" type="button" id="filtersBtn" aria-expanded="false" aria-controls="filtersPanel">
                 <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3 4.5h10M5 8h6M7 11.5h2"/></svg>Filters<span class="mono acc" id="filtersCount" hidden></span>
@@ -150,6 +153,7 @@
     <div id="mainRow">
     <nav class="tree" id="diskTree" aria-label="Folders" hidden></nav>
     <main id="scroller">
+        <div id="diskTop" hidden></div>
         <div id="grid" class="grid" aria-live="polite"></div>
         <div id="empty" class="empty" hidden></div>
         <div id="sentinel" class="sentinel"><button class="btn" id="moreBtn" hidden>Load more</button></div>

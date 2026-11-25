@@ -35,6 +35,7 @@ const DEFAULTS = {
     imageQuality: 'large',     // large | original
     textureQuality: '2k',      // 1k | 2k | 4k | 8k
     localFolders: [],          // your own folders, searchable as the "Folders" site
+    folderUi: {},              // Folders view: { open: [folders left open], pins: [folders], sort, dir, view, rail, width, pinsHidden }
     scanExclude: [],           // "Do not include": subfolder paths or names/patterns (* ?) the folder scan skips
     folderTypes: {},           // folder -> what it holds: sound | music | video | image (missing = auto)
     tvInfo: true,              // episode info for series folders from TVmaze (the show name is sent)

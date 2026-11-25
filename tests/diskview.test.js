@@ -28,10 +28,28 @@ test('breadcrumb and up follow the path; a root has no up', () => {
     assert.equal(view(dirs, roots, P('lib')).up, null);
 });
 
-test('tree: roots with recursive counts, each root and the open path expanded', () => {
+test('tree: every folder once, pre-order, with recursive counts, kid counts and the open one marked', () => {
     const rows = view(dirs, roots, P('proj', 'Footage', 'B-roll')).tree;
-    assert.deepEqual(rows.map(r => [r.name, r.depth, r.count, r.on]), [
-        ['Stock Library', 0, 3, false], ['Videos', 1, 2, false], ['proj', 0, 3, false], ['Footage', 1, 3, false], ['B-roll', 2, 3, true]]);
+    assert.deepEqual(rows.map(r => [r.name, r.depth, r.count, r.on, r.kids]), [
+        ['Stock Library', 0, 3, false, 1], ['Videos', 1, 2, false, 0], ['proj', 0, 3, false, 1], ['Footage', 1, 3, false, 1], ['B-roll', 2, 3, true, 1], ['Drone', 3, 1, false, 0]]);
+    assert.equal(rows[5].parent, P('proj', 'Footage', 'B-roll'));
+    assert.equal(rows[0].parent, null);
+});
+
+test('a root inside another root is listed once, under its parent, and its files count once', () => {
+    const nested = [...roots, { path: P('proj', 'Footage'), name: P('proj', 'Footage') }, { path: P('lib'), name: P('lib') }];
+    const v = view(dirs, nested, P('proj', 'Footage'));
+    assert.deepEqual(v.tree.map(r => r.name), ['Stock Library', 'Videos', 'proj', 'Footage', 'B-roll', 'Drone']);
+    assert.deepEqual(v.tree.filter(r => r.added).map(r => r.name), ['Footage']);
+    assert.equal(v.tree.find(r => r.name === 'proj').count, 3);
+    assert.deepEqual(v.crumb.map(c => c.name), ['proj', 'Footage']);
+    assert.equal(v.up, P('proj'));
+});
+
+test('empty folders are flagged', () => {
+    assert.deepEqual(view(dirs, roots, P('proj')).tree.filter(r => r.empty).map(r => r.name), []);
+    const withEmpty = new Map([...dirs, [P('proj', 'Old'), { files: [] }]]);
+    assert.deepEqual(view(withEmpty, roots, P('proj')).tree.filter(r => r.empty).map(r => r.name), ['Old']);
 });
 
 test('kind filter keeps folders and one kind of file; an unknown path opens the first root', () => {

@@ -20,15 +20,42 @@ function subfolders(dirs, dir) {
     return out.sort((a, b) => path.basename(a).localeCompare(path.basename(b), undefined, { numeric: true, sensitivity: 'base' }));
 }
 
-// roots: [{ path, name }] (the library first). Rows of the tree: every root, plus the subfolders of
-// each root and of each folder above `open` (`open` itself stays closed: its folders are the tiles). { path, name, depth, count, on }.
-function treeRows(dirs, roots, open) {
-    const rows = [], o = open ? norm(open) : '';
-    const add = (p, name, depth) => {
-        rows.push({ path: p, name, depth, count: countUnder(dirs, p), on: norm(p) === o });
-        if (!depth || (o && o !== norm(p) && within(o, norm(p)))) for (const s of subfolders(dirs, p)) add(s, path.basename(s), depth + 1);
+// roots: [{ path, name }] (the library first). A root that lies inside another root (or repeats one) is not a root of its own:
+// it is listed once, under its parent. Returns { roots: the top-level ones, added: Set of the normalised paths merged away }.
+function mergeRoots(roots) {
+    const top = [], added = new Set();
+    roots.forEach((r, i) => {
+        const n = norm(r.path);
+        const inside = roots.some((o, j) => j !== i && within(n, norm(o.path)) && (norm(o.path) !== n || j < i));
+        if (!inside) top.push(r);
+        else if (roots.some(o => norm(o.path) !== n && within(n, norm(o.path)))) added.add(n); // a repeat of the same path is just dropped
+    });
+    return { roots: top, added };
+}
+
+// Every folder under the roots once, in tree order: { path, name, depth, count, on, parent, kids, empty, added }. Which
+// branches are open is the panel's business; counts are every file below (one pass, not one scan per row).
+function treeRows(dirs, roots, open, added = new Set()) {
+    const o = open ? norm(open) : '', rootSet = new Set(roots.map(r => norm(r.path)));
+    const count = new Map(), kids = new Map();
+    for (const [d, c] of dirs) {
+        const n = c.files.length;
+        for (let p = d; ; p = path.dirname(p)) {
+            const k = norm(p);
+            count.set(k, (count.get(k) || 0) + n);
+            if (rootSet.has(k) || path.dirname(p) === p) break;
+        }
+        const up = norm(path.dirname(d));
+        if (up !== norm(d)) (kids.get(up) || kids.set(up, []).get(up)).push(d);
+    }
+    const byName = (a, b) => path.basename(a).localeCompare(path.basename(b), undefined, { numeric: true, sensitivity: 'base' });
+    const rows = [];
+    const add = (p, name, depth, parent) => {
+        const k = norm(p), sub = (kids.get(k) || []).sort(byName), n = count.get(k) || 0;
+        rows.push({ path: p, name, depth, count: n, on: k === o, parent, kids: sub.length, empty: n === 0, added: added.has(k) });
+        for (const s of sub) add(s, path.basename(s), depth + 1, p);
     };
-    for (const r of roots) add(r.path, r.name, 0);
+    for (const r of roots) add(r.path, r.name, 0, null);
     return rows;
 }
 
@@ -52,7 +79,8 @@ function parentOf(roots, dir) {
 
 // One folder (total = every file below it, what the tree counts): its subfolder tiles, its files (by name, A-Z, optionally of one kind) and what the tree and crumb need.
 // With a query (chunk 225) the files are every match below the folder, at any depth, and no folder tiles; `searched` is true.
-function view(dirs, roots, dir, { kind = '', query = '' } = {}) {
+function view(dirs, allRoots, dir, { kind = '', query = '' } = {}) {
+    const { roots, added } = mergeRoots(allRoots);
     const open = dir && roots.some(r => within(norm(dir), norm(r.path))) ? dir : (roots[0] && roots[0].path) || '';
     const words = String(query).toLowerCase().split(/\s+/).filter(Boolean), base = norm(open);
     let files;
@@ -67,7 +95,7 @@ function view(dirs, roots, dir, { kind = '', query = '' } = {}) {
     files = files.filter(f => !kind || f.kind === kind)
         .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
     const subs = words.length ? [] : subfolders(dirs, open).map(s => ({ path: s, name: path.basename(s), files: countUnder(dirs, s), folders: subfolders(dirs, s).length }));
-    return { path: open, up: open ? parentOf(roots, open) : null, crumb: crumb(roots, open), tree: treeRows(dirs, roots, open), subs, files, total: countUnder(dirs, open), searched: words.length > 0 };
+    return { path: open, up: open ? parentOf(roots, open) : null, crumb: crumb(roots, open), tree: treeRows(dirs, roots, open, added), subs, files, total: countUnder(dirs, open), searched: words.length > 0 };
 }
 
-module.exports = { view, treeRows, subfolders, countUnder, crumb, parentOf };
+module.exports = { view, treeRows, mergeRoots, subfolders, countUnder, crumb, parentOf };

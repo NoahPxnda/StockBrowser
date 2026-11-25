@@ -467,13 +467,12 @@
             const by = Object.fromEntries(dirs.map(d => [d.path, d]));
             const open = by[dir] ? dir : 'D:\\Projects\\Footage\\B-roll'; // the board's open folder
             const trail = []; for (let d = by[open]; d; d = d.up && by[d.up]) trail.unshift(d);
-            const onPath = new Set(trail.map(d => d.path));
             const tree = [];
-            const add = (d, depth) => { tree.push({ path: d.path, name: d.name, depth, count: d.count, on: d.path === open }); if (depth === 0 || (onPath.has(d.path) && d.path !== open)) for (const k of d.kids) by[k] ? add(by[k], depth + 1) : null; };
+            const add = (d, depth) => { tree.push({ path: d.path, name: d.name, depth, count: d.count, on: d.path === open, parent: d.up, kids: d.kids.length, empty: d.count === 0, added: d.path === 'D:\\Projects\\Footage' }); for (const k of d.kids) by[k] ? add(by[k], depth + 1) : null; };
             for (const r of ['C:\\Stock Library', 'D:\\Projects', 'E:\\Samples']) add(by[r], 0);
-            const subs = by[open].kids.map(k => by[k] ? { path: k, name: by[k].name, files: by[k].count, folders: by[k].kids.length } : { path: k, name: k.split('\\').pop(), files: { Drone: 14, 'City nights': 9, Rejected: 6 }[k.split('\\').pop()], folders: 0 });
+            const subs = by[open].kids.map(k => by[k] ? { path: k, name: by[k].name, files: by[k].count, folders: by[k].kids.length, mtime: 1.76e12 - k.length * 7e8 } : { path: k, name: k.split('\\').pop(), files: { Drone: 14, 'City nights': 9, Rejected: 6 }[k.split('\\').pop()], folders: 0, mtime: 1.75e12 });
             const F = ([name, sub, art_, d, k = 'video'], i) => ({ key: `${open}\\${name}`, path: `${open}\\${name}`, source: 'folders', id: `d${i}`, kind: k, title: name, tags: '', author: '', pageUrl: '', thumb: art(art_, 320, 180), get preview() { return fixtureClip; },
-                duration: d, width: k === 'image' ? 6000 : 3840, height: k === 'image' ? 4000 : 2160, fps: 50, license: '', credit: false, downloaded: null, ready: true, inProject: false });
+                duration: d, width: k === 'image' ? 6000 : 3840, height: k === 'image' ? 4000 : 2160, fps: 50, mtime: 1.74e12 + i * 3e9, license: '', credit: false, downloaded: null, ready: true, inProject: false });
             const files = open === 'D:\\Projects\\Footage\\B-roll' ? [['C0042.MP4', '4K', 3, 24], ['C0043.MP4', '4K', 1, 21], ['bridge_wide.mov', '4K', 8, 40], ['market_pan.mp4', '1080p', 2, 16], ['sunset_tl.mp4', '4K', 4, 12], ['still_01.jpg', '6000', 5, 0, 'image']].map(F) : [];
             const crumb = trail.flatMap((d, i) => i ? [{ path: d.path, name: d.name }] : d.path.startsWith('D:') ? [{ path: d.path, name: 'D:' }, { path: d.path, name: 'Projects' }] : [{ path: d.path, name: d.name }]);
             const words = query.toLowerCase().split(/\s+/).filter(Boolean), hit = f => words.every(w => f.title.toLowerCase().includes(w));

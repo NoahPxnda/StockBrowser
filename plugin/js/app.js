@@ -4347,7 +4347,7 @@
         const sub = [item.show, countText(item) || groupName(item), folderSeriesBar(item) ? '' : item.author, pickable ? '' : 'click a season to see its episodes'].filter(Boolean).join(' · ');
         bar.replaceChildren(...[
             h('button', { class: 'btn', title: 'Back to the results (Esc)', onclick: () => leavePlaylistView(true) }, icon('back'), 'Back'),
-            presentation ? h('span', { class: 'list-cover changeable', style: 'position:relative;overflow:hidden', onclick: e => { if (item.group?.id) coverMenu(e, item); } }, groupArtwork(presentation)) : cover ? h('img', { class: `list-cover${item.group && ['album', 'pack'].includes(item.group.type) ? ' square' : ''}${item.group && item.group.id ? ' changeable' : ''}`, src: cover, alt: '', draggable: 'false', title: item.group && item.group.id ? 'Click (or right-click the card) to change the cover' : '', onclick: e => { if (item.group && item.group.id) coverMenu(e, item); } }) : null,
+            presentation ? h('span', { class: 'list-cover changeable', style: 'position:relative;overflow:hidden', onclick: e => { if (item.group?.id) coverMenu(e, item); } }, groupArtwork(presentation)) : cover ? h('img', { class: `list-cover${item.group && ['album', 'pack'].includes(item.group.type) ? ' square' : ''}${item.group && item.group.id ? ' changeable' : ''}`, src: cover, alt: '', draggable: 'false', title: item.group && item.group.id ? 'Click (or right-click the card) for Details' : '', onclick: e => { if (item.group && item.group.id) coverMenu(e, item); } }) : null,
             h('div', { class: 'list-head' }, h('div', { class: 'list-title', text: item.show ? cardTitle(item) : listView.title }), h('div', { class: 'list-sub', hidden: presentation?.details === false, text: sub })),
             folder && editMode ? h('button', { class: 'btn', onclick: () => openGroupActions(item) }, 'Edit group') : null,
             pickable ? h('button', { class: 'btn', disabled: listView.loading || !state.items.length || !!basket.run, title: `Pick every ${what} shown here`, onclick: pickAllShown }, icon('check'), 'Pick all') : null,
@@ -4902,13 +4902,7 @@
     async function coverMenu(e, item) {
         if (!item || !item.group) return;
         e.stopPropagation();
-        const go = coverGo(item);
-        const edit = (it, goFn, how, arg) => { closeCardMenu(); openCoverEditor(it, goFn, how, arg); };
-        showMenu(e, h('div', { class: 'mh', text: 'Cover' }),
-            h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openCoverChoices(item, go); } }, 'Find covers online…'),
-            h('button', { role: 'menuitem', onclick: () => edit(item, go, 'pick') }, 'Choose a picture from a file…'),
-            h('button', { role: 'menuitem', onclick: () => edit(item, go, 'paste') }, 'Paste a picture from the clipboard'),
-            h('button', { role: 'menuitem', onclick: go('clear') }, 'Use the automatic cover'),
+        showMenu(e, mi('Details…', () => { closeCardMenu(); editDialogs.openDetailsDialog(item); }, { k: keyOf('edit.details') }),
             h('div', { class: 'msep' }),
             state.site === 'folders' ? mi('Edit library…', () => setEditMode(true), { k: keyOf('organization.edit') }) : null);
     }

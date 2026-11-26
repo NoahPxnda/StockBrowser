@@ -581,6 +581,16 @@
                     orgState.groups = orgState.groups.filter(g => g.id !== k);
                 }
             }
+            if (edit.action === 'nest') {
+                for (const k of edit.keys) {
+                    const source = orgState.groups.find(g => g.id === k), id = 'mock-sec-' + orgState.revision + '-' + k;
+                    orgState.sections = orgState.sections.filter(x => x.groupId !== k);
+                    orgState.sections.push({ id, groupId: edit.targetId, label: source.name });
+                    orgState.groups.filter(c => c.parentId === k).forEach(c => { c.parentId = edit.targetId; c.sectionId = id; });
+                    orgState.files.filter(x => x.groupId === k).forEach(x => { x.groupId = edit.targetId; });
+                    orgState.groups = orgState.groups.filter(g => g.id !== k);
+                }
+            }
             if (edit.action === 'merge') {
                 for (const k of edit.keys) { orgState.groups.filter(c => c.parentId === k).forEach(c => { c.parentId = edit.targetId; }); orgState.sections.filter(x => x.groupId === k).forEach(x => { x.groupId = edit.targetId; }); orgState.files.filter(f => f.groupId === k).forEach(f => { f.groupId = edit.targetId; }); orgState.groups = orgState.groups.filter(g => g.id !== k); }
                 if (edit.label) orgState.groups.find(g => g.id === edit.targetId).name = edit.label;

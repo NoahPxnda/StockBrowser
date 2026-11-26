@@ -498,7 +498,7 @@ class LibraryOrganization {
         const personal = this.current().state.groups.filter(require('./organization').personalAlbum);
         const membershipEdit = ['move', 'remove', 'create'].includes(action) && keys.some(key => personal.some(g => this.keys(this.doc.state, g.id).includes(key)))
             || action === 'move' && personal.some(g => g.id === targetId);
-        const acceptedMerge = action === 'merge' && personal.some(g => keys.some(key => idOf(key) === g.id) || targetId === g.id);
+        const acceptedMerge = ['merge', 'nest'].includes(action) && personal.some(g => keys.some(key => idOf(key) === g.id) || targetId === g.id);
         if (action === 'dissolve' || acceptedMerge || membershipEdit || edit.confirmation !== undefined) {
             if (!edit.confirmation || edit.confirmation !== this.previewEdit(edit).confirmation) throw new Error('Preview and confirm this membership change first.');
         }
@@ -585,6 +585,18 @@ class LibraryOrganization {
                 if (!groupSelection || !targetId || keys.includes(targetId)) throw new Error('Choose a separate target group.');
                 for (const g of groups) this.mergeState(s, g.id, targetId, true);
                 if (label !== undefined) { if (!clean(label)) throw new Error('Type a name first.'); this.group(s, targetId).label = decision(clean(label)); }
+            } else if (action === 'nest') {
+                // Each dragged franchise becomes one divider of the target; its own dividers are dropped.
+                if (!groupSelection || !targetId || keys.includes(targetId)) throw new Error('Choose a separate target group.');
+                const target = this.group(s, targetId);
+                if ([target, ...groups].some(g => g.role !== 'umbrella' || g.division !== division)) throw new Error('Choose a franchise in the same division.');
+                for (const g of groups) {
+                    let divider = s.sections.find(x => x.groupId === target.id && lower(x.label.value) === lower(g.label.value));
+                    if (!divider) { divider = { id: randomUUID(), groupId: target.id, label: decision(g.label.value) }; s.sections.push(divider); }
+                    s.sections = s.sections.filter(x => x.groupId !== g.id);
+                    for (const x of [...s.groups.filter(c => c.parent?.value === g.id), ...s.placements.filter(p => p.groupId.value === g.id)]) x.section = decision(divider.id);
+                    this.mergeState(s, g.id, target.id, true);
+                }
             } else if (action === 'create' || action === 'move') {
                 if (groupSelection && role !== 'set') throw new Error('Only leaf groups can move under a parent.');
                 if (action === 'create' && !clean(label)) throw new Error('Type a group name first.');

@@ -54,7 +54,7 @@ function fixture() {
         undoOrganization: async () => calls.push('undo'),
     };
     const basket = { sel: Sel.empty(), items: new Map() };
-    const context = { $, document, api, editDialogs: { openMergeDialog: g => calls.push(['merge', Array.from(g, i => i.group.id)]) }, Sel, Shortcuts, basket, state: { site: 'folders', kind: 'music', items, reqId: 7 },
+    const context = { $, document, api, editDialogs: { openMergeDialog: g => calls.push(['merge', Array.from(g, i => i.group.id)]), openFranchiseDropDialog: (keys, target) => calls.push(['franchiseDrop', Array.from(keys), target.id]) }, Sel, Shortcuts, basket, state: { site: 'folders', kind: 'music', items, reqId: 7 },
         h: (tag, attrs, ...children) => new Element(tag, attrs, children), icon: () => null,
         itemByKey: key => items.find(i => i.key === key),
         basketItems: () => [...basket.items.values()],
@@ -119,7 +119,7 @@ test('sets move under a same-division umbrella; a set onto a set merges', async 
     assert.deepEqual(f.calls.find(c => c.action), { action: 'move', keys: ['s1'], expectedRevision: 1, targetId: 'u2' });
 });
 
-test('a franchise only merges into another franchise; a mixed selection cannot be dragged', async () => {
+test('a franchise dropped on a franchise asks merge or divider; a mixed selection cannot be dragged', async () => {
     const f = fixture();
     await f.run('setEditMode(true)');
     f.context.beginMoveDrag(f.dragEvent(), f.file('u1'));
@@ -127,8 +127,9 @@ test('a franchise only merges into another franchise; a mixed selection cannot b
     assert.equal(f.run('moveTargetReason({ id: "u2" })'), '');
     for (const t of ['{ before: "u2" }', '{ after: "u2" }', '{ id: "s2" }', '{ root: true }', '{ empty: true, owner: null }']) assert.notEqual(f.run('moveTargetReason(' + t + ')'), '', t);
     await f.context.moveSubmit({ id: 'u2' });
-    assert.deepEqual(f.calls.find(c => c.action), { action: 'merge', keys: ['u1'], targetId: 'u2', expectedRevision: 1 });
-    f.run('cancelMoveDrag()');
+    assert.deepEqual(f.calls.find(c => c[0] === 'franchiseDrop'), ['franchiseDrop', ['u1'], 'u2']);
+    assert.ok(!f.calls.some(c => c.action), 'nothing changes before the choice');
+    assert.equal(f.run('moveDrag'), null);
     f.run("toggleEditItem('s1')");
     f.run("toggleEditItem('a')");
     f.context.beginMoveDrag(f.dragEvent(), f.file('a'));
@@ -331,10 +332,10 @@ test('a file dropped on empty Library space is imported ungrouped for the active
     assert.ok(f.calls.some(c => c[0] === 'toast' && /1 file added.*1 file refused.*a\.txt/.test(c[1])));
 });
 
-test('a drop on a group card in edit mode files into that group with the frozen revision; outside edit mode it is ungrouped', async () => {
+test('a drop on a group card in edit mode files into that group; outside edit mode it is ungrouped', async () => {
     const f = fixture(); const { e } = explorerDrop(f, { groupKey: 's1', organize: true });
     await f.listeners.drop(e);
-    assert.deepEqual(JSON.parse(JSON.stringify(f.calls.find(c => c[0] === 'import')[1])), { paths: ['C:\in\a.mp4'], targetGroupId: 's1', expectedRevision: 5, active: 'music' });
+    assert.deepEqual(JSON.parse(JSON.stringify(f.calls.find(c => c[0] === 'import')[1])), { paths: ['C:\in\a.mp4'], targetGroupId: 's1', active: 'music' });
     const g = fixture(); const browse = explorerDrop(g, { groupKey: 's1', organize: false });
     await g.listeners.drop(browse.e);
     assert.equal(g.calls.find(c => c[0] === 'import')[1].targetGroupId, null);
@@ -345,4 +346,14 @@ test('internal drags carry no Files type and are ignored by the Explorer handler
     await f.listeners.drop(e); f.listeners.dragover(e);
     assert.equal(prevented(), false);
     assert.equal(f.calls.some(c => c[0] === 'import'), false);
+});
+
+test('a drop copied but not filed says so, and an accepted album offers Move anyway', async () => {
+    const f = fixture(); f.needConfirm();
+    const { e } = explorerDrop(f, { groupKey: 's1', organize: true });
+    f.context.api.importDropped = async () => ({ added: 1, filed: 0, keys: ['k1'], notFiled: 'Preview and confirm this membership change first.', refused: [] });
+    await f.listeners.drop(e);
+    assert.ok(f.calls.some(c => c[0] === 'toast' && c[2] === 'err' && /1 file added.*Not filed/.test(c[1])));
+    assert.deepEqual(f.calls.find(c => c.action), { action: 'move', keys: ['k1'], targetId: 's1', expectedRevision: 1 });
+    assert.ok(f.calls.some(c => c[0] === 'toast' && c[3]?.label === 'Move anyway'));
 });

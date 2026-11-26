@@ -279,5 +279,28 @@ window.StockEditDialogs = function createEditDialogs({ api, h, icon, toast, appe
         document.body.append(dlg); dlg.showModal(); name.focus();
     }
 
-    return { openDetailsDialog, openMergeDialog, colorDots };
+    // A franchise dropped on a franchise: merge them, or turn each dragged one into a divider of the target.
+    function openFranchiseDropDialog(keys, target, names) {
+        const dlg = shell('Drop franchise', document.activeElement);
+        const error = h('p', { role: 'alert', class: 'muted small', hidden: true });
+        const run = async action => {
+            buttons.forEach(b => { b.disabled = true; });
+            try {
+                const { revision } = await api.groupEditChoices();
+                const request = { action, keys, targetId: target.id, expectedRevision: revision };
+                request.confirmation = (await api.previewGroupEdit(request)).confirmation;
+                await apply(request); dlg.close();
+            } catch (err) { error.textContent = err.message; error.hidden = false; buttons.forEach(b => { b.disabled = false; }); }
+        };
+        const buttons = [['merge', 'Merge franchises', 'btn'], ['nest', 'Add as divider', 'btn primary']].map(([action, label, cls]) => h('button', { type: 'button', class: cls, onclick: () => run(action) }, label));
+        const named = names.map(n => `"${n}"`).join(', ');
+        dlg.append(h('form', { onsubmit: e => e.preventDefault() }, h('header', {}, h('h2', { text: `Drop on ${target.name}` }), h('button', { class: 'btn icon', type: 'button', 'aria-label': 'Close', onclick: () => dlg.close() }, icon('close'))),
+            h('p', { class: 'muted small', text: `Merge franchises: one franchise named ${target.name}. All dividers are kept.` }),
+            h('p', { class: 'muted small', text: `Add as divider: ${named} ${names.length === 1 ? 'becomes a divider' : 'become dividers'} in ${target.name}. Old dividers are removed.` }),
+            h('p', { class: 'muted small', text: 'Nothing changes on disk.' }), error,
+            h('footer', {}, h('button', { type: 'button', class: 'btn', onclick: () => dlg.close() }, 'Cancel'), ...buttons)));
+        document.body.append(dlg); dlg.showModal(); buttons[1].focus();
+    }
+
+    return { openDetailsDialog, openMergeDialog, openFranchiseDropDialog, colorDots };
 };

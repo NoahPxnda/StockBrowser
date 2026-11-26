@@ -326,3 +326,26 @@ test('chunk 211: move members orders placements; move sectionId sets the section
     edit({ action: 'ungroup', keys: [parent] });
     assert.ok(!st().sections.some(s => s.groupId === parent));
 });
+
+test('nesting a franchise turns it into one divider of the target and drops its own dividers', async t => {
+    const f = await editable(t, 'music', ['A/01.mp3', 'B/01.mp3', 'C/01.mp3']);
+    const edit = change => f.org.edit({ ...change, expectedRevision: f.org.doc.revision });
+    const state = () => f.org.doc.state;
+    const [a, b, c] = ['A', 'B', 'C'].map(n => state().groups.find(g => g.label.value === n).id);
+    const franchise = (label, keys) => { edit({ action: 'create', keys, label }); return state().groups.find(g => g.label.value === label).id; };
+    const target = franchise('Danganronpa', [a]), source = franchise("Eden's Garden", [b, c]);
+    f.org.section(a, 'Games', f.org.doc.revision);
+    f.org.section(b, 'Prologue', f.org.doc.revision);
+    const before = structuredClone(state());
+    edit({ action: 'nest', keys: [source], targetId: target });
+    assert.ok(!state().groups.some(g => g.id === source), 'the dragged franchise is gone');
+    assert.deepEqual(state().sections.map(s => [s.groupId, s.label.value]).sort(), [[target, "Eden's Garden"], [target, 'Games']]);
+    const made = state().sections.find(s => s.label.value === "Eden's Garden").id;
+    for (const id of [b, c]) {
+        const g = state().groups.find(x => x.id === id);
+        assert.deepEqual([g.parent.value, g.section.value], [target, made]);
+    }
+    f.org.undo(f.org.doc.revision);
+    assert.deepEqual(state(), before, 'one undo restores everything');
+    assert.throws(() => edit({ action: 'nest', keys: [a], targetId: target }), /franchise/i);
+});

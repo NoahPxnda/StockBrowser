@@ -1981,7 +1981,7 @@
             return false;
         }
     }
-    // What a drop sends: { label, merge } for the Merge dialog, else { label, sections | req, create }.
+    // What a drop sends: { label, merge } for the Merge dialog, { franchise } for merge-or-divider, else { label, sections | req, create }.
     function dropPlan(session, target) {
         const { keys, revision } = session, base = { keys, expectedRevision: revision };
         if (session.divider) {
@@ -1989,7 +1989,7 @@
             order.splice(order.indexOf(target.divider) + (from < to ? 1 : 0), 0, session.divider);
             return { label: 'the new position', sections: { action: 'reorderSections', groupId: session.owner, order, expectedRevision: revision } };
         }
-        if (session.role === 'umbrella') return { label: groupById(target.id).name, req: { action: 'merge', targetId: target.id, ...base } };
+        if (session.role === 'umbrella') return { franchise: groupById(target.id) };
         if (target.root) return { label: 'Ungrouped', req: { action: session.groupSelection ? 'ungroup' : 'remove', ...base } };
         if (target.empty) {
             if (!session.groupSelection) return { label: 'a new group', create: true, req: { action: 'create', label: 'New ' + (NEW_WORD[session.division] || 'group'), ...base } };
@@ -2025,6 +2025,7 @@
         const session = moveDrag;
         const plan = dropPlan(session, target);
         if (plan.merge) { cancelMoveDrag(); editDialogs.openMergeDialog(plan.merge); return; }
+        if (plan.franchise) { cancelMoveDrag(); editDialogs.openFranchiseDropDialog(session.keys, plan.franchise, session.keys.map(k => groupById(k).name)); return; }
         const known = new Set(manualChoices.groups.map(g => g.id));
         moveBusy = true;
         try {
@@ -2095,11 +2096,14 @@
         const paths = api.pathsForFiles(e.dataTransfer.files).filter(Boolean);
         if (!paths.length) return toast('Could not read the dropped files.', 'err');
         try {
-            const r = await api.importDropped({ paths, targetGroupId: t.id, expectedRevision: t.id ? manualChoices?.revision : undefined, active: state.kind });
+            const r = await api.importDropped({ paths, targetGroupId: t.id, active: state.kind });
             const parts = [r.added ? plural(r.added, 'file') + ' added' : '', r.filed ? plural(r.filed, 'file') + ' filed in the group' : ''].filter(Boolean);
             const why = r.refused.length ? ` ${plural(r.refused.length, 'file')} refused: ${r.refused.slice(0, 3).map(f => `${f.name} (${f.reason})`).join('; ')}${r.refused.length > 3 ? '…' : ''}` : '';
-            toast((parts.join(', ') || 'Nothing added.') + why, r.refused.length && !parts.length ? 'err' : 'ok');
+            const unfiled = r.notFiled ? ` Not filed in the group: ${r.notFiled}` : '';
+            toast((parts.join(', ') || 'Nothing added.') + why + unfiled, r.notFiled || r.refused.length && !parts.length ? 'err' : 'ok');
             if (t.id) manualChoices = await api.groupEditChoices().catch(() => manualChoices);
+            // An album with accepted membership asks first, like a drag inside the app (sendDrop offers "Move anyway").
+            if (/Preview and confirm/.test(r.notFiled || '') && manualChoices) await sendDrop({ action: 'move', keys: r.keys, targetId: t.id, expectedRevision: manualChoices.revision });
             if (r.added || r.filed) await refreshManualView();
         } catch (err) { toast(err.message, 'err'); }
     }, true);
@@ -4235,10 +4239,10 @@
         const grid = $('#grid'), scroller = $('#scroller'), scroll = scroller.scrollTop, restore = anchorView(scroller, grid), online = onlineAudio();
         const { franchises, loose, ungrouped } = LV.bandLayout(state.items, { showUngroupedBelow: online || (state.settings.showUngroupedBelow !== false && !(editMode && state.settings.showUngroupedPanel)) });
         bandsApplied = true; grid.classList.add('bands'); scroller.dataset.bands = '1';
-        const secBlock = (label, body, cls = '') => h('section', { class: 'fr plain ' + cls }, h('div', { class: 'sec-label', text: label }), body);
         // Every node is rebuilt: the card or franchise head that had keyboard focus gets it back below.
         const had = document.activeElement?.closest?.('#grid .card[data-key], #grid .fr-head');
         const focusSel = !had ? null : had.classList.contains('fr-head') ? `.fr.band[data-key="${CSS.escape(had.parentElement.dataset.key)}"] > .fr-head` : `.card[data-key="${CSS.escape(had.dataset.key)}"]`;
+        const secBlock = (label, body, cls = '') => h('section', { class: 'fr plain ' + cls }, h('div', { class: 'sec-label', text: label }), body);
         grid.replaceChildren(...franchises.map(bandNode),
             ...(loose.length ? [secBlock(GROUP_LABEL[state.kind] || 'Albums', h('div', { class: 'loose' }, ...loose.map(a => albNode(a))), 'loose-albums')] : []),
             ...(ungrouped.length ? [secBlock(online ? TRACK_LABEL[state.kind] || 'Tracks' : 'Ungrouped', h('div', { class: state.kind === 'video' ? 'grid ugrid' : 'grid audio ugrid' }, ...ungrouped.map(i => cardFor(i))), online ? 'online-tracks' : 'ungrouped-files')] : []));
@@ -4247,8 +4251,8 @@
         // Online results were queued as they arrived (runSearch); the new cards only need watching again.
         if (online) observeAhead(ungrouped); else fetchAllAhead(ungrouped);
         scroller.scrollTop = scroll; restore?.();
-        paintCrumb(); refocus();
         if (focusSel && !document.activeElement?.closest?.('#grid')) grid.querySelector(focusSel)?.focus({ preventScroll: true });
+        paintCrumb(); refocus();
     }
     function leaveBands() {
         if (!bandsApplied) return;
@@ -4275,8 +4279,8 @@
         // An open group names itself instead: its own bar carries the counts (state.items holds its parts, not the Library).
         const counts = listView ? '' : crumbCounts(state.kind, n, albums.length, state.hasMore && !state.loading);
         $('#libraryCrumb').replaceChildren(h('span', { text: 'Library' }), h('span', { text: '/' }), h('b', { text: cap(KIND_LABEL[state.kind] || state.kind) }),
-            ...(counts ? [h('span', { class: 'mono', style: 'font-size: 11px; margin-left: 4px', text: counts })] : []));
             ...(listView ? [h('span', { text: '/' }), h('b', { text: listView.title })] : []),
+            ...(counts ? [h('span', { class: 'mono', style: 'font-size: 11px; margin-left: 4px', text: counts })] : []));
         const o = libraryOverview;
         $('#librarySize').textContent = o ? `Library · ${o.bytes ? `${(o.bytes / 2 ** 30).toFixed(1)} GB` : plural((o.organized || 0) + (o.ungrouped || 0), 'file')}` : '';
     }

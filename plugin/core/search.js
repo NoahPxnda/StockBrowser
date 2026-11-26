@@ -175,7 +175,9 @@ class Searcher {
                 const { filters: postFilters, ...native } = request || {};
                 return { name: n, ...(await this.searchOne(n, { ...params, ...native, filters: postFilters || filters, ...own, query, ...ask }, { signal })) };
             } catch (e) {
-                return { name: n, items: [], hasMore: false, error: { source: n, message: e.message, needsKey: !!e.needsKey } };
+                // A TypeError is a parser tripping on an odd answer; its text means nothing to the user.
+                const message = e instanceof TypeError ? `${SOURCES[n]?.label || n} sent results that could not be read.` : e.message;
+                return { name: n, items: [], hasMore: false, error: { source: n, message, needsKey: !!e.needsKey } };
             }
         }));
         if (signal?.aborted) return { ...CANCELLED, items: [], errors: [] };

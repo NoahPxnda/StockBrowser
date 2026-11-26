@@ -31,6 +31,7 @@ const assetDivision = a => a.division ?? (a.kind === 'audio' ? null : a.kind);
 const compatible = (a, division) => {
     if (assetDivision(a) !== division) return false;
     return division === 'video' ? a.kind === 'video'
+        : division === 'gif' && a.kind === 'video' ? true // GIF folders hold video clips (folders.js TYPE_KIND)
         : division === 'music' || division === 'sfx' ? a.kind === 'audio'
             : ['image', 'texture', 'illustration', 'gif'].includes(division) ? a.kind === 'image' || a.kind === 'gif' : false;
 };

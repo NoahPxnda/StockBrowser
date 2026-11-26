@@ -66,19 +66,20 @@ test('a file already under a library root is filed, not copied', async () => {
     assert.deepEqual(plan.file.map(f => f.src), [inside]);
 });
 
-test('with no typed root the first Auto root is used, else Imported/<Division>', async () => {
+test('with no typed root the first Auto root is used, else the file is refused', async () => {
     const s = setup();
     const src = s.write('clip.mov');
-    const auto = await planDrop([src], { settings: { localFolders: [s.music, s.autoRoot], folderTypes: { [s.music]: 'music' } }, downloadDir: s.dl });
+    const auto = await planDrop([src], { settings: { localFolders: [s.music, s.autoRoot], folderTypes: { [s.music]: 'music' } } });
     assert.equal(auto.copy[0].dest, path.join(s.autoRoot, 'clip.mov'));
-    const none = await planDrop([src], { settings: { localFolders: [], folderTypes: {} }, downloadDir: s.dl });
-    assert.equal(none.copy[0].dest, path.join(s.dl, 'Imported', 'Video', 'clip.mov'));
+    const none = await planDrop([src], { settings: { localFolders: [], folderTypes: {} } });
+    assert.equal(none.copy.length, 0);
+    assert.match(none.refused[0].reason, /No library folder/);
 });
 
 test('audio on empty space follows the active tab: Music, otherwise Sound', async () => {
     const s = setup();
     const src = s.write('a.wav');
-    const settings = { localFolders: [s.music], folderTypes: { [s.music]: 'music' } };
+    const settings = { localFolders: [s.music, s.autoRoot], folderTypes: { [s.music]: 'music' } };
     assert.equal((await planDrop([src], { settings, active: 'music', downloadDir: s.dl })).copy[0].division, 'music');
     assert.equal((await planDrop([src], { settings, active: 'video', downloadDir: s.dl })).copy[0].division, 'sfx');
 });

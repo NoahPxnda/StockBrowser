@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-const app = fs.readFileSync(require.resolve('../plugin/js/app.js'), 'utf8');
+const app = fs.readFileSync(require.resolve('../plugin/js/app.js'), 'utf8').replace(/\r\n/g, '\n'); // CRLF checkouts
 // The start-up block of init(): everything that fetches before the first paint.
 const src = app.slice(app.indexOf('    async function init()'), app.indexOf('        buildTabs();\n        syncControls();'));
 

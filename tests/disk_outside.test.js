@@ -1,12 +1,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const folders = require('../plugin/core/sources/folders');
+const { tempDir } = require('./helpers');
 
 test('Up from an added folder opens the real parent folder, read from disk, not the Stock Library', async () => {
-    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'sb-outside-'));
+    const base = tempDir('sb-outside-');
     const lib = path.join(base, 'lib'), proj = path.join(base, 'proj'), loose = path.join(base, 'loose');
     for (const d of [lib, proj, loose]) fs.mkdirSync(d);
     fs.writeFileSync(path.join(base, 'top.mp4'), '');

@@ -3,6 +3,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const vm = require('node:vm');
+const { tempDir } = require('./helpers');
 
 const root = path.join(__dirname, '../plugin');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
@@ -167,7 +168,7 @@ test('chunk 209: editView and editContents fall back to defaults', () => {
     const { Settings, DEFAULTS } = require('../plugin/core/settings');
     assert.strictEqual(DEFAULTS.editView, 'grid');
     assert.deepStrictEqual(DEFAULTS.editContents, {});
-    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sb209-')), 'settings.json');
+    const file = path.join(tempDir('sb209-'), 'settings.json');
     fs.writeFileSync(file, JSON.stringify({ editView: 'bogus', editContents: { music: 'names', video: 'huge', sfx: 3 } }));
     const s = new Settings(file);
     assert.strictEqual(s.get('editView'), 'grid');

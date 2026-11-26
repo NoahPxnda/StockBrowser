@@ -1,11 +1,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const zlib = require('node:zlib');
 const { install, addToPath } = require('../plugin/core/ytdlpinstall');
+const { tempDir } = require('./helpers');
 
 // A stored (uncompressed) zip of { name: Buffer }.
 function makeZip(files) {
@@ -27,7 +27,7 @@ const exe = Buffer.from('MZ fake yt-dlp');
 const goodZip = makeZip({ 'yt-dlp.exe': exe, '_internal/base.dll': Buffer.from('dll') });
 const sha = b => crypto.createHash('sha256').update(b).digest('hex');
 function setup(over = {}) {
-    const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ytinst-')), 'bin');
+    const dir = path.join(tempDir('ytinst-'), 'bin');
     const zip = over.zip || goodZip;
     const calls = { fetch: [], paths: [] };
     const fetch = async url => { calls.fetch.push(url); return /SHA2-256SUMS$/.test(url) ? Buffer.from(`${over.sum || sha(zip)}  yt-dlp_win.zip\n${'0'.repeat(64)}  yt-dlp.exe\n`) : zip; };

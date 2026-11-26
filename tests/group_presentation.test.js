@@ -1,16 +1,16 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const A = require('../plugin/core/appearance');
 const { Settings } = require('../plugin/core/settings');
 const { buildSetup, readSetup } = require('../plugin/core/setupfile');
+const { tempDir } = require('./helpers');
 const album = { key: 'album', title: 'Album', playlist: { folder: 'album', count: 3 }, group: { type: 'album', id: 'a' }, localThumb: '/chosen.jpg' };
 const regular = { key: 'regular', playlist: { folder: 'pack' }, group: { type: 'pack' } };
 
 test('independent sparse group choices survive reload and backups without changing layouts or covers', t => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'group-presentation-'));
+    const dir = tempDir('group-presentation-');
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
     const file = path.join(dir, 'settings.json');
     fs.writeFileSync(file, JSON.stringify({ musicLayout: 'grid', albumTracks: 'grid', cardSize: { music: 1 }, coverOverrides: { a: '/chosen.jpg' } }));

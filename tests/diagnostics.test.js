@@ -1,10 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const { DevLog } = require('../plugin/core/devlog');
-const temp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'diagnostics-'));
+const { tempDir } = require('./helpers');
+const temp = () => tempDir('diagnostics-');
 const rows = dir => fs.readFileSync(path.join(dir, 'dev.log'), 'utf8').trim().split('\n').map(JSON.parse);
 
 test('persistence omits private payloads and keeps bounded app-relative stack frames', () => {

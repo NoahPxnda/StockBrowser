@@ -17,7 +17,7 @@ const asset = () => ({
 test('different stems are different jobs, the same stem shares one', async () => {
     const f = fakeFetch({ [URL1]: Buffer.from('bytes') });
     const lib = new Library(tempSettings(), f);
-    const dir = require('path').join(require('os').tmpdir(), 'dr-' + process.pid);
+    const dir = require('./helpers').tempDir('dr-');
     const [a, b] = await Promise.all([lib.ensure(asset(), { stem: dir + '/one' }), lib.ensure(asset(), { stem: dir + '/two' })]);
     assert.notEqual(a.path, b.path);
     assert.equal(f.count(URL1), 2);

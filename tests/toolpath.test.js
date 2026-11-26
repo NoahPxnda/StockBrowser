@@ -1,12 +1,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { toolPathOk } = require('../plugin/core/toolpath');
+const { tempDir } = require('./helpers');
 
 test('Chunk 128: tool path must be an existing ffmpeg/yt-dlp exe', () => {
-    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'tp-'));
+    const d = tempDir('tp-');
     const ff = path.join(d, 'ffmpeg.exe'), cmd = path.join(d, 'calc.exe');
     fs.writeFileSync(ff, ''); fs.writeFileSync(cmd, '');
     assert.ok(toolPathOk('ffmpegPath', ''));

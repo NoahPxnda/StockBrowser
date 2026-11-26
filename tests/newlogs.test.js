@@ -1,13 +1,13 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const { DevLog } = require('../plugin/core/devlog');
+const { tempDir } = require('./helpers');
 
 test('newlogs shows only unread lines; seq continues after restart; checks only when on', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'newlogs-'));
+    const dir = tempDir('newlogs-');
     const run = (...a) => execFileSync('node', [path.join(__dirname, '..', 'tools', 'newlogs.js'), '--dir', dir, ...a], { encoding: 'utf8' });
     const log = new DevLog(dir);
     log.check('tags', { n: 2, by: 'local' });            // off: not written
@@ -29,7 +29,7 @@ test('newlogs shows only unread lines; seq continues after restart; checks only 
 });
 
 function fixture(t) {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'newlogs-reader-'));
+    const dir = tempDir('newlogs-reader-');
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
     return { dir, run: (...args) => execFileSync(process.execPath, [path.join(__dirname, '..', 'tools', 'newlogs.js'), '--dir', dir, ...args], { encoding: 'utf8' }),
         write: (name, value) => fs.writeFileSync(path.join(dir, name), value) };

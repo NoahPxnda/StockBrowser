@@ -1,12 +1,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { planDrop, runDrop } = require('../plugin/core/dropimport');
+const { tempDir } = require('./helpers');
 
 function setup() {
-    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'drop-'));
+    const base = tempDir('drop-');
     const mk = (...p) => { const d = path.join(base, ...p); fs.mkdirSync(d, { recursive: true }); return d; };
     const inbox = mk('inbox'), videos = mk('lib', 'videos'), music = mk('lib', 'music'), autoRoot = mk('lib', 'auto'), dl = mk('downloads');
     const write = (name, body = 'data') => { const f = path.join(inbox, name); fs.writeFileSync(f, body); return f; };

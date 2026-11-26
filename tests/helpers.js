@@ -3,8 +3,18 @@ const os = require('os');
 const path = require('path');
 const { Settings } = require('../plugin/core/settings');
 
-function tempDir() {
-    return fs.mkdtempSync(path.join(os.tmpdir(), 'stockbrowser-test-'));
+// Every temp folder a test file makes is removed when its process exits.
+const made = [];
+process.on('exit', () => {
+    for (const dir of made) {
+        try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); } catch (err) { console.error(`temp not removed: ${dir}: ${err.message}`); }
+    }
+});
+
+function tempDir(prefix = 'stockbrowser-test-') {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+    made.push(dir);
+    return dir;
 }
 
 // The library index of these settings (its folder is made): the app keeps it in its data folder, not in the library.

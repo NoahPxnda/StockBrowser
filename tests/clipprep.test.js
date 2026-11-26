@@ -1,9 +1,9 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const { prepArgs, prepKey, ClipPrep, dragFile } = require('../plugin/core/clipprep');
+const { tempDir } = require('./helpers');
 
 test('prepArgs: range, video only, audio only', () => {
     assert.deepEqual(prepArgs('a.mp4', 'o.mov', { start: 2, end: 5 }, 'av'),
@@ -22,7 +22,7 @@ test('prepKey changes with marks and media', () => {
 });
 
 test('dragFile: prepared file is used, otherwise pending and never the whole file', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prep-'));
+    const dir = tempDir('prep-');
     const src = path.join(dir, 'a.mp4'); fs.writeFileSync(src, 'x');
     const calls = [];
     const prep = new ClipPrep(() => path.join(dir, 'Converted'), async () => 'ff', async (bin, args) => { calls.push(args); fs.writeFileSync(args[args.length - 1], 'y'); });
@@ -44,7 +44,7 @@ function prepIn(dir) {
 }
 
 test('clip names: readable, a taken name gets _2, a repeat finds its file through clips.json', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prep-'));
+    const dir = tempDir('prep-');
     const src = path.join(dir, 'rain.mp4'); fs.writeFileSync(src, 'x');
     const other = path.join(dir, 'other'); fs.mkdirSync(other);
     const src2 = path.join(other, 'rain.mp4'); fs.writeFileSync(src2, 'x');
@@ -62,7 +62,7 @@ test('clip names: readable, a taken name gets _2, a repeat finds its file throug
 });
 
 test('clip names: an older drag_<key> file is used as it is and never renamed', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prep-'));
+    const dir = tempDir('prep-');
     const src = path.join(dir, 'rain.mp4'); fs.writeFileSync(src, 'x');
     const range = { start: 1, end: 2 };
     const old = path.join(dir, 'Converted', 'drag_' + prepKey(src, fs.statSync(src).mtimeMs, range, 'av') + '.mov');

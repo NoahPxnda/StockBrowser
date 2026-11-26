@@ -1,14 +1,14 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const vm = require('vm');
 const { DevLog } = require('../plugin/core/devlog');
+const { tempDir } = require('./helpers');
 const source = file => fs.readFileSync(path.join(__dirname, '../plugin', file), 'utf8');
 
 function mainHandlers(t) {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'diagnostics-wiring-'));
+    const dir = tempDir('diagnostics-wiring-');
     const devlog = new DevLog(dir);
     t.after(() => { devlog.close(); fs.rmSync(dir, { recursive: true, force: true }); });
     const handlers = new Map(), listeners = new Map(), opened = [];

@@ -1,12 +1,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const vm = require('vm');
 const { createRequire } = require('module');
 const { EventEmitter } = require('events');
 const { Normalizer } = require('../plugin/core/normalize');
+const { tempDir } = require('./helpers');
 const settings = { get: () => null };
 function logger() {
     const rows = [];
@@ -161,7 +161,7 @@ test('yt-dlp spawned downloads finish once for cancellation, stall and nonzero e
 });
 
 test('yt-dlp successful spawn preserves final output path and safe completion', async t => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tool-diagnostics-'));
+    const dir = tempDir('tool-diagnostics-');
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
     const file = path.join(dir, 'private.mp4');
     fs.writeFileSync(file, '');

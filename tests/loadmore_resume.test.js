@@ -10,3 +10,11 @@ test('nothing in flight keeps the page; first page never goes to 0', () => {
     assert.equal(resumePage({ loading: false, page: 3 }), 3);
     assert.equal(resumePage({ loading: true, page: 1 }), 1);
 });
+
+test('a next page that failed outright is asked for again; a partial or first-page failure is not', () => {
+    const { retryPage } = require('../plugin/core/loadmore');
+    assert.equal(retryPage({ reset: false, calls: 1, errors: 1, fresh: 0, page: 3 }), 2);
+    assert.equal(retryPage({ reset: false, calls: 3, errors: 1, fresh: 10, page: 3 }), null);
+    assert.equal(retryPage({ reset: true, calls: 1, errors: 1, fresh: 0, page: 1 }), null);
+    assert.equal(retryPage({ reset: false, calls: 1, errors: 0, fresh: 0, page: 3 }), null);
+});

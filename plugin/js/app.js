@@ -861,7 +861,7 @@
         const req = ++state.reqId;
         if (reset) {
             state.filteredPages = 0;
-            state.page = 1; state.items = []; state.keys = new Set(); state.exhausted = []; state.mixCarry = new Map(); state.hasMore = false;
+            state.page = 1; state.pageFailed = false; state.items = []; state.keys = new Set(); state.exhausted = []; state.mixCarry = new Map(); state.hasMore = false;
             state.dupeCount = 0; state.hiddenCount = 0;
             stopHover();
             fetchAllAhead([], true);
@@ -968,6 +968,9 @@
         clearSkeletons();
         state.exhausted = agg.exhausted;
         state.hasMore = agg.hasMore || state.mixCarry.size > 0;
+        // A failed next page stays on offer through the button (scrolling would only repeat the error).
+        const back = StockLoadMore.retryPage({ reset, calls: calls.length, errors: agg.errors.length, fresh: agg.fresh || 0, page: state.page });
+        if (back !== null) { state.page = back; state.hasMore = true; state.pageFailed = true; }
         // Sites without a key are simply left out (Settings → Sites says "needs a free key").
         if (reset || agg.errors.length) showNotices(agg.errors);
         updateResultInfo(agg);
@@ -1162,14 +1165,14 @@
         const byScroll = top > lastScrollTop;
         lastScrollTop = top;
         if (StockLoadMore.shouldLoad({
-            loading: state.loading, hasMore: state.hasMore, site: state.site, page: state.page, byScroll,
+            loading: state.loading, hasMore: state.hasMore && !state.pageFailed, site: state.site, page: state.page, byScroll,
             sentinelTop: $('#sentinel').getBoundingClientRect().top, viewport: window.innerHeight, youtube: asksYoutube(),
         })) {
             state.page += 1;
             runSearch(false);
         }
     }, { passive: true });
-    $('#moreBtn').addEventListener('click', () => { state.page += 1; runSearch(false); });
+    $('#moreBtn').addEventListener('click', () => { state.page += 1; state.pageFailed = false; runSearch(false); });
 
     // ---------- result size ----------
     const sizeKey = () => state.site === 'collections' ? 'coll' : state.kind;

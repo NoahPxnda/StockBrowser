@@ -27,5 +27,9 @@
     // loading: that page was counted before it arrived and is abandoned, so ask for it again.
     function resumePage(s) { return s.loading && s.page > 1 ? s.page - 1 : s.page; }
 
-    return { shouldLoad, filteredRetries, resumePage, YOUTUBE_AUTO_PAGES };
+    // A next page that failed outright (every site erred, nothing new arrived) was never loaded:
+    // the page to count instead, so Load more asks for it again. null = keep the page.
+    function retryPage(s) { return !s.reset && s.calls > 0 && s.errors >= s.calls && !s.fresh ? s.page - 1 : null; }
+
+    return { shouldLoad, filteredRetries, resumePage, retryPage, YOUTUBE_AUTO_PAGES };
 });

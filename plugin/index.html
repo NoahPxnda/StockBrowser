@@ -1,0 +1,867 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Security-Policy"
+          content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: file: data:; media-src 'self' https: file: data: blob:; connect-src 'self'; frame-src https://www.youtube-nocookie.com; object-src 'none'">
+    <title>Stock Browser</title>
+    <link rel="stylesheet" href="css/app.css">
+    <link rel="stylesheet" href="css/settings.css">
+</head>
+<body>
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+        <symbol id="g-volume" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><path d="M2.5 6h2.5l3.5-3v10l-3.5-3H2.5z"/><path d="M11 5.5a3.5 3.5 0 010 5"/></symbol>
+        <symbol id="g-mute" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><path d="M2.5 6h2.5l3.5-3v10l-3.5-3H2.5z"/><path d="M11 6l3 4M14 6l-3 4"/></symbol>
+        <symbol id="g-pin" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><path d="M6 2h4l-.5 4 2.5 2.5H4L6.5 6zM8 8.5V14"/></symbol>
+        <symbol id="g-gear" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="2.3"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/></symbol>
+        <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 20l-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+        <symbol id="i-gear" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+        <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+        <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19.5h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+        <symbol id="i-expand" viewBox="0 0 24 24"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+        <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+        <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+        <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+        <symbol id="i-link" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+        <symbol id="i-pool" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3 9h18M8 4v5" stroke="currentColor" stroke-width="1.8"/></symbol>
+        <symbol id="i-grip" viewBox="0 0 24 24"><g fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></g></symbol>
+        <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+        <symbol id="i-volume" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+        <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+        <symbol id="i-star" viewBox="0 0 24 24"><path style="fill: var(--star-fill, none)" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/></symbol>
+        <symbol id="i-more" viewBox="0 0 24 24"><g fill="currentColor"><circle cx="6" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18" cy="12" r="1.7"/></g></symbol>
+        <symbol id="i-level" viewBox="0 0 24 24"><path d="M5 8v8M9.5 8v8M14.5 8v8M19 8v8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M3 5h18M3 19h18" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" opacity=".55"/></symbol>
+        <symbol id="i-skipsilence" viewBox="0 0 24 24"><path d="M3 12h5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-dasharray="1.5 2.2"/><path d="M7 8.5l3.5 3.5L7 15.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M14 9v6M17.5 5v14M21 9.5v5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+        <symbol id="i-pin" viewBox="0 0 24 24"><path d="M9 4h6M10 4v6l-3 4h10l-3-4V4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 14v6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+        <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor"/></symbol>
+        <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor"/></symbol>
+        <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+        <symbol id="i-stack" viewBox="0 0 24 24"><rect x="3" y="8" width="14" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 5h11a2 2 0 0 1 2 2v9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M8.5 11.5v5l4-2.5z" fill="currentColor"/></symbol>
+        <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+        <symbol id="i-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    </svg>
+
+    <div class="titlebar" aria-hidden="true"><img src="img/app.png" alt="" width="16" height="16"><span>Stock Browser</span></div>
+    <header class="top">
+        <h1 class="visually-hidden">Stock Browser</h1>
+        <div class="seg" id="scopeTabs" role="group" aria-label="Where to look">
+            <button type="button" data-scope="online" title="Search the sites">Online</button>
+            <button type="button" data-scope="disk" title="Your own folders, as they are on your disk">Folders</button>
+            <button type="button" data-scope="folders" title="Your organised library of downloaded and own files. The Project filter shows what you used in a Resolve project.">Library</button>
+        </div>
+        <nav class="kinds" id="kindChips" role="radiogroup" aria-label="Media type">
+            <button type="button" role="radio" data-kind="all" hidden>All</button>
+            <button type="button" role="radio" data-kind="video">Video</button>
+            <button type="button" role="radio" data-kind="image">Image</button>
+            <button type="button" role="radio" data-kind="texture">Texture</button>
+            <button type="button" role="radio" data-kind="illustration">Illustrations</button>
+            <button type="button" role="radio" data-kind="gif">GIF</button>
+            <button type="button" role="radio" data-kind="audio">Sound</button>
+            <button type="button" role="radio" data-kind="music">Music</button>
+        </nav>
+        <form class="search" id="searchForm" autocomplete="off">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
+            <input id="q" type="search" aria-label="Search" title="Ctrl+K: actions" placeholder="Search, or type / for filters" spellcheck="false" role="combobox" aria-controls="slashList" aria-expanded="false">
+            <div id="slashList" class="menu" role="listbox" aria-label="Filters" hidden></div>
+        </form>
+        <div class="row bar-right">
+            <div class="vol vol-inline menu-wrap" title="Preview volume. Right-click for sound options">
+                <button class="ib" type="button" id="muteBtn" title="Mute previews" aria-label="Mute previews" aria-pressed="false"><svg class="ico"><use href="#g-volume"/></svg></button>
+                <input type="range" id="volume" class="rng" min="0" max="1" step="0.02" aria-label="Preview volume" title="Preview volume">
+                <div class="menu sound-panel" id="soundMenu" hidden role="menu" aria-label="Preview sound">
+                            <button class="mi chk" type="button" role="menuitemcheckbox" id="normBtn" aria-checked="false" title="Normalize: every sound you hover or play comes out at the same loudness (only what you hear here; files stay unchanged)"><span>Normalize loudness</span></button>
+                            <button class="mi chk" type="button" role="menuitemcheckbox" id="compBtn" aria-checked="false" title="Compress volume: the loud and quiet parts of a sound come out closer together (only what you hear here; files stay unchanged)"><span>Compress volume</span></button>
+                            <button class="mi chk" type="button" role="menuitemcheckbox" id="skipBtn" aria-checked="false" title="Skip silence: sounds you hover or play start at the first sound instead of a silent start (only what you hear here; files stay unchanged)"><span>Skip silence</span></button>
+                </div>
+            </div>
+            <button class="ib" type="button" id="pinBtn" aria-pressed="false" title="Always on top" aria-label="Always on top"><svg class="ico"><use href="#g-pin"/></svg></button>
+            <span class="vsep"></span>
+            <span class="row t3 resolve-stat"><span class="dot" id="resolveDot" aria-hidden="true"></span>Resolve</span>
+            <button class="ib" type="button" id="settingsBtn" title="Settings" aria-label="Settings"><svg class="ico"><use href="#g-gear"/></svg></button>
+        </div>
+    </header>
+    <div class="subbar" id="resultsBar">
+        <nav class="kinds" id="siteTabs" aria-label="Sites"></nav>
+        <div class="crumb" id="libraryCrumb" hidden></div>
+        <div class="row" id="diskNav" hidden>
+            <button class="ib" type="button" id="diskBack" title="Back" aria-label="Back"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg></button>
+            <button class="ib" type="button" id="diskUp" title="Up one folder" aria-label="Up one folder"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10l4-4 4 4"/></svg></button>
+        </div>
+        <div class="grow"></div>
+        <button class="btn sm" type="button" id="diskSort" hidden title="Sort folders and files" aria-haspopup="menu">Sort: Name</button>
+        <div class="seg" id="diskView" role="group" aria-label="Show folders as" hidden>
+            <button type="button" data-mode="grid" title="Tiles" aria-label="Tiles"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg></button>
+            <button type="button" data-mode="list" title="List" aria-label="List"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/></svg></button>
+        </div>
+        <div class="filters menu-wrap">
+            <button class="btn sm" type="button" id="filtersBtn" aria-expanded="false" aria-controls="filtersPanel">
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3 4.5h10M5 8h6M7 11.5h2"/></svg>Filters<span class="mono acc" id="filtersCount" hidden></span>
+            </button>
+                <div class="menu fpanel" id="filtersPanel" hidden role="dialog" aria-label="Filters">
+                    <div class="row ffoot"><span class="t3 grow" id="filtersOnCount"></span><button class="btn ghost sm" type="button" id="filtersReset">Reset</button><button class="btn primary sm" type="button" id="filtersDone">Done</button></div>
+                </div>
+        </div>
+        <div class="menu-wrap" data-for="search">
+            <button class="btn ghost sm" type="button" id="sortBtn" data-menu="sortMenu" aria-haspopup="true" aria-expanded="false" aria-label="Sort by">Sort:&nbsp;<span id="sortLabel">Most popular</span></button>
+            <div class="menu-panel" id="sortMenu" hidden role="menu" aria-label="Sort by">
+                <button class="menu-item" type="button" role="menuitemradio" data-sort="popular" aria-checked="true"><span>Most popular</span></button>
+                <button class="menu-item" type="button" role="menuitemradio" data-sort="latest" aria-checked="false"><span>Newest</span></button>
+            </div>
+            <select data-f="sort" id="sortSelect" aria-label="Sort by" hidden><option value="popular">Most popular</option><option value="latest">Newest</option></select>
+        </div>
+        <div class="menu-wrap">
+            <button class="btn ghost sm" type="button" id="sizeBtn" data-menu="sizeMenu" aria-haspopup="true" aria-expanded="false" title="Result size. Also Ctrl + mouse wheel over the results, Ctrl + = / Ctrl + −, Ctrl + 0 resets">Size:&nbsp;<span id="cardSizeLabel">M</span></button>
+            <div class="menu-panel size-panel" id="sizeMenu" hidden role="group" aria-label="Result size">
+                <input type="range" id="cardSize" min="0" max="4" step="1" value="2" aria-label="Result size">
+                <div class="size-ticks" aria-hidden="true"><span>XS</span><span>S</span><span>M</span><span>L</span><span>XL</span></div>
+            </div>
+        </div>
+        <button class="btn sm" type="button" id="editLibraryBtn" hidden title="Edit library (Ctrl+Shift+E)"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 2.5l3 3L6 13H3v-3z"/></svg>Edit library</button>
+    </div>
+    <header id="editFrame" class="editbar" hidden role="region" aria-label="Editing library">
+        <span class="badge-e">Editing</span>
+        <div class="crumb"><span>Library</span><span>/</span><b id="editKind"></b></div>
+        <span class="t3" style="font-size: 12px">Changes save as you go</span>
+        <div class="grow"></div>
+        <button type="button" class="ib" id="editUndo" aria-label="Undo, Ctrl+Z" title="Undo (Ctrl+Z)"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3L2 6l3 3"/><path d="M2 6h7a4 4 0 010 8H6"/></svg></button>
+        <button type="button" class="ib" id="editRedo" aria-label="Redo, Ctrl+Shift+Z" title="Redo (Ctrl+Shift+Z)"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 3l3 3-3 3"/><path d="M14 6H7a4 4 0 000 8h3"/></svg></button>
+        <button type="button" class="btn primary sm" id="editFinish">Finish</button>
+    </header>
+
+    <div class="ctoast" id="countToast" role="status" hidden></div>
+    <div id="noticeSlot" class="notices" role="region" aria-label="Notices">
+        <div id="notices"></div>
+        <div id="updateNotice"></div>
+        <div id="resolveNotice"></div>
+        <div id="keyReminder"></div>
+    </div>
+
+    <div id="collBar" class="coll-bar" hidden>
+        <div class="coll-list" id="collList" role="tablist" aria-label="Collections"></div>
+        <div class="coll-actions" id="collActions"></div>
+    </div>
+
+
+    <div id="editBar" class="edit-bar-actions edit-bar" hidden role="toolbar" aria-label="Manual organization"></div>
+
+    <div id="moveBadge" class="move-badge" hidden aria-hidden="true"></div>
+
+    <div id="listBar" class="list-bar" hidden role="toolbar" aria-label="Opened playlist"></div>
+
+    <div id="mainRow">
+    <nav class="tree" id="diskTree" aria-label="Folders" hidden></nav>
+    <main id="scroller">
+        <div id="diskTop" hidden></div>
+        <div id="grid" class="grid" aria-live="polite"></div>
+        <div id="empty" class="empty" hidden></div>
+        <div id="sentinel" class="sentinel"><button class="btn" id="moreBtn" hidden>Load more</button></div>
+    </main>
+    <aside class="side" id="albumPanel" aria-label="Open album" hidden></aside>
+    <aside class="side ungrouped-side" id="ungroupedSide" aria-label="Ungrouped files" hidden></aside>
+    <button type="button" class="ungrouped-rail" id="ungroupedRail" hidden title="Show the Ungrouped list (U)" aria-label="Show the Ungrouped list, U"><span>Ungrouped</span><span class="mono" id="ungroupedRailCount"></span></button>
+    </div>
+
+    <footer class="footbar" id="statusBar">
+        <span id="resultInfo" class="result-info"></span><span id="libraryLine" class="result-info" hidden></span><span id="giphyMark" class="giphy-mark" hidden>Powered by GIPHY</span>
+        <span>Hover plays · click opens · right-click for more</span>
+        <span class="grow"></span>
+        <span class="row legend" id="legendFree"><span class="lic" style="background: var(--ok)"></span>Free for commercial use</span>
+        <span class="row legend" id="legendWarn"><span class="lic" style="background: var(--warn)"></span>Check the rights yourself</span>
+        <button class="quiet" type="button" id="creditsBtn" title="Credits for the clips on your timeline">Credits for this timeline</button>
+        <span class="mono" id="librarySize" hidden></span><span id="editFootL" class="edit-foot"></span><span class="grow edit-foot"></span><span id="editFootR" class="edit-foot">Changes save as you go</span>
+    </footer>
+
+    <div id="player" class="player scrim" hidden role="dialog" aria-modal="true" aria-labelledby="pTitle">
+        <section class="pop" tabindex="-1" aria-label="Player">
+            <div class="row phead">
+                <b class="grow trunc"><span id="pTitle"></span> <span id="pByline" class="t3"></span></b>
+                <span class="t3 mono" id="pCount"></span>
+                <button type="button" class="ib" id="pPrev" aria-label="Previous result, up arrow" title="Previous result (↑)"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10l4-4 4 4"/></svg></button>
+                <button type="button" class="ib" id="pNext" aria-label="Next result, down arrow" title="Next result (↓)"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button>
+                <button type="button" class="ib" id="pClose" aria-label="Close, Esc" title="Close (Esc)"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+            </div>
+            <div class="pbody">
+                <div class="pmain">
+                    <div class="stage" id="pStage"></div>
+                    <div class="row ptransport" id="pTransport"></div>
+                </div>
+                <aside>
+                    <div class="pfacts" id="pFacts"></div>
+                    <div class="row ptags" id="pTags"></div>
+                    <label class="save-as" id="pSaveAsRow" hidden>Save as
+                        <select id="pSaveAs"><option value="sfx">Sound effect</option><option value="music">Music</option></select></label>
+                    <div class="yt-options" id="pYt" hidden>
+                        <label>Download as <select id="pYtMode"><option value="av">Video with audio</option><option value="video">Video only</option><option value="audio">Audio only</option></select></label>
+                    </div>
+                    <div class="list-info" id="pListInfo" hidden></div>
+                    <div class="pacts">
+                        <div class="pghost">
+                            <button type="button" class="btn ghost sm" id="pSimilar">Find similar</button>
+                            <button type="button" class="btn ghost sm" id="pFolder">Show in folder</button>
+                            <button type="button" class="btn ghost sm" id="pPage">Open on site ↗</button>
+                        </div>
+                        <button type="button" class="btn primary" id="pOpenList" hidden>Open playlist</button>
+                        <button type="button" class="btn primary" id="pAdd">Add to timeline</button>
+                        <div class="pgrid">
+                            <button type="button" class="btn sm" id="pImport">Media Pool only</button>
+                            <button type="button" class="btn sm" id="pDownload">Download</button>
+                        </div>
+                        <button type="button" class="btn sm" id="pDownloadAll" hidden>Download all</button>
+                        <div class="pprogress" id="pProgress" hidden><span></span></div>
+                        <button type="button" class="btn ghost sm" id="pCancel" hidden title="Stop the download and remove the half file">Cancel download</button>
+                    </div>
+                </aside>
+            </div>
+        </section>
+    </div>
+
+    <dialog id="settings" class="shell sheet wide">
+        <form method="dialog" id="settingsForm" novalidate>
+            <header>
+                <div class="settings-heading">
+                    <h1 id="settingsCurrentPage">General</h1>
+                    <span id="setChanged" class="set-changed" hidden></span>
+                </div>
+                <button type="button" class="btn sm" id="setResetPage" hidden>Reset changes</button>
+                <button aria-label="Close settings" value="done">×</button>
+            </header>
+            <div class="layout">
+                <nav id="setNav" aria-label="Settings pages">
+                    <div class="set-nav-title">Settings</div>
+                    <div id="settingsSearchHost">
+                    </div>
+                    <div id="setTabs">
+                        <button type="button" data-tab="general">General</button>
+                        <h2>Finding media</h2>
+                        <button type="button" data-tab="sites">Sites and keys</button>
+                        <button type="button" data-tab="search">Search</button>
+                        <button type="button" data-tab="browsing">Browsing</button>
+                        <h2>Your files</h2>
+                        <button type="button" data-tab="downloads">Downloads</button>
+                        <button type="button" data-tab="places">Folders and bins</button>
+                        <button type="button" data-tab="library">Library</button>
+                        <h2>Controls</h2>
+                        <button type="button" data-tab="shortcuts">Shortcuts</button>
+                        <button type="button" data-tab="developer">Developer</button>
+                        <button type="button" data-tab="appearance" hidden>Appearance</button>
+                    </div>
+                </nav>
+                <div class="content">
+                    <div class="mobile-page">
+                        <label for="setPage">Page</label>
+                        <select id="setPage">
+                            <option value="general">General</option>
+                            <optgroup label="Finding media">
+                                <option value="sites">Sites and keys</option>
+                                <option value="search">Search</option>
+                                <option value="browsing">Browsing</option>
+                            </optgroup>
+                            <optgroup label="Your files">
+                                <option value="downloads">Downloads</option>
+                                <option value="places">Folders and bins</option>
+                                <option value="library">Library</option>
+                            </optgroup>
+                            <optgroup label="Controls">
+                                <option value="shortcuts">Shortcuts</option>
+                            </optgroup>
+                            <option value="developer">Developer</option>
+                            <option value="appearance" hidden>Appearance</option>
+                        </select>
+                    </div>
+                    <div id="settingsMobileSearchHost">
+                        <div class="searchbar" id="settingsSearch">
+                            <input type="search" id="setSearch" placeholder="Find a setting" aria-label="Search all settings" autocomplete="off" spellcheck="false">
+                            <button type="button" id="settingsClear" aria-label="Clear search" hidden>×</button>
+                            <div class="settings-matches" id="setResults" role="listbox" hidden>
+                            </div>
+                            <p class="muted" id="setNone" hidden>No settings match that.</p>
+                        </div>
+                    </div>
+                    <main data-page="general" class="redrawn" aria-labelledby="settingsCurrentPage">
+                        <p class="page-sub">The app itself: size, help, backup and updates.</p>
+                        <section class="card">
+                            <div class="head"><div><h3>Interface</h3></div></div>
+                            <div class="rows">
+                                <div class="row" data-setting="Interface size"><div class="label lbl">Interface size<small class="default-hint"><span id="uiScaleHint">Auto matches your screen.</span> <span id="uiScaleNow"></span></small></div><span class="seg" data-seg="uiScale" role="group" aria-label="Interface size"><input type="hidden" name="uiScale"><button type="button" data-value="auto">Auto</button><button type="button" data-value="smaller">Smaller</button><button type="button" data-value="larger">Larger</button><button type="button" data-value="fixed">100%</button></span></div>
+                                <div class="row" data-setting="Show help buttons"><label class="lbl" for="setting-hideHelp">Show help buttons<small class="default-hint">The small ? next to settings.</small></label><input id="setting-hideHelp" type="checkbox" class="switch" name="hideHelp"></div>
+                            </div>
+                        </section>
+                        <section class="card">
+                            <div class="head"><div><h3>Setup backup</h3><p>Saves your settings and connections. Media files are not included.</p></div></div>
+                            <div class="rows">
+                                <div class="row" data-setting="Back up or restore"><div class="label lbl">Back up or restore<small class="default-hint">You choose whether the backup includes API keys.</small></div><span class="actions"><button type="button" id="setupExport">Export setup…</button><button type="button" id="setupImport">Import setup…</button></span></div>
+                            </div>
+                        </section>
+                        <section class="card">
+                            <div class="head"><div><h3>About and updates</h3></div></div>
+                            <div class="rows">
+                                <div class="row" data-setting="Stock Browser"><div class="label lbl">Stock Browser<small class="default-hint"><span id="versionText"></span></small></div><span class="actions"><span id="updateState" role="status"></span><button type="button" id="updateCheck">Check for updates</button></span></div>
+                                <div class="row" data-setting="Check for updates automatically"><label class="lbl" for="setting-updateChecks">Check for updates automatically</label><input id="setting-updateChecks" type="checkbox" class="switch" name="updateChecks"></div>
+                                <div class="row" data-setting="Sources and licensing"><div class="label lbl">Sources and licensing<small class="default-hint">How you may use files from each site.</small></div><button type="button" id="helpBtn">Open</button></div>
+                                <div class="row" data-setting="Uninstall"><div class="label lbl">Uninstall<small class="default-hint">Removes the app. Your media files stay.</small></div><button type="button" class="danger" id="uninstallBtn" hidden>Uninstall…</button></div>
+                            </div>
+                        </section>
+                    </main>
+                    <main data-page="sites" class="section-lines" aria-labelledby="settingsCurrentPage" hidden>
+                        <section class="group">
+                            <h2>Sites <span class="help" role="button" tabindex="0" aria-label="Help: Sites" data-tip="On makes a site available in the source picker. In All includes it in searches across all sites. You can keep a site available without including it in All.">?</span>
+                            </h2>
+                            <p class="section-intro">Pick the sites you want to search. Use In All to include a site in searches across all sites.</p>
+                            <div id="siteToggles">
+                            </div>
+                        </section>
+                        <section class="group">
+                            <h2>API keys <span class="help" role="button" tabindex="0" aria-label="Help: API keys" data-tip="Use a service API key or access token, never your account password. Editing a key clears its previous connection check.">?</span>
+                            </h2>
+                            <p class="section-intro">Recommended sites come first. Open a site for instructions and its key. Every supported service remains available here.</p>
+                            <div id="keyRows">
+                            </div>
+                            <details id="freesoundExtras" class="freesound-originals">
+                                <summary>Original-file downloads</summary>
+                                <p class="muted">Search and MP3 previews use your API key. Original WAV, FLAC and other files also require a client ID and Freesound login.</p>
+                                <div class="row" data-setting="Client ID">
+                                    <label for="setting-freesoundClientId">Client ID</label>
+                                    <input id="setting-freesoundClientId" name="freesoundClientId" autocomplete="off" spellcheck="false">
+                                </div>
+                                <div class="actions">
+                                    <button type="button" id="fsLogin">Log in to Freesound</button>
+                                    <span id="fsState" role="status">
+                                    </span>
+                                </div>
+                            </details>
+                            <div id="shutterstockExtras">
+                                <div class="row" data-setting="Subscription ID">
+                                    <label for="setting-shutterstockSubscription">Subscription ID<small class="default-hint">Downloads use your own paid API plan and require license confirmation.</small>
+                                    </label>
+                                    <input id="setting-shutterstockSubscription" name="shutterstockSubscription" autocomplete="off">
+                                </div>
+                                <div class="row" data-setting="Sandbox mode">
+                                    <label for="setting-shutterstockSandbox">Sandbox mode</label>
+                                    <input id="setting-shutterstockSandbox" name="shutterstockSandbox" type="checkbox">
+                                </div>
+                            </div>
+                        </section>
+                        <div class="row" data-setting="Remind me about missing keys">
+                            <label for="setting-keyReminder">Remind me about missing keys</label>
+                            <input id="setting-keyReminder" type="checkbox" class="switch" name="keyReminder">
+                        </div>
+                    </main>
+                    <main data-page="search" class="" aria-labelledby="settingsCurrentPage" hidden>
+                        <div id="searchDefaultsEditor">
+                        </div>
+                    </main>
+                    <main data-page="browsing" class="redrawn" aria-labelledby="settingsCurrentPage" hidden>
+                        <p class="page-sub">How results look, move and sound while you pick.</p>
+                        <section class="card">
+                            <div class="head"><div><h3>Cards</h3></div></div>
+                            <div class="rows">
+                                <div class="row" data-setting="Play on hover"><label class="lbl" for="setting-hoverPreviews">Play on hover<small class="default-hint">Videos and sounds play when the pointer rests on a card.</small></label><input id="setting-hoverPreviews" type="checkbox" class="switch" name="hoverPreviews"></div>
+                                <div class="row" data-setting="Preview key"><label class="lbl" for="hoverKey">Preview key<small class="default-hint" id="hoverKeyHint">Not needed while Play on hover is on.</small></label><input name="hoverKey" id="hoverKey" aria-label="Preview key" readonly autocomplete="off" spellcheck="false" maxlength="1" title="Click, then press a key"></div>
+                                <div class="row" data-setting="Autoplay GIFs"><label class="lbl" for="setting-gifAutoplay">Autoplay GIFs<small class="default-hint">GIFs move without hovering.</small></label><input id="setting-gifAutoplay" type="checkbox" class="switch" name="gifAutoplay"></div>
+                                <div class="row" data-setting="Titles on music covers"><div class="label lbl">Titles on music covers</div><span class="seg" data-seg="musicCoverTitles" role="group" aria-label="Titles on music covers"><input type="hidden" name="musicCoverTitles"><button type="button" data-value="always">Always</button><button type="button" data-value="hover">On hover</button></span></div>
+                                <div class="row" data-setting="Show ungrouped files"><label class="lbl" for="setting-showUngroupedBelow">Show ungrouped files<small class="default-hint">Listed below your groups in the Library.</small></label><input id="setting-showUngroupedBelow" type="checkbox" class="switch" name="showUngroupedBelow"></div>
+                            </div>
+                        </section>
+                        <section class="card">
+                            <div class="head"><div><h3>Media type tabs</h3><p>Applies to Online, Folders and Library.</p></div></div>
+                            <div class="rows">
+                                <div class="row" data-setting="Textures"><div class="label lbl">Textures</div><span class="seg" data-seg="textureTab" role="group" aria-label="Textures"><input type="hidden" name="textureTab"><button type="button" data-value="own">Own tab</button><button type="button" data-value="image">Inside Image</button></span></div>
+                                <div class="row" data-setting="Illustrations"><div class="label lbl">Illustrations</div><span class="seg" data-seg="illustrationTab" role="group" aria-label="Illustrations"><input type="hidden" name="illustrationTab"><button type="button" data-value="own">Own tab</button><button type="button" data-value="image">Inside Image</button></span></div>
+                                <div class="row" data-setting="GIFs"><div class="label lbl">GIFs</div><span class="seg" data-seg="gifTab" role="group" aria-label="GIFs"><input type="hidden" name="gifTab"><button type="button" data-value="own">Own tab</button><button type="button" data-value="image">Inside Image</button></span></div>
+                            </div>
+                        </section>
+                        <section class="card">
+                            <div class="head"><div><h3>Preview sound</h3><p>Changes only what you hear here. Files stay unchanged.</p></div></div>
+                            <div class="rows">
+                                <div class="row" data-setting="Even out loudness"><span class="ico" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 3h12M4 6.5v7M8 6.5v7M12 6.5v7"/></svg></span><label class="lbl" for="setting-levelPreviews">Even out loudness<small class="default-hint">Plays every preview at a similar volume.</small></label><input id="setting-levelPreviews" type="checkbox" class="switch" name="levelPreviews"></div>
+                                <div class="row" data-setting="Compress volume"><span class="ico" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 8h12M8 1.5v4M6 3.5l2 2 2-2M8 14.5v-4M6 12.5l2-2 2 2"/></svg></span><label class="lbl" for="setting-compressVolume">Compress volume<small class="default-hint">Brings quiet and loud parts closer together.</small></label><input id="setting-compressVolume" type="checkbox" class="switch" name="compressVolume"></div>
+                                <div class="row" data-setting="Skip silence"><span class="ico" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3 3.5L9.5 8 3 12.5zM12.5 3.5v9"/></svg></span><label class="lbl" for="setting-skipSilence">Skip silence<small class="default-hint">Starts each preview at the first sound.</small></label><input id="setting-skipSilence" type="checkbox" class="switch" name="skipSilence"></div>
+                                <details class="more" id="silenceSettings" hidden><summary>Silence settings</summary>
+                                    <div class="row" data-setting="Silence threshold (dB)"><label class="lbl" for="setting-sa.silenceDb">Silence threshold (dB)<small class="default-hint">Anything quieter counts as silence.</small></label><input id="setting-sa.silenceDb" name="sa.silenceDb" type="number" step="1" min="-60" max="-6"></div>
+                                    <div class="row" data-setting="Shortest silence to skip (seconds)"><label class="lbl" for="setting-sa.silenceMin">Shortest silence to skip (seconds)<small class="default-hint">0 skips any silence.</small></label><input id="setting-sa.silenceMin" name="sa.silenceMin" type="number" step="0.1" min="0" max="10"></div>
+                                </details>
+                            </div>
+                        </section>
+                    </main>
+                    <main data-page="downloads" class="redrawn" aria-labelledby="settingsCurrentPage" hidden>
+                        <p class="page-sub">What you get when you download, and what happens to the file.</p>
+                        <section class="card">
+                            <div class="head"><div><h3>Quality</h3></div></div>
+                            <div class="rows">
+                                <div class="row" data-setting="Video"><label class="lbl" for="setting-videoQuality">Video</label><select id="setting-videoQuality" name="videoQuality"><option value="sd">SD</option><option value="720p">720p</option><option value="1080p">1080p</option><option value="1440p">1440p</option><option value="4k">4K</option><option value="best">Best available</option></select></div>
+                                <div class="row" data-setting="Images"><div class="label lbl">Images</div><span class="seg" data-seg="imageQuality" role="group" aria-label="Images"><input type="hidden" name="imageQuality"><button type="button" data-value="large">Large (fast)</button><button type="button" data-value="original">Original</button></span></div>
+                                <div class="row" data-setting="Textures"><div class="label lbl">Textures</div><span class="seg" data-seg="textureQuality" role="group" aria-label="Textures"><input type="hidden" name="textureQuality"><button type="button" data-value="1k">1K</button><button type="button" data-value="2k">2K</button><button type="button" data-value="4k">4K</button><button type="button" data-value="8k">8K</button></span></div>
+                                <div class="row" data-setting="Sounds"><label class="lbl" for="setting-soundQuality">Sounds<small class="default-hint" id="soundQualityHint"></small></label><select id="setting-soundQuality" name="soundQuality"><option value="hq-mp3">High-quality MP3</option><option value="original">Original</option></select></div>
+                                <div class="row" data-setting="Reuse an existing download"><label class="lbl" for="setting-reuseAnyQuality">Reuse an existing download<small class="default-hint">If you have the file in another quality, use that one.</small></label><input id="setting-reuseAnyQuality" type="checkbox" class="switch" name="reuseAnyQuality"></div>
+                                <div class="row" data-setting="Embed thumbnail or album cover"><label class="lbl" for="setting-embedCovers">Embed thumbnail or album cover</label><input id="setting-embedCovers" type="checkbox" class="switch" name="embedCovers"></div>
+                            </div>
+                        </section>
+                        <section class="card">
+                            <div class="head"><div><h3>Tags</h3></div></div>
+                            <div class="rows">
+                                <div class="row" data-setting="Automatically copy over site tags"><label class="lbl" for="setting-copySiteTags">Automatically copy over site tags<small class="default-hint">New downloads keep the tags their site lists for them.</small></label><input id="setting-copySiteTags" type="checkbox" class="switch" name="copySiteTags"></div>
+                            </div>
+                        </section>
+                        <section class="card">
+                            <div class="head"><div><h3>YouTube</h3></div></div>
+                            <div class="rows">
+                                <div class="row" data-setting="Download"><div class="label lbl">Download</div><span class="seg" data-seg="youtubeMode" role="group" aria-label="Download"><input type="hidden" name="youtubeMode"><button type="button" data-value="av">Video + audio</button><button type="button" data-value="video">Video only</button><button type="button" data-value="audio">Audio only</button></span></div>
+                                <div class="row" data-setting="Audio format"><div class="label lbl">Audio format<small class="default-hint" id="audioFormatHint"></small></div><span class="seg" data-seg="youtubeAudioFormat" role="group" aria-label="Audio format"><input type="hidden" name="youtubeAudioFormat"><button type="button" data-value="mp3">MP3</button><button type="button" data-value="wav">WAV</button></span></div>
+                                <div class="row" data-setting="Download only the marked In / Out range"><label class="lbl" for="setting-partOnlyDownload">Download only the marked In / Out range<small class="default-hint">YouTube and pasted links. Off downloads the whole file.</small></label><input id="setting-partOnlyDownload" type="checkbox" class="switch" name="partOnlyDownload"></div>
+                                <div class="row" data-setting="Show playlists in results"><label class="lbl" for="setting-youtubePlaylists">Show playlists in results</label><input id="setting-youtubePlaylists" type="checkbox" class="switch" name="youtubePlaylists"></div>
+                                <div class="row" data-setting="Treat short unlabelled audio as Sound"><label class="lbl" for="setting-shortAudioSoundSeconds">Treat short unlabelled audio as Sound</label><select id="setting-shortAudioSoundSeconds" name="shortAudioSoundSeconds"><option value="0">Off</option><option value="15">Under 15 seconds</option><option value="30">Under 30 seconds (recommended)</option><option value="60">Under 60 seconds</option></select></div>
+                                <div class="row" data-setting="Longest YouTube result in Sound and Music"><label class="lbl" for="setting-youtubeMaxMinutes">Longest YouTube result in Sound and Music</label><select id="setting-youtubeMaxMinutes" name="youtubeMaxMinutes"><option value="10">10 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option><option value="0">No limit</option></select></div>
+                            </div>
+                        </section>
+                        <section class="card">
+                            <div class="head"><div><h3>Processing</h3><p>Originals always stay unchanged.</p></div></div>
+                            <div class="rows">
+                                <div class="row" data-setting="Normalize new sounds"><div class="label lbl">Normalize new sounds<small class="default-hint" id="normalizeHint"></small></div><span class="seg" data-seg="normalizeSounds" role="group" aria-label="Normalize new sounds"><input type="hidden" name="normalizeSounds"><button type="button" data-value="off">Off</button><button type="button" data-value="peak">Peak</button><button type="button" data-value="loudness">Loudness</button></span></div>
+                                <div class="row" data-setting="Convert videos to"><label class="lbl" for="setting-convertVideo">Convert videos to<small class="default-hint">Applied when a video is added to Resolve. Needs ffmpeg.</small></label><select id="setting-convertVideo" name="convertVideo"><option value="">Leave as is</option><option value="dnxhr">DNxHR HQ (.mov)</option><option value="prores">ProRes 422 (.mov)</option><option value="mp4">MP4 H.264</option></select></div>
+                                <div class="row" data-setting="Convert sounds to"><label class="lbl" for="setting-convertAudio">Convert sounds to<small class="default-hint">Applied when a sound is added to Resolve. Needs ffmpeg.</small></label><select id="setting-convertAudio" name="convertAudio"><option value="">Leave as is</option><option value="wav">WAV 48 kHz</option></select></div>
+                                <div class="row" data-setting="Save converted files"><div class="label lbl">Save converted files<small class="default-hint" id="convertSaveHint"></small></div><span class="seg" data-seg="convertSaveTo" role="group" aria-label="Save converted files"><input type="hidden" name="convertSaveTo"><button type="button" data-value="library">Converted folder</button><button type="button" data-value="beside">Next to original</button></span></div>
+                                <div class="row" data-setting="Clean up unused converted copies"><label class="lbl" for="setting-cleanConverted">Clean up unused converted copies<small class="default-hint">Deletes copies whose project stayed closed for 30 days. Originals are kept.</small></label><input id="setting-cleanConverted" type="checkbox" class="switch" name="cleanConverted"></div>
+                                <details class="more"><summary>Audio targets</summary>
+                                    <div class="row" data-setting="Loudness target (LUFS)"><label class="lbl" for="setting-sa.lufs">Loudness target (LUFS)</label><input id="setting-sa.lufs" name="sa.lufs" type="number" step="0.5" min="-40" max="-5"></div>
+                                    <div class="row" data-setting="True peak (dBTP)"><label class="lbl" for="setting-sa.truePeak">True peak (dBTP)</label><input id="setting-sa.truePeak" name="sa.truePeak" type="number" step="0.1" min="-9" max="0"></div>
+                                    <div class="row" data-setting="Loudness range (LU)"><label class="lbl" for="setting-sa.lra">Loudness range (LU)</label><input id="setting-sa.lra" name="sa.lra" type="number" step="1" min="1" max="20"></div>
+                                    <div class="row" data-setting="Peak mode level (dB)"><label class="lbl" for="setting-sa.peak">Peak mode level (dB)</label><input id="setting-sa.peak" name="sa.peak" type="number" step="0.1" min="-20" max="0"></div>
+                                    <div class="row" data-setting="Audio targets"><div class="label lbl">Audio targets</div><button type="button" id="soundReset">Restore audio defaults</button></div>
+                                </details>
+                            </div>
+                        </section>
+                        <section class="card">
+                            <div class="head"><div><h3>Download tools</h3><p>yt-dlp downloads from sites. ffmpeg converts files.</p></div><span id="toolsReady" class="status" role="status"></span></div>
+                            <div class="rows">
+                                <div class="row" data-setting="yt-dlp"><div class="label lbl">yt-dlp</div><span class="actions"><span id="ytdlpState" class="status" role="status"></span><button type="button" id="ytdlpInstall">Install yt-dlp</button><button type="button" id="ytdlpUpdate">Update</button></span></div>
+                                <div class="row" data-setting="ffmpeg"><div class="label lbl">ffmpeg</div><span id="ffmpegState" class="status" role="status"></span></div>
+                                <details class="more"><summary>Custom tool paths</summary>
+                                    <div class="row" data-setting="yt-dlp path"><label class="lbl" for="setting-ytdlpPath">yt-dlp path<small class="default-hint">Leave empty to find it automatically.</small></label><input id="setting-ytdlpPath" name="ytdlpPath" autocomplete="off" spellcheck="false" placeholder="C:\tools\yt-dlp.exe"></div>
+                                    <div class="row" data-setting="ffmpeg path"><label class="lbl" for="setting-ffmpegPath">ffmpeg path<small class="default-hint">Leave empty to find it automatically.</small></label><input id="setting-ffmpegPath" name="ffmpegPath" autocomplete="off" spellcheck="false" placeholder="C:\ffmpeg\bin\ffmpeg.exe"></div>
+                                </details>
+                            </div>
+                        </section>
+                    </main>
+                    <main data-page="places" class="redrawn" aria-labelledby="settingsCurrentPage" hidden>
+                        <p class="page-sub">Where each file lands, on disk and in Resolve.</p>
+                        <section class="card">
+                            <div class="head"><div><h3>Folders on your computer</h3><p>Where downloaded files are saved.</p></div></div>
+                            <div class="rows">
+                                <div id="libraryStorage"></div>
+                                <div id="saveDirs"></div>
+                            </div>
+                        </section>
+                        <section class="card">
+                            <div class="head"><div><h3>Bins in DaVinci Resolve</h3><p>Where added clips appear in the Media Pool. Files on disk do not move. A slash makes a nested bin.</p></div></div>
+                            <div class="rows">
+                                <div id="poolBins"></div>
+                                <div class="row" data-setting="Add to the open Media Pool bin instead"><label class="lbl" for="binsCurrent">Add to the open Media Pool bin instead<small class="default-hint">Clips go into the bin you have open. The names above are ignored.</small></label><input id="binsCurrent" type="checkbox" class="switch"></div>
+                                <div class="row" data-setting="Use these bins for this project only"><label class="lbl" for="binsProject">Use these bins for this project only<small class="default-hint" id="binsProjectText">Other projects keep their own bins.</small></label><input id="binsProject" type="checkbox" class="switch"></div>
+                            </div>
+                        </section>
+                        <section class="card">
+                            <div class="head"><div><h3>In Resolve</h3></div></div>
+                            <div class="rows">
+                                <div class="row" data-setting="Move playhead to the end after adding"><label class="lbl" for="setting-movePlayhead">Move playhead to the end after adding</label><input id="setting-movePlayhead" type="checkbox" class="switch" name="movePlayhead"></div>
+                                <div class="row" data-windows-only data-setting="Open with Resolve"><label class="lbl" for="setting-openWithResolve">Open with Resolve<small class="default-hint">Off closes the panel when Resolve reopens it by itself while starting. Opening it from Workspace still works.</small></label><input id="setting-openWithResolve" type="checkbox" class="switch" name="openWithResolve"></div>
+                                <div class="row" data-windows-only data-setting="Close when Resolve closes"><label class="lbl" for="setting-quitWithResolve">Close when Resolve closes<small class="default-hint">Panels started on their own stay open.</small></label><input id="setting-quitWithResolve" type="checkbox" class="switch" name="quitWithResolve"></div>
+                                <div class="row" data-setting="Credit style"><label class="lbl" for="setting-creditsStyle">Credit style<small class="default-hint">Format used when you copy a timeline’s credits.</small></label><select id="setting-creditsStyle" name="creditsStyle"><option value="youtube">YouTube description</option><option value="endcard">End card (names only)</option><option value="lines">Plain lines</option></select></div>
+                            </div>
+                        </section>
+                    </main>
+                    <main data-page="library" class="redrawn" aria-labelledby="settingsCurrentPage" hidden>
+                        <p class="page-sub">Which files are in your Library.</p>
+                        <section class="card">
+                            <div class="head"><div><h3>Folders in your Library</h3><p><span id="folderCount"></span> A folder added inside another keeps its own media type.</p></div><span class="actions"><button type="button" id="folderRescan">Scan again</button><button type="button" id="folderAdd">+ Add folder</button></span></div>
+                            <div class="rows">
+                                <div id="folderList"></div>
+                                <p id="freesoundNote" class="muted" hidden></p>
+                                <details class="more"><summary id="excludeSummary">Excluded folders</summary>
+                                    <p class="muted">These folders are skipped when scanning your Library.</p>
+                                    <div id="excludeList" class="chips"></div>
+                                    <div class="addline"><input id="excludeInput" type="text" placeholder="Folder name, pattern or path" aria-label="Excluded folder"><button type="button" id="excludeAdd">Exclude</button><button type="button" id="excludePick">Browse…</button></div>
+                                </details>
+                            </div>
+                        </section>
+                        <section class="card">
+                            <div class="head"><div><h3>Album covers</h3><p>Covers you chose yourself are never replaced.</p></div></div>
+                            <div class="rows">
+                                <div class="row" data-setting="Missing album covers"><label class="lbl" for="setting-onlineCovers">Missing album covers<small class="default-hint">Searches MusicBrainz and Cover Art Archive.</small></label><input id="setting-onlineCovers" type="checkbox" class="switch" name="onlineCovers"></div>
+                            </div>
+                        </section>
+                        <section class="card">
+                            <div class="head"><div><h3>Maintenance</h3></div></div>
+                            <div class="rows">
+                                <div class="row" data-setting="Library health"><div class="label lbl">Library health<small class="default-hint">Finds missing or broken files.</small></div><button type="button" id="healthOpen">Check health</button></div>
+                                <div class="row" data-setting="Duplicates"><div class="label lbl">Duplicates<small class="default-hint">Finds files you have twice.</small></div><button type="button" id="dupOpen">Find duplicates</button></div>
+                            </div>
+                        </section>
+                    </main>
+                    <main data-page="appearance" class="section-lines" aria-labelledby="settingsCurrentPage" hidden>
+                        <section class="group">
+                            <h2>Panel</h2>
+                            <div class="choice">
+                                <h3>Background</h3>
+                                <div class="tiles" data-choices="panelTone" role="radiogroup" aria-label="Background">
+                                </div>
+                                <select id="setting-panelTone" hidden name="panelTone">
+                                    <option value="charcoal">Charcoal</option>
+                                    <option value="warm">Warm black</option>
+                                    <option value="slate">Cool slate</option>
+                                </select>
+                            </div>
+                            <div class="row">
+                                <span>Main colour</span>
+                                <div class="swatches" data-choices="accent" role="radiogroup" aria-label="Main colour">
+                                </div>
+                                <input id="setting-accent" type="hidden" name="accent">
+                            </div>
+                        </section>
+                        <section class="group">
+                            <h2>Cards</h2>
+                            <div class="row" data-setting="Card roundness">
+                                <label for="setting-cardRound">Card roundness</label>
+                                <input id="setting-cardRound" type="range" name="cardRound" min="4" max="18" step="1">
+                                <output for="setting-cardRound">10 px</output>
+                            </div>
+                            <div class="corners-preview">
+                                <div>
+                                    <div class="media-card" style="border-radius:4px">
+                                        <div class="media-thumb">
+                                        </div>
+                                        <div class="media-title">Forest trail</div>
+                                    </div>
+                                    <span class="corner-label">Subtle</span>
+                                </div>
+                                <div>
+                                    <div class="media-card" style="border-radius:10px">
+                                        <div class="media-thumb">
+                                        </div>
+                                        <div class="media-title">Forest trail</div>
+                                    </div>
+                                    <span class="corner-label">Current</span>
+                                </div>
+                                <div>
+                                    <div class="media-card" style="border-radius:18px">
+                                        <div class="media-thumb">
+                                        </div>
+                                        <div class="media-title">Forest trail</div>
+                                    </div>
+                                    <span class="corner-label">Rounded</span>
+                                </div>
+                            </div>
+                            <div class="row" data-setting="Show the number of results">
+                                <label for="setting-showResultCount">Show the number of results</label>
+                                <input id="setting-showResultCount" type="checkbox" class="switch" name="showResultCount">
+                            </div>
+                            <div class="row" data-setting="Show tags on result cards">
+                                <label for="setting-tagsOnCards">Show tags on result cards</label>
+                                <input id="setting-tagsOnCards" type="checkbox" class="switch" name="tagsOnCards">
+                            </div>
+                            <div class="row" data-setting="Show ungrouped files in a side panel">
+                                <label for="setting-showUngroupedPanel">Show ungrouped files in a side panel</label>
+                                <input id="setting-showUngroupedPanel" type="checkbox" class="switch" name="showUngroupedPanel">
+                            </div>
+                            <div class="row dev-only" data-setting="Orange focus highlight">
+                                <label for="setting-focusGlow">Orange focus highlight and keyboard focus rings</label>
+                                <input id="setting-focusGlow" type="checkbox" class="switch" name="focusGlow">
+                            </div>
+                            <div class="tag-example">
+                                <div class="media-card" style="border-radius:10px">
+                                    <div class="media-thumb">
+                                    </div>
+                                    <div class="media-title">Forest trail</div>
+                                </div>
+                                <div class="media-card" style="border-radius:10px">
+                                    <div class="media-thumb">
+                                    </div>
+                                    <div class="media-title">Forest trail</div>
+                                    <div class="card-tags">
+                                        <span>Nature</span>
+                                        <span>Calm</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </section>
+                        <section class="group">
+                            <h2>Library groups</h2>
+                            <p class="section-intro">Tailor how group cards look. This changes presentation; your groups and files stay in place.</p>
+                            <div class="group-editor" id="groupAppearanceEditor">
+                            </div>
+                            <div class="row" id="albumLayoutRow" data-setting="Album layout">
+                                <label for="setting-musicLayout">Album layout</label>
+                                <select id="setting-musicLayout" name="musicLayout">
+                                    <option value="list">List</option>
+                                    <option value="grid">Grid</option>
+                                </select>
+                            </div>
+                            <div class="row" id="albumTracksRow" data-setting="Tracks inside an album">
+                                <label for="setting-albumTracks">Tracks inside an album</label>
+                                <select id="setting-albumTracks" name="albumTracks">
+                                    <option value="list">List</option>
+                                    <option value="grid">Grid</option>
+                                </select>
+                            </div>
+                        </section>
+                        <section class="group">
+                            <h2>Playhead</h2>
+                            <div class="choice">
+                                <h3>Style</h3>
+                                <div class="tiles" data-choices="playheadStyle" role="radiogroup" aria-label="Style">
+                                </div>
+                                <select id="setting-playheadStyle" hidden name="playheadStyle">
+                                    <option value="line">Line</option>
+                                    <option value="glow">Glow</option>
+                                    <option value="capsule">Capsule</option>
+                                </select>
+                            </div>
+                            <div class="choice">
+                                <h3>Colour</h3>
+                                <div class="tiles" data-choices="playheadColor" role="radiogroup" aria-label="Colour">
+                                </div>
+                                <input id="setting-playheadColor" type="hidden" name="playheadColor">
+                            </div>
+                            <div class="row" data-setting="Thickness">
+                                <label for="setting-playheadWidth">Thickness</label>
+                                <input id="setting-playheadWidth" type="range" name="playheadWidth" min="1" max="6" step="1">
+                                <output for="setting-playheadWidth">2 px</output>
+                            </div>
+                            <div class="live-preview" aria-label="Live preview">
+                                <h3>Live preview</h3>
+                                <div class="sample-cards">
+                                    <span>
+                                    </span>
+                                    <span>
+                                    </span>
+                                    <span>
+                                    </span>
+                                </div>
+                                <div class="track" id="playheadPreview">
+                                    <i>
+                                    </i>
+                                </div>
+                            </div>
+                        </section>
+                        <button type="button" id="appearanceReset">Restore appearance defaults</button>
+                    </main>
+                    <main data-page="shortcuts" class="redrawn" aria-labelledby="settingsCurrentPage" hidden>
+                        <p class="page-sub">Click a key, then press the new one. Esc cancels.</p>
+                        <input id="shortcutSearch" type="search" class="shortcut-search" aria-label="Find a keyboard shortcut" placeholder="Search actions or keys…">
+                        <div id="shortcutList"></div>
+                        <button type="button" id="shortcutsReset">Restore shortcut defaults</button>
+                    </main>
+                    <main data-page="developer" class="redrawn" aria-labelledby="settingsCurrentPage" hidden>
+                        <p class="page-sub">Diagnostics and every developer-only switch, in one place.</p>
+                        <section class="card">
+                            <div class="head"><div><h3>Diagnostics</h3><p>Logs stay on this computer.</p></div></div>
+                            <div class="note">
+                                <p id="devRecording" role="status">Checking recording status…</p>
+                                <p id="devLogPath"></p>
+                                <p id="devLastWrite"></p>
+                            </div>
+                            <div class="rows">
+                                <div class="row" data-setting="Developer notices"><label class="lbl" for="setting-devMode">Developer notices<small class="default-hint">Shows extra developer messages. Logs are kept either way.</small></label><input id="setting-devMode" type="checkbox" class="switch" name="devMode"></div>
+                                <div class="row" data-setting="Logs"><div class="label lbl">Logs</div><span class="actions"><button type="button" id="devLogOpen">Show developer log</button><button type="button" id="devReportOpen">Open incident report</button></span></div>
+                            </div>
+                        </section>
+                        <section class="card">
+                            <div class="head"><div><h3>Hidden features</h3></div></div>
+                            <div class="rows">
+                                <div class="row" data-setting="Show the Appearance page"><label class="lbl" for="setting-showAppearancePage">Show the Appearance page<small class="default-hint">Panel tone, accent, cards and playhead.</small></label><input id="setting-showAppearancePage" type="checkbox" class="switch" name="showAppearancePage"></div>
+                                <div id="folderSiteToggle"></div>
+                            </div>
+                        </section>
+                        <section class="card">
+                            <div class="head"><div><h3>Already downloaded</h3><p>Finds files you already got with yt-dlp, without copying them.</p></div><button type="button" id="knownAdd">+ Add folder</button></div>
+                            <div class="rows">
+                                <div id="knownList"></div>
+                            </div>
+                        </section>
+                        <section class="card">
+                            <div class="head"><div><h3>Reset</h3></div></div>
+                            <div class="rows">
+                                <div class="row" data-setting="Reset to default"><div class="label lbl">Reset to default<small class="default-hint">Restores all settings. Media files stay on disk.</small></div><button type="button" class="danger" id="devResetOpen" hidden>Reset to default…</button></div>
+                            </div>
+                        </section>
+                    </main>
+                </div>
+            </div>
+            <footer>
+                <span>
+                    <span id="settingsSaved" role="status" hidden>
+                    </span>
+                </span>
+                <button class="primary" id="settingsDone" value="done">Done</button>
+            </footer>
+        </form>
+    </dialog>
+
+    <dialog id="resetChangesDlg" class="dlg" aria-labelledby="resetChangesTitle" aria-describedby="resetChangesText">
+        <form method="dialog">
+            <header class="dlg-h" id="resetChangesTitle">Reset changes?</header>
+            <div class="dev-reset-body">
+                <p id="resetChangesText">Settings on this page go back to how they were when you opened Settings. Media files stay on disk.</p>
+            </div>
+            <footer class="dlg-f">
+                <button class="btn" value="cancel" autofocus>Cancel</button>
+                <button class="btn primary" type="button" id="resetChangesGo">Reset changes</button>
+            </footer>
+        </form>
+    </dialog>
+
+    <dialog id="devResetDlg" class="dlg" aria-labelledby="devResetTitle" aria-describedby="devResetDescription">
+        <form>
+            <header class="dlg-h" id="devResetTitle">Reset to default</header>
+            <div class="dev-reset-body">
+                <p id="devResetDescription">Choose what to keep. Stock Browser will restart with default settings.</p>
+                <label><input id="devResetKeepKeys" type="checkbox" checked> API keys and sign-ins</label>
+                <label><input id="devResetKeepLibrary" type="checkbox"> Library folders, collections, tags, and edits</label>
+                <p class="t3">Media files stay on disk. If you clear library data, existing downloads may disappear from the Library view.</p>
+                <p id="devResetError" class="bad" role="alert" hidden></p>
+            </div>
+            <footer class="dlg-f">
+                <button class="btn" type="button" id="devResetCancel" autofocus>Cancel</button>
+                <button class="btn danger" type="submit" id="devResetGo">Reset and restart</button>
+            </footer>
+        </form>
+    </dialog>
+
+    <dialog id="creditsDlg" class="dlg credits" aria-labelledby="creditsTitle">
+        <form method="dialog">
+            <div class="dlg-h"><span class="grow" id="creditsTitle">Credits for this timeline</span><button class="btn sm" type="button" id="creditsCopyAll">Copy all</button></div>
+            <section id="creditsBody"></section>
+            <div class="dlg-f"><button class="btn primary" type="button" value="close">Close</button></div>
+        </form>
+    </dialog>
+
+    <dialog id="convertDlg" class="dlg convert-dlg" aria-labelledby="convertTitle">
+        <form method="dialog" id="convertForm">
+            <div class="dlg-h"><span class="grow" id="convertTitle">Convert to…</span><span class="t3 convert-kind" id="convertKind"></span></div>
+            <section id="convertBody"></section>
+            <div class="dlg-f">
+                <button class="btn ghost" type="button" id="convertCancel">Cancel</button>
+                <button class="btn primary" type="submit" id="convertGo">Convert and add</button>
+            </div>
+        </form>
+    </dialog>
+    <dialog id="healthDlg" class="settings" aria-labelledby="healthTitle">
+        <form method="dialog">
+            <header role="none"><h2 id="healthTitle">Library health</h2></header>
+            <section id="healthBody"></section>
+            <footer><button class="btn primary" value="close">Close</button></footer>
+        </form>
+    </dialog>
+    <dialog id="dupDlg" class="settings" aria-labelledby="dupTitle">
+        <form method="dialog">
+            <header role="none"><h2 id="dupTitle">Find duplicates</h2></header>
+            <section id="dupBody"></section>
+            <footer><button class="btn primary" value="close">Close</button></footer>
+        </form>
+    </dialog>
+    <dialog id="actionDlg" class="action-dlg" aria-label="Actions">
+        <div class="action-head">
+            <svg class="ico"><use href="#i-search"/></svg>
+            <input id="actionQ" type="text" role="combobox" aria-controls="actionList" aria-expanded="true" placeholder="Type an action…" autocomplete="off" spellcheck="false">
+            <span id="actionWhere" class="action-where"></span>
+        </div>
+        <div id="actionList" class="action-list" role="listbox" aria-label="Actions"></div>
+        <div class="action-foot">↑ ↓ choose · Enter run · Esc close</div>
+    </dialog>
+    <dialog id="helpDlg" class="settings help-dlg">
+        <form method="dialog">
+            <header role="none"><h2>Useful sites</h2><button class="btn icon" value="done" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
+            <section id="helpBody" tabindex="0" aria-label="Help">
+                <p class="muted small">Good free stuff that can't be searched from the panel because the sites have no API or key. Click one to open it in your browser, then drag the file into Resolve or Add it as a local file. Always check each site's license.</p>
+                <h3>Music &amp; sound effects</h3><ul class="site-list"><li><a data-href="https://pixabay.com/music/">Pixabay Music</a><span class="muted small"> Large free library; no API and downloads sit behind a bot check.</span></li><li><a data-href="https://pixabay.com/sound-effects/">Pixabay Sound Effects</a><span class="muted small"> Same site, same limits.</span></li><li><a data-href="https://mixkit.co/free-stock-music/">Mixkit</a><span class="muted small"> Music, sound effects and video clips; no API.</span></li><li><a data-href="https://www.youtube.com/audiolibrary">YouTube Audio Library</a><span class="muted small"> Needs a YouTube login; some tracks want a credit.</span></li><li><a data-href="https://uppbeat.io/">Uppbeat</a><span class="muted small"> Free tier needs a credit line; account required.</span></li><li><a data-href="https://incompetech.com/music/royalty-free/music.html">Incompetech</a><span class="muted small"> Kevin MacLeod's tracks, CC BY, credit required.</span></li><li><a data-href="https://freemusicarchive.org/">Free Music Archive</a><span class="muted small"> Mixed licenses, check each track.</span></li><li><a data-href="https://sonniss.com/gameaudiogdc">Sonniss GameAudioGDC</a><span class="muted small"> Yearly free bundles of pro sound effects, royalty-free.</span></li><li><a data-href="https://freemusicarchive.org/">Free Music Archive</a><span class="muted small"> Browse only; free for personal use, commercial use goes through a paid partner.</span></li><li><a data-href="https://bigsoundbank.com/">BigSoundBank</a><span class="muted small"> About 3,500 sound effects and ambiences, CC0, no credit needed; no API.</span></li><li><a data-href="https://musopen.org/">Musopen</a><span class="muted small"> Public-domain classical recordings and sheet music; its site blocks automated access, so browse it by hand.</span></li><li><a data-href="https://www.bbc.co.uk/sound/effects">BBC Sound Effects</a><span class="muted small"> Tens of thousands of recordings, free for personal, educational and research use only.</span></li><li><a data-href="https://www.zapsplat.com/">Zapsplat</a><span class="muted small"> Sound effects; free use needs a credit and an account.</span></li></ul><h3>Images &amp; PNGs</h3><ul class="site-list"><li><a data-href="https://pngimg.com/">PNGimg</a><span class="muted small"> Transparent PNG cut-outs, free for non-commercial use, check the license.</span></li><li><a data-href="https://openclipart.org/">Openclipart</a><span class="muted small"> Public-domain vector clip art.</span></li><li><a data-href="https://stocksnap.io/">StockSnap</a><span class="muted small"> CC0 photos.</span></li><li><a data-href="https://burst.shopify.com/">Burst</a><span class="muted small"> Free photos from Shopify.</span></li><li><a data-href="https://www.freepik.com/">Freepik</a><span class="muted small"> Huge, but free use needs a credit.</span></li></ul><h3>Illustrations &amp; vectors</h3><ul class="site-list"><li><a data-href="https://undraw.co/illustrations">unDraw</a><span class="muted small"> Free SVG illustrations you can recolor; no credit needed.</span></li><li><a data-href="https://www.svgrepo.com/">SVG Repo</a><span class="muted small"> Huge SVG collection; licenses vary per file, check each one.</span></li></ul><h3>Video &amp; overlays</h3><ul class="site-list"><li><a data-href="https://www.videvo.net/">Videvo</a><span class="muted small"> Free clips, license varies per clip.</span></li><li><a data-href="https://www.videezy.com/">Videezy</a><span class="muted small"> Free tier needs a credit; no public API.</span></li><li><a data-href="https://coverr.co/">Coverr</a><span class="muted small"> Free footage without credit.</span></li><li><a data-href="https://overlayshelf.com/">Overlayshelf</a><span class="muted small"> Light leaks, dust and film overlays.</span></li></ul>
+            </section>
+            <footer><button class="btn primary" value="done">Done</button></footer>
+        </form>
+    </dialog>
+
+    <dialog id="moveDlg" class="settings tags-dlg">
+        <form method="dialog">
+            <header role="none"><h2 id="moveTitle">Move to…</h2><button class="btn icon" value="cancel" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
+            <div class="row"><input id="moveName" aria-label="Name" list="moveNames" placeholder="Name" autocomplete="off" spellcheck="false"><datalist id="moveNames"></datalist></div>
+            <p class="muted small" id="moveHint">Nothing is moved on disk.</p>
+            <footer><button class="btn" value="cancel">Cancel</button><button class="btn primary" type="button" id="moveOk">Move</button></footer>
+        </form>
+    </dialog>
+    <dialog id="cropDlg" class="settings tags-dlg">
+        <form method="dialog">
+            <header role="none"><h2>Adjust the cover</h2><button class="btn icon" value="cancel" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
+            <div class="crop-wrap">
+                <div id="cropFrame"></div>
+                <p class="muted crop-hint">Drag the picture to centre it. The saved cover is square.</p>
+                <div class="crop-actions"><button type="button" class="btn" id="cropFit">Reset</button><button type="button" class="btn primary" id="cropSave">Use this cover</button></div>
+            </div>
+        </form>
+    </dialog>
+    <dialog id="coverDlg" class="settings">
+        <form method="dialog">
+            <header role="none"><h2 id="coverTitle">Cover</h2><button class="btn icon" value="done" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
+            <div class="cover-q"><svg class="ico"><use href="#i-search"/></svg><input type="text" id="coverQuery" aria-label="Search for a cover" placeholder="Search for a cover, for example the album and artist" spellcheck="false" autocomplete="off"><button type="button" class="btn primary sm" id="coverGo">Search</button></div>
+            <div class="cover-tabs"><button type="button" class="on" id="coverSrcAlbums" title="MusicBrainz, iTunes and Deezer">Album services</button><button type="button" id="coverSrcYoutube" title="Thumbnails of YouTube videos (needs your YouTube key)">YouTube</button><button type="button" id="coverSrcBrave" title="Pictures from the web through Brave Image Search (uses your Brave credits; check the rights at the source)" hidden>Web (Brave)</button><span id="coverCount" role="status"></span></div>
+            <div class="cover-split">
+                <div class="cover-list" id="coverList"></div>
+                <div class="cover-side">
+                    <div class="cover-empty" id="coverEmpty"><svg class="ico"><use href="#i-search"/></svg></div>
+                    <div id="coverFrame"></div>
+                    <div class="cover-pick"><b id="coverPickName"></b><span id="coverPickFrom"></span></div>
+                    <button type="button" class="btn primary" id="coverUse" disabled>Use this cover</button>
+                </div>
+            </div>
+        </form>
+    </dialog>
+    <dialog id="tagsDlg" class="settings tags-dlg">
+        <form method="dialog">
+            <header role="none"><h2 id="tagsTitle">Tags</h2><button class="btn icon" value="done" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
+            <div class="tag-edit" id="tagsList"></div>
+            <div class="row"><input id="tagsInput" aria-label="Add a tag" placeholder="Add a tag and press Enter…" autocomplete="off" spellcheck="false"><button class="btn" type="button" id="tagsAdd">Add</button></div>
+            <footer><button class="btn primary" value="done">Done</button></footer>
+        </form>
+    </dialog>
+    <div id="cardMenu" class="menu card-menu" role="menu" hidden></div>
+
+    <div id="basket" class="basket" hidden>
+        <div id="basketList" class="basket-list" hidden></div>
+        <div id="basketBar" class="basket-bar" role="toolbar" aria-label="Picked clips"></div>
+    </div>
+    <div id="toasts" class="toasts" aria-live="polite"></div>
+
+    <div id="ungroupedPreview" hidden></div>
+    <script src="js/boot.js"></script>
+    <script src="js/loudness.js"></script>
+    <script src="js/similar.js"></script>
+    <script src="js/playback.js"></script>
+    <script src="js/marks.js"></script>
+    <script src="core/previewscrub.js"></script>
+    <script src="js/welcome.js"></script>
+    <script src="js/settings.js"></script>
+    <script src="js/player.js"></script>
+    <script src="js/coveredit.js"></script>
+    <script src="js/editdialogs.js"></script>
+    <script src="core/credits.js"></script>
+    <script src="core/noticequeue.js"></script>
+    <script src="core/appearance.js"></script>
+    <script src="core/loadmore.js"></script>
+    <script src="core/searchwait.js"></script>
+    <script src="core/sitesplit.js"></script>
+    <script src="core/menunav.js"></script>
+    <script src="core/filterpills.js"></script>
+    <script src="core/slashfilters.js"></script>
+    <script src="core/searchdefaults.js"></script>
+    <script src="core/kinds.js"></script>
+    <script src="core/keysteps.js"></script>
+    <script src="core/cardsize.js"></script>
+    <script src="core/justify.js"></script>
+    <script src="core/duration.js"></script>
+    <script src="core/shortcuts.js"></script>
+    <script src="core/libraryview.js"></script>
+    <script src="core/selection.js"></script>
+    <script src="core/actions.js"></script>
+    <script src="core/convertopts.js"></script>
+    <script src="js/helptips.js"></script>
+    <script src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,749 @@
+// Your own folders (Texturelabs downloads, packs, anything) as a searchable site.
+// Files are found by file and folder names. Nothing is copied: Add to timeline and drag use
+// the file where it is. The library folder itself is skipped (that's the Library tab).
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { assetKey } = require('./common');
+const { discOfFolder, dividersOf } = require('../groupnames');
+const { videoIdFromName } = require('../ytdlp');
+const { tagKey } = require('../tagnames');
+
+const NAME = 'folders';
+const KINDS = ['video', 'image', 'audio', 'music', 'texture', 'illustration', 'gif']; // your sounds show under Sound and Music
+const EXT_KIND = {
+    video: /\.(mp4|mov|m4v|mkv|webm|avi|mxf)$/i,
+    image: /\.(jpe?g|png|tiff?|webp|bmp|exr|psd)$/i,
+    audio: /\.(wav|mp3|flac|aiff?|m4a|ogg|opus)$/i,
+};
+const MAX_FILES = 200000;
+const SKIP_DIRS = new Set(['node_modules', '__pycache__', 'AppData', '$RECYCLE.BIN', 'System Volume Information']);
+const STALE_MS = 10 * 60 * 1000;
+const STAT_LIMIT = 24; // in-flight fs.stat calls: thousands in parallel stall a network drive
+
+// Development diagnostics (main.js points this at the dev log): one line per index read/write,
+// so a slow Library open shows which stage paid for it. Silent when nothing is listening.
+let tracer = null;
+// A folder added inside another added folder is walked once, from itself: its files take its own
+// type (the nearest folder wins) instead of the parent's, and are not listed twice.
+const rootSet = folders => new Set(folders.map(normPath));
+
+function setTrace(fn) { tracer = fn || null; }
+function trace(event, data) { if (tracer) { try { tracer(event, data); } catch { /* diagnostics never change behavior */ } } }
+
+// Stat a list of file facts with a bounded number of in-flight stats. Each file's mtime is set in
+// place (0 on failure), exactly as the previous Promise.all did, so the results and the newest-first
+// sort below are unchanged.
+async function statFiles(files) {
+    let next = 0;
+    const run = async () => {
+        while (next < files.length) {
+            const f = files[next++];
+            try { f.mtime = (await fs.promises.stat(f.path)).mtimeMs; } catch { f.mtime = 0; }
+        }
+    };
+    await Promise.all(Array.from({ length: Math.min(STAT_LIMIT, files.length) }, run));
+}
+
+function kindOf(name) {
+    for (const [k, re] of Object.entries(EXT_KIND)) if (re.test(name)) return k;
+    return null;
+}
+
+function words(s) {
+    return String(s).toLowerCase().replace(/[_\-.[\]()]+/g, ' ');
+}
+
+// "Do not include" list (Settings → Library): an entry with a slash is a folder path (it and everything
+// below it is skipped), one without is a folder name or pattern (* and ?) matched anywhere, ignoring case.
+const normPath = p => path.resolve(p).replace(/[\\/]+$/, '').toLowerCase();
+function makeExcluder(list) {
+    const paths = [], names = [];
+    for (const raw of list || []) {
+        const e = String(raw || '').trim();
+        if (!e) continue;
+        if (/[\\/]/.test(e)) paths.push(normPath(e));
+        else names.push(new RegExp('^' + e.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.') + '$', 'i'));
+    }
+    if (!paths.length && !names.length) return () => false;
+    return (dir, name) => {
+        if (names.some(r => r.test(name))) return true;
+        const d = normPath(dir);
+        return paths.some(p => d === p || d.startsWith(p + path.sep));
+    };
+}
+
+// Folder-level helpers for the per-directory cache: the readdir entry list is the
+// directory stamp; dotfiles and OS noise never take part in it.
+const entfilter = entries => entries.filter(e => !e.name.startsWith('.') && !SKIP_DIRS.has(e.name));
+const readEntrySig = entries => entries.map(e => (e.isDirectory() ? 'd' : 'f') + ':' + e.name).join('|');
+
+// opts: maxDepth (folders below the start folder), withTimes (newest-first sorting needs a
+// stat per file), keep(name) (only index matching files, e.g. names with a YouTube ID).
+// Facts are cached per directory: on a dirty flag or staleness the index revalidates with one
+// readdir per directory and only re-reads files of directories that changed.
+class FolderIndex {
+    constructor({ maxDepth = Infinity, withTimes = true, keep = null, cacheFile = null } = {}) {
+        this.maxDepth = maxDepth;
+        this.withTimes = withTimes;
+        this.keep = keep;
+        this.cacheFile = cacheFile; // where the directory facts are kept between launches (opt-in)
+        this.loaded = false;
+        this.sig = '';
+        this.files = [];
+        this.at = 0;
+        this.scanning = null;
+        this.watchers = [];
+        this.dirty = false;
+        this.dirs = new Map(); // dir path -> { root, top, sig, files: [{ path, rel, root, top, name, kind, mtime? }] }
+        this.capped = false; // a walk stopped at MAX_FILES: rebuild fully next time
+    }
+
+    // Where to keep the directory facts between launches (main.js points this at userData).
+    setCacheFile(file) { this.cacheFile = file || null; }
+
+    // folders: absolute paths; skip: folder to leave out (the library).
+    async get(folders, skip, exclude = []) {
+        const sig = JSON.stringify([folders, skip, exclude]);
+        if (!this.sig && this.dirs.size === 0) this.load(sig);
+        const fresh = sig === this.sig && !this.dirty && Date.now() - this.at < STALE_MS;
+        if (fresh) { trace('index.fresh', { files: this.files.length, dirs: this.dirs.size }); return this.files; }
+        // A scan for another folder list cannot answer this call: scan again once it is done.
+        if (this.scanning && this.scanSig !== sig) { await this.scanning.catch(() => {}); return this.get(folders, skip, exclude); }
+        if (!this.scanning) {
+            // Same folder list and cached directory facts: revalidate per directory, not from zero.
+            const warm = sig === this.sig && !this.capped && this.dirs.size > 0;
+            trace('index.get', { warm, dirty: this.dirty, stale: Date.now() - this.at >= STALE_MS, sigMatch: sig === this.sig, dirs: this.dirs.size, files: this.files.length });
+            const started = Date.now();
+            const before = this.files;
+            this.dirty = false; // a watcher event during the scan marks the next get for a rescan
+            this.scanSig = sig;
+            this.scanning = (warm ? this.revalidate(folders, skip, exclude) : this.scan(folders, skip, exclude)).then(files => {
+                const unchanged = files === before;
+                this.files = files; this.sig = sig; this.at = Date.now();
+                this.watch(folders);
+                if (!unchanged) this.save(); else trace('index.save', { skipped: true });
+                trace('index.done', { mode: warm ? 'revalidate' : 'scan', files: files.length, dirs: this.dirs.size, unchanged, ms: Date.now() - started });
+                return files;
+            }).finally(() => { this.scanning = null; });
+        }
+        return this.scanning;
+    }
+
+    // All files of the cached directory facts, newest first (like a scan with dates).
+    flatten() {
+        const out = [];
+        for (const cache of this.dirs.values()) out.push(...cache.files);
+        if (this.withTimes) out.sort((a, b) => b.mtime - a.mtime);
+        return out;
+    }
+
+    // Read the directory facts of a previous launch when they belong to this folder list: the
+    // ordinary get() then revalidates per directory instead of walking everything again.
+    load(sig) {
+        if (!this.cacheFile || this.loaded) return;
+        this.loaded = true;
+        const started = Date.now();
+        let data;
+        try { data = JSON.parse(fs.readFileSync(this.cacheFile, 'utf8')); } catch { trace('index.load', { ok: false, reason: 'missing', ms: Date.now() - started }); return; } // no cache yet
+        if (!data || data.sig !== sig || !Array.isArray(data.dirs)) { trace('index.load', { ok: false, reason: 'other-folder-list', ms: Date.now() - started }); return; } // another folder list: scan
+        const dirs = new Map();
+        for (const entry of data.dirs) {
+            const [dir, cache] = Array.isArray(entry) ? entry : [];
+            if (typeof dir !== 'string' || !cache || !Array.isArray(cache.files)) continue;
+            dirs.set(dir, { root: cache.root, top: cache.top, sig: cache.sig, files: cache.files });
+        }
+        if (!dirs.size) { trace('index.load', { ok: false, reason: 'empty', ms: Date.now() - started }); return; }
+        this.dirs = dirs;
+        this.files = this.flatten();
+        this.sig = sig;
+        trace('index.load', { ok: true, files: this.files.length, dirs: dirs.size, ms: Date.now() - started });
+    }
+
+    // Writes are debounced 2 s (a watched folder can dirty the index often) and flush() forces one.
+    save() {
+        if (!this.cacheFile || this.capped) return; // a capped walk is rebuilt fully next time
+        this.saveDirty = true;
+        if (this.saveTimer) return;
+        this.saveTimer = setTimeout(() => { this.saveTimer = null; this.writeNow(); }, 2000);
+        this.saveTimer.unref?.();
+    }
+
+    flush() {
+        clearTimeout(this.saveTimer); this.saveTimer = null;
+        if (this.saveDirty) this.writeNow();
+    }
+
+    // Write the directory facts atomically (temp file + rename), like the preview cache.
+    writeNow() {
+        this.saveDirty = false;
+        if (!this.cacheFile || this.capped) return;
+        const started = Date.now();
+        try {
+            const dirs = [...this.dirs].map(([dir, c]) => [dir, { root: c.root, top: c.top, sig: c.sig, files: c.files }]);
+            fs.mkdirSync(path.dirname(this.cacheFile), { recursive: true });
+            const tmp = `${this.cacheFile}.${process.pid}.part`;
+            const text = JSON.stringify({ sig: this.sig, dirs });
+            fs.writeFileSync(tmp, text);
+            fs.renameSync(tmp, this.cacheFile);
+            trace('index.save', { bytes: Buffer.byteLength(text), files: this.files.length, dirs: dirs.length, ms: Date.now() - started });
+        } catch { /* a cache that cannot be written only costs the next cold scan */ }
+    }
+
+    async scan(folders, skip, exclude = []) {
+        const roots = rootSet(folders);
+        const isExcluded = makeExcluder(exclude);
+        const skipNorm = skip ? path.resolve(skip).toLowerCase() : null;
+        this.capped = false;
+        const dirs = new Map();
+        const out = [];
+        const started = Date.now();
+        let readdirs = 0;
+        const full = () => out.length >= MAX_FILES;
+        const walk = async (dir, root, top, depth = 0) => {
+            if (full()) { this.capped = true; return; }
+            if (depth > this.maxDepth) return;
+            if (skipNorm && path.resolve(dir).toLowerCase() === skipNorm) return;
+            if (depth > 0 && isExcluded(dir, path.basename(dir))) return;
+            let entries;
+            try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { return; }
+            readdirs += 1;
+            const live = entfilter(entries);
+            const cache = { root, top, sig: readEntrySig(live), files: [] };
+            for (const e of live) {
+                if (!e.isFile()) continue;
+                const kind = kindOf(e.name);
+                if (!kind || (this.keep && !this.keep(e.name))) continue;
+                if (full()) { this.capped = true; break; }
+                cache.files.push({ path: path.join(dir, e.name), rel: path.relative(root, path.join(dir, e.name)), root, top, kind, name: e.name });
+            }
+            dirs.set(dir, cache);
+            out.push(...cache.files);
+            for (const e of live) {
+                if (full()) { this.capped = true; break; }
+                if (e.isDirectory() && !roots.has(normPath(path.join(dir, e.name)))) await walk(path.join(dir, e.name), root, top, depth + 1);
+            }
+        };
+        for (const f of folders) await walk(f, path.dirname(f), f);
+        this.dirs = dirs;
+        if (!this.withTimes) { trace('index.scan', { files: out.length, dirs: dirs.size, readdirs, ms: Date.now() - started }); return out; }
+        // Newest first for an empty search.
+        await statFiles(out);
+        out.sort((a, b) => b.mtime - a.mtime);
+        trace('index.scan', { files: out.length, dirs: dirs.size, readdirs, stats: out.length, capped: this.capped, ms: Date.now() - started });
+        return out;
+    }
+
+    // A dirty flag or staleness: one readdir per directory, cached file facts reused for
+    // directories whose entries did not change, only changed directories re-read their files.
+    async revalidate(folders, skip, exclude = []) {
+        const roots = rootSet(folders);
+        const isExcluded = makeExcluder(exclude);
+        const skipNorm = skip ? path.resolve(skip).toLowerCase() : null;
+        const next = new Map();
+        const out = [];
+        let changed = false;
+        let changedDirs = 0, stats = 0, readdirs = 0;
+        const started = Date.now();
+        const full = () => out.length >= MAX_FILES;
+        const walk = async (dir, root, top, depth = 0) => {
+            if (full()) { this.capped = true; return; }
+            if (depth > this.maxDepth) return;
+            if (skipNorm && path.resolve(dir).toLowerCase() === skipNorm) return;
+            if (depth > 0 && isExcluded(dir, path.basename(dir))) return;
+            let entries;
+            try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch {
+                // An unplugged drive: keep a root's cached facts (and its subfolders') and do not persist a smaller cache.
+                if (depth === 0 && this.dirs.has(dir)) {
+                    const base = normPath(dir);
+                    for (const [d, c] of this.dirs) {
+                        if (normPath(c.top) !== base) continue;
+                        next.set(d, c);
+                        out.push(...c.files);
+                    }
+                }
+                return;
+            }
+            readdirs += 1;
+            const live = entfilter(entries);
+            const sig = readEntrySig(live);
+            const cached = next.get(dir) || this.dirs.get(dir);
+            // Same entries and same vantage point (root/top come with a nested folder): reuse facts.
+            if (cached && cached.sig === sig && cached.root === root && cached.top === top) {
+                next.set(dir, cached);
+                out.push(...cached.files);
+            } else {
+                changed = true;
+                changedDirs += 1;
+                const cache = { root, top, sig, files: [] };
+                for (const e of live) {
+                    if (!e.isFile()) continue;
+                    const kind = kindOf(e.name);
+                    if (!kind || (this.keep && !this.keep(e.name))) continue;
+                    if (full()) { this.capped = true; break; }
+                    cache.files.push({ path: path.join(dir, e.name), rel: path.relative(root, path.join(dir, e.name)), root, top, kind, name: e.name });
+                }
+                if (this.withTimes) { await statFiles(cache.files); stats += cache.files.length; }
+                next.set(dir, cache);
+                out.push(...cache.files);
+            }
+            for (const e of live) {
+                if (full()) { this.capped = true; break; }
+                if (e.isDirectory() && !roots.has(normPath(path.join(dir, e.name)))) await walk(path.join(dir, e.name), root, top, depth + 1);
+            }
+        };
+        for (const f of folders) await walk(f, path.dirname(f), f);
+        // Unchanged everywhere: hand back the previous array (identity kept for group caches).
+        const unchanged = !changed && !this.capped && next.size === this.dirs.size;
+        this.dirs = next;
+        trace('index.revalidate', { files: out.length, dirs: next.size, readdirs, changedDirs, stats, unchanged, capped: this.capped, ms: Date.now() - started });
+        if (unchanged) return this.files;
+        if (this.withTimes) out.sort((a, b) => b.mtime - a.mtime);
+        return out;
+    }
+
+    // A change anywhere in a folder marks the index for a rescan on the next search.
+    watch(folders) {
+        for (const w of this.watchers) w.close();
+        this.watchers = [];
+        for (const f of folders) {
+            try {
+                const w = fs.watch(f, { recursive: true }, () => { this.dirty = true; });
+                w.unref(); // never keep the app (or the tests) running just for this
+                this.watchers.push(w);
+            } catch { /* folder gone or not watchable; the timed rescan still covers it */ }
+        }
+    }
+}
+
+let index = new FolderIndex();
+function __setIndex(i) { index = i; } // tests only
+
+// Point the shared "your folders" index at its cache file (main.js: userData). Left unset in
+// tests and for the youtube index, which then never persists.
+function setCacheFile(file) { index.setCacheFile(file); }
+
+// Music tags of a file if they were read before: set by main.js (localMedia.cachedTags). The
+// background reader below fills them in for loose tracks of Music folders.
+let tagsReader = null;
+function setTagsReader(fn) { tagsReader = fn; grouped.sourceFiles = null; }
+
+// The "YouTube" folder the panel creates inside its save folders is the Library's business, not
+// "your folders": it stays out of this tab (a folder you chose yourself is never hidden).
+const visibleMemo = new WeakMap();
+function visible(files) {
+    if (!visibleMemo.has(files)) {
+        visibleMemo.set(files, files.filter(f => !path.relative(f.top, path.dirname(f.path)).split(/[\\/]/).some(seg => seg.toLowerCase() === 'youtube')));
+    }
+    return visibleMemo.get(files);
+}
+
+// What a folder holds (Settings → Your folders): everything in it is that type.
+const TYPES = ['auto', 'sound', 'music', 'video', 'image', 'texture', 'illustration', 'gif'];
+const TYPE_KIND = { sound: 'audio', music: 'audio', video: 'video', image: 'image', texture: 'image', illustration: 'image', gif: 'video' };
+const CATEGORY = { sound: 'sfx', music: 'music', texture: 'texture', illustration: 'illustration', gif: 'gif' };
+
+function typeFor(settings) {
+    const types = settings.get('folderTypes') || {};
+    return f => (TYPES.includes(types[f.top]) ? types[f.top] : 'auto');
+}
+
+// Whether a file's own kind fits its nearest registered root, including roots set to Auto.
+// The same rule hides files in browse and in `allFiles`, so both agree (chunk 198).
+function typeAllows(settings) {
+    const types = settings.get('folderTypes') || {};
+    const roots = (settings.get('localFolders') || []).filter(Boolean)
+        .map(r => [path.resolve(r), TYPE_KIND[types[r]]]).sort((a, b) => b[0].length - a[0].length);
+    return f => {
+        const hit = roots.find(([r]) => { const rel = path.relative(r, f.path || ''); return !!f.path && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel); });
+        return !hit?.[1] || hit[1] === f.kind;
+    };
+}
+
+const idOf = s => crypto.createHash('sha1').update(String(s).toLowerCase()).digest('hex').slice(0, 16);
+
+// A file that yt-dlp downloaded from YouTube (the video ID is in its name) knows its original page.
+function sourcePage(f) {
+    if (f.kind === 'image') return '';
+    const id = videoIdFromName(f.name);
+    if (id) return `https://www.youtube.com/watch?v=${id}`;
+    const snd = f.kind === 'audio' && require('./freesound').freesoundFromName(f.name); // lazy: freesound.js needs this file
+    return snd ? `https://freesound.org/s/${snd.id}/` : '';
+}
+
+function asset(f, type = 'auto') {
+    if (f.asset) return { ...f.asset };
+    const id = idOf(f.path);
+    const title = f.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ');
+    const meta = f.kind === 'audio' && tagsReader ? tagsReader(f.path) : null;
+    return {
+        ...(meta && meta.genre ? { genre: meta.genre } : {}),
+        ...(meta && meta.album ? { album: meta.album } : {}),
+        ...(meta && meta.disc ? { disc: meta.disc } : {}),
+        ...(meta && meta.track ? { track: meta.track } : {}),
+        ...(meta && (meta.date || meta.year) ? { year: String(meta.date || meta.year).slice(0, 4) } : {}),
+        key: assetKey(NAME, f.kind, id), source: NAME, id, kind: f.kind,
+        ...(f.kind === 'audio' && CATEGORY[type] ? { category: CATEGORY[type] } : {}),
+        ...(type === 'texture' ? { texture: true } : type === 'illustration' ? { illustration: true } : type === 'gif' ? { gif: true } : {}),
+        title, tags: words(path.dirname(f.rel)), author: (meta && (meta.artist || meta.album_artist)) || path.basename(path.dirname(f.path)), authorUrl: '', pageUrl: sourcePage(f),
+        thumb: '', localThumb: null, localFile: f.path, localQuality: 'original', // thumbnails are made small in the background
+        preview: '', previewLarge: '', duration: 0, width: 0, height: 0,
+        license: 'Your file', licenseUrl: '', credit: false, nc: false,
+        variants: [],
+    };
+}
+
+// An album, series or season as a card that opens like a playlist.
+const UNIT = { album: 'track', series: 'season', season: 'episode', pack: 'sound', franchise: 'album' };
+const SEASON_UNIT = { Episodes: 'episode', Clips: 'clip' }; // what a season folder holds, by sub-group; any other divider (OVA & Movies, Openings & endings, your own) holds videos
+// A franchise's contents counted per sub-group: real seasons and their episodes, OVA / movie videos, clips.
+// A stored season sits under a divider of the franchise; that label (yours or the AI's too) says what it holds.
+const dividerOf = s => (s.stable && s.section) || s.group || 'Episodes';
+function seriesParts(g) {
+    const parts = { seasons: 0, episodes: 0, extras: 0, clips: 0 };
+    for (const s of g.seasons) {
+        const d = dividerOf(s);
+        if (d === 'Clips') parts.clips += s.files.length;
+        else if (d !== 'Episodes') parts.extras += s.files.length;
+        else { parts.seasons += 1; parts.episodes += s.files.length; }
+    }
+    return parts;
+}
+const franchiseOf = g => { const s = g.type === 'season' && g.series ? g.series : g; return { franchise: !!s.franchise, tag: s.tag || '', music: s.music || 0 }; };
+function groupAsset(g) {
+    const id = g.id || `g${idOf(`${g.type}|${g.dir}${g.virtual ? `|${g.type === 'season' ? `${g.series.title}|` : ''}${g.title}` : ''}`)}`;
+    const count = g.type === 'collection' ? g.children.length : g.type === 'series' ? g.seasons.length : g.type === 'franchise' ? g.albums.length : g.files.length;
+    return {
+        key: assetKey(NAME, g.kind, id), source: NAME, id, kind: g.kind,
+        ...(g.type === 'album' || g.type === 'franchise' ? { category: 'music' } : g.type === 'pack' ? { category: 'sfx' } : {}),
+        title: g.type === 'season' ? `${g.series.title} · ${g.title}` : g.title,
+        tags: words(path.relative(path.dirname(g.top), g.dir)),
+        ...(g.stable ? { division: g.division, revision: g.revision, sectionId: g.sectionId || null } : {}),
+        author: g.type === 'album' ? g.artist : g.type === 'series' ? `${g.files.length} videos` : g.type === 'franchise' ? `${g.files.length} tracks` : '',
+        authorUrl: '', pageUrl: '', thumb: '', localThumb: null, preview: '', previewLarge: '',
+        duration: 0, width: 0, height: 0, license: 'Your file', licenseUrl: '', credit: false, nc: false, variants: [],
+        playlist: { count, unit: g.type === 'season' ? SEASON_UNIT[dividerOf(g)] || 'video' : (UNIT[g.type] || (g.type === 'collection' ? 'group' : 'file')), folder: g.type, ...(g.type === 'series' ? { parts: seriesParts(g) } : {}) },
+        ...(g.type === 'season' ? { section: g.stable ? g.section : g.group || 'Episodes', show: g.series.title } : {}), // the sub-group a season is listed under
+        group: { ...franchiseOf(g), id, stable: !!g.stable, ...(g.stable ? { role: g.role } : {}), division: g.division, revision: g.revision, virtual: !!g.virtual && g.type !== 'franchise', type: g.type, dir: g.dir, first: g.files[0] ? g.files[0].path : null, album: g.type === 'franchise' ? g.albums[0]?.title || g.title : g.title, artist: (g.type === 'franchise' ? g.albums[0]?.artist : g.artist) || '', ...(g.type === 'franchise' && g.albums[0] ? { firstAlbumId: groupAsset(g.albums[0]).id } : {}), seriesDir: g.series ? (g.series.coverDir || g.series.dir) : (g.coverDir || null), clip: !!g.clip, ...(g.color ? { color: g.color } : {}), ...(g.hidden ? { hidden: true } : {}), ...(g.collage ? { collage: g.collage } : {}), ai: !!(g.ai || (g.series && g.series.ai)), mine: !!(g.mine || (g.series && g.series.mine)) },
+    };
+}
+
+// Groups for the current index and folder types, worked out once per scan.
+let tagEpoch = 0;
+let grouped = { files: null, sig: '', groups: [], member: new Map(), byId: new Map(), tagByKey: new Map() };
+let organization = null;
+function setOrganization(value) { organization = value; grouped.sourceFiles = null; grouped.files = null; }
+const indexStamp = settings => { try { return fileStamp(path.join(require('../appdirs').libraryDataDir(settings), 'library.json')); } catch { return ''; } };
+const fileStamp = file => {
+    try { const stat = fs.statSync(file, { bigint: true }); return `${stat.mtimeNs}:${stat.size}`; }
+    catch { return ''; }
+};
+// Groups come only from the stored organization: nothing is grouped automatically.
+function groupsOf(files, settings) {
+    if (!organization) return grouped;
+    const signature = () => JSON.stringify([
+        // Folder type edits stay cheap when all tracks already match the stored organization.
+        settings.get('folderTypes') || {}, settings.get('libraryDir'), settings.get('groupOverrides') || {}, settings.get('coverOverrides') || {}, tagEpoch,
+        organization.version ? organization.version() : indexStamp(settings),
+        fileStamp(organization.store.file), organization.doc?.revision,
+    ]);
+    if (grouped.sourceFiles === files && grouped.sig === signature()) { trace('groups.cached', { files: files.length }); return grouped; }
+    const started = Date.now();
+    const typeOf = typeFor(settings);
+    grouped = organization.refresh(files, settings, f => {
+        const type = typeOf(f);
+        const media = asset(f, type);
+        media.division = media.division || media.category || CATEGORY[type] || (f.kind === 'audio' ? 'sfx' : f.kind);
+        return media;
+    });
+    grouped.sourceFiles = files;
+    grouped.sig = signature();
+    trace('groups.refresh', { files: files.length, groups: grouped.groups.length, ms: Date.now() - started });
+    return grouped;
+}
+
+// groups: on the Folders tab, albums and series show as cards; the files in them only show
+// by themselves when the search names them.
+// tagsOf(key) (optional): the file's tag names (AI and own), searched like its name;
+// tag: only files (and albums / series with a file) that have this tag.
+// Rebuilt only when the organization document changes revision, not on every search.
+let divisions = { doc: null, rev: -1, map: null };
+function divisionMap() {
+    const doc = organization.doc;
+    if (divisions.doc !== doc || divisions.rev !== doc.revision) divisions = { doc, rev: doc.revision, map: new Map(doc.state.assets.map(a => [a.key, a.division])) };
+    return divisions.map;
+}
+
+async function search({ query, kind, division, page, perPage, sample = 0, groups = false, tag = '' }, { settings, tagsOf = null, readTags = null }) {
+    const folders = (settings.get('localFolders') || []).filter(Boolean);
+    if (!folders.length && !organization) return { items: [], total: 0, hasMore: false, noFolders: true };
+    const files = visible(await index.get(folders, settings.get('libraryDir'), settings.get('scanExclude')));
+    const want = ['texture', 'illustration'].includes(kind) ? 'image' : kind === 'gif' ? 'video' : kind; // GIF folders hold video clips (see TYPE_KIND)
+    const q = words(query || '').split(/\s+/).filter(Boolean);
+    const typeOf = typeFor(settings);
+    const current = organization ? groupsOf(files, settings) : null;
+    // The persisted division per asset key, looked up once: `eligible` used to scan every asset for
+    // every file (and recompute the file's SHA1 key inside that scan), which froze Library searches.
+    const divisionOf = organization ? divisionMap() : null;
+    // Without a migrated document (legacy library, or boot before setOrganization) fall back to the
+    // folder type and the file's own kind; the persisted division simply isn't available yet.
+    const ownDivision = f => (divisionOf ? divisionOf.get(fileKey(f)) : '') || CATEGORY[typeOf(f)] || (f.kind === 'audio' ? 'sfx' : f.kind);
+    const eligible = f => !division || ownDivision(f) === (division === 'audio' ? 'sfx' : division);
+    const fits = f => f.kind === want && (!TYPE_KIND[typeOf(f)] || TYPE_KIND[typeOf(f)] === f.kind) && eligible(f);
+    const tagText = f => (tagsOf ? tagsOf(fileKey(f)).join(' ') : '');
+    const matches = (text, f) => { const own = words(text); let extra; return q.every(w => own.includes(w) || (f && (extra ||= words(`${tagText(f)} ${organization?.context(fileKey(f)) || ''}`)).includes(w))) || !!(f && q.length && tagsOf && tagsOf(fileKey(f)).some(t => tagKey(t) === tagKey(query))); };
+    const low = tagKey(tag);
+    const tagged = f => !low || (tagsOf && tagsOf(fileKey(f)).some(t => tagKey(t) === low));
+    let list;
+    if (groups) {
+        if (want === 'audio') readLooseTags(files, settings, readTags);
+        const g = current || groupsOf(files, settings);
+        list = g.groups.filter(x => !q.length && !low && (!division || x.division === (division === 'audio' ? 'sfx' : division) || (!organization && kind !== 'gif' && x.kind === want)) && (x.kind === want || x.kind === kind))
+            .map((x, n) => [x.role === 'umbrella' || x.type === 'franchise' ? 0 : 1, n, x]).sort((a, b) => a[0] - b[0] || a[1] - b[1]) // franchises first, so page 1 holds them
+            .map(([, , x]) => () => groupAsset(x));
+        list.push(...files.filter(f => fits(f) && (q.length || low || !g.member.has(f.path)) && matches(organization ? f.name : f.rel, f) && tagged(f)).map(f => () => organization ? organization.asset(asset(f, typeOf(f))) : asset(f, typeOf(f))));
+    } else {
+        list = files.filter(f => fits(f) && matches(f.rel, f) && tagged(f)).map(f => () => organization ? organization.asset(asset(f, typeOf(f))) : asset(f, typeOf(f)));
+    }
+    const start = (page - 1) * perPage;
+    const chosen = sample ? sampleThunks(list, Math.min(list.length, sample)) : list.slice(start, start + perPage);
+    return { items: chosen.map(make => make()), total: list.length, hasMore: sample ? false : start + perPage < list.length };
+}
+
+// A partial Fisher-Yates over the (already lazy) thunk list: only the sample is materialized.
+function sampleThunks(list, n) {
+    const a = list.slice();
+    for (let i = 0; i < n; i++) {
+        const j = i + Math.floor(Math.random() * (a.length - i));
+        [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a.slice(0, n);
+}
+
+// What an album, series or season card holds: { title, group, items } (items are cards too:
+// tracks, seasons or episodes, in order). readTags(file) (optional): the file's tags, for
+// track titles and order.
+// A group or file card by key without a prior search: the organisation review shows cards the panel never listed.
+async function assetByKey(key, { settings }) {
+    const files = visible(await index.get((settings.get('localFolders') || []).filter(Boolean), settings.get('libraryDir'), settings.get('scanExclude')));
+    const g = groupsOf(files, settings).byId.get(String(key).split(':').pop());
+    if (g) return groupAsset(g);
+    const f = files.find(x => fileKey(x) === key); // shortcut: one scan per call, only for cards the panel never listed
+    return f ? asset(f, 'auto') : null;
+}
+
+async function openGroup(key, { settings, readTags = null }) {
+    const folders = (settings.get('localFolders') || []).filter(Boolean);
+    const files = visible(await index.get(folders, settings.get('libraryDir'), settings.get('scanExclude')));
+    const g = groupsOf(files, settings).byId.get(String(key).split(':').pop());
+    if (!g) throw new Error('That folder has changed. Search again.');
+    if (g.type === 'collection') return { title: g.title, group: groupAsset(g), items: g.children.map(groupAsset), sections: g.sections || [] };
+    if (g.type === 'series') return { title: g.title, group: groupAsset(g), items: g.seasons.map(groupAsset), sections: g.sections || [], showName: g.title };
+    if (g.type === 'franchise') {
+        const items = g.albums.map(groupAsset);
+        const sections = g.sections || [];
+        // Sections of a music franchise (panel only, never bins): albums without one fall under "Albums".
+        if (sections.length) items.forEach((it, i) => { it.section = g.albums[i].section || 'Albums'; });
+        return { title: g.title, group: groupAsset(g), items, sections };
+    }
+    const typeOf = typeFor(settings);
+    // An album's tracks open as music, also a game OST that lies in a Sound folder.
+    const items = g.files.map(f => organization ? organization.asset(asset(f, g.type === 'album' ? 'music' : typeOf(f))) : asset(f, g.type === 'album' ? 'music' : typeOf(f)));
+    let title = g.title;
+    if (g.type === 'album') {
+        // Disc per track when the tags have none: the Organize answer, else a "CD 2" folder.
+        const over = organization ? organization.legacyMetadata() : settings.get('groupOverrides') || {};
+        const fallback = g.files.map(f => {
+            const o = Number(((over.albums || {})[String(f.path).toLowerCase()] || {}).disc);
+            return o > 0 ? o : (path.dirname(f.path) !== g.dir ? discOfFolder(path.basename(path.dirname(f.path))) : 0);
+        });
+        if (readTags) { const enriched = await tagTracks(g, items, readTags, fallback); if (!g.stable) title = enriched || title; }
+        else if (fallback.some(Boolean)) {
+            const idx = new Map(items.map((a, i) => [a, i]));
+            items.forEach((a, i) => { a.disc = fallback[i]; });
+            items.sort((a, b) => a.disc - b.disc || idx.get(a) - idx.get(b));
+        }
+        const labels = dividersOf(items.map(a => ({ disc: a.disc || 0, path: a.localFile })), over.dividers || {});
+        items.forEach((a, i) => { if (labels[i]) a.divider = labels[i]; });
+    }
+    if (g.type === 'season') items.forEach(a => { a.author = g.series.title; });
+    if (g.stable) {
+        const rank = new Map(g.files.map((f, i) => [fileKey(f), i]));
+        const placed = organization.index().placements;
+        const manualOrder = g.files.some(f => placed.get(fileKey(f))?.order?.origin === 'manual');
+        if (g.type !== 'album' || manualOrder) items.sort((a, b) => rank.get(a.key) - rank.get(b.key));
+        const sections = new Map((g.sections || []).map(s => [s.id, s.label]));
+        for (const item of items) {
+            const placement = placed.get(item.key);
+            item.sectionId = placement?.section?.value || null;
+            item.section = sections.get(item.sectionId) || '';
+        }
+        if (g.sections?.length) items.sort((a, b) => (a.sectionId ? g.sections.findIndex(s => s.id === a.sectionId) : g.sections.length) - (b.sectionId ? g.sections.findIndex(s => s.id === b.sectionId) : g.sections.length));
+    }
+    return { title, group: groupAsset(g), items, sections: g.sections || [], ...(g.type === 'season' && (g.group || 'Episodes') === 'Episodes' && !g.loose ? { showName: g.series.title, seasonNumber: g.number } : {}) };
+}
+
+// Track titles, artists and order from the files' tags (file names stay the fallback).
+// Returns the album name from the tags, if any.
+async function tagTracks(g, items, readTags, fallback = []) {
+    const tags = await Promise.all(g.files.map(f => readTags(f.path).catch(() => null)));
+    const num = v => parseInt(String(v || ''), 10) || 0;
+    const order = new Map();
+    items.forEach((a, i) => {
+        const t = tags[i] || {};
+        a.disc = num(t.disc) || fallback[i] || 0;
+        order.set(a, [a.disc, num(t.track) || 1e6, i]);
+        if (t.title) a.title = num(t.track) ? `${num(t.track)}. ${t.title}` : t.title;
+        a.author = t.artist || t.album_artist || g.artist || a.author;
+    });
+    items.sort((a, b) => { const x = order.get(a), y = order.get(b); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; });
+    return (tags.find(t => t && t.album) || {}).album || '';
+}
+
+// Tags of an album's first track: the card's album and artist names, folder names as fallback.
+function withTags(item, t) {
+    if (!t || !item.group || item.group.stable || item.group.type !== 'album') return item;
+    return { ...item, title: t.album || item.title, author: t.album_artist || t.artist || item.author };
+}
+
+function rescan() { index.dirty = true; }
+
+// Loose tracks of Music folders (no album folder around them) get their tags read in the background,
+// two at a time, so albums can be told from the tags. Groups are rebuilt when it finishes.
+let tagging = null;
+function readLooseTags(files, settings, readTags) {
+    if (tagging || !readTags) return;
+    const typeOf = typeFor(settings);
+    const todo = files.filter(f => f.kind === 'audio' && typeOf(f) === 'music' && path.resolve(path.dirname(f.path)).toLowerCase() === path.resolve(f.top).toLowerCase()
+        && !(tagsReader && tagsReader(f.path)));
+    if (!todo.length) return;
+    tagging = (async () => {
+        let n = 0;
+        const worker = async () => { for (let f = todo.shift(); f; f = todo.shift()) { await readTags(f.path).catch(() => null); n += 1; } };
+        await Promise.all([worker(), worker()]);
+        if (n) tagEpoch += 1;
+    })().finally(() => { tagging = null; });
+}
+
+// Hashed once per file object (a WeakMap, so the key never reaches the persisted cache file).
+const keyMemo = new WeakMap();
+function fileKey(f) {
+    if (f.key || f.asset?.key) return f.key || f.asset.key;
+    let k = keyMemo.get(f);
+    if (!k) { k = assetKey(NAME, f.kind, idOf(f.path)); keyMemo.set(f, k); }
+    return k;
+}
+
+// Every file in your folders as a card, newest first, with its date.
+async function allFiles(settings) {
+    const folders = (settings.get('localFolders') || []).filter(Boolean);
+    if (!folders.length && !organization) return [];
+    const files = visible(await index.get(folders, settings.get('libraryDir'), settings.get('scanExclude')));
+    const typeOf = typeFor(settings);
+    return files.filter(f => !TYPE_KIND[typeOf(f)] || TYPE_KIND[typeOf(f)] === f.kind)
+        .map(f => ({ asset: asset(f, typeOf(f)), mtime: f.mtime || 0 }));
+}
+
+// The Folders scope (chunk 218): one folder of your disk, from a second index (the Library folder included, no
+// dates needed). Same scanner as above; the listing itself is core/diskview.js.
+const diskIndex = new FolderIndex({ withTimes: false });
+async function diskView(settings, dir, kind = '', query = '') {
+    const lib = settings.get('libraryDir');
+    const roots = [lib, ...(settings.get('localFolders') || [])].filter(Boolean)
+        .filter((r, i, all) => all.findIndex(x => path.resolve(x).toLowerCase() === path.resolve(r).toLowerCase()) === i)
+        .map(r => ({ path: r, name: r === lib ? 'Stock Library' : r }));
+    if (!roots.length) return { path: '', up: null, crumb: [], tree: [], subs: [], files: [], total: 0, searched: false, matches: 0 };
+    await diskIndex.get(roots.map(r => r.path), null, settings.get('scanExclude'));
+    // Up or a crumb part above the roots: that folder is not indexed, so read just it (its files, its subfolders unscanned).
+    let dirs = diskIndex.dirs;
+    const under = d => roots.some(r => { const rel = path.relative(normPath(r.path), normPath(d)); return !rel.startsWith('..') && !path.isAbsolute(rel); });
+    if (dir && path.isAbsolute(dir) && !under(dir)) {
+        try {
+            const live = entfilter(await fs.promises.readdir(dir, { withFileTypes: true }));
+            dirs = new Map(dirs);
+            dirs.set(dir, { files: live.filter(e => e.isFile() && kindOf(e.name)).map(e => ({ path: path.join(dir, e.name), rel: e.name, root: dir, top: dir, kind: kindOf(e.name), name: e.name })) });
+            const known = new Set([...dirs.keys()].map(normPath));
+            for (const e of live) if (e.isDirectory() && !known.has(normPath(path.join(dir, e.name)))) dirs.set(path.join(dir, e.name), { files: [], unknown: true });
+        } catch { /* unreadable: the view opens the first root */ }
+    }
+    const v = require('../diskview').view(dirs, roots, dir, { kind, query });
+    // Dates only for what is listed (the index keeps none): this folder's subfolders and files, for "Date modified".
+    const subs = v.subs.map(s => ({ ...s })), files = v.files.map(f => ({ ...asset(f) }));
+    const todo = [...subs.map(s => [s, s.path]), ...files.map((f, i) => [f, v.files[i].path])];
+    let next = 0;
+    const run = async () => {
+        while (next < todo.length) {
+            const [o, p] = todo[next++];
+            try { o.mtime = (await fs.promises.stat(p)).mtimeMs; } catch { o.mtime = 0; }
+        }
+    };
+    await Promise.all(Array.from({ length: Math.min(STAT_LIMIT, todo.length) }, run));
+    return { ...v, subs, files };
+}
+
+// Per library folder: files it shows and files its type skips, from the index (a scan only if stale or dirty).
+async function folderCounts(settings) {
+    const roots = (settings.get('localFolders') || []).filter(Boolean);
+    const counts = Object.fromEntries(roots.map(r => [r, { shown: 0, skipped: 0 }]));
+    if (!roots.length) return counts;
+    const typeOf = typeFor(settings);
+    for (const f of visible(await index.get(roots, settings.get('libraryDir'), settings.get('scanExclude')))) {
+        const c = counts[f.top];
+        if (c) c[!TYPE_KIND[typeOf(f)] || TYPE_KIND[typeOf(f)] === f.kind ? 'shown' : 'skipped'] += 1;
+    }
+    return counts;
+}
+
+// The id of the album card a file sits in, or ''. Covers chosen for an album then show on its tracks everywhere.
+function albumIdOf(filePath) {
+    const g = grouped.member.get(filePath);
+    return g && g.type === 'album' ? groupAsset(g).id : '';
+}
+
+// The names a card can be merged into: other groups of the same family. [{ name, artist }]
+function groupNames(key) {
+    const g = grouped.byId.get(String(key).split(':').pop());
+    if (!g) return grouped.groups.filter(x => x.type === 'series').map(x => ({ id: x.id, division: x.division, revision: x.revision, name: x.title, artist: '' })); // a single video: the franchises it can join
+    const family = x => x.type === 'series' || x.type === 'season' ? 'video' : x.type;
+    const base = g.type === 'season' ? g.series : g;
+    return grouped.groups.filter(x => family(x) === family(base) && x !== base).map(x => ({ id: x.id, division: x.division, revision: x.revision, name: x.title, artist: x.artist || '' }));
+}
+
+// Names of music franchises, for "Add to franchise...".
+function franchiseNames() {
+    return grouped.groups.filter(x => x.type === 'franchise').map(x => ({ id: x.id, name: x.title, division: x.division, revision: x.revision, artist: x.artist || '' }));
+}
+// Every group on the Folders tab, flat: [{ id, type, name, artist, show?, section?, franchise?, count, examples }].
+// Refresh the scan before listing current groups for editing and discovery.
+async function groupList(settings) {
+    const folders = (settings.get('localFolders') || []).filter(Boolean);
+    if (!folders.length && !organization) return [];
+    const files = visible(await index.get(folders, settings.get('libraryDir'), settings.get('scanExclude')));
+    const out = [];
+    const entry = (x, extra) => ({ id: groupAsset(x).id, division: x.division, revision: x.revision, parentId: x.parentId, type: x.type, name: x.title, artist: x.artist || '', ...extra, count: x.files.length, examples: x.files.slice(0, 3).map(f => path.basename(f.path).replace(/\.[^.]+$/, '').slice(0, 60)) });
+    for (const g of groupsOf(files, settings).groups) {
+        out.push(entry(g, {}));
+        for (const s of Array.isArray(g.seasons) ? g.seasons : []) out.push(entry(s, { show: g.title, section: s.group || 'Episodes' }));
+        for (const a of Array.isArray(g.albums) ? g.albums : []) out.push(entry(a, { franchise: g.title }));
+    }
+    return out;
+}
+
+// The franchise tag of a file (card key), or ''; and the tags with counts for the Tag filter list.
+const franchiseTagOf = key => grouped.tagByKey.get(key) || '';
+function franchiseTagCounts() {
+    const n = new Map();
+    for (const t of grouped.tagByKey.values()) n.set(t, (n.get(t) || 0) + 1);
+    return [...n].map(([name, count]) => ({ name, count, ai: false, franchise: true }));
+}
+
+// The library key of a sound file (lower-case path as organize keeps it), to tag it.
+const soundKeyOf = p => assetKey(NAME, 'audio', idOf(p));
+
+// Keys of the files inside an album, series or season card (from the last scan).
+function memberKeys(key) {
+    const g = grouped.byId.get(String(key).split(':').pop());
+    return g ? g.memberKeys || g.files.map(fileKey) : [];
+}
+
+module.exports = { typeAllows, setOrganization, setCacheFile, setTrace, groupsOf, NAME, KINDS, TYPES, setTagsReader, visible, search, asset, assetByKey, openGroup, withTags, rescan, allFiles, folderCounts, diskView, memberKeys, soundKeyOf, groupNames, franchiseNames, groupList, franchiseTagOf, franchiseTagCounts, albumIdOf, FolderIndex, makeExcluder, groupAsset, fileKey, __setIndex, flush: () => index.flush(), label: 'Your folders', keyUrl: '' };

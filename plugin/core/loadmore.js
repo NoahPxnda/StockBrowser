@@ -1,0 +1,35 @@
+// When the grid fetches its next page by itself. Pure, so the panel page loads it as a plain
+// script (window.StockLoadMore) and the tests require() it.
+//
+// Only a real scroll down near the end fetches (never a render, a short page or a new search), at
+// most one page ahead of what's on screen. Searches that ask YouTube fetch page 2 by themselves at
+// most: every page costs API quota and yt-dlp lookups, which is what gets YouTube's bot check.
+// Past that, the "Load more" button.
+(function (root, factory) {
+    if (typeof module === 'object' && module.exports) module.exports = factory();
+    else root.StockLoadMore = factory();
+})(typeof self !== 'undefined' ? self : this, () => {
+    const AHEAD_SCREENS = 1.5; // the end is at most half a screen below what's shown
+    const YOUTUBE_AUTO_PAGES = 2; // pages fetched without the button (page 1 included)
+    const NO_PAGING = ['collections'];
+
+    // s: { loading, hasMore, site, page, byScroll, sentinelTop, viewport, youtube }
+    function shouldLoad(s) {
+        if (s.loading || !s.hasMore || NO_PAGING.includes(s.site) || !s.byScroll) return false;
+        if (s.youtube && s.page >= YOUTUBE_AUTO_PAGES) return false;
+        return s.sentinelTop < s.viewport * AHEAD_SCREENS;
+    }
+
+    // A whole page hidden by the filters: how many more pages to fetch by themselves.
+    function filteredRetries(youtube) { return youtube ? 1 : 4; }
+
+    // The page to come back to when the results are set aside (a playlist opens) while a page is
+    // loading: that page was counted before it arrived and is abandoned, so ask for it again.
+    function resumePage(s) { return s.loading && s.page > 1 ? s.page - 1 : s.page; }
+
+    // A next page that failed outright (every site erred, nothing new arrived) was never loaded:
+    // the page to count instead, so Load more asks for it again. null = keep the page.
+    function retryPage(s) { return !s.reset && s.calls > 0 && s.errors >= s.calls && !s.fresh ? s.page - 1 : null; }
+
+    return { shouldLoad, filteredRetries, resumePage, retryPage, YOUTUBE_AUTO_PAGES };
+});

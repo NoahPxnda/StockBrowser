@@ -1,0 +1,447 @@
+// Everything that talks to DaVinci Resolve. Works with both the sync and the
+// promise flavour of WorkflowIntegration.node because every call is awaited.
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const { fileURLToPath } = require('url');
+
+// Where imports go in the Media Pool, per type (Settings -> Where files go -> Media Pool bins).
+// A path like "Stock Library/Videos" is made when it's missing; '' = the bin open in the Media Pool.
+const DEFAULT_BINS = { video: 'Stock Library/Videos', sfx: 'Stock Library/Sounds', music: 'Stock Library/Music', image: 'Stock Library/Images', gif: 'Stock Library/GIFs' };
+const STILL_SECONDS = 5; // Resolve's default still duration, used to find a free track
+const POOL_REFRESH_MS = 60000; // how often the Media Pool map is refreshed in the background
+
+function samePath(a, b) {
+    if (!a || !b) return false;
+    return path.normalize(a).toLowerCase() === path.normalize(b).toLowerCase();
+}
+
+// Media files named by Loader / MediaIn tools of a Fusion comp. TOOLST_Clip_Name is a Lua table
+// ({1: path}), which arrives as an object or an array.
+async function compFiles(comp) {
+    const out = [];
+    const tools = comp && comp.GetToolList ? await comp.GetToolList(false) : null;
+    for (const tool of tools ? Object.values(tools) : []) {
+        const name = tool && tool.GetAttrs ? (await tool.GetAttrs() || {}).TOOLST_Clip_Name : null;
+        for (const p of name && typeof name === 'object' ? Object.values(name) : [name]) if (typeof p === 'string' && p) out.push(p);
+    }
+    return out;
+}
+
+// File paths from an OTIO timeline export (Resolve 21 writes plain paths in `target_url`, compound
+// clip contents included; the FCP7 XML export leaves compound contents out).
+function otioFiles(text) {
+    const out = [];
+    const walk = v => {
+        if (Array.isArray(v)) return v.forEach(walk);
+        if (!v || typeof v !== 'object') return;
+        for (const [k, x] of Object.entries(v)) {
+            if (k !== 'target_url') { walk(x); continue; }
+            if (typeof x !== 'string' || !x) continue;
+            try { out.push(/^file:/i.test(x) ? fileURLToPath(x.replace(/^file:\/\/localhost\//i, 'file:///')) : x); } catch { /* not a usable URL */ }
+        }
+    };
+    walk(JSON.parse(text));
+    return out;
+}
+
+// "01:00:10:12" (or ";" for drop frame) -> frame number at `fps`.
+function timecodeToFrames(tc, fps) {
+    const m = /^(\d+)[:;](\d+)[:;](\d+)[:;](\d+)$/.exec((tc || '').trim());
+    if (!m) return null;
+    const [h, mi, s, f] = m.slice(1).map(Number);
+    const base = Math.round(fps);
+    let frames = ((h * 60 + mi) * 60 + s) * base + f;
+    if (/;/.test(tc) && (base === 30 || base === 60)) {
+        const drop = base === 30 ? 2 : 4;
+        const totalMinutes = h * 60 + mi;
+        frames -= drop * (totalMinutes - Math.floor(totalMinutes / 10));
+    }
+    return frames;
+}
+
+function framesToTimecode(frames, fps) {
+    const base = Math.round(fps);
+    const f = frames % base;
+    const s = Math.floor(frames / base);
+    const pad = n => String(n).padStart(2, '0');
+    return `${pad(Math.floor(s / 3600))}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}:${pad(f)}`;
+}
+
+class ResolveBridge {
+    // `wi` is the WorkflowIntegration module (or a fake in tests).
+    constructor(wi, pluginId) {
+        this.wi = wi;
+        this.pluginId = pluginId;
+        this.resolve = null;
+        this.pathCache = null; // { projectId, at, map: lowercased path -> MediaPoolItem }
+    }
+
+    // Uses Resolve's promise API when it has one: the plain one blocks the whole panel while
+    // Resolve answers (seconds for a big Media Pool), the promise one doesn't.
+    connect() {
+        if (this.resolve) return Promise.resolve(this.resolve);
+        if (!this.wi) return Promise.resolve(null);
+        if (!this.connecting) {
+            this.connecting = (async () => {
+                try {
+                    const promises = !!(this.wi.InitializePromise && this.wi.GetResolvePromise);
+                    const ok = promises ? await this.wi.InitializePromise(this.pluginId) : await this.wi.Initialize(this.pluginId);
+                    if (!ok) return null;
+                    this.resolve = promises ? await this.wi.GetResolvePromise() : await this.wi.GetResolve();
+                } catch {
+                    this.resolve = null;
+                }
+                return this.resolve;
+            })().finally(() => { this.connecting = null; });
+        }
+        return this.connecting;
+    }
+
+    async project() {
+        const r = await this.connect();
+        if (!r) return null;
+        const pm = await r.GetProjectManager();
+        return pm ? await pm.GetCurrentProject() : null;
+    }
+
+    async status() {
+        const project = await this.project().catch(() => null);
+        if (!project) return { connected: !!this.resolve, project: null, timeline: null };
+        const tl = await project.GetCurrentTimeline();
+        return { connected: true, project: await project.GetName(), projectId: await project.GetUniqueId(), timeline: tl ? await tl.GetName() : null };
+    }
+
+    // Map of every file in the current project's Media Pool. Walking a big project (thousands of
+    // clips) through the plugin bridge takes seconds, so the map is kept per project and only
+    // refreshed in the background; searches never wait for it.
+    async walkPool(project) {
+        const pool = await project.GetMediaPool();
+        const map = new Map();
+        const walk = async folder => {
+            for (const clip of (await folder.GetClipList()) || []) {
+                const p = await clip.GetClipProperty('File Path');
+                if (p) map.set(path.normalize(p).toLowerCase(), clip);
+            }
+            for (const sub of (await folder.GetSubFolderList()) || []) await walk(sub);
+        };
+        await walk(await pool.GetRootFolder());
+        return map;
+    }
+
+    // Every Media Pool clip with its file path, uncached (the health check wants the live state).
+    async poolFiles() {
+        const project = await this.project();
+        if (!project) return [];
+        const out = [];
+        const walk = async folder => {
+            for (const clip of (await folder.GetClipList()) || []) {
+                const p = await clip.GetClipProperty('File Path');
+                if (p) out.push({ clip, path: p });
+            }
+            for (const sub of (await folder.GetSubFolderList()) || []) await walk(sub);
+        };
+        await walk(await (await project.GetMediaPool()).GetRootFolder());
+        return out;
+    }
+
+    // One scripting call (= one undo step) for all clips that now live in `folder`.
+    async relinkPool(paths, folder) {
+        const want = new Set(paths.map(p => path.normalize(p).toLowerCase()));
+        const clips = (await this.poolFiles()).filter(c => want.has(path.normalize(c.path).toLowerCase())).map(c => c.clip);
+        if (!clips.length) return 0;
+        const project = await this.project();
+        return (await (await project.GetMediaPool()).RelinkClips(clips, folder)) ? clips.length : 0;
+    }
+
+    // The cached map right away (null while the first walk runs); a stale one triggers a refresh.
+    // onFresh() is called when a new walk finishes, so badges can be updated then.
+    async poolMap({ onFresh, project: known } = {}) {
+        const project = known || (await this.project());
+        if (!project) return null;
+        const projectId = await project.GetUniqueId();
+        const c = this.pathCache && this.pathCache.projectId === projectId ? this.pathCache : null;
+        const stale = !c || Date.now() - c.at > POOL_REFRESH_MS;
+        if (stale && !this.walking) {
+            this.walking = this.walkPool(project)
+                .then(map => { this.pathCache = { projectId, at: Date.now(), map }; if (onFresh) onFresh(); return map; })
+                .catch(() => null)
+                .finally(() => { this.walking = null; });
+        }
+        return c ? c.map : null;
+    }
+
+    // Which of these files are already in this project, from the cached map (never waits).
+    async inProject(filePaths, opts) {
+        const map = await this.poolMap(opts).catch(() => null);
+        if (!map) return [];
+        return filePaths.filter(p => map.has(path.normalize(p).toLowerCase()));
+    }
+
+    // The bin a path names ("Stock Library/Videos"), made where missing. '' = the bin open right now.
+    async binAt(pool, binPath) {
+        const parts = String(binPath || '').split(/[\\/]+/).map(x => x.trim()).filter(Boolean);
+        if (!parts.length) return (await pool.GetCurrentFolder()) || pool.GetRootFolder();
+        let folder = await pool.GetRootFolder();
+        for (const name of parts) folder = (await childFolder(folder, name)) || (await pool.AddSubFolder(folder, name)) || folder;
+        return folder;
+    }
+
+    // The Media Pool clip for this file: the existing one if the project has it (wherever it is),
+    // otherwise a new import into `binPath`.
+    async mediaPoolItem(filePath, kind, binPath = DEFAULT_BINS[kind === 'audio' ? 'sfx' : kind] || DEFAULT_BINS.video, known = null) {
+        const project = known || (await this.project());
+        if (!project) throw new Error('No project is open in Resolve.');
+        const key = path.normalize(filePath).toLowerCase();
+        let map = await this.poolMap({ project });
+        if (!map && this.walking) map = await this.walking; // first use in this project: wait once
+        const existing = map && map.get(key);
+        if (existing) return { item: existing, imported: false };
+
+        const pool = await project.GetMediaPool();
+        const bin = await this.binAt(pool, binPath);
+        // The map can be a minute old: check the target bin right now before importing a second copy.
+        for (const clip of (await bin.GetClipList()) || []) {
+            if (path.normalize((await clip.GetClipProperty('File Path')) || '').toLowerCase() === key) {
+                if (map) map.set(key, clip);
+                return { item: clip, imported: false };
+            }
+        }
+        const before = await pool.GetCurrentFolder();
+        await pool.SetCurrentFolder(bin);
+        const items = await pool.ImportMedia([filePath]);
+        if (before) await pool.SetCurrentFolder(before);
+        const item = items && items[0];
+        if (!item) throw new Error('Resolve could not import the file.');
+        if (map) map.set(key, item);
+        return { item, imported: true };
+    }
+
+    // Every source file used on the current timeline, for credits: clips on video and audio
+    // tracks, Loader/MediaIn nodes in Fusion comps (clips, titles, generators), nested timelines
+    // and compound clips.
+    // shortcut: Fusion comps on clips inside a compound clip are not reached (Resolve has no API
+    // for compound contents; the OTIO export only lists media files). Effects-library Fusion
+    // effects are not scanned either. Upgrade when Resolve exposes compound contents.
+    async timelineFiles() {
+        const project = await this.project();
+        if (!project) throw new Error('No project is open in Resolve.');
+        const tl = await project.GetCurrentTimeline();
+        if (!tl) throw new Error('No timeline is open in Resolve.');
+        const files = new Set();
+        const ctx = { compound: false, timelines: new Map(), seen: new Set() };
+        // Media Pool item id -> timeline, to follow nested timeline clips.
+        const count = project.GetTimelineCount ? (await project.GetTimelineCount()) || 0 : 0;
+        for (let i = 1; i <= count; i++) {
+            try {
+                const other = await project.GetTimelineByIndex(i);
+                const id = await (await other.GetMediaPoolItem()).GetUniqueId();
+                ctx.timelines.set(id, other);
+            } catch { /* skip a timeline we cannot identify */ }
+        }
+        try { ctx.seen.add(await (await tl.GetMediaPoolItem()).GetUniqueId()); } catch { /* current timeline id unknown */ }
+        await this.walkTimeline(tl, files, ctx);
+        if (ctx.compound && tl.Export && this.resolve) {
+            const tmp = path.join(os.tmpdir(), `stockbrowser-credits-${process.pid}.otio`);
+            try {
+                if (await tl.Export(tmp, this.resolve.EXPORT_OTIO, this.resolve.EXPORT_NONE)) {
+                    for (const p of otioFiles(fs.readFileSync(tmp, 'utf8'))) files.add(p);
+                }
+            } catch { /* credits still return what the walk found */ }
+            finally { try { fs.unlinkSync(tmp); } catch { /* no file written */ } }
+        }
+        return { timeline: await tl.GetName(), files: [...files] };
+    }
+
+    async walkTimeline(tl, files, ctx) {
+        for (const type of ['video', 'audio']) {
+            const count = (await tl.GetTrackCount(type)) || 0;
+            for (let i = 1; i <= count; i++) {
+                for (const it of (await tl.GetItemListInTrack(type, i)) || []) {
+                    try {
+                        const n = it.GetFusionCompCount ? (await it.GetFusionCompCount()) || 0 : 0;
+                        for (let c = 1; c <= n; c++) for (const p of await compFiles(await it.GetFusionCompByIndex(c))) files.add(p);
+                    } catch { /* no Fusion comp */ }
+                    // Titles, generators, adjustment clips etc. have no media: Resolve answers
+                    // "Item is not a media" with an error, so those are skipped.
+                    try {
+                        const mpi = it.GetMediaPoolItem ? await it.GetMediaPoolItem() : null;
+                        if (!mpi) continue;
+                        const p = await mpi.GetClipProperty('File Path');
+                        if (p) { files.add(p); continue; }
+                        if ((await mpi.GetClipProperty('Type')) === 'Compound') { ctx.compound = true; continue; }
+                        const id = mpi.GetUniqueId ? await mpi.GetUniqueId() : null;
+                        const nested = id && ctx.timelines.get(id);
+                        if (nested && !ctx.seen.has(id)) {
+                            ctx.seen.add(id);
+                            await this.walkTimeline(nested, files, ctx);
+                        }
+                    } catch { /* not a media item */ }
+                }
+            }
+        }
+    }
+
+    // part: { start, end } in seconds: set as the clip's In / Out in the Media Pool (one undo step), so
+    // dragging it from there or pressing Insert uses only that part.
+    async importOnly(filePath, kind, { bin, part = null } = {}) {
+        const { item, imported } = await this.mediaPoolItem(filePath, kind, bin);
+        let marked = false;
+        if (part && kind !== 'image' && part.end > part.start && item.SetMarkInOut) {
+            const project = await this.project();
+            const fps = await frameRate((await project.GetCurrentTimeline()) || {}, project);
+            const { startFrame, endFrame } = await sourceFrames(item, part, fps);
+            marked = !!(await item.SetMarkInOut(startFrame, endFrame));
+        }
+        return { imported, marked };
+    }
+
+    // Puts the clip at the playhead on the first track that is free there; adds a track if none is.
+    // outermost: the highest free track instead (sound effects stack outward, away from dialogue/music).
+    // media (videos): 'av' picture and sound, linked (the sound is left out when the file has none),
+    // 'video' picture only, 'audio' sound only.
+    // part: { start, end } in seconds of the clip: only that part goes on the timeline (the whole file
+    // stays in the Media Pool).
+    async addToTimeline(filePath, kind, durationSec, { movePlayhead = true, bin, part = null, outermost = false, media = 'av', status = null } = {}) {
+        const project = await this.project();
+        if (!project) throw new Error('No project is open in Resolve.');
+        const { item, imported } = await this.mediaPoolItem(filePath, kind, bin, project);
+        const pool = await project.GetMediaPool();
+
+        let tl = await project.GetCurrentTimeline();
+        if (!tl) {
+            tl = await pool.CreateEmptyTimeline('Timeline 1');
+            if (!tl) throw new Error('No timeline is open and Resolve could not create one.');
+            await project.SetCurrentTimeline(tl);
+        }
+        const fps = await frameRate(tl, project);
+        const playhead = timecodeToFrames(await tl.GetCurrentTimecode(), fps) ?? (await tl.GetStartFrame());
+        const usePart = !!part && kind !== 'image' && part.end > part.start;
+        const seconds = kind === 'image' ? STILL_SECONDS : usePart ? part.end - part.start : (durationSec || (await clipSeconds(item, fps)) || STILL_SECONDS);
+        const length = Math.max(1, Math.ceil(seconds * fps));
+
+        const soundOnly = kind === 'audio' || (kind === 'video' && media === 'audio');
+        const trackType = soundOnly ? 'audio' : 'video';
+        // Every Resolve API call that changes the project is its own undo step (checked in Resolve's
+        // Edit > History). Picture and sound therefore go on in ONE AppendToTimeline without a media
+        // type: Resolve places both on track N, already linked. Two appends + SetClipsLinked were 3 steps.
+        const both = kind === 'video' && media === 'av';
+        const track = both
+            ? await freePair(tl, playhead, playhead + length)
+            : await freeTrack(tl, trackType, playhead, playhead + length, { outermost });
+
+        const base = { mediaPoolItem: item, recordFrame: playhead };
+        if (usePart) Object.assign(base, await sourceFrames(item, part, fps));
+        // Resolve returns [null] instead of an error when it can't place the clip.
+        const info = { ...base, trackIndex: track };
+        if (!both) info.mediaType = soundOnly ? 2 : 1;
+        const placed = await pool.AppendToTimeline([info]);
+        const newItem = (placed && placed[0]) || null;
+        if (!newItem) {
+            throw new Error(kind === 'video' && soundOnly ? 'This video has no sound to place.' : 'Resolve refused to place the clip on the timeline.');
+        }
+        // Resolve returns only the picture; its linked sound (none for a silent file) sits on A<track>.
+        let audioTrack = null;
+        if (both && newItem.GetLinkedItems) {
+            const linked = (await newItem.GetLinkedItems()) || [];
+            if (linked.length) audioTrack = track;
+        }
+        const end = newItem.GetEnd ? await newItem.GetEnd() : playhead + length;
+        if (movePlayhead) await tl.SetCurrentTimecode(framesToTimecode(end, fps));
+        return { imported, track, trackType, audioTrack, timeline: status && status.timeline ? status.timeline : await tl.GetName() };
+    }
+}
+
+// A part of a clip ({ start, end } in seconds) as source frames: the in frame, and the last frame
+// before the out, counted in the clip's own frame rate.
+async function sourceFrames(item, part, fallbackFps) {
+    const srcFps = Number(await item.GetClipProperty('FPS')) || fallbackFps;
+    const startFrame = Math.max(0, Math.round(part.start * srcFps));
+    return { startFrame, endFrame: Math.max(startFrame, Math.round(part.end * srcFps) - 1) };
+}
+
+// Length of a Media Pool clip, for sites that don't say how long their files are.
+// Video clips have Frames + FPS; audio clips only have a Duration timecode.
+async function clipSeconds(item, timelineFps) {
+    try {
+        const frames = Number(await item.GetClipProperty('Frames'));
+        const fps = Number(await item.GetClipProperty('FPS'));
+        if (frames && fps) return frames / fps;
+        const f = timecodeToFrames(await item.GetClipProperty('Duration'), timelineFps);
+        return f ? f / timelineFps : 0;
+    } catch {
+        return 0;
+    }
+}
+
+// Newer Resolve returns a settings dict from GetSettings(); older builds have GetSetting(name).
+async function frameRate(tl, project) {
+    for (const obj of [tl, project]) {
+        try {
+            if (obj.GetSettings) {
+                const s = await obj.GetSettings();
+                if (s && Number(s.timelineFrameRate)) return Number(s.timelineFrameRate);
+            }
+            if (obj.GetSetting) {
+                const v = Number(await obj.GetSetting('timelineFrameRate'));
+                if (v) return v;
+            }
+        } catch { /* try the next one */ }
+    }
+    return 24;
+}
+
+async function childFolder(folder, name) {
+    for (const sub of (await folder.GetSubFolderList()) || []) {
+        if ((await sub.GetName()) === name) return sub;
+    }
+    return null;
+}
+
+// First track with nothing between [start, end), skipping locked tracks (outermost: the highest such
+// track). Adds a track when all are busy.
+async function freeTrack(tl, trackType, start, end, { outermost = false } = {}) {
+    const count = (await tl.GetTrackCount(trackType)) || 0;
+    const order = Array.from({ length: count }, (_, k) => (outermost ? count - k : k + 1));
+    for (const i of order) if (await trackFree(tl, trackType, i, start, end)) return i;
+    const ok = await addTrack(tl, trackType);
+    if (!ok) throw new Error(`Every ${trackType} track is busy at the playhead and Resolve could not add one.`);
+    return count + 1;
+}
+
+const addTrack = (tl, trackType) => (trackType === 'audio' ? tl.AddTrack('audio', 'stereo') : tl.AddTrack('video'));
+
+// Clips on one track never overlap and come back in timeline order, so only the last clip starting
+// before `end` can overlap [start, end): binary-search it instead of reading every clip.
+async function trackFree(tl, trackType, i, start, end) {
+    if (await tl.GetIsTrackLocked(trackType, i)) return false;
+    const list = (await tl.GetItemListInTrack(trackType, i)) || [];
+    let lo = 0, hi = list.length; // first index whose start >= end
+    while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if ((await list[mid].GetStart()) < end) lo = mid + 1; else hi = mid;
+    }
+    return lo === 0 || !((await list[lo - 1].GetEnd()) > start);
+}
+
+// Lowest N where video track N and audio track N are both free in [start, end), for a linked
+// picture + sound append (Resolve puts both on the same index). A missing track counts as free and is
+// added; each added track is one more undo step, so existing tracks are preferred.
+async function freePair(tl, start, end) {
+    const counts = { video: (await tl.GetTrackCount('video')) || 0, audio: (await tl.GetTrackCount('audio')) || 0 };
+    const ok = async (type, i) => i > counts[type] || (await trackFree(tl, type, i, start, end));
+    let pick = 0;
+    for (let i = 1; i <= Math.max(counts.video, counts.audio) && !pick; i++) {
+        if (i <= counts.video && i <= counts.audio && (await ok('video', i)) && (await ok('audio', i))) pick = i;
+    }
+    for (let i = 1; !pick; i++) if ((await ok('video', i)) && (await ok('audio', i))) pick = i;
+    for (const type of ['video', 'audio']) {
+        while (counts[type] < pick) {
+            if (!(await addTrack(tl, type))) throw new Error(`Every ${type} track is busy at the playhead and Resolve could not add one.`);
+            counts[type]++;
+        }
+    }
+    return pick;
+}
+
+module.exports = { ResolveBridge, timecodeToFrames, framesToTimecode, samePath, freeTrack, freePair, DEFAULT_BINS };

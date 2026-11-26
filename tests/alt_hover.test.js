@@ -1,0 +1,102 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+const app = fs.readFileSync(require.resolve('../plugin/js/app.js'), 'utf8');
+
+function fixture(kind) {
+    const listeners = new Map(), timers = [];
+    const on = (name, handler) => listeners.set(name, [...(listeners.get(name) || []), handler]);
+    const emit = (name, event = {}) => { for (const handler of listeners.get(name) || []) handler(event); };
+    class Media {
+        constructor() { this.duration = 100; this.currentTime = 0; this.paused = true; this.plays = 0; this.events = new Map(); }
+        addEventListener(name, handler) { this.events.set(name, handler); }
+        play() { this.plays++; this.paused = false; return Promise.resolve().then(() => this.events.get('play')?.()); }
+        pause() { this.paused = true; }
+        hasAttribute() { return false; }
+        remove() {}
+    }
+    const surface = { getBoundingClientRect: () => ({ left: 0, width: 100 }), insertBefore() {}, style: {} };
+    const card = { dataset: { key: 'clip' }, querySelector: () => surface, classList: { add() {}, remove() {}, contains: () => false } };
+    const item = { key: 'clip', kind, preview: 'fixture' }, player = { hidden: true };
+    const context = { document: { addEventListener: on, querySelector: () => null, hidden: false },
+        window: { addEventListener: on, PreviewLevel: { attach() {} }, matchMedia: () => ({ matches: false, addEventListener() {} }) }, PreviewScrub: require('../plugin/core/previewscrub'),
+        $: () => player, itemByKey: () => item, cardRangeDrag: null, plainMedia: new Set(),
+        state: { settings: {} }, ui: { hoverQuietUntil: 0 }, performance: { now: () => 1000 },
+        setTimeout: fn => { timers.push(fn); return timers.length; }, clearTimeout() {},
+        requestAnimationFrame: () => 1, cancelAnimationFrame() {},
+        h: () => new Media(), Audio: Media, whichFor: () => 'preview', readyAhead: () => false,
+        knownLevel: () => null, startQuiet() {}, playPlain() {}, whenLevelled() {}, skipLeadingSilence() {},
+        playFraction: () => 0, learnShape() {}, previewsOff: () => false };
+    vm.createContext(context);
+    vm.runInContext(app.slice(app.indexOf('    function onCover('), app.indexOf('    // Double-click opens')) +
+        app.slice(app.indexOf('    const hover ='), app.indexOf('    // The audio link of a yt-dlp result')) +
+        app.slice(app.indexOf('    function stopHover('), app.indexOf('    // ---------- actions ----------')) +
+        '\nglobalThis.preview = { hover, startHover, stopHover };', context);
+    const key = (name, extra = {}) => emit(name, { key: 'Alt', target: { tagName: 'BODY' }, ...extra });
+    return { emit, key, card, item, player, context, timers,
+        hover: context.preview.hover,
+        async start() { context.preview.startHover(card, item); await timers.at(-1)(); },
+        move(x) { emit('pointermove', { altKey: true, clientX: x }); } };
+}
+
+for (const kind of ['audio', 'video']) {
+    test(`${kind}: Alt pauses seeking until release, including repeated keydown`, async () => {
+        const f = fixture(kind);
+        await f.start();
+        const media = f.hover[kind];
+        assert.equal(media.paused, false, 'ordinary hover plays');
+        f.key('keydown');
+        assert.equal(media.paused, true, 'Alt pauses immediately');
+        f.move(65);
+        f.key('keydown', { repeat: true });
+        assert.equal(media.currentTime, 65);
+        assert.equal(media.paused, true);
+        f.key('keyup');
+        assert.equal(media.paused, false);
+        assert.equal(media.currentTime, 65);
+        assert.equal(media.plays, 2, 'release resumes once');
+        f.key('keyup');
+        assert.equal(media.plays, 2);
+    });
+
+    test(`${kind}: preview that becomes ready while Alt is held waits for release`, async () => {
+        const f = fixture(kind);
+        f.context.preview.startHover(f.card, f.item);
+        f.key('keydown');
+        await f.timers.at(-1)();
+        const media = f.hover[kind];
+        assert.equal(media.plays, 0);
+        f.move(40);
+        f.key('keyup');
+        assert.equal(media.plays, 1);
+        assert.equal(media.currentTime, 40);
+    });
+
+    test(`${kind}: entering a card with Alt held and late play events stay paused`, async () => {
+        const f = fixture(kind);
+        f.key('keydown');
+        await f.start();
+        const media = f.hover[kind];
+        assert.equal(media.plays, 0);
+        await media.play();
+        assert.equal(media.paused, true, 'late play event cannot bypass held Alt');
+        f.key('keyup');
+        assert.equal(media.paused, false);
+    });
+
+    test(`${kind}: blur and cancellation cannot resume a stale preview`, async () => {
+        for (const event of ['blur', 'pointercancel', 'visibilitychange']) {
+            const f = fixture(kind);
+            await f.start();
+            const media = f.hover[kind];
+            f.key('keydown');
+            if (event === 'visibilitychange') f.context.document.hidden = true;
+            f.emit(event);
+            f.key('keyup');
+            assert.equal(media.paused, true, event);
+            assert.equal(media.plays, 1, event);
+        }
+    });
+}

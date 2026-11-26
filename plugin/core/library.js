@@ -1,0 +1,941 @@
+// The shared download library. One library for every Resolve project:
+//
+//   <libraryDir>/Videos/pexels/...         the files (each type can go to its own folder, see saveDirs)
+//   <data>/libraries/<id>/library.json     index of everything downloaded (see appdirs.js; id = the library folder)
+//   <cache>/thumbs/...                     small thumbnails (library tab, drag icon)
+//
+// An asset is looked up by its key (source:kind:id), never by URL, so the same
+// clip found through a different search is still recognised. Files inside the library
+// folder are stored relative to it (the folder can be moved); files in a save folder
+// elsewhere are stored with their full path.
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { once } = require('events');
+const { finished } = require('stream/promises');
+const { pickVideoVariant, QUALITY_ORDER, isMusic } = require('./sources/common');
+const { extractMatching } = require('./unzip');
+const { throwIfCancelled, cancelledError } = require('./cancel');
+const { readJson, replaceFileSync } = require('./jsonfile');
+const { usageText, sidecarPath, writeSidecar } = require('./usage');
+const appdirs = require('./appdirs');
+
+const INDEX = 'library.json';
+// One entry in the index = two `statSync` on a big library tab (the file plus its thumbnail);
+// a listing asks for every entry at once. Directory mtimes give a bounded freshness window:
+// within it one listing costs one stat per directory rather than per file. Downloads clear the
+// caches through `mutate`, and any added/renamed/deleted file changes its directory anyway.
+const DIR_WINDOW = 500;
+// Save folders the user can change (Settings → Where files go). Empty = this subfolder of the library.
+// A reply labelled text/html is only refused when it really is a page: Jamendo's file server labels
+// every MP3 as text/html (the body starts with "ID3"), so the label alone can't be trusted.
+function looksLikeHtml(bytes) {
+    const head = Buffer.from(bytes.subarray(0, 512)).toString('latin1').replace(/^(?:\xEF\xBB\xBF)?\s*/, '').toLowerCase();
+    return head.startsWith('<') && /<(!doctype|html|head|body|title|meta|script)\b/.test(head);
+}
+const pageError = () => Object.assign(new Error('The site sent a web page instead of the file.'), { code: 'HTML_PAGE' });
+
+const SAVE_DIRS = { video: 'Videos', sfx: 'Sound Effects', music: 'Music', image: 'Images', texture: 'Textures', illustration: 'Illustrations', gif: 'GIFs' };
+// Which save folder an asset goes to. Sounds (and audio-only downloads of videos) go to Music
+// only when they're marked as music; everything else is a sound effect.
+function saveGroup(a) {
+    if (a.texture) return 'texture';
+    if (a.illustration) return 'illustration';
+    if (a.gif) return 'gif';
+    if (a.kind === 'video' && !a.audioOnly) return 'video';
+    if (a.kind === 'image') return 'image';
+    return isMusic(a) ? 'music' : 'sfx';
+}
+
+// Moves a file, also across drives. Never overwrites a target.
+function moveFile(from, to) {
+    if (path.resolve(from).toLowerCase() === path.resolve(to).toLowerCase()) return from;
+    if (fs.existsSync(to)) throw new Error(`Cannot move file: target already exists (${to}).`);
+    fs.mkdirSync(path.dirname(to), { recursive: true });
+    try {
+        fs.renameSync(from, to);
+    } catch (e) {
+        if (e.code !== 'EXDEV') throw e;
+        fs.copyFileSync(from, to, fs.constants.COPYFILE_EXCL);
+        fs.rmSync(from, { force: true });
+    }
+    return to;
+}
+
+// A file extension from an API is only used when it is plain letters/digits: it must not reach outside the save folder.
+function safeExt(ext) {
+    return /^[a-z0-9]{1,5}$/i.test(ext || '') ? ext : 'bin';
+}
+
+// A save name is taken when a file starts with it. Unfinished downloads (.part) never take a name.
+function occupiedStem(candidate) {
+    const dir = path.dirname(candidate), base = path.basename(candidate).toLowerCase() + '.';
+    return fs.existsSync(dir) && fs.readdirSync(dir)
+        .some(name => name.toLowerCase().startsWith(base) && !name.endsWith('.part'));
+}
+
+// Same folder, so a hard link gives the finished name with no second write. Drives without hard links (FAT, exFAT) copy.
+function linkOrCopy(from, to) {
+    try { fs.linkSync(from, to); }
+    catch (e) {
+        if (!['EPERM', 'EXDEV', 'ENOTSUP', 'EMLINK'].includes(e.code)) throw e;
+        fs.copyFileSync(from, to, fs.constants.COPYFILE_EXCL);
+    }
+}
+
+function slug(s) {
+    return (s || '').normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_]+/g, '-').slice(0, 40).replace(/-+$/, '') || 'clip';
+}
+
+class Library {
+    constructor(settings, fetchFn = fetch, log = null) {
+        this.settings = settings;
+        this.fetchFn = fetchFn;
+        this.log = log;
+        this.stallMs = 60000; // a download that sends no data for this long fails
+        this.inflight = new Map(); // key -> Promise, so double clicks share one download
+        this.presence = new Map(); // directory -> (abs file -> present?)
+        this.dirStamp = new Map(); // directory -> { mtime, at }; checked at most every DIR_WINDOW
+        this.indexCache = null; // { mtime, data } for the parsed index file
+        this.keysVersion = 0; // changes when entries are added/removed/recategorised, or the other running copy wrote
+    }
+
+    get root() { return this.settings.get('libraryDir'); }
+
+    // The index lives in the app's data folder, not next to the media.
+    get indexFile() { return path.join(appdirs.libraryDataDir(this.settings), INDEX); }
+    get thumbsDir() { return path.join(appdirs.cacheDir(this.settings), 'thumbs'); }
+
+    // Index paths are relative to the library folder, or absolute for files saved elsewhere.
+    abs(ref) { return path.isAbsolute(ref) ? ref : path.join(this.root, ref); }
+
+    ref(absPath) {
+        const rel = path.relative(this.root, absPath);
+        return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel : absPath;
+    }
+
+    saveDir(asset) {
+        const group = saveGroup(asset);
+        const dirs = this.settings.get('saveDirs') || {};
+        if (dirs[group]) return dirs[group];
+        if (group === 'texture' || group === 'illustration') return path.join(this.saveDir({ kind: 'image' }), SAVE_DIRS[group]);
+        if (group === 'gif') return this.saveDir({ ...asset, gif: false });
+        return path.join(this.root, SAVE_DIRS[group]);
+    }
+
+    // Only an explicitly selected route omits legacy source/playlist wrappers.
+    downloadDir(asset, wrapper = asset.source) {
+        const root = this.saveDir(asset);
+        return (this.settings.get('saveDirs') || {})[saveGroup(asset)] || !wrapper ? root : path.join(root, wrapper);
+    }
+
+    readIndex() {
+        const file = this.indexFile;
+        let mtime = null;
+        try { mtime = fs.statSync(file).mtimeMs; } catch { /* not written yet */ }
+        if (mtime !== null && this.indexCache && this.indexCache.mtime === mtime) return this.indexCache.data;
+        let broken = null;
+        const data = readJson(file, null, copy => { broken = copy; });
+        // A corrupt index (or its kept .bad-* copy, after a restart) blocks saves until a valid index is back.
+        this.indexBroken = broken || (data ? null : this.findBadCopy());
+        if (!data || !data.items) return { version: 1, items: {} };
+        if (mtime !== null) { this.indexCache = { mtime, data }; this.keysVersion++; }
+        return data;
+    }
+
+    findBadCopy() {
+        const dir = path.dirname(this.indexFile);
+        try { return fs.readdirSync(dir).find(name => name.startsWith(`${INDEX}.bad-`)) ?? null; }
+        catch { return null; }
+    }
+
+    // Read-modify-write so a second running copy (standalone app + Resolve panel) doesn't get overwritten.
+    // keepFiles: the change cannot add or remove files on disk (touch, usage marks), so the file-presence caches stay.
+    mutate(fn, { keepFiles = false } = {}) {
+        const finish = this.log?.begin?.('library', 'write', { phase: 'write' });
+        let entryCount;
+        try {
+            if (!keepFiles) { this.presence.clear(); this.dirStamp.clear(); }
+            fs.mkdirSync(this.root, { recursive: true });
+            fs.mkdirSync(path.dirname(this.indexFile), { recursive: true });
+            const lock = `${this.indexFile}.lock`;
+            const until = Date.now() + 5000;
+            let handle;
+            for (;;) {
+                try { handle = fs.openSync(lock, 'wx'); break; }
+                catch (error) {
+                    if (error.code !== 'EEXIST') throw error;
+                    if (Date.now() >= until) throw new Error('Library is busy. Try again.');
+                    // shortcut: synchronous index writes should finish within 30 seconds; use an owner-checked lease if that changes.
+                    try {
+                        const age = Date.now() - fs.statSync(lock).mtimeMs;
+                        if (age > 30000) { fs.rmSync(lock); continue; }
+                    } catch (readError) { if (readError.code !== 'ENOENT') throw readError; }
+                    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+                }
+            }
+            const tmp = `${this.indexFile}.${crypto.randomUUID()}.tmp`;
+            try {
+                const idx = this.readIndex();
+                if (this.indexBroken) throw new Error('Library index could not be read. Nothing was changed.');
+                const before = new Set(Object.keys(idx.items));
+                entryCount = before.size;
+                let out;
+                try {
+                    out = fn(idx); // edits the cached object in place: dropped below if the save fails
+                    const after = Object.keys(idx.items);
+                    entryCount = after.length;
+                    if (after.length !== before.size || after.some(k => !before.has(k))) this.keysVersion++;
+                    const fd = fs.openSync(tmp, 'wx');
+                    try { fs.writeFileSync(fd, JSON.stringify(idx)); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+                    replaceFileSync(tmp, this.indexFile);
+                } catch (error) {
+                    this.indexCache = null;
+                    throw error;
+                }
+                this.indexCache = { mtime: fs.statSync(this.indexFile).mtimeMs, data: idx };
+                return out;
+            } finally {
+                try { fs.rmSync(tmp, { force: true }); }
+                finally {
+                    try { fs.closeSync(handle); }
+                    finally { fs.rmSync(lock, { force: true }); }
+                }
+            }
+        } catch (error) {
+            finish?.(error, { entryCount });
+            throw error;
+        } finally {
+            finish?.(null, { entryCount });
+        }
+    }
+
+    exists(rel) {
+        const abs = this.abs(rel);
+        const dir = path.dirname(abs);
+        const now = Date.now();
+        let stamp = this.dirStamp.get(dir);
+        if (!stamp || now - stamp.at > DIR_WINDOW) {
+            try { stamp = { mtime: fs.statSync(dir).mtimeMs, at: now }; } catch { return false; }
+            const before = this.dirStamp.get(dir);
+            if (!before || before.mtime !== stamp.mtime) this.presence.delete(dir);
+            this.dirStamp.set(dir, stamp);
+        }
+        let byFile = this.presence.get(dir);
+        if (!byFile) this.presence.set(dir, byFile = new Map());
+        let known = byFile.get(abs);
+        if (!known) {
+            let size = 0;
+            try { size = fs.statSync(abs).size; } catch { /* missing or unreadable */ }
+            known = { present: size > 0 };
+            byFile.set(abs, known);
+        }
+        return known.present;
+    }
+
+    // Files of this entry that are still on disk, best quality first.
+    presentFiles(entry) {
+        if (!entry) return [];
+        return Object.entries(entry.files || {})
+            .filter(([, f]) => this.exists(f.file))
+            .map(([quality, f]) => ({ quality, ...f, path: this.abs(f.file) }))
+            .sort((a, b) => rank(b.quality) - rank(a.quality));
+    }
+
+    wantedQuality(asset) {
+        if (asset.texture) return this.settings.get('textureQuality');
+        return { video: this.settings.get('videoQuality'), image: this.settings.get('imageQuality'), audio: this.settings.get('soundQuality') }[asset.kind];
+    }
+
+    chooseVariant(asset, { hasFreesoundLogin = false } = {}) {
+        const usable = asset.variants.filter(v => !v.auth || (v.auth === 'freesound-oauth' && hasFreesoundLogin));
+        if (usable.length === 1 && usable[0].downloader) return usable[0]; // YouTube: already the chosen version
+        const wanted = this.wantedQuality(asset);
+        // Textures: the wanted size, else the nearest smaller one, else the smallest.
+        if (asset.texture) {
+            const px = q => parseInt(q, 10) || 0;
+            const fit = usable.filter(v => px(v.quality) <= px(wanted)).sort((a, b) => px(b.quality) - px(a.quality));
+            return fit[0] || [...usable].sort((a, b) => px(a.quality) - px(b.quality))[0] || null;
+        }
+        if (asset.kind === 'video') return pickVideoVariant(usable, wanted || '1080p');
+        return usable.find(v => v.quality === wanted) || usable[0] || null;
+    }
+
+    // What the panel shows as badges. Returns { key: { quality, path, usePath } } for downloaded keys.
+    // `usePath` is the file that goes into Resolve: the normalized copy for sounds when
+    // normalizing is on (null until it has been made), otherwise the download itself.
+    status(keys, { normalize = 'off' } = {}) {
+        const idx = this.readIndex();
+        const out = {};
+        for (const k of keys) {
+            const e = idx.items[k];
+            const f = this.presentFiles(e)[0];
+            if (!f) continue;
+            const compat = (e.derived || {})[`${f.quality}:compat`];
+            let usePath = compat && this.exists(compat.file) ? this.abs(compat.file) : f.path;
+            if (normalize !== 'off' && e.asset && e.asset.kind === 'audio') {
+                const d = (e.derived || {})[`${f.quality}:${normalize}`];
+                usePath = d && this.exists(d.file) ? this.abs(d.file) : null;
+            }
+            out[k] = { quality: f.quality, path: f.path, usePath };
+        }
+        return out;
+    }
+
+    // A file made from a download: the normalized WAV of a sound, or a copy Resolve can open
+    // ("compat", e.g. WebM -> MP4). Made once, then reused. makeFn(input, output) may return
+    // { gainDb } and may change the output's extension by returning { path }.
+    ensureDerived(key, base, mode, makeFn) {
+        const job = `${key}|${base.quality}|${mode}`;
+        if (this.inflight.has(job)) return this.inflight.get(job);
+        const p = this._ensureDerived(key, base, mode, makeFn).finally(() => this.inflight.delete(job));
+        this.inflight.set(job, p);
+        return p;
+    }
+
+    async _ensureDerived(key, base, mode, makeFn) {
+        const finish = this.log?.begin?.('library', 'derived', { phase: 'derive' });
+        let cacheHit = false;
+        try {
+            const slot = `${base.quality}:${mode}`;
+            const known = ((this.readIndex().items[key] || {}).derived || {})[slot];
+            if (known && this.exists(known.file)) {
+                cacheHit = true;
+                finish?.(null, { cacheHit, files: 1 });
+                return { path: this.abs(known.file), reused: true };
+            }
+            const stem = base.path.replace(/\.[^.\\/]+$/, '');
+            const target = mode === 'compat' ? `${stem}_resolve` : `${stem}_norm-${mode}.wav`;
+            const info = (await makeFn(base.path, target)) || {};
+            const made = info.path || target;
+            this.mutate(idx => {
+                const e = idx.items[key];
+                if (!e) return;
+                e.derived = { ...(e.derived || {}), [slot]: { file: this.ref(made), gainDb: info.gainDb != null ? Number(info.gainDb.toFixed(2)) : null } };
+            });
+            finish?.(null, { cacheHit, files: 1 });
+            return { path: made, reused: false };
+        } catch (error) {
+            finish?.(error, { cacheHit });
+            throw error;
+        }
+    }
+
+    // A normalized sound is the only file kept: the index points at it and the download goes (one copy
+    // of each sound instead of an MP3 plus a 5x bigger WAV). Returns the kept path, or null when there
+    // is no such copy yet or it is the download itself.
+    replaceWithDerived(key, base, mode) {
+        const slot = `${base.quality}:${mode}`;
+        const d = ((this.readIndex().items[key] || {}).derived || {})[slot];
+        if (!d || !this.exists(d.file)) return null;
+        const kept = this.abs(d.file);
+        if (path.resolve(kept) === path.resolve(base.path)) return null;
+        this.mutate(idx => {
+            const f = idx.items[key] && idx.items[key].files[base.quality];
+            if (f) { f.file = d.file; f.bytes = fs.statSync(kept).size; }
+        });
+        const note = sidecarPath(base.path);
+        if (!fs.existsSync(sidecarPath(kept))) { try { fs.renameSync(note, sidecarPath(kept)); } catch { /* no note */ } }
+        fs.rmSync(base.path, { force: true });
+        fs.rmSync(note, { force: true });
+        return kept;
+    }
+
+    // The file to use for this asset without downloading, or null.
+    findExisting(asset, variant) {
+        let files = this.presentFiles(this.readIndex().items[asset.key]);
+        // YouTube: only the same kind of file counts (audio-only is no answer to "video + audio").
+        if (variant && variant.reuseGroup) files = files.filter(f => f.quality.startsWith(variant.reuseGroup));
+        if (!files.length) return null;
+        const exact = variant && files.find(f => f.quality === variant.quality);
+        if (exact) return exact;
+        // No variant: the file list wasn't looked up (NASA/Archive) because we already have it.
+        return !variant || this.settings.get('reuseAnyQuality') ? files[0] : null;
+    }
+
+    // Returns { path, quality, reused } — downloads only when nothing usable is on disk.
+    // opts: onProgress, authToken, beforeDownload(asset, variant) (e.g. Unsplash's download ping),
+    // externalDownload(variant, destWithoutExt, onProgress, signal) -> final path (yt-dlp).
+    // signal (AbortSignal): cancels the download; the half-written file is removed.
+    ensure(asset, opts = {}) {
+        const id = `${asset.key}|${opts.stem || ''}`;
+        if (this.inflight.has(id)) return this.inflight.get(id);
+        const job = this._ensure(asset, opts).finally(() => this.inflight.delete(id));
+        this.inflight.set(id, job);
+        return job;
+    }
+
+    // stem: where to save, without the extension (playlists: "<folder>/<title> [ID]"); default below.
+    async _ensure(asset, { onProgress, authToken, beforeDownload, externalDownload, licenseDownload, stem: wantedStem, signal }) {
+        const finish = this.log?.begin?.('library', 'ensure', { phase: 'save' });
+        let cacheHit = false;
+        let paidUrl = false;
+        try {
+            let variant = this.chooseVariant(asset, { hasFreesoundLogin: !!authToken });
+            const existing = this.findExisting(asset, variant);
+            if (existing) {
+                cacheHit = true;
+                this.touch(asset.key);
+                this.keepUsage(asset, existing.path);
+                finish?.(null, { cacheHit, files: 1 });
+                return { path: existing.path, quality: existing.quality, reused: true };
+            }
+            if (!variant) throw new Error('No downloadable file for this item.');
+
+            let stem = wantedStem || path.join(this.downloadDir(asset),
+                `${slug(asset.title)}_${String(asset.id).replace(/[^\w-]/g, '').slice(0, 40)}_${variant.quality.replace(/[^\w-]/g, '-')}`);
+            const originalStem = stem;
+            let collision = 0;
+            while (occupiedStem(stem)) stem = `${originalStem}_${++collision}`;
+            let dest = `${stem}.${safeExt(variant.ext)}`;
+            const headers = variant.auth === 'freesound-oauth' ? { Authorization: `Bearer ${authToken}` } : {};
+            if (variant.paid || variant.signed) {
+                // Paid: the licence is bought only now (nothing on disk, user confirmed) and gives the file's address.
+                if (!licenseDownload) throw new Error('This item has to be licensed, which is not available here.');
+                // A stored licence is reused: asking again would be paid again.
+                let lic = this.licence(asset.key);
+                if (!lic) {
+                    lic = await licenseDownload(asset, variant);
+                    const rec = { url: lic.url, ext: lic.ext, extract: lic.extract, at: new Date().toISOString() };
+                    this.mutate(idx => { (idx.licences ||= {})[asset.key] = rec; });
+                }
+                variant = { ...variant, url: lic.url, ext: lic.ext || variant.ext, extract: lic.extract };
+                dest = `${stem}.${safeExt(variant.ext)}`;
+                paidUrl = true;
+            }
+            if (beforeDownload) await beforeDownload(asset, variant).catch(() => {});
+            throwIfCancelled(signal);
+            let bytes;
+            if (variant.downloader) {
+                // yt-dlp picks the final extension itself.
+                if (!externalDownload) throw new Error('This item needs yt-dlp, which isn\'t available here.');
+                fs.mkdirSync(path.dirname(stem), { recursive: true });
+                dest = await externalDownload(variant, stem, onProgress, signal);
+                bytes = fs.statSync(dest).size;
+            } else if (variant.extract) {
+                // ambientCG: the file is a ZIP of all maps; keep only the one we want.
+                const zip = dest + '.zip';
+                try {
+                    await this.download(variant.url, zip, headers, onProgress, signal);
+                    await extractMatching(zip, variant.extract, dest);
+                    bytes = fs.statSync(dest).size;
+                } finally {
+                    fs.rmSync(zip, { force: true });
+                }
+            } else {
+                bytes = await this.downloadWithFallback(asset, variant, dest, headers, onProgress, signal);
+            }
+            let thumbRel;
+            try {
+                thumbRel = await this.saveThumb(asset, signal);
+                throwIfCancelled(signal);
+            } catch (e) {
+                if (signal?.aborted) fs.rmSync(dest, { force: true });
+                throw e;
+            }
+
+            this.mutate(idx => {
+                const prev = idx.items[asset.key] || { files: {} };
+                const meta = { ...asset, usage: usageText(asset) };
+                idx.items[asset.key] = {
+                    ...prev,
+                    asset: meta,
+                    thumb: thumbRel || prev.thumb || null,
+                    files: { ...prev.files, [variant.quality]: { file: this.ref(dest), bytes, width: variant.width || null, height: variant.height || null, downloadedAt: new Date().toISOString() } },
+                    lastUsedAt: new Date().toISOString(),
+                };
+            });
+            writeSidecar(dest, asset);
+            finish?.(null, { cacheHit, files: 1 });
+            return { path: dest, quality: variant.quality, reused: false };
+        } catch (error) {
+            finish?.(error, { cacheHit });
+            if (paidUrl && [401, 403, 404, 410].includes(error.status)) {
+                throw new Error('Your licence for this image is already paid. The download link expired: download it from your Shutterstock account (Licence history).');
+            }
+            throw error;
+        }
+    }
+
+    // The stored result of a bought licence ({ url, ext }), or undefined.
+    licence(key) { return (this.readIndex().licences || {})[key]; }
+
+    // Older downloads (from before usage texts were kept): add the text and the .txt on next use.
+    keepUsage(asset, file) {
+        const e = this.readIndex().items[asset.key];
+        const stored = e && e.asset;
+        const text = usageText(stored && stored.usage ? stored : asset);
+        if (!text) return;
+        if (stored && stored.usage !== text) this.mutate(idx => { idx.items[asset.key].asset.usage = text; }, { keepFiles: true });
+        writeSidecar(file, { ...(stored || asset), usage: text });
+    }
+
+    // A web page instead of the file is often a one-off (a busy server, a rate-limit page): try once more,
+    // then the variant's fallbackUrl (Jamendo: the stream URL of the same MP3), then say what to do.
+    async downloadWithFallback(asset, variant, dest, headers, onProgress, signal) {
+        const urls = [variant.url, variant.url, variant.fallbackUrl].filter(Boolean);
+        for (let i = 0; ; i++) {
+            try {
+                return await this.download(urls[i], dest, headers, onProgress, signal);
+            } catch (e) {
+                if (e.code !== 'HTML_PAGE') throw e;
+                if (i + 1 < urls.length) continue;
+                const site = asset.source ? asset.source[0].toUpperCase() + asset.source.slice(1) : 'The site';
+                throw Object.assign(new Error(`${site} sent a web page instead of the file (it may want a login, or be busy). Try again later, or download it from the item's page.`), { code: 'HTML_PAGE' });
+            }
+        }
+    }
+
+    async download(url, dest, headers, onProgress, userSignal) {
+        // Own switch: aborts when the user cancels, or when no data arrives for stallMs (also while connecting).
+        const stall = new AbortController();
+        let timer;
+        const arm = () => { clearTimeout(timer); timer = setTimeout(() => stall.abort(), this.stallMs); };
+        const signal = userSignal ? AbortSignal.any([userSignal, stall.signal]) : stall.signal;
+        const stalled = () => stall.signal.aborted && !userSignal?.aborted ? new Error('Download stalled (no data for 60 s). Try again.') : null;
+        arm();
+        try {
+            return await this._download(url, dest, headers, onProgress, signal, arm, stalled, userSignal);
+        } finally { clearTimeout(timer); }
+    }
+
+    async _download(url, dest, headers, onProgress, signal, arm, stalled, userSignal) {
+        let res;
+        try {
+            res = await this.fetchFn(url, { headers, redirect: 'follow', signal });
+        } catch (e) {
+            throwIfCancelled(userSignal);
+            throw stalled() || e;
+        }
+        if (!res.ok) {
+            if (res.status === 401) throw new Error('Freesound login expired. Log in again in Settings.');
+            throw Object.assign(new Error(`Download failed (HTTP ${res.status})`), { status: res.status });
+        }
+        const labelledHtml = (res.headers.get('content-type') || '').startsWith('text/html');
+        const total = Number(res.headers.get('content-length')) || 0;
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        const part = `${dest}.${crypto.randomUUID()}.part`;
+        const out = fs.createWriteStream(part);
+        const complete = finished(out);
+        complete.catch(() => {});
+        let done = 0;
+        try {
+            const reader = res.body.getReader();
+            const aborted = new Promise((_, rej) => signal.addEventListener('abort', () => rej(stalled() || cancelledError()), { once: true }));
+            aborted.catch(() => {});
+            for (;;) {
+                throwIfCancelled(userSignal);
+                const { done: end, value } = await Promise.race([reader.read(), complete, aborted]);
+                arm();
+                if (end) break;
+                if (labelledHtml && done === 0 && looksLikeHtml(value)) { reader.cancel().catch(() => {}); throw pageError(); }
+                done += value.length;
+                if (!out.write(Buffer.from(value))) await Promise.race([once(out, 'drain'), complete]);
+                if (onProgress) onProgress(total ? done / total : null, done);
+            }
+            out.end();
+            await complete;
+            if (total && done !== total) throw new Error('Download was cut off. Try again.');
+            if (!done) throw new Error('Download was empty. Try again.');
+            linkOrCopy(part, dest);
+            fs.rmSync(part);
+        } catch (e) {
+            out.destroy();
+            if (!out.closed) await new Promise(r => out.once('close', r)); // Windows can't delete an open file
+            fs.rmSync(part, { force: true });
+            throwIfCancelled(userSignal);
+            throw e;
+        }
+        return done;
+    }
+
+    async saveThumb(asset, signal) {
+        const url = asset.thumbLarge || asset.thumb;
+        if (!url) return null;
+        const ext = /\.png(\?|$)/i.test(url) ? 'png' : 'jpg';
+        const file = path.join(this.thumbsDir, `${crypto.createHash('sha256').update(asset.key).digest('hex')}.${ext}`);
+        if (this.exists(file)) return file;
+        try {
+            await this.download(url, file, {}, null, signal);
+            return file;
+        } catch {
+            throwIfCancelled(signal);
+            return null; // a missing thumbnail is not worth failing the download for
+        }
+    }
+
+    touch(key) {
+        this.mutate(idx => { if (idx.items[key]) idx.items[key].lastUsedAt = new Date().toISOString(); }, { keepFiles: true });
+    }
+
+    // Removes unfinished downloads left by a crash (a `.part` older than a day) from the library and its save folders.
+    async cleanStaleParts(maxAgeMs = 86400e3) {
+        const roots = [...new Set([this.root, ...Object.values(this.settings.get('saveDirs') || {})].filter(Boolean))];
+        const cutoff = Date.now() - maxAgeMs;
+        const walk = async dir => {
+            for (const entry of await fs.promises.readdir(dir, { withFileTypes: true }).catch(() => [])) {
+                const full = path.join(dir, entry.name);
+                if (entry.isDirectory()) await walk(full);
+                else if (entry.name.endsWith('.part') && (await fs.promises.stat(full).catch(() => null))?.mtimeMs < cutoff) {
+                    await fs.promises.rm(full, { force: true });
+                }
+            }
+        };
+        for (const root of roots) await walk(root);
+    }
+
+    // Put into a Resolve project (added, imported or dragged): from now on its file is never moved,
+    // because Resolve projects point at it.
+    // `project` ({ id, name }) is remembered too, so the Project tab can show what each project used.
+    markUsed(key, project) {
+        const name = project && project.id ? project.name || '' : null;
+        const e = this.readIndex().items[key];
+        if (!this.indexBroken && (!e || (e.used && (name === null || (e.projects || {})[project.id] === name)))) return; // nothing new: no write
+        this.mutate(idx => {
+            const entry = idx.items[key];
+            if (!entry) return;
+            entry.used = true;
+            if (name !== null) entry.projects = { ...(entry.projects || {}), [project.id]: name };
+        }, { keepFiles: true });
+    }
+
+    // Reconcile against the open project's actual Media Pool / timeline (the "project scan"):
+    // mark every entry whose file is among `paths` as used by `project`, so the Project tab
+    // shows media the user placed outside the panel too. Additive and idempotent: nothing is
+    // un-marked, and the index is rewritten only when at least one entry changes.
+    markProject(project, paths) {
+        if (!project || !project.id || !paths.length) return 0;
+        const want = new Set(paths.map(p => path.normalize(p).toLowerCase()));
+        const idx = this.readIndex();
+        const touches = Object.keys(idx.items).filter(key => {
+            const e = idx.items[key];
+            if (!e || !e.asset) return false;
+            const refs = [...Object.values(e.files || {}), ...Object.values(e.derived || {})].map(f => f.file);
+            return refs.some(r => want.has(path.normalize(this.abs(r)).toLowerCase()));
+        }).filter(key => !(idx.items[key].projects || {})[project.id]);
+        if (!touches.length) return 0;
+        this.mutate(mutable => {
+            for (const key of touches) {
+                const e = mutable.items[key];
+                if (!e) continue;
+                e.used = true;
+                e.projects = { ...(e.projects || {}), [project.id]: project.name || '' };
+            }
+        });
+        return touches.length;
+    }
+
+    // Every project that used something: [{ id, name, count }], busiest first.
+    projects() {
+        const found = new Map();
+        for (const e of Object.values(this.readIndex().items)) {
+            for (const [id, name] of Object.entries(e.projects || {})) {
+                const c = found.get(id) || { id, name: name || 'Untitled project', count: 0 };
+                c.count += 1;
+                if (name) c.name = name;
+                found.set(id, c);
+            }
+        }
+        return [...found.values()].sort((a, b) => b.count - a.count);
+    }
+
+    // The user's music / sound effect corrections, by key. They win over what a site says.
+    // Drops the index entry only; files on disk are never touched.
+    removeEntries(keys) { this.mutate(idx => { for (const k of keys) delete idx.items[k]; }); }
+    removeEntry(key) { this.removeEntries([key]); }
+
+    // Duplicate cleanup: stores the kept entry's merged form, re-points collections at it and drops
+    // the removed entries (index only; the caller has already dealt with their files).
+    mergeEntries(keepKey, removeKeys, mergedEntry) {
+        this.mutate(idx => {
+            idx.items[keepKey] = mergedEntry;
+            for (const c of idx.collections || []) {
+                const seen = new Set();
+                c.items = c.items.map(i => (removeKeys.includes(i.key) ? { ...i, key: keepKey } : i)).filter(i => !seen.has(i.key) && seen.add(i.key));
+            }
+            for (const k of removeKeys) delete idx.items[k];
+        });
+    }
+
+    // Points an entry's files at a found file (relink after a move).
+    // fileByKey: { key: absolute path of the found file }
+    relinkEntries(fileByKey) {
+        this.mutate(idx => {
+            for (const [key, file] of Object.entries(fileByKey)) {
+                for (const f of Object.values((idx.items[key] || {}).files || {})) f.file = this.ref(file);
+            }
+        });
+    }
+    relinkEntry(key, file) { this.relinkEntries({ [key]: file }); }
+
+    categoryOverrides() {
+        return this.readIndex().overrides || {};
+    }
+
+    // Corrects a sound's category. A downloaded file moves to the right folder (and the index with
+    // it), unless it's been put into a Resolve project: then it stays where it is so no project loses
+    // it (`inUse` also covers the open project). Returns { downloaded, moved, inUse, path }.
+    setCategory(key, category, { inUse = false } = {}) {
+        const before = this.readIndex().items[key];
+        const saveCategory = () => this.mutate(idx => {
+            idx.overrides = { ...(idx.overrides || {}), [key]: category };
+            const e = idx.items[key];
+            if (e && e.asset) e.asset = { ...e.asset, category };
+            this.keysVersion++; // the folder groups include each download's category
+        });
+        const files = this.presentFiles(before);
+        if (!before || !before.asset || !files.length) { saveCategory(); return { downloaded: false, moved: false, inUse: false }; }
+        const oldAsset = before.asset;
+        const newAsset = { ...oldAsset, category };
+        if (saveGroup(oldAsset) === saveGroup(newAsset)) { saveCategory(); return { downloaded: true, moved: false, inUse: false, path: files[0].path }; }
+        if (inUse || before.used) { saveCategory(); return { downloaded: true, moved: false, inUse: true, path: files[0].path }; }
+        const oldDir = this.saveDir(oldAsset);
+        const newDir = this.saveDir(newAsset);
+        const target = file => {
+            const already = path.relative(newDir, file);
+            if (already && !already.startsWith('..') && !path.isAbsolute(already)) return file;
+            const rel = path.relative(oldDir, file);
+            return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? path.join(newDir, rel) : path.join(newDir, oldAsset.source, path.basename(file));
+        };
+        const filesToMove = [...new Set([...Object.values(before.files || {}), ...Object.values(before.derived || {})]
+            .map(f => f.file))].filter(file => this.exists(file)).map(file => this.abs(file));
+        for (const from of filesToMove) {
+            const to = target(from);
+            if (from === to) continue;
+            if (fs.existsSync(to) || (fs.existsSync(sidecarPath(from)) && fs.existsSync(sidecarPath(to)))) {
+                throw new Error(`Cannot move file: target already exists (${to}).`);
+            }
+        }
+        const moved = new Map(); // old ref -> new ref
+        for (const f of [...Object.values(before.files || {}), ...Object.values(before.derived || {})]) {
+            if (!this.exists(f.file) || moved.has(f.file)) continue;
+            const from = this.abs(f.file);
+            const to = moveFile(from, target(from));
+            if (to !== from) {
+                moved.set(f.file, this.ref(to));
+                this.mutate(idx => {
+                    const e = idx.items[key];
+                    if (!e) return;
+                    for (const item of [...Object.values(e.files || {}), ...Object.values(e.derived || {})]) if (item.file === f.file) item.file = this.ref(to);
+                });
+                // The usage .txt goes along with its file.
+                if (fs.existsSync(sidecarPath(from))) moveFile(sidecarPath(from), sidecarPath(to));
+            }
+        }
+        saveCategory();
+        return { downloaded: true, moved: moved.size > 0, inUse: false, path: this.presentFiles(this.readIndex().items[key])[0]?.path };
+    }
+
+    // The Library tab: downloaded assets, newest use first, as search-result shaped objects.
+    // tagsOf(key) (optional): the item's tag names (AI and own), searched too; tag: only items with it.
+    list({ query = '', kind, tag = '', tagsOf = null, project = 'all', organization = this.organization } = {}) {
+        const finish = this.log?.begin?.('library', 'list', { phase: 'list' });
+        let entryCount;
+        try {
+            const { tagKey } = require('./tagnames');
+            const idx = this.readIndex();
+            entryCount = Object.keys(idx.items).length;
+            const overrides = idx.overrides || {};
+            const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+            const tagNames = key => (tagsOf ? tagsOf(key) : []);
+            const low = tagKey(tag);
+            const result = Object.entries(idx.items)
+                .map(([key, e]) => ({ key, e, files: this.presentFiles(e) }))
+                .map(x => (overrides[x.key] && x.e.asset ? { ...x, e: { ...x.e, asset: { ...x.e.asset, category: overrides[x.key] } } } : x))
+                .map(x => organization && x.e.asset ? { ...x, e: { ...x.e, asset: organization.asset(x.e.asset) } } : x)
+                // A marked In / Out part ("quality@10-20") belongs to the library only once it was added to a project.
+                .map(x => ({ ...x, files: x.e.used ? x.files : x.files.filter(f => !/@\d/.test(f.quality)) }))
+                .filter(({ e, files }) => files.length && e.asset && kindMatches(e.asset, kind))
+                .filter(({ e }) => project === 'all' || !!(e.projects && e.projects[project]))
+                .filter(({ key }) => !low || tagNames(key).some(t => tagKey(t) === low))
+                .filter(({ key, e }) => {
+                    const hay = `${e.asset.title} ${e.asset.source === 'folders' && organization ? '' : e.asset.tags} ${e.asset.author} ${tagNames(key).join(' ')} ${organization?.context(key) || ''}`.toLowerCase();
+                    return words.every(w => hay.includes(w)) || (!!words.length && tagNames(key).some(t => tagKey(t) === tagKey(query)));
+                })
+                .sort((a, b) => String(b.e.lastUsedAt).localeCompare(String(a.e.lastUsedAt)))
+                .map(({ e, files }) => ({
+                    ...e.asset,
+                    localThumb: e.thumb && this.exists(e.thumb) ? this.abs(e.thumb) : null,
+                    localFile: files[0].path,
+                    localQuality: files[0].quality,
+                }));
+            finish?.(null, { entryCount, resultCount: result.length });
+            return result;
+        } catch (error) {
+            finish?.(error, { entryCount });
+            throw error;
+        }
+    }
+
+    // ---------- collections ----------
+    // Starred results, in named collections kept in the index:
+    //   collections: [{ id, name, items: [{ key, asset, addedAt }] }]
+    // Each item keeps the whole asset (as the site gave it), so it shows again without searching.
+
+    // [{ id, name, keys }] in the order they were made.
+    collections() {
+        return (this.readIndex().collections || []).map(c => ({ id: c.id, name: c.name, keys: c.items.map(i => i.key) }));
+    }
+
+    createCollection(name) {
+        const clean = collectionName(name);
+        return this.mutate(idx => {
+            const list = idx.collections || (idx.collections = []);
+            const same = list.find(c => c.name.toLowerCase() === clean.toLowerCase());
+            if (same) return same.id;
+            const id = `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+            list.push({ id, name: clean, items: [] });
+            return id;
+        });
+    }
+
+    renameCollection(id, name) {
+        const clean = collectionName(name);
+        this.mutate(idx => {
+            const list = idx.collections || [];
+            if (list.some(c => c.id !== id && c.name.toLowerCase() === clean.toLowerCase())) throw new Error(`There's already a collection called “${clean}”.`);
+            findCollection(idx, id).name = clean;
+        });
+    }
+
+    deleteCollection(id) {
+        this.mutate(idx => { idx.collections = (idx.collections || []).filter(c => c.id !== id); });
+    }
+
+    // Adds (or refreshes) an asset in a collection; it keeps its place when it's already there.
+    addToCollection(id, assets) {
+        this.mutate(idx => {
+            const c = findCollection(idx, id);
+            for (const asset of [].concat(assets)) {
+                const { localThumb, localFile, localQuality, downloaded, ready, inProject, ...meta } = asset;
+                const had = c.items.find(i => i.key === asset.key);
+                if (had) had.asset = meta;
+                else c.items.push({ key: asset.key, asset: meta, addedAt: new Date().toISOString() });
+            }
+        });
+    }
+
+    removeFromCollection(id, key) {
+        this.mutate(idx => {
+            const c = findCollection(idx, id);
+            c.items = c.items.filter(i => i.key !== key);
+        });
+    }
+
+    // A collection's assets, search-result shaped (oldest first: the order "Add all" places them in).
+    // Downloaded ones get their saved thumbnail, so they still show when a site's link has expired.
+    collectionItems(id, { query = '' } = {}) {
+        const idx = this.readIndex();
+        const c = (idx.collections || []).find(x => x.id === id);
+        if (!c) return [];
+        const overrides = idx.overrides || {};
+        const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+        return c.items
+            .filter(i => {
+                const hay = `${i.asset.title} ${i.asset.tags || ''} ${i.asset.author || ''}`.toLowerCase();
+                return words.every(w => hay.includes(w));
+            })
+            .map(i => {
+                const e = idx.items[i.key];
+                const asset = overrides[i.key] ? { ...i.asset, category: overrides[i.key] } : i.asset;
+                return { ...asset, localThumb: e && e.thumb && this.exists(e.thumb) ? this.abs(e.thumb) : null };
+            });
+    }
+
+    thumbPath(key) {
+        const e = this.readIndex().items[key];
+        return e && e.thumb && this.exists(e.thumb) ? this.abs(e.thumb) : null;
+    }
+
+    // Library entries whose files (or normalized/compat copies) are at these paths -> assets.
+    assetsForPaths(paths) {
+        const want = new Set(paths.map(p => path.normalize(p).toLowerCase()));
+        const found = new Map();
+        for (const [key, e] of Object.entries(this.readIndex().items)) {
+            if (!e.asset) continue;
+            const refs = [...Object.values(e.files || {}), ...Object.values(e.derived || {})].map(f => f.file);
+            if (refs.some(r => want.has(path.normalize(this.abs(r)).toLowerCase()))) found.set(key, e.asset);
+        }
+        return [...found.values()];
+    }
+
+    // Every library asset that still has a file, with whether one of its files is among `paths` (the timeline).
+    creditAssets(paths = []) {
+        const want = new Set(paths.map(p => path.normalize(p).toLowerCase()));
+        const out = [];
+        for (const e of Object.values(this.readIndex().items)) {
+            if (!e.asset || !this.presentFiles(e).length) continue;
+            const refs = [...Object.values(e.files || {}), ...Object.values(e.derived || {})].map(f => f.file);
+            out.push({ asset: e.asset, onTimeline: refs.some(r => want.has(path.normalize(this.abs(r)).toLowerCase())) });
+        }
+        return out;
+    }
+
+    // Credits for items that need them (or all, with `all`).
+    credits({ keys, all = false } = {}) {
+        const idx = this.readIndex();
+        const entries = Object.entries(idx.items)
+            .filter(([k, e]) => e.asset && (!keys || keys.includes(k)) && this.presentFiles(e).length)
+            .map(([, e]) => e.asset)
+            .filter(a => all || a.credit);
+        return entries.map(a => `"${a.title}" by ${a.author || 'unknown'} (${a.source}) - ${a.license} - ${a.pageUrl}`).join('\n');
+    }
+}
+
+// Textures are images and GIFs are videos, but the Library keeps them under their own type,
+// like search does. Sounds are under Music when marked as music, else under Sound.
+function kindMatches(a, kind) {
+    if (Array.isArray(kind)) return !kind.length || kind.some(k => kindMatches(a, k)); // an Image search that also covers Textures
+    if (!kind || kind === 'any') return true;
+    if (kind === 'texture') return !!a.texture;
+    if (kind === 'gif') return !!a.gif;
+    if (kind === 'illustration') return !!a.illustration;
+    if (kind === 'music') return a.kind === 'audio' && isMusic(a);
+    if (kind === 'audio') return a.kind === 'audio' && !isMusic(a);
+    return a.kind === kind && !a.texture && !a.gif && !a.illustration;
+}
+
+function collectionName(name) {
+    const clean = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (!clean) throw new Error('Give the collection a name.');
+    return clean;
+}
+
+function findCollection(idx, id) {
+    const c = (idx.collections || []).find(x => x.id === id);
+    if (!c) throw new Error('That collection no longer exists.');
+    return c;
+}
+
+function rank(q) {
+    // YouTube files are stored as av-1080p / video-1080p / audio-mp3; strip the prefix so the
+    // resolution still ranks, and prefer the full av file over a video-only or audio-only one.
+    const m = /^(av|video|audio)-(.+)$/.exec(q);
+    const res = m ? m[2] : q;
+    const i = QUALITY_ORDER.indexOf(res);
+    if (i >= 0) return i + (m ? { av: 0, video: -0.3, audio: -0.6 }[m[1]] : 0);
+    if (/^\d+k$/.test(res)) return 20 + parseInt(res, 10); // texture sizes
+    return { original: 10, large: 5, 'hq-mp3': 5 }[res] ?? 0;
+}
+
+// One-time move of the index from the old default (Documents\StockLibrary) to the new one
+// (Videos\Stock Library). Files are NOT moved, Resolve projects may use them; their entries
+// just get full paths. Returns true when it moved something.
+function migrateIndex(oldDir, newDir) {
+    const oldIndex = path.join(oldDir, INDEX);
+    const newIndex = path.join(newDir, INDEX);
+    if (!fs.existsSync(oldIndex) || fs.existsSync(newIndex)) return false;
+    const data = JSON.parse(fs.readFileSync(oldIndex, 'utf8'));
+    const absolute = ref => (ref && !path.isAbsolute(ref) ? path.join(oldDir, ref) : ref);
+    for (const e of Object.values(data.items || {})) {
+        for (const f of Object.values(e.files || {})) f.file = absolute(f.file);
+        for (const d of Object.values(e.derived || {})) d.file = absolute(d.file);
+        if (e.thumb) e.thumb = absolute(e.thumb);
+    }
+    fs.mkdirSync(newDir, { recursive: true });
+    fs.writeFileSync(newIndex, JSON.stringify(data, null, 1));
+    fs.renameSync(oldIndex, oldIndex + '.moved'); // kept as a backup
+    return true;
+}
+
+module.exports = { looksLikeHtml, Library, slug, saveGroup, kindMatches, migrateIndex, moveFile, SAVE_DIRS, safeExt, occupiedStem };

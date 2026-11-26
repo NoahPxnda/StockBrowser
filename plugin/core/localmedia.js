@@ -1,0 +1,398 @@
+// Waveforms, loudness and thumbnails for files on disk (your folders, downloads), made outside
+// the panel so scrolling stays smooth. Results are cached by path + size + date, in memory and
+// in <cache>/local (appdirs.js), so each file is only looked at once.
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { spawn } = require('child_process');
+const Loudness = require('../js/loudness');
+const { peaksFromPng } = require('./pngwave');
+
+const WAVE_BARS = 160;
+const RATE = 8000;          // decoded at 8 kHz mono: plenty for a picture and a loudness guess
+const MAX_SECONDS = 3600;   // longer files: the first hour (previews are at most 30 MB, about half an hour)
+
+function fileSig(p) {
+    const st = fs.statSync(p);
+    return crypto.createHash('sha1').update(`${p.toLowerCase()}|${st.size}|${st.mtimeMs}`).digest('hex').slice(0, 20);
+}
+
+// Raw 8 kHz mono float samples via ffmpeg, without loading the file into memory.
+// input: a file path, or a Buffer (a site's preview) fed through stdin.
+function decodeSmall(ffmpeg, input) {
+    return new Promise((resolve, reject) => {
+        const piped = Buffer.isBuffer(input);
+        const p = track(spawn(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-t', String(MAX_SECONDS), '-i', piped ? 'pipe:0' : input,
+            '-vn', '-ac', '1', '-ar', String(RATE), '-f', 'f32le', '-'], { windowsHide: true }));
+        const chunks = [];
+        p.stdout.on('data', d => chunks.push(d));
+        p.on('error', reject);
+        if (piped) { p.stdin.on('error', () => {}); p.stdin.end(input); }
+        p.on('close', code => {
+            const buf = Buffer.concat(chunks);
+            if (code !== 0 && !buf.length) return reject(new Error('ffmpeg could not read the file'));
+            resolve(new Float32Array(buf.buffer, buf.byteOffset, Math.floor(buf.length / 4)));
+        });
+    });
+}
+
+function peaksOf(samples) {
+    const out = new Array(WAVE_BARS).fill(0);
+    if (!samples.length) return out;
+    const step = Math.max(1, Math.floor(samples.length / WAVE_BARS));
+    let max = 0;
+    for (let b = 0; b < WAVE_BARS; b++) {
+        let peak = 0;
+        const end = Math.min(samples.length, (b + 1) * step);
+        for (let i = b * step; i < end; i++) { const v = samples[i] < 0 ? -samples[i] : samples[i]; if (v > peak) peak = v; }
+        out[b] = peak;
+        if (peak > max) max = peak;
+    }
+    return out.map(v => (max ? Math.round((v / max) * 255) : 0));
+}
+
+// A Map that forgets its oldest entries past 5000, so a long session over a big folder stays small.
+class CappedMap extends Map {
+    set(key, value) {
+        super.delete(key);
+        super.set(key, value);
+        while (this.size > 5000) this.delete(this.keys().next().value);
+        return this;
+    }
+}
+
+class LocalMedia {
+    constructor(settings, ffmpegPath, nativeImage = null) {
+        this.settings = settings;
+        this.ffmpegPath = ffmpegPath; // async () => path or throws
+        this.nativeImage = nativeImage;
+        this.waves = new CappedMap();
+        this.jobs = new Map();
+        this.sigMemo = new CappedMap(); // path -> file signature (cachedTags)
+        this.tagMemo = new CappedMap(); // file signature -> tags read earlier (or null)
+        this.audioHeaders = new CappedMap(); // measured input durations, keyed by the current file signature
+    }
+
+    cacheDir() {
+        const d = path.join(require('./appdirs').cacheDir(this.settings), 'local');
+        if (this.madeDir !== d) { fs.mkdirSync(d, { recursive: true }); this.madeDir = d; }
+        return d;
+    }
+
+    // Same job asked twice (scrolling back and forth) shares one run; at most 3 run at once.
+    once(id, fn) {
+        if (this.jobs.has(id)) return this.jobs.get(id);
+        const p = this.slot().then(release => fn().finally(release)).finally(() => this.jobs.delete(id));
+        this.jobs.set(id, p);
+        return p;
+    }
+
+    slot() {
+        this.running = this.running || 0;
+        this.waiting = this.waiting || [];
+        return new Promise(res => {
+            const go = () => { this.running++; res(() => { this.running--; const next = this.waiting.shift(); if (next) next(); }); };
+            if (this.running < 3) go(); else this.waiting.push(go);
+        });
+    }
+
+    // { peaks, gainDb } for an audio (or video) file, or null without ffmpeg.
+    async wave(file) {
+        const sig = fileSig(file);
+        if (this.waves.has(sig)) return this.waves.get(sig);
+        const disk = path.join(this.cacheDir(), `${sig}.wave.json`);
+        try {
+            const w = JSON.parse(fs.readFileSync(disk, 'utf8'));
+            this.waves.set(sig, w);
+            return w;
+        } catch { /* not made yet */ }
+        return this.once(`w${sig}`, async () => {
+            let ff;
+            try { ff = await this.ffmpegPath(); } catch { return null; }
+            const samples = await decodeSmall(ff, file);
+            const m = Loudness.measure([samples], RATE);
+            const w = { peaks: peaksOf(samples), gainDb: Loudness.gainFor(m) };
+            this.waves.set(sig, w);
+            fs.writeFileSync(disk, JSON.stringify(w));
+            return w;
+        });
+    }
+
+    cached(sig) {
+        if (this.waves.has(sig)) return this.waves.get(sig);
+        try {
+            const w = JSON.parse(fs.readFileSync(path.join(this.cacheDir(), `${sig}.wave.json`), 'utf8'));
+            this.waves.set(sig, w);
+            return w;
+        } catch { return null; } // not made yet
+    }
+
+    keep(sig, w) {
+        if (!w) return w;
+        this.waves.set(sig, w);
+        fs.writeFileSync(path.join(this.cacheDir(), `${sig}.wave.json`), JSON.stringify(w));
+        return w;
+    }
+
+    // Same for a site's preview: getBytes() fetches it (only when not cached). Cached by key.
+    // The download runs outside the 3-at-a-time limit; only the decoding waits for a turn.
+    previewSig(key) {
+        return crypto.createHash('sha1').update(`preview|${key}`).digest('hex').slice(0, 20);
+    }
+
+    async previewWave(key, getBytes) {
+        const sig = this.previewSig(key);
+        const have = this.cached(sig);
+        if (have) return have;
+        if (this.jobs.has(sig)) return this.jobs.get(sig);
+        const p = (async () => {
+            let ff;
+            try { ff = await this.ffmpegPath(); } catch { return null; }
+            const bytes = await getBytes();
+            if (!bytes) return null;
+            const samples = await this.slot().then(release => decodeSmall(ff, bytes).finally(release));
+            if (!samples.length) return null;
+            return this.keep(sig, { peaks: peaksOf(samples), gainDb: Loudness.gainFor(Loudness.measure([samples], RATE)) });
+        })().finally(() => this.jobs.delete(sig));
+        this.jobs.set(sig, p);
+        return p;
+    }
+
+    // A card's preview level: a measurement of the site's preview that already exists is reused
+    // (it is the same sound the player uses); only without one does a file already on disk read
+    // its own waveform, and only without either is the preview fetched.
+    cardWave(key, localFile, getBytes) {
+        const have = this.cached(this.previewSig(key));
+        if (have) return have;
+        if (localFile && fs.existsSync(localFile)) return this.wave(localFile);
+        return this.previewWave(key, getBytes);
+    }
+
+    // Only the picture, from the site's own waveform image (a few KB): { peaks, gainDb: null }.
+    // The loudness is measured from the audio when the sound is actually played.
+    async imageWave(key, getPng) {
+        const sig = crypto.createHash('sha1').update(`image|${key}`).digest('hex').slice(0, 20);
+        const have = this.cached(sig);
+        if (have) return have;
+        const png = await getPng();
+        const peaks = png && peaksFromPng(png, WAVE_BARS);
+        return peaks ? this.keep(sig, { peaks, gainDb: null }) : null;
+    }
+
+    // A small JPEG for an image or video, or null. Uses Windows' thumbnail maker first
+    // (fast, also knows video frames), ffmpeg as a fallback.
+    async thumb(file, kind) {
+        const sig = fileSig(file);
+        const out = path.join(this.cacheDir(), `${sig}.jpg`);
+        if (fs.existsSync(out)) return out;
+        return this.once(`t${sig}`, async () => {
+            if (this.nativeImage && this.nativeImage.createThumbnailFromPath) {
+                try {
+                    const img = await this.nativeImage.createThumbnailFromPath(file, { width: 480, height: 480 });
+                    if (img && !img.isEmpty()) { fs.writeFileSync(out, img.toJPEG(82)); return out; }
+                } catch { /* fall back to ffmpeg */ }
+            }
+            let ff;
+            try { ff = await this.ffmpegPath(); } catch { return null; }
+            const args = ['-hide_banner', '-loglevel', 'error', '-y'];
+            if (kind === 'video') args.push('-ss', '1');
+            args.push('-i', file, '-frames:v', '1', '-vf', 'scale=480:-2', '-q:v', '4', out);
+            await new Promise(res => { const p = track(spawn(ff, args, { windowsHide: true })); p.on('close', res); p.on('error', res); });
+            return fs.existsSync(out) ? out : null;
+        });
+    }
+
+    // Cached header length for the file as it is now, or 0; never probes.
+    measuredDuration(file) {
+        try { return this.audioHeaders.get(fileSig(file))?.duration || 0; } catch { return 0; }
+    }
+
+    // Input-header evidence only; a failed read is unavailable evidence, not a corrupt-file verdict.
+    async inspectAudio(file, { signal, spawnFn = spawn } = {}) {
+        if (signal?.aborted) return { state: 'unavailable', reason: 'cancelled' };
+        let sig;
+        try {
+            sig = fileSig(file);
+            if (this.audioHeaders.has(sig)) return { ...this.audioHeaders.get(sig) };
+        } catch { return { state: 'unavailable', reason: 'unavailable' }; }
+        if (signal?.aborted) return { state: 'unavailable', reason: 'cancelled' };
+        const result = await new Promise(resolve => {
+            let child;
+            const chunks = [];
+            let bytes = 0, finished = false;
+            const finish = (result, kill = false) => {
+                if (finished) return;
+                finished = true;
+                clearTimeout(timer);
+                signal?.removeEventListener('abort', abort);
+                if (kill) { try { child?.kill(); } catch { /* already exited */ } }
+                resolve(result);
+            };
+            const abort = () => finish({ state: 'unavailable', reason: 'cancelled' }, true);
+            const timer = setTimeout(() => finish({ state: 'unavailable', reason: 'timeout' }, true), 10000);
+            signal?.addEventListener('abort', abort, { once: true });
+            Promise.resolve().then(() => this.ffmpegPath()).then(ff => {
+                if (finished) return;
+                child = track(spawnFn(ff, ['-hide_banner', '-nostdin', '-i', file, '-map', '0:a:0', '-t', '0', '-f', 'null', '-'], { windowsHide: true }));
+                child.stdout.resume();
+                child.stderr.on('data', chunk => {
+                    if (finished) return;
+                    bytes += chunk.length;
+                    if (bytes > 64 * 1024) finish({ state: 'unavailable', reason: 'too-large' }, true);
+                    else chunks.push(Buffer.from(chunk));
+                });
+                child.on('error', () => finish({ state: 'unavailable', reason: 'process' }, true));
+                child.on('close', code => {
+                    const text = Buffer.concat(chunks).toString('utf8').split(/\r?\n(?:Output #|Stream mapping:)/)[0];
+                    const match = /(?:^|\n)Input #0,[\s\S]*?\n {2}Duration: (\d{1,6}):([0-5]\d):([0-5]\d(?:\.\d+)?),/.exec(text);
+                    const duration = match ? Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]) : 0;
+                    finish(code === 0 && duration > 0 && Number.isFinite(duration)
+                        ? { state: 'measured', duration } : { state: 'unavailable', reason: 'header' });
+                });
+            }).catch(() => finish({ state: 'unavailable', reason: 'process' }, true));
+            if (signal?.aborted) abort();
+        });
+        if (result.state === 'measured') {
+            try { if (fileSig(file) !== sig) return { state: 'unavailable', reason: 'changed' }; }
+            catch { return { state: 'unavailable', reason: 'changed' }; }
+            this.audioHeaders.set(sig, result);
+        }
+        return { ...result };
+    }
+
+    // A file's tags ({ title, artist, album, album_artist, track, disc, ... }, lower-case names),
+    // or null without ffmpeg.
+    async tags(file) {
+        const sig = fileSig(file);
+        this.loadTagIndex();
+        if (this.tagMemo.get(sig)) return this.tagMemo.get(sig);
+        const legacy = this.readLegacyTags(sig);
+        if (legacy) return legacy;
+        return this.once(`g${sig}`, async () => {
+            let ff;
+            try { ff = await this.ffmpegPath(); } catch { return null; }
+            const text = await new Promise(res => {
+                const chunks = [];
+                const p = track(spawn(ff, ['-hide_banner', '-loglevel', 'error', '-i', file, '-f', 'ffmetadata', '-'], { windowsHide: true }));
+                p.stdout.on('data', d => chunks.push(d));
+                p.on('close', () => res(Buffer.concat(chunks).toString('utf8')));
+                p.on('error', () => res(''));
+            });
+            const t = parseMetadata(text);
+            this.learnTags(sig, t);
+            return t;
+        });
+    }
+
+    // All read tags live in one file (tags-index.json), loaded once: one read per start, not one per sound.
+    loadTagIndex() {
+        if (this.tagIndexLoaded) return;
+        this.tagIndexLoaded = true;
+        try {
+            for (const [sig, t] of Object.entries(JSON.parse(fs.readFileSync(path.join(this.cacheDir(), 'tags-index.json'), 'utf8')))) {
+                if (t && !this.tagMemo.get(sig)) this.tagMemo.set(sig, t);
+            }
+        } catch { /* none yet, or unreadable: start empty */ }
+    }
+
+    // Older caches kept one <sig>.tags.json per sound; a hit moves into the combined file.
+    readLegacyTags(sig) {
+        let t = null;
+        try { t = JSON.parse(fs.readFileSync(path.join(this.cacheDir(), `${sig}.tags.json`), 'utf8')); } catch { /* not read yet */ }
+        if (t) this.learnTags(sig, t);
+        return t;
+    }
+
+    learnTags(sig, t) {
+        this.tagMemo.set(sig, t);
+        if (!t) return;
+        this.tagsDirty = true;
+        clearTimeout(this.tagTimer);
+        this.tagTimer = setTimeout(() => this.flushTags(), 2000);
+        this.tagTimer.unref?.();
+    }
+
+    // Writes the combined tags file now (also called when the app quits).
+    flushTags() {
+        clearTimeout(this.tagTimer);
+        if (!this.tagsDirty) return;
+        this.tagsDirty = false;
+        const all = {};
+        for (const [sig, t] of this.tagMemo) if (t) all[sig] = t;
+        const file = path.join(this.cacheDir(), 'tags-index.json');
+        const tmp = `${file}.${process.pid}.tmp`;
+        try { fs.writeFileSync(tmp, JSON.stringify(all)); fs.renameSync(tmp, file); } catch { this.tagsDirty = true; }
+    }
+
+    // The tags if they were read before (no ffmpeg run, no waiting), else null.
+    cachedTags(file) {
+        let sig;
+        // shortcut: one stat per path per session; an edited file keeps its tags until restart
+        sig = this.sigMemo.get(file);
+        if (!sig) { try { sig = fileSig(file); } catch { return null; } this.sigMemo.set(file, sig); }
+        this.loadTagIndex();
+        if (this.tagMemo.has(sig)) return this.tagMemo.get(sig);
+        const t = this.readLegacyTags(sig);
+        if (!t) this.tagMemo.set(sig, null);
+        return t;
+    }
+
+    // A piece of a sound for the AI sound model: `seconds` of mono float samples at `rate`, from
+    // `from` seconds in (from the start when the file is shorter). null without ffmpeg.
+    async clip(file, { rate = 48000, seconds = 10, from = 0 } = {}) {
+        let ff;
+        try { ff = await this.ffmpegPath(); } catch { return null; }
+        const read = start => new Promise(resolve => {
+            const p = track(spawn(ff, ['-hide_banner', '-loglevel', 'error', ...(start ? ['-ss', String(start)] : []), '-t', String(seconds), '-i', file,
+                '-vn', '-ac', '1', '-ar', String(rate), '-f', 'f32le', '-'], { windowsHide: true }));
+            const chunks = [];
+            p.stdout.on('data', d => chunks.push(d));
+            p.on('error', () => resolve(Buffer.alloc(0)));
+            p.on('close', () => resolve(Buffer.concat(chunks)));
+        });
+        let buf = await read(from);
+        if (from && buf.length < rate * 4) buf = await read(0);
+        if (!buf.length) throw new Error('ffmpeg could not read the sound');
+        return new Float32Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + Math.floor(buf.length / 4) * 4));
+    }
+
+    // The picture inside a music file (album cover) as a small JPEG, or null.
+    async embeddedCover(file) {
+        const sig = fileSig(file);
+        const out = path.join(this.cacheDir(), `${sig}.cover.jpg`);
+        const none = `${out}.none`;
+        if (fs.existsSync(out)) return out;
+        if (fs.existsSync(none)) return null;
+        return this.once(`c${sig}`, async () => {
+            let ff;
+            try { ff = await this.ffmpegPath(); } catch { return null; }
+            const args = ['-hide_banner', '-loglevel', 'error', '-y', '-i', file, '-map', '0:v:0', '-frames:v', '1', '-vf', 'scale=480:-2', '-q:v', '4', out];
+            await new Promise(res => { const p = track(spawn(ff, args, { windowsHide: true })); p.on('close', res); p.on('error', res); });
+            if (fs.existsSync(out)) return out;
+            fs.writeFileSync(none, '');
+            return null;
+        });
+    }
+}
+
+// ffmpeg's ";FFMETADATA1" text: key=value lines, \ escapes "=", ";", "#", "\" and line ends.
+function parseMetadata(text) {
+    const out = {};
+    const lines = String(text).replace(/\\\r?\n/g, '\u0000').split(/\r?\n/);
+    for (const line of lines) {
+        if (!line || line[0] === ';' || line[0] === '#' || line[0] === '[') continue;
+        const m = /^((?:\\.|[^=\\])+)=(.*)$/.exec(line);
+        if (!m) continue;
+        const un = s => s.replace(/\\(.)/g, '$1').replace(/\u0000/g, '\n').trim();
+        const key = un(m[1]).toLowerCase();
+        if (!(key in out)) out[key] = un(m[2]);
+    }
+    return out;
+}
+
+// Running ffmpeg children, killed on quit.
+const running = new Set();
+function track(p) { running.add(p); p.on('close', () => running.delete(p)); return p; }
+function killAll() { for (const p of running) p.kill(); running.clear(); }
+
+module.exports = { killAll, LocalMedia, peaksOf, parseMetadata, WAVE_BARS };

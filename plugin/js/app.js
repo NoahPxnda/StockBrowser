@@ -1,0 +1,5729 @@
+// Stock Browser panel (renderer). Talks to the main process only through window.stockAPI.
+(() => {
+    const api = window.stockAPI;
+    // Register before renderer startup so initialization failures retain a safe stack.
+    window.addEventListener('error', event => api.rendererError({ kind: 'error', message: event.message,
+        stack: event.error && event.error.stack }));
+    window.addEventListener('unhandledrejection', event => api.rendererError({ kind: 'rejection',
+        stack: event.reason && event.reason.stack }));
+    const $ = sel => document.querySelector(sel);
+
+    const SITE_LABEL = {
+        all: 'All sites', pexels: 'Pexels', pixabay: 'Pixabay', brave: 'Brave', freesound: 'Freesound',
+        nasa: 'NASA', archive: 'Internet Archive', openverse: 'Openverse', library: 'Project', collections: 'Collections',
+        polyhaven: 'Poly Haven', ambientcg: 'ambientCG', folders: 'Library',
+        unsplash: 'Unsplash', youtube: 'YouTube', wikimedia: 'Wikimedia Commons', met: 'The Met',
+        jamendo: 'Jamendo', giphy: 'GIPHY', klipy: 'KLIPY', link: 'Link',
+        flickr: 'Flickr', smithsonian: 'Smithsonian', cleveland: 'Cleveland Museum', shutterstock: 'Shutterstock',
+    };
+    // Shorter names for the tab row.
+    const TAB_LABEL = { archive: 'Archive', wikimedia: 'Wikimedia', folders: 'Library' };
+    const TAB_TIP = {
+        nasa: 'Public domain space and Earth footage, no key needed', archive: 'Public domain and Creative Commons films and audio, no key needed',
+        openverse: 'Openly licensed music, sounds and images from many sites, no key needed', polyhaven: 'CC0 textures, no key needed',
+        ambientcg: 'CC0 textures, no key needed', folders: 'Files in folders on this PC that you added in Settings (your own library)',
+        wikimedia: 'Free photos, video and audio; licenses vary', met: 'Public-domain art from The Met',
+        flickr: 'Creative Commons, public-domain and no-known-copyright photos; licenses vary', smithsonian: 'CC0 images from the Smithsonian museums',
+        cleveland: 'CC0 art from the Cleveland Museum of Art, no key needed',
+        jamendo: 'Creative Commons music; most tracks are not for commercial use', giphy: 'GIFs and stickers; check the rights yourself', klipy: 'GIFs and stickers (what Discord uses); check the rights yourself',
+    };
+    const ORIGIN_LABEL = { jamendo: 'Jamendo', wikimedia: 'Wikimedia', wikimedia_audio: 'Wikimedia', flickr: 'Flickr', ccmixter: 'ccMixter', freesound: 'Freesound' };
+    const KIND_LABEL = { video: 'videos', image: 'images', illustration: 'illustrations', texture: 'textures', gif: 'GIFs', audio: 'sound effects', music: 'music' };
+    const COUNT_LABEL = { music: 'tracks', video: 'results', audio: 'sounds' };
+    const ALL_KINDS = ['video', 'image', 'illustration', 'texture', 'gif', 'audio', 'music'];
+    const DEFAULT_FILTERS = {
+        hideAi: true, commercialOnly: false, hideShortForm: false, orientation: '', minQuality: '', maxLength: 0,
+        sort: 'popular', cc0Only: false, exclude: '', gifType: 'gifs', tag: '', project: 'current', libShow: '',
+    };
+    const SD = window.StockSearchDefaults;
+    let searchSession = null;
+
+    // fresh: a restart or a switch of media, site or scope drops every filter and tag back to the defaults.
+    function beginSearchSession(fresh) {
+        if (fresh) state.filters = { ...DEFAULT_FILTERS, project: state.site === 'folders' ? '' : 'current' };
+        if (!SD || !state.settings.searchDefaults || ['folders', 'library', 'collections'].includes(state.site)) {
+            searchSession = null;
+            return;
+        }
+        const defaults = JSON.parse(JSON.stringify(state.settings.searchDefaults));
+        state.filters = { ...state.filters, ...SD.resolve(defaults, state.kind, state.site) };
+        searchSession = { defaults, explicit: {}, lastFilters: { ...state.filters } };
+        paintFilters();
+    }
+    // The Tag filter is for what's on this computer: the Library and your folders.
+    const taggable = () => ['library', 'folders'].includes(state.site);
+    // Sound and Music are both sounds: waveform cards, sound filters.
+    const isSound = kind => kind === 'audio' || kind === 'music';
+    const isLink = text => /^https?:\/\/\S+$/i.test(String(text || '').trim());
+
+    const state = {
+        site: 'all', kind: 'video', query: '',
+        filters: { ...DEFAULT_FILTERS },
+        filteredPages: 0,    // pages in a row where the filters hid everything
+        hiddenCount: 0,
+        page: 1, items: [], keys: new Set(), exhausted: [], mixCarry: new Map(), slash: {}, slashBad: [], hasMore: false,
+        loading: false, reqId: 0,
+        settings: {}, sources: [], resolve: { connected: false }, inResolve: false,
+        busy: new Map(),     // key -> fraction (null = unknown)
+        playerIndex: -1,
+        collections: [],     // [{ id, name, keys }]
+        collection: '',      // the one open on the Collections tab
+        collKind: '',        // optional type filter there ('' = every type)
+    };
+
+    // The basket: picked cards, kept across searches and tabs (see core/selection.js).
+    const Sel = window.StockSelection;
+    // Values the panel and player.js both read and change.
+    const ui = { rareTags: false, markMenuBlockUntil: 0, hoverQuietUntil: 0 };
+    const basket = { sel: Sel.empty(), items: new Map(), run: null };
+
+    // ---------- helpers ----------
+    function h(tag, attrs = {}, ...children) {
+        const el = document.createElement(tag);
+        for (const [k, v] of Object.entries(attrs)) {
+            if (v == null || v === false) continue;
+            if (k === 'class') el.className = v;
+            else if (k === 'text') el.textContent = v;
+            else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+            else el.setAttribute(k, v === true ? '' : v);
+        }
+        for (const c of children.flat()) if (c != null) el.append(c);
+        return el;
+    }
+
+    function icon(id) {
+        const ns = 'http://www.w3.org/2000/svg';
+        const svg = document.createElementNS(ns, 'svg');
+        svg.setAttribute('class', 'ico');
+        const use = document.createElementNS(ns, 'use');
+        use.setAttribute('href', `#i-${id}`);
+        svg.append(use);
+        return svg;
+    }
+
+    function fileUrl(p) {
+        if (!p) return '';
+        if (/^(https?|data|blob):/i.test(p)) return p;
+        return 'file:///' + encodeURI(p.replace(/\\/g, '/')).replace(/#/g, '%23').replace(/\?/g, '%3F');
+    }
+
+    function fmtDuration(s, kind) {
+        if (!s) return '';
+        if (s < 10 && kind === 'audio') return `${s.toFixed(1)} s`;
+        const m = Math.floor(s / 60);
+        const sec = Math.round(s % 60);
+        return `${m}:${String(sec).padStart(2, '0')}`;
+    }
+
+    function qualityText(q) {
+        return { '4k': '4K', sd: 'SD', 'hq-mp3': 'MP3', original: 'Original', large: 'Large', 'on disk': 'On disk' }[q] || (/^\d+k$/.test(q || '') ? q.toUpperCase() : q || '');
+    }
+
+    // Developer notices: on in the dev build (running from the repo), off for everyone else, unless switched in Settings → General.
+    function devOn() { return state.settings.devMode ?? !!state.devDefault; }
+
+    let toastStack = null;
+    function toast(msg, kind = '', action = null) {
+        const el = h('div', { class: `toast ${kind}` }, h('span', { text: msg }),
+            action ? h('button', { class: 'btn ghost sm acc', text: action.label, onclick: () => { el.remove(); action.run(); } }) : null);
+        const stack = toastStack ||= $('#toasts');
+        const modal = [...document.querySelectorAll('dialog[open]')].find(d => d.matches(':modal')); // a modal dialog makes the rest of the page inert: the stack moves inside it
+        const host = modal || document.body;
+        if (stack.parentNode !== host) {
+            host.append(stack);
+            // Closed dialogs are removed: the stack must come back out, or every later toast (and the code after it) breaks.
+            if (modal) modal.addEventListener('close', () => { if (stack.parentNode === modal) document.body.append(stack); }, { once: true });
+        }
+        stack.append(el);
+        setTimeout(() => el.remove(), action ? 12000 : kind === 'err' ? 7000 : 3800);
+    }
+
+    // Errors from YouTube downloads that a newer yt-dlp usually fixes get an "Update yt-dlp" button.
+    function errorToast(e) {
+        const msg = e.message || String(e);
+        if (/yt-dlp/.test(msg) && /updat/i.test(msg)) {
+            toast(msg, 'err', { label: 'Update yt-dlp', run: async () => {
+                toast('Updating yt-dlp…');
+                try { const r = await api.updateYtdlp(); toast(r.message, r.ok ? 'ok' : 'err'); } catch (err) { toast(err.message, 'err'); }
+            } });
+        } else {
+            toast(msg, 'err');
+        }
+    }
+
+    // "16:9", "9:16", ... for a size; '' when unknown.
+    function shapeOf(w, hgt) {
+        if (!w || !hgt) return '';
+        const r = w / hgt;
+        const known = [[16 / 9, '16:9'], [9 / 16, '9:16'], [1, '1:1'], [4 / 3, '4:3'], [3 / 4, '3:4'], [21 / 9, '21:9'], [4 / 5, '4:5'], [5 / 4, '5:4']];
+        let best = known[0];
+        for (const k of known) if (Math.abs(Math.log(r / k[0])) < Math.abs(Math.log(r / best[0]))) best = k;
+        return Math.abs(Math.log(r / best[0])) < 0.06 ? best[1] : `${w}×${hgt}`;
+    }
+
+    // Cards only show the shape when it isn't the usual 16:9 (vertical clips are shown whole anyway).
+    function cardShape(w, hgt) {
+        return shapeOf(w, hgt) === '16:9' ? '' : shapeText(w, hgt);
+    }
+
+    function shapeText(w, hgt) {
+        const sh = shapeOf(w, hgt);
+        if (!sh) return '';
+        return hgt > w * 1.05 ? `${sh} vertical` : sh;
+    }
+
+    // Picked clips (the basket) can come from earlier searches, so they're found there too.
+    let byKeyCache = { arr: null, len: -1, map: new Map() }; // rebuilt when state.items is replaced or grows/shrinks
+    function itemByKey(key) {
+        if (byKeyCache.arr !== state.items || byKeyCache.len !== state.items.length) byKeyCache = { arr: state.items, len: state.items.length, map: new Map(state.items.map(i => [i.key, i])) };
+        return byKeyCache.map.get(key) || basket.items.get(key) || (listView && listView.item.key === key ? listView.item : undefined);
+    }
+
+    const SITE_WHAT = {
+        pexels: 'videos, images', pixabay: 'videos, images', brave: 'web images', freesound: 'sound effects',
+        nasa: 'space videos, images', archive: 'old films, audio', openverse: 'music, sounds, images',
+        polyhaven: 'textures', ambientcg: 'textures', folders: 'files on this PC',
+        unsplash: 'images', youtube: 'videos', wikimedia: 'photos, video, audio', met: 'public-domain art', cleveland: 'CC0 art',
+        flickr: 'CC photos', smithsonian: 'CC0 museum images', shutterstock: 'paid stock images',
+        jamendo: 'music', giphy: 'GIFs, stickers', klipy: 'GIFs, stickers (what Discord uses)',
+    };
+
+    function siteOn(name) {
+        return !(state.settings.disabledSources || []).includes(name);
+    }
+
+    // Sites that need a key only count once one is saved (no key = no tab, not searched).
+    function hasKey(name) {
+        const src = state.sources.find(s => s.name === name);
+        return !src || !src.needsKey || !!(state.settings[src.keySetting] || '').trim();
+    }
+
+    function siteUsable(name) {
+        return siteOn(name) && hasKey(name);
+    }
+
+    function siteKinds(site) {
+        if (site === 'disk') return ['video', 'image', 'audio']; // the files a folder scan knows (no music / texture / GIF kinds)
+        if (['all', 'library', 'collections'].includes(site)) return ALL_KINDS;
+        return (state.sources.find(s => s.name === site) || {}).kinds || [];
+    }
+
+    function savePrefs() {
+        api.saveSettings({ lastSite: state.site, lastKind: state.kind }).catch(() => {});
+    }
+
+    // ---------- controls ----------
+    function buildTabs() {
+        const tab = (site, label, tip) => h('button', { type: 'button', role: 'radio', 'aria-checked': 'false', 'data-site': site, title: tip || null, text: label });
+        const sites = state.sources.filter(s => s.name !== 'folders');
+        const byName = Object.fromEntries(sites.map(s => [s.name, s]));
+        const { inAll, others } = StockSiteSplit.splitByAll(sites.map(s => s.name), state.settings.notInAll);
+        const row = n => tab(n, TAB_LABEL[n] || byName[n].label, TAB_TIP[n]);
+        // A thin line between the sites searched under All and the rest; syncControls hides it when it has no neighbours.
+        const divider = inAll.length && others.length ? [h('span', { class: 'ssep', 'aria-hidden': 'true', 'data-site-divider': '' })] : [];
+        $('#siteTabs').replaceChildren(tab('all', 'All'), ...inAll.map(row), ...divider, ...others.map(row));
+    }
+
+    // Scopes (where to look) are not sites: Online has the site tabs, the other three are views of your own stuff.
+    const scopeOf = site => ({ disk: 'disk', folders: 'folders', library: 'library', collections: 'collections' })[site] || 'online';
+    // Three buttons: Online, Folders (your disk), Library. Project is Library with the Project filter; Collections has no button.
+    const scopeButton = site => ({ disk: 'disk', folders: 'folders', library: 'folders', collections: '' })[site] ?? 'online';
+    let lastOnline = 'all';
+    function goSite(site) {
+        if (site === state.site) return;
+        state.site = site;
+        // Picking Freesound while on Video jumps to Sound, and back.
+        const kinds = siteKinds(state.site);
+        if (!kinds.includes(state.kind)) state.kind = kinds[0];
+        beginSearchSession(true);
+        savePrefs();
+        syncControls();
+        runSearch(true);
+    }
+    function goScope(scope) {
+        goSite(scope === 'online' ? (siteUsable(lastOnline) || lastOnline === 'all' ? lastOnline : 'all') : scope);
+    }
+    $('#scopeTabs').addEventListener('click', e => {
+        const b = e.target.closest('button[data-scope]');
+        if (b) goScope(b.dataset.scope);
+    });
+
+    const SORT_LABEL = { popular: 'Most popular', latest: 'Newest' };
+    function paintSort() {
+        const v = $('#sortSelect').value || 'popular';
+        $('#sortLabel').textContent = SORT_LABEL[v] || v;
+        for (const b of $('#sortMenu').children) b.setAttribute('aria-checked', String(b.dataset.sort === v));
+    }
+    $('#sortSelect').addEventListener('change', paintSort);
+    $('#sortMenu').addEventListener('click', e => {
+        const b = e.target.closest('[data-sort]');
+        if (!b) return;
+        closeMenus();
+        $('#sortBtn').focus();
+        $('#sortSelect').value = b.dataset.sort;
+        $('#sortSelect').dispatchEvent(new Event('change', { bubbles: true }));
+    });
+
+    let syncedSite = '';
+    function syncControls() {
+        if (!['all', 'disk', 'library', 'collections'].includes(state.site) && !siteUsable(state.site)) state.site = 'all';
+        const scope = scopeOf(state.site);
+        if (scope === 'online') lastOnline = state.site;
+        // The Project filter means different things on its two homes: Library starts at Any, Project at This project.
+        if (syncedSite !== state.site) {
+            if (state.site === 'folders') state.filters.project = '';
+            else if (state.site === 'library' && !state.filters.project) state.filters.project = 'current';
+            syncedSite = state.site;
+        }
+        const selected = scopeButton(state.site);
+        for (const b of document.querySelectorAll('#scopeTabs button')) { const on = b.dataset.scope === selected; b.setAttribute('aria-selected', String(on)); b.classList.toggle('on', on); }
+        $('#siteTabs').hidden = scope !== 'online';
+        paintCrumb();
+        for (const b of document.querySelectorAll('#siteTabs button')) {
+            const site = b.dataset.site, on = site === state.site, needsKey = site !== 'all' && siteOn(site) && !hasKey(site);
+            b.setAttribute('aria-checked', String(on));
+            b.classList.toggle('on', on);
+            // Sites that are on, have their key and the chosen type get a tab; one still missing its key stays out of the list.
+            b.hidden = site !== 'all' && (!siteOn(site) || needsKey || !siteKinds(site).includes(state.kind));
+            b.classList.toggle('off', needsKey);
+            if (needsKey) b.title = 'Needs a key'; else if (b.title === 'Needs a key') b.removeAttribute('title');
+        }
+        // The divider only shows when a visible site sits on both sides of it.
+        const kids = [...$('#siteTabs').children];
+        const div = kids.find(c => c.hasAttribute('data-site-divider'));
+        if (div) { const at = kids.indexOf(div); div.hidden = !kids.slice(0, at).some(c => !c.hidden) || !kids.slice(at + 1).some(c => !c.hidden); }
+        // Collections hold every type: the type chips there are an optional filter (click the lit one again to see all).
+        const coll = state.site === 'collections', onDisk = state.site === 'disk', anyKind = coll || onDisk;
+        const kinds = siteKinds(state.site);
+        if (onDisk && state.collKind && !kinds.includes(state.collKind)) state.collKind = ''; // a Collections-only type would empty every folder
+        const curKind = anyKind ? state.collKind : state.kind;
+        // Textures / Illustrations set to "Part of Image" have no tab of their own; their results show under Image.
+        const shownKinds = StockKinds.tabKinds(state.settings, ALL_KINDS);
+        if (!shownKinds.includes(state.kind)) state.kind = 'image';
+        document.body.classList.toggle('music-titles-hover', state.settings.musicCoverTitles === 'hover');
+        for (const b of document.querySelectorAll('#kindChips button')) {
+            if (b.dataset.kind !== 'all') b.hidden = !shownKinds.includes(b.dataset.kind) || (onDisk && !kinds.includes(b.dataset.kind));
+            if (b.dataset.kind === 'all') { b.hidden = !anyKind; b.setAttribute('aria-checked', String(!state.collKind)); b.title = onDisk ? 'Every file in this folder' : 'Everything you starred'; continue; }
+            b.setAttribute('aria-checked', String(b.dataset.kind === curKind));
+            b.classList.toggle('on', b.dataset.kind === curKind);
+            b.classList.toggle('unavailable', !kinds.includes(b.dataset.kind));
+            b.title = kinds.includes(b.dataset.kind) ? (anyKind ? 'Show only this type (click again for all)' : '') : `${SITE_LABEL[state.site]} has no ${KIND_LABEL[b.dataset.kind]}`;
+        }
+        const audio = !onDisk && isSound(curKind);
+        const show = filterShow();
+        for (const el of document.querySelectorAll('#resultsBar [data-for]')) el.hidden = onDisk || !show[el.dataset.for];
+        $('#resultsBar .filters').hidden = onDisk;
+        paintDiskChrome();
+        $('#collBar').hidden = !coll;
+        paintLibraryLine();
+        syncEditScope();
+        if (coll) paintCollBar();
+        $('#grid').classList.toggle('audio', audio && !coll);
+        paintMusicLayout();
+        $('#sortSelect').value = state.filters.sort || 'popular';
+        paintSort();
+        paintCardSize();
+        // GIPHY's and KLIPY's rules: "Powered by ..." wherever their results show.
+        const gifSites = ['giphy', 'klipy'].filter(n => siteUsable(n) && (state.site === n || (state.site === 'all' && !(state.settings.notInAll || []).includes(n))));
+        $('#giphyMark').hidden = state.kind !== 'gif' || !gifSites.length;
+        $('#giphyMark').textContent = `Powered by ${gifSites.map(n => SITE_LABEL[n]).join(' · ')}`;
+        paintSoundControls();
+        paintFilters();
+    }
+
+    // Settings → Music layout: "grid" shows albums as covers-on-top cards and an opened album's tracks as cards; "list" as rows.
+    const trackRows = () => state.settings.musicLayout !== 'grid';
+    function paintMusicLayout() { document.body.dataset.musicLayout = trackRows() ? 'list' : 'grid'; }
+
+    $('#siteTabs').addEventListener('click', e => {
+        const b = e.target.closest('button[data-site]');
+        if (!b) return;
+        if (b.classList.contains('off')) return openSettings('sites');
+        goSite(b.dataset.site);
+    });
+
+    $('#kindChips').addEventListener('click', e => {
+        const b = e.target.closest('button[data-kind]');
+        if (b && (state.site === 'collections' || state.site === 'disk')) {
+            state.collKind = b.dataset.kind === 'all' || state.collKind === b.dataset.kind ? '' : b.dataset.kind;
+            syncControls();
+            runSearch(true);
+            return;
+        }
+        if (!b || b.dataset.kind === state.kind) return;
+        state.kind = b.dataset.kind;
+        if (!siteKinds(state.site).includes(state.kind)) state.site = 'all';
+        beginSearchSession(true);
+        savePrefs();
+        syncControls();
+        runSearch(true);
+    });
+
+    // An emptied search bar (typed away or its ✕) brings back what the tab shows when it opens.
+    $('#q').addEventListener('input', () => {
+        $('#searchForm').classList.toggle('is-link', isLink($('#q').value));
+        if (!$('#q').value.trim() && state.query) { state.query = ''; beginSearchSession(); runSearch(true); }
+    });
+    // Slash filters typed in the search bar apply to this search only.
+    const SL = StockSlashFilters;
+    const slashCtx = () => ({ site: state.site, kind: state.site === 'collections' ? state.collKind : state.kind, youtube: siteUsable('youtube'), taggable: taggable() });
+    function searchQuery() {
+        const p = SL.parse($('#q').value, slashCtx());
+        state.slash = p.filters; state.slashBad = p.bad;
+        return p.query;
+    }
+    const slashList = { rows: [], sel: 0 };
+    function paintSlash() {
+        const box = $('#slashList'), q = $('#q');
+        slashList.rows = document.activeElement === q ? SL.suggest(q.value.slice(0, q.selectionStart ?? q.value.length), slashCtx()) : [];
+        slashList.sel = Math.min(slashList.sel, Math.max(0, slashList.rows.length - 1));
+        box.hidden = !slashList.rows.length;
+        box.replaceChildren(...slashList.rows.map((r, i) => h('div', { class: 'mi' + (i === slashList.sel ? ' sel' : ''), role: 'option', 'aria-selected': String(i === slashList.sel),
+            onmousedown: e => { e.preventDefault(); pickSlash(i); } }, h('span', { class: 'mono', text: r.token }), h('span', { class: 'sl-label', text: r.label }))));
+        q.setAttribute('aria-expanded', String(!box.hidden));
+    }
+    function pickSlash(i) {
+        const q = $('#q'), r = slashList.rows[i]; if (!r) return;
+        const at = q.selectionStart ?? q.value.length;
+        q.value = SL.complete(q.value.slice(0, at), r.token) + q.value.slice(at);
+        q.dispatchEvent(new Event('input', { bubbles: true }));
+        q.focus(); paintSlash();
+    }
+    $('#q').addEventListener('keydown', e => {
+        if ($('#slashList').hidden) return;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); slashList.sel = (slashList.sel + (e.key === 'ArrowDown' ? 1 : slashList.rows.length - 1)) % slashList.rows.length; paintSlash(); }
+        else if (e.key === 'Tab' || e.key === 'Enter') { e.preventDefault(); pickSlash(slashList.sel); }
+        else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); slashList.rows = []; $('#slashList').hidden = true; }
+    });
+    $('#q').addEventListener('input', paintSlash);
+    $('#q').addEventListener('click', paintSlash);
+    $('#q').addEventListener('blur', () => { $('#slashList').hidden = true; });
+    $('#searchForm').addEventListener('submit', e => {
+        e.preventDefault();
+        $('#slashList').hidden = true;
+        const query = searchQuery();
+        if (state.slashBad.length) {
+            const t = state.slashBad[0], lt = t.toLowerCase();
+            const known = SL.COMMANDS.some(c => c.token === lt || c.alias.includes(lt)) || lt.startsWith('/not:');
+            return toast(known ? `${t} doesn't apply here` : `Unknown filter: ${t}`, 'err');
+        }
+        if (query !== state.query) { state.query = query; beginSearchSession(); }
+        runSearch(true);
+    });
+
+    // ---------- preview volume + normalize (top bar) ----------
+    const plainMedia = new Set(); // previews not routed through Web Audio: their .volume follows the knob
+    let muted = false;
+
+    function previewVolume() {
+        return muted ? 0 : Number(state.settings.hoverVolume ?? 0.5);
+    }
+
+    function applyVolume() {
+        const v = previewVolume();
+        if (window.PreviewLevel) window.PreviewLevel.setVolume(v);
+        for (const m of plainMedia) { if (m.isConnected || m === hover.audio) m.volume = Math.min(1, v * (m._gain ?? 1)); else plainMedia.delete(m); }
+        $('#volume').style.setProperty('--v', `${Math.round(Number(state.settings.hoverVolume ?? 0.5) * 100)}%`);
+        $('#muteBtn').setAttribute('aria-pressed', String(muted));
+        $('#muteBtn').querySelector('use').setAttribute('href', muted || !v ? '#g-mute' : '#g-volume');
+        $('#muteBtn').title = muted ? 'Unmute previews' : 'Mute previews';
+        const pct = Math.round(Number(state.settings.hoverVolume ?? 0.5) * 100);
+        for (const r of document.querySelectorAll('.pvol input')) { r.value = String(state.settings.hoverVolume ?? 0.5); r.style.setProperty('--v', `${pct}%`); }
+        for (const r of document.querySelectorAll('.pvol .pv-n')) r.textContent = String(pct);
+        for (const b of document.querySelectorAll('.pvol button use')) b.setAttribute('href', muted || !v ? '#i-mute' : '#i-volume');
+    }
+
+    // A sound that turned out too loud is turned down while it plays (turning up needs Web Audio,
+    // which only works on the next play, once the sound is cached).
+    // A sound whose loudness isn't known yet starts quietly (QUIET_START_DB) and glides to its level
+    // once measured, so a loud one never blasts for a second. Plain elements can only go down
+    // (turning up needs Web Audio, used from the next play on, once the sound is cached).
+    const QUIET_START_DB = -12;
+    function startQuiet(el) {
+        if (state.settings.levelPreviews !== false && window.PreviewLevel) el._gain = Math.pow(10, QUIET_START_DB / 20);
+    }
+    function glideTo(el, gainDb, ms = 350) {
+        const from = el._gain ?? 1;
+        const to = Math.min(1, Math.pow(10, gainDb / 20));
+        const t0 = performance.now();
+        const step = now => {
+            const k = Math.min(1, (now - t0) / ms);
+            el._gain = from + (to - from) * k * (2 - k); // eases out
+            el.volume = Math.min(1, previewVolume() * el._gain);
+            if (k < 1) requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+    }
+
+    function playPlain(el) {
+        el.volume = Math.min(1, previewVolume() * (el._gain ?? 1));
+        plainMedia.add(el);
+    }
+
+    function paintSoundControls() {
+        $('#volume').value = String(state.settings.hoverVolume ?? 0.5);
+        // Images and GIFs have no sound to level: the speaker stays (click mutes, right-click for options), only the slider goes.
+        $('#volume').hidden = ['image', 'texture', 'illustration', 'gif'].includes(state.site === 'collections' ? (state.collKind || 'audio') : state.kind);
+        const on = state.settings.levelPreviews !== false;
+        const tick = (id, v) => { $(id).setAttribute('aria-checked', String(!!v)); $(id).classList.toggle('y', !!v); };
+        tick('#normBtn', on); tick('#compBtn', state.settings.compressVolume); tick('#skipBtn', state.settings.skipSilence);
+        $('#skipBtn').disabled = !isSound(state.site === 'collections' ? (state.collKind || 'audio') : state.kind);
+        $('#pinBtn').setAttribute('aria-pressed', String(!!state.settings.alwaysOnTop));
+        if (window.PreviewLevel) window.PreviewLevel.setCompress(!!state.settings.compressVolume);
+        applyVolume();
+    }
+
+    let volSave = 0;
+    function setVolumeFromUi(v) {
+        state.settings.hoverVolume = v;
+        if (muted && state.settings.hoverVolume > 0) muted = false;
+        applyVolume();
+        clearTimeout(volSave);
+        volSave = setTimeout(() => api.saveSettings({ hoverVolume: state.settings.hoverVolume }).catch(() => {}), 400);
+    }
+    $('#volume').addEventListener('input', e => setVolumeFromUi(Number(e.target.value)));
+    const toggleMute = () => { muted = !muted; applyVolume(); };
+    $('#muteBtn').addEventListener('click', toggleMute);
+    $('#normBtn').addEventListener('click', () => {
+        state.settings.levelPreviews = state.settings.levelPreviews === false;
+        paintSoundControls();
+        api.saveSettings({ levelPreviews: state.settings.levelPreviews }).catch(() => {});
+        if (devOn()) toast(state.settings.levelPreviews ? 'Normalize on: every sound you hover or play comes out at the same loudness.' : 'Normalize off: sounds play at their own level.');
+    });
+    $('#compBtn').addEventListener('click', () => {
+        state.settings.compressVolume = !state.settings.compressVolume;
+        paintSoundControls();
+        api.saveSettings({ compressVolume: state.settings.compressVolume }).catch(() => {});
+        if (devOn()) toast(state.settings.compressVolume ? 'Compress volume on: loud and quiet parts come out closer together.' : 'Compress volume off: sounds keep their own loudness range.');
+    });
+    $('#pinBtn').addEventListener('click', () => {
+        state.settings.alwaysOnTop = !state.settings.alwaysOnTop;
+        paintSoundControls();
+        api.saveSettings({ alwaysOnTop: state.settings.alwaysOnTop }).catch(e => toast(e.message, 'err'));
+        toast(state.settings.alwaysOnTop ? 'Pinned: the panel stays above Resolve.' : 'Unpinned: Resolve can cover the panel again.');
+    });
+    document.querySelectorAll('[data-windows-only]').forEach(el => { el.hidden = !/^Win/i.test(navigator.platform); });
+    // Right-click the speaker or the volume slider for the sound options (no button of its own).
+    $('.vol-inline').addEventListener('contextmenu', e => {
+        e.preventDefault();
+        const panel = $('#soundMenu'), open = panel.hidden;
+        closeMenus(panel);
+        setFiltersOpen(false);
+        panel.hidden = !open;
+    });
+    $('#skipBtn').addEventListener('click', () => {
+        state.settings.skipSilence = !state.settings.skipSilence;
+        paintSoundControls();
+        api.saveSettings({ skipSilence: state.settings.skipSilence }).catch(() => {});
+        toast(state.settings.skipSilence ? 'Skip silence on: sounds start at the first sound (your files stay unchanged).' : 'Skip silence off: sounds play from their very start.');
+    });
+
+    // Skip silence: a sound starts where its waveform first shows sound instead of a silent run-up.
+    // Needs the waveform (no waveform yet: plays from the start). Only what you hear, never the file.
+    // Until the seek is done el.skipTo holds where it goes (a fraction), so playheads draw there from
+    // the first frame instead of at 0 and then jumping (see playFraction).
+    function skipLeadingSilence(el, item) {
+        if (!state.settings.skipSilence || !window.Loudness) return;
+        const adv = state.settings.soundAdvanced || {};
+        const f = window.Loudness.firstSoundAt(waves.get(item.key) || item.peaks, adv.silenceDb ?? -24);
+        if (!f) return;
+        // Settings → Browsing and Downloads: a silent start shorter than this is kept.
+        const minSec = Number(adv.silenceMin) || 0;
+        if (minSec && item.duration && f * item.duration < minSec) return;
+        el.skipTo = f;
+        const go = () => {
+            el.skipTo = null;
+            // Local waveforms cover at most the first hour; beyond that the fraction wouldn't fit.
+            if (!Number.isFinite(el.duration) || el.duration > 3600 || el.currentTime > 0.05) return;
+            if (minSec && f * el.duration < minSec) return;
+            el.currentTime = f * el.duration;
+        };
+        if (el.readyState >= 1) go(); else el.addEventListener('loadedmetadata', go, { once: true });
+    }
+    // How far a playing element is (0..1), counting a pending Skip silence seek as done.
+    const playFraction = (el, dur = el.duration) => (el.skipTo != null ? el.skipTo : dur ? Math.min(1, el.currentTime / dur) : 0);
+
+    // ---------- filters ----------
+    // Which filters apply to this view and which are on: core/filterpills.js. The Filters panel is pills built below.
+    const FP = StockFilterPills;
+    const projectView = () => state.site === 'folders' && !!state.filters.project;
+    const filterShow = () => FP.visibleGroups({ site: state.site, kind: state.site === 'collections' ? state.collKind : state.kind, youtube: siteUsable('youtube'), taggable: taggable() });
+    // How many filters are on. Library starts at Project: Any (''), which is no filter; This project / All projects / one project is.
+    function activeFilterCount() {
+        const show = filterShow(), keys = FP.activeKeys(state.filters, show);
+        const projectOn = show.project && (state.site === 'folders' ? !!state.filters.project : keys.includes('project'));
+        return keys.filter(k => k !== 'project').length + (projectOn ? 1 : 0);
+    }
+    function clearFilters() {
+        state.filters = FP.clearAll(state.filters, FP.activeKeys(state.filters, filterShow()));
+        if (state.site === 'folders') state.filters.project = ''; // Library's "off" is Any
+        filtersChanged();
+    }
+
+    const FILTER_LENGTHS = [[0, 'Any'], [3, '3 s'], [10, '10 s'], [30, '30 s'], [60, '1 min'], [120, '2 min']];
+    const FILTER_SHAPES = [['', 'Any'], ['landscape', 'Landscape'], ['portrait', 'Vertical'], ['square', 'Square']];
+    const FILTER_QUALITIES = [['', 'Any'], ['720p', 'HD'], ['1080p', 'Full HD'], ['4k', '4K']];
+    const FILTER_LIBSHOW = [['', 'Everything'], ['shows', 'All groups'], ['franchise', 'Franchises only'], ['group', 'Groups only'], ['single', 'Single videos only']];
+    const filterLists = { tags: [], projects: [] };
+
+    // The filter pills carry data-key / data-value, so a click only repaints their state, never the panel (a click that
+    // lands while the panel is rebuilt would be lost).
+    const pillOn = b => {
+        const key = b.dataset.key, v = state.filters[key];
+        if (b.hasAttribute('data-toggle')) return !!v;
+        if (key === 'tag') return String(v || '').toLowerCase() === b.dataset.value.toLowerCase();
+        return String(v ?? '') === b.dataset.value;
+    };
+    function syncFilterPills() {
+        for (const b of document.querySelectorAll('#filtersPanel .pill[data-key]')) {
+            const on = pillOn(b);
+            b.classList.toggle('y', on);
+            b.setAttribute('aria-pressed', String(on));
+        }
+        const n = activeFilterCount();
+        $('#filtersCount').textContent = String(n);
+        $('#filtersCount').hidden = !n;
+        $('#filtersOnCount').textContent = `${n} on`;
+        const words = $('#filtersWords');
+        if (words && document.activeElement !== words) words.value = state.filters.exclude || '';
+    }
+    function setFilter(key, value) {
+        state.filters[key] = value;
+        filtersChanged(key);
+    }
+    function fpill(key, value, label, { toggle = false, title, n } = {}) {
+        const b = h('button', { type: 'button', class: 'pill', 'data-key': key, 'data-value': String(value), 'data-toggle': toggle, title }, label, n != null ? h('span', { class: 'n', text: String(n) }) : null);
+        b.addEventListener('click', () => setFilter(key, toggle ? !state.filters[key] : key === 'tag' && pillOn(b) ? '' : key === 'maxLength' ? Number(value) : value));
+        return b;
+    }
+    const fchoices = (key, list) => h('div', { class: 'pr' }, ...list.map(([v, label]) => fpill(key, v, label)));
+    const fgroup = (name, ...rows) => h('div', { class: 'fgroup', 'data-group': name }, h('div', { class: 'fl', text: name }), ...rows);
+
+    // The Tag filter's pills: tags used more than once (and yours), most used first; the rest under "More tags…".
+    function tagPills() {
+        const list = filterLists.tags, cur = state.filters.tag || '';
+        const q = ($('#filtersTagSearch')?.value || '').trim().toLowerCase();
+        // Typing in the search box looks through every tag, rare ones too.
+        const common = q ? list.filter(t => t.name.toLowerCase().includes(q))
+            : list.filter(t => ui.rareTags || t.count > 1 || !t.ai || t.name.toLowerCase() === cur.toLowerCase());
+        const names = common.map(t => t.name);
+        if (cur && !q && !names.some(n => n.toLowerCase() === cur.toLowerCase())) names.unshift(cur);
+        const pills = names.map(name => { const t = list.find(x => x.name === name); return fpill('tag', name, name, { n: t ? t.count : null }); });
+        if (!q && !ui.rareTags && common.length < list.length) {
+            const more = h('button', { type: 'button', class: 'pill', text: `More tags… (${list.length - common.length} used once)` });
+            more.addEventListener('click', () => { ui.rareTags = true; paintTagPills(); });
+            pills.push(more);
+        }
+        if (!list.length) pills.push(h('span', { class: 't3', text: 'No tags yet: right-click a file and pick Edit tags… to add one.' }));
+        return pills;
+    }
+    function paintTagPills() {
+        $('#filtersTagRow')?.replaceChildren(...tagPills());
+        syncFilterPills();
+    }
+
+    // Builds the panel's groups for this view (see visibleGroups) in front of the footer row.
+    function paintFiltersPanel() {
+        const panel = $('#filtersPanel'), show = filterShow();
+        for (const g of panel.querySelectorAll(':scope > .fgroup')) g.remove();
+        const groups = [];
+        const showRows = [h('div', { class: 'pr' },
+            fpill('hideAi', true, 'Hide AI-generated', { toggle: true, title: 'Hides results tagged or titled as AI-generated. The sites don\'t mark AI content themselves, so untagged AI clips can still show up.' }),
+            show.shortform ? fpill('hideShortForm', true, 'Hide short-form', { toggle: true, title: 'Hides vertical clips from every site, and YouTube Shorts' }) : null,
+            fpill('commercialOnly', true, 'Commercial use only', { toggle: true, title: 'Hides results whose license forbids commercial use (CC ...-NC), e.g. for monetized videos' }),
+            show.audio ? fpill('cc0Only', true, 'No credit needed', { toggle: true, title: 'Only results that need no credit' }) : null)];
+        if (show.libview) showRows.push(fchoices('libShow', FILTER_LIBSHOW));
+        groups.push(fgroup('Show', ...showRows));
+        if (show.project) {
+            const anyHome = state.site === 'folders';
+            groups.push(fgroup('Project', h('div', { class: 'pr' },
+                ...(anyHome ? [fpill('project', '', 'Any')] : []), fpill('project', 'current', 'This project'), fpill('project', 'all', 'All projects'),
+                ...filterLists.projects.map(p => fpill('project', p.id, p.name, { n: p.count })))));
+        }
+        if (show.tagged) {
+            const search = h('label', { class: 'mini-search', title: 'Tags are labels on library and folder files. Click a tag on a card to pick it.' },
+                h('input', { id: 'filtersTagSearch', type: 'search', placeholder: 'Search tags…', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Search tags' }));
+            search.querySelector('input').addEventListener('input', paintTagPills);
+            groups.push(fgroup('Tag', search, h('div', { class: 'pr', id: 'filtersTagRow' }, ...tagPills())));
+        }
+        if (show.gif) groups.push(fgroup('Type', fchoices('gifType', [['gifs', 'GIFs'], ['stickers', 'Stickers']])));
+        if (show.timed) groups.push(fgroup('Length', fchoices('maxLength', FILTER_LENGTHS)));
+        if (show.visual) {
+            groups.push(fgroup('Shape', fchoices('orientation', FILTER_SHAPES)));
+            groups.push(fgroup('Minimum quality', fchoices('minQuality', FILTER_QUALITIES)));
+        }
+        const words = h('input', { id: 'filtersWords', type: 'text', placeholder: 'cartoon, 3d, render', spellcheck: 'false', 'aria-label': 'Hide words', value: state.filters.exclude || '' });
+        words.addEventListener('change', () => setFilter('exclude', words.value.trim()));
+        groups.push(fgroup('Hide results with these words', h('label', { class: 'mini-search' }, words)));
+        panel.querySelector('.ffoot').before(...groups);
+        syncFilterPills();
+    }
+    // Everything that shows filter state: the button's count, and the open panel's groups (rebuilt only when the view changes).
+    let filtersPaintedFor = '';
+    function paintFilters() {
+        if ($('#filtersPanel').hidden) {
+            const n = activeFilterCount();
+            $('#filtersCount').textContent = String(n);
+            $('#filtersCount').hidden = !n;
+            filtersPaintedFor = '';
+            return;
+        }
+        const view = `${state.site}|${state.kind}|${state.collKind}`;
+        if (view !== filtersPaintedFor) { filtersPaintedFor = view; paintFiltersPanel(); } else syncFilterPills();
+    }
+
+    // Small popover menus (sound, more): one open at a time, closed by a click elsewhere or Escape.
+    function closeMenus(except) {
+        if ($('#soundMenu') !== except) $('#soundMenu').hidden = true; // opened by right-click, so it has no button in the loop below
+        for (const b of document.querySelectorAll('[data-menu]')) {
+            const panel = $('#' + b.dataset.menu);
+            if (panel === except) continue;
+            panel.hidden = true;
+            b.setAttribute('aria-expanded', 'false');
+        }
+    }
+    document.addEventListener('click', e => {
+        const b = e.target.closest('[data-menu]');
+        if (!b) return;
+        const panel = $('#' + b.dataset.menu);
+        closeMenus(panel);
+        setFiltersOpen(false);
+        panel.hidden = !panel.hidden;
+        b.setAttribute('aria-expanded', String(!panel.hidden));
+        if (!panel.hidden && panel.getAttribute('role') === 'menu') (panel.querySelector('.menu-item[aria-checked="true"]:not([hidden])') || menuItems(panel)[0])?.focus();
+    });
+    const menuItems = p => [...p.querySelectorAll('.menu-item')].filter(b => !b.hidden && !b.disabled && b.offsetParent);
+    document.addEventListener('mousedown', e => { if (!e.target.closest('.menu-wrap')) closeMenus(); });
+    document.addEventListener('keydown', e => {
+        const wrap = e.target.closest('.menu-wrap');
+        if (e.key === 'Escape') {
+            if (!wrap) return;
+            const btn = wrap.querySelector('[data-menu]');
+            closeMenus();
+            btn?.focus();
+            return;
+        }
+        const menu = e.target.closest('.menu-panel[role=menu]');
+        if (menu) {
+            if (e.key === 'Tab') { closeMenus(); return; }
+            const items = menuItems(menu);
+            if (e.target.tagName === 'INPUT') {
+                if (e.key === 'ArrowDown' && items.length) { e.preventDefault(); items[0].focus(); }
+                return;
+            }
+            const i = StockMenuNav.step(items.length, items.indexOf(document.activeElement), e.key);
+            if (i >= 0) { e.preventDefault(); items[i].focus(); }
+            return;
+        }
+        const opener = e.target.closest('[data-menu][aria-haspopup]');
+        if (opener && e.key === 'ArrowDown' && opener.getAttribute('aria-expanded') !== 'true') { e.preventDefault(); opener.click(); return; }
+        const row = e.target.closest('#scopeTabs, #kindChips, #siteTabs');
+        if (row) {
+            const btns = [...row.querySelectorAll('button')].filter(b => !b.hidden);
+            const i = StockMenuNav.step(btns.length, btns.indexOf(e.target), e.key, 'h');
+            if (i >= 0) { e.preventDefault(); btns[i].focus(); }
+        }
+    });
+
+    // Under the sub bar, 150 px in from the right edge (12 px on a narrow window).
+    function placeFilters() {
+        const p = $('#filtersPanel'), wrap = p.parentElement.getBoundingClientRect();
+        const w = Math.min(400, window.innerWidth - 24);
+        p.style.left = `${Math.round(window.innerWidth - Math.min(150, Math.max(12, window.innerWidth - 12 - w)) - w) - wrap.left}px`;
+        p.style.top = `${Math.round($('#resultsBar').getBoundingClientRect().bottom + 6) - wrap.top}px`; // whole screen pixels keep the text sharp
+    }
+    window.addEventListener('resize', () => { if (!$('#filtersPanel').hidden) placeFilters(); });
+    function setFiltersOpen(open) {
+        $('#filtersPanel').hidden = !open;
+        $('#filtersBtn').setAttribute('aria-expanded', String(open));
+        filtersPaintedFor = '';
+        if (!open) return;
+        closeMenus();
+        placeFilters();
+        paintFilters();
+        loadFilterLists();
+    }
+    // The Tag and Project pills need the library's lists; the panel shows at once and fills them in.
+    async function loadFilterLists() {
+        const [tags, projects] = await Promise.all([api.tagList().catch(() => []), api.projectList().catch(() => [])]);
+        filterLists.tags = tags;
+        filterLists.projects = projects;
+        if (!$('#filtersPanel').hidden) { filtersPaintedFor = ''; paintFilters(); }
+    }
+
+    // Click on a card's tag: everything with that tag, in the Library or your folders.
+    function showTag(name, item) {
+        if (!taggable()) state.site = item && item.source === 'folders' ? 'folders' : 'library';
+        state.filters.tag = name;
+        savePrefs(); syncControls();
+        filtersChanged();
+        toast(`Showing everything tagged “${name}”.`, '', { label: 'Show all', run: () => { state.filters.tag = ''; filtersChanged(); } });
+    }
+
+    // A clickable chip in the player: filter the results by it.
+    function applyFilter(key, value) {
+        state.filters[key] = value;
+        savePrefs(); syncControls();
+        filtersChanged(key);
+        toast('Filtered by that tag.', '', { label: 'Undo', run: () => { state.filters[key] = DEFAULT_FILTERS[key]; syncControls(); filtersChanged(); } });
+    }
+
+    function filtersChanged(explicitKey) {
+        if (searchSession) {
+            if (Object.hasOwn(SD.DEFAULT_FILTERS, explicitKey)) searchSession.explicit[explicitKey] = state.filters[explicitKey];
+            for (const key of Object.keys(SD.DEFAULT_FILTERS)) {
+                if (state.filters[key] !== searchSession.lastFilters[key]) searchSession.explicit[key] = state.filters[key];
+            }
+            searchSession.lastFilters = { ...state.filters };
+        }
+        paintFilters();
+        runSearch(true);
+    }
+
+    $('#filtersBtn').addEventListener('click', () => setFiltersOpen($('#filtersPanel').hidden));
+    $('#filtersDone').addEventListener('click', () => setFiltersOpen(false));
+    $('#filtersReset').addEventListener('click', clearFilters);
+    // Sort is the one filter left on a form control: a hidden select the sort menu drives.
+    function onFilterChange(e) {
+        const el = e.target.closest('[data-f]');
+        if (!el) return;
+        state.filters[el.dataset.f] = el.value;
+        filtersChanged(el.dataset.f);
+    }
+    $('#resultsBar').addEventListener('change', onFilterChange);
+    // Escape closes Filters from its button too (focus stays there after a mouse click).
+    $('#filtersBtn').addEventListener('keydown', e => {
+        if (e.key === 'Escape' && !$('#filtersPanel').hidden) { e.preventDefault(); setFiltersOpen(false); }
+    });
+    $('#filtersPanel').addEventListener('keydown', e => {
+        if (e.key === 'Escape') { setFiltersOpen(false); $('#filtersBtn').focus(); }
+    });
+    document.addEventListener('mousedown', e => {
+        if (!$('#filtersPanel').hidden && !e.target.closest('.filters')) setFiltersOpen(false);
+    });
+
+    // ---------- searching ----------
+
+    // What a search for `query` on `page` sends: the current type and filters (also used by the action palette's random picks).
+    function searchParams(query, page, source = state.site) {
+        // Slash picks win for this search only: never saved, never written into searchSession.explicit.
+        const f = { ...(searchSession && !['disk', 'folders', 'library', 'collections'].includes(state.site)
+            ? { ...state.filters, ...SD.resolve(searchSession.defaults, state.kind, source, searchSession.explicit) } : state.filters), ...state.slash };
+        const audio = isSound(state.kind);
+        const filters = {
+            hideAi: f.hideAi, exclude: f.exclude, commercialOnly: f.commercialOnly, hideShortForm: !!f.hideShortForm,
+            libShow: state.site === 'folders' && state.kind === 'video' ? f.libShow || '' : '',
+            minQuality: audio || (searchSession && state.kind === 'texture') ? '' : f.minQuality,
+            maxLength: state.kind === 'video' || audio ? Number(f.maxLength) || 0 : 0,
+        };
+        return {
+            query, kind: state.kind, page,
+            orientation: audio ? undefined : f.orientation || undefined,
+            minQuality: filters.minQuality || undefined,
+            sort: f.sort,
+            maxDuration: audio && filters.maxLength ? filters.maxLength : undefined,
+            cc0Only: audio && f.cc0Only,
+            commercialOnly: f.commercialOnly,
+            gifType: state.kind === 'gif' ? f.gifType || 'gifs' : undefined,
+            tag: taggable() ? f.tag || '' : undefined,
+            filters,
+        };
+    }
+
+    // Same day, type and query give the same order: the day keeps a result list stable, tomorrow shuffles it.
+    const mixSeed = () => { const d = new Date(); return `${window.__mixDay || `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`}|${state.kind}|${state.query}`; };
+
+    // A short note under the sub bar after the first page of an All search: how many each site found. It fades out.
+    let toastTimer = 0, toastHide = 0;
+    const COUNT_TOAST = false; // top per-site pill, off since 2026-11-25; set true to bring it back
+    function showCountToast(totals) {
+        const toast = $('#countToast');
+        const inAll = new Set(StockSiteSplit.splitByAll(state.sources.map(s => s.name), state.settings.notInAll).inAll);
+        const rows = state.sources.filter(s => inAll.has(s.name) && totals[s.name] > 0);
+        clearTimeout(toastTimer); clearTimeout(toastHide);
+        if (!rows.length) { toast.hidden = true; return; }
+        toast.replaceChildren(...rows.map(s => h('span', { text: s.label }, h('b', { text: Number(totals[s.name]).toLocaleString() }))));
+        toast.classList.remove('fade');
+        toast.hidden = false;
+        toastTimer = setTimeout(() => { toast.classList.add('fade'); toastHide = setTimeout(() => { toast.hidden = true; }, 500); }, 2000);
+    }
+
+    // "All" asks every site separately and shows each site's results as soon as they arrive,
+    // so one slow site (Openverse can take 15 s) doesn't hold up the rest.
+    async function runSearch(reset) {
+        // A new search (also a tab or type switch) is for what the bar shows now.
+        if (reset) {
+            const query = searchQuery();
+            if (query !== state.query) { state.query = query; beginSearchSession(); }
+        }
+        if (reset) { closeAlbumPanel(); bandsApplied = false; $('#grid').classList.remove('bands'); delete $('#scroller').dataset.bands; leavePlaylistView(); if (groupSel.size) clearGroupSel(); inlineOpen.clear(); inlineCache.clear(); inlineApplied = false; }
+        if (isLink(state.query)) return runLink(state.query);
+        const req = ++state.reqId;
+        if (reset) {
+            state.filteredPages = 0;
+            state.page = 1; state.pageFailed = false; state.items = []; state.keys = new Set(); state.exhausted = []; state.mixCarry = new Map(); state.hasMore = false;
+            state.dupeCount = 0; state.hiddenCount = 0;
+            stopHover();
+            fetchAllAhead([], true);
+            releaseCardObservers();
+            $('#grid').replaceChildren(...Array.from({ length: 12 }, () => h('div', { class: 'skeleton' })));
+            $('#grid').classList.remove('tracklist');
+            $('#resultInfo').replaceChildren(''); // the old count must not name the new type
+            $('#empty').hidden = true;
+            clearSearchNotices();
+            $('#scroller').scrollTop = 0;
+        }
+        state.loading = true;
+        $('#moreBtn').hidden = true;
+
+        if (state.site === 'disk') return paintDisk(req);
+        const params = searchParams(state.query, state.page);
+        const filters = params.filters;
+
+        const agg = { errors: [], hidden: 0, hasMore: false, exhausted: [...state.exhausted], totals: {}, unsupported: null, missingKeys: [] };
+        let calls;
+        const extraKinds = StockKinds.withMerged(state.settings, state.kind).slice(1);
+        const also = extraKinds.length ? { alsoKinds: extraKinds } : {};
+        if (state.site === 'collections') {
+            calls = currentCollection() ? [{ name: 'collections', run: () => api.collectionItems({ id: state.collection, query: state.query, kind: state.collKind, filters }) }] : [];
+        } else if (state.site === 'library' || projectView()) {
+            const merged = StockKinds.withMerged(state.settings, state.kind);
+            calls = [{ name: 'library', run: () => api.library({ query: state.query, kind: merged.length > 1 ? merged : state.kind, filters: { ...filters, orientation: params.orientation }, tag: params.tag, project: state.filters.project || 'current', page: state.page }) }];
+        } else if (state.site === 'all') {
+            const inAll = n => !(state.settings.notInAll || []).includes(n);
+            const names = state.sources.filter(src => siteOn(src.name) && inAll(src.name) && [state.kind, ...extraKinds].some(k => src.kinds.includes(k)) && !state.exhausted.includes(src.name)).map(src => src.name);
+            agg.missingKeys = names.filter(n => !hasKey(n));
+            agg.exhausted.push(...agg.missingKeys);
+            calls = names.filter(n => !agg.missingKeys.includes(n))
+                .map(n => {
+                    const ownParams = searchParams(state.query, state.page, n);
+                    return { name: n, run: () => api.search({ ...ownParams, ...also, site: n, forAll: true, gen: req }) };
+                });
+            if (!calls.length && !agg.missingKeys.length) agg.unsupported = `None of the sites offer ${KIND_LABEL[state.kind]}.`;
+        } else {
+            calls = [{ name: state.site, run: () => api.search({ ...params, ...also, site: state.site, skip: state.exhausted, gen: req }) }];
+        }
+
+        agg.pending = new Set(state.site === 'all' ? calls.map(c => c.name) : []);
+        agg.started = performance.now();
+        let cleared = !reset;
+        const clearSkeletons = () => { if (!cleared) { $('#grid').replaceChildren(); cleared = true; } };
+
+        // After the soft budget the result line names the sites still working (nothing is dropped).
+        // Sites' pages wait here until every site has answered (or the soft budget passes), then are shown
+        // mixed (a1 b1 a2 ...) instead of one site's block after another. Cards already shown never move.
+        let buffered = [];
+        const flush = () => {
+            if (req !== state.reqId || (!buffered.length && !(!calls.length && state.mixCarry.size))) return;
+            // Sites answer in any order; the mix must not depend on it.
+            const answered = buffered.sort((a, b) => calls.findIndex(c => c.name === a.name) - calls.findIndex(c => c.name === b.name)); buffered = [];
+            // Items a site could not show last time (kept so no site fills a page) go in front of its new page.
+            const lists = answered.map(l => ({ name: l.name, items: [...(state.mixCarry.get(l.name) || []), ...l.items] }));
+            for (const [n, c] of state.mixCarry) if (!lists.some(l => l.name === n)) lists.push({ name: n, items: c });
+            clearSkeletons();
+            const mixed = StockSiteSplit.mixLists(lists.map(l => l.items), mixSeed());
+            state.mixCarry = new Map(lists.map((l, i) => [l.name, mixed.carry[i]]).filter(([, c]) => c.length));
+            const all = state.site === 'folders' ? LV.libraryOrder(browseVisible(mixed.items)) : browseVisible(mixed.items);
+            // Same key from two sites (or two pages) = same clip: shown once.
+            const fresh = all.filter(i => !state.keys.has(i.key));
+            for (const i of fresh) state.keys.add(i.key);
+            state.items.push(...fresh);
+            if (!bandsOn()) $('#grid').append(...fresh.map(cardFor));
+            if (fresh.length) startupMark('firstResults');
+            fetchAllAhead(fresh);
+            agg.fresh = (agg.fresh || 0) + fresh.length;
+            state.dupeCount += all.length - fresh.length;
+            updateResultInfo(agg);
+            if (COUNT_TOAST && state.site === 'all' && state.page === 1 && !agg.pending.size) showCountToast(agg.totals);
+            if (fresh.length) $('#empty').hidden = true;
+            paintLibView();
+        };
+        const budget = setTimeout(() => { if (req === state.reqId) { flush(); updateResultInfo(agg); } }, StockSearchWait.SOFT_BUDGET_MS);
+        await Promise.all(calls.map(c => c.run().then(r => {
+            agg.pending.delete(c.name);
+            if (req !== state.reqId) return;
+            buffered.push({ name: c.name, items: r.items });
+            agg.errors.push(...(r.errors || []));
+            agg.hidden += r.hidden || 0;
+            agg.hasMore = agg.hasMore || !!r.hasMore;
+            agg.unsupported = agg.unsupported || r.unsupported || null;
+            Object.assign(agg.totals, r.totals || {});
+            if (state.site === 'all') { if (!r.hasMore) agg.exhausted.push(c.name); } else agg.exhausted = r.exhausted || [];
+            state.dupeCount += r.duplicates || 0;
+            state.hiddenCount += r.hidden || 0;
+            if (!agg.pending.size) flush(); else updateResultInfo(agg);
+        }).catch(e => {
+            agg.pending.delete(c.name);
+            if (req !== state.reqId) return;
+            agg.errors.push({ source: c.name, message: `${SITE_LABEL[c.name] || c.name}: ${e.message}` });
+            if (!agg.pending.size) flush();
+            updateResultInfo(agg);
+        })));
+        clearTimeout(budget);
+        flush();
+
+        if (req !== state.reqId) return; // a newer search started meanwhile
+        state.loading = false;
+        if (['folders', 'library'].includes(state.site)) refreshEditActions();
+        clearSkeletons();
+        state.exhausted = agg.exhausted;
+        state.hasMore = agg.hasMore || state.mixCarry.size > 0;
+        // A failed next page stays on offer through the button (scrolling would only repeat the error).
+        const back = StockLoadMore.retryPage({ reset, calls: calls.length, errors: agg.errors.length, fresh: agg.fresh || 0, page: state.page });
+        if (back !== null) { state.page = back; state.hasMore = true; state.pageFailed = true; }
+        // Sites without a key are simply left out (Settings → Sites says "needs a free key").
+        if (reset || agg.errors.length) showNotices(agg.errors);
+        updateResultInfo(agg);
+
+        // The filters hid a whole page: fetch the next one by itself (a few times at most).
+        if (!agg.fresh && agg.hidden && state.hasMore && state.filteredPages < StockLoadMore.filteredRetries(asksYoutube())) {
+            state.filteredPages += 1;
+            state.page += 1;
+            runSearch(false);
+            return;
+        }
+        state.filteredPages = 0;
+        if (state.site === 'collections') $('#grid').classList.toggle('audio', state.items.length > 0 && state.items.every(i => i.kind === 'audio'));
+
+        if (!state.items.length) {
+            if (agg.unsupported) {
+                showEmpty(`No ${KIND_LABEL[state.kind]} on ${SITE_LABEL[state.site]}`, agg.unsupported, suggestionFor());
+            } else if (state.site === 'folders' && !(state.settings.localFolders || []).length) {
+                showEmpty('No folders added yet', 'Add folders with your own textures, packs or downloads. They become searchable here and in “All”, and files are used where they are.',
+                    h('button', { class: 'btn primary', text: 'Add your folders', onclick: () => openSettings('library') }));
+            } else if (state.site === 'folders' && !state.hiddenCount && !agg.errors.length) {
+                showEmpty(state.query ? 'No results' : `No ${KIND_LABEL[state.kind]} in your Library yet`, state.query
+                    ? `Nothing in your Library matches “${state.query}”.`
+                    : `${cap(KIND_LABEL[state.kind])} you download, and those in the folders you add in Settings → Library, show up here.`);
+            } else if (state.site === 'collections') {
+                showCollectionsEmpty();
+            } else if (state.site === 'library') {
+                showEmpty('Nothing here yet', state.query ? `No ${KIND_LABEL[state.kind]} in this view match “${state.query}”.` : (state.filters.project || 'current') === 'current' ? `${cap(KIND_LABEL[state.kind])} you add to this project show up here. The Project filter above the results can show other projects.` : `No ${KIND_LABEL[state.kind]} used in that project yet.`);
+            } else if (state.hiddenCount) {
+                showEmpty('Everything was filtered out', `The filters hid ${state.hiddenCount} results.`,
+                    h('button', { class: 'btn', text: 'Open filters', onclick: () => setFiltersOpen(true) }));
+            } else if (!agg.errors.length) {
+                showEmpty('No results', state.query ? `Nothing for “${state.query}”. Try a simpler word.` : '');
+            } else {
+                showEmpty('No results', 'See the message above.');
+            }
+        } else {
+            $('#empty').hidden = true;
+        }
+        // A short page doesn't fetch the next one by itself (see core/loadmore.js): "Load more" does.
+        $('#moreBtn').hidden = !state.hasMore;
+        paintLibView();
+    }
+
+    // A pasted link: what's behind it, as one or two cards (a YouTube link with a playlist gives both).
+    async function runLink(url) {
+        leavePlaylistView();
+        inlineOpen.clear(); inlineCache.clear(); inlineApplied = false;
+        const req = ++state.reqId;
+        state.page = 1; state.items = []; state.keys = new Set(); state.exhausted = []; state.mixCarry = new Map(); state.hasMore = false;
+        state.dupeCount = 0; state.hiddenCount = 0; state.loading = true;
+        stopHover();
+        releaseCardObservers();
+        $('#grid').replaceChildren(h('div', { class: 'skeleton' }));
+        $('#empty').hidden = true;
+        clearSearchNotices();
+        $('#moreBtn').hidden = true;
+        $('#resultInfo').replaceChildren('Looking up the link…');
+        try {
+            const r = await api.resolveLink(url, state.kind);
+            if (req !== state.reqId) return;
+            state.items = r.items;
+            for (const i of r.items) state.keys.add(i.key);
+            $('#grid').replaceChildren(...r.items.map(cardFor));
+            fetchAllAhead(r.items, true);
+            $('#resultInfo').replaceChildren(r.items.length > 1 ? 'From the link: the video and its playlist' : 'From the link');
+        } catch (e) {
+            if (req !== state.reqId) return;
+            $('#grid').replaceChildren();
+            $('#resultInfo').replaceChildren('');
+            showEmpty('Nothing to download at that link', e.message);
+        } finally {
+            if (req === state.reqId) state.loading = false;
+        }
+    }
+
+    function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+
+    function suggestionFor() {
+        if (state.site === 'all') return null; // already there: the button would only reload the same empty view
+        return h('button', { class: 'btn', text: `Search ${KIND_LABEL[state.kind]} on all sites`, onclick: () => switchTo('all', state.kind) });
+    }
+
+    function switchTo(site, kind) {
+        const changed = state.site !== site || state.kind !== kind;
+        state.site = site; state.kind = kind;
+        if (changed) beginSearchSession(true);
+        savePrefs(); syncControls(); runSearch(true);
+    }
+
+    function showEmpty(title, text, extra) {
+        const el = $('#empty');
+        el.replaceChildren(h('h3', { text: title }), h('div', { text: text || '' }), extra || '');
+        el.hidden = false;
+    }
+
+    // One notice at a time under the top bar (core/noticequeue.js decides which). A notice is
+    // { title, text, tone: danger | warn | info | muted, action: { label, run }, closable }.
+    const notices = window.StockNoticeQueue.createNoticeQueue(paintNotice);
+    const TONES = { danger: 'var(--danger)', warn: 'var(--warn)', info: 'var(--info)', muted: 'var(--text-3)' };
+    function paintNotice() {
+        const n = notices.current(), box = $('#notices');
+        if (!n) { box.replaceChildren(); return; }
+        box.replaceChildren(h('div', { class: 'notice card-p', 'data-notice': n.id },
+            h('span', { class: 'notice-dot', style: `background:${TONES[n.tone] || TONES.muted}` }),
+            h('div', { class: 'grow' }, h('div', { class: 'notice-t', text: n.title }), n.text ? h('div', { class: 'notice-d t2', text: n.text }) : null),
+            n.action ? h('button', { class: 'btn sm', type: 'button', text: n.action.label, onclick: () => { n.action.run?.(); if (n.action.dismiss !== false) notices.dismiss(n.id); } }) : null,
+            n.closable ? h('button', { class: 'btn icon ghost sm', type: 'button', 'aria-label': 'Hide this notice', onclick: () => notices.dismiss(n.id) }, icon('close')) : null));
+    }
+    function clearSearchNotices() { notices.set('error', null); if (!hintDismissed) notices.set('key', null); }
+    function showNotices(errors, missingKeys = []) {
+        const e = errors[0];
+        notices.set('error', e ? { title: e.message, text: errors.length > 1 ? `${errors.length - 1} more problem${errors.length > 2 ? 's' : ''} with this search.` : '', tone: 'danger',
+            action: e.needsKey ? { label: 'Open settings', run: () => openSettings('sites') } : { label: 'OK' } } : null);
+        const site = missingKeys[0];
+        if (site && !hintDismissed) {
+            notices.set('key', { title: `${site} has no key yet`, text: missingKeys.length > 1 ? `Also needed for ${missingKeys.slice(1).join(' and ')}. Paste a free key to search, or turn the site off.` : 'Paste a free key to search it, or turn it off.', tone: 'muted',
+                action: { label: 'Add key', run: () => { hintDismissed = true; openSettings('sites'); setTimeout(() => document.querySelector(`#settings [aria-label="Add API key for ${site}"]`)?.click(), 80); } }, closable: true });
+        } else if (!site) notices.set('key', null);
+    }
+    let hintDismissed = false;
+
+    // YouTube's bot check: one message (kept over new searches) while the main process pauses its
+    // lookups, instead of previews quietly not playing.
+    let botUntil = 0;
+    function paintBotNotice() {
+        const mins = Math.max(1, Math.ceil((botUntil - Date.now()) / 60000));
+        notices.set('bot', Date.now() >= botUntil ? null : { title: `YouTube paused for ${mins} minute${mins === 1 ? '' : 's'}`, text: 'It asked for a not-a-bot check. Other sites keep working.', tone: 'danger', action: { label: 'OK' } });
+    }
+    api.onYtdlpNotice(({ botCheckUntil, resumed }) => {
+        const fresh = Date.now() >= botUntil;
+        botUntil = botCheckUntil;
+        paintBotNotice();
+        if (fresh && !resumed) toast('YouTube asked for a bot check: YouTube previews are paused for a few minutes.', 'err');
+        clearTimeout(paintBotNotice.timer);
+        paintBotNotice.timer = setTimeout(paintBotNotice, Math.max(0, botUntil - Date.now()));
+    });
+    window.__notices = notices; // test hook: the notice queue
+    window.__toast = toast; // test hook: raise a toast with exact text (redesign check)
+
+    function updateResultInfo(result) {
+        const n = state.items.filter(i => !i.inlineOf).length;
+        // The sites' own totals are the count when they gave them; otherwise what has loaded so far.
+        const found = Object.values(result.totals || {}).reduce((sum, t) => sum + (Number(t) || 0), 0);
+        const shown = state.site !== 'collections' && found > n ? found.toLocaleString() : n;
+        state.resultTotal = shown; state.resultTotalFor = state.items; // the pop-up player's "N of M" uses the same count
+        const txt = n ? `${shown} ${state.site === 'collections' ? (n === 1 ? 'item' : 'items') : COUNT_LABEL[state.kind] || KIND_LABEL[state.kind]}` : '';
+        const bits = [];
+        // One count; hovering it names how many each site found. Settings → Appearance can switch it off.
+        if (txt && state.settings.showResultCount !== false) {
+            const count = h('span', { text: txt });
+            const by = result.totals && state.site === 'all' ? Object.entries(result.totals).filter(([, t]) => t) : [];
+            const row = (a, b, cls) => h('div', { class: cls || '' }, h('span', { text: a }), h('span', { text: b.toLocaleString() }));
+            if (by.length) {
+                count.className = 'count-tip';
+                count.tabIndex = 0;
+                count.append(h('span', { class: 'tip', role: 'tooltip' }, ...by.map(([s, t]) => row(SITE_LABEL[s], t)), ...(by.length > 1 ? [row('Total', by.reduce((n, [, t]) => n + t, 0), 'total')] : [])));
+            }
+            bits.push(count);
+        }
+        if (state.dupeCount) bits.push(h('span', { title: 'The same clip found on two sites is shown once', text: `${state.dupeCount} duplicate${state.dupeCount === 1 ? '' : 's'} merged` }));
+        if (state.hiddenCount) bits.push(h('span', { class: 'hidden-note', text: `${state.hiddenCount} hidden by filters` }));
+        const wait = StockSearchWait.pendingNote({ site: state.site, pending: [...(result.pending || [])], elapsedMs: performance.now() - (result.started || 0), labels: SITE_LABEL });
+        if (wait) bits.push(h('span', { class: 'pending-note', text: wait }));
+        $('#resultInfo').replaceChildren(...bits.flatMap((b, i) => (i ? [' · ', b] : [b])));
+        paintLegend();
+    }
+
+    // The licence legend names only the dots on screen; sounds carry their licence in the line under them, and have no Credits link in the footer.
+    function paintLegend() {
+        const shown = state.items.filter(i => !i.playlist && !i.inlineOf);
+        const risky = i => i.rightsUnknown || i.nc || i.credit;
+        const sounds = isSound(state.site === 'collections' ? (state.collKind || 'audio') : state.kind);
+        const disk = state.site === 'disk'; // your own files: no licence dots, no credits
+        $('#legendFree').hidden = disk || sounds || !shown.some(i => !risky(i));
+        $('#legendWarn').hidden = disk || sounds || !shown.some(risky);
+        $('#creditsBtn').hidden = disk || (sounds && state.site !== 'folders');
+    }
+
+    // Whether this search asks YouTube for its next page (YouTube's tab, or "All" with YouTube in it).
+    function asksYoutube() {
+        if (state.site === 'youtube') return true;
+        if (state.site !== 'all' || state.exhausted.includes('youtube') || !siteOn('youtube') || !hasKey('youtube')) return false;
+        const src = state.sources.find(x => x.name === 'youtube');
+        return !!src && src.kinds.includes(state.kind) && !(state.settings.notInAll || []).includes('youtube');
+    }
+
+    // Only scrolling down fetches the next page (resetting to the top, or new cards, never do).
+    let lastScrollTop = 0;
+    $('#scroller').addEventListener('scroll', () => {
+        const top = $('#scroller').scrollTop;
+        const byScroll = top > lastScrollTop;
+        lastScrollTop = top;
+        if (StockLoadMore.shouldLoad({
+            loading: state.loading, hasMore: state.hasMore && !state.pageFailed, site: state.site, page: state.page, byScroll,
+            sentinelTop: $('#sentinel').getBoundingClientRect().top, viewport: window.innerHeight, youtube: asksYoutube(),
+        })) {
+            state.page += 1;
+            runSearch(false);
+        }
+    }, { passive: true });
+    $('#moreBtn').addEventListener('click', () => { state.page += 1; state.pageFailed = false; runSearch(false); });
+
+    // ---------- result size ----------
+    const sizeKey = () => state.site === 'collections' ? 'coll' : state.kind;
+    let shownSize = '';
+    function paintCardSize(anchor) {
+        const key = sizeKey(), step = StockCardSize.stepFor(state.settings.cardSize, key);
+        if (key + step === shownSize) return;
+        shownSize = key + step;
+        const grid = $('#grid'), sc = $('#scroller');
+        let card = null, off = 0;
+        if (anchor) {
+            const top = sc.getBoundingClientRect().top;
+            card = [...grid.children].find(c => c.getBoundingClientRect().bottom > top) || null;
+            if (card) off = card.getBoundingClientRect().top - top;
+        }
+        for (const [k, v] of Object.entries(StockCardSize.vars(key, step))) grid.style.setProperty(k, v);
+        grid.dataset.size = StockCardSize.LABELS[step].toLowerCase();
+        $('#cardSize').value = step;
+        $('#cardSize').setAttribute('aria-valuetext', StockCardSize.LABELS[step]);
+        $('#cardSizeLabel').textContent = StockCardSize.LABELS[step];
+        layoutMasonry();
+        if (card) sc.scrollTop += card.getBoundingClientRect().top - sc.getBoundingClientRect().top - off;
+    }
+    let sizeSaveTimer = 0;
+    const currentStep = () => StockCardSize.stepFor(state.settings.cardSize, sizeKey());
+    function setCardSize(step) {
+        state.settings.cardSize = StockCardSize.withStep(state.settings.cardSize, sizeKey(), step);
+        paintCardSize(true);
+        redrawWaves();
+        clearTimeout(sizeSaveTimer);
+        sizeSaveTimer = setTimeout(() => api.saveSettings({ cardSize: state.settings.cardSize }).catch(() => {}), 400);
+    }
+    // Only cards near the screen are redrawn now; the rest redraw when they scroll close (dirtyWaves).
+    function redrawWaves() {
+        requestAnimationFrame(() => {
+            const cards = [...$('#grid').querySelectorAll('.card.kind-audio')].filter(c => waves.has(c.dataset.key));
+            const rects = cards.map(c => c.getBoundingClientRect()); // all reads before any canvas write
+            const edge = window.innerHeight + 300;
+            cards.forEach((c, i) => {
+                if (rects[i].bottom > -300 && rects[i].top < edge) drawWave(c.querySelector('canvas.wave'), waves.get(c.dataset.key));
+                else dirtyWaves.observe(c);
+            });
+        });
+    }
+    const dirtyWaves = new IntersectionObserver(entries => {
+        for (const en of entries) {
+            if (!en.isIntersecting) continue;
+            dirtyWaves.unobserve(en.target);
+            const p = waves.get(en.target.dataset.key);
+            if (p) drawWave(en.target.querySelector('canvas.wave'), p);
+        }
+    }, { rootMargin: '300px' });
+    $('#cardSize').addEventListener('input', e => setCardSize(Number(e.target.value)));
+
+    // ---------- justified rows (chunk 216): Image, Texture, Illustration and GIF keep their real shape, rows fill the width ----------
+    const isMasonry = () => state.site !== 'collections' && state.site !== 'disk' && ['image', 'illustration', 'texture', 'gif'].includes(state.kind);
+    const cardRatio = card => Number(card.style.getPropertyValue('--ratio')) || 1;
+    const ROW_HEIGHT = [90, 120, 150, 190, 240]; // XS S M L XL
+    let masonry = { cards: [], ratios: [], rows: null, key: '' };
+    function layoutMasonry() {
+        const grid = $('#grid');
+        const cards = [...grid.children].filter(c => c.classList.contains('card'));
+        const on = isMasonry() && cards.length > 0 && !grid.classList.contains('tracklist');
+        grid.classList.toggle('masonry', on);
+        if (!on) {
+            if (masonry.rows) {
+                for (const c of masonry.cards) for (const k of ['left', 'top', 'width', 'height', 'contain-intrinsic-size']) c.style.removeProperty(k);
+                grid.style.removeProperty('height');
+            }
+            masonry = { cards: [], ratios: [], rows: null, key: '' };
+            return;
+        }
+        const width = grid.clientWidth;
+        if (!width) return; // hidden: the ResizeObserver lays it out once it shows
+        const gap = parseFloat(StockCardSize.vars(sizeKey(), currentStep())['--grid-gap']);
+        const ratios = cards.map(cardRatio);
+        const key = [width, gap, currentStep(), cards.length, ratios.join(',')].join('|');
+        if (masonry.rows && masonry.key === key && cards.every((c, i) => c === masonry.cards[i])) return;
+        const rows = StockJustify.rows(ratios, width, ROW_HEIGHT[currentStep()], gap);
+        let top = 0;
+        for (const row of rows) {
+            let left = 0;
+            for (let i = row.start; i < row.end; i++) {
+                const w = ratios[i] * row.height, s = cards[i].style;
+                s.left = `${left}px`; s.top = `${top}px`; s.width = `${w}px`; s.height = `${row.height}px`;
+                s.containIntrinsicSize = `${Math.round(w)}px ${Math.round(row.height)}px`; // content-visibility keeps off-screen tiles at their placed size
+                left += w + gap;
+            }
+            top += row.height + gap;
+        }
+        grid.style.height = `${Math.max(0, top - gap)}px`;
+        masonry = { cards, ratios, rows, key, gap };
+    }
+    let masonryRaf = 0;
+    const queueMasonry = () => { if (!masonryRaf) masonryRaf = requestAnimationFrame(() => { masonryRaf = 0; layoutMasonry(); }); };
+    // Every fill of #grid (search, Load more, link, Library, list view, restore) lands here before paint.
+    new MutationObserver(() => { layoutMasonry(); syncGifAutoplay(); }).observe($('#grid'), { childList: true });
+    new ResizeObserver(queueMasonry).observe($('#grid'));
+    // Sizes the source didn't give: learnt from the loaded thumbnail (the item itself keeps no guessed resolution).
+    $('#grid').addEventListener('load', e => {
+        const img = e.target;
+        if (!(img instanceof HTMLImageElement) || !img.classList.contains('thumb') || img.dataset.still || !img.naturalWidth) return;
+        const card = img.closest('.card');
+        if (!card || card.dataset.ratioKnown) return;
+        card.style.setProperty('--ratio', (img.naturalWidth / img.naturalHeight).toFixed(4));
+        card.dataset.ratioKnown = '1';
+        queueMasonry();
+    }, true);
+    // Arrow keys move between tiles (only in masonry, only from a focused card, never while the player is open).
+    $('#grid').addEventListener('keydown', e => {
+        if (!e.key.startsWith('Arrow') || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || !$('#player').hidden || editMode) return;
+        let cards = masonry.cards, j;
+        const i = cards.indexOf(e.target);
+        if (masonry.rows && i >= 0) j = StockJustify.neighbour(masonry.rows, masonry.ratios, i, e.key, masonry.gap);
+        else {
+            // Other grids: the card whose centre lies nearest in the pressed direction.
+            cards = [...$('#grid').querySelectorAll('.card')].filter(c => c.offsetParent !== null); // Library bands nest their cards
+            const from = cards.indexOf(e.target);
+            if (from < 0) return;
+            const r = e.target.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+            const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+            let best = Infinity; j = from;
+            cards.forEach((c, n) => {
+                if (n === from) return;
+                const b = c.getBoundingClientRect(), dx = b.left + b.width / 2 - cx, dy = b.top + b.height / 2 - cy;
+                if (dx * dir[0] + dy * dir[1] <= 4) return;
+                const along = Math.abs(dx * dir[0] + dy * dir[1]), across = Math.abs(dx * dir[1] + dy * dir[0]);
+                const score = along + across * 3;
+                if (score < best) { best = score; j = n; }
+            });
+        }
+        e.preventDefault();
+        if (j !== i && j !== undefined && cards[j] && cards[j] !== e.target) { cards[j].focus({ preventScroll: true }); cards[j].scrollIntoView({ block: 'nearest' }); }
+    });
+
+    // GIF autoplay (Settings → Browsing): GIFs on screen play; off by default, and never with reduced motion.
+    const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+    let gifObserver = null;
+    function gifPlay(card) {
+        if (card.classList.contains('autoplay') || hover.card === card) return;
+        const item = itemByKey(card.dataset.key);
+        if (!item || item.playlist) return;
+        const img = card.querySelector('img.thumb');
+        const animated = item.hoverImage || (item.kind === 'image' && /\.gif$/i.test(item.localFile || '') ? fileUrl(item.localFile) : '');
+        if (animated) {
+            if (!img) return;
+            img.dataset.still = img.src; img.src = animated;
+        } else {
+            // Same animated source the hover preview uses, without its sound, playline or player side effects.
+            const src = item.localFile && item.kind !== 'image' ? fileUrl(item.localFile) : item.previewFile ? fileUrl(item.previewFile) : item.preview;
+            if (!src || item.kind !== 'video') return;
+            const v = h('video', { class: 'gif-auto', src, muted: true, loop: true, playsinline: true, preload: 'auto' });
+            v.muted = true;
+            card.querySelector('.media').insertBefore(v, card.querySelector('.badge'));
+            v.play().catch(() => {});
+        }
+        card.classList.add('autoplay');
+    }
+    function gifStop(card) {
+        if (!card.classList.contains('autoplay')) return;
+        card.classList.remove('autoplay');
+        const v = card.querySelector('video.gif-auto');
+        if (v) { unloadMedia(v); v.remove(); }
+        const img = card.querySelector('img.thumb');
+        if (img && img.dataset.still) { img.src = img.dataset.still; delete img.dataset.still; }
+    }
+    function syncGifAutoplay() {
+        const on = state.kind === 'gif' && state.site !== 'collections' && !!state.settings.gifAutoplay && !reduceMotion.matches;
+        if (gifObserver) gifObserver.disconnect(); // re-observed below: drops cards that left the grid
+        if (!on) {
+            gifObserver = null;
+            for (const c of $('#grid').querySelectorAll('.card.autoplay')) gifStop(c);
+            return;
+        }
+        gifObserver ||= new IntersectionObserver(entries => { for (const en of entries) (en.isIntersecting ? gifPlay : gifStop)(en.target); }, { root: $('#scroller'), rootMargin: '0px' });
+        for (const c of $('#grid').children) if (c.classList.contains('card')) gifObserver.observe(c);
+    }
+    reduceMotion.addEventListener('change', syncGifAutoplay);
+    let wheelSt = {};
+    // A non-passive wheel listener makes every scroll wait on the main thread (text lags, jitter), so it only exists while Ctrl is held.
+    const ctrlWheel = e => {
+        if (!e.ctrlKey) return;
+        e.preventDefault();
+        const r = StockCardSize.wheel(wheelSt, { deltaY: e.deltaY, deltaMode: e.deltaMode, now: performance.now() });
+        wheelSt = r.st;
+        if (r.step) setCardSize(currentStep() + r.step);
+    };
+    const wheelTarget = $('#scroller');
+    const armCtrlWheel = on => wheelTarget[on ? 'addEventListener' : 'removeEventListener']('wheel', ctrlWheel, { passive: false });
+    window.addEventListener('keydown', e => { if (e.key === 'Control') armCtrlWheel(true); });
+    window.addEventListener('keyup', e => { if (e.key === 'Control') armCtrlWheel(false); });
+    window.addEventListener('blur', () => armCtrlWheel(false));
+    document.addEventListener('keydown', e => {
+        if (e.defaultPrevented || e.target.isContentEditable) return;
+        if (e.target.matches && e.target.matches('input:not([type=range]):not([type=checkbox]), textarea, select, [contenteditable]')) return;
+        if (!$('#player').hidden || document.querySelector('dialog[open]')) return;
+        const k = { 'card.bigger': 1, 'card.smaller': -1, 'card.reset': 'reset' }[Shortcuts.actionFor(e, state.settings, ['card.bigger', 'card.smaller', 'card.reset'])];
+        if (!k) return;
+        e.preventDefault();
+        setCardSize(k === 'reset' ? StockCardSize.DEFAULT_STEP : currentStep() + k);
+    });
+
+    // ---------- cards ----------
+    // Playlists, and albums / series / seasons from your folders (they open the same way).
+    const GROUP_NAME = { album: 'Album', series: 'Series', season: 'Season', pack: 'Pack', franchise: 'Franchise' };
+    // A season folder under OVA & Movies or Clips is not a season: it says what it is.
+    const extraSection = item => (item.playlist && item.playlist.folder === 'season' && item.section && item.section !== 'Episodes') ? item.section : '';
+    const isFranchiseSeries = item => !!(item.group && item.group.franchise && item.playlist && item.playlist.folder === 'series');
+    const groupName = item => extraSection(item) || (item.group?.role === 'umbrella' && item.group.division === 'sfx' ? 'Collection' : isFranchiseSeries(item) ? 'Franchise' : GROUP_NAME[item.playlist && item.playlist.folder]) || 'Playlist';
+    const groupWord = item => extraSection(item) ? 'folder' : groupName(item).toLowerCase();
+    const openWord = item => extraSection(item) ? (item.section === 'Clips' ? 'clips' : item.section === 'OVA & Movies' ? 'OVAs & movies' : item.section) : groupWord(item);
+    // The card's title without the show name a season repeats ("Cowboy Bebop · Season 1": the bar names the show once).
+    const groupFor = item => item.group || (item.inlineOf ? itemByKey(item.inlineOf) : listView?.item)?.group;
+    const cardTitle = item => {
+        if (item.show && item.title.startsWith(`${item.show} · `)) return item.title.slice(item.show.length + 3);
+        // shortcut: strip only three-part or longer numbering; broaden when other prefixes can be distinguished from song names.
+        return item.kind === 'audio' && !item.playlist && groupFor(item)?.type === 'album'
+            ? item.title.replace(/^\d+(?:\.\d+){2,}\.?\s+(?=\S)/, '') : item.title;
+    };
+    const listUnit = item => (item.playlist && item.playlist.unit) || (item.kind === 'audio' ? 'track' : 'video');
+    const isFolderGroup = item => !!(item.playlist && item.playlist.folder);
+    // What a group holds, counted per kind: "3 seasons · 152 episodes · 2 OVAs · 19 clips".
+    function countText(item) {
+        const pl = item.playlist;
+        if (!pl) return '';
+        const p = pl.parts;
+        if (p) {
+            const music = isFranchiseSeries(item) && item.group.music ? plural(item.group.music, 'track') : '';
+            return [p.seasons ? `${plural(p.seasons, 'season')} · ${plural(p.episodes, 'episode')}` : '', p.extras ? plural(p.extras, 'OVA') : '', p.clips ? plural(p.clips, 'clip') : '', music].filter(Boolean).join(' · ') || '0 seasons';
+        }
+        return pl.count ? plural(pl.count, listUnit(item)) : '';
+    }
+
+    function groupPresentationFor(item) {
+        const children = inlineCache.get(item.key)?.items || state.items.filter(child => child.inlineOf === item.key);
+        const presentation = window.StockAppearance.groupPresentation(item, state.settings, children);
+        return presentation?.explicit ? presentation : null;
+    }
+    function groupArtwork(presentation) {
+        const artwork = h('span', { class: `group-artwork ${presentation.artwork}`, 'aria-hidden': 'true', style: presentation.images.length === 1 ? 'grid-template-columns:1fr' : '' });
+        const folder = () => { artwork.classList.add('folder'); artwork.replaceChildren(icon('folder')); };
+        if (!presentation.images.length) folder();
+        else for (const src of presentation.images) artwork.append(h('img', {
+            src: /^(?:https?:|data:|blob:|file:)/i.test(src) ? src : fileUrl(src), alt: '', loading: 'lazy', draggable: 'false',
+            onerror: e => { e.target.remove(); if (!artwork.querySelector('img')) folder(); },
+        }));
+        return artwork;
+    }
+    // The line under a result's title: site (online only), size or format, then how free it is (green dot: free for commercial use).
+    function vcardSub(item) {
+        const online = !['folders', 'library'].includes(state.site) && item.source !== 'folders';
+        const bits = [];
+        if (online) bits.push(SITE_LABEL[item.source] || item.source);
+        if (item.kind === 'video' && !item.gif && item.width && item.height && !item.sizeIsShape) {
+            const side = Math.min(item.width, item.height);
+            bits.push(side >= 2160 ? '4K' : `${side}p`);
+        }
+        if (item.kind === 'video' && item.fps) bits.push(`${Math.round(item.fps)} fps`);
+        if (item.kind === 'audio') {
+            if (item.format) bits.push(String(item.format).toUpperCase());
+            const lic = /^CC/i.test(item.license || '') ? item.license : /pixabay|free|pexels/i.test(item.license || '') ? 'free' : '';
+            if (lic) bits.push(lic);
+        }
+        const warn = item.rightsUnknown || item.nc || item.credit;
+        return [h('span', { class: 'lic', style: `background: var(--${warn ? 'warn' : 'ok'})` }), bits.join(' · ')];
+    }
+    const hoverActions = item => h('div', { class: 'hovacts' },
+        h('button', { type: 'button', class: 'hov-act', 'data-act': 'add', title: 'Add to timeline', 'aria-label': 'Add to timeline' }, icon('plus')),
+        h('button', { type: 'button', class: 'hov-act', 'data-act': 'import', title: 'Media Pool only', 'aria-label': 'Media Pool only' }, icon('pool')));
+    // An image's size and file type, shown on hover (images have no duration badge).
+    const imageFacts = item => item.kind === 'image' && !item.gif && item.width && item.height
+        ? [h('span', { class: 'badge facts-tip', text: [`${item.width} × ${item.height}`, item.format && String(item.format).toUpperCase()].filter(Boolean).join(' · ') })] : [];
+
+    function cardFor(item, opts = {}) {
+        // Plain results (not playlists, folder groups or track rows) are the one Graphite card: thumb, title, a line under it.
+        const plain = !item.playlist && !isFolderGroup(item) && !opts.row;
+        const media = h('div', { class: plain ? 'media thumb' : 'media' });
+        const presentation = groupPresentationFor(item);
+        const thumb = item.localThumb ? fileUrl(item.localThumb) : item.thumb;
+        const customArt = presentation && (presentation.artwork !== 'cover' || !thumb);
+        if (!customArt && !thumb && item.source === 'folders' && (item.kind !== 'audio' || item.playlist)) {
+            // Your own images and videos (and album / series covers): made in the background when the card shows.
+            media.append(h('img', { alt: '', draggable: 'false', class: 'thumb pending' }));
+        }
+        if (item.playlist) {
+            // A playlist: its cover, how many videos, and "Open playlist".
+            if (customArt) media.append(groupArtwork(presentation));
+            else if (thumb) media.append(h('img', { src: thumb, alt: '', loading: 'lazy', draggable: 'false', class: 'thumb' }));
+            media.classList.add('playlist');
+        } else if (item.kind === 'audio') {
+            // Sounds always show a waveform the panel draws itself; a cover, if there is one, sits beside it.
+            const cover = item.thumbIsArt && thumb ? thumb : '';
+            if (cover) media.style.setProperty('--cover', `url("${cover}")`);
+            media.classList.toggle('has-cover', !!cover);
+            media.append(h('div', { class: 'audio-face' },
+                cover ? h('img', { class: 'cover', src: cover, alt: '', loading: 'lazy', draggable: 'false' }) : null,
+                h('canvas', { class: 'wave' })));
+        } else if (thumb) {
+            media.append(h('img', { src: thumb, alt: '', loading: 'lazy', draggable: 'false', class: 'thumb' }));
+        }
+        if (item.sticker) media.classList.add('sticker'); // see-through background shows as a checkerboard
+        if (item.playlist) media.append(h('span', { class: 'group-label', text: [cardTitle(item), countText(item)].filter(Boolean).join(' · ') })); // masonry only (CSS)
+        // The corner names the source; on your own groups it says what the card is (Album, Series, Season, Clips...).
+        // In the Library scope your own files need no "Library" label. Counts and shape go under the title, not on the picture.
+        if (isFolderGroup(item)) media.append(h('span', { class: `badge src ${item.source}`, text: groupName(item) }));
+        else if (!(['library', 'folders'].includes(state.site) && item.source === 'folders')) media.append(h('span', { class: `badge src ${item.source}`, text: SITE_LABEL[item.source] || item.source }));
+        if (!item.playlist && item.duration) media.append(h('span', { class: 'badge dur', text: fmtDuration(item.duration, item.kind) }));
+        media.append(h('div', { class: 'flags' }));
+        if (plain) media.append(hoverActions(item), ...imageFacts(item));
+        if (!item.playlist) media.append(starButton(item));
+        if (!item.playlist) media.append(h('button', { class: 'pick', 'data-act': 'pick', title: 'Pick (or Ctrl-click the card; Shift-click: a range). While anything is picked, a click adds or removes; Esc ends', 'aria-label': 'Pick' }, icon('check')));
+        media.append(h('div', { class: 'playline' }));
+        if (canMark(item)) media.append(h('div', { class: 'mark-band', hidden: true, title: 'Marked in / out: only this part is added' }));
+        media.append(h('div', { class: 'progress' }, h('span')));
+        media.append(h('button', { class: 'cancel-dl', 'data-act': 'cancel', title: 'Cancel download', 'aria-label': 'Cancel download' }, icon('close')));
+
+        const res = item.width && item.height && !item.sizeIsShape ? `${Math.min(item.width, item.height)}p` : '';
+        const epCode = item.epTitle ? `S${String(item.season ?? 1).padStart(2, '0')}E${String(item.episode ?? 0).padStart(2, '0')} · ${item.epTitle}` : '';
+        const folderSeries = item.playlist && item.playlist.folder === 'series';
+        const sub = h('div', { class: 'sub', title: item.summary || '' }, item.playlist ? [countText(item), folderSeries ? '' : item.author].filter(Boolean).join(' · ') : epCode || item.author || SITE_LABEL[item.source]);
+        if (item.source === 'openverse' && item.origin) sub.append(` · ${ORIGIN_LABEL[item.origin] || item.origin}`);
+        if (item.source === 'link' && item.site) sub.append(` · ${item.site}`);
+        // Library and "Your folders" show both kinds together: say which one it is.
+        if (item.kind === 'audio' && !item.playlist && (['library', 'collections'].includes(state.site) || item.source === 'folders') && item.category) sub.append(item.category === 'music' ? ' · music' : ' · sound effect');
+        if (!item.playlist && item.organizationPath && (state.site === 'library' || state.site === 'folders') && (state.query || state.filters.tag)) sub.append(' · ', h('span', { class: 'credit', text: item.organizationPath, title: `In ${item.organizationPath}` }));
+        if (item.group?.mine && !item.group.ai) sub.append(' · ', h('span', { class: 'credit', text: 'Edited by you', title: 'Right-click for Rename, Merge into…, Move or Ungroup.' }));
+        if (item.kind === 'video' && res) sub.append(` · ${res}`);
+        if (item.kind === 'video' && !item.playlist) sub.append(h('span', { class: 'shape-txt', text: cardShape(item.width, item.height) ? ` · ${cardShape(item.width, item.height)}` : '' }));
+        if (item.rightsUnknown) sub.append(' · ', h('span', { class: 'credit', text: 'check the rights', title: item.license }));
+        else if (item.nc) sub.append(' · ', h('span', { class: 'credit', text: 'no commercial use', title: item.license }));
+        else if (item.credit) sub.append(' · ', h('span', { class: 'credit', text: 'credit needed', title: item.license }));
+
+        if (plain) { sub.replaceChildren(...vcardSub(item)); sub.title = item.license || ''; }
+        const actions = h('div', { class: 'actions' },
+            isFolderGroup(item) && state.site === 'folders' && editMode ? h('button', { class: 'btn inline-toggle', type: 'button', 'data-act': 'inline-toggle', 'aria-expanded': String(inlineOpen.has(item.key)), title: 'Show what is in it here (Shift+Enter: open)', 'aria-label': (inlineOpen.has(item.key) ? 'Collapse ' : 'Expand ') + cardTitle(item) }, toggleText(inlineOpen.has(item.key))) : null,
+            isFolderGroup(item) ? null : item.playlist // a folder group opens on a card click
+                ? h('button', { class: 'btn add', 'data-act': 'openlist', title: isFolderGroup(item) ? `See the ${listUnit(item)}s in this ${groupWord(item)}` : 'See the videos in this playlist, pick some or download all' }, icon('stack'), h('span', { class: 'lbl', text: `Open ${openWord(item)}` }))
+                : h('button', { class: 'btn add', 'data-act': 'add', title: hasSound(item) ? 'Add at the playhead in the current timeline (Shift: video only · Alt: audio only · right-click for more)' : 'Add at the playhead in the current timeline' }, icon('plus'), h('span', { class: 'lbl', text: 'Add to timeline' })),
+            isFolderGroup(item) && editMode ? h('button', { class: 'btn group-edit', type: 'button', 'data-act': 'edit-group', title: 'Edit group', 'aria-label': 'Edit group' }, 'Edit group') : item.playlist ? h('button', { class: 'btn icon', 'data-act': 'playlist', title: 'Download all: every video into a folder named after the playlist', 'aria-label': 'Download all' }, icon('down'))
+                : item.source === 'folders' ? null : h('button', { class: 'btn icon', 'data-act': 'download', title: 'Download to library', 'aria-label': 'Download' }, icon('down')),
+            isFolderGroup(item) ? null : h('button', { class: 'btn icon', 'data-act': 'open', title: 'Preview', 'aria-label': 'Preview' }, icon('expand')));
+
+        const card = h('div', {
+            class: `card${plain ? ` vcard${item.kind === 'audio' ? ' scard' : ''}${item.gif ? ' is-gif' : ''}` : ''} kind-${item.kind}${opts.row ? ' row' : ''}${item.playlist ? ' is-playlist' : ''}${isFolderGroup(item) ? ' is-folder-group' : ''}${groupSel.has(item.key) ? ' picked' : ''}${item.playlist && item.playlist.folder ? ` is-${item.playlist.folder}` : ''}${item.height > item.width * 1.05 ? ' tall' : ''}`, tabindex: '0', 'data-key': item.key, 'data-role': item.group?.role || null,
+        },
+        opts.row ? h('span', { class: 'trk-num', text: String(opts.row) }) : null,
+        media,
+        h('div', { class: 'info' }, h('div', { class: 'title', text: cardTitle(item), title: item.title }), sub, opts.row ? null : actions),
+        tagRow(item),
+        opts.row ? h('span', { class: 'trk-dur', text: item.duration ? fmtDuration(item.duration, item.kind) : '' }) : null,
+        opts.row ? actions : null);
+        // Masonry tiles take this shape; YouTube's sizeIsShape still gives the right ratio. Unknown: learnt from the thumbnail.
+        if (item.width > 0 && item.height > 0) { card.style.setProperty('--ratio', (item.width / item.height).toFixed(4)); card.dataset.ratioKnown = '1'; }
+
+        if (editEligible(item)) {
+            const checkbox = h('input', { type: 'checkbox', 'data-act': 'edit-pick', 'aria-label': 'Select ' + item.title });
+            checkbox.checked = groupSel.has(item.key) || basket.items.has(item.key);
+            card.prepend(h('label', { class: 'edit-pick', 'data-act': 'edit-pick', hidden: !editMode }, checkbox, 'Select'));
+            card.draggable = editMode; // cards built after Edit starts (inline members) must drag too
+            card.addEventListener('dragend', () => { if (moveBusy) clearMoveVisuals(); else cancelMoveDrag(); });
+        }
+        const dropGroup = item.group?.stable ? item.group : (item.inlineOf ? itemByKey(item.inlineOf)?.group : listView?.item?.group);
+        if (dropGroup?.stable) {
+            card.addEventListener('dragover', e => moveOver(e, cardDropTarget(e, item)));
+            card.addEventListener('dragleave', e => clearDropMark(e.currentTarget));
+            card.addEventListener('drop', e => moveDrop(e, cardDropTarget(e, item)));
+            card.addEventListener('keydown', e => movePlace(e, { id: dropGroup.id }));
+        }
+        paintFlags(card, item);
+        if (basket.items.has(item.key)) { basket.items.set(item.key, item); card.classList.add('picked'); }
+        card.addEventListener('mouseenter', () => { startHover(card, item); hovered = { card, item }; if (marks.has(item.key)) paintCardMark(card, item); });
+        if (marks.has(item.key)) requestAnimationFrame(() => paintCardMark(card, item));
+        card.addEventListener('mouseleave', () => { if (hovered?.card === card) hovered = null; stopHover(card); });
+        // Dragging is handled below (needs a clear move). In edit mode the whole card carries the move.
+        card.addEventListener('dragstart', e => { if (editMode && editEligible(item)) beginMoveDrag(e, item); else e.preventDefault(); });
+        card.addEventListener('pointerdown', e => armDrag(e, card, () => item));
+        card.addEventListener('mousedown', e => {
+            // A mouse click shouldn't leave the card focused: that keeps its "Add to timeline" actions
+            // on screen after the pointer moves on. Tab still focuses it for keyboard users.
+            if (e.button === 0 && !e.target.closest('button, input, select, a, textarea, [data-act]')) {
+                e.preventDefault();
+                if (document.activeElement?.tagName === 'INPUT') document.activeElement.blur(); // so Esc clears picks instead of being read as typing
+            }
+        });
+        if (item.kind === 'audio' && !item.playlist) waveObserver.observe(card);
+        if (presentation) {
+            card.dataset.groupSize = presentation.size; card.dataset.groupDetails = String(presentation.details);
+            if (!presentation.details) sub.hidden = true;
+            card.setAttribute('aria-label', item.title);
+            media.querySelector('img.thumb')?.addEventListener('error', e => { e.target.remove(); media.append(groupArtwork({ ...presentation, artwork: 'folder', images: [] })); });
+            if (presentation.artwork === 'folder' && window.StockAppearance.groupChoices(state.settings, presentation.type).artwork === 'cover') {
+                media.prepend(h('img', { alt: '', draggable: 'false', class: 'thumb pending', onload: () => media.querySelector('.group-artwork')?.remove() }));
+            }
+        }
+        if (media.querySelector('img.pending')) thumbObserver.observe(card);
+        // Right-click: star into collections (sounds: also correct music / sound effect).
+        if (!item.playlist) card.addEventListener('contextmenu', e => { e.preventDefault(); if (editMode && editEligible(item)) editMenu(e, item); else if (!e.altKey) openCardMenu(e, item); });
+        else if (item.group && item.group.id) card.addEventListener('contextmenu', e => { e.preventDefault(); if (editMode && editEligible(item)) editMenu(e, item); else coverMenu(e, item); });
+        else if (item.ytdlp && item.source === 'youtube' || item.kind === 'audio' && item.source !== 'folders') card.addEventListener('contextmenu', e => { e.preventDefault(); playlistMenu(e, item); });
+        if (item.group?.color && item.group.role === 'umbrella') { card.dataset.color = String(item.group.color); media.append(h('span', { class: 'tag-dot', 'aria-hidden': 'true' })); }
+        if (item.group?.hidden && editMode) { card.dataset.hidden = 'true'; media.append(h('span', { class: 'hidden-badge', text: 'Hidden' })); }
+        const addBtn = card.querySelector('.btn.add');
+        if (addBtn && canConvert(item)) addBtn.addEventListener('contextmenu', e => { e.preventDefault(); e.stopPropagation(); openAddMenu(e, item, () => ({})); });
+        card.addEventListener('keydown', e => {
+            if (e.target !== card) return; // Buttons handle their own keyboard activation.
+            if (e.key === 'Enter' && editMode && !e.shiftKey) return; // edit mode: the edit keys (Enter opens, Space picks) are rebindable and handled once, on the document
+            if (e.key === 'Enter' && item.playlist && bandsOn() && item.kind === 'audio' && !LV.isFranchise(item) && !e.shiftKey) { e.preventDefault(); return openAlbumPanel(item); }
+            if (e.key === 'Enter' && item.playlist && inlineActive() && !e.shiftKey) return toggleInline(item.key, card);
+            if (e.key === 'Enter') { e.preventDefault(); return item.playlist ? openPlaylistView(item.key) : editMode ? toggleEditItem(item.key) : openPlayer(item.key); } // handled: the pop-up's own Enter (add) must not also see it
+        });
+        return card;
+    }
+
+    function paintFlags(card, item) {
+        const flags = card.querySelector('.flags');
+        flags.replaceChildren();
+        if (item.paid && !item.downloaded) flags.append(h('span', { class: 'badge paid', title: 'Paid: the preview is watermarked. Downloading asks first, then licenses it on your own account (once; the file is kept in your library).', text: 'Paid' }));
+        if (item.ai) flags.append(h('span', { class: 'badge', title: 'Every sound on this site is AI generated', text: 'AI only' }));
+        if (item.inProject) flags.append(h('span', { class: 'badge inproj', title: 'Already in this project\'s Media Pool, it will be reused', text: 'In project' }));
+        // Your own files are on disk by definition, and everything in the Library is: a badge only when a file is missing.
+        const inLib = state.site === 'library';
+        if (inLib && !item.downloaded && item.source !== 'folders') flags.append(h('span', { class: 'badge missing', title: 'The file is not on this PC any more', text: 'Not on disk' }));
+        const media = card.querySelector('.media');
+        media.querySelector('.ear')?.remove();
+        if (item.downloaded && !inLib && state.site !== 'folders' && item.downloaded !== 'on disk') {
+            if (card.classList.contains('vcard')) media.append(h('span', { class: 'ear', title: `Already downloaded (${qualityText(item.downloaded)})` }));
+            else flags.append(h('span', { class: 'badge have', title: `In your library (${qualityText(item.downloaded)}), no download needed` }, icon('check'), qualityText(item.downloaded)));
+        }
+        const add = card.querySelector('[data-act=add]');
+        if (add) {
+            add.disabled = !state.resolve.connected;
+            add.title = state.resolve.connected ? 'Add at the playhead in the current timeline' : 'Open this panel from Resolve (Workspace → Workflow Integrations) to add to the timeline';
+        }
+        const busy = state.busy.has(item.key);
+        card.classList.toggle('busy', busy);
+        const prog = card.querySelector('.progress');
+        const f = state.busy.get(item.key);
+        prog.classList.toggle('indeterminate', busy && f == null);
+        prog.firstChild.style.width = f != null ? `${Math.round(f * 100)}%` : '';
+    }
+
+    function repaint(key) {
+        const item = itemByKey(key);
+        const card = document.querySelector(`.card[data-key="${CSS.escape(key)}"]`);
+        if (item && card) paintFlags(card, item);
+        if (listView && listView.item.key === key) paintListBar();
+        if (!$('#basketList').hidden && basket.items.has(key)) paintBasketList();
+        if (state.playerIndex >= 0 && state.items[state.playerIndex]?.key === key) paintPlayer();
+    }
+
+    const gridClick = e => {
+        const card = e.target.closest('.card');
+        if (!card) return;
+        if (dragJustHappened) { dragJustHappened = false; return; }
+        const key = card.dataset.key;
+        const act = e.target.closest('[data-act]')?.dataset.act;
+        if (act === 'add') { const item = itemByKey(key); return doAction('add', key, item && hasSound(item) ? trackMode(e) : undefined); }
+        if (act === 'import') return doAction('import', key);
+        if (act === 'download') return doAction('download', key);
+        if (act === 'playlist') return downloadAll(key);
+        if (act === 'openlist') return openPlaylistView(key);
+        if (act === 'inline-toggle') return toggleInline(key, card);
+        if (act === 'edit-group') return openGroupActions(itemByKey(key));
+        if (act === 'edit-pick') { if (e.target.tagName !== 'INPUT') e.preventDefault(); return toggleEditItem(key); }
+        if (act === 'cancel') return cancelDownload(key);
+        if (act === 'star') return openStarMenu(e, itemByKey(key));
+        if (act === 'open') return editMode ? undefined : openPlayer(key);
+        if (act === 'tags-edit') return openTags(itemByKey(key));
+        if (act === 'tag') return showTag(e.target.closest('[data-tag]').dataset.tag, itemByKey(key));
+        if (act && act !== 'pick') return;
+        const item = itemByKey(key);
+        // Playlists aren't picked: a click opens them (their videos can be picked).
+        if (!item) return;
+        // Group cards (albums, shows, packs): Ctrl / Shift-click, the tick, or any click while some are picked, selects them for Ungroup / Merge.
+        if (item.playlist) return playlistCardClick(e, item, card);
+        if (editMode) return toggleEditItem(key); // Edit mode never previews
+        const ctrl = e.ctrlKey || e.metaKey || act === 'pick';
+        // An album track row: the waveform moves the playhead, the track number opens the full preview.
+        if (!ctrl && !e.shiftKey && card.classList.contains('strk') && card.querySelector('.no')?.textContent) {
+            if (e.target.closest('.no')) return openPlayer(key);
+            if (e.target.closest('.st')) return void seekHover(e, card, item);
+        }
+        // A plain click on a playing hover preview moves its playhead there (also in selection mode).
+        if (!ctrl && !e.shiftKey && seekHover(e, card, item)) return;
+        // Elsewhere a click opens the player; Ctrl / Shift-click (or the tick) picks, see Sel.intent.
+        const mods = !basket.run && Sel.intent(basket.sel, { ctrl, shift: e.shiftKey });
+        if (mods) return pick(key, mods);
+        openPlayer(key);
+    };
+    $('#grid').addEventListener('click', gridClick);
+    $('#albumPanel').addEventListener('click', gridClick);
+    // ---------- picked group cards (Ungroup / Merge several at once) ----------
+    const groupSel = new Set();
+    let groupAnchor = null;
+    let editMode = false, editScope = '', manualChoices = null;
+    const editEligible = item => ['folders', 'library'].includes(state.site) &&
+        (item.group?.stable || (!item.playlist && (item.source === 'folders' || !!item.downloaded)));
+    const manualSelection = () => [...groupSel].map(itemByKey).filter(Boolean).concat(basketItems());
+    function clearEditSelection() { groupSel.clear(); groupAnchor = null; setBasket(Sel.empty()); paintGroupSel(); }
+    function syncEditScope() {
+        const scope = state.site + ':' + state.kind;
+        if (editScope === scope) return;
+        editScope = scope;
+        if (!editMode) return;
+        if (state.site !== 'folders') editMode = false;
+        if (moveDrag) cancelMoveDrag();
+        clearEditSelection(); paintEditBar();
+        loadUngrouped();
+    }
+    async function setEditMode(enabled) {
+        editMode = enabled && state.site === 'folders' && !basket.run;
+        editScope = state.site + ':' + state.kind;
+        if (typeof drag !== 'undefined') drag = null;
+        if (moveDrag) cancelMoveDrag();
+        if (!editMode) closeEditPanel();
+        if (hiddenDropped || state.items.some(i => i.group?.hidden)) { hiddenDropped = 0; await runSearch(true); } // hidden groups show only while editing
+        clearEditSelection(); paintEditBar(); paintLibView();
+        if (editMode) {
+            manualChoices = await api.groupEditChoices().catch(() => null);
+            paintEditBar();
+            await loadUngrouped();
+        }
+    }
+    function toggleEditItem(key) {
+        const item = itemByKey(key);
+        if (!editMode || !item || !editEligible(item)) return;
+        if (item.group) pickGroup(key, false);
+        else { const visible = state.items.filter(editEligible).map(i => i.key); setBasket(Sel.click(basket.sel, key, { ctrl: true }, visible)); }
+        paintEditBar();
+    }
+    function manualActionReason(items, action, choices = manualChoices) {
+        if (!items.length) return 'Select local files or groups.';
+        const groups = items.every(i => i.group?.stable);
+        if (!groups && items.some(i => i.group || !editEligible(i))) return 'Select groups or files, not both.';
+        const division = i => i.group?.division || i.division || i.category || i.kind;
+        if (items.some(i => division(i) !== division(items[0]))) return 'Select one media division.';
+        if (groups && items.some(i => i.group.role !== items[0].group.role)) return 'Select groups with the same role.';
+        if (['rename', 'merge', 'ungroup'].includes(action) && !groups) return 'Select groups for this action.';
+        if (['rename', 'ungroup'].includes(action) && items.length !== 1) return 'Select one group.';
+        if (groups && ['create', 'move', 'remove'].includes(action) && items[0].group.role !== 'set') return 'Select leaf groups for this action.';
+        if (['move', 'merge'].includes(action)) {
+            if (!choices) return 'Group choices are unavailable. Reopen Edit groups to refresh.';
+            const role = action === 'merge' ? items[0].group.role : groups ? 'umbrella' : 'set';
+            if (!choices.groups.some(g => g.division === division(items[0]) && g.role === role && (action === 'merge' && items.length > 1 || !items.some(i => i.group?.id === g.id)))) return 'No compatible target group exists.';
+        }
+        return '';
+    }
+    function paintEditBar() {
+        document.body.classList.toggle('editing', editMode);
+        paintEditView(); unwrapEditStrips();
+        const bar = $('#editBar'), frame = $('#editFrame');
+        frame.hidden = !editMode; bar.hidden = true;
+        document.body.classList.toggle('ungrouped-panel', editMode && !!state.settings?.showUngroupedPanel);
+        for (const box of document.querySelectorAll('#grid .inline-pick')) box.checked = groupSel.has(box.dataset.key);
+        let firstLoose = null;
+        for (const card of document.querySelectorAll('#grid .card')) {
+            // Loose files sit after the groups behind a thin divider (or in the side panel instead).
+            const it = itemByKey(card.dataset.key);
+            const loose = editMode && !!it && !it.group && !it.playlist && !it.inlineOf && editEligible(it) && !card.closest('.inline-group');
+            if (loose && !firstLoose) firstLoose = card;
+            card.classList.toggle('loose-file', loose); card.classList.toggle('loose-first', card === firstLoose);
+            if (editMode) card.classList.toggle('picked', groupSel.has(card.dataset.key) || basket.items.has(card.dataset.key));
+            const label = card.querySelector('.edit-pick');
+            if (label) { label.hidden = !editMode; label.querySelector('input').checked = groupSel.has(card.dataset.key) || basket.items.has(card.dataset.key); }
+            // No handles (chunk 217): the card itself drags; band covers are rebuilt without the old grip.
+            card.draggable = editMode && !!it && editEligible(it);
+        }
+        for (const d of document.querySelectorAll('#grid > .loose-sep')) d.remove();
+        if (firstLoose && firstLoose.previousElementSibling) firstLoose.before(h('div', { class: 'loose-sep', role: 'separator' }));
+        wrapEditStrips();
+        paintUngroupedSide();
+        if (!editMode) return;
+        const items = manualSelection();
+        const kindName = state.kind[0].toUpperCase() + state.kind.slice(1); $('#editKind').textContent = kindName;
+        $('#editFootL').textContent = 'Editing ' + kindName;
+        $('#editUndo').disabled = !manualChoices?.canUndo; $('#editRedo').disabled = !manualChoices?.canRedo;
+        // Selection tools float only while something is picked; why an action is off stays in its tooltip.
+        bar.hidden = !items.length;
+        // Short labels; the tooltip keeps the long wording. Dissolve is deliberately not here.
+        const groups = items.length > 0 && items.every(i => i.group);
+        const controls = [['merge', 'Merge', 'Merge'], ['create', 'Group', 'Create group'], ['remove', groups ? 'Ungroup' : 'Remove', groups ? 'Ungroup (or take it out of its franchise)' : 'Remove from group']].map(([action, label, long]) => {
+            const reason = manualActionReason(items, action);
+            return h('button', { type: 'button', class: 'btn sm', disabled: !!reason, title: reason || long, onclick: () => action === 'remove' ? editRemove(manualSelection()) : action === 'merge' && items.length > 1 ? editDialogs.openMergeDialog(manualSelection()) : openGroupEditor(manualSelection(), action) }, label);
+        });
+        controls.push(h('button', { type: 'button', class: 'btn sm', title: items.length === 1 ? 'Details' : 'Select one group or file for Details.', onclick: () => items.length === 1 ? editDialogs.openDetailsDialog(items[0]) : toast('Select one group or file for Details.') }, 'Details'));
+        bar.replaceChildren(h('span', { class: 'manual-count', text: items.length + ' selected', 'aria-live': 'polite' }), h('span', { class: 'vsep', style: 'margin: 0 6px' }), ...controls,
+            h('button', { type: 'button', class: 'ib', 'aria-label': 'Clear selection, Esc', onclick: clearEditSelection }, icon('close')));
+    }
+    $('#editUndo').addEventListener('click', () => undoGroupEdit());
+    $('#editRedo').addEventListener('click', () => redoGroupEdit());
+    $('#editLibraryBtn').addEventListener('click', () => setEditMode(true));
+    $('#editFinish').addEventListener('click', () => { setEditMode(false); $('#q').focus(); });
+    async function refreshManualView() {
+        const top = $('#scroller').scrollTop;
+        const focusedLabel = document.activeElement?.getAttribute?.('aria-label');
+        const selected = editMode ? manualSelection() : [];
+        const choices = await api.groupEditChoices().catch(() => null);
+        if (listView?.item?.group?.stable && choices?.groups.some(g => g.id === listView.item.group.id)) {
+            listView.saved.organizationDirty = true;
+            for (const parent of listStack) parent.saved.organizationDirty = true;
+            await reopenAlbum();
+        } else { if (listView) leavePlaylistView(); await runSearch(true); }
+        if (editMode) {
+            groupSel.clear();
+            const files = [];
+            for (const old of selected) {
+                const item = state.items.find(i => i.key === old.key);
+                if (!item || !editEligible(item)) continue;
+                if (item.group) groupSel.add(item.key); else files.push(item.key);
+            }
+            setBasket({ keys: files, anchor: files[0] || null });
+        }
+        if (document.activeElement === document.body || !document.activeElement?.isConnected) {
+            (editMode ? document.querySelector('#editBar button') : $('#q'))?.focus({ preventScroll: true });
+        }
+        $('#scroller').scrollTop = top;
+        manualChoices = await api.groupEditChoices().catch(() => null);
+        refreshEditActions(); paintEditBar();
+        if (editMode) await loadUngrouped();
+        if (focusedLabel) refocusLater = { label: focusedLabel, until: Date.now() + 5000 };
+        refocus();
+    }
+    // Focus the element that had it before a refresh. A band's dividers and albums load after the repaint,
+    // so paintBands tries again, unless the user has put focus somewhere else meanwhile.
+    let refocusLater = null;
+    function refocus() {
+        if (!refocusLater || Date.now() > refocusLater.until) { refocusLater = null; return; }
+        const here = document.activeElement;
+        if (here !== document.body && here?.isConnected && !here.closest?.('#editBar')) { refocusLater = null; return; }
+        const el = document.querySelector(`[aria-label="${CSS.escape(refocusLater.label)}"]`);
+        if (el) { el.focus({ preventScroll: true }); refocusLater = null; }
+    }
+    // ---------- Move destinations (drag and drop) ----------
+    const MOVE_MIME = 'application/x-stock-browser-organization';
+    let moveDrag = null, moveBusy = false;
+    let ungroupedQuery = '', ungroupedPage = null, ungroupedItems = [], ungroupedRequest = 0;
+    const manualDivision = () => state.kind === 'audio' ? 'sfx' : ['music', 'sfx', 'video', 'image', 'texture', 'illustration', 'gif'].includes(state.kind) ? state.kind : null;
+    document.addEventListener('drag', e => { const badge = $('#moveBadge'); if (!badge.hidden) { badge.style.left = (e.clientX + 14) + 'px'; badge.style.top = (e.clientY + 14) + 'px'; } });
+    if (typeof window !== 'undefined') window.addEventListener('blur', () => { moveDrag = null; clearMoveVisuals(); });
+
+    // Empty Library space: a new group for files, out of its franchise for a group.
+    $('#grid').addEventListener('dragover', e => moveOver(e, { empty: true, owner: null }));
+    $('#grid').addEventListener('dragleave', e => { if (e.target === e.currentTarget) clearDropMark(e.currentTarget); });
+    $('#grid').addEventListener('drop', e => moveDrop(e, { empty: true, owner: null }));
+    function moveSources(item) {
+        if (!item) return [];
+        const picked = item.group ? groupSel.has(item.key) : basket.items.has(item.key);
+        return picked ? manualSelection() : [item];
+    }
+
+    function moveSessionFor(item) {
+        if (!editMode || !item) return null;
+        const sources = moveSources(item);
+        if (!sources.length) return null;
+        if (sources.some(i => !editEligible(i))) return { error: 'Select local files or groups.' };
+        const groups = sources.every(i => i.group?.stable);
+        if (!groups && sources.some(i => i.group)) return { error: 'Select groups or files, not both.' };
+        const division = i => i.group?.division || i.division || i.category || i.kind;
+        if (sources.some(i => division(i) !== division(sources[0]))) return { error: 'Select one media division.' };
+        if (!manualChoices) return { error: 'Group choices are unavailable. Reopen Edit groups to refresh.' };
+        let keys, groupSelection;
+        if (groups) {
+            const metas = sources.map(i => manualChoices.groups.find(g => g.id === i.group.id));
+            if (metas.some(m => !m)) return { error: 'A selected group changed. Refresh and try again.' };
+            if (metas.some(m => m.role !== metas[0].role)) return { error: 'Select groups with the same role.' };
+            keys = metas.map(m => m.id);
+            groupSelection = true;
+        } else {
+            keys = sources.map(i => i.key);
+            groupSelection = false;
+        }
+        const owner = !groups && sources.every(i => i.inlineOf && i.inlineOf === sources[0].inlineOf) ? itemByKey(sources[0].inlineOf)?.group?.id || null : null;
+        return { sources, keys, groupSelection, from: owner, role: groups ? manualChoices.groups.find(g => g.id === keys[0]).role : null, division: division(sources[0]), revision: manualChoices.revision, site: state.site, kind: state.kind, reqId: state.reqId, count: sources.length, token: Math.random().toString(36).slice(2) + Date.now().toString(36) };
+    }
+
+    function startMove(e, session) {
+        moveDrag = session;
+        e.dataTransfer.setData(MOVE_MIME, session.token);
+        e.dataTransfer.effectAllowed = 'move';
+        document.body.classList.add('moving');
+        const badge = $('#moveBadge'); badge.textContent = session.keys.length > 1 ? session.keys.length + ' items' : ''; badge.hidden = session.keys.length < 2;
+        e.stopPropagation();
+    }
+    function beginMoveDrag(e, item) {
+        if (!editMode) { e.preventDefault(); return; }
+        if (!manualChoices) { e.preventDefault(); toast('Group choices are unavailable. Reopen Edit groups to refresh.', 'err'); return; }
+        const session = moveSessionFor(item);
+        if (!session || session.error) { e.preventDefault(); if (session?.error) toast(session.error, 'err'); return; }
+        startMove(e, session);
+    }
+    // A divider drag moves the whole section inside its franchise; "order" is the franchise's dividers as drawn.
+    // Divider labels: the open group's grid (.edit-sec-label) and the Library bands (.sec-label, wired in Edit library).
+    const DIVIDER_SEL = '.edit-sec-label, .sec-label[data-owner]';
+    const dividerOrder = owner => [...new Set([...document.querySelectorAll(DIVIDER_SEL)].filter(el => el.dataset.owner === owner).map(el => el.dataset.section).filter(Boolean))];
+    function beginDividerDrag(e, owner, id) {
+        if (!editMode || !manualChoices) { e.preventDefault(); return; }
+        startMove(e, { divider: id, owner, order: dividerOrder(owner), sources: [], keys: [id], groupSelection: false, role: 'divider', count: 1, revision: manualChoices.revision, site: state.site, kind: state.kind, reqId: state.reqId, token: Math.random().toString(36).slice(2) + Date.now().toString(36) });
+    }
+
+    const groupById = id => manualChoices?.groups.find(g => g.id === id);
+    const groupItemById = id => state.items.find(i => i.group?.id === id);
+    // Files shown in a set's open panel, in order; "sectionOf" is the disc divider each belongs to.
+    const membersOf = id => { const key = groupItemById(id)?.key; return key ? state.items.filter(i => i.inlineOf === key && !i.group) : []; };
+    const sectionOf = key => itemByKey(key)?.sectionId || null;
+    const NEW_WORD = { music: 'album', sfx: 'pack', video: 'season' };
+    // One rule table: which drop targets each kind of dragged thing may use. Returns why not, or ''.
+    function moveTargetReason(target) {
+        if (!moveDrag) return 'No active move.';
+        const d = moveDrag;
+        if (d.divider) return target.divider && target.divider !== d.divider && target.owner === d.owner ? '' : 'Dividers only move within their franchise.';
+        if (d.role === 'umbrella') {
+            const g = groupById(target.id);
+            if (g?.role === 'umbrella' && g.division === d.division && !d.keys.includes(g.id)) return '';
+            return 'A franchise can only merge into another franchise.';
+        }
+        if (target.root) return d.groupSelection && d.keys.length > 1 ? 'Ungroup one group at a time.' : '';
+        if (target.empty) {
+            if (!d.groupSelection) return target.owner ? 'Drop files onto an album, or onto empty space outside a franchise.' : '';
+            if (!target.owner) return d.keys.some(k => groupById(k)?.parentId) ? '' : 'Already at the top level.';
+            const owner = groupById(target.owner);
+            return owner?.role === 'umbrella' && owner.division === d.division ? '' : 'Choose a franchise in the same division.';
+        }
+        if (target.member) {
+            const owner = groupById(target.owner);
+            if (d.groupSelection) return 'Groups cannot be placed among tracks.';
+            if (!owner || owner.role !== 'set') return 'That destination changed. Refresh and try again.';
+            if (owner.division !== d.division) return 'Different media division.';
+            if (d.keys.includes(target.member)) return 'Choose a different track.';
+            if (owner.id === d.from && d.keys.some(k => sectionOf(k) !== sectionOf(target.member))) return 'Tracks reorder inside their own section.';
+            return '';
+        }
+        if ('section' in target) {
+            const owner = groupById(target.owner);
+            if (!d.groupSelection) return 'Files move into a set.';
+            return owner?.role === 'umbrella' && owner.division === d.division ? '' : 'Choose a franchise in the same division.';
+        }
+        if (target.before || target.after) {
+            const sibling = groupById(target.before || target.after);
+            return d.groupSelection && sibling?.role === 'set' && sibling.division === d.division && !d.keys.includes(sibling.id) ? '' : 'Choose a different sibling group in the same division.';
+        }
+        const g = groupById(target.id);
+        if (!g) return 'That destination changed. Refresh and try again.';
+        if (g.division !== d.division) return 'Different media division.';
+        if (d.groupSelection) return d.keys.includes(g.id) ? 'A group cannot contain itself.' : '';
+        if (g.role !== 'set') return 'Files move into a set.';
+        return g.id === d.from ? 'Already in that group.' : '';
+    }
+
+    // A set card's middle half is "onto it", its outer quarters are "before" / "after"; a file's card is a position in its group.
+    function cardDropTarget(e, item) {
+        const r = e.currentTarget.getBoundingClientRect?.(), x = r?.width ? (e.clientX - r.left) / r.width : 0.5;
+        if (item.group?.stable) {
+            const id = item.group.id;
+            if (groupById(id)?.role === 'umbrella') return { id };
+            return x < 0.25 ? { before: id } : x > 0.75 ? { after: id } : { id };
+        }
+        const owner = item.inlineOf && itemByKey(item.inlineOf)?.group;
+        if (owner?.stable) return { member: item.key, owner: owner.id, after: x > 0.5 };
+        return listView?.item?.group?.stable ? { id: listView.item.group.id } : {};
+    }
+    const clearDropMark = el => { el.classList.remove('move-drag-over', 'move-invalid'); delete el.dataset.drop; };
+    function moveOver(e, target) {
+        if (!moveDrag) return;
+        // Innermost target wins: an outer franchise frame must not veto a drop onto a season inside it.
+        e.stopPropagation();
+        const scroller = e.currentTarget.closest?.('.move-list, .ungrouped-list, #scroller') || $('#scroller');
+        const rect = scroller?.getBoundingClientRect?.();
+        if (rect && e.clientY < rect.top + 36) scroller.scrollTop -= 18;
+        else if (rect && e.clientY > rect.bottom - 36) scroller.scrollTop += 18;
+        const el = e.currentTarget;
+        const reason = moveTargetReason(target);
+        if (reason) {
+            e.dataTransfer.dropEffect = 'none';
+            el.classList.add('move-invalid');
+            el.classList.remove('move-drag-over');
+            el.title = reason;
+        } else {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            el.classList.add('move-drag-over');
+            el.classList.remove('move-invalid');
+            if (target.before || target.after || target.member) el.dataset.drop = target.before || (target.member && !target.after) ? 'before' : 'after'; else delete el.dataset.drop;
+            el.title = '';
+        }
+    }
+
+    function clearMoveVisuals() {
+        document.body.classList.remove('moving'); $('#moveBadge').hidden = true;
+        for (const el of document.querySelectorAll('.move-drag-over, .move-invalid')) { clearDropMark(el); el.title = ''; }
+    }
+    function cancelMoveDrag() { moveDrag = null; clearMoveVisuals(); }
+
+    // Every group edit from a drop goes through here. A "Preview and confirm" refusal becomes a toast that previews, then resends once.
+    async function sendDrop(req) {
+        try { await api.editGroups(req); return true; }
+        catch (err) {
+            if (!/Preview and confirm/.test(err.message)) throw err;
+            toast(err.message, 'err', { label: 'Move anyway', run: async () => {
+                try {
+                    const { revision } = await api.groupEditChoices();
+                    const fresh = { ...req, expectedRevision: revision };
+                    await api.editGroups({ ...fresh, confirmation: (await api.previewGroupEdit(fresh)).confirmation });
+                    await refreshManualView(); toast('Moved.', 'ok');
+                } catch (e) { toast(e.message, 'err'); }
+            } });
+            return false;
+        }
+    }
+    // What a drop sends: { label, merge } for the Merge dialog, { franchise } for merge-or-divider, else { label, sections | req, create }.
+    function dropPlan(session, target) {
+        const { keys, revision } = session, base = { keys, expectedRevision: revision };
+        if (session.divider) {
+            const order = session.order.filter(id => id !== session.divider), to = session.order.indexOf(target.divider), from = session.order.indexOf(session.divider);
+            order.splice(order.indexOf(target.divider) + (from < to ? 1 : 0), 0, session.divider);
+            return { label: 'the new position', sections: { action: 'reorderSections', groupId: session.owner, order, expectedRevision: revision } };
+        }
+        if (session.role === 'umbrella') return { franchise: groupById(target.id) };
+        if (target.root) return { label: 'Ungrouped', req: { action: session.groupSelection ? 'ungroup' : 'remove', ...base } };
+        if (target.empty) {
+            if (!session.groupSelection) return { label: 'a new group', create: true, req: { action: 'create', label: 'New ' + (NEW_WORD[session.division] || 'group'), ...base } };
+            return { label: target.owner ? groupById(target.owner).name : 'the top level', req: target.owner ? { action: 'move', targetId: target.owner, ...base } : { action: 'remove', ...base } };
+        }
+        if (target.member) {
+            const own = membersOf(target.owner).map(i => i.key).filter(k => !keys.includes(k));
+            const peers = session.from === target.owner ? own.filter(k => sectionOf(k) === sectionOf(target.member)) : own;
+            const at = peers.indexOf(target.member) + (target.after ? 1 : 0);
+            peers.splice(at, 0, ...keys);
+            const label = groupById(target.owner).name;
+            return session.from === target.owner
+                ? { label, sections: { action: 'reorderMembers', groupId: target.owner, sectionId: sectionOf(target.member), order: peers, expectedRevision: revision } }
+                : { label, req: { action: 'move', targetId: target.owner, members: peers, ...base } };
+        }
+        if ('section' in target) return { label: 'the divider', req: { action: 'move', targetId: target.owner, sectionId: target.section || null, ...base } };
+        if (target.before || target.after) {
+            const sibling = groupById(target.before || target.after), parent = sibling.parentId || null;
+            const order = manualChoices.groups.filter(g => g.division === session.division && (g.parentId || null) === parent && !keys.includes(g.id)).map(g => g.id);
+            order.splice(order.indexOf(sibling.id) + (target.after ? 1 : 0), 0, ...keys);
+            return { label: 'the new position', req: { action: 'move', targetId: parent, order, ...(parent ? { sectionId: sibling.sectionId || null } : {}), ...base } };
+        }
+        const g = groupById(target.id);
+        if (session.groupSelection && g.role === 'set') return { merge: [groupItemById(g.id) || manualGroupItem(g), ...session.sources] };
+        return { label: g.name, req: { action: 'move', targetId: target.id, ...base } };
+    }
+
+    async function moveSubmit(target) {
+        if (!moveDrag || moveBusy) return;
+        if (moveDrag.reqId !== state.reqId || moveDrag.site !== state.site || moveDrag.kind !== state.kind) { cancelMoveDrag(); return; }
+        const reason = moveTargetReason(target);
+        if (reason) { toast(reason, 'err'); return; }
+        const session = moveDrag;
+        const plan = dropPlan(session, target);
+        if (plan.merge) { cancelMoveDrag(); editDialogs.openMergeDialog(plan.merge); return; }
+        if (plan.franchise) { cancelMoveDrag(); editDialogs.openFranchiseDropDialog(session.keys, plan.franchise, session.keys.map(k => groupById(k).name)); return; }
+        const known = new Set(manualChoices.groups.map(g => g.id));
+        moveBusy = true;
+        try {
+            if (plan.sections) await api.editSections(plan.sections);
+            else if (!await sendDrop(plan.req)) { moveDrag = null; clearMoveVisuals(); return; }
+            moveDrag = null;
+            clearMoveVisuals();
+            try {
+                await refreshManualView();
+                toast(`Moved ${session.count} ${session.divider ? 'divider' : session.groupSelection ? 'group' : 'file'}${session.count === 1 ? '' : 's'} to ${plan.label}. Undo is in Ctrl+K.`, 'ok');
+                const made = plan.create && manualChoices?.groups.find(g => !known.has(g.id));
+                if (made) openGroupEditor([manualGroupItem(made)], 'rename');
+            } catch {
+                toast('Move saved. Refresh the view to see it.', 'err', { label: 'Refresh', run: () => refreshManualView() });
+            }
+        } catch (err) {
+            moveDrag = null;
+            clearMoveVisuals();
+            if (/stale|changed|refresh/i.test(err.message)) {
+                try { manualChoices = await api.groupEditChoices().catch(() => null); await refreshManualView(); } catch { /* keep going */ }
+            }
+            toast(err.message, 'err');
+        } finally {
+            moveBusy = false;
+        }
+    }
+
+    function movePickup(e, item) {
+        e.preventDefault(); e.stopPropagation();
+        const session = moveSessionFor(item);
+        if (!session || session.error) return toast(session?.error || 'Choose a local file or group.', 'err');
+        moveDrag = { ...session, keyboard: true };
+        toast('Picked up ' + item.title + '. Tab to a group, Enter to place, Escape to cancel.', 'ok');
+    }
+    function movePlace(e, target) {
+        if (e.key !== 'Enter' || !moveDrag?.keyboard || e.target?.closest?.('input, textarea, select, button')) return;
+        e.preventDefault(); e.stopPropagation();
+        return moveSubmit(target);
+    }
+    function moveDrop(e, target) {
+        e.preventDefault(); e.stopPropagation();
+        if (!moveDrag || moveDrag.keyboard || e.dataTransfer?.getData(MOVE_MIME) !== moveDrag.token) return;
+        return moveSubmit(target);
+    }
+    // Files dragged in from File Explorer (chunk 195). Internal drags carry custom MIME types and never reach this.
+    const hasFiles = e => Array.from(e.dataTransfer?.types || []).includes('Files');
+    function explorerTarget(e) {
+        const el = e.target instanceof Element ? e.target : null;
+        const keyed = el?.closest('.card[data-key]'), block = el?.closest('.inline-group[data-of]');
+        const group = editMode ? [keyed && itemByKey(keyed.dataset.key), block && itemByKey(block.dataset.of)].find(i => i?.group?.stable)?.group : null;
+        if (group) return { zone: block && !keyed ? block : keyed, id: group.id };
+        return ['folders', 'library'].includes(state.site) && el?.closest('#scroller') ? { zone: $('#grid'), id: null } : null;
+    }
+    const dropMark = zone => { for (const z of document.querySelectorAll('.file-drop-over')) if (z !== zone) z.classList.remove('file-drop-over'); zone?.classList.add('file-drop-over'); };
+    document.addEventListener('dragover', e => {
+        if (!hasFiles(e)) return;
+        e.preventDefault(); e.stopPropagation();
+        const t = explorerTarget(e);
+        e.dataTransfer.dropEffect = t ? 'copy' : 'none';
+        dropMark(t?.zone);
+    }, true);
+    document.addEventListener('dragleave', e => { if (hasFiles(e) && !e.relatedTarget) dropMark(null); }, true);
+    document.addEventListener('drop', async e => {
+        if (!hasFiles(e)) return;
+        e.preventDefault(); e.stopPropagation(); dropMark(null);
+        const t = explorerTarget(e);
+        if (!t) return toast('Drop files onto the Library, or onto a group while editing groups.', 'err');
+        const paths = api.pathsForFiles(e.dataTransfer.files).filter(Boolean);
+        if (!paths.length) return toast('Could not read the dropped files.', 'err');
+        try {
+            const r = await api.importDropped({ paths, targetGroupId: t.id, active: state.kind });
+            const parts = [r.added ? plural(r.added, 'file') + ' added' : '', r.filed ? plural(r.filed, 'file') + ' filed in the group' : ''].filter(Boolean);
+            const why = r.refused.length ? ` ${plural(r.refused.length, 'file')} refused: ${r.refused.slice(0, 3).map(f => `${f.name} (${f.reason})`).join('; ')}${r.refused.length > 3 ? '…' : ''}` : '';
+            const unfiled = r.notFiled ? ` Not filed in the group: ${r.notFiled}` : '';
+            toast((parts.join(', ') || 'Nothing added.') + why + unfiled, r.notFiled || r.refused.length && !parts.length ? 'err' : 'ok');
+            if (t.id) manualChoices = await api.groupEditChoices().catch(() => manualChoices);
+            // An album with accepted membership asks first, like a drag inside the app (sendDrop offers "Move anyway").
+            if (/Preview and confirm/.test(r.notFiled || '') && manualChoices) await sendDrop({ action: 'move', keys: r.keys, targetId: t.id, expectedRevision: manualChoices.revision });
+            if (r.added || r.filed) await refreshManualView();
+        } catch (err) { toast(err.message, 'err'); }
+    }, true);
+    function manualGroupItem(g) {
+        return { key: g.id, title: g.name, source: 'folders', category: g.division, group: { stable: true, id: g.id, division: g.division, role: g.role } };
+    }
+
+    async function loadUngrouped(append = false) {
+        if (!editMode || !api.organizationUngrouped) return;
+        const division = manualDivision(), query = ungroupedQuery, request = ++ungroupedRequest;
+        if (!division) { ungroupedItems = []; ungroupedPage = null; paintUngrouped(); return; }
+        try {
+            const page = await api.organizationUngrouped({ division, query, offset: append ? ungroupedItems.length : 0, limit: 40,
+                ...(append && ungroupedPage ? { expectedRevision: ungroupedPage.revision } : {}) });
+            if (request !== ungroupedRequest || !editMode || division !== manualDivision() || query !== ungroupedQuery) return;
+            ungroupedItems = [...new Map([...(append && !page.restart ? ungroupedItems : []), ...page.items].map(i => [i.key, i])).values()];
+            ungroupedPage = page;
+            paintUngrouped();
+        } catch (err) {
+            if (request === ungroupedRequest) toast(err.message, 'err', { label: 'Retry', run: () => loadUngrouped(append) });
+        }
+    }
+    function paintUngrouped() {
+        const list = $('#ungroupedList'), top = list.scrollTop;
+        $('#ungroupedRailCount').textContent = ungroupedPage ? String(ungroupedPage.total) : '';
+        $('#ungroupedCount').textContent = ungroupedPage ? String(ungroupedPage.matching === ungroupedPage.total ? ungroupedPage.total : `${ungroupedPage.matching} / ${ungroupedPage.total}`) : '';
+        list.replaceChildren(...[...ungroupedItems.map(item => h('div', { class: 'ungrouped-file lrow', 'data-key': item.key, tabindex: '0', draggable: 'true', 'aria-label': 'Pick up ' + item.title,
+                ondragstart: e => beginMoveDrag(e, item), ondragend: () => { if (moveBusy) clearMoveVisuals(); else cancelMoveDrag(); },
+                onclick: e => movePickup(e, item), onkeydown: e => { if (e.key === ' ') movePickup(e, item); }, oncontextmenu: e => ungroupedMenu(e, item, e.currentTarget) },
+            h('span', { class: 'trunc', text: item.title, title: item.title }), h('span', { class: 'd', text: item.duration ? fmtTrackTime(item.duration) : '' }))),
+            ungroupedPage?.hasMore ? h('button', { type: 'button', class: 'btn small', onclick: () => loadUngrouped(true) }, 'Load more') : null].filter(Boolean));
+        list.scrollTop = top;
+    }
+    // Edit library's Ungrouped list (EditMode board): an aside beside the grid; U folds it to a rail on the right edge.
+    let ungroupedSideBuilt = false;
+    function paintUngroupedSide() {
+        const side = $('#ungroupedSide'), rail = $('#ungroupedRail'), open = editMode && !!state.settings?.showUngroupedPanel;
+        side.hidden = !open; rail.hidden = !editMode || open;
+        document.body.classList.toggle('ungrouped-panel', open);
+        if (!editMode || ungroupedSideBuilt) return;
+        ungroupedSideBuilt = true;
+        const toggle = () => runEditAction('edit.ungrouped');
+        rail.onclick = toggle;
+        side.ondragover = e => moveOver(e, { root: true });
+        side.ondragleave = e => { if (e.target === e.currentTarget) e.currentTarget.classList.remove('move-drag-over', 'move-invalid'); };
+        side.ondrop = e => moveDrop(e, { root: true });
+        side.replaceChildren(
+            h('div', { class: 'row ung-head' }, h('b', { class: 'grow', text: 'Ungrouped' }), h('span', { class: 'mono t3', id: 'ungroupedCount', role: 'status' }),
+                h('button', { type: 'button', class: 'ib', 'aria-label': 'Hide list, U', title: 'Hide list (U)', onclick: toggle }, icon('chev'))),
+            h('label', { class: 'mini-search' }, icon('search'), h('input', { type: 'search', maxlength: 200, placeholder: 'Filter', 'aria-label': 'Filter ungrouped', value: ungroupedQuery, oninput: e => { ungroupedQuery = e.target.value; loadUngrouped(); } })),
+            h('div', { class: 'ungrouped-list', id: 'ungroupedList' }));
+    }
+
+    async function openEmptyGroup(role) {
+        const division = manualDivision();
+        const noun = role === 'set' ? 'group' : division === 'sfx' ? 'collection' : 'franchise';
+        if (!division) return toast('Choose a media division first.', 'err');
+        const opener = document.activeElement;
+        const choices = await api.groupEditChoices().catch(() => null);
+        if (!choices) return toast('Group choices are unavailable. Try again.', 'err');
+        const dlg = h('dialog', { class: 'settings tags-dlg group-editor', 'aria-label': 'New ' + noun });
+        const name = h('input', { class: 'new-group-name', 'aria-label': 'Group name', placeholder: noun === 'collection' ? 'Collection name' : 'Name', autocomplete: 'off', required: true });
+        const error = h('p', { role: 'alert', class: 'muted small', hidden: true });
+        const button = h('button', { type: 'submit', class: 'btn primary' }, 'Create');
+        let revision = choices.revision;
+        dlg.append(h('form', { onsubmit: async e => {
+            e.preventDefault();
+            if (!name.value.trim()) { error.textContent = 'Type a name first.'; error.hidden = false; return; }
+            button.disabled = true;
+            let saved = false;
+            try {
+                await api.editGroups({ action: 'create', keys: [], division, role, label: name.value.trim(), expectedRevision: revision });
+                saved = true; dlg.close(); await refreshManualView(); toast('Created. Drag files or groups here.', 'ok');
+            } catch (err) {
+                if (saved) toast('Group saved. Refresh the view to see it.', 'err', { label: 'Refresh', run: refreshManualView });
+                else {
+                    if (/stale|changed|refresh/i.test(err.message)) { const fresh = await api.groupEditChoices().catch(() => null); if (fresh) revision = fresh.revision; }
+                    error.textContent = err.message + ' Check the name and submit again.'; error.hidden = false;
+                }
+            } finally { button.disabled = false; }
+        } }, h('header', {}, h('h2', { text: 'New ' + noun })),
+        h('div', { class: 'row' }, name), error,
+        h('div', { class: 'new-group-note muted small', text: 'Nothing changes on disk. Same names remain separate groups.' }),
+        h('footer', {}, h('button', { type: 'button', class: 'btn', onclick: () => dlg.close() }, 'Cancel'), button)));
+        dlg.addEventListener('close', () => { dlg.remove(); opener?.focus({ preventScroll: true }); }, { once: true });
+        document.body.append(dlg); dlg.showModal(); name.focus();
+    }
+
+    async function openGroupActions(item) {
+        if (!item?.group?.stable) return;
+        const opener = document.activeElement;
+        const choices = await api.groupEditChoices().catch(() => null);
+        const dlg = h('dialog', { class: 'settings tags-dlg group-editor', 'aria-label': 'Group actions' });
+        const buttons = [['rename', 'Rename'], ['create', 'Create parent group'], ['remove', 'Remove from group'], ['merge', 'Merge'], ['ungroup', 'Ungroup']].map(([action, label]) => {
+            const reason = manualActionReason([item], action, choices);
+            return h('button', { type: 'button', class: 'btn', disabled: !!reason, title: reason || label, onclick: () => { dlg.close(); openGroupEditor([item], action); } }, label);
+        });
+        dlg.append(h('header', {}, h('h2', { text: 'Edit ' + item.title })), h('div', { class: 'group-action-list' }, ...buttons, h('p', { class: 'muted small' }, ...[...new Set(buttons.filter(b => b.disabled).map(b => b.title))].map(text => h('span', { text: text + ' ' })))),
+            h('footer', {}, h('button', { type: 'button', class: 'btn', onclick: () => dlg.close() }, 'Close')));
+        dlg.addEventListener('close', () => { dlg.remove(); opener?.focus({ preventScroll: true }); }, { once: true });
+        document.body.append(dlg); dlg.showModal();
+    }
+    function pickGroup(key, range) {
+        const keys = [...document.querySelectorAll('#grid .card')].filter(c => itemByKey(c.dataset.key)?.group).map(c => c.dataset.key);
+        if (range && groupAnchor && keys.includes(groupAnchor) && keys.includes(key)) {
+            const [a, b] = [keys.indexOf(groupAnchor), keys.indexOf(key)].sort((x, y) => x - y);
+            for (const k of keys.slice(a, b + 1)) groupSel.add(k);
+        } else {
+            if (groupSel.has(key)) groupSel.delete(key); else groupSel.add(key);
+            groupAnchor = key;
+        }
+        paintGroupSel();
+    }
+    function clearGroupSel() { groupSel.clear(); groupAnchor = null; paintGroupSel(); }
+    function paintGroupSel() {
+        if (editMode) { $('#groupBar')?.remove(); paintEditBar(); }
+    }
+    async function undoGroupEdit() {
+        try {
+            const { revision, canUndo } = await api.groupEditChoices();
+            if (!canUndo) return toast('No group edit to undo.', 'err');
+            await api.undoOrganization(revision);
+            clearEditSelection(); await refreshManualView();
+            toast('Group edit undone.', 'ok');
+            refreshEditActions();
+        } catch (err) {
+            if (/stale|changed|refresh/i.test(err.message)) await refreshManualView().catch(() => {});
+            toast(err.message, 'err');
+        }
+    }
+
+    async function saveSectionEdit(edit) {
+        try {
+            const owner = listView?.item?.group;
+            if (!owner?.stable) throw new Error('Open a local group first.');
+            await api.editSections({ ...edit, groupId: owner.id, expectedRevision: owner.revision });
+            if (!editMode) clearGroupSel();
+            await refreshManualView();
+            toast('Section edit saved. Undo is in Ctrl+K.', 'ok');
+        } catch (err) { if (/stale|changed|refresh/i.test(err.message)) await refreshManualView(); toast(err.message, 'err'); }
+    }
+    // "ownerGroup" lets a franchise take a divider without being opened (the D key); its revision is read fresh on save.
+    function openSectionDialog(action, section = null, selected = [], ownerGroup = null) {
+        let owner = ownerGroup || listView?.item?.group;
+        const opener = document.activeElement;
+        if (!owner?.stable) return toast('Open a local group first.', 'err');
+        let sections = ownerGroup ? [] : listView?.sections || [];
+        const dlg = h('dialog', { class: 'settings tags-dlg group-editor', 'aria-label': 'Edit section' });
+        const name = h('input', { 'aria-label': 'Section name', autocomplete: 'off', placeholder: 'Section name' });
+        name.value = action === 'rename' ? section.label : '';
+        const destination = h('select', { 'aria-label': 'Destination section' }, h('option', { value: '', text: 'Unsectioned' }), ...sections.filter(s => s.id !== section?.id).map(s => h('option', { value: s.id, text: s.label })));
+        const titles = { create: 'Create section', rename: 'Rename section', remove: 'Remove section', assign: 'Move to section' };
+        const error = h('p', { class: 'muted small', role: 'alert' });
+        const submit = async () => {
+            const button = dlg.querySelector('button[type="submit"]'); button.disabled = true;
+            const keys = selected.map(i => i.group?.stable ? i.group.id : i.key);
+            try {
+                await api.editSections({ action, groupId: owner.id, sectionId: section?.id, label: name.value, destinationId: destination.value || null, keys, expectedRevision: ownerGroup ? (await api.groupEditChoices()).revision : owner.revision });
+                dlg.close(); if (!editMode) { clearGroupSel(); clearBasket(); } await refreshManualView(); toast('Section edit saved. Undo is in Ctrl+K.', 'ok');
+            } catch (err) {
+                button.disabled = false;
+                if (/stale|changed|refresh/i.test(err.message) && !ownerGroup) {
+                    try {
+                        const fresh = await api.openPlaylist(listView.item.key, { category: listView.item.category });
+                        owner = fresh.group?.group; sections = fresh.sections || [];
+                        destination.replaceChildren(h('option', { value: '', text: 'Unsectioned' }), ...sections.filter(s => s.id !== section?.id).map(s => h('option', { value: s.id, text: s.label })));
+                        button.disabled = !owner?.stable || (!!section && !sections.some(s => s.id === section.id));
+                    } catch { button.disabled = true; }
+                }
+                error.textContent = err.message + ' Check the refreshed choices and submit again.';
+                toast(err.message, 'err');
+            }
+        };
+        dlg.append(h('form', { method: 'dialog', onsubmit: e => { e.preventDefault(); return submit(); } },
+            h('header', {}, h('h2', { text: titles[action] }), h('button', { class: 'btn icon', type: 'button', 'aria-label': 'Close', onclick: () => dlg.close() }, icon('close'))),
+            error,
+            ['create', 'rename'].includes(action) ? h('div', { class: 'row' }, name) : h('div', { class: 'row' }, destination),
+            h('p', { class: 'muted small', text: action === 'remove' ? 'Members move to the selected destination. Nothing changes on disk.' : 'Nothing changes on disk.' }),
+            h('footer', {}, h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, 'Cancel'), h('button', { class: 'btn primary', type: 'submit' }, 'Save'))));
+        dlg.addEventListener('close', () => { dlg.remove(); opener?.focus({ preventScroll: true }); }, { once: true });
+        document.body.append(dlg); dlg.showModal(); (['create', 'rename'].includes(action) ? name : destination).focus();
+    }
+
+    async function openGroupEditor(items, action) {
+        if (!items.length) return toast('Select groups or local files first.', 'err');
+        try {
+            const opener = document.activeElement;
+            let { revision, groups } = await api.groupEditChoices();
+            const selectedGroups = items.every(i => i.group?.stable);
+            if (!selectedGroups && items.some(i => i.group || (i.source !== 'folders' && !i.downloaded))) throw new Error('Select groups or downloaded files, not both.');
+            const keys = selectedGroups ? items.map(i => i.group.id) : items.map(i => i.key);
+            const selected = selectedGroups ? keys.map(key => groups.find(g => g.id === key)) : [];
+            if (selected.some(g => !g)) throw new Error('A selected group changed. Refresh and try again.');
+            const division = selectedGroups ? selected[0].division : (items[0].division || items[0].category || items[0].kind);
+            const role = selectedGroups ? selected[0].role : 'set';
+            if (items.some((i, index) => (selectedGroups ? selected[index].division : (i.division || i.category || i.kind)) !== division)) throw new Error('Select one media division.');
+            if (selectedGroups && ['create', 'move', 'remove'].includes(action) && role !== 'set') throw new Error('Select leaf groups for this action.');
+            if (action === 'rename' && keys.length !== 1) throw new Error('Select one group to rename.');
+            let targets = groups.filter(g => g.division === division && g.role === (action === 'merge' ? role : selectedGroups ? 'umbrella' : 'set') && (action === 'merge' && keys.length > 1 || !keys.includes(g.id)));
+            if (['move', 'merge'].includes(action) && !targets.length) throw new Error('No compatible target group exists.');
+            if (selectedGroups && selected.some(g => g.role !== role)) throw new Error('Select groups with the same role.');
+            const dlg = h('dialog', { class: 'settings tags-dlg group-editor', 'aria-label': 'Edit grouping' });
+            const title = { create: 'Create group', move: 'Move to group', remove: 'Remove from group', rename: 'Rename group', merge: 'Merge groups', ungroup: 'Ungroup' }[action];
+            const name = h('input', { 'aria-label': 'Group name', placeholder: 'Group name', autocomplete: 'off' });
+            if (action === 'rename') name.value = selected[0].name;
+            const target = h('select', { 'aria-label': 'Target group' }, ...targets.map(g => h('option', { value: g.id, text: g.name })));
+            const error = h('p', { class: 'muted small', role: 'alert' });
+            const save = async () => {
+                const submit = dlg.querySelector('button[type="submit"]');
+                submit.disabled = true;
+                let saved = false;
+                try {
+                    await api.editGroups({ action, keys: action === 'merge' ? keys.filter(key => key !== target.value) : keys, expectedRevision: revision, ...(['create', 'rename'].includes(action) ? { label: name.value } : {}), ...(['move', 'merge'].includes(action) ? { targetId: target.value } : {}) });
+                    saved = true;
+                    dlg.close(); if (!editMode) { clearGroupSel(); clearBasket(); } await refreshManualView();
+                    toast('Group edit saved. Undo is in Ctrl+K.', 'ok');
+                } catch (err) {
+                    if (saved) { toast('Group edit saved. Refresh the view to see it.', 'err', { label: 'Refresh', run: refreshManualView }); return; }
+                    if (/stale|changed|refresh/i.test(err.message)) {
+                        try {
+                            const fresh = await api.groupEditChoices(); revision = fresh.revision; groups = fresh.groups;
+                            targets = groups.filter(g => g.division === division && g.role === (action === 'merge' ? role : selectedGroups ? 'umbrella' : 'set') && (action === 'merge' && keys.length > 1 || !keys.includes(g.id)));
+                            target.replaceChildren(...targets.map(g => h('option', { value: g.id, text: g.name })));
+                            submit.disabled = selectedGroups && keys.some(key => !groups.some(g => g.id === key)) || (['move', 'merge'].includes(action) && !targets.length);
+                        } catch { submit.disabled = true; }
+                    } else submit.disabled = false;
+                    error.textContent = err.message + ' Check the refreshed choices and submit again.';
+                    toast(err.message, 'err');
+                }
+            };
+            dlg.append(h('form', { method: 'dialog', onsubmit: e => { e.preventDefault(); return save(); } },
+                h('header', {}, h('h2', { text: title }), h('button', { class: 'btn icon', type: 'button', 'aria-label': 'Close', onclick: () => dlg.close() }, icon('close'))),
+                error,
+                ['create', 'rename'].includes(action) ? h('div', { class: 'row' }, name) : null,
+                ['move', 'merge'].includes(action) ? h('div', { class: 'row' }, target) : null,
+                h('p', { class: 'muted small', text: 'Nothing changes on disk.' }),
+                h('footer', {}, h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, 'Cancel'), h('button', { class: 'btn primary', type: 'submit' }, action === 'remove' ? 'Remove' : 'Save'))));
+            dlg.addEventListener('close', () => { dlg.remove(); opener?.focus({ preventScroll: true }); }, { once: true });
+            document.body.append(dlg); dlg.showModal();
+            (['create', 'rename'].includes(action) ? name : ['move', 'merge'].includes(action) ? target : dlg.querySelector('footer button:last-child')).focus();
+        } catch (err) { toast(err.message, 'err'); }
+    }
+    // ---------- Edit mode: details, merge, menu, colour, hide, redo (chunk 210) ----------
+    let hiddenDropped = 0;
+    // Hidden groups are for edit mode only; elsewhere they are left out of every result list.
+    function browseVisible(items) {
+        if (editMode) return items;
+        const kept = items.filter(i => !i.group?.hidden);
+        hiddenDropped += items.length - kept.length;
+        return kept;
+    }
+    // One manual edit: current revision, one request, then refresh. Throws, so a dialog can show the message.
+    async function applyGroupEdit(edit) {
+        try {
+            const { revision } = await api.groupEditChoices();
+            await api.editGroups({ expectedRevision: revision, ...edit });
+        } catch (err) {
+            if (/stale|changed|refresh/i.test(err.message)) await refreshManualView().catch(() => {});
+            throw err;
+        }
+        await refreshManualView();
+        toast('Saved. Ctrl+Z undoes it.', 'ok');
+    }
+    async function runGroupEdit(edit) { try { await applyGroupEdit(edit); } catch (err) { toast(err.message, 'err'); } }
+    async function redoGroupEdit() {
+        try {
+            const { revision, canRedo } = await api.groupEditChoices();
+            if (!canRedo) return toast('No group edit to redo.', 'err');
+            await api.redoOrganization(revision);
+            clearEditSelection(); await refreshManualView();
+            toast('Group edit redone.', 'ok');
+            refreshEditActions();
+        } catch (err) {
+            if (/stale|changed|refresh/i.test(err.message)) await refreshManualView().catch(() => {});
+            toast(err.message, 'err');
+        }
+    }
+    // Groups only, in one division: colour, hide and Move to top.
+    function groupTargets(items) {
+        if (!items.length || items.some(i => !i.group?.stable)) { toast('Select groups for this action.', 'err'); return null; }
+        const why = manualActionReason(items, 'create-group');
+        if (why && /division/.test(why)) { toast(why, 'err'); return null; }
+        return items;
+    }
+    const setColor = (items, color) => { const groups = groupTargets(items)?.filter(i => i.group.role === 'umbrella'); if (groups?.length) return runGroupEdit({ action: 'details', keys: groups.map(i => i.group.id), color }); };
+    const toggleHidden = items => { const groups = groupTargets(items); if (groups) return runGroupEdit({ action: 'details', keys: groups.map(i => i.group.id), hidden: !groups.every(i => i.group.hidden) }); };
+    function moveToTop(items) {
+        const groups = groupTargets(items);
+        if (!groups) return;
+        if (groups.length !== 1) return toast('Select one group to move to the top.', 'err');
+        const g = groups[0].group, parentId = manualChoices?.groups.find(x => x.id === g.id)?.parentId || null;
+        return runGroupEdit({ action: 'reorder', division: g.division, parentId, order: [g.id] });
+    }
+    // The edit-mode right-click menu. It acts on the picked cards when the clicked one is picked, otherwise on the clicked card.
+    function editMenu(e, item) {
+        e.preventDefault(); e.stopPropagation();
+        const targets = moveSources(item), one = targets.length === 1;
+        const isGroup = !!item.group?.stable, franchise = item.group?.role === 'umbrella';
+        const entry = (label, id, run, why = '') => h('button', { role: 'menuitem', disabled: !!why, title: why || label, onclick: () => { closeCardMenu(); run(); } },
+            h('span', { text: label }), id ? h('kbd', { class: 'menu-key', text: (Shortcuts.binding(state.settings, id) || '').replace('Delete', 'Del') }) : null);
+        const needOne = () => one ? '' : 'Select one item.';
+        const card = () => document.querySelector(`.card[data-key="${CSS.escape(item.key)}"]`);
+        const dots = () => { if (!franchise) return null; const colors = new Set(targets.map(i => i.group?.color || 0)), cur = colors.size === 1 ? [...colors][0] : -1; const dot = (n, title) => h('i', { class: (n === 0 ? 'none ' : '') + (cur === n ? 'y' : ''), style: n ? `background: ${['var(--danger)', 'var(--accent)', '#e9c25a', 'var(--ok)', '#7c78e8', '#c9a4f5'][n - 1]}` : null, title, role: 'radio', 'aria-checked': String(cur === n), onclick: () => { closeCardMenu(); setColor(targets, n); } }); return h('div', { class: 'cdots', role: 'radiogroup', 'aria-label': 'Colour' }, ...['Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Lilac'].map((t, i) => dot(i + 1, t)), dot(0, 'None')); };
+        const sep = () => h('div', { class: 'msep', role: 'separator' });
+        const danger = el => { el.classList.add('danger'); return el; };
+        const thisIs = (cat, label) => mi(label, () => setCategory(item, cat), { checked: (cat === 'music') === (item.category === 'music') });
+        const entries = !isGroup ? [
+            entry('Create group…', 'edit.group', () => openGroupEditor(targets, 'create'), manualActionReason(targets, 'create')),
+            entry('Move to group…', null, () => openGroupEditor(targets, 'move'), manualActionReason(targets, 'move')),
+            sep(),
+            item.kind === 'audio' ? mi('This is…', null, { sub: [thisIs('sfx', 'A sound effect'), thisIs('music', 'Music')] }) : null,
+            item.kind === 'audio' ? sep() : null,
+            entry('Open in Explorer', null, () => api.showInFolder(item.key).catch(err => toast(err.message, 'err')), needOne()),
+        ] : targets.length > 1 ? [
+            entry('Merge', 'edit.merge', () => editDialogs.openMergeDialog(targets), manualActionReason(targets, 'merge')),
+            entry('Group', 'edit.group', () => openGroupEditor(targets, 'create'), manualActionReason(targets, 'create')),
+            entry('Ungroup', null, () => editRemove(targets), manualActionReason(targets, 'remove')),
+            entry('Details…', 'edit.details', () => editDialogs.openDetailsDialog(item), needOne()),
+            entry('Hide', 'edit.hide', () => toggleHidden(targets)),
+        ] : franchise ? [
+            h('div', { class: 'mh', text: 'Colour' }), dots(), sep(),
+            entry('Rename…', 'edit.rename', () => openGroupEditor(targets, 'rename'), manualActionReason(targets, 'rename')),
+            entry('Details…', 'edit.details', () => editDialogs.openDetailsDialog(item), needOne()),
+            entry('Add divider', 'edit.divider', () => openSectionDialog('create', null, [], { id: item.group.id, stable: true })),
+            entry('Franchise tag…', null, () => openMoveDialog(item, 'tag')),
+            entry('Move to top', 'edit.top', () => moveToTop(targets), needOne()),
+            entry('Hide', 'edit.hide', () => toggleHidden(targets)),
+            sep(), danger(entry('Dissolve franchise', 'edit.remove', () => ungroupCard(item), needOne())),
+        ] : [
+            entry('Rename…', 'edit.rename', () => openGroupEditor(targets, 'rename'), manualActionReason(targets, 'rename')),
+            entry('Details…', 'edit.details', () => editDialogs.openDetailsDialog(item), needOne()),
+            sep(),
+            entry('Merge into…', 'edit.merge', () => openGroupEditor(targets, 'merge'), manualActionReason(targets, 'merge')),
+            entry('Create parent group…', 'edit.group', () => openGroupEditor(targets, 'create'), manualActionReason(targets, 'create')),
+            entry('Move to group…', null, () => openGroupEditor(targets, 'move'), manualActionReason(targets, 'move')),
+            entry('File under section…', null, () => openSectionDialog('assign', null, targets), item.group.parentId ? '' : 'Only albums in a franchise have sections.'),
+            entry('Remove from parent group', null, () => editRemove(targets), item.group.parentId ? '' : 'It has no parent group.'),
+            sep(),
+            entry('Move to top', 'edit.top', () => moveToTop(targets), needOne()),
+            entry('Hide', 'edit.hide', () => toggleHidden(targets)),
+            danger(entry('Ungroup', 'edit.remove', () => ungroupCard(item), needOne())),
+        ];
+        showMenu(e, ...entries.filter(Boolean));
+    }
+    const keyOf = id => Shortcuts.binding(state.settings, id) || '';
+    // Section label: rename, or remove it (its albums stay, unsectioned).
+    function sectionMenu(e, f, s) {
+        e.preventDefault(); e.stopPropagation();
+        showMenu(e, mi('Rename section…', () => openSectionDialog('rename', s, [], { id: f.group.id, stable: true }), { k: keyOf('edit.rename') }),
+            mi('Remove section', () => removeDivider(f.group.id, s.id)), h('div', { class: 'msep' }), mi('Albums stay, just unsectioned', null, { disabled: true }));
+    }
+    // A track row in the open group's panel: dividers, take it out of the group, Details.
+    function trackEditMenu(e, m) {
+        e.preventDefault(); e.stopPropagation();
+        showMenu(e, mi('Start a divider here…', () => openMoveDialog(m, 'divider')),
+            mi('Rename divider…', () => openMoveDialog(m, 'divider'), { disabled: !m.divider }),
+            mi('Remove divider', async () => { try { await api.setDivider(m.key, ''); await reopenAlbum(); } catch (err) { toast(err.message, 'err'); } }, { disabled: !m.divider }),
+            h('div', { class: 'msep' }), mi('Remove from group', () => editRemove([m])), mi('Details…', () => editDialogs.openDetailsDialog(m), { k: keyOf('edit.details') }));
+    }
+    // A file in the Ungrouped list.
+    function ungroupedMenu(e, item, row) {
+        e.preventDefault(); e.stopPropagation();
+        const music = item.category === 'music', thisIs = (cat, label) => mi(label, () => setCategory(item, cat), { checked: (cat === 'music') === music });
+        showMenu(e, mi('Create group…', () => openGroupEditor([item], 'create')), mi('Move to group…', () => openGroupEditor([item], 'move')),
+            h('div', { class: 'msep' }), item.kind === 'audio' ? mi('This is…', null, { sub: [thisIs('sfx', 'A sound effect'), thisIs('music', 'Music')] }) : null,
+            h('div', { class: 'msep' }), mi('Open in Explorer', () => api.showInFolder(item.key).catch(err => toast(err.message, 'err'))));
+    }
+    // Empty space in the grid while editing.
+    function emptyEditMenu(e) {
+        e.preventDefault();
+        showMenu(e, mi('New group from selection', () => openGroupEditor(manualSelection(), 'create'), { k: keyOf('edit.group'), disabled: !!manualActionReason(manualSelection(), 'create') }),
+            mi('Add divider', () => runEditAction('edit.divider'), { k: keyOf('edit.divider') }), h('div', { class: 'msep' }),
+            mi('Undo', () => undoGroupEdit(), { k: keyOf('edit.undo') || 'Ctrl+Z', disabled: !manualChoices?.canUndo }), mi('Redo', () => redoGroupEdit(), { k: keyOf('edit.redo') || 'Ctrl+Shift+Z', disabled: !manualChoices?.canRedo }));
+    }
+    // ---------- Edit mode: view, keys and the open-group panel (chunk 209) ----------
+    const EDIT_IDS = Shortcuts.ACTIONS.filter(a => a.scope === 'edit').map(a => a.id);
+    const editView = () => 'grid'; // one layout; the list and row views are gone (chunk 217)
+    function paintEditView() { if (editMode) document.body.dataset.editView = 'grid'; else delete document.body.dataset.editView; }
+    const saveEditSetting = patch => { Object.assign(state.settings, patch); api.saveSettings(patch).catch(() => {}); };
+    const focusedCard = () => document.activeElement?.closest?.('.card') || null;
+    // The selection wins when there is one, otherwise the focused card.
+    function editTargets() {
+        const picked = manualSelection();
+        if (picked.length) return picked;
+        const item = itemByKey((focusedCard() || document.activeElement?.closest?.('.fr.band[data-key]'))?.dataset?.key); // a focused franchise band counts too
+        return item ? [item] : [];
+    }
+    async function ungroupCard(item) {
+        try { await api.ungroup(item.key); toast('Ungrouped.', 'ok'); leavePlaylistView(); runSearch(true); }
+        catch (err) { toast(err.message, 'err'); }
+    }
+    // Delete / the bar's Remove and Ungroup: files leave their group; a group inside a franchise leaves it; a loose group is taken apart.
+    // A franchise is dissolved by Delete (runEditAction), never taken out of anything.
+    async function editRemove(items) {
+        if (!items.length || items.some(i => i.group?.role === 'umbrella')) return;
+        const why = manualActionReason(items, 'remove');
+        if (why) return toast(why, 'err');
+        const loose = items.every(i => i.group && !manualChoices?.groups.find(g => g.id === i.group.id)?.parentId);
+        if (!loose) return openGroupEditor(items, 'remove');
+        for (const item of items) await ungroupCard(item);
+    }
+    async function runEditAction(act) {
+        const items = editTargets();
+        const guarded = action => { const why = manualActionReason(items, action); if (why) toast(why, 'err'); return !why; };
+        switch (act) {
+        case 'edit.contents': setEditContents(editContents() === 'thumbs' ? 'names' : 'thumbs'); return;
+        case 'edit.ungrouped': saveEditSetting({ showUngroupedPanel: !state.settings.showUngroupedPanel }); paintEditBar(); return;
+        case 'edit.undo': return undoGroupEdit();
+        case 'edit.redo': return redoGroupEdit();
+        case 'edit.details':
+            if (items.length !== 1) return toast('Select one group or file for Details. Merge handles several groups.', 'err');
+            return editDialogs.openDetailsDialog(items[0]);
+        case 'edit.top': return moveToTop(items);
+        case 'edit.hide': return toggleHidden(items);
+        case 'edit.color0': case 'edit.color1': case 'edit.color2': case 'edit.color3': case 'edit.color4': case 'edit.color5': case 'edit.color6':
+            return setColor(items, Number(act.slice(-1)));
+        case 'edit.select': { const key = focusedCard()?.dataset?.key; if (key) toggleEditItem(key); return; }
+        case 'edit.open': { const card = focusedCard(), item = itemByKey(card?.dataset?.key); if (item?.playlist) toggleInline(item.key, card); return; }
+        case 'edit.rename': {
+            const label = document.activeElement?.closest?.(DIVIDER_SEL);
+            if (label?.dataset.section) return openSectionDialog('rename', { id: label.dataset.section, label: label.textContent }, [], { id: label.dataset.owner, stable: true });
+        }
+            if (items.some(i => !i.group)) return toast('Rename works on groups.', 'err');
+            return guarded('rename') && openGroupEditor(items, 'rename');
+        case 'edit.group': return guarded('create') && openGroupEditor(items, 'create');
+        case 'edit.merge': return guarded('merge') && (items.length > 1 ? editDialogs.openMergeDialog(items) : openGroupEditor(items, 'merge'));
+        case 'edit.divider': {
+            const first = items[0]?.group, owner = first?.role === 'umbrella' ? first.id : groupById(first?.id)?.parentId;
+            if (!owner) return toast('Select or focus a franchise (or a group in it) to add a divider.', 'err');
+            return openSectionDialog('create', null, [], { id: owner, stable: true });
+        }
+        case 'edit.remove': {
+            const label = document.activeElement?.closest?.(DIVIDER_SEL);
+            if (label?.dataset.section) return removeDivider(label.dataset.owner, label.dataset.section);
+            return items.length === 1 && items[0].group?.role === 'umbrella' ? ungroupCard(items[0]) : editRemove(items);
+        }
+        }
+    }
+    async function removeDivider(groupId, sectionId) {
+        try {
+            await api.editSections({ action: 'remove', groupId, sectionId, destinationId: null, expectedRevision: (await api.groupEditChoices()).revision });
+            await refreshManualView();
+            toast('Divider removed. Undo is in Ctrl+K.', 'ok');
+        } catch (err) { if (/stale|changed|refresh/i.test(err.message)) await refreshManualView().catch(() => {}); toast(err.message, 'err'); }
+    }
+    // Alt+Left / Alt+Right: swap the focused divider, panel row or group with its neighbour. A franchise never moves.
+    async function editReorderKey(dir) {
+        const el = document.activeElement;
+        const swap = (list, key) => { const at = list.indexOf(key), next = at + dir; if (at < 0 || next < 0 || next >= list.length) return null; const out = [...list]; [out[at], out[next]] = [out[next], out[at]]; return out; };
+        try {
+            const choices = await api.groupEditChoices(), expectedRevision = choices.revision, byId = id => choices.groups.find(g => g.id === id);
+            const label = el?.closest?.(DIVIDER_SEL), row = el?.closest?.('.edit-name'), card = el?.closest?.('.card');
+            if (label) {
+                const order = swap(dividerOrder(label.dataset.owner), label.dataset.section);
+                if (order) await api.editSections({ action: 'reorderSections', groupId: label.dataset.owner, order, expectedRevision });
+                else return;
+            } else {
+                const key = (row || card)?.dataset.key, item = itemByKey(key);
+                if (!item) return;
+                if (item.inlineOf && !item.group) {
+                    const owner = itemByKey(item.inlineOf)?.group?.id, sec = item.sectionId || null;
+                    const order = owner && swap(membersOf(owner).filter(i => (i.sectionId || null) === sec).map(i => i.key), key);
+                    if (!order) return;
+                    await api.editSections({ action: 'reorderMembers', groupId: owner, sectionId: sec, order, expectedRevision });
+                } else if (item.group?.stable) {
+                    const g = byId(item.group.id);
+                    if (!g || g.role === 'umbrella') return;
+                    const peers = choices.groups.filter(x => x.division === g.division && (x.parentId || null) === (g.parentId || null) && (!g.parentId || (x.sectionId || null) === (g.sectionId || null))).map(x => x.id);
+                    const order = swap(peers, g.id);
+                    if (!order) return;
+                    await api.editGroups({ action: 'reorder', division: g.division, parentId: g.parentId || null, order, expectedRevision });
+                } else return;
+            }
+            await refreshManualView();
+        } catch (err) { if (/stale|changed|refresh/i.test(err.message)) await refreshManualView().catch(() => {}); toast(err.message, 'err'); }
+    }
+    // Arrow keys move focus between the visible cards (also inside franchise boxes and the open panel); Shift extends the selection.
+    function editArrow(e) {
+        const dir = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: 'up', ArrowDown: 'down' }[e.key];
+        if (e.altKey && typeof dir === 'number' && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); editReorderKey(dir); return true; }
+        if (!dir || e.altKey || e.ctrlKey || e.metaKey) return false;
+        const cards = [...document.querySelectorAll('#grid .card')].filter(c => c.offsetParent !== null);
+        if (!cards.length) return false;
+        const here = focusedCard(), at = cards.indexOf(here);
+        let next = cards[0];
+        if (at >= 0 && typeof dir === 'number') next = cards[Math.max(0, Math.min(cards.length - 1, at + dir))];
+        else if (at >= 0) {
+            const r = here.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+            const sideways = cards.filter(c => c !== here).map(c => ({ c, r: c.getBoundingClientRect() }))
+                .filter(({ r: b }) => dir === 'down' ? b.top + b.height / 2 > cy + 4 : b.top + b.height / 2 < cy - 4);
+            if (!sideways.length) return true;
+            const row = Math.min(...sideways.map(({ r: b }) => Math.abs(b.top + b.height / 2 - cy)));
+            const inRow = sideways.filter(({ r: b }) => Math.abs(b.top + b.height / 2 - cy) <= row + 8);
+            next = inRow.reduce((best, x) => Math.abs(x.r.left + x.r.width / 2 - cx) < Math.abs(best.r.left + best.r.width / 2 - cx) ? x : best).c;
+        }
+        e.preventDefault();
+        next.focus({ preventScroll: false });
+        if (e.shiftKey && next !== here) {
+            const key = next.dataset.key, item = itemByKey(key);
+            if (item?.group) { groupAnchor ||= here?.dataset.key || key; pickGroup(key, true); }
+            else if (item && editEligible(item)) { setBasket(Sel.click(basket.sel, key, { shift: true }, state.items.filter(editEligible).map(i => i.key))); paintEditBar(); }
+        }
+        return true;
+    }
+    // Edit-mode click rules for a group card: a click opens its contents; Ctrl / Shift picks it.
+    function playlistCardClick(e, item, card) {
+        if (editMode && editEligible(item)) {
+            if (e.ctrlKey || e.metaKey || e.shiftKey) return pickGroup(item.key, !!e.shiftKey && !e.ctrlKey && !e.metaKey);
+            return toggleInline(item.key, card);
+        }
+        if (bandsOn() && item.kind === 'audio' && !LV.isFranchise(item)) return openAlbumPanel(item);
+        if (bandsOn() && item.kind === 'video') return openPlaylistView(item.key);
+        return inlineActive() ? toggleInline(item.key, card) : openPlaylistView(item.key);
+    }
+    // A divider label in Edit library: focusable (Delete, F2, Alt+arrows), draggable to reorder, and a drop target for its section.
+    function dividerLabel(cls, text, id, owner) {
+        const target = () => (id && moveDrag?.divider ? { divider: id, owner } : { section: id || null, owner });
+        return h('div', { class: cls, text, tabindex: '0', 'data-section': id, 'data-owner': owner, 'aria-label': 'Divider ' + text, draggable: id ? 'true' : 'false',
+            ondragstart: e => beginDividerDrag(e, owner, id), ondragend: () => { if (moveBusy) clearMoveVisuals(); else cancelMoveDrag(); },
+            ondragover: e => moveOver(e, target()), ondragleave: e => clearDropMark(e.currentTarget), ondrop: e => moveDrop(e, target()) });
+    }
+    // A franchise's section headings become labelled sections laid side by side (grid view).
+    function editSections(nodes, owner) {
+        const out = [];
+        let sec = null;
+        for (const n of nodes) {
+            if (n.classList?.contains('section-head')) {
+                sec = h('div', { class: 'edit-sec' }, dividerLabel('edit-sec-label', n.textContent, n.dataset.section || '', owner)); out.push(sec);
+            }
+            else if (sec) sec.append(n);
+            else out.push(n);
+        }
+        for (const x of out) if (x.classList?.contains('edit-sec')) { const cards = Math.max(1, x.children.length - 1); x.style.setProperty('--n', String(Math.min(4, cards))); x.style.setProperty('--all', String(cards)); }
+        return out;
+    }
+
+    // Row view: consecutive loose cards at the top level share one scrollable strip. Unwrapped again on every paint.
+    function unwrapEditStrips() { for (const strip of document.querySelectorAll('#grid > .edit-strip')) strip.replaceWith(...strip.children); }
+    function wrapEditStrips() {
+        if (!editMode || editView() !== 'row') return;
+        let strip = null;
+        for (const el of [...$('#grid').children]) {
+            if (el.classList?.contains('card') && el.dataset.role !== 'umbrella') {
+                if (!strip) { strip = h('div', { class: 'edit-strip' }); el.before(strip); }
+                strip.append(el);
+            } else strip = null;
+        }
+    }
+    // After the view changes the open panel goes back after its (new) row or strip.
+    function replaceEditPanel() {
+        if (!editOpen) return;
+        const card = document.querySelector(`#grid .card[data-key="${CSS.escape(editOpen.key)}"]`);
+        if (card) placeEditPanel(editOpen.panel, card);
+    }
+    function repaintEditLayout() {
+        if (editOpen) editOpen.panel.remove();
+        unwrapEditStrips(); wrapEditStrips(); paintEditView(); replaceEditPanel();
+    }
+    let editOpen = null; // the open group's panel: { key, item, panel, body, r }
+    const editContents = () => state.settings?.editContents?.[state.kind] === 'thumbs' ? 'thumbs' : 'names';
+    const editPanelFor = key => !!editOpen && editOpen.key === key && editOpen.panel.isConnected !== false;
+    function setEditContents(value) {
+        saveEditSetting({ editContents: { ...state.settings.editContents, [state.kind]: value } });
+        renderEditPanel();
+    }
+    // The panel goes after the last card of the card's row (row view: after its strip), with a notch under the card.
+    function placeEditPanel(panel, card) {
+        const parent = card?.parentElement;
+        if (!parent) return;
+        const hold = card.closest('.fr.band, .fr.plain');
+        if (hold && parent.classList.contains('loose')) {
+            // Loose albums wrap: the panel goes after the last cover on the clicked cover's row, as on the board.
+            panel.remove();
+            let last = card;
+            for (let el = card.nextElementSibling; el?.classList.contains('card') && el.offsetTop === card.offsetTop; el = el.nextElementSibling) last = el;
+            last.after(panel);
+        } else if (hold) {
+            // A franchise's sections can wrap: the panel follows the row of sections the card sits in.
+            panel.remove();
+            let last = parent.classList.contains('edit-sec') ? parent : null;
+            if (!last) hold.append(panel);
+            else {
+                for (let el = last.nextElementSibling; el?.classList.contains('edit-sec') && el.offsetTop === parent.offsetTop; el = el.nextElementSibling) last = el;
+                last.after(panel);
+            }
+        }
+        else if (editView() === 'row') (parent.closest?.('.edit-strip, .inline-grid') || parent).after(panel);
+        else {
+            // In a franchise's side-by-side sections the "row" is a row of sections, so the panel spans all of them.
+            const unit = editView() === 'grid' && parent.classList?.contains('edit-sec') ? parent : card, kind = unit === card ? 'card' : 'edit-sec';
+            let last = unit;
+            for (let el = unit.nextElementSibling; el && el.classList.contains(kind) && el.offsetTop === unit.offsetTop; el = el.nextElementSibling) last = el;
+            last.after(panel);
+        }
+        const box = card.getBoundingClientRect();
+        panel.style.setProperty('--nx', Math.round(box.left + box.width / 2 - panel.getBoundingClientRect().left) + 'px');
+    }
+    let editPlaceTimer = 0;
+    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => {
+        cancelAnimationFrame(editPlaceTimer);
+        editPlaceTimer = requestAnimationFrame(replaceEditPanel);
+    }).observe($('#grid'));
+    async function openEditPanel(key, card) {
+        const item = itemByKey(key);
+        if (!item?.playlist) return;
+        closeEditPanel();
+        const body = h('div', { class: 'edit-panel-body' }, h('div', { class: 'inline-note', text: 'Loading…' }));
+        const panel = h('section', { class: 'edit-panel', 'data-of': key, role: 'group', 'aria-label': cardTitle(item) }, body);
+        editOpen = { key, item, panel, body, r: null };
+        card.classList?.add('edit-open');
+        placeEditPanel(panel, card);
+        panel.scrollIntoView?.({ block: 'nearest' });
+        const req = state.reqId;
+        try {
+            const r = await api.openPlaylist(key, { category: item.category });
+            if (editOpen?.panel !== panel || req !== state.reqId) return;
+            state.items = LV.insertMembers(state.items, key, r.items);
+            editOpen.r = r;
+            renderEditPanel();
+            panel.scrollIntoView?.({ block: 'nearest' }); // the loaded contents are taller than "Loading…"
+        } catch (err) {
+            if (editOpen?.panel === panel) body.replaceChildren(h('div', { class: 'inline-note err', text: `Couldn't open the ${groupWord(item)}: ${err.message}` }));
+        }
+    }
+    function renderEditPanel() {
+        if (!editOpen?.r) return;
+        const { key, item, panel, body, r } = editOpen, mode = editContents();
+        const members = state.items.filter(i => i.inlineOf === key);
+        const rowTarget = (e, m) => { const b = e.currentTarget.getBoundingClientRect?.(); return { member: m.key, owner: item.group?.id, after: !!b?.height && e.clientY - b.top > b.height / 2 }; };
+        const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Show contents as' },
+            ...[['names', 'Names'], ['thumbs', 'Thumbnails']].map(([value, label]) =>
+                h('button', { type: 'button', class: 'btn small' + (mode === value ? ' on' : ''), 'aria-pressed': String(mode === value), onclick: () => setEditContents(value) }, label)));
+        const head = h('header', { class: 'edit-panel-head' }, h('strong', { class: 'edit-panel-title', text: cardTitle(item) }),
+            h('span', { class: 'muted small', text: plural(item.playlist?.count > members.length ? item.playlist.count : members.length, listUnit(item)) }), seg,
+            h('button', { type: 'button', class: 'btn small ghost', 'aria-label': 'Close ' + cardTitle(item), onclick: () => collapseInline(key) }, 'Close'));
+        if (mode === 'names') {
+            body.replaceChildren(members.length
+                ? h('ol', { class: 'edit-names' }, ...members.map((m, i) => h('li', { class: 'edit-name', tabindex: '0', 'data-key': m.key, 'data-owner': item.group?.id, draggable: String(editMode), oncontextmenu: e => trackEditMenu(e, m),
+                    ondragstart: e => beginMoveDrag(e, m), ondragend: () => { if (moveBusy) clearMoveVisuals(); else cancelMoveDrag(); },
+                    ondragover: e => moveOver(e, rowTarget(e, m)), ondragleave: e => clearDropMark(e.currentTarget), ondrop: e => moveDrop(e, rowTarget(e, m)) },
+                    h('span', { class: 'edit-no', text: String(i + 1) }), h('span', { class: 'edit-name-text', text: cardTitle(m) }))))
+                : h('div', { class: 'inline-note', text: `This ${groupWord(item)} is empty.` }));
+        } else {
+            const { nodes, soundGrid } = listNodes(item, { ...r, items: members }, { editable: false, tiles: true });
+            const grid = h('div', { class: 'grid inline-grid edit-thumbs' }, ...(members.length ? nodes : [h('div', { class: 'inline-note', text: `This ${groupWord(item)} is empty.` })]));
+            grid.classList.toggle('audio', soundGrid);
+            body.replaceChildren(grid);
+            fetchAllAhead(members);
+        }
+        // Dropping on the panel but not on a row places the files last.
+        const last = members.at(-1), end = () => last ? { member: last.key, owner: item.group?.id, after: true } : { id: item.group?.id };
+        if (item.group?.stable) { body.ondragover = e => moveOver(e, end()); body.ondragleave = e => clearDropMark(e.currentTarget); body.ondrop = e => moveDrop(e, end()); }
+        panel.replaceChildren(head, body);
+        paintEditBar();
+    }
+    function closeEditPanel() {
+        if (!editOpen) return;
+        const { key, panel } = editOpen;
+        editOpen = null;
+        panel.remove();
+        state.items = LV.removeMembers(state.items, key);
+        for (const c of document.querySelectorAll('#grid .card.edit-open')) c.classList.remove('edit-open');
+    }
+    document.addEventListener('mousedown', () => document.body.classList.remove('kbd'));
+
+    document.addEventListener('keydown', e => {
+        if (document.querySelector('dialog[open]')) return;
+        if (e.key !== 'Escape') {
+            const typing = e.target?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target?.tagName);
+            if (!typing && ['Tab', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) document.body.classList.add('kbd');
+            // Edit mode has its own key layer; playback keys are not consulted while it is on.
+            if (editMode && !typing && !e.defaultPrevented && $('#player')?.hidden !== false) {
+                if (editArrow(e)) return;
+                const act = Shortcuts.actionFor(e, state.settings, EDIT_IDS);
+                const onControl = ['BUTTON', 'A'].includes(e.target?.tagName) && !e.target.closest?.('.card');
+                if (act && !(onControl && ['edit.open', 'edit.select'].includes(act))) { e.preventDefault(); if (!e.repeat) runEditAction(act); return; }
+            }
+            if (!e.repeat && !e.defaultPrevented && !typing && state.site === 'folders' &&
+                Shortcuts.actionFor(e, state.settings, ['organization.edit']) === 'organization.edit') { e.preventDefault(); setEditMode(!editMode); }
+            return;
+        }
+        if (moveDrag) { e.preventDefault(); cancelMoveDrag(); return; }
+        if ($('#cardMenu')?.hidden === false) return; // Esc closes an open menu first (its own listener)
+        if (editMode) { e.preventDefault(); setEditMode(false); $('#q').focus(); }
+        else if (groupSel.size) clearGroupSel();
+    });
+    // Where a horizontal position sits in the card's playing preview: seconds into the audio or video,
+    // or null when that spot doesn't map to the preview (no preview yet, or an audio cover).
+    // Left of an audio card's waveform: only a shown cover counts as "off the waveform" (it opens the
+    // player); plain margin seeks to the start.
+    function onCover(card, clientX) {
+        const cover = card.querySelector('img.cover');
+        return !!(cover && cover.offsetWidth && clientX < card.querySelector('canvas.wave').getBoundingClientRect().left);
+    }
+    function hoverTimeAt(card, item, clientX) {
+        const media = item.kind === 'audio' ? hover.audio : item.kind === 'video' ? hover.video : null;
+        if (!media || !Number.isFinite(media.duration) || !media.duration) return null;
+        const r = (item.kind === 'audio' ? card.querySelector('canvas.wave') || card.querySelector('.media') : card.querySelector('.media')).getBoundingClientRect();
+        if (!r.width || onCover(card, clientX)) return null;
+        const at = Math.min(1, Math.max(0, (clientX - r.left) / r.width));
+        return at * media.duration;
+    }
+    function seekHoverAt(card, item, clientX) {
+        const t = hoverTimeAt(card, item, clientX);
+        if (t == null) return false;
+        const media = item.kind === 'audio' ? hover.audio : hover.video;
+        media.currentTime = t;
+        media.skipTo = null;
+        return true;
+    }
+    // Seeks the card's playing hover preview to the clicked spot: an audio card's waveform, or a
+    // video's picture (it stays silent). False when the click wasn't on a playing preview.
+    function seekHover(e, card, item) {
+        if (hover.card !== card || !e.target.closest('.media, .strk .st')) return false;
+        if (item.kind === 'audio' && hover.audio) {
+            if (onCover(card, e.clientX)) return false; // on the cover: opens the player
+        }
+        return seekHoverAt(card, item, e.clientX);
+    }
+    // Alt over a playing preview: press it once to jump the playhead to the pointer, or hold it and
+    // move the mouse to drag the playhead. This works without opening the full player.
+    let lastPointerX = 0;
+    let altHoverSeeking = false;
+    function holdHoverAt(card, item, clientX) {
+        altHoverSeeking = true;
+        (hover.audio || hover.video)?.pause();
+        seekHoverAt(card, item, clientX);
+    }
+    const hoveredCard = () => hover.card || document.querySelector('.card:hover');
+    document.addEventListener('pointermove', e => {
+        lastPointerX = e.clientX;
+        if (!e.altKey || cardRangeDrag || !$('#player').hidden || document.querySelector('dialog[open]')) return;
+        const card = hoveredCard();
+        if (!card || card !== hover.card) return;
+        const item = itemByKey(card.dataset.key);
+        if (item) holdHoverAt(card, item, e.clientX);
+    }, { passive: true });
+    document.addEventListener('keydown', e => {
+        if (e.key !== 'Alt' || e.repeat || e.ctrlKey || e.metaKey || e.shiftKey) return;
+        if (e.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+        if (!$('#player').hidden || document.querySelector('dialog[open]')) return;
+        altHoverSeeking = true;
+        const card = hoveredCard();
+        if (!card || card !== hover.card) return;
+        const item = itemByKey(card.dataset.key);
+        if (item) holdHoverAt(card, item, lastPointerX);
+    });
+    document.addEventListener('keyup', e => {
+        if (e.key !== 'Alt' || !altHoverSeeking) return;
+        altHoverSeeking = false;
+        if (!$('#player').hidden || document.querySelector('dialog[open]')) return;
+        (hover.audio || hover.video)?.play().catch(() => {});
+    });
+    function cancelAltHover() {
+        if (!altHoverSeeking) return;
+        altHoverSeeking = false;
+        stopHover();
+    }
+    window.addEventListener('blur', cancelAltHover);
+    document.addEventListener('pointercancel', cancelAltHover);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) cancelAltHover(); });
+    // Ungrouped list preview (chunk 212): Alt+click plays a file next to its row at 1x from 0:00; Alt+right-click
+    // pins it; Alt+right-hold scrubs with pointer lock (drag steps the speed ladder), Alt release closes.
+    const ungroupedPreview = { el: null, box: null, scrub: false, down: false, downAt: 0, lastX: 0, rate: { idx: PreviewScrub.ONE, acc: 0 }, raf: 0, last: 0, blockUntil: 0, label: null, line: null, steps: [] };
+    function applyRate(idx) {
+        const u = ungroupedPreview, el = u.el, speed = PreviewScrub.SPEEDS[idx];
+        if (!el) return;
+        u.rate.idx = idx;
+        if (speed > 0) {
+            el.playbackRate = speed;
+            if (el.tagName === 'AUDIO') el.preservesPitch = false;
+            el.play().catch(() => {});
+        } else el.pause(); // reverse: the frame loop steps currentTime back, silently
+        u.steps.forEach((s, i) => s.classList.toggle('on', i === idx));
+    }
+    function ungroupedTick(now) {
+        const u = ungroupedPreview, el = u.el;
+        if (!el) return;
+        const speed = PreviewScrub.SPEEDS[u.rate.idx];
+        if (speed < 0) el.currentTime = Math.max(0, el.currentTime + (now - u.last) / 1000 * speed);
+        u.last = now;
+        const frac = Number.isFinite(el.duration) && el.duration ? Math.min(1, el.currentTime / el.duration) : 0;
+        u.line.style.left = `${frac * 100}%`; u.done.setAttribute('width', String(frac * 600));
+        u.label.textContent = `${fmtTrackTime(el.currentTime || 0)} / ${fmtTrackTime(Number.isFinite(el.duration) ? el.duration : u.total || 0)}`;
+        u.raf = requestAnimationFrame(ungroupedTick);
+    }
+    function closeUngroupedPreview() {
+        const u = ungroupedPreview;
+        cancelAnimationFrame(u.raf);
+        if (u.el) unloadMedia(u.el);
+        document.querySelector('#ungroupedList .prev')?.classList.remove('prev');
+        u.box?.replaceChildren();
+        if (u.box) u.box.hidden = true;
+        u.el = null; u.scrub = false; u.down = false;
+        u.rate = { idx: PreviewScrub.ONE, acc: 0 };
+        u.blockUntil = performance.now() + 500;
+        document.body.classList.remove('scrubbing');
+        if (document.pointerLockElement) document.exitPointerLock();
+    }
+    function openUngroupedPreview(row, { scrub }) {
+        const u = ungroupedPreview;
+        closeUngroupedPreview();
+        const item = ungroupedItems.find(i => i.key === row.dataset.key);
+        const src = item && item.kind !== 'image' ? (item.localFile ? fileUrl(item.localFile) : item.previewFile ? fileUrl(item.previewFile) : item.preview) : '';
+        if (!src) { toast('No preview for this file yet.'); return false; }
+        const isVideo = item.kind === 'video';
+        const media = trackPreview(isVideo ? h('video', { src, muted: true, playsinline: true, preload: 'auto' }) : new Audio(src), () => ungroupedPreview.el === media);
+        if (isVideo) media.muted = true;
+        else if (window.PreviewLevel) window.PreviewLevel.attach(media, 0);
+        u.el = media; u.scrub = scrub; u.rate = { idx: PreviewScrub.ONE, acc: 0 }; u.last = performance.now();
+        u.label = h('span', { class: 'mono t3', style: 'font-size: 11px' });
+        u.line = h('span', { class: 'pv-line' });
+        u.total = item.duration || 0;
+        const barsAt = (from, to) => { let d = ''; for (let i = from; i < to; i++) { const env = Math.sin(i / 120 * Math.PI) * 0.6 + 0.4, hh = Math.max(2, Math.abs(Math.sin(i * 1.3 + 5) * Math.cos(i * 0.27 + 10)) * 30 * env + 2); d += `M${i * 5} ${(17 - hh / 2).toFixed(1)}h3v${hh.toFixed(1)}h-3z`; } return d; };
+        const svgNS = 'http://www.w3.org/2000/svg', mk = (tag, attrs) => { const n = document.createElementNS(svgNS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };
+        u.done = mk('rect', { x: 0, y: 0, width: 0, height: 34 });
+        const clip = mk('clipPath', { id: 'pvClip' }); clip.append(u.done);
+        const wave = mk('svg', { viewBox: '0 0 600 34', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
+        wave.append(clip, mk('path', { d: barsAt(0, 120), fill: '#4a4a55' }), mk('path', { d: barsAt(0, 120), fill: 'var(--accent)', 'clip-path': 'url(#pvClip)' }));
+        u.pin = h('span', { class: 'chip acc', text: 'Pinned', hidden: true });
+        u.steps = PreviewScrub.SPEEDS.map(s => h('span', { class: 'speed', text: s === 1 ? '1×' : s < 0 ? String(s) : s + '×' }));
+        u.box = $('#ungroupedPreview');
+        const panel = row.closest('#ungroupedSide') || row, top = row.getBoundingClientRect().top;
+        u.box.style.right = `${Math.max(8, window.innerWidth - panel.getBoundingClientRect().left + 12)}px`;
+        const side = row.closest('#ungroupedSide') ? $('#mainRow').getBoundingClientRect().top + 214 : top;
+        u.box.style.top = `${Math.max(8, Math.min(side, window.innerHeight - 200))}px`;
+        u.box.replaceChildren(h('div', { class: 'row', style: 'gap: 8px' }, h('b', { class: 'grow trunc ung-title', text: item.title }), u.pin), ...(isVideo ? [media] : []),
+            h('div', { class: 'pv-wave' }, wave, u.line), h('div', { class: 'row', style: 'gap: 4px' }, u.label, h('span', { class: 'grow' }), ...u.steps));
+        u.box.hidden = false; row.classList.add('prev');
+        if (scrub) document.body.classList.add('scrubbing');
+        applyRate(PreviewScrub.ONE);
+        u.raf = requestAnimationFrame(ungroupedTick);
+        return true;
+    }
+    {
+        // The side list is built when edit mode opens, so listen on the document.
+        const rowOf = e => e.target.closest?.('#ungroupedList .ungrouped-file');
+        document.addEventListener('click', e => { if (e.altKey && rowOf(e)) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+        document.addEventListener('pointerdown', e => {
+            const row = rowOf(e);
+            if (!e.altKey || !row || (e.button !== 0 && e.button !== 2)) return;
+            e.preventDefault();
+            if (!openUngroupedPreview(row, { scrub: e.button === 2 }) || e.button !== 2) return;
+            Object.assign(ungroupedPreview, { down: true, downAt: performance.now(), lastX: e.clientX });
+            Promise.resolve($('#ungroupedList').requestPointerLock?.()).catch(() => {}); // refused: clientX deltas still drive it
+        });
+        document.addEventListener('pointermove', e => {
+            const u = ungroupedPreview;
+            if (!u.down) return;
+            const dx = document.pointerLockElement ? e.movementX : e.clientX - u.lastX;
+            u.lastX = e.clientX;
+            if (!dx) return;
+            const next = PreviewScrub.stepRate(u.rate, dx);
+            const moved = next.idx !== u.rate.idx;
+            u.rate = next;
+            if (moved) applyRate(next.idx);
+        });
+        document.addEventListener('pointerup', e => {
+            const u = ungroupedPreview;
+            if (e.button !== 2 || !u.down) return;
+            u.down = false;
+            u.blockUntil = performance.now() + 500;
+            if (PreviewScrub.classifyRelease({ heldMs: performance.now() - u.downAt, rateIdx: u.rate.idx }) !== 'pin') return;
+            u.scrub = false; u.pin.hidden = false;
+            document.body.classList.remove('scrubbing');
+            if (document.pointerLockElement) document.exitPointerLock();
+        });
+        document.addEventListener('pointerdown', e => {
+            const u = ungroupedPreview;
+            if (u.el && !u.box.contains(e.target) && !(e.altKey && rowOf(e))) closeUngroupedPreview();
+        }, true);
+        document.addEventListener('contextmenu', e => {
+            if (ungroupedPreview.el || performance.now() < ungroupedPreview.blockUntil) { e.preventDefault(); e.stopPropagation(); }
+        }, true);
+        // Chromium toggles the menu focus on a bare Alt press and release; keep it away while previewing.
+        document.addEventListener('keydown', e => {
+            if (!ungroupedPreview.el) return;
+            if (e.key === 'Escape') { e.stopImmediatePropagation(); closeUngroupedPreview(); } else if (e.key === 'Alt') e.preventDefault();
+        }, true);
+        document.addEventListener('keyup', e => {
+            if (e.key === 'Alt' && ungroupedPreview.el) { e.preventDefault(); if (ungroupedPreview.scrub) closeUngroupedPreview(); }
+        }, true);
+        window.addEventListener('blur', () => { if (ungroupedPreview.el) closeUngroupedPreview(); });
+        document.addEventListener('visibilitychange', () => { if (document.hidden && ungroupedPreview.el) closeUngroupedPreview(); });
+        document.addEventListener('dragstart', () => { if (ungroupedPreview.el) closeUngroupedPreview(); }, true);
+        window.matchMedia(`(max-width: ${PreviewScrub.FOLD_WIDTH}px)`).addEventListener('change', e => { if (e.matches && ungroupedPreview.el) closeUngroupedPreview(); });
+    }
+    // Double-click opens the player (also on a playing preview, and in selection mode).
+    $('#grid').addEventListener('dblclick', e => {
+        const card = e.target.closest('.card');
+        if (card && !editMode && !e.target.closest('[data-act]')) (itemByKey(card.dataset.key)?.playlist ? openPlaylistView : openPlayer)(card.dataset.key);
+    });
+    // A click on empty space between the cards clears the basket (with Undo).
+    $('#scroller').addEventListener('click', e => {
+        if ((e.target === $('#scroller') || e.target === $('#grid')) && basket.sel.keys.length && !basket.run) clearBasket();
+    });
+
+    // Right-click drag across a playing preview sets In and Out, like the player's scrub bar.
+    // A plain right-click (no drag) opens the menu; Alt + right-click (no drag) clears the marks; while dragging, the preview seeks so you
+    // can see the frame each point lands on.
+    let cardRangeDrag = null;
+    // The context menu opens on mouse-up, after the drag already ended: block it for a moment, and while a drag is on.
+    document.addEventListener('contextmenu', e => {
+        if (performance.now() < ui.markMenuBlockUntil || cardRangeDrag || player.rangeDragging()) { e.preventDefault(); e.stopPropagation(); }
+    }, true);
+    const rangeDown = e => {
+        if (e.button !== 2) return;
+        const card = e.target.closest('.card');
+        if (!card || card !== hover.card || !e.target.closest('.media, .st')) return;
+        const item = itemByKey(card.dataset.key);
+        const from = item && hoverTimeAt(card, item, e.clientX);
+        if (from == null || !canMark(item)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        cardRangeDrag = { card, item, from, moved: false, x0: e.clientX, alt: e.altKey, pointerId: e.pointerId, dur: item.kind === 'audio' ? hover.audio.duration : hover.video.duration };
+        card.setPointerCapture(e.pointerId);
+        card.classList.add('marking');
+    };
+    const rangeMove = e => {
+        if (!cardRangeDrag) return;
+        const { card, item } = cardRangeDrag;
+        if (!cardRangeDrag.moved && Math.abs(e.clientX - cardRangeDrag.x0) < 4) return; // a still right-click stays a click
+        const t = hoverTimeAt(card, item, e.clientX);
+        if (t == null) return;
+        cardRangeDrag.moved = true;
+        seekHoverAt(card, item, e.clientX); // show the frame under the pointer as the range is drawn
+        const fps = markFps(item);
+        const a = Marks.snap(Math.min(t, cardRangeDrag.from), fps);
+        const b = Marks.snap(Math.max(t, cardRangeDrag.from), fps);
+        setMark(item, { in: a, out: b }, cardRangeDrag.dur);
+    };
+    function endCardRange() {
+        if (!cardRangeDrag) return;
+        const { card, item, moved, pointerId, alt } = cardRangeDrag;
+        // A drag already set the marks; swallow the menu that follows it. Alt + click with no drag clears the marks.
+        if (moved) ui.markMenuBlockUntil = performance.now() + 500;
+        else if (alt) { ui.markMenuBlockUntil = performance.now() + 500; setMark(item, null); }
+        cardRangeDrag = null;
+        card.classList.remove('marking');
+        if (card.hasPointerCapture?.(pointerId)) card.releasePointerCapture(pointerId);
+    }
+    $('#grid').addEventListener('contextmenu', e => { if (editMode && !e.target.closest('.card, .fr, .edit-name, .edit-panel, .edit-sec-label')) emptyEditMenu(e); });
+    for (const root of [$('#grid'), $('#albumPanel')]) {
+        root.addEventListener('pointerdown', rangeDown); root.addEventListener('pointermove', rangeMove);
+        root.addEventListener('pointerup', endCardRange); root.addEventListener('pointercancel', endCardRange);
+        root.addEventListener('contextmenu', e => {
+            if (cardRangeDrag || (e.altKey && e.target.closest('.card .media, .card .st'))) e.preventDefault();
+        });
+    }
+
+    // ---------- hover previews ----------
+    const hover = { card: null, timer: null, video: null, audio: null, raf: 0 };
+    let hovered = null; // the card under the pointer, for the preview key
+
+    // Every preview element made (hover, player), so closing can silence them all. Each one also
+    // stops itself if it starts while no longer the current one (its audio, levelled copy or
+    // YouTube link arrived after the player was closed or moved on).
+    const previewEls = new Set();
+    function trackPreview(el, isCurrent) {
+        previewEls.add(el);
+        el.addEventListener('play', () => {
+            if (!isCurrent()) unloadMedia(el);
+            else if (altHoverSeeking && (hover.audio === el || hover.video === el)) el.pause();
+        });
+        return el;
+    }
+    function unloadMedia(el) {
+        previewEls.delete(el);
+        plainMedia.delete(el);
+        el.pause();
+        if (el.hasAttribute('src')) { el.removeAttribute('src'); el.load?.(); }
+    }
+    // Closing the player leaves the pointer over a card: no preview starts from that for a moment.
+
+    // force: asked for with the preview key, so neither the off switch nor the quiet moment applies.
+    function startHover(card, item, force) {
+        if ((!force && (state.settings.hoverPreviews === false || performance.now() < ui.hoverQuietUntil)) || !$('#player').hidden || card.classList.contains('autoplay')) return;
+        if (previewsOff(item)) return;
+        stopHover();
+        hover.card = card;
+        // Spinner until the preview actually plays (downloading, buffering, or a lookup).
+        const wait = el => {
+            card.classList.add('buffering');
+            const done = () => card.classList.remove('buffering');
+            for (const ev of ['playing', 'error', 'abort', 'emptied']) el.addEventListener(ev, done, { once: true });
+        };
+        hover.timer = setTimeout(async () => {
+            if (!item.preview && item.lazy && !item.localFile && item.kind !== 'image') {
+                card.classList.add('buffering');
+                const found = await lookUpFiles(item);
+                if (hover.card === card) card.classList.remove('buffering');
+                if (!found || hover.card !== card) return;
+            }
+            if (item.hoverImage) {
+                // Stickers: their animated picture (keeps the see-through background).
+                const img = card.querySelector('img.thumb');
+                if (img) { img.dataset.still = img.src; img.src = item.hoverImage; hover.img = img; }
+                return;
+            }
+            if (item.playlist) return;
+            let src = item.localFile && item.kind !== 'image' ? fileUrl(item.localFile)
+                : item.previewFile ? fileUrl(item.previewFile) : item.preview; // previewFile: fetched ahead
+            // YouTube and other yt-dlp results: a direct link to their audio, or for YouTube videos a
+            // small MP4 (both looked up ahead, see fetchAhead).
+            if (!src && item.ytdlp && (item.kind === 'audio' || (item.kind === 'video' && item.source === 'youtube'))) {
+                card.classList.add('loading', 'buffering');
+                src = await (item.kind === 'audio' ? stream(item, true) : videoStream(item, true));
+                card.classList.remove('loading', 'buffering');
+                if (hover.card !== card) return;
+            }
+            if (!src || item.kind === 'image') return;
+            if (item.kind === 'video') {
+                const v = trackPreview(h('video', { src, muted: true, loop: true, playsinline: true, preload: 'auto' }), () => hover.video === v);
+                v.muted = true;
+                card.querySelector('.media').insertBefore(v, card.querySelector('.badge'));
+                v.addEventListener('loadedmetadata', () => learnShape(item, v.videoWidth, v.videoHeight));
+                hover.video = v;
+                wait(v);
+                if (!altHoverSeeking) v.play().catch(() => {});
+                card.classList.add('playing');
+                const line = card.querySelector('.playline');
+                const tick = () => {
+                    const at = Number.isFinite(v.duration) && v.duration ? v.currentTime / v.duration : 0;
+                    line.style.left = `${at * v.offsetWidth}px`;
+                    hover.raf = requestAnimationFrame(tick);
+                };
+                tick();
+            } else if (item.kind === 'audio') {
+                const which = whichFor(item) || 'preview';
+                // Files on disk, and sites' previews already measured (fetched ahead), play levelled from
+                // the start; the rest start quietly and glide to their level once it's measured.
+                const level = (which === 'local' || readyAhead(item) || state.settings.compressVolume) ? await quickly(levelFor(item, which)) : knownLevel(item, which);
+                if (hover.card !== card) return;
+                const a = trackPreview(new Audio(level ? level.url : src), () => hover.audio === a && hover.card === card);
+                if (level) {
+                    window.PreviewLevel.attach(a, level.gainDb);
+                    if (level.peaks) setPeaks(item, level.peaks, true);
+                } else {
+                    startQuiet(a);
+                    playPlain(a);
+                    whenLevelled(item, which, a);
+                }
+                skipLeadingSilence(a, item);
+                hover.audio = a;
+                wait(a);
+                if (!altHoverSeeking) a.play().catch(() => {});
+                card.classList.add('playing');
+                const line = card.querySelector('.playline');
+                const wave = card.querySelector('canvas.wave');
+                const tick = () => {
+                    // Across the waveform only (it starts after the cover, if the card has one); at its
+                    // start while the sound is still loading.
+                    const at = playFraction(a);
+                    // The canvas sits inside .audio-face, which may itself be inset in .media (the playline's parent).
+                    const faceX = wave.offsetParent && wave.offsetParent !== line.offsetParent ? wave.offsetParent.offsetLeft : 0;
+                    line.style.left = `${faceX + wave.offsetLeft + at * wave.offsetWidth}px`;
+                    hover.raf = requestAnimationFrame(tick);
+                };
+                tick();
+                a.addEventListener('ended', () => card.classList.remove('playing'));
+            }
+        }, item.kind === 'audio' ? 120 : 220);
+    }
+
+    // The audio link of a yt-dlp result (YouTube...), or null. A failed lookup (timed out, dropped by
+    // a new search) isn't remembered, so hovering again asks again. `urgent` (hover, player) always asks
+    // the main process: it answers from its cache, skips the queue, and knows when a link expires.
+    const streams = new Map();
+    function stream(item, urgent = false) { return askStream(streams, item, 'audio', urgent); }
+    // A YouTube video's small MP4 for hovering, or null.
+    const videoStreams = new Map();
+    function videoStream(item, urgent = false) { return askStream(videoStreams, item, 'video', urgent); }
+    function askStream(known, item, kind, urgent) {
+        if (known.has(item.key) && !urgent) return known.get(item.key);
+        const p = api.previewStream(item.key, kind, urgent).catch(() => null).then(url => {
+            if (!url && known.get(item.key) === p) known.delete(item.key);
+            return url;
+        });
+        known.set(item.key, p);
+        capSize(known);
+        return p;
+    }
+
+    // Per-item caches only grow while the panel stays open: forget the oldest past this many.
+    function capSize(c, max = 2000) {
+        while (c.size > max) c.delete(c.keys().next().value);
+    }
+
+    // ---------- previews fetched ahead ----------
+    // Every result's preview is fetched as soon as the result arrives, a few at a time, in the order
+    // shown; a new search drops the rest of the queue. Sounds are downloaded and measured in the
+    // background (into the preview cache on disk, kept a day), so hovering plays at once, levelled,
+    // with its final waveform; videos' small previews are downloaded so hovering plays from disk.
+    // yt-dlp results (YouTube) only once their card is near the screen: every lookup is a yt-dlp run
+    // against YouTube, and a whole page of them is what gets the bot check.
+    // Previews of anything longer than half an hour aren't worth fetching ahead: they're fetched
+    // only when hovered or opened.
+    let aheadQueue = [];
+    let aheadBusy = 0;
+    const AHEAD_AT_ONCE = 6;
+    const AHEAD_MAX_SECONDS = 30 * 60;
+    const AHEAD_GIVE_UP_MS = 90 * 1000;
+    // YouTube sounds are streamed and decoded in full to draw their waveform: only short ones ahead
+    // (long ones get theirs once hovered or opened).
+    const AHEAD_MAX_YT_SECONDS = 8 * 60;
+    const tooLongAhead = item => item.duration > (item.ytdlp ? AHEAD_MAX_YT_SECONDS : AHEAD_MAX_SECONDS);
+    // A card that comes into view goes to the front of the queue.
+    function aheadFirst(item) {
+        const i = aheadQueue.indexOf(item);
+        if (i > 0) { aheadQueue.splice(i, 1); aheadQueue.unshift(item); }
+    }
+    const aheadWanted = items => items.filter(i => !i.playlist && !i.gif && !i.sticker && (i.kind === 'audio' || i.kind === 'video') && !i.localFile && !i.ready && !tooLongAhead(i));
+    // Links not looked up yet start when their card nears the screen (cards rebuilt by a repaint need watching again).
+    function observeAhead(items) {
+        for (const i of aheadWanted(items)) {
+            const card = i.ytdlp && !i.preview && document.querySelector(`.card[data-key="${CSS.escape(i.key)}"]`);
+            if (card) nearObserver.observe(card);
+        }
+    }
+    function fetchAllAhead(items, reset = false) {
+        if (reset) { aheadQueue = []; nearObserver.disconnect(); api.dropPreviewQueue(); } // the old results' links aren't needed now
+        observeAhead(items);
+        aheadQueue.push(...aheadWanted(items).filter(i => !i.ytdlp || i.preview));
+        pumpAhead();
+    }
+    // About a screen around what's shown (the main process looks the links up in batches).
+    const nearObserver = new IntersectionObserver(entries => {
+        for (const en of entries) {
+            if (!en.isIntersecting) continue;
+            nearObserver.unobserve(en.target);
+            const item = itemByKey(en.target.dataset.key);
+            if (item && !aheadQueue.includes(item)) aheadQueue.unshift(item);
+        }
+        pumpAhead();
+    }, { rootMargin: '0px 0px 25% 0px' });
+
+    // Sounds measured ahead whose preview is in the cache on disk: they play levelled from the start.
+    const cachedAhead = new Set();
+    function readyAhead(item) { return measured.has(item.key) && cachedAhead.has(item.key); }
+    // Hovering never waits more than a moment: past that it starts quietly and glides (see startQuiet).
+    function quickly(p, ms = 400) {
+        return Promise.race([p, new Promise(res => setTimeout(() => res(null), ms))]);
+    }
+    function pumpAhead() {
+        while (aheadBusy < AHEAD_AT_ONCE && aheadQueue.length) {
+            const item = aheadQueue.shift();
+            aheadBusy++;
+            // A fetch that hangs (a stuck download, a lost reply) gives its slot back after a while.
+            const giveUp = new Promise(res => setTimeout(res, AHEAD_GIVE_UP_MS));
+            Promise.race([fetchAhead(item).catch(() => {}), giveUp]).finally(() => { aheadBusy--; pumpAhead(); });
+        }
+    }
+    // Sites switched off under Settings → Sites and Keys → Previews: nothing fetched, nothing plays on hover.
+    function previewsOff(item) { return (state.settings.noPreview || []).includes(item.source); }
+    async function fetchAhead(item) {
+        if (item.localFile || item.ready || previewsOff(item)) return; // on disk already, or previews off
+        if (item.lazy && !(await lookUpFiles(item, { quiet: true }))) return;
+        if (tooLongAhead(item)) return; // its length may only be known now
+        if (item.kind === 'audio') {
+            if (item.ytdlp && !item.preview && !(await stream(item))) return;
+            if (state.settings.levelPreviews === false && item.peaks) return;
+            const w = await backgroundWave(item, 'preview', true);
+            if (w && w.peaks) setPeaks(item, w.peaks, true);
+            // The measurement may be remembered from an earlier day: make sure the file is here too.
+            if (await api.previewFile(item.key).catch(() => null)) { cachedAhead.add(item.key); capSize(cachedAhead); }
+        } else if (item.ytdlp) {
+            if (item.source === 'youtube') await videoStream(item);
+        } else if (item.preview) {
+            const f = await api.previewFile(item.key).catch(() => null);
+            if (f) item.previewFile = f;
+        }
+    }
+
+    // Levels already measured this session (key|which -> result), so the next play is levelled from the start.
+    const levelsKnown = new Map();
+    // playback.js frees a preview's blob URL when it evicts it: forget the level that held that URL.
+    if (window.PreviewLevel) window.PreviewLevel.onEvict = id => levelsKnown.delete(id.split('|').slice(0, 2).join('|'));
+    function knownLevel(item, which) {
+        return state.settings.levelPreviews === false ? null : levelsKnown.get(`${item.key}|${which}`) || null;
+    }
+
+    // Playing plainly now: turn it down once its loudness is known, draw its waveform, and remember the
+    // level for the next play.
+    function whenLevelled(item, which, el) {
+        if (state.settings.levelPreviews === false || !window.PreviewLevel) {
+            if (item.ytdlp) backgroundWave(item, which, true).then(w => w && w.peaks && setPeaks(item, w.peaks, true));
+            return;
+        }
+        backgroundWave(item, which, true).then(w => {
+            if (w && w.peaks) setPeaks(item, w.peaks, true);
+            // Not measurable (no ffmpeg, too big): back up to the normal volume.
+            if (hover.audio === el || player.media() === el) glideTo(el, w && w.gainDb != null ? w.gainDb : 0);
+        });
+        levelFor(item, which).catch(() => null);
+    }
+
+    // A video on disk plays at the normalized level too: its loudness comes from the background
+    // measurement (the file itself is not loaded into the panel), applied through Web Audio.
+    function levelLocalVideo(item, v, isLocal) {
+        if (!isLocal || !window.PreviewLevel) return;
+        const normalize = state.settings.levelPreviews !== false;
+        if (!normalize && !state.settings.compressVolume) return;
+        backgroundWave(item, 'local', true).then(w => {
+            if (!w || (normalize && w.gainDb == null) || player.media() !== v || !v.isConnected) return;
+            plainMedia.delete(v);
+            v.volume = 1;
+            window.PreviewLevel.attach(v, normalize ? w.gainDb : 0);
+        }).catch(() => {});
+    }
+
+    // Levelled preview ({ url, gainDb, peaks }) when Normalize or Compress volume is on, else null.
+    // With only Compress volume on, gainDb is 0 (no levelling) but the URL is still a same-origin blob
+    // so the sound can go through the Web Audio compressor.
+    async function levelFor(item, which) {
+        if (!window.PreviewLevel) return null;
+        const normalize = state.settings.levelPreviews !== false;
+        if (!normalize && !state.settings.compressVolume) return null;
+        const id = `${item.key}|${which}`;
+        if (normalize && levelsKnown.has(id)) return levelsKnown.get(id);
+        const r = await measureLevel(item, which);
+        if (!r) return null;
+        const out = normalize ? r : { url: r.url, gainDb: 0, peaks: r.peaks };
+        if (normalize) { levelsKnown.set(id, out); capSize(levelsKnown); }
+        return out;
+    }
+
+    async function measureLevel(item, which) {
+        // Compress only: no loudness needed, just the same-origin bytes for Web Audio.
+        if (state.settings.levelPreviews === false) return window.PreviewLevel.prepare(item.key, which);
+        // Measured in the background; the panel only fetches the bytes (no decoding here).
+        const w = await backgroundWave(item, which, true);
+        if (w && w.gainDb != null) return window.PreviewLevel.prepareGiven(item.key, which, w.gainDb);
+        return window.PreviewLevel.prepare(item.key, which); // no ffmpeg: measured in the panel
+    }
+
+    // Waveform + loudness from the main process (cached there): the file on disk, or the site's
+    // preview (the big player's larger preview is the same sound, so it shares the measurement).
+    // forLevel: the loudness is needed too (a site's waveform picture only gives the shape).
+    const bgWaves = new Map();
+    const measured = new Set(); // keys whose site preview was measured (and is in the preview cache)
+    function backgroundWave(item, which, forLevel = false) {
+        const local = which === 'local';
+        const id = `${local ? 'l' : forLevel ? 'v' : 'p'}|${item.key}`;
+        const call = local ? api.localWave : forLevel ? api.previewLevel : api.previewWave;
+        if (!bgWaves.has(id)) {
+            bgWaves.set(id, call(item.key).catch(() => null).then(w => {
+                if (forLevel && !local && w && w.gainDb != null) { measured.add(item.key); capSize(measured); }
+                return w;
+            }));
+            capSize(bgWaves);
+        }
+        return bgWaves.get(id);
+    }
+
+    // Which audio the panel can read for this item: the file on disk, the site's preview, or none
+    // (YouTube before downloading).
+    function whichFor(item) {
+        if (item.localFile || item.ready) return 'local';
+        return item.preview ? 'preview' : null;
+    }
+
+    // ---------- shapes ----------
+    function learnShape(item, w, hgt) {
+        if (!w || !hgt || (item.width === w && item.height === hgt)) return;
+        item.width = w; item.height = hgt;
+        const card = document.querySelector(`.card[data-key="${CSS.escape(item.key)}"]`);
+        if (card) {
+            card.classList.toggle('tall', hgt > w * 1.05);
+            card.style.setProperty('--ratio', (w / hgt).toFixed(4));
+            card.dataset.ratioKnown = '1';
+            queueMasonry();
+            const b = card.querySelector('.shape-txt');
+            if (b) b.textContent = cardShape(w, hgt) ? ` · ${cardShape(w, hgt)}` : '';
+        }
+        if (state.playerIndex >= 0 && state.items[state.playerIndex] === item) paintPlayer();
+    }
+
+    // ---------- waveforms ----------
+    // Drawn by the panel for every sound, from the same audio the levelling uses. Kept per
+    // item so each sound is measured once; remembered between sessions in localStorage.
+    const WAVES_KEY = 'sb-waves-2'; // -2: all drawn from the audio now (older ones partly from site pictures)
+    try { localStorage.removeItem('sb-waves'); } catch { /* blocked: nothing to clean */ }
+    const waves = (() => { try { return new Map(Object.entries(JSON.parse(localStorage.getItem(WAVES_KEY) || '{}'))); } catch { return new Map(); } })();
+    let wavesSave = 0;
+
+    // onlyNew: peaks that come with the levelling (hover, player) only fill in a missing waveform;
+    // they'd look a bit different from the site's picture, so a drawn waveform isn't redrawn.
+    function setPeaks(item, peaks, onlyNew = false) {
+        if (!peaks || (onlyNew && waves.has(item.key))) return;
+        waves.set(item.key, peaks);
+        const card = document.querySelector(`.card[data-key="${CSS.escape(item.key)}"]`);
+        if (card) drawWave(card.querySelector('canvas.wave'), peaks);
+        if (state.playerIndex >= 0 && state.items[state.playerIndex] === item) drawWave($('#pStage canvas.wave'), peaks);
+        clearTimeout(wavesSave);
+        const write = () => {
+            try {
+                while (waves.size > 1500) waves.delete(waves.keys().next().value);
+                localStorage.setItem(WAVES_KEY, JSON.stringify(Object.fromEntries(waves)));
+            } catch { /* storage full or blocked: waveforms are just redrawn next time */ }
+        };
+        // Up to 1500 waveforms are rewritten each time: wait for a lull, then do it when idle.
+        wavesSave = setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(write, { timeout: 5000 }) : write()), 5000);
+    }
+
+    function drawWave(canvas, peaks) {
+        if (!canvas) return;
+        const w = canvas.clientWidth || 300;
+        const hgt = canvas.clientHeight || 60;
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(hgt * dpr);
+        const g = canvas.getContext('2d');
+        g.scale(dpr, dpr);
+        g.clearRect(0, 0, w, hgt);
+        const color = getComputedStyle(canvas).color || '#9a9aa2';
+        g.fillStyle = color;
+        const bars = peaks ? peaks.length : 80;
+        const bw = w / bars;
+        for (let i = 0; i < bars; i++) {
+            // No data yet: a flat, faint line.
+            const v = peaks ? Math.max(0.04, peaks[i] / 255) : 0.03;
+            const bh = v * (hgt - 4);
+            g.globalAlpha = peaks ? 0.9 : 0.4;
+            g.fillRect(i * bw + bw * 0.15, (hgt - bh) / 2, Math.max(1, bw * 0.7), bh);
+        }
+    }
+
+    // Your own files: thumbnails made in the background when the card scrolls into view.
+    const thumbObserver = new IntersectionObserver(entries => {
+        for (const en of entries) {
+            if (!en.isIntersecting) continue;
+            thumbObserver.unobserve(en.target);
+            const img = en.target.querySelector('img.pending');
+            api.localThumb(en.target.dataset.key).then(p => {
+                if (!p || !img) return;
+                const it = itemByKey(en.target.dataset.key);
+                if (it && it.playlist) it.localThumb = p;
+                img.onload = () => {
+                    img.classList.remove('pending');
+                    img.closest('.media')?.querySelector('.group-artwork')?.remove();
+                    const item = itemByKey(en.target.dataset.key);
+                    // A video's thumbnail has its shape.
+                    if (item && item.kind === 'video') learnShape(item, img.naturalWidth, img.naturalHeight);
+                };
+                img.src = fileUrl(p);
+            }).catch(() => {});
+        }
+    }, { rootMargin: '300px' });
+
+    // Cards on screen get their waveform, made in the background a few at a time. Cards scrolled
+    // past before their turn leave the queue, so the ones you're looking at come first.
+    let waveQueue = [];
+    let waveBusy = 0;
+    // A new search drops the old cards: stop watching them so they can be freed.
+    function releaseCardObservers() { thumbObserver.disconnect(); waveObserver.disconnect(); dirtyWaves.disconnect(); waveQueue = []; }
+    const waveObserver = new IntersectionObserver(entries => {
+        for (const en of entries) {
+            const item = itemByKey(en.target.dataset.key);
+            if (!item) { waveObserver.unobserve(en.target); continue; }
+            if (!en.isIntersecting) { waveQueue = waveQueue.filter(i => i !== item); continue; }
+            aheadFirst(item);
+            const canvas = en.target.querySelector('canvas.wave');
+            if (waves.has(item.key)) { waveObserver.unobserve(en.target); drawWave(canvas, waves.get(item.key)); continue; }
+            if (item.peaks) { waveObserver.unobserve(en.target); setPeaks(item, item.peaks); continue; }
+            drawWave(canvas, null);
+            if (!waveQueue.includes(item)) waveQueue.push(item);
+        }
+        pumpWaves();
+    }, { rootMargin: '200px' });
+
+    async function pumpWaves() {
+        while (waveBusy < 6 && waveQueue.length) {
+            const item = waveQueue.shift();
+            if (waves.has(item.key)) continue;
+            waveBusy++;
+            (async () => {
+                try {
+                    if (item.lazy && !item.localFile) await lookUpFiles(item, { quiet: true });
+                    // YouTube sounds: only the link now (so hovering plays at once); their waveform comes
+                    // from the audio once you've listened.
+                    if (item.ytdlp && !item.preview && !item.localFile && !item.ready) { await stream(item); return; }
+                    const which = whichFor(item);
+                    const w = which && await backgroundWave(item, which);
+                    if (w && w.peaks) setPeaks(item, w.peaks);
+                    else if (which && !w && window.PreviewLevel) {
+                        // No ffmpeg: the panel decodes it itself (slower).
+                        const r = await window.PreviewLevel.prepare(item.key, which);
+                        if (r && r.peaks) setPeaks(item, r.peaks);
+                    }
+                } catch { /* no waveform for this one */ } finally {
+                    waveBusy--;
+                    pumpWaves();
+                }
+            })();
+        }
+    }
+
+    function fmtGain(db) {
+        if (Math.abs(db) < 0.5) return 'already at a normal level';
+        return `${db > 0 ? 'turned up' : 'turned down'} ${Math.abs(db).toFixed(1)} dB`;
+    }
+
+    // NASA/Archive results only get their file list when first previewed.
+    async function lookUpFiles(item, { quiet = false } = {}) {
+        if (!item.lazy) return true;
+        try {
+            Object.assign(item, await api.resolvePreview(item.key));
+            const card = document.querySelector(`.card[data-key="${CSS.escape(item.key)}"]`);
+            const dur = card && card.querySelector('.badge.dur');
+            if (card && item.duration && !dur) card.querySelector('.media').append(h('span', { class: 'badge dur', text: fmtDuration(item.duration, item.kind) }));
+            return true;
+        } catch (e) {
+            if (!quiet) toast(e.message, 'err');
+            return false;
+        }
+    }
+
+    function stopHover(card) {
+        if (card && hover.card !== card) return;
+        clearTimeout(hover.timer);
+        cancelAnimationFrame(hover.raf);
+        if (hover.video) { unloadMedia(hover.video); hover.video.remove(); }
+        if (hover.audio) unloadMedia(hover.audio);
+        if (hover.img && hover.img.dataset.still) hover.img.src = hover.img.dataset.still;
+        if (hover.card) hover.card.classList.remove('playing', 'buffering');
+        hover.card = hover.video = hover.audio = hover.img = null;
+    }
+
+    // ---------- actions ----------
+    async function doAction(act, key, opts) {
+        const item = itemByKey(key);
+        if (!item) return;
+        if (state.busy.has(key) && act === 'download') return;
+        if (act === 'add' || act === 'import') {
+            opts = withPart(item, opts, true);
+            if (opts === null) return;
+        }
+        if (!item.downloaded || act !== 'download') { state.busy.set(key, null); repaint(key); }
+        try {
+            if (act === 'download') {
+                const r = await api.download(key, opts);
+                item.downloaded = r.quality; item.ready = true;
+                const norm = r.normalized ? ' and normalized' : '';
+                toast((r.reused ? `Already in your library (${qualityText(r.quality)})${norm}, nothing downloaded.` : `Downloaded ${qualityText(r.quality)}${norm}.`) + silentNote(r), 'ok');
+            } else if (act === 'add') {
+                const r = await api.addToTimeline(key, opts);
+                item.downloaded = r.quality; item.ready = true; item.inProject = true;
+                const where = `${r.trackType === 'audio' ? 'A' : 'V'}${r.track}${r.audioTrack ? ` + A${r.audioTrack}` : ''}`;
+                const from = r.reused ? 'from your library' : 'downloaded';
+                toast(`Added to ${where} at the playhead (${from}${r.imported ? '' : ', reused the clip already in this project'}).` + silentNote(r), 'ok');
+            } else if (act === 'import') {
+                const r = await api.importToPool(key, opts);
+                item.downloaded = r.quality; item.ready = true; item.inProject = true;
+                toast((r.imported ? 'Imported into the Media Pool (Stock Library bin).' : 'Already in this project\'s Media Pool.') + silentNote(r), 'ok');
+            }
+        } catch (e) {
+            if (isCancel(e)) toast(`Cancelled “${item.title}”.`);
+            else errorToast(e);
+        } finally {
+            state.busy.delete(key);
+            repaint(key);
+            // A freshly downloaded sound can now be read from disk: draw its waveform.
+            if (item.kind === 'audio' && item.ready && !waves.has(item.key)) { waveQueue.push(item); pumpWaves(); }
+        }
+    }
+
+    // Stops a running download; the main process removes the half file and the action ends as "Cancelled".
+    async function cancelDownload(key) {
+        if (!state.busy.has(key)) return;
+        try { await api.cancelDownload(key); } catch (e) { toast(e.message, 'err'); }
+    }
+    const isCancel = e => /download cancelled/i.test(e && e.message);
+
+    // Most stock-site videos come without sound; said so a silent clip isn't taken for a broken download.
+    const silentNote = r => (r.silent ? ' This video has no sound: the site offers it without audio.' : '') + (r.convertNote ? ` ${r.convertNote}` : '');
+
+    // ---------- basket (picked cards) ----------
+    // Picking: core/selection.js. The bar at the bottom works on everything picked, also clips
+    // picked in earlier searches; downloads run a few at a time, placing goes one by one in order.
+    const BASKET_PARALLEL = 3;
+    const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+    function setBasket(sel) {
+        const before = new Set(basket.sel.keys);
+        basket.sel = sel;
+        const now = new Set(sel.keys);
+        for (const k of [...basket.items.keys()]) if (!now.has(k)) basket.items.delete(k);
+        for (const k of sel.keys) if (!basket.items.has(k)) { const it = itemByKey(k); if (it) basket.items.set(k, it); }
+        let ripple = 0; // a range ripples: 15ms per card, 150ms at most (see .card --dl)
+        for (const k of new Set([...before, ...now])) {
+            if (before.has(k) === now.has(k)) continue;
+            const card = document.querySelector(`.card[data-key="${CSS.escape(k)}"]`);
+            if (!card) continue;
+            card.style.setProperty('--dl', `${Math.min(ripple++ * 15, 150)}ms`);
+            card.classList.toggle('picked', now.has(k));
+        }
+        paintBasket();
+        if (editMode) paintEditBar();
+    }
+
+    function pick(key, mods) {
+        if (basket.run) return; // the list doesn't change while it's being worked through
+        const visible = state.items.filter(i => !i.playlist).map(i => i.key);
+        setBasket(Sel.click(basket.sel, key, mods, visible));
+    }
+
+    function clearBasket() {
+        const saved = basket.sel;
+        const items = new Map(basket.items);
+        if (!saved.keys.length) return;
+        setBasket(Sel.empty());
+        $('#basketList').hidden = true;
+        toast(`Cleared ${plural(saved.keys.length, 'picked clip')}.`, '', { label: 'Undo', run: () => {
+            for (const [k, it] of items) basket.items.set(k, it);
+            setBasket(saved);
+        } });
+    }
+
+    const basketItems = () => basket.sel.keys.map(k => basket.items.get(k)).filter(Boolean);
+    const ownFile = item => item.source === 'folders';
+
+    function paintBasket() {
+        const items = basketItems();
+        const n = items.length;
+        const bar = $('#basket');
+        bar.hidden = editMode || (!n && !basket.run);
+        document.body.classList.toggle('has-basket', !bar.hidden);
+        if (bar.hidden) { $('#basketList').hidden = true; return; }
+        const run = basket.run;
+        const connected = state.resolve.connected;
+        const fetchable = items.filter(i => !ownFile(i)).length;
+        const btn = (label, ico, attrs) => h('button', { type: 'button', class: 'btn', ...attrs }, ico ? icon(ico) : null, label);
+        $('#basketBar').replaceChildren(
+            h('button', { type: 'button', class: 'basket-count', 'aria-expanded': String(!$('#basketList').hidden), title: 'See what\'s picked', onclick: toggleBasketList },
+                h('span', { class: 'n', text: `${n} picked` })),
+            ...(run ? [
+                h('span', { class: 'basket-progress', text: `${run.label} ${run.done} / ${run.total}…` }),
+                btn(run.stop ? 'Stopping…' : 'Stop', 'close', { disabled: run.stop, onclick: stopBasket }),
+            ] : [
+                h('span', { class: 'vsep' }),
+                btn('Add to timeline', null, { class: 'btn primary sm', disabled: !connected, title: connected ? `Place ${n} at the playhead` : 'Open this panel from Resolve to add to the timeline', onclick: e => askAddBasket(e.currentTarget.getBoundingClientRect()), oncontextmenu: addBasketMenu }),
+                btn('Media Pool only', null, { class: 'btn sm', disabled: !connected, title: connected ? 'Into the Media Pool, not on the timeline' : 'Open this panel from Resolve to import', onclick: () => runBasket('import') }),
+                btn('Download', null, { class: 'btn sm', disabled: !fetchable, title: fetchable < n ? 'Your own files are skipped: they\'re already on this PC' : 'Download to your library', onclick: () => runBasket('download') }),
+                btn('Clear', null, { class: 'btn ghost sm', title: 'Empty the basket (Esc)', onclick: clearBasket }),
+            ]));
+        if (!$('#basketList').hidden) paintBasketList();
+    }
+
+    // Right-click the picks bar to star the picks into a collection (the bar itself keeps to the board's five controls).
+    $('#basketBar').addEventListener('contextmenu', e => { e.preventDefault(); if (basketItems().length && !basket.run) openBasketCollectMenu(e); });
+
+    function toggleBasketList() {
+        $('#basketList').hidden = !$('#basketList').hidden;
+        paintBasket();
+    }
+
+    function paintBasketList() {
+        const rows = basketItems().map(item => {
+            const thumb = item.localThumb ? fileUrl(item.localThumb) : item.thumb;
+            const pic = thumb && (item.kind !== 'audio' || item.thumbIsArt);
+            return h('li', { class: state.busy.has(item.key) ? 'busy' : '' },
+                pic ? h('img', { src: thumb, alt: '', draggable: 'false' }) : h('span', { class: 'b-ico' }, icon(item.kind === 'audio' ? 'sound' : 'expand')),
+                h('div', { class: 'b-text' },
+                    h('div', { class: 'b-title', text: item.title }),
+                    h('div', { class: 'b-sub', text: `${SITE_LABEL[item.source] || item.source}${item.downloaded ? ' · in your library' : ''}` })),
+                h('button', { type: 'button', class: 'btn icon ghost', title: 'Take it out', 'aria-label': 'Take it out', disabled: !!basket.run, onclick: () => setBasket(Sel.remove(basket.sel, item.key)) }, icon('close')));
+        });
+        $('#basketList').replaceChildren(h('ul', {}, ...rows));
+    }
+
+    // "Add N to timeline": left-click asks how to place several (one after another, or stacked on their own tracks);
+    // right-click first picks which tracks, video only or audio only. rect: the button's, for where the menu opens (above it).
+    function askAddBasket(rect, mode) {
+        const n = basketItems().length;
+        if (n === 1) return runBasket('add', 'single', mode);
+        showMenu({ clientX: rect.left, clientY: rect.top - 6, above: true }, h('div', { class: 'mh', text: `Add ${n} to timeline` }),
+            mi('One after another', () => runBasket('add', 'sequence', mode)), mi('Stacked, each on its own track', () => runBasket('add', 'stack', mode)));
+    }
+    function addBasketMenu(e) {
+        e.preventDefault(); e.stopPropagation();
+        const rect = e.currentTarget.getBoundingClientRect();
+        if (e.currentTarget.disabled) return;
+        showMenu({ clientX: rect.left, clientY: rect.top - 6, above: true }, h('div', { class: 'mh', text: `Add ${basketItems().length} to timeline` }),
+            mi('Video only', () => askAddBasket(rect, 'video')), mi('Audio only', () => askAddBasket(rect, 'audio')));
+    }
+
+    function stopBasket() {
+        if (!basket.run) return;
+        basket.run.stop = true;
+        for (const item of basketItems()) if (state.busy.has(item.key)) api.cancelDownload(item.key).catch(() => {});
+        paintBasket();
+    }
+
+    // act: download | add | import; how (add): sequence | stack | single; mode (add): video | audio, for the clips that have sound.
+    async function runBasket(act, how, mode) {
+        if (basket.run) return;
+        const items = basketItems();
+        const label = { download: 'Downloading', add: 'Adding', import: 'Importing' }[act];
+        const toFetch = items.filter(i => !ownFile(i));
+        const run = basket.run = { label: 'Downloading', done: 0, total: act === 'download' ? toFetch.length : items.length, stop: false };
+        const failed = [];
+        let cancelled = 0;
+        const fail = (item, err) => { if (isCancel(err)) cancelled += 1; else failed.push(`${item.title} (${err.message})`); };
+        paintBasket();
+
+        // 1. Get the files, a few at a time (each card shows its own progress). Your own files are already here.
+        const got = new Set(items.filter(ownFile).map(i => i.key));
+        let fresh = 0;
+        let reused = 0;
+        await Sel.pool(toFetch, BASKET_PARALLEL, async item => {
+            if (run.stop) return;
+            state.busy.set(item.key, null); repaint(item.key);
+            try {
+                const r = await api.download(item.key);
+                item.downloaded = r.quality; item.ready = true;
+                if (r.reused) reused += 1; else fresh += 1;
+                got.add(item.key);
+            } catch (err) { fail(item, err); } finally {
+                state.busy.delete(item.key); repaint(item.key);
+                if (act === 'download') run.done += 1;
+                paintBasket();
+                if (item.kind === 'audio' && item.ready && !waves.has(item.key)) { waveQueue.push(item); pumpWaves(); }
+            }
+        });
+
+        // 2. Place or import them one by one, in the order they were picked.
+        let placed = 0;
+        if (act !== 'download') {
+            run.label = label;
+            const opts = how === 'sequence' ? { sequence: true } : how === 'stack' ? { stack: true } : undefined;
+            for (const item of items) {
+                if (run.stop) break;
+                if (!got.has(item.key)) { run.done += 1; continue; }
+                state.busy.set(item.key, null); repaint(item.key);
+                try {
+                    const base = mode && hasSound(item) ? { ...(opts || {}), mode } : opts;
+                    const o = withPart(item, base) || base; // a clip whose marks make no part goes on whole
+                    const r = act === 'add' ? await api.addToTimeline(item.key, o) : await api.importToPool(item.key, o);
+                    item.downloaded = r.quality; item.ready = true; item.inProject = true;
+                    placed += 1;
+                } catch (err) {
+                    fail(item, err);
+                    if (!placed) break; // the first one failed: most likely no timeline, no point trying the rest
+                } finally {
+                    state.busy.delete(item.key); repaint(item.key);
+                    run.done += 1;
+                    paintBasket();
+                }
+            }
+        }
+        const stopped = run.stop || cancelled > 0;
+        basket.run = null;
+        paintBasket();
+
+        const tail = [failed.length ? `${failed.length} failed` : '', stopped ? 'stopped' : ''].filter(Boolean).join(', ');
+        let msg;
+        if (act === 'download') msg = `Downloaded ${fresh}${reused ? `, ${reused} already in your library` : ''}`;
+        else if (act === 'import') msg = `Imported ${plural(placed, 'clip')} into the Media Pool`;
+        else msg = `Added ${plural(placed, 'clip')}${how === 'stack' ? ' stacked at the playhead' : how === 'sequence' ? ' one after another' : ''}`;
+        toast(`${msg}${tail ? ` (${tail})` : ''}.`, failed.length ? '' : 'ok');
+        if (failed.length) showNotices([{ message: `Not done: ${failed.slice(0, 4).join('; ')}${failed.length > 4 ? `; and ${failed.length - 4} more` : ''}` }]);
+    }
+
+    // Star everything picked into one collection (or a new one).
+    function openBasketCollectMenu(e) {
+        const r = e.currentTarget.getBoundingClientRect();
+        const keys = basket.sel.keys.slice();
+        const into = async id => {
+            try {
+                for (const k of keys) state.collections = await api.collect(id, k, true);
+                const c = state.collections.find(x => x.id === id);
+                toast(`Starred ${plural(keys.length, 'clip')} into “${c.name}”.`, 'ok');
+                for (const k of keys) afterCollect(k, id, true);
+                if (state.site === 'collections') paintCollBar();
+            } catch (err) { toast(err.message, 'err'); }
+        };
+        const ticks = state.collections.map(c => h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); into(c.id); } }, c.name));
+        const add = h('button', { role: 'menuitem', class: 'menu-new', onclick: ev => {
+            ev.stopPropagation();
+            const field = nameField('', async name => {
+                closeCardMenu();
+                if (!name) return;
+                try { const res = await api.createCollection(name); state.collections = res.list; into(res.id); } catch (err) { toast(err.message, 'err'); }
+            }, true);
+            add.replaceWith(h('div', { class: 'menu-field' }, field));
+            field.focus();
+        } }, icon('plus'), 'New collection…');
+        showMenu({ clientX: r.left, clientY: r.top - 44 - 30 * (ticks.length + 1) }, h('div', { class: 'mh', text: `Star ${plural(keys.length, 'clip')} into` }), ...ticks, add);
+    }
+
+    // Esc empties the basket, unless it first closes something else (a menu, the player, a dialog).
+    document.addEventListener('keydown', e => {
+        if (e.key !== 'Escape' || !basket.sel.keys.length || basket.run) return;
+        if (!$('#cardMenu').hidden || !$('#player').hidden || document.querySelector('dialog[open]') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+        e.preventDefault(); // handled: an opened playlist stays open
+        if (!$('#basketList').hidden) { $('#basketList').hidden = true; paintBasket(); return; }
+        clearBasket();
+    }, true);
+
+    // Every video of a playlist, into a folder named after it. Tracks you already have are skipped.
+    async function downloadAll(key, opts) {
+        const item = itemByKey(key);
+        if (!item || state.busy.has(key)) return;
+        state.busy.set(key, null); repaint(key);
+        toast(`Downloading “${item.title}”… tracks you already have are skipped.`);
+        try {
+            const r = await api.downloadPlaylist(key, opts || playlistOpts(item));
+            const parts = [`${r.downloaded} downloaded`];
+            if (r.cancelled) parts.unshift('cancelled');
+            if (r.already) parts.push(`${r.already} already there`);
+            if (r.failed.length) parts.push(`${r.failed.length} failed`);
+            toast(`“${item.title}”: ${parts.join(', ')}.`, r.failed.length ? '' : 'ok', { label: 'Show folder', run: () => api.openPlaylistFolder(key).catch(e => toast(e.message, 'err')) });
+            if (r.failed.length) {
+                const list = r.failed.slice(0, 6).map(f => `${f.title} (${f.reason})`).join('; ');
+                showNotices([{ message: `Not downloaded from “${item.title}”: ${list}${r.failed.length > 6 ? `; and ${r.failed.length - 6} more` : ''}` }]);
+                if (r.updateYtdlp) errorToast(new Error('yt-dlp couldn\'t download these. Updating yt-dlp usually fixes it.'));
+            }
+        } catch (e) {
+            errorToast(e);
+        } finally {
+            state.busy.delete(key);
+            repaint(key);
+        }
+    }
+
+    // ---------- an opened playlist ----------
+    // Its videos replace the results as normal cards (hover, player, picking) until "Back", which
+    // brings the results back as they were, scroll position included.
+    let listView = null; // { item, title, count, loading, saved }
+    let listStack = [];  // the views a series' season was opened from (Back returns to them)
+
+    function openPlaylistView(key) {
+        const item = itemByKey(key);
+        if (editMode) clearEditSelection();
+        if (!item || !item.playlist) return Promise.resolve();
+        return openListView(item, () => api.openPlaylist(key, { category: item.category }));
+    }
+
+    // Shows `item`'s list in place of the results: a playlist (load = its videos) or a random pick (see the action palette).
+    async function openListView(item, load) {
+        const key = item.key;
+        if (!$('#player').hidden) closePlayer();
+        const req = ++state.reqId;
+        stopHover();
+        if (listView && listView.item.key !== key) { listStack.push(listView); listView = null; }
+        if (!listView) {
+            listView = { saved: {
+                items: state.items, keys: state.keys, hasMore: state.hasMore, page: StockLoadMore.resumePage(state), exhausted: state.exhausted, mixCarry: state.mixCarry,
+                dupeCount: state.dupeCount, hiddenCount: state.hiddenCount, scroll: $('#scroller').scrollTop,
+                nodes: [...$('#grid').children], info: [...$('#resultInfo').childNodes], more: !$('#moreBtn').hidden, empty: !$('#empty').hidden,
+                audio: $('#grid').classList.contains('audio'),
+            } };
+        }
+        Object.assign(listView, { item, title: item.title, count: item.playlist.count || 0, loading: true });
+        state.items = []; state.keys = new Set(); state.hasMore = false; state.loading = true;
+        $('#moreBtn').hidden = true;
+        $('#empty').hidden = true;
+        $('#grid').replaceChildren(...Array.from({ length: Math.min(12, listView.count || 12) }, () => h('div', { class: 'skeleton' })));
+        $('#scroller').scrollTop = 0;
+        $('#resultInfo').replaceChildren(item.random ? 'Picking…' : `Opening the ${groupWord(item)}…`);
+        paintListBar();
+        try {
+            const r = await load();
+            if (req !== state.reqId) return;
+            state.items = r.items;
+            for (const i of r.items) state.keys.add(i.key);
+            Object.assign(listView, { title: r.title || item.title, count: r.items.length, sections: r.sections || [] });
+            if (r.group?.group?.stable) listView.item = r.group;
+            const { nodes, tracks, soundGrid } = listNodes(item, r, { editable: !!r.group?.group?.stable });
+            $('#grid').replaceChildren(...nodes);
+            $('#grid').classList.toggle('audio', soundGrid);
+            $('#grid').classList.toggle('tracklist', tracks);
+            fetchAllAhead(r.items, true);
+            $('#resultInfo').replaceChildren(item.random ? r.info || '' : `${plural(r.items.length, listUnit(item))} in the ${groupWord(item)}`);
+        } catch (e) {
+            if (req !== state.reqId) return;
+            $('#grid').replaceChildren();
+            $('#resultInfo').replaceChildren('');
+            showEmpty(item.random ? "Couldn't pick random items" : `Couldn't open the ${groupWord(item)}`, e.message);
+        } finally {
+            if (req === state.reqId && listView) { state.loading = false; listView.loading = false; paintListBar(); paintEditBar(); }
+        }
+    }
+
+    // The rows of an opened group (section headings, disc dividers, track rows; editing controls when
+    // `editable`). Current / Group rail use it through openListView, Inline with editable: false.
+    function listNodes(item, r, { editable, tiles = false }) {
+        // A franchise lists its seasons under sub-group headings (Episodes / OVA & Movies / Clips).
+        const nodes = [];
+        let section = null;
+        const tracks = !tiles && !item.random && item.kind === 'audio' && listUnit(item) === 'track' && state.settings.albumTracks !== 'grid' && !(editMode && r.items.some(i => i.playlist)); // edit mode: a franchise shows its albums as tiles
+        const soundGrid = item.random || tiles ? !!r.items.length && r.items.every(i => i.kind === 'audio') : tracks;
+        const secCount = name => r.items.filter(i => i.section === name).length;
+        const inFranchise = item.playlist.folder === 'franchise';
+        const memberId = it => it.group?.stable ? it.group.id : it.key;
+        const move = (items, current, step, action, sectionId) => {
+            const order = items.map(memberId), at = order.indexOf(current), next = at + step;
+            if (at < 0 || next < 0 || next >= order.length) return;
+            [order[at], order[next]] = [order[next], order[at]];
+            saveSectionEdit({ action, sectionId, order });
+        };
+        const sectionHead = (sec, name) => {
+            const siblings = r.sections || [], index = siblings.findIndex(s => s.id === sec?.id);
+            const head = h('h3', { class: 'grid-head section-head', 'data-section': sec?.id || '' }, h('span', { text: `${name} · ${secCount(name)}` }));
+            if (sec && editable) {
+                const shift = step => {
+                    const order = siblings.map(s => s.id), next = index + step;
+                    if (next < 0 || next >= order.length) return;
+                    [order[index], order[next]] = [order[next], order[index]];
+                    saveSectionEdit({ action: 'reorderSections', order });
+                };
+                head.append(h('button', { class: 'section-handle', type: 'button', draggable: 'true', title: 'Drag section', 'aria-label': `Drag ${name}`, ondragstart: e => { e.stopPropagation(); e.dataTransfer.setData('text/plain', `section:${sec.id}`); } }, '⋮⋮'),
+                    h('button', { class: 'section-control', type: 'button', 'aria-label': `Move ${name} up`, disabled: index === 0, onclick: () => shift(-1) }, '↑'),
+                    h('button', { class: 'section-control', type: 'button', 'aria-label': `Move ${name} down`, disabled: index === siblings.length - 1, onclick: () => shift(1) }, '↓'),
+                    h('button', { class: 'section-control', type: 'button', 'aria-label': `Rename ${name}`, onclick: () => openSectionDialog('rename', sec) }, 'Rename'),
+                    h('button', { class: 'section-control', type: 'button', 'aria-label': `Remove ${name}`, onclick: () => openSectionDialog('remove', sec) }, 'Remove'));
+                head.ondragover = e => { if (e.dataTransfer.types.includes('text/plain')) e.preventDefault(); };
+                head.ondrop = e => {
+                    e.preventDefault(); const source = e.dataTransfer.getData('text/plain').replace(/^section:/, '');
+                    if (!siblings.some(s => s.id === source) || source === sec.id) return;
+                    const order = siblings.map(s => s.id); order.splice(order.indexOf(source), 1); order.splice(order.indexOf(sec.id), 0, source);
+                    saveSectionEdit({ action: 'reorderSections', order });
+                };
+            }
+            return head;
+        };
+        if (editable) nodes.push(h('div', { class: 'grid-head section-toolbar', 'aria-label': 'Manage sections' }, h('span', { text: 'Manage sections' }), h('button', { class: 'btn', type: 'button', onclick: () => openSectionDialog('create') }, 'New section')));
+        const rows = editable && r.sections?.length ? [
+            ...r.sections.flatMap(sec => [{ heading: sec }, ...r.items.filter(it => it.sectionId === sec.id).map(it => ({ it }))]),
+            ...(r.items.some(it => !it.sectionId) ? [{ heading: { id: null, label: inFranchise ? 'Albums' : 'Unsectioned' } }, ...r.items.filter(it => !it.sectionId).map(it => ({ it }))] : []),
+        ] : r.items.map(it => ({ it }));
+        rows.forEach(({ it, heading }) => {
+            if (heading) { nodes.push(sectionHead(heading.id ? heading : null, heading.label)); return; }
+            const n = r.items.indexOf(it);
+            if (inFranchise) it.franchiseName = item.title;
+            const label = it.section || (editable && r.sections?.length ? (inFranchise ? 'Albums' : 'Unsectioned') : '');
+            if ((!editable || !r.sections?.length) && label && label !== section && (inFranchise || item.playlist.folder === 'series' || editable)) nodes.push(sectionHead(r.sections?.find(s => s.id === it.sectionId), label));
+            section = label;
+            if (item.playlist.folder === 'album' && it.divider) nodes.push(h('div', { class: 'grid-divider', role: 'separator', 'aria-label': it.divider, text: it.divider }));
+            const card = cardFor(it, tracks ? { row: n + 1 } : {});
+            if (editable) {
+                const peers = r.items.filter(i => (i.sectionId || null) === (it.sectionId || null));
+                const controls = h('div', { class: 'section-card-controls' },
+                    h('button', { class: 'section-handle', type: 'button', draggable: 'true', title: 'Drag to reorder', 'aria-label': `Drag ${it.title}`, ondragstart: e => { e.stopPropagation(); e.dataTransfer.setData('text/plain', `member:${memberId(it)}`); } }, '⋮⋮'),
+                    h('button', { class: 'section-control', type: 'button', 'aria-label': `Move ${it.title} up`, disabled: peers[0] === it, onclick: e => { e.stopPropagation(); move(peers, memberId(it), -1, 'reorderMembers', it.sectionId); } }, '↑'),
+                    h('button', { class: 'section-control', type: 'button', 'aria-label': `Move ${it.title} down`, disabled: peers.at(-1) === it, onclick: e => { e.stopPropagation(); move(peers, memberId(it), 1, 'reorderMembers', it.sectionId); } }, '↓'),
+                    h('button', { class: 'section-control', type: 'button', 'aria-label': `Move ${it.title} to section`, onclick: e => { e.stopPropagation(); openSectionDialog('assign', null, [it]); } }, 'Section…'));
+                controls.ondragover = e => { if (e.dataTransfer.types.includes('text/plain')) e.preventDefault(); };
+                controls.ondrop = e => {
+                    e.preventDefault(); e.stopPropagation(); const source = e.dataTransfer.getData('text/plain').replace(/^member:/, '');
+                    if (!peers.some(i => memberId(i) === source) || source === memberId(it)) return;
+                    const order = peers.map(memberId); order.splice(order.indexOf(source), 1); order.splice(order.indexOf(memberId(it)), 0, source);
+                    saveSectionEdit({ action: 'reorderMembers', sectionId: it.sectionId, order });
+                };
+                card.append(controls);
+            }
+            nodes.push(card);
+        });
+        return { nodes, tracks, soundGrid };
+    }
+
+    // ---------- Library view: groups expand inline ----------
+    // Presentation only. Edit mode and random picks keep the plain list (see core/libraryview.js).
+    const LV = StockLibraryView;
+    const inlineOpen = new Set();   // groups expanded inline this session (cleared by a new search)
+    const inlineCache = new Map();  // group key -> its openPlaylist result, until the next search
+    const franchiseOpen = new Set(); // franchises the user opened; every franchise starts collapsed
+    let inlineApplied = false;      // whether the root results currently carry inline expansions
+    const viewRoot = () => listStack[0] || listView;
+    const shownView = () => {
+        const eff = LV.effective({ site: state.site, random: !!viewRoot()?.item?.random });
+        return eff === 'inline' && listView ? 'current' : eff;
+    };
+    const inlineActive = () => shownView() === 'inline';
+    const blockOf = key => $('#grid').querySelector(`.inline-group[data-of="${CSS.escape(key)}"]`);
+
+    function paintLibView() {
+        const shown = shownView();
+        document.body.dataset.libView = shown;
+        if (bandsOn()) { if (inlineApplied) applyInline(false); paintBands(); return; }
+        if (bandsApplied) { closeAlbumPanel(); leaveBands(); }
+        if (!listView && (shown === 'inline') !== inlineApplied) applyInline(shown === 'inline');
+        paintCrumb();
+    }
+
+    // Inline: a group's members go into state.items right after it (so hover, the player, picking,
+    // Add to timeline and the card menu work unchanged) and its rows into a block after its card.
+    function applyInline(on) {
+        inlineApplied = on;
+        if (!on) {
+            for (const b of $('#grid').querySelectorAll(':scope > .inline-group')) b.remove();
+            state.items = state.items.filter(i => !i.inlineOf);
+            for (const t of $('#grid').querySelectorAll('.inline-toggle')) paintToggle(t, false);
+            return;
+        }
+        if (editMode) for (const i of state.items) if (i.group?.role === 'umbrella' && !i.inlineOf && franchiseOpen.has(i.key)) inlineOpen.add(i.key);
+        for (const key of inlineOpen) {
+            const card = $('#grid').querySelector(`:scope > .card[data-key="${CSS.escape(key)}"]`);
+            if (card && !blockOf(key) && !editPanelFor(key)) expandInline(key, card);
+        }
+    }
+    function paintToggle(t, open) {
+        if (!t) return;
+        t.setAttribute('aria-expanded', String(open));
+        t.textContent = toggleText(open);
+    }
+    function toggleText(open) { return editMode ? (open ? '▾' : '▸') : open ? '▾ Collapse' : '▸ Expand'; }
+    function toggleInline(key, card) {
+        if (blockOf(key) || editPanelFor(key)) return collapseInline(key);
+        let depth = 0;
+        for (let el = card.parentElement; el; el = el.parentElement) if (el.classList.contains('inline-group')) depth++;
+        return depth >= 2 ? openPlaylistView(key) : expandInline(key, card);
+    }
+    async function expandInline(key, card) {
+        const item = itemByKey(key);
+        if (!item || !item.playlist) return;
+        if (editMode && item.group?.role !== 'umbrella') {
+            // Edit mode: a set opens into the row-end panel, one at a time; franchises keep their inline box.
+            for (const k of [...inlineOpen]) if (itemByKey(k)?.group?.role !== 'umbrella') inlineOpen.delete(k);
+            for (const t of $('#grid').querySelectorAll('.card:not([data-role="umbrella"]) .inline-toggle')) paintToggle(t, false);
+            inlineOpen.add(key); franchiseOpen.add(key);
+            paintToggle(card.querySelector('.inline-toggle'), true);
+            return openEditPanel(key, card);
+        }
+        inlineOpen.add(key); franchiseOpen.add(key);
+        card.classList.add('inline-expanded');
+        paintToggle(card.querySelector('.inline-toggle'), true);
+        const grid = h('div', { class: 'grid inline-grid' }, ...Array.from({ length: Math.min(6, item.playlist.count || 6) }, () => h('div', { class: 'skeleton' })));
+        const mini = editMode ? (item.localThumb ? fileUrl(item.localThumb) : item.thumb || true) : '';
+        const headArt = editMode ? groupPresentationFor(item) : null;
+        let head;
+        const block = h('div', { class: 'inline-group', 'data-of': key, 'data-role': item.group?.role || null, 'data-folder': item.playlist.folder || null, role: 'group', 'aria-label': cardTitle(item) },
+            head = h('div', { class: 'inline-head' },
+                editMode && editEligible(item) ? h('input', { type: 'checkbox', class: 'inline-pick', 'data-key': key, 'aria-label': 'Select ' + cardTitle(item), checked: groupSel.has(key), onchange: () => toggleEditItem(key) }) : null,
+                headArt ? h('span', { class: 'inline-mini group-mini', 'aria-hidden': 'true' }, groupArtwork(headArt)) : mini ? (mini === true ? h('span', { class: 'inline-mini', 'aria-hidden': 'true' }) : h('img', { class: 'inline-mini', src: mini, alt: '', draggable: 'false' })) : null,
+                h('span', { class: 'inline-title', text: cardTitle(item), title: item.title }),
+                item.group?.color && item.group.role === 'umbrella' ? h('span', { class: 'tag-dot inline-dot', 'data-color': String(item.group.color), role: 'img', 'aria-label': 'Colour ' + item.group.color }) : null,
+                item.group?.hidden && editMode ? h('span', { class: 'hidden-badge', text: 'Hidden' }) : null,
+                h('span', { class: 'inline-count', hidden: groupPresentationFor(item)?.details === false, text: countText(item) || groupName(item) }),
+                editMode ? null : h('button', { class: 'btn', type: 'button', title: 'Open with its sections and editing (Shift+Enter on the card)', onclick: () => openPlaylistView(key) }, `Open ${openWord(item)}`),
+                h('button', { class: editMode ? 'inline-chev' : 'btn ghost', type: 'button', 'aria-label': 'Collapse ' + cardTitle(item), onclick: () => collapseInline(key) }, editMode ? '▾' : 'Collapse')),
+            grid);
+        if (editMode) head.addEventListener('click', e => { if (!e.target.closest('input, button')) collapseInline(key); });
+        if (editMode && editEligible(item)) head.addEventListener('contextmenu', e => editMenu(e, item));
+        card.after(block);
+        if (editMode && item.group?.stable) {
+            const at = e => (e.target.closest?.('.inline-head') || moveDrag?.role === 'umbrella' ? { id: item.group.id } : { empty: true, owner: item.group.id });
+            block.addEventListener('dragover', e => moveOver(e, at(e)));
+            block.addEventListener('dragleave', e => { if (e.target === block) clearDropMark(e.currentTarget); });
+            block.addEventListener('drop', e => moveDrop(e, at(e)));
+        }
+        const req = state.reqId;
+        try {
+            let r = inlineCache.get(key);
+            if (!r) { r = await api.openPlaylist(key, { category: item.category }); inlineCache.set(key, r); }
+            if (req !== state.reqId || !block.isConnected) return;
+            state.items = LV.insertMembers(state.items, key, browseVisible(r.items));
+            const members = state.items.filter(i => i.inlineOf === key);
+            const { nodes, tracks, soundGrid } = listNodes(item, { ...r, items: members }, { editable: false });
+            grid.replaceChildren(...(members.length ? (editMode && item.group?.role === 'umbrella' ? editSections(nodes, item.group.id) : nodes) : [h('div', { class: 'inline-note', text: `This ${groupWord(item)} is empty.` })]));
+            if (editMode && item.group?.role === 'umbrella') { const cols = Math.max(1, Math.floor(($('#grid').clientWidth || 900) / 146)); block.style.gridColumn = `auto / span ${Math.min(cols, Math.max(1, members.length))}`; const c = head.querySelector('.inline-count'); c.hidden = false; c.textContent = plural(members.length, groupWord(members[0] || item)); }
+            grid.classList.toggle('audio', soundGrid);
+            grid.classList.toggle('tracklist', tracks);
+            fetchAllAhead(members);
+            for (const m of members) {
+                const c = inlineOpen.has(m.key) && grid.querySelector(`:scope > .card[data-key="${CSS.escape(m.key)}"]`);
+                if (c) expandInline(m.key, c);
+            }
+        } catch (e) {
+            if (req !== state.reqId || !block.isConnected) return;
+            grid.replaceChildren(h('div', { class: 'inline-note err' }, `Couldn't open the ${groupWord(item)}: ${e.message} `,
+                h('button', { class: 'btn', type: 'button', onclick: () => { collapseInline(key); expandInline(key, card); } }, 'Retry')));
+        }
+    }
+    function collapseInline(key) {
+        if (editPanelFor(key)) {
+            inlineOpen.delete(key); closeEditPanel();
+            paintToggle($('#grid').querySelector(`.card[data-key="${CSS.escape(key)}"] .inline-toggle`), false);
+            return;
+        }
+        inlineOpen.delete(key);
+        if (editMode) franchiseOpen.delete(key);
+        $('#grid').querySelector(`.card[data-key="${CSS.escape(key)}"]`)?.classList.remove('inline-expanded');
+        const block = blockOf(key);
+        if (block) { for (const b of block.querySelectorAll('.inline-group')) inlineOpen.delete(b.dataset.of); block.remove(); }
+        state.items = LV.removeMembers(state.items, key);
+        const card = $('#grid').querySelector(`.card[data-key="${CSS.escape(key)}"]`);
+        paintToggle(card?.querySelector('.inline-toggle'), false);
+    }
+
+    // ---------- Library bands and the album side panel (chunk 217) ----------
+    // Music and sound-pack Library: franchises on bands (sections side by side), loose albums, ungrouped files below.
+    // Every node is a normal card made by cardFor with its children swapped, so hover, picking, menus and drag keep working.
+    // Online Music and Sound (chunk 240) use the same bands: albums / packs above, single tracks below.
+    const onlineAudio = () => !['folders', 'library', 'collections', 'disk'].includes(state.site) && ['music', 'audio'].includes(state.kind);
+    // Video's Library uses the same bands (franchise boxes, sections side by side); its members are series / seasons on 16:9 tiles.
+    const bandsOn = () => !listView && (['music', 'audio'].includes(state.kind) ? inlineActive() || onlineAudio() : state.kind === 'video' && inlineActive());
+    const GROUP_LABEL = { music: 'Albums', audio: 'Packs', video: 'Series' }, TRACK_LABEL = { music: 'Tracks', audio: 'Sounds' };
+    const MEMBER_WORD = { music: 'album', audio: 'pack', video: 'series' };
+    let bandsApplied = false;
+    const bandLoading = new Set();
+    const franchiseOf = item => (item.inlineOf ? itemByKey(item.inlineOf) : null);
+    const tagColour = n => `var(--tag-${n})`;
+    function coverEl(item) {
+        const el = h('div', { class: 'cover' });
+        const src = item.localThumb ? fileUrl(item.localThumb) : item.thumb, tint = 'a' + LV.coverTint(item.key);
+        const show = url => { el.classList.remove(tint); el.classList.add('art'); el.style.backgroundImage = `url("${url}")`; };
+        el.classList.add(tint);
+        if (src) show(src);
+        else if (item.source === 'folders') Promise.resolve(api.localThumb?.(item.key)).then(p => { if (p) { item.localThumb = p; show(fileUrl(p)); } }).catch(() => {});
+        return el;
+    }
+    const trackWord = n => plural(n, 'track');
+    function albNode(item) {
+        const card = cardFor(item), n = item.playlist?.count || 0;
+        card.classList.add('alb'); card.classList.toggle('open', albumPanel.key === item.key);
+        if (item.kind === 'video') {
+            card.classList.add('vid');
+            card.replaceChildren(coverEl(item), h('div', { class: 'col', style: 'min-width: 0' }, h('div', { class: 't', text: cardTitle(item), title: item.title }), h('div', { class: 's', text: countText(item) })));
+            return card;
+        }
+        card.replaceChildren(coverEl(item), h('div', { class: 'col', style: 'min-width: 0' }, h('div', { class: 't', text: cardTitle(item), title: item.title }),
+            h('div', { class: 's', text: n ? trackWord(n) : '' })));
+        return card;
+    }
+    const fmtTrackTime = s => { s = Math.round(s || 0); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+    // A track or an ungrouped file: its name on its own faint waveform; hovering swaps the name for the preview waveform.
+    function strkNode(item, no = '') {
+        const card = cardFor(item);
+        card.className = 'card strk kind-audio' + (basket.items.has(item.key) ? ' picked' : '');
+        card.replaceChildren(h('span', { class: 'no', text: String(no), title: no ? 'Open the full preview' : undefined }),
+            h('span', { class: 'st' }, h('canvas', { class: 'wave' }), h('span', { class: 'nm', text: no ? LV.trackName(cardTitle(item), no) : cardTitle(item), title: item.title }), h('div', { class: 'playline' }), h('div', { class: 'mark-band', hidden: true, title: 'Marked in / out: only this part is added' })),
+            h('span', { class: 'd', text: item.duration ? fmtTrackTime(item.duration) : '' }),
+            h('span', { class: 'ha' },
+                h('button', { type: 'button', class: 'hov-act', 'data-act': 'add', title: 'Add to timeline', 'aria-label': 'Add to timeline' }, icon('plus')),
+                h('button', { type: 'button', class: 'hov-act', 'data-act': 'import', title: 'Media Pool only', 'aria-label': 'Media Pool only' }, icon('pool'))));
+        return card;
+    }
+    // Track lengths the background Details pass has not read yet: read each local file's header, four at a time.
+    async function fillLengths(items, live) {
+        const todo = items.filter(i => !i.duration && i.localFile && i.kind === 'audio');
+        const one = i => new Promise(done => {
+            const a = new Audio(), end = () => { clearTimeout(t); a.removeAttribute('src'); a.load(); done(); };
+            const t = setTimeout(end, 8000);
+            a.preload = 'metadata';
+            a.onloadedmetadata = () => {
+                if (Number.isFinite(a.duration) && a.duration > 0 && live()) {
+                    i.duration = a.duration;
+                    const d = document.querySelector(`#albumPanel .strk[data-key="${CSS.escape(i.key)}"] .d`);
+                    if (d) d.textContent = fmtTrackTime(a.duration);
+                }
+                end();
+            };
+            a.onerror = end;
+            a.src = fileUrl(i.localFile);
+        });
+        const run = async () => { while (todo.length && live()) await one(todo.shift()); };
+        await Promise.all([run(), run(), run(), run()]);
+    }
+    // Members of a franchise: loaded once per search, then kept in state.items right after it (like inline expansion).
+    function bandMembers(f) {
+        const r = inlineCache.get(f.key);
+        if (!r) {
+            if (!bandLoading.has(f.key)) {
+                bandLoading.add(f.key);
+                api.openPlaylist(f.key, { category: f.category }).then(res => { inlineCache.set(f.key, res); }).catch(() => { inlineCache.set(f.key, { items: [], sections: [] }); })
+                    .finally(() => { bandLoading.delete(f.key); if (bandsOn()) paintBands(); });
+            }
+            return { items: [], sections: [], loading: true };
+        }
+        state.items = LV.insertMembers(state.items, f.key, browseVisible(r.items));
+        return { items: state.items.filter(i => i.inlineOf === f.key), sections: r.sections || [] };
+    }
+    // The section blocks a band draws, in order. Edit library keeps an empty divider (somewhere to drop albums);
+    // the unnamed group only shows with albums in it. A member under an unknown section still shows, unnamed.
+    function bandSectionList(sections, albums, editing, label) {
+        const known = new Set(sections.map(s => s.id)), secOf = a => (known.has(a.sectionId) ? a.sectionId : null);
+        return [...sections.map(s => ({ id: s.id, label: s.label })), { id: null, label }]
+            .map(s => [s, albums.filter(a => secOf(a) === s.id)]).filter(([s, list]) => list.length || editing && s.id);
+    }
+    function bandNode(f) {
+        const { items: members, sections, loading } = bandMembers(f), shut = !franchiseOpen.has(f.key);
+        const albums = members.filter(i => i.playlist), tracks = albums.reduce((n, i) => n + (i.playlist.count || 0), 0);
+        const word = MEMBER_WORD[state.kind] || 'album', total = state.kind === 'video' ? plural(tracks, 'video') : plural(tracks, 'track');
+        const count = n => (word === 'series' ? `${n} series` : plural(n, word));
+        const color = f.group?.color;
+        const thumbs = albums.slice(0, 4).map(a => { const i = h('i'), src = a.localThumb ? fileUrl(a.localThumb) : a.thumb; if (src) i.style.backgroundImage = `url("${src}")`; return i; });
+        const chev = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        for (const [k, v] of Object.entries({ width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', stroke: 'var(--text-3)', 'stroke-width': 1.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })) chev.setAttribute(k, v);
+        chev.innerHTML = shut ? '<path d="M4 6l4 4 4-4"/>' : '<path d="M4 10l4-4 4 4"/>';
+        const head = h('div', { class: 'fr-head', role: 'button', tabindex: '0', 'aria-expanded': String(!shut), onclick: e => { if (!e.target.closest('.fr-add')) toggleBand(f.key); }, onkeydown: e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); toggleBand(f.key); } } },
+            editMode ? h('span', { class: 'fc-dot' }) : null, h('span', { class: 'fr-thumb' }, ...thumbs), h('span', { class: 'fr-name', text: cardTitle(f), title: f.title }),
+            h('span', { class: 'fr-meta', text: loading ? 'Franchise' : editMode ? `Franchise · ${count(albums.length)}${sections.length ? ' · ' + plural(sections.length, 'divider') : ''}` : shut ? `Franchise · ${count(albums.length)}${sections.length ? ' · ' + plural(sections.length, 'section') : ''}` : `Franchise · ${count(albums.length)} · ${total}` }), h('span', { class: 'grow' }), editMode && !shut ? h('button', { type: 'button', class: 'btn ghost sm fr-add', onclick: () => openSectionDialog('create', null, [], { id: f.group.id, stable: true }) }, '+ Divider') : chev);
+        const band = h('section', { class: 'fr band' + (shut ? ' shut' : ''), 'data-key': f.key, ...(f.group?.role === 'umbrella' ? { 'data-role': 'umbrella' } : {}), ...(color ? { 'data-color': String(color) } : {}), style: color ? `--fc: ${tagColour(color)}` : null }, head);
+        band.addEventListener('contextmenu', e => {
+            if (e.target.closest('.card')) return;
+            e.preventDefault();
+            const lab = e.target.closest('.sec-label'), sid = lab?.parentElement.dataset.section;
+            if (editMode && sid) return sectionMenu(e, f, { id: sid, label: lab.textContent });
+            if (editMode && f.group?.stable) editMenu(e, f); else bandMenu(e, f);
+        });
+        const blocks = shut ? [] : bandSectionList(sections, albums, editMode, GROUP_LABEL[state.kind] || 'Albums'), owner = f.group?.id;
+        if (blocks.length) {
+            band.append(h('div', { class: 'fr-secs' }, ...blocks.map(([s, list]) => dropZone(h('div', { class: 'sec', 'data-section': s.id || '' },
+                editMode && owner ? dividerLabel('sec-label', s.label, s.id || '', owner) : h('div', { class: 'sec-label', text: s.label }),
+                h('div', { class: 'sec-row' }, ...list.map(a => albNode(a)))), { section: s.id, owner }))));
+        }
+        // Edit library: drop on the band files into the franchise, on a section files under it (cards inside keep their own targets).
+        return dropZone(band, { id: f.group?.id });
+    }
+    function dropZone(el, target) {
+        if (!editMode || !target.id && !target.owner) return el;
+        el.addEventListener('dragover', e => moveOver(e, target));
+        el.addEventListener('dragleave', e => { if (!el.contains(e.relatedTarget)) clearDropMark(el); });
+        el.addEventListener('drop', e => moveDrop(e, target));
+        return el;
+    }
+    function toggleBand(key) {
+        if (franchiseOpen.has(key)) franchiseOpen.delete(key); else franchiseOpen.add(key);
+        paintBands();
+    }
+    // Repainting rebuilds every card. Keep the one the user is looking at where it is, so albums joining the top
+    // (Load more) never make the page jump. At the very top nothing is held: new albums should show.
+    function anchorView(scroller, grid) {
+        if (scroller.scrollTop < 4) return null;
+        const top = scroller.getBoundingClientRect().top;
+        const a = [...grid.querySelectorAll('.card[data-key]')].find(c => c.getBoundingClientRect().bottom > top);
+        if (!a) return null;
+        const key = a.dataset.key, at = a.getBoundingClientRect().top;
+        return () => { const n = grid.querySelector(`.card[data-key="${CSS.escape(key)}"]`); if (n) scroller.scrollTop += n.getBoundingClientRect().top - at; };
+    }
+    function paintBands() {
+        const grid = $('#grid'), scroller = $('#scroller'), scroll = scroller.scrollTop, restore = anchorView(scroller, grid), online = onlineAudio();
+        const { franchises, loose, ungrouped } = LV.bandLayout(state.items, { showUngroupedBelow: online || (state.settings.showUngroupedBelow !== false && !(editMode && state.settings.showUngroupedPanel)) });
+        bandsApplied = true; grid.classList.add('bands'); scroller.dataset.bands = '1';
+        // Every node is rebuilt: the card or franchise head that had keyboard focus gets it back below.
+        const had = document.activeElement?.closest?.('#grid .card[data-key], #grid .fr-head');
+        const focusSel = !had ? null : had.classList.contains('fr-head') ? `.fr.band[data-key="${CSS.escape(had.parentElement.dataset.key)}"] > .fr-head` : `.card[data-key="${CSS.escape(had.dataset.key)}"]`;
+        const secBlock = (label, body, cls = '') => h('section', { class: 'fr plain ' + cls }, h('div', { class: 'sec-label', text: label }), body);
+        grid.replaceChildren(...franchises.map(bandNode),
+            ...(loose.length ? [secBlock(GROUP_LABEL[state.kind] || 'Albums', h('div', { class: 'loose' }, ...loose.map(a => albNode(a))), 'loose-albums')] : []),
+            ...(ungrouped.length ? [secBlock(online ? TRACK_LABEL[state.kind] || 'Tracks' : 'Ungrouped', h('div', { class: state.kind === 'video' ? 'grid ugrid' : 'grid audio ugrid' }, ...ungrouped.map(i => cardFor(i))), online ? 'online-tracks' : 'ungrouped-files')] : []));
+        grid.classList.remove('audio');
+        if (editOpen) { const c = grid.querySelector(`.card[data-key="${CSS.escape(editOpen.key)}"]`); if (c) { c.classList.add('edit-open'); placeEditPanel(editOpen.panel, c); } }
+        // Online results were queued as they arrived (runSearch); the new cards only need watching again.
+        if (online) observeAhead(ungrouped); else fetchAllAhead(ungrouped);
+        scroller.scrollTop = scroll; restore?.();
+        if (focusSel && !document.activeElement?.closest?.('#grid')) grid.querySelector(focusSel)?.focus({ preventScroll: true });
+        paintCrumb(); refocus();
+    }
+    function leaveBands() {
+        if (!bandsApplied) return;
+        bandsApplied = false; $('#grid').classList.remove('bands'); delete $('#scroller').dataset.bands;
+        state.items = state.items.filter(i => !i.inlineOf);
+        $('#grid').replaceChildren(...state.items.map(cardFor));
+    }
+    // Each media type counts in its own words; the group part only when there are groups.
+    const CRUMB_WORDS = { music: ['track', 'album'], audio: ['sound', 'pack'], video: ['video'], image: ['image'], texture: ['texture'], gif: ['GIF'], illustration: ['illustration'] };
+    // more: pages not loaded yet, so the count is only a floor ("88+ tracks").
+    function crumbCounts(kind, n, groups, more = false) {
+        const [unit, group] = CRUMB_WORDS[kind] || ['item'];
+        return [n ? (more ? `${n}+ ${unit}s` : plural(n, unit)) : '', groups && group ? plural(groups, group) : ''].filter(Boolean).join(' · ');
+    }
+    function paintCrumb() {
+        const inLib = state.site === 'folders';
+        $('#libraryCrumb').hidden = !inLib; $('#editLibraryBtn').hidden = !inLib || editMode;
+        $('#librarySize').hidden = !inLib;
+        const q = $('#q'); if (!q.dataset.ph) q.dataset.ph = q.placeholder;
+        q.placeholder = inLib && ['music', 'audio'].includes(state.kind) ? `Search your ${state.kind === 'music' ? 'music' : 'sounds'}, groups, moods` : q.dataset.ph;
+        if (!inLib) return;
+        const top = state.items.filter(i => !i.inlineOf), albums = state.items.filter(i => i.playlist && !LV.isFranchise(i));
+        const n = albums.reduce((s, i) => s + (i.playlist.count || 0), 0) + top.filter(i => !i.playlist).length;
+        // An open group names itself instead: its own bar carries the counts (state.items holds its parts, not the Library).
+        const counts = listView ? '' : crumbCounts(state.kind, n, albums.length, state.hasMore && !state.loading);
+        $('#libraryCrumb').replaceChildren(h('span', { text: 'Library' }), h('span', { text: '/' }), h('b', { text: cap(KIND_LABEL[state.kind] || state.kind) }),
+            ...(listView ? [h('span', { text: '/' }), h('b', { text: listView.title })] : []),
+            ...(counts ? [h('span', { class: 'mono', style: 'font-size: 11px; margin-left: 4px', text: counts })] : []));
+        const o = libraryOverview;
+        $('#librarySize').textContent = o ? `Library · ${o.bytes ? `${(o.bytes / 2 ** 30).toFixed(1)} GB` : plural((o.organized || 0) + (o.ungrouped || 0), 'file')}` : '';
+    }
+
+    // The album side panel: audio groups open beside the grid, never full screen.
+    const albumPanel = { key: null, req: 0 };
+    function paintOpenCover() {
+        for (const c of $('#grid').querySelectorAll('.card.alb')) c.classList.toggle('open', c.dataset.key === albumPanel.key);
+    }
+    function closeAlbumPanel() {
+        if (!albumPanel.key) return;
+        stopHover();
+        state.items = LV.removeMembers(state.items, albumPanel.key);
+        albumPanel.key = null; ++albumPanel.req;
+        $('#albumPanel').hidden = true; $('#albumPanel').replaceChildren();
+        paintOpenCover();
+    }
+    async function openAlbumPanel(item) {
+        if (albumPanel.key === item.key) return closeAlbumPanel();
+        if (albumPanel.key) state.items = LV.removeMembers(state.items, albumPanel.key);
+        albumPanel.key = item.key; const req = ++albumPanel.req;
+        const panel = $('#albumPanel'), fr = franchiseOf(item);
+        paintOpenCover();
+        const close = h('button', { type: 'button', class: 'ib sp-close', 'aria-label': 'Close album', onclick: closeAlbumPanel }, icon('close'));
+        const head = facts => h('div', { class: 'sp-head' }, coverEl(item), h('div', { class: 'col' },
+            h('div', { class: 'sp-crumb', text: [fr ? cardTitle(fr) : GROUP_LABEL[state.kind] || 'Albums', item.section].filter(Boolean).join(' · ') }), h('div', { class: 'sp-title', text: cardTitle(item), title: item.title }),
+            item.author ? h('div', { class: 'sp-artist', text: item.author }) : null, h('div', { class: 'sp-facts', text: facts })), close);
+        const body = h('div', { class: 'tracks' }, h('div', { class: 'sp-note', text: 'Opening…' }));
+        panel.hidden = false; panel.replaceChildren(head([trackWord(item.playlist?.count || 0)].filter(Boolean).join(' · ')), body);
+        try {
+            const r = await api.openPlaylist(item.key, { category: item.category });
+            if (req !== albumPanel.req) return;
+            state.items = LV.insertMembers(state.items, item.key, browseVisible(r.items));
+            const members = state.items.filter(i => i.inlineOf === item.key), discs = members.filter(i => i.divider).length;
+            body.replaceChildren(...(members.length ? members.flatMap((m, n) => [...(m.divider && discs > 1 ? [h('div', { class: 'disc', text: m.divider })] : []), strkNode(m, n + 1 - (discs > 1 ? Math.max(0, members.slice(0, n + 1).map(x => !!x.divider).lastIndexOf(true)) : 0))]) : [h('div', { class: 'sp-note', text: `This ${groupWord(item)} is empty.` })]));
+            panel.firstChild.replaceWith(head([discs > 1 ? `${discs} discs` : '', trackWord(members.length)].filter(Boolean).join(' · ')));
+            fetchAllAhead(members);
+            fillLengths(members, () => req === albumPanel.req);
+        } catch (e) {
+            if (req !== albumPanel.req) return;
+            body.replaceChildren(h('div', { class: 'sp-note', text: `Couldn't open the ${groupWord(item)}: ${e.message}` }));
+        }
+    }
+    document.addEventListener('keydown', e => {
+        if (e.key !== 'Escape' || !albumPanel.key || e.defaultPrevented) return;
+        if (!$('#cardMenu').hidden || !$('#player').hidden || document.querySelector('dialog[open]') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) || basket.sel.keys.length) return;
+        closeAlbumPanel();
+    });
+
+    // A franchise band's own menu (Menus board, "In the library").
+    function bandMenu(e, f) {
+        const shut = !franchiseOpen.has(f.key);
+        showMenu(e,
+            h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); toggleBand(f.key); } }, h('span', { text: shut ? 'Expand' : 'Collapse' })),
+            h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); for (const o of state.items) if (o.group?.role === 'umbrella' && !o.inlineOf && o.key !== f.key) franchiseOpen.delete(o.key); franchiseOpen.add(f.key); paintBands(); } }, h('span', { text: 'Collapse all others' })),
+            h('div', { class: 'msep', role: 'separator' }),
+            h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); setEditMode(true); } }, h('span', { text: 'Edit library…' }), h('kbd', { text: Shortcuts.binding(state.settings, 'organization.edit') || '' })));
+    }
+
+    // Back to the results the playlist was opened from (restore: false = a new search replaces them).
+    function leavePlaylistView(restore = false) {
+        if (editMode) clearEditSelection();
+        if (!listView) return;
+        const { saved, item } = listView;
+        listView = restore ? listStack.pop() || null : null;
+        if (!restore) listStack = [];
+        $('#listBar').hidden = true;
+        if (!restore) return;
+        ++state.reqId;
+        stopHover();
+        Object.assign(state, {
+            items: saved.items, keys: saved.keys, hasMore: saved.hasMore, page: saved.page, exhausted: saved.exhausted, mixCarry: saved.mixCarry || new Map(),
+            dupeCount: saved.dupeCount, hiddenCount: saved.hiddenCount, loading: false,
+        });
+        $('#grid').replaceChildren(...saved.nodes);
+        $('#grid').classList.toggle('audio', saved.audio);
+        $('#grid').classList.remove('tracklist');
+        $('#resultInfo').replaceChildren(...saved.info);
+        $('#moreBtn').hidden = !saved.more;
+        $('#empty').hidden = !saved.empty;
+        $('#scroller').scrollTop = saved.scroll;
+        fetchAllAhead(state.items, true);
+        // Videos downloaded inside the playlist may be in these results too.
+        refreshAllFlags();
+        paintListBar(); paintEditBar();
+        if (saved.organizationDirty) {
+            const refresh = listView?.item?.group?.stable ? reopenAlbum() : runSearch(true);
+            refresh.then(() => { $('#scroller').scrollTop = saved.scroll; });
+        }
+        document.querySelector(`.card[data-key="${CSS.escape(item.key)}"]`)?.focus({ preventScroll: true });
+    }
+
+    function paintListBar() {
+        const bar = $('#listBar');
+        paintLibView();
+        if (!listView) { bar.hidden = true; return; }
+        const { item } = listView;
+        if (item.random) {
+            bar.replaceChildren(
+                h('button', { class: 'btn', title: 'Back to the results (Esc)', onclick: () => leavePlaylistView(true) }, icon('back'), 'Back'),
+                h('div', { class: 'list-head' }, h('div', { class: 'list-title', text: item.title }), h('div', { class: 'list-sub', text: item.random.where })),
+                h('button', { class: 'btn', disabled: listView.loading, title: 'Pick a new set', onclick: () => shuffleAgain() }, 'Shuffle again'),
+                h('button', { class: 'btn', disabled: listView.loading || !state.items.length || !!basket.run, title: 'Pick everything shown here', onclick: pickAllShown }, icon('check'), 'Pick all'));
+            bar.hidden = false;
+            return;
+        }
+        const busy = state.busy.has(item.key);
+        const f = state.busy.get(item.key);
+        const what = listUnit(item);
+        const folder = isFolderGroup(item);
+        const pickable = what !== 'season';
+        const presentation = groupPresentationFor(item);
+        const cover = item.localThumb ? fileUrl(item.localThumb) : item.thumb;
+        const sub = [item.show, countText(item) || groupName(item), folderSeriesBar(item) ? '' : item.author, pickable ? '' : 'click a season to see its episodes'].filter(Boolean).join(' · ');
+        bar.replaceChildren(...[
+            h('button', { class: 'btn', title: 'Back to the results (Esc)', onclick: () => leavePlaylistView(true) }, icon('back'), 'Back'),
+            presentation ? h('span', { class: 'list-cover changeable', style: 'position:relative;overflow:hidden', onclick: e => { if (item.group?.id) coverMenu(e, item); } }, groupArtwork(presentation)) : cover ? h('img', { class: `list-cover${item.group && ['album', 'pack'].includes(item.group.type) ? ' square' : ''}${item.group && item.group.id ? ' changeable' : ''}`, src: cover, alt: '', draggable: 'false', title: item.group && item.group.id ? 'Click (or right-click the card) for Details' : '', onclick: e => { if (item.group && item.group.id) coverMenu(e, item); } }) : null,
+            h('div', { class: 'list-head' }, h('div', { class: 'list-title', text: item.show ? cardTitle(item) : listView.title }), h('div', { class: 'list-sub', hidden: presentation?.details === false, text: sub })),
+            folder && editMode ? h('button', { class: 'btn', onclick: () => openGroupActions(item) }, 'Edit group') : null,
+            pickable ? h('button', { class: 'btn', disabled: listView.loading || !state.items.length || !!basket.run, title: `Pick every ${what} shown here`, onclick: pickAllShown }, icon('check'), 'Pick all') : null,
+            folder ? null : busy
+                ? h('button', { class: 'btn', title: 'Stop downloading the playlist (finished videos stay)', onclick: () => cancelDownload(item.key) }, icon('close'), f != null ? `Stop · ${Math.round(f * 100)}%` : 'Stop')
+                : h('button', { class: 'btn primary', title: 'Every video into a folder named after the playlist (ones you have are skipped)', onclick: () => downloadAll(item.key) }, icon('down'), 'Download all')].filter(Boolean));
+        bar.hidden = false;
+    }
+
+    const folderSeriesBar = item => item.playlist && item.playlist.folder === 'series';
+
+    function pickAllShown() {
+        if (basket.run) return;
+        if (editMode) {
+            let sel = basket.sel;
+            const shown = state.items.filter(editEligible);
+            for (const item of shown) {
+                if (item.group) groupSel.add(item.key);
+                else if (!sel.keys.includes(item.key)) sel = Sel.click(sel, item.key, { ctrl: true }, shown.map(i => i.key));
+            }
+            setBasket(sel); paintEditBar(); return;
+        }
+        const shown = state.items.map(i => i.key);
+        let sel = basket.sel;
+        for (const k of shown) if (!sel.keys.includes(k)) sel = Sel.click(sel, k, { ctrl: true }, shown);
+        setBasket(sel);
+    }
+
+    document.addEventListener('keydown', e => {
+        if (e.key !== 'Escape' || !listView || e.defaultPrevented) return;
+        if (!$('#cardMenu').hidden || !$('#player').hidden || document.querySelector('dialog[open]') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+        leavePlaylistView(true);
+    });
+
+    function playlistOpts(item) {
+        const open = state.items[state.playerIndex] === item && !$('#player').hidden;
+        const opts = {};
+        if (open && item.kind !== 'audio') opts.mode = $('#pYtMode').value;
+        else if (item.ytMode && item.kind !== 'audio') opts.mode = item.ytMode;
+        if (open && !$('#pSaveAsRow').hidden) opts.category = $('#pSaveAs').value;
+        return opts;
+    }
+
+    const CAT_WORD = { music: 'music', sfx: 'a sound effect' };
+    const CAT_FOLDER = { music: 'Music', sfx: 'Sound effects' };
+
+    // Music or sound effect, corrected. A downloaded file moves to the right folder unless a
+    // Resolve project already uses it (then it stays put, so nothing goes offline).
+    async function setCategory(item, category) {
+        if (!item || (item.category === 'music') === (category === 'music')) return;
+        try {
+            const r = await api.setCategory(item.key, category);
+            item.category = category;
+            let msg = `Marked as ${CAT_WORD[category]}.`;
+            if (r.ownFile) msg += ' It\'s your own file, so it stays where it is.';
+            else if (!r.downloaded) msg += ` It'll be saved to your ${CAT_FOLDER[category]} folder.`;
+            else if (r.moved) msg += ` Moved it to your ${CAT_FOLDER[category]} folder.`;
+            else if (r.inUse) msg += ' The file stays where it is, because a Resolve project uses it.';
+            const tab = category === 'music' ? 'Music' : 'Sound';
+            if (isSound(state.kind) && state.kind !== (category === 'music' ? 'music' : 'audio') && item.source !== 'folders') msg += ` From now on it shows under ${tab}.`;
+            toast(msg, 'ok');
+            const card = document.querySelector(`.card[data-key="${CSS.escape(item.key)}"]`);
+            if (card) card.classList.toggle('moved-away', isSound(state.kind) && state.site !== 'library' && item.source !== 'folders' && state.kind !== (category === 'music' ? 'music' : 'audio'));
+            if (state.items[state.playerIndex] === item) paintPlayer();
+        } catch (e) { toast(e.message, 'err'); }
+    }
+
+    // A card's tags (AI ones dashed): the first two, then "+N" (opens Edit tags); a click on a tag shows everything with it.
+    const CARD_TAGS = 2;
+    function tagRow(item) {
+        if (state.site === 'library' || state.site === 'folders' || item.source === 'folders') return null;
+        const list = item.aiTags || [];
+        if (!list.length || !state.settings.tagsOnCards) return null;
+        const chips = list.slice(0, CARD_TAGS).map(t => h('button', {
+            class: `tag${t.franchise ? ' franchise' : t.ai ? ' ai' : ''}`, type: 'button', 'data-act': 'tag', 'data-tag': t.name, text: t.name,
+            title: t.franchise ? `Franchise: show everything of “${t.name}”` : `${t.ai ? 'Automatic tag' : 'Your tag'}: show everything tagged “${t.name}” (right-click the card to edit)`,
+        }));
+        if (list.length > CARD_TAGS) chips.push(h('button', {
+            class: 'tag more', type: 'button', 'data-act': 'tags-edit', text: `+${list.length - CARD_TAGS}`,
+            title: list.slice(CARD_TAGS).map(t => t.name).join(', '),
+        }));
+        return h('div', { class: 'tags-wrap' }, h('div', { class: 'tags' }, ...chips));
+    }
+
+    // New tags for a key (edited by hand): the card shows them right away.
+    function setTags(key, list) {
+        const item = itemByKey(key);
+        if (!item) return;
+        item.aiTags = list || [];
+        const card = document.querySelector(`.card[data-key="${CSS.escape(key)}"]`);
+        if (!card) return;
+        const row = tagRow(item);
+        const old = card.querySelector('.tags-wrap');
+        if (old) old.replaceWith(row || ''); else if (row) card.querySelector('.info').after(row);
+    }
+
+    // ---------- tag editor (right-click → Edit tags…) ----------
+    let tagsFor = null;
+    function openTags(item) {
+        tagsFor = item;
+        $('#tagsTitle').textContent = `Tags of “${item.title}”`;
+        paintTagEditor();
+        $('#tagsInput').value = '';
+        $('#tagsDlg').showModal();
+        $('#tagsInput').focus();
+    }
+    function paintTagEditor() {
+        const list = tagsFor.aiTags || [];
+        $('#tagsList').replaceChildren(...(list.length ? list.map(t => h('span', { class: `tag${t.franchise ? ' franchise' : t.ai ? ' ai' : ''}`, title: t.franchise ? 'Franchise tag: change it from the card\'s menu' : t.ai ? 'Added automatically' : 'Added by you' }, t.name,
+            t.franchise ? null : h('button', { type: 'button', title: `Remove “${t.name}”`, 'aria-label': `Remove ${t.name}`, text: '×', onclick: () => editTags(api.tagRemove(tagsFor.key, t.name)) })))
+            : [h('span', { class: 'none', text: 'No tags yet. Add your own.' })]));
+    }
+    async function editTags(promise) {
+        try {
+            const list = await promise;
+            setTags(tagsFor.key, list);
+            tagsFor.aiTags = list;
+            paintTagEditor();
+        } catch (e) { toast(e.message, 'err'); }
+    }
+    function addTypedTag() {
+        const v = $('#tagsInput').value.trim();
+        if (!v) return;
+        $('#tagsInput').value = '';
+        editTags(api.tagAdd(tagsFor.key, v));
+    }
+    $('#tagsAdd').addEventListener('click', addTypedTag);
+    $('#tagsInput').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addTypedTag(); } });
+    // ---------- Folders: your disk (chunks 218, 226): tree with chevrons and pins, clickable path, tiles or list ----------
+    const FOLDER_SVG = w => `<svg width="${w}" height="${w}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="${w > 20 ? 1 : 1.4}" stroke-linejoin="round" aria-hidden="true"><path d="M2 4.5h4l1.5 1.5H14v6.5H2z"/></svg>`;
+    const CHEV_SVG = '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 1.5L7 5l-3.5 3.5"/></svg>';
+    const PIN_SVG = on => `<svg width="13" height="13" viewBox="0 0 16 16" fill="${on ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M6 2h4l-.6 4 2.1 2.5v1H4.5v-1L6.6 6zM8 9.5V14"/></svg>`;
+    const PANEL_SVG = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.6"/><path d="M6 3v10"/></svg>';
+    const compact = n => n >= 1000 ? `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k` : String(n);
+    const escD = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+    const dkey = p => String(p).replace(/[\\/]+$/, '').toLowerCase();
+    const SORT_LABELS = { name: 'Name', files: 'Files', mod: 'Date modified' };
+    const NAT = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+    const disk = { path: '', back: [], view: null, filter: '', kb: null, ui: null };
+    // What the panel remembers (settings.folderUi): folders left open (null = just the roots), pins, sort, tiles or list, width, rail.
+    const diskUi = () => disk.ui || (disk.ui = { open: null, pins: [], sort: 'name', dir: 1, view: 'grid', rail: false, width: 252, pinsHidden: false, ...(state.settings.folderUi || {}) });
+    let diskUiTimer;
+    const saveDiskUi = () => { clearTimeout(diskUiTimer); diskUiTimer = setTimeout(() => api.saveSettings({ folderUi: diskUi() }).catch(() => {}), 400); };
+    const isPinned = p => diskUi().pins.some(x => dkey(x) === dkey(p));
+    const rowOf = p => disk.view && disk.view.tree.find(r => dkey(r.path) === dkey(p));
+    const isOpenDir = p => (diskUi().open || []).some(x => dkey(x) === dkey(p));
+    function setOpen(paths, on) {
+        const u = diskUi(), keys = new Set(paths.map(dkey));
+        u.open = [...(u.open || []).filter(x => !keys.has(dkey(x))), ...(on ? paths : [])];
+        saveDiskUi();
+    }
+    const below = p => (disk.view ? disk.view.tree : []).filter(r => dkey(r.path).startsWith(`${dkey(p)}\\`) || dkey(r.path).startsWith(`${dkey(p)}/`));
+    function togglePin(p) {
+        const u = diskUi(), on = isPinned(p);
+        u.pins = on ? u.pins.filter(x => dkey(x) !== dkey(p)) : [...u.pins, p];
+        saveDiskUi(); paintDiskChrome();
+        if (!on) toast(`Pinned “${(rowOf(p) || { name: p }).name}” to the top`);
+    }
+    function openFolder(path, { push = true } = {}) {
+        if (push && disk.path && path !== disk.path) disk.back.push(disk.path);
+        disk.path = path;
+        runSearch(true);
+    }
+    const fmtDay = ms => ms ? new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+    // Subfolders / files in the chosen order (name, files below, date), either way.
+    function sortedSubs(subs) {
+        const { sort, dir } = diskUi(), by = { name: (a, b) => NAT(a.name, b.name), files: (a, b) => (a.files ?? -1) - (b.files ?? -1), mod: (a, b) => (a.mtime || 0) - (b.mtime || 0) }[sort];
+        return [...subs].sort((a, b) => by(a, b) * dir || NAT(a.name, b.name));
+    }
+    function sortedFiles(files) {
+        const { sort, dir } = diskUi();
+        return sort === 'mod' ? [...files].sort((a, b) => ((a.mtime || 0) - (b.mtime || 0)) * dir) : dir < 0 ? [...files].reverse() : files; // by name (Files has no count per file)
+    }
+    function tileHtml(d) {
+        const pin = isPinned(d.path);
+        return `<div class="ft" role="button" tabindex="0" data-path="${escD(d.path)}" aria-label="Open folder ${escD(d.name)}"><span class="fi">${FOLDER_SVG(18)}</span><span class="tx"><span class="n">${escD(d.name)}</span><span class="s">${d.files == null ? 'folder' : d.files ? `${compact(d.files)} files` : 'empty'}${d.folders ? ` · ${plural(d.folders, 'folder')}` : ''}</span></span><button type="button" class="pin${pin ? ' is' : ''}" data-pin aria-label="${pin ? 'Unpin' : 'Pin'} ${escD(d.name)}" title="${pin ? 'Unpin' : 'Pin to top'}">${PIN_SVG(pin)}</button></div>`;
+    }
+    function folderRowHtml(d) {
+        const pin = isPinned(d.path);
+        return `<div class="fr" data-path="${escD(d.path)}" tabindex="0"><span class="ico">${FOLDER_SVG(16)}</span><span class="trunc">${escD(d.name)}</span><span class="num">${d.folders || '–'}</span><span class="num">${d.files == null ? '–' : compact(d.files)}</span><span class="num l">${fmtDay(d.mtime)}</span><button type="button" class="pin${pin ? ' is' : ''}" data-pin aria-label="${pin ? 'Unpin' : 'Pin'} ${escD(d.name)}">${PIN_SVG(pin)}</button></div>`;
+    }
+    function fileRowHtml(f) {
+        return `<div class="fr file" data-key="${escD(f.key)}" tabindex="0"><span class="th">${f.thumb ? `<img src="${escD(f.thumb)}" alt="" loading="lazy">` : ''}</span><span class="trunc">${escD(f.title || f.name || '')}</span><span class="num l">${escD(f.kind || '')}${f.duration ? ` · ${fmtDuration(f.duration, f.kind)}` : ''}</span><span class="num">${f.width ? `${f.width}×${f.height}` : ''}</span><span class="num l">${fmtDay(f.mtime)}</span><span></span></div>`;
+    }
+    // The open folder's header (clickable path, counts, Pin) and, above the cards, its subfolders (in the list view its files too).
+    function paintDiskTop() {
+        const v = disk.view, top = $('#diskTop'), u = diskUi();
+        top.hidden = state.site !== 'disk' || !v || !v.path;
+        if (top.hidden) return;
+        const parts = v.crumb, pin = isPinned(v.path);
+        const path = parts.map((c, i) => `${i ? '<span class="sep">›</span>' : ''}${i === parts.length - 1 ? `<h2>${escD(c.name)}</h2>` : `<button type="button" data-path="${escD(c.path)}" title="${escD(c.path)}">${escD(c.name)}</button>`}`).join('');
+        const meta = v.searched ? '' : `${v.subs.length ? `${plural(v.subs.length, 'folder')} · ` : ''}${plural(v.total, 'file')}`;
+        const subs = v.searched ? [] : sortedSubs(v.subs), list = u.view === 'list' && !v.searched;
+        const head = `<div class="fhead"><div class="path" aria-label="Folder path">${path}</div><span class="meta">${meta}</span><span class="grow"></span><button type="button" class="btn sm" data-pin aria-pressed="${pin}">${PIN_SVG(pin)} ${pin ? 'Pinned' : 'Pin folder'}</button></div>`;
+        const label = t => `<p class="sh">${t}</p>`;
+        const folders = !subs.length ? '' : label('Folders in here') + (list
+            ? `<div class="flist"><div class="fr h"><span></span><span>Name</span><span class="num">Folders</span><span class="num">Files</span><span class="num l">Modified</span><span></span></div>${subs.map(folderRowHtml).join('')}</div>`
+            : `<div class="fgrid">${subs.map(tileHtml).join('')}</div>`);
+        const files = list && v.files.length ? label(subs.length ? 'Files directly in this folder' : 'Files') + `<div class="flist"><div class="fr h file"><span></span><span>Name</span><span class="num l">Type</span><span class="num">Size</span><span class="num l">Modified</span><span></span></div>${sortedFiles(v.files).map(fileRowHtml).join('')}</div>` : '';
+        top.innerHTML = head + folders + files;
+    }
+    // Rows the tree shows: every folder whose parents are open; a filter shows the matches and the folders above them.
+    function visibleRows() {
+        const v = disk.view;
+        if (!v) return [];
+        const q = disk.filter.trim().toLowerCase();
+        if (q) {
+            const by = new Map(v.tree.map(r => [dkey(r.path), r])), hit = new Set();
+            for (const r of v.tree) if (r.name.toLowerCase().includes(q)) for (let x = r; x; x = x.parent && by.get(dkey(x.parent))) hit.add(dkey(x.path));
+            return v.tree.filter(r => hit.has(dkey(r.path)));
+        }
+        const out = []; let hide = Infinity;
+        for (const r of v.tree) {
+            if (r.depth > hide) continue;
+            hide = isOpenDir(r.path) ? Infinity : r.depth;
+            out.push(r);
+        }
+        return out;
+    }
+    function treeRowHtml(r, i) {
+        const on = dkey(r.path) === dkey(disk.path), q = !!disk.filter.trim(), open = q || isOpenDir(r.path), pin = isPinned(r.path);
+        return `<div class="ti${r.depth ? '' : ' root'}${r.group ? ' group' : ''}${on ? ' on' : ''}${r.empty ? ' empty' : ''}${disk.kb === i ? ' kb' : ''}" role="treeitem" aria-level="${r.depth + 1}"${r.kids ? ` aria-expanded="${open}"` : ''} aria-selected="${on}" data-path="${escD(r.path)}" style="--pad:${6 + r.depth * 22}px" title="${escD(r.path)}"><button type="button" class="chev${r.kids ? (open ? ' open' : '') : ' none'}" data-chev tabindex="-1" aria-label="${open ? 'Collapse' : 'Expand'} ${escD(r.name)}">${CHEV_SVG}</button><span class="ico">${FOLDER_SVG(15)}</span><span class="nm">${escD(r.name)}${r.added ? '<small title="Also added on its own in Settings. Listed once, here.">· also added</small>' : ''}</span>${r.empty ? '<span class="tag">empty</span>' : `<span class="cnt">${compact(r.count)}</span>`}${r.group ? '' : `<button type="button" class="pin${pin ? ' is' : ''}" data-pin tabindex="-1" aria-label="${pin ? 'Unpin' : 'Pin'} ${escD(r.name)}" title="${pin ? 'Unpin' : 'Pin to top'}">${PIN_SVG(pin)}</button>`}</div>`;
+    }
+    // Only the scrolling part (the filter box keeps its focus while you type).
+    function paintTreeRows() {
+        const v = disk.view, box = $('#diskTree .t-scroll');
+        if (!box) return;
+        const u = diskUi(), rows = visibleRows(), pins = u.pins.map(rowOf).filter(Boolean);
+        const pinRow = r => { const up = r.parent && rowOf(r.parent); return `<div class="ti${dkey(r.path) === dkey(disk.path) ? ' on' : ''}" data-path="${escD(r.path)}" style="--pad:6px" title="${escD(r.path)}"><span class="ico">${FOLDER_SVG(15)}</span><span class="nm">${escD(r.name)}${up ? `<small>${escD(up.name)}</small>` : ''}</span><button type="button" class="pin is" data-pin tabindex="-1" aria-label="Unpin ${escD(r.name)}" title="Unpin">${PIN_SVG(true)}</button></div>`; };
+        box.innerHTML = (pins.length ? `<div class="sec"><span>Pinned</span><i class="ln"></i><button type="button" data-act="secPins">${u.pinsHidden ? 'Show' : 'Hide'}</button></div>${u.pinsHidden ? '' : pins.map(pinRow).join('')}`
+            : '<div class="sec"><span>Pinned</span><i class="ln"></i></div><div class="hint">Click the pin on any folder to keep it here.</div>')
+            + '<div class="sec"><span>Your folders</span><i class="ln"></i><button type="button" data-act="expandAll">Expand all</button></div>'
+            + (rows.length ? rows.map(treeRowHtml).join('') : `<div class="hint">${v && v.tree.length ? `No folder named “${escD(disk.filter)}”.` : 'No folders added yet.'}</div>`);
+    }
+    function paintTree() {
+        const v = disk.view, t = $('#diskTree'), u = diskUi();
+        t.classList.toggle('rail', u.rail);
+        t.style.setProperty('--sw', `${u.width}px`);
+        if (u.rail) {
+            const pins = u.pins.map(rowOf).filter(Boolean), roots = (v ? v.tree : []).filter(r => !r.group && (!r.depth || (r.depth === 1 && (rowOf(r.parent) || {}).group)));
+            const ico = r => `<div class="ti${dkey(r.path) === dkey(disk.path) ? ' on' : ''}" data-path="${escD(r.path)}" title="${escD(r.name)}"><span class="ico">${FOLDER_SVG(16)}</span></div>`;
+            t.innerHTML = `<div class="t-head"><button type="button" class="ib" data-act="rail" title="Show folder panel" aria-label="Show folder panel">${PANEL_SVG}</button></div><div class="t-scroll">${pins.map(ico).join('')}${pins.length ? '<hr>' : ''}${roots.map(ico).join('')}</div>`;
+            return;
+        }
+        const had = t.contains(document.activeElement) ? (document.activeElement.id === 'diskFilter' ? '#diskFilter' : '.t-scroll') : '';
+        t.innerHTML = `<div class="t-head"><label class="t-filter"><input id="diskFilter" placeholder="Filter folders" value="${escD(disk.filter)}" aria-label="Filter folders" autocomplete="off"></label>
+            <button type="button" class="ib" data-act="collapseAll" title="Collapse / expand all" aria-label="Collapse or expand all"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4-3 4 3M4 10l4 3 4-3"/></svg></button>
+            <button type="button" class="ib" data-act="rail" title="Shrink the folder panel to a rail" aria-label="Collapse panel">${PANEL_SVG}</button></div>
+            <div class="t-scroll" role="tree" aria-label="Folders" tabindex="0"></div>
+            <div class="t-foot"><span>${v ? plural(v.tree.filter(r => !r.depth).length, 'location') : ''}</span><span class="grow"></span><button type="button" class="btn ghost sm" data-act="add" title="Add a folder in Settings">+ Add folder</button></div>
+            <div class="rz" role="separator" aria-orientation="vertical" aria-label="Resize folder panel"></div>`;
+        paintTreeRows();
+        if (had) t.querySelector(had)?.focus(); // Enter / P repaint the tree; arrow keys keep working
+    }
+    // The bar parts that follow the open folder: back, up, sort, view, tree. Called from syncControls and after a listing.
+    function paintDiskChrome() {
+        const on = state.site === 'disk';
+        $('#diskNav').hidden = !on; $('#diskSort').hidden = !on; $('#diskView').hidden = !on; $('#diskTree').hidden = !on; $('#sizeBtn').parentElement.hidden = on; $('#scroller').toggleAttribute('data-disk', on);
+        if (!on) { $('#diskTop').hidden = true; return; }
+        const v = disk.view, u = diskUi();
+        $('#diskBack').disabled = !disk.back.length;
+        $('#diskUp').disabled = !(v && v.up);
+        $('#diskSort').textContent = `Sort: ${SORT_LABELS[u.sort]} ${u.dir > 0 ? '↑' : '↓'}`;
+        $('#diskView').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.mode === u.view));
+        paintTree();
+        paintDiskTop();
+    }
+    async function paintDisk(req) {
+        let v;
+        try { v = await api.disk({ path: disk.path, kind: state.collKind, query: state.query }); }
+        catch (err) { if (req === state.reqId) { state.loading = false; $('#grid').replaceChildren(); showEmpty('Could not read the folders', err.message); } return; }
+        if (req !== state.reqId) return;
+        state.loading = false;
+        disk.view = v; disk.path = v.path; disk.kb = null;
+        const u = diskUi();
+        if (!u.open) u.open = v.tree.filter(r => !r.depth).map(r => r.path);
+        // Opening a folder opens the folders above it.
+        for (let r = rowOf(v.path); r && r.parent; r = rowOf(r.parent)) if (!isOpenDir(r.parent)) setOpen([r.parent], true);
+        state.items = v.files; state.keys = new Set(v.files.map(f => f.key));
+        // The list view shows the files as rows in #diskTop; a search always shows cards.
+        $('#grid').replaceChildren(...(u.view === 'list' && !v.searched ? [] : sortedFiles(v.files).map(f => cardFor(f))));
+        const here = v.crumb.length ? v.crumb[v.crumb.length - 1].name : 'this folder';
+        $('#resultInfo').replaceChildren(v.searched ? (v.matches > v.files.length ? `${v.files.length} of ${v.matches} matches in ${here} and below — refine search` : `${v.files.length} ${v.files.length === 1 ? 'match' : 'matches'} in ${here} and below`) : `${plural(v.subs.length, 'folder')} · ${plural(v.total, 'file')}`);
+        $('#empty').hidden = true;
+        if (!v.tree.length) showEmpty('No folders added yet', 'Add one in Settings › Library.');
+        else if (v.searched && !v.files.length) showEmpty(`Nothing in ${here} matches “${state.query}”`, 'Clear the search to see the folder again.');
+        else if (!v.subs.length && !v.files.length) showEmpty('This folder is empty', '');
+        paintDiskChrome();
+        paintLegend();
+        paintLibView();
+    }
+    const repaintDisk = () => { if (disk.view) paintDisk(state.reqId); };
+    function diskFolderMenu(e, dir) {
+        e.preventDefault();
+        const roots = state.settings.localFolders || [], root = roots.find(x => dkey(x) === dkey(dir)), r = rowOf(dir), pin = isPinned(dir), open = isOpenDir(dir);
+        showMenu(e, mi('Open', () => openFolder(dir)),
+            mi(pin ? 'Unpin from top' : 'Pin to top', () => togglePin(dir), { k: 'P' }), h('div', { class: 'msep' }),
+            r && r.kids ? mi(open ? 'Collapse' : 'Expand', () => { setOpen([dir], !open); paintTreeRows(); }, { k: open ? '←' : '→' }) : null,
+            r && r.kids ? mi('Expand all below', () => { setOpen([dir, ...below(dir).filter(x => x.kids).map(x => x.path)], true); paintTreeRows(); }) : null,
+            r && r.kids ? mi('Collapse all below', () => { setOpen([dir, ...below(dir).map(x => x.path)], false); paintTreeRows(); }) : null,
+            h('div', { class: 'msep' }),
+            mi('Search in this folder', () => { if (dkey(dir) !== dkey(disk.path)) openFolder(dir); $('#q').focus(); }),
+            mi('Open in Explorer', () => api.openFolder(dir).catch(err => toast(err.message, 'err'))),
+            mi('Copy path', () => api.copyText(dir).then(() => toast('Path copied'), () => toast('Could not copy'))),
+            root ? h('div', { class: 'msep' }) : null,
+            root ? mi('Remove from Stock Browser', async () => {
+                try {
+                    const types = { ...(state.settings.folderTypes || {}) };
+                    delete types[root];
+                    state.settings = await api.saveSettings({ localFolders: roots.filter(x => x !== root), folderTypes: types });
+                    runSearch(true);
+                } catch (err) { toast(err.message, 'err'); }
+            }, { danger: true }) : null);
+    }
+    const dirOf = el => { const b = el.closest('[data-path]'); return b ? b.dataset.path : ''; };
+    $('#diskTree').addEventListener('click', e => {
+        const t = e.target, row = t.closest('.ti[data-path]');
+        if (t.closest('[data-chev]') && row) { const p = row.dataset.path; setOpen([p], !isOpenDir(p)); disk.kb = null; paintTreeRows(); return; }
+        if (t.closest('[data-pin]') && row) return togglePin(row.dataset.path);
+        const act = t.closest('[data-act]');
+        if (act) {
+            const u = diskUi(), v = disk.view, k = act.dataset.act;
+            if (k === 'rail') { u.rail = !u.rail; saveDiskUi(); paintTree(); }
+            else if (k === 'collapseAll') {
+                const keep = []; // the open folder's ancestors stay open so it stays visible
+                for (let r = rowOf(disk.path); r && r.parent; r = rowOf(r.parent)) keep.push(r.parent);
+                if (v.tree.every(r => !r.kids || keep.includes(r.path) || !isOpenDir(r.path))) setOpen(v.tree.filter(r => r.kids).map(r => r.path), true); // already collapsed: expand
+                else { u.open = keep; saveDiskUi(); }
+                paintTreeRows();
+            }
+            else if (k === 'expandAll') { setOpen(v.tree.filter(r => r.kids).map(r => r.path), true); paintTreeRows(); }
+            else if (k === 'secPins') { u.pinsHidden = !u.pinsHidden; saveDiskUi(); paintTreeRows(); }
+            else if (k === 'add') openSettings('library');
+            return;
+        }
+        const g = row && rowOf(row.dataset.path);
+        if (g && g.group) { setOpen([g.path], !isOpenDir(g.path)); paintTreeRows(); } else if (row) openFolder(row.dataset.path);
+    });
+    $('#diskTree').addEventListener('dblclick', e => {
+        const row = e.target.closest('.ti[data-path]'), r = row && rowOf(row.dataset.path);
+        if (r && r.kids && !e.target.closest('[data-pin], [data-chev]')) { setOpen([r.path], !isOpenDir(r.path)); paintTreeRows(); }
+    });
+    $('#diskTree').addEventListener('contextmenu', e => { const row = e.target.closest('.ti[data-path]:not(.group)'); if (row) diskFolderMenu(e, row.dataset.path); });
+    $('#diskTree').addEventListener('input', e => { if (e.target.id === 'diskFilter') { disk.filter = e.target.value; disk.kb = null; paintTreeRows(); } });
+    // Keyboard in the tree: arrows move and open/close, Enter opens, P pins, * opens everything below.
+    $('#diskTree').addEventListener('keydown', e => {
+        if (e.target.id === 'diskFilter') { if (e.key === 'Escape' && disk.filter) { disk.filter = ''; e.target.value = ''; paintTreeRows(); } return; }
+        if (!e.target.closest('.t-scroll')) return;
+        const rows = visibleRows(), i = disk.kb != null ? disk.kb : Math.max(0, rows.findIndex(r => dkey(r.path) === dkey(disk.path))), r = rows[i];
+        if (!r || !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', 'p', 'P', '*'].includes(e.key)) return;
+        e.preventDefault();
+        if (e.key === 'ArrowDown') disk.kb = Math.min(rows.length - 1, i + 1);
+        else if (e.key === 'ArrowUp') disk.kb = Math.max(0, i - 1);
+        else if (e.key === 'ArrowRight') { if (r.kids && !isOpenDir(r.path)) setOpen([r.path], true); else if (r.kids) disk.kb = i + 1; }
+        else if (e.key === 'ArrowLeft') { if (r.kids && isOpenDir(r.path)) setOpen([r.path], false); else if (r.parent) disk.kb = rows.findIndex(x => dkey(x.path) === dkey(r.parent)); }
+        else if (e.key === 'Enter') { if (!r.group) return openFolder(r.path); setOpen([r.path], !isOpenDir(r.path)); }
+        else if (e.key === '*') setOpen([r.path, ...below(r.path).filter(x => x.kids).map(x => x.path)], true);
+        else if (r.group) return;
+        else return togglePin(r.path);
+        paintTreeRows();
+        $('#diskTree .ti.kb')?.scrollIntoView({ block: 'nearest' });
+    });
+    // Drag the panel's right edge (200-420 px).
+    $('#diskTree').addEventListener('mousedown', e => {
+        const z = e.target.closest('.rz');
+        if (!z) return;
+        e.preventDefault();
+        const u = diskUi(), x0 = e.clientX, w0 = u.width;
+        z.classList.add('drag');
+        const move = ev => { u.width = Math.max(200, Math.min(420, w0 + ev.clientX - x0)); $('#diskTree').style.setProperty('--sw', `${u.width}px`); };
+        const up = () => { z.classList.remove('drag'); removeEventListener('mousemove', move); removeEventListener('mouseup', up); saveDiskUi(); };
+        addEventListener('mousemove', move); addEventListener('mouseup', up);
+    });
+    // The open folder's header, tiles and list rows.
+    $('#diskTop').addEventListener('click', e => {
+        const t = e.target;
+        if (t.closest('[data-pin]')) { const row = t.closest('[data-path]'); return togglePin(row ? row.dataset.path : disk.path); }
+        const file = t.closest('.fr.file[data-key]');
+        if (file) return void openPlayer(file.dataset.key);
+        const p = dirOf(t);
+        if (p) openFolder(p);
+    });
+    $('#diskTop').addEventListener('keydown', e => {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        if (e.target.closest('button')) return; // the pin and the path buttons do their own click
+        e.preventDefault();
+        const file = e.target.closest('.fr.file[data-key]');
+        if (file) openPlayer(file.dataset.key); else if (e.target.closest('.ft, .fr')) openFolder(dirOf(e.target));
+    });
+    $('#diskTop').addEventListener('contextmenu', e => {
+        const file = e.target.closest('.fr.file[data-key]');
+        if (file) { e.preventDefault(); return openCardMenu(e, itemByKey(file.dataset.key)); }
+        const p = e.target.closest('.ft, .fr') ? dirOf(e.target) : '';
+        if (p) diskFolderMenu(e, p);
+    });
+    $('#diskBack').addEventListener('click', () => { if (disk.back.length) openFolder(disk.back.pop(), { push: false }); });
+    $('#diskUp').addEventListener('click', () => { if (disk.view && disk.view.up) openFolder(disk.view.up); });
+    $('#diskView').addEventListener('click', e => {
+        const b = e.target.closest('[data-mode]');
+        if (!b || diskUi().view === b.dataset.mode) return;
+        diskUi().view = b.dataset.mode; saveDiskUi(); repaintDisk();
+    });
+    $('#diskSort').addEventListener('click', e => {
+        const u = diskUi(), pick = s => () => { if (u.sort === s) u.dir *= -1; else { u.sort = s; u.dir = 1; } saveDiskUi(); paintDiskChrome(); };
+        const r = e.currentTarget.getBoundingClientRect();
+        showMenu({ clientX: r.left, clientY: r.bottom + 4 },
+            ...Object.entries(SORT_LABELS).map(([s, label]) => mi(label, pick(s), { checked: u.sort === s })), h('div', { class: 'msep' }),
+            mi(u.dir > 0 ? 'Descending' : 'Ascending', () => { u.dir *= -1; saveDiskUi(); paintDiskChrome(); }));
+    });
+    function diskMenu(e, item) {
+        const connected = state.resolve.connected, why = connected ? undefined : 'Open this panel from Resolve to add to the timeline';
+        showMenu(e, mi('Add to timeline', () => doAction('add', item.key), { k: 'Enter', disabled: !connected, title: why }), mi('Media Pool only', () => doAction('import', item.key), { disabled: !connected, title: why }),
+            h('div', { class: 'msep' }), mi('Find similar', () => findSimilar(item)),
+            mi('Open in Explorer', () => api.showInFolder(item.key).catch(err => toast(err.message, 'err'))),
+            mi('Copy path', () => api.copyText(item.path || item.key).then(() => toast('Path copied'), () => toast('Could not copy'))), h('div', { class: 'msep' }),
+            mi('Star into', null, { sub: collectionMenuItems(item).slice(1) }));
+    }
+
+    function findSimilar(item) {
+        const q = Similar.similarQuery(item);
+        if (!q) { toast('Nothing to compare this with.'); return; }
+        if (!$('#player').hidden) closePlayer();
+        $('#q').value = q;
+        if (q !== state.query) { state.query = q; beginSearchSession(); }
+        runSearch(true);
+    }
+
+    function openCardMenu(e, item) {
+        if (state.site === 'disk') return diskMenu(e, item);
+        const music = item.category === 'music';
+        const thisIs = (cat, label) => mi(label, () => setCategory(item, cat), { checked: (cat === 'music') === music });
+        const connected = state.resolve.connected, why = connected ? undefined : 'Open this panel from Resolve to add to the timeline';
+        const inPanel = item.kind === 'audio' && !item.playlist && e.target?.closest?.('#albumPanel');
+        const put = inPanel ? [mi('Add to timeline', () => doAction('add', item.key), { k: 'Enter', disabled: !connected, title: why }), mi('Media Pool only', () => doAction('import', item.key), { disabled: !connected, title: why }),
+            mi('Clear In and Out', () => setMark(item, null), { k: 'Alt+X' }), h('div', { class: 'msep' }), mi('This is…', null, { sub: [thisIs('sfx', 'A sound effect'), thisIs('music', 'Music')] }), h('div', { class: 'msep' })]
+            : item.kind === 'audio' ? [mi('This is…', null, { sub: [thisIs('sfx', 'A sound effect'), thisIs('music', 'Music')] }), h('div', { class: 'msep' })]
+            : [mi('Add to timeline', () => doAction('add', item.key), { k: 'Enter', disabled: !connected, title: why }), mi('Media Pool only', () => doAction('import', item.key), { disabled: !connected, title: why }), h('div', { class: 'msep' })];
+        const tagItem = mi('Edit tags…', () => openTags(item));
+        const similar = item.playlist ? null : mi('Find similar', () => findSimilar(item));
+        const site = item.gif && item.pageUrl ? mi('Open page', () => api.openExternal(item.pageUrl))
+            : item.key && item.downloaded ? mi('Open in Explorer', () => api.showInFolder(item.key).catch(err => toast(err.message, 'err'))) : null;
+        showMenu(e, ...put, tagItem, similar, site, h('div', { class: 'msep' }),
+            mi('Star into', null, { sub: collectionMenuItems(item).slice(1) }));
+    }
+
+    // Right-click on a YouTube playlist card: open it or download it all, in the way chosen here (kept on the card).
+    function playlistMenu(e, item) {
+        const cur = item.ytMode || state.settings.youtubeMode || 'av';
+        const mode = (v, label) => mi(label, () => { item.ytMode = v; }, { checked: cur === v });
+        showMenu(e, mi('Open playlist', () => openPlaylistView(item.key), { k: 'Enter' }), mi('Download all', () => downloadAll(item.key, playlistOpts(item))),
+            ...(item.kind === 'audio' ? [] : [h('div', { class: 'msep' }), h('div', { class: 'mh', text: 'Download as' }), mode('av', 'Video and audio'), mode('video', 'Only video'), mode('audio', 'Only audio')]));
+    }
+
+    const nextDiscLabel = it => `Disc ${state.items.slice(0, Math.max(0, state.items.indexOf(it))).filter(x => x.divider).length + (state.items[0] && state.items[0].divider ? 1 : 2)}`;
+    // Open the same album again (after a divider edit) and keep the scroll position.
+    async function reopenAlbum() {
+        const top = $('#scroller').scrollTop, it = listView.item;
+        await openListView(it, () => api.openPlaylist(it.key, { category: it.category }));
+        $('#scroller').scrollTop = top;
+    }
+
+    // Videos that may have sound (not GIFs, playlists or stickers): "Add to timeline" can place the picture, the sound, or both.
+    function hasSound(item) { return item.kind === 'video' && !item.gif && !item.playlist; }
+    // Clips that "Convert on add" can make a Resolve-friendly copy of (same as the backend: not stickers / pictures).
+    function canConvert(item) { return (item.kind === 'video' || item.kind === 'audio') && !item.gif && !item.playlist; }
+    const CONVERT_CHOICES = {
+        video: [['dnxhr', 'DNxHR HQ (.mov)'], ['prores', 'ProRes 422 (.mov)'], ['mp4', 'MP4 H.264']],
+        audio: [['wav', 'WAV 48 kHz']],
+    };
+
+    // "Convert to…": format and its settings, then an explicit "Convert and add". preset: the format to start on.
+    // baseOpts: the player's other choices (a part), or {} on cards; null = they don't make sense (the player says why).
+    function openConvertDialog(item, baseOpts, preset) {
+        if (!item || !canConvert(item) || baseOpts() === null) return;
+        const O = StockConvertOpts, dlg = $('#convertDlg'), body = $('#convertBody');
+        const sound = hasSound(item);
+        const mode0 = sound ? (baseOpts() || {}).mode : null;
+        const chosen = { mode: ['av', 'video', 'audio'].includes(mode0) ? mode0 : 'av', format: preset, values: {} };
+        const kindNow = () => (item.kind === 'audio' || chosen.mode === 'audio' ? 'audio' : 'video');
+        const seg = (name, choices, value, onpick) => h('div', { class: 'cv-row' }, h('span', { class: 'lab', text: name }),
+            h('div', { class: 'seg', role: 'radiogroup', 'aria-label': name }, ...choices.map(([v, label]) =>
+                h('button', { type: 'button', role: 'radio', 'aria-checked': String(String(v) === String(value)), class: String(v) === String(value) ? 'on' : '', 'data-value': String(v), text: O.shortLabel(label), onclick: () => onpick(v) }))));
+        const siteOf = SITE_LABEL[item.source] || item.source || '';
+        const facts = [siteOf, item.width && item.height ? `${item.width} × ${item.height}` : '', item.fps ? `${Math.round(item.fps)} fps` : '', item.format && item.kind === 'audio' ? String(item.format).toUpperCase() : '', item.duration ? fmtDuration(item.duration, item.kind) : ''].filter(Boolean).join(' · ');
+        $('#convertKind').textContent = kindNow() === 'audio' && item.kind === 'audio' ? 'Sound' : 'Video';
+        const paint = () => {
+            const formats = O.formatsFor(kindNow());
+            if (!formats.some(f => f[0] === chosen.format)) chosen.format = formats[0][0];
+            const thumb = item.localThumb ? fileUrl(item.localThumb) : item.thumb;
+            const rows = [h('div', { class: 'cv-clip' }, thumb ? h('img', { class: 'thumb cv-thumb', src: thumb, alt: '', draggable: 'false' }) : null,
+                h('div', { class: 'grow' }, h('div', { class: 'trunc cv-title', text: item.title }), h('div', { class: 't3 trunc cv-facts', text: facts })))];
+            if (sound) rows.push(seg('Add', [['av', 'Video and audio'], ['video', 'Only video'], ['audio', 'Only audio']], chosen.mode, v => { chosen.mode = v; paint(); }));
+            rows.push(seg('Format', formats.map(f => [f[0], f[1]]), chosen.format, v => { chosen.format = v; paint(); }));
+            for (const k of O.fieldsFor(chosen.format)) {
+                const f = O.FIELDS[k];
+                rows.push(seg(f.label, f.choices, chosen.values[k] === undefined ? f.def : chosen.values[k], v => { chosen.values[k] = v; paint(); }));
+            }
+            const beside = state.settings.convertSaveTo === 'beside';
+            const toggle = h('button', { type: 'button', class: `toggle${beside ? ' on' : ''}`, role: 'switch', 'aria-checked': String(beside), 'aria-label': 'Save next to the original file',
+                onclick: () => { state.settings.convertSaveTo = beside ? 'library' : 'beside'; api.saveSettings({ convertSaveTo: state.settings.convertSaveTo }).catch(() => {}); const sel = document.getElementById('setting-convertSaveTo'); if (sel) sel.value = state.settings.convertSaveTo; paint(); } });
+            rows.push(h('div', { class: 'row cv-save' }, toggle, h('span', { class: 'grow', text: 'Save next to the original file' })));
+            const folder = (item.path || item.file || '').split(/[\/]/).slice(-2, -1)[0];
+            rows.push(h('div', { class: 'cv-out' }, icon('folder'), h('span', { class: 'trunc', text: O.outputLine({ saveTo: beside ? 'beside' : 'library', title: item.title, format: chosen.format, folder }) })));
+            body.replaceChildren(...rows);
+        };
+        paint();
+        $('#convertGo').disabled = false;
+        $('#convertCancel').onclick = () => dlg.close();
+        $('#convertForm').onsubmit = e => {
+            e.preventDefault();
+            const base = baseOpts();
+            if (base === null) return;
+            const settings = {};
+            for (const k of O.fieldsFor(chosen.format)) settings[k] = chosen.values[k] === undefined ? O.FIELDS[k].def : chosen.values[k];
+            $('#convertGo').disabled = true;
+            dlg.close();
+            doAction('add', item.key, { ...base, ...(sound ? { mode: chosen.mode } : {}), convert: chosen.format, convertOptions: settings });
+        };
+        stopHover();
+        if (ungroupedPreview.el) closeUngroupedPreview();
+        player.pausePlayback();
+        dlg.showModal();
+    }
+
+    // Right-click on "Add to timeline". baseOpts: the player's other choices (a part), or {} on cards;
+    // returns null when they don't make sense (the player says why).
+    function openAddMenu(e, item, baseOpts) {
+        const add = (label, extra, k) => mi(label, () => {
+            const opts = baseOpts();
+            if (opts !== null) doAction('add', item.key, { ...opts, ...extra });
+        }, { k });
+        showMenu(e, h('div', { class: 'mh', text: 'Add to timeline' }),
+            ...(hasSound(item) ? [add('Video and audio', { mode: 'av' }), add('Only video', { mode: 'video' }, 'Shift'), add('Only audio', { mode: 'audio' }, 'Alt'), h('div', { class: 'msep' })] : []),
+            canConvert(item) ? mi('Convert to…', () => openConvertDialog(item, baseOpts)) : null);
+    }
+
+    async function coverMenu(e, item) {
+        if (!item || !item.group) return;
+        e.stopPropagation();
+        showMenu(e, mi('Details…', () => { closeCardMenu(); editDialogs.openDetailsDialog(item); }, { k: keyOf('edit.details') }),
+            h('div', { class: 'msep' }),
+            state.site === 'folders' ? mi('Edit library…', () => setEditMode(true), { k: keyOf('organization.edit') }) : null);
+    }
+
+    async function refreshEditActions() {
+        const choices = await api.groupEditChoices().catch(() => null);
+        groupCanUndo = !!choices?.canUndo;
+        libraryOverview = await api.organizationOverview().catch(() => null);
+        paintLibraryLine();
+    }
+    let libraryOverview = null, groupCanUndo = false;
+    function paintLibraryLine() {
+        const o = libraryOverview, show = state.site === 'folders' && !!o?.organized;
+        $('#libraryLine').hidden = !show;
+        if (show) $('#libraryLine').textContent = [`${o.organized.toLocaleString('en-US')} ${o.organized === 1 ? 'file' : 'files'} organized`, o.ungrouped ? `${o.ungrouped.toLocaleString('en-US')} ungrouped` : ''].filter(Boolean).join(' · ');
+    }
+
+    // Metadata and older video-kind actions share a small name dialog. No media file is touched.
+    const MOVE_MODES = {
+        franchise: { title: i => `Add “${i.title}” to a franchise`, ok: 'Add', hint: 'Type a franchise name, such as the game or anime. Leave it empty to take it out of its franchise.', start: () => '' },
+        tag: { title: i => `Franchise tag of “${i.title}”`, ok: 'Save', hint: 'A short tag such as JOJO. Leave empty to use the franchise name.', start: i => (i.group && i.group.tag) || '' },
+        divider: { title: i => i.divider ? `Rename the divider “${i.divider}”` : `Divider before “${i.title}”`, ok: 'Save', hint: 'A short label such as Disc 2, Part 2 or Act II. It is only a line in this panel: nothing changes in Resolve or on disk.', start: i => i.divider || nextDiscLabel(i) },
+        section: { title: i => `Section of “${i.title}”`, ok: 'Move', hint: 'Pick or type a section name (Show, Games, Movies...). Leave it empty to take the album out of its section. Only a heading in this panel.', start: i => (i.section && i.section !== 'Albums' ? i.section : '') },
+        renameSection: { title: i => `Rename the section “${i.title}”`, ok: 'Rename', hint: 'Type the new name. A name that already exists joins the two sections.', start: i => i.title },
+    };
+    async function openMoveDialog(item, mode) {
+        const dlg = $('#moveDlg'), input = $('#moveName'), spec = MOVE_MODES[mode];
+        $('#moveTitle').textContent = spec.title(item);
+        $('#moveHint').textContent = spec.hint;
+        input.value = spec.start(item);
+        const list = $('#moveNames');
+        list.replaceChildren();
+        let names = [];
+        if (mode === 'section') names = [...new Set(state.items.map(i => i.section).filter(s => s && s !== 'Albums'))].map(name => ({ name }));
+        else if (mode !== 'divider' && mode !== 'renameSection') try {
+            const r = await api.groupNames(item.key);
+            names = mode === 'tag' ? [] : mode === 'franchise' ? (r.franchises || []) : (r.names || []);
+        } catch (err) { toast(err.message, 'err'); return; }
+        for (const n of names) list.append(h('option', { value: n.name, label: n.artist ? `${n.name} · ${n.artist}` : n.name }));
+        dlg.showModal();
+        input.focus();
+        input.select();
+        $('#moveOk').textContent = spec.ok;
+        $('#moveOk').onclick = async () => {
+            const name = input.value.trim();
+            if (!name && !['franchise', 'tag', 'section'].includes(mode)) return;
+            const matches = names.filter(n => n.name.toLowerCase() === name.toLowerCase());
+            if (mode === 'franchise' && matches.length > 1) return toast('Pick one unambiguous existing group.', 'err');
+            const target = matches[0];
+            const destination = target ? target.id : name;
+            const revision = item.group?.revision ?? target?.revision;
+            try {
+                if (mode === 'divider') {
+                    await api.setDivider(item.key, name);
+                    dlg.close();
+                    toast(`Divider: “${name}”.`, 'ok');
+                    await reopenAlbum();
+                    return;
+                }
+                if (mode === 'section' || mode === 'renameSection') {
+                    if (mode === 'section') await api.setSection(item.key, item.franchiseName, name);
+                    else await api.renameSection(item.key, item.sectionFrom, name);
+                    dlg.close();
+                    toast(name ? `Section: “${name}”.` : 'Taken out of its section.', 'ok');
+                    await reopenAlbum();
+                    return;
+                }
+                if (mode === 'franchise') await api.setFranchise(item.key, destination, revision);
+                else if (mode === 'tag') await api.setFranchiseTag(item.key, name);
+                else throw new Error('Unknown edit action.');
+                dlg.close();
+                toast(mode === 'tag' ? (name ? `Tag: “${name}”.` : 'Using the franchise name.') : name ? `Done: “${name}”.` : 'Taken out of its franchise.', 'ok');
+                leavePlaylistView();
+                runSearch(true);
+            } catch (err) { toast(err.message, 'err'); }
+        };
+    }
+
+    // Graphite menu pieces. mi: one row (a label, a key hint, or a fly-out list); div.mh is a heading and div.msep a rule.
+    function mi(label, run, { k, sub, checked, disabled, danger, title } = {}) {
+        const cls = ['mi', checked !== undefined && 'chk', checked && 'y', danger && 'danger', disabled && 'dis'].filter(Boolean).join(' ');
+        if (sub) {
+            const fly = h('div', { class: 'menu fly', role: 'menu' }, ...sub.flat());
+            return h('div', { class: cls, role: 'menuitem', tabindex: '0', 'aria-haspopup': 'true', 'aria-expanded': 'false' }, h('span', { text: label }), h('span', { class: 'arr', text: '›' }), fly);
+        }
+        const b = h('button', { type: 'button', role: checked === undefined ? 'menuitem' : 'menuitemradio', class: cls, disabled, title, 'aria-checked': checked === undefined ? null : String(!!checked) },
+            h('span', { text: label }), k ? h('kbd', { text: k }) : null);
+        if (run) b.addEventListener('click', () => { closeCardMenu(); run(); });
+        return b;
+    }
+    // Menus built the old way (plain buttons) get the same look.
+    function menuRow(c) {
+        if (c.tagName !== 'BUTTON' || c.classList.contains('mi')) return;
+        c.classList.add('mi');
+        if (c.hasAttribute('aria-checked')) { c.classList.add('chk'); if (c.getAttribute('aria-checked') === 'true') c.classList.add('y'); }
+    }
+    const titleBarBottom = () => document.querySelector('.titlebar')?.getBoundingClientRect().bottom || 0;
+    function showMenu(e, ...children) {
+        const menu = $('#cardMenu');
+        // Skip empty entries (a conditional item that doesn't apply) and doubled or edge separators.
+        const kept = [];
+        for (const c of children.flat()) {
+            if (c == null || c === false) continue;
+            const sep = c.classList && c.classList.contains('msep');
+            if (sep && (!kept.length || kept[kept.length - 1].classList.contains('msep'))) continue;
+            kept.push(c);
+        }
+        while (kept.length && kept[kept.length - 1].classList.contains('msep')) kept.pop();
+        kept.forEach(menuRow);
+        menu.replaceChildren(...kept);
+        menu.hidden = false;
+        const r = menu.getBoundingClientRect();
+        menu.style.left = `${Math.max(8, Math.min(e.clientX, window.innerWidth - r.width - 8))}px`;
+        menu.style.top = `${Math.max(titleBarBottom() + 4, Math.min(e.above ? e.clientY - r.height : e.clientY, window.innerHeight - r.height - 8))}px`;
+        // A fly-out that would run off the right edge opens to the left.
+        for (const fly of menu.querySelectorAll('.fly')) fly.classList.toggle('left', fly.parentElement.getBoundingClientRect().right + 212 > window.innerWidth - 8);
+        menu.querySelector(':scope > .mi')?.focus();
+    }
+    // Arrows: up and down move, right or Enter opens a fly-out, left or Escape closes it.
+    $('#cardMenu').addEventListener('keydown', e => {
+        const t = e.target.closest('.mi');
+        if (!t) return;
+        const fly = t.closest('.fly');
+        const rows = [...(fly || $('#cardMenu')).querySelectorAll(':scope > .mi')].filter(x => !x.classList.contains('dis'));
+        if (t.hasAttribute('aria-haspopup') && ['ArrowRight', 'Enter', ' '].includes(e.key)) {
+            e.preventDefault();
+            t.classList.add('open'); t.setAttribute('aria-expanded', 'true');
+            t.querySelector('.fly > .mi')?.focus();
+        } else if (fly && ['ArrowLeft', 'Escape'].includes(e.key)) {
+            e.preventDefault(); e.stopPropagation();
+            const row = fly.parentElement;
+            row.classList.remove('open'); row.setAttribute('aria-expanded', 'false');
+            row.focus();
+        } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            const i = rows.indexOf(t);
+            rows[(i + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length]?.focus();
+        }
+    });
+    function closeCardMenu() { $('#cardMenu').hidden = true; }
+    document.addEventListener('mousedown', e => { if (!e.target.closest('#cardMenu')) closeCardMenu(); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeCardMenu(); });
+    $('#scroller').addEventListener('scroll', closeCardMenu, { passive: true });
+
+    api.onProgress(({ key, fraction, done, quality }) => {
+        if (done) {
+            state.busy.delete(key);
+            const item = itemByKey(key);
+            if (item && quality) item.downloaded = quality;
+        } else {
+            state.busy.set(key, fraction);
+        }
+        repaint(key);
+    });
+
+    // Dragging starts only after a clear move (15 px with the button held), so a click with a
+    // little wobble is still a click. A clip that isn't on disk yet only starts downloading
+    // on a longer drag (40 px or out of the card), then you drag it again when it's ready.
+    const DRAG_PX = 15;
+    const DOWNLOAD_DRAG_PX = 40;
+    let drag = null;
+    let dragJustHappened = false;
+
+    // Shift = video only, Alt = audio only (Ctrl stays selection). Only for clips that have both tracks.
+    const trackMode = e => (e.shiftKey ? { mode: 'video' } : e.altKey ? { mode: 'audio' } : undefined);
+
+    function armDrag(e, el, getItem) {
+        if (editMode) return;
+        if (e.button !== 0 || e.target.closest('button, input, select, a, iframe, audio, video[controls], .edit-pick')) return;
+        drag = { x: e.clientX, y: e.clientY, el, getItem, asked: false };
+    }
+
+    document.addEventListener('pointermove', e => {
+        if (!drag) return;
+        if (!(e.buttons & 1)) { drag = null; return; }
+        const dist = Math.hypot(e.clientX - drag.x, e.clientY - drag.y);
+        if (dist < DRAG_PX) return;
+        dragJustHappened = true; // moved this far: it's a drag, never a click
+        const item = drag.getItem();
+        if (!item || item.playlist) { drag = null; return; }
+        if (item.ready) {
+            stopHover();
+            dragJustHappened = true;
+            drag = null;
+            // The marked range and the Shift / Alt track choice go with the drag; a copy still being made means no drag yet.
+            const withMarks = withPart(item, {}, true);
+            if (withMarks === null) return;
+            const mode = hasSound(item) ? trackMode(e)?.mode : undefined;
+            const part = withMarks.part;
+            const media = mode || (part && item.kind === 'audio' ? 'audio' : 'av');
+            if (api.startDrag(item.key, { part, media })?.pending) toast('Preparing the marked range… drag it again in a moment.');
+            return;
+        }
+        if (e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) {
+            // A modifier is held (selection, video only, audio only): never start a download from it.
+            if (!drag.asked && (dist >= DOWNLOAD_DRAG_PX || !drag.el.contains(document.elementFromPoint(e.clientX, e.clientY)))) { drag.asked = true; toast('Download it first, then drag it in.'); }
+            return;
+        }
+        const outside = !drag.el.contains(document.elementFromPoint(e.clientX, e.clientY));
+        if (!drag.asked && (dist >= DOWNLOAD_DRAG_PX || outside)) {
+            drag.asked = true;
+            dragJustHappened = true;
+            stopHover();
+            if (state.busy.has(item.key)) toast('Still downloading, drag it again in a moment.');
+            else {
+                // The same download as the Download button (same options, so the same library folder).
+                const opts = playerOpts(item);
+                if (opts === null) return;
+                toast(item.downloaded ? 'Preparing the file… drag it again in a moment.' : 'Downloading… drag it again once the green check appears.');
+                doAction('download', item.key, opts);
+            }
+        }
+    });
+    document.addEventListener('pointerup', () => {
+        drag = null;
+        // A click event follows pointerup; let it see dragJustHappened, then forget it.
+        setTimeout(() => { dragJustHappened = false; }, 0);
+    });
+
+
+    // With hover previews off, the preview key plays the card under the pointer (rebindable in Settings → Browsing).
+    const RESERVED_KEYS = { has: key => !!Shortcuts.conflict({ ...state.settings, hoverKey: '\u0000' }, 'hover', key === ' ' ? 'Space' : key.toUpperCase()) };
+    function setHoverPreviews(on) {
+        state.settings.hoverPreviews = on;
+        if (!on) stopHover();
+        api.saveSettings({ hoverPreviews: on }).catch(e => toast(e.message, 'err'));
+        toast(on ? 'Hover previews on.' : 'Hover previews off.');
+    }
+    document.addEventListener('keydown', e => {
+        if (e.defaultPrevented || e.target.isContentEditable || e.ctrlKey || e.metaKey || e.altKey || e.repeat || e.key.length !== 1 || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
+        if (e.key.toLowerCase() !== String(state.settings.hoverKey || 'p').toLowerCase()) return;
+        if (!$('#player').hidden || document.querySelector('dialog[open]')) return;
+        // :hover also rules out a card that was redrawn away without a mouseleave.
+        if (state.settings.hoverPreviews !== false || !hovered?.card.matches(':hover')) return;
+        e.preventDefault();
+        if (hover.card === hovered.card) stopHover(); else startHover(hovered.card, hovered.item, true);
+    });
+
+    document.addEventListener('keydown', e => {
+        if (e.defaultPrevented || e.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) || !$('#player').hidden || document.querySelector('dialog[open]')) return;
+        if (Shortcuts.actionFor(e, state.settings, ['search.focus']) !== 'search.focus') return;
+        e.preventDefault(); $('#q').focus();
+    });
+
+    // ---------- action palette ----------
+    // Ctrl+K opens a search bar that runs actions for the section you are in (pure logic: core/actions.js).
+    const Act = window.StockActions;
+    const actions = Act.createRegistry();
+    const paletteCtx = () => ({
+        site: state.site, scope: scopeOf(state.site), kind: state.site === 'collections' ? state.collKind : state.kind,
+        query: state.query, randomOpen: !!(listView && listView.item.random),
+    });
+    const sectionLabel = ctx => {
+        const where = ctx.scope === 'online' ? (ctx.site === 'all' ? 'Online' : SITE_LABEL[ctx.site] || ctx.site) : SITE_LABEL[ctx.site];
+        return [where, ctx.kind ? cap(KIND_LABEL[ctx.kind]) : ctx.scope === 'collections' ? 'Everything' : ''].filter(Boolean).join(' · ');
+    };
+
+    // The results the section showed before a random list replaced them.
+    const baseItems = () => ((listStack[0] || listView) || {}).saved?.items || state.items;
+
+    // N random single items for the section's current search text, filters and type.
+    async function randomItems(ctx, count) {
+        const n = Act.clampCount(count);
+        const nouns = Act.noun(ctx.kind, n);
+        if (ctx.scope !== 'online') {
+            const p = searchParams(ctx.query, 1);
+            const r = await api.randomItems({ site: ctx.site, kind: ctx.kind, query: ctx.query, filters: p.filters, tag: p.tag, project: state.filters.project || 'current', collection: state.collection, count: n });
+            return { items: r.items, info: `${r.items.length} random ${nouns} from ${r.total.toLocaleString()}` };
+        }
+        if (ctx.query) {
+            const pool = baseItems();
+            const items = Act.sample(pool.filter(i => !i.playlist), n);
+            return { items, info: `${items.length} random ${nouns} from the ${pool.length} loaded` };
+        }
+        const word = Act.seedWord(ctx.kind);
+        const r = await api.search({ ...searchParams(word, 1, ctx.site), site: ctx.site,
+            ...(ctx.site === 'all' && searchSession ? { defaultsContext: { defaults: searchSession.defaults, explicit: searchSession.explicit } } : {}) });
+        const items = Act.sample((r.items || []).filter(i => !i.playlist), n);
+        return { items, info: `${items.length} random ${nouns} for “${word}”`, word };
+    }
+
+    async function listRandom(ctx, count, play = false) {
+        const n = Act.clampCount(count);
+        let r;
+        try { r = await randomItems(ctx, n); } catch (e) { toast(e.message, 'err'); return; }
+        if (!r.items.length) { toast('Nothing to pick from here.'); return; }
+        const item = {
+            key: 'random:list', kind: ctx.kind || 'video', title: `Random ${Act.noun(ctx.kind, 2)}`,
+            random: { ctx, count: n, where: sectionLabel(ctx) }, playlist: { count: r.items.length, unit: Act.noun(ctx.kind, 1) },
+        };
+        await openListView(item, async () => r);
+        if (play && listView && listView.item.key === item.key && state.items.length) openPlayer(state.items[0].key);
+    }
+    const shuffleAgain = () => {
+        if (!listView || !listView.item.random) return undefined;
+        const { ctx, count } = listView.item.random;
+        return listRandom(ctx, count);
+    };
+
+    actions.add({ id: 'list-random', title: ctx => `List random ${Act.noun(ctx.kind, 2)}`, keywords: 'shuffle pick', hint: (ctx, arg) => `${Act.clampCount(arg.count)} shown`, run: (ctx, arg) => listRandom(ctx, arg.count) });
+    actions.add({ id: 'random', title: ctx => `Random ${Act.noun(ctx.kind, 1)}`, keywords: 'shuffle pick play', hint: 'opens the player', run: ctx => listRandom(ctx, 25, true) });
+    actions.add({ id: 'shuffle-again', title: 'Shuffle again', keywords: 'random new', when: ctx => ctx.randomOpen, run: () => shuffleAgain() });
+    const inEditScope = ctx => ctx.scope === 'folders' || ctx.scope === 'library';
+    actions.add({ id: 'edit-manual', title: () => (editMode ? 'Finish editing groups' : 'Edit groups'), keywords: 'organise organization select groups move', hint: 'library', when: inEditScope, run: () => setEditMode(!editMode) });
+    actions.add({ id: 'edit-undo', title: 'Undo last organization change', keywords: 'organise organization undo revert', hint: 'library', when: ctx => inEditScope(ctx) && groupCanUndo, run: () => undoGroupEdit() });
+    Act.addScopeActions(actions, goScope);
+    for (const kind of ALL_KINDS) {
+        actions.add({ id: `show-${kind}`, title: `Show ${KIND_LABEL[kind]}`, keywords: `type ${kind}`, hint: 'type', when: ctx => ctx.kind !== kind && siteKinds(ctx.site).includes(kind), run: () => $(`#kindChips button[data-kind="${kind}"]`).click() });
+    }
+    actions.add({ id: 'settings', title: 'Open settings', keywords: 'preferences options keys appearance theme colour', hint: 'settings', run: () => openSettings() });
+    actions.add({ id: 'filters', title: 'Open filters', keywords: 'sort orientation quality', hint: 'filters', run: () => setFiltersOpen(true) });
+    actions.add({ id: 'credits', title: 'Credits for this timeline', keywords: 'attribution copy license timeline end card', hint: 'credits', run: () => openCredits() });
+    actions.add({ id: 'searchSites', title: 'Not in your library? Search stock sites', keywords: 'search sites stock online more find', when: ctx => ctx.site === 'folders', run: () => goScope('online') });
+    actions.add({ id: 'help-sites', title: 'Useful sites', keywords: 'help links free music sound images', hint: 'help', run: () => $('#helpDlg').showModal() });
+    actions.add({ id: 'hover', title: () => (state.settings.hoverPreviews === false ? 'Turn hover previews on' : 'Turn hover previews off'), keywords: 'hover preview', hint: 'previews', run: () => setHoverPreviews(state.settings.hoverPreviews === false) });
+    actions.add({ id: 'mute', title: () => (muted ? 'Unmute previews' : 'Mute previews'), keywords: 'sound volume audio', hint: 'previews', run: () => $('#muteBtn').click() });
+
+    const RECENT_KEY = 'sb-actions-recent';
+    const recentActions = () => { try { const r = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'); return Array.isArray(r) ? r : []; } catch { return []; } };
+    const rememberAction = id => { try { localStorage.setItem(RECENT_KEY, JSON.stringify([id, ...recentActions().filter(x => x !== id)].slice(0, 5))); } catch { /* not remembered */ } };
+
+    const pal = { ctx: null, rows: [], sel: 0 };
+    function renderPalette() {
+        pal.rows = actions.match($('#actionQ').value, pal.ctx, recentActions());
+        pal.sel = Math.min(pal.sel, Math.max(0, pal.rows.length - 1));
+        const list = $('#actionList');
+        if (!pal.rows.length) { list.replaceChildren(h('div', { class: 'action-none', text: 'No matching action.' })); return; }
+        list.replaceChildren(...pal.rows.map((m, i) => {
+            const hint = typeof m.action.hint === 'function' ? m.action.hint(pal.ctx, m.arg) : m.action.hint || '';
+            return h('button', { type: 'button', id: `actionRow${i}`, class: i === pal.sel ? 'on' : '', role: 'option', 'aria-selected': String(i === pal.sel), onclick: () => runPalette(i) }, h('span', { text: m.title }), h('small', { text: hint }));
+        }));
+        $('#actionQ').setAttribute('aria-activedescendant', `actionRow${pal.sel}`);
+        $('#actionList .on')?.scrollIntoView({ block: 'nearest' });
+    }
+
+    function openPalette() {
+        closeMenus();
+        if (!$('#filtersPanel').hidden) setFiltersOpen(false);
+        pal.ctx = paletteCtx();
+        pal.sel = 0;
+        $('#actionWhere').textContent = sectionLabel(pal.ctx);
+        $('#actionQ').value = '';
+        renderPalette();
+        $('#actionDlg').showModal();
+        $('#actionQ').focus();
+    }
+
+    function runPalette(i) {
+        const m = pal.rows[i];
+        if (!m) return;
+        const ctx = pal.ctx;
+        $('#actionDlg').close();
+        rememberAction(m.action.id);
+        Promise.resolve().then(() => m.action.run(ctx, m.arg)).catch(e => toast(e.message, 'err'));
+    }
+
+    $('#actionQ').addEventListener('input', () => { pal.sel = 0; renderPalette(); });
+    $('#actionDlg').addEventListener('keydown', e => {
+        e.stopPropagation(); // typing here never reaches "/", the hover key or the player's keys
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            if (pal.rows.length) { pal.sel = (pal.sel + (e.key === 'ArrowDown' ? 1 : pal.rows.length - 1)) % pal.rows.length; renderPalette(); }
+        } else if (e.key === 'Enter') { e.preventDefault(); runPalette(pal.sel); }
+    });
+    // Clicking outside any open modal dialog acts like Esc: the dialog's own 'cancel' handler can veto it (unsaved Settings, setup guide).
+    document.addEventListener('click', e => {
+        const dlg = e.target;
+        if (!(dlg instanceof HTMLDialogElement) || !dlg.open) return;
+        const r = dlg.getBoundingClientRect();
+        if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) return;
+        if (dlg.dispatchEvent(new Event('cancel', { cancelable: true }))) dlg.close();
+    });
+    document.addEventListener('keydown', e => {
+        if (e.defaultPrevented || e.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) || document.querySelector('dialog[open]')) return;
+        if (Shortcuts.actionFor(e, state.settings, ['palette']) !== 'palette') return;
+        e.preventDefault();
+        e.stopPropagation();
+        if ($('#actionDlg').open) $('#actionDlg').close();
+        else if (!document.querySelector('dialog[open]')) openPalette();
+    }, true);
+
+    // ---------- settings (plugin/js/settings.js) ----------
+    const { form, esc, SAVE_SUB, status, joinPath, sourceBadges, paintAppearance, paintHelp, paintKeyReminder, addFolder, plain, openSettings, flushCredentials } = window.StockSettings({ api, $, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, savePrefs, buildTabs, syncControls, paintMusicLayout, runSearch, hover, pick, leavePlaylistView, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, paintSoundControls, syncGifAutoplay, paintEditBar, paintLibrary: () => { if (bandsOn()) paintBands(); } });
+
+    // ---------- player (plugin/js/player.js) and cover editor (plugin/js/coveredit.js) ----------
+    const player = window.StockPlayer({ api, $, ui, SITE_LABEL, state, cardTitle, groupFor, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, applyFilter, showTag, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, trackMode, SAVE_SUB, joinPath });
+    const { openPlayer, closePlayer, marks, markFps, canMark, setMark, withPart, paintCardMark, playerOpts, paintPlayer } = player;
+    const { openCoverEditor, openCoverChoices, frameEditor } = window.StockCoverEdit({ api, $, h, toast, settings: () => state.settings });
+    const editDialogs = window.StockEditDialogs({ api, h, icon, toast, appearance: window.StockAppearance, groupArtwork, fileUrl, state, openCoverEditor, openCoverChoices, frameEditor, apply: applyGroupEdit, refresh: refreshManualView });
+
+    // ---------- collections ----------
+    function currentCollection() { return state.collections.find(c => c.id === state.collection) || null; }
+    function isStarred(key) { return state.collections.some(c => c.keys.includes(key)); }
+
+    function starButton(item) {
+        const on = isStarred(item.key);
+        return h('button', { class: `star-btn${on ? ' on' : ''}`, 'data-act': 'star', title: on ? 'In a collection (click to change)' : 'Star into a collection', 'aria-label': 'Star' }, icon('star'));
+    }
+
+    // A name box for a new or renamed collection. Enter keeps the name, Esc cancels; leaving the box
+    // keeps it too unless `blurCancels` (inside menus, where clicking elsewhere means "never mind").
+    function nameField(initial, onDone, blurCancels = false) {
+        const input = h('input', { class: 'coll-name', type: 'text', maxlength: '60', placeholder: 'Collection name', spellcheck: 'false', 'aria-label': 'Collection name' });
+        input.value = initial;
+        let done = false;
+        const finish = ok => { if (!done) { done = true; onDone(ok ? input.value.trim() : ''); } };
+        input.addEventListener('keydown', e => {
+            e.stopPropagation(); // arrows and Esc belong to the box, not the player
+            if (e.key === 'Enter') { e.preventDefault(); finish(true); } else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+        });
+        input.addEventListener('blur', () => finish(!blurCancels));
+        return input;
+    }
+
+    // The collections part of the star menu and the right-click menus: one tick per collection, then "New collection…".
+    function collectionMenuItems(item) {
+        const ticks = state.collections.map(c => {
+            const has = c.keys.includes(item.key);
+            return h('button', { role: 'menuitemcheckbox', class: 'mi chk' + (has ? ' y' : ''), 'aria-checked': String(has), onclick: () => { closeCardMenu(); collect(item, c.id, !has); } }, c.name);
+        });
+        const add = h('button', { role: 'menuitem', class: 'mi menu-new', onclick: e => {
+            e.stopPropagation();
+            const field = nameField('', name => { closeCardMenu(); if (name) newCollection(name, item); }, true);
+            add.replaceWith(h('div', { class: 'menu-field' }, field));
+            field.focus();
+        } }, icon('plus'), 'New collection…');
+        return [h('div', { class: 'mh', text: state.collections.length ? 'Star into' : 'No collections yet' }), ...ticks, add];
+    }
+
+    // From the card's star or the player's Star button: the menu opens under the button.
+    function openStarMenu(e, item) {
+        if (!item) return;
+        const btn = e.target.closest('button');
+        const r = btn ? btn.getBoundingClientRect() : null;
+        showMenu(r ? { clientX: r.left, clientY: r.bottom + 4 } : e, ...collectionMenuItems(item));
+        if (!state.collections.length) $('#cardMenu .menu-new').click(); // nothing to tick: straight to the name box
+    }
+
+    async function newCollection(name, item) {
+        try {
+            const r = await api.createCollection(name, item ? item.key : undefined);
+            state.collections = r.list;
+            const c = state.collections.find(x => x.id === r.id);
+            if (item) { toast(`Starred into “${c.name}”.`, 'ok'); afterCollect(item.key, r.id, true); } else openCollection(r.id);
+        } catch (err) { toast(err.message, 'err'); }
+    }
+
+    async function collect(item, id, on) {
+        try {
+            state.collections = await api.collect(id, item.key, on);
+            const c = state.collections.find(x => x.id === id);
+            toast(on ? `Starred into “${c.name}”.` : `Removed from “${c.name}”.`, 'ok');
+            afterCollect(item.key, id, on);
+        } catch (err) { toast(err.message, 'err'); }
+    }
+
+    function afterCollect(key, id, on) {
+        const card = document.querySelector(`.card[data-key="${CSS.escape(key)}"]`);
+        if (card) card.querySelector('.star-btn')?.replaceWith(starButton({ key }));
+        if (state.site !== 'collections') return;
+        paintCollBar();
+        if (id !== state.collection) return;
+        if (on) { if ($('#player').hidden) runSearch(true); return; }
+        // Taken out of the open collection: its card goes (the player, if it shows it, closes first).
+        const idx = state.items.findIndex(i => i.key === key);
+        if (idx < 0) return;
+        if (!$('#player').hidden && state.playerIndex === idx) closePlayer();
+        if (state.playerIndex > idx) state.playerIndex -= 1;
+        state.items.splice(idx, 1);
+        state.keys.delete(key);
+        card?.remove();
+        updateResultInfo({});
+        if (!state.items.length) showCollectionsEmpty();
+    }
+
+    function openCollection(id) {
+        state.collection = id;
+        api.saveSettings({ lastCollection: id }).catch(() => {});
+        paintCollBar();
+        runSearch(true);
+    }
+
+    let addAllRunning = false;
+
+    function paintCollBar() {
+        const chip = c => h('button', { role: 'tab', 'data-coll': c.id, 'aria-selected': String(c.id === state.collection), title: 'Double-click to rename' },
+            h('span', { class: 'name', text: c.name }), h('span', { class: 'n', text: String(c.keys.length) }));
+        $('#collList').replaceChildren(...state.collections.map(chip),
+            h('button', { class: 'new', type: 'button', title: 'Make a new collection', onclick: e => startNewCollection(e.currentTarget) }, icon('plus'), state.collections.length ? 'New' : 'New collection'));
+        const cur = currentCollection();
+        const connected = state.resolve.connected;
+        $('#collActions').replaceChildren(...(cur ? [
+            h('button', {
+                class: 'btn primary', type: 'button', disabled: !cur.keys.length || !connected || addAllRunning, onclick: addAllToTimeline,
+                title: !connected ? 'Open this panel from Resolve to add to the timeline' : 'Places the clips shown here one after another from the playhead (sound effects go on their own track)',
+            }, icon('plus'), addAllRunning ? 'Adding…' : 'Add all to timeline'),
+            h('button', { class: 'btn icon ghost', type: 'button', title: 'Rename or delete this collection', 'aria-label': 'Collection options', onclick: e => openCollMenu(e, cur) }, icon('more')),
+        ] : []));
+    }
+
+    function startNewCollection(btn) {
+        if (!btn) return;
+        const field = nameField('', name => { if (name) newCollection(name); else paintCollBar(); });
+        btn.replaceWith(field);
+        field.focus();
+    }
+
+    function startRename(c) {
+        const chip = $(`#collList [data-coll="${CSS.escape(c.id)}"]`);
+        if (!chip) return;
+        const field = nameField(c.name, async name => {
+            if (name && name !== c.name) {
+                try { state.collections = await api.renameCollection(c.id, name); } catch (err) { toast(err.message, 'err'); }
+            }
+            paintCollBar();
+        });
+        chip.replaceWith(field);
+        field.focus();
+        field.select();
+    }
+
+    function openCollMenu(e, c) {
+        const r = e.currentTarget.getBoundingClientRect();
+        const at = { clientX: r.right - 190, clientY: r.bottom + 4 };
+        const confirm = () => showMenu(at,
+            h('div', { class: 'mh', text: `Delete “${c.name}”?` }),
+            h('div', { class: 'menu-note', text: `Its ${c.keys.length} item${c.keys.length === 1 ? '' : 's'} stay in your library and on the sites.` }),
+            h('button', { role: 'menuitem', class: 'danger', onclick: () => { closeCardMenu(); deleteCollection(c); } }, 'Delete collection'),
+            h('button', { role: 'menuitem', onclick: closeCardMenu }, 'Cancel'));
+        showMenu(at, h('div', { class: 'mh', text: c.name }),
+            h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); startRename(c); } }, 'Rename…'),
+            h('button', { role: 'menuitem', class: 'danger', onclick: confirm }, 'Delete…'));
+    }
+
+    async function deleteCollection(c) {
+        try {
+            state.collections = await api.deleteCollection(c.id);
+            toast(`Deleted “${c.name}”.`, 'ok');
+            openCollection(state.collections[0]?.id || '');
+        } catch (err) { toast(err.message, 'err'); }
+    }
+
+    $('#collList').addEventListener('click', e => {
+        const b = e.target.closest('button[data-coll]');
+        if (b && b.dataset.coll !== state.collection) openCollection(b.dataset.coll);
+    });
+    $('#collList').addEventListener('dblclick', e => {
+        const b = e.target.closest('button[data-coll]');
+        const c = b && state.collections.find(x => x.id === b.dataset.coll);
+        if (c) startRename(c);
+    });
+
+    function showCollectionsEmpty() {
+        if (!state.collections.length) {
+            showEmpty('No collections yet', 'Star any result (the star on a card, or right-click it) to keep it in a collection like “Project X b-roll” or “whooshes”. It shows here again without searching.',
+                h('button', { class: 'btn primary', text: 'New collection', onclick: () => startNewCollection($('#collList .new')) }));
+        } else if (state.query) {
+            showEmpty('No matches', `Nothing in “${currentCollection()?.name || ''}” matches “${state.query}”.`);
+        } else {
+            showEmpty('Nothing in this collection yet', 'Star results into it from a card (the star, or right-click) or from the player.');
+        }
+    }
+
+    // Every clip shown, one after another from the playhead, through the same path as "Add to timeline".
+    async function addAllToTimeline() {
+        const c = currentCollection();
+        const items = state.items.filter(i => !i.playlist);
+        if (!c || !items.length || addAllRunning) return;
+        addAllRunning = true;
+        paintCollBar();
+        toast(`Adding ${items.length} clip${items.length === 1 ? '' : 's'} from “${c.name}”…`);
+        let placed = 0;
+        const failed = [];
+        for (const item of items) {
+            state.busy.set(item.key, null); repaint(item.key);
+            try {
+                const r = await api.addToTimeline(item.key, withPart(item, { sequence: true }) || { sequence: true });
+                item.downloaded = r.quality; item.ready = true; item.inProject = true;
+                placed += 1;
+            } catch (err) {
+                failed.push(`${item.title} (${err.message})`);
+                if (!placed) break; // the first one failed: most likely no timeline, no point trying the rest
+            } finally {
+                state.busy.delete(item.key); repaint(item.key);
+            }
+        }
+        addAllRunning = false;
+        paintCollBar();
+        if (placed) toast(`Added ${placed} clip${placed === 1 ? '' : 's'} one after another${failed.length ? `, ${failed.length} failed` : ''}.`, failed.length ? '' : 'ok');
+        if (failed.length) showNotices([{ message: `Not added: ${failed.slice(0, 4).join('; ')}${failed.length > 4 ? `; and ${failed.length - 4} more` : ''}` }]);
+    }
+
+    // ---------- credits for this timeline ----------
+    // What "Copy" gives is formatted by core/credits.js (window.StockCredits), in the style picked in the dialog.
+    const Credits = window.StockCredits;
+    let creditList = [];
+
+    const creditStyle = () => (Credits.STYLES[state.settings.creditsStyle] ? state.settings.creditsStyle : 'youtube');
+
+    // The credit style lives in Settings › Resolve (creditsStyle); Copy all uses it.
+    async function openCredits() {
+        const body = $('#creditsBody');
+        body.replaceChildren(h('p', { class: 't3 credits-pad', text: 'Reading the timeline…' }));
+        creditList = [];
+        $('#creditsCopyAll').disabled = true;
+        $('#creditsDlg').showModal();
+        try {
+            const r = await api.timelineCredits();
+            creditList = r.list;
+            if (!r.list.length) { body.replaceChildren(h('p', { class: 't3 credits-pad', text: 'Nothing downloaded from Stock Browser yet.' })); return; }
+            const shown = r.list.some(c => c.onTimeline) ? r.list.filter(c => c.onTimeline) : r.list;
+            const b = Credits.bucketCredits(shown);
+            const row = (c, rights) => h('div', { class: 'row credit-row' },
+                c.localThumb || c.thumb ? h('img', { class: 'thumb', src: c.localThumb ? fileUrl(c.localThumb) : c.thumb, alt: '', draggable: 'false' }) : h('div', { class: 'thumb' }),
+                h('div', { class: 'grow' }, h('div', { class: 'trunc credit-t', text: c.title }),
+                    h('div', { class: 'trunc t3 credit-s', style: rights ? 'color:var(--warn)' : '', text: rights ? `${c.site || 'Unknown site'} · rights unclear` : [c.site, c.license, c.author ? `credit ${c.author}` : ''].filter(Boolean).join(' · ') })),
+                h('button', { class: 'btn ghost sm', type: 'button', text: 'Copy', title: c.usage ? "Copy the site's credit text" : 'Copy this credit line',
+                    onclick: async () => { await api.copyText(c.usage || Credits.plainLine(c)); toast(`Copied the credit for “${c.title}”.`, 'ok'); } }));
+            const names = b.free.map(c => c.title), lead = names.slice(0, 2);
+            body.replaceChildren(...[
+                b.needs.length ? h('div', { class: 'disc', text: 'Needs credit' }) : null, ...b.needs.map(c => row(c, false)),
+                b.rights.length ? h('div', { class: 'disc', text: 'Check the rights' }) : null, ...b.rights.map(c => row(c, true)),
+                b.free.length ? h('div', { class: 'disc', text: `No credit needed · ${b.free.length}` }) : null,
+                b.free.length ? h('div', { class: 't3 credit-free', text: names.length <= 2 ? `${names.join(' and ')}.` : `${lead.join(', ')}, and ${names.length - 2} more.` }) : null,
+            ].filter(Boolean));
+            $('#creditsCopyAll').disabled = false;
+        } catch (e) {
+            body.replaceChildren(h('p', { class: 'bad credits-pad', text: e.message }));
+        }
+    }
+    $('#creditsBtn').addEventListener('click', openCredits);
+    $('#creditsCopyAll').addEventListener('click', async () => {
+        const shown = creditList.some(c => c.onTimeline) ? creditList.filter(c => c.onTimeline) : creditList;
+        await api.copyText(Credits.format(shown, creditStyle()));
+        toast(`Copied all credits (${Credits.STYLES[creditStyle()]}).`, 'ok');
+    });
+
+    // ---------- updates ----------
+    async function checkUpdates(force) {
+        try {
+            const r = await api.checkUpdate(force);
+            if (force) status($('#updateState'), r.available ? null : true, r.available ? `Version ${r.version} is available` : r.reason || 'You have the latest version');
+            paintUpdateNotice(r.available ? r : null);
+        } catch (e) {
+            if (force) status($('#updateState'), false, e.message);
+        }
+    }
+
+    function paintUpdateNotice(info) {
+        if (!info) { notices.set('update', null); return; }
+        notices.set('update', { title: 'Update ready', text: `Stock Browser ${info.version} is available (you have ${info.current}).${info.notes ? ` ${info.notes}` : ''}`, tone: 'info', closable: true,
+            action: { label: 'Update', dismiss: false, run: async () => {
+                try {
+                    const r = await api.installUpdate();
+                    notices.set('update', { title: r.updated ? `Updated to ${r.version}` : 'You already have the latest version', text: r.updated ? 'Close this panel and open it again (Workspace → Workflow Integrations) to use it.' : '', tone: 'info', action: { label: 'OK' } });
+                } catch (e) { toast(e.message, 'err'); }
+            } } });
+    }
+    $('#updateCheck').addEventListener('click', () => { status($('#updateState'), null, 'Checking…'); checkUpdates(true); });
+
+    // ---------- Resolve status ----------
+    // Shown as a closable notice while no project is open; after the x it stays closed until the text changes.
+    function paintResolveNotice(txt, warn) {
+        if (!txt) { notices.set('resolve', null); return; }
+        notices.set('resolve', { title: warn ? 'No project open in Resolve' : 'Resolve is not connected', text: warn ? 'Browsing works. Adding to the timeline needs a project open.' : 'Browsing works. Adding to the timeline needs Resolve open.',
+            tone: 'warn', action: { label: 'Retry', dismiss: false, run: () => pollResolve() }, closable: true });
+    }
+    function paintResolve() {
+        paintBasket(); // its Add / Import need Resolve
+        const r = state.resolve;
+        let txt;
+        if (r.project) txt = `Resolve · ${r.project}${r.timeline ? ` · ${r.timeline}` : ' · no timeline open'}`;
+        else if (state.inResolve) txt = 'Resolve · no project open';
+        else txt = 'Standalone · drag files into any editor (open from Resolve\'s Workspace → Workflow Integrations to add to the timeline)';
+        const dot = $('#resolveDot');
+        dot.classList.toggle('on', !!r.project);
+        dot.classList.toggle('off', !r.project && !!state.inResolve);
+        dot.classList.toggle('solo', !r.project && !state.inResolve);
+        $('#settingsBtn').title = `Settings · ${txt}`;
+        $('#settingsBtn').setAttribute('aria-label', `Settings. ${txt}`);
+        paintResolveNotice(r.project ? '' : txt, !!state.inResolve);
+        if (state.site === 'collections' && !$('#collBar input')) paintCollBar(); // not while a name is being typed
+        for (const card of document.querySelectorAll('.card')) {
+            const item = itemByKey(card.dataset.key);
+            if (item) paintFlags(card, item);
+        }
+    }
+
+    // The main process finished reading this project's Media Pool: update the "In project" badges.
+    async function refreshAllFlags() {
+        if (!state.items.length) return;
+        try {
+            const flags = await api.refreshFlags(state.items.map(i => i.key));
+            for (const f of flags) Object.assign(itemByKey(f.key) || {}, f);
+            paintResolve();
+            if (state.playerIndex >= 0) paintPlayer();
+        } catch { /* badges stay as they are */ }
+    }
+    if (api.onPoolFresh) api.onPoolFresh(refreshAllFlags);
+
+    // Converted files this project uses were cleaned up: one offer per project opening.
+    let restoreOffered = '';
+    function offerRestore() {
+        const r = state.resolve;
+        if (!r.projectId) { restoreOffered = ''; return; }
+        if (!r.restorable || restoreOffered === r.projectId) return;
+        restoreOffered = r.projectId;
+        toast(`${r.project} is missing ${r.restorable} converted file${r.restorable === 1 ? '' : 's'}.`, '', {
+            label: `Restore ${r.restorable} file${r.restorable === 1 ? '' : 's'}`,
+            run: async () => {
+                toast('Restoring converted files…');
+                try {
+                    const res = await api.restoreConversions();
+                    toast(res.failed.length ? `Restored ${res.done}; ${res.failed.length} failed: ${res.failed[0]}` : `Restored ${res.done} file${res.done === 1 ? '' : 's'}.`, res.failed.length ? 'err' : 'ok');
+                    state.resolve = { ...state.resolve, restorable: 0 };
+                } catch (e) { toast(e.message, 'err'); }
+            },
+        });
+    }
+
+    // One check at a time: a Resolve that's busy for a while doesn't pile up calls every 4 s.
+    let polling = false;
+    async function pollResolve() {
+        if (!state.inResolve || polling) return;
+        polling = true;
+        try {
+            const prev = state.resolve;
+            state.resolve = await api.resolveStatus();
+            offerRestore();
+            if (prev.project !== state.resolve.project || prev.timeline !== state.resolve.timeline) {
+                // Different project: "In project" badges have to be checked again.
+                if (state.items.length) {
+                    const flags = await api.refreshFlags(state.items.map(i => i.key));
+                    for (const f of flags) Object.assign(itemByKey(f.key) || {}, f);
+                }
+                paintResolve();
+                if (state.playerIndex >= 0) paintPlayer();
+            }
+        } catch { /* keep the old status */ } finally { polling = false; }
+    }
+
+    // ---------- start ----------
+    // Start-up timings (ms since the panel began loading), reported once to the dev log when the first results show.
+    const startupMarks = {};
+    function startupMark(name) {
+        if (name in startupMarks) return;
+        startupMarks[name] = Math.round(performance.now());
+        if (name === 'firstResults') api.startup(startupMarks);
+    }
+    async function init() {
+        try {
+            // Collections only need the saved settings afterwards, so both requests run together.
+            const [s, collections] = await Promise.all([api.state(), api.collections().catch(() => [])]);
+            startupMark('stateLoaded');
+            state.settings = s.settings;
+            state.devDefault = s.devDefault;
+            paintHelp(); paintAppearance();
+            state.sources = s.sources;
+            for (const src of state.sources) SITE_LABEL[src.name] = src.label;
+            state.resolve = s.resolve;
+            state.inResolve = s.inResolve;
+            offerRestore();
+            state.version = s.version;
+            state.pluginDir = s.pluginDir;
+            state.changedAt = s.changedAt;
+            // The panel always opens on Videos, Online, All (the last tab is not restored).
+            state.site = 'all';
+            state.kind = 'video';
+            beginSearchSession(true);
+            state.collections = collections;
+            const lastColl = state.collections.find(c => c.id === s.settings.lastCollection);
+            state.collection = (lastColl || state.collections[0] || {}).id || '';
+        } catch (e) {
+            toast(e.message, 'err');
+        }
+        buildTabs();
+        syncControls();
+        paintSoundControls();
+        paintResolve();
+        startupMark('firstPaint');
+        runSearch(true);
+        paintKeyReminder();
+        setTimeout(() => checkUpdates(false), 8000);
+        setInterval(pollResolve, 4000);
+        $('#q').focus();
+    }
+
+    init();
+})();

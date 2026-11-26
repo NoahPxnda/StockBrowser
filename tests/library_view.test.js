@@ -1,0 +1,90 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+const LV = require('../plugin/core/libraryview.js');
+
+const g = (key, extra = {}) => ({ key, playlist: { count: 2 }, ...extra });
+const f = (key, extra = {}) => ({ key, ...extra });
+
+test('groups expand inline only in the Library, never for random picks', () => {
+    assert.strictEqual(LV.effective({ site: 'folders' }), 'inline');
+    assert.strictEqual(LV.effective({ site: 'library' }), 'current');
+    assert.strictEqual(LV.effective({ site: 'folders', random: true }), 'current');
+});
+
+test('Chunk 80: insertMembers places tagged copies right after the group and skips shown keys', () => {
+    const items = [g('a'), f('x'), g('b')];
+    const m1 = f('m1'), out = LV.insertMembers(items, 'a', [m1, f('x'), f('m2')]);
+    assert.deepStrictEqual(out.map(i => i.key), ['a', 'm1', 'm2', 'x', 'b']);
+    assert.strictEqual(out[1].inlineOf, 'a');
+    assert.strictEqual(m1.inlineOf, undefined, 'the cached member is not mutated');
+    assert.strictEqual(items.length, 3, 'the input array is not mutated');
+    assert.deepStrictEqual(LV.insertMembers(items, 'zz', [m1]).map(i => i.key), ['a', 'x', 'b']);
+});
+
+test('Chunk 80: removeMembers removes nested expansions and leaves other items', () => {
+    let items = [g('fr'), g('b'), f('loose')];
+    items = LV.insertMembers(items, 'fr', [g('s1'), g('s2')]);
+    items = LV.insertMembers(items, 's1', [f('e1'), f('e2')]);
+    items = LV.insertMembers(items, 'b', [f('t1')]);
+    assert.deepStrictEqual(items.map(i => i.key), ['fr', 's1', 'e1', 'e2', 's2', 'b', 't1', 'loose']);
+    assert.deepStrictEqual(LV.removeMembers(items, 'fr').map(i => i.key), ['fr', 'b', 't1', 'loose']);
+    assert.deepStrictEqual(LV.removeMembers(items, 's1').map(i => i.key), ['fr', 's1', 's2', 'b', 't1', 'loose']);
+});
+
+test('Chunk 80: one shared list builder and the module is loaded by the panel', () => {
+    const app = fs.readFileSync(path.join(__dirname, '../plugin/js/app.js'), 'utf8');
+    const html = fs.readFileSync(path.join(__dirname, '../plugin/index.html'), 'utf8');
+    const open = app.slice(app.indexOf('async function openListView('), app.indexOf('function leavePlaylistView('));
+    assert.match(open, /listNodes\(/, 'openListView builds rows with listNodes');
+    assert.strictEqual((app.match(/function listNodes\(/g) || []).length, 1);
+    assert.match(html, /<script src="core\/libraryview\.js"><\/script>/);
+});
+
+test('Chunk 217: bandLayout orders franchises, loose groups, then ungrouped files', () => {
+    const fr = { key: 'fr', group: { role: 'umbrella' }, playlist: { count: 2 } };
+    const loose = { key: 'loose', group: { role: 'set' }, playlist: { count: 1 } };
+    const file = { key: 'file' };
+    const out = LV.bandLayout([loose, file, fr, { key: 'm', inlineOf: 'fr', playlist: { count: 1 } }], { showUngroupedBelow: true });
+    assert.deepStrictEqual(out.franchises.map(x => x.key), ['fr']);
+    assert.deepStrictEqual(out.loose.map(x => x.key), ['loose']);
+    assert.deepStrictEqual(out.ungrouped.map(x => x.key), ['file']);
+    assert.deepStrictEqual(LV.bandLayout([loose, file], { showUngroupedBelow: false }).ungrouped, []);
+});
+
+test('libraryOrder puts franchises, then loose groups, then files, stable inside each', () => {
+    const fr = k => ({ key: k, group: { role: 'umbrella' }, playlist: { count: 1 } });
+    const out = LV.libraryOrder([{ key: 'f1' }, { key: 'a1', playlist: { count: 1 } }, fr('x1'), { key: 'f2' }, { key: 'a2', playlist: { count: 1 } }, fr('x2')]);
+    assert.deepStrictEqual(out.map(i => i.key), ['x1', 'x2', 'a1', 'a2', 'f1', 'f2']);
+});
+
+test('the view-mode setting is gone from Settings and defaults', () => {
+    const html = fs.readFileSync(path.join(__dirname, '../plugin/index.html'), 'utf8');
+    assert.ok(!html.includes('libraryView'));
+    assert.ok(!fs.readFileSync(path.join(__dirname, '../plugin/core/settings.js'), 'utf8').includes('libraryView'));
+});
+
+test('chunk 217: track names lose the leading number the panel already shows', () => {
+    const LV = require('../plugin/core/libraryview.js');
+    assert.equal(LV.trackName('1. Day by Day', 1), 'Day by Day');
+    assert.equal(LV.trackName('01 - Intro', 1), 'Intro');
+    assert.equal(LV.trackName('1-03 Theme', 3), 'Theme');
+    assert.equal(LV.trackName('12 Title', 12), 'Title');
+    assert.equal(LV.trackName('99 Luftballons', 1), '99 Luftballons');
+    assert.equal(LV.trackName('3', 3), '3');
+    assert.ok(LV.coverTint('x') >= 1 && LV.coverTint('x') <= 10);
+});
+
+test('Chunk 223: a folder franchise is a franchise, an album is not', () => {
+    const f = { key: 'f', playlist: { folder: 'franchise', unit: 'album', count: 4 } };
+    const album = { key: 'a', playlist: { folder: 'album', count: 9 } };
+    const file = { key: 'file' };
+    const out = LV.bandLayout([f, album, file]);
+    assert.deepStrictEqual(out.franchises.map(x => x.key), ['f']);
+    assert.deepStrictEqual(out.loose.map(x => x.key), ['a']);
+    assert.ok(LV.isFranchise({ group: { role: 'umbrella' } }));
+    assert.ok(LV.isFranchise(f));
+    assert.ok(!LV.isFranchise(album));
+    assert.ok(!LV.isFranchise(file));
+});

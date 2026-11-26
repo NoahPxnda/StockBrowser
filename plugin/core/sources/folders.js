@@ -10,7 +10,7 @@ const { videoIdFromName } = require('../ytdlp');
 const { tagKey } = require('../tagnames');
 
 const NAME = 'folders';
-const KINDS = ['video', 'image', 'audio', 'music', 'texture', 'gif']; // your sounds show under Sound and Music
+const KINDS = ['video', 'image', 'audio', 'music', 'texture', 'illustration', 'gif']; // your sounds show under Sound and Music
 const EXT_KIND = {
     video: /\.(mp4|mov|m4v|mkv|webm|avi|mxf)$/i,
     image: /\.(jpe?g|png|tiff?|webp|bmp|exr|psd)$/i,
@@ -339,9 +339,9 @@ function visible(files) {
 }
 
 // What a folder holds (Settings → Your folders): everything in it is that type.
-const TYPES = ['auto', 'sound', 'music', 'video', 'image', 'texture', 'gif'];
-const TYPE_KIND = { sound: 'audio', music: 'audio', video: 'video', image: 'image', texture: 'image', gif: 'video' };
-const CATEGORY = { sound: 'sfx', music: 'music', texture: 'texture', gif: 'gif' };
+const TYPES = ['auto', 'sound', 'music', 'video', 'image', 'texture', 'illustration', 'gif'];
+const TYPE_KIND = { sound: 'audio', music: 'audio', video: 'video', image: 'image', texture: 'image', illustration: 'image', gif: 'video' };
+const CATEGORY = { sound: 'sfx', music: 'music', texture: 'texture', illustration: 'illustration', gif: 'gif' };
 
 function typeFor(settings) {
     const types = settings.get('folderTypes') || {};
@@ -384,7 +384,7 @@ function asset(f, type = 'auto') {
         ...(meta && (meta.date || meta.year) ? { year: String(meta.date || meta.year).slice(0, 4) } : {}),
         key: assetKey(NAME, f.kind, id), source: NAME, id, kind: f.kind,
         ...(f.kind === 'audio' && CATEGORY[type] ? { category: CATEGORY[type] } : {}),
-        ...(type === 'texture' ? { texture: true } : type === 'gif' ? { gif: true } : {}),
+        ...(type === 'texture' ? { texture: true } : type === 'illustration' ? { illustration: true } : type === 'gif' ? { gif: true } : {}),
         title, tags: words(path.dirname(f.rel)), author: (meta && (meta.artist || meta.album_artist)) || path.basename(path.dirname(f.path)), authorUrl: '', pageUrl: sourcePage(f),
         thumb: '', localThumb: null, localFile: f.path, localQuality: 'original', // thumbnails are made small in the background
         preview: '', previewLarge: '', duration: 0, width: 0, height: 0,
@@ -478,7 +478,7 @@ async function search({ query, kind, division, page, perPage, sample = 0, groups
     const folders = (settings.get('localFolders') || []).filter(Boolean);
     if (!folders.length && !organization) return { items: [], total: 0, hasMore: false, noFolders: true };
     const files = visible(await index.get(folders, settings.get('libraryDir'), settings.get('scanExclude')));
-    const want = kind === 'texture' ? 'image' : kind === 'gif' ? 'video' : kind; // GIF folders hold video clips (see TYPE_KIND)
+    const want = ['texture', 'illustration'].includes(kind) ? 'image' : kind === 'gif' ? 'video' : kind; // GIF folders hold video clips (see TYPE_KIND)
     const q = words(query || '').split(/\s+/).filter(Boolean);
     const typeOf = typeFor(settings);
     const current = organization ? groupsOf(files, settings) : null;

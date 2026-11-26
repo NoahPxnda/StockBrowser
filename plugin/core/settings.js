@@ -30,7 +30,7 @@ const DEFAULTS = {
     texel3dKey: '',            // 3DTexel API key (free account; needed to download)
     klipyCustomer: '',         // anonymous ID for this install, which KLIPY asks for (made on first start)
     libraryDir: path.join(os.homedir(), 'Videos', 'Stock Library'),
-    saveDirs: { video: '', sfx: '', music: '', image: '', texture: '', gif: '' }, // '' preserves legacy defaults
+    saveDirs: { video: '', sfx: '', music: '', image: '', texture: '', illustration: '', gif: '' }, // '' preserves legacy defaults
     videoQuality: '1080p',     // sd | 720p | 1080p | 1440p | 4k | best
     imageQuality: 'large',     // large | original
     textureQuality: '2k',      // 1k | 2k | 4k | 8k
@@ -109,6 +109,7 @@ const DEFAULTS = {
     showUngroupedBelow: true,  // Library: files that fit no group show below the groups
     textureTab: 'own',         // own | image: Textures get their own tab, or show as part of Image
     illustrationTab: 'own',    // own | image: same for Illustrations
+    gifTab: 'own',             // own | image: same for GIFs
     musicCoverTitles: 'always', // always | hover: title and meta lines on music album covers
     showAppearancePage: false, // developer switch: brings the hidden Settings > Appearance page back
     focusGlow: false,          // developer option: the accent border / ring on a focused search bar and settings field
@@ -146,7 +147,7 @@ function editChoices(patch) {
 }
 
 // Choice settings: anything unknown falls back to the default.
-const CHOICES = { textureTab: ['own', 'image'], illustrationTab: ['own', 'image'], musicCoverTitles: ['always', 'hover'] };
+const CHOICES = { textureTab: ['own', 'image'], illustrationTab: ['own', 'image'], gifTab: ['own', 'image'], musicCoverTitles: ['always', 'hover'] };
 function choiceValues(patch) {
     const out = {};
     for (const [k, ok] of Object.entries(CHOICES)) if (k in patch) out[k] = ok.includes(patch[k]) ? patch[k] : DEFAULTS[k];

@@ -1809,7 +1809,7 @@
     const MOVE_MIME = 'application/x-stock-browser-organization';
     let moveDrag = null, moveBusy = false;
     let ungroupedQuery = '', ungroupedPage = null, ungroupedItems = [], ungroupedRequest = 0;
-    const manualDivision = () => state.kind === 'audio' ? 'sfx' : ['music', 'sfx', 'video', 'image', 'texture', 'gif'].includes(state.kind) ? state.kind : null;
+    const manualDivision = () => state.kind === 'audio' ? 'sfx' : ['music', 'sfx', 'video', 'image', 'texture', 'illustration', 'gif'].includes(state.kind) ? state.kind : null;
     document.addEventListener('drag', e => { const badge = $('#moveBadge'); if (!badge.hidden) { badge.style.left = (e.clientX + 14) + 'px'; badge.style.top = (e.clientY + 14) + 'px'; } });
     if (typeof window !== 'undefined') window.addEventListener('blur', () => { moveDrag = null; clearMoveVisuals(); });
 

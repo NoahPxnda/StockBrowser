@@ -1,4 +1,4 @@
-const DIVISIONS = new Set(['video', 'music', 'sfx', 'image', 'texture', 'gif']);
+const DIVISIONS = new Set(['video', 'music', 'sfx', 'image', 'texture', 'illustration', 'gif']);
 const KINDS = ['episode', 'ova', 'movie', 'special', 'clip'];
 const clean = s => String(s || '').replace(/["*`#]/g, '').replace(/\s+/g, ' ').trim().slice(0, 80);
 const ORIGINS = new Set(['manual', 'ai', 'source', 'legacy']);
@@ -29,7 +29,7 @@ const compatible = (a, division) => {
     if (assetDivision(a) !== division) return false;
     return division === 'video' ? a.kind === 'video'
         : division === 'music' || division === 'sfx' ? a.kind === 'audio'
-            : ['image', 'texture', 'gif'].includes(division) ? a.kind === 'image' || a.kind === 'gif' : false;
+            : ['image', 'texture', 'illustration', 'gif'].includes(division) ? a.kind === 'image' || a.kind === 'gif' : false;
 };
 
 const exactKeys = (x, keys) => record(x) && Object.keys(x).length === keys.length && keys.every(k => own(x, k));

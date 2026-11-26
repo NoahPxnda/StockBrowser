@@ -678,15 +678,15 @@ test('a sound pack linked to a franchise by metadata carries its tag; undo remov
 });
 
 
-test('overview exposes all six populated divisions, including ungrouped files, without writes', () => {
+test('overview exposes all seven populated divisions, including ungrouped files, without writes', () => {
     const org = Object.create(LibraryOrganization.prototype);
-    const assets = ['video', 'music', 'sfx', 'image', 'texture', 'gif'].map((division, i) => ({ key: 'fixture-' + i, division, kind: division === 'music' || division === 'sfx' ? 'audio' : division, path: '/fixture/file-' + i }));
+    const assets = ['video', 'music', 'sfx', 'image', 'texture', 'illustration', 'gif'].map((division, i) => ({ key: 'fixture-' + i, division, kind: division === 'music' || division === 'sfx' ? 'audio' : division === 'illustration' ? 'image' : division, path: '/fixture/file-' + i }));
     const doc = { revision: 7, state: { assets, placements: [], groups: [] } };
     org.current = () => doc;
     const before = JSON.stringify(doc), o = org.overview();
-    assert.deepEqual(Object.keys(o.divisions), ['video', 'music', 'sfx', 'image', 'texture', 'gif']);
+    assert.deepEqual(Object.keys(o.divisions), ['video', 'music', 'sfx', 'image', 'texture', 'illustration', 'gif']);
     assert.ok(Object.values(o.divisions).every(groups => groups.length === 1 && groups[0].unassigned && groups[0].files.length === 1));
-    assert.equal(o.ungrouped, 6); assert.equal(JSON.stringify(doc), before);
+    assert.equal(o.ungrouped, 7); assert.equal(JSON.stringify(doc), before);
 });
 
 test('library group search lists franchises before loose groups and files, so page 1 holds them', async () => {

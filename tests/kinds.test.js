@@ -16,3 +16,8 @@ test('withMerged lists the kinds an Image search covers', () => {
     assert.deepEqual(withMerged({ textureTab: 'image', illustrationTab: 'image' }, 'image'), ['image', 'texture', 'illustration']);
     assert.deepEqual(withMerged({ textureTab: 'image' }, 'video'), ['video']);
 });
+
+test('GIFs can be merged into Image like Textures and Illustrations', () => {
+    assert.deepEqual(tabKinds({ gifTab: 'image' }, [...ALL, 'gif']), ALL);
+    assert.deepEqual(withMerged({ gifTab: 'image', illustrationTab: 'image' }, 'image'), ['image', 'illustration', 'gif']);
+});

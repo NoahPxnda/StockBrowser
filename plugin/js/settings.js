@@ -115,8 +115,8 @@ window.StockSettings = function createSettings(ctx) {
         e.target.dispatchEvent(new Event('change', { bubbles: true }));
     });
 
-    const SAVE_LABEL = { video: 'Video', music: 'Music', sfx: 'Sound', image: 'Images', texture: 'Textures', gif: 'GIFs' };
-    const SAVE_SUB = { video: 'Videos', sfx: 'Sound Effects', music: 'Music', image: 'Images', texture: 'Images/Textures', gif: 'Videos/GIFs' };
+    const SAVE_LABEL = { video: 'Video', music: 'Music', sfx: 'Sound', image: 'Images', texture: 'Textures', illustration: 'Illustrations', gif: 'GIFs' };
+    const SAVE_SUB = { video: 'Videos', sfx: 'Sound Effects', music: 'Music', image: 'Images', texture: 'Images/Textures', illustration: 'Images/Illustrations', gif: 'Videos/GIFs' };
 
     function status(el, ok, text) {
         el.textContent = text || '';
@@ -382,7 +382,7 @@ window.StockSettings = function createSettings(ctx) {
         const folder = (label, path, ...buttons) => h('div', { class: 'folder' },
             h('span', {}, label, h('span', { class: 'folder-path mono', text: path })),
             h('div', { class: 'folder-controls' }, ...buttons));
-        $('#saveDirs').replaceChildren(...Object.keys(SAVE_LABEL).map(g => folder(SAVE_LABEL[g], dirs[g] || (g === 'texture' && dirs.image ? joinPath(dirs.image, 'Textures') : joinPath(s.libraryDir, SAVE_SUB[g])),
+        $('#saveDirs').replaceChildren(...Object.keys(SAVE_LABEL).map(g => folder(SAVE_LABEL[g], dirs[g] || (['texture', 'illustration'].includes(g) && dirs.image ? joinPath(dirs.image, SAVE_LABEL[g]) : joinPath(s.libraryDir, SAVE_SUB[g])),
             dirs[g] ? h('button', { type: 'button', text: 'Default', onclick: () => chooseSaveDir(g, true) }) : null,
             h('button', { type: 'button', text: 'Change…', 'aria-label': `Choose ${SAVE_LABEL[g]} folder`, onclick: () => chooseSaveDir(g, false) }))),
             folder('Library index', state.indexFolder || '', h('button', { type: 'button', text: 'Open', 'aria-label': 'Open the Library index folder', onclick: () => api.openLibraryFolder('index').catch(e => toast(e.message, 'err')) })));
@@ -852,7 +852,7 @@ window.StockSettings = function createSettings(ctx) {
     // Recognised yt-dlp downloads per folder; filled in after a scan, so the lists paint at once.
     let knownCounts = {};
     let folderCounts = {}; // per library folder: { shown, skipped }
-    const FOLDER_TYPES = [['auto', 'Auto'], ['sound', 'Sound effects'], ['music', 'Music'], ['video', 'Video'], ['image', 'Images'], ['texture', 'Textures'], ['gif', 'GIFs']];
+    const FOLDER_TYPES = [['auto', 'Auto'], ['sound', 'Sound effects'], ['music', 'Music'], ['video', 'Video'], ['image', 'Images'], ['texture', 'Textures'], ['illustration', 'Illustrations'], ['gif', 'GIFs']];
     const FOLDER_TYPE_TIP = 'What this folder holds: everything in it is shown and imported as that type. Music folders show their albums; series with season folders are found in Auto and Video folders.';
 
     // typed: the folder's type can be picked (Your folders, not Already downloaded).
@@ -1315,9 +1315,9 @@ window.StockSettings = function createSettings(ctx) {
     });
     // Hover or focus a choice in Browsing to try it in the panel; click keeps it.
     let saved = null;
-    const PREVIEWED = ['textureTab', 'illustrationTab', 'musicCoverTitles', 'gifAutoplay', 'showUngroupedBelow'];
+    const PREVIEWED = ['textureTab', 'illustrationTab', 'gifTab', 'musicCoverTitles', 'gifAutoplay', 'showUngroupedBelow'];
     function repaintFor(name) {
-        if (name === 'textureTab' || name === 'illustrationTab') { buildTabs(); syncControls(); }
+        if (['textureTab', 'illustrationTab', 'gifTab'].includes(name)) { buildTabs(); syncControls(); }
         else if (name === 'musicCoverTitles') paintMusicTitles();
         else if (name === 'gifAutoplay') ctx.syncGifAutoplay?.();
         else if (name === 'showUngroupedBelow') ctx.paintLibrary?.();
@@ -1439,7 +1439,7 @@ window.StockSettings = function createSettings(ctx) {
         if (changed('soundAdvanced') || patch.soundAdvanced) paintSoundAdvanced(); // shows the numbers as kept (in range)
         paintChoices();
         paintSegs(); paintDependents(); paintChanged();
-        if (['textureTab', 'illustrationTab'].some(changed)) { buildTabs(); syncControls(); runSearch(true); }
+        if (['textureTab', 'illustrationTab', 'gifTab'].some(changed)) { buildTabs(); syncControls(); runSearch(true); }
         if (changed('musicCoverTitles')) paintMusicTitles();
         if (changed('showUngroupedBelow')) ctx.paintLibrary?.();
     }

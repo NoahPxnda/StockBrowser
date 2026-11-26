@@ -237,7 +237,7 @@ class LibraryOrganization {
             const available = placements.map(p => raw.get(p.assetKey)).filter(Boolean);
             const type = meta.legacyType || groupType(g.division, g.role);
             const first = available[0];
-            const out = { ...meta, id: g.id, stable: true, division: g.division, revision, role: g.role, aliases: g.aliases?.value || [], type, title: g.label.value, kind: ['music', 'sfx'].includes(g.division) ? 'audio' : g.division === 'texture' ? 'image' : g.division, files: available, memberKeys: keys, dir: first ? path.dirname(first.path) : '', top: first?.top || '', virtual: true, artist: meta.artist || '', group: meta.group || '', section: g.section ? sections.get(g.section.value) || '' : '', sectionId: g.section?.value || null, ...(g.color ? { color: g.color.value } : {}), ...(g.hidden ? { hidden: true } : {}), ...(g.collage ? { collage: g.collage.value } : {}), mine: g.label.origin === 'manual', ai: g.label.origin === 'ai', parentId: g.parent?.value, sections: (sectionsByGroup.get(g.id) || []).sort(rank).map(s => ({ id: s.id, label: s.label.value })) };
+            const out = { ...meta, id: g.id, stable: true, division: g.division, revision, role: g.role, aliases: g.aliases?.value || [], type, title: g.label.value, kind: ['music', 'sfx'].includes(g.division) ? 'audio' : ['texture', 'illustration'].includes(g.division) ? 'image' : g.division, files: available, memberKeys: keys, dir: first ? path.dirname(first.path) : '', top: first?.top || '', virtual: true, artist: meta.artist || '', group: meta.group || '', section: g.section ? sections.get(g.section.value) || '' : '', sectionId: g.section?.value || null, ...(g.color ? { color: g.color.value } : {}), ...(g.hidden ? { hidden: true } : {}), ...(g.collage ? { collage: g.collage.value } : {}), mine: g.label.origin === 'manual', ai: g.label.origin === 'ai', parentId: g.parent?.value, sections: (sectionsByGroup.get(g.id) || []).sort(rank).map(s => ({ id: s.id, label: s.label.value })) };
             byId.set(g.id, out);
         }
         const stateGroup = new Map(state.groups.map(x => [x.id, x]));
@@ -349,7 +349,7 @@ class LibraryOrganization {
         const shown = p => (home && p.toLowerCase().startsWith(home.toLowerCase()) ? '~' + p.slice(home.length) : p);
         const members = new Map();
         for (const p of placements) if (p.groupId.value && byKey.has(p.assetKey)) (members.get(p.groupId.value) || members.set(p.groupId.value, []).get(p.groupId.value)).push(byKey.get(p.assetKey));
-        const divisions = { video: [], music: [], sfx: [], image: [], texture: [], gif: [] };
+        const divisions = { video: [], music: [], sfx: [], image: [], texture: [], illustration: [], gif: [] };
         let organized = 0;
         for (const g of [...groups].sort((a, b) => Number(!!a.parent?.value) - Number(!!b.parent?.value) || (a.order?.value ?? Infinity) - (b.order?.value ?? Infinity) || a.label.value.localeCompare(b.label.value, undefined, { numeric: true }) || a.id.localeCompare(b.id))) {
             if (!divisions[g.division]) continue;
@@ -379,7 +379,7 @@ class LibraryOrganization {
         const byKey = new Map(assets.map(a => [a.key, a])), members = new Map();
         for (const p of placements) if (p.groupId.value && byKey.has(p.assetKey)) (members.get(p.groupId.value) || members.set(p.groupId.value, []).get(p.groupId.value)).push(byKey.get(p.assetKey));
         const tagsOf = key => (this.tags?.shown(key) || []).map(t => t.name).filter(n => typeof n === 'string');
-        const kind = ['music', 'sfx'].includes(division) ? 'audio' : division === 'texture' ? 'image' : division;
+        const kind = ['music', 'sfx'].includes(division) ? 'audio' : ['texture', 'illustration'].includes(division) ? 'image' : division;
         const counts = new Map();
         const file = a => { const tags = tagsOf(a.key); for (const t of tags) counts.set(t, (counts.get(t) || 0) + 1); const inv = this.inventory.get(a.key) || a; return { key: a.key, name: a.display?.value.title || String(inv.title || path.basename(inv.path || inv.localFile || a.key)), tags }; };
         // shortcut: at most 200 files per group are listed; page group members if real pools exceed it.

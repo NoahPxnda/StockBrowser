@@ -9,7 +9,7 @@ const EXT_KIND = {
     audio: /\.(wav|mp3|flac|aiff?|m4a|ogg|opus)$/i,
 };
 // Which organisation divisions a kind of file may be filed into.
-const FITS = { video: ['video'], image: ['image', 'texture', 'gif'], audio: ['music', 'sfx'] };
+const FITS = { video: ['video'], image: ['image', 'texture', 'illustration', 'gif'], audio: ['music', 'sfx'] };
 const FOLDER_TYPE = { video: 'video', image: 'image', music: 'music', sfx: 'sound' };
 const LABEL = { video: 'Video', image: 'Image', music: 'Music', sfx: 'Sound' };
 

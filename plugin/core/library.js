@@ -35,11 +35,12 @@ function looksLikeHtml(bytes) {
 }
 const pageError = () => Object.assign(new Error('The site sent a web page instead of the file.'), { code: 'HTML_PAGE' });
 
-const SAVE_DIRS = { video: 'Videos', sfx: 'Sound Effects', music: 'Music', image: 'Images', texture: 'Textures', gif: 'GIFs' };
+const SAVE_DIRS = { video: 'Videos', sfx: 'Sound Effects', music: 'Music', image: 'Images', texture: 'Textures', illustration: 'Illustrations', gif: 'GIFs' };
 // Which save folder an asset goes to. Sounds (and audio-only downloads of videos) go to Music
 // only when they're marked as music; everything else is a sound effect.
 function saveGroup(a) {
     if (a.texture) return 'texture';
+    if (a.illustration) return 'illustration';
     if (a.gif) return 'gif';
     if (a.kind === 'video' && !a.audioOnly) return 'video';
     if (a.kind === 'image') return 'image';
@@ -117,7 +118,7 @@ class Library {
         const group = saveGroup(asset);
         const dirs = this.settings.get('saveDirs') || {};
         if (dirs[group]) return dirs[group];
-        if (group === 'texture') return path.join(this.saveDir({ kind: 'image' }), 'Textures');
+        if (group === 'texture' || group === 'illustration') return path.join(this.saveDir({ kind: 'image' }), SAVE_DIRS[group]);
         if (group === 'gif') return this.saveDir({ ...asset, gif: false });
         return path.join(this.root, SAVE_DIRS[group]);
     }

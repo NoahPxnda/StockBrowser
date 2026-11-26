@@ -1177,9 +1177,9 @@ html:not(.focus-glow) :focus-visible { outline: none !important; }
 .card[data-drop="after"].move-drag-over, .edit-name[data-drop="after"].move-drag-over { outline: 0; box-shadow: inset -3px 0 0 var(--accent); }
 .edit-name[data-drop="before"].move-drag-over { box-shadow: inset 0 3px 0 var(--accent); }
 .edit-name[data-drop="after"].move-drag-over { box-shadow: inset 0 -3px 0 var(--accent); }
-.edit-name[draggable="true"], .edit-sec-label[draggable="true"] { cursor: grab; }
-.edit-sec-label.move-drag-over { color: var(--accent); }
-.edit-sec-label:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; border-radius: var(--r-sm); }
+.edit-name[draggable="true"], .edit-sec-label[draggable="true"], .sec-label[draggable="true"] { cursor: grab; }
+.edit-sec-label.move-drag-over, .sec-label[data-owner].move-drag-over { color: var(--accent); }
+.edit-sec-label:focus-visible, .sec-label[data-owner]:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; border-radius: var(--r-sm); }
 #grid.move-drag-over { outline: 2px dashed var(--accent); outline-offset: -4px; }
 
 
@@ -1468,6 +1468,9 @@ body.editing main#scroller { background-color: #0f0f11; background-image: radial
 body.editing #grid.bands .fr.band { background: rgba(24,24,27,.92); }
 body.editing #grid.bands .card.alb { position: relative; padding: 6px; width: calc(var(--cover) + 12px); border-radius: calc(var(--r-art) + 4px); cursor: grab; }
 body.editing #grid.bands .sec-row { gap: 6px; }
+/* An empty divider in Edit library: somewhere to drop albums. */
+body.editing #grid.bands .sec-row:empty { width: calc(var(--cover) + 12px); height: calc(var(--cover) + 12px); border: 1px dashed var(--line-2); border-radius: calc(var(--r-art) + 4px); }
+body.editing #grid.bands .sec.move-drag-over .sec-row:empty { border-color: var(--accent); background: var(--accent-tint); }
 body.editing #grid.bands .card.alb.picked { background: var(--accent-soft); border: 0; box-shadow: none; }
 body.editing #grid.bands .card.alb.picked .cover { transform: scale(.94); }
 body.editing #grid.bands .card.alb.picked .t { color: var(--accent); }

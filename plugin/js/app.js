@@ -122,13 +122,18 @@
     // Developer notices: on in the dev build (running from the repo), off for everyone else, unless switched in Settings → General.
     function devOn() { return state.settings.devMode ?? !!state.devDefault; }
 
+    let toastStack = null;
     function toast(msg, kind = '', action = null) {
         const el = h('div', { class: `toast ${kind}` }, h('span', { text: msg }),
             action ? h('button', { class: 'btn ghost sm acc', text: action.label, onclick: () => { el.remove(); action.run(); } }) : null);
-        const stack = $('#toasts');
+        const stack = toastStack ||= $('#toasts');
         const modal = [...document.querySelectorAll('dialog[open]')].find(d => d.matches(':modal')); // a modal dialog makes the rest of the page inert: the stack moves inside it
         const host = modal || document.body;
-        if (stack.parentNode !== host) host.append(stack);
+        if (stack.parentNode !== host) {
+            host.append(stack);
+            // Closed dialogs are removed: the stack must come back out, or every later toast (and the code after it) breaks.
+            if (modal) modal.addEventListener('close', () => { if (stack.parentNode === modal) document.body.append(stack); }, { once: true });
+        }
         stack.append(el);
         setTimeout(() => el.remove(), action ? 12000 : kind === 'err' ? 7000 : 3800);
     }
@@ -1778,7 +1783,18 @@
         manualChoices = await api.groupEditChoices().catch(() => null);
         refreshEditActions(); paintEditBar();
         if (editMode) await loadUngrouped();
-        if (focusedLabel) document.querySelector(`[aria-label="${CSS.escape(focusedLabel)}"]`)?.focus({ preventScroll: true });
+        if (focusedLabel) refocusLater = { label: focusedLabel, until: Date.now() + 5000 };
+        refocus();
+    }
+    // Focus the element that had it before a refresh. A band's dividers and albums load after the repaint,
+    // so paintBands tries again, unless the user has put focus somewhere else meanwhile.
+    let refocusLater = null;
+    function refocus() {
+        if (!refocusLater || Date.now() > refocusLater.until) { refocusLater = null; return; }
+        const here = document.activeElement;
+        if (here !== document.body && here?.isConnected && !here.closest?.('#editBar')) { refocusLater = null; return; }
+        const el = document.querySelector(`[aria-label="${CSS.escape(refocusLater.label)}"]`);
+        if (el) { el.focus({ preventScroll: true }); refocusLater = null; }
     }
     // ---------- Move destinations (drag and drop) ----------
     const MOVE_MIME = 'application/x-stock-browser-organization';
@@ -1839,7 +1855,9 @@
         startMove(e, session);
     }
     // A divider drag moves the whole section inside its franchise; "order" is the franchise's dividers as drawn.
-    const dividerOrder = owner => [...document.querySelectorAll(`.edit-sec-label[data-owner="${CSS.escape(owner)}"][data-section]`)].map(el => el.dataset.section).filter(Boolean);
+    // Divider labels: the open group's grid (.edit-sec-label) and the Library bands (.sec-label, wired in Edit library).
+    const DIVIDER_SEL = '.edit-sec-label, .sec-label[data-owner]';
+    const dividerOrder = owner => [...new Set([...document.querySelectorAll(DIVIDER_SEL)].filter(el => el.dataset.owner === owner).map(el => el.dataset.section).filter(Boolean))];
     function beginDividerDrag(e, owner, id) {
         if (!editMode || !manualChoices) { e.preventDefault(); return; }
         startMove(e, { divider: id, owner, order: dividerOrder(owner), sources: [], keys: [id], groupSelection: false, role: 'divider', count: 1, revision: manualChoices.revision, site: state.site, kind: state.kind, reqId: state.reqId, token: Math.random().toString(36).slice(2) + Date.now().toString(36) });
@@ -2395,6 +2413,7 @@
         ] : franchise ? [
             h('div', { class: 'mh', text: 'Colour' }), dots(), sep(),
             entry('Rename…', 'edit.rename', () => openGroupEditor(targets, 'rename'), manualActionReason(targets, 'rename')),
+            entry('Details…', 'edit.details', () => editDialogs.openDetailsDialog(item), needOne()),
             entry('Add divider', 'edit.divider', () => openSectionDialog('create', null, [], { id: item.group.id, stable: true })),
             entry('Franchise tag…', null, () => openMoveDialog(item, 'tag')),
             entry('Move to top', 'edit.top', () => moveToTop(targets), needOne()),
@@ -2456,7 +2475,7 @@
     function editTargets() {
         const picked = manualSelection();
         if (picked.length) return picked;
-        const item = itemByKey(focusedCard()?.dataset?.key);
+        const item = itemByKey((focusedCard() || document.activeElement?.closest?.('.fr.band[data-key]'))?.dataset?.key); // a focused franchise band counts too
         return item ? [item] : [];
     }
     async function ungroupCard(item) {
@@ -2490,7 +2509,10 @@
             return setColor(items, Number(act.slice(-1)));
         case 'edit.select': { const key = focusedCard()?.dataset?.key; if (key) toggleEditItem(key); return; }
         case 'edit.open': { const card = focusedCard(), item = itemByKey(card?.dataset?.key); if (item?.playlist) toggleInline(item.key, card); return; }
-        case 'edit.rename':
+        case 'edit.rename': {
+            const label = document.activeElement?.closest?.(DIVIDER_SEL);
+            if (label?.dataset.section) return openSectionDialog('rename', { id: label.dataset.section, label: label.textContent }, [], { id: label.dataset.owner, stable: true });
+        }
             if (items.some(i => !i.group)) return toast('Rename works on groups.', 'err');
             return guarded('rename') && openGroupEditor(items, 'rename');
         case 'edit.group': return guarded('create') && openGroupEditor(items, 'create');
@@ -2501,7 +2523,7 @@
             return openSectionDialog('create', null, [], { id: owner, stable: true });
         }
         case 'edit.remove': {
-            const label = document.activeElement?.closest?.('.edit-sec-label');
+            const label = document.activeElement?.closest?.(DIVIDER_SEL);
             if (label?.dataset.section) return removeDivider(label.dataset.owner, label.dataset.section);
             return items.length === 1 && items[0].group?.role === 'umbrella' ? ungroupCard(items[0]) : editRemove(items);
         }
@@ -2520,7 +2542,7 @@
         const swap = (list, key) => { const at = list.indexOf(key), next = at + dir; if (at < 0 || next < 0 || next >= list.length) return null; const out = [...list]; [out[at], out[next]] = [out[next], out[at]]; return out; };
         try {
             const choices = await api.groupEditChoices(), expectedRevision = choices.revision, byId = id => choices.groups.find(g => g.id === id);
-            const label = el?.closest?.('.edit-sec-label'), row = el?.closest?.('.edit-name'), card = el?.closest?.('.card');
+            const label = el?.closest?.(DIVIDER_SEL), row = el?.closest?.('.edit-name'), card = el?.closest?.('.card');
             if (label) {
                 const order = swap(dividerOrder(label.dataset.owner), label.dataset.section);
                 if (order) await api.editSections({ action: 'reorderSections', groupId: label.dataset.owner, order, expectedRevision });
@@ -2583,18 +2605,20 @@
         if (bandsOn() && item.kind === 'video') return openPlaylistView(item.key);
         return inlineActive() ? toggleInline(item.key, card) : openPlaylistView(item.key);
     }
+    // A divider label in Edit library: focusable (Delete, F2, Alt+arrows), draggable to reorder, and a drop target for its section.
+    function dividerLabel(cls, text, id, owner) {
+        const target = () => (id && moveDrag?.divider ? { divider: id, owner } : { section: id || null, owner });
+        return h('div', { class: cls, text, tabindex: '0', 'data-section': id, 'data-owner': owner, 'aria-label': 'Divider ' + text, draggable: id ? 'true' : 'false',
+            ondragstart: e => beginDividerDrag(e, owner, id), ondragend: () => { if (moveBusy) clearMoveVisuals(); else cancelMoveDrag(); },
+            ondragover: e => moveOver(e, target()), ondragleave: e => clearDropMark(e.currentTarget), ondrop: e => moveDrop(e, target()) });
+    }
     // A franchise's section headings become labelled sections laid side by side (grid view).
     function editSections(nodes, owner) {
         const out = [];
         let sec = null;
         for (const n of nodes) {
             if (n.classList?.contains('section-head')) {
-                const id = n.dataset.section || '', text = n.textContent;
-                const target = () => (id && moveDrag?.divider ? { divider: id, owner } : { section: id || null, owner });
-                const label = h('div', { class: 'edit-sec-label', text, tabindex: '0', 'data-section': id, 'data-owner': owner, 'aria-label': 'Divider ' + text, draggable: id ? 'true' : 'false',
-                    ondragstart: e => beginDividerDrag(e, owner, id), ondragend: () => { if (moveBusy) clearMoveVisuals(); else cancelMoveDrag(); },
-                    ondragover: e => moveOver(e, target()), ondragleave: e => clearDropMark(e.currentTarget), ondrop: e => moveDrop(e, target()) });
-                sec = h('div', { class: 'edit-sec' }, label); out.push(sec);
+                sec = h('div', { class: 'edit-sec' }, dividerLabel('edit-sec-label', n.textContent, n.dataset.section || '', owner)); out.push(sec);
             }
             else if (sec) sec.append(n);
             else out.push(n);
@@ -4140,6 +4164,13 @@
         state.items = LV.insertMembers(state.items, f.key, browseVisible(r.items));
         return { items: state.items.filter(i => i.inlineOf === f.key), sections: r.sections || [] };
     }
+    // The section blocks a band draws, in order. Edit library keeps an empty divider (somewhere to drop albums);
+    // the unnamed group only shows with albums in it. A member under an unknown section still shows, unnamed.
+    function bandSectionList(sections, albums, editing, label) {
+        const known = new Set(sections.map(s => s.id)), secOf = a => (known.has(a.sectionId) ? a.sectionId : null);
+        return [...sections.map(s => ({ id: s.id, label: s.label })), { id: null, label }]
+            .map(s => [s, albums.filter(a => secOf(a) === s.id)]).filter(([s, list]) => list.length || editing && s.id);
+    }
     function bandNode(f) {
         const { items: members, sections, loading } = bandMembers(f), shut = !franchiseOpen.has(f.key);
         const albums = members.filter(i => i.playlist), tracks = albums.reduce((n, i) => n + (i.playlist.count || 0), 0);
@@ -4152,7 +4183,7 @@
         chev.innerHTML = shut ? '<path d="M4 6l4 4 4-4"/>' : '<path d="M4 10l4-4 4 4"/>';
         const head = h('div', { class: 'fr-head', role: 'button', tabindex: '0', 'aria-expanded': String(!shut), onclick: e => { if (!e.target.closest('.fr-add')) toggleBand(f.key); }, onkeydown: e => { if (e.key === 'Enter' && e.target === e.currentTarget) toggleBand(f.key); } },
             editMode ? h('span', { class: 'fc-dot' }) : null, h('span', { class: 'fr-thumb' }, ...thumbs), h('span', { class: 'fr-name', text: cardTitle(f), title: f.title }),
-            h('span', { class: 'fr-meta', text: loading ? 'Franchise' : editMode ? `Franchise · ${count(albums.length)}` : shut ? `Franchise · ${count(albums.length)} · ${plural(sections.length, 'section')}` : `Franchise · ${count(albums.length)} · ${total}` }), h('span', { class: 'grow' }), editMode && !shut ? h('button', { type: 'button', class: 'btn ghost sm fr-add', onclick: () => openSectionDialog('create', null, [], { id: f.group.id, stable: true }) }, '+ Divider') : chev);
+            h('span', { class: 'fr-meta', text: loading ? 'Franchise' : editMode ? `Franchise · ${count(albums.length)}${sections.length ? ' · ' + plural(sections.length, 'divider') : ''}` : shut ? `Franchise · ${count(albums.length)} · ${plural(sections.length, 'section')}` : `Franchise · ${count(albums.length)} · ${total}` }), h('span', { class: 'grow' }), editMode && !shut ? h('button', { type: 'button', class: 'btn ghost sm fr-add', onclick: () => openSectionDialog('create', null, [], { id: f.group.id, stable: true }) }, '+ Divider') : chev);
         const band = h('section', { class: 'fr band' + (shut ? ' shut' : ''), 'data-key': f.key, ...(f.group?.role === 'umbrella' ? { 'data-role': 'umbrella' } : {}), ...(color ? { 'data-color': String(color) } : {}), style: color ? `--fc: ${tagColour(color)}` : null }, head);
         band.addEventListener('contextmenu', e => {
             if (e.target.closest('.card')) return;
@@ -4161,12 +4192,11 @@
             if (editMode && sid) return sectionMenu(e, f, { id: sid, label: lab.textContent });
             if (editMode && f.group?.stable) editMenu(e, f); else bandMenu(e, f);
         });
-        if (!shut && albums.length) {
-            const order = [...sections.map(s => ({ id: s.id, label: s.label })), { id: null, label: GROUP_LABEL[state.kind] || 'Albums' }];
-            const known = new Set(sections.map(s => s.id)), secOf = a => (known.has(a.sectionId) ? a.sectionId : null); // a member under an unknown section still shows
-            band.append(h('div', { class: 'fr-secs' }, ...order.map(s => [s, albums.filter(a => secOf(a) === s.id)]).filter(([, list]) => list.length)
-                .map(([s, list]) => dropZone(h('div', { class: 'sec', 'data-section': s.id || '' }, h('div', { class: 'sec-label', text: s.label }), h('div', { class: 'sec-row' }, ...list.map(a => albNode(a)))),
-                    { section: s.id, owner: f.group?.id }))));
+        const blocks = shut ? [] : bandSectionList(sections, albums, editMode, GROUP_LABEL[state.kind] || 'Albums'), owner = f.group?.id;
+        if (blocks.length) {
+            band.append(h('div', { class: 'fr-secs' }, ...blocks.map(([s, list]) => dropZone(h('div', { class: 'sec', 'data-section': s.id || '' },
+                editMode && owner ? dividerLabel('sec-label', s.label, s.id || '', owner) : h('div', { class: 'sec-label', text: s.label }),
+                h('div', { class: 'sec-row' }, ...list.map(a => albNode(a)))), { section: s.id, owner }))));
         }
         // Edit library: drop on the band files into the franchise, on a section files under it (cards inside keep their own targets).
         return dropZone(band, { id: f.group?.id });
@@ -4205,7 +4235,7 @@
         // Online results were queued as they arrived (runSearch); the new cards only need watching again.
         if (online) observeAhead(ungrouped); else fetchAllAhead(ungrouped);
         scroller.scrollTop = scroll; restore?.();
-        paintCrumb();
+        paintCrumb(); refocus();
     }
     function leaveBands() {
         if (!bandsApplied) return;
@@ -4880,25 +4910,6 @@
             canConvert(item) ? mi('Convert to…', () => openConvertDialog(item, baseOpts)) : null);
     }
 
-    // "Change cover" on an album / series card (or a click on its cover in the opened view).
-    // The cover action for one card: (how, arg) => the function that saves it. after() runs once the cover is saved.
-    function coverGo(item, after) {
-        return (how, arg) => async () => {
-            closeCardMenu();
-            try {
-                const path = await api.setCover(item.key, how, arg);
-                if (path === undefined) return; // the dialog was cancelled
-                item.localThumb = path || null;
-                const card = document.querySelector(`.card[data-key="${CSS.escape(item.key)}"]`);
-                const img = card && card.querySelector('img.thumb');
-                if (img && path) img.src = `${fileUrl(path)}?${Date.now()}`;
-                else if (!path) { const p = await api.localThumb(item.key).catch(() => null); if (p) { item.localThumb = p; if (img) img.src = `${fileUrl(p)}?${Date.now()}`; } }
-                if (listView && listView.item.key === item.key) paintListBar();
-                after?.();
-                toast(how === 'clear' ? 'Back to the automatic cover.' : 'Cover changed.', 'ok');
-            } catch (err) { toast(err.message, 'err'); }
-        };
-    }
     async function coverMenu(e, item) {
         if (!item || !item.group) return;
         e.stopPropagation();
@@ -5291,7 +5302,7 @@
     const player = window.StockPlayer({ api, $, ui, SITE_LABEL, state, cardTitle, groupFor, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, applyFilter, showTag, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, trackMode, SAVE_SUB, joinPath });
     const { openPlayer, closePlayer, marks, markFps, canMark, setMark, withPart, paintCardMark, playerOpts, paintPlayer } = player;
     const { openCoverEditor, openCoverChoices, frameEditor } = window.StockCoverEdit({ api, $, h, toast, settings: () => state.settings });
-    const editDialogs = window.StockEditDialogs({ api, h, icon, toast, appearance: window.StockAppearance, groupArtwork, fileUrl, state, coverGo, openCoverEditor, openCoverChoices, frameEditor, apply: applyGroupEdit });
+    const editDialogs = window.StockEditDialogs({ api, h, icon, toast, appearance: window.StockAppearance, groupArtwork, fileUrl, state, openCoverEditor, openCoverChoices, frameEditor, apply: applyGroupEdit, refresh: refreshManualView });
 
     // ---------- collections ----------
     function currentCollection() { return state.collections.find(c => c.id === state.collection) || null; }

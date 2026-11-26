@@ -1,7 +1,7 @@
 // Edit mode dialogs (chunk 210): Details for a group, franchise or file, and Merge for several groups.
 // app.js creates it once with the panel's helpers. Both dialogs change nothing until their button is pressed;
 // Details changes (cover included) apply on Save; Cancel discards them.
-window.StockEditDialogs = function createEditDialogs({ api, h, icon, toast, appearance, groupArtwork, fileUrl, state, coverGo, openCoverEditor, openCoverChoices, frameEditor, apply }) {
+window.StockEditDialogs = function createEditDialogs({ api, h, icon, toast, appearance, groupArtwork, fileUrl, state, openCoverEditor, openCoverChoices, frameEditor, apply, refresh }) {
     const COLORS = [1, 2, 3, 4, 5, 6];
     const sameList = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 
@@ -133,12 +133,14 @@ window.StockEditDialogs = function createEditDialogs({ api, h, icon, toast, appe
                 members.length > 1 ? h('div', { class: 'field' }, h('span', { class: 'lab', text: 'Track order' }), h('div', { class: 'card-p', style: 'background:var(--bg);padding:4px;max-height:210px;overflow:auto' }, trackList(members, keys => { order = keys; }))) : null));
         const save = dialogBody(dlg, { title: 'Details', sub: 'Album', body, error, canSave: () => !!name.value.trim(),
             onSave: async () => {
-                if (frame.changed()) { const path = await api.setCover(item.key, 'data', frame.toDataURL()); if (path) item.localThumb = path; }
+                let cover = false, applied = false;
+                if (frame.changed()) { const path = await api.setCover(item.key, 'data', frame.toDataURL()); if (path) { item.localThumb = path; cover = true; } }
                 const label = name.value.trim(), edit = { action: 'details', keys: [group.id] };
                 if (label !== item.title) edit.label = label;
-                if (artist.value.trim() !== startArtist.trim()) { await apply({ action: 'rename', keys: [group.id], label, artist: artist.value.trim() }); delete edit.label; }
+                if (artist.value.trim() !== startArtist.trim()) { await apply({ action: 'rename', keys: [group.id], label, artist: artist.value.trim() }); delete edit.label; applied = true; }
                 if (!sameList(order, members.map(m => m.key))) edit.members = order;
-                if (Object.keys(edit).length > 2) await apply(edit);
+                if (Object.keys(edit).length > 2) { await apply(edit); applied = true; }
+                if (cover && !applied) { await refresh(); toast('Cover changed. Ctrl+Z undoes it.', 'ok'); } // apply() repaints; a cover alone must too
             } });
         name.addEventListener('input', () => { save.disabled = !name.value.trim(); });
         name.focus();

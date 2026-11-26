@@ -1279,7 +1279,7 @@ kbd { font: 11px var(--mono); padding: 1px 5px; border: 1px solid var(--line-2);
 /* Pop-up player: a fixed box in the middle over a scrim. */
 #player.scrim { position: absolute; inset: var(--titlebar-h) 0 0 0; z-index: 20; background: rgba(6,6,8,.62); }
 #player[hidden] { display: none; }
-#player .pop { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 940px; max-width: calc(100vw - 24px); max-height: calc(100vh - 24px); overflow: auto; background: var(--surface); border: 1px solid var(--line-2); border-radius: calc(var(--r-lg) + 2px); box-shadow: 0 30px 80px rgba(0,0,0,.7); display: flex; flex-direction: column; }
+#player .pop { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: max(940px, min(1800px, (100vh - var(--titlebar-h) - 150px) * 16 / 9 + 303px)); /* as wide as the 16:9 picture can be without scrolling: 150 = header + transport + margin, 303 = side column + padding */ max-width: calc(100% - 24px); max-height: calc(100% - 24px); overflow: auto; background: var(--surface); border: 1px solid var(--line-2); border-radius: calc(var(--r-lg) + 2px); box-shadow: 0 30px 80px rgba(0,0,0,.7); display: flex; flex-direction: column; }
 #player .pop:focus, #player .pop:focus-visible { outline: none; } /* focus holder only; buttons keep their ring */
 #player .trunc { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #player .phead { padding: 10px 10px 10px 16px; border-bottom: 1px solid var(--line); flex: none; }
@@ -1299,6 +1299,7 @@ kbd { font: 11px var(--mono); padding: 1px 5px; border: 1px solid var(--line-2);
 /* Audio: the waveform fills the left column (at least 150 px) and the pop-up keeps one height for every
    sound, so the transport lines up with the bottom action row. The playback line covers the whole
    waveform, so dragging anywhere on it moves the playhead. */
+#player .pop.audio { width: 940px; }
 #player .pop.audio .pbody { min-height: 340px; }
 #player .pop.audio .pmain { display: flex; flex-direction: column; }
 #player .pop.audio .stage { aspect-ratio: auto; flex: 1; min-height: 150px; border: 1px solid var(--line); }

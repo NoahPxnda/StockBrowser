@@ -1149,7 +1149,7 @@ function registerHandlers() {
             refused: [...plan.refused, ...failed] };
     }));
     require('./core/ipc/organization').register(ipcMain, { organization, ungroupCard, setVideoKind, setAlbumFranchise, setAlbumSection, renameFranchiseSection, removeFranchiseSection, setDivider, setFranchiseTag, folderSource, organizationEdit, remember, wrap });
-    require('./core/ipc/cover').register(ipcMain, { coverImage, setGroupCover, assetFor, localMedia, coverCandidates, youtube, settings, wrap });
+    require('./core/ipc/cover').register(ipcMain, { coverImage, setGroupCover, assetFor, coverCandidates, youtube, settings, wrap });
     require('./core/ipc/tags').register(ipcMain, { tags, descriptive, wrap });
     ipcMain.handle('stock:chooseLibraryDir', wrap(async () => {
         const r = await dialog.showOpenDialog(mainWindow, {

@@ -12,7 +12,7 @@ async function braveCovers(query, settings, fetchFn = fetch) {
     const r = await brave.search({ query: `${query} cover` }, { key, fetchFn });
     return r.items.filter(a => BRAVE_PROXY.test(a.thumb)).slice(0, 24).map(a => ({ label: `${a.title} · Brave`, thumb: a.thumb, url: a.thumb }));
 }
-function register(ipcMain, { coverImage, setGroupCover, assetFor, localMedia, coverCandidates, youtube, settings, wrap }) {
+function register(ipcMain, { coverImage, setGroupCover, assetFor, coverCandidates, youtube, settings, wrap }) {
     ipcMain.handle('stock:coverImage', wrap((how, arg) => coverImage(how, arg)));
     ipcMain.handle('stock:setCover', wrap((key, how, arg, revision) => {
         if (revision !== undefined && (!Number.isSafeInteger(revision) || revision < 0)) throw new Error('Invalid cover revision.');
@@ -20,12 +20,11 @@ function register(ipcMain, { coverImage, setGroupCover, assetFor, localMedia, co
     }));
     // Pictures to choose from: MusicBrainz for albums, TVmaze for series and seasons.
     ipcMain.handle('stock:coverChoices', wrap(async key => {
-        const g = assetFor(key).group;
+        const { title, group: g } = assetFor(key);
         if (!g) return [];
-        if (g.type === 'album') {
-            const t = await localMedia.tags(g.first).catch(() => null) || {};
-            const album = t.album || g.album, artist = t.album_artist || t.artist || g.artist;
-            return coverCandidates({ album, artist }, { fetchFn: fetch });
+        // Names come from the card: reading track tags here waits behind every thumbnail in the ffmpeg queue.
+        if (g.type === 'album' || (g.type === 'franchise' && g.division === 'music')) {
+            return coverCandidates({ album: g.type === 'album' ? g.album : title, artist: g.artist }, { fetchFn: fetch });
         }
         return showCovers(path.basename(g.type === 'season' ? g.seriesDir || g.dir : g.dir), { fetchFn: fetch });
     }));

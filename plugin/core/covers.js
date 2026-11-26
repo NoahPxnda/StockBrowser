@@ -211,7 +211,7 @@ async function coverCandidates({ album, artist }, { fetchFn = fetch, limit = 8 }
     const q = s => `"${String(s).replace(/["\\]/g, ' ')}"`;
     const query = `release:${q(album)}${artist ? ` AND artist:${q(artist)}` : ''}`;
     const others = Promise.all([otherCovers({ album, artist }, fetchFn, limit), gameCovers({ album, artist }, fetchFn)]).then(([a, b]) => [...a, ...b]);
-    const r = await politely(() => fetchFn(`https://musicbrainz.org/ws/2/release/?fmt=json&limit=${limit * 2}&query=${encodeURIComponent(query)}`, { headers: { 'User-Agent': UA, Accept: 'application/json' } })).catch(() => null);
+    const r = await politely(() => fetchFn(`https://musicbrainz.org/ws/2/release/?fmt=json&limit=${limit * 2}&query=${encodeURIComponent(query)}`, { headers: { 'User-Agent': UA, Accept: 'application/json' }, signal: AbortSignal.timeout(12000) })).catch(() => null);
     const extra = await others;
     if (!r || !r.ok) {
         if (!extra.length) throw new Error('MusicBrainz is busy right now. Try again in a moment.');

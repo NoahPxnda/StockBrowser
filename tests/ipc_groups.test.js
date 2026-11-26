@@ -37,6 +37,22 @@ test('cover IPC: an empty cover search asks no source', async () => {
     assert.deepEqual(await h.get('stock:coverSearch')('  ', 'youtube'), []);
 });
 
+test('cover IPC: album and music franchise choices ask the album services without waiting for track tags', async () => {
+    const asked = [];
+    const groups = {
+        a: { title: 'Sheep Raider', group: { type: 'album', album: 'Sheep Raider', artist: 'Kai', first: 'a.mp3' } },
+        f: { title: 'Looney Tunes', group: { type: 'franchise', division: 'music', album: 'First Disc', artist: '', first: 'b.mp3' } },
+    };
+    const h = registered('cover', {
+        assetFor: k => groups[k],
+        localMedia: { tags: () => new Promise(() => {}) }, // a busy ffmpeg queue
+        coverCandidates: async q => { asked.push(q); return []; },
+    });
+    await h.get('stock:coverChoices')('a');
+    await h.get('stock:coverChoices')('f');
+    assert.deepEqual(asked, [{ album: 'Sheep Raider', artist: 'Kai' }, { album: 'Looney Tunes', artist: '' }]);
+});
+
 test('manual Library IPC exposes bounded Ungrouped query and validates mutations through the store', () => {
     const { LibraryOrganization } = require('../plugin/core/libraryorganization');
     const { tempDir } = require('./helpers');

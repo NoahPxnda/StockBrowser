@@ -98,17 +98,17 @@ window.StockEditDialogs = function createEditDialogs({ api, h, icon, toast, appe
         let order = members.map(m => m.key);
         // The framing tool: every cover source loads into it; nothing is saved before Save.
         const frame = frameEditor();
-        const load = async src => { if (src === undefined) return; try { await frame.load(src); } catch (err) { toast(err.message, 'err'); } };
+        let picked = false; // a newly chosen picture is a change, also when it is not dragged or zoomed
+        const show = async src => { if (src === undefined) return false; try { await frame.load(src); return true; } catch (err) { toast(err.message, 'err'); return false; } };
+        const load = async src => { if (await show(src)) picked = true; };
         const first = coverUrl(item);
-        if (first) load(first);
-        const fit = h('button', { type: 'button', 'aria-checked': 'false', onclick: () => setFit(true) }, 'Fit'), fill = h('button', { type: 'button', 'aria-checked': 'true', class: 'on', onclick: () => setFit(false) }, 'Fill');
-        const setFit = on => { on ? frame.fit() : frame.fill(); fit.classList.toggle('on', on); fill.classList.toggle('on', !on); fit.setAttribute('aria-checked', String(on)); fill.setAttribute('aria-checked', String(!on)); };
+        if (first) show(first);
         const withCovers = members.filter(m => m.localThumb || m.thumb);
         const fromTrack = h('div', { class: 'menu', role: 'menu', hidden: true, style: 'position:absolute;z-index:5;max-height:200px;overflow:auto' });
         const sources = h('div', { class: 'srcs', style: 'position:relative' },
             h('button', { type: 'button', class: 'btn sm', 'data-src': 'pick', onclick: async () => load(await api.coverImage('pick').catch(err => { toast(err.message, 'err'); })) }, 'Choose image…'),
             h('button', { type: 'button', class: 'btn sm', 'data-src': 'paste', onclick: async () => load(await api.coverImage('paste').catch(err => { toast(err.message, 'err'); })) }, 'Paste'),
-            h('button', { type: 'button', class: 'btn sm', 'data-src': 'online', onclick: () => openCoverChoices(item, null, async url => load(await api.coverImage('url', url).catch(err => { toast(err.message, 'err'); }))) }, 'Find online…'),
+            h('button', { type: 'button', class: 'btn sm', 'data-src': 'online', onclick: () => openCoverChoices(item, null, load) }, 'Find online…'),
             h('button', { type: 'button', class: 'btn sm', 'data-src': 'track', disabled: !withCovers.length, onclick: () => { fromTrack.hidden = !fromTrack.hidden; } }, 'From a track', h('span', { class: 't3', style: 'margin-left:4px', text: '▾' })), fromTrack);
         fromTrack.replaceChildren(...withCovers.map(m => h('button', { type: 'button', role: 'menuitem', class: 'mi', onclick: async () => { fromTrack.hidden = true; load(m.localThumb ? fileUrl(m.localThumb) : await api.coverImage('url', m.thumb).catch(() => m.thumb)); } }, m.title)));
         // In franchise: read only.
@@ -125,8 +125,8 @@ window.StockEditDialogs = function createEditDialogs({ api, h, icon, toast, appe
         }
         const body = h('div', { style: 'padding:16px;display:flex;gap:18px;align-items:flex-start' },
             h('div', { class: 'col', style: 'gap:10px;flex:none' }, frame.el,
-                h('div', { class: 'row', style: 'gap:8px' }, h('div', { class: 'seg', role: 'radiogroup', 'aria-label': 'Cover fit' }, fill, fit), h('div', { class: 'grow' }),
-                    h('button', { type: 'button', class: 'btn ghost sm', 'data-act': 'reset', onclick: () => { frame.reset(); setFit(false); fill.classList.add('on'); } }, 'Reset')), sources),
+                h('div', { class: 'row', style: 'gap:8px;justify-content:flex-end' },
+                    h('button', { type: 'button', class: 'btn ghost sm', 'data-act': 'reset', onclick: frame.reset }, 'Reset')), sources),
             h('div', { class: 'col grow', style: 'gap:14px;min-width:0' },
                 h('div', { class: 'field' }, h('label', { text: 'Name' }), name), h('div', { class: 'field' }, h('label', { text: 'Artist' }), artist),
                 h('div', { class: 'field' }, h('span', { class: 'lab', text: 'In franchise' }), franchiseRow),
@@ -134,7 +134,7 @@ window.StockEditDialogs = function createEditDialogs({ api, h, icon, toast, appe
         const save = dialogBody(dlg, { title: 'Details', sub: 'Album', body, error, canSave: () => !!name.value.trim(),
             onSave: async () => {
                 let cover = false, applied = false;
-                if (frame.changed()) { const path = await api.setCover(item.key, 'data', frame.toDataURL()); if (path) { item.localThumb = path; cover = true; } }
+                if (picked || frame.changed()) { const path = await api.setCover(item.key, 'data', frame.toDataURL()); if (path) { item.localThumb = path; cover = true; } }
                 const label = name.value.trim(), edit = { action: 'details', keys: [group.id] };
                 if (label !== item.title) edit.label = label;
                 if (artist.value.trim() !== startArtist.trim()) { await apply({ action: 'rename', keys: [group.id], label, artist: artist.value.trim() }); delete edit.label; applied = true; }

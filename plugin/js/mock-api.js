@@ -41,7 +41,7 @@
         { name: 'ambientcg', label: 'ambientCG', kinds: ['texture'], keyUrl: '' },
         { name: 'wikimedia', label: 'Wikimedia Commons', kinds: ['video', 'image', 'audio', 'illustration'], keyUrl: '' },
         { name: 'met', label: 'The Met', kinds: ['image'], keyUrl: '' },
-        { name: 'folders', label: 'Your folders', kinds: ['video', 'image', 'audio', 'music', 'texture'], keyUrl: '' },
+        { name: 'folders', label: 'Your folders', kinds: ['video', 'image', 'audio', 'music', 'texture', 'gif'], keyUrl: '' },
     ];
     const settings = {
         devMode: mockParams.has('organizer'),

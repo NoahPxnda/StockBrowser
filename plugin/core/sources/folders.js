@@ -10,7 +10,7 @@ const { videoIdFromName } = require('../ytdlp');
 const { tagKey } = require('../tagnames');
 
 const NAME = 'folders';
-const KINDS = ['video', 'image', 'audio', 'music', 'texture']; // your sounds show under Sound and Music
+const KINDS = ['video', 'image', 'audio', 'music', 'texture', 'gif']; // your sounds show under Sound and Music
 const EXT_KIND = {
     video: /\.(mp4|mov|m4v|mkv|webm|avi|mxf)$/i,
     image: /\.(jpe?g|png|tiff?|webp|bmp|exr|psd)$/i,
@@ -478,7 +478,7 @@ async function search({ query, kind, division, page, perPage, sample = 0, groups
     const folders = (settings.get('localFolders') || []).filter(Boolean);
     if (!folders.length && !organization) return { items: [], total: 0, hasMore: false, noFolders: true };
     const files = visible(await index.get(folders, settings.get('libraryDir'), settings.get('scanExclude')));
-    const want = kind === 'texture' ? 'image' : kind;
+    const want = kind === 'texture' ? 'image' : kind === 'gif' ? 'video' : kind; // GIF folders hold video clips (see TYPE_KIND)
     const q = words(query || '').split(/\s+/).filter(Boolean);
     const typeOf = typeFor(settings);
     const current = organization ? groupsOf(files, settings) : null;
@@ -498,7 +498,7 @@ async function search({ query, kind, division, page, perPage, sample = 0, groups
     if (groups) {
         if (want === 'audio') readLooseTags(files, settings, readTags);
         const g = current || groupsOf(files, settings);
-        list = g.groups.filter(x => !q.length && !low && (!division || x.division === (division === 'audio' ? 'sfx' : division) || (!organization && x.kind === want)) && x.kind === want)
+        list = g.groups.filter(x => !q.length && !low && (!division || x.division === (division === 'audio' ? 'sfx' : division) || (!organization && kind !== 'gif' && x.kind === want)) && (x.kind === want || x.kind === kind))
             .map((x, n) => [x.role === 'umbrella' || x.type === 'franchise' ? 0 : 1, n, x]).sort((a, b) => a[0] - b[0] || a[1] - b[1]) // franchises first, so page 1 holds them
             .map(([, , x]) => () => groupAsset(x));
         list.push(...files.filter(f => fits(f) && (q.length || low || !g.member.has(f.path)) && matches(organization ? f.name : f.rel, f) && tagged(f)).map(f => () => organization ? organization.asset(asset(f, typeOf(f))) : asset(f, typeOf(f))));

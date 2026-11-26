@@ -31,7 +31,7 @@ function fixture(site, kind, extra = {}) {
     const context = {
         state: { site, kind, settings: { showUngroupedBelow: false }, items: [] }, listView: null, inlineActive: () => false, editMode: false, editOpen: null, albumPanel: { key: null },
         LV: require('../plugin/core/libraryview'), h: (tag, attrs, ...c) => new El(tag, attrs, c), $: s => els[s], fileUrl: p => p, plural: (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`,
-        cardTitle: i => i.title, itemByKey: () => null, api: {}, bandNode: () => new El('section'), observeAhead() {}, fetchAllAhead() {}, paintCrumb() {}, placeEditPanel() {},
+        cardTitle: i => i.title, itemByKey: () => null, api: {}, bandNode: () => new El('section'), observeAhead() {}, fetchAllAhead() {}, paintCrumb() {}, refocus() {}, placeEditPanel() {},
         cardFor: item => { const c = new El('div', { class: 'card' + (item.playlist ? ' is-playlist' : ' vcard') }); c.dataset.key = item.key; return c; },
         ...extra,
     };

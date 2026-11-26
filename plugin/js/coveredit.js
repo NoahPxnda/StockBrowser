@@ -1,6 +1,6 @@
 // The cover editor (drag to centre, slider to zoom) and the "Find covers online" choices for an album / series card.
 // app.js creates it once with the panel's helpers.
-window.StockCoverEdit = function createCoverEdit({ api, $, h, toast }) {
+window.StockCoverEdit = function createCoverEdit({ api, $, h, toast, settings = () => ({}) }) {
     // The framing tool (chunk 221): a square frame over a picture; drag to move, slider to zoom, Fill / Fit / Reset.
     // Returns a controller; `load(src)` swaps the picture (every cover source lands in the same frame).
     const FRAME = 248, GROUND = '#0f0f10';
@@ -83,7 +83,9 @@ window.StockCoverEdit = function createCoverEdit({ api, $, h, toast }) {
         $('#coverTitle').textContent = `Covers for “${item.title}”`;
         const box = $('#coverList');
         box.replaceChildren(h('p', { class: 'muted', text: 'Looking…' }));
-        const query = $('#coverQuery'), albums = $('#coverSrcAlbums'), yt = $('#coverSrcYoutube');
+        const query = $('#coverQuery'), albums = $('#coverSrcAlbums'), yt = $('#coverSrcYoutube'), web = $('#coverSrcBrave');
+        const s = settings();
+        web.hidden = !String(s.braveKey || '').trim() || (s.disabledSources || []).includes('brave'); // only when Brave is on with a key
         query.value = [item.title, item.artist].filter(Boolean).join(' ');
         let source = 'albums';
         const show = list => {
@@ -94,6 +96,7 @@ window.StockCoverEdit = function createCoverEdit({ api, $, h, toast }) {
         const search = async () => {
             albums.classList.toggle('on', source === 'albums');
             yt.classList.toggle('on', source === 'youtube');
+            web.classList.toggle('on', source === 'brave');
             box.replaceChildren(h('p', { class: 'muted', text: 'Looking…' }));
             try { show(await api.coverSearch(query.value, source)); } catch (err) { box.replaceChildren(h('p', { class: 'muted', text: err.message })); }
         };
@@ -101,6 +104,7 @@ window.StockCoverEdit = function createCoverEdit({ api, $, h, toast }) {
         query.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); search(); } };
         albums.onclick = () => { source = 'albums'; search(); };
         yt.onclick = () => { source = 'youtube'; search(); };
+        web.onclick = () => { source = 'brave'; search(); };
         dlg.showModal();
         // First the choices made for this card (exact album tags, TVmaze for shows); the search box is for anything else.
         try { show(await api.coverChoices(item.key)); } catch (err) { box.replaceChildren(h('p', { class: 'muted', text: err.message })); }

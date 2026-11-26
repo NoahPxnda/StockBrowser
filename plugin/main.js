@@ -475,7 +475,7 @@ function folderCover(group) {
 
 // The picture behind "Find covers online", "Choose a picture" or "Paste" as a data address, so the cover editor can
 // crop it (a picture from another site could not be drawn onto a canvas). how: 'pick' | 'paste' | 'url'. undefined = cancelled.
-const COVER_HOSTS = /^https:\/\/(coverartarchive\.org|archive\.org|[\w.-]+\.archive\.org|static\.tvmaze\.com|image\.tmdb\.org|(i|img)\.ytimg\.com|[\w-]+\.mzstatic\.com|[\w-]+\.dzcdn\.net|[\w-]+\.steamstatic\.com|[\w-]+\.theaudiodb\.com|lastfm\.freetls\.fastly\.net|lastfm[\w-]*\.akamaized\.net)\//i;
+const COVER_HOSTS = /^https:\/\/(coverartarchive\.org|archive\.org|[\w.-]+\.archive\.org|static\.tvmaze\.com|image\.tmdb\.org|(i|img)\.ytimg\.com|[\w-]+\.mzstatic\.com|[\w-]+\.dzcdn\.net|[\w-]+\.steamstatic\.com|[\w-]+\.theaudiodb\.com|lastfm\.freetls\.fastly\.net|lastfm[\w-]*\.akamaized\.net|imgs\.search\.brave\.com)\//i;
 async function coverImage(how, arg) {
     const c = await groupcover.readCover(how, arg, { dialog, clipboard, parent: mainWindow, coverHosts: COVER_HOSTS, fetchFn: fetch });
     return c && `data:${c.type};base64,${c.buf.toString('base64')}`;

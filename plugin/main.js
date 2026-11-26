@@ -1015,7 +1015,8 @@ function registerHandlers() {
     // for every project or only this one.
     // Groups, seasons and disc dividers never make bins: one bin per type (hard rule, chunk 50).
     async function binFor(asset, known) {
-        const group = asset.texture ? 'image' : saveGroup(asset);
+        const saved = saveGroup(asset);
+        const group = saved === 'texture' || saved === 'illustration' ? 'image' : saved; // they share the Images bin
         const st = known || await bridge.status().catch(() => ({}));
         const own = st.projectId && (settings.get('projectBins') || {})[st.projectId];
         const cfg = own || { bins: settings.get('poolBins') || {}, current: !!settings.get('poolBinsCurrent') };
@@ -1222,7 +1223,7 @@ function registerHandlers() {
         if (reset) {
             dirs[group] = '';
         } else {
-            const current = library.saveDir({ kind: ['image', 'texture'].includes(group) ? 'image' : group === 'music' || group === 'sfx' ? 'audio' : 'video', category: group, texture: group === 'texture', gif: group === 'gif' });
+            const current = library.saveDir({ kind: ['image', 'texture', 'illustration'].includes(group) ? 'image' : group === 'music' || group === 'sfx' ? 'audio' : 'video', category: group, texture: group === 'texture', illustration: group === 'illustration', gif: group === 'gif' });
             const r = await dialog.showOpenDialog(mainWindow, { title: 'Choose where to save', defaultPath: current, properties: ['openDirectory', 'createDirectory'] });
             if (r.canceled || !r.filePaths[0]) return settings.all();
             dirs[group] = r.filePaths[0];

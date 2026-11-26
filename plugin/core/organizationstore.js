@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { replaceFileSync } = require('./jsonfile');
-const { validateState, enforceOrigin, clone } = require('./organization');
+const { validateState, enforceOrigin, clone, TYPED_DIVISIONS } = require('./organization');
 const { migrateLegacy } = require('./organizationmigration');
 const { showKey } = require('./groupnames');
 
@@ -54,6 +54,21 @@ function reconcileState(previous, fresh, ids, newIds, soundKeys) {
         if (g && g.division !== division && (p.groupId.origin === 'manual' || (division === 'sfx' && p.groupId.origin === 'legacy'))) continue;
         a.division = division;
         if (g && g.division !== division) {
+            p.groupId = { ...p.groupId, value: null };
+            delete p.section;
+        }
+    }
+    // A GIF, Texture or Illustration folder type (set or removed) re-sorts its files, unless a manual group holds them.
+    for (const a of state.assets) {
+        if (a.kind === 'audio' || !freshBy.has(a.key)) continue;
+        const division = freshBy.get(a.key).division ?? null;
+        if (division === (a.division ?? null) || !(TYPED_DIVISIONS.has(division) || TYPED_DIVISIONS.has(a.division))) continue;
+        const p = placedBy.get(a.key);
+        const g = p?.groupId.value && groups.get(p.groupId.value);
+        const moved = g && g.division !== (division || a.kind);
+        if (moved && p.groupId.origin === 'manual') continue;
+        a.division = division;
+        if (moved) {
             p.groupId = { ...p.groupId, value: null };
             delete p.section;
         }

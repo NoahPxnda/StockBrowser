@@ -32,3 +32,10 @@ test('without alsoKinds the result is the plain search', async () => {
     assert.deepEqual(calls, ['image']);
     assert.deepEqual(r.items.map(a => a.key), ['i1']);
 });
+
+// GIFs inside Image: on All, a GIF-only site is asked too; its Image half is unsupported, its GIF half shows.
+test('a site that offers only a merged kind still returns that kind', async () => {
+    const { s } = fake({ image: { unsupported: 'GIPHY offers no images.' }, gif: { items: [item('g1')], hasMore: true } });
+    const r = await s.search({ kind: 'image', site: 'giphy', alsoKinds: ['gif'] });
+    assert.deepEqual([r.items.map(a => a.key), r.unsupported, r.hasMore], [['g1'], undefined, true]);
+});

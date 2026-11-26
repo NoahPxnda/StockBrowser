@@ -14,14 +14,14 @@ function asset(id, extra = {}) {
         variants: [{ quality: 'original', url: 'https://example.test/file', ext: 'mp4' }], ...extra };
 }
 
-test('six explicit destinations receive files directly, including both GIF representations and audio-only video', async () => {
+test('seven explicit destinations receive files directly, including both GIF representations and audio-only video', async () => {
     const root = tempDir();
-    const dirs = Object.fromEntries(['video', 'music', 'sfx', 'image', 'texture', 'gif'].map(group => [group, path.join(root, group)]));
+    const dirs = Object.fromEntries(['video', 'music', 'sfx', 'image', 'texture', 'illustration', 'gif'].map(group => [group, path.join(root, group)]));
     const settings = tempSettings({ saveDirs: dirs });
     const lib = new Library(settings, fakeFetch({ 'https://example.test/file': Buffer.from('media') }));
     const cases = [
         ['video', {}], ['music', { kind: 'audio', category: 'music' }], ['sfx', { kind: 'audio' }],
-        ['image', { kind: 'image' }], ['image', { kind: 'image', illustration: true }],
+        ['image', { kind: 'image' }], ['illustration', { kind: 'image', illustration: true }],
         ['texture', { kind: 'image', texture: true }], ['gif', { gif: true }],
         ['gif', { kind: 'image', gif: true, variants: [{ quality: 'original', url: 'https://example.test/file', ext: 'gif' }] }],
         ['music', { audioOnly: true, category: 'music' }], ['sfx', { audioOnly: true }],

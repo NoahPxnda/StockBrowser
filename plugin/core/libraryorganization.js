@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { randomInt, randomUUID } = require('crypto');
 const { OrganizationStore } = require('./organizationstore');
-const { clean, KINDS, DIVISIONS } = require('./organization');
+const { clean, KINDS, DIVISIONS, TYPED_DIVISIONS, kindDivision } = require('./organization');
 const { franchiseInfo, showKey, episodeNumber } = require('./groupnames');
 // One shared collator: localeCompare with options builds a new one per call (700ms vs 40ms for 8.7k names).
 const NATURAL = new Intl.Collator(undefined, { numeric: true });
@@ -86,6 +86,16 @@ class LibraryOrganization {
             if (!group?.value || !['manual', 'legacy'].includes(group.origin)) return false;
         }
         for (const a of downloads) if (!keys.has(a.key)) return false;
+        // Re-sort files whose GIF, Texture or Illustration type changed (see reconcileState), unless a manual group holds them.
+        const want = new Map(downloads.map(a => [a.key, kindDivision(a)]));
+        for (const f of files) want.set(fileKey(f), TYPED_DIVISIONS.has(folderTypes[f.top]) ? folderTypes[f.top] : kindDivision(f));
+        for (const [key, division] of want) {
+            const have = stored.get(key) ?? null;
+            if (have === division || !(TYPED_DIVISIONS.has(division) || TYPED_DIVISIONS.has(have))) continue;
+            placed ||= new Map(doc.state.placements.map(p => [p.assetKey, p.groupId]));
+            const group = placed.get(key);
+            if (!group?.value || group.origin !== 'manual') return false;
+        }
         return true;
     }
 

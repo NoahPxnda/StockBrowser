@@ -1,5 +1,5 @@
 const crypto = require('crypto');
-const { validateState, clone } = require('./organization');
+const { validateState, clone, kindDivision } = require('./organization');
 const { showKey, seriesKey, GROUPS } = require('./groupnames');
 
 const choice = (value, origin) => ({ value, origin });
@@ -25,7 +25,7 @@ function migrateLegacy(input) {
         const p = assetPath && lower(assetPath);
         const legacy = {};
         if (p) for (const map of ['clips', 'kinds', 'episodeSeasons', 'albums', 'packs', 'franchise', 'single', 'nofranchise', 'dividers', 'sections']) if (Object.prototype.hasOwnProperty.call(overrides[map] || {}, p)) legacy[map] = clone(overrides[map][p]);
-        const a = { key, source: f.source || 'folders', kind: f.kind, ...(assetPath ? { path: assetPath } : {}), division: f.division || f.category || (f.kind === 'video' ? 'video' : null), ...(Object.keys(legacy).length ? { legacy: choice(legacy, (overrides.mine || {})[p] ? 'manual' : 'legacy') } : {}) };
+        const a = { key, source: f.source || 'folders', kind: f.kind, ...(assetPath ? { path: assetPath } : {}), division: f.division || f.category || kindDivision(f), ...(Object.keys(legacy).length ? { legacy: choice(legacy, (overrides.mine || {})[p] ? 'manual' : 'legacy') } : {}) };
         state.assets.push(a);
         byKey.set(key, a);
         if (assetPath) byPath.set(p, a);

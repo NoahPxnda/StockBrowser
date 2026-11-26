@@ -891,7 +891,7 @@
             calls = [{ name: 'library', run: () => api.library({ query: state.query, kind: merged.length > 1 ? merged : state.kind, filters: { ...filters, orientation: params.orientation }, tag: params.tag, project: state.filters.project || 'current', page: state.page }) }];
         } else if (state.site === 'all') {
             const inAll = n => !(state.settings.notInAll || []).includes(n);
-            const names = state.sources.filter(src => siteOn(src.name) && inAll(src.name) && src.kinds.includes(state.kind) && !state.exhausted.includes(src.name)).map(src => src.name);
+            const names = state.sources.filter(src => siteOn(src.name) && inAll(src.name) && [state.kind, ...extraKinds].some(k => src.kinds.includes(k)) && !state.exhausted.includes(src.name)).map(src => src.name);
             agg.missingKeys = names.filter(n => !hasKey(n));
             agg.exhausted.push(...agg.missingKeys);
             calls = names.filter(n => !agg.missingKeys.includes(n))

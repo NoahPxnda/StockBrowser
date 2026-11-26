@@ -4272,9 +4272,11 @@
         if (!inLib) return;
         const top = state.items.filter(i => !i.inlineOf), albums = state.items.filter(i => i.playlist && !LV.isFranchise(i));
         const n = albums.reduce((s, i) => s + (i.playlist.count || 0), 0) + top.filter(i => !i.playlist).length;
-        const counts = crumbCounts(state.kind, n, albums.length, state.hasMore && !state.loading);
+        // An open group names itself instead: its own bar carries the counts (state.items holds its parts, not the Library).
+        const counts = listView ? '' : crumbCounts(state.kind, n, albums.length, state.hasMore && !state.loading);
         $('#libraryCrumb').replaceChildren(h('span', { text: 'Library' }), h('span', { text: '/' }), h('b', { text: cap(KIND_LABEL[state.kind] || state.kind) }),
             ...(counts ? [h('span', { class: 'mono', style: 'font-size: 11px; margin-left: 4px', text: counts })] : []));
+            ...(listView ? [h('span', { text: '/' }), h('b', { text: listView.title })] : []),
         const o = libraryOverview;
         $('#librarySize').textContent = o ? `Library · ${o.bytes ? `${(o.bytes / 2 ** 30).toFixed(1)} GB` : plural((o.organized || 0) + (o.ungrouped || 0), 'file')}` : '';
     }

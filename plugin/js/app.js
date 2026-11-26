@@ -203,7 +203,8 @@
     }
 
     function siteKinds(site) {
-        if (['all', 'library', 'collections', 'disk'].includes(site)) return ALL_KINDS;
+        if (site === 'disk') return ['video', 'image', 'audio']; // the files a folder scan knows (no music / texture / GIF kinds)
+        if (['all', 'library', 'collections'].includes(site)) return ALL_KINDS;
         return (state.sources.find(s => s.name === site) || {}).kinds || [];
     }
 
@@ -294,13 +295,14 @@
         // Collections hold every type: the type chips there are an optional filter (click the lit one again to see all).
         const coll = state.site === 'collections', onDisk = state.site === 'disk', anyKind = coll || onDisk;
         const kinds = siteKinds(state.site);
+        if (onDisk && state.collKind && !kinds.includes(state.collKind)) state.collKind = ''; // a Collections-only type would empty every folder
         const curKind = anyKind ? state.collKind : state.kind;
         // Textures / Illustrations set to "Part of Image" have no tab of their own; their results show under Image.
         const shownKinds = StockKinds.tabKinds(state.settings, ALL_KINDS);
         if (!shownKinds.includes(state.kind)) state.kind = 'image';
         document.body.classList.toggle('music-titles-hover', state.settings.musicCoverTitles === 'hover');
         for (const b of document.querySelectorAll('#kindChips button')) {
-            if (b.dataset.kind !== 'all') b.hidden = !shownKinds.includes(b.dataset.kind);
+            if (b.dataset.kind !== 'all') b.hidden = !shownKinds.includes(b.dataset.kind) || (onDisk && !kinds.includes(b.dataset.kind));
             if (b.dataset.kind === 'all') { b.hidden = !anyKind; b.setAttribute('aria-checked', String(!state.collKind)); b.title = onDisk ? 'Every file in this folder' : 'Everything you starred'; continue; }
             b.setAttribute('aria-checked', String(b.dataset.kind === curKind));
             b.classList.toggle('on', b.dataset.kind === curKind);
@@ -4544,20 +4546,20 @@
     const fmtDay = ms => ms ? new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
     // Subfolders / files in the chosen order (name, files below, date), either way.
     function sortedSubs(subs) {
-        const { sort, dir } = diskUi(), by = { name: (a, b) => NAT(a.name, b.name), files: (a, b) => a.files - b.files, mod: (a, b) => (a.mtime || 0) - (b.mtime || 0) }[sort];
+        const { sort, dir } = diskUi(), by = { name: (a, b) => NAT(a.name, b.name), files: (a, b) => (a.files ?? -1) - (b.files ?? -1), mod: (a, b) => (a.mtime || 0) - (b.mtime || 0) }[sort];
         return [...subs].sort((a, b) => by(a, b) * dir || NAT(a.name, b.name));
     }
     function sortedFiles(files) {
         const { sort, dir } = diskUi();
-        return sort === 'mod' ? [...files].sort((a, b) => ((a.mtime || 0) - (b.mtime || 0)) * dir) : sort === 'name' && dir < 0 ? [...files].reverse() : files;
+        return sort === 'mod' ? [...files].sort((a, b) => ((a.mtime || 0) - (b.mtime || 0)) * dir) : dir < 0 ? [...files].reverse() : files; // by name (Files has no count per file)
     }
     function tileHtml(d) {
         const pin = isPinned(d.path);
-        return `<div class="ft" role="button" tabindex="0" data-path="${escD(d.path)}" aria-label="Open folder ${escD(d.name)}"><span class="fi">${FOLDER_SVG(18)}</span><span class="tx"><span class="n">${escD(d.name)}</span><span class="s">${d.files ? `${compact(d.files)} files` : 'empty'}${d.folders ? ` · ${plural(d.folders, 'folder')}` : ''}</span></span><button type="button" class="pin${pin ? ' is' : ''}" data-pin aria-label="${pin ? 'Unpin' : 'Pin'} ${escD(d.name)}" title="${pin ? 'Unpin' : 'Pin to top'}">${PIN_SVG(pin)}</button></div>`;
+        return `<div class="ft" role="button" tabindex="0" data-path="${escD(d.path)}" aria-label="Open folder ${escD(d.name)}"><span class="fi">${FOLDER_SVG(18)}</span><span class="tx"><span class="n">${escD(d.name)}</span><span class="s">${d.files == null ? 'folder' : d.files ? `${compact(d.files)} files` : 'empty'}${d.folders ? ` · ${plural(d.folders, 'folder')}` : ''}</span></span><button type="button" class="pin${pin ? ' is' : ''}" data-pin aria-label="${pin ? 'Unpin' : 'Pin'} ${escD(d.name)}" title="${pin ? 'Unpin' : 'Pin to top'}">${PIN_SVG(pin)}</button></div>`;
     }
     function folderRowHtml(d) {
         const pin = isPinned(d.path);
-        return `<div class="fr" data-path="${escD(d.path)}" tabindex="0"><span class="ico">${FOLDER_SVG(16)}</span><span class="trunc">${escD(d.name)}</span><span class="num">${d.folders || '–'}</span><span class="num">${compact(d.files)}</span><span class="num l">${fmtDay(d.mtime)}</span><button type="button" class="pin${pin ? ' is' : ''}" data-pin aria-label="${pin ? 'Unpin' : 'Pin'} ${escD(d.name)}">${PIN_SVG(pin)}</button></div>`;
+        return `<div class="fr" data-path="${escD(d.path)}" tabindex="0"><span class="ico">${FOLDER_SVG(16)}</span><span class="trunc">${escD(d.name)}</span><span class="num">${d.folders || '–'}</span><span class="num">${d.files == null ? '–' : compact(d.files)}</span><span class="num l">${fmtDay(d.mtime)}</span><button type="button" class="pin${pin ? ' is' : ''}" data-pin aria-label="${pin ? 'Unpin' : 'Pin'} ${escD(d.name)}">${PIN_SVG(pin)}</button></div>`;
     }
     function fileRowHtml(f) {
         return `<div class="fr file" data-key="${escD(f.key)}" tabindex="0"><span class="th">${f.thumb ? `<img src="${escD(f.thumb)}" alt="" loading="lazy">` : ''}</span><span class="trunc">${escD(f.title || f.name || '')}</span><span class="num l">${escD(f.kind || '')}${f.duration ? ` · ${fmtDuration(f.duration, f.kind)}` : ''}</span><span class="num">${f.width ? `${f.width}×${f.height}` : ''}</span><span class="num l">${fmtDay(f.mtime)}</span><span></span></div>`;
@@ -4622,6 +4624,7 @@
             t.innerHTML = `<div class="t-head"><button type="button" class="ib" data-act="rail" title="Show folder panel" aria-label="Show folder panel">${PANEL_SVG}</button></div><div class="t-scroll">${pins.map(ico).join('')}${pins.length ? '<hr>' : ''}${roots.map(ico).join('')}</div>`;
             return;
         }
+        const had = t.contains(document.activeElement) ? (document.activeElement.id === 'diskFilter' ? '#diskFilter' : '.t-scroll') : '';
         t.innerHTML = `<div class="t-head"><label class="t-filter"><input id="diskFilter" placeholder="Filter folders" value="${escD(disk.filter)}" aria-label="Filter folders" autocomplete="off"></label>
             <button type="button" class="ib" data-act="collapseAll" title="Collapse / expand all" aria-label="Collapse or expand all"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4-3 4 3M4 10l4 3 4-3"/></svg></button>
             <button type="button" class="ib" data-act="rail" title="Shrink the folder panel to a rail" aria-label="Collapse panel">${PANEL_SVG}</button></div>
@@ -4629,6 +4632,7 @@
             <div class="t-foot"><span>${v ? plural(v.tree.filter(r => !r.depth).length, 'location') : ''}</span><span class="grow"></span><button type="button" class="btn ghost sm" data-act="add" title="Add a folder in Settings">+ Add folder</button></div>
             <div class="rz" role="separator" aria-orientation="vertical" aria-label="Resize folder panel"></div>`;
         paintTreeRows();
+        if (had) t.querySelector(had)?.focus(); // Enter / P repaint the tree; arrow keys keep working
     }
     // The bar parts that follow the open folder: back, up, sort, view, tree. Called from syncControls and after a listing.
     function paintDiskChrome() {
@@ -4759,7 +4763,9 @@
         if (p) openFolder(p);
     });
     $('#diskTop').addEventListener('keydown', e => {
-        if (e.key !== 'Enter') return;
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        if (e.target.closest('button')) return; // the pin and the path buttons do their own click
+        e.preventDefault();
         const file = e.target.closest('.fr.file[data-key]');
         if (file) openPlayer(file.dataset.key); else if (e.target.closest('.ft, .fr')) openFolder(dirOf(e.target));
     });

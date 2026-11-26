@@ -1620,7 +1620,7 @@ dialog.dlg > form { display: flex; flex-direction: column; min-height: 0; flex: 
 .toast .btn.acc { color: var(--accent); }
 
 /* Folders: your disk (chunks 218, 226) */
-.tree { position: relative; flex: none; width: var(--sw, 252px); display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: var(--surface); }
+.tree { position: relative; flex: none; width: min(var(--sw, 252px), 45vw); /* a narrow panel keeps room for the files */ display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: var(--surface); }
 .tree.rail { width: 48px; }
 .tree[hidden], #diskNav[hidden], #diskSort[hidden], #diskView[hidden], #diskTop[hidden] { display: none; }
 .tree .t-head { display: flex; align-items: center; gap: 2px; padding: 8px 8px 6px; }
@@ -1686,7 +1686,7 @@ main#scroller[data-disk] { padding: 18px 20px; }
 .ft .pin, .flist .fr .pin { display: none; place-items: center; padding: 0; border: 0; color: var(--text-3); cursor: pointer; }
 .ft .pin { position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; background: var(--field); border-radius: 5px; }
 .flist .fr .pin { height: 22px; background: none; }
-.ft:hover .pin, .ft .pin.is, .flist .fr:hover .pin, .flist .fr .pin.is { display: grid; }
+.ft:hover .pin, .ft:focus-within .pin, .flist .fr:focus-within .pin, .ft .pin.is, .flist .fr:hover .pin, .flist .fr .pin.is { display: grid; }
 .ft .pin:hover, .ft .pin.is, .flist .fr .pin:hover, .flist .fr .pin.is { color: var(--accent); }
 .flist { display: flex; flex-direction: column; margin-bottom: 22px; border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
 .flist .fr { display: grid; grid-template-columns: 28px 1fr 90px 90px 110px 28px; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border-top: 1px solid var(--line); font-size: 12.5px; color: var(--text-2); cursor: pointer; }

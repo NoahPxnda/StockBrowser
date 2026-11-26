@@ -76,6 +76,22 @@ test('roots that share a parent folder sit under one group named after it', () =
     assert.equal(t.find(r => r.name === 'Sounds').parent, P('Music'));
 });
 
+test('a folder above a root, read live into dirs, opens there with its own crumb (not the first root)', () => {
+    const above = path.dirname(Q('proj'));
+    const live = new Map([...dirs, [above, { files: [f(above, 'top.mp4')] }], [Q('loose'), { files: [], unknown: true }]]);
+    const v = view(live, roots, above);
+    assert.equal(v.path, above);
+    assert.deepEqual(v.files.map(x => x.name), ['top.mp4']);
+    assert.deepEqual(v.subs.map(s => [s.name, s.files]), [['loose', null], ['proj', 3]]);
+    assert.equal(v.crumb[v.crumb.length - 1].path, above);
+    assert.equal(v.tree.filter(r => r.on).length, 0);
+});
+
+test('a search does not match the names of folders above the open one', () => {
+    assert.deepEqual(view(dirs, roots, Q('proj', 'Footage'), { query: 'proj' }).files, []);
+    assert.deepEqual(view(dirs, roots, Q('proj', 'Footage'), { query: 'b-roll' }).files.map(x => x.name), ['C0042.mp4', 'C0043.mp4', 'd.mp4']);
+});
+
 test('a root named by its path has a crumb that opens every folder above it', () => {
     const root = path.resolve('/disk', 'a', 'b');
     const v = view(new Map([[root, { files: [] }]]), [{ path: root, name: root }], root);

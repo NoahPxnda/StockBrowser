@@ -123,21 +123,25 @@ function indexDirs(dirs) {
 
 function view(dirs, allRoots, dir, { kind = '', query = '' } = {}) {
     const { roots, added } = mergeRoots(allRoots);
-    const open = dir && roots.some(r => within(norm(dir), norm(r.path))) ? dir : (roots[0] && roots[0].path) || '';
-    const words = String(query).toLowerCase().split(/\s+/).filter(Boolean), base = norm(open);
     const ix = indexDirs(dirs);
+    // A folder above the roots opens only when the caller read it into `dirs` (diskView does); anything else opens the first root.
+    const open = dir && (roots.some(r => within(norm(dir), norm(r.path))) || ix.entry.has(norm(dir))) ? dir : (roots[0] && roots[0].path) || '';
+    const words = String(query).toLowerCase().split(/\s+/).filter(Boolean), base = norm(open);
     let files;
     if (words.length) {
         files = [];
         for (const [d, c] of dirs) if (within(norm(d), base)) files.push(...c.files);
-        files = files.filter(f => words.every(w => `${f.name} ${path.dirname(f.path)}`.toLowerCase().includes(w)));
+        // Folder names count from the open folder down: the ones above it would match every file.
+        files = files.filter(f => words.every(w => `${f.name} ${path.relative(open, path.dirname(f.path))}`.toLowerCase().includes(w)));
     } else files = ix.entry.get(base)?.files || [];
     files = files.filter(f => !kind || f.kind === kind).sort(byFileName);
     const matches = files.length;
     if (words.length) files = files.slice(0, SEARCH_CAP);
     const subOf = d => (ix.kids.get(norm(d)) || []).sort((a, b) => path.basename(a).localeCompare(path.basename(b), undefined, { numeric: true, sensitivity: 'base' }));
-    const subs = words.length ? [] : subOf(open).map(s => ({ path: s, name: path.basename(s), files: ix.below.get(norm(s)) || 0, folders: (ix.kids.get(norm(s)) || []).length }));
-    return { path: open, up: open ? parentOf(roots, open) : null, crumb: crumb(roots, open), tree: treeRows(dirs, roots, open, added), subs, files, total: ix.below.get(base) || 0, searched: words.length > 0, matches };
+    // files: null for a subfolder seen but not scanned (outside the roots): its count is unknown, not 0.
+    const subs = words.length ? [] : subOf(open).map(s => ({ path: s, name: path.basename(s), files: ix.entry.get(norm(s))?.unknown ? null : ix.below.get(norm(s)) || 0, folders: (ix.kids.get(norm(s)) || []).length }));
+    const parts = crumb(roots, open);
+    return { path: open, up: open ? parentOf(roots, open) : null, crumb: parts.length || !open ? parts : outsideCrumb(open), tree: treeRows(dirs, roots, open, added), subs, files, total: ix.below.get(base) || 0, searched: words.length > 0, matches };
 }
 
 module.exports = { outsideCrumb, view, treeRows, mergeRoots, subfolders, countUnder, crumb, parentOf };

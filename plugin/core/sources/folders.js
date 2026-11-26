@@ -652,9 +652,21 @@ async function diskView(settings, dir, kind = '', query = '') {
     const roots = [lib, ...(settings.get('localFolders') || [])].filter(Boolean)
         .filter((r, i, all) => all.findIndex(x => path.resolve(x).toLowerCase() === path.resolve(r).toLowerCase()) === i)
         .map(r => ({ path: r, name: r === lib ? 'Stock Library' : r }));
-    if (!roots.length) return { path: '', up: null, crumb: [], tree: [], subs: [], files: [] };
+    if (!roots.length) return { path: '', up: null, crumb: [], tree: [], subs: [], files: [], total: 0, searched: false, matches: 0 };
     await diskIndex.get(roots.map(r => r.path), null, settings.get('scanExclude'));
-    const v = require('../diskview').view(diskIndex.dirs, roots, dir, { kind, query });
+    // Up or a crumb part above the roots: that folder is not indexed, so read just it (its files, its subfolders unscanned).
+    let dirs = diskIndex.dirs;
+    const under = d => roots.some(r => { const rel = path.relative(normPath(r.path), normPath(d)); return !rel.startsWith('..') && !path.isAbsolute(rel); });
+    if (dir && path.isAbsolute(dir) && !under(dir)) {
+        try {
+            const live = entfilter(await fs.promises.readdir(dir, { withFileTypes: true }));
+            dirs = new Map(dirs);
+            dirs.set(dir, { files: live.filter(e => e.isFile() && kindOf(e.name)).map(e => ({ path: path.join(dir, e.name), rel: e.name, root: dir, top: dir, kind: kindOf(e.name), name: e.name })) });
+            const known = new Set([...dirs.keys()].map(normPath));
+            for (const e of live) if (e.isDirectory() && !known.has(normPath(path.join(dir, e.name)))) dirs.set(path.join(dir, e.name), { files: [], unknown: true });
+        } catch { /* unreadable: the view opens the first root */ }
+    }
+    const v = require('../diskview').view(dirs, roots, dir, { kind, query });
     // Dates only for what is listed (the index keeps none): this folder's subfolders and files, for "Date modified".
     const subs = v.subs.map(s => ({ ...s })), files = v.files.map(f => ({ ...asset(f) }));
     const todo = [...subs.map(s => [s, s.path]), ...files.map((f, i) => [f, v.files[i].path])];

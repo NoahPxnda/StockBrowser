@@ -25,7 +25,7 @@
         const audio = isSound(s.kind);
         return {
             visual: !!s.kind && !audio, audio: !['library', 'folders', 'disk', 'collections'].includes(s.site), gif: s.kind === 'gif',
-            timed: s.kind === 'video' || audio, search: s.site !== 'library' && !coll,
+            timed: s.kind === 'video' || audio, search: !['library', 'folders'].includes(s.site) && !coll, // the Library keeps its own order: Sort would do nothing
             shortform: s.kind === 'video' || (audio && !!s.youtube && ['all', 'youtube', 'library'].includes(s.site)),
             tagged: !coll && !!s.taggable, project: s.site === 'library' || s.site === 'folders', libview: s.site === 'folders' && s.kind === 'video',
         };

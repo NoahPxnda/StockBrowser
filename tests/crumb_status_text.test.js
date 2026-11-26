@@ -7,10 +7,10 @@ const app = fs.readFileSync(require.resolve('../plugin/js/app.js'), 'utf8');
 const start = app.indexOf('    const CRUMB_WORDS');
 const src = app.slice(start, app.indexOf('    function paintCrumb()'));
 
-function crumb(kind, n, groups) {
+function crumb(kind, n, groups, more = false) {
     const context = { plural: (n, word) => `${n} ${word}${n === 1 ? '' : 's'}` };
     vm.createContext(context);
-    vm.runInContext(`${src}\nglobalThis.out = crumbCounts(${JSON.stringify(kind)}, ${n}, ${groups});`, context);
+    vm.runInContext(`${src}\nglobalThis.out = crumbCounts(${JSON.stringify(kind)}, ${n}, ${groups}, ${more});`, context);
     return context.out;
 }
 
@@ -21,6 +21,12 @@ test('the crumb uses each media type\'s own words and never prints null', () => 
     assert.equal(crumb('image', 1, 0), '1 image');
     assert.equal(crumb('gif', 2, 0), '2 GIFs');
     assert.equal(crumb('illustration', 0, 0), '');
+});
+
+test('a count with more pages still to load says so', () => {
+    assert.equal(crumb('music', 88, 2, true), '88+ tracks · 2 albums');
+    assert.equal(crumb('video', 1, 0, true), '1+ videos');
+    assert.equal(crumb('music', 88, 2, false), '88 tracks · 2 albums');
 });
 
 test('the status line joins only present parts and pluralizes the file count', () => {

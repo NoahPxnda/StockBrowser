@@ -60,3 +60,9 @@ test('markup', () => {
     for (const id of ['filtersBtn', 'filtersPanel', 'filtersOnCount', 'filtersReset', 'filtersDone']) assert.ok(at('<header') < at(`id="${id}"`) && at(`id="${id}"`) < at('<main'));
     assert.ok(at('core/filterpills.js') > 0 && at('core/filterpills.js') < at('js/app.js'));
 });
+
+test('Library has no Sort: its files keep their own order, so the menu would do nothing', () => {
+    assert.strictEqual(vg('folders', 'music').search, false);
+    assert.strictEqual(vg('folders', 'video').search, false);
+    assert.strictEqual(vg('all', 'video').search, true);
+});

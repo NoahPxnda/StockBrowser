@@ -888,7 +888,7 @@
             calls = currentCollection() ? [{ name: 'collections', run: () => api.collectionItems({ id: state.collection, query: state.query, kind: state.collKind, filters }) }] : [];
         } else if (state.site === 'library' || projectView()) {
             const merged = StockKinds.withMerged(state.settings, state.kind);
-            calls = [{ name: 'library', run: () => api.library({ query: state.query, kind: merged.length > 1 ? merged : state.kind, filters, tag: params.tag, project: state.filters.project || 'current', page: state.page }) }];
+            calls = [{ name: 'library', run: () => api.library({ query: state.query, kind: merged.length > 1 ? merged : state.kind, filters: { ...filters, orientation: params.orientation }, tag: params.tag, project: state.filters.project || 'current', page: state.page }) }];
         } else if (state.site === 'all') {
             const inAll = n => !(state.settings.notInAll || []).includes(n);
             const names = state.sources.filter(src => siteOn(src.name) && inAll(src.name) && src.kinds.includes(state.kind) && !state.exhausted.includes(src.name)).map(src => src.name);
@@ -988,6 +988,10 @@
             } else if (state.site === 'folders' && !(state.settings.localFolders || []).length) {
                 showEmpty('No folders added yet', 'Add folders with your own textures, packs or downloads. They become searchable here and in “All”, and files are used where they are.',
                     h('button', { class: 'btn primary', text: 'Add your folders', onclick: () => openSettings('library') }));
+            } else if (state.site === 'folders' && !state.hiddenCount && !agg.errors.length) {
+                showEmpty(state.query ? 'No results' : `No ${KIND_LABEL[state.kind]} in your Library yet`, state.query
+                    ? `Nothing in your Library matches “${state.query}”.`
+                    : `${cap(KIND_LABEL[state.kind])} you download, and those in the folders you add in Settings → Library, show up here.`);
             } else if (state.site === 'collections') {
                 showCollectionsEmpty();
             } else if (state.site === 'library') {
@@ -1282,7 +1286,7 @@
         if (masonry.rows && i >= 0) j = StockJustify.neighbour(masonry.rows, masonry.ratios, i, e.key, masonry.gap);
         else {
             // Other grids: the card whose centre lies nearest in the pressed direction.
-            cards = [...$('#grid').children].filter(c => c.classList.contains('card') && c.offsetParent !== null);
+            cards = [...$('#grid').querySelectorAll('.card')].filter(c => c.offsetParent !== null); // Library bands nest their cards
             const from = cards.indexOf(e.target);
             if (from < 0) return;
             const r = e.target.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
@@ -4183,9 +4187,9 @@
         const chev = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         for (const [k, v] of Object.entries({ width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', stroke: 'var(--text-3)', 'stroke-width': 1.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })) chev.setAttribute(k, v);
         chev.innerHTML = shut ? '<path d="M4 6l4 4 4-4"/>' : '<path d="M4 10l4-4 4 4"/>';
-        const head = h('div', { class: 'fr-head', role: 'button', tabindex: '0', 'aria-expanded': String(!shut), onclick: e => { if (!e.target.closest('.fr-add')) toggleBand(f.key); }, onkeydown: e => { if (e.key === 'Enter' && e.target === e.currentTarget) toggleBand(f.key); } },
+        const head = h('div', { class: 'fr-head', role: 'button', tabindex: '0', 'aria-expanded': String(!shut), onclick: e => { if (!e.target.closest('.fr-add')) toggleBand(f.key); }, onkeydown: e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); toggleBand(f.key); } } },
             editMode ? h('span', { class: 'fc-dot' }) : null, h('span', { class: 'fr-thumb' }, ...thumbs), h('span', { class: 'fr-name', text: cardTitle(f), title: f.title }),
-            h('span', { class: 'fr-meta', text: loading ? 'Franchise' : editMode ? `Franchise · ${count(albums.length)}${sections.length ? ' · ' + plural(sections.length, 'divider') : ''}` : shut ? `Franchise · ${count(albums.length)} · ${plural(sections.length, 'section')}` : `Franchise · ${count(albums.length)} · ${total}` }), h('span', { class: 'grow' }), editMode && !shut ? h('button', { type: 'button', class: 'btn ghost sm fr-add', onclick: () => openSectionDialog('create', null, [], { id: f.group.id, stable: true }) }, '+ Divider') : chev);
+            h('span', { class: 'fr-meta', text: loading ? 'Franchise' : editMode ? `Franchise · ${count(albums.length)}${sections.length ? ' · ' + plural(sections.length, 'divider') : ''}` : shut ? `Franchise · ${count(albums.length)}${sections.length ? ' · ' + plural(sections.length, 'section') : ''}` : `Franchise · ${count(albums.length)} · ${total}` }), h('span', { class: 'grow' }), editMode && !shut ? h('button', { type: 'button', class: 'btn ghost sm fr-add', onclick: () => openSectionDialog('create', null, [], { id: f.group.id, stable: true }) }, '+ Divider') : chev);
         const band = h('section', { class: 'fr band' + (shut ? ' shut' : ''), 'data-key': f.key, ...(f.group?.role === 'umbrella' ? { 'data-role': 'umbrella' } : {}), ...(color ? { 'data-color': String(color) } : {}), style: color ? `--fc: ${tagColour(color)}` : null }, head);
         band.addEventListener('contextmenu', e => {
             if (e.target.closest('.card')) return;
@@ -4229,6 +4233,9 @@
         const { franchises, loose, ungrouped } = LV.bandLayout(state.items, { showUngroupedBelow: online || (state.settings.showUngroupedBelow !== false && !(editMode && state.settings.showUngroupedPanel)) });
         bandsApplied = true; grid.classList.add('bands'); scroller.dataset.bands = '1';
         const secBlock = (label, body, cls = '') => h('section', { class: 'fr plain ' + cls }, h('div', { class: 'sec-label', text: label }), body);
+        // Every node is rebuilt: the card or franchise head that had keyboard focus gets it back below.
+        const had = document.activeElement?.closest?.('#grid .card[data-key], #grid .fr-head');
+        const focusSel = !had ? null : had.classList.contains('fr-head') ? `.fr.band[data-key="${CSS.escape(had.parentElement.dataset.key)}"] > .fr-head` : `.card[data-key="${CSS.escape(had.dataset.key)}"]`;
         grid.replaceChildren(...franchises.map(bandNode),
             ...(loose.length ? [secBlock(GROUP_LABEL[state.kind] || 'Albums', h('div', { class: 'loose' }, ...loose.map(a => albNode(a))), 'loose-albums')] : []),
             ...(ungrouped.length ? [secBlock(online ? TRACK_LABEL[state.kind] || 'Tracks' : 'Ungrouped', h('div', { class: state.kind === 'video' ? 'grid ugrid' : 'grid audio ugrid' }, ...ungrouped.map(i => cardFor(i))), online ? 'online-tracks' : 'ungrouped-files')] : []));
@@ -4238,6 +4245,7 @@
         if (online) observeAhead(ungrouped); else fetchAllAhead(ungrouped);
         scroller.scrollTop = scroll; restore?.();
         paintCrumb(); refocus();
+        if (focusSel && !document.activeElement?.closest?.('#grid')) grid.querySelector(focusSel)?.focus({ preventScroll: true });
     }
     function leaveBands() {
         if (!bandsApplied) return;
@@ -4247,9 +4255,10 @@
     }
     // Each media type counts in its own words; the group part only when there are groups.
     const CRUMB_WORDS = { music: ['track', 'album'], audio: ['sound', 'pack'], video: ['video'], image: ['image'], texture: ['texture'], gif: ['GIF'], illustration: ['illustration'] };
-    function crumbCounts(kind, n, groups) {
+    // more: pages not loaded yet, so the count is only a floor ("88+ tracks").
+    function crumbCounts(kind, n, groups, more = false) {
         const [unit, group] = CRUMB_WORDS[kind] || ['item'];
-        return [n ? plural(n, unit) : '', groups && group ? plural(groups, group) : ''].filter(Boolean).join(' · ');
+        return [n ? (more ? `${n}+ ${unit}s` : plural(n, unit)) : '', groups && group ? plural(groups, group) : ''].filter(Boolean).join(' · ');
     }
     function paintCrumb() {
         const inLib = state.site === 'folders';
@@ -4260,7 +4269,7 @@
         if (!inLib) return;
         const top = state.items.filter(i => !i.inlineOf), albums = state.items.filter(i => i.playlist && !LV.isFranchise(i));
         const n = albums.reduce((s, i) => s + (i.playlist.count || 0), 0) + top.filter(i => !i.playlist).length;
-        const counts = crumbCounts(state.kind, n, albums.length);
+        const counts = crumbCounts(state.kind, n, albums.length, state.hasMore && !state.loading);
         $('#libraryCrumb').replaceChildren(h('span', { text: 'Library' }), h('span', { text: '/' }), h('b', { text: cap(KIND_LABEL[state.kind] || state.kind) }),
             ...(counts ? [h('span', { class: 'mono', style: 'font-size: 11px; margin-left: 4px', text: counts })] : []));
         const o = libraryOverview;

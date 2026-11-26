@@ -245,9 +245,11 @@ test('211: an Ungrouped file lands in a panel row at that position or on empty s
     assert.deepEqual(sent(f).at(-1), { action: 'create', keys: ['a'], label: 'New album', expectedRevision: 2 });
 });
 
+const DIVIDERS = '.edit-sec-label, .sec-label[data-owner]'; // the grid's labels and the Library bands
+
 test('211: dividers move only inside their franchise', async () => {
     const f = fixture(); await f.run('setEditMode(true)');
-    f.run('document.querySelectorAll = s => s.includes("edit-sec-label") ? [{ dataset: { section: "d1" } }, { dataset: { section: "d2" } }, { dataset: { section: "d3" } }] : []');
+    f.run('document.querySelectorAll = s => s.includes("edit-sec-label") ? [{ dataset: { section: "d1", owner: "u1" } }, { dataset: { section: "d2", owner: "u1" } }, { dataset: { section: "d3", owner: "u1" } }] : []');
     f.context.beginDividerDrag(f.dragEvent(), 'u1', 'd1');
     assert.notEqual(f.run('moveTargetReason({ divider: "d3", owner: "u2" })'), '', 'another franchise');
     assert.notEqual(f.run('moveTargetReason({ id: "s1" })'), '');
@@ -268,7 +270,7 @@ test('211: D adds a divider to the focused franchise, Del removes the focused di
     await form.onsubmit({ preventDefault() {} });
     const call = f.calls.find(c => c[0] === 'sections')[1];
     assert.deepEqual({ action: call.action, groupId: call.groupId, label: call.label, expectedRevision: call.expectedRevision }, { action: 'create', groupId: 'u1', label: 'Disc 2', expectedRevision: 1 });
-    f.context.document.activeElement = { closest: s => s === '.edit-sec-label' ? { dataset: { section: 'sec1', owner: 'u1' } } : null };
+    f.context.document.activeElement = { closest: s => s === DIVIDERS ? { dataset: { section: 'sec1', owner: 'u1' } } : null };
     f.run('clearEditSelection()');
     await f.context.runEditAction('edit.remove');
     assert.deepEqual(f.calls.filter(c => c[0] === 'sections').at(-1)[1], { action: 'remove', groupId: 'u1', sectionId: 'sec1', destinationId: null, expectedRevision: 2 });
@@ -283,8 +285,8 @@ test('211: Alt+arrows reorder a set, a panel row or a divider; a franchise sends
     focus('.edit-name', { key: 't1' });
     await f.context.editReorderKey(1);
     assert.deepEqual(f.calls.filter(c => c[0] === 'sections').at(-1)[1], { action: 'reorderMembers', groupId: 's1', sectionId: null, order: ['t2', 't1'], expectedRevision: 2 });
-    f.run('document.querySelectorAll = s => s.includes("edit-sec-label") ? [{ dataset: { section: "d1" } }, { dataset: { section: "d2" } }] : []');
-    focus('.edit-sec-label', { section: 'd1', owner: 'u1' });
+    f.run('document.querySelectorAll = s => s.includes("edit-sec-label") ? [{ dataset: { section: "d1", owner: "u1" } }, { dataset: { section: "d2", owner: "u1" } }] : []');
+    focus(DIVIDERS, { section: 'd1', owner: 'u1' });
     await f.context.editReorderKey(1);
     assert.deepEqual(f.calls.filter(c => c[0] === 'sections').at(-1)[1], { action: 'reorderSections', groupId: 'u1', order: ['d2', 'd1'], expectedRevision: 3 });
     const n = f.calls.length;

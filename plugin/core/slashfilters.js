@@ -12,15 +12,13 @@
         C('/nocredit', 'No credit needed (CC0)', 'cc0Only', true), C('/commercial', 'Commercial use', 'commercialOnly', true),
         C('/noai', 'Hide AI', 'hideAi', true), C('/ai', 'Include AI', 'hideAi', false), C('/noshorts', 'Hide short-form', 'hideShortForm', true),
         C('/stickers', 'Stickers', 'gifType', 'stickers'), C('/latest', 'Newest first', 'sort', 'latest'), C('/popular', 'Most popular', 'sort', 'popular'),
-        C('/needs-look', 'Only groups that need a look', 'needsLook', true),
     ];
     const NOT = '/not:';
     const isLink = t => /^https?:\/\/\S+$/i.test(String(t || '').trim());
     const lookup = t => COMMANDS.find(c => c.token === t || c.alias.includes(t));
 
-    // Does this filter apply to the view? sort and exclude follow the search group; needsLook only exists in the folders view.
+    // Does this filter apply to the view? sort and exclude follow the search group.
     function applies(key, ctx) {
-        if (key === 'needsLook') return ctx.site === 'folders';
         const show = FP.visibleGroups(ctx);
         if (key === 'sort' || key === 'exclude') return !!show.search;
         return FP.GROUP[key] ? !!show[FP.GROUP[key]] : true;

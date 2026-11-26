@@ -731,7 +731,7 @@ class Library {
         const finish = this.log?.begin?.('library', 'list', { phase: 'list' });
         let entryCount;
         try {
-            const { tagKey } = require('./aivocab');
+            const { tagKey } = require('./tagnames');
             const idx = this.readIndex();
             entryCount = Object.keys(idx.items).length;
             const overrides = idx.overrides || {};

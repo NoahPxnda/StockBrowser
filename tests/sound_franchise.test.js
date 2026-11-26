@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { franchiseInfo } = require('../plugin/core/foldergroups');
+const { franchiseInfo } = require('../plugin/core/groupnames');
 
 const f = p => ({ path: p, kind: 'audio' });
 const music = { type: 'franchise', kind: 'audio', title: 'JoJo', albums: [], files: [f('/m/jojo.mp3')] };

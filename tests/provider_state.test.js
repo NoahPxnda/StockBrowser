@@ -29,7 +29,7 @@ function fixture(settings = {}, localStorage) {
         replaceChildren(...children) { this.children = []; this.append(...children); }
         addEventListener(name, callback) { (this.listeners[name] ||= []).push(callback); }
         async emit(name) { const event = { target: this, preventDefault() {} }; if (this['on' + name]) await this['on' + name](event); for (const callback of this.listeners[name] || []) await callback(event); }
-        querySelector(selector) { return nodes(this).find(n => selector.startsWith('[data-') ? n.dataset[selector.slice(6, -1)] !== undefined : n.className.split(' ').includes(selector.slice(1))) || null; }
+        querySelector(selector) { return nodes(this).find(n => selector.startsWith('[data-') ? n.dataset[selector.slice(6, -1)] !== undefined : selector.startsWith('.') ? n.className.split(' ').includes(selector.slice(1)) : n.tagName === selector.toUpperCase()) || null; }
         closest(selector) { return selector.includes('credential') ? this.parentElement?.parentElement : null; }
         setAttribute(k, v) { this[k] = v; }
         focus() { document.activeElement = this; }
@@ -41,23 +41,19 @@ function fixture(settings = {}, localStorage) {
     const h = (tag, attrs, ...children) => new Element(tag, attrs, children);
     const state = { settings: { disabledSources: [], notInAll: [], ...settings }, sources: [{ name: 'pexels', label: 'Pexels', needsKey: true, keySetting: 'pexelsKey', keyUrl: 'https://www.pexels.com/api/' }, { name: 'nasa', label: 'NASA' }], site: 'all' };
     const document = { activeElement: null };
-    const calls = [], api = { saveSettings: async patch => { calls.push(['save', patch]); return { ...state.settings, ...patch }; }, testKey: async () => { calls.push(['test']); return { ok: true }; }, aiTest: async () => { calls.push(['aiTest']); return { models: [{ id: 'listed-model' }] }; } };
+    const calls = [], api = { saveSettings: async patch => { calls.push(['save', patch]); return { ...state.settings, ...patch }; }, testKey: async () => { calls.push(['test']); return { ok: true }; } };
     let queue = Promise.resolve();
     const saveSettings = patch => { const write = queue.then(() => api.saveSettings(typeof patch === 'function' ? patch() : patch)); queue = write.catch(() => {}); return write; };
     const noop = () => {}, autoChecks = [];
     const context = vm.createContext({ $, h, state, document, api, Welcome, URL, localStorage, setTimeout: () => 0, clearTimeout: noop, queueMicrotask: fn => autoChecks.push(fn),
         SITE_WHAT: {}, SITE_LABEL: {}, status: (el, ok, text) => { el.textContent = text; }, icon: () => '', toast: noop, saveSettings, flashSaved: noop,
         siteOn: name => !state.settings.disabledSources.includes(name), buildTabs: noop, syncControls: noop, runSearch: noop, showSettingsPage: noop,
-        paintKeyReminder: noop, fieldBaseline: new WeakMap(), ui: {}, applying: Promise.resolve(), StockAiPick: { rank: (id, models) => models || [] } });
-    const aiStart = source.indexOf('    const AI_KEYS =');
-    vm.runInContext(source.slice(aiStart, source.indexOf('    // What the chosen', aiStart)), context);
+        paintKeyReminder: noop, fieldBaseline: new WeakMap(), ui: {}, applying: Promise.resolve() });
     const start = source.indexOf('    // ---------- sites and keys ----------');
     vm.runInContext(source.slice(start, source.indexOf('    // Remote checks require', start)), context);
     const checks = source.indexOf('    // Remote checks require');
     vm.runInContext(source.slice(checks, source.indexOf('    // A reminder above', checks)), context);
-    const aiSave = source.indexOf('    async function saveAiField(');
-    vm.runInContext(source.slice(aiSave, source.indexOf("    $('#aiPause').addEventListener", aiSave)), context);
-    const controller = vm.runInContext('({ paintSites, paintKeys, flushCredentials, buildAiCards, aiCards, credentialRows })', context);
+    const controller = vm.runInContext('({ paintSites, paintKeys, flushCredentials, credentialRows })', context);
     return { $, state, api, controller, nodes, document, calls, autoChecks };
 }
 
@@ -130,46 +126,17 @@ test('later explicit Off wins over first-key test and failures retain honest cat
     }
 });
 
-test('serialized saves finish with newer typing and merge six AI maps against fresh state', async () => {
-    const f = fixture({ pexelsKey: 'dummy-a', aiKeys: { anthropic: 'keep-anthropic', extra: 'keep-unknown' } });
-    f.controller.paintKeys(); f.controller.buildAiCards();
+test('serialized saves finish with newer typing', async () => {
+    const f = fixture({ pexelsKey: 'dummy-a' });
+    f.controller.paintKeys();
     const c = f.controller.credentialRows.get('pexels'), response = defer(), started = defer();
     let writes = 0;
     f.api.saveSettings = async patch => { writes++; if (writes === 1) { started.resolve(); await response.promise; } return { ...f.state.settings, ...patch }; };
     c.input.value = 'dummy-b'; await c.input.emit('input');
     const saving = f.controller.flushCredentials(); await started.promise;
     c.input.value = 'dummy-c'; await c.input.emit('input');
-    f.controller.aiCards.openai.key.value = 'new-openai'; await f.controller.aiCards.openai.key.emit('input');
-    f.controller.aiCards.deepseek.key.value = 'new-deepseek'; await f.controller.aiCards.deepseek.key.emit('input');
     response.resolve(); await saving;
     assert.equal(f.state.settings.pexelsKey, 'dummy-c');
-    assert.deepEqual({ ...f.state.settings.aiKeys }, { anthropic: 'keep-anthropic', extra: 'keep-unknown', openai: 'new-openai', deepseek: 'new-deepseek' });
-    assert.equal(Object.keys(f.controller.aiCards).length, 6);
-});
-
-test('late AI discovery cannot overwrite custom model or verify a newer endpoint', async () => {
-    for (const field of ['server', 'model']) {
-        const f = fixture(); f.controller.buildAiCards();
-        const c = f.controller.aiCards.ollama, response = defer(), started = defer();
-        f.api.aiTest = async () => { started.resolve(); return response.promise; };
-        const checking = c.test.emit('click'); await started.promise;
-        c[field].value = field === 'model' ? 'my-custom-model' : 'http://localhost:11435/v1'; await c[field].emit('input');
-        response.resolve({ models: [{ id: 'discovered' }] }); await checking;
-        assert.notEqual(c.out.textContent, 'Connected');
-        assert.equal(f.state.settings.aiModelLists, undefined);
-        if (field === 'model') assert.equal(c.model.value, 'my-custom-model');
-    }
-});
-
-test('endpoint edited during discovery model save is never marked Connected', async () => {
-    const f = fixture(); f.controller.buildAiCards();
-    const c = f.controller.aiCards.ollama, saving = defer(), started = defer();
-    let count = 0;
-    f.api.saveSettings = async patch => { if (++count === 1) { started.resolve(); await saving.promise; } return { ...f.state.settings, ...patch }; };
-    const checking = c.test.emit('click'); await started.promise;
-    c.server.value = 'http://localhost:11435/v1'; await c.server.emit('input');
-    saving.resolve(); await checking;
-    assert.notEqual(c.out.textContent, 'Connected');
 });
 
 test('typing saves without remote test, preserves input and flushes latest credential', async () => {
@@ -190,10 +157,10 @@ test('typing saves without remote test, preserves input and flushes latest crede
 
 test('full runtime catalog has stable provider rows, all masked key fields and nested API extras without requests', () => {
     const f = fixture(); f.state.sources = sourceInfo();
-    f.controller.paintSites(); f.controller.paintKeys(); f.controller.buildAiCards();
+    f.controller.paintSites(); f.controller.paintKeys();
     const providers = f.$('#siteToggles').children.filter(n => n.dataset.site);
     assert.deepEqual(new Set(providers.map(n => n.dataset.site)), new Set(f.state.sources.filter(s => s.name !== 'folders').map(s => s.name)));
-    assert.equal(f.controller.credentialRows.size, 18);
+    assert.equal(f.controller.credentialRows.size, f.state.sources.filter(s => s.needsKey).length);
     for (const c of f.controller.credentialRows.values()) {
         assert.equal(c.input.type, 'password');
         assert.equal(c.row.tagName, 'DETAILS');

@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const folders = require('../plugin/core/sources/folders');
 const { LibraryOrganization } = require('../plugin/core/libraryorganization');
-const { tempSettings, tempDir } = require('./helpers');
+const { tempSettings, tempDir, groupByFolder } = require('./helpers');
 
 function make(root, rels) {
     for (const rel of rels) {
@@ -22,7 +22,7 @@ function musicLib(names) {
 }
 const JOJO = ["JoJo's Bizarre Adventure Part 1 OST", "JoJo's Bizarre Adventure Part 2 OST", "JoJo's Bizarre Adventure Stone Ocean OST"];
 
-async function editable(t, type, rels) {
+async function editable(t, type, rels, { group = true } = {}) {
     const lib = path.join(tempDir(), type);
     make(lib, rels);
     const settings = tempSettings({ legacyFolderGrouping: true, localFolders: [lib], folderTypes: { [lib]: type } });
@@ -32,6 +32,7 @@ async function editable(t, type, rels) {
     const kind = type === 'music' ? 'audio' : 'video';
     const refresh = () => search(settings, kind);
     await refresh();
+    if (group) groupByFolder(org, lib);
     return { lib, settings, org, refresh };
 }
 
@@ -114,25 +115,6 @@ test('manual sections and disc dividers survive refresh through the current tool
     f.org.editSections({ action: 'remove', groupId: album.id, sectionId: section.id, expectedRevision: f.org.doc.revision });
     assert.ok(!f.org.doc.state.sections.some(s => s.id === section.id));
     assert.deepEqual(f.settings.get('groupOverrides'), {});
-});
-
-test('music franchise: three albums with the same start make one card with the albums inside', async () => {
-    const { settings } = musicLib([...JOJO, 'Some Other Album']);
-    const r = await search(settings, 'audio');
-    assert.deepEqual(titles(r), ["JoJo's Bizarre Adventure", 'Some Other Album']);
-    const card = r.items.find(i => i.playlist.folder === 'franchise');
-    assert.equal(card.playlist.count, 3);
-    assert.equal(card.playlist.unit, 'album');
-    const open = await folders.openGroup(card.key, { settings });
-    assert.deepEqual(open.items.map(i => i.title), JOJO);
-    assert.ok(open.items.every(i => i.group.type === 'album'), 'each album opens like a normal album');
-    assert.equal((await folders.openGroup(open.items[0].key, { settings })).items.length, 2);
-    assert.equal(card.group.firstAlbumId, open.items[0].group.id, 'the franchise cover is the first album cover');
-});
-
-test('music franchise: things that only share "The Best of" are not a franchise', async () => {
-    const { settings } = musicLib(['The Best of Queen', 'The Best of ABBA', 'The Best of Bach']);
-    assert.equal((await search(settings, 'audio')).items.filter(i => i.playlist.folder === 'franchise').length, 0);
 });
 
 test('franchise: library filter keeps franchise or regular series cards', () => {
@@ -220,7 +202,6 @@ test('no-op rename and move preserve revision, undo and correction examples', as
     f.org.edit({ action: 'rename', keys: [g.id], label: g.label.value, expectedRevision: f.org.doc.revision });
     f.org.edit({ action: 'move', keys: [key], targetId: g.id, expectedRevision: f.org.doc.revision });
     assert.equal(fs.readFileSync(f.org.store.file, 'utf8'), before);
-    assert.equal(f.org.fixes.count(), 0);
 });
 
 test('empty cards respect Library division and project scope without showing filtered-out populated groups', async t => {
@@ -261,7 +242,7 @@ test('overview includes empty umbrellas and stable hierarchy in saved order with
 });
 
 test('setting a scanned folder to Music puts its tracks in Music, not Sound', async t => {
-    const f = await editable(t, 'auto', ['Loose/01.mp3', 'Loose/02.mp3', 'Loose/03.mp3']);
+    const f = await editable(t, 'auto', ['Loose/01.mp3', 'Loose/02.mp3', 'Loose/03.mp3'], { group: false });
     const divisions = () => new Set(f.org.doc.state.assets.map(a => a.division));
     f.settings.update({ folderTypes: { [f.lib]: 'music' } });
     await f.refresh();

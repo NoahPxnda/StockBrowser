@@ -124,18 +124,18 @@ test('144: a rejected close keeps the draft available for retry', async () => {
 
 test('144: untouched form fields cannot overwrite a newer nested credential or developer choice', async () => {
     const settings = new Settings(path.join(tempDir(), 'settings.json'));
-    settings.update({ aiKeys: { openai: 'fixture-before', future: 'keep' }, devMode: null, aiTagFolders: false });
+    settings.update({ freesoundToken: { access_token: 'fixture-before', future: 'keep' }, devMode: null, tagsOnCards: false });
     const r = renderer(settings); r.controller.openSettings();
-    settings.update({ aiKeys: { openai: 'fixture-after', future: 'keep' }, devMode: false });
+    settings.update({ freesoundToken: { access_token: 'fixture-after', future: 'keep' }, devMode: false });
     r.state.settings = settings.all();
     r.elements.hideHelp.checked = false;
     await r.form.fire('change', r.elements.hideHelp);
     await r.nodes.get('#settings').close();
     assert.equal(settings.get('hideHelp'), true, 'Show help buttons is the inverse of hideHelp');
     assert.equal(settings.get('devMode'), false);
-    assert.deepEqual(Object.keys(settings.get('aiKeys')), ['openai', 'future']);
-    assert.equal(settings.get('aiKeys').openai === 'fixture-after', true, 'newer nested key survives');
-    assert.equal(settings.get('aiTagFolders'), false);
+    assert.deepEqual(Object.keys(settings.get('freesoundToken')), ['access_token', 'future']);
+    assert.equal(settings.get('freesoundToken').access_token === 'fixture-after', true, 'newer nested key survives');
+    assert.equal(settings.get('tagsOnCards'), false);
 });
 
 test('144: appearance reset preserves an unrelated rejected draft', async () => {

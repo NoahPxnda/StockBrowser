@@ -671,13 +671,6 @@ body.has-basket main { padding-bottom: 70px; }
 .tag-edit .tag button { all: unset; cursor: pointer; width: 14px; height: 14px; border-radius: 999px; text-align: center; line-height: 14px; font-size: 12px; color: var(--muted); }
 .tag-edit .tag button:hover { background: rgba(255,255,255,.12); color: var(--text); }
 .tag-edit .none { color: var(--muted); font-size: 12px; }
-.ai-status {
-    position: fixed; left: 14px; bottom: 14px; z-index: 25; display: flex; align-items: center; gap: 8px;
-    padding: 4px 4px 4px 10px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line);
-    font-size: 12px; color: var(--muted); box-shadow: 0 4px 14px rgba(0,0,0,.35);
-}
-.ai-status::before { content: '✦'; color: var(--info); }
-.ai-status .btn { padding: 2px 8px; font-size: 12px; }
 
 /* ---------- help: useful sites ---------- */
 .help-dlg section { max-height: 60vh; overflow: auto; }
@@ -747,38 +740,9 @@ body[data-music-layout=grid] .grid.audio .card.is-playlist .info { padding: 8px 
 .menu-inline { position: relative; }
 .menu-inline .more-pop { position: absolute; z-index: 5; top: 100%; left: 0; min-width: 150px; }
 
-/* Organize with AI: review list */
-.org-dlg { width: min(720px, calc(100vw - 32px)); }
-.org-body { padding: 0 16px 8px; max-height: 60vh; overflow: auto; display: grid; gap: 8px; }
-.org-body .org-note { color: var(--muted); font-size: 13px; }
-.org-prop { display: grid; gap: 4px 10px; padding: 10px; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--r-ctl); }
-.org-prop input[type=text] { min-width: 0; font: inherit; font-weight: 600; color: var(--text); background: transparent; border: 1px solid transparent; border-radius: var(--r-ctl); padding: 2px 6px; }
-.org-prop input[type=text]:hover, .org-prop input[type=text]:focus { border-color: var(--line); background: var(--panel); }
-.org-prop .org-kind { font-size: 12px; color: var(--muted); }
-.org-prop .org-cover { grid-column: 1 / -1; width: 96px; height: 96px; object-fit: cover; border-radius: var(--r-ctl); border: 1px solid var(--line); }
-.org-prop .org-parts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; }
-.org-prop .org-why { font-size: 12px; color: var(--muted); opacity: .85; }
-.org-album-unit { gap: 12px; margin-bottom: 12px; }
-.org-album-unit h3 { margin: 0; font-size: 15px; }
-.org-album-editions { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px; }
-.org-album-editions > .check { grid-column: 1 / -1; }
-.review-evidence .org-album-edition { display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; padding: 10px; border: 1px solid var(--line); border-radius: var(--r-ctl); cursor: pointer; }
-.org-album-edition:has(input:checked) { border-color: var(--accent); background: var(--panel); }
-.review-evidence .org-album-unit input[type=radio] { width: 14px; height: 14px; padding: 0; accent-color: var(--accent); }
-.review-evidence .org-album-edition > input { grid-column: 1; grid-row: 1 / 5; align-self: start; margin-top: 3px; }
-.review-evidence .org-album-edition > :not(input) { grid-column: 2; }
-.org-album-edition span, .org-album-edition small { grid-column: 2; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-.org-album-selection { display: grid; gap: 10px; }
-.org-album-unit .org-tree ul { max-height: 150px; overflow: auto; padding-left: 22px; font-size: 12px; }
-.org-album-unit .check { align-items: start; font-size: 12px; }
-.org-album-unit select { width: 100%; min-width: 0; }
-.org-album-picture .org-cover { width: 160px; height: 160px; object-fit: contain; }
-.org-prop .org-items { grid-column: 2; font-size: 12px; color: var(--muted); line-height: 1.5; }
 .btn.danger { color: #fff; background: var(--danger); border-color: var(--danger); }
 .btn.danger:hover { filter: brightness(1.1); }
 .btn.small { padding: 3px 10px; font-size: 12px; }
-.org-tree summary { cursor: pointer; font-size: 12px; color: var(--muted); }
-.org-tree[open] summary { margin-bottom: 6px; }
 .cover-search { display: flex; gap: 6px; padding: 0 16px 10px; flex-wrap: wrap; }
 .cover-search input[type=text] { flex: 1; min-width: 160px; font: inherit; color: var(--text); background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--r-ctl); padding: 6px 10px; }
 .cover-search .seg { display: inline-flex; gap: 4px; }
@@ -853,7 +817,6 @@ html.hide-help .help:not(.dev-note), html.hide-help .explain, html.hide-help .se
     font-size: 12px; color: var(--info); text-decoration: none; white-space: nowrap;
 }
 .settings a.key-get:hover { border-color: var(--info); background: rgba(255,255,255,.04); }
-.settings .ai-active { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--accent-tint); }
 
 
 /* Narrow: the sidebar becomes a wrapping tab strip above the page, and a row stacks its control under the text. */
@@ -987,7 +950,6 @@ body.moving .card { cursor: grabbing; }
 .group-action-list { display: flex; flex-wrap: wrap; gap: 8px; padding: 16px; }
 .section-toolbar, .section-head, .section-card-controls, .list-bar { flex-wrap: wrap; }
 .list-bar .list-head { flex: 1 1 160px; }
-.org-prop .org-diff, .org-prop .org-tree { grid-column: 1 / -1; }
 
 /* Edit mode layout (chunk 209): open-group panel, page-wide views, side-by-side sections, soft selection. App tokens only. */
 body.editing { --edit-tile: 130px; }
@@ -1090,11 +1052,10 @@ html[data-ph="capsule"] .card .playline, html[data-ph="capsule"] .pline .playlin
 .kgrp-rows { display:grid; gap:10px; padding-top:10px; }
 
 html:not(.dev-mode) .dev-only { display: none !important; }
-.dev-theme, .dev-only { --accent: var(--dev-color); --accent-ring: var(--dev-hover); }
-.dev-theme .btn, .btn.dev-only, .dev-only select { color: var(--dev-color); border-color: var(--dev-edge); background: var(--dev-tint); }
-.dev-theme .btn:hover, .btn.dev-only:hover, .dev-only select:hover { border-color: var(--dev-color); background: var(--dev-hover); }
+.dev-only { --accent: var(--dev-color); --accent-ring: var(--dev-hover); }
+.btn.dev-only, .dev-only select { color: var(--dev-color); border-color: var(--dev-edge); background: var(--dev-tint); }
+.btn.dev-only:hover, .dev-only select:hover { border-color: var(--dev-color); background: var(--dev-hover); }
 .dev-only select:focus { border-color: var(--dev-color); box-shadow: 0 0 0 2px var(--dev-hover); }
-.org-log { margin: 0; padding: 10px; font: 12px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-word; color: var(--text); background: var(--panel-2); border: 1px solid var(--dev-edge); border-radius: var(--r-ctl); min-height: 120px; }
 /* Selected groups must win over each media type's decorative border. */
 .card.is-playlist.picked { border-color: var(--accent);
     box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px var(--accent-tint);
@@ -1104,11 +1065,9 @@ html:not(.dev-mode) .dev-only { display: none !important; }
 .rec.paid { color: var(--warn); background: var(--panel-2); border-color: currentColor; }
 /* Keep interface chrome fixed while retaining content people need to copy. */
 body { user-select: none; }
-input, textarea, [contenteditable], .err, .error, .status, .toast, pre, .org-log, .move-path, .folder-path, code, .key-hint, .about, #pFacts, #devRecording, #setResults, #helpBody, .title, .list-title { user-select: text; }
+input, textarea, [contenteditable], .err, .error, .status, .toast, pre, .move-path, .folder-path, code, .key-hint, .about, #pFacts, #devRecording, #setResults, #helpBody, .title, .list-title { user-select: text; }
 
 /* Static session feedback stays separate from selection outlines and keyboard focus. */
-.card.edit-changed { background: color-mix(in srgb, var(--card, var(--panel)) 90%, #30a897); }
-.edit-change-note { display: block; width: fit-content; margin-top: 5px; padding: 2px 6px; border-radius: var(--r-sm); background: color-mix(in srgb, #30a897 16%, transparent); color: var(--text); font-size: 10px; line-height: 1.4; }
 
 /* Organization setup keeps recovery actions reachable on narrow panels. */
 /* Independent Library group presentation stays within the current result size. */
@@ -1606,7 +1565,6 @@ dialog.dlg > form { display: flex; flex-direction: column; min-height: 0; flex: 
 .credit-s { font-size: 11.5px; }
 .credit-free { font-size: 12px; padding: 0 8px; }
 .credits-pad { padding: 8px; margin: 0; }
-.credits-tmdb { font-size: 11px; margin: 0; padding: 0 18px 12px; }
 /* One notice under the top bar */
 #notices .notice.card-p { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; margin: 8px 12px 0; border-bottom-color: var(--line); background: var(--surface); color: var(--text); font-size: 12.5px; flex-wrap: nowrap; }
 .notice > .notice-dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; flex: none; }
@@ -1669,7 +1627,6 @@ dialog.dlg > form { display: flex; flex-direction: column; min-height: 0; flex: 
 .edit-dlg .mini-search:focus-within { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
 
 .dlg-h > .btn { font-weight: var(--head-w); }
-.credits-tmdb[hidden] { display: none; }
 .toast .btn.acc { color: var(--accent); }
 
 /* Folders: your disk (chunks 218, 226) */

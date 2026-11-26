@@ -9,28 +9,20 @@ const { tempSettings, tempDir, fakeFetch } = require('./helpers');
 const { occupiedStem, safeExt } = require('../plugin/core/library');
 const { folderToOpen } = require('../plugin/core/folderopen');
 const { OrganizationStore } = require('../plugin/core/organizationstore');
-const { OrganizationJobs } = require('../plugin/core/organizationjobs');
 const { Tags } = require('../plugin/core/tags');
-const { FixLog } = require('../plugin/core/organizationfixes');
 
-for (const writer of ['organization', 'jobs', 'settings', 'tags', 'corrections']) {
+for (const writer of ['organization', 'settings', 'tags']) {
     for (const code of ['EPERM', 'EACCES', 'EBUSY']) test(`${writer} survives one transient ${code} replacing its saved file`, t => {
         const dir = tempDir(), settings = tempSettings();
         let file, write;
         if (writer === 'organization') {
             const store = new OrganizationStore(path.join(dir, 'organization.json'));
             file = store.file; write = () => store.write({ fixture: true });
-        } else if (writer === 'jobs') {
-            const jobs = new OrganizationJobs(path.join(dir, 'jobs.json'));
-            file = jobs.file; write = () => jobs.save();
         } else if (writer === 'settings') {
-            file = settings.file; write = () => settings.update({ aiProvider: 'fixture' });
-        } else if (writer === 'tags') {
-            const tags = new Tags(settings);
-            file = tags.file; write = () => tags.setAi('fixture', ['City'], 'fixture', '1');
+            file = settings.file; write = () => settings.update({ copySiteTags: true });
         } else {
-            const log = new FixLog(path.join(dir, 'fixes.json'));
-            file = log.file; write = () => log.save([]);
+            const tags = new Tags(settings);
+            file = tags.file; write = () => tags.setSite('fixture', ['City']);
         }
         write();
         const rename = fs.renameSync; let failures = 0, successes = 0;

@@ -5,15 +5,6 @@ const path = require('path');
 const { Settings, DEFAULTS } = require('../plugin/core/settings');
 const { tempDir } = require('./helpers');
 
-test('online album evidence is off by default and independent of ordinary online covers', () => {
-    const settings = new Settings(path.join(tempDir(), 'settings.json'));
-    assert.strictEqual(settings.get('albumOnlineMatching'), false);
-    settings.update({ albumOnlineMatching: true });
-    assert.strictEqual(new Settings(settings.file).get('albumOnlineMatching'), true);
-    assert.strictEqual(settings.get('onlineCovers'), false);
-    assert.strictEqual(settings.get('aiProvider'), '');
-});
-
 // Feature audit 2026-11-09: settings.json grew to 1.2 MB, mostly keys this version no longer
 // reads (aiOrganizeAsked was 1,888 dead paths). Old keys must be dropped on load, not carried
 // forward into every later write.

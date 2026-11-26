@@ -1,8 +1,8 @@
 // Library / project IPC: the Library list (inventory, "This project" reconcile, groups, pages) and the project list.
 // Called once from main.js with the main process' own services; tests call it with fakes.
-const { pageOf, ListCache, indexEntries } = require('../librarypage');
+const { pageOf, ListCache } = require('../librarypage');
 
-function register(ipcMain, { bridge, devlog, decorate, library, folderSource, settings, applyFilters, tagNames, organization, tags, siteTagsFor, withCategory, remember, wrap }) {
+function register(ipcMain, { bridge, devlog, decorate, library, folderSource, settings, applyFilters, tagNames, organization, remember, wrap }) {
     // The open Resolve project ({ id, name }); with none open, "This project" matches nothing.
     const currentProject = async () => {
         const st = await bridge.status().catch(() => ({}));
@@ -18,20 +18,7 @@ function register(ipcMain, { bridge, devlog, decorate, library, folderSource, se
         if (!map || !map.size) return 0;
         return library.markProject(project, [...map.keys()]);
     };
-    let siteBackfilled = false; // once per session: library entries from before site tags get theirs
-    const backfillSiteTags = () => {
-        siteBackfilled = true;
-        try {
-            const items = indexEntries(library.readIndex().items);
-            const withTags = items.filter(i => i.asset && i.asset.tags);
-            const todo = new Set(tags.missingSite(withTags.map(i => i.key)));
-            const map = {};
-            for (const i of withTags) if (todo.has(i.key)) map[i.key] = siteTagsFor(withCategory(i.asset));
-            if (todo.size) tags.setSiteMany(map);
-        } catch (e) { devlog.info('tags', 'site tag backfill failed', { error: e.message }); }
-    };
     const libraryItems = async params => {
-        if (!siteBackfilled) backfillSiteTags();
         // Kept: groupList also refreshes the folder scan that organization.groupItems below reads.
         await libraryStage('inventory', () => folderSource.groupList(settings));
         let project = params.project || 'all';

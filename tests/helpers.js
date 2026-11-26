@@ -82,4 +82,14 @@ function fakeDevlog(overrides = {}) {
     return Object.assign(log, overrides);
 }
 
-module.exports = { tempDir, tempSettings, indexFileOf, settingsFor, fakeFetch, fakeApi, fakeDevlog };
+// Nothing groups files automatically any more: group each top folder of `lib` by hand, like a user would.
+function groupByFolder(org, lib) {
+    const byFolder = new Map();
+    for (const a of org.doc.state.assets) {
+        const [name, ...rest] = require('node:path').relative(lib, a.path).split(require('node:path').sep);
+        if (rest.length) byFolder.set(name, [...(byFolder.get(name) || []), a.key]);
+    }
+    for (const [label, keys] of byFolder) org.edit({ action: 'create', keys, label, expectedRevision: org.doc.revision });
+}
+
+module.exports = { groupByFolder, tempDir, tempSettings, indexFileOf, settingsFor, fakeFetch, fakeApi, fakeDevlog };

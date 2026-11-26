@@ -74,7 +74,6 @@
 #settings .credential { padding:14px 0;border-bottom:1px solid #3c3c44 }
 #settings .credential summary { cursor:pointer;font-weight:600;min-height:26px }
 #settings .credential summary .muted { font-weight:400;margin-left:8px }
-#settings details.advanced { margin-top:18px }
 #settings summary { cursor:pointer;padding:8px 0 }
 #settings .result { display:block;text-align:left;width:100%;background:#18181a;margin:8px 0;padding:12px }
 #settings .result small { display:block;color:#aaaab4 }
@@ -284,10 +283,6 @@
 #settings .provider:has(.key-needed) { grid-template-columns:minmax(0,1fr) 68px 68px }
 #settings .key-needed { grid-column:1/-1;justify-content:flex-end;margin:0;padding:0 0 2px }
 #settings.narrow .provider:has(.key-needed) { grid-template-columns:minmax(0,1fr) 44px 44px }
-#settings .advanced { border:1px solid var(--line);border-radius:7px;padding:4px 14px }
-#settings .advanced>summary { padding:10px 0;color:var(--secondary) }
-#settings .advanced[open]>summary { margin-bottom:18px }
-#settings .advanced .group:last-child { border:0;margin:0;padding-bottom:14px }
 #settings.narrow #setting-freesoundClientId { width:45%;min-width:0 }
 #settings.narrow .actions { align-items:center }
 @media(max-width:620px) {
@@ -514,7 +509,6 @@
 .st-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .st-name b { font-weight: 500; }
 .st-name .st-what { font-size: 11.5px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.st-row.nokey .st-name b, .st-row.nokey .st-what { opacity: .4; }
 #settings.sheet .st-addkey { flex: none; height: 20px; padding: 0 8px; font-size: 11px; border-radius: 10px; color: var(--warn, #e6b450); border-color: currentColor; background: none; }
 #settings.sheet input.cbx { appearance: none; width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid var(--line-2); background: var(--field, var(--bg)); justify-self: center; margin: 0; cursor: pointer; display: grid; place-items: center; }
 #settings.sheet input.cbx:checked { background: var(--accent); border-color: var(--accent); }
@@ -762,8 +756,7 @@
   #settings.sheet [data-page], #settings.sheet.wide [data-page] { padding-left: 18px; padding-right: 18px; }
 }
 
-/* ===== Chunk 248: Folders and bins, Library, AI and tagging, Shortcuts, Developer ===== */
-#settings.sheet main.redrawn > section.card.hero { border-color: var(--accent); }
+/* ===== Chunk 248: Folders and bins, Library, Shortcuts, Developer ===== */
 #settings.sheet main.redrawn #shortcutList > .card { background: var(--raised); border: 1px solid var(--line); border-radius: 10px; margin: 0 0 14px; }
 #settings.sheet main.redrawn .rows > :first-child { border-top: 0; }
 #settings.sheet main.redrawn .folder { border-bottom: 0; border-top: 1px solid var(--line-2); min-height: 46px; flex-wrap: wrap; }
@@ -780,7 +773,6 @@
 #settings.sheet main.redrawn .addline { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 0; border-top: 1px solid var(--line-2); }
 #settings.sheet main.redrawn .addline input { flex: 1 1 200px; }
 #settings.sheet main.redrawn .note { margin: 0 16px 12px; padding: 9px 12px; border-radius: var(--r, 6px); background: var(--field); color: var(--text-2); font-size: 12px; overflow-wrap: anywhere; }
-#settings.sheet main.redrawn #aiCloudNote { border-left: 3px solid var(--warn, #e6b450); }
 #settings.sheet main.redrawn .seg.choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 0 0 8px; border: 0; background: none; flex: 1 1 100%; }
 #settings.sheet main.redrawn .seg.choices button { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; height: auto; padding: 10px 12px; text-align: left; white-space: normal; background: var(--field); border: 1px solid var(--line-2); color: var(--text); }
 #settings.sheet main.redrawn .seg.choices button.on, #settings.sheet main.redrawn .row.changed .seg.choices button.on { background: var(--accent-soft); border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); color: var(--text); font-weight: 400; }
@@ -795,4 +787,3 @@
   #settings.sheet main.redrawn .keys .row .label { flex: 1 1 0; }
   #settings.sheet main.redrawn .keys .row { flex-wrap: nowrap; }
 }
-#settings.sheet main.redrawn #aiConnList { margin-bottom: 8px; }

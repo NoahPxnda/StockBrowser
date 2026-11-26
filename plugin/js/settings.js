@@ -1,7 +1,7 @@
 // The Settings dialog (all its pages, search, the key checks).
-// app.js creates it once with the panel's helpers; `ui` holds the few values both files change (see its declaration in app.js).
+// app.js creates it once with the panel's helpers; it reads and changes the shared `state`.
 window.StockSettings = function createSettings(ctx) {
-    const { api, $, ui, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, savePrefs, buildTabs, syncControls, paintMusicLayout, runSearch, hover, pick, leavePlaylistView, setTags, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, clearOrganizationChanges } = ctx;
+    const { api, $, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, savePrefs, buildTabs, syncControls, paintMusicLayout, runSearch, hover, pick, leavePlaylistView, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags } = ctx;
 
     // ---------- settings ----------
     const form = $('#settingsForm');
@@ -390,136 +390,9 @@ window.StockSettings = function createSettings(ctx) {
         status($('#fsState'), s.freesoundToken ? true : null, s.freesoundToken ? 'Logged in: original files are on' : 'Not logged in (you get high-quality MP3s)');
         $('#fsLogin').textContent = s.freesoundToken ? 'Log out' : 'Log in to Freesound';
         paintTools();
-        paintAi();
         for (const el of form.elements) if (el.name && el.tagName !== 'BUTTON') fieldBaseline.set(el, fieldValue(el));
     }
 
-    // ---------- Settings → AI and tagging ----------
-    const AI_KEYS = { anthropic: 'https://platform.claude.com/settings/keys', openai: 'https://platform.openai.com/api-keys', gemini: 'https://aistudio.google.com/apikey', deepseek: 'https://platform.deepseek.com/api_keys' };
-    const AI_LOCAL = { ollama: ['http://localhost:11434/v1', 'https://ollama.com/download'], lmstudio: ['http://localhost:1234/v1', 'https://lmstudio.ai/'] };
-    const AI_NAMES = { anthropic: 'Claude (Anthropic)', openai: 'OpenAI', gemini: 'Google Gemini', deepseek: 'DeepSeek', ollama: 'Ollama (on this computer)', lmstudio: 'LM Studio (on this computer)' };
-    const aiCards = {};
-    // One card per AI, each with its own key, model and Test; the one used for tagging is picked under Tag with.
-    function buildAiCards() {
-        for (const id of Object.keys(AI_NAMES)) {
-            const local = !!AI_LOCAL[id];
-            const key = h('input', { type: 'password', autocomplete: 'off', spellcheck: 'false' });
-            const server = h('input', { autocomplete: 'off', spellcheck: 'false', placeholder: (AI_LOCAL[id] || [])[0] || '' });
-            const pick = h('select', {});
-            const model = h('input', { autocomplete: 'off', spellcheck: 'false', placeholder: 'Model name', hidden: true });
-            // Options: the saved model, then the ranked ones from Test, then "Other…" to type one the provider does not list.
-            let ranked = [];
-            const fillPick = (value) => {
-                ranked = StockAiPick.rank(id, (state.settings.aiModelLists || {})[id]); // the last Test's list
-                const ids = ranked.map(m => m.id);
-                if (value && !ids.includes(value)) ranked = [{ id: value, recommended: false }, ...ranked];
-                pick.replaceChildren(
-                    ...(ranked.length ? ranked.map(m => h('option', { value: m.id, text: m.recommended ? `${m.id}  (Recommended)` : m.id }))
-                        : [h('option', { value: '', text: 'Test the connection to list models', disabled: true })]),
-                    h('option', { value: '__other', text: 'Other…' }));
-                pick.value = value;
-                if (pick.selectedIndex < 0) pick.selectedIndex = 0;
-            };
-            fillPick('');
-            const out = h('span', { class: 'status' });
-            const badge = h('span', { class: 'ai-active', text: 'In use', hidden: true });
-            let c;
-            pick.addEventListener('change', () => {
-                model.hidden = pick.value !== '__other';
-                if (!model.hidden) { c.entries.model.revision++; model.focus(); } else if (pick.value) saveAiField(id, 'aiModels', pick.value);
-            });
-            const test = h('button', { class: 'btn', type: 'button', text: 'Test', onclick: async () => {
-                if (!await flushCredentials()) return;
-                if (c.checking) return;
-                const revisions = Object.values(c.entries).map(entry => entry.revision).join(':');
-                const current = () => revisions === Object.values(c.entries).map(entry => entry.revision).join(':') && !Object.values(c.entries).some(entry => entry.dirty);
-                const endpoint = `${c.entries.key.revision}:${c.entries.server.revision}`;
-                c.checking = true; c.result = null; paintAiConnection(id);
-                try {
-                    const r = await api.aiTest(id);
-                    if (!current()) return;
-                    state.settings.aiModelLists = { ...(state.settings.aiModelLists || {}), [id]: r.models };
-                    const saved = (state.settings.aiModels || {})[id] || '';
-                    fillPick(saved || (StockAiPick.rank(id, r.models)[0] || {}).id || '');
-                    if (!saved && ranked[0]) {
-                        const modelRevision = c.entries.model.revision + 1;
-                        if (!await saveAiField(id, 'aiModels', ranked[0].id) || `${c.entries.key.revision}:${c.entries.server.revision}` !== endpoint || c.entries.model.revision !== modelRevision) return;
-                    } else if (!current()) return;
-                    c.result = { ok: true };
-                } catch (error) { if (current()) c.result = { ok: false, status: error.status }; }
-                if (current() || c.result?.ok) { c.checking = false; paintAiConnection(id); }
-            } });
-            const error = h('p', { class: 'error-line', role: 'status' });
-            const retry = h('button', { type: 'button', text: 'Retry save', hidden: true, onclick: () => flushCredentials() });
-            out.className = 'connection'; out.setAttribute('role', 'status'); out.setAttribute('aria-live', 'polite');
-            key.setAttribute('aria-label', `${AI_NAMES[id]} API key`); server.setAttribute('aria-label', `${AI_NAMES[id]} server address`);
-            pick.setAttribute('aria-label', `${AI_NAMES[id]} model`); model.setAttribute('aria-label', `${AI_NAMES[id]} custom model`);
-            c = { key, server, model, pick, fillPick, out, badge, error, retry, test, result: null, checking: false, entries: {} };
-            aiCards[id] = c;
-            const invalidate = () => { c.checking = false; c.result = null; paintAiConnection(id); };
-            for (const [field, setting] of [['key', 'aiKeys'], ['server', 'aiServers'], ['model', 'aiModels']]) c.entries[field] = bindCredential(`ai:${id}:${setting}`, c[field], id, setting, invalidate);
-            const card = h('details', { class: 'credential', 'data-ai': id, 'data-setting': AI_NAMES[id] },
-                h('summary', {}, h('span', { class: 'credential-heading' }, h('span', { text: AI_NAMES[id] }), badge), out),
-                Welcome.credentialGuide(h, id),
-                h('div', { class: 'key-row' }, local ? server : key, test, retry),
-                h('div', { class: 'row' }, h('label', { text: 'Model' }), pick, model), error);
-            paintAiConnection(id);
-            $('#aiConnList').append(card);
-        }
-    }
-    function paintAiConnection(id) {
-        const c = aiCards[id];
-        const error = Object.values(c.entries).find(entry => entry.error)?.error || '';
-        const value = AI_LOCAL[id] ? c.server.value.trim() || AI_LOCAL[id][0] : c.key.value.trim();
-        c.out.textContent = credentialState(c.result, value, c.checking, error);
-        c.out.className = 'connection' + (c.result?.ok ? ' connected' : error || c.result ? ' error' : ' muted');
-        c.error.textContent = error || (c.result && !c.result.ok ? 'Connection could not be verified. Check this connection and try again.' : '');
-        c.retry.hidden = !error;
-        c.test.disabled = !value || c.checking;
-    }
-    // The three choices describe themselves; this line only says what is still missing.
-    function paintEngineHint() {
-        const provider = $('#aiProvider').value;
-        $('#aiEngineHint').textContent = form.elements.aiEngine.value !== 'local' && !provider ? 'Choose one, or switch back to Built-in AI.' : '';
-        $('#aiCloudNote').hidden = !provider || !!AI_LOCAL[provider];
-    }
-    function paintAi() {
-        const s = state.settings;
-        const p = s.aiProvider || '';
-        if (!Object.keys(aiCards).length) buildAiCards();
-        $('#aiProviderRow').hidden = false;
-        paintEngineHint();
-        for (const [id, c] of Object.entries(aiCards)) {
-            if (!c.entries.key.dirty && document.activeElement !== c.key) c.key.value = (s.aiKeys || {})[id] || '';
-            if (!c.entries.server.dirty && document.activeElement !== c.server) c.server.value = (s.aiServers || {})[id] || '';
-            if (!c.entries.model.dirty && document.activeElement !== c.model && document.activeElement !== c.pick) {
-                const saved = (s.aiModels || {})[id] || '';
-                c.model.value = saved;
-                if (c.pick.value !== saved || (saved && c.pick.value === '__other')) { c.fillPick(saved); c.model.hidden = true; }
-            }
-            c.badge.hidden = id !== p;
-            paintAiConnection(id);
-        }
-        paintAiStatus();
-    }
-    async function saveAiField(p, field, value) {
-        const modelChanged = field === 'aiModels' && p === state.settings.aiProvider && (state.settings.aiModels || {})[p] !== value.trim();
-        const entry = credentialFields.get(`ai:${p}:${field}`);
-        if (!entry) return false;
-        entry.input.value = value; entry.edit();
-        const saved = await flushCredentials();
-        if (saved && modelChanged) { ui.aiPending = true; if (state.settings.aiEngine === 'provider') ui.aiSwapped = true; }
-        return saved;
-    }
-    $('#aiPause').addEventListener('click', () => AiTagger.setPaused(!AiTagger.isPaused()));
-    $('#aiCostStart').addEventListener('click', () => AiTagger.approve());
-    $('#aiCostCancel').addEventListener('click', async () => {
-        await saveSettings({ aiTagging: false }).catch(() => {});
-        state.settings.aiTagging = false;
-        form.elements.aiTagging.checked = false;
-        AiTagger.settingsChanged();
-    });
-    $('#aiStatusPause').addEventListener('click', () => AiTagger.setPaused(!AiTagger.isPaused()));
     $('#devLogOpen').addEventListener('click', () => api.openLog().catch(e => toast(e.message, 'err')));
     if (api.resetToDefaults) {
         const open = $('#devResetOpen'), dialog = $('#devResetDlg'), resetForm = dialog.querySelector('form');
@@ -554,59 +427,6 @@ window.StockSettings = function createSettings(ctx) {
         });
     }
     $('#devReportOpen').addEventListener('click', () => api.openReport().catch(e => toast(e.message, 'err')));
-    $('#aiTidy').addEventListener('click', async () => {
-        try {
-            const plan = await api.tagTidy(false);
-            if (!plan.removed && !plan.merged) return toast('Nothing to tidy: no AI tag is used only once.', 'ok');
-            toast(`${plan.removed} AI tags are used only once and ${plan.merged} are spellings of another tag. Your own tags stay.`, '', {
-                label: 'Tidy now', run: async () => {
-                    const r = await api.tagTidy(true);
-                    ui.rareTags = false;
-                    toast(`Tidied: ${r.removed} tags removed, ${r.merged} merged.`, 'ok');
-                    runSearch(true);
-                },
-            });
-        } catch (e) { toast(e.message, 'err'); }
-    });
-    $('#aiRetagAll').addEventListener('click', async () => {
-        try {
-            await api.aiRetagAll();
-            for (const it of state.items) if ((it.aiTags || []).some(t => t.ai)) setTags(it.key, it.aiTags.filter(t => !t.ai));
-            AiTagger.poke();
-            toast('The old AI tags are gone and everything is tagged again in the background. Your own tags stay.');
-        } catch (e) { toast(e.message, 'err'); }
-    });
-
-    // The status line (Settings → AI and tagging) and the small chip at the bottom while tagging runs.
-    function paintAiStatus() {
-        const i = ui.aiInfo;
-        const c = i.counts;
-        const left = c ? c.total - c.done : 0;
-        let text = '';
-        if (!i.on) text = 'Tagging is off';
-        else if (i.confirm) text = 'Waiting for your OK (see above)';
-        else if (i.note) text = i.note;
-        else if (!c) text = 'Starting…';
-        else if (!left) text = `All ${c.total} files are tagged`;
-        else text = `${i.paused ? 'Paused' : 'Tagging'}: ${c.done} of ${c.total} done${i.paused ? '' : ' (while you’re not using the panel)'}`;
-        status($('#aiState'), i.on && c && !left && !i.note ? true : i.note && !/^Downloading/.test(i.note) ? false : null, text);
-        const sp = state.settings.aiSpend || {};
-        $('#aiSpendNote').textContent = sp.input || sp.output ? `${Math.round((sp.input + sp.output) / 1000).toLocaleString('en-US')} thousand used this month` : '';
-        $('#aiCost').hidden = !(i.on && i.confirm);
-        if (i.confirm) {
-            $('#aiCostText').textContent = i.confirm.line;
-            $('#aiCostStart').textContent = i.confirm.price ? `Start · ${i.confirm.price}` : 'Start';
-        }
-        $('#aiPause').hidden = !i.on;
-        $('#aiPause').textContent = i.paused ? 'Resume' : 'Pause';
-        $('#aiRetagAll').hidden = !i.on;
-        $('#aiTidy').hidden = !i.on;
-        const busy = i.on && (i.running || /^Downloading/.test(i.note || '')) && !i.paused;
-        $('#aiStatus').hidden = !(busy || (i.on && i.paused && left) || i.setupText);
-        $('#aiStatusText').textContent = i.setupText ? i.setupText : /^Downloading/.test(i.note || '') ? i.note : i.paused ? `AI tags paused: ${left} left` : `AI tagging: ${c ? `${c.done} of ${c.total}` : '…'}`;
-        $('#aiStatusPause').textContent = i.paused ? 'Resume' : 'Pause';
-    }
-
     // ---------- Media Pool bins ----------
     const BIN_LABEL = { video: 'Videos', sfx: 'Sound effects', music: 'Music', image: 'Images & textures', gif: 'GIFs' };
     const BIN_DEFAULT = { video: 'Stock Library/Videos', sfx: 'Stock Library/Sounds', music: 'Stock Library/Music', image: 'Stock Library/Images', gif: 'Stock Library/GIFs' };
@@ -716,7 +536,7 @@ window.StockSettings = function createSettings(ctx) {
         ['GIFs', ['giphy', 'klipy']],
         ['Paid (your own account)', ['shutterstock']],
     ];
-    const KEY_PLAN = { brave: 'metered', shutterstock: 'paid', lastfm: 'music moods', tmdb: 'film posters' };
+    const KEY_PLAN = { brave: 'metered', shutterstock: 'paid' };
     const KEY_RECOMMENDED = new Set(['youtube', 'pixabay', 'freesound', 'giphy', 'brave']);
     const recTag = name => KEY_RECOMMENDED.has(name) ? h('span', { class: 'pill recommended rec', text: 'Recommended' }) : null;
     const sourceBadges = src => [recTag(src.name), src.aiOnly ? h('span', { class: 'pill rec ai', text: 'AI only' }) : null, src.paid ? h('span', { class: 'pill rec paid', text: 'Paid' }) : null].filter(Boolean);
@@ -777,7 +597,7 @@ window.StockSettings = function createSettings(ctx) {
         clearTimeout(credentialTimer);
         credentialWriting = credentialWriting.then(async () => {
             while ([...credentialFields.values()].some(entry => entry.dirty)) {
-                const pending = [...credentialFields.values()].filter(entry => entry.dirty).map(entry => ({ entry, value: entry.input.value.trim(), previous: credentialValue(entry), revision: entry.revision }));
+                const pending = [...credentialFields.values()].filter(entry => entry.dirty).map(entry => ({ entry, value: entry.input.value.trim(), revision: entry.revision }));
                 try {
                     state.settings = await saveSettings(() => {
                         const patch = {};
@@ -793,14 +613,10 @@ window.StockSettings = function createSettings(ctx) {
                     $('#settingsSaved').classList.add('bad');
                     return false;
                 }
-                for (const { entry, value, previous, revision } of pending) {
+                for (const { entry, value, revision } of pending) {
                     if (entry.revision === revision) { entry.dirty = false; entry.error = ''; entry.draft = undefined; }
                     fieldBaseline.set(entry.input, value);
                     entry.invalidate();
-                    if (entry.map === 'aiModels' && entry.setting === state.settings.aiProvider && previous !== value) {
-                        ui.aiPending = true;
-                        if (state.settings.aiEngine === 'provider') ui.aiSwapped = true;
-                    }
                 }
                 if (pending.some(({ entry }) => !entry.map)) refreshAvailability();
                 flashSaved();
@@ -822,7 +638,7 @@ window.StockSettings = function createSettings(ctx) {
         const value = c.input.value.trim(), entry = c.entry;
         if (!entry.dirty) recallKeyResult(c.src.name, value);
         const result = keyTested.get(c.src.name) === value && !entry.dirty ? keyResults.get(c.src.name) : null;
-        c.out.textContent = credentialState(result, value, c.checking, entry.error) || (c.test && !value ? (c.src.needsKey !== false && siteOn(c.src.name) && c.src.name !== 'lastfm' && c.src.name !== 'tmdb' ? 'Needs a key' : 'No key') : '');
+        c.out.textContent = credentialState(result, value, c.checking, entry.error) || (c.test && !value ? (c.src.needsKey !== false && siteOn(c.src.name) ? 'Needs a key' : 'No key') : '');
         c.out.className = 'connection' + (result?.ok ? ' connected' : result && !result.ok || entry.error ? ' error' : c.out.textContent === 'Needs a key' ? ' need' : ' muted');
         c.error.textContent = entry.error || (result && !result.ok ? 'Connection could not be verified. Check this credential and try again.' : '');
         c.retry.hidden = !entry.error;
@@ -908,7 +724,7 @@ window.StockSettings = function createSettings(ctx) {
 
     function paintKeys() {
         const s = state.settings;
-        // The board's sites first, in its order; other keyed sites, then Last.fm and TMDB, follow in one list.
+        // The board's sites first, in its order; other keyed sites follow in one list.
         const KEY_ORDER = ['pixabay', 'pexels', 'youtube', 'freesound', 'unsplash', 'brave'];
         const needing = state.sources.filter(x => x.needsKey), keyed = KEY_ORDER.map(n => needing.find(x => x.name === n)).filter(Boolean);
         const more = needing.filter(x => !KEY_ORDER.includes(x.name)).sort((a, b) => Number(KEY_RECOMMENDED.has(b.name)) - Number(KEY_RECOMMENDED.has(a.name)));
@@ -940,11 +756,7 @@ window.StockSettings = function createSettings(ctx) {
             }
             return c.row;
         };
-        // TMDB needs your own free key: film details and posters only, no search source.
-        // Last.fm isn't a search site: its key only fills in music moods, so it sits in its own group.
-        const lastfm = { name: 'lastfm', label: 'Last.fm', keySetting: 'lastfmKey', keyUrl: 'https://www.last.fm/api/account/create', paid: false };
-        const tmdb = { name: 'tmdb', label: 'TMDB', keySetting: 'tmdbKey', keyUrl: 'https://www.themoviedb.org/settings/api', paid: false };
-        const rows = [...keyed.map(row), ...more.map(row), row(lastfm), row(tmdb)], host = $('#keyRows');
+        const rows = [...keyed.map(row), ...more.map(row)], host = $('#keyRows');
         if (host.children.length !== rows.length || rows.some((item, i) => host.children[i] !== item)) host.replaceChildren(...rows);
     }
 
@@ -1403,7 +1215,7 @@ window.StockSettings = function createSettings(ctx) {
 
     // ---------- changed values, Reset changes, hover to try ----------
     // Credentials, folders and shortcuts never count as "changed" and Reset changes never touches them.
-    const NEVER_CHANGED = new Set(['libraryDir', 'localFolders', 'scanExclude', 'saveDirs', 'shortcuts', 'devMode', 'aiProvider']);
+    const NEVER_CHANGED = new Set(['libraryDir', 'localFolders', 'scanExclude', 'saveDirs', 'shortcuts', 'devMode']);
     const pageRows = page => [...document.querySelectorAll(`#settings main[data-page="${page}"] .row`)].map(row => ({ row, input: row.querySelector('[name]') }))
         .filter(({ input }) => input && !input.dataset.credential && !NEVER_CHANGED.has(input.name) && (input.name === 'hoverKey' || !/Key$/.test(input.name)));
     const settingNow = name => name.startsWith('sa.') ? state.settings.soundAdvanced?.[name.slice(3)] : state.settings[name];
@@ -1600,12 +1412,6 @@ window.StockSettings = function createSettings(ctx) {
             if (changed('gifAutoplay')) ctx.syncGifAutoplay?.();
             if (['levelPreviews', 'compressVolume', 'skipSilence'].some(changed)) ctx.paintSoundControls?.();
             if (changed('keyReminder')) { reminderHidden = false; paintKeyReminder(); }
-            if (['aiTagging', 'aiEngine', 'aiTagFolders', 'aiExtraTags', 'aiProvider', 'aiModels'].some(changed)) {
-                // Tagging only starts once Settings is closed with Done. A different AI means the old tags are replaced then.
-                ui.aiPending = true;
-                if (changed('aiEngine') || (state.settings.aiEngine === 'provider' && ['aiProvider', 'aiModels'].some(changed))) ui.aiSwapped = true;
-                paintAi();
-            }
             const searchChanged = ['videoQuality', 'imageQuality', 'textureQuality', 'soundQuality', 'libraryDir', 'youtubePlaylists', 'youtubeMaxMinutes', 'shortAudioSoundSeconds'].some(changed);
             if (keysChanged || sitesChanged || searchChanged) runSearch(true);
             else if (['normalizeSounds', 'saveDirs', 'soundAdvanced'].some(changed)) refreshAllFlags();
@@ -1633,8 +1439,7 @@ window.StockSettings = function createSettings(ctx) {
 
     form.addEventListener('change', e => {
         endPreview(); // a click on a switch keeps what was being tried; saving compares against the real settings
-        if (e.target.name === 'aiEngine' || e.target.name === 'aiProvider') paintEngineHint();
-        if (e.target.dataset.credential || e.target.closest('.dir-btns, #poolBins, #binsCurrent, #binsProject, .ai-fields, .ai-ask')) return; // these save themselves
+        if (e.target.dataset.credential || e.target.closest('.dir-btns, #poolBins, #binsCurrent, #binsProject')) return; // these save themselves
         applySettings();
     });
     form.addEventListener('keydown', e => {
@@ -1645,16 +1450,6 @@ window.StockSettings = function createSettings(ctx) {
         window.StockHelp?.hide?.();
         if (!await flushCredentials()) { $('#settings').showModal(); return; }
         if (!await applySettings()) { $('#settings').showModal(); return; }
-        if (!ui.aiPending) return;
-        const swapped = ui.aiSwapped && state.settings.aiTagging;
-        ui.aiPending = ui.aiSwapped = false;
-        if (swapped) {
-            try {
-                await api.aiRetagAll();
-                for (const it of state.items) if ((it.aiTags || []).some(t => t.ai)) setTags(it.key, it.aiTags.filter(t => !t.ai));
-            } catch (e) { toast(e.message, 'err'); }
-        }
-        AiTagger.settingsChanged();
     });
 
     form.addEventListener('click', e => {
@@ -1681,5 +1476,5 @@ window.StockSettings = function createSettings(ctx) {
         uninstallBtn.addEventListener('click', () => api.uninstall().catch(e => toast(e.message, 'err')));
     }
 
-    return { form, esc, SAVE_SUB, status, joinPath, sourceBadges, paintAppearance, paintHelp, paintAiStatus, paintKeyReminder, addFolder, plain, openSettings, flushCredentials };
+    return { form, esc, SAVE_SUB, status, joinPath, sourceBadges, paintAppearance, paintHelp, paintKeyReminder, addFolder, plain, openSettings, flushCredentials };
 };

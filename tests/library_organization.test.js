@@ -6,8 +6,6 @@ const { tempDir } = require('./helpers');
 const folders = require('../plugin/core/sources/folders');
 const { LibraryOrganization } = require('../plugin/core/libraryorganization');
 const { Tags } = require('../plugin/core/tags');
-const { compile } = require('../plugin/core/organizationproposals');
-const { createOrganizeRun } = require('../plugin/core/organizerun');
 const { Library } = require('../plugin/core/library');
 const { Settings } = require('../plugin/core/settings');
 
@@ -32,7 +30,11 @@ function fixture(downloads = []) {
     const groups = [...albums, series];
     const makeAsset = f => folders.asset(f, f.kind === 'audio' ? 'music' : 'video');
     const org = new LibraryOrganization({ file: path.join(dir, 'organization.json'), downloads: () => downloads });
-    const refresh = (nextFiles = files, nextGroups = groups) => org.refresh(nextFiles, settings, nextGroups, makeAsset);
+    // Groups come from an organization stored earlier; refresh() itself groups nothing.
+    const refresh = (nextFiles = files, nextGroups = groups) => {
+        if (!org.store.load()) org.store.reconcile({ soundKeys: new Set(), inventory: nextFiles.map(f => ({ ...makeAsset(f), path: f.path })), groups: nextGroups, groupOverrides: {}, coverOverrides: {} });
+        return org.refresh(nextFiles, settings, makeAsset);
+    };
     return { dir, roots, songs, videos, files, groups, settings, org, refresh, makeAsset };
 }
 
@@ -57,118 +59,6 @@ test('a new install scans existing and newly added media as ungrouped and keeps 
     assert.equal(reopened.overview().ungrouped, f.files.length - keys.length);
 });
 
-test('existing settings still migrate folder-derived groups', () => {
-    const f = fixture();
-    fs.writeFileSync(f.settings.file, JSON.stringify({ localFolders: f.roots, folderTypes: f.settings.get('folderTypes') }));
-    const settings = new Settings(f.settings.file);
-    const projection = f.org.refresh(f.files, settings, f.groups, f.makeAsset);
-    assert.equal(projection.groups.filter(g => g.type === 'album').length, 2);
-    assert.equal(f.org.overview().ungrouped, 0);
-});
-
-test('reset then explicit AI review releases only accepted ungrouped placements durably', async () => {
-    const f = fixture();
-    for (const album of f.groups.filter(g => g.type === 'album')) {
-        const song = { ...album.files[0], name: 'second.mp3', path: path.join(album.dir, 'second.mp3'), rel: 'JoJo/second.mp3' };
-        fs.writeFileSync(song.path, 'second');
-        album.files.push(song);
-        f.files.push(song);
-    }
-    f.settings.update({ libraryDir: f.dir, unrelatedSetting: 'kept', coverOverrides: { unmatched: 'custom-cover.jpg' } });
-    const library = new Library(f.settings, () => { throw Error('No live downloads'); });
-    const download = { key: 'youtube:video:fixture', kind: 'video', source: 'youtube', title: 'Fixture download' };
-    library.mutate(idx => { idx.items[download.key] = { asset: download, file: f.videos[0].path, at: '2026-11-08', used: true, projects: { fixture: 'Fixture project' } }; });
-    const collection = library.createCollection('Fixture collection');
-    library.addToCollection(collection, download);
-    const tags = new Tags(f.settings);
-    tags.setAi(folders.fileKey(f.songs[0]), ['Happy'], { by: 'local' });
-    f.refresh();
-    const settingsBefore = JSON.stringify(['libraryDir', 'unrelatedSetting', 'groupOverrides', 'coverOverrides'].map(k => f.settings.get(k)));
-    const protectedFiles = [...f.files.map(file => file.path), require('./helpers').indexFileOf(f.settings), tags.file];
-    const protectedBytes = protectedFiles.map(file => fs.readFileSync(file));
-    const original = structuredClone(f.org.doc.state);
-    let failAI = false;
-    const run = createOrganizeRun({ settings: { get: () => 'fixture' }, organization: f.org,
-        ai: { connection: () => ({}), AiClient: class { async ask(prompt) {
-            if (failAI) throw Error('Fixture AI unavailable');
-            const { files } = JSON.parse(prompt.slice(prompt.indexOf('{"files":')));
-            const pairs = [...new Set(files.map(file => file.folder))].map(folder => files.filter(file => file.folder === folder));
-            return JSON.stringify({ proposals: pairs.map(pair => ({ name: pair[0].name, evidence: pair.map(file => file.id),
-                create: [{ token: 'new0', kind: 'group', division: 'music', role: 'set', label: 'Reviewed album' }],
-                changes: pair.map(file => ({ kind: 'placement', id: file.id, field: 'groupId', before: null, after: 'new0' })) })) });
-        } } } });
-    const empty = await run.preview({ mode: 'remove', scope: 'sfx' });
-    assert.equal(empty.outcomes.changed, 0);
-    assert.throws(() => run.apply({ id: empty.id, picks: [{ id: 'remove-scope' }] }), /Nothing selected/);
-    assert.deepEqual(f.org.doc.state, original);
-    const reset = await run.preview({ mode: 'remove', scope: 'music', includeProtected: true });
-    run.apply({ id: reset.id, picks: [{ id: 'remove-scope' }] });
-    f.refresh();
-    const resetState = structuredClone(f.org.doc.state);
-    assert.deepEqual(protectedFiles.map(file => fs.readFileSync(file)), protectedBytes);
-    assert.equal(JSON.stringify(['libraryDir', 'unrelatedSetting', 'groupOverrides', 'coverOverrides'].map(k => f.settings.get(k))), settingsBefore);
-    assert.deepEqual(resetState.assets, original.assets, 'media types and file metadata stay intact');
-    failAI = true;
-    await assert.rejects(run.preview({ mode: 'organize', scope: 'music' }), /Fixture AI unavailable/);
-    assert.deepEqual(f.org.doc.state, resetState, 'failed AI never releases suppression');
-    failAI = false;
-    const review = await run.preview({ mode: 'organize', scope: 'music' });
-    assert.equal(review.proposals.length, 2);
-    assert.equal(review.suppressed.length, 4);
-    assert.deepEqual(f.org.doc.state, resetState, 'preview never releases suppression');
-    run.cancel();
-    assert.deepEqual(f.org.doc.state, resetState, 'cancel keeps every suppression');
-    const accepted = await run.preview({ mode: 'organize', scope: 'music' });
-    const selected = accepted.proposals[0];
-    const key = selected.evidence[0];
-    run.apply({ id: accepted.id, picks: [{ id: selected.id }] });
-    const reopened = new LibraryOrganization({ file: f.org.store.file });
-    reopened.refresh(f.files, f.settings, f.groups, f.makeAsset);
-    assert.ok(reopened.doc.state.placements.find(p => p.assetKey === key).groupId.value);
-    assert.ok(!reopened.doc.state.exclusions.some(e => e.assetKey === key));
-    const rejected = f.songs.map(folders.fileKey).find(k => k !== key);
-    assert.equal(reopened.doc.state.placements.find(p => p.assetKey === rejected).groupId.value, null);
-    assert.ok(reopened.doc.state.exclusions.some(e => e.assetKey === rejected && e.kind === 'ungrouped'));
-    assert.deepEqual(reopened.doc.state.groups.filter(g => g.division === 'video'), original.groups.filter(g => g.division === 'video'));
-    reopened.doc = reopened.store.undo(reopened.doc.revision);
-    assert.deepEqual(reopened.doc.state, resetState, 'accepted edit replaces the single undo snapshot');
-    assert.deepEqual(protectedFiles.map(file => fs.readFileSync(file)), protectedBytes);
-});
-
-test('explicit ungrouped review cannot release other manual choices or bypass stale inventory', () => {
-    const f = fixture();
-    f.refresh();
-    const video = f.org.doc.state.groups.find(g => g.division === 'video');
-    f.org.rename(video.id, 'Manual video title', undefined, f.org.doc.revision);
-    const input = f.org.proposalInput('music', null, 'remove');
-    const reset = f.org.candidate(input, [], [{ id: 'remove-scope' }], { mode: 'remove', includeProtected: true });
-    f.org.commitCandidate(input, reset.state, 'manual');
-    const review = f.org.proposalInput('music');
-    const keys = review.files.map(file => file.id);
-    const proposals = compile(review, { proposals: [{ name: 'Reviewed', evidence: keys,
-        create: [{ token: 'new0', kind: 'group', division: 'music', role: 'set', label: 'Reviewed' }],
-        changes: keys.map(id => ({ kind: 'placement', id, field: 'groupId', before: null, after: 'new0' })) }] }, review.proposalState);
-    const accepted = f.org.candidate(review, proposals, [{ id: proposals[0].id }]);
-    const bytes = fs.readFileSync(f.org.store.file);
-    assert.throws(() => f.org.store.commit(review.revision, accepted.state, 'ai'), /protected/);
-    const malicious = structuredClone(accepted.state);
-    malicious.groups.find(g => g.division === 'video').label = { value: 'Unexpected rename', origin: 'ai' };
-    assert.throws(() => f.org.commitCandidate(review, malicious), /protected/);
-    f.org.inventory.set('new', { key: 'new', path: '/new.mp3', kind: 'audio', division: 'music' });
-    assert.throws(() => f.org.commitCandidate(review, accepted.state), /inventory changed/);
-    assert.deepEqual(fs.readFileSync(f.org.store.file), bytes);
-});
-
-test('group rebuild keeps its scoped files after clearing AI membership in the proposal baseline', () => {
-    const f = fixture();
-    const album = f.refresh().groups.find(g => g.division === 'music');
-    const key = folders.fileKey(album.files[0]);
-    f.org.change(state => { state.placements.find(p => p.assetKey === key).groupId.origin = 'ai'; });
-    const input = f.org.proposalInput('music', { groupId: album.id }, 'rebuild');
-    assert.deepEqual(input.files.map(file => file.id), [key]);
-    assert.equal(input.files[0].groupId, null);
-});
-
 test('facade migration keeps same-name groups scoped across roots and divisions through reopen', () => {
     const f = fixture();
     const projection = f.refresh();
@@ -180,7 +70,7 @@ test('facade migration keeps same-name groups scoped across roots and divisions 
     assert.deepEqual(f.org.doc.state.assets.map(a => a.key), originalKeys);
     assert.equal(f.org.context(originalKeys[0]), 'JoJo');
     const reopened = new LibraryOrganization({ file: f.org.store.file });
-    const again = reopened.refresh(f.files, f.settings, f.groups, f.makeAsset);
+    const again = reopened.refresh(f.files, f.settings, f.makeAsset);
     assert.deepEqual(again.groups.map(g => g.id), ids);
     assert.equal(reopened.doc.revision, 0);
     for (const file of f.files) assert.equal(fs.readFileSync(file.path, 'utf8'), file.name);
@@ -241,7 +131,7 @@ test('manual group edits preserve album identity, division, restart, undo, and f
     assert.ok(f.org.doc.state.groups.some(g => g.id === parent.id), 'explicit parent survives one child');
     assert.equal(f.org.doc.revision, beforeMerge + 1);
     const reopened = new LibraryOrganization({ file: f.org.store.file });
-    reopened.refresh(f.files, f.settings, f.groups, f.makeAsset);
+    reopened.refresh(f.files, f.settings, f.makeAsset);
     assert.ok(reopened.doc.state.groups.some(g => g.id === ids[1]));
     reopened.doc = reopened.store.undo(reopened.doc.revision);
     assert.ok(reopened.doc.state.groups.some(g => g.id === ids[0]));
@@ -272,7 +162,7 @@ test('sections keep IDs, batch membership, order, revision and undo across a res
     edit(video.id, 'reorderSections', { order: sectionIds.toReversed() });
     edit(parent.id, 'reorderMembers', { sectionId: musicSection.id, order: music.map(g => g.id).toReversed() });
     const reopened = new LibraryOrganization({ file: f.org.store.file });
-    reopened.refresh(f.files, f.settings, f.groups, f.makeAsset);
+    reopened.refresh(f.files, f.settings, f.makeAsset);
     assert.equal(reopened.doc.state.sections.find(s => s.id === videoSection.id).label.value, 'Clips and edits');
     assert.deepEqual(reopened.project(f.files).byId.get(parent.id).albums.map(g => g.id), music.map(g => g.id).toReversed());
     const before = fs.readFileSync(f.org.store.file, 'utf8');
@@ -405,7 +295,7 @@ test('missing members and empty cards survive; undo also keeps newly discovered 
     const doc = f.org.store.undo(f.org.doc.revision);
     assert.equal(doc.state.groups.find(g => g.id === album.id).label.value, 'JoJo');
     assert.ok(doc.state.assets.some(a => a.key === folders.fileKey(extra)));
-    assert.equal(doc.state.placements.find(p => p.assetKey === folders.fileKey(extra)).groupId.value, album.id);
+    assert.equal(doc.state.placements.find(p => p.assetKey === folders.fileKey(extra)).groupId.value, null);
 });
 
 test('download projection preserves original asset keys, paths and import metadata', () => {
@@ -484,29 +374,9 @@ test('video adapter moves a batch into one newly named group atomically', () => 
     assert.equal(f.org.current().revision, 1);
 });
 
-test('reset clears AI placements only in scope while preserving manual and legacy groups', () => {
-    const f = fixture();
-    f.refresh();
-    f.org.change(s => {
-        const music = s.groups.find(g => g.division === 'music');
-        music.label.origin = 'legacy';
-        const aiMusic = f.org.target(s, 'AI music', 'music', 'set', 'ai');
-        const aiVideo = f.org.target(s, 'AI video', 'video', 'set', 'ai');
-        s.placements.find(p => p.assetKey === folders.fileKey(f.songs[1])).groupId = { value: aiMusic.id, origin: 'ai' };
-        s.placements.find(p => p.assetKey === folders.fileKey(f.videos[0])).groupId = { value: aiVideo.id, origin: 'ai' };
-    });
-    const protectedGroup = structuredClone(f.org.doc.state.groups.find(g => g.label.origin === 'legacy'));
-    const input = f.org.proposalInput('music');
-    const result = f.org.candidate(input, [], [{ id: 'remove-scope' }], { mode: 'remove' });
-    f.org.commitCandidate(input, result.state, 'manual');
-    assert.ok(!f.org.doc.state.groups.some(g => g.id === protectedGroup.id), 'the legacy group lost its only file, so it vanishes');
-    assert.ok(!f.org.doc.state.groups.some(g => g.label.value === 'AI music'));
-    assert.ok(f.org.doc.state.groups.some(g => g.label.value === 'AI video'));
-    assert.equal(f.org.doc.state.placements.find(p => p.assetKey === folders.fileKey(f.songs[1])).groupId.value, null);
-});
-
 test('live folders search and open keep media divisions and manual album title', async () => {
     const f = fixture();
+    f.refresh();
     folders.setOrganization(f.org);
     try {
         const music = await folders.search({ query: '', kind: 'audio', division: 'music', page: 1, perPage: 100, groups: true }, { settings: f.settings });
@@ -533,6 +403,7 @@ test('folder projection is reused until inventory or organization changes', asyn
     const saved = path.join(f.dir, 'saved');
     fs.mkdirSync(saved);
     f.settings.update({ libraryDir: saved, localFolders: f.roots.slice(0, 2) });
+    f.refresh();
     let refreshes = 0;
     const refresh = f.org.refresh.bind(f.org);
     f.org.refresh = (...args) => { refreshes++; return refresh(...args); };
@@ -617,8 +488,9 @@ test('music moods stay searchable through groups and survive organization remova
     const tags = new Tags(f.settings);
     const first = folders.fileKey(f.songs[0]);
     const second = folders.fileKey(f.songs[1]);
-    tags.setAi(first, ['Happy', 'Dramatic'], { by: 'local' });
-    tags.setAi(second, ['Sad'], { by: 'local' });
+    // Tags stored by the earlier AI tagger stay readable.
+    tags.mutate(d => { d.items[first] = { ai: ['Happy', 'Dramatic'], own: [], removed: [] }; d.items[second] = { ai: ['Sad'], own: [], removed: [] }; });
+    f.refresh();
     folders.setOrganization(f.org);
     try {
         const find = (query, tag = '') => folders.search({ query, tag, kind: 'audio', division: 'music', page: 1, perPage: 10, groups: true }, { settings: f.settings, tagsOf: key => tags.shown(key).map(t => t.name) });
@@ -626,131 +498,13 @@ test('music moods stay searchable through groups and survive organization remova
         assert.deepEqual((await find('theatrical')).items.map(a => a.key), [first]);
         assert.deepEqual((await find('melancholy')).items.map(a => a.key), [second]);
         assert.deepEqual((await find('', 'sad')).items.map(a => a.key), [second]);
-        f.org.change(s => {
-            const aiGroup = f.org.target(s, 'AI music', 'music', 'set', 'ai');
-            s.placements.find(p => p.assetKey === first).groupId = { value: aiGroup.id, origin: 'ai' };
-        });
-        const input = f.org.proposalInput('music');
-        const result = f.org.candidate(input, [], [{ id: 'remove-scope' }], { mode: 'remove' });
-        f.org.commitCandidate(input, result.state, 'manual');
+        const album = f.org.doc.state.groups.find(g => g.division === 'music');
+        f.org.edit({ action: 'ungroup', keys: [album.id], expectedRevision: f.org.doc.revision });
         assert.deepEqual((await find('happy')).items.map(a => a.key), [first]);
         assert.deepEqual(tags.shown(second).map(t => t.name), ['Sad']);
     } finally {
         folders.setOrganization(null);
     }
-});
-
-test('organizer input uses current stable groups and captures their revision', async () => {
-    const f = fixture();
-    folders.setOrganization(f.org);
-    try {
-        const album = f.refresh().groups.find(g => g.division === 'music');
-        f.org.rename(album.id, 'Edited album', undefined, f.org.doc.revision);
-        const input = f.org.proposalInput('music');
-        assert.equal(input.revision, f.org.doc.revision);
-        assert.ok(input.groups.some(g => g.id === album.id && g.label === 'Edited album'));
-        assert.ok(input.files.every(a => a.division === 'music'));
-    } finally {
-        folders.setOrganization(null);
-    }
-});
-
-test('source discovery runs only when reconciliation needs it, preserving edits and new files', () => {
-    const f = fixture();
-    let discoveries = 0;
-    const discover = () => { discoveries++; return f.groups; };
-    const refresh = () => f.org.refresh(f.files, f.settings, discover, f.makeAsset);
-    refresh();
-    assert.equal(discoveries, 1);
-    const album = f.org.doc.state.groups.find(g => g.division === 'music');
-    f.org.rename(album.id, 'Personal album');
-    refresh();
-    assert.equal(discoveries, 1, 'manual edits do not need source grouping again');
-    assert.equal(f.org.doc.state.groups.find(g => g.id === album.id).label.value, 'Personal album');
-    const added = { ...f.songs[0], path: path.join(f.roots[0], 'new.mp3'), name: 'new.mp3', rel: 'new.mp3' };
-    fs.writeFileSync(added.path, 'new');
-    f.files.push(added);
-    refresh();
-    assert.equal(discoveries, 2, 'new discoveries still reconcile');
-    assert.ok(f.org.doc.state.assets.some(a => a.key === folders.fileKey(added)));
-    assert.equal(f.org.doc.state.groups.find(g => g.id === album.id).label.value, 'Personal album');
-});
-
-test('accepted canonical candidate commits against the captured revision', () => {
-    const f = fixture();
-    f.refresh();
-    const key = folders.fileKey(f.songs[0]);
-    const input = f.org.proposalInput('music', { assetKeys: [key] });
-    const preview = f.org.candidate(input, [], [{ id: 'remove-scope' }], { mode: 'remove' });
-    f.org.commitCandidate(input, preview.state, 'manual');
-    assert.equal(f.org.context(key), '');
-    assert.throws(() => f.org.commitCandidate(input, preview.state, 'manual'), /Stale/);
-});
-
-test('canonical organizer accepts scoped stable IDs atomically and rejects a stale selection', () => {
-    const f = fixture();
-    f.refresh();
-    const input = f.org.proposalInput('audio');
-    const [a, b] = input.groups.filter(g => g.role === 'set');
-    const proposals = compile(input, { proposals: [{ name: 'JoJo music', evidence: input.files.map(x => x.id), create: [{ token: 'new0', kind: 'group', division: 'music', role: 'umbrella', label: 'JoJo music' }], changes: [
-        { kind: 'group', id: a.id, field: 'parent', before: null, after: 'new0' },
-        { kind: 'group', id: b.id, field: 'parent', before: null, after: 'new0' },
-    ] }] }, input.state);
-    const bytes = f.files.map(x => fs.readFileSync(x.path));
-    const result = f.org.candidate(input, proposals, [{ id: proposals[0].id }], { mode: 'organize' });
-    f.org.commitCandidate(input, result.state, 'ai');
-    assert.equal(f.org.doc.revision, input.revision + 1);
-    assert.equal(f.org.doc.state.groups.find(g => g.id === a.id).parent.value, f.org.doc.state.groups.find(g => g.id === b.id).parent.value);
-    assert.throws(() => f.org.commitCandidate(input, result.state, 'ai'), /Stale/);
-    assert.deepEqual(f.files.map(x => fs.readFileSync(x.path)), bytes);
-});
-
-test('reset preserves a manual section whose parent link was assigned by AI', () => {
-    const f = fixture();
-    const album = f.refresh().groups.find(g => g.division === 'music');
-    f.org.join(album.id, 'Collection', 0);
-    f.org.section(album.id, 'Manual section', 1);
-    f.org.change(s => {
-        s.groups.find(g => g.id === album.id).parent.origin = 'ai';
-        s.placements.find(p => p.groupId.value === album.id).groupId.origin = 'manual'; // keeps the album from emptying on reset
-    });
-    const section = structuredClone(f.org.doc.state.groups.find(g => g.id === album.id).section);
-    const input = f.org.proposalInput('music');
-    const result = f.org.candidate(input, [], [{ id: 'remove-scope' }], { mode: 'remove' });
-    f.org.commitCandidate(input, result.state, 'manual');
-    assert.deepEqual(f.org.doc.state.groups.find(g => g.id === album.id).section, section);
-    assert.equal(f.refresh().byId.get(album.id).section, 'Manual section');
-});
-
-test('accepted Music removal survives rescan and restart; durable undo keeps new assets', () => {
-    const f = fixture();
-    f.refresh();
-    const before = structuredClone(f.org.doc.state);
-    const settings = JSON.stringify({ groupOverrides: f.settings.get('groupOverrides'), coverOverrides: f.settings.get('coverOverrides') });
-    const bytes = f.files.map(x => fs.readFileSync(x.path));
-    const input = f.org.proposalInput('music');
-    const preview = f.org.candidate(input, [], [], { mode: 'remove' });
-    const accepted = f.org.candidate(input, [], [{ id: preview.units[0].id }], { mode: 'remove' });
-    assert.ok(preview.units[0].before.length);
-    assert.deepEqual(preview.units[0].after, accepted.units[0].after);
-    f.org.commitCandidate(input, accepted.state, 'manual');
-    const video = before.groups.filter(g => g.division === 'video');
-    assert.deepEqual(f.org.doc.state.groups.filter(g => g.division === 'video'), video);
-    assert.ok(f.org.doc.state.placements.filter(p => f.songs.some(s => folders.fileKey(s) === p.assetKey)).every(p => p.groupId.value === null));
-    f.refresh();
-    const reopened = new LibraryOrganization({ file: f.org.store.file });
-    reopened.refresh(f.files, f.settings, f.groups, f.makeAsset);
-    assert.ok(reopened.doc.state.placements.filter(p => f.songs.some(s => folders.fileKey(s) === p.assetKey)).every(p => p.groupId.value === null));
-    const extra = { ...f.songs[0], path: path.join(path.dirname(f.songs[0].path), 'new.mp3'), name: 'new.mp3', rel: 'JoJo/new.mp3' };
-    fs.writeFileSync(extra.path, 'new');
-    const groups = structuredClone(f.groups);
-    groups[0].files.push(extra);
-    reopened.refresh([...f.files, extra], f.settings, groups, f.makeAsset);
-    const restored = reopened.store.undo(reopened.doc.revision);
-    for (const p of before.placements) assert.deepEqual(restored.state.placements.find(x => x.assetKey === p.assetKey), p);
-    assert.ok(restored.state.assets.some(a => a.key === folders.fileKey(extra)));
-    assert.equal(JSON.stringify({ groupOverrides: f.settings.get('groupOverrides'), coverOverrides: f.settings.get('coverOverrides') }), settings);
-    assert.deepEqual(f.files.map(x => fs.readFileSync(x.path)), bytes);
 });
 
 // Chunk 87: a steady Library open reuses the stored organization instead of rebuilding every
@@ -762,7 +516,7 @@ test('a steady refresh reuses the stored organization without rebuilding assets'
     const revision = f.org.doc.revision;
     let built = 0;
     const counting = file => { built += 1; return f.makeAsset(file); };
-    const result = f.org.refresh(f.files, f.settings, f.groups, counting);
+    const result = f.org.refresh(f.files, f.settings, counting);
     assert.equal(built, 0, 'no per-file asset rebuild on the fast path');
     assert.equal(f.org.doc.revision, revision, 'the stored document is not rewritten');
     assert.ok(result.groups.length >= 1, 'the projection still has its groups');
@@ -770,7 +524,7 @@ test('a steady refresh reuses the stored organization without rebuilding assets'
     // A newly discovered file is not covered by the stored document: it takes the full path.
     const extra = { ...f.songs[0], path: path.join(path.dirname(f.songs[0].path), 'extra.mp3'), name: 'extra.mp3', rel: 'JoJo/extra.mp3' };
     fs.writeFileSync(extra.path, 'extra');
-    f.org.refresh([...f.files, extra], f.settings, f.groups, counting);
+    f.org.refresh([...f.files, extra], f.settings, counting);
     assert.ok(built > 0, 'a new file rebuilds the inventory');
     assert.ok(f.org.doc.state.assets.some(a => a.key === folders.fileKey(extra)), 'the new file is persisted');
 });
@@ -823,7 +577,7 @@ test('moving a batch of files cross-set keeps manual origins and survives reopen
     }
 
     const reopened = new LibraryOrganization({ file: f.org.store.file });
-    reopened.refresh(f.files, f.settings, f.groups, f.makeAsset);
+    reopened.refresh(f.files, f.settings, f.makeAsset);
     assert.ok(videoKeys.every(k => reopened.doc.state.placements.find(p => p.assetKey === k).groupId.value === season.id));
     reopened.doc = reopened.store.undo(reopened.doc.revision);
     assert.ok(videoKeys.every(k => reopened.doc.state.placements.find(p => p.assetKey === k).groupId.value === second.id));
@@ -923,54 +677,6 @@ test('a sound pack linked to a franchise by metadata carries its tag; undo remov
     assert.equal(f.org.project(f.files).tagByKey.get(key), undefined);
 });
 
-test('refresh reports exactly the newly added keys; first scan and fast path report none', () => {
-    const f = fixture();
-    const seen = [];
-    f.org.onNewAssets = keys => seen.push(keys);
-    f.refresh();
-    assert.deepEqual(seen, []);
-    f.refresh();
-    assert.deepEqual(seen, []);
-    const extra = path.join(f.roots[2], 'JoJo', 'S01E03.mkv');
-    fs.writeFileSync(extra, 'x');
-    const added = { path: extra, top: f.roots[2], root: f.roots[2], name: 'S01E03.mkv', rel: 'JoJo/S01E03.mkv', kind: 'video' };
-    f.refresh([...f.files, added]);
-    assert.deepEqual(seen, [[folders.fileKey(added)]]);
-});
-
-
-test('all six divisions receive bounded descriptive and factual evidence without persisting it', () => {
-    const divisions = ['music', 'sfx', 'video', 'image', 'texture', 'gif'];
-    const downloads = divisions.map((division, i) => ({ key: `local:${i}`, source: 'local', kind: i < 2 ? 'audio' : division === 'texture' ? 'image' : division, category: division, title: `file${i}`, duration: 2.5, width: 640, height: 480, genre: 'g'.repeat(130), year: '2024', description: 'd'.repeat(510) }));
-    const f = fixture(downloads);
-    const tags = new Tags({ file: path.join(f.dir, 'settings.json'), get: () => f.dir });
-    for (const asset of downloads) {
-        tags.setAi(asset.key, ['Rain', 'Fire'], { by: 'local', sig: 'same' });
-        tags.remove(asset.key, 'Fire');
-        tags.add(asset.key, `Own ${asset.category}`);
-    }
-    const dirty = tags.shown.bind(tags);
-    f.org.tags = { shown: key => [...dirty(key), { name: 'https://secret.invalid/a' }, { name: 'C:\\secret' }, { name: '../secret' }, { name: 'x'.repeat(81) }, { name: {} }, ...Array.from({ length: 15 }, (_, i) => ({ name: `Extra ${i}` }))] };
-    f.refresh();
-    const before = fs.readFileSync(f.org.store.file, 'utf8');
-    const input = f.org.proposalInput('all');
-    for (const asset of downloads) {
-        const row = input.files.find(file => file.id === asset.key);
-        assert.equal(row.tags.length, 12);
-        assert.deepEqual(row.tags.slice(0, 2), [`Own ${asset.category}`, 'Rain']);
-        assert.ok(row.tags.every(name => typeof name === 'string' && name.length <= 80 && !/[\\/]/.test(name)));
-        assert.equal(row.duration, 2.5);
-        assert.equal(row.width, 640);
-        assert.equal(row.height, 480);
-        assert.equal(row.genre, 'g'.repeat(120));
-        assert.equal(row.year, '2024');
-        assert.equal(row.description, 'd'.repeat(500));
-    }
-    assert.equal(fs.readFileSync(f.org.store.file, 'utf8'), before);
-    Object.assign(f.org.inventory.get(downloads[0].key), { duration: Infinity, width: -1, height: '480', genre: {}, year: '2024-01', description: null });
-    const invalid = f.org.proposalInput('all').files.find(file => file.id === downloads[0].key);
-    for (const field of ['duration', 'width', 'height', 'genre', 'year', 'description']) assert.equal(Object.hasOwn(invalid, field), false, field);
-});
 
 test('overview exposes all six populated divisions, including ungrouped files, without writes', () => {
     const org = Object.create(LibraryOrganization.prototype);
@@ -981,163 +687,6 @@ test('overview exposes all six populated divisions, including ungrouped files, w
     assert.deepEqual(Object.keys(o.divisions), ['video', 'music', 'sfx', 'image', 'texture', 'gif']);
     assert.ok(Object.values(o.divisions).every(groups => groups.length === 1 && groups[0].unassigned && groups[0].files.length === 1));
     assert.equal(o.ungrouped, 6); assert.equal(JSON.stringify(doc), before);
-});
-
-test('needsLook marks medium source groups until confirmed or edited by hand', () => {
-    const f = fixture();
-    const [first, second] = f.groups.filter(g => g.type === 'album');
-    first.evidence = { level: 'medium', reasons: ['folder-name'] };
-    second.evidence = { level: 'high', reasons: ['album-tag'] };
-    f.groups.find(g => g.type === 'series').evidence = { level: 'medium', reasons: ['merged-by-name'] };
-    f.groups.find(g => g.type === 'series').seasons[0].title = 'Season 1'; // no evidence: stored before this feature
-    const look = () => f.refresh().groups.filter(g => g.needsLook).map(g => g.id);
-    let result = f.refresh();
-    const albums = result.groups.filter(g => g.type === 'album');
-    const medium = albums.find(g => g.evidence.level === 'medium');
-    assert.deepEqual(medium.evidence, { level: 'medium', reasons: ['folder-name'] });
-    assert.equal(medium.needsLook, true);
-    assert.equal(albums.find(g => g.evidence.level === 'high').needsLook, false);
-    const series = result.groups.find(g => g.type === 'series');
-    assert.equal(series.seasons[0].evidence, undefined);
-    assert.equal(series.seasons[0].needsLook, false);
-    const revision = f.org.doc.revision;
-    assert.equal(look().length, 2);
-    assert.equal(f.org.doc.revision, revision, 'a rescan with the same files changes nothing');
-    f.org.confirm(medium.id, revision);
-    assert.equal(f.refresh().groups.find(g => g.id === medium.id).needsLook, false);
-    assert.equal(f.refresh().groups.find(g => g.id === medium.id).evidence.level, 'medium');
-    const sid = series.id;
-    f.org.change(s => { const g = s.groups.find(x => x.id === sid); g.label = { value: 'JoJo Renamed', origin: 'manual' }; });
-    assert.equal(f.refresh().groups.find(g => g.id === sid).needsLook, false);
-});
-
-test('a library stored before evidence existed gets evidence on the next rescan, never touching manual work or membership', () => {
-    const f = fixture();
-    f.refresh();
-    // Simulate a pre-evidence document: no marker, no stored evidence.
-    const old = JSON.parse(JSON.stringify(f.org.store.load()));
-    delete old.migration.evidenceVersion;
-    f.org.store.write(old);
-    const [first, second] = f.groups.filter(g => g.type === 'album');
-    first.evidence = { level: 'medium', reasons: ['folder-name'] };
-    second.evidence = { level: 'high', reasons: ['album-tag'] };
-    f.groups.find(g => g.type === 'series').evidence = { level: 'medium', reasons: ['merged-by-name'] };
-    const before = f.org.store.load(), members = JSON.stringify(before.state.placements.map(p => [p.assetKey, p.groupId.value]));
-    const renamed = before.state.groups.find(g => g.division === 'video');
-    f.org.change(s => { s.groups.find(g => g.id === renamed.id).label = { value: 'My show', origin: 'manual' }; });
-    const result = f.refresh();
-    const stored = f.org.store.load().state;
-    const albums = result.groups.filter(g => g.type === 'album');
-    assert.deepEqual(albums.map(g => g.evidence.level).sort(), ['high', 'medium']);
-    assert.equal(albums.filter(g => g.needsLook).length, 1);
-    assert.equal(stored.groups.find(g => g.id === renamed.id).metadata.value.evidence, undefined, 'manual label: untouched');
-    assert.equal(JSON.stringify(stored.placements.map(p => [p.assetKey, p.groupId.value])), members);
-    const revision = f.org.doc.revision;
-    f.refresh();
-    assert.equal(f.org.doc.revision, revision, 'second rescan changes nothing');
-});
-
-test('overview counts groups that need a look', () => {
-    const f = fixture();
-    f.groups.find(g => g.type === 'album').evidence = { level: 'medium', reasons: ['folder-name'] };
-    f.refresh();
-    assert.equal(f.org.overview().needsLook, 1);
-});
-
-test('Chunk 217: overview marks each group needsLook with its why code', () => {
-    const f = fixture();
-    f.groups.find(g => g.type === 'album').evidence = { level: 'medium', reasons: ['folder-name'] };
-    f.refresh();
-    const music = f.org.overview().divisions.music.filter(g => !g.unassigned);
-    const look = music.filter(g => g.needsLook);
-    assert.equal(look.length, 1);
-    assert.equal(look[0].why, 'folder-name');
-    f.org.confirm(look[0].id, f.org.doc.revision);
-    assert.ok(f.org.overview().divisions.music.every(g => !g.needsLook));
-});
-
-test('undoRun restores the pre-run organization after AI commits, refuses after a hand edit, and touches no media', () => {
-    const f = fixture();
-    f.refresh();
-    const first = f.org.current();
-    const original = JSON.stringify(first.state);
-    f.org.runSnapshot('run-1');
-    const target = first.state.groups[0].id;
-    f.org.change(s => { s.groups.find(g => g.id === target).label = { value: 'Named by AI', origin: 'ai' }; }, first.revision, 'ai');
-    const ran = f.org.current();
-    assert.throws(() => f.org.undoRun('other-run', ran.revision), /no organize run/i);
-    f.org.undoRun('run-1', ran.revision);
-    const restored = f.org.current();
-    assert.equal(JSON.stringify(restored.state), original);
-    assert.equal(restored.revision, ran.revision + 1);
-    assert.deepEqual(restored.state.assets, first.state.assets, 'media records untouched');
-    // A hand edit after the run blocks Undo organize and changes nothing.
-    f.org.runSnapshot('run-2');
-    const base = f.org.current();
-    f.org.change(s => { s.groups.find(g => g.id === target).label = { value: 'AI again', origin: 'ai' }; }, base.revision, 'ai');
-    f.org.change(s => { s.groups.find(g => g.id === target).label = { value: 'Mine', origin: 'manual' }; });
-    const edited = JSON.stringify(f.org.current());
-    assert.throws(() => f.org.undoRun('run-2', f.org.current().revision), /You changed groups after organizing/);
-    assert.equal(JSON.stringify(f.org.current()), edited);
-});
-
-test('runSnapshot keeps the first snapshot of a run and overview reports Needs a look per division', () => {
-    const f = fixture();
-    f.groups.find(g => g.type === 'album').evidence = { level: 'medium', reasons: ['folder-name'] };
-    f.refresh();
-    f.org.runSnapshot('run-1');
-    const revision = f.org.current().revision;
-    f.org.change(s => { s.groups[0].label = { value: 'Later', origin: 'ai' }; }, revision, 'ai');
-    f.org.runSnapshot('run-1'); // a resumed run must not overwrite the true "before"
-    assert.equal(f.org.undoRun('run-1', f.org.current().revision).state.groups.some(g => g.label.value === 'Later'), false);
-    assert.deepEqual(f.org.overview().needsLookBy, { music: 1 });
-});
-
-test('Rebuild regroups from folders like a fresh library, clears hand edits and can be undone', () => {
-    const f = fixture(), fresh = fixture();
-    const expected = fresh.refresh().groups.length;
-    f.refresh();
-    // Reset organization… shape: every file hand-ungrouped; one album renamed by hand and left alone.
-    const before = f.org.change(s => {
-        const album = s.groups.find(g => g.division === 'music');
-        album.label = { value: 'My JoJo', origin: 'manual' };
-        for (const p of s.placements) if (p.groupId.origin === 'source' && p.groupId.value !== album.id) p.groupId = { value: null, origin: 'manual' };
-        s.exclusions = s.placements.filter(p => !p.groupId.value).map(p => ({ assetKey: p.assetKey, kind: 'ungrouped', decision: { value: true, origin: 'manual' } }));
-    });
-    assert.ok(before.state.placements.some(p => p.groupId.value === null));
-    const oldIds = new Set(before.state.groups.map(g => g.id));
-    f.org.fixes.record([{ action: 'rename' }], before.revision);
-    assert.ok(f.org.fixes.count() > 0);
-    f.settings.update({ coverOverrides: { fixture: 'previous-cover' } });
-    f.org.startOver(f.settings);
-    const run = f.org.lastRunId();
-    const after = f.refresh();
-    assert.equal(f.org.doc.state.placements.filter(p => !p.groupId.value).length, 0, JSON.stringify([f.org.doc.state.placements.filter(p => !p.groupId.value), f.org.doc.state.groups.map(g=>[g.id,g.label,g.role])]));
-    assert.equal(f.org.doc.state.exclusions.length, 0);
-    assert.ok(f.org.doc.state.groups.every(g => g.label.value !== 'My JoJo' && !oldIds.has(g.id)));
-    assert.deepEqual(f.settings.get('coverOverrides'), {});
-    assert.equal(f.org.fixes.count(), 0);
-    assert.equal(after.groups.length, expected);
-    f.org.undoRun(run, f.org.current().revision, f.settings);
-    assert.ok(f.org.doc.state.groups.some(g => g.label.value === 'My JoJo'));
-    assert.deepEqual(f.settings.get('coverOverrides'), { fixture: 'previous-cover' });
-    assert.ok(f.org.fixes.count() > 0);
-    assert.ok(f.org.doc.state.placements.some(p => p.groupId.value === null));
-});
-
-test('Rebuild clears a manually created divider and Undo restores it', () => {
-    const f = fixture(); f.refresh();
-    f.org.videos([folders.fileKey(f.videos[0])], null, 'clip');
-    const state = f.org.doc.state, umbrella = state.groups.find(g => g.role === 'umbrella' && g.division === 'video');
-    const clips = state.groups.find(g => g.parent?.value === umbrella.id && g.label.value === 'Clips');
-    const divider = state.sections.find(s => s.id === clips.section?.value);
-    assert.equal(divider.label.value, 'Clips');
-    assert.equal(divider.groupId, umbrella.id);
-    f.org.editSections({ action: 'create', groupId: umbrella.id, label: 'Araki extras', expectedRevision: f.org.doc.revision });
-    f.org.startOver(f.settings); f.refresh();
-    assert.ok(!f.org.doc.state.sections.some(s => s.label.value === 'Araki extras'));
-    f.org.undoRun(f.org.lastRunId(), f.org.current().revision, f.settings);
-    assert.ok(f.org.doc.state.sections.some(s => s.label.value === 'Araki extras'));
 });
 
 test('library group search lists franchises before loose groups and files, so page 1 holds them', async () => {

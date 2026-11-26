@@ -4,7 +4,7 @@ const crypto = require('crypto');
 const { replaceFileSync } = require('./jsonfile');
 const { validateState, enforceOrigin, clone } = require('./organization');
 const { migrateLegacy } = require('./organizationmigration');
-const { showKey } = require('./foldergroups');
+const { showKey } = require('./groupnames');
 
 // Scans only add discoveries. Accepted decisions, including removed mapped groups, remain authoritative.
 function reconcileState(previous, fresh, ids, newIds, soundKeys) {
@@ -245,13 +245,13 @@ class OrganizationStore {
         });
     }
 
-    commit(expectedRevision, candidateState, origin, reviewUngrouped = new Set()) {
+    commit(expectedRevision, candidateState, origin) {
         return this.withLock(() => {
             const current = this.load();
             if (!current) throw new Error('Organization store is uninitialized');
             if (current.revision !== expectedRevision) throw new Error('Stale organization revision');
             const state = validateState(candidateState);
-            enforceOrigin(current.state, state, origin, reviewUngrouped);
+            enforceOrigin(current.state, state, origin);
             const next = { ...current, revision: current.revision + 1, state, undo: current.state };
             if (origin === 'manual') next.lastManualRevision = next.revision; // Undo organize refuses once a hand edit follows the run
             delete next.undoTags;
@@ -270,35 +270,6 @@ class OrganizationStore {
             let changed = false;
             for (const g of next.state.groups) if (colours[g.id]) { g.color = { value: colours[g.id], origin: 'manual' }; changed = true; }
             return changed ? JSON.parse(this.write(validateDocument(next))) : current;
-        });
-    }
-
-    // Start the next scan with a fresh organization and no previous folder-to-group mappings.
-    restart(expectedRevision) {
-        return this.withLock(() => {
-            const current = this.load();
-            if (!current) throw new Error('Organization store is uninitialized');
-            if (current.revision !== expectedRevision) throw new Error('Stale organization revision');
-            const fresh = migrateLegacy({ inventory: [], groups: [] });
-            const next = { ...current, ...fresh, revision: current.revision + 1, lastRebuildRevision: current.revision + 1, undo: null };
-            delete next.undoTags;
-            delete next.redo;
-            return JSON.parse(this.write(next)); // the text just written: no second stringify
-        });
-    }
-
-    // Puts back a saved state wholesale (Undo organize). Not a hand edit; the single-step Undo can still reverse it.
-    restore(expectedRevision, snapshot, notBefore, rebuild) {
-        return this.withLock(() => {
-            const current = this.load();
-            if (!current) throw new Error('Organization store is uninitialized');
-            if (current.revision !== expectedRevision) throw new Error('Stale organization revision');
-            if ((current.lastManualRevision || 0) > notBefore) throw new Error('You changed groups after organizing. Use Undo in edit mode for single steps.');
-            const next = { ...current, revision: current.revision + 1, state: validateState(snapshot), undo: current.state,
-                ...(rebuild && { migration: rebuild.migration, lastRebuildRevision: rebuild.lastRebuildRevision }) };
-            delete next.undoTags;
-            delete next.redo;
-            return JSON.parse(this.write(next)); // the text just written: no second stringify
         });
     }
 

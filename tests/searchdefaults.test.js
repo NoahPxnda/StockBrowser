@@ -30,7 +30,7 @@ test('IPC rejects malformed defaults before changing persisted settings or refre
     let handler, refreshed = 0;
     vm.runInNewContext(code, { require: name => { assert.equal(name, './core/searchdefaults'); return D; },
         settings, sourceInfo, safeFolderPatch: require('../plugin/core/folderpatch').safeFolderPatch, ipcMain: { handle: (_name, fn) => { handler = fn; } }, wrap: fn => fn,
-        resetting: false, KEY_SETTING: {}, affectsOrganization: require('../plugin/core/settingsgate').affectsOrganization, afterSettingsChange() { refreshed++; }, librarySetup: { settingsChanged() {} }, organizationDiscovery: { refresh: async () => {} }, devlog: { info() {} } });
+        resetting: false, KEY_SETTING: {}, afterSettingsChange() { refreshed++; } });
     assert.throws(() => handler({ searchDefaults: { version: 2 } }), /Invalid search defaults/);
     assert.equal(fs.readFileSync(settings.file, 'utf8'), before);
     assert.equal(refreshed, 0);

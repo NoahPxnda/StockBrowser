@@ -4,11 +4,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta http-equiv="Content-Security-Policy"
-          content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: file: data:; media-src 'self' https: file: data: blob:; connect-src 'self'; frame-src https://www.youtube-nocookie.com; object-src 'none'">
+          content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: file: data:; media-src 'self' https: file: data: blob:; connect-src 'self'; frame-src https://www.youtube-nocookie.com; object-src 'none'">
     <title>Stock Browser</title>
     <link rel="stylesheet" href="css/app.css">
     <link rel="stylesheet" href="css/settings.css">
-    <link rel="stylesheet" href="css/librarysetup.css">
 </head>
 <body>
     <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -242,7 +241,6 @@
                         <button type="button" data-tab="downloads">Downloads</button>
                         <button type="button" data-tab="places">Folders and bins</button>
                         <button type="button" data-tab="library">Library</button>
-                        <button type="button" data-tab="ai">AI and tagging</button>
                         <h2>Controls</h2>
                         <button type="button" data-tab="shortcuts">Shortcuts</button>
                         <button type="button" data-tab="developer">Developer</button>
@@ -263,7 +261,6 @@
                                 <option value="downloads">Downloads</option>
                                 <option value="places">Folders and bins</option>
                                 <option value="library">Library</option>
-                                <option value="ai">AI and tagging</option>
                             </optgroup>
                             <optgroup label="Controls">
                                 <option value="shortcuts">Shortcuts</option>
@@ -400,6 +397,12 @@
                             </div>
                         </section>
                         <section class="card">
+                            <div class="head"><div><h3>Tags</h3></div></div>
+                            <div class="rows">
+                                <div class="row" data-setting="Automatically copy over site tags"><label class="lbl" for="setting-copySiteTags">Automatically copy over site tags<small class="default-hint">New downloads keep the tags their site lists for them.</small></label><input id="setting-copySiteTags" type="checkbox" class="switch" name="copySiteTags"></div>
+                            </div>
+                        </section>
+                        <section class="card">
                             <div class="head"><div><h3>YouTube</h3></div></div>
                             <div class="rows">
                                 <div class="row" data-setting="Download"><div class="label lbl">Download</div><span class="seg" data-seg="youtubeMode" role="group" aria-label="Download"><input type="hidden" name="youtubeMode"><button type="button" data-value="av">Video + audio</button><button type="button" data-value="video">Video only</button><button type="button" data-value="audio">Audio only</button></span></div>
@@ -467,13 +470,7 @@
                         </section>
                     </main>
                     <main data-page="library" class="redrawn" aria-labelledby="settingsCurrentPage" hidden>
-                        <p class="page-sub">Which files are in your Library and how they are organized.</p>
-                        <section class="card hero">
-                            <div class="head"><div><h3>Set up library <span class="help" role="button" tabindex="0" aria-label="Help: Library organization" data-tip="Run grouping, music and TV details, and searchable tags in order.">?</span></h3><p>Groups your files, adds music and TV details, then tags them.</p></div><button type="button" id="folderOrganize" class="primary">Set up library</button></div>
-                            <div class="rows">
-                                <div class="row" data-setting="Organize future downloads"><label class="lbl" for="setting-autoFileNew">Organize future downloads<small class="default-hint">New downloads join a matching group.</small></label><input id="setting-autoFileNew" type="checkbox" class="switch" name="autoFileNew"></div>
-                            </div>
-                        </section>
+                        <p class="page-sub">Which files are in your Library.</p>
                         <section class="card">
                             <div class="head"><div><h3>Folders in your Library</h3><p><span id="folderCount"></span> A folder added inside another keeps its own media type.</p></div><span class="actions"><button type="button" id="folderRescan">Scan again</button><button type="button" id="folderAdd">+ Add folder</button></span></div>
                             <div class="rows">
@@ -487,12 +484,9 @@
                             </div>
                         </section>
                         <section class="card">
-                            <div class="head"><div><h3>Online details</h3><p>Optional lookups. Your manual edits stay protected.</p></div></div>
+                            <div class="head"><div><h3>Album covers</h3><p>Covers you chose yourself are never replaced.</p></div></div>
                             <div class="rows">
-                                <div class="row" data-setting="Episode names and summaries"><label class="lbl" for="setting-tvInfo">Episode names and summaries<small class="default-hint">Sends the show name to TVmaze.</small></label><input id="setting-tvInfo" type="checkbox" class="switch" name="tvInfo"></div>
                                 <div class="row" data-setting="Missing album covers"><label class="lbl" for="setting-onlineCovers">Missing album covers<small class="default-hint">Searches MusicBrainz and Cover Art Archive.</small></label><input id="setting-onlineCovers" type="checkbox" class="switch" name="onlineCovers"></div>
-                                <div class="row" data-setting="Match album details"><label class="lbl" for="setting-albumOnlineMatching">Match album details<small class="default-hint">Only when you review albums. Never during scans.</small></label><input id="setting-albumOnlineMatching" type="checkbox" class="switch" name="albumOnlineMatching"></div>
-                                <div class="row" data-setting="Review what was found"><div class="label lbl">Review what was found</div><button type="button" id="settingsAlbumReview">Review albums and covers…</button></div>
                             </div>
                         </section>
                         <section class="card">
@@ -500,36 +494,6 @@
                             <div class="rows">
                                 <div class="row" data-setting="Library health"><div class="label lbl">Library health<small class="default-hint">Finds missing or broken files.</small></div><button type="button" id="healthOpen">Check health</button></div>
                                 <div class="row" data-setting="Duplicates"><div class="label lbl">Duplicates<small class="default-hint">Finds files you have twice.</small></div><button type="button" id="dupOpen">Find duplicates</button></div>
-                            </div>
-                        </section>
-                    </main>
-                    <main data-page="ai" class="redrawn" aria-labelledby="settingsCurrentPage" hidden>
-                        <p class="page-sub">Tags help you find files by what is in them.</p>
-                        <section class="card">
-                            <div class="head"><div><h3>Tagging</h3><p>Downloads keep the site’s own tags. Built-in AI can add more, without an account.</p></div></div>
-                            <div class="rows">
-                                <div class="row" data-setting="Add AI tags to your files"><label class="lbl" for="setting-aiTagging">Add AI tags to your files<small class="default-hint">Runs in the background while you are not busy.</small></label><input id="setting-aiTagging" type="checkbox" class="switch" name="aiTagging"></div>
-                                <div class="row" data-setting="Tags per file"><div class="label lbl">Tags per file</div><span class="seg" data-seg="aiTagDetail" role="group" aria-label="Tags per file"><input type="hidden" name="aiTagDetail"><button type="button" data-value="few">2</button><button type="button" data-value="normal">3</button><button type="button" data-value="lots">5</button></span></div>
-                                <div class="row" data-setting="Keep a tag only when used on"><label class="lbl" for="setting-aiTagMinFiles">Keep a tag only when used on<small class="default-hint">Rarer tags are removed.</small></label><select id="setting-aiTagMinFiles" name="aiTagMinFiles"><option value="2">2 files or more</option><option value="3">3 files or more</option><option value="5">5 files or more</option><option value="10">10 files or more</option></select></div>
-                                <div class="row" data-setting="My own tag words"><label class="lbl" for="setting-aiExtraTags">My own tag words<small class="default-hint">Extra words the AI may use. Separate with commas.</small></label><input id="setting-aiExtraTags" name="aiExtraTags" type="text" autocomplete="off" spellcheck="false" placeholder="VHS, Meme, Intro"></div>
-                                <div class="row" data-setting="Also tag your folders"><label class="lbl" for="setting-aiTagFolders">Also tag your folders<small class="default-hint">After your downloads.</small></label><input id="setting-aiTagFolders" type="checkbox" class="switch" name="aiTagFolders"></div>
-                                <div id="aiCost" class="row" hidden><span id="aiCostText" class="lbl"></span><span class="actions"><button type="button" id="aiCostStart">Start</button><button type="button" id="aiCostCancel">Cancel</button></span></div>
-                                <div class="row" data-setting="Existing tags"><div class="label lbl">Existing tags<small class="default-hint"><span id="aiState" role="status"></span></small></div><span class="actions"><button type="button" id="aiPause">Pause</button><button type="button" id="aiTidy">Tidy tags</button><button type="button" id="aiRetagAll">Tag everything again</button></span></div>
-                            </div>
-                        </section>
-                        <section class="card">
-                            <div class="head"><div><h3>Who does the tagging</h3></div></div>
-                            <div class="rows">
-                                <div class="row choice-row" data-setting="Who does the tagging"><span class="seg choices" data-seg="aiEngine" role="group" aria-label="Who does the tagging"><input type="hidden" name="aiEngine"><button type="button" data-value="local"><b>Built-in AI</b><small>Recommended. Free and private. Downloads about 300 MB once, then works offline.</small></button><button type="button" data-value="hybrid"><b>Built-in, cloud when unsure</b><small>Sends only unsure pictures to your AI service.</small></button><button type="button" data-value="provider"><b>Your AI service</b><small>Pictures are sent to it. Sounds are tagged from their names.</small></button></span></div>
-                            </div>
-                        </section>
-                        <section class="card">
-                            <div class="head"><div><h3>AI service (optional)</h3><p>Used by Set up library to group files, and by the two cloud tagging choices.</p></div></div>
-                            <p id="aiCloudNote" class="note" hidden>A cloud service receives file names and details, plus pictures when it tags them. It may cost money.</p>
-                            <div class="rows">
-                                <div class="row" data-setting="AI service" id="aiProviderRow"><label class="lbl" for="aiProvider">Service<small class="default-hint" id="aiEngineHint"></small></label><select name="aiProvider" id="aiProvider"><option value="">Choose an AI…</option><option value="anthropic">Claude (Anthropic)</option><option value="openai">OpenAI</option><option value="gemini">Google Gemini</option><option value="deepseek">DeepSeek (no pictures)</option><option value="ollama">Ollama (on this computer)</option><option value="lmstudio">LM Studio (on this computer)</option></select></div>
-                                <div id="aiConnList"></div>
-                                <div class="row" data-setting="Monthly token limit (thousands)"><label class="lbl" for="setting-aiBudgetK">Monthly token limit (thousands)<small class="default-hint">0 means no limit.</small></label><span id="aiSpendNote" class="muted"></span><input id="setting-aiBudgetK" name="aiBudgetK" type="number" min="0" step="50" placeholder="0 = no limit"></div>
                             </div>
                         </section>
                     </main>
@@ -766,7 +730,6 @@
         <form method="dialog">
             <div class="dlg-h"><span class="grow" id="creditsTitle">Credits for this timeline</span><button class="btn sm" type="button" id="creditsCopyAll">Copy all</button></div>
             <section id="creditsBody"></section>
-            <p class="t3 credits-tmdb" id="creditsTmdb" hidden>Film details: This application uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.</p>
             <div class="dlg-f"><button class="btn primary" type="button" value="close">Close</button></div>
         </form>
     </dialog>
@@ -815,17 +778,6 @@
         </form>
     </dialog>
 
-    <dialog id="organizationGuideDlg" class="org-guide" aria-labelledby="organizationGuideTitle">
-        <header class="guide-header"><div><p>Stock Browser / Library setup</p><h2 id="organizationGuideTitle">Set up your library</h2></div><span><button type="button" class="btn dev-only" id="orgLogBtn" title="Developer log of what Organize did">Log</button><button type="button" id="organizationGuideClose" aria-label="Close organisation guide">×</button></span></header>
-        <div id="organizationGuideContent"></div>
-    </dialog>
-    <dialog id="orgLogDlg" class="settings org-dlg dev-theme">
-        <form method="dialog">
-            <header role="none"><h2>Organize log</h2><button class="btn icon" value="cancel" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
-            <div class="org-body"><pre class="org-log" id="orgLogText" tabindex="0"></pre></div>
-            <footer><button class="btn" type="button" id="orgLogRefresh">Refresh</button><button class="btn primary" type="button" id="orgLogCopy">Copy</button></footer>
-        </form>
-    </dialog>
     <dialog id="moveDlg" class="settings tags-dlg">
         <form method="dialog">
             <header role="none"><h2 id="moveTitle">Move to…</h2><button class="btn icon" value="cancel" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
@@ -856,11 +808,9 @@
             <header role="none"><h2 id="tagsTitle">Tags</h2><button class="btn icon" value="done" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
             <div class="tag-edit" id="tagsList"></div>
             <div class="row"><input id="tagsInput" aria-label="Add a tag" placeholder="Add a tag and press Enter…" autocomplete="off" spellcheck="false"><button class="btn" type="button" id="tagsAdd">Add</button></div>
-            <p class="muted small">AI tags have a dashed outline. Removing one keeps it off, also when the file is tagged again.</p>
-            <footer><button class="btn ghost" type="button" id="tagsRetag">Tag again with AI</button><button class="btn primary" value="done">Done</button></footer>
+            <footer><button class="btn primary" value="done">Done</button></footer>
         </form>
     </dialog>
-    <div id="aiStatus" class="ai-status" hidden><span id="aiStatusText"></span><button class="btn ghost" type="button" id="aiStatusPause">Pause</button></div>
     <div id="cardMenu" class="menu card-menu" role="menu" hidden></div>
 
     <div id="basket" class="basket" hidden>
@@ -890,7 +840,6 @@
     <script src="core/menunav.js"></script>
     <script src="core/filterpills.js"></script>
     <script src="core/slashfilters.js"></script>
-    <script src="core/needslook.js"></script>
     <script src="core/searchdefaults.js"></script>
     <script src="core/kinds.js"></script>
     <script src="core/keysteps.js"></script>
@@ -899,15 +848,10 @@
     <script src="core/duration.js"></script>
     <script src="core/shortcuts.js"></script>
     <script src="core/libraryview.js"></script>
-    <script src="core/aipick.js"></script>
     <script src="core/selection.js"></script>
     <script src="core/actions.js"></script>
     <script src="core/convertopts.js"></script>
     <script src="js/helptips.js"></script>
-    <script src="js/aitagger.js"></script>
-    <script src="js/libraryreview.js"></script>
-    <script src="js/orgroutes.js"></script>
-    <script src="js/librarysetup.js"></script>
     <script src="js/app.js"></script>
 </body>
 </html>

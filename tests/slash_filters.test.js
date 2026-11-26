@@ -17,8 +17,6 @@ test('parse: an unknown or inapplicable token applies nothing', () => {
     assert.deepStrictEqual(SF.parse('rain /bogus', video), { query: 'rain', filters: {}, bad: ['/bogus'] });
     assert.deepStrictEqual(SF.parse('rain /bogus /4k', video).filters, {});
     assert.deepStrictEqual(SF.parse('rain /4k', { ...video, kind: 'audio' }).bad, ['/4k']);
-    assert.deepStrictEqual(SF.parse('rain /needs-look', video).bad, ['/needs-look']);
-    assert.deepStrictEqual(SF.parse('rain /needs-look', { site: 'folders', kind: 'video' }).filters, { needsLook: true });
 });
 
 test('parse: /not: and a link', () => {
@@ -32,7 +30,7 @@ test('suggest: the word at the end starting with a slash', () => {
     assert.deepStrictEqual(SF.suggest('rain', video), []);
     const all = SF.suggest('/', video);
     assert.ok(all.length > 5 && all.every(c => c.token.startsWith('/')));
-    assert.ok(!all.some(c => c.token === '/needs-look' || c.token === '/stickers'));
+    assert.ok(!all.some(c => c.token === '/stickers'));
     const order = all.map(c => FP.ORDER.indexOf(c.key)).filter(i => i >= 0);
     assert.deepStrictEqual(order, [...order].sort((a, b) => a - b));
 });

@@ -2,25 +2,12 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
-const { groupFiles } = require('../plugin/core/foldergroups');
 const folders = require('../plugin/core/sources/folders');
 const { groupCover } = require('../plugin/core/covers');
 const { tempSettings, tempDir } = require('./helpers');
 
 const top = path.resolve('/music/Racing Apex');
 const track = (name, dir = top) => ({ path: path.join(dir, name), top, kind: 'audio', name });
-
-test('loose tracks of a Music folder form an album from their tags', () => {
-    const files = [track('01.mp3'), track('02.mp3'), track('03.mp3'), track('single.mp3')];
-    const meta = { [files[0].path]: { album: 'Racing Apex' }, [files[1].path]: { album: 'Racing Apex' }, [files[2].path]: { album: 'racing apex' }, [files[3].path]: { album: 'Other' } };
-    const { groups, member } = groupFiles(files, () => 'music', p => meta[p]);
-    assert.equal(groups.length, 1);
-    assert.equal(groups[0].title, 'Racing Apex');
-    assert.equal(groups[0].files.length, 3);
-    assert.ok(groups[0].virtual);
-    assert.ok(!member.has(files[3].path), 'a lone track with an album tag stays a single');
-    assert.equal(groupFiles(files, () => 'music').groups.length, 0, 'no tags known yet: nothing grouped');
-});
 
 test('the panel\'s own "YouTube" folder is left out of the Folders tab, other folders stay', async () => {
     const dir = tempDir();
@@ -32,7 +19,7 @@ test('the panel\'s own "YouTube" folder is left out of the Folders tab, other fo
     }
     const settings = tempSettings({ localFolders: [music], folderTypes: { [music]: 'music' } });
     const r = await folders.search({ query: '', kind: 'audio', page: 1, perPage: 50, groups: true }, { settings });
-    assert.deepEqual(r.items.map(i => i.title), ['Album One']);
+    assert.deepEqual(r.items.map(i => i.title).sort(), ['a', 'b'], 'only the two files of Album One, ungrouped');
 });
 
 test('a cover the user chose wins over the folder picture', async () => {
@@ -61,4 +48,16 @@ test('the player takes focus itself, not the X button, so Space cannot close a c
     const app = fs.readFileSync(path.join(__dirname, '..', 'plugin', 'js', 'app.js'), 'utf8');
     assert.ok(!/\$\('#pClose'\)\.focus\(\)/.test(app));
     assert.match(fs.readFileSync(path.join(__dirname, '..', 'plugin', 'index.html'), 'utf8'), /class="pop" tabindex="-1"/);
+});
+
+test('cover choices also come from iTunes and Deezer, also when MusicBrainz is busy', async () => {
+    const { coverCandidates } = require('../plugin/core/covers');
+    const fetchFn = async url => {
+        if (/musicbrainz/.test(url)) return { ok: false };
+        if (/itunes/.test(url)) return { ok: true, json: async () => ({ results: [{ collectionName: 'Danganronpa 2 OST', artistName: 'Masafumi Takada', artworkUrl100: 'https://is1-ssl.mzstatic.com/a/100x100bb.jpg', releaseDate: '2012-01-01' }] }) };
+        return { ok: true, json: async () => ({ data: [{ title: 'Danganronpa 2', artist: { name: 'X' }, cover_medium: 'https://cdn-images.dzcdn.net/m.jpg', cover_xl: 'https://cdn-images.dzcdn.net/x.jpg' }] }) };
+    };
+    const list = await coverCandidates({ album: 'Danganronpa 2' }, { fetchFn });
+    assert.equal(list.length, 2);
+    assert.match(list[0].url, /600x600bb/);
 });

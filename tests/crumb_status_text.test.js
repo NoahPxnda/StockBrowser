@@ -24,7 +24,7 @@ test('the crumb uses each media type\'s own words and never prints null', () => 
 });
 
 test('the status line joins only present parts and pluralizes the file count', () => {
-    const src2 = app.slice(app.indexOf('    function paintLibraryLine()'), app.indexOf('    const browsingEditScope'));
+    const src2 = app.slice(app.indexOf('    function paintLibraryLine()'), app.indexOf('    // Metadata and older video-kind actions'));
     const libraryLine = {};
     const context = { $: id => libraryLine[id] ??= {}, state: { site: 'folders' }, libraryOverview: null, o: null };
     context.libraryOverview = { organized: 1, ungrouped: 0 };
@@ -34,7 +34,7 @@ test('the status line joins only present parts and pluralizes the file count', (
     assert.equal(libraryLine['#libraryLine'].textContent, '1 file organized');
     context.libraryOverview = { organized: 62, ungrouped: 4 };
     run();
-    assert.equal(libraryLine['#libraryLine'].textContent, '62 files organized · 4 need review');
+    assert.equal(libraryLine['#libraryLine'].textContent, '62 files organized · 4 ungrouped');
 });
 
 test('the status line no longer carries a hard-coded leading separator', () => {

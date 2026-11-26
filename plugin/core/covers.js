@@ -5,6 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { cleanShowName } = require('./groupnames');
 
 const COVER_NAMES = ['cover', 'folder', 'front', 'album', 'albumart', 'poster', 'show', 'season'];
 const PIC_RE = /\.(jpe?g|png|webp)$/i;
@@ -92,6 +93,18 @@ function bestMatch(cands, { album, artist }, min = 0.5) {
         if (t >= min && score > top) { top = score; best = c; }
     }
     return best;
+}
+
+// The poster TVmaze (free, no key) has for a show's folder name, for the "Change cover" dialog. [{ label, thumb, url }]
+async function showCovers(name, { fetchFn = fetch } = {}) {
+    const title = cleanShowName(name);
+    if (!title) return [];
+    try {
+        const r = await fetchFn(`https://api.tvmaze.com/singlesearch/shows?q=${encodeURIComponent(title)}`, { headers: { 'User-Agent': UA, Accept: 'application/json' }, signal: AbortSignal.timeout(15000) });
+        const show = r.ok ? await r.json() : null;
+        const image = show?.image?.medium || show?.image?.original;
+        return image ? [{ label: show.name, thumb: image, url: image.replace(/medium_portrait|medium/, 'original_untouched') }] : [];
+    } catch { return []; }
 }
 
 // MusicBrainz asks for at most one request a second.
@@ -234,4 +247,4 @@ async function albumExists({ album, artist }, { fetchFn = fetch } = {}) {
     } catch { return null; }
 }
 
-module.exports = { UA, politely, gameCovers, similarity, gameTitle, bestMatch, packIcon, albumExists, folderPicture, onlineCover, groupCover, coverCandidates, PIC_RE };
+module.exports = { UA, politely, gameCovers, similarity, gameTitle, bestMatch, packIcon, albumExists, showCovers, folderPicture, onlineCover, groupCover, coverCandidates, PIC_RE };

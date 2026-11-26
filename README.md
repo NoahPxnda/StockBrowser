@@ -107,20 +107,17 @@ Converted files (Settings → Downloads) are named `<original>_converted.<ext>`,
 
 Open Settings with the gear icon. There's a search box on the left that finds any setting.
 
-- **Sites & keys**: turn sites on or off and paste keys. **On** gives a site its own tab; **In All** includes it in the All search.
-- **Downloads**: quality and YouTube options.
-- **Library**: your own folders and what's already downloaded.
-- **Resolve**: where files go, Media Pool bins, timeline behavior.
-- **Sound**: preview loudness.
-- **AI**: optional smart features (below).
-- **General**: previews, display, help and tools.
+- **General**: previews, preview loudness, display, help and tools.
+- **Sites and keys**: turn sites on or off and paste keys. **On** gives a site its own tab; **In All** includes it in the All search.
+- **Search** and **Browsing**: search defaults, and how results look and open.
+- **Downloads**: quality, YouTube options, and **Automatically copy over site tags** (off by default).
+- **Folders and bins**: where files go, Media Pool bins, timeline behavior.
+- **Library**: your own folders, album covers and what's already downloaded.
+- **Shortcuts** and **Developer**.
 
-## Optional: AI features
+## Groups and tags
 
-Everything works without AI. If you want it, go to Settings → AI and tagging:
-
-- **AI tags** label your library and folder files ("Anime", "Rain", "Upbeat") in the background while you're not using the panel, so you can filter by them. You can use the panel's built-in models (free, work offline after a one-time download of about 300 MB) or your own AI connection (Claude, OpenAI, Gemini, or Ollama / LM Studio running on your computer). Tags you remove stay removed.
-- **Organize with AI** sorts messy folders of videos, tracks and sounds into tidy groups (shows with seasons, albums, sound packs). You review the result before anything is applied.
+Make and edit groups, covers and tags yourself in the Library; search finds files by tag. Groups and tags you already have are kept. New files arrive ungrouped. The panel can look up a missing album cover online. It does not group or tag files for you, and there are no AI features.
 
 ## Updates
 
@@ -147,13 +144,6 @@ node --test "tests/*.test.js"
 ```
 
 **UI work:** open `plugin/index.html` through any local web server to work with fake data (`js/mock-api.js` loads when there's no Electron bridge). Run outside Resolve with `npx electron plugin` (everything except Add to timeline works).
-
-**AI vendor bundle:** `plugin/vendor/ai` is built from the repo's `package.json`:
-
-```
-npm install
-npm run vendor
-```
 
 **Releasing:** needs Inno Setup 6 (`winget install JRSoftware.InnoSetup`; free for non-commercial use).
 

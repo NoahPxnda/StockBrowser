@@ -5,7 +5,7 @@ const path = require('path');
 const { tempSettings } = require('./helpers');
 const { LibraryOrganization } = require('../plugin/core/libraryorganization');
 const { Tags } = require('../plugin/core/tags');
-const { memberHash } = require('../plugin/core/enrichment');
+const memberHash = keys => require('crypto').createHash('sha256').update([...keys].sort().join('\n')).digest('hex');
 const d = value => ({ value, origin: 'manual' });
 function fixture() {
     const settings = tempSettings();
@@ -64,7 +64,7 @@ test('batch display edits and album fields persist without changing track titles
 });
 test('tag batch is one durable Undo and refuses stale selections', () => {
     const f = fixture();
-    f.tags.setAi('a', ['Happy'], { by: 'fixture' });
+    f.tags.setSite('a', ['Happy']);
     f.tags.add('c', 'Unrelated');
     const before = fs.readFileSync(f.tags.file);
     f.org.edit({ action: 'tags', keys: ['a','b'], tags: { add: ['Score'], remove: ['Happy'] }, expectedRevision: f.org.doc.revision });
@@ -208,21 +208,6 @@ test('cover save rejects invalid pictures and stale revisions and never deletes 
     assert.equal(f.org.coverOverride('one'), old);
     assert.throws(() => f.org.cover('one', next, revision), /Stale/);
 });
-test('saved rejections remain reviewable after their album is merged and can be reset with Undo', async () => {
-    const f = fixture(), review = require('../plugin/core/albumreview');
-    f.org.change(s => { s.groups.find(g => g.id === 'one').albumRejections = d([{ version: 1, kind: 'label', target: { assetKey: 'a', label: 'Wrong title' }, memberKeys: ['a','b'], memberHash: memberHash(['a','b']) }]); });
-    confirmed(f.org, { action: 'merge', keys: ['one'], targetId: 'two' });
-    const input = { state: f.org.doc.state };
-    const prepared = await review.prepare(input, { collections: [{ groupId: 'two', memberKeys: ['a','b'], memberHash: memberHash(['a','b']), searchState: 'completed', candidates: [], unmeasuredKeys: [] }] });
-    assert.equal(prepared.units[0].rejectionScope.albumRejections.value.length, 1);
-    assert.ok(review.display(prepared)[0].resets.some(r => r.label.includes('saved in one')));
-    const unit = prepared.units[0], token = [...unit.resets].find(([, value]) => value.rejection)[0];
-    const state = await review.accept(prepared, [{ id: unit.id, action: 'reset-decisions', resetTokens: [token], confirmReset: true }]);
-    f.org.change(s => Object.assign(s, state));
-    assert.equal(f.org.doc.state.albumHistory[0].albumRejections, undefined);
-    f.org.undo(f.org.doc.revision);
-    assert.equal(f.org.doc.state.albumHistory[0].albumRejections.value.length, 1);
-});
 
 test('dissolving a franchise preserves rejected placement evidence about a nonaccepted destination', () => {
     const f = fixture();
@@ -234,11 +219,4 @@ test('dissolving a franchise preserves rejected placement evidence about a nonac
     const state = f.reload().current().state;
     assert.equal(state.albumHistory.find(g => g.id === 'one').albumRejections.value[0].target.groupId, 'two');
     assert.ok(state.albumHistory.some(g => g.id === 'two'));
-});
-test('late setup results cannot overwrite a review edit or manually saved names and album fields', () => {
-    const f = fixture(), revision = f.org.doc.revision, old = structuredClone(f.org.doc.state);
-    f.org.edit({ action: 'albumMetadata', keys: ['one'], fields: { artist: 'Manual artist' }, expectedRevision: revision });
-    assert.throws(() => f.org.store.commit(revision, old, 'ai'), /Stale/);
-    assert.throws(() => f.org.change(s => { s.groups.find(g => g.id === 'one').metadata = { origin: 'ai', value: { artist: 'Late artist' } }; }, f.org.doc.revision, 'ai'), /protected/);
-    assert.equal(f.org.current().state.groups.find(g => g.id === 'one').metadata.value.artist, 'Manual artist');
 });

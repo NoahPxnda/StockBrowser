@@ -5,7 +5,7 @@ const path = require('node:path');
 const folders = require('../plugin/core/sources/folders');
 const { LibraryOrganization } = require('../plugin/core/libraryorganization');
 const { validateState } = require('../plugin/core/organization');
-const { tempSettings, tempDir } = require('./helpers');
+const { tempSettings, tempDir, groupByFolder } = require('./helpers');
 
 async function editable(t, rels) {
     const lib = path.join(tempDir(), 'Music');
@@ -19,6 +19,7 @@ async function editable(t, rels) {
     folders.setOrganization(org);
     t.after(() => folders.setOrganization(null));
     await folders.search({ query: '', kind: 'audio', page: 1, perPage: 100, groups: true }, { settings });
+    groupByFolder(org, lib);
     const edit = change => org.edit({ ...change, expectedRevision: org.doc.revision });
     return { org, edit };
 }

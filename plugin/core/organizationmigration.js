@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 const { validateState, clone } = require('./organization');
-const { showKey, seriesKey, GROUPS } = require('./foldergroups');
+const { showKey, seriesKey, GROUPS } = require('./groupnames');
 
 const choice = (value, origin) => ({ value, origin });
 const lower = value => String(value).toLowerCase();

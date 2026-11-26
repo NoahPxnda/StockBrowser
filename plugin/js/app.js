@@ -33,7 +33,7 @@
     const ALL_KINDS = ['video', 'image', 'illustration', 'texture', 'gif', 'audio', 'music'];
     const DEFAULT_FILTERS = {
         hideAi: true, commercialOnly: false, hideShortForm: false, orientation: '', minQuality: '', maxLength: 0,
-        sort: 'popular', cc0Only: false, exclude: '', gifType: 'gifs', tag: '', project: 'current', libShow: '', needsLook: false,
+        sort: 'popular', cc0Only: false, exclude: '', gifType: 'gifs', tag: '', project: 'current', libShow: '',
     };
     const SD = window.StockSearchDefaults;
     let searchSession = null;
@@ -50,7 +50,7 @@
         searchSession = { defaults, explicit: {}, lastFilters: { ...state.filters } };
         paintFilters();
     }
-    // The Tag filter (AI and own tags) is for what's on this computer: the Library and your folders.
+    // The Tag filter is for what's on this computer: the Library and your folders.
     const taggable = () => ['library', 'folders'].includes(state.site);
     // Sound and Music are both sounds: waveform cards, sound filters.
     const isSound = kind => kind === 'audio' || kind === 'music';
@@ -73,8 +73,8 @@
 
     // The basket: picked cards, kept across searches and tabs (see core/selection.js).
     const Sel = window.StockSelection;
-    // Values the panel, settings.js and player.js both read and change.
-    const ui = { rareTags: false, aiPending: false, aiSwapped: false, aiInfo: { on: false }, markMenuBlockUntil: 0, hoverQuietUntil: 0 };
+    // Values the panel and player.js both read and change.
+    const ui = { rareTags: false, markMenuBlockUntil: 0, hoverQuietUntil: 0 };
     const basket = { sel: Sel.empty(), items: new Map(), run: null };
 
     // ---------- helpers ----------
@@ -121,16 +121,6 @@
 
     // Developer notices: on in the dev build (running from the repo), off for everyone else, unless switched in Settings → General.
     function devOn() { return state.settings.devMode ?? !!state.devDefault; }
-
-    // Dev-mode log of what Organize did (button is hidden by CSS unless dev mode is on).
-    async function showOrganizeLog() {
-        const rows = (await api.organizeLog()) || [];
-        $('#orgLogText').textContent = rows.length ? rows.map(({ t, event, area, lvl, sessionId, schemaVersion, msg, seq, ...f }) => `${String(t || '').slice(11, 23)}  ${event}  ${Object.entries(f).map(([k, v]) => `${k}=${v}`).join(' ')}`).join('\n') : 'No Organize activity logged yet.';
-        const dlg = $('#orgLogDlg'); if (!dlg.open) dlg.showModal();
-    }
-    $('#orgLogBtn').addEventListener('click', () => showOrganizeLog().catch(e => toast(e.message)));
-    $('#orgLogRefresh').addEventListener('click', () => showOrganizeLog().catch(e => toast(e.message)));
-    $('#orgLogCopy').addEventListener('click', () => navigator.clipboard.writeText($('#orgLogText').textContent).then(() => toast('Log copied'), () => toast('Could not copy')));
 
     function toast(msg, kind = '', action = null) {
         const el = h('div', { class: `toast ${kind}` }, h('span', { text: msg }),
@@ -191,7 +181,6 @@
         unsplash: 'images', youtube: 'videos', wikimedia: 'photos, video, audio', met: 'public-domain art', cleveland: 'CC0 art',
         flickr: 'CC photos', smithsonian: 'CC0 museum images', shutterstock: 'paid stock images',
         jamendo: 'music', giphy: 'GIFs, stickers', klipy: 'GIFs, stickers (what Discord uses)',
-        lastfm: 'music moods',
     };
 
     function siteOn(name) {
@@ -368,13 +357,12 @@
         $('#searchForm').classList.toggle('is-link', isLink($('#q').value));
         if (!$('#q').value.trim() && state.query) { state.query = ''; beginSearchSession(); runSearch(true); }
     });
-    // "/needs-look" in the Library search bar: only the groups the organizer flagged, for this search. Never saved.
+    // Slash filters typed in the search bar apply to this search only.
     const SL = StockSlashFilters;
     const slashCtx = () => ({ site: state.site, kind: state.site === 'collections' ? state.collKind : state.kind, youtube: siteUsable('youtube'), taggable: taggable() });
     function searchQuery() {
         const p = SL.parse($('#q').value, slashCtx());
         state.slash = p.filters; state.slashBad = p.bad;
-        state.filters.needsLook = !!p.filters.needsLook;
         return p.query;
     }
     const slashList = { rows: [], sel: 0 };
@@ -619,7 +607,7 @@
             more.addEventListener('click', () => { ui.rareTags = true; paintTagPills(); });
             pills.push(more);
         }
-        if (!list.length) pills.push(h('span', { class: 't3', text: 'No tags yet: see Settings → AI and tagging → Tagging.' }));
+        if (!list.length) pills.push(h('span', { class: 't3', text: 'No tags yet: right-click a file and pick Edit tags… to add one.' }));
         return pills;
     }
     function paintTagPills() {
@@ -646,7 +634,7 @@
                 ...filterLists.projects.map(p => fpill('project', p.id, p.name, { n: p.count })))));
         }
         if (show.tagged) {
-            const search = h('label', { class: 'mini-search', title: 'Tags are labels (yours and the AI\'s) on library and folder files. Click a tag on a card to pick it.' },
+            const search = h('label', { class: 'mini-search', title: 'Tags are labels on library and folder files. Click a tag on a card to pick it.' },
                 h('input', { id: 'filtersTagSearch', type: 'search', placeholder: 'Search tags…', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Search tags' }));
             search.querySelector('input').addEventListener('input', paintTagPills);
             groups.push(fgroup('Tag', search, h('div', { class: 'pr', id: 'filtersTagRow' }, ...tagPills())));
@@ -818,7 +806,6 @@
         const filters = {
             hideAi: f.hideAi, exclude: f.exclude, commercialOnly: f.commercialOnly, hideShortForm: !!f.hideShortForm,
             libShow: state.site === 'folders' && state.kind === 'video' ? f.libShow || '' : '',
-            needsLook: state.site === 'folders' && !!f.needsLook,
             minQuality: audio || (searchSession && state.kind === 'texture') ? '' : f.minQuality,
             maxLength: state.kind === 'video' || audio ? Number(f.maxLength) || 0 : 0,
         };
@@ -993,7 +980,7 @@
                 showEmpty(`No ${KIND_LABEL[state.kind]} on ${SITE_LABEL[state.site]}`, agg.unsupported, suggestionFor());
             } else if (state.site === 'folders' && !(state.settings.localFolders || []).length) {
                 showEmpty('No folders added yet', 'Add folders with your own textures, packs or downloads. They become searchable here and in “All”, and files are used where they are.',
-                    h('button', { class: 'btn primary', text: 'Add your folders', onclick: () => openOrganizationSetup(OrganizationRoutes.setup('library')) }));
+                    h('button', { class: 'btn primary', text: 'Add your folders', onclick: () => openSettings('library') }));
             } else if (state.site === 'collections') {
                 showCollectionsEmpty();
             } else if (state.site === 'library') {
@@ -1405,28 +1392,6 @@
         return pl.count ? plural(pl.count, listUnit(item)) : '';
     }
 
-    // Session-only organization feedback: never persist these IDs or change provenance.
-    const changedOrganizationAssets = new Set(), changedOrganizationGroups = new Set();
-    function clearOrganizationChanges() {
-        changedOrganizationAssets.clear(); changedOrganizationGroups.clear();
-        document.querySelectorAll('.edit-changed').forEach(card => {
-            card.classList.remove('edit-changed'); card.querySelector('.edit-change-note')?.remove();
-        });
-    }
-    function acceptOrganizationResult(result, mode = 'organize') {
-        if (mode === 'remove') return clearOrganizationChanges();
-        if (!['organize', 'rebuild'].includes(mode)) return;
-        for (const key of result?.affectedAssetKeys || []) changedOrganizationAssets.add(key);
-        for (const id of result?.affectedGroupIds || []) changedOrganizationGroups.add(id);
-    }
-    function paintOrganizationChange(card, item) {
-        if (!changedOrganizationAssets.has(item.key) && !changedOrganizationGroups.has(item.group?.id)) return;
-        card.classList.add('edit-changed');
-        card.querySelector('.info').append(h('span', { class: 'edit-change-note', text: 'Changed this session' }));
-    }
-    function refreshOrganizationFeedback() {
-        if (['folders', 'library'].includes(state.site)) refreshManualView().catch(() => toast('Organization saved. Refresh the view to see it.', 'err'));
-    }
     function groupPresentationFor(item) {
         const children = inlineCache.get(item.key)?.items || state.items.filter(child => child.inlineOf === item.key);
         const presentation = window.StockAppearance.groupPresentation(item, state.settings, children);
@@ -1501,8 +1466,6 @@
         if (isFolderGroup(item)) media.append(h('span', { class: `badge src ${item.source}`, text: groupName(item) }));
         else if (!(['library', 'folders'].includes(state.site) && item.source === 'folders')) media.append(h('span', { class: `badge src ${item.source}`, text: SITE_LABEL[item.source] || item.source }));
         if (!item.playlist && item.duration) media.append(h('span', { class: 'badge dur', text: fmtDuration(item.duration, item.kind) }));
-        const look = isFolderGroup(item) ? StockNeedsLook.badge(h, item.group) : null;
-        if (look) media.append(look);
         media.append(h('div', { class: 'flags' }));
         if (plain) media.append(hoverActions(item), ...imageFacts(item));
         if (!item.playlist) media.append(starButton(item));
@@ -1515,7 +1478,7 @@
         const res = item.width && item.height && !item.sizeIsShape ? `${Math.min(item.width, item.height)}p` : '';
         const epCode = item.epTitle ? `S${String(item.season ?? 1).padStart(2, '0')}E${String(item.episode ?? 0).padStart(2, '0')} · ${item.epTitle}` : '';
         const folderSeries = item.playlist && item.playlist.folder === 'series';
-        const sub = h('div', { class: 'sub', title: item.summary || '' }, item.playlist ? [countText(item), folderSeries ? '' : item.author, item.albumInfo && item.albumInfo.year || ''].filter(Boolean).join(' · ') : epCode || item.author || SITE_LABEL[item.source]);
+        const sub = h('div', { class: 'sub', title: item.summary || '' }, item.playlist ? [countText(item), folderSeries ? '' : item.author].filter(Boolean).join(' · ') : epCode || item.author || SITE_LABEL[item.source]);
         if (item.source === 'openverse' && item.origin) sub.append(` · ${ORIGIN_LABEL[item.origin] || item.origin}`);
         if (item.source === 'link' && item.site) sub.append(` · ${item.site}`);
         // Library and "Your folders" show both kinds together: say which one it is.
@@ -1564,7 +1527,6 @@
             card.addEventListener('drop', e => moveDrop(e, cardDropTarget(e, item)));
             card.addEventListener('keydown', e => movePlace(e, { id: dropGroup.id }));
         }
-        paintOrganizationChange(card, item);
         paintFlags(card, item);
         if (basket.items.has(item.key)) { basket.items.set(item.key, item); card.classList.add('picked'); }
         card.addEventListener('mouseenter', () => { startHover(card, item); hovered = { card, item }; if (marks.has(item.key)) paintCardMark(card, item); });
@@ -1986,7 +1948,7 @@
                     const { revision } = await api.groupEditChoices();
                     const fresh = { ...req, expectedRevision: revision };
                     await api.editGroups({ ...fresh, confirmation: (await api.previewGroupEdit(fresh)).confirmation });
-                    clearOrganizationChanges(); await refreshManualView(); toast('Moved.', 'ok');
+                    await refreshManualView(); toast('Moved.', 'ok');
                 } catch (e) { toast(e.message, 'err'); }
             } });
             return false;
@@ -2041,7 +2003,6 @@
         try {
             if (plan.sections) await api.editSections(plan.sections);
             else if (!await sendDrop(plan.req)) { moveDrag = null; clearMoveVisuals(); return; }
-            clearOrganizationChanges();
             moveDrag = null;
             clearMoveVisuals();
             try {
@@ -2184,7 +2145,7 @@
             let saved = false;
             try {
                 await api.editGroups({ action: 'create', keys: [], division, role, label: name.value.trim(), expectedRevision: revision });
-                saved = true; clearOrganizationChanges(); dlg.close(); await refreshManualView(); toast('Created. Drag files or groups here.', 'ok');
+                saved = true; dlg.close(); await refreshManualView(); toast('Created. Drag files or groups here.', 'ok');
             } catch (err) {
                 if (saved) toast('Group saved. Refresh the view to see it.', 'err', { label: 'Refresh', run: refreshManualView });
                 else {
@@ -2229,21 +2190,11 @@
     function paintGroupSel() {
         if (editMode) { $('#groupBar')?.remove(); paintEditBar(); }
     }
-    // "Looks right": confirm flagged groups; a hand edit, so they stay flagged-off after a rescan.
-    async function looksRight(items) {
-        try {
-            for (const item of items) await api.confirmGroup(item.key, (await api.groupEditChoices()).revision);
-            toast(items.length > 1 ? `${items.length} groups confirmed.` : 'Confirmed.', 'ok');
-            await refreshEditActions();
-            if (editMode) await refreshManualView(); else await runSearch(true);
-        } catch (err) { toast(err.message, 'err'); }
-    }
     async function undoGroupEdit() {
         try {
             const { revision, canUndo } = await api.groupEditChoices();
             if (!canUndo) return toast('No group edit to undo.', 'err');
             await api.undoOrganization(revision);
-            clearOrganizationChanges();
             clearEditSelection(); await refreshManualView();
             toast('Group edit undone.', 'ok');
             refreshEditActions();
@@ -2258,7 +2209,6 @@
             const owner = listView?.item?.group;
             if (!owner?.stable) throw new Error('Open a local group first.');
             await api.editSections({ ...edit, groupId: owner.id, expectedRevision: owner.revision });
-            clearOrganizationChanges();
             if (!editMode) clearGroupSel();
             await refreshManualView();
             toast('Section edit saved. Undo is in Ctrl+K.', 'ok');
@@ -2281,7 +2231,6 @@
             const keys = selected.map(i => i.group?.stable ? i.group.id : i.key);
             try {
                 await api.editSections({ action, groupId: owner.id, sectionId: section?.id, label: name.value, destinationId: destination.value || null, keys, expectedRevision: ownerGroup ? (await api.groupEditChoices()).revision : owner.revision });
-                clearOrganizationChanges();
                 dlg.close(); if (!editMode) { clearGroupSel(); clearBasket(); } await refreshManualView(); toast('Section edit saved. Undo is in Ctrl+K.', 'ok');
             } catch (err) {
                 button.disabled = false;
@@ -2337,7 +2286,7 @@
                 let saved = false;
                 try {
                     await api.editGroups({ action, keys: action === 'merge' ? keys.filter(key => key !== target.value) : keys, expectedRevision: revision, ...(['create', 'rename'].includes(action) ? { label: name.value } : {}), ...(['move', 'merge'].includes(action) ? { targetId: target.value } : {}) });
-                    saved = true; clearOrganizationChanges();
+                    saved = true;
                     dlg.close(); if (!editMode) { clearGroupSel(); clearBasket(); } await refreshManualView();
                     toast('Group edit saved. Undo is in Ctrl+K.', 'ok');
                 } catch (err) {
@@ -2384,7 +2333,6 @@
             if (/stale|changed|refresh/i.test(err.message)) await refreshManualView().catch(() => {});
             throw err;
         }
-        clearOrganizationChanges();
         await refreshManualView();
         toast('Saved. Ctrl+Z undoes it.', 'ok');
     }
@@ -2394,7 +2342,6 @@
             const { revision, canRedo } = await api.groupEditChoices();
             if (!canRedo) return toast('No group edit to redo.', 'err');
             await api.redoOrganization(revision);
-            clearOrganizationChanges();
             clearEditSelection(); await refreshManualView();
             toast('Group edit redone.', 'ok');
             refreshEditActions();
@@ -2454,7 +2401,6 @@
             entry('Hide', 'edit.hide', () => toggleHidden(targets)),
             sep(), danger(entry('Dissolve franchise', 'edit.remove', () => ungroupCard(item), needOne())),
         ] : [
-            item.group.needsLook ? entry('Looks right', null, () => looksRight(targets)) : null,
             entry('Rename…', 'edit.rename', () => openGroupEditor(targets, 'rename'), manualActionReason(targets, 'rename')),
             entry('Details…', 'edit.details', () => editDialogs.openDetailsDialog(item), needOne()),
             sep(),
@@ -2482,7 +2428,7 @@
         e.preventDefault(); e.stopPropagation();
         showMenu(e, mi('Start a divider here…', () => openMoveDialog(m, 'divider')),
             mi('Rename divider…', () => openMoveDialog(m, 'divider'), { disabled: !m.divider }),
-            mi('Remove divider', async () => { try { await api.setDivider(m.key, ''); clearOrganizationChanges(); await reopenAlbum(); } catch (err) { toast(err.message, 'err'); } }, { disabled: !m.divider }),
+            mi('Remove divider', async () => { try { await api.setDivider(m.key, ''); await reopenAlbum(); } catch (err) { toast(err.message, 'err'); } }, { disabled: !m.divider }),
             h('div', { class: 'msep' }), mi('Remove from group', () => editRemove([m])), mi('Details…', () => editDialogs.openDetailsDialog(m), { k: keyOf('edit.details') }));
     }
     // A file in the Ungrouped list.
@@ -2514,7 +2460,7 @@
         return item ? [item] : [];
     }
     async function ungroupCard(item) {
-        try { await api.ungroup(item.key); clearOrganizationChanges(); toast('Ungrouped.', 'ok'); leavePlaylistView(); runSearch(true); }
+        try { await api.ungroup(item.key); toast('Ungrouped.', 'ok'); leavePlaylistView(); runSearch(true); }
         catch (err) { toast(err.message, 'err'); }
     }
     // Delete / the bar's Remove and Ungroup: files leave their group; a group inside a franchise leaves it; a loose group is taken apart.
@@ -2564,7 +2510,7 @@
     async function removeDivider(groupId, sectionId) {
         try {
             await api.editSections({ action: 'remove', groupId, sectionId, destinationId: null, expectedRevision: (await api.groupEditChoices()).revision });
-            clearOrganizationChanges(); await refreshManualView();
+            await refreshManualView();
             toast('Divider removed. Undo is in Ctrl+K.', 'ok');
         } catch (err) { if (/stale|changed|refresh/i.test(err.message)) await refreshManualView().catch(() => {}); toast(err.message, 'err'); }
     }
@@ -2596,7 +2542,7 @@
                     await api.editGroups({ action: 'reorder', division: g.division, parentId: g.parentId || null, order, expectedRevision });
                 } else return;
             }
-            clearOrganizationChanges(); await refreshManualView();
+            await refreshManualView();
         } catch (err) { if (/stale|changed|refresh/i.test(err.message)) await refreshManualView().catch(() => {}); toast(err.message, 'err'); }
     }
     // Arrow keys move focus between the visible cards (also inside franchise boxes and the open panel); Shift extends the selection.
@@ -4134,8 +4080,8 @@
         return el;
     }
     const trackWord = n => plural(n, 'track');
-    function albNode(item, { sectioned = false } = {}) {
-        const card = cardFor(item), n = item.playlist?.count || 0, year = item.albumInfo?.year || '';
+    function albNode(item) {
+        const card = cardFor(item), n = item.playlist?.count || 0;
         card.classList.add('alb'); card.classList.toggle('open', albumPanel.key === item.key);
         if (item.kind === 'video') {
             card.classList.add('vid');
@@ -4143,7 +4089,7 @@
             return card;
         }
         card.replaceChildren(coverEl(item), h('div', { class: 'col', style: 'min-width: 0' }, h('div', { class: 't', text: cardTitle(item), title: item.title }),
-            h('div', { class: 's', text: [editMode ? '' : year, n ? (sectioned && year && !editMode ? String(n) : trackWord(n)) : ''].filter(Boolean).join(' · ') })));
+            h('div', { class: 's', text: n ? trackWord(n) : '' })));
         return card;
     }
     const fmtTrackTime = s => { s = Math.round(s || 0); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
@@ -4219,7 +4165,7 @@
             const order = [...sections.map(s => ({ id: s.id, label: s.label })), { id: null, label: GROUP_LABEL[state.kind] || 'Albums' }];
             const known = new Set(sections.map(s => s.id)), secOf = a => (known.has(a.sectionId) ? a.sectionId : null); // a member under an unknown section still shows
             band.append(h('div', { class: 'fr-secs' }, ...order.map(s => [s, albums.filter(a => secOf(a) === s.id)]).filter(([, list]) => list.length)
-                .map(([s, list]) => dropZone(h('div', { class: 'sec', 'data-section': s.id || '' }, h('div', { class: 'sec-label', text: s.label }), h('div', { class: 'sec-row' }, ...list.map(a => albNode(a, { sectioned: true })))),
+                .map(([s, list]) => dropZone(h('div', { class: 'sec', 'data-section': s.id || '' }, h('div', { class: 'sec-label', text: s.label }), h('div', { class: 'sec-row' }, ...list.map(a => albNode(a)))),
                     { section: s.id, owner: f.group?.id }))));
         }
         // Edit library: drop on the band files into the franchise, on a section files under it (cards inside keep their own targets).
@@ -4310,17 +4256,17 @@
         paintOpenCover();
         const close = h('button', { type: 'button', class: 'ib sp-close', 'aria-label': 'Close album', onclick: closeAlbumPanel }, icon('close'));
         const head = facts => h('div', { class: 'sp-head' }, coverEl(item), h('div', { class: 'col' },
-            h('div', { class: 'sp-crumb', text: [fr ? cardTitle(fr) : GROUP_LABEL[state.kind] || 'Albums', item.section].filter(Boolean).join(' · ') }), h('div', { class: 'sp-title', text: item.albumInfo?.title || cardTitle(item), title: item.title }),
+            h('div', { class: 'sp-crumb', text: [fr ? cardTitle(fr) : GROUP_LABEL[state.kind] || 'Albums', item.section].filter(Boolean).join(' · ') }), h('div', { class: 'sp-title', text: cardTitle(item), title: item.title }),
             item.author ? h('div', { class: 'sp-artist', text: item.author }) : null, h('div', { class: 'sp-facts', text: facts })), close);
         const body = h('div', { class: 'tracks' }, h('div', { class: 'sp-note', text: 'Opening…' }));
-        panel.hidden = false; panel.replaceChildren(head([item.albumInfo?.year, trackWord(item.playlist?.count || 0)].filter(Boolean).join(' · ')), body);
+        panel.hidden = false; panel.replaceChildren(head([trackWord(item.playlist?.count || 0)].filter(Boolean).join(' · ')), body);
         try {
             const r = await api.openPlaylist(item.key, { category: item.category });
             if (req !== albumPanel.req) return;
             state.items = LV.insertMembers(state.items, item.key, browseVisible(r.items));
             const members = state.items.filter(i => i.inlineOf === item.key), discs = members.filter(i => i.divider).length;
             body.replaceChildren(...(members.length ? members.flatMap((m, n) => [...(m.divider && discs > 1 ? [h('div', { class: 'disc', text: m.divider })] : []), strkNode(m, n + 1 - (discs > 1 ? Math.max(0, members.slice(0, n + 1).map(x => !!x.divider).lastIndexOf(true)) : 0))]) : [h('div', { class: 'sp-note', text: `This ${groupWord(item)} is empty.` })]));
-            panel.firstChild.replaceWith(head([item.albumInfo?.year, discs > 1 ? `${discs} discs` : '', trackWord(members.length)].filter(Boolean).join(' · ')));
+            panel.firstChild.replaceWith(head([discs > 1 ? `${discs} discs` : '', trackWord(members.length)].filter(Boolean).join(' · ')));
             fetchAllAhead(members);
             fillLengths(members, () => req === albumPanel.req);
         } catch (e) {
@@ -4474,14 +4420,10 @@
     function tagRow(item) {
         if (state.site === 'library' || state.site === 'folders' || item.source === 'folders') return null;
         const list = item.aiTags || [];
-        const genres = (item.albumInfo && item.albumInfo.genres) || [];   // album cards: genres from the album cache
-        if (!list.length && genres.length) {
-            return h('div', { class: 'tags-wrap' }, h('div', { class: 'tags' }, ...genres.map(g => h('span', { class: 'tag', text: g, title: 'Genre (from Last.fm / MusicBrainz)' }))));
-        }
         if (!list.length || !state.settings.tagsOnCards) return null;
         const chips = list.slice(0, CARD_TAGS).map(t => h('button', {
             class: `tag${t.franchise ? ' franchise' : t.ai ? ' ai' : ''}`, type: 'button', 'data-act': 'tag', 'data-tag': t.name, text: t.name,
-            title: t.franchise ? `Franchise: show everything of “${t.name}”` : `${t.ai ? 'AI tag' : 'Your tag'}: show everything tagged “${t.name}” (right-click the card to edit)`,
+            title: t.franchise ? `Franchise: show everything of “${t.name}”` : `${t.ai ? 'Automatic tag' : 'Your tag'}: show everything tagged “${t.name}” (right-click the card to edit)`,
         }));
         if (list.length > CARD_TAGS) chips.push(h('button', {
             class: 'tag more', type: 'button', 'data-act': 'tags-edit', text: `+${list.length - CARD_TAGS}`,
@@ -4490,7 +4432,7 @@
         return h('div', { class: 'tags-wrap' }, h('div', { class: 'tags' }, ...chips));
     }
 
-    // New tags for a key (AI tagging finished it, or edited by hand): the card shows them right away.
+    // New tags for a key (edited by hand): the card shows them right away.
     function setTags(key, list) {
         const item = itemByKey(key);
         if (!item) return;
@@ -4514,9 +4456,9 @@
     }
     function paintTagEditor() {
         const list = tagsFor.aiTags || [];
-        $('#tagsList').replaceChildren(...(list.length ? list.map(t => h('span', { class: `tag${t.franchise ? ' franchise' : t.ai ? ' ai' : ''}`, title: t.franchise ? 'Franchise tag: change it from the card\'s menu' : t.ai ? 'Made by the AI' : 'Added by you' }, t.name,
+        $('#tagsList').replaceChildren(...(list.length ? list.map(t => h('span', { class: `tag${t.franchise ? ' franchise' : t.ai ? ' ai' : ''}`, title: t.franchise ? 'Franchise tag: change it from the card\'s menu' : t.ai ? 'Added automatically' : 'Added by you' }, t.name,
             t.franchise ? null : h('button', { type: 'button', title: `Remove “${t.name}”`, 'aria-label': `Remove ${t.name}`, text: '×', onclick: () => editTags(api.tagRemove(tagsFor.key, t.name)) })))
-            : [h('span', { class: 'none', text: state.settings.aiTagging ? 'No tags yet: the AI tags it when it gets to it, or add your own.' : 'No tags yet. Add your own, or switch on AI tags under Settings → AI and tagging.' })]));
+            : [h('span', { class: 'none', text: 'No tags yet. Add your own.' })]));
     }
     async function editTags(promise) {
         try {
@@ -4534,12 +4476,6 @@
     }
     $('#tagsAdd').addEventListener('click', addTypedTag);
     $('#tagsInput').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addTypedTag(); } });
-    $('#tagsRetag').addEventListener('click', async () => {
-        await editTags(api.aiRetag(tagsFor.key));
-        AiTagger.poke();
-        toast(state.settings.aiTagging ? 'It gets new AI tags in a moment (your own edits stay).' : 'Switch on AI tags under Settings → AI and tagging → Tagging to tag it.');
-    });
-
     // ---------- Folders: your disk (chunks 218, 226): tree with chevrons and pins, clickable path, tiles or list ----------
     const FOLDER_SVG = w => `<svg width="${w}" height="${w}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="${w > 20 ? 1 : 1.4}" stroke-linejoin="round" aria-hidden="true"><path d="M2 4.5h4l1.5 1.5H14v6.5H2z"/></svg>`;
     const CHEV_SVG = '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 1.5L7 5l-3.5 3.5"/></svg>';
@@ -4974,70 +4910,9 @@
             h('button', { role: 'menuitem', onclick: () => edit(item, go, 'paste') }, 'Paste a picture from the clipboard'),
             h('button', { role: 'menuitem', onclick: go('clear') }, 'Use the automatic cover'),
             h('div', { class: 'msep' }),
-            ['series', 'season'].includes(item.group.type)
-                ? h('button', { role: 'menuitem', onclick: async () => { closeCardMenu(); try { await api.lookupAgain(item.key); toast('Asking TVmaze again. Open the show again to see it.', 'ok'); } catch (err) { toast(err.message, 'err'); } } }, 'Look this show up again')
-                : null,
-            h('div', { class: 'msep' }),
             state.site === 'folders' ? mi('Edit library…', () => setEditMode(true), { k: keyOf('organization.edit') }) : null);
     }
 
-    // Editable review inside the guide: host reads and edits only; album evidence renders in its detail surface.
-    const reviewDialogs = LibraryReviewUI.dialogs({ h, document });
-    const reviewUI = LibraryReviewUI({ h, api, ...reviewDialogs,
-        modalOpen: () => [...document.querySelectorAll('dialog[open]')].some(d => d.id !== 'organizationGuideDlg'),
-        thumb: async key => { const p = await api.localThumb(key).catch(() => null); return p ? `${fileUrl(p)}?${Date.now()}` : null; },
-        covers: (item, done) => openCoverChoices(item, (how, arg) => async () => {
-            try { if (await api.setCover(item.key, how, arg, item.revision) !== undefined) await done(); } catch (err) { toast(err.message, 'err'); }
-        }),
-        exceptions: async ({ body, done }) => {
-            body.replaceChildren(h('p', { class: 'list-note', role: 'status', text: 'Reading album tags and catalogue evidence…' }));
-            try {
-                const plan = await api.organizePreview({ mode: 'enrich', scope: 'music' });
-                if (!plan.proposals?.length) { body.replaceChildren(h('p', { class: 'list-note', text: 'No album decisions are waiting. Uncertain files stay ungrouped and unchanged.' })); return; }
-                const panel = h('div', { class: 'review-evidence' }), accept = h('button', { type: 'button', class: 'primary' }), reject = h('button', { type: 'button', hidden: true });
-                body.replaceChildren(panel, h('div', { class: 'actions' }, accept));
-                renderAlbumReview(plan, { scope: 'music' }, { body: panel, accept, reject, extra: [], close: done });
-            } catch (err) { body.replaceChildren(h('p', { class: 'validation', role: 'alert', text: 'Could not read album evidence: ' + err.message })); }
-        } });
-    // On document: a repaint drops focus to the body, and the 1 / 2 answer keys must keep working.
-document.addEventListener('keydown', e => { if (!$('#organizationGuideDlg').open) return; if (setupUI.reviewing()) reviewUI.keydown(e); else setupUI.key(e); });
-    const setupUI = LibrarySetupUI({ $, h, api, fileUrl, settings: () => state.settings, flushCredentials: () => flushCredentials(), reviewer: reviewUI,
-        browse: () => { $('#organizationGuideDlg').close(); goSite('all'); },
-        dev: devOn,
-        save: async patch => { state.settings = await api.saveSettings(patch); AiTagger.settingsChanged(); },
-        addFolder: () => addFolder(), connections: () => { $('#organizationGuideDlg').close(); openSettings('ai'); },
-        legacyOptions: () => ({ notes: orgNotesGet(), rules: orgRulesGet().instructions || '' }),
-        library: async context => {
-            $('#organizationGuideDlg').close();
-            if (context.caller === 'settings') openSettings('library');
-            else goSite('folders');
-            setupOpener?.focus();
-        } });
-    let setupOpener = null;
-    function openOrganizationSetup(options = {}) {
-        if (options instanceof Event) options = {};
-        const opener = document.activeElement;
-        const caller = options.caller || ($('#settings').open ? 'settings' : 'library');
-        if ($('#settings').open) $('#settings').close();
-        setupOpener = opener;
-        if (!$('#organizationGuideDlg').open) $('#organizationGuideDlg').showModal();
-        return setupUI.enter({ ...options, caller });
-    }
-    $('#organizationGuideClose').addEventListener('click', () => setupUI.close());
-    $('#organizationGuideDlg').addEventListener('cancel', e => { e.preventDefault(); setupUI.close(); });
-    // Organization mutations still refresh Library cards; setup progress never does.
-    let organizationPaintedRevision = null;
-    api.onOrganizationStatus(async status => {
-        if (status.undoRevision != null && status.undoRevision !== organizationPaintedRevision) {
-            organizationPaintedRevision = status.undoRevision;
-            await refreshEditActions();
-            if (state.site === 'folders') runSearch(true);
-        }
-    });
-
-    // Album decisions render inside the guide's review; nothing here starts or saves without an explicit click.
-    let orgBusy = false;
-    let orgMutation = false;
     async function refreshEditActions() {
         const choices = await api.groupEditChoices().catch(() => null);
         groupCanUndo = !!choices?.canUndo;
@@ -5048,152 +4923,8 @@ document.addEventListener('keydown', e => { if (!$('#organizationGuideDlg').open
     function paintLibraryLine() {
         const o = libraryOverview, show = state.site === 'folders' && !!o?.organized;
         $('#libraryLine').hidden = !show;
-        if (show) $('#libraryLine').textContent = [`${o.organized.toLocaleString('en-US')} ${o.organized === 1 ? 'file' : 'files'} organized`, o.ungrouped ? `${o.ungrouped.toLocaleString('en-US')} need review` : ''].filter(Boolean).join(' · ');
+        if (show) $('#libraryLine').textContent = [`${o.organized.toLocaleString('en-US')} ${o.organized === 1 ? 'file' : 'files'} organized`, o.ungrouped ? `${o.ungrouped.toLocaleString('en-US')} ungrouped` : ''].filter(Boolean).join(' · ');
     }
-    const browsingEditScope = () => state.kind === 'audio' ? 'sfx' : state.kind === 'all' ? '' : state.kind;
-    const orgNotesGet = () => { try { return localStorage.getItem('orgNotes') || ''; } catch { return ''; } };
-    const orgRulesGet = () => { try { return JSON.parse(localStorage.getItem('orgRules') || '{}') || {}; } catch { return {}; } };
-    const orgSkipped = (n, why) => {
-        if (!n) return null;
-        const parts = [[why?.protected, 'would change your own edits'], [why?.invalid, 'were invalid AI answers'], [why?.unreadable, 'AI answers were unreadable'], [why?.dropped, 'clashed with other changes']]
-            .filter(([count]) => count).map(([count, text]) => count + ' ' + text);
-        return h('p', { class: 'org-note', text: 'Skipped ' + n + (parts.length ? ': ' + parts.join(', ') + '.' : '.') });
-    };
-
-    function renderAlbumReview(plan, options, surface) {
-        const { body, accept, reject } = surface;
-        const choices = [], units = plan.proposals.filter(p => p.type === 'album-review');
-        const message = h('p', { class: 'org-note', role: 'alert', hidden: true });
-        const update = () => { accept.disabled = orgBusy || !choices.some(c => c.pick()); };
-        const save = async picks => {
-            if (orgBusy || orgMutation || !picks.length) return;
-            orgBusy = orgMutation = true;
-            const buttons = [accept, reject, ...surface.extra];
-            buttons.forEach(b => { b.disabled = true; });
-            try {
-                const result = await api.organizeApply({ id: plan.id, picks });
-                acceptOrganizationResult(result, 'enrich'); refreshOrganizationFeedback(); refreshEditActions();
-                orgBusy = orgMutation = false;
-                buttons.forEach(b => { b.disabled = false; });
-                surface.close(); toast('Album decisions saved. Undo is available.', 'ok');
-            } catch (err) {
-                message.textContent = 'Nothing saved: ' + err.message;
-                message.hidden = false;
-                orgBusy = orgMutation = false; buttons.forEach(b => { b.disabled = false; }); update();
-            }
-        };
-        const files = (label, rows) => rows.length ? h('details', { class: 'org-tree', open: label.startsWith('Unsupported') },
-            h('summary', { text: label + ' (' + rows.length + ')' }), h('ul', {}, ...rows.map(f => h('li', { text: f.name }))))
-            : h('p', { class: 'org-note', text: label + ' (0)' });
-        const rows = units.map(unit => {
-            let selected = null;
-            const details = h('div', { class: 'org-album-selection' });
-            const fields = ['identity', 'edition', 'display-name', 'credits', 'artwork'].map(field => ({ field,
-                box: h('input', { type: 'checkbox', 'aria-label': unit.name + ' · ' + field }) }));
-            const split = h('input', { type: 'checkbox' });
-            const splitLabel = h('label', { class: 'check' }, split, 'Split the entire supported subset into a new album; keep leftovers here');
-            const artSelect = h('select', { 'aria-label': unit.name + ' · picture' });
-            const picture = h('div', { class: 'org-album-picture' });
-            const suitable = h('input', { type: 'checkbox' });
-            const suitability = h('label', { class: 'check' }, suitable, 'I viewed this exact picture and confirm it is suitable album art');
-            const labels = { identity: 'Album identity', edition: 'Edition (leave unchecked if unresolved)', 'display-name': 'Change display name (personal names stay protected)', credits: 'Per-recording artists / composers', artwork: 'Use the explicitly confirmed picture as album cover' };
-            const artChanged = () => {
-                suitable.checked = false;
-                const art = selected?.artwork.find(a => a.token === artSelect.value);
-                picture.replaceChildren(...(art ? [art.thumb ? h('img', { class: 'org-cover', src: art.thumb, alt: 'Unconfirmed album picture · ' + art.types.join(', '), width: '160', height: '160' }) : h('p', { text: art.reason || 'Picture unavailable or rejected; retry without artwork.' }),
-                    h('p', { class: 'org-note', text: 'Cover Art Archive · release ' + art.releaseId + ' · image ' + art.imageId + ' · ' + art.types.join(', ') + ' · ' + art.comment + ' · Unreviewed, even if front/approved.' })] : []));
-                suitable.disabled = !art?.thumb || art.rejected;
-                if (art?.thumb) {
-                    suitable.disabled = true;
-                    const image = picture.children[0];
-                    image.addEventListener('load', () => { suitable.disabled = !!art.rejected; });
-                    image.addEventListener('error', () => { suitable.disabled = true; suitable.checked = false; });
-                    if (image.complete && image.naturalWidth) suitable.disabled = !!art.rejected;
-                }
-                update();
-            };
-            artSelect.addEventListener('change', artChanged);
-            const pick = () => {
-                const chosen = fields.filter(f => f.box.checked && !f.box.disabled).map(f => f.field);
-                return selected && chosen.length ? { id: unit.id, action: 'accept', candidateToken: selected.token, split: split.checked, fields: chosen,
-                    ...(chosen.includes('artwork') ? { artworkToken: artSelect.value, confirmAlbumArt: suitable.checked && !suitable.disabled } : {}) } : null;
-            };
-            choices.push({ pick });
-            const choose = (c, consensus = false) => {
-                selected = c; split.checked = suitable.checked = false;
-                fields.forEach(f => { f.box.checked = false; f.box.disabled = consensus && ['edition', 'credits', 'artwork'].includes(f.field)
-                    || f.field === 'identity' && c.identityRejected || f.field === 'edition' && c.editionRejected; });
-                splitLabel.hidden = c.supported.length === unit.files.length;
-                artSelect.replaceChildren(h('option', { value: '', text: 'Choose a picture…' }), ...c.artwork.map(a => h('option', { value: a.token, text: 'Image ' + a.imageId + ' · ' + a.types.join(', ') + (a.rejected ? ' · rejected' : '') })));
-                artSelect.value = ''; picture.replaceChildren(); suitable.disabled = true;
-                details.replaceChildren(files('Exact affected files', c.supported), files('Unsupported / kept in source collection', c.unsupported),
-                    files('Missing evidence (may overlap)', c.missingEvidence), splitLabel,
-                    ...fields.map(f => h('label', { class: 'check' }, f.box, labels[f.field])),
-                    c.credits.length ? h('details', { class: 'org-tree' }, h('summary', { text: 'Recording credits (never album artist)' }),
-                        ...c.credits.map(cr => h('p', { text: cr.file.name + ' · Artists: ' + cr.artists.map(p => p.name).join(', ') + ' · Composers: ' + cr.composers.map(p => p.name).join(', ') }))) : null,
-                    h('p', { class: 'org-note', text: 'Artwork evidence: ' + c.artworkState }), artSelect, picture, suitability);
-                update();
-            };
-            for (const field of fields) field.box.addEventListener('change', update);
-            split.addEventListener('change', update); suitable.addEventListener('change', update);
-            const candidates = h('div', { class: 'org-album-editions' }, ...unit.candidates.map(c => {
-                const radio = h('input', { type: 'radio', name: unit.id + '-edition', value: c.token });
-                radio.addEventListener('change', () => choose(c));
-                return h('label', { class: 'org-album-edition' }, radio,
-                    h('strong', { text: c.title }), h('span', { text: c.source + ' · ' + (c.date || 'Date unknown') + ' · ' + (c.country || 'Country unknown') }),
-                    h('span', { text: c.supported.length + ' / ' + unit.files.length + ' supported · ' + c.unsupported.length + ' unsupported' }),
-                    c.support ? h('span', { text: c.support.exactTitle + ' title/duration · ' + c.support.positionDuration + ' position/duration · ' + c.support.conflicting + ' conflicting' }) : null,
-                    h('small', { text: 'Release ' + c.releaseId }), c.identityRejected || c.editionRejected ? h('span', { text: 'Saved rejection applies to this membership' }) : null);
-            }));
-            if (unit.consensusToken) {
-                const radio = h('input', { type: 'radio', name: unit.id + '-edition' });
-                radio.addEventListener('change', () => choose({ ...unit.candidates[0], token: unit.consensusToken }, true));
-                candidates.append(h('label', { class: 'check' }, radio, 'Shared album identity only · edition unresolved'));
-            }
-            const rejection = h('select', { 'aria-label': unit.name + ' · rejection' }, h('option', { value: '', text: 'Choose exact rejection…' }),
-                ...unit.rejections.map(r => h('option', { value: r.token, text: r.label })));
-            const rejectOne = h('button', { type: 'button', class: 'btn small', text: 'Save rejection', disabled: true });
-            rejection.addEventListener('change', () => { rejectOne.disabled = !rejection.value; });
-            rejectOne.onclick = () => save([{ id: unit.id, action: 'reject', rejectionToken: rejection.value }]);
-            const resetBoxes = unit.resets.map(r => ({ ...r, box: h('input', { type: 'checkbox' }) }));
-            const confirmReset = h('input', { type: 'checkbox' });
-            const reset = h('button', { type: 'button', class: 'btn small', text: 'Reset selected personal album decisions', disabled: true });
-            const updateReset = () => { reset.disabled = !confirmReset.checked || !resetBoxes.some(r => r.box.checked); };
-            confirmReset.addEventListener('change', updateReset); resetBoxes.forEach(r => r.box.addEventListener('change', updateReset));
-            reset.onclick = () => save([{ id: unit.id, action: 'reset-decisions', resetTokens: resetBoxes.filter(r => r.box.checked).map(r => r.token), confirmReset: confirmReset.checked }]);
-            return h('section', { class: 'org-prop org-album-unit' }, h('h3', { text: unit.name }),
-                h('p', { class: 'org-note', text: unit.searchState === 'completed' ? unit.candidates.length ? 'Compare evidence; no edition or artwork is preselected.' : 'These queries returned no candidate. This does not prove there is no catalog match.' : 'Incomplete / not analyzed. No negative match is saved. Close and retry this review.' }),
-                ...unit.decisions.map(d => h('details', { class: 'org-tree' },
-                    h('summary', { text: (d.label || d.field) + (d.previousMembership ? ' · retained for previous membership; does not extend to new files' : ' · saved personal decision') }),
-                    ...(d.scopes || []).map(s => files(s.kind || 'Saved membership', s.files)))),
-                files('Unmeasured (may overlap unsupported)', unit.unmeasured), candidates, details,
-                unit.rejections.length ? h('details', { class: 'org-tree' }, h('summary', { text: 'Save an exact rejection' }), rejection, rejectOne,
-                    h('p', { class: 'org-note', text: 'Saves only this rejection and replaces the current undo. Unticking or closing saves nothing.' })) : null,
-                resetBoxes.length ? h('details', { class: 'org-tree' }, h('summary', { text: 'Reset personal album decisions' }),
-                    ...resetBoxes.map(r => h('label', { class: 'check' }, r.box, r.label)), h('label', { class: 'check' }, confirmReset, 'Confirm selected scope. Names, tags, placements and manual covers stay. This replaces the current undo.'), reset) : null);
-        });
-        // Embedded consensus corrections retain their existing fields and public payload on the same review.
-        for (const unit of plan.proposals.filter(p => p.type !== 'album-review')) {
-            const parts = unit.fields.map(f => ({ ...f, box: h('input', { type: 'checkbox' }) }));
-            parts.forEach(f => f.box.addEventListener('change', update));
-            choices.push({ pick: () => parts.some(f => f.box.checked) ? { id: unit.id, fields: parts.filter(f => f.box.checked).map(f => f.field) } : null });
-            rows.push(h('section', { class: 'org-prop' }, h('h3', { text: unit.name + ' · embedded consensus' }),
-                ...parts.map(f => h('label', { class: 'check' }, f.box, f.field + ': ' + f.before + ' → ' + f.after))));
-        }
-        body.replaceChildren(h('p', { class: 'org-note', text: 'Choose only the exceptions you want to save. Identity, edition, names, credits and artwork are independent. Tags stay unchanged. One save, one undo. Close saves nothing.' }),
-            orgSkipped(plan.outcomes?.skipped) || '', message, ...rows);
-        reject.hidden = true;
-        accept.hidden = !rows.length; accept.textContent = 'Save selected album decisions';
-        accept.onclick = () => save(choices.map(c => c.pick()).filter(Boolean));
-        update();
-    }
-
-    api.onOrganizeProgress(p => setupUI.progress(p));
-    api.onAutoFiled(({ count, label }) => toast(`Filed ${count} new file${count === 1 ? '' : 's'} into ${label}`, 'ok', { label: 'Undo', run: undoGroupEdit }));
-    // Check hook: ?openSetup=1 opens the Organize your library guide once the mock app has started.
-    if (/[?&]openSetup=/.test(globalThis.location?.search || '')) setTimeout(() => openOrganizationSetup(OrganizationRoutes.setup('library')), 800);
-    $('#folderOrganize').addEventListener('click', () => openOrganizationSetup(OrganizationRoutes.setup('settings')));
-    $('#settingsAlbumReview').addEventListener('click', () => openOrganizationSetup(OrganizationRoutes.albums('settings')));
 
     // Metadata and older video-kind actions share a small name dialog. No media file is touched.
     const MOVE_MODES = {
@@ -5232,7 +4963,6 @@ document.addEventListener('keydown', e => { if (!$('#organizationGuideDlg').open
             try {
                 if (mode === 'divider') {
                     await api.setDivider(item.key, name);
-                    clearOrganizationChanges();
                     dlg.close();
                     toast(`Divider: “${name}”.`, 'ok');
                     await reopenAlbum();
@@ -5241,7 +4971,6 @@ document.addEventListener('keydown', e => { if (!$('#organizationGuideDlg').open
                 if (mode === 'section' || mode === 'renameSection') {
                     if (mode === 'section') await api.setSection(item.key, item.franchiseName, name);
                     else await api.renameSection(item.key, item.sectionFrom, name);
-                    clearOrganizationChanges();
                     dlg.close();
                     toast(name ? `Section: “${name}”.` : 'Taken out of its section.', 'ok');
                     await reopenAlbum();
@@ -5250,7 +4979,6 @@ document.addEventListener('keydown', e => { if (!$('#organizationGuideDlg').open
                 if (mode === 'franchise') await api.setFranchise(item.key, destination, revision);
                 else if (mode === 'tag') await api.setFranchiseTag(item.key, name);
                 else throw new Error('Unknown edit action.');
-                clearOrganizationChanges();
                 dlg.close();
                 toast(mode === 'tag' ? (name ? `Tag: “${name}”.` : 'Using the franchise name.') : name ? `Done: “${name}”.` : 'Taken out of its franchise.', 'ok');
                 leavePlaylistView();
@@ -5334,7 +5062,6 @@ document.addEventListener('keydown', e => { if (!$('#organizationGuideDlg').open
             state.busy.set(key, fraction);
         }
         repaint(key);
-        if (done) AiTagger.poke(); // new downloads are tagged first
     });
 
     // Dragging starts only after a clear move (15 px with the button held), so a click with a
@@ -5486,7 +5213,6 @@ document.addEventListener('keydown', e => { if (!$('#organizationGuideDlg').open
     actions.add({ id: 'shuffle-again', title: 'Shuffle again', keywords: 'random new', when: ctx => ctx.randomOpen, run: () => shuffleAgain() });
     const inEditScope = ctx => ctx.scope === 'folders' || ctx.scope === 'library';
     actions.add({ id: 'edit-manual', title: () => (editMode ? 'Finish editing groups' : 'Edit groups'), keywords: 'organise organization select groups move', hint: 'library', when: inEditScope, run: () => setEditMode(!editMode) });
-    actions.add({ id: 'edit-album-details', title: 'Review album details…', keywords: 'organise album title artist tags metadata review enrich', hint: 'library', when: inEditScope, run: () => openOrganizationSetup(OrganizationRoutes.albums('library')) });
     actions.add({ id: 'edit-undo', title: 'Undo last organization change', keywords: 'organise organization undo revert', hint: 'library', when: ctx => inEditScope(ctx) && groupCanUndo, run: () => undoGroupEdit() });
     Act.addScopeActions(actions, goScope);
     for (const kind of ALL_KINDS) {
@@ -5565,7 +5291,7 @@ document.addEventListener('keydown', e => { if (!$('#organizationGuideDlg').open
     }, true);
 
     // ---------- settings (plugin/js/settings.js) ----------
-    const { form, esc, SAVE_SUB, status, joinPath, sourceBadges, paintAppearance, paintHelp, paintAiStatus, paintKeyReminder, addFolder, plain, openSettings, flushCredentials } = window.StockSettings({ api, $, ui, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, savePrefs, buildTabs, syncControls, paintMusicLayout, runSearch, hover, pick, leavePlaylistView, setTags, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, clearOrganizationChanges, paintSoundControls, syncGifAutoplay, paintEditBar, paintLibrary: () => { if (bandsOn()) paintBands(); } });
+    const { form, esc, SAVE_SUB, status, joinPath, sourceBadges, paintAppearance, paintHelp, paintKeyReminder, addFolder, plain, openSettings, flushCredentials } = window.StockSettings({ api, $, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, savePrefs, buildTabs, syncControls, paintMusicLayout, runSearch, hover, pick, leavePlaylistView, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, paintSoundControls, syncGifAutoplay, paintEditBar, paintLibrary: () => { if (bandsOn()) paintBands(); } });
 
     // ---------- player (plugin/js/player.js) and cover editor (plugin/js/coveredit.js) ----------
     const player = window.StockPlayer({ api, $, ui, SITE_LABEL, state, cardTitle, groupFor, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, applyFilter, showTag, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, trackMode, SAVE_SUB, joinPath });
@@ -5795,7 +5521,6 @@ document.addEventListener('keydown', e => { if (!$('#organizationGuideDlg').open
             if (!r.list.length) { body.replaceChildren(h('p', { class: 't3 credits-pad', text: 'Nothing downloaded from Stock Browser yet.' })); return; }
             const shown = r.list.some(c => c.onTimeline) ? r.list.filter(c => c.onTimeline) : r.list;
             const b = Credits.bucketCredits(shown);
-            $('#creditsTmdb').hidden = !shown.some(c => /tmdb/i.test(c.site || '')); // shortcut: film credits are spotted by site name, fix when films carry their own flag
             const row = (c, rights) => h('div', { class: 'row credit-row' },
                 c.localThumb || c.thumb ? h('img', { class: 'thumb', src: c.localThumb ? fileUrl(c.localThumb) : c.thumb, alt: '', draggable: 'false' }) : h('div', { class: 'thumb' }),
                 h('div', { class: 'grow' }, h('div', { class: 'trunc credit-t', text: c.title }),
@@ -5966,13 +5691,6 @@ document.addEventListener('keydown', e => { if (!$('#organizationGuideDlg').open
         startupMark('firstPaint');
         runSearch(true);
         paintKeyReminder();
-        // AI tags in the background, only while the panel isn't being used (Settings → AI and tagging).
-        AiTagger.start(api, {
-            settings: () => state.settings,
-            isIdle: () => !$('#settings').open && !state.busy.size && state.playerIndex < 0 && !hover.card,
-            tagged: setTags,
-            status: info => { ui.aiInfo = info; paintAiStatus(); },
-        });
         setTimeout(() => checkUpdates(false), 8000);
         setInterval(pollResolve, 4000);
         $('#q').focus();

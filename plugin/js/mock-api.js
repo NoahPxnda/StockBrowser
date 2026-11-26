@@ -2,30 +2,14 @@
 // Never loaded inside the plugin: boot.js only pulls it in when the real bridge is missing.
 (() => {
     const COLORS = ['#3b6e9e', '#8a5a3c', '#4f7d4a', '#6b4f8a', '#9e3b55', '#3c8a85'];
-    let organizationReset = false, organizationUndo = null, organizationMode = 'organize';
     // ?resolve=off: in Resolve, no project. ?resolve=solo: standalone.
     const mockParams = new URLSearchParams(location.search);
-    let organizeProgress = () => {}, organizationStatus = () => {};
-    let organizationJob = { state: 'idle', pending: 0, total: 0, processed: 0 };
-
-    // Deterministic UI fixtures only; never issue provider requests or simulate elapsed progress.
-    const setupListeners = new Set();
-    const setupJobs = ['organise', 'details', 'tags'], setupDivisions = ['video', 'music', 'sfx', 'image', 'texture', 'gif'];
-    let setupRun = { state: 'idle', revision: 0, stages: [], queued: 0 };
-    if (['running', 'paused', 'completed-with-exceptions'].includes(mockParams.get('setupRun'))) {
-        setupRun = { state: mockParams.get('setupRun'), runId: 'fixture-library-run', revision: 3, jobs: setupJobs, divisions: setupDivisions, future: true, total: 48, job: 'details', queued: 0,
-            stages: setupJobs.map((id, i) => ({ id, state: i === 0 ? 'completed' : i === 1 ? 'running' : 'pending', total: 48, processed: i === 0 ? 48 : i === 1 ? 12 : 0, exceptions: 0 })) };
-        if (setupRun.state === 'completed-with-exceptions') { setupRun.job = null; setupRun.stages = setupRun.stages.map(s => ({ ...s, state: 'completed-with-exceptions', processed: 48, exceptions: 1, outcomes: { changed: 47, review: 1 } })); }
-    }
-    const setupCopy = () => JSON.parse(JSON.stringify(setupRun));
-    const setupPublish = () => { const result = setupCopy(); for (const listener of setupListeners) listener(result); return result; };
-    let organizeRows = [];
     const mockResolve = mockParams.get('resolve');
-    // Explicit setup fixtures keep only onboarding state and folder registration across reloads.
+    // Explicit setup fixtures keep only folder registration across reloads.
     const mockSetup = mockParams.get('setup');
     const setupStorage = mockSetup === 'fresh' || mockSetup === 'existing' ? `stock-browser:setup:${mockSetup}` : null;
     const persistSetup = () => {
-        if (setupStorage) localStorage.setItem(setupStorage, JSON.stringify({ librarySetup: settings.librarySetup, localFolders: settings.localFolders }));
+        if (setupStorage) localStorage.setItem(setupStorage, JSON.stringify({ localFolders: settings.localFolders }));
     };
     const mockResolveInfo = () => mockResolve === 'off' ? { connected: true, project: null } : mockResolve === 'solo' ? { connected: false } : { connected: true, project: 'Mock Project', projectId: 'P1', timeline: 'Timeline 1' };
     const SOURCES = [
@@ -61,13 +45,12 @@
     ];
     const settings = {
         devMode: mockParams.has('organizer'),
-        librarySetup: mockSetup === 'fresh' ? 'pending' : 'legacy',
-        uiScale: 'auto', hoverPreviews: true, hoverKey: 'p', hideHelp: false, updateChecks: true, albumOnlineMatching: false, shutterstockSubscription: '', shutterstockSandbox: false,
+        uiScale: 'auto', hoverPreviews: true, hoverKey: 'p', hideHelp: false, updateChecks: true, copySiteTags: false, shutterstockSubscription: '', shutterstockSandbox: false,
         accent: '', playheadColor: '', playheadStyle: 'line', playheadWidth: 2, panelTone: 'charcoal', cardRound: 10,  showResultCount: true,
         pexelsKey: '', pixabayKey: 'x', braveKey: '', freesoundKey: 'x', freesoundClientId: '', freesoundToken: null,
         libraryDir: 'C:\\Users\\you\\Videos\\Stock Library', saveDirs: { video: '', sfx: 'D:\\SFX', music: '', image: '', texture: '', gif: '' },
         unsplashKey: '', flickrKey: 'x', smithsonianKey: 'x', shutterstockKey: 'x', youtubeKey: 'x', jamendoKey: 'x', giphyKey: 'x', youtubePlaylists: true, embedCovers: true, keyReminder: true, poolBins: { video: '', sfx: 'SFX', music: '', image: '', gif: '' }, poolBinsCurrent: false, projectBins: {}, notInAll: ['folders', 'brave'], youtubeMode: 'av', youtubeAudioFormat: 'mp3', youtubeFolders: ['C:/Users/you/Videos/yt-dlp'], ytdlpPath: '', videoQuality: '1080p', imageQuality: 'large',
-        soundQuality: 'hq-mp3', reuseAnyQuality: true, movePlayhead: true, searchDefaults: null, hoverVolume: 0.5, aiTagMinFiles: '3', lastSite: 'all', lastKind: 'video', cardSize: {},
+        soundQuality: 'hq-mp3', reuseAnyQuality: true, movePlayhead: true, searchDefaults: null, hoverVolume: 0.5, lastSite: 'all', lastKind: 'video', cardSize: {},
         disabledSources: ['unsplash', 'cleveland', 'shutterstock', 'wikimedia', 'met'], knownSources: [], levelPreviews: true, compressVolume: false, normalizeSounds: 'off', ffmpegPath: '', textureQuality: '2k', localFolders: ['C:/Textures/Texturelabs', 'D:/Music', 'D:/Anime'], folderTypes: { 'D:/Music': 'music' }, onlineCovers: false, filters: { hideAi: true, minQuality: '', maxLength: 0, sort: 'popular', exclude: '' },
         // Chunk 219 defaults.
         textureTab: 'own', illustrationTab: 'own', musicCoverTitles: 'always', gifAutoplay: true, showUngroupedBelow: true, showAppearancePage: false,
@@ -78,7 +61,7 @@
     // Only the board's sites are on, the day for result mixing is pinned, and the lists below are split between sites
     // so that the seeded mix of that day comes out in the board's order.
     const fixtureName = mockParams.get('fixture');
-    const libFixture = ['library', 'edit', 'setup', 'dialogs'].includes(fixtureName); // chunk 217, see below
+    const libFixture = ['library', 'edit', 'dialogs'].includes(fixtureName); // chunk 217, see below
     const editFx = fixtureName === 'edit' || fixtureName === 'dialogs'; // chunk 221: Dialogs board = the Edit library data plus a 6-track album
     const grey = (w, h, shade = '#2a2a30') => 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="${shade}"/></svg>`);
     // A CSS linear-gradient as an SVG picture, so the fixture thumbnails stand in for the boards' art (v1..v8).
@@ -134,62 +117,28 @@
         if (!SOURCES.some(x => x.name === 'vimeo')) SOURCES.push({ name: 'vimeo', label: 'Vimeo', kinds: ['video'], keyUrl: 'https://vimeo.com/', needsKey: true, keySetting: 'vimeoKey' });
         SOURCES.find(x => x.name === 'pixabay').kinds.push('audio');
         Object.assign(settings, {
-            uiScale: 'fixed', hoverVolume: 0.64, lastKind: FIXTURE.kind, lastSite: 'all', notInAll: FIXTURE.notInAll, pexelsKey: 'x', unsplashKey: 'x', keyReminder: false, skipSilence: true, localFolders: [], librarySetup: 'completed',
+            uiScale: 'fixed', hoverVolume: 0.64, lastKind: FIXTURE.kind, lastSite: 'all', notInAll: FIXTURE.notInAll, pexelsKey: 'x', unsplashKey: 'x', keyReminder: false, skipSilence: true, localFolders: [],
             disabledSources: SOURCES.map(x => x.name).filter(n => !FIXTURE.sites.includes(n) && n !== 'folders'),
         });
         window.__mixDay = '2026-11-20';
     }
-    // ?fixture=keys (chunk 219): the SitesKeys board. Keys for Pexels, YouTube, Freesound, Unsplash and Last.fm; none for Pixabay, Brave, TMDB.
+    // ?fixture=keys (chunk 219): the SitesKeys board. Keys for Pexels, YouTube, Freesound and Unsplash; none for Pixabay or Brave.
     if (fixtureName === 'keys') { // only the board's sites, in its order; Your folders stays for the search machinery
         const keep = ['pexels', 'pixabay', 'nasa', 'youtube', 'unsplash', 'brave', 'freesound', 'archive', 'openverse', 'polyhaven', 'giphy', 'folders'];
         const all = SOURCES.splice(0, SOURCES.length);
         keep.forEach(n => { const x = all.find(y => y.name === n); if (x) SOURCES.push(x); });
         const gp = SOURCES.find(y => y.name === 'giphy'); if (gp) gp.needsKey = false; // the board lists no GIPHY key row
     }
-    if (fixtureName === 'keys') Object.assign(settings, { disabledSources: ['brave'], notInAll: ['folders', 'youtube', 'openverse'], noPreview: ['unsplash'], pexelsKey: 'fixture-key-pexels', pixabayKey: '', braveKey: '', youtubeKey: 'fixture-key-youtube', freesoundKey: 'fixture-key-freesound', unsplashKey: 'fixture-key-unsplash', flickrKey: '', smithsonianKey: '', shutterstockKey: '', jamendoKey: '', giphyKey: 'fixture-key-giphy', lastfmKey: 'fixture-key-lastfm', tmdbKey: '',
+    if (fixtureName === 'keys') Object.assign(settings, { disabledSources: ['brave'], notInAll: ['folders', 'youtube', 'openverse'], noPreview: ['unsplash'], pexelsKey: 'fixture-key-pexels', pixabayKey: '', braveKey: '', youtubeKey: 'fixture-key-youtube', freesoundKey: 'fixture-key-freesound', unsplashKey: 'fixture-key-unsplash', flickrKey: '', smithsonianKey: '', shutterstockKey: '', jamendoKey: '', giphyKey: 'fixture-key-giphy',
         // SearchSet board: Video max length 1 min; Pexels and YouTube video have their own minimum resolution.
         searchDefaults: { version: 1, common: { hideAi: true, commercialOnly: false, hideShortForm: false, orientation: '', minQuality: '', maxLength: 0, sort: 'popular', cc0Only: false, exclude: '', gifType: 'gifs' },
             media: { video: { maxLength: 60 } }, sites: {}, siteMedia: { pexels: { video: { minQuality: '4k' } }, youtube: { video: { minQuality: '1080p' } } } } });
     // ?fixture=folders (chunk 218): the Folders board, your disk read-only. Roots: the library and two folders.
-    if (fixtureName === 'folders') Object.assign(settings, { uiScale: 'fixed', hoverVolume: 0.64, lastSite: 'disk', lastKind: 'video', keyReminder: false, libraryDir: 'C:\\Stock Library', localFolders: ['D:\\Projects', 'E:\\Samples'], librarySetup: 'completed' });
-    if (libFixture) Object.assign(settings, { uiScale: 'fixed', hoverVolume: 0.64, lastKind: 'music', lastSite: 'folders', showUngroupedPanel: true, keyReminder: false, localFolders: ['C:\\Music'], librarySetup: 'completed' });
-    // ?fixture=setup: the Organize your library question screen (Setup board). Answers change this list.
-    const setupFx = fixtureName === 'setup';
-    if (setupFx) Object.assign(settings, { uiScale: 'fixed', hoverVolume: 0.64, keyReminder: false, aiProvider: 'mock', aiModels: { mock: 'mock' }, librarySetup: 'completed', localFolders: [], lastKind: 'music', lastSite: 'folders' });
-    let setupGroups = [];
-    if (setupFx) {
-        const mem = (parentId, names, flag) => names.map((name, i) => ({ id: parentId + '-' + i, name, division: 'music', parentId, role: 'set', more: 9 + i, ...(flag === i ? { needsLook: true, why: 'folder-name' } : {}) }));
-        const fr = (id, name, division = 'music') => ({ id, name, division, role: 'umbrella' });
-        const albums = ['Lo-fi Beds Vol. 2', 'Cinematic Rises', 'Chiptune Pack', 'Nordic Ambience', 'Trailer Hits', 'Hope Piano'];
-        const sounds = [['Transitions', 140, 'sfx'], ['Ambience', 62, 'sfx'], ['Interview B-roll', 34, 'video'], ['Risers', 28, 'sfx'], ['Drone shots', 19, 'video'], ['UI clicks', 41, 'sfx']];
-        const counts = [24, 18, 30, 11, 20, 9];
-        setupGroups = [
-            { id: 'j-sbr', name: 'Steel Ball Run Fan OST', division: 'music', parentId: 'j', role: 'set', more: 14, folder: 'Downloads/fan', needsLook: true, why: 'series-by-title' },
-            fr('j', "JoJo's Bizarre Adventure"), ...mem('j', ['Stardust Crusaders', 'Diamond Is Unbreakable', 'Golden Wind', 'Stone Ocean', 'Phantom Blood']),
-            fr('d', 'Danganronpa'), ...mem('d', ['Danganronpa OST', 'Goodbye Despair', 'Danganronpa V3', 'Despair Remixed', 'Hope Piano II']),
-            fr('f', 'FNAF fan soundtracks'), ...mem('f', ['Night One', 'Night Two', 'Night Three', 'Night Four'], 1),
-            ...albums.map((name, i) => ({ id: 'a' + i, name, division: 'music', role: 'set', more: counts[i], ...(name === 'Chiptune Pack' ? { needsLook: true, why: 'folder-name' } : {}) })),
-            ...Array.from({ length: 18 }, (_, i) => ({ id: 'x' + i, name: 'Album ' + (i + 7), division: 'music', role: 'set', more: 8 + i })),
-            ...sounds.map(([name, n, division], i) => ({ id: 's' + i, name, division, role: 'set', more: n })),
-            ...Array.from({ length: 5 }, (_, i) => ({ id: 'sx' + i, name: 'Sound set ' + (i + 7), division: 'sfx', role: 'set', more: 12 + i }))
-        ];
-    }
-    const setupOverview = () => {
-        const divisions = { video: [], image: [], texture: [], gif: [], music: [], sfx: [] };
-        for (const g of setupGroups) divisions[g.division].push({ ...g });
-        return { revision: 1, canUndo: false, organized: 62, ungrouped: 22, needsLook: setupGroups.filter(g => g.needsLook).length, divisions };
-    };
-    const setupAnswer = (key, how) => {
-        const id = String(key).split(':').pop(), g = setupGroups.find(x => x.id === id);
-        if (!g) return;
-        g.needsLook = false; delete g.why;
-        if (how === 'remove') g.parentId = null;
-        if (how === 'ungroup') setupGroups = setupGroups.filter(x => x !== g);
-    };
+    if (fixtureName === 'folders') Object.assign(settings, { uiScale: 'fixed', hoverVolume: 0.64, lastSite: 'disk', lastKind: 'video', keyReminder: false, libraryDir: 'C:\\Stock Library', localFolders: ['D:\\Projects', 'E:\\Samples'] });
+    if (libFixture) Object.assign(settings, { uiScale: 'fixed', hoverVolume: 0.64, lastKind: 'music', lastSite: 'folders', showUngroupedPanel: true, keyReminder: false, localFolders: ['C:\\Music'] });
     if (setupStorage) {
         try {
             const saved = JSON.parse(localStorage.getItem(setupStorage));
-            if (saved && ['pending', 'offered', 'skipped', 'completed', 'legacy'].includes(saved.librarySetup)) settings.librarySetup = saved.librarySetup;
             if (Array.isArray(saved?.localFolders) && saved.localFolders.every(folder => typeof folder === 'string')) settings.localFolders = saved.localFolders;
         } catch { /* An unavailable or stale browser fixture starts from its defaults. */ }
     }
@@ -259,7 +208,7 @@
     }
     function folderGroups(kind) {
         const list = kind === 'music'
-            ? [folderGroup('album', 'a1', 'Discovery', 14, { author: 'Daft Punk' }), folderGroup('album', 'a2', 'Random Access Memories', 13, { author: 'Daft Punk', group: { type: 'album', id: 'mock-group-a2', needsLook: true, lookReasons: ['folder-name'] } })]
+            ? [folderGroup('album', 'a1', 'Discovery', 14, { author: 'Daft Punk' }), folderGroup('album', 'a2', 'Random Access Memories', 13, { author: 'Daft Punk' })]
             : [folderGroup('series', 's1', 'Cowboy Bebop', 3, { parts: { seasons: 3, episodes: 26, extras: 0, clips: 0 } }), folderGroup('series', 's2', "JoJo's Bizarre Adventure", 6, { group: { type: 'series', franchise: true, tag: 'JOJO', music: 24 }, parts: { seasons: 3, episodes: 113, extras: 2, clips: 19 } })];
         for (const g of list) all.set(g.key, g);
         return list;
@@ -311,7 +260,7 @@
 
     // Opt-in organization fixture (?orgFixture=repair) for visual drag-and-drop checks: a small
     // deterministic two-level store (umbrellas, sets, revision and undo) in its own namespace.
-    // ?fixture=library|edit|setup (chunk 217): a small music library on the same store, for reports/redesign-check.cjs.
+    // ?fixture=library|edit (chunk 217): a small music library on the same store, for reports/redesign-check.cjs.
     const orgFixture = mockParams.get('orgFixture') === 'repair' || libFixture;
     let orgState = null;
     const resetOrgFixture = () => { orgState = {
@@ -372,7 +321,7 @@
     }
     if (orgFixture && !libFixture) {
         resetOrgFixture();
-        orgState.files = setupDivisions.flatMap(division => Array.from({ length: 95 }, (_, n) => ({
+        orgState.files = ['video', 'music', 'sfx', 'image', 'texture', 'gif'].flatMap(division => Array.from({ length: 95 }, (_, n) => ({
             key: `folders:${division}:${n}`, title: `${division === 'music' ? 'Unsorted track' : 'Unsorted clip'} ${String(n + 1).padStart(3, '0')}`,
             source: 'folders', kind: ['music', 'sfx'].includes(division) ? 'audio' : division, division, category: division,
             downloaded: 'on disk', groupId: null, ...(['music', 'sfx'].includes(division) ? { preview: TONE } : {}),
@@ -391,7 +340,7 @@
         kind: ['music', 'sfx'].includes(g.division) ? 'audio' : g.division, category: g.division,
         playlist: { folder: g.role === 'umbrella' ? 'franchise' : g.division === 'music' ? 'album' : g.division === 'sfx' ? 'pack' : 'collection', count: editFx && g.id === 'a2' ? 52 : editFx && g.id === 'a3' ? 62 : orgState.files.filter(f => f.groupId === g.id).length },
         group: { stable: true, id: g.id, role: g.role, division: g.division, type: g.role === 'umbrella' ? 'franchise' : 'collection', ...(g.color ? { color: g.color } : {}), ...(g.hidden ? { hidden: true } : {}), ...(g.collage ? { collage: g.collage } : {}) },
-        ...(g.sectionId ? { sectionId: g.sectionId, section: orgState.sections.find(x => x.id === g.sectionId)?.label } : {}), author: g.artist || '', tags: [], thumb: g.cover || '', ...(g.year ? { albumInfo: { year: g.year, ...(g.fullTitle ? { title: g.fullTitle } : {}) } } : {}), variants: [], duration: 0 });
+        ...(g.sectionId ? { sectionId: g.sectionId, section: orgState.sections.find(x => x.id === g.sectionId)?.label } : {}), author: g.artist || '', tags: [], thumb: g.cover || '', variants: [], duration: 0 });
 
     const cancelled = new Set();
     async function fakeDownload(key) {
@@ -422,9 +371,8 @@
             window.__mockFilters = filters;
             if (FIXTURE && kind === FIXTURE.kind) {
                 await wait(350);
-                if (site === 'folders' && kind === 'video') { // Library: one group the organizer was not sure about
-                    const groups = folderGroups('video').map((g, i) => (i ? g : { ...g, group: { ...g.group, needsLook: true } }));
-                    const shown = filters?.needsLook ? groups.filter(g => g.group.needsLook) : groups;
+                if (site === 'folders' && kind === 'video') {
+                    const shown = folderGroups('video');
                     for (const it of shown) all.set(it.key, it);
                     return { items: shown, errors: [], hasMore: false, exhausted: [site], totals: {} };
                 }
@@ -507,7 +455,6 @@
         },
         refreshFlags: async keys => keys.map(k => ({ key: k, downloaded: library.get(k) || null, ready: library.has(k), inProject: inProject.has(k) })),
         saveSettings: async patch => {
-            if (patch.librarySetup && (mockParams.get('setupSave') === 'failed' || (mockParams.get('setupSave') === 'completed-failed' && patch.librarySetup === 'completed'))) throw new Error('Mock setup save failed.');
             Object.assign(settings, patch);
             persistSetup();
             return { ...settings };
@@ -579,35 +526,6 @@
         coverImage: async () => undefined,
         coverChoices: async () => [],
         coverSearch: async () => [],
-        organizeStatus: async () => ({ ...organizationJob }),
-        librarySetupStatus: async () => setupCopy(),
-        librarySetupInfo: async opts => ({ ...opts, jobs: opts?.pools ? setupJobs.filter(id => Object.values(opts.pools).some(p => p.jobs.includes(id))) : opts?.jobs || setupJobs, divisions: opts?.pools ? Object.keys(opts.pools) : opts?.divisions || setupDivisions, future: opts?.future === true,
-            roots: [{ id: 'library', name: 'Downloads' }, ...settings.localFolders.map((folder, i) => ({ id: 'fixture-root-' + i, name: folder }))],
-            poolCounts: { video: 35, image: 12, music: 36, sfx: 8, texture: 0, gif: 3 },
-            provider: 'Fixture AI', model: 'Sample model', engine: 'local', budgetK: 20, usage: {}, authorization: 'a'.repeat(64),
-            disclosures: (opts?.jobs || setupJobs).map(id => ({ id, available: true, sent: ({ organise: 'Fixture disclosure: file names, folders and metadata go to the selected AI.', details: 'Music query text goes to MusicBrainz and Cover Art Archive; TV show names go to TVmaze; film titles and years go to TMDB with your key. No AI requests.', tags: 'Local CLIP/CLAP inference; models may download from Hugging Face. Music catalogs may receive artist and title.' })[id] })) }),
-        librarySetupStart: async opts => {
-            const jobs = opts.pools ? setupJobs.filter(id => Object.values(opts.pools).some(p => p.jobs.includes(id))) : opts.jobs;
-            const divisions = opts.pools ? setupDivisions.filter(id => id in opts.pools) : opts.divisions;
-            setupRun = { ...opts, choices: opts.pools ? { mode: opts.mode, pools: opts.pools } : opts, jobs, divisions,
-                runId: 'fixture-library-run', revision: setupRun.revision + 1, state: 'running', division: divisions[0], job: jobs[0], total: 48, queued: 0,
-                stages: jobs.map(id => ({ id, state: 'pending', total: 0, processed: 0, exceptions: 0 })) };
-            settings.librarySetupChoices = setupRun.choices; return setupPublish();
-        },
-        librarySetupScope: async () => { throw Error('Use reports/organisation-guide-check.cjs for exact scoped host checks.'); },
-        librarySetupRebuild: async () => { throw Error('Use reports/organisation-guide-check.cjs for exact scoped host checks.'); },
-        librarySetupMaintenance: async () => { throw Error('Use reports/organisation-guide-check.cjs for exact scoped host checks.'); },
-        librarySetupPause: async () => { setupRun = { ...setupRun, revision: setupRun.revision + 1, state: 'paused', reason: 'paused' }; return setupPublish(); },
-        librarySetupContinue: async () => { setupRun = { ...setupRun, revision: setupRun.revision + 1, state: 'running', reason: null }; return setupPublish(); },
-        librarySetupCancel: async () => { setupRun = { ...setupRun, revision: setupRun.revision + 1, state: 'cancelled', reason: 'cancelled' }; return setupPublish(); },
-        librarySetupResume: async () => { setupRun = { ...setupRun, revision: setupRun.revision + 1, state: 'running', reason: null }; return setupPublish(); },
-        onLibrarySetupStatus: fn => { setupListeners.add(fn); return () => setupListeners.delete(fn); },
-        organizeStart: async opts => {
-            if (opts?.mode === 'leftovers') return opts.estimate ? { requests: 2, tokens: 3400, divisions: ['music', 'video'], sent: 'File and folder names, cached media metadata, and group labels go to your AI without your user name. Media content is not uploaded. Nothing is moved or renamed.' } : { requests: 2, applied: 1, skipped: 0 };
-            organizationJob = { ...organizationJob, state: 'completed' }; organizationStatus(organizationJob); return { ...organizationJob };
-        },
-        organizePause: async () => { organizationJob = { ...organizationJob, state: 'paused' }; organizationStatus(organizationJob); return { ...organizationJob }; },
-        onOrganizationStatus: fn => { organizationStatus = fn; },
         organizationUngrouped: async ({ division, query = '', offset = 0, limit = 40, expectedRevision } = {}) => {
             const revision = orgFixture ? orgState.revision : 1, restart = expectedRevision !== undefined && expectedRevision !== revision;
             const loose = orgFixture ? orgState.files.filter(f => f.division === division && !f.groupId) : [];
@@ -624,69 +542,10 @@
                 groups: groups.map(g => ({ id: g.id, key: 'folders:mock:' + g.id, name: g.name, role: g.role, parentId: g.parentId || null, cover: g.cover || '', artist: g.artist || '', year: '', genre: '', more: 0,
                     files: files.filter(f => f.groupId === g.id).map(f => ({ key: f.key, name: f.title, tags: [] })) })) };
         },
-        organizationOverview: async () => setupFx ? setupOverview() : ({ ...(libFixture ? { bytes: 19757000000 } : {}), revision: 1, canUndo: false, organized: 62, ungrouped: 20, needsLook: 2, needsLookBy: { music: 1, video: 1 }, divisions: {
+        organizationOverview: async () => ({ ...(libFixture ? { bytes: 19757000000 } : {}), revision: 1, canUndo: false, organized: 62, ungrouped: 20, divisions: {
             video: [{ name: 'Anime' }, { name: 'Nature clips' }, { name: 'Ungrouped files', unassigned: true, files: [{}, {}], more: 4 }],
             music: [{ name: 'Album one' }, { name: 'Album two' }, { name: 'Album three' }], sfx: [], image: [{ name: 'Ungrouped files', unassigned: true, files: [{}], more: 9 }], texture: [], gif: [] } }),
-        organizeInfo: async () => ({ fixes: 2, sent: 'File names, folder names, cached metadata and group labels go to your AI. Media files stay on disk.', rules: { instructions: 'Use clear names and keep manual decisions.' },
-            enrich: { sent: 'Review album details and covers sends your AI only each music album\'s group label, the album and album artist its tracks agree on, and opaque tokens. No paths, file names, media, images or credentials.', allowance: 'At most 20 albums, 400 tracks and 2 AI calls. Accepting replaces the previous undo.' } }),
-        organizePreview: async ({ mode, scope, includeProtected, useFixes, experiment }) => {
-            const progress = fields => organizeProgress({ phaseName: 'preparation', label: 'Preparing inventory…', step: 0, steps: 1, ...fields });
-            organizeRows = [];
-            if (mode !== 'remove' && mode !== 'enrich') progress({});
-            await wait(mode === 'remove' ? 100 : 400);
-            if (mode === 'enrich') {
-                if (mockParams.get('setupReview') === 'failed') throw new Error('Mock organization failed.');
-                organizationMode = mode;
-                const unit = (id, name, before, after, count) => ({ id, name, type: 'proposal', status: 'changed', count, evidence: [], before: [before], after: [after], why: `All ${count} tracks' embedded tags agree.`, tree: [{ label: 'Affected albums', items: [name] }] });
-                return { id: 'mock-enrich', suppressed: [], coverage: null, usage: { calls: 1, input: 420, output: 30, estimated: false },
-                    outcomes: { changed: 2, unchanged: 1, uncertain: 2, skipped: 0, failed: 0 },
-                    proposals: [unit('enrich-1', 'Disc One (source label)', 'Album title: Disc One (source label)', 'Album title: Midnight Drive', 12),
-                        { ...unit('enrich-2', 'Compilation Hits', 'Album artist: None', 'Album artist: Various Artists', 18), fields: [{ field: 'artist', before: '', after: 'Various Artists' }], before: ['Album artist: None', 'Cover: None'], after: ['Album artist: Various Artists', 'Cover: Compilation Hits · MusicBrainz · 2004'], cover: { source: 'MusicBrainz', thumb: 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 96 96%22%3E%3Crect width=%2296%22 height=%2296%22 fill=%22%23536%22/%3E%3C/svg%3E' } }] };
-            }
-            if (mockParams.get('setupReview') === 'failed') throw new Error('Mock organization failed.');
-            if (mockParams.get('setupReview') === 'cancelled') throw new Error('Organization cancelled.');
-            let coverage;
-            if (mode !== 'remove') {
-                const size = experiment?.batchSize || 80;
-                const failed = mockParams.get('organizer') === 'failed';
-                const partial = mockParams.get('organizer') === 'partial' && (!experiment?.maxBatches || experiment.maxBatches >= 3);
-                const totalFiles = 240, totalBatches = Math.ceil(totalFiles / size);
-                const completedBatches = failed ? 0 : partial ? 1 : Math.min(experiment?.maxBatches || totalBatches, totalBatches);
-                const processedFiles = completedBatches * size;
-                progress({ phaseName: 'grouping', label: `Groups: ${scope} (batch 1 of ${totalBatches})`, phase: 1, division: scope, batch: 1, totalBatches, processedFiles: 0, totalFiles });
-                organizeRows = [{ t: new Date().toISOString(), event: 'organize.batch', batch: 1, kind: scope, ms: 420 },
-                    { t: new Date().toISOString(), event: 'organize.reply', batch: 1, why: failed ? 'unreadable' : 'parsed', count: failed ? 0 : 1, finish: failed ? 'length' : 'complete', reason: failed ? 'output-limit' : undefined, textBytes: failed ? 0 : 500 }];
-                if (partial || failed) {
-                    for (let batch = partial ? 2 : 1; batch <= (partial ? 3 : Math.min(2, experiment?.maxBatches || 2)); batch++) {
-                        progress({ phaseName: 'grouping', label: `Groups: ${scope} (batch ${batch} of ${totalBatches})`, phase: 1, batch, totalBatches });
-                        organizeRows.push({ t: new Date().toISOString(), event: 'organize.reply', batch, why: 'unreadable', finish: 'length', reason: 'output-limit', count: 0, textBytes: 0 });
-                    }
-                }
-                if (failed) throw new Error(experiment?.maxBatches === 1 ? 'Invalid organization proposal: model response. Check response diagnostics and try a smaller developer trial.' : 'Stopped after two consecutive unreadable AI responses. Try “Try 20 files” in developer mode and inspect response diagnostics before running again.');
-                coverage = { completedBatches, totalBatches, attemptedBatches: completedBatches + (partial ? 2 : 0), processedFiles, totalFiles,
-                    remainingFiles: totalFiles - processedFiles, failedFiles: partial ? size * 2 : 0, failedBatches: partial ? 2 : 0, unreadableStop: partial,
-                    partialReason: partial ? 'unreadable-responses' : processedFiles < totalFiles ? 'batch-cap' : null,
-                    globalReview: experiment?.globalReview === false ? 'disabled' : partial ? 'partial' : 'completed', calls: experiment?.globalReview === false || partial ? 0 : 1 };
-                progress({ phaseName: 'validation', label: 'Validating completed suggestions…', step: completedBatches, steps: totalBatches, phase: 1 });
-            }
-            organizationMode = mode;
-            const changed = mode === 'remove' ? 'Reset organization' : mode === 'rebuild' ? 'Rebuild AI organization' : 'Group related items';
-            return { id: 'mock-preview', coverage, fixed: useFixes ? 3 : 0, suppressed: organizationReset && mode === 'organize' ? [{ id: 'example-01', name: 'Example 01' }, { id: 'example-02', name: 'Example 02' }] : [],
-                outcomes: { changed: 1, unchanged: 0, uncertain: 0, skipped: 0, failed: 0 },
-                proposals: [{ id: mode === 'remove' ? 'remove-scope' : 'mock-change', name: changed, type: 'proposal', status: 'changed', editable: mode !== 'remove',
-                    count: 2, evidence: ['example-01', 'example-02'], why: mode === 'remove' ? `2 items in scope; ${includeProtected ? 2 : 1} become ungrouped; 1 group and 0 sections removed; ${includeProtected ? 0 : 1} protected placements retained.` : 'Names and current group evidence',
-                    before: { division: scope, group: mode === 'remove' ? 'Example group' : 'Ungrouped', section: 'None', order: 'File order', aliases: 'None' },
-                    after: { division: scope, group: mode === 'remove' ? includeProtected ? 'Ungrouped' : '1 ungrouped, 1 protected placement retained' : 'Example group', section: 'None', order: 'File order', aliases: 'None' },
-                    tree: [{ label: 'Affected files', items: ['Example 01', 'Example 02'], more: 0 }] }] };
-        },
-        organizeRefine: async ({ text }) => ({ applied: text ? 1 : 0, skipped: 0, reasons: [], proposals: [{
-            id: 'mock-change', name: 'Refined group', type: 'proposal', status: 'changed', editable: true, count: 2,
-            why: 'Updated from your instruction', before: { group: 'Loose files' }, after: { group: 'Refined group' },
-            tree: [{ label: 'Affected files', items: ['Example 01', 'Example 02'] }] }] }),
-        organizeApply: async ({ picks }) => { organizationUndo = organizationReset; organizationReset = organizationMode === 'remove'; return { changes: picks.length, ...(['organize', 'rebuild'].includes(organizationMode) ? { affectedAssetKeys: ['folders:audio:ga1-0', 'folders:audio:ga1-1'], affectedGroupIds: ['mock-group-a1'] } : {}) }; },
-        organizeCancel: async () => true,
         ungroup: async key => {
-            if (setupFx) { setupAnswer(key, 'ungroup'); return true; }
             if (!orgFixture) return true;
             const id = String(key).replace('folders:group:', '');
             orgState.undo = orgSnap(); orgState.redo = null;
@@ -696,10 +555,8 @@
             orgState.groups = orgState.groups.filter(g => g.id !== id); orgState.revision++; saveOrgFixture();
             return true;
         },
-        confirmGroup: async key => { if (setupFx) setupAnswer(key, 'confirm'); return true; },
-        groupEditChoices: async () => orgFixture ? { revision: orgState.revision, canUndo: !!orgState.undo, canRedo: !!orgState.redo, groups: [...orgState.groups].sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || a.name.localeCompare(b.name)).map(g => ({ ...g })) } : { revision: 1, canUndo: organizationUndo !== null, groups: [] },
+        groupEditChoices: async () => orgFixture ? { revision: orgState.revision, canUndo: !!orgState.undo, canRedo: !!orgState.redo, groups: [...orgState.groups].sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || a.name.localeCompare(b.name)).map(g => ({ ...g })) } : { revision: 1, canUndo: false, groups: [] },
         editGroups: async edit => {
-            if (setupFx && edit.action === 'remove') { for (const k of edit.keys || []) setupAnswer(k, 'remove'); return true; }
             if (!orgFixture) return true;
             if (edit.expectedRevision !== orgState.revision) throw new Error('Stale organization revision. Refresh and try again.');
             orgState.undo = orgSnap();
@@ -782,11 +639,8 @@
             orgState.revision++; saveOrgFixture();
             return true;
         },
-        undoOrganizeRun: async () => true,
-        startOver: async () => true,
         undoOrganization: async () => {
             if (orgFixture) { if (!orgState.undo) throw new Error('No organization undo available.'); orgState.redo = { groups: orgState.groups, files: orgState.files, sections: orgState.sections }; orgState.groups = orgState.undo.groups; orgState.files = orgState.undo.files; orgState.sections = orgState.undo.sections; orgState.undo = null; orgState.revision++; saveOrgFixture(); return true; }
-            organizationReset = organizationUndo ?? organizationReset; organizationUndo = null; return true;
         },
         redoOrganization: async () => {
             if (!orgFixture || !orgState.redo) throw new Error('No organization redo available.');
@@ -800,9 +654,6 @@
         removeSection: async () => true,
         setDivider: async () => true,
         groupNames: async () => ({ names: [{ id: 'group:jojo', division: 'video', name: "JoJo's Bizarre Adventure", artist: '', revision: 1 }, { id: 'group:bebop', division: 'video', name: 'Cowboy Bebop', artist: '', revision: 1 }], franchises: [{ id: 'group:danganronpa', division: 'music', name: 'Danganronpa', artist: '', revision: 1 }] }),
-        onOrganizeProgress: fn => { organizeProgress = fn; },
-        onAutoFiled: cb => { (window.__fire ||= {}).autoFiled = cb; }, // test hook: raises the Filed toast
-        lookupAgain: async () => true,
         previewWave: async () => null,
         previewLevel: async () => null,
         previewStream: async () => { await wait(300); return null; },
@@ -868,12 +719,6 @@
         freesoundLogin: async () => ({ ...settings }),
         freesoundLogout: async () => ({ ...settings }),
         startDrag: key => console.log('startDrag', key),
-        // AI tags: a small in-memory store; no models run here.
-        aiStep: async () => (settings.aiTagging ? { idle: true, total: 41, done: 41 } : { off: true }),
-        aiSave: async () => ({ shown: [] }), aiFail: async () => {}, aiRelease: async () => {},
-        aiApprove: async () => true,
-        aiProgress: async () => ({ total: 41, done: 41, engine: settings.aiEngine || 'local', error: '' }),
-        aiRetagAll: async () => ({ total: 41, done: 0 }),
         log: () => {},
         rendererError: () => {},
         openLog: async () => {},
@@ -881,17 +726,12 @@
         openReport: async () => {},
         resolvePreview: async () => ({}),
         previewGroupEdit: async () => ({ confirmation: 'mock' }),
-                        organizeStopHere: async () => false,
-        organizeLog: async () => organizeRows,
-        aiRetag: async key => mockTags.get(key) || [],
         tagAdd: async (key, name) => { const l = (mockTags.get(key) || []).filter(t => t.name !== name); l.unshift({ name, ai: false }); mockTags.set(key, l); return l; },
         tagRemove: async (key, name) => { const l = (mockTags.get(key) || []).filter(t => t.name !== name); mockTags.set(key, l); return l; },
         projectList: async () => [{ id: 'p2', name: 'Other film', count: 3 }],
-        tagTidy: async apply => ({ removed: 83, merged: 4, rare: [], merges: [] }),
         tagList: async () => [{ name: 'Nature', count: 12, ai: true }, { name: 'Anime', count: 5, ai: true }, { name: 'Intro', count: 2, ai: false }],
-        aiTest: async () => { await wait(400); return { ok: true, models: ['claude-haiku-5-5', 'claude-sonnet-5-5'] }; },
-                        aiModelFile: async () => ({ status: 404, bytes: null }),
-        onAiDownload: () => {},
+        tagAdd: async (key, name) => { const l = (mockTags.get(key) || []).filter(t => t.name !== name); l.unshift({ name, ai: false }); mockTags.set(key, l); return l; },
+        tagRemove: async (key, name) => { const l = (mockTags.get(key) || []).filter(t => t.name !== name); mockTags.set(key, l); return l; },
         onProgress: fn => { progressFn = fn; },
         onYtdlpNotice: cb => { (window.__fire ||= {}).ytdlp = cb; }, // test hook: raises the bot notice
     };

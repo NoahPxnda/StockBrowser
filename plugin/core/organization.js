@@ -53,6 +53,7 @@ const validEnrichment = v => record(v) && Object.keys(v).every(k => ['version', 
 /** @typedef {{version: 1, source: 'musicbrainz', releaseGroupId: string, releaseId: string, imageId: string, blob: string, memberKeys: string[], memberHash: string, suitability: 'album-art'}} AlbumArtwork */
 /** @typedef {{version: 1, source: 'musicbrainz', recordingId: string, artists: {id:string,name:string}[], composers: {id:string,name:string}[], workIds: string[]}} RecordingCredits */
 /** @typedef {{version: 1, kind: string, target: object, memberKeys: string[], memberHash: string}} AlbumRejection */
+const memberHash = keys => require('crypto').createHash('sha256').update([...keys].sort().join('\n')).digest('hex');
 const ALBUM_FIELDS = ['albumIdentity', 'albumEdition', 'albumArtwork', 'albumRejections'];
 const uuid = x => string(x) && SOURCE_IDS.musicbrainz.test(x);
 const imageId = x => string(x) && /^\d{1,20}$/.test(x);
@@ -71,7 +72,7 @@ function validateAlbumDecisions(state, assets, groups, only) {
         && v.memberKeys.every(k => assets.has(k) && compatible(assets.get(k), 'music'))
         && new Set(v.memberKeys).size === v.memberKeys.length
         && JSON.stringify(v.memberKeys) === JSON.stringify([...v.memberKeys].sort())
-        && v.memberHash === require('./enrichment').memberHash(v.memberKeys);
+        && v.memberHash === memberHash(v.memberKeys);
     const manual = (d, valid, where) => check(exactKeys(d, ['origin', 'value']) && d.origin === 'manual' && valid(d.value), where);
     const identityKeys = ['version', 'source', 'releaseGroupId', 'title', 'memberKeys', 'memberHash'];
     const identity = (v, edition = false) => exactKeys(v, [...identityKeys, ...(edition ? ['releaseId'] : [])]) && v.version === 1
@@ -235,18 +236,11 @@ function validateState(state) {
     return clone(state);
 }
 
-function enforceOrigin(before, after, origin, reviewUngrouped = new Set()) {
+function enforceOrigin(before, after, origin) {
     check(ORIGINS.has(origin) && origin !== 'legacy', 'mutation origin');
     if (origin === 'manual') return;
     check(JSON.stringify(before.albumHistory) === JSON.stringify(after.albumHistory), 'protected album history');
     if (origin === 'ai') check(JSON.stringify(before.pending) === JSON.stringify(after.pending), 'protected pending legacy records');
-    const ungrouped = state => new Set(state.exclusions.filter(e => e.kind === 'ungrouped').map(e => e.assetKey));
-    const beforeUngrouped = ungrouped(before), afterUngrouped = ungrouped(after);
-    const placed = new Set(after.placements.filter(p => p.groupId.origin === 'ai' && p.groupId.value !== null).map(p => p.assetKey));
-    // Explicit review releases only a manual ungrouped choice replaced by an accepted AI placement.
-    const released = new Set(before.placements.filter(p => origin === 'ai' && reviewUngrouped.has(p.assetKey)
-        && p.groupId.origin === 'manual' && p.groupId.value === null
-        && beforeUngrouped.has(p.assetKey) && placed.has(p.assetKey) && !afterUngrouped.has(p.assetKey)).map(p => p.assetKey));
     const by = (xs, key) => new Map(xs.map(x => [key(x), x]));
     for (const [name, key] of [['groups', x => x.id], ['sections', x => x.id], ['assets', x => x.key], ['placements', x => x.assetKey], ['exclusions', x => `${x.assetKey}|${x.kind}`]]) {
         const previous = by(before[name], key);
@@ -255,8 +249,6 @@ function enforceOrigin(before, after, origin, reviewUngrouped = new Set()) {
             const fresh = next.get(key(old));
             for (const [field, value] of Object.entries(old)) {
                 if (!record(value) || !ORIGINS.has(value.origin) || !PROTECTED.has(value.origin)) continue;
-                if (released.has(old.assetKey) && (name === 'placements' && field === 'groupId'
-                    || name === 'exclusions' && old.kind === 'ungrouped')) continue;
                 check(fresh && JSON.stringify(fresh[field]) === JSON.stringify(value), `protected ${name}.${field}`);
             }
         }

@@ -11,7 +11,7 @@ for (const kind of ['image', 'gif']) test(`legacy ${kind} items without a saved 
     const dir = tempDir();
     const assets = [0, 1].map(i => ({ key: `legacy:${i}`, source: 'fixture', kind, title: `Legacy ${i}` }));
     const org = new LibraryOrganization({ file: path.join(dir, 'organization.json'), downloads: () => assets });
-    org.refresh([], { get: () => null }, [], () => {});
+    org.refresh([], { get: () => null }, () => {});
     assert.ok(org.current().state.assets.every(a => a.division === null));
     const before = structuredClone(org.current().state);
     org.edit({ action: 'create', keys: assets.map(a => a.key), label: 'Legacy images', expectedRevision: org.current().revision });
@@ -39,7 +39,7 @@ function fixture() {
     const makeAsset = f => ({ ...folders.asset(f, f.division === 'sfx' ? 'sound' : f.division), division: f.division });
     const open = () => {
         const org = new LibraryOrganization({ file });
-        org.refresh(files, settings, [], makeAsset);
+        org.refresh(files, settings, makeAsset);
         return org;
     };
     return { file, files, open, org: open() };

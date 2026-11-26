@@ -19,12 +19,6 @@ const KEY_STEPS = {
     brave: { url: 'https://api-dashboard.search.brave.com/register', minutes: 12, checked: '2026-11-24',
         note: 'Brave asks for a card to prevent abuse. Searches beyond the monthly free credit cost money.',
         steps: ['Open the Brave Search API dashboard with the button below and register.', 'Pick a plan under **Get started**. Brave asks for a card.', 'Open **API Keys** and click **Add API Key**.', 'Copy the key, paste it in the box above, then click **Test**.'] },
-    lastfm: { url: 'https://www.last.fm/api/account/create', minutes: 4, checked: null,
-        note: 'Free. Only the API key is needed, not the shared secret.',
-        steps: ['Open **last.fm/api/account/create** with the button below.', 'Log in, or sign up for free.', 'Fill in the form. A name is enough; the callback URL can stay empty.', 'Copy the **API key**, paste it in the box above, then click **Test**.'] },
-    tmdb: { url: 'https://www.themoviedb.org/settings/api', minutes: 6, checked: null,
-        note: 'Free for personal use. Either the v3 key or the read token works.',
-        steps: ['Open **themoviedb.org/settings/api** with the button below.', 'Log in, or make a free account.', 'Click **Create** and choose **Developer**, then fill in the short form.', 'Copy the **API Key**, paste it in the box above, then click **Test**.'] },
 };
 
 if (typeof module === 'object' && module.exports) module.exports = { KEY_STEPS };

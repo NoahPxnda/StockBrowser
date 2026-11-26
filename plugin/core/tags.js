@@ -7,7 +7,7 @@
 // sig: the file's size and date when it was tagged: a changed file is tagged again, nothing else is.
 const fs = require('fs');
 const path = require('path');
-const { tidy, tagKey } = require('./aivocab');
+const { tidy, tagKey } = require('./tagnames');
 const { readJson, replaceFileSync } = require('./jsonfile');
 
 const FILE = 'tags.json';
@@ -123,24 +123,6 @@ class Tags {
         return !!asset && (this.usage.counts.get(`${asset.division || asset.kind}:${tagKey(tag.name)}`) || 0) >= min;
     }
 
-    // Tagged (or failed) with this file signature: nothing to do.
-    done(key, sig) {
-        const e = this.entry(key);
-        return !!e && !!e.by && (!sig || !e.sig || e.sig === sig);
-    }
-
-    setAi(key, names, { by, sig = '', failed = '' } = {}) {
-        this.mutate(d => {
-            const e = d.items[key] || (d.items[key] = { ai: [], own: [], removed: [] });
-            if (!failed) e.ai = uniq(names.map(tidy).filter(Boolean));
-            e.by = by;
-            e.sig = sig;
-            e.at = new Date().toISOString();
-            if (failed) e.failed = failed; else delete e.failed;
-        });
-        return this.shown(key);
-    }
-
     // Tags from the site's own tags (already vocabulary names). Only the `site` list changes.
     setSite(key, names) { return this.setSiteMany({ [key]: names }); }
 
@@ -151,12 +133,6 @@ class Tags {
                 e.site = uniq(names.map(tidy).filter(Boolean));
             }
         });
-    }
-
-    // Keys whose entry has no `site` field yet (for the one-time backfill).
-    missingSite(keys) {
-        const items = this.read().items;
-        return keys.filter(k => !items[k] || !items[k].site);
     }
 
     // Adds a tag by hand (also brings back an AI tag that was removed).
@@ -198,18 +174,6 @@ class Tags {
         return this.shown(key);
     }
 
-    // Tag these again on the next run (hand edits stay). keys: null = everything.
-    // clear: also delete the AI's old tags (and the ones taken off by hand); your own tags stay.
-    forget(keys = null, { clear = false } = {}) {
-        return this.mutate(d => {
-            for (const [k, e] of Object.entries(d.items)) {
-                if (keys && !keys.includes(k)) continue;
-                delete e.by; delete e.sig; delete e.failed;
-                if (clear) { e.ai = []; e.site = []; e.removed = []; }
-            }
-        });
-    }
-
     // { key: [{ name, ai }] } for the keys that have tags.
     forKeys(keys) {
         const out = {};
@@ -236,56 +200,11 @@ class Tags {
         return [...map.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
     }
 
-    // "Tidy tags": AI tags that aren't in the vocabulary (`keep`, lower-case names) and are used once
-    // go; spellings of one tag ("Sci-fi" / "Scifi", "Tree" / "Trees") become the most used one.
-    // Your own tags are never touched. apply=false only counts.
-    tidy(keep, { apply = true, min = 2, keys = null } = {}) {
-        const selected = e => !keys || keys.has(e[0]);
-        const plan = (d) => {
-            const count = new Map(); // lower name -> { name, n } over AI tags
-            for (const [, e] of Object.entries(d.items).filter(selected)) for (const t of [...(e.ai || []), ...(e.site || [])]) {
-                const c = count.get(t.toLowerCase()) || { name: t, n: 0 };
-                c.n++; count.set(t.toLowerCase(), c);
-            }
-            const rare = new Set([...count].filter(([k, c]) => c.n < min && !keep.has(k)).map(([k]) => k));
-            const groups = new Map();
-            for (const [k, c] of count) if (!rare.has(k)) {
-                const g = groups.get(family(k)) || [];
-                g.push({ k, ...c, vocab: keep.has(k) });
-                groups.set(family(k), g);
-            }
-            const merge = new Map(); // lower name -> canonical name
-            for (const g of groups.values()) {
-                if (g.length < 2) continue;
-                g.sort((a, b) => b.vocab - a.vocab || b.n - a.n || a.name.length - b.name.length);
-                for (const x of g.slice(1)) merge.set(x.k, g[0].name);
-            }
-            return { rare, merge };
-        };
-        const run = d => {
-            const { rare, merge } = plan(d);
-            if (apply) for (const [, e] of Object.entries(d.items).filter(selected)) {
-                for (const f of ['ai', 'site']) {
-                    if (!e[f] || !e[f].length) continue;
-                    e[f] = uniq(e[f].filter(t => !rare.has(t.toLowerCase())).map(t => merge.get(t.toLowerCase()) || t));
-                }
-            }
-            return { removed: rare.size, merged: merge.size, rare: [...rare], merges: [...merge].map(([from, to]) => ({ from, to })) };
-        };
-        return apply ? this.mutate(run) : run(this.read());
-    }
-
     // Does this key show this tag (case ignored)?
     hasTag(key, name) {
         const low = tagKey(name);
         return this.shown(key).some(t => tagKey(t.name) === low);
     }
-}
-
-// "Sci-fi", "scifi" and "Trees"/"Tree" are one family.
-function family(lower) {
-    const s = lower.replace(/[^a-z0-9]/g, '');
-    return s.length > 3 ? s.replace(/s$/, '') : s;
 }
 
 function has(list, name) {

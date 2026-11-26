@@ -30,7 +30,6 @@ const { isMusic } = require('./core/sources/common');
 const { ResolveBridge, DEFAULT_BINS } = require('./core/resolve');
 const { scanHealth, findMovedMany } = require('./core/libraryhealth');
 const dup = require('./core/duplicates');
-const { affectsOrganization } = require('./core/settingsgate');
 const freesoundAuth = require('./core/freesoundAuth');
 const groupcover = require('./core/groupcover');
 const { Normalizer, soundSettings, modeKey } = require('./core/normalize');
@@ -50,22 +49,13 @@ const { throwIfCancelled, cancelledError } = require('./core/cancel');
 const { testKey } = require('./core/keytest');
 const { LocalMedia } = require('./core/localmedia');
 const { groupCover, coverCandidates, albumExists } = require('./core/covers');
-const { organizeInfo } = require('./core/organize');
-const { createOrganizeRun } = require('./core/organizerun');
-const { createLibrarySetup, createGroupingAdapter } = require('./core/librarysetup');
-const { createMusicDetailsAdapter, createTvDetailsAdapter, createFilmDetailsAdapter, createDetailsAdapter } = require('./core/librarydetails');
 const { clean: cleanOrganizationName } = require('./core/organization');
 const { PreviewCache } = require('./core/previewcache');
 const { isLink, resolveLink } = require('./core/links');
 const { downloadPlaylist: playlistDownload, listTracks, trackStem } = require('./core/playlist');
 const { Updater } = require('./core/updater');
 const { Tags } = require('./core/tags');
-const { tagKey, labelsFor, listFor, extraWords } = require('./core/aivocab');
-const { providerTags } = require('./core/titletags');
-const { Tagger } = require('./core/tagger');
-const { MusicInfo } = require('./core/musicinfo');
-const { ModelFiles } = require('./core/aimodels');
-const ai = require('./core/ai');
+const { tagKey, siteTags } = require('./core/tagnames');
 
 const startup = { modules: Math.round(performance.now() - T0) };
 const PLUGIN_ID = 'com.noahp.stockbrowser';
@@ -111,8 +101,6 @@ const moveAppData = previous => { try { return appdirs.migrateAll(settings, libr
 moveAppData();
 const { LibraryOrganization } = require('./core/libraryorganization');
 const { resolveGroupCover } = require('./core/groupcover');
-const enrichmentCovers = require('./core/enrichmentcovers');
-const { memberHash } = require('./core/enrichment');
 const tags = new Tags(settings);
 const organization = new LibraryOrganization({ tags, file: path.join(path.dirname(settings.file), 'organization.json'), downloads: () => library.list({ organization: null }), version: () => { library.readIndex(); return library.keysVersion; } });
 folderSource.setOrganization(organization);
@@ -120,22 +108,18 @@ library.organization = organization;
 // Your music / sound effect corrections win over what the sites say, in every search.
 searcher.categoryOverrides = () => library.categoryOverrides();
 searcher.knownDuration = a => a.duration || (a.path ? localMedia.measuredDuration(a.path) : 0);
-// AI and own tags (Settings → AI): searched like names, and the Tag filter, in the Library and your folders.
+// Tags (own, from sites and from earlier AI tagging): searched like names, and the Tag filter, in the Library and your folders.
 const descriptive = (key, tag) => {
     if (!tag.ai) return true;
     if (!organization.doc) return false;
     const assets = organization.index().assets;
-    const asset = assets.get(key), division = asset?.division || asset?.kind;
-    const min = settings.get('librarySetupChoices')?.pools?.[division]?.tagging?.minFiles ?? settings.get('aiTagMinFiles');
-    return tags.eligible(key, tag, assets, min)
+    // AI tags used by fewer than 3 files of a kind stay hidden.
+    return tags.eligible(key, tag, assets, 3)
         && !organization.context(key).split(' / ').some(name => tagKey(name) === tagKey(tag.name));
 };
 tags.include = descriptive;
 const descriptiveTags = key => tags.shown(key);
 const tagNames = key => descriptiveTags(key).map(t => t.name);
-const { TvInfo } = require('./core/tvinfo');
-const tv = new TvInfo({ cacheDir: () => localMedia.cacheDir(), fetchFn: (...a) => fetch(...a) });
-const films = new (require('./core/filminfo').FilmInfo)({ cacheDir: () => localMedia.cacheDir(), fetchFn: (...a) => fetch(...a), key: () => settings.get('tmdbKey') });
 searcher.tagsOf = tagNames;
 const bridge = new ResolveBridge(WorkflowIntegration, PLUGIN_ID);
 const normalizer = new Normalizer(settings, undefined, devlog);
@@ -154,14 +138,6 @@ folderSource.setTrace((event, fields) => { if (devlog.checks) devlog.info('folde
 organization.setTrace((event, fields) => { if (devlog.checks) devlog.info('organization', event, { event, ...fields }); });
 searcher.readTags = f => localMedia.tags(f);
 devlog.checks = settings.get('devMode') == null ? !app.isPackaged : !!settings.get('devMode');
-const musicInfo = new MusicInfo({ cacheFile: path.join(app.getPath('userData'), 'music-info.json'), getKey: () => settings.get('lastfmKey') || '' });
-const tagger = new Tagger({
-    log: devlog,
-    settings, library, tags, localMedia, folderSource, nativeImage,
-    makeClient: () => new ai.AiClient(ai.connection(settings), null, devlog),
-    musicInfo,
-});
-const modelFiles = new ModelFiles(path.join(app.getPath('userData'), 'ai-models'));
 // Previews fetched ahead for every result, on disk for a day (see core/previewcache.js).
 const previewCache = new PreviewCache(path.join(app.getPath('userData'), 'preview-cache'), { maxFileBytes: PREVIEW_MAX_BYTES });
 ytdlp.useStreamFile(path.join(app.getPath('userData'), 'preview-cache', 'links.json'));
@@ -283,7 +259,6 @@ function tagsForOwn(a) {
 }
 
 async function decorate(items) {
-    tvDetails.project(items); filmDetails.project(items);
     if (items.some(a => a.source === 'youtube')) ytEarlier = youtube.existingFiles(settings, poolFresh);
     if (items.some(a => a.source === 'freesound')) {
         fsEarlier = freesound.existingFiles(settings, poolFresh);
@@ -395,8 +370,6 @@ function ensure(key, opts) {
     return cancellable(jobKey(key, opts), signal => ensureFile(key, opts, signal));
 }
 
-const siteTagsFor = asset => providerTags(asset, labelsFor(listFor(withCategory(asset)), extraWords(settings.get('aiExtraTags'))));
-
 async function ensureFile(key, opts, signal) {
     opts = opts || {};
     let asset = withCategory(await fullAsset(key));
@@ -455,9 +428,7 @@ async function ensureFile(key, opts, signal) {
     // A fresh video that should have sound but doesn't: the panel says so, so it isn't taken for a broken download.
     const wantsSound = asset.kind === 'video' && !asset.audioOnly && !asset.gif && !(asset.ytdlp && asset.variants[0].opts.mode === 'video');
     if (!result.reused && wantsSound && await normalizer.hasAudio(result.path) === false) result.silent = true;
-    if (!result.reused && asset.tags) { try { tags.setSite(asset.key, siteTagsFor(asset)); } catch (e) { devlog.info('tags', 'site tags failed', { key, error: e.message }); } }
-    tagger.refresh(); // new downloads are tagged first
-    await organizationDiscovery.download(asset.key).catch(e => devlog.info('autofile', e.message));
+    if (!result.reused && asset.tags && settings.get('copySiteTags')) { try { tags.setSite(asset.key, siteTags(withCategory(asset))); } catch (e) { devlog.info('tags', 'site tags failed', { key, error: e.message }); } }
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:progress', { key, fraction: 1, done: true, quality: result.quality });
     return { asset, ...result };
 }
@@ -477,14 +448,15 @@ async function playlistFolderReady(plKey, folder) {
     if (url && !fs.existsSync(cover)) await library.download(url, cover, {}).catch(() => {});
 }
 
-// Accepted AI cover art: the album's validated blob, only while its member set is the one that was reviewed.
+// Cover art accepted by the earlier organizer: shown only while the album's member set is the one that was reviewed.
+const memberHash = keys => require('crypto').createHash('sha256').update([...keys].sort().join('\n')).digest('hex');
 const AI_COVERS = () => path.join(app.getPath('userData'), 'covers', 'ai');
 function aiCoverPath(groupId) {
     const state = organization.doc?.state;
     const group = state?.groups.find(g => g.id === groupId);
     const accepted = group?.albumArtwork?.value;
     const cover = accepted ? { memberHash: accepted.memberHash, cover: accepted } : group?.enrichment?.value;
-    if (!cover?.cover || !enrichmentCovers.BLOB.test(cover.cover.blob)) return null;
+    if (!cover?.cover || !/^[0-9a-f]{64}\.(jpg|png|webp)$/.test(cover.cover.blob)) return null;
     const keys = state.placements.filter(p => p.groupId.value === groupId).map(p => p.assetKey);
     const file = path.join(AI_COVERS(), cover.cover.blob);
     return memberHash(keys) === cover.memberHash && fs.existsSync(file) ? file : null;
@@ -498,7 +470,7 @@ function manualGroupCover(g) {
     return reviewed === undefined ? resolveGroupCover(g, settings.get('coverOverrides') || {}, organization.doc?.migration) : reviewed;
 }
 function folderCover(group) {
-    return groupCover(group, { localMedia, online: !!settings.get('onlineCovers'), fetchFn: fetch, cacheDir: localMedia.cacheDir(), custom: g => { const m = manualGroupCover(g); return m === undefined ? tvDetails.cover(g) || aiCoverPath(g.id) : m; } });
+    return groupCover(group, { localMedia, online: !!settings.get('onlineCovers'), fetchFn: fetch, cacheDir: localMedia.cacheDir(), custom: g => { const m = manualGroupCover(g); return m === undefined ? aiCoverPath(g.id) : m; } });
 }
 
 // The picture behind "Find covers online", "Choose a picture" or "Paste" as a data address, so the cover editor can
@@ -523,60 +495,15 @@ async function setGroupCover(key, how, arg, expectedRevision) {
 }
 
 // Album cards show the album and artist from the first track's tags (folder names otherwise).
-// Genre chips and year come from the album cache only; an unknown album is looked up in the background
-// and shows up on the next search.
 async function folderCards(items) {
     return Promise.all(items.map(async a => {
         if (!(a.group && a.group.type === 'album' && a.group.first)) return a;
-        const card = folderSource.withTags(a, await localMedia.tags(a.group.first).catch(() => null));
-        const info = musicInfo.albumCached(card.author, card.title);
-        if (info) return { ...card, albumInfo: { genres: info.genres, year: info.year } };
-        musicInfo.albumQueue(card.author, card.title);
-        return card;
+        return folderSource.withTags(a, await localMedia.tags(a.group.first).catch(() => null));
     }));
 }
 
-// Reviewed organization commits once to the stable store. Media remains untouched.
-const enrichCovers = enrichmentCovers.createCovers({
-    dir: AI_COVERS(), hosts: COVER_HOSTS,
-    decode: buf => { const img = nativeImage.createFromBuffer(buf); return img.isEmpty() ? null : img.getSize(); },
-    preview: file => nativeImage.createFromPath(file).resize({ width: 240 }).toDataURL(),
-    manual: id => manualGroupCover({ id, division: 'music' }),
-    hasArt: async ({ group, path: first }) => !!(aiCoverPath(group.id) || await groupCover({ type: 'album', dir: path.dirname(first), first, album: '', artist: '' }, { localMedia, online: false, cacheDir: localMedia.cacheDir() }).catch(() => null)),
-});
-const organizeRun = createOrganizeRun({ settings, organization, ai, searcher, log: devlog, covers: enrichCovers,
-    refreshInventory: () => folderSource.groupList(settings),
-    readMetadata: file => localMedia.tags(file),
-    inspectAudio: (file, options) => localMedia.inspectAudio(file, options),
-    lookupReleases: (request, options) => enrichmentCovers.releaseEvidence(request, { ...options, fetchFn: fetch }),
-    progressTo: p => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:organizeProgress', p); },
-    statusTo: p => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:organizationStatus', p); },
-    taggingStatus: () => !settings.get('aiTagging') || tagger.lastError ? 'unavailable'
-        : tagger.list && tagger.list.every(c => tags.done(c.key, c.sig)) ? 'complete' : 'pending',
-});
-
-const tvDetails = createTvDetailsAdapter({ file: path.join(path.dirname(settings.file), 'library-tv-details.json'), organization, tv,
-    covers: { ...enrichCovers, manual: id => manualGroupCover({ id, division: 'video' }) } });
-const filmDetails = createFilmDetailsAdapter({ file: path.join(path.dirname(settings.file), 'library-film-details.json'), organization, films,
-    covers: { ...enrichCovers, manual: id => manualGroupCover({ id, division: 'video' }) } });
-const librarySetup = createLibrarySetup({ file: path.join(path.dirname(settings.file), 'library-setup.json'), settings,
-    inventory: async (divisions, pool) => { await folderSource.groupList(settings); return organizeRun.setupInventory(divisions, pool); },
-    adapters: { organise: createGroupingAdapter(organizeRun, () => {
-        const info = organizeInfo(true);
-        return { sent: info.sent, policy: 'metadata-only-v1' };
-    }, runId => organization.runSnapshot(runId)), tags: require('./core/librarysetuptags').createTaggingAdapter(tagger), details: createDetailsAdapter({ video: tvDetails, film: filmDetails, music: createMusicDetailsAdapter({ file: path.join(path.dirname(settings.file), 'library-details.json'), organization,
-        readMetadata: file => localMedia.tags(file), inspectAudio: (file, options) => localMedia.inspectAudio(file, options),
-        lookupReleases: (request, options) => enrichmentCovers.releaseEvidence(request, { ...options, fetchFn: fetch }), covers: enrichCovers }) }) },
-    statusTo: value => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:librarySetupStatus', value); },
-});
-librarySetup.resumeInterrupted().catch(e => devlog.info('library-setup', e.message));
-const pauseOrganizationForUndo = organization.onBeforeUndo;
-organization.onBeforeUndo = () => { librarySetup.pause(); pauseOrganizationForUndo?.(); };
-const organizationDiscovery = require('./core/autofile').organizationDiscovery({ run: organizeRun, setup: librarySetup, refresh: () => folderSource.groupList(settings) });
-organization.onNewAssets = keys => { Promise.resolve(organizationDiscovery.discovered(keys)).catch(e => devlog.info('autofile', e.message)); };
-
 // Manual edits commit to the stable organization store. No media file is touched.
-function organizationEdit(action) { librarySetup.pause(); organizeRun.invalidate(); const result = action(); searcher.cache.clear(); return result; }
+function organizationEdit(action) { const result = action(); searcher.cache.clear(); return result; }
 const ungroupCard = (key, revision) => organizationEdit(() => organization.ungroup(key, revision));
 const moveCard = (key, name, artist, revision) => organizationEdit(() => organization.edit({ action: 'rename', keys: [key], label: name, artist, expectedRevision: revision }));
 const setVideoKind = (keys, kind) => organizationEdit(() => organization.videos(keys, null, kind, false));
@@ -602,14 +529,8 @@ async function openFolderGroup(key) {
         if (cover) for (const a of r.items) Object.assign(a, { localThumb: cover, thumbIsArt: true });
     }
     const items = await folderCards(r.items);
-    if (r.showName && !items.some(a => a.playlist)) await episodeInfo(items, r.showName, r.seasonNumber);
     remember(items);
     return { title: r.title, items: await decorate(items), sections: r.sections || [] };
-}
-
-// Browsing only projects authorized setup evidence; it cannot launch unmetered AI or disabled jobs.
-async function episodeInfo(items, _showName, _seasonNumber) {
-    tvDetails.project(items); filmDetails.project(items);
 }
 
 // A playlist's videos as normal cards. category: the playlist's "Save as" choice for sounds.
@@ -697,7 +618,6 @@ function registerHandlers() {
             devlog.write(payload, 'ui', 'renderer notice', { event: 'renderer.notice' });
         }
     });
-    ipcMain.handle('stock:organizeLog', wrap(() => devlog.readRecent({ area: 'organize', limit: 200 })));
     ipcMain.handle('stock:openLog', wrap(() => { fs.mkdirSync(devlog.dir, { recursive: true }); return shell.openPath(devlog.dir); }));
     ipcMain.handle('stock:diagnosticsStatus', wrap(() => diagnosticsStatus()));
     // Relaunch after the reply is sent, so the panel gets its answer before the process exits.
@@ -943,7 +863,7 @@ function registerHandlers() {
         return { ...result, items: await decorate(result.items) };
     }));
 
-    const { currentProject, libraryItems } = require('./core/ipc/library').register(ipcMain, { bridge, devlog, decorate, library, folderSource, settings, applyFilters, tagNames, organization, tags, siteTagsFor, withCategory, remember, wrap });
+    const { currentProject, libraryItems } = require('./core/ipc/library').register(ipcMain, { bridge, devlog, decorate, library, folderSource, settings, applyFilters, tagNames, organization, remember, wrap });
 
     // Collections: starred results. The panel only sends keys; the assets come from what it was shown.
     ipcMain.handle('stock:collections', wrap(() => library.collections()));
@@ -997,8 +917,8 @@ function registerHandlers() {
     let resetting = false;
     const resetToDefaults = wrap(async (options, browserSession) => {
         if (resetting || restarting) throw new Error('Stock Browser is already restarting.');
-        if (cancels.size || ['running', 'cancelling'].includes(librarySetup.status().state)) {
-            throw new Error('Wait for active downloads and Library setup to finish before resetting.');
+        if (cancels.size) {
+            throw new Error('Wait for active downloads to finish before resetting.');
         }
         settings.resetToDefaults(options);
         resetting = true;
@@ -1014,7 +934,6 @@ function registerHandlers() {
     });
     ipcMain.handle('stock:saveSettings', wrap(patch => {
         if (resetting) throw new Error('Stock Browser is restarting.');
-        delete patch.organizationAuthorization; delete patch.organizationSpendSettlements;
         patch = safeFolderPatch(patch, { localFolders: settings.get('localFolders'), youtubeFolders: settings.get('youtubeFolders') });
         delete patch.updateFeed; // only the installer sets the feed
         if ('searchDefaults' in patch) patch.searchDefaults = require('./core/searchdefaults').validate(patch.searchDefaults, sourceInfo(), settings.get('searchDefaults'));
@@ -1026,10 +945,6 @@ function registerHandlers() {
         const previousDir = settings.get('libraryDir');
         const saved = settings.update(patch);
         if ('libraryDir' in patch) moveAppData(previousDir);
-        if (affectsOrganization(patch)) {
-            librarySetup.settingsChanged();
-            organizationDiscovery.refresh().catch(e => devlog.info('autofile', e.message));
-        }
         if ('uiScale' in patch) applyUiScale();
         return saved;
     }));
@@ -1037,7 +952,6 @@ function registerHandlers() {
     // Rescans and cache resets a settings patch needs; shared by saveSettings, the exclusion picker and Import Setup.
     function afterSettingsChange(patch) {
         if ('localFolders' in patch || 'youtubeFolders' in patch || 'scanExclude' in patch) { folderSource.rescan(); youtube.rescanExisting(); freesound.rescanExisting(); }
-        if ('localFolders' in patch || 'scanExclude' in patch || 'folderTypes' in patch || 'aiTagFolders' in patch || 'libraryDir' in patch) tagger.refresh();
         if ('ffmpegPath' in patch) normalizer.bin = null;
         if ('ytdlpPath' in patch) ytdlp.bin = null;
         if ('alwaysOnTop' in patch && mainWindow && !mainWindow.isDestroyed()) mainWindow.setAlwaysOnTop(!!patch.alwaysOnTop, 'floating');
@@ -1071,7 +985,6 @@ function registerHandlers() {
         const r = await dialog.showOpenDialog(mainWindow, { title: 'Import Setup', properties: ['openFile'], filters: [{ name: 'Setup file', extensions: ['json'] }] });
         if (r.canceled || !r.filePaths[0]) return { imported: false, settings: settings.all() };
         const patch = readSetup(fs.readFileSync(r.filePaths[0], 'utf8'));
-        librarySetup.revoke();
         if ('searchDefaults' in patch) patch.searchDefaults = require('./core/searchdefaults').validate(patch.searchDefaults, sourceInfo(), settings.get('searchDefaults'));
         if ('groupAppearance' in patch) patch.groupAppearance = require('./core/appearance').mergeGroupAppearance({}, patch.groupAppearance);
         if ('soundAdvanced' in patch) patch.soundAdvanced = soundSettings(patch.soundAdvanced);
@@ -1235,9 +1148,9 @@ function registerHandlers() {
         return { added: copied.length, filed: targetGroupId ? keys.length : 0, folders: [...new Set(copied.map(c => path.dirname(c.dest)))],
             refused: [...plan.refused, ...failed] };
     }));
-    require('./core/ipc/organization').register(ipcMain, { organization, organizeInfo, organizeRun, librarySetup, ungroupCard, setVideoKind, setAlbumFranchise, setAlbumSection, renameFranchiseSection, removeFranchiseSection, setDivider, setFranchiseTag, folderSource, organizationEdit, tv, searcher, remember, settings, wrap });
-    require('./core/ipc/cover').register(ipcMain, { coverImage, setGroupCover, assetFor, localMedia, musicInfo, coverCandidates, tv, youtube, settings, wrap });
-    require('./core/ipc/ai').register(ipcMain, { tagger, tags, settings, descriptive, ai, devlog, shell, library, modelFiles, getMainWindow: () => mainWindow, librarySetup, wrap });
+    require('./core/ipc/organization').register(ipcMain, { organization, ungroupCard, setVideoKind, setAlbumFranchise, setAlbumSection, renameFranchiseSection, removeFranchiseSection, setDivider, setFranchiseTag, folderSource, organizationEdit, remember, wrap });
+    require('./core/ipc/cover').register(ipcMain, { coverImage, setGroupCover, assetFor, localMedia, coverCandidates, youtube, settings, wrap });
+    require('./core/ipc/tags').register(ipcMain, { tags, descriptive, wrap });
     ipcMain.handle('stock:chooseLibraryDir', wrap(async () => {
         const r = await dialog.showOpenDialog(mainWindow, {
             title: 'Choose the stock library folder', defaultPath: settings.get('libraryDir'),
@@ -1298,7 +1211,7 @@ function registerHandlers() {
         return { ...yt, unmatchedFreesound: freesound.unmatchedCount(fsMap, new Map([...fsUsers].map(([k, u]) => [k.split(':')[2], u]))) };
     }));
 
-    ipcMain.handle('stock:rescanFolders', wrap(async () => { folderSource.rescan(); youtube.rescanExisting(); freesound.rescanExisting(); tagger.refresh(); await organizationDiscovery.refresh(); return folderSource.folderCounts(settings); }));
+    ipcMain.handle('stock:rescanFolders', wrap(async () => { folderSource.rescan(); youtube.rescanExisting(); freesound.rescanExisting(); return folderSource.folderCounts(settings); }));
     ipcMain.handle('stock:folderCounts', wrap(() => folderSource.folderCounts(settings)));
 
 
@@ -1535,9 +1448,8 @@ function createWindow() {
     });
     mainWindow.on('resize', rescale);
     mainWindow.on('moved', () => { fitWindow(true); rescale(); });
-    mainWindow.webContents.on('render-process-gone', (e, d) => { tagger.rendererLost(); devlog.error('app', 'panel process gone', { event: 'renderer.gone', reason: d.reason, exitCode: d.exitCode }); });
-    mainWindow.webContents.on('destroyed', () => tagger.rendererLost());
-    mainWindow.webContents.on('did-start-navigation', (event, url, inPlace, mainFrame) => { if (mainFrame && !inPlace) { tagger.rendererLost(); searchGen.ctl.abort(); searchGen.id = 0; searchGen.ctl = new AbortController(); } });
+    mainWindow.webContents.on('render-process-gone', (e, d) => { devlog.error('app', 'panel process gone', { event: 'renderer.gone', reason: d.reason, exitCode: d.exitCode }); });
+    mainWindow.webContents.on('did-start-navigation', (event, url, inPlace, mainFrame) => { if (mainFrame && !inPlace) { searchGen.ctl.abort(); searchGen.id = 0; searchGen.ctl = new AbortController(); } });
     mainWindow.webContents.on('unresponsive', () => devlog.error('app', 'panel stopped responding', { event: 'renderer.unresponsive' }));
     mainWindow.webContents.on('responsive', () => devlog.info('app', 'panel responding', { event: 'renderer.responsive' }));
     mainWindow.webContents.on('console-message', (e, level, message, line, source) => {
@@ -1571,8 +1483,6 @@ app.whenReady().then(() => {
     const open = () => { createWindow(); startup.window = Math.round(performance.now() - T0); };
     if (holdsWindow(k => settings.get(k))) lifecycle.then(quit => { if (!quit) open(); });
     else open();
-    organizationDiscovery.refresh().catch(e => devlog.info('autofile', e.message));
-    setInterval(() => organizationDiscovery.refresh().catch(e => devlog.info('autofile', e.message)), 60000).unref();
     for (const ev of ['display-metrics-changed', 'display-added', 'display-removed']) screen.on(ev, () => { fitWindow(); applyUiScale(); });
     // Previews older than a day go, at start and every hour.
     setTimeout(() => previewCache.sweep(), 5000);

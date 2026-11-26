@@ -3,14 +3,13 @@ const assert = require('node:assert/strict');
 const Welcome = require('../plugin/js/welcome');
 const { sourceInfo } = require('../plugin/core/search');
 
-const ai = ['anthropic', 'openai', 'gemini', 'deepseek', 'ollama', 'lmstudio'];
 const h = (tag, attrs, ...children) => ({ tag, attrs, children: children.flat().filter(Boolean) });
 const walk = node => [node, ...node.children.filter(x => typeof x === 'object').flatMap(walk)];
 
-test('all runtime credentials and six AI connections have reviewed setup guides', () => {
+test('all runtime credentials have reviewed setup guides', () => {
     const keyed = sourceInfo().filter(s => s.needsKey);
     assert.equal(keyed.length, 16);
-    for (const id of [...keyed.map(s => s.name), 'lastfm', ...ai]) {
+    for (const id of keyed.map(s => s.name)) {
         const guide = Welcome.keyHowTo(id);
         assert.ok(guide, id);
         assert.ok(guide.purpose, id);
@@ -34,7 +33,6 @@ test('all runtime credentials and six AI connections have reviewed setup guides'
 
 test('guides state issuance, account and OAuth limits without claiming account access', () => {
     assert.match(Welcome.keyHowTo('pexels').note, /issuance.*paused/i);
-    assert.match(Welcome.keyHowTo('lastfm').note, /form.*not.*verified/i);
     const freesound = Welcome.keyHowTo('freesound');
     assert.match(freesound.steps.join(' '), /Client secret\/Api key/);
     assert.match(freesound.steps.join(' '), /Client ID.*Log in to Freesound/);
@@ -43,9 +41,6 @@ test('guides state issuance, account and OAuth limits without claiming account a
     assert.match(shutterstock, /licenses.create/);
     assert.match(shutterstock, /purchases.view/);
     assert.match(shutterstock, /subscription.*sandbox/i);
-    for (const id of ['ollama', 'lmstudio']) {
-        assert.match(Welcome.keyHowTo(id).steps.join(' '), /server address.*Test connection/);
-    }
 });
 
 test('unknown keyed sources keep an accessible official catalog link and unreviewed fallback', () => {

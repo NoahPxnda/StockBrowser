@@ -5,9 +5,9 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { assetKey } = require('./common');
-const { groupFiles, discOfFolder, dividersOf, seriesKey, showKey, franchiseInfo } = require('../foldergroups');
+const { discOfFolder, dividersOf } = require('../groupnames');
 const { videoIdFromName } = require('../ytdlp');
-const { tagKey } = require('../aivocab');
+const { tagKey } = require('../tagnames');
 
 const NAME = 'folders';
 const KINDS = ['video', 'image', 'audio', 'music', 'texture']; // your sounds show under Sound and Music
@@ -349,7 +349,7 @@ function typeFor(settings) {
 }
 
 // Whether a file's own kind fits its nearest registered root, including roots set to Auto.
-// The same rule hides files in browse and in `allFiles`, so setup pools use it too (chunk 198).
+// The same rule hides files in browse and in `allFiles`, so both agree (chunk 198).
 function typeAllows(settings) {
     const types = settings.get('folderTypes') || {};
     const roots = (settings.get('localFolders') || []).filter(Boolean)
@@ -424,7 +424,7 @@ function groupAsset(g) {
         duration: 0, width: 0, height: 0, license: 'Your file', licenseUrl: '', credit: false, nc: false, variants: [],
         playlist: { count, unit: g.type === 'season' ? SEASON_UNIT[dividerOf(g)] || 'video' : (UNIT[g.type] || (g.type === 'collection' ? 'group' : 'file')), folder: g.type, ...(g.type === 'series' ? { parts: seriesParts(g) } : {}) },
         ...(g.type === 'season' ? { section: g.stable ? g.section : g.group || 'Episodes', show: g.series.title } : {}), // the sub-group a season is listed under
-        group: { ...franchiseOf(g), id, stable: !!g.stable, ...(g.stable ? { role: g.role } : {}), division: g.division, revision: g.revision, virtual: !!g.virtual && g.type !== 'franchise', type: g.type, dir: g.dir, first: g.files[0] ? g.files[0].path : null, album: g.type === 'franchise' ? g.albums[0]?.title || g.title : g.title, artist: (g.type === 'franchise' ? g.albums[0]?.artist : g.artist) || '', ...(g.type === 'franchise' && g.albums[0] ? { firstAlbumId: groupAsset(g.albums[0]).id } : {}), seriesDir: g.series ? (g.series.coverDir || g.series.dir) : (g.coverDir || null), clip: !!g.clip, needsLook: !!g.needsLook, ...(g.color ? { color: g.color } : {}), ...(g.hidden ? { hidden: true } : {}), ...(g.collage ? { collage: g.collage } : {}), ...(g.needsLook ? { lookReasons: g.evidence?.reasons || [] } : {}), ai: !!(g.ai || (g.series && g.series.ai)), mine: !!(g.mine || (g.series && g.series.mine)) },
+        group: { ...franchiseOf(g), id, stable: !!g.stable, ...(g.stable ? { role: g.role } : {}), division: g.division, revision: g.revision, virtual: !!g.virtual && g.type !== 'franchise', type: g.type, dir: g.dir, first: g.files[0] ? g.files[0].path : null, album: g.type === 'franchise' ? g.albums[0]?.title || g.title : g.title, artist: (g.type === 'franchise' ? g.albums[0]?.artist : g.artist) || '', ...(g.type === 'franchise' && g.albums[0] ? { firstAlbumId: groupAsset(g.albums[0]).id } : {}), seriesDir: g.series ? (g.series.coverDir || g.series.dir) : (g.coverDir || null), clip: !!g.clip, ...(g.color ? { color: g.color } : {}), ...(g.hidden ? { hidden: true } : {}), ...(g.collage ? { collage: g.collage } : {}), ai: !!(g.ai || (g.series && g.series.ai)), mine: !!(g.mine || (g.series && g.series.mine)) },
     };
 }
 
@@ -438,66 +438,27 @@ const fileStamp = file => {
     try { const stat = fs.statSync(file, { bigint: true }); return `${stat.mtimeNs}:${stat.size}`; }
     catch { return ''; }
 };
+// Groups come only from the stored organization: nothing is grouped automatically.
 function groupsOf(files, settings) {
-    if (organization) {
-        const signature = () => JSON.stringify([
-            // Folder type edits stay cheap when all tracks already match the stored organization.
-            settings.get('folderTypes') || {}, settings.get('libraryDir'), settings.get('groupOverrides') || {}, settings.get('coverOverrides') || {}, tagEpoch,
-            organization.version ? organization.version() : indexStamp(settings),
-            fileStamp(organization.store.file), organization.doc?.revision,
-        ]);
-        if (grouped.sourceFiles === files && grouped.sig === signature()) { trace('groups.cached', { files: files.length }); return grouped; }
-        const started = Date.now();
-        let groupMs = 0;
-        const discover = () => {
-            const groupAt = Date.now();
-            const result = groupFiles(files, typeFor(settings), tagsReader && (p => tagsReader(p)), settings.get('groupOverrides') || {});
-            groupMs = Date.now() - groupAt;
-            return result.groups;
-        };
-        const typeOf = typeFor(settings);
-        const fresh = settings.get('legacyFolderGrouping') === false;
-        grouped = organization.refresh(files, settings, discover, f => {
-            const type = typeOf(f);
-            const media = asset(f, type);
-            if (fresh) media.division = media.division || media.category || CATEGORY[type] || (f.kind === 'audio' ? 'sfx' : f.kind);
-            return media;
-        });
-        grouped.sourceFiles = files;
-        grouped.sig = signature();
-        trace('groups.refresh', { files: files.length, groups: grouped.groups.length, groupFilesMs: groupMs, refreshMs: Date.now() - started - groupMs, ms: Date.now() - started });
-        return grouped;
-    }
-    const sig = JSON.stringify([settings.get('folderTypes') || {}, settings.get('groupOverrides') || {}, tagEpoch]);
-    if (grouped.files === files && grouped.sig === sig) return grouped;
-    const over = settings.get('groupOverrides') || {};
-    const albums = over.albums || {};
-    const tagsOf = tagsReader && (p => { const o = albums[p.toLowerCase()]; const t = tagsReader(p); return o ? { ...(t || {}), album: o.album, ...(o.artist ? { album_artist: o.artist } : {}) } : t; });
-    const { groups, member } = groupFiles(files, typeFor(settings), tagsOf, over);
-    const byId = new Map();
-    const low = p => String(p).toLowerCase();
-    const { tagByPath } = franchiseInfo(groups, over);
-    const tagByKey = new Map();
-    for (const f of files) { const t = tagByPath.get(low(f.path)); if (t) tagByKey.set(fileKey(f), t); }
-    // Made by "Organize with AI" (so the card offers "Ungroup this"): the AI named its series, or placed one of its files.
-    // `mine`: the same for answers you gave by hand (over.mine).
-    const flag = g => {
-        const keys = g.type === 'series' ? (g.parts || [seriesKey(g)]).filter(k => over.shows && over.shows[k]) : [];
-        const ids = keys.map(k => ({ mine: over.mine && over.mine[k] }));
-        for (const f of g.files) {
-            const p = low(f.path);
-            if ((over.clips && over.clips[p]) || (over.albums && over.albums[p]) || (over.packs && over.packs[p]) || (over.franchise && over.franchise[p])) ids.push({ mine: over.mine && over.mine[p] });
-        }
-        g.ai = ids.some(x => !x.mine);
-        g.mine = ids.some(x => x.mine);
-    };
-    for (const g of groups) {
-        flag(g);
-        byId.set(groupAsset(g).id, g);
-        if (g.seasons) for (const s of g.seasons) byId.set(groupAsset(s).id, s);
-        if (g.albums) for (const a of g.albums) { flag(a); byId.set(groupAsset(a).id, a); }
-    }
-    grouped = { files, sig, groups, member, byId, tagByKey };
+    if (!organization) return grouped;
+    const signature = () => JSON.stringify([
+        // Folder type edits stay cheap when all tracks already match the stored organization.
+        settings.get('folderTypes') || {}, settings.get('libraryDir'), settings.get('groupOverrides') || {}, settings.get('coverOverrides') || {}, tagEpoch,
+        organization.version ? organization.version() : indexStamp(settings),
+        fileStamp(organization.store.file), organization.doc?.revision,
+    ]);
+    if (grouped.sourceFiles === files && grouped.sig === signature()) { trace('groups.cached', { files: files.length }); return grouped; }
+    const started = Date.now();
+    const typeOf = typeFor(settings);
+    grouped = organization.refresh(files, settings, f => {
+        const type = typeOf(f);
+        const media = asset(f, type);
+        media.division = media.division || media.category || CATEGORY[type] || (f.kind === 'audio' ? 'sfx' : f.kind);
+        return media;
+    });
+    grouped.sourceFiles = files;
+    grouped.sig = signature();
+    trace('groups.refresh', { files: files.length, groups: grouped.groups.length, ms: Date.now() - started });
     return grouped;
 }
 
@@ -673,7 +634,7 @@ function fileKey(f) {
     return k;
 }
 
-// Every file in your folders as a card, newest first, with its date (for AI tagging).
+// Every file in your folders as a card, newest first, with its date.
 async function allFiles(settings) {
     const folders = (settings.get('localFolders') || []).filter(Boolean);
     if (!folders.length && !organization) return [];
@@ -721,12 +682,6 @@ async function folderCounts(settings) {
     return counts;
 }
 
-// The show an album-less card belongs to: a series card's own title, a season's show.
-function showNameOf(key) {
-    const g = grouped.byId.get(String(key).split(':').pop());
-    return g ? (g.type === 'series' ? g.title : g.series ? g.series.title : '') : '';
-}
-
 // The id of the album card a file sits in, or ''. Covers chosen for an album then show on its tracks everywhere.
 function albumIdOf(filePath) {
     const g = grouped.member.get(filePath);
@@ -744,11 +699,9 @@ function groupNames(key) {
 
 // Names of music franchises, for "Add to franchise...".
 function franchiseNames() {
-    if (organization) return grouped.groups.filter(x => x.type === 'franchise').map(x => ({ id: x.id, name: x.title, division: x.division, revision: x.revision, artist: x.artist || '' }));
-    const seen = new Set();
-    return grouped.groups.filter(x => x.type === 'franchise' || x.franchise).map(x => x.title).filter(t => { const k = showKey(t); if (seen.has(k)) return false; seen.add(k); return true; });
+    return grouped.groups.filter(x => x.type === 'franchise').map(x => ({ id: x.id, name: x.title, division: x.division, revision: x.revision, artist: x.artist || '' }));
 }
-// Every group on the Folders tab, flat, for the Ask AI assistant: [{ id, type, name, artist, show?, section?, franchise?, count, examples }].
+// Every group on the Folders tab, flat: [{ id, type, name, artist, show?, section?, franchise?, count, examples }].
 // Refresh the scan before listing current groups for editing and discovery.
 async function groupList(settings) {
     const folders = (settings.get('localFolders') || []).filter(Boolean);
@@ -781,4 +734,4 @@ function memberKeys(key) {
     return g ? g.memberKeys || g.files.map(fileKey) : [];
 }
 
-module.exports = { typeAllows, setOrganization, setCacheFile, setTrace, groupsOf, NAME, KINDS, TYPES, setTagsReader, visible, search, asset, assetByKey, openGroup, withTags, rescan, allFiles, folderCounts, diskView, memberKeys, soundKeyOf, groupNames, franchiseNames, groupList, franchiseTagOf, franchiseTagCounts, albumIdOf, showNameOf, FolderIndex, makeExcluder, groupAsset, fileKey, __setIndex, flush: () => index.flush(), label: 'Your folders', keyUrl: '' };
+module.exports = { typeAllows, setOrganization, setCacheFile, setTrace, groupsOf, NAME, KINDS, TYPES, setTagsReader, visible, search, asset, assetByKey, openGroup, withTags, rescan, allFiles, folderCounts, diskView, memberKeys, soundKeyOf, groupNames, franchiseNames, groupList, franchiseTagOf, franchiseTagCounts, albumIdOf, FolderIndex, makeExcluder, groupAsset, fileKey, __setIndex, flush: () => index.flush(), label: 'Your folders', keyUrl: '' };

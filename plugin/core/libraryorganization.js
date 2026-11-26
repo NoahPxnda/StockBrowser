@@ -1,21 +1,15 @@
 const fs = require('fs');
 const path = require('path');
-const { readJson, replaceFileSync } = require('./jsonfile');
 const { randomInt, randomUUID } = require('crypto');
 const { OrganizationStore } = require('./organizationstore');
 const { clean, KINDS, DIVISIONS } = require('./organization');
-const { franchiseInfo, showKey, episodeNumber } = require('./foldergroups');
-const organizationProposals = require('./organizationproposals');
-const { fixExamples, FixLog } = require('./organizationfixes');
-const { stripProfile } = require('./organize');
+const { franchiseInfo, showKey, episodeNumber } = require('./groupnames');
 // One shared collator: localeCompare with options builds a new one per call (700ms vs 40ms for 8.7k names).
 const NATURAL = new Intl.Collator(undefined, { numeric: true });
 const decision = (value, origin = 'manual') => ({ value, origin });
 const idOf = key => String(key).split(':').pop();
 const lower = value => String(value || '').toLowerCase();
 const groupType = (division, role) => division === 'music' ? role === 'umbrella' ? 'franchise' : 'album' : division === 'video' ? role === 'umbrella' ? 'series' : 'season' : role === 'umbrella' ? 'collection' : division === 'sfx' ? 'pack' : 'folder';
-// A medium-confidence folder guess nobody has renamed, moved or confirmed yet.
-const needsLookOf = (g, meta) => meta.evidence?.level === 'medium' && g.label.origin !== 'manual' && !meta.reviewed;
 const divisionOf = a => a.division || a.category || (a.kind === 'audio' ? null : a.kind);
 
 // One projection of persisted organization over the current inventories. Media remains owned by its source.
@@ -45,7 +39,6 @@ function dropEmptied(before, after) {
 class LibraryOrganization {
     constructor({ file, downloads = () => [], version = null, tags = null }) {
         this.store = new OrganizationStore(file, tags);
-        this.fixes = new FixLog(path.join(path.dirname(file), 'organization-fixes.json'), () => this.doc?.lastRebuildRevision || 0);
         this.downloads = downloads;
         this.tags = tags;
         this.version = version; // () => value that changes when the downloads change; null = unknown
@@ -56,9 +49,7 @@ class LibraryOrganization {
 
     setTrace(fn) { this.trace = fn || null; }
 
-    // The whole inventory with tags (album, artist, track) is only needed to prepare AI proposals
-    // and to fingerprint a commit. A plain Library open only needs asset identities, so the fast
-    // path in refresh() leaves the full build for this call.
+    // The whole inventory is only needed to name files; a plain Library open builds it on demand.
     hydrateInventory() {
         if (this.inventoryComplete || !this.hydrate) return;
         const { files, makeAsset } = this.hydrate;
@@ -98,7 +89,7 @@ class LibraryOrganization {
         return true;
     }
 
-    refresh(files, settings, legacyGroups, makeAsset) {
+    refresh(files, settings, makeAsset) {
         const started = Date.now();
         const downloads = this.downloads();
         const overrides = { groupOverrides: settings.get('groupOverrides') || {}, coverOverrides: settings.get('coverOverrides') || {} };
@@ -128,13 +119,10 @@ class LibraryOrganization {
         const folderTypes = settings.get('folderTypes') || {};
         const { fileKey } = require('./sources/folders');
         const soundKeys = new Set(files.filter(f => f.kind === 'audio' && folderTypes[f.top] === 'sound').map(fileKey));
-        const groups = settings.get('legacyFolderGrouping') === false ? []
-            : typeof legacyGroups === 'function' ? legacyGroups() : legacyGroups;
-        const input = { inventory, groups, soundKeys, ...overrides };
+        // Nothing is grouped automatically: new files arrive ungrouped, stored groups stay.
+        const input = { inventory, groups: [], soundKeys, ...overrides };
         const reconcileAt = Date.now();
-        const before = this.store.load();
         this.doc = this.store.reconcile(input);
-        this.reportNew(before);
         this.colourFranchises();
         const reconcileMs = Date.now() - reconcileAt;
         const projectAt = Date.now();
@@ -156,14 +144,6 @@ class LibraryOrganization {
         } catch { /* colours are cosmetic: never block opening the Library */ }
     }
 
-    // A first scan (nothing stored yet) counts nothing as new.
-    reportNew(before) {
-        if (!before || before.revision === before.lastRebuildRevision || !this.onNewAssets) return;
-        const known = new Set(before.state.assets.map(a => a.key));
-        const added = this.doc.state.assets.map(a => a.key).filter(k => !known.has(k));
-        if (added.length) { try { this.onNewAssets(added); } catch { /* diagnostics only */ } }
-    }
-
     current() {
         const doc = this.store.load();
         if (!doc) throw new Error('Scan the Library before editing groups.');
@@ -171,50 +151,7 @@ class LibraryOrganization {
         return doc;
     }
 
-    proposalInput(scope = 'all', target = null, mode = 'organize') {
-        this.hydrateInventory();
-        const doc = this.current();
-        const input = organizationProposals.proposalInput(doc, this.inventory, scope, target);
-        input.inventoryFingerprint = JSON.stringify([...this.inventory].map(([key, a]) => [key, a.path, a.kind, divisionOf(a)]).sort((a, b) => a[0].localeCompare(b[0])));
-        if (mode === 'organize') {
-            input.reviewUngrouped = new Set(input.files.filter(f => !f.groupId && f.groupOrigin === 'manual'
-                && f.excluded.some(e => e.kind === 'ungrouped')).map(f => f.id));
-            input.suppressed = input.files.filter(f => input.reviewUngrouped.has(f.id)).map(f => ({ id: f.id, name: f.name || f.path || f.id }));
-        }
-        if (mode === 'rebuild' || input.reviewUngrouped?.size) {
-            const baseline = mode === 'rebuild' ? organizationProposals.clearScope(input.state, input, { mode: 'rebuild' }) : structuredClone(input.state);
-            if (mode === 'organize') {
-                for (const p of baseline.placements) if (input.reviewUngrouped.has(p.assetKey)) p.groupId = decision(null, 'ai');
-                baseline.exclusions = baseline.exclusions.filter(e => e.kind !== 'ungrouped' || !input.reviewUngrouped.has(e.assetKey));
-            }
-            const view = organizationProposals.proposalInput({ ...doc, state: baseline }, this.inventory, scope);
-            input.proposalState = baseline;
-            input.files = view.files.filter(f => input.keys.has(f.id));
-            input.groups = view.groups;
-            input.sections = view.sections;
-        } else if (mode === 'leftovers') Object.assign(input, organizationProposals.leftoverInput(input));
-        else if (!['organize', 'remove', 'automatic'].includes(mode)) throw new Error('Invalid organization mode');
-        if (this.tags) for (const file of input.files) {
-            file.tags = this.tags.shown(file.id).map(tag => tag.name)
-                .filter(name => typeof name === 'string' && name.trim() && name.trim().length <= 80 && !/[\\/]|^[a-z][a-z0-9+.-]*:/i.test(name.trim()))
-                .slice(0, 12).map(name => name.trim());
-        }
-        return input;
-    }
-
-    candidate(input, proposals, picks, options) {
-        return organizationProposals.candidate(input, proposals, picks, options);
-    }
-
-    commitCandidate(input, state, origin = 'ai') {
-        this.hydrateInventory();
-        const fingerprint = JSON.stringify([...this.inventory].map(([key, a]) => [key, a.path, a.kind, divisionOf(a)]).sort((a, b) => a[0].localeCompare(b[0])));
-        if (fingerprint !== input.inventoryFingerprint) throw new Error('Library inventory changed. Refresh and try again.');
-        if (JSON.stringify(state) === JSON.stringify(input.state)) throw new Error('Nothing selected to change.');
-        return this.change(next => Object.assign(next, state), input.revision, origin, input.reviewUngrouped);
-    }
-
-    change(action, expectedRevision = this.doc?.revision, origin = 'manual', reviewUngrouped = new Set()) {
+    change(action, expectedRevision = this.doc?.revision, origin = 'manual') {
         const doc = this.current();
         if (expectedRevision !== doc.revision) throw new Error('Stale organization revision. Refresh and try again.');
         const state = structuredClone(doc.state);
@@ -233,83 +170,16 @@ class LibraryOrganization {
             for (const g of state.groups) if (g.role === 'umbrella' && !g.color && !existing.has(g.id)) g.color = decision(randomInt(1, 7));
         }
         if (JSON.stringify(state) === JSON.stringify(doc.state)) return doc;
-        const before = doc.state;
-        this.doc = this.store.commit(expectedRevision, state, origin, reviewUngrouped);
-        if (origin === 'manual') this.recordFixes(before);
-        return this.doc;
-    }
-
-    // Hand edits become before/after examples for Organize. A failed log never fails the edit.
-    recordFixes(before) {
-        try {
-            const nameOf = key => {
-                this.hydrateInventory();
-                const a = this.inventory.get(key);
-                const full = stripProfile(a?.path || '');
-                const parts = path.dirname(full).split(/[\\/]/).filter(Boolean).slice(-2);
-                return { name: String(a?.title || path.basename(full) || String(key).split(':').pop()).slice(0, 80), folder: parts.join('/').slice(0, 80) };
-            };
-            this.fixes.record(fixExamples(before, this.doc.state, nameOf), this.doc.revision);
-        } catch { /* examples are optional */ }
-    }
-
-    // The organization as it was before a setup run's first commit; kept for Undo organize. A resumed run keeps its first snapshot.
-    runSnapshot(runId, rebuild) {
-        const doc = this.store.load();
-        if (!doc) return null;
-        const file = path.join(path.dirname(this.store.file), 'organization-run.json');
-        const saved = readJson(file, null);
-        if (saved?.runId === runId) return saved;
-        const snapshot = { runId, revision: doc.revision, state: doc.state,
-            ...(rebuild && { rebuild, migration: doc.migration, lastRebuildRevision: doc.lastRebuildRevision || 0 }) };
-        const temporary = `${file}.${randomUUID()}.tmp`;
-        fs.writeFileSync(temporary, JSON.stringify(snapshot));
-        replaceFileSync(temporary, file);
-        return snapshot;
-    }
-
-    startOver(settings) {
-        const doc = this.current();
-        const overrides = { groupOverrides: settings.get('groupOverrides') || {}, coverOverrides: settings.get('coverOverrides') || {} };
-        this.runSnapshot(randomUUID(), overrides);
-        const hasOverrides = Object.values(overrides).some(value => Object.keys(value).length);
-        if (hasOverrides) settings.update({ groupOverrides: {}, coverOverrides: {} });
-        try { this.doc = this.store.restart(doc.revision); }
-        catch (error) {
-            if (hasOverrides) settings.update(overrides);
-            throw error;
-        }
-        return this.doc;
-    }
-
-    lastRunId() { return readJson(path.join(path.dirname(this.store.file), 'organization-run.json'), null)?.runId || null; }
-
-    undoRun(runId, revision, settings) {
-        const file = path.join(path.dirname(this.store.file), 'organization-run.json');
-        const saved = readJson(file, null);
-        if (!saved || saved.runId !== runId) throw new Error('There is no organize run to undo.');
-        this.onBeforeUndo?.();
-        const overrides = saved.rebuild && settings && Object.values(saved.rebuild).some(value => Object.keys(value).length)
-            ? Object.fromEntries(Object.keys(saved.rebuild).map(key => [key, settings.get(key) || {}])) : null;
-        if (overrides) settings.update(saved.rebuild);
-        try { this.doc = this.store.restore(revision, saved.state, saved.revision, saved.migration && saved); }
-        catch (error) {
-            if (overrides) settings.update(overrides);
-            throw error;
-        }
-        try { fs.unlinkSync(file); } catch { /* a stale snapshot is refused by runId next time */ }
+        this.doc = this.store.commit(expectedRevision, state, origin);
         return this.doc;
     }
 
     undo(revision) {
-        this.onBeforeUndo?.();
         this.doc = this.store.undo(revision);
-        try { this.fixes.dropRevision(revision); } catch { /* optional */ }
         return this.doc;
     }
 
     redo(revision) {
-        this.onBeforeUndo?.();
         this.doc = this.store.redo(revision);
         return this.doc;
     }
@@ -367,7 +237,7 @@ class LibraryOrganization {
             const available = placements.map(p => raw.get(p.assetKey)).filter(Boolean);
             const type = meta.legacyType || groupType(g.division, g.role);
             const first = available[0];
-            const out = { ...meta, id: g.id, stable: true, division: g.division, revision, role: g.role, aliases: g.aliases?.value || [], type, title: g.label.value, kind: ['music', 'sfx'].includes(g.division) ? 'audio' : g.division === 'texture' ? 'image' : g.division, files: available, memberKeys: keys, dir: first ? path.dirname(first.path) : '', top: first?.top || '', virtual: true, artist: meta.artist || '', group: meta.group || '', section: g.section ? sections.get(g.section.value) || '' : '', sectionId: g.section?.value || null, needsLook: needsLookOf(g, meta), ...(g.color ? { color: g.color.value } : {}), ...(g.hidden ? { hidden: true } : {}), ...(g.collage ? { collage: g.collage.value } : {}), mine: g.label.origin === 'manual', ai: g.label.origin === 'ai', parentId: g.parent?.value, sections: (sectionsByGroup.get(g.id) || []).sort(rank).map(s => ({ id: s.id, label: s.label.value })) };
+            const out = { ...meta, id: g.id, stable: true, division: g.division, revision, role: g.role, aliases: g.aliases?.value || [], type, title: g.label.value, kind: ['music', 'sfx'].includes(g.division) ? 'audio' : g.division === 'texture' ? 'image' : g.division, files: available, memberKeys: keys, dir: first ? path.dirname(first.path) : '', top: first?.top || '', virtual: true, artist: meta.artist || '', group: meta.group || '', section: g.section ? sections.get(g.section.value) || '' : '', sectionId: g.section?.value || null, ...(g.color ? { color: g.color.value } : {}), ...(g.hidden ? { hidden: true } : {}), ...(g.collage ? { collage: g.collage.value } : {}), mine: g.label.origin === 'manual', ai: g.label.origin === 'ai', parentId: g.parent?.value, sections: (sectionsByGroup.get(g.id) || []).sort(rank).map(s => ({ id: s.id, label: s.label.value })) };
             byId.set(g.id, out);
         }
         const stateGroup = new Map(state.groups.map(x => [x.id, x]));
@@ -434,7 +304,7 @@ class LibraryOrganization {
     coverOverride(id) { return this.doc && this.index().groups.get(id)?.metadata?.value?.reviewCover; }
 
     cover(id, file, revision) {
-        if (file !== null && (typeof file !== 'string' || !path.isAbsolute(file) || !require('fs').existsSync(file))) throw new Error('Invalid saved cover.');
+        if (file !== null && (typeof file !== 'string' || !path.isAbsolute(file) || !fs.existsSync(file))) throw new Error('Invalid saved cover.');
         return this.change(s => { const g = this.group(s, id); g.metadata = decision({ ...g.metadata?.value, reviewCover: file }); }, revision);
     }
 
@@ -489,7 +359,6 @@ class LibraryOrganization {
             const folder = dirs.length === 1 ? shown(dirs[0]) : '';
             const meta = g.metadata?.value || {};
             divisions[g.division].push({ key: g.id, id: g.id, name: g.label.value, folder, role: g.role, parentId: g.parent?.value || null, order: g.order?.value ?? null, type: g.metadata?.value.legacyType || groupType(g.division, g.role),
-                needsLook: needsLookOf(g, meta), why: meta.evidence?.reasons?.[0] || '',
                 files: list.slice(0, perGroup).map(a => ({ key: a.key, name: a.display?.value.title || path.basename(a.path || a.key) })), more: Math.max(0, list.length - perGroup) });
         }
         const placed = new Set(placements.filter(p => p.groupId.value).map(p => p.assetKey));
@@ -500,10 +369,7 @@ class LibraryOrganization {
                 files: list.slice(0, perGroup).map(a => ({ key: a.key, name: path.basename(a.path || a.key) })), more: Math.max(0, list.length - perGroup) });
         }
         const ungrouped = loose.length;
-        const flagged = groups.filter(g => needsLookOf(g, g.metadata?.value || {}));
-        const needsLookBy = {};
-        for (const g of flagged) needsLookBy[g.division] = (needsLookBy[g.division] || 0) + 1;
-        return { revision: doc.revision, canUndo: !!doc.undo, canRedo: !!doc.redo, organized, ungrouped, needsLook: flagged.length, needsLookBy, divisions };
+        return { revision: doc.revision, canUndo: !!doc.undo, canRedo: !!doc.redo, organized, ungrouped, divisions };
     }
 
     // One pool for the editable review: stable group IDs, card keys, members with tags, and the pool's tag counts.
@@ -676,7 +542,6 @@ class LibraryOrganization {
                 if (!groupSelection || groups.length !== 1 || !clean(label)) throw new Error('Select one group and type a name.');
                 if (groups[0].label.value !== clean(label)) {
                     groups[0].label = decision(clean(label));
-                    if (groups[0].metadata?.value.evidence && !groups[0].metadata.value.reviewed) groups[0].metadata = decision({ ...groups[0].metadata.value, reviewed: true }); // a correction is a review
                 }
                 if (artist !== undefined && (groups[0].metadata?.value.artist || '') !== clean(artist)) groups[0].metadata = decision({ ...groups[0].metadata?.value, artist: clean(artist) });
             } else if (action === 'details') {
@@ -689,7 +554,6 @@ class LibraryOrganization {
                         if (groups.length !== 1 || !clean(label)) throw new Error('Select one group and type a name.');
                         if (groups[0].label.value !== clean(label)) {
                             groups[0].label = decision(clean(label));
-                            if (groups[0].metadata?.value.evidence && !groups[0].metadata.value.reviewed) groups[0].metadata = decision({ ...groups[0].metadata.value, reviewed: true }); // a correction is a review
                         }
                     }
                     for (const g of groups) {
@@ -822,9 +686,6 @@ class LibraryOrganization {
     metadata(key, field, value, revision) {
         return this.change(s => { const g = this.group(s, key); g.metadata = decision({ ...g.metadata?.value, [field]: value }); }, revision);
     }
-
-    // "Looks right": the user confirmed a group marked Needs a look. Counts as a hand edit, so it stays.
-    confirm(key, revision) { return this.metadata(key, 'reviewed', true, revision); }
 
     section(key, name, revision) {
         return this.change(s => {

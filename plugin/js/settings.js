@@ -108,8 +108,9 @@ window.StockSettings = function createSettings(ctx) {
         e.preventDefault();
         e.stopPropagation();
         if (e.key.length !== 1 || e.ctrlKey || e.metaKey || e.altKey) return;
-        const clash = Shortcuts.conflict({ ...state.settings, hoverKey: '\u0000' }, 'hover', e.key.toUpperCase());
-        if (clash) { toast(`“${e.key.toUpperCase()}” is used for “${clash.label}”. Pick another key.`, 'err'); return; }
+        const chord = e.key === ' ' ? 'Space' : e.key.toUpperCase();
+        const clash = Shortcuts.conflict({ ...state.settings, hoverKey: '\u0000' }, 'hover', chord);
+        if (clash) { toast(`“${chord}” is used for “${clash.label}”. Pick another key.`, 'err'); return; }
         e.target.value = e.key.toLowerCase();
         e.target.dispatchEvent(new Event('change', { bubbles: true }));
     });
@@ -186,6 +187,7 @@ window.StockSettings = function createSettings(ctx) {
         for (const output of form.querySelectorAll('output[for]')) output.textContent = `${document.getElementById(output.htmlFor)?.value || ''} px`;
     }
     $('#appearanceReset').addEventListener('click', async () => {
+        const before = state.settings;
         try { state.settings = await saveSettings({ ...window.StockAppearance.DEFAULTS }); } catch (e) { toast(e.message, 'err'); return; }
         flashSaved();
         for (const key of window.StockAppearance.KEYS) {
@@ -195,7 +197,7 @@ window.StockSettings = function createSettings(ctx) {
             else el.value = state.settings[key];
             fieldBaseline.set(el, fieldValue(el));
         }
-        paintAppearance(); paintChoices(); paintGroupEditor();
+        applyEffects(before); paintGroupEditor();
     });
 
     let groupKind = 'regular';
@@ -453,7 +455,7 @@ window.StockSettings = function createSettings(ctx) {
     async function saveBins({ own = binConfig().own } = {}) {
         const bins = Object.fromEntries([...document.querySelectorAll('#poolBins [data-bin]')].map(i => [i.dataset.bin, i.value.trim().replace(/\\/g, '/')]));
         const current = $('#binsCurrent').checked;
-        const pid = state.resolve.projectId;
+        const pid = state.resolve.projectId, wasOwn = binConfig().own;
         const projectBins = { ...(state.settings.projectBins || {}) };
         let patch;
         if (own && pid) {
@@ -461,7 +463,8 @@ window.StockSettings = function createSettings(ctx) {
             patch = { projectBins };
         } else {
             if (pid) delete projectBins[pid];
-            patch = { poolBins: bins, poolBinsCurrent: current, projectBins };
+            // Switching "this project only" off drops the project's own bins; everyone's stay as they were.
+            patch = wasOwn ? { projectBins } : { poolBins: bins, poolBinsCurrent: current, projectBins };
         }
         try { state.settings = await saveSettings(patch); flashSaved(); } catch (e) { toast(e.message, 'err'); }
         paintBins();
@@ -516,9 +519,16 @@ window.StockSettings = function createSettings(ctx) {
             status($('#ytdlpState'), r.ok, r.message);
         } catch (e) { status($('#ytdlpState'), false, e.message); }
     });
-    for (const name of ['ffmpegPath', 'ytdlpPath']) {
-        form.elements[name].addEventListener('change', async () => {
-            if (await applySettings()) paintTools();
+    // Saved on their own: main rejects a wrong program, and that must not block every other save (or closing).
+    const TOOL_PATHS = ['ffmpegPath', 'ytdlpPath'];
+    for (const name of TOOL_PATHS) {
+        const el = form.elements[name];
+        el.addEventListener('change', async () => {
+            const value = el.value.trim();
+            if (value === (state.settings[name] || '')) return;
+            try { state.settings = await saveSettings({ [name]: value }); flashSaved(); paintChanged(); } catch (e) { toast(e.message, 'err'); el.value = state.settings[name] || ''; }
+            fieldBaseline.set(el, fieldValue(el));
+            paintTools();
         });
     }
     // ---------- sites and keys ----------
@@ -591,7 +601,7 @@ window.StockSettings = function createSettings(ctx) {
     }
     function refreshAvailability() {
         if (!['all', 'folders', 'library', 'collections'].includes(state.site) && !siteUsable(state.site)) state.site = 'all';
-        buildTabs(); syncControls(); paintSites(); paintKeyReminder(); runSearch(true);
+        buildTabs(); syncControls(); paintSites(); paintKeyReminder(); paintChanged(); runSearch(true);
     }
     function flushCredentials() {
         clearTimeout(credentialTimer);
@@ -1113,7 +1123,7 @@ window.StockSettings = function createSettings(ctx) {
 
     // Search: a list of matching settings (page › section); clicking one opens its page and scrolls to it.
     const OPTION_SEL = '.row, summary, .provider, .credential, .folder, .choice';
-    const plain = el => { if (el.matches('.choice-row')) return el.dataset.setting; const t = el.querySelector('label, .label')?.cloneNode(true); if (t) { t.querySelectorAll('.folder-path').forEach(x => x.remove()); return t.textContent.replace(/\s+/g, ' ').trim(); } const c = el.cloneNode(true); c.querySelectorAll('.help, input, select, textarea, option, script, .folder-path').forEach(x => x.remove()); return c.textContent.replace(/\s+/g, ' ').trim(); };
+    const plain = el => { if (el.dataset.setting) return el.dataset.setting; const t = el.querySelector('label, .label')?.cloneNode(true); if (t) { t.querySelectorAll('.folder-path').forEach(x => x.remove()); return t.textContent.replace(/\s+/g, ' ').trim(); } const c = el.cloneNode(true); c.querySelectorAll('.help, input, select, textarea, option, script, button, .folder-path').forEach(x => x.remove()); return c.textContent.replace(/\s+/g, ' ').trim(); };
     let setHits = [];
     function searchSettings(raw) {
         const q = raw.trim().toLowerCase();
@@ -1128,14 +1138,15 @@ window.StockSettings = function createSettings(ctx) {
         for (const page of document.querySelectorAll('#settings [data-page]')) {
             if (document.querySelector(`#setTabs [data-tab="${page.dataset.page}"]`)?.hidden) continue;
             const tab = tabLabel(page.dataset.page) || page.dataset.page;
+            if (tab.toLowerCase().includes(q)) setHits.push({ page: page.dataset.page, el: page.querySelector('section') || page, label: tab, where: 'Page' });
             for (const sec of page.querySelectorAll('section')) {
                 const head = sec.querySelector(':scope > h2, :scope > h3, :scope > .head h3');
                 const secName = head ? plain(head) : '';
                 if (head && text(head).includes(q)) setHits.push({ page: page.dataset.page, el: head, label: secName, where: tab });
                 const all = [...sec.querySelectorAll(OPTION_SEL)].filter(o => o.closest('section') === sec && !o.closest('.row[hidden]'));
-                for (const o of all.filter(o => !o.matches('details') || !o.querySelector('.row'))) {
+                for (const o of all.filter(o => (!o.matches('details') || !o.querySelector('.row')) && !(o.matches('summary') && all.includes(o.parentElement)))) {
                     if (!text(o).includes(q)) continue;
-                    const label = plain(o.matches('details') ? o.querySelector('summary') || o : o).slice(0, 70) || secName;
+                    const label = plain(o.matches('details') && !o.dataset.setting ? o.querySelector('summary') || o : o).slice(0, 70) || secName;
                     setHits.push({ page: page.dataset.page, el: o, label, where: secName ? `${tab} › ${secName}` : tab });
                 }
             }
@@ -1280,8 +1291,10 @@ window.StockSettings = function createSettings(ctx) {
             else patch[input.name] = settingOpened(input.name);
         }
         if (!Object.keys(patch).length) return;
+        const before = state.settings;
         try { state.settings = await saveSettings(patch); } catch (e) { toast(e.message, 'err'); return; }
         await afterReset();
+        applyEffects(before, patch);
         toast('Changes reset');
     });
     function paintMusicTitles() { document.body.classList.toggle('music-titles-hover', state.settings.musicCoverTitles === 'hover'); }
@@ -1351,7 +1364,7 @@ window.StockSettings = function createSettings(ctx) {
         for (const el of form.elements) {
             if (!el.name) continue;
             if (el.dataset.credential) continue;
-            if (el.tagName === 'BUTTON') continue;
+            if (el.tagName === 'BUTTON' || TOOL_PATHS.includes(el.name)) continue;
             const value = fieldValue(el);
             if (fieldBaseline.has(el) && fieldBaseline.get(el) === value) continue;
             if (el.name.startsWith('sa.')) { (patch.soundAdvanced ||= { ...state.settings.soundAdvanced })[el.name.slice(3)] = value; continue; }
@@ -1397,33 +1410,38 @@ window.StockSettings = function createSettings(ctx) {
             }
             for (const [el, value] of submitted) if (el.name in patch || (el.name.startsWith('sa.') && patch.soundAdvanced)) fieldBaseline.set(el, value);
             flashSaved();
-            paintHelp(); paintAppearance();
-            const changed = k => JSON.stringify(before[k]) !== JSON.stringify(state.settings[k]);
-            const keysChanged = state.sources.filter(x => x.keySetting).map(x => x.keySetting).some(changed);
-            const sitesChanged = ['disabledSources', 'notInAll', 'localFolders'].some(changed);
-            if (sitesChanged || keysChanged) {
-                buildTabs(); syncControls(); // a new key or a switched-on site brings its tab back, and notInAll moves sites across the divider
-                paintSites();
-                paintKeyReminder();
-            }
-            if (changed('tagsOnCards') || changed('showResultCount')) runSearch(true);
-            if (changed('showUngroupedPanel')) ctx.paintManualOrganization?.();
-            if (changed('musicLayout')) paintMusicLayout();
-            if (changed('gifAutoplay')) ctx.syncGifAutoplay?.();
-            if (['levelPreviews', 'compressVolume', 'skipSilence'].some(changed)) ctx.paintSoundControls?.();
-            if (changed('keyReminder')) { reminderHidden = false; paintKeyReminder(); }
-            const searchChanged = ['videoQuality', 'imageQuality', 'textureQuality', 'soundQuality', 'libraryDir', 'youtubePlaylists', 'youtubeMaxMinutes', 'shortAudioSoundSeconds'].some(changed);
-            if (keysChanged || sitesChanged || searchChanged) runSearch(true);
-            else if (['normalizeSounds', 'saveDirs', 'soundAdvanced'].some(changed)) refreshAllFlags();
-            if (changed('soundAdvanced') || patch.soundAdvanced) paintSoundAdvanced(); // shows the numbers as kept (in range)
-            paintChoices();
-            paintSegs(); paintDependents(); paintChanged();
-            if (['textureTab', 'illustrationTab'].some(changed)) { buildTabs(); syncControls(); runSearch(true); }
-            if (changed('musicCoverTitles')) paintMusicTitles();
-            if (changed('showUngroupedBelow')) ctx.paintLibrary?.();
+            applyEffects(before, patch);
             return true;
         });
         return applying;
+    }
+
+    // What a saved change repaints or re-runs; shared by every save path, including the resets.
+    function applyEffects(before, patch = {}) {
+        paintHelp(); paintAppearance();
+        const changed = k => JSON.stringify(before[k]) !== JSON.stringify(state.settings[k]);
+        const keysChanged = state.sources.filter(x => x.keySetting).map(x => x.keySetting).some(changed);
+        const sitesChanged = ['disabledSources', 'notInAll', 'localFolders'].some(changed);
+        if (sitesChanged || keysChanged) {
+            buildTabs(); syncControls(); // a new key or a switched-on site brings its tab back, and notInAll moves sites across the divider
+            paintSites();
+            paintKeyReminder();
+        }
+        if (['tagsOnCards', 'showResultCount', 'groupAppearance'].some(changed)) runSearch(true);
+        if (changed('showUngroupedPanel')) ctx.paintManualOrganization?.();
+        if (changed('musicLayout')) paintMusicLayout();
+        if (changed('gifAutoplay')) ctx.syncGifAutoplay?.();
+        if (['levelPreviews', 'compressVolume', 'skipSilence'].some(changed)) ctx.paintSoundControls?.();
+        if (changed('keyReminder')) { reminderHidden = false; paintKeyReminder(); }
+        const searchChanged = ['videoQuality', 'imageQuality', 'textureQuality', 'soundQuality', 'libraryDir', 'youtubePlaylists', 'youtubeMaxMinutes', 'shortAudioSoundSeconds'].some(changed);
+        if (keysChanged || sitesChanged || searchChanged) runSearch(true);
+        else if (['normalizeSounds', 'saveDirs', 'soundAdvanced'].some(changed)) refreshAllFlags();
+        if (changed('soundAdvanced') || patch.soundAdvanced) paintSoundAdvanced(); // shows the numbers as kept (in range)
+        paintChoices();
+        paintSegs(); paintDependents(); paintChanged();
+        if (['textureTab', 'illustrationTab'].some(changed)) { buildTabs(); syncControls(); runSearch(true); }
+        if (changed('musicCoverTitles')) paintMusicTitles();
+        if (changed('showUngroupedBelow')) ctx.paintLibrary?.();
     }
 
     let savedTimer = 0;

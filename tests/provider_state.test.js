@@ -48,7 +48,7 @@ function fixture(settings = {}, localStorage) {
     const context = vm.createContext({ $, h, state, document, api, Welcome, URL, localStorage, setTimeout: () => 0, clearTimeout: noop, queueMicrotask: fn => autoChecks.push(fn),
         SITE_WHAT: {}, SITE_LABEL: {}, status: (el, ok, text) => { el.textContent = text; }, icon: () => '', toast: noop, saveSettings, flashSaved: noop,
         siteOn: name => !state.settings.disabledSources.includes(name), buildTabs: noop, syncControls: noop, runSearch: noop, showSettingsPage: noop,
-        paintKeyReminder: noop, fieldBaseline: new WeakMap(), ui: {}, applying: Promise.resolve() });
+        paintKeyReminder: noop, paintChanged: noop, fieldBaseline: new WeakMap(), ui: {}, applying: Promise.resolve() });
     const start = source.indexOf('    // ---------- sites and keys ----------');
     vm.runInContext(source.slice(start, source.indexOf('    // Remote checks require', start)), context);
     const checks = source.indexOf('    // Remote checks require');

@@ -7,7 +7,7 @@ const { Settings, DEFAULTS } = require('../plugin/core/settings');
 const { tempDir } = require('./helpers');
 
 // Small renderer fixture: real StockSettings, real JSON persistence, no host or credentials.
-function renderer(settings, { rejectSave = false, enableReset = false } = {}) {
+function renderer(settings, { rejectSave = false, enableReset = false, rejectPatch = () => false } = {}) {
     class Element {
         constructor(tag = 'div', attrs = {}) { Object.assign(this, { tagName: tag.toUpperCase(), value: '', dataset: {}, children: [], listeners: {}, classList: { toggle() {}, add() {}, remove() {} }, style: { setProperty() {}, removeProperty() {} } }, attrs); }
         set value(v) { this._value = String(v); }
@@ -37,7 +37,7 @@ function renderer(settings, { rejectSave = false, enableReset = false } = {}) {
     const state = { settings: settings.all(), sources: [], resolve: {}, items: [] };
     let saves = 0, searches = 0;
     const api = {
-        saveSettings: async patch => { saves++; if (rejectSave) throw Error('Fixture save rejected'); settings.update(patch); return settings.all(); },
+        saveSettings: async patch => { saves++; if (rejectSave || rejectPatch(patch)) throw Error('Fixture save rejected'); settings.update(patch); return settings.all(); },
         diagnosticsStatus: async () => ({}), knownDownloads: async () => ({}), toolStatus: async () => ({ ffmpeg: { ok: true }, ytdlp: { ok: true } }),
     };
     if (enableReset) {
@@ -369,4 +369,44 @@ test('246: markers count from the values at open time and reset restores them', 
 
 test('246: skip silence is on by default', () => {
     assert.equal(DEFAULTS.skipSilence, true);
+});
+
+test('a rejected ffmpeg path neither blocks other saves nor traps Settings open', async () => {
+    const settings = new Settings(path.join(tempDir(), 'settings.json'));
+    const r = renderer(settings, { rejectPatch: patch => !!patch.ffmpegPath });
+    r.controller.openSettings();
+    const tool = r.elements.ffmpegPath;
+    tool.value = 'C:/not-ffmpeg.exe';
+    await tool.fire('change'); await r.form.fire('change', tool);
+    assert.equal(tool.value, '', 'the rejected path goes back to the saved one');
+    r.elements.hoverPreviews.checked = false;
+    await r.form.fire('change', r.elements.hoverPreviews);
+    await r.$('#settings').close();
+    assert.equal(r.$('#settings').open, false);
+    assert.equal(settings.get('hoverPreviews'), false);
+    assert.equal(settings.get('ffmpegPath'), '');
+});
+
+test('Space cannot become the preview key: it is Play / pause', async () => {
+    const settings = new Settings(path.join(tempDir(), 'settings.json'));
+    const r = renderer(settings);
+    r.controller.openSettings();
+    const key = r.$('#hoverKey'), target = { value: 'p', dispatchEvent() { this.changed = true; } };
+    for (const listener of key.listeners.keydown) listener({ key: ' ', target, preventDefault() {}, stopPropagation() {} });
+    assert.equal(target.value, 'p');
+    assert.equal(target.changed, undefined);
+});
+
+test('switching "bins for this project only" off keeps the shared bins', async () => {
+    const settings = new Settings(path.join(tempDir(), 'settings.json'));
+    settings.update({ poolBins: { ...DEFAULTS.poolBins, video: 'Shared/Videos' }, projectBins: { P1: { bins: { video: 'Mine/Videos' }, current: false } } });
+    const r = renderer(settings);
+    r.state.resolve = { projectId: 'P1', project: 'Fixture' };
+    r.controller.openSettings();
+    // The bin fields show this project's own bins while they are being edited.
+    r.document.querySelectorAll = selector => selector === '#poolBins [data-bin]' ? [{ dataset: { bin: 'video' }, value: 'Mine/Videos' }] : [];
+    r.$('#binsProject').checked = false;
+    await r.$('#binsProject').fire('change'); await r.settled();
+    assert.equal(settings.get('poolBins').video, 'Shared/Videos');
+    assert.deepEqual(Object.keys(settings.get('projectBins')), []);
 });

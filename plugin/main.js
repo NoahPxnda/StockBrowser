@@ -656,7 +656,7 @@ function registerHandlers() {
             a = await resolveAsset(a);
             assets.set(key, a);
         }
-        return { preview: a.preview, previewLarge: a.previewLarge, duration: a.duration, width: a.width, height: a.height, title: a.title, lazy: false };
+        return { preview: a.preview, previewLarge: a.previewLarge, duration: a.duration, width: a.width, height: a.height, title: a.title, variants: a.variants, lazy: false };
     }));
 
     // Raw preview audio for the panel's playback levelling (see js/playback.js). Only URLs from

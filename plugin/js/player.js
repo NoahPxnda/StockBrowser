@@ -142,6 +142,7 @@ window.StockPlayer = function createPlayer(ctx) {
             stage.replaceChildren(playerMedia, ...buildTransport(item, v, false));
         } else if (item.kind === 'image') {
             playerMedia = null;
+            if (!local) stage.classList.add(`src-${item.source}`); // a site's render may need its own shape
             stage.replaceChildren(h('img', { src: local || item.previewLarge || item.preview || item.thumb, alt: item.title }),
                 item.previewNote ? h('div', { class: 'level-note muted small', text: item.previewNote }) : '');
         } else {

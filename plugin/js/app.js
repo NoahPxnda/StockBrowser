@@ -316,6 +316,7 @@
         paintDiskChrome();
         $('#collBar').hidden = !coll;
         paintLibraryLine();
+        paintEmptyTabs();
         syncEditScope();
         if (coll) paintCollBar();
         $('#grid').classList.toggle('audio', audio && !coll);
@@ -1141,7 +1142,7 @@
 
     // The licence legend names only the dots on screen; sounds carry their licence in the line under them, and have no Credits link in the footer.
     function paintLegend() {
-        const shown = state.items.filter(i => !i.playlist && !i.inlineOf);
+        const shown = state.items.filter(i => !i.playlist && !i.inlineOf && i.source !== 'folders');
         const risky = i => i.rightsUnknown || i.nc || i.credit;
         const sounds = isSound(state.site === 'collections' ? (state.collKind || 'audio') : state.kind);
         const disk = state.site === 'disk'; // your own files: no licence dots, no credits
@@ -1437,14 +1438,21 @@
             if (lic) bits.push(lic);
         }
         const warn = item.rightsUnknown || item.nc || item.credit;
-        return [h('span', { class: 'lic', style: `background: var(--${warn ? 'warn' : 'ok'})` }), bits.join(' · ')];
+        // Your own files: the app does not know their licence, so no dot.
+        const dot = item.source === 'folders' ? [] : [h('span', { class: 'lic', style: `background: var(--${warn ? 'warn' : 'ok'})` })];
+        return [...dot, bits.join(' · ')];
     }
     const hoverActions = item => h('div', { class: 'hovacts' },
         h('button', { type: 'button', class: 'hov-act', 'data-act': 'add', title: 'Add to timeline', 'aria-label': 'Add to timeline' }, icon('plus')),
         h('button', { type: 'button', class: 'hov-act', 'data-act': 'import', title: 'Media Pool only', 'aria-label': 'Media Pool only' }, icon('pool')));
     // An image's size and file type, shown on hover (images have no duration badge).
-    const imageFacts = item => item.kind === 'image' && !item.gif && item.width && item.height
-        ? [h('span', { class: 'badge facts-tip', text: [`${item.width} × ${item.height}`, item.format && String(item.format).toUpperCase()].filter(Boolean).join(' · ') })] : [];
+    // Texture sites often give no pixel size: then the largest download quality ("8K").
+    const imageFacts = item => {
+        if (item.kind !== 'image' || item.gif) return [];
+        const k = item.texture ? Math.max(0, ...(item.variants || []).map(v => (/^\d+k$/i.test(v.quality) ? parseInt(v.quality, 10) : 0))) : 0;
+        const size = item.width && item.height ? `${item.width} × ${item.height}` : k ? `${k}K` : '';
+        return size ? [h('span', { class: 'badge facts-tip', text: [size, item.format && String(item.format).toUpperCase()].filter(Boolean).join(' · ') })] : [];
+    };
 
     function cardFor(item, opts = {}) {
         // Plain results (not playlists, folder groups or track rows) are the one Graphite card: thumb, title, a line under it.
@@ -1467,13 +1475,18 @@
             const cover = item.thumbIsArt && thumb ? thumb : '';
             if (cover) media.style.setProperty('--cover', `url("${cover}")`);
             media.classList.toggle('has-cover', !!cover);
+            // Previews off for this site: no waveform will come, so a note or speaker stands in.
+            const mute = previewsOff(item) && !item.localFile && !item.ready;
+            if (mute) media.classList.add('no-preview');
             media.append(h('div', { class: 'audio-face' },
                 cover ? h('img', { class: 'cover', src: cover, alt: '', loading: 'lazy', draggable: 'false' }) : null,
-                h('canvas', { class: 'wave' })));
+                h('canvas', { class: 'wave' }),
+                mute ? icon(item.category === 'music' || state.kind === 'music' ? 'note' : 'volume') : null));
         } else if (thumb) {
             media.append(h('img', { src: thumb, alt: '', loading: 'lazy', draggable: 'false', class: 'thumb' }));
         }
         if (item.sticker) media.classList.add('sticker'); // see-through background shows as a checkerboard
+        media.classList.add(`src-${item.source}`);
         if (item.playlist) media.append(h('span', { class: 'group-label', text: [cardTitle(item), countText(item)].filter(Boolean).join(' · ') })); // masonry only (CSS)
         // The corner names the source; on your own groups it says what the card is (Album, Series, Season, Clips...).
         // In the Library scope your own files need no "Library" label. Counts and shape go under the title, not on the picture.
@@ -1544,6 +1557,10 @@
         paintFlags(card, item);
         if (basket.items.has(item.key)) { basket.items.set(item.key, item); card.classList.add('picked'); }
         card.addEventListener('mouseenter', () => { startHover(card, item); hovered = { card, item }; if (marks.has(item.key)) paintCardMark(card, item); });
+        // GPUOpen MatLib knows its download sizes only after a lookup.
+        if (plain && item.texture && item.lazy && !item.width) card.addEventListener('mouseenter', async () => {
+            if (await lookUpFiles(item, { quiet: true }) && !media.querySelector('.facts-tip')) media.append(...imageFacts(item));
+        });
         if (marks.has(item.key)) requestAnimationFrame(() => paintCardMark(card, item));
         card.addEventListener('mouseleave', () => { if (hovered?.card === card) hovered = null; stopHover(card); });
         // Dragging is handled below (needs a clear move). In edit mode the whole card carries the move.
@@ -1557,7 +1574,7 @@
                 if (document.activeElement?.tagName === 'INPUT') document.activeElement.blur(); // so Esc clears picks instead of being read as typing
             }
         });
-        if (item.kind === 'audio' && !item.playlist) waveObserver.observe(card);
+        if (item.kind === 'audio' && !item.playlist && !media.classList.contains('no-preview')) waveObserver.observe(card);
         if (presentation) {
             card.dataset.groupSize = presentation.size; card.dataset.groupDetails = String(presentation.details);
             if (!presentation.details) sub.hidden = true;
@@ -4947,8 +4964,23 @@
         groupCanUndo = !!choices?.canUndo;
         libraryOverview = await api.organizationOverview().catch(() => null);
         paintLibraryLine();
+        paintEmptyTabs();
     }
     let libraryOverview = null, groupCanUndo = false;
+    // A library tab with nothing in it. merged: kinds without a tab of their own whose files show under this one.
+    const emptyTab = (divisions, kind, merged = []) => {
+        const own = kind === 'audio' ? 'sfx' : kind;
+        return ![own, ...merged].some(d => divisions[d]?.some(g => g.files?.length));
+    };
+    function paintEmptyTabs() {
+        const divisions = state.site === 'folders' ? libraryOverview?.divisions : null;
+        const tabs = StockKinds.tabKinds(state.settings, ALL_KINDS);
+        const merged = ['texture', 'illustration'].filter(k => !tabs.includes(k));
+        for (const b of document.querySelectorAll('#kindChips button')) {
+            const kind = b.dataset.kind;
+            b.classList.toggle('no-files', !!divisions && kind !== 'all' && emptyTab(divisions, kind, kind === 'image' ? merged : []));
+        }
+    }
     function paintLibraryLine() {
         const o = libraryOverview, show = state.site === 'folders' && !!o?.organized;
         $('#libraryLine').hidden = !show;

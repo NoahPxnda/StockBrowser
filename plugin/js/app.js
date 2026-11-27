@@ -4204,13 +4204,21 @@
     const bandLoading = new Set();
     const franchiseOf = item => (item.inlineOf ? itemByKey(item.inlineOf) : null);
     const tagColour = n => `var(--tag-${n})`;
+    // A card's picture: shown at once when known, else asked for (once per key while pending).
+    const coverAsks = new Map();
+    function loadCover(item, show) {
+        const src = item.localThumb ? fileUrl(item.localThumb) : item.thumb;
+        if (src) return show(src);
+        if (item.source !== 'folders') return;
+        if (!coverAsks.has(item.key)) coverAsks.set(item.key, Promise.resolve(api.localThumb?.(item.key)).finally(() => coverAsks.delete(item.key)));
+        coverAsks.get(item.key).then(p => { if (p) { item.localThumb = p; show(fileUrl(p)); } }).catch(() => {});
+    }
+    // The four small covers in a franchise band's header.
+    const bandThumbs = albums => albums.slice(0, 4).map(a => { const i = h('i'); loadCover(a, src => { i.style.backgroundImage = `url("${src}")`; }); return i; });
     function coverEl(item) {
-        const el = h('div', { class: 'cover' });
-        const src = item.localThumb ? fileUrl(item.localThumb) : item.thumb, tint = 'a' + LV.coverTint(item.key);
-        const show = url => { el.classList.remove(tint); el.classList.add('art'); el.style.backgroundImage = `url("${url}")`; };
+        const el = h('div', { class: 'cover' }), tint = 'a' + LV.coverTint(item.key);
         el.classList.add(tint);
-        if (src) show(src);
-        else if (item.source === 'folders') Promise.resolve(api.localThumb?.(item.key)).then(p => { if (p) { item.localThumb = p; show(fileUrl(p)); } }).catch(() => {});
+        loadCover(item, url => { el.classList.remove(tint); el.classList.add('art'); el.style.backgroundImage = `url("${url}")`; });
         return el;
     }
     const trackWord = n => plural(n, 'track');
@@ -4287,7 +4295,7 @@
         const word = MEMBER_WORD[state.kind] || 'album', total = state.kind === 'video' ? plural(tracks, 'video') : plural(tracks, 'track');
         const count = n => (word === 'series' ? `${n} series` : plural(n, word));
         const color = f.group?.color;
-        const thumbs = albums.slice(0, 4).map(a => { const i = h('i'), src = a.localThumb ? fileUrl(a.localThumb) : a.thumb; if (src) i.style.backgroundImage = `url("${src}")`; return i; });
+        const thumbs = bandThumbs(albums);
         const chev = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         for (const [k, v] of Object.entries({ width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', stroke: 'var(--text-3)', 'stroke-width': 1.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })) chev.setAttribute(k, v);
         chev.innerHTML = shut ? '<path d="M4 6l4 4 4-4"/>' : '<path d="M4 10l4-4 4 4"/>';

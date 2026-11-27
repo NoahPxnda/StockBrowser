@@ -89,7 +89,7 @@ test('H: drop onto a personal album group: copied, not filed, asks to confirm', 
     groupByFolder(e.org, e.localFolders[0]);
     const g = e.org.doc.state.groups[0], keys = e.org.keys(e.org.doc.state, g.id);
     const hash = require('crypto').createHash('sha256').update([...keys].sort().join('\n')).digest('hex');
-    e.org.change(s => { s.groups.find(x => x.id === g.id).albumIdentity = { value: { version: 1, source: 'musicbrainz', releaseGroupId: '11111111-2222-3333-4444-555555555555', title: 'X', memberKeys: keys, memberHash: hash }, origin: 'manual' }; }, e.org.doc.revision);
+    e.org.change(s => { s.groups.find(x => x.id === g.id).albumIdentity = { value: { version: 1, source: 'musicbrainz', releaseGroupId: '11111111-2222-3333-4444-555555555555', title: 'X', memberKeys: [...keys].sort(), memberHash: hash }, origin: 'manual' }; }, e.org.doc.revision);
     const r = await e.importDropped({ paths: [e.drop('n.mp3')], targetGroupId: g.id });
     assert.equal(r.added, 1); assert.equal(r.filed, 0); assert.match(r.notFiled, /Preview and confirm/);
     const req = { action: 'move', keys: r.keys, targetId: g.id, expectedRevision: e.org.current().revision };

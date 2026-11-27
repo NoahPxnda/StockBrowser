@@ -164,13 +164,14 @@ class Library {
             for (;;) {
                 try { handle = fs.openSync(lock, 'wx'); break; }
                 catch (error) {
-                    if (error.code !== 'EEXIST') throw error;
+                    // EPERM: Windows, while a just-released lock is still being deleted.
+                    if (error.code !== 'EEXIST' && !(error.code === 'EPERM' && Date.now() < until)) throw error;
                     if (Date.now() >= until) throw new Error('Library is busy. Try again.');
                     // shortcut: synchronous index writes should finish within 30 seconds; use an owner-checked lease if that changes.
                     try {
                         const age = Date.now() - fs.statSync(lock).mtimeMs;
                         if (age > 30000) { fs.rmSync(lock); continue; }
-                    } catch (readError) { if (readError.code !== 'ENOENT') throw readError; }
+                    } catch (readError) { if (!['ENOENT', 'EPERM'].includes(readError.code)) throw readError; }
                     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
                 }
             }

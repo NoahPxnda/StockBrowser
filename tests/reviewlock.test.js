@@ -34,3 +34,14 @@ test('takes over the lock of a dead process', () => {
     fs.writeFileSync(file, dead.stdout.toString());
     assert.strictEqual(withLock(file, () => 'ran'), 'ran');
 });
+
+test('waits out the EPERM Windows gives while a released lock is still being deleted', t => {
+    const file = path.join(tempDir(), 'store.lock');
+    const open = fs.openSync;
+    let failures = 2;
+    t.mock.method(fs, 'openSync', (...args) => {
+        if (args[0] === file && failures-- > 0) throw Object.assign(new Error('EPERM'), { code: 'EPERM' });
+        return open(...args);
+    });
+    assert.strictEqual(withLock(file, () => 'ran'), 'ran');
+});

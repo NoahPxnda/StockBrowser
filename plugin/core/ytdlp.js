@@ -94,10 +94,13 @@ function linkFor(idOrUrl) {
     return /^https?:\/\//i.test(idOrUrl) ? idOrUrl : `https://www.youtube.com/watch?v=${idOrUrl}`;
 }
 
+// Hundredths: a mark moved by less than a second is still another cut.
+const cutTime = n => Math.round(n * 100) / 100;
+
 // A label for the library: which version of the clip this file is (av-1080p, audio-mp3, ... plus the section).
 function qualityLabel(opts) {
     const base = opts.mode === 'audio' ? `audio-${opts.audioFormat === 'wav' ? 'wav' : 'mp3'}` : `${opts.mode}-${opts.quality || '1080p'}`;
-    return opts.section ? `${base}@${Math.round(opts.section.start)}-${Math.round(opts.section.end)}` : base;
+    return opts.section ? `${base}@${cutTime(opts.section.start)}-${cutTime(opts.section.end)}` : base;
 }
 
 // YouTube changed something on their side; a newer yt-dlp usually fixes it.
@@ -576,7 +579,7 @@ function removeLeftovers(stem, before) {
 
 function youtubeStem(dir, asset, opts) {
     const title = safeName(asset.title, 100);
-    if (opts.section) return path.join(dir, `${title} (${asset.id} clip ${Math.round(opts.section.start)}-${Math.round(opts.section.end)}s)`);
+    if (opts.section) return path.join(dir, `${title} (${asset.id} clip ${cutTime(opts.section.start)}-${cutTime(opts.section.end)}s)`);
     const res = opts.quality === 'sd' ? '480p' : opts.quality || '1080p';
     const what = opts.mode === 'audio' ? '' : opts.mode === 'video' ? ` ${res} video only` : ` ${res}`;
     return path.join(dir, `${title} [${asset.id}]${what}`);

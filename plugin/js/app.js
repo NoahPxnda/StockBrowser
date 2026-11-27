@@ -1566,6 +1566,7 @@
         // Dragging is handled below (needs a clear move). In edit mode the whole card carries the move.
         card.addEventListener('dragstart', e => { if (editMode && editEligible(item)) beginMoveDrag(e, item); else e.preventDefault(); });
         card.addEventListener('pointerdown', e => armDrag(e, card, () => item));
+        card.addEventListener('pointermove', e => { if (dragged === card && !e.buttons) { dragged = null; startHover(card, item); } });
         card.addEventListener('mousedown', e => {
             // A mouse click shouldn't leave the card focused: that keeps its "Add to timeline" actions
             // on screen after the pointer moves on. Tab still focuses it for keyboard users.
@@ -3378,7 +3379,7 @@
     // Which audio the panel can read for this item: the file on disk, the site's preview, or none
     // (YouTube before downloading).
     function whichFor(item) {
-        if (item.localFile || item.ready) return 'local';
+        if (item.localFile || (item.ready && !/@\d/.test(item.downloaded))) return 'local';
         return item.preview ? 'preview' : null;
     }
 
@@ -3574,7 +3575,7 @@
             } else if (act === 'import') {
                 const r = await api.importToPool(key, opts);
                 item.downloaded = r.quality; item.ready = true; item.inProject = true;
-                toast((r.imported ? 'Imported into the Media Pool (Stock Library bin).' : 'Already in this project\'s Media Pool.') + silentNote(r), 'ok');
+                toast((r.imported ? 'Imported into the Media Pool (Stock Library bin).' : 'Already in this project\'s Media Pool.') + silentNote(r) + markNote(r), r.markFailed ? 'err' : 'ok');
             }
         } catch (e) {
             if (isCancel(e)) toast(`Cancelled “${item.title}”.`);
@@ -3582,6 +3583,7 @@
         } finally {
             state.busy.delete(key);
             repaint(key);
+            prepareMarked(item);
             // A freshly downloaded sound can now be read from disk: draw its waveform.
             if (item.kind === 'audio' && item.ready && !waves.has(item.key)) { waveQueue.push(item); pumpWaves(); }
         }
@@ -3601,6 +3603,8 @@
     // Picking: core/selection.js. The bar at the bottom works on everything picked, also clips
     // picked in earlier searches; downloads run a few at a time, placing goes one by one in order.
     const BASKET_PARALLEL = 3;
+    const NO_PART = 'only an In point is marked: mark an Out too, or clear the marks';
+    const markNote = r => (r.markFailed ? ' Resolve didn’t take the In / Out marks: the clip there is unmarked.' : '');
     const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
     function setBasket(sel) {
@@ -3732,10 +3736,13 @@
         let reused = 0;
         await Sel.pool(toFetch, BASKET_PARALLEL, async item => {
             if (run.stop) return;
+            // "Download only the part": step 2 fetches just that part, so no whole file first.
+            if (act !== 'download' && state.settings.partOnlyDownload && item.ytdlp && withPart(item, {}, true)?.part) { got.add(item.key); return; }
             state.busy.set(item.key, null); repaint(item.key);
             try {
                 const r = await api.download(item.key);
                 item.downloaded = r.quality; item.ready = true;
+                prepareMarked(item);
                 if (r.reused) reused += 1; else fresh += 1;
                 got.add(item.key);
             } catch (err) { fail(item, err); } finally {
@@ -3754,13 +3761,16 @@
             for (const item of items) {
                 if (run.stop) break;
                 if (!got.has(item.key)) { run.done += 1; continue; }
+                const base = mode && hasSound(item) ? { ...(opts || {}), mode } : opts;
+                // Marks that make no part: left out and named, never placed whole instead.
+                if (withPart(item, base) === null) { failed.push(`${item.title} (${NO_PART})`); run.done += 1; continue; }
                 state.busy.set(item.key, null); repaint(item.key);
                 try {
-                    const base = mode && hasSound(item) ? { ...(opts || {}), mode } : opts;
-                    const o = withPart(item, base) || base; // a clip whose marks make no part goes on whole
+                    const o = withPart(item, base);
                     const r = act === 'add' ? await api.addToTimeline(item.key, o) : await api.importToPool(item.key, o);
                     item.downloaded = r.quality; item.ready = true; item.inProject = true;
                     placed += 1;
+                    if (r.markFailed) failed.push(`${item.title} (imported without its In / Out marks)`);
                 } catch (err) {
                     fail(item, err);
                     if (!placed) break; // the first one failed: most likely no timeline, no point trying the rest
@@ -5132,6 +5142,9 @@
     const DOWNLOAD_DRAG_PX = 40;
     let drag = null;
     let dragJustHappened = false;
+    // A card whose preview a drag stopped: no mouseenter comes while the pointer stays on it.
+    let dragged = null;
+    const awaited = new Set(); // trimmed copies a drag is waiting for
 
     // Shift = video only, Alt = audio only (Ctrl stays selection). Only for clips that have both tracks.
     const trackMode = e => (e.shiftKey ? { mode: 'video' } : e.altKey ? { mode: 'audio' } : undefined);
@@ -5153,6 +5166,7 @@
         if (item.ready) {
             stopHover();
             dragJustHappened = true;
+            dragged = drag.el;
             drag = null;
             // The marked range and the Shift / Alt track choice go with the drag; a copy still being made means no drag yet.
             const withMarks = withPart(item, {}, true);
@@ -5160,7 +5174,18 @@
             const mode = hasSound(item) ? trackMode(e)?.mode : undefined;
             const part = withMarks.part;
             const media = mode || (part && item.kind === 'audio' ? 'audio' : 'av');
-            if (api.startDrag(item.key, { part, media })?.pending) toast('Preparing the marked range… drag it again in a moment.');
+            const reply = api.startDrag(item.key, { part, media });
+            if (reply?.error) toast(reply.error, 'err');
+            else if (reply?.note) toast(reply.note);
+            else if (reply?.pending) {
+                toast(`Preparing the ${part ? 'marked range' : 'copy'}… drag it again in a moment.`);
+                const job = JSON.stringify([item.key, part, media]);
+                if (awaited.has(job)) return;
+                awaited.add(job); // dragging again meanwhile adds no second "Ready"
+                api.prepareDrag(item.key, part, media).then(() => toast('Ready: drag it again.', 'ok'),
+                    err => toast(`Couldn’t cut that clip, so nothing was dragged. “Add to timeline” still works. (${String(err.message).slice(0, 160)})`, 'err'))
+                    .finally(() => awaited.delete(job));
+            }
             return;
         }
         if (e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) {
@@ -5356,7 +5381,12 @@
 
     // ---------- player (plugin/js/player.js) and cover editor (plugin/js/coveredit.js) ----------
     const player = window.StockPlayer({ api, $, ui, SITE_LABEL, state, cardTitle, groupFor, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, applyFilter, showTag, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, trackMode, SAVE_SUB, joinPath });
-    const { openPlayer, closePlayer, marks, markFps, canMark, setMark, withPart, paintCardMark, playerOpts, paintPlayer } = player;
+    const { openPlayer, closePlayer, marks, markFps, canMark, setMark, prepareMarked, withPart, paintCardMark, playerOpts, paintPlayer } = player;
+    // The player's picture / waveform drags out like its card (the scrub line keeps its own drag).
+    $('#pStage').addEventListener('pointerdown', e => { if (!e.target.closest('.pline')) armDrag(e, $('#pStage'), () => state.items[state.playerIndex]); });
+    $('#pStage').addEventListener('dragstart', e => e.preventDefault());
+    // The click that ends such a drag must not play or pause the video under it.
+    $('#pStage').addEventListener('click', e => { if (dragJustHappened) e.stopPropagation(); }, true);
     const { openCoverEditor, openCoverChoices, frameEditor } = window.StockCoverEdit({ api, $, h, toast, settings: () => state.settings });
     const editDialogs = window.StockEditDialogs({ api, h, icon, toast, appearance: window.StockAppearance, groupArtwork, fileUrl, state, openCoverEditor, openCoverChoices, frameEditor, apply: applyGroupEdit, refresh: refreshManualView });
 
@@ -5544,9 +5574,11 @@
         let placed = 0;
         const failed = [];
         for (const item of items) {
+            const opts = withPart(item, { sequence: true });
+            if (opts === null) { failed.push(`${item.title} (${NO_PART})`); continue; }
             state.busy.set(item.key, null); repaint(item.key);
             try {
-                const r = await api.addToTimeline(item.key, withPart(item, { sequence: true }) || { sequence: true });
+                const r = await api.addToTimeline(item.key, opts);
                 item.downloaded = r.quality; item.ready = true; item.inProject = true;
                 placed += 1;
             } catch (err) {

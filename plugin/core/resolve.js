@@ -291,7 +291,7 @@ class ResolveBridge {
             const project = await this.project();
             const fps = await frameRate((await project.GetCurrentTimeline()) || {}, project);
             const { startFrame, endFrame } = await sourceFrames(item, part, fps);
-            marked = !!(await item.SetMarkInOut(startFrame, endFrame));
+            marked = !!(await item.SetMarkInOut(startFrame, endFrame - 1)); // marks name the last frame kept
         }
         return { imported, marked };
     }
@@ -352,12 +352,12 @@ class ResolveBridge {
     }
 }
 
-// A part of a clip ({ start, end } in seconds) as source frames: the in frame, and the last frame
-// before the out, counted in the clip's own frame rate.
+// A part of a clip ({ start, end } in seconds) as source frames in the clip's own frame rate: the in
+// frame, and the first frame left out (AppendToTimeline stops before endFrame).
 async function sourceFrames(item, part, fallbackFps) {
     const srcFps = Number(await item.GetClipProperty('FPS')) || fallbackFps;
     const startFrame = Math.max(0, Math.round(part.start * srcFps));
-    return { startFrame, endFrame: Math.max(startFrame, Math.round(part.end * srcFps) - 1) };
+    return { startFrame, endFrame: Math.max(startFrame + 1, Math.round(part.end * srcFps)) };
 }
 
 // Length of a Media Pool clip, for sites that don't say how long their files are.

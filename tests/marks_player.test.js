@@ -45,7 +45,7 @@ test('marked part: frame-accurate on the timeline, In / Out on "Media Pool only"
     const m = Marks.setOut(Marks.setIn(null, 2.04, { dur: 10, fps: 25 }), 6, { dur: 10, fps: 25 });
     await b.addToTimeline('C:/Lib/v.mp4', 'video', 10, { part: Marks.toPart(m, 10), movePlayhead: false });
     const info = f.log.find(l => l[0] === 'Append')[1];
-    assert.deepEqual([info.startFrame, info.endFrame], [51, 149], 'in frame 51, last frame before out 150');
+    assert.deepEqual([info.startFrame, info.endFrame], [51, 150], 'in frame 51 up to, not including, out frame 150');
     const r = await b.importOnly('C:/Lib/w.mp4', 'video', { part: { start: 1, end: 3 } });
     assert.ok(r.marked);
     assert.deepEqual(f.log.find(l => l[0] === 'MarkInOut').slice(2), [25, 74]);

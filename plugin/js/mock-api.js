@@ -729,6 +729,7 @@
         freesoundLogin: async () => ({ ...settings }),
         freesoundLogout: async () => ({ ...settings }),
         startDrag: key => console.log('startDrag', key),
+        prepareDrag: async () => {},
         log: () => {},
         rendererError: () => {},
         openLog: async () => {},

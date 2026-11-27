@@ -18,7 +18,7 @@ test('only a part on the timeline: source in/out, length of the part', async () 
     await b.addToTimeline('C:\\Lib\\song.mp3', 'audio', 200, { part: { start: 80, end: 105 }, movePlayhead: false });
     const info = f.log.find(l => l[0] === 'Append')[1];
     assert.equal(info.startFrame, 2000, '80 s at the clip\'s 25 fps');
-    assert.equal(info.endFrame, 2624);
+    assert.equal(info.endFrame, 2625, 'AppendToTimeline stops before endFrame');
     assert.equal(info.mediaType, 2);
     // No part (or a wrong one): the whole clip, as before.
     await b.addToTimeline('C:\\Lib\\v.mp4', 'video', 10, { part: { start: 5, end: 2 }, movePlayhead: false });

@@ -149,7 +149,7 @@ window.StockPlayer = function createPlayer(ctx) {
             const note = h('div', { class: 'level-note muted small' });
             const me = trackPreview(h('audio', { autoplay: autoplayPreview }), () => playerMedia === me);
             playerMedia = me;
-            const which = item.localFile || item.ready ? 'local' : item.previewLarge ? 'previewLarge' : 'preview';
+            const which = item.localFile || (item.ready && !/@\d/.test(item.downloaded)) ? 'local' : item.previewLarge ? 'previewLarge' : 'preview';
             (async () => {
                 // Plays at once: files on disk levelled (quick), sites' previews plainly until measured.
                 let level = (which === 'local' || readyAhead(item) || state.settings.compressVolume) ? await quickly(levelFor(item, which)) : knownLevel(item, which);
@@ -434,15 +434,21 @@ window.StockPlayer = function createPlayer(ctx) {
     }
 
     // ---------- in / out marks ----------
-    let prepTimer = null;
+    const prepTimers = new Map();
     function setMark(item, mark, dur) {
         if (Marks.isSet(mark)) marks.set(item.key, { in: mark.in, out: mark.out, dur: dur || marks.get(item.key)?.dur || item.duration || 0 });
         else marks.delete(item.key);
         paintMarks(item);
-        // Make the trimmed copy for dragging while the user keeps working (an OS drag needs the file at drag start).
-        clearTimeout(prepTimer);
+        prepareMarked(item);
+    }
+
+    // Make the trimmed copy for dragging while the user keeps working (an OS drag needs the file at drag
+    // start). After marking, and after a download of a clip marked before it was on disk.
+    function prepareMarked(item) {
+        clearTimeout(prepTimers.get(item.key));
         const part = item.ready && !item.playlist ? markPart(item) : null;
-        if (part) prepTimer = setTimeout(() => api.prepareDrag(item.key, part, item.kind === 'audio' ? 'audio' : 'av').catch(() => {}), 300);
+        // A failure is said at drag time, which asks for the same copy again.
+        if (part) prepTimers.set(item.key, setTimeout(() => api.prepareDrag(item.key, part, item.kind === 'audio' ? 'audio' : 'av').catch(() => {}), 300));
     }
 
     // I / O: the mark at time t (the player's or the hovering preview's playhead).
@@ -756,5 +762,5 @@ window.StockPlayer = function createPlayer(ctx) {
         else if (act === 'player.play' && (e.target.tagName !== 'BUTTON' || e.target.id === 'pClose')) { e.preventDefault(); togglePlay(); }
     });
 
-    return { openPlayer, closePlayer, pausePlayback, marks, markFps, canMark, setMark, withPart, paintCardMark, playerOpts, paintPlayer, media: () => playerMedia, rangeDragging: () => !!playerRangeDrag };
+    return { openPlayer, closePlayer, pausePlayback, marks, markFps, canMark, setMark, prepareMarked, withPart, paintCardMark, playerOpts, paintPlayer, media: () => playerMedia, rangeDragging: () => !!playerRangeDrag };
 };

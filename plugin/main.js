@@ -36,7 +36,7 @@ const { Normalizer, soundSettings, modeKey } = require('./core/normalize');
 const { Converter, chooseProfile } = require('./core/convert');
 const Opts = require('./core/convertopts');
 const { Conversions } = require('./core/conversions');
-const { ClipPrep, dragFile } = require('./core/clipprep');
+const { ClipPrep, dragFile, dragSection, dragPrefers } = require('./core/clipprep');
 const { applyFilters } = require('./core/filters');
 const { remember: rememberAssets } = require('./core/librarypage');
 const Actions = require('./core/actions');
@@ -172,8 +172,8 @@ function assetFor(key) {
 let fsEarlier = new Map(); // Freesound id -> earlier files (see freesound.existingFiles)
 const fsUsers = new Map(); // freesound key -> uploader of the latest result seen
 // onDisk: Set of folder-result keys already known to exist (decorate checks them without blocking); otherwise checked here.
-function libraryStatus(keys, onDisk = null) {
-    const out = library.status(keys.filter(k => !k.startsWith('folders:')), { normalize: modeKey(settings.get('normalizeSounds'), settings.get('soundAdvanced')) });
+function libraryStatus(keys, onDisk = null, prefer = undefined) {
+    const out = library.status(keys.filter(k => !k.startsWith('folders:')), { normalize: modeKey(settings.get('normalizeSounds'), settings.get('soundAdvanced')), prefer });
     for (const k of keys) {
         const a = k.startsWith('folders:') && assets.get(k);
         if (a && (onDisk ? onDisk.has(k) : fs.existsSync(a.localFile))) out[k] = { quality: 'on disk', path: a.localFile, usePath: a.localFile };
@@ -279,7 +279,8 @@ async function decorate(items) {
             ...(fixes[a.key] ? { category: fixes[a.key] } : {}),
             ...(await trackCover(a, albumCovers) || {}),
             // Downloaded: the player plays the file on disk instead of streaming the preview.
-            ...(s && s.usePath && !a.localFile ? { localFile: s.usePath } : {}),
+            // A downloaded part never stands in for the clip in the player: marks count from the clip's start.
+            ...(s && s.usePath && !a.localFile && !/@\d/.test(s.quality) ? { localFile: s.usePath } : {}),
             inProject: !!(s && s.usePath && inProject.has(s.usePath.toLowerCase())),
         };
     }));
@@ -1110,7 +1111,8 @@ function registerHandlers() {
         const part = got.part;
         const placed = await bridge.importOnly(r.path, resolveKind(r), { bin: await binFor(r.asset, st), part });
         markUsedSafely(key, st.projectId ? { id: st.projectId, name: st.project } : null);
-        return { ...placed, reused: r.reused, quality: r.quality, silent: !!r.silent, convertNote: r.convertNote };
+        const markFailed = !!part && resolveKind(r) !== 'image' && !placed.marked;
+        return { ...placed, markFailed, reused: r.reused, quality: r.quality, silent: !!r.silent, convertNote: r.convertNote };
     }));
 
     ipcMain.handle('stock:showInFolder', wrap(key => {
@@ -1351,24 +1353,36 @@ function registerHandlers() {
     // opts: { part, media } from the card (marked range, Shift = video only, Alt = audio only). Replies { pending } while the
     // trimmed copy is still being made, so the whole file is never dragged by mistake.
     ipcMain.on('stock:startDrag', (event, key, opts) => {
-        const s = libraryStatus([key])[key];
-        if (!s || !s.usePath) { event.returnValue = { pending: false }; return; }
-        const d = dragFile(clipPrep, s.usePath, opts);
+        const s = dragSource(key, opts && opts.part, opts && opts.media);
+        if (!s) { event.returnValue = { pending: false }; return; }
+        if (!s.usePath) { event.returnValue = { error: 'This sound’s normalized copy isn’t made yet. Press “Add to timeline” once, then drag.' }; return; }
+        const section = dragSection(s.quality, opts && opts.part);
+        if (section === 'other') { event.returnValue = { error: 'Only another part of this clip is downloaded. Press “Add to timeline” once for these marks, then drag.' }; return; }
+        const d = dragFile(clipPrep, s.usePath, section ? { ...opts, part: null } : opts);
         if (d.file) {
             event.sender.startDrag({ file: d.file, icon: dragIcon(key) });
             currentProject().then(p => markUsedSafely(key, p)); // it may now be in a project: never move its file
+            if (section && !(opts && opts.part)) d.note = 'Only a part of this clip is downloaded: that part was dragged, not the whole clip.';
         }
         event.returnValue = d;
     });
 
     // Marks were just set: start making the trimmed copy so a drag can use it at once.
     ipcMain.handle('stock:prepareDrag', wrap(async (key, part, media) => {
-        const s = libraryStatus([key])[key];
-        if (s && s.usePath && (part || media !== 'av')) await clipPrep.prepare(s.usePath, part, media).catch(() => {});
+        const s = dragSource(key, part, media);
+        const section = s && dragSection(s.quality, part);
+        if (!s || !s.usePath || section === 'other') return;
+        const cut = section ? null : part; // a downloaded part is already cut
+        if (cut || media !== 'av') await clipPrep.prepare(s.usePath, cut, media);
     }));
 }
 
 let fallbackIcon = null;
+// What a drag takes: of several downloaded parts, the one that is exactly these marks and tracks.
+function dragSource(key, part, media) {
+    return libraryStatus([key], null, q => dragPrefers(q, part, media))[key];
+}
+
 function dragIcon(key) {
     const a = assets.get(key);
     const thumb = library.thumbPath(key) || (a && a.localThumb);

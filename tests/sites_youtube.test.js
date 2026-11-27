@@ -87,6 +87,7 @@ test('yt-dlp: formats for Resolve, labels, sections', () => {
     assert.match(formatArgs({ mode: 'audio', section: { start: 80, end: 105 } }).join(' '), /--download-sections \*80-105/);
     assert.equal(qualityLabel({ mode: 'av', quality: '1080p' }), 'av-1080p');
     assert.equal(qualityLabel({ mode: 'audio', audioFormat: 'mp3', section: { start: 80, end: 105 } }), 'audio-mp3@80-105');
+    assert.equal(qualityLabel({ mode: 'av', section: { start: 10.4, end: 19.6 } }), 'av-1080p@10.4-19.6', 'a slightly moved mark is another cut');
     assert.equal(explain('ERROR: [youtube] x: Sign in to confirm you’re not a bot').update, true);
     assert.equal(explain('ERROR: Video unavailable').update, false);
 });

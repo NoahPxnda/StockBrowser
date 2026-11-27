@@ -264,12 +264,14 @@ class Library {
     // What the panel shows as badges. Returns { key: { quality, path, usePath } } for downloaded keys.
     // `usePath` is the file that goes into Resolve: the normalized copy for sounds when
     // normalizing is on (null until it has been made), otherwise the download itself.
-    status(keys, { normalize = 'off' } = {}) {
+    // prefer(quality): which of several files is wanted (the downloaded part that matches the marks).
+    status(keys, { normalize = 'off', prefer = () => false } = {}) {
         const idx = this.readIndex();
         const out = {};
         for (const k of keys) {
             const e = idx.items[k];
-            const f = this.presentFiles(e)[0];
+            const files = this.presentFiles(e);
+            const f = files.find(x => prefer(x.quality)) || files.find(x => !/@\d/.test(x.quality)) || files[0]; // else the whole file over a part
             if (!f) continue;
             const compat = (e.derived || {})[`${f.quality}:compat`];
             let usePath = compat && this.exists(compat.file) ? this.abs(compat.file) : f.path;
@@ -344,8 +346,12 @@ class Library {
     // The file to use for this asset without downloading, or null.
     findExisting(asset, variant) {
         let files = this.presentFiles(this.readIndex().items[asset.key]);
+        // A downloaded part ("av-1080p@10-20") answers only for exactly that part, never for the whole clip.
+        const group = (variant && variant.reuseGroup) || '';
+        const part = group.includes('@');
+        files = files.filter(f => (part ? f.quality === group : !/@\d/.test(f.quality)));
         // YouTube: only the same kind of file counts (audio-only is no answer to "video + audio").
-        if (variant && variant.reuseGroup) files = files.filter(f => f.quality.startsWith(variant.reuseGroup));
+        if (!part && group) files = files.filter(f => f.quality.startsWith(group));
         if (!files.length) return null;
         const exact = variant && files.find(f => f.quality === variant.quality);
         if (exact) return exact;
@@ -358,7 +364,8 @@ class Library {
     // externalDownload(variant, destWithoutExt, onProgress, signal) -> final path (yt-dlp).
     // signal (AbortSignal): cancels the download; the half-written file is removed.
     ensure(asset, opts = {}) {
-        const id = `${asset.key}|${opts.stem || ''}`;
+        // A part and the whole clip (one variant each, yt-dlp) asked at once are two downloads.
+        const id = `${asset.key}|${opts.stem || ''}|${asset.variants && asset.variants.length === 1 ? asset.variants[0].quality : ''}`;
         if (this.inflight.has(id)) return this.inflight.get(id);
         const job = this._ensure(asset, opts).finally(() => this.inflight.delete(id));
         this.inflight.set(id, job);
@@ -753,12 +760,16 @@ class Library {
                     return words.every(w => hay.includes(w)) || (!!words.length && tagNames(key).some(t => tagKey(t) === tagKey(query)));
                 })
                 .sort((a, b) => String(b.e.lastUsedAt).localeCompare(String(a.e.lastUsedAt)))
-                .map(({ e, files }) => ({
-                    ...e.asset,
-                    localThumb: e.thumb && this.exists(e.thumb) ? this.abs(e.thumb) : null,
-                    localFile: files[0].path,
-                    localQuality: files[0].quality,
-                }));
+                .map(({ e, files }) => {
+                    // A downloaded part never stands in for the clip in the player: marks count from the clip's start.
+                    const whole = files.find(f => !/@\d/.test(f.quality));
+                    return {
+                        ...e.asset,
+                        localThumb: e.thumb && this.exists(e.thumb) ? this.abs(e.thumb) : null,
+                        localFile: whole ? whole.path : null,
+                        localQuality: (whole || files[0]).quality,
+                    };
+                });
             finish?.(null, { entryCount, resultCount: result.length });
             return result;
         } catch (error) {

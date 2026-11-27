@@ -429,6 +429,8 @@
 #settings .row:not(.bin-row) > input:not([type=checkbox]):not([type=range]) { max-width: 55%; }
 #settings .row > label { min-width: 0; }
 #settings .row > .actions { justify-content: flex-end; }
+#settings .row > .actions:has(> #ytdlpState, > #ffmpegState) { align-items: center; }
+#settings :is(#ytdlpState, #ffmpegState).bad { color: var(--danger); }
 #settings .shortcut-row .controls { display: flex; align-items: center; gap: 8px; }
 #settings .shortcut-row .text-button { min-width: 0; }
 #settings .switch { border: 0; }
@@ -542,8 +544,10 @@
 #settings.sheet .sd-pick .kinds button { height: 30px; border: 0; background: none; padding: 0 10px; color: var(--text-3); position: relative; }
 #settings.sheet .sd-pick .kinds button.on { color: var(--text); }
 #settings.sheet .sd-pick .kinds button .dot { color: var(--accent); margin-left: 5px; }
-.sr { display: flex; align-items: center; gap: 14px; padding: 10px 0; border-bottom: 1px solid var(--line); }
-.sr .grow { flex: 1; min-width: 0; }
+.sr { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.sr .grow { flex: 1 1 160px; min-width: 0; }
+.sr .seg { flex-wrap: wrap; max-width: 100%; }
+.sr .sr-words { width: 240px; max-width: 100%; }
 .sr .sr-name { display: flex; align-items: center; gap: 8px; font-weight: 500; }
 .sr.own .sr-name > span { color: var(--accent); }
 #settings.sheet .sr .sr-use { font-size: 11px; color: var(--text-3); text-decoration: underline; background: none; border: 0; padding: 0; cursor: pointer; }

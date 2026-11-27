@@ -466,7 +466,10 @@ class LibraryOrganization {
             else if (doc.state.assets.some(a => a.key === key)) keys.add(key);
             else throw new Error('Selection changed. Refresh and confirm again.');
         }
-        return { revision: doc.revision, memberKeys: [...keys].sort(), confirmation: require('crypto').createHash('sha256').update(JSON.stringify([doc, request])).digest('hex') };
+        // Key order in the request must not matter: the renderer may rebuild it (e.g. prepending expectedRevision
+        // before sending, as applyGroupEdit does), and JSON.stringify is key-order-sensitive.
+        const canonical = JSON.stringify([doc, JSON.stringify(request, Object.keys(request).sort())]);
+        return { revision: doc.revision, memberKeys: [...keys].sort(), confirmation: require('crypto').createHash('sha256').update(canonical).digest('hex') };
     }
 
     archiveAlbum(s, g) {
@@ -498,7 +501,7 @@ class LibraryOrganization {
         const personal = this.current().state.groups.filter(require('./organization').personalAlbum);
         const membershipEdit = ['move', 'remove', 'create'].includes(action) && keys.some(key => personal.some(g => this.keys(this.doc.state, g.id).includes(key)))
             || action === 'move' && personal.some(g => g.id === targetId);
-        const acceptedMerge = ['merge', 'nest'].includes(action) && personal.some(g => keys.some(key => idOf(key) === g.id) || targetId === g.id);
+        const acceptedMerge = ['merge', 'nest', 'disc'].includes(action) && personal.some(g => keys.some(key => idOf(key) === g.id) || targetId === g.id);
         if (action === 'dissolve' || acceptedMerge || membershipEdit || edit.confirmation !== undefined) {
             if (!edit.confirmation || edit.confirmation !== this.previewEdit(edit).confirmation) throw new Error('Preview and confirm this membership change first.');
         }
@@ -596,6 +599,23 @@ class LibraryOrganization {
                     s.sections = s.sections.filter(x => x.groupId !== g.id);
                     for (const x of [...s.groups.filter(c => c.parent?.value === g.id), ...s.placements.filter(p => p.groupId.value === g.id)]) x.section = decision(divider.id);
                     this.mergeState(s, g.id, target.id, true);
+                }
+            } else if (action === 'disc') {
+                // The other albums merge into the target as further discs. "members" is the track order, "names" the disc divider on a track.
+                if (!groupSelection || !targetId || keys.includes(targetId)) throw new Error('Choose a separate target group.');
+                const target = this.group(s, targetId);
+                if ([target, ...groups].some(g => g.role !== 'set' || g.division !== 'music')) throw new Error('Choose music albums.');
+                const ids = [target, ...groups].map(g => g.id);
+                const placed = ids.flatMap(id => s.placements.filter(p => p.groupId.value === id));
+                const { members, names } = edit;
+                if (!members?.length || new Set(members).size !== members.length || members.some(k => !placed.some(p => p.assetKey === k))
+                    || !names || typeof names !== 'object' || Object.values(names).some(v => typeof v !== 'string')) throw new Error('Group changed. Refresh and try again.');
+                if (label !== undefined) { if (!clean(label)) throw new Error('Type a name first.'); this.group(s, targetId).label = decision(clean(label)); }
+                for (const g of groups) this.mergeState(s, g.id, target.id, true);
+                [...members, ...placed.map(p => p.assetKey).filter(k => !members.includes(k))].forEach((k, i) => { placed.find(p => p.assetKey === k).order = decision(i); });
+                for (const key of members) {
+                    const a = s.assets.find(a => a.key === key);
+                    a.legacy = decision({ ...a.legacy?.value, dividers: clean(names[key] || '').slice(0, 40) });
                 }
             } else if (action === 'create' || action === 'move') {
                 if (groupSelection && role !== 'set') throw new Error('Only leaf groups can move under a parent.');

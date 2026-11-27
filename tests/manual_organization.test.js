@@ -298,7 +298,7 @@ test('chunk 209: one open group panel at a time; selection bar uses short labels
     assert.equal(f.run('editOpen.key'), 'g2');
     f.run("toggleEditItem('g')");
     const labels = f.walk(f.$('#editBar')).filter(e => e.tag === 'button').map(e => e.children[0]);
-    assert.deepEqual(labels, ['Merge', 'Group', 'Ungroup', 'Details', undefined]);
+    assert.deepEqual(labels, ['Merge', 'Group', 'Ungroup', undefined]);
     f.run("clearEditSelection(); toggleEditItem('a')");
     assert.equal(f.walk(f.$('#editBar')).filter(e => e.tag === 'button').map(e => e.children[0])[2], 'Remove');
 });
@@ -366,12 +366,12 @@ test('chunk 210: edit menu lists the group actions and 7 colour buttons; a franc
     const labels = () => f.context.menu.filter(e => e.attrs.role === 'menuitem').map(e => e.children[0].attrs?.text ?? e.children[0]);
     const dots = () => f.context.menu.flatMap(e => f.walk(e)).filter(e => e.attrs.role === 'radio');
     f.run("editMenu({ preventDefault() {}, stopPropagation() {} }, itemByKey('g'))");
-    assert.deepEqual(labels(), ['Rename…', 'Details…', 'Merge into…', 'Create parent group…', 'Move to group…', 'File under section…', 'Remove from parent group', 'Move to top', 'Hide', 'Ungroup']);
+    assert.deepEqual(labels(), ['Rename…', 'Merge into…', 'Create parent group…', 'Move to group…', 'File under section…', 'Remove from parent group', 'Move to top', 'Hide', 'Ungroup']);
     assert.equal(dots().length, 0, 'chunk 217: no colour dots on an album');
     f.group.group.role = 'umbrella';
     f.run("editMenu({ preventDefault() {}, stopPropagation() {} }, itemByKey('g'))");
     assert.equal(dots().length, 7);
-    assert.ok(labels().includes('Dissolve franchise') && !labels().includes('Ungroup'));
+    assert.deepEqual(labels(), ['Rename…', 'Add divider', 'Franchise tag…', 'Move to top', 'Hide', 'Dissolve franchise']);
     f.group.group.role = 'set';
 });
 

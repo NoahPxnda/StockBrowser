@@ -45,7 +45,7 @@ test('Media Pool bins: any path, made where missing; "" = the open bin; existing
     assert.equal((await c.status()).projectId, 'p1');
 });
 
-test('KLIPY: GIFs as MP4, stickers as GIF, key in the address, ads left out', async () => {
+test('KLIPY: GIFs and stickers as GIF, key in the address, ads left out', async () => {
     const size = (fmt, n) => ({ url: `https://static.klipy.com/${n}.${fmt}`, width: 498, height: 280, size: 1000 });
     const file = n => ({ hd: { gif: size('gif', `${n}-hd`), mp4: size('mp4', `${n}-hd`), webp: size('webp', `${n}-hd`) }, sm: { jpg: size('jpg', `${n}-sm`), mp4: size('mp4', `${n}-sm`), webp: size('webp', `${n}-sm`) } });
     const urls = [];
@@ -60,7 +60,7 @@ test('KLIPY: GIFs as MP4, stickers as GIF, key in the address, ads left out', as
     assert.equal(r.items.length, 1, 'the ad is left out');
     const a = r.items[0];
     assert.equal(a.key, 'klipy:video:80410716');
-    assert.equal(a.variants[0].ext, 'mp4');
+    assert.equal(a.variants[0].ext, 'gif');
     assert.equal(a.preview, 'https://static.klipy.com/a-sm.mp4');
     assert.equal(a.thumb, 'https://static.klipy.com/a-sm.jpg');
     assert.equal(a.rightsUnknown, true);

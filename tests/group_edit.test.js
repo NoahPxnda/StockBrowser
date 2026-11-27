@@ -117,6 +117,23 @@ test('manual sections and disc dividers survive refresh through the current tool
     assert.deepEqual(f.settings.get('groupOverrides'), {});
 });
 
+test('an album added as a disc follows the kept album with its own disc divider', async t => {
+    const f = await editable(t, 'music', ['Album A/01.mp3', 'Album A/02.mp3', 'Album B/01.mp3', 'Album B/02.mp3']);
+    const [a, b] = ['Album A', 'Album B'].map(name => f.org.doc.state.groups.find(g => g.label.value === name));
+    await f.refresh();
+    const tracks = async id => (await folders.openGroup(id, { settings: f.settings })).items;
+    const kept = await tracks(a.id), added = await tracks(b.id);
+    const request = { action: 'disc', keys: [b.id], targetId: a.id, members: [...kept, ...added].map(i => i.key), names: { [kept[0].key]: 'Disc 1', [added[0].key]: 'Disc 2' }, label: 'Album Complete', expectedRevision: f.org.doc.revision };
+    f.org.edit({ ...request, confirmation: f.org.previewEdit(request).confirmation });
+    assert.ok(!f.org.doc.state.groups.some(g => g.id === b.id));
+    assert.equal(f.org.doc.state.groups.find(g => g.id === a.id).label.value, 'Album Complete');
+    await f.refresh();
+    const opened = await tracks(a.id);
+    assert.deepEqual(opened.map(i => i.key), request.members);
+    assert.deepEqual(opened.map(i => i.divider || ''), ['Disc 1', '', 'Disc 2', '']);
+    assert.throws(() => f.org.edit({ ...request, keys: [a.id], expectedRevision: f.org.doc.revision }), /separate target/);
+});
+
 test('franchise: library filter keeps franchise or regular series cards', () => {
     const { applyFilters } = require('../plugin/core/filters');
     const items = [

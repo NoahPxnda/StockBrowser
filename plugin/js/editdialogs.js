@@ -244,17 +244,34 @@ window.StockEditDialogs = function createEditDialogs({ api, h, icon, toast, appe
         name.focus();
     }
 
-    // Merge several groups into one. Nothing is sent before Merge is pressed.
-    function openMergeDialog(groups) {
+    // Merge several groups into one. Nothing is sent before Merge (or Add as disc) is pressed.
+    // "keep" preselects the survivor: the album something was dropped on.
+    function openMergeDialog(groups, keep) {
         if (!groups?.length || groups.length < 2) return toast('Pick two or more groups to merge.', 'err');
         const opener = document.activeElement, dlg = shell('Merge groups', opener);
         const count = g => g.playlist?.count || 0;
-        let survivor = groups.reduce((best, g) => count(g) > count(best) ? g : best, groups[0]);
+        let survivor = keep || groups.reduce((best, g) => count(g) > count(best) ? g : best, groups[0]);
         const name = h('input', { class: 'new-group-name', 'aria-label': 'Name', autocomplete: 'off', required: true });
         name.value = survivor.title; let edited = false;
         name.addEventListener('input', () => { edited = true; merge.disabled = !name.value.trim(); });
         const error = h('p', { role: 'alert', class: 'muted small', hidden: true });
         const merge = h('button', { type: 'submit', class: 'btn primary' }, 'Merge');
+        const albums = groups.every(g => g.group.division === 'music' && g.group.role !== 'umbrella');
+        // The kept album stays as it is (Disc 1 if it has no disc yet); every other album follows as one more disc.
+        const disc = albums ? h('button', { type: 'button', class: 'btn edit-disc', onclick: async () => {
+            disc.disabled = merge.disabled = true;
+            try {
+                const lists = await Promise.all([survivor, ...groups.filter(g => g !== survivor)].map(async g => (await api.openPlaylist(g.key, { category: g.category })).items));
+                const names = {};
+                lists[0].forEach((t, i) => { const label = t.divider || (i ? '' : 'Disc 1'); if (label) names[t.key] = label; });
+                let discs = Object.keys(names).length;
+                for (const list of lists.slice(1)) if (list.length) names[list[0].key] = `Disc ${++discs}`;
+                const { revision } = await api.groupEditChoices();
+                const request = { action: 'disc', keys: groups.filter(g => g !== survivor).map(g => g.group.id), targetId: survivor.group.id, members: lists.flat().map(t => t.key), names, label: name.value, expectedRevision: revision };
+                request.confirmation = (await api.previewGroupEdit(request)).confirmation;
+                await apply(request); dlg.close();
+            } catch (err) { error.textContent = err.message; error.hidden = false; disc.disabled = merge.disabled = false; }
+        } }, 'Add as disc') : null;
         const cover = g => g.localThumb ? fileUrl(g.localThumb) : g.thumb;
         const total = groups.reduce((n, g) => n + count(g), 0);
         const rows = groups.map(g => h('label', { class: 'edit-merge-row' },
@@ -274,8 +291,9 @@ window.StockEditDialogs = function createEditDialogs({ api, h, icon, toast, appe
         } }, h('header', {}, h('h2', { text: `Merge ${groups.length} groups` }), h('button', { class: 'btn icon', type: 'button', 'aria-label': 'Close', onclick: () => dlg.close() }, icon('close'))),
         h('fieldset', { class: 'edit-field' }, h('legend', { text: 'Keep name and cover of' }), ...rows),
         h('label', { class: 'edit-field' }, h('span', { text: 'Name' }), name),
+        disc ? h('p', { class: 'muted small', text: 'Add as disc keeps the picked album and puts the other tracks after it as the next disc.' }) : null,
         total ? h('p', { class: 'muted small', text: `${total} tracks together. Nothing changes on disk.` }) : h('p', { class: 'muted small', text: 'Nothing changes on disk.' }), error,
-        h('footer', {}, h('button', { type: 'button', class: 'btn', onclick: () => dlg.close() }, 'Cancel'), merge)));
+        h('footer', {}, h('button', { type: 'button', class: 'btn', onclick: () => dlg.close() }, 'Cancel'), ...(disc ? [disc] : []), merge)));
         document.body.append(dlg); dlg.showModal(); name.focus();
     }
 
@@ -295,9 +313,12 @@ window.StockEditDialogs = function createEditDialogs({ api, h, icon, toast, appe
         const buttons = [['merge', 'Merge franchises', 'btn'], ['nest', 'Add as divider', 'btn primary']].map(([action, label, cls]) => h('button', { type: 'button', class: cls, onclick: () => run(action) }, label));
         const named = names.map(n => `"${n}"`).join(', ');
         dlg.append(h('form', { onsubmit: e => e.preventDefault() }, h('header', {}, h('h2', { text: `Drop on ${target.name}` }), h('button', { class: 'btn icon', type: 'button', 'aria-label': 'Close', onclick: () => dlg.close() }, icon('close'))),
-            h('p', { class: 'muted small', text: `Merge franchises: one franchise named ${target.name}. All dividers are kept.` }),
-            h('p', { class: 'muted small', text: `Add as divider: ${named} ${names.length === 1 ? 'becomes a divider' : 'become dividers'} in ${target.name}. Old dividers are removed.` }),
-            h('p', { class: 'muted small', text: 'Nothing changes on disk.' }), error,
+            h('dl', { class: 'franchise-drop-options' },
+                h('dt', { text: 'Add as divider' }),
+                h('dd', { text: `${named} ${names.length === 1 ? 'becomes one divider' : 'become dividers'} in ${target.name}. The albums move into ${names.length === 1 ? 'it' : 'them'} and the original dividers are removed.` }),
+                h('dt', { text: 'Merge franchises' }),
+                h('dd', { text: `Keep the name ${target.name} and all dividers from the combined franchises.` })),
+            h('div', { class: 'franchise-drop-note', text: 'Nothing changes on disk.' }), error,
             h('footer', {}, h('button', { type: 'button', class: 'btn', onclick: () => dlg.close() }, 'Cancel'), ...buttons)));
         document.body.append(dlg); dlg.showModal(); buttons[1].focus();
     }

@@ -435,8 +435,8 @@
                         <section class="card">
                             <div class="head"><div><h3>Download tools</h3><p>yt-dlp downloads from sites. ffmpeg converts files.</p></div><span id="toolsReady" class="status" role="status"></span></div>
                             <div class="rows">
-                                <div class="row" data-setting="yt-dlp"><div class="label lbl">yt-dlp</div><span class="actions"><span id="ytdlpState" class="status" role="status"></span><button type="button" id="ytdlpInstall">Install yt-dlp</button><button type="button" id="ytdlpUpdate">Update</button></span></div>
-                                <div class="row" data-setting="ffmpeg"><div class="label lbl">ffmpeg</div><span id="ffmpegState" class="status" role="status"></span></div>
+                                <div class="row" data-setting="yt-dlp"><div class="label lbl">yt-dlp</div><span class="actions"><button type="button" id="ytdlpInstall" hidden>Install yt-dlp</button><button type="button" id="ytdlpUpdate" hidden>Update</button><span id="ytdlpState" class="status" role="status"></span></span></div>
+                                <div class="row" data-setting="ffmpeg"><div class="label lbl">ffmpeg</div><span class="actions"><button type="button" id="ffmpegInstall" hidden>Install ffmpeg</button><span id="ffmpegState" class="status" role="status"></span></span></div>
                                 <details class="more"><summary>Custom tool paths</summary>
                                     <div class="row" data-setting="yt-dlp path"><label class="lbl" for="setting-ytdlpPath">yt-dlp path<small class="default-hint">Leave empty to find it automatically.</small></label><input id="setting-ytdlpPath" name="ytdlpPath" autocomplete="off" spellcheck="false" placeholder="C:\tools\yt-dlp.exe"></div>
                                     <div class="row" data-setting="ffmpeg path"><label class="lbl" for="setting-ffmpegPath">ffmpeg path<small class="default-hint">Leave empty to find it automatically.</small></label><input id="setting-ffmpegPath" name="ffmpegPath" autocomplete="off" spellcheck="false" placeholder="C:\ffmpeg\bin\ffmpeg.exe"></div>

@@ -102,6 +102,30 @@ test('missing ffmpeg gives a clear message', async () => {
     await assert.rejects(norm.ffmpeg(), /needs ffmpeg/);
 });
 
+test('ffmpeg install uses the matching WinGet package and verifies it can run', async () => {
+    let installed = false;
+    const norm = new Normalizer(tempSettings(), async () => {
+        if (!installed) throw new Error('ffmpeg not found');
+    });
+    let calls = 0;
+    const install = async (exe, args) => {
+        calls++;
+        assert.equal(exe, 'winget.exe');
+        assert.deepEqual(args.slice(0, 4), ['install', '--id', 'Gyan.FFmpeg', '--exact']);
+        assert.ok(args.includes('--no-upgrade'));
+        installed = true;
+    };
+    await norm.installFfmpeg(install);
+    assert.equal((await norm.status()).ok, true);
+    await norm.installFfmpeg(install);
+    assert.equal(calls, 1);
+
+    installed = false;
+    norm.bin = null;
+    await assert.rejects(norm.installFfmpeg(async () => {}), /could not find ffmpeg/i);
+    await assert.rejects(norm.installFfmpeg(async () => { throw Object.assign(new Error(), { code: 'ENOENT' }); }), /WinGet is unavailable/);
+});
+
 test('shape filter uses the known size, for any site', () => {
     const items = [
         vid({ key: 'wide' }),

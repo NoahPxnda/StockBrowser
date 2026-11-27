@@ -5,8 +5,10 @@
 //   loudness  -> -16 LUFS integrated, true peak -1.5 dBTP (two-pass loudnorm, linear)
 // The numbers can be changed in Settings → Browsing and Downloads (settings.soundAdvanced).
 const { execFile } = require('child_process');
+const { promisify } = require('util');
 const fs = require('fs');
 const path = require('path');
+const execFileAsync = promisify(execFile);
 
 const PEAK_TARGET = -1;
 const LUFS_TARGET = -16;
@@ -117,6 +119,23 @@ class Normalizer {
         } catch {
             return { ok: false, message: 'ffmpeg not found. Install it with: winget install ffmpeg (then reopen the panel), or set its path below.' };
         }
+    }
+
+    async installFfmpeg(install = execFileAsync) {
+        this.bin = null;
+        if ((await this.status()).ok) return;
+        try {
+            await install('winget.exe', [
+                'install', '--id', 'Gyan.FFmpeg', '--exact', '--source', 'winget', '--scope', 'user',
+                '--silent', '--no-upgrade', '--disable-interactivity', '--accept-source-agreements', '--accept-package-agreements',
+            ], { windowsHide: true, timeout: 10 * 60 * 1000 });
+        } catch (error) {
+            const message = error.code === 'ENOENT' || error.code === 'EACCES'
+                ? 'WinGet is unavailable. Install or enable Windows App Installer and try again.'
+                : 'WinGet could not install ffmpeg. Check your connection and try again, or set a custom tool path.';
+            throw new Error(message, { cause: error });
+        }
+        if (!(await this.status()).ok) throw new Error('Stock Browser could not find ffmpeg after installation. Reopen the panel or set a custom tool path.');
     }
 
     // Whether a file has a sound track: true / false, or null when ffmpeg can't tell (not installed).

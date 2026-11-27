@@ -7,13 +7,13 @@ const { Settings, DEFAULTS } = require('../plugin/core/settings');
 const { tempDir } = require('./helpers');
 
 // Small renderer fixture: real StockSettings, real JSON persistence, no host or credentials.
-function renderer(settings, { rejectSave = false, enableReset = false, rejectPatch = () => false } = {}) {
+function renderer(settings, { rejectSave = false, enableReset = false, rejectPatch = () => false, toolApi = {}, siteUsable = () => true } = {}) {
     class Element {
         constructor(tag = 'div', attrs = {}) { Object.assign(this, { tagName: tag.toUpperCase(), value: '', dataset: {}, children: [], listeners: {}, classList: { toggle() {}, add() {}, remove() {} }, style: { setProperty() {}, removeProperty() {} } }, attrs); }
         set value(v) { this._value = String(v); }
         get value() { return this._value || ''; }
         addEventListener(name, callback) { (this.listeners[name] ||= []).push(callback); }
-        async fire(name, target = this) { for (const callback of this.listeners[name] || []) await callback({ target, preventDefault() {}, stopPropagation() {} }); }
+        async fire(name, target = this) { for (const callback of this.listeners[name] || []) await callback({ target, currentTarget: this, preventDefault() {}, stopPropagation() {} }); }
         append(...children) { this.children.push(...children); }
         replaceChildren(...children) { this.children = children; }
         setAttribute(name, value) { this[name] = value; }
@@ -39,6 +39,7 @@ function renderer(settings, { rejectSave = false, enableReset = false, rejectPat
     const api = {
         saveSettings: async patch => { saves++; if (rejectSave || rejectPatch(patch)) throw Error('Fixture save rejected'); settings.update(patch); return settings.all(); },
         diagnosticsStatus: async () => ({}), knownDownloads: async () => ({}), toolStatus: async () => ({ ffmpeg: { ok: true }, ytdlp: { ok: true } }),
+        ...toolApi,
     };
     if (enableReset) {
         const dialog = $('#devResetDlg'), resetForm = new Element('form');
@@ -50,7 +51,8 @@ function renderer(settings, { rejectSave = false, enableReset = false, rejectPat
         api.resetToDefaults = async options => settings.resetToDefaults(options);
     }
     const noop = () => {};
-    const document = { addEventListener: noop, documentElement: new Element(), body: new Element(), querySelectorAll: () => [], querySelector: () => null, getElementById: id => $('#' + id) };
+    const pages = [...html.matchAll(/<main data-page="([^"]+)"/g)].map(([, page]) => new Element('main', { dataset: { page } }));
+    const document = { addEventListener: noop, documentElement: new Element(), body: new Element(), querySelectorAll: selector => selector === '#settings [data-page]' ? pages : [], querySelector: () => null, getElementById: id => $('#' + id) };
     const context = vm.createContext({ window: { StockAppearance: require('../plugin/core/appearance'), StockSearchDefaults: require('../plugin/core/searchdefaults'), addEventListener: noop }, document,
         localStorage: { getItem: () => null, setItem() {} }, setTimeout: () => 0, clearTimeout: noop, console,
         MutationObserver: class { observe() {} }, Shortcuts: require('../plugin/core/shortcuts'), Welcome: require('../plugin/js/welcome'), StockAiPick: { rank: () => [] }, AiTagger: { settingsChanged: noop },
@@ -62,10 +64,46 @@ function renderer(settings, { rejectSave = false, enableReset = false, rejectPat
         if (tag === 'select') el.value = el.children.find(option => option.selected)?.value || el.children[0]?.value || '';
         return el;
     };
-    const ctx = new Proxy({ api, $, ui: { aiInfo: {} }, state, h, devOn: () => true, RESERVED_KEYS: new Set(), runSearch: () => { searches++; } }, { get: (o, key) => key in o ? o[key] : noop });
+    const ctx = new Proxy({ api, $, ui: { aiInfo: {} }, state, h, siteUsable: name => siteUsable(name, state), devOn: () => true, RESERVED_KEYS: new Set(), runSearch: () => { searches++; } }, { get: (o, key) => key in o ? o[key] : noop });
     const controller = context.window.StockSettings(ctx);
     return { controller, form, nodes, elements, state, document, $, settled: () => new Promise(setImmediate), get saves() { return saves; }, get searches() { return searches; }, retry: () => { rejectSave = false; }, reject: () => { rejectSave = true; } };
 }
+
+test('missing download tools can be installed and become ready without reopening Settings', async () => {
+    const settings = new Settings(path.join(tempDir(), 'settings.json'));
+    const tools = { ffmpeg: false, ytdlp: false };
+    let finishFfmpeg;
+    let attempts = 0;
+    const r = renderer(settings, { toolApi: {
+        toolStatus: async () => Object.fromEntries(Object.entries(tools).map(([tool, ok]) => [tool, { ok }])),
+        installYtdlp: async () => { tools.ytdlp = true; },
+        installFfmpeg: async () => {
+            if (++attempts === 1) throw new Error('WinGet could not install ffmpeg.');
+            await new Promise(resolve => { finishFfmpeg = () => { tools.ffmpeg = true; resolve(); }; });
+        },
+    } });
+    const ffmpeg = r.$('#ffmpegInstall'), ytdlp = r.$('#ytdlpInstall'), update = r.$('#ytdlpUpdate');
+    r.controller.openSettings();
+    await r.settled();
+    assert.equal(ffmpeg.hidden, false);
+    assert.equal(ytdlp.hidden, false);
+    assert.equal(update.hidden, true);
+    await ffmpeg.fire('click');
+    assert.equal(ffmpeg.disabled, false);
+    assert.equal(ffmpeg.hidden, false);
+    assert.equal(r.$('#ffmpegState').textContent, 'WinGet could not install ffmpeg.');
+    const installing = ffmpeg.fire('click');
+    assert.equal(ffmpeg.disabled, true);
+    assert.equal(r.$('#ffmpegState').textContent, 'Installing ffmpeg…');
+    finishFfmpeg();
+    await installing;
+    assert.equal(ffmpeg.hidden, true);
+    assert.equal(r.$('#ffmpegState').textContent, 'ffmpeg found');
+    await ytdlp.fire('click');
+    assert.equal(ytdlp.hidden, true);
+    assert.equal(update.hidden, false);
+    assert.equal(r.$('#toolsReady').textContent, 'Both ready');
+});
 
 test('developer reset dialog cancels without changes and submits the selected keep options', async () => {
     const settings = new Settings(path.join(tempDir(), 'settings.json'));
@@ -237,6 +275,71 @@ test('145: public Search editor preserves inherited false/zero, exact site reset
     await descendant(fresh, el => el.tagName === 'BUTTON' && el.text === 'GIFs').fire('click');
     assert.equal(descendant(fresh, el => el.id === 'search-default-hideAi').value, 'false');
     assert.equal(reopened.saves, 0);
+});
+
+test('Search settings save short-form, shape, duration and excluded words for new searches', async () => {
+    const D = require('../plugin/core/searchdefaults');
+    const { applyFilters } = require('../plugin/core/filters');
+    const settings = new Settings(path.join(tempDir(), 'settings.json'));
+    const r = renderer(settings);
+    r.controller.openSettings('search');
+    const editor = r.nodes.get('#searchDefaultsEditor');
+    const button = (label, field) => descendant(field || editor, el => el.tagName === 'BUTTON' && el.text === label);
+    const row = label => descendant(editor, el => el['data-setting'] === label);
+    const words = () => descendant(editor, el => el.id === 'search-default-exclude');
+    words().value = '  render, cartoon  ';
+    await words().fire('change');
+    await button('Video').fire('click');
+    await button('Hide short-form').fire('click');
+    await button('10 s').fire('click');
+    await button('Square').fire('click');
+    assert.equal(words().value, 'render, cartoon');
+    words().value = '';
+    await words().fire('change');
+    assert.equal(settings.get('searchDefaults').media.video.exclude, '');
+    await button('Use Common default', row('Hide results with these words')).fire('click');
+    const saved = new Settings(settings.file).get('searchDefaults');
+    const video = D.resolve(saved, 'video', 'pixabay');
+    assert.equal(video.hideShortForm, true);
+    assert.equal(video.maxLength, 10);
+    assert.equal(video.orientation, 'square');
+    assert.equal(video.exclude, 'render, cartoon');
+    const clips = [{ kind: 'video', width: 1080, height: 1920 }, { kind: 'video', width: 1080, height: 1080 }];
+    assert.deepEqual(applyFilters(clips, { hideShortForm: video.hideShortForm }), [clips[1]]);
+    assert.equal(D.resolve(saved, 'image').hideShortForm, false);
+    assert.equal(r.searches, 0);
+});
+
+test('Search settings list only usable sites and preserve hidden site defaults', async () => {
+    const D = require('../plugin/core/searchdefaults');
+    const settings = new Settings(path.join(tempDir(), 'settings.json'));
+    settings.update({ searchDefaults: D.edit(D.seed(), {}, { source: 'pixabay' }, { maxLength: 30 }) });
+    const usable = new Set(['pexels', 'folders']);
+    const r = renderer(settings, { siteUsable: name => usable.has(name) });
+    r.controller.openSettings('search');
+    r.state.sources = [
+        { name: 'pixabay', label: 'Pixabay', kinds: ['video'] },
+        { name: 'pexels', label: 'Pexels', kinds: ['video'] },
+        { name: 'flickr', label: 'Flickr', kinds: ['image'] },
+        { name: 'folders', label: 'Folders', kinds: ['video'] },
+    ];
+    const editor = r.nodes.get('#searchDefaultsEditor');
+    const site = name => descendant(editor, el => el['data-site'] === name);
+    const common = () => descendant(editor, el => el.tagName === 'BUTTON' && el.text === 'Common').fire('click');
+    await common();
+    assert.ok(site('pexels'));
+    for (const name of ['pixabay', 'flickr', 'folders']) assert.equal(site(name), null);
+    assert.equal(descendant(editor, el => el.tagName === 'OPTION' && el.value === 'pixabay'), null);
+    usable.add('pixabay');
+    await common();
+    await site('pixabay').fire('click');
+    assert.equal(descendant(editor, el => el.id === 'search-default-maxLength').value, '30');
+    usable.delete('pixabay');
+    r.state.sources.pop();
+    r.controller.openSettings('search');
+    assert.ok(site('all').class === 'on');
+    assert.equal(settings.get('searchDefaults').sites.pixabay.maxLength, 30);
+    assert.equal(r.saves, 0);
 });
 
 test('145: all-media site exceptions expose supported fields and update their summary without replacing the editor', async () => {

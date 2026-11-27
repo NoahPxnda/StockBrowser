@@ -1,10 +1,9 @@
 // When the grid fetches its next page by itself. Pure, so the panel page loads it as a plain
 // script (window.StockLoadMore) and the tests require() it.
 //
-// Only a real scroll down near the end fetches (never a render, a short page or a new search), at
-// most one page ahead of what's on screen. Searches that ask YouTube fetch page 2 by themselves at
-// most: every page costs API quota and yt-dlp lookups, which is what gets YouTube's bot check.
-// Past that, the "Load more" button.
+// Online fills the viewport on search and resize. Other paged views fetch on scroll near the end.
+// Searches that ask YouTube fetch page 2 by themselves at most: every page costs API quota and
+// yt-dlp lookups, which is what gets YouTube's bot check. Past that, the "Load more" button.
 (function (root, factory) {
     if (typeof module === 'object' && module.exports) module.exports = factory();
     else root.StockLoadMore = factory();
@@ -13,11 +12,12 @@
     const YOUTUBE_AUTO_PAGES = 2; // pages fetched without the button (page 1 included)
     const NO_PAGING = ['collections'];
 
-    // s: { loading, hasMore, site, page, byScroll, sentinelTop, viewport, youtube }
+    // With fillViewport, sentinelTop is the distance from the top of the unscrolled results area.
     function shouldLoad(s) {
-        if (s.loading || !s.hasMore || NO_PAGING.includes(s.site) || !s.byScroll) return false;
+        if (s.loading || !s.hasMore || NO_PAGING.includes(s.site)) return false;
         if (s.youtube && s.page >= YOUTUBE_AUTO_PAGES) return false;
-        return s.sentinelTop < s.viewport * AHEAD_SCREENS;
+        if (s.fillViewport) return s.viewport > 0 && s.sentinelTop < s.viewport;
+        return s.byScroll && s.sentinelTop < s.viewport * AHEAD_SCREENS;
     }
 
     // A whole page hidden by the filters: how many more pages to fetch by themselves.

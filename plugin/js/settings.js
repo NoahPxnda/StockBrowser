@@ -251,69 +251,78 @@ window.StockSettings = function createSettings(ctx) {
     function paintSearchDefaults() {
         const D = window.StockSearchDefaults, host = $('#searchDefaultsEditor');
         if (!D || !host) return;
+        const sites = state.sources.filter(s => s.name !== 'folders' && siteUsable(s.name) && (searchKind === 'common' || s.kinds.includes(searchKind)));
+        if (searchSource !== 'all' && !sites.some(s => s.name === searchSource)) searchSource = 'all';
         const target = { kind: searchKind, source: searchSource }, common = searchKind === 'common' && searchSource === 'all';
         const defaults = state.settings.searchDefaults || D.seed(state.settings.filters);
         const own = D.scope(defaults, target), effective = D.resolve(defaults, searchKind, searchSource);
-        const sites = state.sources.filter(s => s.name !== 'folders' && (searchKind === 'common' || s.kinds.includes(searchKind)));
         const title = `${searchSource === 'all' ? '' : (SITE_LABEL[searchSource] || searchSource) + ' · '}${SEARCH_LABELS[searchKind]} defaults`;
         const cap = searchSource === 'all' ? null : D.capabilities(searchSource, searchKind);
         if (cap && searchKind === 'common') {
             const supported = state.sources.find(s => s.name === searchSource)?.kinds || [];
             for (const key of ['sort', 'maxLength', 'minQuality', 'commercialOnly', 'cc0Only']) cap[key] = supported.map(kind => D.capabilities(searchSource, kind)[key]).find(Boolean) || false;
         }
-        // Rows in the SearchSet board's order: sort, resolution, length, usage rights, AI.
         const fields = { sort: ['Sort results by', [['popular', 'Popular'], ['latest', 'Latest']]] };
         if (['common', 'video', 'image', 'gif'].includes(searchKind)) fields.minQuality = ['Minimum resolution', [['', 'Any resolution'], ['720p', '720p'], ['1080p', '1080p'], ['4k', '4K']]];
-        if (['common', 'video', 'audio', 'music'].includes(searchKind)) fields.maxLength = ['Maximum length', [[0, 'No limit'], [30, '30 seconds'], [60, '1 minute'], [120, '2 minutes'], [300, '5 minutes'], [600, '10 minutes']]];
+        if (['common', 'video', 'image', 'texture', 'gif'].includes(searchKind)) fields.orientation = ['Shape', [['', 'Any shape'], ['landscape', 'Landscape'], ['portrait', 'Vertical'], ['square', 'Square']]];
+        if (['common', 'video', 'audio', 'music'].includes(searchKind)) fields.maxLength = ['Maximum length', [[0, 'No limit'], [3, '3 seconds'], [10, '10 seconds'], [30, '30 seconds'], [60, '1 minute'], [120, '2 minutes'], [300, '5 minutes'], [600, '10 minutes']]];
         fields.commercialOnly = ['Usage rights', [[false, 'Any usage rights'], [true, 'Commercial use only']]];
         fields.hideAi = ['AI-generated results', [[false, 'Show all'], [true, 'Hide AI']]];
-        if (['audio', 'music'].includes(searchKind) && (!cap || cap.cc0Only)) fields.cc0Only = ['No-credit license filter', [[false, 'Off'], [true, 'On (supported sites only)']]];
-        const values = (key, value) => fields[key]?.[1].find(([v]) => v === value)?.[1] ?? String(value);
+        if (['common', 'video'].includes(searchKind) || (['audio', 'music'].includes(searchKind) && ['all', 'youtube'].includes(searchSource))) {
+            fields.hideShortForm = ['Vertical clips and YouTube Shorts', [[false, 'Show all'], [true, 'Hide short-form']]];
+        }
+        if ((common || ['audio', 'music'].includes(searchKind)) && (!cap || cap.cc0Only)) fields.cc0Only = ['No-credit license filter', [[false, 'Off'], [true, 'On (supported sites only)']]];
+        if (['common', 'gif'].includes(searchKind)) fields.gifType = ['GIF search type', [['gifs', 'GIFs'], ['stickers', 'Stickers']]];
+        fields.exclude = ['Hide results with these words'];
+        const values = (key, value) => fields[key]?.[1]?.find(([v]) => v === value)?.[1] ?? String(value);
         async function save(patch, reset = false) {
             try {
                 state.settings = await saveSettings(() => ({ searchDefaults: reset ? D.reset(state.settings.searchDefaults || D.seed(state.settings.filters), target) : D.edit(state.settings.searchDefaults, state.settings.filters, target, patch) }));
                 flashSaved(); refreshExceptions(); return true;
             } catch (e) { toast(e.message, 'err'); return false; }
         }
-        const SHORT = { 'Any usage rights': 'Any', 'Commercial use only': 'Commercial only', 'Show all': 'Show', 'Hide AI': 'Hide', '30 seconds': '30 s', '1 minute': '1 min', '2 minutes': '2 min', '5 minutes': '5 min', '10 minutes': '10 min', 'Any resolution': 'Any', 'On (supported sites only)': 'On' };
+        const SHORT = { 'Any usage rights': 'Any', 'Commercial use only': 'Commercial only', 'Show all': 'Show', 'Hide AI': 'Hide', '3 seconds': '3 s', '10 seconds': '10 s', '30 seconds': '30 s', '1 minute': '1 min', '2 minutes': '2 min', '5 minutes': '5 min', '10 minutes': '10 min', 'Any resolution': 'Any', 'Any shape': 'Any', 'On (supported sites only)': 'On' };
         const parentName = searchKind !== 'common' && searchSource !== 'all' ? SEARCH_LABELS[searchKind] : 'Common';
         const scopeName = searchSource === 'all' ? SEARCH_LABELS[searchKind] : `${SITE_LABEL[searchSource] || searchSource} ${searchKind === 'common' ? 'all media' : SEARCH_LABELS[searchKind].toLowerCase()}`;
         const rows = Object.entries(fields).map(([key, [label, options]]) => {
             const saved = () => state.settings.searchDefaults || D.seed(state.settings.filters);
             const isInherited = () => !common && !Object.hasOwn(D.scope(saved(), target), key);
             const inherited = isInherited();
-            // The native select stays as the value holder (hidden); the segmented buttons set it and share its handler.
-            const pick = h('select', { id: `search-default-${key}`, class: 'sr-native', 'aria-label': label },
+            // Segmented buttons and the hidden select share the same save handler.
+            const attrs = { id: `search-default-${key}`, 'aria-label': label };
+            const pick = options ? h('select', { ...attrs, class: 'sr-native' },
                 ...(!common ? [h('option', { value: '__inherit', text: 'Use default', selected: inherited })] : []),
-                ...options.map(([value, text]) => h('option', { value: JSON.stringify(value), text, selected: !inherited && effective[key] === value })));
-            if (!options.some(([value]) => value === effective[key])) pick.append(h('option', { value: JSON.stringify(effective[key]), text: String(effective[key]), selected: !inherited }));
+                ...options.map(([value, text]) => h('option', { value: JSON.stringify(value), text, selected: !inherited && effective[key] === value })))
+                : h('input', { ...attrs, type: 'text', class: 'sr-words', placeholder: 'cartoon, 3d, render', maxlength: 2000, spellcheck: 'false' });
+            if (options && !options.some(([value]) => value === effective[key])) pick.append(h('option', { value: JSON.stringify(effective[key]), text: String(effective[key]), selected: !inherited }));
             const note = h('small', { class: 'default-hint sr-desc', text: '' });
             const unsupported = cap && cap[key] === false;
             pick.disabled = !!unsupported;
-            const useLink = h('button', { type: 'button', class: 'sr-use', text: `Use ${parentName} default`, onclick: () => { pick.value = '__inherit'; commit(); } });
-            const segButtons = options.map(([value, text]) => Object.assign(h('button', { type: 'button', text: SHORT[text] || text, onclick: () => { if (unsupported) return; pick.value = JSON.stringify(value); commit(); } }), { optionValue: value }));
+            const useLink = h('button', { type: 'button', class: 'sr-use', text: `Use ${parentName} default`, onclick: () => commit(undefined) });
+            const segButtons = (options || []).map(([value, text]) => Object.assign(h('button', { type: 'button', text: SHORT[text] || text, disabled: !!unsupported, onclick: () => { if (!unsupported) return commit(value); } }), { optionValue: value }));
             const row = h('div', { class: 'sr', 'data-setting': label },
                 h('div', { class: 'grow' }, h('div', { class: 'sr-name' }, h('span', { text: label }), useLink), note), pick,
-                h('div', { class: 'seg', role: 'radiogroup', 'aria-label': `${label} choice` }, ...segButtons));
+                options ? h('div', { class: 'seg', role: 'group', 'aria-label': `${label} choice` }, ...segButtons) : null);
             const paint = () => {
-                const saved_ = saved(), inh = isInherited(), eff = D.resolve(saved_, searchKind, searchSource)[key];
-                pick.value = inh ? '__inherit' : JSON.stringify(eff);
-                for (const b of segButtons) b.classList.toggle('on', b.optionValue === eff);
+                const saved_ = saved(), inh = isInherited(), eff = D.resolve(saved_, target.kind, target.source)[key];
+                pick.value = options ? (inh ? '__inherit' : JSON.stringify(eff)) : eff;
+                for (const b of segButtons) {
+                    b.classList.toggle('on', b.optionValue === eff);
+                    b.setAttribute('aria-pressed', String(b.optionValue === eff));
+                }
                 row.classList.toggle('own', !common && !inh);
                 row.classList.toggle('cant', !!unsupported);
                 useLink.hidden = common || inh || !!unsupported;
                 note.textContent = unsupported ? (cap.notes[key] || `${SITE_LABEL[searchSource] || searchSource} cannot filter this.`)
-                    : common ? '' : inh ? `Same as ${parentName}: ${values(key, eff)}` : `Set for ${scopeName}.`;
-                if (inh && !unsupported) note.textContent += '';
+                    : common ? '' : inh ? (options ? `Same as ${parentName}: ${values(key, eff)}` : `Same as ${parentName}.`) : `Set for ${scopeName}.`;
                 pick.title = unsupported ? note.textContent : '';
             };
-            async function commit() {
-                const value = pick.value === '__inherit' ? undefined : JSON.parse(pick.value);
+            async function commit(value) {
                 await save({ [key]: value });
                 refreshSiteDots();
                 paint();
             }
-            pick.addEventListener('change', commit);
+            pick.addEventListener('change', () => commit(options ? (pick.value === '__inherit' ? undefined : JSON.parse(pick.value)) : pick.value.trim()));
             paint();
             return row;
         });
@@ -374,7 +383,6 @@ window.StockSettings = function createSettings(ctx) {
         paintDependents();
         paintChanged();
         paintGroupEditor();
-        paintSearchDefaults();
         paintSoundAdvanced();
         paintSites();
         // Where files go
@@ -484,40 +492,58 @@ window.StockSettings = function createSettings(ctx) {
         try { state.settings = await api.chooseLibraryDir(); fillSettings(); } catch (e) { toast(e.message, 'err'); }
     }
 
+    const downloadTools = [
+        { name: 'ffmpeg', key: 'ffmpeg', install: () => api.installFfmpeg() },
+        { name: 'yt-dlp', key: 'ytdlp', install: () => api.installYtdlp() },
+    ];
+
     // ffmpeg / yt-dlp found? In plain words, green or red.
     async function paintTools() {
-        status($('#ffmpegState'), null, 'Looking for ffmpeg…');
-        status($('#ytdlpState'), null, 'Looking for yt-dlp…');
         try {
             const t = await api.toolStatus();
-            status($('#ffmpegState'), t.ffmpeg.ok, t.ffmpeg.ok ? 'ffmpeg found' : t.ffmpeg.message);
-            status($('#ytdlpState'), t.ytdlp.ok, t.ytdlp.message);
-            status($('#toolsReady'), t.ffmpeg.ok && t.ytdlp.ok ? true : null, t.ffmpeg.ok && t.ytdlp.ok ? 'Both ready' : '');
-            $('#ytdlpUpdate').hidden = !t.ytdlp.ok;
-            $('#ytdlpInstall').hidden = !!t.ytdlp.ok;
+            for (const { name, key } of downloadTools) {
+                const btn = $('#' + key + 'Install');
+                if (btn.disabled || (key === 'ytdlp' && $('#ytdlpUpdate').disabled)) continue;
+                const { ok, message } = t[key];
+                status($('#' + key + 'State'), ok, ok ? (message || name + ' found') : name + ' not found');
+                btn.hidden = ok;
+                if (key === 'ytdlp') $('#ytdlpUpdate').hidden = !ok;
+            }
+            const ready = t.ffmpeg.ok && t.ytdlp.ok;
+            status($('#toolsReady'), ready ? true : null, ready ? 'Both ready' : '');
         } catch (e) {
-            status($('#ffmpegState'), false, e.message);
+            status($('#toolsReady'), false, e.message);
         }
     }
 
-    // Installs yt-dlp (never over an existing one), then refreshes both places that show it.
-    async function installYtdlp(btn) {
-        btn.disabled = true; btn.textContent = 'Installing…';
-        try {
-            const r = await api.installYtdlp();
-            toast(r.found ? `yt-dlp is already installed (version ${r.version}).` : 'yt-dlp installed. New terminals can use it too.');
-        } catch (e) { toast(e.message, 'err'); }
-        btn.disabled = false; btn.textContent = 'Install yt-dlp';
-        paintTools();
+    for (const { name, key, install } of downloadTools) {
+        const btn = $('#' + key + 'Install');
+        btn.addEventListener('click', async () => {
+            if (btn.disabled) return;
+            btn.disabled = true;
+            const statusEl = $('#' + key + 'State');
+            status(statusEl, null, `Installing ${name}…`);
+            try {
+                await install();
+            } catch (e) {
+                status(statusEl, false, e.message);
+                return;
+            } finally {
+                btn.disabled = false;
+            }
+            await paintTools();
+        });
     }
-    $('#ytdlpInstall').addEventListener('click', e => installYtdlp(e.currentTarget));
 
-    $('#ytdlpUpdate').addEventListener('click', async () => {
+    $('#ytdlpUpdate').addEventListener('click', async ({ currentTarget: btn }) => {
+        if (btn.disabled) return;
+        btn.disabled = true;
         status($('#ytdlpState'), null, 'Updating yt-dlp…');
         try {
             const r = await api.updateYtdlp();
             status($('#ytdlpState'), r.ok, r.message);
         } catch (e) { status($('#ytdlpState'), false, e.message); }
+        finally { btn.disabled = false; }
     });
     // Saved on their own: main rejects a wrong program, and that must not block every other save (or closing).
     const TOOL_PATHS = ['ffmpegPath', 'ytdlpPath'];
@@ -1086,6 +1112,7 @@ window.StockSettings = function createSettings(ctx) {
         if (name === 'appearance' && !state.settings.showAppearancePage) name = 'general';
         const pages = [...document.querySelectorAll('#settings [data-page]')];
         if (!pages.some(p => p.dataset.page === name)) name = 'general';
+        if (name === 'search') paintSearchDefaults();
         window.StockHelp?.hide?.();
         for (const p of pages) p.hidden = p.dataset.page !== name;
         const active = pages.find(p => p.dataset.page === name);

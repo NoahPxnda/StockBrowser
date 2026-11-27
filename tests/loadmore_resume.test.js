@@ -1,6 +1,16 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { resumePage } = require('../plugin/core/loadmore');
+const { resumePage, shouldLoad } = require('../plugin/core/loadmore');
+
+test('Online fills the results viewport before leaving further pages to Load more', () => {
+    const online = { site: 'pixabay', hasMore: true, page: 1, fillViewport: true, sentinelTop: 600, viewport: 1000 };
+    assert.equal(shouldLoad(online), true);
+    assert.equal(shouldLoad({ ...online, viewport: 600 }), false);
+    assert.equal(shouldLoad({ ...online, viewport: 500, byScroll: true }), false);
+    assert.equal(shouldLoad({ ...online, loading: true }), false);
+    assert.equal(shouldLoad({ ...online, hasMore: false }), false);
+    assert.equal(shouldLoad({ ...online, youtube: true, page: 2 }), false);
+});
 
 test('a page in flight when a playlist opens is asked for again on Back', () => {
     assert.equal(resumePage({ loading: true, page: 3 }), 2);

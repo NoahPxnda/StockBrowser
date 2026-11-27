@@ -60,7 +60,8 @@
     // ?fixture=browse|images|sounds (chunk 216): the sample results of the redesign boards, for reports/redesign-check.cjs.
     // Only the board's sites are on, the day for result mixing is pinned, and the lists below are split between sites
     // so that the seeded mix of that day comes out in the board's order.
-    const fixtureName = mockParams.get('fixture');
+    const editLibraryPreview = mockParams.get('fixture') === 'edit-preview';
+    const fixtureName = editLibraryPreview ? 'edit' : mockParams.get('fixture');
     const libFixture = ['library', 'edit', 'dialogs'].includes(fixtureName); // chunk 217, see below
     const editFx = fixtureName === 'edit' || fixtureName === 'dialogs'; // chunk 221: Dialogs board = the Edit library data plus a 6-track album
     const grey = (w, h, shade = '#2a2a30') => 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"><rect width="${w}" height="${h}" fill="${shade}"/></svg>`);
@@ -335,10 +336,10 @@
         try { const saved = JSON.parse(sessionStorage.getItem('stock-corrections-fixture')); if (saved?.files && saved?.groups && saved?.sections) orgState = saved; } catch { /* fresh fixture */ }
     }
     const orgSnap = () => ({ groups: structuredClone(orgState.groups), files: structuredClone(orgState.files), sections: structuredClone(orgState.sections) });
-    const saveOrgFixture = () => sessionStorage.setItem('stock-corrections-fixture', JSON.stringify(orgState));
+    const saveOrgFixture = () => { if (!editLibraryPreview) sessionStorage.setItem('stock-corrections-fixture', JSON.stringify(orgState)); };
     const fixtureGroupCard = g => ({ key: 'folders:group:' + g.id, title: g.name, source: 'folders', parentId: g.parentId || null,
         kind: ['music', 'sfx'].includes(g.division) ? 'audio' : g.division, category: g.division,
-        playlist: { folder: g.role === 'umbrella' ? 'franchise' : g.division === 'music' ? 'album' : g.division === 'sfx' ? 'pack' : 'collection', count: editFx && g.id === 'a2' ? 52 : editFx && g.id === 'a3' ? 62 : orgState.files.filter(f => f.groupId === g.id).length },
+        playlist: { folder: g.role === 'umbrella' ? 'franchise' : g.division === 'music' ? 'album' : g.division === 'sfx' ? 'pack' : 'collection', count: editFx && !editLibraryPreview && g.id === 'a2' ? 52 : editFx && !editLibraryPreview && g.id === 'a3' ? 62 : orgState.files.filter(f => f.groupId === g.id).length },
         group: { stable: true, id: g.id, role: g.role, division: g.division, type: g.role === 'umbrella' ? 'franchise' : 'collection', ...(g.color ? { color: g.color } : {}), ...(g.hidden ? { hidden: true } : {}), ...(g.collage ? { collage: g.collage } : {}) },
         ...(g.sectionId ? { sectionId: g.sectionId, section: orgState.sections.find(x => x.id === g.sectionId)?.label } : {}), author: g.artist || '', tags: [], thumb: g.cover || '', variants: [], duration: 0 });
 
@@ -357,7 +358,7 @@
     }
 
     window.stockAPI = {
-        state: async () => ({ settings: { ...settings }, indexFolder: 'C:\Users\you\AppData\Roaming\StockBrowser\libraries\0d1738b8ec86', sources: SOURCES, resolve: mockResolveInfo(), inResolve: mockResolve !== 'solo', version: '1.1.0' }),
+        state: async () => ({ settings: { ...settings }, editLibraryPreview, indexFolder: 'C:\Users\you\AppData\Roaming\StockBrowser\libraries\0d1738b8ec86', sources: SOURCES, resolve: mockResolveInfo(), inResolve: mockResolve !== 'solo', version: '1.1.0' }),
         resolveStatus: async () => mockResolveInfo(),
         restoreConversions: async () => ({ done: 2, failed: [] }),
         search: async ({ query, site, kind, page, skip = [], filters }) => {
@@ -510,6 +511,7 @@
         testKey: async (site, key) => (key && key.length > 3 ? { ok: true, message: 'Works' } : { ok: false, message: key ? 'Key not accepted. Check that you copied all of it (no spaces).' : 'Paste a key first.' }),
         toolStatus: async () => ({ ffmpeg: { ok: true, message: 'ffmpeg found' }, ytdlp: { ok: true, message: 'yt-dlp found (version 2026.08.19)' } }),
         installYtdlp: async () => ({ installed: true, path: 'C:/Users/me/AppData/Local/StockBrowser/bin/yt-dlp.exe' }),
+        installFfmpeg: async () => {},
         updateYtdlp: async () => ({ ok: false, message: 'yt-dlp was installed with winget. Update it with: winget upgrade yt-dlp' }),
         timelineCredits: async () => ({ timeline: 'Timeline 1', otherClips: 3, list: [
             { title: 'Thunder 01', author: 'Jo', site: 'Wikimedia Commons', license: 'CC BY-SA 4.0', ...(fixtureName === 'dialogs' ? { title: 'Neon street in the rain', author: 'Jonas K.', site: 'Openverse', license: 'CC BY' } : {}), link: 'https://commons.wikimedia.org/', credit: true, onTimeline: true },
@@ -518,7 +520,7 @@
             ...(fixtureName === 'dialogs' ? [{ title: 'Rainy night drive POV', author: '', site: 'YouTube', license: '', link: '', credit: false, onTimeline: true }, ...['Umbrellas crossing', 'Street Hum', 'Soft Pad', 'Birdsong', 'Wind Bed'].map(t => ({ title: t, author: 'Ana Lee', site: 'Pexels', license: 'Pexels License', link: 'https://example.com/', credit: false, onTimeline: true }))] : []),
         ] }),
         copyText: async () => {},
-        checkUpdate: async force => (force ? { available: false, current: '1.1.0', reason: 'This copy has no update address (it was not made by the installer).' } : { available: true, current: '1.1.0', version: '1.2.0', notes: '' }),
+        checkUpdate: async force => (force || editLibraryPreview ? { available: false, current: '1.1.0', reason: 'This copy has no update address (it was not made by the installer).' } : { available: true, current: '1.1.0', version: '1.2.0', notes: '' }),
         installUpdate: async () => { await wait(800); return { updated: true, version: '1.2.0' }; },
         localWave: async () => null,
         localThumb: async () => null,
@@ -533,7 +535,8 @@
             if (restart) offset = 0;
             const items = matching.slice(offset, offset + limit);
             items.forEach(i => all.set(i.key, i));
-            return { revision, canUndo: orgFixture && !!orgState.undo, restart, offset, limit, total: loose.length + (editFx ? 2 : 0), matching: matching.length + (editFx && !query.trim() ? 2 : 0), items, hasMore: offset + items.length < matching.length };
+            const extra = editFx && !editLibraryPreview ? 2 : 0;
+            return { revision, canUndo: orgFixture && !!orgState.undo, restart, offset, limit, total: loose.length + extra, matching: matching.length + (query.trim() ? 0 : extra), items, hasMore: offset + items.length < matching.length };
         },
         organizationReview: async ({ division }) => {
             const groups = orgFixture ? orgState.groups.filter(g => g.division === division) : [];
@@ -583,23 +586,28 @@
             }
             if (edit.action === 'nest') {
                 for (const k of edit.keys) {
-                    const source = orgState.groups.find(g => g.id === k), id = 'mock-sec-' + orgState.revision + '-' + k;
+                    const source = orgState.groups.find(g => g.id === k);
+                    const existing = orgState.sections.find(x => x.groupId === edit.targetId && x.label.toLowerCase() === source.name.toLowerCase());
+                    const id = existing?.id || 'mock-sec-' + orgState.revision + '-' + k;
                     orgState.sections = orgState.sections.filter(x => x.groupId !== k);
-                    orgState.sections.push({ id, groupId: edit.targetId, label: source.name });
+                    if (!existing) orgState.sections.push({ id, groupId: edit.targetId, label: source.name });
                     orgState.groups.filter(c => c.parentId === k).forEach(c => { c.parentId = edit.targetId; c.sectionId = id; });
                     orgState.files.filter(x => x.groupId === k).forEach(x => { x.groupId = edit.targetId; });
                     orgState.groups = orgState.groups.filter(g => g.id !== k);
                 }
             }
-            if (edit.action === 'merge') {
+            if (edit.action === 'disc') edit.members.forEach((k, i) => { Object.assign(orgState.files.find(f => f.key === k) || {}, { divider: edit.names[k] || '', order: i }); });
+            if (edit.action === 'merge' || edit.action === 'disc') {
                 for (const k of edit.keys) { orgState.groups.filter(c => c.parentId === k).forEach(c => { c.parentId = edit.targetId; }); orgState.sections.filter(x => x.groupId === k).forEach(x => { x.groupId = edit.targetId; }); orgState.files.filter(f => f.groupId === k).forEach(f => { f.groupId = edit.targetId; }); orgState.groups = orgState.groups.filter(g => g.id !== k); }
                 if (edit.label) orgState.groups.find(g => g.id === edit.targetId).name = edit.label;
             }
             if (edit.action === 'create') {
                 const first = orgState.files.find(f => f.key === edit.keys?.[0]);
-                const made = { id: 'mock-' + orgState.revision, name: edit.label, division: edit.division || first?.division, role: edit.role || 'set', parentId: edit.parentId || null };
+                const firstGroup = orgState.groups.find(g => g.id === edit.keys?.[0]);
+                const made = { id: 'mock-' + orgState.revision, name: edit.label, division: edit.division || first?.division || firstGroup?.division, role: edit.role || (firstGroup ? 'umbrella' : 'set'), parentId: edit.parentId || null };
                 orgState.groups.push(made);
                 for (const f of orgState.files) if (edit.keys?.includes(f.key)) f.groupId = made.id;
+                for (const g of orgState.groups) if (edit.keys?.includes(g.id)) { g.parentId = made.id; delete g.sectionId; }
             }
             for (const key of edit.keys || []) {
                 const g = orgState.groups.find(x => x.id === key);

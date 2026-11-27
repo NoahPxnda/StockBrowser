@@ -94,18 +94,30 @@ test('a selected two-file drag sends exactly one move with exact keys, target an
     assert.ok(!f.calls.some(c => c.action === 'merge' || c.action === 'ungroup'), 'never merges or ungroups');
 });
 
-test('an unselected file moves alone; Ungrouped removes files and ungroups a set', async () => {
+test('an already ungrouped file dropped into Ungrouped makes no edit or refresh', async () => {
     const f = fixture();
     await f.run('setEditMode(true)');
-    f.context.beginMoveDrag(f.dragEvent(), f.file('a'));
-    await f.context.moveSubmit({ root: true });
-    assert.deepEqual(f.calls.find(c => c.action), { action: 'remove', keys: ['a'], expectedRevision: 1 });
+    const ev = f.dragEvent();
+    f.context.beginMoveDrag(ev, f.file('a'), true);
+    const before = f.calls.slice();
+    await f.context.moveDrop(ev, { root: true });
+    assert.deepEqual(f.calls, before, 'no mutation, toast or refresh');
+    assert.equal(f.run('moveDrag'), null);
 
-    f.run('clearEditSelection()');
     f.run("toggleEditItem('s1')");
     f.context.beginMoveDrag(f.dragEvent(), f.file('s1'));
     await f.context.moveSubmit({ root: true });
-    assert.deepEqual(f.calls.filter(c => c.action === 'ungroup').at(-1), { action: 'ungroup', keys: ['s1'], expectedRevision: 2 });
+    assert.deepEqual(f.calls.filter(c => c.action === 'ungroup').at(-1), { action: 'ungroup', keys: ['s1'], expectedRevision: 1 });
+});
+
+test('an album card uses edge placement only for a group drag', async () => {
+    const f = fixture();
+    await f.run('setEditMode(true)');
+    const edge = { clientX: 5, currentTarget: { getBoundingClientRect: () => ({ left: 0, width: 100 }) } };
+    f.context.beginMoveDrag(f.dragEvent(), f.file('a'), true);
+    assert.equal(f.context.cardDropTarget(edge, f.file('s2')).id, 's2');
+    f.context.beginMoveDrag(f.dragEvent(), f.file('s1'));
+    assert.equal(f.context.cardDropTarget(edge, f.file('s2')).before, 's2');
 });
 
 test('sets move under a same-division umbrella; a set onto a set merges', async () => {
@@ -119,7 +131,7 @@ test('sets move under a same-division umbrella; a set onto a set merges', async 
     assert.deepEqual(f.calls.find(c => c.action), { action: 'move', keys: ['s1'], expectedRevision: 1, targetId: 'u2' });
 });
 
-test('a franchise dropped on a franchise asks merge or divider; a mixed selection cannot be dragged', async () => {
+test('a franchise dropped on a franchise asks merge or divider; group and file drags stay separate', async () => {
     const f = fixture();
     await f.run('setEditMode(true)');
     f.context.beginMoveDrag(f.dragEvent(), f.file('u1'));
@@ -131,9 +143,13 @@ test('a franchise dropped on a franchise asks merge or divider; a mixed selectio
     assert.ok(!f.calls.some(c => c.action), 'nothing changes before the choice');
     assert.equal(f.run('moveDrag'), null);
     f.run("toggleEditItem('s1')");
-    f.run("toggleEditItem('a')");
+    f.run("toggleEditItem('a'); toggleEditItem('b')");
+    f.context.beginMoveDrag(f.dragEvent(), f.file('s1'));
+    assert.equal(f.run('moveDrag.keys.join()'), 's1', 'a grid group only carries groups');
+    f.context.beginMoveDrag(f.dragEvent(), f.file('a'), true);
+    assert.equal(f.run('moveDrag.keys.join()'), 'a', 'the side list does not use grid picks');
     f.context.beginMoveDrag(f.dragEvent(), f.file('a'));
-    assert.equal(f.run('moveDrag'), null, 'a mixed selection cannot be dragged');
+    assert.equal(f.run('moveDrag.keys.join()'), 'a,b', 'a grid file only carries files');
 });
 
 test('stale drop refreshes choices and view without retrying the mutation', async () => {
@@ -256,6 +272,18 @@ test('211: dividers move only inside their franchise', async () => {
     assert.notEqual(f.run('moveTargetReason({ id: "s1" })'), '');
     await f.context.moveSubmit({ divider: 'd3', owner: 'u1' });
     assert.deepEqual(f.calls.find(c => c[0] === 'sections')[1], { action: 'reorderSections', groupId: 'u1', order: ['d2', 'd3', 'd1'], expectedRevision: 1 });
+});
+
+test('a dragged divider marks the side of the whole section it will land on', async () => {
+    const f = fixture();
+    await f.run('setEditMode(true)');
+    f.run('moveDrag = { divider: "d2", owner: "u1", order: ["d1", "d2", "d3"] }');
+    const over = target => { const ev = f.dragEvent(); ev.currentTarget.dataset = {}; f.context.moveOver(ev, target); return ev.currentTarget.dataset.drop; };
+    assert.equal(over({ divider: 'd1', owner: 'u1' }), 'before');
+    assert.equal(over({ divider: 'd3', owner: 'u1' }), 'after');
+    let stopped = false;
+    f.context.moveOver({ ...f.dragEvent(), stopPropagation() { stopped = true; } }, { id: 's1' });
+    assert.equal(stopped, false, 'a card lets a divider drag reach its section');
 });
 
 test('211: D adds a divider to the focused franchise, Del removes the focused divider', async () => {

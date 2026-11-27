@@ -200,6 +200,8 @@ test('chunk 247: General holds the app rows and Browsing the look and preview ro
     for (const name of ['textureTab', 'illustrationTab', 'musicCoverTitles']) assert.ok(browsing.includes(`data-seg="${name}"`), name);
     assert.match(browsing, /<details[^>]*id="silenceSettings"[\s\S]*?name="sa\.silenceDb"/);
     for (const id of ['ytdlpState', 'ytdlpUpdate', 'ffmpegState', 'soundReset']) assert.ok(downloads.includes(`id="${id}"`), id);
+    assert.match(downloads, /id="ytdlpInstall"[^\n]*id="ytdlpUpdate"[^\n]*id="ytdlpState"/);
+    assert.match(downloads, /id="ffmpegInstall"[^\n]*id="ffmpegState"/);
     assert.match(general, /<h3>About and updates<\/h3>/);
     assert.match(downloads, /<h3>Processing<\/h3>/);
 });

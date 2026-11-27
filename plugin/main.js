@@ -1288,10 +1288,12 @@ function registerHandlers() {
     }));
 
     ipcMain.handle('stock:updateYtdlp', wrap(() => ytdlp.update()));
+    ipcMain.handle('stock:installFfmpeg', wrap(() => normalizer.installFfmpeg()));
     // Installs yt-dlp unless one is already there (then reports it and changes nothing).
     ipcMain.handle('stock:installYtdlp', wrap(async () => {
         const r = await installYtdlp({ dir: appDir(), detect: async () => { ytdlp.bin = null; try { await ytdlp.find(); return { version: ytdlp.version, path: ytdlp.bin }; } catch { return null; } } });
         ytdlp.bin = null;
+        if (!(await ytdlp.status()).ok) throw new Error('Stock Browser could not run yt-dlp after installation. Try reinstalling or set a custom tool path.');
         return r;
     }));
 

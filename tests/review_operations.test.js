@@ -138,6 +138,18 @@ test('external selected-tag changes block recovery and Undo without overwriting 
         assert.deepEqual(fs.readFileSync(other.file), bytes);
     }
 });
+test('a confirmation survives the renderer rebuilding the request with a different key order', () => {
+    const f = fixture();
+    const request = { action: 'merge', keys: ['one'], targetId: 'two', label: 'Combined', expectedRevision: f.org.doc.revision };
+    const confirmation = f.org.previewEdit(request).confirmation;
+    // applyGroupEdit sends { expectedRevision, ...edit }, moving expectedRevision to the front.
+    const rebuilt = { expectedRevision: f.org.doc.revision, ...request, confirmation };
+    assert.notDeepEqual(Object.keys(rebuilt), Object.keys({ ...request, confirmation }));
+    f.org.edit(rebuilt);
+    const state = f.reload().current().state;
+    assert.ok(!state.groups.some(g => g.id === 'one'));
+    assert.equal(state.groups.find(g => g.id === 'two').label.value, 'Combined');
+});
 test('accepted merge keeps destination identity, prior evidence, track names and rejects a stale confirmation', () => {
     const f = fixture(), original = structuredClone(f.org.doc.state);
     const edit = { action: 'merge', keys: ['one'], targetId: 'two', expectedRevision: f.org.doc.revision };

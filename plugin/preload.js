@@ -90,6 +90,7 @@ contextBridge.exposeInMainWorld('stockAPI', {
     toolStatus: () => call('stock:toolStatus'),
     updateYtdlp: () => call('stock:updateYtdlp'),
     installYtdlp: () => call('stock:installYtdlp'),
+    installFfmpeg: () => call('stock:installFfmpeg'),
     timelineCredits: () => call('stock:timelineCredits'),
     copyText: text => call('stock:copyText', text),
     checkUpdate: force => call('stock:checkUpdate', force),

@@ -1,6 +1,5 @@
 // GIPHY: GIFs and stickers. Free key from https://developers.giphy.com/. Off by default.
-// GIFs and stickers download as .gif (the MP4 is only for hover); main.js converts a copy to
-// ProRes 4444 for Resolve, which keeps a sticker's transparent background.
+// GIFs and stickers download as .gif and go into Resolve as that file (the MP4 is only for hover).
 // Most GIFs are clips of films and shows, not stock, so the rights are unknown; GIPHY's rules
 // ask for "Powered by GIPHY" wherever results are shown (the panel's status bar).
 const { assetKey, SourceError, getJson } = require('./common');

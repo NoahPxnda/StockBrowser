@@ -324,8 +324,8 @@ class Library {
         }
     }
 
-    // A normalized sound is the only file kept: the index points at it and the download goes (one copy
-    // of each sound instead of an MP3 plus a 5x bigger WAV). Returns the kept path, or null when there
+    // A converted or normalized copy is the only file kept: the index points at it and the file it was
+    // made from goes (one copy of each download). Returns the kept path, or null when there
     // is no such copy yet or it is the download itself.
     replaceWithDerived(key, base, mode) {
         const slot = `${base.quality}:${mode}`;

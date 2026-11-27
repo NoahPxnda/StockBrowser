@@ -2,7 +2,7 @@
 // down the Tenor API (30 June 2026). Free key from https://partner.klipy.com/ (test keys: 100
 // requests an hour; production access is a form there). Off by default. KLIPY asks for
 // "Powered by KLIPY" where its results show (the panel's status bar).
-// Like GIPHY: GIFs and stickers download as .gif (main.js converts a copy for Resolve).
+// Like GIPHY: GIFs and stickers download as .gif (that file goes into Resolve).
 // API: https://docs.klipy.com/gifs-api/gifs-search-api
 const { assetKey, SourceError, getJson } = require('./common');
 

@@ -410,18 +410,17 @@ async function ensureFile(key, opts, signal) {
     if (!result.reused && !asset.ytdlp && !asset.gif && settings.get('embedCovers') !== false && (asset.kind === 'video' || asset.thumbIsArt)) {
         await normalizer.embedCover(result.path, library.thumbPath(key)).catch(() => false);
     }
-    const converted = COMPAT_EXT.test(result.path);
-    if (converted) {
+    if (COMPAT_EXT.test(result.path)) {
         progressSender(key)(null); // converting: show the bar as busy
         const conv = await library.ensureDerived(key, result, 'compat', (input, stem) => normalizer.convertForResolve(input, stem, asset.kind, signal));
-        result.path = conv.path;
+        result.path = library.replaceWithDerived(key, result, 'compat') || conv.path; // only the converted file stays
     }
     const mode = settings.get('normalizeSounds');
     if (asset.kind === 'audio' && mode && mode !== 'off') {
         progressSender(key)(null); // normalizing: show the bar as busy
         // Other Advanced numbers make their own copy; copies made with earlier numbers stay for those.
         const norm = await library.ensureDerived(key, result, modeKey(mode, settings.get('soundAdvanced')), (input, output) => normalizer.normalize(input, output, mode, signal));
-        result.path = (!converted && library.replaceWithDerived(key, result, modeKey(mode, settings.get('soundAdvanced')))) || norm.path;
+        result.path = library.replaceWithDerived(key, result, modeKey(mode, settings.get('soundAdvanced'))) || norm.path;
         result.normalized = mode;
     }
     // A fresh video that should have sound but doesn't: the panel says so, so it isn't taken for a broken download.

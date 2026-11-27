@@ -710,7 +710,7 @@ function registerHandlers() {
     // Library health: the scan only reads; nothing changes until healthFix is called.
     ipcMain.handle('stock:healthScan', wrap(async () => {
         const poolPaths = (await bridge.poolFiles().catch(() => [])).map(c => c.path);
-        const roots = [...(settings.get('localFolders') || []), library.root];
+        const roots = [...(settings.get('localFolders') || []), ...(settings.get('linkedPaths') || []), library.root];
         return scanHealth({ items: library.readIndex().items, roots, exists: ref => library.exists(ref), poolPaths });
     }));
     // action: 'relink' (keys + folder), 'remove' (keys), 'redownload' (keys), 'relinkPool' (paths + folder).
@@ -932,7 +932,7 @@ function registerHandlers() {
     });
     ipcMain.handle('stock:saveSettings', wrap(patch => {
         if (resetting) throw new Error('Stock Browser is restarting.');
-        patch = safeFolderPatch(patch, { localFolders: settings.get('localFolders'), youtubeFolders: settings.get('youtubeFolders') });
+        patch = safeFolderPatch(patch, { localFolders: settings.get('localFolders'), youtubeFolders: settings.get('youtubeFolders'), linkedPaths: settings.get('linkedPaths'), linkSkip: settings.get('linkSkip') });
         delete patch.updateFeed; // only the installer sets the feed
         if ('searchDefaults' in patch) patch.searchDefaults = require('./core/searchdefaults').validate(patch.searchDefaults, sourceInfo(), settings.get('searchDefaults'));
         for (const k of ['ffmpegPath', 'ytdlpPath']) if (k in patch && !toolPathOk(k, patch[k])) throw new Error('That is not an ' + (k === 'ffmpegPath' ? 'ffmpeg' : 'yt-dlp') + ' program.');
@@ -950,6 +950,7 @@ function registerHandlers() {
     // Rescans and cache resets a settings patch needs; shared by saveSettings, the exclusion picker and Import Setup.
     function afterSettingsChange(patch) {
         if ('localFolders' in patch || 'youtubeFolders' in patch || 'scanExclude' in patch) { folderSource.rescan(); youtube.rescanExisting(); freesound.rescanExisting(); }
+        if ('linkedPaths' in patch) folderSource.rescan('links');
         if ('ffmpegPath' in patch) normalizer.bin = null;
         if ('ytdlpPath' in patch) ytdlp.bin = null;
         if ('alwaysOnTop' in patch && mainWindow && !mainWindow.isDestroyed()) mainWindow.setAlwaysOnTop(!!patch.alwaysOnTop, 'floating');
@@ -1132,13 +1133,13 @@ function registerHandlers() {
         return shell.openExternal(url);
     }));
 
-    // Files dropped from File Explorer: copy into the matching Your folders folder (never moving the original), then file into the target group.
+    // Files dropped from File Explorer: link them where they are (nothing is copied or moved), then file into the target group.
     ipcMain.handle('stock:importDropped', wrap(async ({ paths, targetGroupId, active } = {}) => {
         if (!Array.isArray(paths) || !paths.length || paths.length > 500 || paths.some(p => typeof p !== 'string' || !path.isAbsolute(p))) throw new Error('Invalid drop.');
         if (targetGroupId !== undefined && targetGroupId !== null && typeof targetGroupId !== 'string') throw new Error('Invalid drop target.');
-        const result = await require('./core/dropimport').importDrop({ paths, targetGroupId, active }, { settings, organization, folderSource });
+        const result = await require('./core/dropimport').importDrop({ paths, targetGroupId, active }, { settings, organization, folderSource, libraryEntries: library.list().map(a => ({ key: a.key, localFile: a.localFile })) });
         searcher.cache.clear();
-        return result;
+        return { ...result, settings: settings.all() }; // the renderer must not save over the new links
     }));
     require('./core/ipc/organization').register(ipcMain, { organization, ungroupCard, setVideoKind, setAlbumFranchise, setAlbumSection, renameFranchiseSection, removeFranchiseSection, setDivider, setFranchiseTag, folderSource, organizationEdit, remember, wrap });
     require('./core/ipc/cover').register(ipcMain, { coverImage, setGroupCover, assetFor, coverCandidates, youtube, settings, wrap });
@@ -1337,10 +1338,12 @@ function registerHandlers() {
     ipcMain.handle('stock:openLibraryFolder', wrap(async folder => {
         const root = settings.get('libraryDir');
         if (folder !== undefined && folder !== 'index') {
-            const registered = ['localFolders', 'youtubeFolders', 'scanExclude'].flatMap(key => settings.get(key) || []);
+            const registered = ['localFolders', 'youtubeFolders', 'scanExclude', 'linkedPaths'].flatMap(key => settings.get(key) || []);
             if (typeof folder !== 'string' || !path.isAbsolute(folder) || !registered.includes(folder)) throw new Error('Choose a registered folder.');
         } else if (folder === 'index') { folder = appdirs.libraryDataDir(settings); fs.mkdirSync(folder, { recursive: true }); }
         else { folder = root; fs.mkdirSync(root, { recursive: true }); }
+        // A linked single file is shown in its folder, never run.
+        if (await fs.promises.stat(folder).then(s => s.isFile(), () => false)) return shell.showItemInFolder(folder);
         const error = await shell.openPath(await folderToOpen(folder));
         if (error) throw new Error(error);
     }));

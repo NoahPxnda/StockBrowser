@@ -11,7 +11,7 @@ test('developer reset returns to defaults with only the selected data carried fo
     const settings = new Settings(file);
     const credentials = { pixabayKey: 'fixture-stock', freesoundClientId: 'fixture-client',
         freesoundToken: { access_token: 'fixture-login' } };
-    const folders = { localFolders: ['fixture-folder'], saveDirs: { music: 'fixture-downloads' } };
+    const folders = { localFolders: ['fixture-folder'], linkedPaths: ['fixture-link'], linkSkip: ['fixture-skip'], saveDirs: { music: 'fixture-downloads' } };
     const libraryDir = path.join(path.dirname(file), 'media');
     settings.update({ ...credentials, ...folders, libraryDir, devMode: true, hoverKey: 'q', shortcuts: { palette: 'Ctrl+J' } });
     const index = path.join(libraryDataDir(settings), 'library.json');

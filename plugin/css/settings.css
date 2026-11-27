@@ -444,6 +444,7 @@
 #settings .track i { width: var(--preview-width, 2px); }
 #settings .track.capsule i { width: max(6px, var(--preview-width, 2px)); }
 #settings .folder-count { align-self:center;white-space:nowrap }
+#settings .folder-controls .badge { position:static;align-self:center;font-size:12px }
 
 /* ===== Chunk 219: Graphite sheet (Settings, SitesKeys, SearchSet boards) ===== */
 #settings.sheet { position: fixed; inset: 0; margin: auto; width: min(720px, calc(100vw - 48px)); height: min(760px, calc(100dvh - 2 * var(--titlebar-h))); max-height: calc(100dvh - 2 * var(--titlebar-h)); border: 1px solid var(--line-2); border-radius: 12px; background: var(--surface); color: var(--text); box-shadow: 0 24px 60px rgba(0,0,0,.55); font: 13px/1.45 var(--font, 'Segoe UI', sans-serif); }

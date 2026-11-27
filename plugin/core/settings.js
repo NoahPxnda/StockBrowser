@@ -35,6 +35,8 @@ const DEFAULTS = {
     imageQuality: 'large',     // large | original
     textureQuality: '2k',      // 1k | 2k | 4k | 8k
     localFolders: [],          // your own folders, searchable as the "Folders" site
+    linkedPaths: [], // files and folders dropped from File Explorer, listed where they are
+    linkSkip: [], // duplicates inside a linked folder, kept hidden (lower-case paths)
     folderUi: {},              // Folders view: { open: [folders left open], pins: [folders], sort, dir, view, rail, width, pinsHidden }
     scanExclude: [],           // "Do not include": subfolder paths or names/patterns (* ?) the folder scan skips
     folderTypes: {},           // folder -> what it holds: sound | music | video | image (missing = auto)
@@ -122,7 +124,7 @@ function defaultSettingsPath() {
 
 const EXTRA_SECRETS = new Set(['freesoundToken', 'freesoundClientId', 'shutterstockSubscription']);
 const isSecret = k => /Key$/.test(k) || EXTRA_SECRETS.has(k);
-const LIBRARY_SETTINGS = ['libraryDir', 'saveDirs', 'localFolders', 'folderUi', 'scanExclude',
+const LIBRARY_SETTINGS = ['libraryDir', 'saveDirs', 'localFolders', 'linkedPaths', 'linkSkip', 'folderUi', 'scanExclude',
     'folderTypes', 'youtubeFolders', 'groupOverrides', 'coverOverrides'];
 
 // Settings of the vaulted automatic-organisation features (vault/organization). Never read, but

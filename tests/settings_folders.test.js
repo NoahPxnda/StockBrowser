@@ -33,15 +33,20 @@ test('Settings folder buttons open only registered folders, and never create arb
     const source = fs.readFileSync(path.join(__dirname, '../plugin/main.js'), 'utf8');
     const start = source.indexOf("ipcMain.handle('stock:openLibraryFolder'");
     const code = source.slice(start, source.indexOf('\n    }));', start) + '\n    }));'.length);
-    const values = { libraryDir: 'C:/fixture/index', localFolders: ['D:/fixture/media'], youtubeFolders: ['E:/fixture/downloads'], scanExclude: ['Samples', '*backup*', 'D:/fixture/excluded'] };
-    let handler; const opened = [], created = [];
+    const values = { libraryDir: 'C:/fixture/index', localFolders: ['D:/fixture/media'], youtubeFolders: ['E:/fixture/downloads'], scanExclude: ['Samples', '*backup*', 'D:/fixture/excluded'], linkedPaths: ['F:/fixture/linked', 'F:/fixture/one.wav'] };
+    let handler; const opened = [], created = [], shown = [];
     // The folder check itself is tested with real folders in data_safety.test.js; here only the allowlist.
     vm.runInNewContext(code, { ipcMain: { handle: (_name, fn) => { handler = fn; } }, wrap: fn => fn, folderToOpen: async folder => folder,
-        settings: { get: key => values[key] }, fs: { mkdirSync: folder => created.push(folder) }, path,
-        shell: { openPath: async folder => { opened.push(folder); return ''; } } });
+        settings: { get: key => values[key] }, fs: { mkdirSync: folder => created.push(folder), promises: { stat: async p => ({ isFile: () => p.endsWith('.wav') }) } }, path,
+        shell: { openPath: async folder => { opened.push(folder); return ''; }, showItemInFolder: file => shown.push(file) } });
     for (const folder of [values.localFolders[0], values.youtubeFolders[0], values.scanExclude[2]]) await handler(folder);
     assert.deepEqual(opened, ['D:/fixture/media', 'E:/fixture/downloads', 'D:/fixture/excluded']);
     assert.deepEqual(created, []);
+    // A linked folder opens; a linked single file is shown in its folder, never run.
+    await handler(values.linkedPaths[1]);
+    assert.deepEqual(shown, [values.linkedPaths[1]]); assert.equal(opened.length, 3);
+    await handler(values.linkedPaths[0]);
+    assert.equal(opened.at(-1), values.linkedPaths[0]);
     for (const folder of ['C:/unregistered', 'Samples', '*backup*', {}, []]) await assert.rejects(async () => handler(folder), /registered folder/i);
     await handler();
     assert.equal(opened.at(-1), values.libraryDir);

@@ -205,6 +205,17 @@ test('settings saved by another running copy survive a stale copy saving', () =>
     assert.strictEqual(c.get('uiScale'), 'large');
 });
 
+test('renderer can shorten linked paths and their skip list, never add to them', () => {
+    const path = require('node:path');
+    const { safeFolderPatch } = require('../plugin/core/folderpatch');
+    const a = path.resolve('/links/a'), b = path.resolve('/links/b');
+    const skip = [a, b].map(d => path.join(d, 'dup.mp4').toLowerCase());
+    const saved = { linkedPaths: [a, b], linkSkip: skip };
+    const out = safeFolderPatch({ linkedPaths: [b, path.resolve('/evil')], linkSkip: [...skip, 'c:/evil'] }, saved);
+    assert.deepStrictEqual(out, { linkedPaths: [b], linkSkip: [skip[1]] });
+    assert.deepStrictEqual(safeFolderPatch({ linkedPaths: [a] }, saved), { linkedPaths: [a], linkSkip: [skip[0]] });
+});
+
 test('renderer settings patch can remove folders but never add them or move the library', () => {
     const saved = { localFolders: ['/a', '/b'], youtubeFolders: ['/y'] };
     const { safeFolderPatch } = require('../plugin/core/folderpatch');

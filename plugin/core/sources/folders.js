@@ -83,7 +83,11 @@ const readEntrySig = entries => entries.map(e => (e.isDirectory() ? 'd' : 'f') +
 // Facts are cached per directory: on a dirty flag or staleness the index revalidates with one
 // readdir per directory and only re-reads files of directories that changed.
 class FolderIndex {
-    constructor({ maxDepth = Infinity, withTimes = true, keep = null, cacheFile = null } = {}) {
+    // name: tells the indexes apart in traces. warmAcrossLists: revalidate the cached directories
+    // also when the folder list changed (links are added one at a time).
+    constructor({ maxDepth = Infinity, withTimes = true, keep = null, cacheFile = null, name = '', warmAcrossLists = false } = {}) {
+        this.name = name;
+        this.warmAcrossLists = warmAcrossLists;
         this.maxDepth = maxDepth;
         this.withTimes = withTimes;
         this.keep = keep;
@@ -102,18 +106,20 @@ class FolderIndex {
     // Where to keep the directory facts between launches (main.js points this at userData).
     setCacheFile(file) { this.cacheFile = file || null; }
 
+    trace(event, data) { trace(event, { index: this.name, ...data }); }
+
     // folders: absolute paths; skip: folder to leave out (the library).
     async get(folders, skip, exclude = []) {
         const sig = JSON.stringify([folders, skip, exclude]);
         if (!this.sig && this.dirs.size === 0) this.load(sig);
         const fresh = sig === this.sig && !this.dirty && Date.now() - this.at < STALE_MS;
-        if (fresh) { trace('index.fresh', { files: this.files.length, dirs: this.dirs.size }); return this.files; }
+        if (fresh) { this.trace('index.fresh', { files: this.files.length, dirs: this.dirs.size }); return this.files; }
         // A scan for another folder list cannot answer this call: scan again once it is done.
         if (this.scanning && this.scanSig !== sig) { await this.scanning.catch(() => {}); return this.get(folders, skip, exclude); }
         if (!this.scanning) {
             // Same folder list and cached directory facts: revalidate per directory, not from zero.
-            const warm = sig === this.sig && !this.capped && this.dirs.size > 0;
-            trace('index.get', { warm, dirty: this.dirty, stale: Date.now() - this.at >= STALE_MS, sigMatch: sig === this.sig, dirs: this.dirs.size, files: this.files.length });
+            const warm = (sig === this.sig || this.warmAcrossLists) && !this.capped && this.dirs.size > 0;
+            this.trace('index.get', { warm, dirty: this.dirty, stale: Date.now() - this.at >= STALE_MS, sigMatch: sig === this.sig, dirs: this.dirs.size, files: this.files.length });
             const started = Date.now();
             const before = this.files;
             this.dirty = false; // a watcher event during the scan marks the next get for a rescan
@@ -122,8 +128,8 @@ class FolderIndex {
                 const unchanged = files === before;
                 this.files = files; this.sig = sig; this.at = Date.now();
                 this.watch(folders);
-                if (!unchanged) this.save(); else trace('index.save', { skipped: true });
-                trace('index.done', { mode: warm ? 'revalidate' : 'scan', files: files.length, dirs: this.dirs.size, unchanged, ms: Date.now() - started });
+                if (!unchanged) this.save(); else this.trace('index.save', { skipped: true });
+                this.trace('index.done', { mode: warm ? 'revalidate' : 'scan', files: files.length, dirs: this.dirs.size, unchanged, ms: Date.now() - started });
                 return files;
             }).finally(() => { this.scanning = null; });
         }
@@ -145,19 +151,19 @@ class FolderIndex {
         this.loaded = true;
         const started = Date.now();
         let data;
-        try { data = JSON.parse(fs.readFileSync(this.cacheFile, 'utf8')); } catch { trace('index.load', { ok: false, reason: 'missing', ms: Date.now() - started }); return; } // no cache yet
-        if (!data || data.sig !== sig || !Array.isArray(data.dirs)) { trace('index.load', { ok: false, reason: 'other-folder-list', ms: Date.now() - started }); return; } // another folder list: scan
+        try { data = JSON.parse(fs.readFileSync(this.cacheFile, 'utf8')); } catch { this.trace('index.load', { ok: false, reason: 'missing', ms: Date.now() - started }); return; } // no cache yet
+        if (!data || (data.sig !== sig && !this.warmAcrossLists) || !Array.isArray(data.dirs)) { this.trace('index.load', { ok: false, reason: 'other-folder-list', ms: Date.now() - started }); return; } // another folder list: scan
         const dirs = new Map();
         for (const entry of data.dirs) {
             const [dir, cache] = Array.isArray(entry) ? entry : [];
             if (typeof dir !== 'string' || !cache || !Array.isArray(cache.files)) continue;
             dirs.set(dir, { root: cache.root, top: cache.top, sig: cache.sig, files: cache.files });
         }
-        if (!dirs.size) { trace('index.load', { ok: false, reason: 'empty', ms: Date.now() - started }); return; }
+        if (!dirs.size) { this.trace('index.load', { ok: false, reason: 'empty', ms: Date.now() - started }); return; }
         this.dirs = dirs;
         this.files = this.flatten();
-        this.sig = sig;
-        trace('index.load', { ok: true, files: this.files.length, dirs: dirs.size, ms: Date.now() - started });
+        this.sig = data.sig;
+        this.trace('index.load', { ok: true, files: this.files.length, dirs: dirs.size, ms: Date.now() - started });
     }
 
     // Writes are debounced 2 s (a watched folder can dirty the index often) and flush() forces one.
@@ -186,7 +192,7 @@ class FolderIndex {
             const text = JSON.stringify({ sig: this.sig, dirs });
             fs.writeFileSync(tmp, text);
             fs.renameSync(tmp, this.cacheFile);
-            trace('index.save', { bytes: Buffer.byteLength(text), files: this.files.length, dirs: dirs.length, ms: Date.now() - started });
+            this.trace('index.save', { bytes: Buffer.byteLength(text), files: this.files.length, dirs: dirs.length, ms: Date.now() - started });
         } catch { /* a cache that cannot be written only costs the next cold scan */ }
     }
 
@@ -226,11 +232,11 @@ class FolderIndex {
         };
         for (const f of folders) await walk(f, path.dirname(f), f);
         this.dirs = dirs;
-        if (!this.withTimes) { trace('index.scan', { files: out.length, dirs: dirs.size, readdirs, ms: Date.now() - started }); return out; }
+        if (!this.withTimes) { this.trace('index.scan', { files: out.length, dirs: dirs.size, readdirs, ms: Date.now() - started }); return out; }
         // Newest first for an empty search.
         await statFiles(out);
         out.sort((a, b) => b.mtime - a.mtime);
-        trace('index.scan', { files: out.length, dirs: dirs.size, readdirs, stats: out.length, capped: this.capped, ms: Date.now() - started });
+        this.trace('index.scan', { files: out.length, dirs: dirs.size, readdirs, stats: out.length, capped: this.capped, ms: Date.now() - started });
         return out;
     }
 
@@ -296,7 +302,7 @@ class FolderIndex {
         // Unchanged everywhere: hand back the previous array (identity kept for group caches).
         const unchanged = !changed && !this.capped && next.size === this.dirs.size;
         this.dirs = next;
-        trace('index.revalidate', { files: out.length, dirs: next.size, readdirs, changedDirs, stats, unchanged, capped: this.capped, ms: Date.now() - started });
+        this.trace('index.revalidate', { files: out.length, dirs: next.size, readdirs, changedDirs, stats, unchanged, capped: this.capped, ms: Date.now() - started });
         if (unchanged) return this.files;
         if (this.withTimes) out.sort((a, b) => b.mtime - a.mtime);
         return out;
@@ -316,12 +322,17 @@ class FolderIndex {
     }
 }
 
-let index = new FolderIndex();
+let index = new FolderIndex({ name: 'own' });
+// Linked folders (dropped from File Explorer) have their own index: linking never rescans Your folders.
+const linkIndex = new FolderIndex({ name: 'links', warmAcrossLists: true });
 function __setIndex(i) { index = i; } // tests only
 
 // Point the shared "your folders" index at its cache file (main.js: userData). Left unset in
 // tests and for the youtube index, which then never persists.
-function setCacheFile(file) { index.setCacheFile(file); }
+function setCacheFile(file) {
+    index.setCacheFile(file);
+    linkIndex.setCacheFile(file ? path.join(path.dirname(file), 'link-index.json') : null);
+}
 
 // Music tags of a file if they were read before: set by main.js (localMedia.cachedTags). The
 // background reader below fills them in for loose tracks of Music folders.
@@ -352,7 +363,7 @@ function typeFor(settings) {
 // The same rule hides files in browse and in `allFiles`, so both agree (chunk 198).
 function typeAllows(settings) {
     const types = settings.get('folderTypes') || {};
-    const roots = (settings.get('localFolders') || []).filter(Boolean)
+    const roots = [...(settings.get('localFolders') || []), ...(settings.get('linkedPaths') || [])].filter(Boolean)
         .map(r => [path.resolve(r), TYPE_KIND[types[r]]]).sort((a, b) => b[0].length - a[0].length);
     return f => {
         const hit = roots.find(([r]) => { const rel = path.relative(r, f.path || ''); return !!f.path && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel); });
@@ -462,6 +473,57 @@ function groupsOf(files, settings) {
     return grouped;
 }
 
+const listOf = (settings, key) => (settings.get(key) || []).filter(Boolean);
+const noPaths = settings => !listOf(settings, 'localFolders').length && !listOf(settings, 'linkedPaths').length;
+
+// Linked paths sorted into folders (walked by linkIndex) and loose files (read here), until
+// rescan() or STALE_MS. A missing path counts as a folder, so an unplugged one keeps its cards.
+const EMPTY = [];
+let links = { sig: '', at: 0, folders: EMPTY, loose: EMPTY };
+async function readLinks(paths) {
+    const sig = JSON.stringify(paths);
+    if (links.sig === sig && Date.now() - links.at < STALE_MS) return links;
+    const stats = new Array(paths.length);
+    let next = 0;
+    const run = async () => { while (next < paths.length) { const i = next++; stats[i] = await fs.promises.stat(paths[i]).catch(() => null); } };
+    await Promise.all(Array.from({ length: Math.min(STAT_LIMIT, paths.length) }, run));
+    const folders = [], loose = [];
+    paths.forEach((p, i) => {
+        if (!stats[i]?.isFile()) { folders.push(p); return; }
+        const name = path.basename(p), kind = kindOf(name);
+        if (kind) loose.push({ path: p, rel: name, root: path.dirname(p), top: p, kind, name, mtime: stats[i].mtimeMs });
+    });
+    // Same facts, same array: the caches downstream go by identity.
+    const same = JSON.stringify(loose) === JSON.stringify(links.loose.map(({ path: p, rel, root, top, kind, name, mtime }) => ({ path: p, rel, root, top, kind, name, mtime })));
+    links = { sig, at: Date.now(), folders, loose: same ? links.loose : loose };
+    return links;
+}
+
+// Every file the Library lists from your disk: Your folders plus the linked paths, newest first.
+// One file, one entry: the most specific one (longest top) wins.
+let merged = { own: null, linked: null, loose: null, skip: '', files: EMPTY };
+async function libraryFiles(settings) {
+    const libraryDir = settings.get('libraryDir'), exclude = settings.get('scanExclude');
+    const own = visible(await index.get(listOf(settings, 'localFolders'), libraryDir, exclude));
+    const paths = listOf(settings, 'linkedPaths');
+    if (!paths.length) return own;
+    const { folders, loose } = await readLinks(paths);
+    const linked = folders.length ? visible(await linkIndex.get(folders, libraryDir, exclude)) : EMPTY;
+    if (!linked.length && !loose.length) return own;
+    const skipList = listOf(settings, 'linkSkip'), skip = skipList.join('\n');
+    if (merged.own === own && merged.linked === linked && merged.loose === loose && merged.skip === skip) return merged.files;
+    const skipped = new Set(skipList);
+    const byPath = new Map();
+    for (const list of [own, linked.filter(f => !skipped.has(f.path.toLowerCase())), loose]) {
+        for (const f of list) {
+            const key = f.path.toLowerCase(), had = byPath.get(key);
+            if (!had || f.top.length > had.top.length) byPath.set(key, f);
+        }
+    }
+    merged = { own, linked, loose, skip, files: [...byPath.values()].sort((a, b) => b.mtime - a.mtime) };
+    return merged.files;
+}
+
 // groups: on the Folders tab, albums and series show as cards; the files in them only show
 // by themselves when the search names them.
 // tagsOf(key) (optional): the file's tag names (AI and own), searched like its name;
@@ -475,9 +537,8 @@ function divisionMap() {
 }
 
 async function search({ query, kind, division, page, perPage, sample = 0, groups = false, tag = '' }, { settings, tagsOf = null, readTags = null }) {
-    const folders = (settings.get('localFolders') || []).filter(Boolean);
-    if (!folders.length && !organization) return { items: [], total: 0, hasMore: false, noFolders: true };
-    const files = visible(await index.get(folders, settings.get('libraryDir'), settings.get('scanExclude')));
+    if (noPaths(settings) && !organization) return { items: [], total: 0, hasMore: false, noFolders: true };
+    const files = await libraryFiles(settings);
     const want = ['texture', 'illustration'].includes(kind) ? 'image' : kind === 'gif' ? 'video' : kind; // GIF folders hold video clips (see TYPE_KIND)
     const q = words(query || '').split(/\s+/).filter(Boolean);
     const typeOf = typeFor(settings);
@@ -525,7 +586,7 @@ function sampleThunks(list, n) {
 // track titles and order.
 // A group or file card by key without a prior search: the organisation review shows cards the panel never listed.
 async function assetByKey(key, { settings }) {
-    const files = visible(await index.get((settings.get('localFolders') || []).filter(Boolean), settings.get('libraryDir'), settings.get('scanExclude')));
+    const files = await libraryFiles(settings);
     const g = groupsOf(files, settings).byId.get(String(key).split(':').pop());
     if (g) return groupAsset(g);
     const f = files.find(x => fileKey(x) === key); // shortcut: one scan per call, only for cards the panel never listed
@@ -533,8 +594,7 @@ async function assetByKey(key, { settings }) {
 }
 
 async function openGroup(key, { settings, readTags = null }) {
-    const folders = (settings.get('localFolders') || []).filter(Boolean);
-    const files = visible(await index.get(folders, settings.get('libraryDir'), settings.get('scanExclude')));
+    const files = await libraryFiles(settings);
     const g = groupsOf(files, settings).byId.get(String(key).split(':').pop());
     if (!g) throw new Error('That folder has changed. Search again.');
     if (g.type === 'collection') return { title: g.title, group: groupAsset(g), items: g.children.map(groupAsset), sections: g.sections || [] };
@@ -606,7 +666,12 @@ function withTags(item, t) {
     return { ...item, title: t.album || item.title, author: t.album_artist || t.artist || item.author };
 }
 
-function rescan() { index.dirty = true; }
+// which = 'links': only the linked paths changed.
+function rescan(which) {
+    if (which !== 'links') index.dirty = true;
+    linkIndex.dirty = true;
+    links.at = 0;
+}
 
 // Loose tracks of Music folders (no album folder around them) get their tags read in the background,
 // two at a time, so albums can be told from the tags. Groups are rebuilt when it finishes.
@@ -614,7 +679,7 @@ let tagging = null;
 function readLooseTags(files, settings, readTags) {
     if (tagging || !readTags) return;
     const typeOf = typeFor(settings);
-    const todo = files.filter(f => f.kind === 'audio' && typeOf(f) === 'music' && path.resolve(path.dirname(f.path)).toLowerCase() === path.resolve(f.top).toLowerCase()
+    const todo = files.filter(f => f.kind === 'audio' && typeOf(f) === 'music' && [path.dirname(f.path), f.path].some(p => path.resolve(p).toLowerCase() === path.resolve(f.top).toLowerCase())
         && !(tagsReader && tagsReader(f.path)));
     if (!todo.length) return;
     tagging = (async () => {
@@ -636,9 +701,8 @@ function fileKey(f) {
 
 // Every file in your folders as a card, newest first, with its date.
 async function allFiles(settings) {
-    const folders = (settings.get('localFolders') || []).filter(Boolean);
-    if (!folders.length && !organization) return [];
-    const files = visible(await index.get(folders, settings.get('libraryDir'), settings.get('scanExclude')));
+    if (noPaths(settings) && !organization) return [];
+    const files = await libraryFiles(settings);
     const typeOf = typeFor(settings);
     return files.filter(f => !TYPE_KIND[typeOf(f)] || TYPE_KIND[typeOf(f)] === f.kind)
         .map(f => ({ asset: asset(f, typeOf(f)), mtime: f.mtime || 0 }));
@@ -683,11 +747,19 @@ async function diskView(settings, dir, kind = '', query = '') {
 
 // Per library folder: files it shows and files its type skips, from the index (a scan only if stale or dirty).
 async function folderCounts(settings) {
-    const roots = (settings.get('localFolders') || []).filter(Boolean);
+    const linked = listOf(settings, 'linkedPaths');
+    const roots = [...listOf(settings, 'localFolders'), ...linked];
     const counts = Object.fromEntries(roots.map(r => [r, { shown: 0, skipped: 0 }]));
     if (!roots.length) return counts;
+    // A linked path that is gone shows as Missing; an offline network path must not hold up the counts.
+    await Promise.all(linked.map(async p => {
+        let timer;
+        const gone = await Promise.race([fs.promises.stat(p).then(() => false, () => true), new Promise(resolve => { timer = setTimeout(resolve, 2000, true); })]);
+        clearTimeout(timer);
+        if (gone) counts[p].missing = true;
+    }));
     const typeOf = typeFor(settings);
-    for (const f of visible(await index.get(roots, settings.get('libraryDir'), settings.get('scanExclude')))) {
+    for (const f of await libraryFiles(settings)) {
         const c = counts[f.top];
         if (c) c[!TYPE_KIND[typeOf(f)] || TYPE_KIND[typeOf(f)] === f.kind ? 'shown' : 'skipped'] += 1;
     }
@@ -716,9 +788,8 @@ function franchiseNames() {
 // Every group on the Folders tab, flat: [{ id, type, name, artist, show?, section?, franchise?, count, examples }].
 // Refresh the scan before listing current groups for editing and discovery.
 async function groupList(settings) {
-    const folders = (settings.get('localFolders') || []).filter(Boolean);
-    if (!folders.length && !organization) return [];
-    const files = visible(await index.get(folders, settings.get('libraryDir'), settings.get('scanExclude')));
+    if (noPaths(settings) && !organization) return [];
+    const files = await libraryFiles(settings);
     const out = [];
     const entry = (x, extra) => ({ id: groupAsset(x).id, division: x.division, revision: x.revision, parentId: x.parentId, type: x.type, name: x.title, artist: x.artist || '', ...extra, count: x.files.length, examples: x.files.slice(0, 3).map(f => path.basename(f.path).replace(/\.[^.]+$/, '').slice(0, 60)) });
     for (const g of groupsOf(files, settings).groups) {
@@ -746,4 +817,4 @@ function memberKeys(key) {
     return g ? g.memberKeys || g.files.map(fileKey) : [];
 }
 
-module.exports = { typeAllows, setOrganization, setCacheFile, setTrace, groupsOf, NAME, KINDS, TYPES, setTagsReader, visible, search, asset, assetByKey, openGroup, withTags, rescan, allFiles, folderCounts, diskView, memberKeys, soundKeyOf, groupNames, franchiseNames, groupList, franchiseTagOf, franchiseTagCounts, albumIdOf, FolderIndex, makeExcluder, groupAsset, fileKey, __setIndex, flush: () => index.flush(), label: 'Your folders', keyUrl: '' };
+module.exports = { typeAllows, setOrganization, setCacheFile, setTrace, groupsOf, NAME, KINDS, TYPES, setTagsReader, visible, search, asset, assetByKey, openGroup, withTags, rescan, allFiles, folderCounts, diskView, memberKeys, soundKeyOf, groupNames, franchiseNames, groupList, franchiseTagOf, franchiseTagCounts, albumIdOf, FolderIndex, makeExcluder, groupAsset, fileKey, __setIndex, libraryFiles, entfilter, flush: () => { index.flush(); linkIndex.flush(); }, label: 'Your folders', keyUrl: '' };

@@ -989,7 +989,7 @@
         if (!state.items.length) {
             if (agg.unsupported) {
                 showEmpty(`No ${KIND_LABEL[state.kind]} on ${SITE_LABEL[state.site]}`, agg.unsupported, suggestionFor());
-            } else if (state.site === 'folders' && !(state.settings.localFolders || []).length) {
+            } else if (state.site === 'folders' && !(state.settings.localFolders || []).length && !(state.settings.linkedPaths || []).length) {
                 showEmpty('No folders added yet', 'Add folders with your own textures, packs or downloads. They become searchable here and in “All”, and files are used where they are.',
                     h('button', { class: 'btn primary', text: 'Add your folders', onclick: () => openSettings('library') }));
             } else if (state.site === 'folders' && !state.hiddenCount && !agg.errors.length) {
@@ -2158,14 +2158,17 @@
         e.preventDefault(); e.stopPropagation(); dropMark(null);
         const t = explorerTarget(e);
         if (!t) return toast('Drop files onto the Library, or onto a group while editing groups.', 'err');
-        const paths = api.pathsForFiles(e.dataTransfer.files).filter(Boolean);
+        const paths = api.pathsForFiles([...e.dataTransfer.files]).filter(Boolean); // a FileList arrives empty across the preload bridge
         if (!paths.length) return toast('Could not read the dropped files.', 'err');
         try {
             const r = await api.importDropped({ paths, targetGroupId: t.id, active: state.kind });
-            const parts = [r.added ? plural(r.added, 'file') + ' added' : '', r.filed ? plural(r.filed, 'file') + ' filed in the group' : ''].filter(Boolean);
+            if (r.settings) state.settings = r.settings;
+            const listed = r.already + (t.id ? 0 : r.filed);
+            const parts = [r.linked ? 'Linked ' + plural(r.linked, 'file') : '', t.id && r.filed ? plural(r.filed, 'file') + ' already listed, filed' : '',
+                r.duplicate ? plural(r.duplicate, 'duplicate') + ' skipped' : '', listed ? plural(listed, 'file') + ' already in the Library' : ''].filter(Boolean);
             const why = r.refused.length ? ` ${plural(r.refused.length, 'file')} refused: ${r.refused.slice(0, 3).map(f => `${f.name} (${f.reason})`).join('; ')}${r.refused.length > 3 ? '…' : ''}` : '';
             const unfiled = r.notFiled ? ` Not filed in the group: ${r.notFiled}` : '';
-            toast((parts.join(', ') || 'Nothing added.') + why + unfiled, r.notFiled || r.refused.length && !parts.length ? 'err' : 'ok');
+            toast((parts.length ? parts.join(', ') + '.' : 'Nothing linked.') + why + unfiled, r.notFiled || r.refused.length && !parts.length ? 'err' : 'ok');
             if (t.id) manualChoices = await api.groupEditChoices().catch(() => manualChoices);
             // An album with accepted membership asks first, like a drag inside the app (sendDrop offers "Move anyway").
             if (/Preview and confirm/.test(r.notFiled || '') && manualChoices) await sendDrop({ action: 'move', keys: r.keys, targetId: t.id, expectedRevision: manualChoices.revision });

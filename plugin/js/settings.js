@@ -888,12 +888,13 @@ window.StockSettings = function createSettings(ctx) {
         return `${shown.toLocaleString()} files${skipped ? ` · ${skipped.toLocaleString()} skipped (not ${label})` : ''}`;
     }
 
-    function folderRows(list, remove, typed = false) {
+    function folderRows(list, remove, typed = false, status = null) {
         const types = state.settings.folderTypes || {};
         return list.length ? list.map(f => h('div', { class: 'folder' },
             h('span', {}, f.split(/[\\/]/).filter(Boolean).pop() || f, h('span', { class: 'folder-path', text: f })),
             h('div', { class: 'folder-controls' },
             typed && folderCounts[f] ? h('span', { class: 'folder-count muted', title: 'Files found in this folder' }, countText(f, types[f] || 'auto')) : null,
+            status?.(f),
             typed ? h('select', { class: 'folder-type', title: FOLDER_TYPE_TIP, 'aria-label': `What ${f} holds`, onchange: e => setFolderType(f, e.target.value) },
                 ...FOLDER_TYPES.map(([v, label]) => h('option', { value: v, text: label, selected: (types[f] || 'auto') === v }))) : null,
             /^(?:[a-z]:[\\/]|[\\/]{2}|\/)/i.test(f) ? h('button', { type: 'button', title: 'Open folder', 'aria-label': `Open ${f}`, onclick: () => api.openLibraryFolder(f).catch(e => toast(e.message, 'err')) }, icon('folder')) : null,
@@ -904,6 +905,7 @@ window.StockSettings = function createSettings(ctx) {
     function paintFolders() {
         api.folderCounts?.().then(c => { if (JSON.stringify(c) !== JSON.stringify(folderCounts)) { folderCounts = c; paintFolders(); } }).catch(() => {});
         $('#folderList').replaceChildren(...folderRows(state.settings.localFolders || [], removeFolder, true));
+        paintLinked();
         $('#knownList').replaceChildren(...folderRows(state.settings.youtubeFolders || [], removeKnownFolder));
         const excluded = state.settings.scanExclude || [];
         $('#excludeList').replaceChildren(...excluded.map(f => h('span', { class: 'xchip' }, h('span', { text: f }),
@@ -911,6 +913,32 @@ window.StockSettings = function createSettings(ctx) {
         $('#excludeSummary').textContent = `Excluded folders (${excluded.length})`;
         const counted = (state.settings.localFolders || []).filter(f => folderCounts[f]);
         $('#folderCount').textContent = counted.length ? `${counted.reduce((n, f) => n + folderCounts[f].shown, 0).toLocaleString()} files in ${counted.length} folder${counted.length === 1 ? '' : 's'}.` : '';
+    }
+
+    const underPath = (p, root) => { const a = p.toLowerCase(), b = root.toLowerCase().replace(/[\\/]+$/, ''); return a === b || a.startsWith(b + '\\') || a.startsWith(b + '/'); };
+
+    // A link inside another link is part of it: one row, and removing that row removes both.
+    function paintLinked() {
+        const links = state.settings.linkedPaths || [];
+        const top = links.filter(f => !links.some(o => o !== f && underPath(f, o)));
+        $('#linkedBlock').hidden = !top.length;
+        $('#linkedList').replaceChildren(...(top.length ? folderRows(top, removeLink, false, f => {
+            if (folderCounts[f]?.missing) return h('span', { class: 'badge missing', text: 'Missing' });
+            const counted = links.filter(l => underPath(l, f) && folderCounts[l]);
+            if (!counted.length) return null;
+            const n = counted.reduce((sum, l) => sum + folderCounts[l].shown, 0);
+            return h('span', { class: 'folder-count muted', text: `${n.toLocaleString()} file${n === 1 ? '' : 's'}` });
+        }) : []));
+    }
+
+    async function removeLink(f) {
+        try {
+            const links = state.settings.linkedPaths || [], types = { ...(state.settings.folderTypes || {}) };
+            for (const l of links) if (underPath(l, f)) delete types[l];
+            state.settings = await saveSettings({ linkedPaths: links.filter(l => !underPath(l, f)), folderTypes: types });
+            paintFolders();
+            runSearch(true);
+        } catch (e) { toast(e.message, 'err'); }
     }
 
     async function saveExclude(list) {
@@ -1448,7 +1476,7 @@ window.StockSettings = function createSettings(ctx) {
         paintHelp(); paintAppearance();
         const changed = k => JSON.stringify(before[k]) !== JSON.stringify(state.settings[k]);
         const keysChanged = state.sources.filter(x => x.keySetting).map(x => x.keySetting).some(changed);
-        const sitesChanged = ['disabledSources', 'notInAll', 'localFolders'].some(changed);
+        const sitesChanged = ['disabledSources', 'notInAll', 'localFolders', 'linkedPaths'].some(changed);
         if (sitesChanged || keysChanged) {
             buildTabs(); syncControls(); // a new key or a switched-on site brings its tab back, and notInAll moves sites across the divider
             paintSites();

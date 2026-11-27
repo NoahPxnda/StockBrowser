@@ -16,7 +16,11 @@ if git remote get-url origin >/dev/null 2>&1; then
     if [ -n "$(git log '@{u}..HEAD' --oneline 2>/dev/null)" ] || ! git rev-parse '@{u}' >/dev/null 2>&1; then
         # A backup must not depend on a green working tree (it may hold unfinished edits): push first, record test state.
         if timeout 60 git push -q -u origin HEAD >/dev/null 2>&1; then say "pushed"; else say "push failed (offline?), will try next time"; fi
-        if timeout 25 node --test "tests/*.test.js" >/dev/null 2>&1; then say "tests passing"; else say "tests failing or slow (working tree, not blocking)"; fi
+        # A run killed by the timeout cannot clean up after itself, so its temp files go in one folder removed here.
+        T="$(mktemp -d)" || exit 0
+        W="$(cygpath -w "$T" 2>/dev/null || printf %s "$T")"
+        if TMPDIR="$T" TEMP="$W" TMP="$W" timeout 25 node --test "tests/*.test.js" >/dev/null 2>&1; then say "tests passing"; else say "tests failing or slow (working tree, not blocking)"; fi
+        rm -rf "$T" 2>/dev/null || say "test temp not fully removed: $T"
     fi
 fi
 exit 0

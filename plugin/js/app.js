@@ -1605,7 +1605,8 @@
     }
 
     function paintFlags(card, item) {
-        const flags = card.querySelector('.flags');
+        // Music rows and album covers have no flags, picture or progress bar: those parts are skipped.
+        const flags = card.querySelector('.flags') || h('div');
         flags.replaceChildren();
         if (item.paid && !item.downloaded) flags.append(h('span', { class: 'badge paid', title: 'Paid: the preview is watermarked. Downloading asks first, then licenses it on your own account (once; the file is kept in your library).', text: 'Paid' }));
         if (item.ai) flags.append(h('span', { class: 'badge', title: 'Every sound on this site is AI generated', text: 'AI only' }));
@@ -1614,7 +1615,7 @@
         const inLib = state.site === 'library';
         if (inLib && !item.downloaded && item.source !== 'folders') flags.append(h('span', { class: 'badge missing', title: 'The file is not on this PC any more', text: 'Not on disk' }));
         const media = card.querySelector('.media');
-        media.querySelector('.ear')?.remove();
+        media?.querySelector('.ear')?.remove();
         if (item.downloaded && !inLib && state.site !== 'folders' && item.downloaded !== 'on disk') {
             if (card.classList.contains('vcard')) media.append(h('span', { class: 'ear', title: `Already downloaded (${qualityText(item.downloaded)})` }));
             else flags.append(h('span', { class: 'badge have', title: `In your library (${qualityText(item.downloaded)}), no download needed` }, icon('check'), qualityText(item.downloaded)));
@@ -1627,6 +1628,7 @@
         const busy = state.busy.has(item.key);
         card.classList.toggle('busy', busy);
         const prog = card.querySelector('.progress');
+        if (!prog) return;
         const f = state.busy.get(item.key);
         prog.classList.toggle('indeterminate', busy && f == null);
         prog.firstChild.style.width = f != null ? `${Math.round(f * 100)}%` : '';
@@ -3134,6 +3136,7 @@
             }
             if (!src || item.kind === 'image') return;
             if (item.kind === 'video') {
+                if (!card.querySelector('.media')) return; // a row in an album: nowhere to show a picture
                 const v = trackPreview(h('video', { src, muted: true, loop: true, playsinline: true, preload: 'auto' }), () => hover.video === v);
                 v.muted = true;
                 card.querySelector('.media').insertBefore(v, card.querySelector('.badge'));
@@ -3531,7 +3534,7 @@
             Object.assign(item, await api.resolvePreview(item.key));
             const card = document.querySelector(`.card[data-key="${CSS.escape(item.key)}"]`);
             const dur = card && card.querySelector('.badge.dur');
-            if (card && item.duration && !dur) card.querySelector('.media').append(h('span', { class: 'badge dur', text: fmtDuration(item.duration, item.kind) }));
+            if (card && item.duration && !dur) card.querySelector('.media')?.append(h('span', { class: 'badge dur', text: fmtDuration(item.duration, item.kind) }));
             return true;
         } catch (e) {
             if (!quiet) toast(e.message, 'err');

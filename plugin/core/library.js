@@ -273,7 +273,8 @@ class Library {
             const files = this.presentFiles(e);
             const f = files.find(x => prefer(x.quality)) || files.find(x => !/@\d/.test(x.quality)) || files[0]; // else the whole file over a part
             if (!f) continue;
-            const compat = (e.derived || {})[`${f.quality}:compat`];
+            // GIFs go in as downloaded: copies converted by earlier versions are left unused.
+            const compat = !/\.gif$/i.test(f.path) && (e.derived || {})[`${f.quality}:compat`];
             let usePath = compat && this.exists(compat.file) ? this.abs(compat.file) : f.path;
             if (normalize !== 'off' && e.asset && e.asset.kind === 'audio') {
                 const d = (e.derived || {})[`${f.quality}:${normalize}`];

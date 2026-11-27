@@ -76,13 +76,14 @@ window.StockPlayer = function createPlayer(ctx) {
         const embedded = item.kind !== 'image' && item.embed && !local && !item.playerSrc
             && (ytVideo ? item.noVideoStream : item.kind !== 'audio' || item.playlist || item.noStream);
         shuttleRate = 0;
+        const gifFile = /\.gif$/i.test(local) ? local : '';
         // Audio: a waveform stage instead of the 16:9 picture; the pop-up keeps one height for every sound.
-        $('#player .pop').classList.toggle('audio', !(item.stillPreview && !local) && item.kind === 'audio' && !embedded);
-        if (item.stillPreview && !local) {
+        $('#player .pop').classList.toggle('audio', !(item.stillPreview && !local) && !gifFile && item.kind === 'audio' && !embedded);
+        if (gifFile || (item.stillPreview && !local)) {
             // Stickers: the animated picture on a checkerboard, so the see-through parts show.
             playerMedia = null;
-            stage.className = 'stage sticker';
-            stage.replaceChildren(h('img', { src: item.stillPreview, alt: item.title }));
+            stage.className = gifFile && !item.sticker ? 'stage' : 'stage sticker';
+            stage.replaceChildren(h('img', { src: gifFile || item.stillPreview, alt: item.title }));
             paintYtRow(item);
             return;
         }

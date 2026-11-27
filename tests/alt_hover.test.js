@@ -53,6 +53,17 @@ test('video hover plays on an "In project" card with no duration badge', async (
     assert.equal(f.hover.video.paused, false);
 });
 
+test('hovering a downloaded GIF animates the file in the picture, not in a video', async () => {
+    const f = fixture('video');
+    const img = { src: 'still.jpg', dataset: {} };
+    f.item.localFile = 'C:/GIFs/cat.gif';
+    f.context.fileUrl = p => `file:///${p}`;
+    f.card.querySelector = () => img;
+    await f.start();
+    assert.equal(img.src, 'file:///C:/GIFs/cat.gif');
+    assert.ok(!f.hover.video);
+});
+
 for (const kind of ['audio', 'video']) {
     test(`${kind}: Alt pauses seeking until release, including repeated keydown`, async () => {
         const f = fixture(kind);

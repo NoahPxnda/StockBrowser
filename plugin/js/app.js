@@ -1317,7 +1317,7 @@
         const item = itemByKey(card.dataset.key);
         if (!item || item.playlist) return;
         const img = card.querySelector('img.thumb');
-        const animated = item.hoverImage || (item.kind === 'image' && /\.gif$/i.test(item.localFile || '') ? fileUrl(item.localFile) : '');
+        const animated = item.hoverImage || (/\.gif$/i.test(item.localFile || '') ? fileUrl(item.localFile) : '');
         if (animated) {
             if (!img) return;
             img.dataset.still = img.src; img.src = animated;
@@ -3118,10 +3118,11 @@
                 if (hover.card === card) card.classList.remove('buffering');
                 if (!found || hover.card !== card) return;
             }
-            if (item.hoverImage) {
-                // Stickers: their animated picture (keeps the see-through background).
+            const picture = item.hoverImage || (/\.gif$/i.test(item.localFile || '') ? fileUrl(item.localFile) : '');
+            if (picture) {
+                // Stickers and downloaded GIFs: their animated picture, which a <video> can't play.
                 const img = card.querySelector('img.thumb');
-                if (img) { img.dataset.still = img.src; img.src = item.hoverImage; hover.img = img; }
+                if (img) { img.dataset.still = img.src; img.src = picture; hover.img = img; }
                 return;
             }
             if (item.playlist) return;

@@ -190,14 +190,10 @@ class Normalizer {
         } catch {
             throw new Error('This file is WebM/Ogg, which Resolve can\'t open, and converting it needs ffmpeg. Install it with: winget install ffmpeg');
         }
-        // GIF stickers keep their transparent background: ProRes 4444 with alpha in a .mov.
-        const alpha = /\.gif$/i.test(input);
-        const ext = alpha ? '.mov' : kind === 'video' ? '.mp4' : '.wav';
+        const ext = kind === 'video' ? '.mp4' : '.wav';
         const out = `${stem}${ext}`;
         const part = `${stem}.part${ext}`;
-        const args = alpha
-            ? ['-hide_banner', '-y', '-i', input, '-c:v', 'prores_ks', '-profile:v', '4444', '-pix_fmt', 'yuva444p10le', '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2', part]
-            : kind === 'video'
+        const args = kind === 'video'
                 ? ['-hide_banner', '-y', '-i', input, '-c:v', 'libx264', '-preset', 'fast', '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '192k', part]
                 : ['-hide_banner', '-y', '-i', input, '-vn', '-ar', '48000', '-c:a', 'pcm_s24le', part];
         try {

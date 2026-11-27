@@ -146,7 +146,7 @@ ytdlp.onBotCheck = until => {
 // The update address is put into update.json by installer/build.ps1 (copies without one don't update).
 const UPDATE_FEED = (() => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'update.json'), 'utf8').trim()).feed || ''; } catch { return ''; } })();
 const updater = new Updater(settings, { current: VERSION, pluginDir: __dirname, feed: settings.get('updateFeed') || UPDATE_FEED, workDir: path.join(app.getPath('userData'), 'updates') });
-const COMPAT_EXT = /\.(webm|ogv|ogg|oga|opus|gif)$/i; // formats Resolve can't open (well); converted with ffmpeg
+const COMPAT_EXT = /\.(webm|ogv|ogg|oga|opus)$/i; // formats Resolve can't open (well); converted with ffmpeg
 let ytEarlier = new Map(); // video ID -> files from earlier yt-dlp downloads (refreshed on each search)
 
 // Assets the panel has been shown, by key. The panel only ever sends keys back,

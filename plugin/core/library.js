@@ -13,7 +13,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { once } = require('events');
 const { finished } = require('stream/promises');
-const { pickVideoVariant, QUALITY_ORDER, isMusic } = require('./sources/common');
+const { pickVideoVariant, QUALITY_ORDER, isMusic, siteHeaders } = require('./sources/common');
 const { extractMatching } = require('./unzip');
 const { throwIfCancelled, cancelledError } = require('./cancel');
 const { readJson, replaceFileSync } = require('./jsonfile');
@@ -511,7 +511,7 @@ class Library {
     async _download(url, dest, headers, onProgress, signal, arm, stalled, userSignal) {
         let res;
         try {
-            res = await this.fetchFn(url, { headers, redirect: 'follow', signal });
+            res = await this.fetchFn(url, { headers: { ...siteHeaders(url), ...headers }, redirect: 'follow', signal });
         } catch (e) {
             throwIfCancelled(userSignal);
             throw stalled() || e;

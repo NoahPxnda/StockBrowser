@@ -351,7 +351,8 @@ class ResolveBridge {
             await project.SetCurrentTimeline(tl);
         }
         const fps = await frameRate(tl, project);
-        const playhead = timecodeToFrames(await tl.GetCurrentTimecode(), fps) ?? (await tl.GetStartFrame());
+        const timecode = await tl.GetCurrentTimecode();
+        const playhead = timecodeToFrames(timecode, fps) ?? (await tl.GetStartFrame());
         const usePart = !!part && kind !== 'image' && part.end > part.start;
         const seconds = kind === 'image' ? STILL_SECONDS : usePart ? part.end - part.start : (durationSec || (await clipSeconds(item, fps)) || STILL_SECONDS);
         const length = Math.max(1, Math.ceil(seconds * fps));
@@ -383,7 +384,8 @@ class ResolveBridge {
             if (linked.length) audioTrack = track;
         }
         const end = newItem.GetEnd ? await newItem.GetEnd() : playhead + length;
-        if (movePlayhead) await tl.SetCurrentTimecode(framesToTimecode(end, fps));
+        // AppendToTimeline moves the playhead on its own: put it back when it should stay.
+        await tl.SetCurrentTimecode(movePlayhead ? framesToTimecode(end, fps) : timecode || framesToTimecode(playhead, fps));
         return { imported, track, trackType, audioTrack, timeline: status && status.timeline ? status.timeline : await tl.GetName() };
     }
 }

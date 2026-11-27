@@ -9,7 +9,8 @@ const { canonicalKey, licenseInfo, pickVideoVariant } = require('../plugin/core/
 const { Searcher, dedupe, SOURCES } = require('../plugin/core/search');
 const { applyFilters } = require('../plugin/core/filters');
 const { Library } = require('../plugin/core/library');
-const { tempSettings, fakeFetch } = require('./helpers');
+const path = require('path');
+const { tempSettings, tempDir, fakeFetch } = require('./helpers');
 
 // Trimmed from real responses.
 const OV_FREESOUND = {
@@ -203,4 +204,15 @@ test('commercial-use filter and unknown sizes', () => {
     ];
     assert.deepEqual(applyFilters(items, { commercialOnly: true }).map(i => i.key), ['b', 'c']);
     assert.deepEqual(applyFilters(items, { minQuality: '1080p' }).map(i => i.key), ['a', 'b', 'c'], 'size not known yet -> kept');
+});
+
+test('ccmixter: downloads and previews send the Referer the site demands', async () => {
+    const referers = [];
+    const f = async (url, { headers }) => { referers.push(headers.Referer); return new Response(headers.Referer ? 'abc' : '', { status: headers.Referer ? 200 : 403 }); };
+    const url = 'https://ccmixter.org/content/m/q.mp3';
+    const lib = new Library(tempSettings(), f);
+    const { PreviewCache } = require('../plugin/core/previewcache');
+    await lib.download(url, path.join(tempDir(), 'q.mp3'), {});
+    assert.ok(await new PreviewCache(tempDir(), { fetchFn: f }).file('k', url));
+    assert.deepEqual(referers, ['https://ccmixter.org/', 'https://ccmixter.org/']);
 });

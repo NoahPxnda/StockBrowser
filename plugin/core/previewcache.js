@@ -5,6 +5,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { siteHeaders } = require('./sources/common');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -45,7 +46,7 @@ class PreviewCache {
 
     async download(url, file) {
         // YouTube slows down plain downloads of its streams to playback speed; one ranged request isn't.
-        const headers = /googlevideo\.com\//.test(url) ? { Range: 'bytes=0-' } : {};
+        const headers = /googlevideo\.com\//.test(url) ? { Range: 'bytes=0-' } : siteHeaders(url);
         // The 60 s cap stays, but a download that stops sending gives up after stallMs.
         const controller = new AbortController();
         let stall;

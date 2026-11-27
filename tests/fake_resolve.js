@@ -1,4 +1,5 @@
 // A small fake of Resolve's object model, for ResolveBridge tests.
+const { framesToTimecode } = require('../plugin/core/resolve');
 function fakeResolve({ clips = [], tracks = { video: [[]], audio: [[]] }, playhead = '01:00:10:00', fps = 24, clipFps = null, timelines = [] } = {}) {
     const log = [];
     const mkClip = p => ({
@@ -39,6 +40,8 @@ function fakeResolve({ clips = [], tracks = { video: [[]], audio: [[]] }, playhe
             if (i.mediaType === 2 && silent) return [null];
             const types = i.mediaType === 2 ? ['audio'] : i.mediaType === 1 || silent ? ['video'] : ['video', 'audio'];
             for (const t of types) tracks[t][i.trackIndex - 1].push([i.recordFrame, i.recordFrame + len]);
+            // Like Resolve: the playhead jumps to the end of the appended clip on its own.
+            tl.playhead = framesToTimecode(i.recordFrame + len, fps);
             return [{ GetEnd: async () => i.recordFrame + len, GetLinkedItems: async () => (types.length > 1 ? [{}] : []) }];
         },
         CreateEmptyTimeline: async () => tl,

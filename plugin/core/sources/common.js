@@ -123,7 +123,12 @@ function isMusic(a) {
     return a.category === 'music';
 }
 
+// ccMixter answers 403 to a file request without its own Referer.
+function siteHeaders(url) {
+    return /^https:\/\/ccmixter\.org\//i.test(url) ? { Referer: 'https://ccmixter.org/' } : {};
+}
+
 module.exports = {
     qualityLabel, pickVideoVariant, assetKey, extFromUrl, titleFromTags, SourceError, getJson, QUALITY_ORDER,
-    licenseInfo, canonicalKey, isMusic,
+    licenseInfo, canonicalKey, isMusic, siteHeaders,
 };

@@ -257,3 +257,13 @@ test('markClip: a copy in another bin does not count, and two calls at once impo
     await Promise.all([b.markClip('k', 'C:\Lib\s.wav', part), b.markClip('k', 'c:\lib\S.WAV', part)]);
     assert.deepEqual(f.log.filter(l => l[0] === 'ImportMedia'), [['ImportMedia', 'Open', 'C:\Lib\s.wav']]);
 });
+
+test('playhead stays put when it should not move, though Resolve moves it on append', async () => {
+    const f = fakeResolve();
+    const b = new ResolveBridge(f.wi, 'id');
+    const first = await b.addToTimeline('C:\Lib\v.mp4', 'video', 10, { movePlayhead: false });
+    assert.equal(f.tl.playhead, '01:00:10:00');
+    // So the next clip stacks on the next free track at the same spot.
+    const second = await b.addToTimeline('C:\Lib\w.mp4', 'video', 10, { movePlayhead: false });
+    assert.deepEqual([first.track, second.track], [1, 2]);
+});

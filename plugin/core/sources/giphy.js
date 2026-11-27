@@ -1,7 +1,6 @@
 // GIPHY: GIFs and stickers. Free key from https://developers.giphy.com/. Off by default.
-// GIPHY also gives each GIF as an MP4, so that's what gets downloaded (Resolve handles MP4s
-// far better than GIFs). Stickers have a transparent background: their GIF is downloaded and
-// turned into a video with transparency (ProRes 4444) by main.js.
+// GIFs and stickers download as .gif (the MP4 is only for hover); main.js converts a copy to
+// ProRes 4444 for Resolve, which keeps a sticker's transparent background.
 // Most GIFs are clips of films and shows, not stock, so the rights are unknown; GIPHY's rules
 // ask for "Powered by GIPHY" wherever results are shown (the panel's status bar).
 const { assetKey, SourceError, getJson } = require('./common');
@@ -33,9 +32,7 @@ function asset(g, sticker) {
         duration: 0, width: num(o.width), height: num(o.height),
         license: 'GIPHY: check the rights yourself', licenseUrl: 'https://support.giphy.com/hc/en-us/articles/360020027752-GIPHY-Terms-of-Service',
         credit: true, nc: false, rightsUnknown: true,
-        variants: sticker
-            ? (o.url ? [{ quality: 'alpha', url: o.url, ext: 'gif', width: num(o.width), height: num(o.height) }] : [])
-            : (o.mp4 ? [{ quality: 'original', url: o.mp4, ext: 'mp4', width: num(o.width), height: num(o.height) }] : []),
+        variants: o.url ? [{ quality: sticker ? 'alpha' : 'original', url: o.url, ext: 'gif', width: num(o.width), height: num(o.height) }] : [],
     };
 }
 

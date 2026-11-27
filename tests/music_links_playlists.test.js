@@ -158,7 +158,7 @@ test('Jamendo: tracks with cover, waveform and licence; only downloadable ones',
     await assert.rejects(jamendo.search({ page: 1, perPage: 30 }, { key: 'C', fetchFn: bad }), e => e.needsKey);
 });
 
-test('GIPHY: GIFs download as MP4, stickers as their GIF (made see-through later)', async () => {
+test('GIPHY: GIFs and stickers download as GIF, hover still plays the MP4', async () => {
     const g = id => ({
         id, title: 'Cat Dance GIF by Someone', url: `https://giphy.com/gifs/${id}`, user: { display_name: 'Someone' },
         images: {
@@ -173,7 +173,10 @@ test('GIPHY: GIFs download as MP4, stickers as their GIF (made see-through later
     assert.equal(a.title, 'Cat Dance');
     assert.equal(a.kind, 'video');
     assert.equal(a.gif, true);
-    assert.equal(a.variants[0].ext, 'mp4');
+    assert.equal(a.variants[0].ext, 'gif');
+    assert.equal(a.variants[0].url, 'https://media.giphy.com/a1.gif');
+    const k = require('../plugin/core/sources/klipy').asset({ id: 1, file: { hd: { gif: { url: 'https://k/b.gif' }, mp4: { url: 'https://k/b.mp4' } } } }, false);
+    assert.deepEqual([k.variants[0].ext, k.variants[0].url, k.previewLarge], ['gif', 'https://k/b.gif', 'https://k/b.mp4']);
     assert.equal(a.preview, 'https://g/s.mp4');
     assert.equal(a.rightsUnknown, true);
     assert.equal(r.hasMore, true);

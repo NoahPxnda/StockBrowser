@@ -2,7 +2,7 @@
 // down the Tenor API (30 June 2026). Free key from https://partner.klipy.com/ (test keys: 100
 // requests an hour; production access is a form there). Off by default. KLIPY asks for
 // "Powered by KLIPY" where its results show (the panel's status bar).
-// Like GIPHY: GIFs download as MP4, stickers as their GIF (made see-through by main.js).
+// Like GIPHY: GIFs and stickers download as .gif (main.js converts a copy for Resolve).
 // API: https://docs.klipy.com/gifs-api/gifs-search-api
 const { assetKey, SourceError, getJson } = require('./common');
 
@@ -24,7 +24,7 @@ function pick(file, size, format) {
 
 function asset(g, sticker) {
     const file = g.file || {};
-    const big = sticker ? pick(file, 'hd', 'gif') : pick(file, 'hd', 'mp4');
+    const big = pick(file, 'hd', 'gif');
     const still = pick(file, 'sm', 'jpg') || pick(file, 'sm', 'webp') || pick(file, 'sm', 'gif');
     const small = pick(file, 'sm', sticker ? 'webp' : 'mp4');
     return {
@@ -32,13 +32,13 @@ function asset(g, sticker) {
         title: g.title || (sticker ? 'Sticker' : 'GIF'), tags: (g.tags || []).join(', '),
         author: 'KLIPY', authorUrl: '', pageUrl: g.slug ? `https://klipy.com/${sticker ? 'stickers' : 'gifs'}/${g.slug}` : 'https://klipy.com/',
         thumb: still ? still.url : '',
-        preview: sticker ? '' : (small || {}).url || '', previewLarge: sticker ? '' : (big || {}).url || '',
+        preview: sticker ? '' : (small || {}).url || '', previewLarge: sticker ? '' : (pick(file, 'hd', 'mp4') || {}).url || '',
         hoverImage: sticker ? (small || {}).url || '' : '',
         stillPreview: sticker ? (pick(file, 'hd', 'webp') || big || {}).url || '' : '',
         duration: 0, width: num((big || {}).width), height: num((big || {}).height),
         license: 'KLIPY: check the rights yourself', licenseUrl: 'https://klipy.com/terms',
         credit: true, nc: false, rightsUnknown: true,
-        variants: big ? [{ quality: sticker ? 'alpha' : 'original', url: big.url, ext: sticker ? 'gif' : 'mp4', width: num(big.width), height: num(big.height) }] : [],
+        variants: big ? [{ quality: sticker ? 'alpha' : 'original', url: big.url, ext: 'gif', width: num(big.width), height: num(big.height) }] : [],
     };
 }
 

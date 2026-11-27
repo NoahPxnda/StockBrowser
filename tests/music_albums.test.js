@@ -32,6 +32,28 @@ test('a cover the user chose wins over the folder picture', async () => {
     assert.equal(await groupCover(group, { custom: () => null }), path.join(dir, 'cover.jpg'));
 });
 
+test('a franchise whose first track has no picture borrows the first album cover it finds', async () => {
+    const dir = tempDir();
+    const art = path.join(dir, 'art.jpg');
+    fs.writeFileSync(art, 'art');
+    const localMedia = { embeddedCover: async file => file === 'b.mp3' ? art : null };
+    const album = (id, first) => ({ id, type: 'album', virtual: true, first });
+    const group = { id: 'f', type: 'franchise', dir, first: 'a.mp3', albums: [album('a', 'a.mp3'), album('b', 'b.mp3')] };
+    assert.equal(await groupCover(group, { localMedia }), art);
+});
+
+test('a franchise borrows an album\x27s saved online cover without asking the network', async () => {
+    const cacheDir = tempDir();
+    const id = require('crypto').createHash('sha1').update('second|').digest('hex').slice(0, 20);
+    const saved = path.join(cacheDir, `mb-${id}.jpg`);
+    fs.writeFileSync(saved, 'art');
+    const localMedia = { embeddedCover: async () => null, tags: async () => null };
+    const album = title => ({ id: title, type: 'album', virtual: true, first: `${title}.mp3`, album: title });
+    const group = { id: 'f', type: 'franchise', dir: tempDir(), first: 'a.mp3', albums: [album('First'), album('Second')] };
+    const fetchFn = () => assert.fail('no network');
+    assert.equal(await groupCover(group, { localMedia, online: true, fetchFn, cacheDir }), saved);
+});
+
 test('cover choices: releases from MusicBrainz with their Cover Art Archive pictures, one per release group', async () => {
     const { coverCandidates } = require('../plugin/core/covers');
     const body = { releases: [

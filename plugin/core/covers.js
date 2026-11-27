@@ -125,7 +125,7 @@ async function onlineCover({ album, artist }, { fetchFn = fetch, cacheDir }) {
     const out = path.join(cacheDir, `mb-${id}.jpg`);
     const none = `${out}.none`;
     if (fs.existsSync(out)) return out;
-    if (fs.existsSync(none)) return null;
+    if (fs.existsSync(none) || !fetchFn) return null;
     const q = s => `"${String(s).replace(/["\\]/g, ' ')}"`;
     const save = async url => {
         const img = await fetchFn(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15000) }).catch(() => null);
@@ -198,6 +198,11 @@ async function groupCover(group, { localMedia, online = false, fetchFn, cacheDir
     if (!group.first) return null;
     if (group.type !== 'album' && group.type !== 'franchise') return localMedia.thumb(group.first, 'video');
     const inside = await localMedia.embeddedCover(group.first).catch(() => null);
+    // A franchise has no picture of its own: borrow an album's. Saved pictures first (fetchFn null), then new lookups.
+    if (!inside) for (const get of online ? [null, fetchFn] : [null]) for (const album of group.albums || []) {
+        const c = await groupCover(album, { localMedia, online, fetchFn: get, cacheDir, custom });
+        if (c) return c;
+    }
     if (inside || !online) return inside;
     const t = await localMedia.tags(group.first).catch(() => null) || {};
     return onlineCover({ album: t.album || group.album, artist: t.album_artist || t.artist || group.artist }, { fetchFn, cacheDir });

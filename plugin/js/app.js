@@ -5325,6 +5325,20 @@
         e.preventDefault(); $('#q').focus();
     });
 
+    // ---------- footer hints ----------
+    // The bottom-left text follows the pointer and the keyboard focus (texts: core/footerhints.js).
+    const showHint = el => {
+        const text = FooterHints.hint(el, {
+            settings: state.settings, connected: state.resolve.connected, sound: !$('#skipBtn').disabled,
+            item: itemByKey, playerItem: () => state.items[state.playerIndex], hasSound, canConvert, canMark,
+        });
+        const line = $('#footHint');
+        line.textContent = line.title = text;
+    };
+    document.addEventListener('pointerover', e => showHint(e.target));
+    document.addEventListener('focusin', e => showHint(e.target));
+    document.documentElement.addEventListener('pointerleave', () => showHint(null));
+
     // ---------- action palette ----------
     // Ctrl+K opens a search bar that runs actions for the section you are in (pure logic: core/actions.js).
     const Act = window.StockActions;

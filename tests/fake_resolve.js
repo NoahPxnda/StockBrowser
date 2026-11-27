@@ -4,6 +4,7 @@ function fakeResolve({ clips = [], tracks = { video: [[]], audio: [[]] }, playhe
     const mkClip = p => ({
         path: p, GetClipProperty: async k => (k === 'File Path' ? p : k === 'FPS' ? clipFps : null),
         SetMarkInOut: async (i, o) => { log.push(['MarkInOut', p, i, o]); return true; },
+        ClearMarkInOut: async () => { log.push(['ClearMarkInOut', p]); return true; },
     });
     const mkFolder = (name, clipList = [], subs = []) => ({
         name, clips: clipList, subs,

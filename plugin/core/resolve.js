@@ -75,6 +75,8 @@ class ResolveBridge {
         this.pluginId = pluginId;
         this.resolve = null;
         this.pathCache = null; // { projectId, at, map: lowercased path -> MediaPoolItem }
+        this.marked = new Map(); // panel clip id -> the Media Pool clips markClip put In/Out on
+        this.queue = Promise.resolve();
     }
 
     // Uses Resolve's promise API when it has one: the plain one blocks the whole panel while
@@ -201,11 +203,10 @@ class ResolveBridge {
         const pool = await project.GetMediaPool();
         const bin = await this.binAt(pool, binPath);
         // The map can be a minute old: check the target bin right now before importing a second copy.
-        for (const clip of (await bin.GetClipList()) || []) {
-            if (path.normalize((await clip.GetClipProperty('File Path')) || '').toLowerCase() === key) {
-                if (map) map.set(key, clip);
-                return { item: clip, imported: false };
-            }
+        const there = await clipIn(bin, key);
+        if (there) {
+            if (map) map.set(key, there);
+            return { item: there, imported: false };
         }
         const before = await pool.GetCurrentFolder();
         await pool.SetCurrentFolder(bin);
@@ -215,6 +216,41 @@ class ResolveBridge {
         if (!item) throw new Error('Resolve could not import the file.');
         if (map) map.set(key, item);
         return { item, imported: true };
+    }
+
+    // A drag onto the timeline reuses the clip in the open Media Pool bin and keeps that clip's In/Out,
+    // so the marks go on exactly that clip (the original file is imported there when the bin lacks it).
+    // `id` names the panel's clip, for clearMarks. Calls run one after another: two at once would import twice.
+    markClip(id, filePath, part) {
+        return this.inTurn(async () => {
+            const project = await this.project();
+            if (!project) throw new Error('No project is open in Resolve.');
+            const pool = await project.GetMediaPool();
+            const bin = (await pool.GetCurrentFolder()) || (await pool.GetRootFolder());
+            let item = await clipIn(bin, path.normalize(filePath).toLowerCase());
+            if (!item) item = ((await pool.ImportMedia([filePath])) || [])[0];
+            if (!item) throw new Error('Resolve could not import the file.');
+            const fps = await frameRate((await project.GetCurrentTimeline()) || {}, project);
+            const { startFrame, endFrame } = await sourceFrames(item, part, fps);
+            if (!(await item.SetMarkInOut(startFrame, endFrame - 1))) throw new Error('Resolve could not set the In/Out marks.');
+            if (!this.marked.has(id)) this.marked.set(id, new Set());
+            this.marked.get(id).add(item);
+        });
+    }
+
+    // Takes off the marks markClip set, so the next drag brings the whole file.
+    // shortcut: marks set before a panel restart are not remembered; they are cleared in Resolve.
+    clearMarks(id) {
+        return this.inTurn(async () => {
+            for (const item of this.marked.get(id) || []) await item.ClearMarkInOut();
+            this.marked.delete(id);
+        });
+    }
+
+    inTurn(job) {
+        const run = this.queue.then(job);
+        this.queue = run.catch(() => {});
+        return run;
     }
 
     // Every source file used on the current timeline, for credits: clips on video and audio
@@ -389,6 +425,14 @@ async function frameRate(tl, project) {
         } catch { /* try the next one */ }
     }
     return 24;
+}
+
+// The clip of this file (normalized, lower-case path) directly in `folder`.
+async function clipIn(folder, key) {
+    for (const clip of (await folder.GetClipList()) || []) {
+        if (path.normalize((await clip.GetClipProperty('File Path')) || '').toLowerCase() === key) return clip;
+    }
+    return null;
 }
 
 async function childFolder(folder, name) {

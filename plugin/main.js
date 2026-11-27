@@ -36,7 +36,7 @@ const { Normalizer, soundSettings, modeKey } = require('./core/normalize');
 const { Converter, chooseProfile } = require('./core/convert');
 const Opts = require('./core/convertopts');
 const { Conversions } = require('./core/conversions');
-const { ClipPrep, dragFile, dragSection, dragPrefers } = require('./core/clipprep');
+const { dragSection, dragPrefers } = require('./core/clipprep');
 const { applyFilters } = require('./core/filters');
 const { remember: rememberAssets } = require('./core/librarypage');
 const Actions = require('./core/actions');
@@ -125,8 +125,6 @@ const bridge = new ResolveBridge(WorkflowIntegration, PLUGIN_ID);
 const normalizer = new Normalizer(settings, undefined, devlog);
 const conversions = new Conversions(() => appdirs.libraryDataDir(settings));
 const converter = new Converter(normalizer, () => path.join(settings.get('libraryDir')), { conversions, saveTo: () => (settings.get('convertSaveTo') === 'beside' ? 'beside' : 'library') });
-const clipPrep = new ClipPrep(() => path.join(settings.get('libraryDir'), 'Converted'), () => normalizer.ffmpeg(), (bin, args) => normalizer.run(bin, args),
-    () => path.join(appdirs.libraryDataDir(settings), 'clips.json'));
 const ytdlp = new YtDlp(settings, () => normalizer.ffmpeg().catch(() => null), devlog);
 const localMedia = new LocalMedia(settings, () => normalizer.ffmpeg(), nativeImage);
 // Music tags (album, genre, year) of your own files: cached ones are used at once, loose tracks are read in the background.
@@ -1358,22 +1356,18 @@ function registerHandlers() {
         if (!s.usePath) { event.returnValue = { error: 'This sound’s normalized copy isn’t made yet. Press “Add to timeline” once, then drag.' }; return; }
         const section = dragSection(s.quality, opts && opts.part);
         if (section === 'other') { event.returnValue = { error: 'Only another part of this clip is downloaded. Press “Add to timeline” once for these marks, then drag.' }; return; }
-        const d = dragFile(clipPrep, s.usePath, section ? { ...opts, part: null } : opts);
-        if (d.file) {
-            event.sender.startDrag({ file: d.file, icon: dragIcon(key) });
-            currentProject().then(p => markUsedSafely(key, p)); // it may now be in a project: never move its file
-            if (section && !(opts && opts.part)) d.note = 'Only a part of this clip is downloaded: that part was dragged, not the whole clip.';
-        }
-        event.returnValue = d;
+        event.sender.startDrag({ file: s.usePath, icon: dragIcon(key) });
+        currentProject().then(p => markUsedSafely(key, p)); // it may now be in a project: never move its file
+        event.returnValue = section && !(opts && opts.part) ? { note: 'Only a part of this clip is downloaded: that part was dragged, not the whole clip.' } : {};
     });
 
-    // Marks were just set: start making the trimmed copy so a drag can use it at once.
+    // Before a marked drag: In/Out go on the Media Pool clip (a downloaded part is already cut). No part: off again.
     ipcMain.handle('stock:prepareDrag', wrap(async (key, part, media) => {
+        if (!part) return bridge.clearMarks(key);
         const s = dragSource(key, part, media);
         const section = s && dragSection(s.quality, part);
-        if (!s || !s.usePath || section === 'other') return;
-        const cut = section ? null : part; // a downloaded part is already cut
-        if (cut || media !== 'av') await clipPrep.prepare(s.usePath, cut, media);
+        // Nothing usable: startDrag says why.
+        if (s && s.usePath && !section) await bridge.markClip(key, s.usePath, part);
     }));
 }
 

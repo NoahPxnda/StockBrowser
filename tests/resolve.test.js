@@ -230,3 +230,30 @@ test('adding one clip to a busy timeline stays under the Resolve call budget', a
     await b.addToTimeline('C:\Lib\a.mp4', 'video', 10, { status: { timeline: 'Timeline 1' } });
     assert.ok(n.count <= 21, `Resolve calls: ${n.count}`);
 });
+
+// A drag onto the timeline keeps the In/Out of the clip in the open Media Pool bin: that clip gets the marks.
+test('markClip: the original file goes into the open bin and gets In/Out; clearing takes them off', async () => {
+    const f = fakeResolve({ clipFps: 30 });
+    const b = new ResolveBridge(f.wi, 'id');
+    await b.markClip('k', 'C:\Lib\s.wav', { start: 5, end: 10 });
+    await b.markClip('k', 'C:\Lib\s.wav', { start: 1, end: 2 });
+    assert.deepEqual(f.log, [
+        ['ImportMedia', 'Master', 'C:\Lib\s.wav'],
+        ['MarkInOut', 'C:\Lib\s.wav', 150, 299],
+        ['MarkInOut', 'C:\Lib\s.wav', 30, 59],
+    ]);
+    await b.clearMarks('k');
+    await b.clearMarks('k');
+    assert.deepEqual(f.log.slice(3), [['ClearMarkInOut', 'C:\Lib\s.wav']]);
+});
+
+test('markClip: a copy in another bin does not count, and two calls at once import once', async () => {
+    const f = fakeResolve({ clips: ['C:\Lib\s.wav'], clipFps: 30 });
+    const open = { name: 'Open', clips: [], GetName: async () => 'Open', GetClipList: async () => open.clips, GetSubFolderList: async () => [] };
+    const pool = await (await (await f.wi.GetResolve()).GetProjectManager().then(m => m.GetCurrentProject())).GetMediaPool();
+    await pool.SetCurrentFolder(open);
+    const b = new ResolveBridge(f.wi, 'id');
+    const part = { start: 0, end: 1 };
+    await Promise.all([b.markClip('k', 'C:\Lib\s.wav', part), b.markClip('k', 'c:\lib\S.WAV', part)]);
+    assert.deepEqual(f.log.filter(l => l[0] === 'ImportMedia'), [['ImportMedia', 'Open', 'C:\Lib\s.wav']]);
+});

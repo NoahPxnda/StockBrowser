@@ -74,7 +74,7 @@ Two special tabs: **Folders** searches your own folders (add them in Settings �
 ### Get it into Resolve
 - **Add to timeline** puts the clip at your playhead on the first free track.
 - **Media Pool only** adds it to the Media Pool without touching the timeline.
-- Or just **drag** a card into Resolve. If it isn't downloaded yet, a longer drag starts the download; drag again once it's ready.
+- Or just **drag** a card into Resolve. If it isn't downloaded yet, a longer drag starts the download; drag again once it's ready. A clip with In/Out marks lands marked: the original file goes into the open Media Pool bin with those marks, and no trimmed copy is made. If you let go before Resolve is ready, drag again. Shift / Alt (picture or sound only) work on **Add to timeline**, not on a drag.
 
 ### Use just part of a clip
 In the player, press **I** to set where the clip starts and **O** for where it ends (or drag the `[ ]` handles). Then "Add to timeline" adds only that part. Press **Alt+X** to clear. The whole file is still downloaded once, so you can grab a different part later.
@@ -101,7 +101,7 @@ Stock Browser remembers every item across all your Resolve projects, so nothing 
 
 Your media stays in those folders; the app's own data does not. The index of what you downloaded, your tags and the record of converted files are kept in `%APPDATA%StockBrowserlibraries<id>` (one folder per library), and thumbnails in `%LOCALAPPDATA%StockBrowsercache`. Settings → Folders and bins shows both. Older libraries are moved there once when the app starts; the old files are renamed `.moved-to-appdata`, never deleted.
 
-Converted files (Settings → Downloads) are named `<original>_converted.<ext>`, and go to the library's `Converted` folder or next to the original, as you choose. Trimmed copies made for dragging are named like `<original>_clip_<start>-<end>.mov`. Existing converted and drag files keep their names.
+Converted files (Settings → Downloads) are named `<original>_converted.<ext>`, and go to the library's `Converted` folder or next to the original, as you choose. Existing converted files keep their names.
 
 ## Settings at a glance
 

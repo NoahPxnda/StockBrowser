@@ -3586,7 +3586,6 @@
         } finally {
             state.busy.delete(key);
             repaint(key);
-            prepareMarked(item);
             // A freshly downloaded sound can now be read from disk: draw its waveform.
             if (item.kind === 'audio' && item.ready && !waves.has(item.key)) { waveQueue.push(item); pumpWaves(); }
         }
@@ -3745,7 +3744,6 @@
             try {
                 const r = await api.download(item.key);
                 item.downloaded = r.quality; item.ready = true;
-                prepareMarked(item);
                 if (r.reused) reused += 1; else fresh += 1;
                 got.add(item.key);
             } catch (err) { fail(item, err); } finally {
@@ -5147,7 +5145,9 @@
     let dragJustHappened = false;
     // A card whose preview a drag stopped: no mouseenter comes while the pointer stays on it.
     let dragged = null;
-    const awaited = new Set(); // trimmed copies a drag is waiting for
+    // A marked drag waiting for Resolve to take the In/Out; it starts only while the button is still held.
+    let held = null;
+    const letGo = () => { if (held) held.released = true; held = null; };
 
     // Shift = video only, Alt = audio only (Ctrl stays selection). Only for clips that have both tracks.
     const trackMode = e => (e.shiftKey ? { mode: 'video' } : e.altKey ? { mode: 'audio' } : undefined);
@@ -5159,6 +5159,7 @@
     }
 
     document.addEventListener('pointermove', e => {
+        if (held && !(e.buttons & 1)) letGo();
         if (!drag) return;
         if (!(e.buttons & 1)) { drag = null; return; }
         const dist = Math.hypot(e.clientX - drag.x, e.clientY - drag.y);
@@ -5171,24 +5172,23 @@
             dragJustHappened = true;
             dragged = drag.el;
             drag = null;
-            // The marked range and the Shift / Alt track choice go with the drag; a copy still being made means no drag yet.
             const withMarks = withPart(item, {}, true);
             if (withMarks === null) return;
-            const mode = hasSound(item) ? trackMode(e)?.mode : undefined;
+            // A drag always brings the original file, whole or In to Out; splitting its tracks would need a new file.
+            if (hasSound(item) && trackMode(e)) { toast('Dragging brings picture and sound together. For only one of them, hold Shift (video) or Alt (audio) and click “Add to timeline”.'); return; }
             const part = withMarks.part;
-            const media = mode || (part && item.kind === 'audio' ? 'audio' : 'av');
-            const reply = api.startDrag(item.key, { part, media });
-            if (reply?.error) toast(reply.error, 'err');
-            else if (reply?.note) toast(reply.note);
-            else if (reply?.pending) {
-                toast(`Preparing the ${part ? 'marked range' : 'copy'}… drag it again in a moment.`);
-                const job = JSON.stringify([item.key, part, media]);
-                if (awaited.has(job)) return;
-                awaited.add(job); // dragging again meanwhile adds no second "Ready"
-                api.prepareDrag(item.key, part, media).then(() => toast('Ready: drag it again.', 'ok'),
-                    err => toast(`Couldn’t cut that clip, so nothing was dragged. “Add to timeline” still works. (${String(err.message).slice(0, 160)})`, 'err'))
-                    .finally(() => awaited.delete(job));
-            }
+            const media = part && item.kind === 'audio' ? 'audio' : 'av';
+            const start = () => {
+                const reply = api.startDrag(item.key, { part, media });
+                if (reply?.error) toast(reply.error, 'err');
+                else if (reply?.note) toast(reply.note);
+            };
+            if (!part) { start(); return; }
+            const wait = held = { released: false };
+            api.prepareDrag(item.key, part, media).then(() => {
+                if (wait.released) toast('In and Out are set: drag it again.', 'ok');
+                else start();
+            }, err => toast(`Nothing was dragged: the In and Out marks couldn’t be set in Resolve. (${String(err.message).slice(0, 160)})`, 'err'));
             return;
         }
         if (e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) {
@@ -5211,7 +5211,9 @@
             }
         }
     });
+    document.addEventListener('pointercancel', letGo);
     document.addEventListener('pointerup', () => {
+        letGo();
         drag = null;
         // A click event follows pointerup; let it see dragJustHappened, then forget it.
         setTimeout(() => { dragJustHappened = false; }, 0);
@@ -5384,7 +5386,7 @@
 
     // ---------- player (plugin/js/player.js) and cover editor (plugin/js/coveredit.js) ----------
     const player = window.StockPlayer({ api, $, ui, SITE_LABEL, state, cardTitle, groupFor, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, applyFilter, showTag, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, trackMode, SAVE_SUB, joinPath });
-    const { openPlayer, closePlayer, marks, markFps, canMark, setMark, prepareMarked, withPart, paintCardMark, playerOpts, paintPlayer } = player;
+    const { openPlayer, closePlayer, marks, markFps, canMark, setMark, withPart, paintCardMark, playerOpts, paintPlayer } = player;
     // The player's picture / waveform drags out like its card (the scrub line keeps its own drag).
     $('#pStage').addEventListener('pointerdown', e => { if (!e.target.closest('.pline')) armDrag(e, $('#pStage'), () => state.items[state.playerIndex]); });
     $('#pStage').addEventListener('dragstart', e => e.preventDefault());

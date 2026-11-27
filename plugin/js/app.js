@@ -1327,7 +1327,8 @@
             if (!src || item.kind !== 'video') return;
             const v = h('video', { class: 'gif-auto', src, muted: true, loop: true, playsinline: true, preload: 'auto' });
             v.muted = true;
-            card.querySelector('.media').insertBefore(v, card.querySelector('.badge'));
+            const media = card.querySelector('.media');
+            media.insertBefore(v, media.querySelector(':scope > .badge, :scope > .flags'));
             v.play().catch(() => {});
         }
         card.classList.add('autoplay');
@@ -3139,7 +3140,9 @@
                 if (!card.querySelector('.media')) return; // a row in an album: nowhere to show a picture
                 const v = trackPreview(h('video', { src, muted: true, loop: true, playsinline: true, preload: 'auto' }), () => hover.video === v);
                 v.muted = true;
-                card.querySelector('.media').insertBefore(v, card.querySelector('.badge'));
+                const media = card.querySelector('.media');
+                // Direct child only: "In project" is a .badge nested in .flags, which insertBefore rejects.
+                media.insertBefore(v, media.querySelector(':scope > .badge, :scope > .flags'));
                 v.addEventListener('loadedmetadata', () => learnShape(item, v.videoWidth, v.videoHeight));
                 hover.video = v;
                 wait(v);

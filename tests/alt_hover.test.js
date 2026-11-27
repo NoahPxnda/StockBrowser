@@ -17,7 +17,7 @@ function fixture(kind) {
         hasAttribute() { return false; }
         remove() {}
     }
-    const surface = { getBoundingClientRect: () => ({ left: 0, width: 100 }), insertBefore() {}, style: {} };
+    const surface = { getBoundingClientRect: () => ({ left: 0, width: 100 }), insertBefore() {}, querySelector: () => null, style: {} };
     const card = { dataset: { key: 'clip' }, querySelector: () => surface, classList: { add() {}, remove() {}, contains: () => false } };
     const item = { key: 'clip', kind, preview: 'fixture' }, player = { hidden: true };
     const context = { document: { addEventListener: on, querySelector: () => null, hidden: false },
@@ -40,6 +40,18 @@ function fixture(kind) {
         async start() { context.preview.startHover(card, item); await timers.at(-1)(); },
         move(x) { emit('pointermove', { altKey: true, clientX: x }); } };
 }
+
+test('video hover plays on an "In project" card with no duration badge', async () => {
+    const f = fixture('video');
+    // Only badge is nested in .flags, as on a folder file: the DOM refuses it as an insertBefore reference.
+    const nested = {}, flags = {}, added = [];
+    const media = { querySelector: sel => (sel.includes(':scope > .flags') ? flags : nested),
+        insertBefore(v, ref) { if (ref === nested) throw new Error('NotFoundError'); added.push(v); } };
+    f.card.querySelector = sel => (sel === '.media' ? media : sel === '.badge' ? nested : { style: {} });
+    await f.start();
+    assert.equal(added.length, 1);
+    assert.equal(f.hover.video.paused, false);
+});
 
 for (const kind of ['audio', 'video']) {
     test(`${kind}: Alt pauses seeking until release, including repeated keydown`, async () => {

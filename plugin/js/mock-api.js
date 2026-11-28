@@ -657,6 +657,8 @@
             orgState.revision++; saveOrgFixture();
             return true;
         },
+        undoDrop: async () => { throw new Error('There is no drop to undo.'); },
+        reapplyDrop: async () => { throw new Error('That drop can no longer be changed.'); },
         undoOrganization: async () => {
             if (orgFixture) { if (!orgState.undo) throw new Error('No organization undo available.'); orgState.redo = { groups: orgState.groups, files: orgState.files, sections: orgState.sections }; orgState.groups = orgState.undo.groups; orgState.files = orgState.undo.files; orgState.sections = orgState.undo.sections; orgState.undo = null; orgState.revision++; saveOrgFixture(); return true; }
         },

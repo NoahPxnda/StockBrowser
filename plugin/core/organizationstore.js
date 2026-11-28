@@ -187,6 +187,7 @@ class OrganizationStore {
                 const undoTags = { file: this.tags.file, before: after, after: before };
                 const next = { ...current, revision: current.revision + 1, undo: current.state, undoTags, lastManualRevision: current.revision + 1 };
                 delete next.redo;
+                delete next.lastDrop;
                 const pending = { ...current, pendingTags: { file: this.tags.file, before, after, next } };
                 this.write(pending);
                 return this.recoverTags(pending);
@@ -260,14 +261,18 @@ class OrganizationStore {
         });
     }
 
-    commit(expectedRevision, candidateState, origin) {
+    // undo: replaces the stored undo state. drop: marks the commit as an Explorer drop (doc.lastDrop),
+    // which every later commit, undo and redo forgets.
+    commit(expectedRevision, candidateState, origin, { undo, drop } = {}) {
         return this.withLock(() => {
             const current = this.load();
             if (!current) throw new Error('Organization store is uninitialized');
             if (current.revision !== expectedRevision) throw new Error('Stale organization revision');
             const state = validateState(candidateState);
             enforceOrigin(current.state, state, origin);
-            const next = { ...current, revision: current.revision + 1, state, undo: current.state };
+            const next = { ...current, revision: current.revision + 1, state, undo: undo || current.state };
+            delete next.lastDrop;
+            if (drop) next.lastDrop = drop;
             if (origin === 'manual') next.lastManualRevision = next.revision; // Undo organize refuses once a hand edit follows the run
             delete next.undoTags;
             delete next.redo;
@@ -288,7 +293,7 @@ class OrganizationStore {
         });
     }
 
-    undo(expectedRevision) {
+    undo(expectedRevision, { redo = true } = {}) {
         return this.withLock(() => {
             const current = this.load();
             if (!current) throw new Error('Organization store is uninitialized');
@@ -297,7 +302,8 @@ class OrganizationStore {
             const next = { ...current, revision: current.revision + 1, state: current.undo, undo: null, lastManualRevision: current.revision + 1 };
             delete next.undoTags;
             delete next.redo;
-            if (!current.undoTags) next.redo = current.state; // a tag undo lives in another file, so it cannot be redone
+            delete next.lastDrop;
+            if (redo && !current.undoTags) next.redo = current.state; // a tag undo lives in another file, so it cannot be redone
             if (current.undoTags) {
                 const pending = { ...current, pendingTags: { ...current.undoTags, next } };
                 // Confirm the external state before recording an Undo intent.
@@ -323,6 +329,7 @@ class OrganizationStore {
             const next = { ...current, revision: current.revision + 1, state: current.redo, undo: current.state, lastManualRevision: current.revision + 1 };
             delete next.redo;
             delete next.undoTags;
+            delete next.lastDrop;
             return JSON.parse(this.write(next)); // the text just written: no second stringify
         });
     }

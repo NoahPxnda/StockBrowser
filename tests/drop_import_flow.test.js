@@ -43,29 +43,23 @@ test('B: track dropped on a music group is linked in place, indexed and filed', 
     const r = await e.importDropped({ paths: [e.drop('new.mp3')], targetGroupId: g.id, expectedRevision: e.org.doc.revision });
     assert.equal(r.added, 1); assert.equal(r.notFiled, '');
     assert.equal(e.org.keys(e.org.doc.state, g.id).length, 3);
-    assert.equal(e.settings.get('folderTypes')[path.join(e.inbox, 'new.mp3')], 'music');
+    assert.equal(e.settings.get('folderTypes')[path.join(e.inbox, 'new.mp3')], undefined);
+    assert.equal(e.org.doc.state.assets.find(a => a.key === r.keys[0]).division, 'music');
     assert.ok(!fs.existsSync(path.join(e.localFolders[0], 'new.mp3')));
 });
 
-test('C: no Sound root: audio dropped with the Video tab active is linked as sound', async t => {
+test('C: audio of unknown length dropped with the Video tab active is linked as music', async t => {
     const e = await env(t, { Music: 'music' }, { Music: ['Alb/01.mp3'] });
     const f = e.drop('boom.wav');
     const r = await e.importDropped({ paths: [f], active: 'video' });
-    assert.equal(r.added, 1); assert.equal(e.settings.get('folderTypes')[f], 'sound');
+    assert.equal(r.added, 1); assert.equal(e.settings.get('folderTypes')[f], undefined);
+    assert.equal(e.org.doc.state.assets.find(a => a.key === r.keys[0]).division, 'music');
     assert.ok((await e.visibleKeys()).has(r.keys[0]));
 });
 
 test('D: image dropped on a Texture group', async t => {
     const e = await env(t, { Tex: 'texture', Img: 'image' }, { Tex: ['Wood/a.jpg', 'Wood/b.jpg'] });
     groupByFolder(e.org, e.localFolders[0]);
-    const g = e.org.doc.state.groups.find(x => x.division === 'texture');
-    await e.importDropped({ paths: [e.drop('c.jpg')], targetGroupId: g.id });
-    assert.equal(e.org.keys(e.org.doc.state, g.id).length, 3);
-});
-
-test('E: image dropped on a Texture group, Image root listed first', async t => {
-    const e = await env(t, { Img: 'image', Tex: 'texture' }, { Tex: ['Wood/a.jpg', 'Wood/b.jpg'] });
-    groupByFolder(e.org, e.localFolders[1]);
     const g = e.org.doc.state.groups.find(x => x.division === 'texture');
     await e.importDropped({ paths: [e.drop('c.jpg')], targetGroupId: g.id });
     assert.equal(e.org.keys(e.org.doc.state, g.id).length, 3);
@@ -78,28 +72,28 @@ test('F: same file twice in one drop makes one link', async t => {
     assert.equal(r.added, 1);
 });
 
-test('G: a video clip dropped on a GIF group is filed; an image is refused', async t => {
+test('G: a video clip dropped on a GIF group is filed; an image goes to Ungrouped', async t => {
     const e = await env(t, { Gif: 'gif' }, { Gif: ['Loops/a.mp4', 'Loops/b.mp4'] });
     groupByFolder(e.org, e.localFolders[0]);
     const g = e.org.doc.state.groups.find(x => x.division === 'gif');
     assert.ok(g, JSON.stringify(e.org.doc.state.groups.map(x => x.division)));
     const r = await e.importDropped({ paths: [e.drop('c.mp4'), e.drop('still.png')], targetGroupId: g.id });
-    assert.equal(r.notFiled, '');
-    assert.deepEqual(r.refused.map(x => x.name), ['still.png']);
+    assert.match(r.text, /went to Ungrouped: they are not gif\./);
+    const still = r.keys.find(k => e.org.doc.state.assets.find(a => a.key === k).kind === 'image');
+    assert.equal(e.org.doc.state.placements.find(p => p.assetKey === still).groupId.value, null);
     assert.equal(e.org.keys(e.org.doc.state, g.id).length, 3);
 });
 
-test('H: drop onto a personal album group: linked, not filed, asks to confirm', async t => {
+test('H: a personal album group refuses the drop before anything is linked', async t => {
     const e = await env(t, { Music: 'music' }, { Music: ['Alb/01.mp3', 'Alb/02.mp3'] });
     groupByFolder(e.org, e.localFolders[0]);
     const g = e.org.doc.state.groups[0], keys = e.org.keys(e.org.doc.state, g.id);
     const hash = require('crypto').createHash('sha256').update([...keys].sort().join('\n')).digest('hex');
     e.org.change(s => { s.groups.find(x => x.id === g.id).albumIdentity = { value: { version: 1, source: 'musicbrainz', releaseGroupId: '11111111-2222-3333-4444-555555555555', title: 'X', memberKeys: [...keys].sort(), memberHash: hash }, origin: 'manual' }; }, e.org.doc.revision);
     const r = await e.importDropped({ paths: [e.drop('n.mp3')], targetGroupId: g.id });
-    assert.equal(r.added, 1); assert.equal(r.filed, 0); assert.match(r.notFiled, /Preview and confirm/);
-    const req = { action: 'move', keys: r.keys, targetId: g.id, expectedRevision: e.org.current().revision };
-    e.org.edit({ ...req, confirmation: e.org.previewEdit(req).confirmation });
-    assert.equal(e.org.keys(e.org.doc.state, g.id).length, 3);
+    assert.equal(r.text, 'Add to personal albums from Edit library.');
+    assert.equal(r.added, 0); assert.deepEqual(e.settings.get('linkedPaths'), []);
+    assert.equal(e.org.keys(e.org.doc.state, g.id).length, 2);
 });
 
 test('I: re-dropping a file already in the target group is harmless', async t => {
@@ -125,11 +119,18 @@ test('K: no folders at all: the file is still linked and listed', async t => {
     assert.ok((await e.visibleKeys()).has(r.keys[0]));
 });
 
-test('M: drop on a deleted group fails before linking', async t => {
+test('M: drop on a deleted group is refused before linking', async t => {
     const e = await env(t, { Music: 'music' }, { Music: ['Alb/01.mp3', 'Alb/02.mp3'] });
-    const p = e.drop('x.mp3');
-    await assert.rejects(e.importDropped({ paths: [p], targetGroupId: 'gone' }), /changed/);
+    const r = await e.importDropped({ paths: [e.drop('x.mp3')], targetGroupId: 'gone' });
+    assert.equal(r.text, 'That group has changed. Refresh and select it again.');
     assert.deepEqual(e.settings.get('linkedPaths'), []);
+});
+
+test('N: a vanished source is refused and the rest is linked', async t => {
+    const e = await env(t, {});
+    const r = await e.importDropped({ paths: [path.join(e.inbox, 'gone.mp4'), e.drop('here.mp4')] });
+    assert.equal(r.added, 1);
+    assert.deepEqual(r.refused, [{ name: 'gone.mp4', reason: 'File not found.' }]);
 });
 
 const external = (e, rels) => { const d = path.join(e.base, 'ext'); make(d, rels); return d; };
@@ -163,7 +164,8 @@ test('Q: removing a link removes its files', async t => {
     const left = await e.visibleKeys();
     assert.ok(r.keys.every(k => !left.has(k)));
     const found = await folders.search({ query: '', kind: 'video', page: 1, perPage: 100, groups: true }, { settings: e.settings });
-    assert.equal(found.items.length, 0);
+    // The folder's group stays, empty, to relink later (project() keeps missing placements); no file shows.
+    assert.ok(found.items.every(i => !i.files?.length && !r.keys.includes(i.key)), JSON.stringify(found.items));
     assert.ok(fs.existsSync(loose));
 });
 

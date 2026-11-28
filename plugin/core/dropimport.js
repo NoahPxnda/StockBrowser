@@ -1,34 +1,33 @@
-// Files and folders dragged in from File Explorer: decide what each one is (planDrop), then link it
-// where it is and file it (importDrop). Nothing is copied, moved or changed on disk.
+// Files and folders dragged in from File Explorer: classify them (walkDrop), link them where they are,
+// and group them as one organization edit (importDrop, planned by dropplan.js). Nothing on disk changes.
 const fs = require('node:fs');
 const path = require('node:path');
+const { randomUUID } = require('node:crypto');
 const { entfilter, makeExcluder } = require('./sources/folders');
+const { personalAlbum } = require('./organization');
+const { FITS, COVER, kindOf, norm: label, planDrop, outcomeText } = require('./dropplan');
 
-const EXT_KIND = {
-    video: /\.(mp4|mov|m4v|mkv|webm|avi|mxf)$/i,
-    image: /\.(jpe?g|png|tiff?|webp|bmp|exr|psd)$/i,
-    audio: /\.(wav|mp3|flac|aiff?|m4a|ogg|opus)$/i,
-};
-// Which organisation divisions a kind of file may be filed into (GIF folders hold video clips, like folders.js TYPE_KIND).
-const FITS = { video: ['video', 'gif'], image: ['image', 'texture', 'illustration'], audio: ['music', 'sfx'] };
-const FOLDER_TYPE = { sfx: 'sound' };
-// Cover pictures do not decide a folder's type: an album stays Music.
-const COVER = /^(cover|folder|front|albumart|poster)\.(jpe?g|png|webp)$/i;
+// Link types that decide a file's division; every other dropped path is linked as Auto.
+const TYPED = ['texture', 'illustration', 'gif'];
+const SUBS = /\.(srt|ass|vtt)$/i;
+const NO_MEDIA = 'No video, audio or image files in this drop. Nothing added.';
+const CHANGED = 'That group has changed. Refresh and select it again.';
+const PERSONAL = 'Add to personal albums from Edit library.';
+const AUDIO_PER_FOLDER = 5, LOOSE_PROBES = 200, PROBES = 120;
+const NATURAL = new Intl.Collator(undefined, { numeric: true });
 
-const kindOf = name => Object.keys(EXT_KIND).find(k => EXT_KIND[k].test(name)) || null;
 const norm = p => path.resolve(p).toLowerCase();
 const inside = (file, root) => { const r = path.relative(norm(root), norm(file)); return !!r && !r.startsWith('..') && !path.isAbsolute(r); };
+const sizeOf = async file => { try { return (await fs.promises.stat(file)).size; } catch { return null; } };
+const each = async (items, limit, fn) => {
+    let next = 0;
+    await Promise.all(Array.from({ length: Math.min(limit, items.length) }, async () => { while (next < items.length) await fn(items[next++]); }));
+};
 
-// The division a file lands in: its kind, with audio resolved by the target group or the active tab.
-function divisionFor(kind, targetDivision, active) {
-    if (kind === 'audio') return targetDivision || (active === 'music' ? 'music' : 'sfx');
-    return targetDivision && FITS[kind].includes(targetDivision) ? targetDivision : kind;
-}
-
-// listed: the files the Library already shows ({ path }); libraryEntries: downloads ({ key, localFile }).
-// link entries: { path, type, files: new files under it, skip: duplicates under it }.
-async function planDrop(paths, { settings = {}, listed = [], libraryEntries = [], targetDivision = null, active = null } = {}) {
-    const plan = { link: [], file: [], duplicate: [], already: [], refused: [] };
+// listed: the files the Library already shows ({ path }). division: the target's, when it has one.
+// link entries: { path, type, files: new files under it, skip: duplicates and covers under it }.
+async function walkDrop(paths, { settings = {}, listed = [], division = null } = {}) {
+    const plan = { link: [], file: [], duplicate: [], twins: [], already: [], refused: [], tops: [], counts: { covers: 0, subs: 0, notMedia: 0 } };
     const library = settings.libraryDir || '';
     const excluded = makeExcluder(settings.scanExclude);
     const known = new Set(listed.map(f => norm(f.path)));
@@ -38,9 +37,7 @@ async function planDrop(paths, { settings = {}, listed = [], libraryEntries = []
         if (!byName.has(name)) byName.set(name, []);
         byName.get(name).push(f.path);
     }
-    const downloads = new Map(libraryEntries.filter(e => e.localFile).map(e => [norm(e.localFile), e.key]));
     const refuse = (file, reason) => plan.refused.push({ name: path.basename(file) || file, reason });
-    const sizeOf = async file => { try { return (await fs.promises.stat(file)).size; } catch { return null; } };
 
     // The folder index's own rules, so nothing is planned that it will not list.
     const walk = async (dir, depth, found) => {
@@ -60,85 +57,236 @@ async function planDrop(paths, { settings = {}, listed = [], libraryEntries = []
         if (path.parse(top).root === top) { refuse(top, 'Drop a folder, not a whole drive.'); continue; }
         let stat;
         try { stat = await fs.promises.stat(top); } catch { refuse(top, 'File not found.'); continue; }
+        const dir = stat.isDirectory();
         let found = [top];
-        if (stat.isDirectory()) { found = []; await walk(top, 0, found); }
-
-        const media = found.filter(f => kindOf(f));
-        const main = media.filter(f => !COVER.test(path.basename(f)));
-        const divisions = new Set((main.length ? main : media).map(kindOf)
-            .filter((kind, i, all) => !targetDivision || FITS[all[i]].includes(targetDivision))
-            .map(kind => divisionFor(kind, targetDivision, active)));
-        const [only] = divisions;
-        const type = divisions.size === 1 ? FOLDER_TYPE[only] || only : 'auto';
-        const coversOnly = main.length && (type === 'music' || type === 'sound'); // left out without a message
+        if (dir) { found = []; await walk(top, 0, found); }
+        plan.tops.push({ path: top, dir });
 
         const files = [], skip = [];
         for (const file of found) {
             if (seen.has(norm(file))) continue;
             seen.add(norm(file));
             const name = path.basename(file), kind = kindOf(name);
-            if (coversOnly && COVER.test(name)) continue;
-            if (!kind) { refuse(file, 'Unsupported file type.'); continue; }
+            if (dir && COVER.test(name)) { plan.counts.covers++; if (!known.has(norm(file))) skip.push(norm(file)); continue; }
+            if (!kind) { plan.counts[SUBS.test(name) ? 'subs' : 'notMedia']++; refuse(file, 'Unsupported file type.'); continue; }
             if (name.startsWith('.')) { refuse(file, 'Hidden files are not shown in the Library.'); continue; }
-            if (targetDivision && !FITS[kind].includes(targetDivision)) { refuse(file, `Does not fit this ${targetDivision} group.`); continue; }
-            if (library && (norm(file) === norm(library) || inside(file, library))) {
-                const key = downloads.get(norm(file));
-                if (key) plan.file.push({ path: file, key }); else plan.already.push(name);
-                continue;
-            }
+            if (library && (norm(file) === norm(library) || inside(file, library))) { plan.already.push(name); continue; }
             if (known.has(norm(file))) { plan.file.push({ path: file }); continue; }
             const twins = byName.get(name.toLowerCase());
             if (twins) {
                 const size = await sizeOf(file);
-                if ((await Promise.all(twins.map(sizeOf))).includes(size)) { plan.duplicate.push(name); skip.push(norm(file)); continue; }
+                if ((await Promise.all(twins.map(sizeOf))).includes(size)) {
+                    plan.duplicate.push(name); plan.twins.push({ path: file, kind, size }); skip.push(norm(file)); continue;
+                }
             }
             files.push(file);
         }
-        if (files.length) plan.link.push({ path: top, type, files, skip: stat.isDirectory() ? skip : [] });
+        const typed = TYPED.includes(division) && files.every(f => FITS[kindOf(path.basename(f))].includes(division));
+        if (files.length) plan.link.push({ path: top, type: typed ? division : 'auto', files, skip: dir ? skip : [] });
     }
     return plan;
 }
 
-// The whole drop (main.js stock:importDropped): plan, link, index, then file into the target group.
-// The links are kept whatever the filing does; its error comes back as notFiled.
-async function importDrop({ paths, targetGroupId = null, active = null }, { settings, organization, folderSource, libraryEntries = [] }) {
-    const targetDivision = targetGroupId ? organization.group(organization.current().state, targetGroupId).division : null;
-    const shown = async () => (await folderSource.libraryFiles(settings)).filter(folderSource.typeAllows(settings));
-    const plan = await planDrop(paths, { settings: { libraryDir: settings.get('libraryDir'), scanExclude: settings.get('scanExclude') }, listed: await shown(), libraryEntries, targetDivision, active });
-    if (plan.link.length) {
-        // Read and written with no await in between, so two drops cannot lose each other's links.
-        const old = settings.get('linkedPaths') || [];
-        const have = new Set([...old, ...(settings.get('localFolders') || [])].map(norm));
-        const added = plan.link.filter(l => !have.has(norm(l.path)));
-        const folderTypes = { ...settings.get('folderTypes') };
-        for (const l of added) { if (l.type === 'auto') delete folderTypes[l.path]; else folderTypes[l.path] = l.type; }
-        const wanted = new Set(plan.link.flatMap(l => l.files).map(norm));
-        const linkSkip = new Set((settings.get('linkSkip') || []).filter(s => !wanted.has(s)));
-        for (const l of plan.link) for (const s of l.skip) linkSkip.add(s);
-        settings.update({ linkedPaths: [...old, ...added.map(l => l.path)], folderTypes, linkSkip: [...linkSkip] });
-        folderSource.rescan('links');
-    }
-    // A grouped search registers the new files with the organization (no Scan again needed).
-    await folderSource.search({ query: '', kind: 'video', page: 1, perPage: 1, groups: true }, { settings });
-    const registered = new Map((await shown()).map(f => [norm(f.path), f]));
-    const refused = [...plan.refused];
-    const keysOf = files => files.flatMap(file => {
-        const hit = registered.get(norm(file));
-        if (hit) return [folderSource.fileKey(hit)];
-        refused.push({ name: path.basename(file), reason: 'Skipped by scan rules.' });
-        return [];
-    });
-    const linkedKeys = keysOf(plan.link.flatMap(l => l.files));
-    const filedKeys = [...plan.file.filter(f => f.key).map(f => f.key), ...keysOf(plan.file.filter(f => !f.key).map(f => f.path))];
-    const keys = [...linkedKeys, ...filedKeys];
-    let notFiled = '';
-    // Registering moved the revision on, so the move uses the current one.
-    if (targetGroupId && keys.length) {
-        try { organization.edit({ action: 'move', keys, targetId: targetGroupId, expectedRevision: organization.current().revision }); }
-        catch (err) { notFiled = err.message; }
-    }
-    return { added: linkedKeys.length, linked: linkedKeys.length, filed: notFiled ? 0 : filedKeys.length,
-        duplicate: plan.duplicate.length, already: plan.already.length, refused, notFiled, keys };
+// Length from a WAV header (data size over byte rate), or null.
+function wavDuration(file) {
+    let handle;
+    try {
+        handle = fs.openSync(file, 'r');
+        const head = Buffer.alloc(64 * 1024);
+        const length = fs.readSync(handle, head, 0, head.length, 0);
+        if (head.toString('latin1', 0, 4) !== 'RIFF' || head.toString('latin1', 8, 12) !== 'WAVE') return null;
+        let rate = 0;
+        for (let at = 12; at + 8 <= length;) {
+            const id = head.toString('latin1', at, at + 4), size = head.readUInt32LE(at + 4);
+            if (id === 'fmt ' && at + 20 <= length) rate = head.readUInt32LE(at + 16);
+            if (id === 'data') return rate && size && size !== 0xffffffff ? size / rate : null;
+            at += 8 + size + (size % 2);
+        }
+        return null;
+    } catch { return null; }
+    finally { if (handle !== undefined) fs.closeSync(handle); }
 }
 
-module.exports = { planDrop, importDrop, kindOf };
+// The dropped tree dropplan reads: file nodes under their folders, drop order for tops, names within.
+function treeOf(tops, files) {
+    const tree = [];
+    for (const top of tops) {
+        if (tops.some(o => o !== top && o.dir && inside(top.path, o.path))) continue;
+        if (!top.dir) { const f = files.get(norm(top.path)); if (f) tree.push(f); continue; }
+        const root = { name: path.basename(top.path), path: top.path, dir: true, children: [] };
+        const dirs = new Map([[norm(top.path), root]]);
+        const folder = dir => {
+            let node = dirs.get(norm(dir));
+            if (!node) { node = { name: path.basename(dir), path: dir, dir: true, children: [] }; dirs.set(norm(dir), node); folder(path.dirname(dir)).children.push(node); }
+            return node;
+        };
+        for (const f of files.values()) if (inside(f.path, top.path)) folder(path.dirname(f.path)).children.push(f);
+        for (const node of dirs.values()) node.children.sort((a, b) => NATURAL.compare(a.name, b.name));
+        if (root.children.length) tree.push(root);
+    }
+    return tree;
+}
+
+// Cached lengths first; then a few probes, enough to tell music from sound and episodes from clips.
+async function measure(tree, durations) {
+    const loose = [], probe = [];
+    const timed = node => node.kind !== 'image' && !node.duplicate;
+    const visit = node => {
+        const files = node.children.filter(n => !n.dir && !n.duplicate);
+        const audio = files.filter(f => f.kind === 'audio');
+        const n = Math.min(AUDIO_PER_FOLDER, audio.length);
+        for (let i = 0; i < n; i++) probe.push(audio[n === 1 ? 0 : Math.round(i * (audio.length - 1) / (n - 1))]);
+        const video = files.find(f => f.kind === 'video');
+        if (video) probe.push(video);
+        for (const child of node.children) {
+            if (child.dir) visit(child);
+            else if (timed(child)) child.duration = durations.known(child.path) || null;
+        }
+    };
+    for (const node of tree) {
+        if (node.dir) visit(node);
+        else if (timed(node)) { node.duration = durations.known(node.path) || null; if (node.kind === 'audio') loose.push(node); }
+    }
+    const todo = [...loose.slice(0, LOOSE_PROBES), ...probe].filter(f => !f.duration).slice(0, PROBES);
+    await each(todo, 4, async f => { try { f.duration = await durations.probe(f.path, f.kind) || null; } catch { f.duration = null; } });
+}
+
+// The organization as dropplan reads it.
+function snapshotOf(state) {
+    const franchises = new Map();
+    for (const g of state.groups.filter(g => g.role === 'umbrella' && ['video', 'music'].includes(g.division))) {
+        const id = label(g.label.value);
+        if (!franchises.has(id)) franchises.set(id, { label: g.label.value, umbrellas: {}, dividers: {} });
+        const f = franchises.get(id);
+        f.umbrellas[g.division] ||= g.id;
+        if (f.umbrellas[g.division] !== g.id) continue;
+        f.dividers[g.division] = state.sections.filter(x => x.groupId === g.id).map(x => x.label.value);
+        f.color ||= g.color?.value;
+    }
+    return {
+        franchises: [...franchises.values()],
+        sets: state.groups.filter(g => g.role === 'set').map(g => ({ id: g.id, division: g.division, label: g.label.value, parent: g.parent?.value || null, section: g.section?.value || null, personal: !!personalAlbum(g) })),
+        sections: state.sections.map(x => ({ id: x.id, groupId: x.groupId, label: x.label.value })),
+    };
+}
+
+// Why a target cannot take a drop, checked before anything is linked.
+function refusalFor(target, state) {
+    if (target.type === 'group') {
+        const g = state?.groups.find(g => g.id === target.id && g.role === 'set');
+        return !g ? CHANGED : personalAlbum(g) ? PERSONAL : '';
+    }
+    if (target.type !== 'franchise' && target.type !== 'section') return '';
+    const owners = (state?.groups || []).filter(g => g.role === 'umbrella' && label(g.label.value) === label(target.label)
+        && (target.type === 'franchise' || g.division === target.division));
+    const found = target.type === 'franchise' ? owners.length
+        : owners.some(g => state.sections.some(x => x.groupId === g.id && label(x.label.value) === label(target.section)));
+    return found ? '' : CHANGED;
+}
+
+// Removes exactly the links one drop added; links from before it stay.
+function unlink({ links, skips }, { settings, folderSource }) {
+    if (!links.length && !skips.length) return;
+    const gone = new Set(links.map(norm)), skipped = new Set(skips);
+    const folderTypes = { ...settings.get('folderTypes') };
+    for (const link of links) delete folderTypes[link];
+    settings.update({
+        linkedPaths: (settings.get('linkedPaths') || []).filter(p => !gone.has(norm(p))),
+        folderTypes,
+        linkSkip: (settings.get('linkSkip') || []).filter(s => !skipped.has(s)),
+    });
+    folderSource.rescan('links');
+}
+
+// The whole drop (main.js stock:importDropped): classify, link, index, plan, and one organization edit.
+async function importDrop({ paths, target = null, targetGroupId = null, active = null },
+    { settings, organization, folderSource, durations = { known: wavDuration, probe: () => null } }) {
+    target ||= targetGroupId ? { type: 'group', id: targetGroupId }
+        : active === 'music' ? { type: 'tab', division: 'music' } : active === 'audio' ? { type: 'tab', division: 'sfx' } : { type: 'grid' };
+    if (target.type === 'group') target = { ...target, id: String(target.id).split(':').pop() };
+    const result = (outcome, extra = {}) => ({ outcome, text: outcomeText(outcome), dropId: null, revision: null, keys: [], ops: null,
+        added: 0, linked: 0, filed: 0, duplicate: 0, refused: [], notFiled: '', ...extra });
+    const state = () => organization.store.load()?.state;
+    const early = refusalFor(target, state());
+    if (early) return result({ target, refused: early });
+
+    const shown = async () => (await folderSource.libraryFiles(settings)).filter(folderSource.typeAllows(settings));
+    const division = target.type === 'group' ? state().groups.find(g => g.id === target.id).division : target.division || null;
+    const walk = await walkDrop(paths, { settings: { libraryDir: settings.get('libraryDir'), scanExclude: settings.get('scanExclude') }, listed: await shown(), division });
+    if (!walk.link.length && !walk.file.length && !walk.twins.length && !walk.already.length) {
+        const [only] = walk.refused;
+        const text = walk.refused.length === 1 && only.reason !== 'Unsupported file type.' ? only.reason : NO_MEDIA;
+        return result({ target, refused: text }, { refused: walk.refused });
+    }
+
+    // Read and written with no await in between, so two drops cannot lose each other's links.
+    const drop = { id: randomUUID(), links: [], skips: [] };
+    if (walk.link.length) {
+        const old = settings.get('linkedPaths') || [];
+        const have = new Set([...old, ...(settings.get('localFolders') || [])].map(norm));
+        const added = walk.link.filter(l => !have.has(norm(l.path)));
+        const folderTypes = { ...settings.get('folderTypes') };
+        for (const l of added) { if (l.type === 'auto') delete folderTypes[l.path]; else folderTypes[l.path] = l.type; }
+        const wanted = new Set(walk.link.flatMap(l => l.files).map(norm));
+        const linkSkip = new Set((settings.get('linkSkip') || []).filter(s => !wanted.has(s)));
+        for (const s of walk.link.flatMap(l => l.skip)) if (!linkSkip.has(s)) { linkSkip.add(s); drop.skips.push(s); }
+        drop.links = added.map(l => l.path);
+        settings.update({ linkedPaths: [...old, ...drop.links], folderTypes, linkSkip: [...linkSkip] });
+        folderSource.rescan('links');
+    }
+    try {
+        // A grouped search registers the new files with the organization (no Scan again needed).
+        await folderSource.search({ query: '', kind: 'video', page: 1, perPage: 1, groups: true }, { settings });
+        const registered = new Map((await shown()).map(f => [norm(f.path), f]));
+        const types = settings.get('folderTypes') || {};
+        const files = new Map(), refused = [...walk.refused];
+        const take = (file, fresh) => {
+            const hit = registered.get(norm(file));
+            if (!hit) { refused.push({ name: path.basename(file), reason: 'Skipped by scan rules.' }); return []; }
+            const key = folderSource.fileKey(hit);
+            files.set(norm(file), { name: path.basename(file), path: file, kind: hit.kind, size: 0, duration: null, key, topType: types[hit.top], fresh });
+            return [key];
+        };
+        const linked = walk.link.flatMap(l => l.files).flatMap(f => take(f, true));
+        const filed = walk.file.flatMap(f => take(f.path, false));
+        await each([...files.values()], 32, async f => { f.size = await sizeOf(f.path) || 0; });
+        for (const t of walk.twins) files.set(norm(t.path), { ...t, name: path.basename(t.path), duplicate: true });
+        const tree = treeOf(walk.tops, files);
+        tree.counts = { ...walk.counts, already: walk.already.length, duplicate: walk.duplicate.length, refused: walk.refused.length };
+        await measure(tree, durations);
+
+        // No await from here to the edit, so the plan is made on the revision it is applied to.
+        const now = state() || { assets: [], groups: [], placements: [], sections: [] };
+        const divisions = new Map(now.assets.map(a => [a.key, a.division]));
+        const places = new Map(now.placements.map(p => [p.assetKey, p.groupId.value]));
+        const personal = new Set(now.groups.filter(personalAlbum).map(g => g.id));
+        for (const f of files.values()) if (!f.duplicate) {
+            const groupId = places.get(f.key) || null;
+            f.listed = f.fresh ? null : { groupId, personal: personal.has(groupId), division: divisions.get(f.key) };
+        }
+        const { edit, outcome } = planDrop(tree, target, snapshotOf(now));
+        const counted = { duplicate: walk.duplicate.length, refused };
+        if (outcome.refused || !edit.sets.length && !(outcome.added + outcome.movedIn)) {
+            unlink(drop, { settings, folderSource });
+            if (outcome.refused) return result(outcome, { ...counted, refused: [...refused, ...walk.link.flatMap(l => l.files).map(f => ({ name: path.basename(f), reason: outcome.refused }))] });
+            return result(outcome, { ...counted, filed: filed.length, keys: filed });
+        }
+        const doc = organization.edit({ action: 'drop', ops: edit, drop, expectedRevision: organization.current().revision });
+        return result(outcome, { ...counted, dropId: drop.id, revision: doc.revision, ops: edit,
+            added: linked.length, linked: linked.length, filed: filed.length, keys: [...linked, ...filed] });
+    } catch (err) {
+        unlink(drop, { settings, folderSource });
+        throw err;
+    }
+}
+
+// Undo of the last drop: the organization first (a stale revision unlinks nothing), then its links.
+function undoDrop(revision, { settings, organization, folderSource }) {
+    const drop = organization.current().lastDrop;
+    if (!drop) throw new Error('There is no drop to undo.');
+    const doc = organization.undo(revision, { redo: false });
+    unlink(drop, { settings, folderSource });
+    return doc;
+}
+
+module.exports = { walkDrop, wavDuration, snapshotOf, importDrop, undoDrop, kindOf };

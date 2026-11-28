@@ -207,8 +207,13 @@ class LocalMedia {
         try { return this.audioHeaders.get(fileSig(file))?.duration || 0; } catch { return 0; }
     }
 
+    // Length of any media file (a video needs no audio stream), in seconds or null.
+    async probeDuration(file) {
+        return (await this.inspectAudio(file, { anyStream: true })).duration || null;
+    }
+
     // Input-header evidence only; a failed read is unavailable evidence, not a corrupt-file verdict.
-    async inspectAudio(file, { signal, spawnFn = spawn } = {}) {
+    async inspectAudio(file, { signal, spawnFn = spawn, anyStream = false } = {}) {
         if (signal?.aborted) return { state: 'unavailable', reason: 'cancelled' };
         let sig;
         try {
@@ -233,7 +238,7 @@ class LocalMedia {
             signal?.addEventListener('abort', abort, { once: true });
             Promise.resolve().then(() => this.ffmpegPath()).then(ff => {
                 if (finished) return;
-                child = track(spawnFn(ff, ['-hide_banner', '-nostdin', '-i', file, '-map', '0:a:0', '-t', '0', '-f', 'null', '-'], { windowsHide: true }));
+                child = track(spawnFn(ff, ['-hide_banner', '-nostdin', '-i', file, ...(anyStream ? [] : ['-map', '0:a:0']), '-t', '0', '-f', 'null', '-'], { windowsHide: true }));
                 child.stdout.resume();
                 child.stderr.on('data', chunk => {
                     if (finished) return;
@@ -255,7 +260,7 @@ class LocalMedia {
         if (result.state === 'measured') {
             try { if (fileSig(file) !== sig) return { state: 'unavailable', reason: 'changed' }; }
             catch { return { state: 'unavailable', reason: 'changed' }; }
-            this.audioHeaders.set(sig, result);
+            if (!anyStream) this.audioHeaders.set(sig, result); // the cache is evidence of an audio stream
         }
         return { ...result };
     }

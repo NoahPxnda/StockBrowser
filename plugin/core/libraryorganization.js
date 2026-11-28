@@ -36,6 +36,87 @@ function dropEmptied(before, after) {
     }
 }
 
+// The ops of one Explorer drop (dropplan.js): checked whole before anything is applied.
+function checkDrop(state, ops) {
+    const bad = () => { throw new Error('Invalid drop.'); };
+    const text = v => typeof v === 'string' && !!v;
+    const name = v => text(v) && !!clean(v);
+    if (!ops || ['assets', 'umbrellas', 'sections', 'sets'].some(k => !Array.isArray(ops[k]) || ops[k].some(x => !x || typeof x !== 'object'))) bad();
+    if (ops.sets.length > 500 || ops.umbrellas.length + ops.sections.length > 2000 || ops.assets.length > 100000) bad();
+    const keys = ops.sets.flatMap(o => Array.isArray(o.keys) && o.keys.length ? o.keys : bad());
+    if (keys.length > 100000 || new Set(keys).size !== keys.length) bad();
+    const known = new Set(state.assets.map(a => a.key));
+    if ([...keys, ...ops.assets.map(o => o.key)].some(k => !known.has(k))) throw new Error('A dropped file changed. Refresh and try again.');
+    const refs = new Set(state.groups.map(g => g.id).concat(state.sections.map(x => x.id)));
+    for (const o of [...ops.umbrellas, ...ops.sections]) { if (!/^new:\d+$/.test(o.ref) || refs.has(o.ref)) bad(); refs.add(o.ref); }
+    const link = v => v === null || v === undefined || refs.has(v);
+    if (ops.assets.some(o => !['music', 'sfx'].includes(o.division))
+        || ops.umbrellas.some(o => !DIVISIONS.has(o.division) || !name(o.label) || o.color !== undefined && !(Number.isInteger(o.color) && o.color >= 1 && o.color <= 6))
+        || ops.sections.some(o => !refs.has(o.owner) || !name(o.label))
+        || ops.sets.some(o => !DIVISIONS.has(o.division) || (o.into ? !refs.has(o.into) : !name(o.label) || !link(o.parent) || !link(o.section)))) bad();
+}
+
+function applyDrop(state, ops) {
+    const changed = () => { throw new Error('That group has changed. Refresh and select it again.'); };
+    const { personalAlbum } = require('./organization');
+    const assets = new Map(state.assets.map(a => [a.key, a]));
+    for (const o of ops.assets) {
+        const a = assets.get(o.key);
+        if (a.kind !== 'audio') changed();
+        a.division = o.division;
+    }
+    const ids = new Map(), colours = new Map();
+    const resolve = ref => ids.get(ref) || ref || null;
+    const groups = new Map(state.groups.map(g => [g.id, g]));
+    const add = g => { state.groups.push(g); groups.set(g.id, g); return g; };
+    const make = (division, role, label, parent) => ({ id: randomUUID(), division, role, label: decision(clean(label)), parent: decision(parent), metadata: decision({ legacyType: groupType(division, role) }) });
+    for (const o of ops.umbrellas) {
+        const g = add(make(o.division, 'umbrella', o.label, null));
+        // Umbrellas of one franchise made together share a colour.
+        const colour = o.color || colours.get(o.franchise) || randomInt(1, 7);
+        if (o.franchise) colours.set(o.franchise, colour);
+        g.color = decision(colour);
+        ids.set(o.ref, g.id);
+    }
+    for (const o of ops.sections) {
+        const groupId = resolve(o.owner);
+        if (groups.get(groupId)?.role !== 'umbrella') changed();
+        const section = { id: randomUUID(), groupId, label: decision(clean(o.label)), order: decision(state.sections.filter(x => x.groupId === groupId).length) };
+        state.sections.push(section);
+        ids.set(o.ref, section.id);
+    }
+    const placed = new Map(state.placements.map(p => [p.assetKey, p]));
+    const moved = new Set();
+    for (const o of ops.sets) {
+        let target;
+        if (o.into) {
+            target = groups.get(o.into);
+            if (target?.role !== 'set' || target.division !== o.division) changed();
+        } else {
+            const parent = resolve(o.parent), section = resolve(o.section);
+            const owner = parent && groups.get(parent);
+            if (parent && (owner?.role !== 'umbrella' || owner.division !== o.division)) changed();
+            if (section && !state.sections.some(x => x.id === section && x.groupId === parent)) changed();
+            const orders = state.groups.filter(g => g.division === o.division && (g.parent?.value || null) === parent && g.order).map(g => g.order.value);
+            target = make(o.division, 'set', o.label, parent);
+            if (section) target.section = decision(section);
+            if (orders.length) target.order = decision(Math.max(...orders) + 1);
+            add(target);
+        }
+        for (const key of o.keys) {
+            const p = placed.get(key);
+            if (!p || divisionOf(assets.get(key)) !== o.division) changed();
+            const from = p.groupId.value;
+            if (from === target.id) continue;
+            if (personalAlbum(target) || from && groups.get(from) && personalAlbum(groups.get(from))) changed();
+            p.groupId = decision(target.id);
+            delete p.section;
+            moved.add(key);
+        }
+    }
+    state.exclusions = state.exclusions.filter(e => e.kind !== 'ungrouped' || !moved.has(e.assetKey));
+}
+
 class LibraryOrganization {
     constructor({ file, downloads = () => [], version = null, tags = null }) {
         this.store = new OrganizationStore(file, tags);
@@ -161,10 +242,12 @@ class LibraryOrganization {
         return doc;
     }
 
-    change(action, expectedRevision = this.doc?.revision, origin = 'manual') {
+    // opts.undo: apply to that state instead of the current one. opts.drop: commit even when nothing changed.
+    change(action, expectedRevision = this.doc?.revision, origin = 'manual', opts = {}) {
         const doc = this.current();
         if (expectedRevision !== doc.revision) throw new Error('Stale organization revision. Refresh and try again.');
-        const state = structuredClone(doc.state);
+        const base = opts.undo || doc.state;
+        const state = structuredClone(base);
         action(state);
         for (const g of state.groups) if (g.collage) { // a collage pick stops counting when its group leaves the franchise
             const kids = g.collage.value.filter(c => state.groups.some(x => x.id === c && x.parent?.value === g.id));
@@ -172,21 +255,29 @@ class LibraryOrganization {
         }
         if (origin === 'manual') {
             // AI commits may not delete protected groups; they clear their own.
-            dropEmptied(doc.state, state);
+            dropEmptied(base, state);
         }
         // A new franchise starts with a random colour; AI and scan ones get theirs on the next refresh (colourFranchises).
         if (origin === 'manual') {
-            const existing = new Set(doc.state.groups.map(g => g.id));
+            const existing = new Set(base.groups.map(g => g.id));
             for (const g of state.groups) if (g.role === 'umbrella' && !g.color && !existing.has(g.id)) g.color = decision(randomInt(1, 7));
         }
-        if (JSON.stringify(state) === JSON.stringify(doc.state)) return doc;
-        this.doc = this.store.commit(expectedRevision, state, origin);
+        if (!opts.drop && JSON.stringify(state) === JSON.stringify(doc.state)) return doc;
+        this.doc = this.store.commit(expectedRevision, state, origin, opts);
         return this.doc;
     }
 
-    undo(revision) {
-        this.doc = this.store.undo(revision);
+    undo(revision, opts) {
+        this.doc = this.store.undo(revision, opts);
         return this.doc;
+    }
+
+    // An edited plan in place of the last drop: one Undo still returns to before the drop.
+    reapplyDrop(dropId, ops) {
+        const doc = this.current();
+        if (!dropId || doc.lastDrop?.id !== dropId) throw new Error('That drop can no longer be changed.');
+        checkDrop(doc.undo, ops);
+        return this.change(s => applyDrop(s, ops), doc.revision, 'manual', { undo: doc.undo, drop: doc.lastDrop });
     }
 
     redo(revision) {
@@ -488,7 +579,7 @@ class LibraryOrganization {
 
     edit(edit) {
         if (!edit || typeof edit !== 'object' || Array.isArray(edit)
-            || Object.keys(edit).some(k => !['action', 'keys', 'targetId', 'label', 'artist', 'expectedRevision', 'division', 'role', 'parentId', 'order', 'confirmation', 'names', 'fields', 'tags', 'color', 'hidden', 'collage', 'members', 'sectionId'].includes(k))
+            || Object.keys(edit).some(k => !['action', 'keys', 'targetId', 'label', 'artist', 'expectedRevision', 'division', 'role', 'parentId', 'order', 'confirmation', 'names', 'fields', 'tags', 'color', 'hidden', 'collage', 'members', 'sectionId', 'ops', 'drop'].includes(k))
             || edit.color !== undefined && (!Number.isInteger(edit.color) || edit.color < 0 || edit.color > 6)
             || edit.hidden !== undefined && typeof edit.hidden !== 'boolean'
             || ['collage', 'members'].some(k => edit[k] !== undefined && (!Array.isArray(edit[k]) || edit[k].length > 500 || edit[k].some(x => typeof x !== 'string' || !x)))
@@ -504,6 +595,12 @@ class LibraryOrganization {
         const acceptedMerge = ['merge', 'nest', 'disc'].includes(action) && personal.some(g => keys.some(key => idOf(key) === g.id) || targetId === g.id);
         if (action === 'dissolve' || acceptedMerge || membershipEdit || edit.confirmation !== undefined) {
             if (!edit.confirmation || edit.confirmation !== this.previewEdit(edit).confirmation) throw new Error('Preview and confirm this membership change first.');
+        }
+        if (action === 'drop') {
+            const { drop, ops } = edit;
+            if (typeof drop?.id !== 'string' || !drop.id || !Array.isArray(drop.links) || !Array.isArray(drop.skips)) throw new Error('Invalid drop.');
+            checkDrop(this.doc.state, ops);
+            return this.change(s => applyDrop(s, ops), expectedRevision, 'manual', { drop });
         }
         if (action === 'create' && Array.isArray(keys) && !keys.length && selectedDivision !== undefined) {
             if (!DIVISIONS.has(selectedDivision) || !['set', 'umbrella'].includes(selectedRole) || !clean(label)) throw new Error('Choose a division, role and name.');

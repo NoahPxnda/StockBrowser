@@ -49,7 +49,8 @@ const { throwIfCancelled, cancelledError } = require('./core/cancel');
 const { testKey } = require('./core/keytest');
 const { LocalMedia } = require('./core/localmedia');
 const { groupCover, coverCandidates, albumExists } = require('./core/covers');
-const { clean: cleanOrganizationName } = require('./core/organization');
+const { clean: cleanOrganizationName, DIVISIONS } = require('./core/organization');
+const { importDrop, undoDrop, wavDuration } = require('./core/dropimport');
 const { PreviewCache } = require('./core/previewcache');
 const { isLink, resolveLink } = require('./core/links');
 const { downloadPlaylist: playlistDownload, listTracks, trackStem } = require('./core/playlist');
@@ -1133,15 +1134,26 @@ function registerHandlers() {
         return shell.openExternal(url);
     }));
 
-    // Files dropped from File Explorer: link them where they are (nothing is copied or moved), then file into the target group.
-    ipcMain.handle('stock:importDropped', wrap(async ({ paths, targetGroupId, active } = {}) => {
+    // Files dropped from File Explorer: link them where they are (nothing is copied or moved) and group them as one edit.
+    const dropDurations = {
+        known: file => localMedia.measuredDuration(file) || wavDuration(file),
+        probe: (file, kind) => (kind === 'video' ? localMedia.probeDuration(file) : localMedia.inspectAudio(file).then(r => r.duration || null)),
+    };
+    const undoLastDrop = revision => {
+        const doc = undoDrop(revision, { settings, organization, folderSource });
+        return { revision: doc.revision, settings: settings.all() };
+    };
+    ipcMain.handle('stock:importDropped', wrap(async ({ paths, target, targetGroupId, active } = {}) => {
         if (!Array.isArray(paths) || !paths.length || paths.length > 500 || paths.some(p => typeof p !== 'string' || !path.isAbsolute(p))) throw new Error('Invalid drop.');
         if (targetGroupId !== undefined && targetGroupId !== null && typeof targetGroupId !== 'string') throw new Error('Invalid drop target.');
-        const result = await require('./core/dropimport').importDrop({ paths, targetGroupId, active }, { settings, organization, folderSource, libraryEntries: library.list().map(a => ({ key: a.key, localFile: a.localFile })) });
+        const text = v => v === undefined || v === null || typeof v === 'string' && v.length <= 200;
+        if (target !== undefined && target !== null && (!['grid', 'tab', 'franchise', 'section', 'group', 'newFranchise'].includes(target.type)
+            || ![target.id, target.label, target.section].every(text) || target.division && !DIVISIONS.has(target.division))) throw new Error('Invalid drop target.');
+        const result = await importDrop({ paths, target, targetGroupId, active }, { settings, organization, folderSource, durations: dropDurations });
         searcher.cache.clear();
         return { ...result, settings: settings.all() }; // the renderer must not save over the new links
     }));
-    require('./core/ipc/organization').register(ipcMain, { organization, ungroupCard, setVideoKind, setAlbumFranchise, setAlbumSection, renameFranchiseSection, removeFranchiseSection, setDivider, setFranchiseTag, folderSource, organizationEdit, remember, wrap });
+    require('./core/ipc/organization').register(ipcMain, { organization, ungroupCard, setVideoKind, setAlbumFranchise, setAlbumSection, renameFranchiseSection, removeFranchiseSection, setDivider, setFranchiseTag, folderSource, organizationEdit, undoDrop: undoLastDrop, remember, wrap });
     require('./core/ipc/cover').register(ipcMain, { coverImage, setGroupCover, assetFor, coverCandidates, youtube, settings, wrap });
     require('./core/ipc/tags').register(ipcMain, { tags, descriptive, wrap });
     ipcMain.handle('stock:chooseLibraryDir', wrap(async () => {

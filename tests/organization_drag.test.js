@@ -342,7 +342,7 @@ function explorerDrop(f, { files = true, groupKey = null, organize = false } = {
     Object.assign(context, { plural: (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`, refreshManualView: async () => f.calls.push('refreshed'), Element: Object });
     // The preload bridge delivers a FileList as nothing, so the handler must hand over a real array.
     context.api.pathsForFiles = list => (list === dropped ? [] : Array.from(list, x => x.path));
-    context.api.importDropped = async drop => { f.calls.push(['import', drop]); return { linked: 1, added: 1, filed: 0, duplicate: 0, already: 0, refused: [{ name: 'a.txt', reason: 'Unsupported file type.' }] }; };
+    context.api.importDropped = async drop => { f.calls.push(['import', drop]); return { revision: 6, text: 'Added 1 file.', outcome: {} }; };
     context.$ = sel => (sel === '#grid' ? grid : sel === '#scroller' ? {} : { classList: { add() {}, remove() {} } });
     context.document.querySelectorAll = () => [];
     const el = { closest: sel => (sel === '#scroller' ? {} : sel === '.card[data-key]' ? card : null) };
@@ -359,7 +359,7 @@ test('a file dropped on empty Library space is linked ungrouped for the active t
     const call = JSON.parse(JSON.stringify(f.calls.find(c => c[0] === 'import')[1]));
     assert.deepEqual(call, { paths: ['C:\in\a.mp4'], targetGroupId: null, active: 'music' });
     assert.ok(f.calls.includes('refreshed'));
-    assert.ok(f.calls.some(c => c[0] === 'toast' && /Linked 1 file\..*1 file refused.*a\.txt/.test(c[1])));
+    assert.ok(f.calls.some(c => c[0] === 'toast' && c[1] === 'Added 1 file.' && c[2] === 'ok'));
 });
 
 test('a drop on a group card in edit mode files into that group; outside edit mode it is ungrouped', async () => {
@@ -378,12 +378,10 @@ test('internal drags carry no Files type and are ignored by the Explorer handler
     assert.equal(f.calls.some(c => c[0] === 'import'), false);
 });
 
-test('a drop linked but not filed says so, and an accepted album offers Move anyway', async () => {
-    const f = fixture(); f.needConfirm();
-    const { e } = explorerDrop(f, { groupKey: 's1', organize: true });
-    f.context.api.importDropped = async () => ({ linked: 1, added: 1, filed: 0, duplicate: 0, already: 0, keys: ['k1'], notFiled: 'Preview and confirm this membership change first.', refused: [] });
+test('a refused drop is an error toast and refreshes nothing', async () => {
+    const f = fixture(); const { e } = explorerDrop(f, { groupKey: 's1', organize: true });
+    f.context.api.importDropped = async () => ({ revision: null, text: 'Add to personal albums from Edit library.', outcome: { refused: 'Add to personal albums from Edit library.' } });
     await f.listeners.drop(e);
-    assert.ok(f.calls.some(c => c[0] === 'toast' && c[2] === 'err' && /Linked 1 file.*Not filed/.test(c[1])));
-    assert.deepEqual(f.calls.find(c => c.action), { action: 'move', keys: ['k1'], targetId: 's1', expectedRevision: 1 });
-    assert.ok(f.calls.some(c => c[0] === 'toast' && c[3]?.label === 'Move anyway'));
+    assert.ok(f.calls.some(c => c[0] === 'toast' && c[2] === 'err' && /personal albums/.test(c[1])));
+    assert.equal(f.calls.includes('refreshed'), false);
 });

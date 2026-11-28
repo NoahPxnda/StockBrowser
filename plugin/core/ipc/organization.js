@@ -1,6 +1,6 @@
 // Organization IPC: group/section edits and undo, franchise and divider names.
 // Called once from main.js with the main process' own services; tests call it with fakes.
-function register(ipcMain, { organization, ungroupCard, setVideoKind, setAlbumFranchise, setAlbumSection, renameFranchiseSection, removeFranchiseSection, setDivider, setFranchiseTag, folderSource, organizationEdit, remember, wrap }) {
+function register(ipcMain, { organization, ungroupCard, setVideoKind, setAlbumFranchise, setAlbumSection, renameFranchiseSection, removeFranchiseSection, setDivider, setFranchiseTag, folderSource, organizationEdit, undoDrop, remember, wrap }) {
     ipcMain.handle('stock:ungroup', wrap(key => ungroupCard(key)));
     ipcMain.handle('stock:setVideoKind', wrap((keys, kind) => setVideoKind(keys, kind)));
     ipcMain.handle('stock:setFranchise', wrap((key, name, revision) => setAlbumFranchise(key, name, revision)));
@@ -17,10 +17,16 @@ function register(ipcMain, { organization, ungroupCard, setVideoKind, setAlbumFr
     ipcMain.handle('stock:organizationUngrouped', wrap(options => { const result = organization.ungrouped(options); remember?.(result.items); return result; }));
     ipcMain.handle('stock:organizationReview', wrap(options => organization.review(options)));
     ipcMain.handle('stock:organizationOverview', wrap(() => organization.overview()));
-    ipcMain.handle('stock:editGroups', wrap(edit => organizationEdit(() => organization.edit(edit))));
+    ipcMain.handle('stock:editGroups', wrap(edit => organizationEdit(() => {
+        if (edit?.action === 'drop') throw new Error('Invalid group edit.'); // only an Explorer drop makes one
+        return organization.edit(edit);
+    })));
     ipcMain.handle('stock:previewGroupEdit', wrap(edit => organization.previewEdit(edit)));
     ipcMain.handle('stock:editSections', wrap(edit => organizationEdit(() => organization.editSections(edit))));
-    ipcMain.handle('stock:undoOrganization', wrap(revision => organizationEdit(() => organization.undo(revision))));
+    // Undoing a drop also removes the links it added.
+    ipcMain.handle('stock:undoOrganization', wrap(revision => organizationEdit(() => (organization.current().lastDrop ? undoDrop(revision) : organization.undo(revision)))));
+    ipcMain.handle('stock:undoDrop', wrap(({ revision } = {}) => organizationEdit(() => undoDrop(revision))));
+    ipcMain.handle('stock:reapplyDrop', wrap(({ dropId, ops } = {}) => organizationEdit(() => organization.reapplyDrop(dropId, ops))));
     ipcMain.handle('stock:redoOrganization', wrap(revision => organizationEdit(() => organization.redo(revision))));
 }
 

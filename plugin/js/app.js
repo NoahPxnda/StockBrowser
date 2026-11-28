@@ -2163,16 +2163,11 @@
         try {
             const r = await api.importDropped({ paths, targetGroupId: t.id, active: state.kind });
             if (r.settings) state.settings = r.settings;
-            const listed = r.already + (t.id ? 0 : r.filed);
-            const parts = [r.linked ? 'Linked ' + plural(r.linked, 'file') : '', t.id && r.filed ? plural(r.filed, 'file') + ' already listed, filed' : '',
-                r.duplicate ? plural(r.duplicate, 'duplicate') + ' skipped' : '', listed ? plural(listed, 'file') + ' already in the Library' : ''].filter(Boolean);
-            const why = r.refused.length ? ` ${plural(r.refused.length, 'file')} refused: ${r.refused.slice(0, 3).map(f => `${f.name} (${f.reason})`).join('; ')}${r.refused.length > 3 ? '…' : ''}` : '';
-            const unfiled = r.notFiled ? ` Not filed in the group: ${r.notFiled}` : '';
-            toast((parts.length ? parts.join(', ') + '.' : 'Nothing linked.') + why + unfiled, r.notFiled || r.refused.length && !parts.length ? 'err' : 'ok');
-            if (t.id) manualChoices = await api.groupEditChoices().catch(() => manualChoices);
-            // An album with accepted membership asks first, like a drag inside the app (sendDrop offers "Move anyway").
-            if (/Preview and confirm/.test(r.notFiled || '') && manualChoices) await sendDrop({ action: 'move', keys: r.keys, targetId: t.id, expectedRevision: manualChoices.revision });
-            if (r.added || r.filed) await refreshManualView();
+            toast(r.text, r.outcome.refused ? 'err' : 'ok');
+            if (r.revision != null) {
+                manualChoices = await api.groupEditChoices().catch(() => manualChoices);
+                await refreshManualView();
+            }
         } catch (err) { toast(err.message, 'err'); }
     }, true);
     function manualGroupItem(g) {

@@ -718,3 +718,23 @@ test('franchises without a colour get a random one on refresh, without a new rev
     f.refresh();
     assert.equal(umbrellas().find(g => g.id === id).color.value, 2);
 });
+
+test('Library search lists downloads that are in no group', async () => {
+    const downloads = [];
+    const f = fixture(downloads);
+    f.settings.update({ libraryDir: path.join(f.dir, 'downloads') });
+    const localFile = path.join(f.dir, 'downloads', 'song.mp3');
+    downloads.push({ key: 'provider:audio:loose', source: 'provider', id: 'loose', kind: 'audio', category: 'music', title: 'Loose song', tags: '', localFile });
+    f.refresh();
+    folders.setOrganization(f.org);
+    try {
+        const find = (query, division) => folders.search({ query, kind: 'audio', division, page: 1, perPage: 100, groups: true }, { settings: f.settings });
+        const keys = async (query, division) => (await find(query, division)).items.map(i => i.key);
+        assert.ok((await keys('', 'music')).includes('provider:audio:loose'));
+        assert.ok((await keys('loose', 'music')).includes('provider:audio:loose'));
+        assert.ok(!(await keys('', 'sfx')).includes('provider:audio:loose'));
+        const album = f.refresh().groups.find(g => g.division === 'music');
+        f.org.change(s => { s.placements.find(p => p.assetKey === 'provider:audio:loose').groupId = { value: album.id, origin: 'manual' }; });
+        assert.ok(!(await keys('', 'music')).includes('provider:audio:loose'));
+    } finally { folders.setOrganization(null); }
+});

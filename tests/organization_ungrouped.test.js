@@ -33,3 +33,18 @@ test('Ungrouped searches all 10000 assets with bounded stable pages, downloads a
     assert.equal(org.ungrouped({ division: 'image' }).total, 9999);
     for (const bad of [null, [], { division: 'bad' }, { division: 'image', offset: -1 }, { division: 'image', limit: 201 }, { division: 'image', limit: 0 }, { division: 'image', query: {} }, { division: 'image', offset: 0.5 }, { division: 'image', expectedRevision: '1' }, { division: 'image', path: 'secret' }]) assert.throws(() => org.ungrouped(bad), /Invalid Ungrouped query/);
 });
+
+test('Ungrouped leaves out folder files that are no longer listed, and keeps them stored', () => {
+    const file = name => ({ key: `folders:image:${name}`, kind: 'image', name, path: path.join('fixture', name), top: 'fixture' });
+    const files = [file('stays.png'), file('goes.png')];
+    const org = new LibraryOrganization({ file: path.join(tempDir(), 'organization.json') });
+    const refresh = list => org.refresh(list, { get: () => undefined }, f => ({ key: f.key, source: 'folders', kind: f.kind, division: 'image', title: f.name }));
+    refresh(files);
+    assert.equal(org.ungrouped({ division: 'image' }).total, 2);
+    refresh(files.slice(0, 1));
+    const page = org.ungrouped({ division: 'image' });
+    assert.deepEqual([page.total, page.matching, page.items.map(i => i.key)], [1, 1, [files[0].key]]);
+    assert.equal(org.doc.state.assets.length, 2);
+    refresh(files);
+    assert.equal(org.ungrouped({ division: 'image' }).total, 2);
+});

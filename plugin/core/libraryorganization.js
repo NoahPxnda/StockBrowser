@@ -183,6 +183,7 @@ class LibraryOrganization {
     refresh(files, settings, makeAsset) {
         const started = Date.now();
         const downloads = this.downloads();
+        this.listed = new Set(files.map(require('./sources/folders').fileKey));
         const overrides = { groupOverrides: settings.get('groupOverrides') || {}, coverOverrides: settings.get('coverOverrides') || {} };
         // Steady state (the common Library open): the stored organization already has every asset
         // and the legacy overrides are unchanged. Project it directly; no per-file tags, no migration.
@@ -513,7 +514,8 @@ class LibraryOrganization {
             for (const a of doc.state.assets) if (!index.placements.get(a.key)?.groupId.value) index.ungrouped.get(divisionOf(a))?.push(a);
             for (const list of index.ungrouped.values()) list.sort((a, b) => a.key.localeCompare(b.key));
         }
-        const list = index.ungrouped.get(options.division);
+        // Assets stay stored for relinking; a folder file the last scan did not list is not shown.
+        const list = index.ungrouped.get(options.division).filter(a => a.source !== 'folders' || !this.listed || this.listed.has(a.key));
         const words = lower(options.query).trim().split(/\s+/).filter(Boolean);
         const nameOf = a => String(a.title || path.basename(a.path || a.localFile || a.key)).replace(/[\x00-\x1f\x7f]/g, '').slice(0, 240);
         let matching = 0;

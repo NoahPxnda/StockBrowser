@@ -345,7 +345,8 @@ function explorerDrop(f, { files = true, groupKey = null, organize = false } = {
     context.api.importDropped = async drop => { f.calls.push(['import', drop]); return { revision: 6, text: 'Added 1 file.', outcome: {} }; };
     context.$ = sel => (sel === '#grid' ? grid : sel === '#scroller' ? {} : { classList: { add() {}, remove() {} } });
     context.document.querySelectorAll = () => [];
-    const el = { closest: sel => (sel === '#scroller' ? {} : sel === '.card[data-key]' ? card : null) };
+    context.document.querySelector = () => null;
+    const el ={ closest: sel => (sel === '#scroller' ? {} : sel === '.card[data-key]' ? card : null) };
     const dropped = { 0: { path: 'C:\in\a.mp4' }, length: 1, [Symbol.iterator]: Array.prototype[Symbol.iterator] };
     let prevented = false;
     const e = { target: el, preventDefault() { prevented = true; }, stopPropagation() {}, dataTransfer: { types: files ? ['Files'] : ['text/plain'], files: dropped, dropEffect: '' } };
@@ -357,18 +358,23 @@ test('a file dropped on empty Library space is linked ungrouped for the active t
     await f.listeners.drop(e);
     assert.ok(prevented());
     const call = JSON.parse(JSON.stringify(f.calls.find(c => c[0] === 'import')[1]));
-    assert.deepEqual(call, { paths: ['C:\in\a.mp4'], targetGroupId: null, active: 'music' });
+    assert.deepEqual(call, { paths: ['C:\in\a.mp4'], active: 'music' });
     assert.ok(f.calls.includes('refreshed'));
     assert.ok(f.calls.some(c => c[0] === 'toast' && c[1] === 'Added 1 file.' && c[2] === 'ok'));
 });
 
-test('a drop on a group card in edit mode files into that group; outside edit mode it is ungrouped', async () => {
+test('a drop on a group card files into that group, in and outside edit mode', async () => {
     const f = fixture(); const { e } = explorerDrop(f, { groupKey: 's1', organize: true });
     await f.listeners.drop(e);
-    assert.deepEqual(JSON.parse(JSON.stringify(f.calls.find(c => c[0] === 'import')[1])), { paths: ['C:\in\a.mp4'], targetGroupId: 's1', active: 'music' });
+    assert.deepEqual(JSON.parse(JSON.stringify(f.calls.find(c => c[0] === 'import')[1])), { paths: ['C:\in\a.mp4'], target: { type: 'group', id: 's1' }, active: 'music' });
     const g = fixture(); const browse = explorerDrop(g, { groupKey: 's1', organize: false });
     await g.listeners.drop(browse.e);
-    assert.equal(g.calls.find(c => c[0] === 'import')[1].targetGroupId, null);
+    assert.equal(g.calls.find(c => c[0] === 'import')[1].target.id, 's1');
+    const toasted = g.calls.find(c => c[0] === 'toast' && c[3]?.label === 'Undo');
+    g.context.api.undoDrop = async request => { g.calls.push(['undoDrop', request.revision]); return {}; };
+    await toasted[3].run();
+    await toasted[3].run();
+    assert.deepEqual(g.calls.filter(c => c[0] === 'undoDrop').map(c => c[1]), [6], 'one drop is undone once');
 });
 
 test('internal drags carry no Files type and are ignored by the Explorer handlers', async () => {

@@ -351,6 +351,7 @@
             runSearch(true);
             return;
         }
+        b?.classList.remove('has-new');
         if (!b || b.dataset.kind === state.kind) return;
         state.kind = b.dataset.kind;
         if (!siteKinds(state.site).includes(state.kind)) state.site = 'all';
@@ -2135,41 +2136,156 @@
         if (!moveDrag || moveDrag.keyboard || e.dataTransfer?.getData(MOVE_MIME) !== moveDrag.token) return;
         return moveSubmit(target);
     }
-    // Files dragged in from File Explorer (chunk 195). Internal drags carry custom MIME types and never reach this.
+    // Files dragged in from File Explorer (chunks 195, 252). Internal drags carry custom MIME types and never reach this.
     const hasFiles = e => Array.from(e.dataTransfer?.types || []).includes('Files');
+    const TAB_DIVISION = { music: 'music', audio: 'sfx', texture: 'texture', illustration: 'illustration', gif: 'gif' };
+    const PART_TAB = { video: 'video', music: 'music', sfx: 'audio', image: 'image' };
+    // carry: the Explorer drag now over the panel. lastDrop: the organization revision the last drop made.
+    let carry = null, lastDrop = null;
     function explorerTarget(e) {
         const el = e.target instanceof Element ? e.target : null;
-        const keyed = el?.closest('.card[data-key]'), block = el?.closest('.inline-group[data-of]');
-        const group = editMode ? [keyed && itemByKey(keyed.dataset.key), block && itemByKey(block.dataset.of)].find(i => i?.group?.stable)?.group : null;
-        if (group) return { zone: block && !keyed ? block : keyed, id: group.id };
-        return ['folders', 'library'].includes(state.site) && el?.closest('#scroller') ? { zone: $('#grid'), id: null } : null;
+        if (!el || !['folders', 'library'].includes(state.site)) return null;
+        const row = el.closest('.drop-row');
+        if (row) return { zone: row, target: row.dropTarget };
+        const tab = el.closest('#kindChips button[data-kind]');
+        if (tab) {
+            const kind = tab.dataset.kind, division = TAB_DIVISION[kind];
+            return kind === 'all' ? null : { zone: tab, kind, target: division ? { type: 'tab', division } : { type: 'grid' } };
+        }
+        const keyed = el.closest('.card[data-key]'), block = el.closest('.inline-group[data-of]');
+        const card = [keyed && itemByKey(keyed.dataset.key), block && itemByKey(block.dataset.of)].find(i => i?.group?.stable);
+        if (card && card.group.role !== 'umbrella') return { zone: block && !keyed ? block : keyed, target: { type: 'group', id: card.group.id, label: card.title, division: card.group.division || card.category } };
+        const band = el.closest('.fr.band[data-role="umbrella"]');
+        const franchise = band ? itemByKey(band.dataset.key) : card;
+        if (franchise) {
+            const sec = band && el.closest('.sec[data-section]');
+            const section = sec?.dataset.section && inlineCache.get(franchise.key)?.sections?.find(s => s.id === sec.dataset.section)?.label;
+            if (section) return { zone: sec, target: { type: 'section', label: franchise.title, section, division: manualDivision() } };
+            return { zone: band || keyed, band: band?.classList.contains('shut') ? franchise.key : null, target: { type: 'franchise', label: franchise.title } };
+        }
+        return el.closest('#scroller') ? { zone: $('#grid'), target: { type: 'grid' } } : null;
     }
-    const dropMark = zone => { for (const z of document.querySelectorAll('.file-drop-over')) if (z !== zone) z.classList.remove('file-drop-over'); zone?.classList.add('file-drop-over'); };
+    const dropMark = (zone, bad = false) => {
+        for (const z of document.querySelectorAll('.file-drop-over, .drop-hot, .drop-bad')) z.classList.remove('file-drop-over', 'drop-hot', 'drop-bad');
+        zone?.classList.add(bad ? 'drop-bad' : zone.id === 'grid' ? 'file-drop-over' : 'drop-hot');
+    };
+    function markDropCards() {
+        for (const c of document.querySelectorAll('#grid .card[data-key]')) {
+            const g = itemByKey(c.dataset.key)?.group;
+            c.classList.toggle('drop-ok', !!g?.stable && g.role !== 'umbrella');
+        }
+    }
+    // The franchises to drop on without scrolling to their band. It sits over the results, never over the top bars.
+    function dropDock(session) {
+        const row = (text, target, cls = '') => Object.assign(h('div', { class: 'drop-row' + cls, text }), { dropTarget: target });
+        const list = h('div', { class: 'drop-list' });
+        const box = $('#scroller').getBoundingClientRect();
+        const dock = h('aside', { class: 'drop-dock', style: 'top: ' + box.top + 'px; height: ' + box.height + 'px' },
+            h('div', { class: 'drop-h', text: 'Drop on a franchise' }), row('Library', { type: 'grid' }), list,
+            row('New franchise', { type: 'newFranchise' }, ' new'),
+            h('div', { class: 'drop-k', text: 'Folders become seasons and albums. Loose files go to Ungrouped.' }));
+        api.groupEditChoices().then(choices => {
+            if (carry !== session) return;
+            const names = [...new Set(choices.groups.filter(g => g.role === 'umbrella' && ['video', 'music'].includes(g.division)).map(g => g.name))];
+            list.replaceChildren(...names.sort((a, b) => a.localeCompare(b)).map(name => row(name, { type: 'franchise', label: name })));
+        }).catch(() => {});
+        return dock;
+    }
+    function startCarry(e) {
+        const session = carry = { types: Array.from(e.dataTransfer.items || [], i => i.type), spring: null, springKey: null, watch: null, label: null, dock: null };
+        if (!['folders', 'library'].includes(state.site)) return;
+        document.body.classList.add('file-carrying');
+        session.label = h('div', { class: 'drop-act' });
+        session.label.hidden = true;
+        session.dock = dropDock(session);
+        document.body.append(session.dock, session.label);
+        markDropCards();
+    }
+    function endCarry() {
+        dropMark(null);
+        if (!carry) return;
+        clearTimeout(carry.spring); clearTimeout(carry.watch);
+        carry.label?.remove(); carry.dock?.remove(); carry = null;
+        document.body.classList.remove('file-carrying');
+        for (const c of document.querySelectorAll('.drop-ok')) c.classList.remove('drop-ok');
+    }
+    // A closed band under the pointer opens after 0.65 s, so its sections can take the drop.
+    function springBand(key) {
+        if (carry.springKey === key) return;
+        clearTimeout(carry.spring); carry.springKey = key;
+        if (key) carry.spring = setTimeout(() => { franchiseOpen.add(key); paintBands(); markDropCards(); }, 650);
+    }
     document.addEventListener('dragover', e => {
         if (!hasFiles(e)) return;
         e.preventDefault(); e.stopPropagation();
+        if (!carry) startCarry(e);
+        // A drag that ends outside any target sends no event here; dragover stopping is the signal.
+        clearTimeout(carry.watch); carry.watch = setTimeout(endCarry, 600);
         const t = explorerTarget(e);
-        e.dataTransfer.dropEffect = t ? 'copy' : 'none';
-        dropMark(t?.zone);
+        const verdict = t && StockDropTarget.judge(t.target, carry.types, { shut: !!t.band });
+        e.dataTransfer.dropEffect = verdict?.ok ? 'copy' : 'none';
+        dropMark(t?.zone, verdict && !verdict.ok);
+        springBand(t?.band || null);
+        const label = carry.label;
+        if (!label) return;
+        label.hidden = !verdict;
+        if (!verdict) return;
+        label.textContent = verdict.text; label.classList.toggle('bad', !verdict.ok);
+        label.style.left = Math.min(e.clientX + 14, innerWidth - label.offsetWidth - 8) + 'px';
+        label.style.top = Math.min(e.clientY + 18, innerHeight - 34) + 'px';
     }, true);
-    document.addEventListener('dragleave', e => { if (hasFiles(e) && !e.relatedTarget) dropMark(null); }, true);
+    document.addEventListener('dragleave', e => { if (hasFiles(e) && !e.relatedTarget) endCarry(); }, true);
     document.addEventListener('drop', async e => {
         if (!hasFiles(e)) return;
-        e.preventDefault(); e.stopPropagation(); dropMark(null);
+        e.preventDefault(); e.stopPropagation();
         const t = explorerTarget(e);
-        if (!t) return toast('Drop files onto the Library, or onto a group while editing groups.', 'err');
+        endCarry();
+        if (!t) return toast('Drop files onto the Library.', 'err');
         const paths = api.pathsForFiles([...e.dataTransfer.files]).filter(Boolean); // a FileList arrives empty across the preload bridge
         if (!paths.length) return toast('Could not read the dropped files.', 'err');
         try {
-            const r = await api.importDropped({ paths, targetGroupId: t.id, active: state.kind });
+            // A plain Library drop names no target: the main process then lets the active audio tab decide.
+            const { type, id, division, label, section } = t.target;
+            const target = type === 'grid' ? null : type === 'group' ? { type, id } : { type, division, label, section };
+            const r = await api.importDropped({ paths, ...(target ? { target } : {}), active: t.kind || state.kind });
             if (r.settings) state.settings = r.settings;
-            toast(r.text, r.outcome.refused ? 'err' : 'ok');
-            if (r.revision != null) {
-                manualChoices = await api.groupEditChoices().catch(() => manualChoices);
-                await refreshManualView();
-            }
+            if (r.revision == null) return toast(r.text, r.outcome.refused ? 'err' : 'ok');
+            lastDrop = r.revision;
+            toast(r.text, 'ok', { label: 'Undo', run: () => undoLastDrop() });
+            if (t.kind && t.kind !== state.kind) $('#kindChips button[data-kind="' + t.kind + '"]').click();
+            dotTabs(r.outcome.parts);
+            manualChoices = await api.groupEditChoices().catch(() => manualChoices);
+            await refreshManualView();
         } catch (err) { toast(err.message, 'err'); }
     }, true);
+    // Tabs that got files show a dot until opened; the view stays where it is.
+    function dotTabs(parts) {
+        for (const [part, n] of Object.entries(parts || {})) {
+            if (n && PART_TAB[part] !== state.kind) $('#kindChips button[data-kind="' + PART_TAB[part] + '"]').classList.add('has-new');
+        }
+    }
+    async function undoLastDrop() {
+        const revision = lastDrop;
+        if (revision == null) return;
+        lastDrop = null;
+        try {
+            const r = await api.undoDrop({ revision });
+            if (r.settings) state.settings = r.settings;
+            for (const b of document.querySelectorAll('#kindChips button.has-new')) b.classList.remove('has-new');
+            toast('Undone. Nothing on disk was changed.', 'ok');
+            manualChoices = await api.groupEditChoices().catch(() => manualChoices);
+            await refreshManualView();
+        } catch (err) { toast(err.message, 'err'); }
+    }
+    // Ctrl+Z outside Edit library undoes the last drop; Edit library's own undo already covers it.
+    function dropUndoKey(e) {
+        if (editMode || lastDrop == null || e.defaultPrevented || document.querySelector('dialog[open]')) return;
+        if (e.target?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target?.tagName)) return;
+        if (Shortcuts.actionFor(e, state.settings, ['edit.undo']) !== 'edit.undo') return;
+        e.preventDefault();
+        if (!e.repeat) undoLastDrop();
+    }
+    document.addEventListener('keydown', dropUndoKey);
     function manualGroupItem(g) {
         return { key: g.id, title: g.name, source: 'folders', category: g.division, group: { stable: true, id: g.id, division: g.division, role: g.role } };
     }

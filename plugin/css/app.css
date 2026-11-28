@@ -1102,6 +1102,21 @@ input, textarea, [contenteditable], .err, .error, .status, .toast, pre, .move-pa
 
 .file-drop-over { outline: 2px dashed var(--accent); outline-offset: -3px; background: var(--accent-tint); }
 
+/* Explorer drop (chunk 252): dashed edge on valid targets, solid outline and outcome label under the pointer. */
+.file-carrying :is(#grid .card.drop-ok, .fr.band[data-role="umbrella"], .sec[data-section]:not([data-section=""])) { outline: 1px dashed var(--accent-line, var(--accent)); outline-offset: 2px; }
+.drop-hot { outline: 2px solid var(--accent) !important; outline-offset: 2px; background: var(--accent-soft); }
+.drop-bad { outline: 2px solid var(--danger) !important; outline-offset: 2px; background: var(--danger-tint); }
+.drop-act { position: fixed; z-index: 41; pointer-events: none; padding: 5px 10px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.drop-act[hidden] { display: none; }
+.drop-act.bad { background: var(--danger); color: #fff; }
+.drop-dock { position: fixed; right: 0; z-index: 40; width: 240px; display: flex; flex-direction: column; gap: 6px; padding: 12px; box-sizing: border-box; background: var(--bg); border-left: 1px solid var(--line-2); }
+.drop-h { font-size: 12px; font-weight: 600; color: var(--text); }
+.drop-k { font-size: 11px; color: var(--text-3); margin-top: auto; }
+.drop-list { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; min-height: 0; padding: 2px; }
+.drop-row { flex: none; padding: 9px 10px; border: 1px dashed var(--accent-line, var(--accent)); border-radius: 8px; font-size: 12.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.drop-row.new { padding: 16px 10px; text-align: center; }
+.kinds button.has-new::before { content: ""; position: absolute; top: 9px; right: 2px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+
 /* Orange focus rings (keyboard) are off unless the developer option "Orange focus highlight" is on. */
 html:not(.focus-glow) :focus-visible { outline: none !important; }
 

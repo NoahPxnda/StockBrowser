@@ -46,7 +46,7 @@ function reconcileState(previous, fresh, ids, newIds, soundKeys) {
     const freshBy = new Map(fresh.assets.map(a => [a.key, a]));
     const placedBy = new Map(state.placements.map(x => [x.assetKey, x]));
     for (const a of state.assets) {
-        if (a.kind !== 'audio') continue;
+        if (a.kind !== 'audio' || a.chosen) continue;
         const division = freshBy.get(a.key)?.division;
         if (division === a.division || !(division === 'music' || division === 'sfx' && soundKeys?.has(a.key))) continue;
         const p = placedBy.get(a.key);

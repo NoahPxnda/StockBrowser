@@ -572,12 +572,16 @@ async function setCategory(key, category) {
     const s = libraryStatus([key])[key];
     // Your own files (folders, earlier yt-dlp downloads) are never moved, only labelled.
     if (s && ['on disk', 'your file'].includes(s.quality)) {
+        organization.setDivision(key, category); // first: if it refuses, nothing is written
         library.setCategory(key, category);
         return { downloaded: true, moved: false, ownFile: true };
     }
     const file = s && (s.usePath || s.path);
     const inUse = !!file && (await bridge.inProject([file]).catch(() => [])).length > 0;
-    return library.setCategory(key, category, { inUse });
+    const result = library.setCategory(key, category, { inUse });
+    // shortcut: if this refuses (accepted album details), the file has already moved; check first if that gets reported.
+    organization.setDivision(key, category);
+    return result;
 }
 
 function wrap(fn) {

@@ -156,8 +156,9 @@ class LibraryOrganization {
         // Re-sort audio when its registered root changes type. Keep manual and legacy placements.
         const stored = new Map(doc.state.assets.map(a => [a.key, a.division]));
         let placed;
+        const chosen = new Set(doc.state.assets.filter(a => a.chosen).map(a => a.key));
         for (const f of files) {
-            if (f.kind !== 'audio') continue;
+            if (f.kind !== 'audio' || chosen.has(fileKey(f))) continue;
             const type = folderTypes[f.top];
             const key = fileKey(f);
             if (type === 'music' && stored.get(key) !== 'music') return false;
@@ -880,6 +881,25 @@ class LibraryOrganization {
 
     divider(key, label, revision) {
         return this.change(s => { const a = s.assets.find(a => a.key === key); if (!a || a.kind !== 'audio') throw new Error('Track changed. Refresh and try again.'); a.legacy = decision({ ...a.legacy?.value, dividers: clean(label).slice(0, 40) }); }, revision);
+    }
+
+    // The user's "Music" / "Sound effect" choice for a sound: it moves to that view (the file stays where it is),
+    // leaves a group of the other division, and `chosen` keeps scans from re-sorting it. Unknown keys are ignored.
+    setDivision(key, division) {
+        if (!['music', 'sfx'].includes(division)) throw new Error('Unknown category.');
+        const doc = this.store.load();
+        if (!doc?.state.assets.some(a => a.key === key && a.kind === 'audio')) return;
+        this.doc = doc;
+        this.change(s => {
+            const a = s.assets.find(a => a.key === key), p = s.placements.find(p => p.assetKey === key);
+            a.division = division;
+            a.chosen = decision(division);
+            const group = p && s.groups.find(g => g.id === p.groupId.value);
+            if (!group || group.division === division) return;
+            p.groupId = decision(null);
+            delete p.section;
+            this.exclude(s, key, 'ungrouped');
+        }, doc.revision);
     }
 
     videos(keys, target, kind, whole, revision) {

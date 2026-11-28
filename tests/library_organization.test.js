@@ -437,6 +437,40 @@ test('folder projection is reused until inventory or organization changes', asyn
     }
 });
 
+test('a track marked as music or sound effect moves to that view and scans keep the choice', async () => {
+    for (const [type, chosen] of [['sound', 'music'], ['music', 'sfx']]) {
+        const f = fixture();
+        const saved = path.join(f.dir, 'saved');
+        fs.mkdirSync(saved);
+        f.settings.update({ libraryDir: saved, localFolders: [f.roots[0]], folderTypes: { [f.roots[0]]: type } });
+        const song = f.songs[0], key = folders.fileKey(song), old = type === 'sound' ? 'sfx' : 'music';
+        const makeAsset = file => folders.asset(file, type);
+        f.org.store.reconcile({ soundKeys: new Set(), inventory: [{ ...makeAsset(song), division: old, path: song.path }],
+            groups: [{ type: old === 'sfx' ? 'pack' : 'album', title: 'JoJo', artist: '', kind: 'audio', dir: path.dirname(song.path), top: song.top, files: [song] }], groupOverrides: {}, coverOverrides: {} });
+        folders.setOrganization(f.org);
+        try {
+            const count = async division => (await folders.search({ query: 'track', kind: 'audio', division, page: 1, perPage: 100, groups: true }, { settings: f.settings })).items.filter(a => a.key === key).length;
+            await folders.groupList(f.settings);
+            f.org.setDivision(key, chosen);
+            assert.equal(await count(chosen), 1, `listed under ${chosen}`);
+            assert.equal(await count(old), 0);
+            assert.equal(f.org.doc.state.groups.length, 0, 'left the group of the other division, which is now empty');
+            // A new file forces a full reconcile.
+            fs.writeFileSync(path.join(f.roots[0], 'JoJo', 'new.mp3'), 'new');
+            folders.rescan();
+            assert.equal(await count(chosen), 1, `still ${chosen} after a scan`);
+            const { revision } = f.org.doc;
+            const files = await folders.libraryFiles(f.settings);
+            assert.equal(f.org.coversInventory(f.org.doc, files, [], { groupOverrides: {}, coverOverrides: {} }, f.settings.get('folderTypes')), true, 'the choice does not force a rescan each time');
+            f.org.refresh(files, f.settings, makeAsset);
+            assert.equal(f.org.doc.revision, revision);
+            f.org.setDivision('folders:audio:unknown', chosen); // not scanned yet: nothing to store
+        } finally {
+            folders.setOrganization(null);
+        }
+    }
+});
+
 test('changing a folder type keeps the stored organization when every track is already sorted', async () => {
     const f = fixture();
     const saved = path.join(f.dir, 'saved');

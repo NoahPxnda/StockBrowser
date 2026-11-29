@@ -24,6 +24,12 @@ test('Chunk 38: the settings dialog is well formed and its footer is outside eve
     assert.match(html, /href="css\/settings.css"/);
 });
 
+test('Settings sections do not reuse the media card class (it brings a grab cursor and blocks text selection)', () => {
+    const js = fs.readFileSync(path.join(root, 'js/settings.js'), 'utf8');
+    for (const source of [dlg, js]) assert.doesNotMatch(source, /class="(?:[^"]* )?card(?: [^"]*)?"/);
+    assert.doesNotMatch(fs.readFileSync(path.join(root, 'css/settings.css'), 'utf8'), /\.card(?![\w-])/);
+});
+
 test('Ten destinations (Appearance hidden behind a developer switch), Organization page removed', () => {
     const tabs = [...dlg.matchAll(/data-tab="([^"]+)"/g)].map(m => m[1]);
     const pages = [...dlg.matchAll(/data-page="([^"]+)"/g)].map(m => m[1]);

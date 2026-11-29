@@ -25,7 +25,7 @@ window.StockSettings = function createSettings(ctx) {
             const rows = Shortcuts.ACTIONS.filter(a => a.group === group).filter(a =>
                 `${a.label} ${a.group} ${Shortcuts.binding(state.settings, a.id)} ${Shortcuts.binding(state.settings, a.id) === a.def ? (a.aliases || []).join(' ') : ''}`.toLowerCase().includes(query));
             if (!rows.length) continue;
-            parts.push(`<section class="card"><div class="head"><div><h3>${esc(group)}</h3></div></div><div class="keys">`);
+            parts.push(`<section class="set-card"><div class="head"><div><h3>${esc(group)}</h3></div></div><div class="keys">`);
             for (const action of rows) {
                 const key = Shortcuts.binding(state.settings, action.id);
                 const aliases = key === action.def && action.aliases?.length ? `<small>Also ${esc(action.aliases.join(' / '))}</small>` : '';
@@ -37,7 +37,7 @@ window.StockSettings = function createSettings(ctx) {
         }
         const fixed = [...Shortcuts.FIXED, { chord: String(state.settings.hoverKey || 'p').toUpperCase(), label: 'Preview the card under the pointer, hover previews off (change in Browsing)' }]
             .filter(item => `${item.label} ${item.chord}`.toLowerCase().includes(query));
-        if (fixed.length) parts.push('<section class="card"><div class="head"><div><h3>Fixed keys</h3><p>These cannot be changed.</p></div></div><div class="keys">', ...fixed.map(item =>
+        if (fixed.length) parts.push('<section class="set-card"><div class="head"><div><h3>Fixed keys</h3><p>These cannot be changed.</p></div></div><div class="keys">', ...fixed.map(item =>
             `<div class="row shortcut-row"><div class="label">${esc(item.label)}</div><kbd class="key-button">${esc(item.chord)}</kbd></div>`), '</div></section>');
         $('#shortcutList').innerHTML = parts.join('') || '<p class="muted">No shortcut matches. Clear the search to see all.</p>';
         if (focusId) $('#shortcutList').querySelector(`[data-sc="${focusId}"]`)?.focus();

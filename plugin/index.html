@@ -284,20 +284,20 @@
                     </div>
                     <main data-page="general" class="redrawn" aria-labelledby="settingsCurrentPage">
                         <p class="page-sub">The app itself: size, help, backup and updates.</p>
-                        <section class="card">
+                        <section class="set-card">
                             <div class="head"><div><h3>Interface</h3></div></div>
                             <div class="rows">
                                 <div class="row" data-setting="Interface size"><div class="label lbl">Interface size<small class="default-hint"><span id="uiScaleHint">Auto matches your screen.</span> <span id="uiScaleNow"></span></small></div><span class="seg" data-seg="uiScale" role="group" aria-label="Interface size"><input type="hidden" name="uiScale"><button type="button" data-value="auto">Auto</button><button type="button" data-value="smaller">Smaller</button><button type="button" data-value="larger">Larger</button><button type="button" data-value="fixed">100%</button></span></div>
                                 <div class="row" data-setting="Show help buttons"><label class="lbl" for="setting-hideHelp">Show help buttons<small class="default-hint">The small ? next to settings.</small></label><input id="setting-hideHelp" type="checkbox" class="switch" name="hideHelp"></div>
                             </div>
                         </section>
-                        <section class="card">
+                        <section class="set-card">
                             <div class="head"><div><h3>Setup backup</h3><p>Saves your settings and connections. Media files are not included.</p></div></div>
                             <div class="rows">
                                 <div class="row" data-setting="Back up or restore"><div class="label lbl">Back up or restore<small class="default-hint">You choose whether the backup includes API keys.</small></div><span class="actions"><button type="button" id="setupExport">Export setup…</button><button type="button" id="setupImport">Import setup…</button></span></div>
                             </div>
                         </section>
-                        <section class="card">
+                        <section class="set-card">
                             <div class="head"><div><h3>About and updates</h3></div></div>
                             <div class="rows">
                                 <div class="row" data-setting="Stock Browser"><div class="label lbl">Stock Browser<small class="default-hint"><span id="versionText"></span></small></div><span class="actions"><span id="updateState" role="status"></span><button type="button" id="updateCheck">Check for updates</button></span></div>
@@ -357,7 +357,7 @@
                     </main>
                     <main data-page="browsing" class="redrawn" aria-labelledby="settingsCurrentPage" hidden>
                         <p class="page-sub">How results look, move and sound while you pick.</p>
-                        <section class="card">
+                        <section class="set-card">
                             <div class="head"><div><h3>Cards</h3></div></div>
                             <div class="rows">
                                 <div class="row" data-setting="Play on hover"><label class="lbl" for="setting-hoverPreviews">Play on hover<small class="default-hint">Videos and sounds play when the pointer rests on a card.</small></label><input id="setting-hoverPreviews" type="checkbox" class="switch" name="hoverPreviews"></div>
@@ -367,7 +367,7 @@
                                 <div class="row" data-setting="Show ungrouped files"><label class="lbl" for="setting-showUngroupedBelow">Show ungrouped files<small class="default-hint">Listed below your groups in the Library.</small></label><input id="setting-showUngroupedBelow" type="checkbox" class="switch" name="showUngroupedBelow"></div>
                             </div>
                         </section>
-                        <section class="card">
+                        <section class="set-card">
                             <div class="head"><div><h3>Media type tabs</h3><p>Applies to Online, Folders and Library.</p></div></div>
                             <div class="rows">
                                 <div class="row" data-setting="Textures"><div class="label lbl">Textures</div><span class="seg" data-seg="textureTab" role="group" aria-label="Textures"><input type="hidden" name="textureTab"><button type="button" data-value="own">Own tab</button><button type="button" data-value="image">Inside Image</button></span></div>
@@ -375,7 +375,7 @@
                                 <div class="row" data-setting="GIFs"><div class="label lbl">GIFs</div><span class="seg" data-seg="gifTab" role="group" aria-label="GIFs"><input type="hidden" name="gifTab"><button type="button" data-value="own">Own tab</button><button type="button" data-value="image">Inside Image</button></span></div>
                             </div>
                         </section>
-                        <section class="card">
+                        <section class="set-card">
                             <div class="head"><div><h3>Preview sound</h3><p>Changes only what you hear here. Files stay unchanged.</p></div></div>
                             <div class="rows">
                                 <div class="row" data-setting="Even out loudness"><span class="ico" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M2 3h12M4 6.5v7M8 6.5v7M12 6.5v7"/></svg></span><label class="lbl" for="setting-levelPreviews">Even out loudness<small class="default-hint">Plays every preview at a similar volume.</small></label><input id="setting-levelPreviews" type="checkbox" class="switch" name="levelPreviews"></div>
@@ -390,7 +390,7 @@
                     </main>
                     <main data-page="downloads" class="redrawn" aria-labelledby="settingsCurrentPage" hidden>
                         <p class="page-sub">What you get when you download, and what happens to the file.</p>
-                        <section class="card">
+                        <section class="set-card">
                             <div class="head"><div><h3>Quality</h3></div></div>
                             <div class="rows">
                                 <div class="row" data-setting="Video"><label class="lbl" for="setting-videoQuality">Video</label><select id="setting-videoQuality" name="videoQuality"><option value="sd">SD</option><option value="720p">720p</option><option value="1080p">1080p</option><option value="1440p">1440p</option><option value="4k">4K</option><option value="best">Best available</option></select></div>
@@ -401,13 +401,13 @@
                                 <div class="row" data-setting="Embed thumbnail or album cover"><label class="lbl" for="setting-embedCovers">Embed thumbnail or album cover</label><input id="setting-embedCovers" type="checkbox" class="switch" name="embedCovers"></div>
                             </div>
                         </section>
-                        <section class="card">
+                        <section class="set-card">
                             <div class="head"><div><h3>Tags</h3></div></div>
                             <div class="rows">
                                 <div class="row" data-setting="Automatically copy over site tags"><label class="lbl" for="setting-copySiteTags">Automatically copy over site tags<small class="default-hint">New downloads keep the tags their site lists for them.</small></label><input id="setting-copySiteTags" type="checkbox" class="switch" name="copySiteTags"></div>
                             </div>
                         </section>
-                        <section class="card">
+                        <section class="set-card">
                             <div class="head"><div><h3>YouTube</h3></div></div>
                             <div class="rows">
                                 <div class="row" data-setting="Download"><div class="label lbl">Download</div><span class="seg" data-seg="youtubeMode" role="group" aria-label="Download"><input type="hidden" name="youtubeMode"><button type="button" data-value="av">Video + audio</button><button type="button" data-value="video">Video only</button><button type="button" data-value="audio">Audio only</button></span></div>
@@ -418,7 +418,7 @@
                                 <div class="row" data-setting="Longest YouTube result in Sound and Music"><label class="lbl" for="setting-youtubeMaxMinutes">Longest YouTube result in Sound and Music</label><select id="setting-youtubeMaxMinutes" name="youtubeMaxMinutes"><option value="10">10 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option><option value="0">No limit</option></select></div>
                             </div>
                         </section>
-                        <section class="card">
+                        <section class="set-card">
                             <div class="head"><div><h3>Processing</h3><p>Normalizing and WebM/Ogg conversion replace the download. "Convert to" makes a copy.</p></div></div>
                             <div class="rows">
                                 <div class="row" data-setting="Normalize new sounds"><div class="label lbl">Normalize new sounds<small class="default-hint" id="normalizeHint"></small></div><span class="seg" data-seg="normalizeSounds" role="group" aria-label="Normalize new sounds"><input type="hidden" name="normalizeSounds"><button type="button" data-value="off">Off</button><button type="button" data-value="peak">Peak</button><button type="button" data-value="loudness">Loudness</button></span></div>
@@ -435,7 +435,7 @@
                                 </details>
                             </div>
                         </section>
-                        <section class="card">
+                        <section class="set-card">
                             <div class="head"><div><h3>Download tools</h3><p>yt-dlp downloads from sites. ffmpeg converts files.</p></div><span id="toolsReady" class="status" role="status"></span></div>
                             <div class="rows">
                                 <div class="row" data-setting="yt-dlp"><div class="label lbl">yt-dlp</div><span class="actions"><button type="button" id="ytdlpInstall" hidden>Install yt-dlp</button><button type="button" id="ytdlpUpdate" hidden>Update</button><span id="ytdlpState" class="status" role="status"></span></span></div>
@@ -449,14 +449,14 @@
                     </main>
                     <main data-page="places" class="redrawn" aria-labelledby="settingsCurrentPage" hidden>
                         <p class="page-sub">Where each file lands, on disk and in Resolve.</p>
-                        <section class="card">
+                        <section class="set-card">
                             <div class="head"><div><h3>Folders on your computer</h3><p>Where downloaded files are saved.</p></div></div>
                             <div class="rows">
                                 <div id="libraryStorage"></div>
                                 <div id="saveDirs"></div>
                             </div>
                         </section>
-                        <section class="card">
+                        <section class="set-card">
                             <div class="head"><div><h3>Bins in DaVinci Resolve</h3><p>Where added clips appear in the Media Pool. Files on disk do not move. A slash makes a nested bin.</p></div></div>
                             <div class="rows">
                                 <div id="poolBins"></div>
@@ -464,7 +464,7 @@
                                 <div class="row" data-setting="Use these bins for this project only"><label class="lbl" for="binsProject">Use these bins for this project only<small class="default-hint" id="binsProjectText">Other projects keep their own bins.</small></label><input id="binsProject" type="checkbox" class="switch"></div>
                             </div>
                         </section>
-                        <section class="card">
+                        <section class="set-card">
                             <div class="head"><div><h3>In Resolve</h3></div></div>
                             <div class="rows">
                                 <div class="row" data-setting="Move playhead to the end after adding"><label class="lbl" for="setting-movePlayhead">Move playhead to the end after adding</label><input id="setting-movePlayhead" type="checkbox" class="switch" name="movePlayhead"></div>
@@ -476,7 +476,7 @@
                     </main>
                     <main data-page="library" class="redrawn" aria-labelledby="settingsCurrentPage" hidden>
                         <p class="page-sub">Which files are in your Library.</p>
-                        <section class="card">
+                        <section class="set-card">
                             <div class="head"><div><h3>Folders in your Library</h3><p><span id="folderCount"></span> A folder added inside another keeps its own media type.</p></div><span class="actions"><button type="button" id="folderRescan">Scan again</button><button type="button" id="folderAdd">+ Add folder</button></span></div>
                             <div class="rows">
                                 <div id="folderList"></div>
@@ -489,13 +489,13 @@
                                 </details>
                             </div>
                         </section>
-                        <section class="card">
+                        <section class="set-card">
                             <div class="head"><div><h3>Album covers</h3><p>Covers you chose yourself are never replaced.</p></div></div>
                             <div class="rows">
                                 <div class="row" data-setting="Missing album covers"><label class="lbl" for="setting-onlineCovers">Missing album covers<small class="default-hint">Searches MusicBrainz and Cover Art Archive.</small></label><input id="setting-onlineCovers" type="checkbox" class="switch" name="onlineCovers"></div>
                             </div>
                         </section>
-                        <section class="card">
+                        <section class="set-card">
                             <div class="head"><div><h3>Maintenance</h3></div></div>
                             <div class="rows">
                                 <div class="row" data-setting="Library health"><div class="label lbl">Library health<small class="default-hint">Finds missing or broken files.</small></div><button type="button" id="healthOpen">Check health</button></div>
@@ -658,7 +658,7 @@
                     </main>
                     <main data-page="developer" class="redrawn" aria-labelledby="settingsCurrentPage" hidden>
                         <p class="page-sub">Diagnostics and every developer-only switch, in one place.</p>
-                        <section class="card">
+                        <section class="set-card">
                             <div class="head"><div><h3>Diagnostics</h3><p>Logs stay on this computer.</p></div></div>
                             <div class="note">
                                 <p id="devRecording" role="status">Checking recording status…</p>
@@ -670,20 +670,20 @@
                                 <div class="row" data-setting="Logs"><div class="label lbl">Logs</div><span class="actions"><button type="button" id="devLogOpen">Show developer log</button><button type="button" id="devReportOpen">Open incident report</button></span></div>
                             </div>
                         </section>
-                        <section class="card">
+                        <section class="set-card">
                             <div class="head"><div><h3>Hidden features</h3></div></div>
                             <div class="rows">
                                 <div class="row" data-setting="Show the Appearance page"><label class="lbl" for="setting-showAppearancePage">Show the Appearance page<small class="default-hint">Panel tone, accent, cards and playhead.</small></label><input id="setting-showAppearancePage" type="checkbox" class="switch" name="showAppearancePage"></div>
                                 <div id="folderSiteToggle"></div>
                             </div>
                         </section>
-                        <section class="card">
+                        <section class="set-card">
                             <div class="head"><div><h3>Already downloaded</h3><p>Finds files you already got with yt-dlp, without copying them.</p></div><button type="button" id="knownAdd">+ Add folder</button></div>
                             <div class="rows">
                                 <div id="knownList"></div>
                             </div>
                         </section>
-                        <section class="card">
+                        <section class="set-card">
                             <div class="head"><div><h3>Reset</h3></div></div>
                             <div class="rows">
                                 <div class="row" data-setting="Reset to default"><div class="label lbl">Reset to default<small class="default-hint">Restores all settings. Media files stay on disk.</small></div><button type="button" class="danger" id="devResetOpen" hidden>Reset to default…</button></div>

@@ -91,6 +91,7 @@ const DEFAULTS = {
     hoverVolume: 0.5,
     hoverPreviews: true,       // hover previews on/off
     gifAutoplay: true,         // GIFs on screen play by themselves (off: they play on hover)
+    autoLoadMore: true,        // a Load more button on screen presses itself
     shortcuts: {},             // keys the user changed: action id -> chord (core/shortcuts.js); missing = default
     hoverKey: 'p',            // with hover previews off, this key previews the card under the pointer
     devMode: null,             // developer notices (e.g. normalize toasts); null = on in the dev build only

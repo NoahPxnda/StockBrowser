@@ -1017,6 +1017,7 @@
         paintLibView();
         state.viewportFill = !!agg.fresh;
         queueViewportFill();
+        watchMore($('#moreBtn'));
     }
 
     // A pasted link: what's behind it, as one or two cards (a YouTube link with a playlist gives both).
@@ -1184,6 +1185,20 @@
     const viewportFillObserver = new ResizeObserver(queueViewportFill);
     viewportFillObserver.observe($('#scroller'));
     viewportFillObserver.observe($('#grid'));
+
+    // A Load more button that comes on screen presses itself (grid and Edit library's Ungrouped list).
+    const autoMore = new IntersectionObserver(entries => {
+        for (const { target, isIntersecting } of entries) {
+            if (!target.isConnected) { autoMore.unobserve(target); continue; }
+            const grid = target.id === 'moreBtn';
+            if (isIntersecting && StockLoadMore.shouldPress({
+                setting: state.settings.autoLoadMore, loading: grid && state.loading, hasMore: !grid || state.hasMore,
+                failed: grid && state.pageFailed, fresh: !grid || state.viewportFill,
+            })) target.click();
+        }
+    });
+    // Observing again reports the button's place anew, even when it never visibly left the screen.
+    function watchMore(button) { autoMore.unobserve(button); autoMore.observe(button); }
 
     let lastScrollTop = 0;
     $('#scroller').addEventListener('scroll', () => {
@@ -2386,6 +2401,8 @@
             h('span', { class: 'trunc', text: item.title, title: item.title }), h('span', { class: 'd', text: item.duration ? fmtTrackTime(item.duration) : '' }))),
             ungroupedPage?.hasMore ? h('button', { type: 'button', class: 'btn small', onclick: () => loadUngrouped(true) }, 'Load more') : null].filter(Boolean));
         list.scrollTop = top;
+        const more = list.querySelector(':scope > button');
+        if (more) watchMore(more);
     }
     // Edit library's Ungrouped list (EditMode board): an aside beside the grid; U folds it to a rail on the right edge.
     let ungroupedSideBuilt = false;
@@ -5672,7 +5689,7 @@
 
     // ---------- settings (plugin/js/settings.js) ----------
     const { form, esc, SAVE_SUB, status, joinPath, sourceBadges, paintAppearance, paintHelp, paintKeyReminder, addFolder, plain, openSettings, flushCredentials,
-        saveSettings, SAVE_LABEL, saveDirOf, credentialRow, checkKey, toggleFreesound, freesoundStateText, keyGuide } = window.StockSettings({ api, $, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, savePrefs, buildTabs, syncControls, paintMusicLayout, runSearch, hover, pick, leavePlaylistView, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, paintSoundControls, syncGifAutoplay, paintEditBar, paintLibrary: () => { if (bandsOn()) paintBands(); } });
+        saveSettings, SAVE_LABEL, saveDirOf, credentialRow, checkKey, toggleFreesound, freesoundStateText, keyGuide } = window.StockSettings({ api, $, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, savePrefs, buildTabs, syncControls, paintMusicLayout, runSearch, hover, pick, leavePlaylistView, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, paintSoundControls, syncGifAutoplay, paintEditBar, paintLibrary: () => { if (bandsOn()) paintBands(); }, watchMore: () => watchMore($('#moreBtn')) });
 
     // ---------- first-run welcome page (plugin/js/welcomepage.js) ----------
     const welcomePage = window.createWelcomePage({ api, $, state, h, icon, siteOn, siteUsable, saveSettings, SAVE_LABEL, saveDirOf, credentialRow, checkKey, flushCredentials,

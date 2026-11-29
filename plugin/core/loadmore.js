@@ -3,7 +3,7 @@
 //
 // Online fills the viewport on search and resize. Other paged views fetch on scroll near the end.
 // Searches that ask YouTube fetch page 2 by themselves at most: every page costs API quota and
-// yt-dlp lookups, which is what gets YouTube's bot check. Past that, the "Load more" button.
+// yt-dlp lookups, which is what gets YouTube's bot check. Past that, the "Load more" button (see shouldPress).
 (function (root, factory) {
     if (typeof module === 'object' && module.exports) module.exports = factory();
     else root.StockLoadMore = factory();
@@ -31,5 +31,10 @@
     // the page to count instead, so Load more asks for it again. null = keep the page.
     function retryPage(s) { return !s.reset && s.calls > 0 && s.errors >= s.calls && !s.fresh ? s.page - 1 : null; }
 
-    return { shouldLoad, filteredRetries, resumePage, retryPage, YOUTUBE_AUTO_PAGES };
+    // Settings → Browsing "Load more automatically" (on unless switched off): whether a Load more button
+    // on screen presses itself. Not after a failed page, or one that brought nothing new: that would loop.
+    // No YouTube page cap here: the setting stands in for the click.
+    function shouldPress(s) { return s.setting !== false && !s.loading && s.hasMore && !s.failed && s.fresh; }
+
+    return { shouldLoad, shouldPress, filteredRetries, resumePage, retryPage, YOUTUBE_AUTO_PAGES };
 });

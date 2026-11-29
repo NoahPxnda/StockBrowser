@@ -1506,6 +1506,7 @@ window.StockSettings = function createSettings(ctx) {
         if (['textureTab', 'illustrationTab', 'gifTab'].some(changed)) { buildTabs(); syncControls(); runSearch(true); }
         if (changed('musicCoverTitles')) paintMusicTitles();
         if (changed('showUngroupedBelow')) ctx.paintLibrary?.();
+        if (changed('autoLoadMore')) ctx.watchMore?.();
     }
 
     let savedTimer = 0;

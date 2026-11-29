@@ -28,3 +28,12 @@ test('a next page that failed outright is asked for again; a partial or first-pa
     assert.equal(retryPage({ reset: true, calls: 1, errors: 1, fresh: 0, page: 1 }), null);
     assert.equal(retryPage({ reset: false, calls: 1, errors: 0, fresh: 0, page: 3 }), null);
 });
+
+test('Load more presses itself unless switched off, loading, finished, failed or fruitless', () => {
+    const { shouldPress } = require('../plugin/core/loadmore');
+    const shown = { setting: undefined, loading: false, hasMore: true, failed: false, fresh: true };
+    assert.equal(shouldPress(shown), true);
+    for (const off of [{ setting: false }, { loading: true }, { hasMore: false }, { failed: true }, { fresh: false }]) {
+        assert.equal(shouldPress({ ...shown, ...off }), false, JSON.stringify(off));
+    }
+});

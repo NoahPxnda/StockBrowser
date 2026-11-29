@@ -10,3 +10,4 @@ dist/
 .grill/*/.*.lock
 .grill/*/server.log
 archive/outputs/
+archive/handoffs/

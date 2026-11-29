@@ -497,6 +497,8 @@ window.StockSettings = function createSettings(ctx) {
         { name: 'yt-dlp', key: 'ytdlp', install: () => api.installYtdlp() },
     ];
 
+    let hasCookiesFile = false;
+
     // ffmpeg / yt-dlp found? In plain words, green or red.
     async function paintTools() {
         try {
@@ -504,12 +506,18 @@ window.StockSettings = function createSettings(ctx) {
             for (const { name, key } of downloadTools) {
                 const btn = $('#' + key + 'Install');
                 if (btn.disabled || (key === 'ytdlp' && $('#ytdlpUpdate').disabled)) continue;
-                const { ok, message } = t[key];
-                status($('#' + key + 'State'), ok, ok ? (message || name + ' found') : name + ' not found');
-                btn.hidden = ok;
+                const { ok, message, needsDeno } = t[key];
+                status($('#' + key + 'State'), ok && !needsDeno, ok ? (message || name + ' found') : name + ' not found');
+                btn.hidden = ok && !needsDeno;
+                btn.textContent = ok && needsDeno ? 'Install Deno' : `Install ${name}`;
                 if (key === 'ytdlp') $('#ytdlpUpdate').hidden = !ok;
             }
-            const ready = t.ffmpeg.ok && t.ytdlp.ok;
+            const firefox = form.elements.ytdlpCookies.querySelector('[value="firefox"]');
+            if (firefox) Object.assign(firefox, { disabled: t.firefox === false, title: t.firefox === false ? 'Firefox not found' : '' });
+            $('#cookiesRemove').hidden = !t.cookiesFile;
+            hasCookiesFile = !!t.cookiesFile;
+            status($('#cookiesState'), hasCookiesFile ? true : null, hasCookiesFile ? 'cookies.txt imported' : '');
+            const ready = t.ffmpeg.ok && t.ytdlp.ok && !t.ytdlp.needsDeno;
             status($('#toolsReady'), ready ? true : null, ready ? 'Both ready' : '');
         } catch (e) {
             status($('#toolsReady'), false, e.message);
@@ -522,7 +530,7 @@ window.StockSettings = function createSettings(ctx) {
             if (btn.disabled) return;
             btn.disabled = true;
             const statusEl = $('#' + key + 'State');
-            status(statusEl, null, `Installing ${name}…`);
+            status(statusEl, null, `Installing ${btn.textContent.replace('Install ', '') || name}…`);
             try {
                 await install();
             } catch (e) {
@@ -534,6 +542,26 @@ window.StockSettings = function createSettings(ctx) {
             await paintTools();
         });
     }
+
+    // Import and Remove change a setting in the main process, so unsaved fields are saved first.
+    async function changeCookies(btn, call) {
+        if (btn.disabled) return;
+        btn.disabled = true;
+        try {
+            if (!await applySettings()) return;
+            state.settings = await call();
+            fillSettings();
+        } catch (e) { status($('#cookiesState'), false, e.message); }
+        finally { btn.disabled = false; }
+    }
+    $('#cookiesImport').addEventListener('click', e => changeCookies(e.currentTarget, () => api.importCookies()));
+    $('#cookiesRemove').addEventListener('click', e => changeCookies(e.currentTarget, () => api.removeCookies()));
+    // "Imported file" with nothing imported asks for the file; the choice is saved by the import itself.
+    form.elements.ytdlpCookies.addEventListener('change', ({ currentTarget: el }) => {
+        if (el.value !== 'file' || hasCookiesFile) return;
+        el.value = state.settings.ytdlpCookies || '';
+        $('#cookiesImport').click();
+    });
 
     $('#ytdlpUpdate').addEventListener('click', async ({ currentTarget: btn }) => {
         if (btn.disabled) return;

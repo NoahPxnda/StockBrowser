@@ -5,7 +5,7 @@
 ;   - installs the panel into Resolve's Workflow Integration Plugins folder;
 ;   - copies WorkflowIntegration.node from the user's own Resolve install (it's Blackmagic's file,
 ;     so it isn't shipped here);
-;   - offers to install ffmpeg and yt-dlp with winget when they're missing;
+;   - offers to install ffmpeg, yt-dlp and Deno with winget when they're missing;
 ;   - lets normal users write to the panel's folder, so the panel can update itself later.
 ; Uninstalling removes the panel only: downloads, the library and settings stay.
 
@@ -54,10 +54,12 @@ Name: "{app}"; Permissions: users-modify
 [Tasks]
 Name: ffmpeg; Description: "Install ffmpeg (for waveforms, covers, normalizing and converting)"; Check: not HasTool('ffmpeg')
 Name: ytdlp; Description: "Install yt-dlp (for YouTube, playlists and pasted links)"; Check: not HasTool('yt-dlp')
+Name: deno; Description: "Install Deno (YouTube needs it)"; Check: not HasTool('deno')
 
 [Run]
 Filename: "{cmd}"; Parameters: "/c winget install --id Gyan.FFmpeg -e --silent --accept-source-agreements --accept-package-agreements"; StatusMsg: "Installing ffmpeg (this can take a minute)..."; Tasks: ffmpeg; Flags: runhidden waituntilterminated
 Filename: "{cmd}"; Parameters: "/c winget install --id yt-dlp.yt-dlp -e --silent --accept-source-agreements --accept-package-agreements"; StatusMsg: "Installing yt-dlp..."; Tasks: ytdlp; Flags: runhidden waituntilterminated
+Filename: "{cmd}"; Parameters: "/c winget install --id DenoLand.Deno -e --silent --accept-source-agreements --accept-package-agreements"; StatusMsg: "Installing Deno..."; Tasks: deno; Flags: runhidden waituntilterminated
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"

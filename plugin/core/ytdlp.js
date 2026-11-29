@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { cancelledError, throwIfCancelled } = require('./cancel');
 const { readJson } = require('./jsonfile');
-const { appDir } = require('./ytdlpinstall');
+const { appDir, denoBin } = require('./ytdlpinstall');
 const { safeName } = require('./playlist');
 
 // Hover previews: the sound, or a small MP4 the panel can play directly (format 18 = 360p with sound;
@@ -70,6 +70,27 @@ function candidates(custom) {
     return list;
 }
 
+// The imported cookies.txt, kept beside the app's tools. Never exported, logged or backed up.
+const cookiesFile = () => path.join(path.dirname(appDir()), 'cookies.txt');
+
+// Copies a cookies.txt the user picked. Only the Netscape format yt-dlp reads, at most 5 MB.
+function saveCookies(from) {
+    if (fs.statSync(from).size > 5 * 1024 * 1024) throw new Error('That file is too large to be a cookies.txt.');
+    const text = fs.readFileSync(from, 'utf8').replace(/^\uFEFF/, '');
+    if (!/^# (?:Netscape )?HTTP Cookie File/.test(text)) throw new Error('That is not a cookies.txt file in Netscape format.');
+    fs.mkdirSync(path.dirname(cookiesFile()), { recursive: true });
+    fs.writeFileSync(cookiesFile(), text);
+}
+
+// The Deno yt-dlp should use: a copy it wouldn't find by itself (the app's, or winget's before a new sign-in
+// updates PATH), 'path' when `deno` runs as is, or null.
+async function findRuntime() {
+    const own = [denoBin(appDir()), process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Microsoft', 'WinGet', 'Links', 'deno.exe')]
+        .find(p => p && fs.existsSync(p));
+    if (own) return own;
+    return new Promise(res => execTree('deno', ['--version'], { windowsHide: true, timeout: 20000 }, e => res(e ? null : 'path')));
+}
+
 // What a download should be: { mode: 'av' | 'video' | 'audio', quality, audioFormat, section: { start, end } | null,
 // cover: embed the thumbnail as the file's cover/thumbnail (MP3, M4A, MP4; WAV can't hold one) }
 // -> the yt-dlp arguments (without the URL and output).
@@ -104,16 +125,21 @@ function qualityLabel(opts) {
 }
 
 // YouTube changed something on their side; a newer yt-dlp usually fixes it.
-function explain(stderr) {
+// cookies: whether Site cookies are on; left out for runs that never send them.
+function explain(stderr, { cookies } = {}) {
     const s = String(stderr);
+    const signIn = cookies
+        ? "Your site cookies didn't work. They may be out of date: import fresh ones in Settings > Downloads."
+        : 'This one needs a signed-in browser. Turn on Site cookies in Settings > Downloads.';
     // yt-dlp names the site in its errors: "ERROR: [soundcloud] 293: ..."
     const ex = (/ERROR:\s*\[([\w:]+)\]/.exec(s) || [])[1] || 'youtube';
     const site = /^youtube/i.test(ex) ? 'YouTube' : ex.charAt(0).toUpperCase() + ex.slice(1);
-    if (BOT_CHECK.test(s)) return { message: `${site} asked for a sign-in check (bot protection). Try again later, or update yt-dlp.`, update: true };
+    if (BOT_CHECK.test(s)) return { message: `${site} asked for a sign-in check (bot protection). ${cookies === undefined ? 'Try again later, or update yt-dlp.' : signIn}`, update: true };
     if (site !== 'YouTube' && /Requested format is not available/i.test(s)) return { message: `${site} doesn't offer this one for download.`, update: false };
     if (/HTTP Error 403|nsig|signature|Unable to extract|Requested format is not available|precondition/i.test(s)) return { message: `${site} changed something and yt-dlp can't download right now. Updating yt-dlp usually fixes it.`, update: true };
     if (/Private video|Video unavailable|removed/i.test(s)) return { message: 'This video is private or no longer available.', update: false };
-    if (/only works when logged-in|login required|--cookies|account credentials/i.test(s)) return { message: 'This site only lets signed-in users download, which the panel can\'t do.', update: false };
+    if (/could not find firefox cookies database|failed to load cookies|cookies file/i.test(s)) return { message: "Couldn't read the site cookies. Check Settings > Downloads.", update: false };
+    if (/only works when logged-in|only available for (?:logged-in|registered) users|login required|--cookies|account credentials/i.test(s)) return { message: signIn, update: false };
     if (/ffmpeg/i.test(s) && /not found|not installed/i.test(s)) return { message: 'This download needs ffmpeg (for joining video and audio). Install it with: winget install ffmpeg', update: false };
     const last = s.trim().split('\n').filter(l => /ERROR/.test(l)).pop() || s.trim().split('\n').pop() || 'yt-dlp failed.';
     return { message: last.replace(/^ERROR:\s*/, ''), update: false };
@@ -260,13 +286,25 @@ class YtDlp {
                     });
                 } catch (error) { finish?.(error, { ...exitDetail(error), available: false }); throw error; }
             });
-            if (v) { this.bin = c; this.version = v; return c; }
+            // The runtime is set first: a second caller returns as soon as `bin` is set.
+            if (v) { this.runtime = await findRuntime(); this.bin = c; this.version = v; return c; }
         }
         throw new Error('yt-dlp not found. Install it with: winget install yt-dlp');
     }
 
     async status() {
-        try { await this.find(); return { ok: true, version: this.version, message: `yt-dlp found (version ${this.version})` }; } catch (e) { return { ok: false, message: e.message }; }
+        try { await this.find(); } catch (e) { return { ok: false, message: e.message }; }
+        const needsDeno = !this.runtime;
+        return { ok: true, version: this.version, needsDeno, message: `yt-dlp found (version ${this.version})${needsDeno ? ', but YouTube also needs Deno' : ''}` };
+    }
+
+    // Arguments every run gets. auth: this run may use the user's site cookies (downloads and link info, never lookups).
+    baseArgs({ auth = false } = {}) {
+        const args = this.runtime && this.runtime !== 'path' ? ['--js-runtimes', `deno:${this.runtime}`] : [];
+        const cookies = auth && this.settings.get('ytdlpCookies');
+        if (cookies === 'firefox') args.push('--cookies-from-browser', 'firefox');
+        else if (cookies === 'file' && fs.existsSync(cookiesFile())) args.push('--cookies', cookiesFile());
+        return args;
     }
 
     // Downloads to `<stem>.<ext>` and returns the final path. onProgress(fraction|null).
@@ -276,7 +314,7 @@ class YtDlp {
         throwIfCancelled(signal);
         this.guardYouTube(linkFor(videoId));
         const bin = await this.find();
-        const args = ['--no-playlist', '--newline', '--no-mtime', '--no-simulate', '--progress',
+        const args = [...this.baseArgs({ auth: true }), '--no-playlist', '--newline', '--no-mtime', '--no-simulate', '--progress',
             '--print', 'after_move:filepath',
             '--progress-template', 'download:[sb]%(progress.downloaded_bytes)s/%(progress.total_bytes,progress.total_bytes_estimate)s',
             ...formatArgs(opts), '-o', `${stem.replace(/%/g, '%%')}.%(ext)s`];
@@ -339,7 +377,7 @@ class YtDlp {
                 }
                 removeLeftovers(stem, before); // a failed run leaves .part/.ytdl files behind
                 this.noteBotCheck(err);
-                const why = explain(err || out);
+                const why = explain(err || out, { cookies: !!this.settings.get('ytdlpCookies') });
                 const error = Object.assign(new Error(why.message), { updateYtdlp: why.update });
                 finish?.(error, { ...exitDetail({ code, signal: signalName }, err || out, this.cancelledChildren.has(p)), timeout: false });
                 reject(error);
@@ -456,7 +494,7 @@ class YtDlp {
         try {
             const bin = await this.find();
             this.spend(list.filter(x => isYouTubeLink(x.link)).length);
-            const args = ['--print', '%(original_url)s\t%(url)s', '-f', STREAM_FORMAT[kind], '--no-playlist', '--no-warnings', '--ignore-errors', ...list.map(x => x.link)];
+            const args = [...this.baseArgs(), '--print','%(original_url)s\t%(url)s', '-f', STREAM_FORMAT[kind], '--no-playlist', '--no-warnings', '--ignore-errors', ...list.map(x => x.link)];
             [out, err] = await this.run(bin, args, { what: 'lookup', timeout: 30000 + 15000 * list.length, queueMs, batchCount: list.length, onLine });
         } catch (e) {
             err = e.message;
@@ -503,12 +541,12 @@ class YtDlp {
     async info(url, { playlist = false } = {}) {
         this.guardYouTube(linkFor(url));
         const bin = await this.find();
-        const args = ['-J', '--no-warnings', playlist ? '--flat-playlist' : '--no-playlist', url];
+        const args = [...this.baseArgs({ auth: true }), '-J','--no-warnings', playlist ? '--flat-playlist' : '--no-playlist', url];
         const [out, errOut] = await this.run(bin, args, { what: 'info', maxBuffer: 64 * 1024 * 1024, timeout: 90000 });
         try { return JSON.parse(out); } catch { /* an error instead */ }
         if (/Unsupported URL/i.test(errOut)) throw new Error('Nothing that can be downloaded was found at this link.');
         this.noteBotCheck(errOut);
-        const why = explain(errOut);
+        const why = explain(errOut, { cookies: !!this.settings.get('ytdlpCookies') });
         throw Object.assign(new Error(why.message), { updateYtdlp: why.update });
     }
 
@@ -591,4 +629,4 @@ function isVideoOnlyName(name) {
     return /\bvideo only\b|_video-(?:sd|720p|1080p|1440p|4k|best)\.\w+$|\.f\d+(?:-\d+)?\.\w+$/i.test(name);
 }
 
-module.exports = { YtDlp, stemFiles, removeLeftovers, formatArgs, qualityLabel, explain, videoIdFromName, youtubeStem, isVideoOnlyName, linkFor, RES };
+module.exports = { YtDlp, cookiesFile, saveCookies, stemFiles, removeLeftovers, formatArgs, qualityLabel, explain, videoIdFromName, youtubeStem, isVideoOnlyName, linkFor, RES };

@@ -109,3 +109,37 @@ test('Chunk 128: a failed PATH query writes nothing; a missing PATH is created',
     await setUserPath('C:\d', async a => { calls.push(a[0]); if (a[0] === 'query') throw new Error('ERROR: The system was unable to find the specified registry key or value.'); return ''; });
     assert.deepStrictEqual(calls, ['query', 'add']);
 });
+
+// Chunk 260: Deno, the JavaScript runtime yt-dlp needs for YouTube.
+const { installDeno, denoBin } = require('../plugin/core/ytdlpinstall');
+
+function denoSetup(over = {}) {
+    const dir = path.join(tempDir('ytdeno-'), 'bin');
+    const zip = makeZip({ 'deno.exe': Buffer.from('MZ fake deno') });
+    const calls = [];
+    // Deno's Windows checksum file is PowerShell Get-FileHash output.
+    const fetch = async url => { calls.push(url); return url.endsWith('.sha256sum') ? Buffer.from(`\r\nAlgorithm : SHA256\r\nHash      : ${(over.sum || sha(zip)).toUpperCase()}\r\nPath      : C:\a\deno.zip\r\n`) : zip; };
+    return { dir, calls, opts: { dir, fetch, detect: async () => over.found || null } };
+}
+
+test('deno: a checksum mismatch writes nothing', async () => {
+    const { dir, opts } = denoSetup({ sum: 'a'.repeat(64) });
+    await assert.rejects(installDeno(opts), /checksum/i);
+    assert.equal(fs.existsSync(dir), false);
+});
+
+test('deno: a good download lands at denoBin and leaves no temp files', async () => {
+    const { dir, calls, opts } = denoSetup();
+    const r = await installDeno(opts);
+    assert.deepEqual(r, { installed: true, path: denoBin(dir) });
+    assert.equal(fs.readFileSync(denoBin(dir), 'utf8'), 'MZ fake deno');
+    assert.deepEqual(fs.readdirSync(dir), ['deno']);
+    assert.ok(calls.every(u => u.startsWith('https://github.com/denoland/deno/releases/latest/download/')));
+});
+
+test('deno: an existing runtime downloads nothing', async () => {
+    const { dir, calls, opts } = denoSetup({ found: 'path' });
+    assert.deepEqual(await installDeno(opts), { found: 'path' });
+    assert.equal(calls.length, 0);
+    assert.equal(fs.existsSync(dir), false);
+});

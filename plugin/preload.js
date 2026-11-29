@@ -98,6 +98,8 @@ contextBridge.exposeInMainWorld('stockAPI', {
     updateYtdlp: () => call('stock:updateYtdlp'),
     installYtdlp: () => call('stock:installYtdlp'),
     installFfmpeg: () => call('stock:installFfmpeg'),
+    importCookies: () => call('stock:importCookies'),
+    removeCookies: () => call('stock:removeCookies'),
     timelineCredits: () => call('stock:timelineCredits'),
     copyText: text => call('stock:copyText', text),
     checkUpdate: force => call('stock:checkUpdate', force),

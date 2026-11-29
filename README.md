@@ -24,7 +24,7 @@ You can also **paste a link** into the search box (a YouTube video or playlist, 
 
 - Windows
 - **DaVinci Resolve Studio** (the paid version; the free version doesn't allow panels like this)
-- Optional but useful: **ffmpeg** and **yt-dlp** (the installer offers to set these up). They're needed for YouTube downloads and for converting some file types so Resolve can open them.
+- Optional but useful: **ffmpeg**, **yt-dlp** and **Deno** (the installer offers to set these up). They're needed for YouTube downloads and for converting some file types so Resolve can open them.
 
 ## Install
 
@@ -89,7 +89,7 @@ Some sounds land in the wrong category. Right-click a sound card (or use "Save a
 Click **Credits for this timeline** in the status bar to see every stock clip on your current timeline, with the ones that need credit listed first. Each has a **Copy** button. The credit text is also saved as a small `.txt` file next to each download.
 
 ### YouTube
-With a YouTube key and yt-dlp, you can download video with sound, video only, or audio only, and optionally just a section. Files are converted to formats Resolve opens (H.264/AAC). On the YouTube tab, or by pasting a playlist link, **Download all** saves a whole playlist into its own folder. Tracks you already have are skipped. The app stays anonymous with YouTube (no sign-in or cookies); if YouTube asks for a "not a bot" check, it pauses YouTube lookups and downloads for a while instead.
+With a YouTube key and yt-dlp, you can download video with sound, video only, or audio only, and optionally just a section. Files are converted to formats Resolve opens (H.264/AAC). On the YouTube tab, or by pasting a playlist link, **Download all** saves a whole playlist into its own folder. Tracks you already have are skipped. No account is needed to use the app. For links that need you signed in, you can turn on Site cookies in Settings > Downloads (Firefox, or an imported cookies.txt); YouTube may block accounts used this way. If YouTube asks for a "not a bot" check, the app pauses YouTube lookups and downloads for a while.
 
 Note: anything from YouTube, GIFs, and pasted links from other sites have unclear rights. They're marked "check the rights yourself", and the "commercial use" filter hides them.
 

@@ -117,8 +117,8 @@
             }
             for (const t of names) {
                 if (tools[t].state === 'installing') continue;
-                const { ok, message } = found[t];
-                paintTool(t, ok ? 'ok' : 'missing', ok ? message || 'Found' : 'Not found');
+                const { ok, message, needsDeno } = found[t];
+                paintTool(t, ok && !needsDeno ? 'ok' : 'missing', ok ? message || 'Found' : 'Not found');
             }
         }
         async function install(t, fromButton) {
@@ -129,8 +129,8 @@
             if (hadFocus) focusStatus(r.st);
             try {
                 await (t === 'ytdlp' ? api.installYtdlp() : api.installFfmpeg());
-                const { ok, message } = (await api.toolStatus())[t];
-                paintTool(t, ok ? 'ok' : 'failed', ok ? message || 'Installed' : message || 'Installed, but not found');
+                const { ok, message, needsDeno } = (await api.toolStatus())[t];
+                paintTool(t, ok && !needsDeno ? 'ok' : 'failed', ok ? message || 'Installed' : message || 'Installed, but not found');
             } catch (e) { paintTool(t, 'failed', e.message); }
             if (hadFocus) (r.state === 'failed' ? r.btn : r.st).focus();
         }

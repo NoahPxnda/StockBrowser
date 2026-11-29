@@ -1,7 +1,7 @@
 // Export / import of the whole configuration as one JSON file (Settings → General → Backup).
 const { DEFAULTS, isSecret } = require('./settings');
 
-const ALWAYS_DROPPED = new Set(['klipyCustomer']); // this install's identity
+const ALWAYS_DROPPED = new Set(['klipyCustomer', 'ytdlpCookies']); // this install's identity and sign-in choice
 // Programs, feeds and servers belong to this computer: exported for backups, never imported.
 const LOCAL_ONLY = new Set(['ffmpegPath', 'ytdlpPath', 'updateFeed', 'libraryDir']);
 

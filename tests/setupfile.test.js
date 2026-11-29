@@ -4,13 +4,14 @@ const { buildSetup, readSetup, LOCAL_ONLY } = require('../plugin/core/setupfile'
 const { DEFAULTS } = require('../plugin/core/settings');
 
 const all = () => ({ ...DEFAULTS, pexelsKey: 'P', freesoundToken: { access_token: 'x' }, freesoundClientId: 'c',
-    shutterstockSubscription: 's', klipyCustomer: 'anon', localFolders: ['D:/A'], scanExclude: ['Samples'] });
+    shutterstockSubscription: 's', klipyCustomer: 'anon', ytdlpCookies: 'firefox', localFolders: ['D:/A'], scanExclude: ['Samples'] });
 const SECRETS = ['pexelsKey', 'freesoundToken', 'freesoundClientId', 'shutterstockSubscription'];
 
 test('Chunk 84: export without keys drops secrets and identity', () => {
     const s = buildSetup(all(), { keys: false });
     assert.strictEqual(s.app, 'StockBrowser');
-    for (const k of [...SECRETS, 'klipyCustomer']) assert.ok(!(k in s.settings), k);
+    for (const k of [...SECRETS, 'klipyCustomer', 'ytdlpCookies']) assert.ok(!(k in s.settings), k);
+    assert.ok(!('ytdlpCookies' in readSetup(JSON.stringify({ ...s, settings: { ytdlpCookies: 'firefox' } }))));
     assert.deepStrictEqual(s.settings.localFolders, ['D:/A']);
     assert.ok(!Object.keys(s.settings).some(k => /Key$/.test(k)));
 });

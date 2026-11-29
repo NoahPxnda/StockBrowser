@@ -76,6 +76,7 @@ const DEFAULTS = {
     projectBins: {},         // remind (above the results) while sites wait for a key         // put the thumbnail / album cover into downloaded MP3s and MP4s
     youtubeFolders: [],        // folders only checked for earlier yt-dlp downloads (not searchable, not in the library)
     ytdlpPath: '',             // empty = find it on PATH
+    ytdlpCookies: '',          // '' | firefox | file: signed-in cookies yt-dlp may use for downloads and pasted links
     normalizeSounds: 'off',    // off | peak | loudness (needs ffmpeg)
     convertVideo: '',          // '' | dnxhr | prores | mp4: videos are converted when added to the timeline / Media Pool (needs ffmpeg)
     convertAudio: '',          // '' | wav
@@ -151,7 +152,7 @@ function editChoices(patch) {
 }
 
 // Choice settings: anything unknown falls back to the default.
-const CHOICES = { textureTab: ['own', 'image'], illustrationTab: ['own', 'image'], gifTab: ['own', 'image'], musicCoverTitles: ['always', 'hover'] };
+const CHOICES = { textureTab: ['own', 'image'], illustrationTab: ['own', 'image'], gifTab: ['own', 'image'], musicCoverTitles: ['always', 'hover'], ytdlpCookies: ['', 'firefox', 'file'] };
 function choiceValues(patch) {
     const out = {};
     for (const [k, ok] of Object.entries(CHOICES)) if (k in patch) out[k] = ok.includes(patch[k]) ? patch[k] : DEFAULTS[k];

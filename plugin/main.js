@@ -43,8 +43,8 @@ const Actions = require('./core/actions');
 const folderSource = require('./core/sources/folders');
 const youtube = require('./core/sources/youtube');
 const freesound = require('./core/sources/freesound');
-const { install: installYtdlp, appDir } = require('./core/ytdlpinstall');
-const { YtDlp, qualityLabel, videoIdFromName, youtubeStem, isVideoOnlyName } = require('./core/ytdlp');
+const { install: installYtdlp, installDeno, appDir } = require('./core/ytdlpinstall');
+const { YtDlp, cookiesFile, saveCookies, qualityLabel, videoIdFromName, youtubeStem, isVideoOnlyName } = require('./core/ytdlp');
 const { throwIfCancelled, cancelledError } = require('./core/cancel');
 const { testKey } = require('./core/keytest');
 const { LocalMedia } = require('./core/localmedia');
@@ -1312,19 +1312,39 @@ function registerHandlers() {
         normalizer.bin = null;
         ytdlp.bin = null;
         const [ffmpeg, yt] = await Promise.all([normalizer.status(), ytdlp.status()]);
-        const status = { ffmpeg, ytdlp: yt };
+        const status = { ffmpeg, ytdlp: yt, cookiesFile: fs.existsSync(cookiesFile()),
+            firefox: fs.existsSync(path.join(process.env.APPDATA || '', 'Mozilla', 'Firefox', 'profiles.ini')) };
         for (const tool of ['ffmpeg', 'ytdlp']) devlog.info('app', 'tool discovery', { event: 'dependency.tool', tool, available: !!status[tool].ok });
         return status;
     }));
 
     ipcMain.handle('stock:updateYtdlp', wrap(() => ytdlp.update()));
     ipcMain.handle('stock:installFfmpeg', wrap(() => normalizer.installFfmpeg()));
-    // Installs yt-dlp unless one is already there (then reports it and changes nothing).
+    // Installs yt-dlp and Deno, each only when none is there yet (an existing one is reported and left alone).
     ipcMain.handle('stock:installYtdlp', wrap(async () => {
         const r = await installYtdlp({ dir: appDir(), detect: async () => { ytdlp.bin = null; try { await ytdlp.find(); return { version: ytdlp.version, path: ytdlp.bin }; } catch { return null; } } });
         ytdlp.bin = null;
-        if (!(await ytdlp.status()).ok) throw new Error('Stock Browser could not run yt-dlp after installation. Try reinstalling or set a custom tool path.');
-        return r;
+        let now = await ytdlp.status();
+        if (!now.ok) throw new Error('Stock Browser could not run yt-dlp after installation. Try reinstalling or set a custom tool path.');
+        if (!now.needsDeno) return r;
+        await installDeno({ dir: appDir(), detect: async () => ytdlp.runtime });
+        ytdlp.bin = null;
+        now = await ytdlp.status();
+        if (now.needsDeno) throw new Error('Stock Browser could not set up Deno, which YouTube needs. Install it with: winget install DenoLand.Deno');
+        return { ...r, deno: true };
+    }));
+
+    ipcMain.handle('stock:importCookies', wrap(async () => {
+        const r = await dialog.showOpenDialog(mainWindow, { title: 'Import cookies.txt', properties: ['openFile'], filters: [{ name: 'Cookies file', extensions: ['txt'] }] });
+        if (r.canceled || !r.filePaths[0]) return settings.all();
+        if (resetting) throw new Error('Stock Browser is restarting.');
+        saveCookies(r.filePaths[0]);
+        return settings.update({ ytdlpCookies: 'file' });
+    }));
+    ipcMain.handle('stock:removeCookies', wrap(() => {
+        if (resetting) throw new Error('Stock Browser is restarting.');
+        fs.rmSync(cookiesFile(), { force: true });
+        return settings.update({ ytdlpCookies: '' });
     }));
 
     // Credits for the clips on the current Resolve timeline that came from this panel.

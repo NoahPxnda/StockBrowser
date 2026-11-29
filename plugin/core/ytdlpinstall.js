@@ -43,13 +43,21 @@ async function install({ dir, detect, fetch: get = httpGet, setPath = setUserPat
     const [zip, sums] = await Promise.all([get(BASE + 'yt-dlp_win.zip'), get(BASE + 'SHA2-256SUMS')]);
     const want = (/^([0-9a-f]{64})\s+\*?yt-dlp_win\.zip\s*$/im.exec(String(sums)) || [])[1];
     if (!want || want !== crypto.createHash('sha256').update(zip).digest('hex')) throw new Error('The yt-dlp download failed its checksum check, so nothing was installed.');
+    unpack({ dir, zip, name: 'yt-dlp', exe: 'yt-dlp.exe' });
+    fs.rmSync(path.join(dir, 'yt-dlp.exe'), { force: true }); // the old single-file build
+    await setPath(path.join(dir, 'yt-dlp'));
+    return { installed: true, path: folderBin(dir) };
+}
+
+// Extracts a checked zip into <dir>/<name>. A previous folder stays until the new one is in place.
+function unpack({ dir, zip, name, exe }) {
     fs.mkdirSync(dir, { recursive: true });
-    const part = path.join(dir, 'yt-dlp_win.zip.part'), fresh = path.join(dir, 'yt-dlp.new'), target = path.join(dir, 'yt-dlp'), old = path.join(dir, 'yt-dlp.old');
+    const part = path.join(dir, `${name}.zip.part`), fresh = path.join(dir, `${name}.new`), target = path.join(dir, name), old = path.join(dir, `${name}.old`);
     try {
         fs.rmSync(fresh, { recursive: true, force: true });
         fs.writeFileSync(part, zip);
         extractAll(part, fresh);
-        if (!fs.existsSync(path.join(fresh, 'yt-dlp.exe'))) throw new Error('The yt-dlp download did not contain yt-dlp.exe, so nothing was installed.');
+        if (!fs.existsSync(path.join(fresh, exe))) throw new Error(`The ${name} download did not contain ${exe}, so nothing was installed.`);
         fs.rmSync(old, { recursive: true, force: true });
         const hadOld = fs.existsSync(target);
         if (hadOld) fs.renameSync(target, old);
@@ -59,12 +67,25 @@ async function install({ dir, detect, fetch: get = httpGet, setPath = setUserPat
         fs.rmSync(part, { force: true });
         fs.rmSync(fresh, { recursive: true, force: true });
     }
-    fs.rmSync(path.join(dir, 'yt-dlp.exe'), { force: true }); // the old single-file build
-    await setPath(target);
-    return { installed: true, path: folderBin(dir) };
+}
+
+const DENO_BASE = 'https://github.com/denoland/deno/releases/latest/download/';
+const DENO_ZIP = 'deno-x86_64-pc-windows-msvc.zip';
+const denoBin = dir => path.join(dir, 'deno', 'deno.exe');
+
+// Deno is the JavaScript runtime yt-dlp needs for YouTube. detect() -> any runtime already usable, or null.
+async function installDeno({ dir, detect, fetch: get = httpGet }) {
+    const found = await detect();
+    if (found) return { found };
+    const [zip, sums] = await Promise.all([get(DENO_BASE + DENO_ZIP), get(DENO_BASE + DENO_ZIP + '.sha256sum')]);
+    // The checksum file holds this one zip's hash (PowerShell Get-FileHash text or "hash  name").
+    const want = (/\b[0-9a-f]{64}\b/i.exec(String(sums)) || [])[0];
+    if (!want || want.toLowerCase() !== crypto.createHash('sha256').update(zip).digest('hex')) throw new Error('The Deno download failed its checksum check, so nothing was installed.');
+    unpack({ dir, zip, name: 'deno', exe: 'deno.exe' });
+    return { installed: true, path: denoBin(dir) };
 }
 
 // The app's own copy lives here; ytdlp.js looks in it too.
 const appDir = () => path.join(process.env.LOCALAPPDATA || require('os').homedir(), 'StockBrowser', 'bin');
 
-module.exports = { install, addToPath, setUserPath, appDir, folderBin };
+module.exports = { install, installDeno, addToPath, setUserPath, appDir, folderBin, denoBin };

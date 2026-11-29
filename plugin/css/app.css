@@ -210,6 +210,11 @@ html.focus-glow .search:focus-within { border-color: var(--accent); }
 .footbar .legend { gap: 6px; }
 .footbar .quiet { padding: 0; height: auto; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 .footbar .quiet:hover { color: var(--text); }
+.drop-job { display: flex; align-items: center; gap: 10px; white-space: nowrap; color: var(--text-2); }
+.drop-job[hidden] { display: none; }
+.drop-job progress { appearance: none; width: 140px; height: 4px; border: 0; border-radius: 2px; overflow: hidden; background: var(--line-2); }
+.drop-job progress::-webkit-progress-bar { background: var(--line-2); }
+.drop-job progress::-webkit-progress-value { background: var(--accent); }
 .footbar .count-tip .tip { top: auto; bottom: calc(100% + 10px); }
 .lic { display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 5px; vertical-align: 1px; flex: none; }
 #sortMenu .menu-item[aria-checked="true"] { background: var(--accent-tint); }
@@ -1523,6 +1528,7 @@ body.editing #statusBar { background: #1e130d; border-top-color: var(--accent-li
 body.editing #statusBar > :not(.edit-foot) { display: none; }
 body.editing #statusBar > .edit-foot { display: block; }
 body.editing #statusBar > .grow.edit-foot { display: block; flex: 1; }
+body.editing #statusBar > #dropJob:not([hidden]) { display: flex; }
 body.editing main#scroller { background-color: #0f0f11; background-image: radial-gradient(rgba(255,255,255,.06) 1px, transparent 1px); background-size: 16px 16px; box-shadow: none; }
 body.editing #grid.bands .fr.band { background: rgba(24,24,27,.92); }
 body.editing #grid.bands .card.alb { position: relative; padding: 6px; width: calc(var(--cover) + 12px); border-radius: calc(var(--r-art) + 4px); cursor: grab; }

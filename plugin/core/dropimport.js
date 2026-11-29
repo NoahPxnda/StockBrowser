@@ -14,6 +14,9 @@ const NO_MEDIA = 'No video, audio or image files in this drop. Nothing added.';
 const CHANGED = 'That group has changed. Refresh and select it again.';
 const PERSONAL = 'Add to personal albums from Edit library.';
 const AUDIO_PER_FOLDER = 5, LOOSE_PROBES = 200, PROBES = 120;
+// A drop of more files than this reports progress, so the panel can show it and offer Stop.
+const BIG = 500, STEP = 50;
+const STOPPED = 'Stopped. Nothing from that drop was added.';
 const NATURAL = new Intl.Collator(undefined, { numeric: true });
 
 const norm = p => path.resolve(p).toLowerCase();
@@ -26,7 +29,7 @@ const each = async (items, limit, fn) => {
 
 // listed: the files the Library already shows ({ path }). division: the target's, when it has one.
 // link entries: { path, type, files: new files under it, skip: duplicates and covers under it }.
-async function walkDrop(paths, { settings = {}, listed = [], division = null } = {}) {
+async function walkDrop(paths, { settings = {}, listed = [], division = null, signal = null } = {}) {
     const plan = { link: [], file: [], duplicate: [], twins: [], already: [], refused: [], tops: [], counts: { covers: 0, subs: 0, notMedia: 0 } };
     const library = settings.libraryDir || '';
     const excluded = makeExcluder(settings.scanExclude);
@@ -41,6 +44,7 @@ async function walkDrop(paths, { settings = {}, listed = [], division = null } =
 
     // The folder index's own rules, so nothing is planned that it will not list.
     const walk = async (dir, depth, found) => {
+        signal?.throwIfAborted();
         if (depth > 0 && (excluded(dir, path.basename(dir)) || (library && norm(dir) === norm(library)))) return;
         let entries;
         try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch { if (!depth) refuse(dir, 'Folder cannot be read.'); return; }
@@ -64,6 +68,7 @@ async function walkDrop(paths, { settings = {}, listed = [], division = null } =
 
         const files = [], skip = [];
         for (const file of found) {
+            signal?.throwIfAborted();
             if (seen.has(norm(file))) continue;
             seen.add(norm(file));
             const name = path.basename(file), kind = kindOf(name);
@@ -110,8 +115,9 @@ function wavDuration(file) {
 // The dropped tree dropplan reads: file nodes under their folders, drop order for tops, names within.
 function treeOf(tops, files) {
     const tree = [];
+    const folders = tops.filter(t => t.dir); // a drop of thousands of loose files stays linear
     for (const top of tops) {
-        if (tops.some(o => o !== top && o.dir && inside(top.path, o.path))) continue;
+        if (folders.some(o => o !== top && inside(top.path, o.path))) continue;
         if (!top.dir) { const f = files.get(norm(top.path)); if (f) tree.push(f); continue; }
         const root = { name: path.basename(top.path), path: top.path, dir: true, children: [] };
         const dirs = new Map([[norm(top.path), root]]);
@@ -128,7 +134,7 @@ function treeOf(tops, files) {
 }
 
 // Cached lengths first; then a few probes, enough to tell music from sound and episodes from clips.
-async function measure(tree, durations) {
+async function measure(tree, durations, signal) {
     const loose = [], probe = [];
     const timed = node => node.kind !== 'image' && !node.duplicate;
     const visit = node => {
@@ -148,7 +154,7 @@ async function measure(tree, durations) {
         else if (timed(node)) { node.duration = durations.known(node.path) || null; if (node.kind === 'audio') loose.push(node); }
     }
     const todo = [...loose.slice(0, LOOSE_PROBES), ...probe].filter(f => !f.duration).slice(0, PROBES);
-    await each(todo, 4, async f => { try { f.duration = await durations.probe(f.path, f.kind) || null; } catch { f.duration = null; } });
+    await each(todo, 4, async f => { signal?.throwIfAborted(); try { f.duration = await durations.probe(f.path, f.kind) || null; } catch { f.duration = null; } });
 }
 
 // The organization as dropplan reads it.
@@ -245,9 +251,25 @@ function replanDrop(dropId, overrides, { settings, organization, folderSource })
     return { dropId, revision: next.revision, outcome: plan.outcome, view: viewOf(last.tree, plan, last.refused, next) };
 }
 
-// The whole drop (main.js stock:importDropped): classify, link, index, plan, and one organization edit.
-async function importDrop({ paths, target = null, targetGroupId = null, active = null },
-    { settings, organization, folderSource, durations = { known: wavDuration, probe: () => null } }) {
+// The whole drop (main.js stock:importDropped). Aborting deps.signal before the edit adds nothing.
+async function importDrop(request, deps) {
+    try { return await runDrop(request, deps); }
+    catch (err) {
+        if (!deps.signal?.aborted) throw err;
+        // The stopped drop may have indexed files: reindex without them and say where the earlier drop's Undo now is.
+        await index(deps);
+        const doc = deps.organization.current();
+        return { lastDrop: doc?.lastDrop ? doc.revision : null, outcome: { stopped: true }, text: STOPPED, dropId: null, revision: null, keys: [], ops: null,
+            added: 0, linked: 0, filed: 0, duplicate: 0, refused: [], notFiled: '' };
+    }
+}
+
+// A grouped search registers new files with the organization (no Scan again needed).
+const index = ({ settings, folderSource }) => folderSource.search({ query: '', kind: 'video', page: 1, perPage: 1, groups: true }, { settings });
+
+// Classify, link, index, plan, and one organization edit.
+async function runDrop({ paths, target = null, targetGroupId = null, active = null },
+    { settings, organization, folderSource, durations = { known: wavDuration, probe: () => null }, signal = null, onProgress = null }) {
     target ||= targetGroupId ? { type: 'group', id: targetGroupId }
         : active === 'music' ? { type: 'tab', division: 'music' } : active === 'audio' ? { type: 'tab', division: 'sfx' } : { type: 'grid' };
     if (target.type === 'group') target = { ...target, id: String(target.id).split(':').pop() };
@@ -259,7 +281,8 @@ async function importDrop({ paths, target = null, targetGroupId = null, active =
 
     const shown = async () => (await folderSource.libraryFiles(settings)).filter(folderSource.typeAllows(settings));
     const division = target.type === 'group' ? state().groups.find(g => g.id === target.id).division : target.division || null;
-    const walk = await walkDrop(paths, { settings: { libraryDir: settings.get('libraryDir'), scanExclude: settings.get('scanExclude') }, listed: await shown(), division });
+    const walk = await walkDrop(paths, { settings: { libraryDir: settings.get('libraryDir'), scanExclude: settings.get('scanExclude') }, listed: await shown(), division, signal });
+    signal?.throwIfAborted();
     if (!walk.link.length && !walk.file.length && !walk.twins.length && !walk.already.length) {
         const [only] = walk.refused;
         const text = walk.refused.length === 1 && only.reason !== 'Unsupported file type.' ? only.reason : NO_MEDIA;
@@ -282,8 +305,11 @@ async function importDrop({ paths, target = null, targetGroupId = null, active =
         folderSource.rescan('links');
     }
     try {
-        // A grouped search registers the new files with the organization (no Scan again needed).
-        await folderSource.search({ query: '', kind: 'video', page: 1, perPage: 1, groups: true }, { settings });
+        const total = walk.link.reduce((n, l) => n + l.files.length, walk.file.length);
+        const report = done => { if (total > BIG) onProgress?.({ done, total }); };
+        report(0);
+        await index({ settings, folderSource });
+        signal?.throwIfAborted();
         const registered = new Map((await shown()).map(f => [norm(f.path), f]));
         const types = settings.get('folderTypes') || {};
         const files = new Map(), refused = [...walk.refused];
@@ -296,11 +322,17 @@ async function importDrop({ paths, target = null, targetGroupId = null, active =
         };
         const linked = walk.link.flatMap(l => l.files).flatMap(f => take(f, true));
         const filed = walk.file.flatMap(f => take(f.path, false));
-        await each([...files.values()], 32, async f => { f.size = await sizeOf(f.path) || 0; });
+        let done = total - files.size; // files the scan rules skipped count as done
+        await each([...files.values()], 32, async f => {
+            signal?.throwIfAborted();
+            f.size = await sizeOf(f.path) || 0;
+            if (++done % STEP === 0 || done === total) report(done);
+        });
         for (const t of walk.twins) files.set(norm(t.path), { ...t, name: path.basename(t.path), duplicate: true });
         const tree = treeOf(walk.tops, files);
         tree.counts = { ...walk.counts, already: walk.already.length, duplicate: walk.duplicate.length, refused: walk.refused.length };
-        await measure(tree, durations);
+        await measure(tree, durations, signal);
+        signal?.throwIfAborted(); // the last chance to stop
 
         // No await from here to the edit, so the plan is made on the revision it is applied to.
         const now = state() || { assets: [], groups: [], placements: [], sections: [] };

@@ -62,6 +62,8 @@ contextBridge.exposeInMainWorld('stockAPI', {
     organizationReview: options => call('stock:organizationReview', options),
     editGroups: edit => call('stock:editGroups', edit),
     importDropped: drop => call('stock:importDropped', drop),
+    stopDrop: () => ipcRenderer.send('stock:stopDrop'),
+    onDropProgress: fn => ipcRenderer.on('stock:dropProgress', (e, data) => fn(data)),
     undoDrop: request => call('stock:undoDrop', request),
     reapplyDrop: request => call('stock:reapplyDrop', request),
     pathsForFiles: files => Array.from(files || [], f => { try { return webUtils.getPathForFile(f) || f.path || ''; } catch { return f.path || ''; } }).filter(Boolean),

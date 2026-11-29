@@ -200,3 +200,49 @@ test('T: a drive root is refused; a trailing separator does not link twice', asy
     assert.equal(r.refused.length, 1);
     assert.deepEqual(e.settings.get('linkedPaths'), [d]);
 });
+
+const bulk = (e, name, n) => { const d = path.join(e.base, name); make(d, Array.from({ length: n }, (_, i) => `${name} ${i}.mp4`)); return d; };
+
+test('257: only a drop over 500 files reports progress, up to its total', async t => {
+    const e = await env(t, {});
+    const seen = [];
+    const deps = { settings: e.settings, organization: e.org, folderSource: folders, onProgress: p => seen.push(p) };
+    await dropImport.importDrop({ paths: [bulk(e, 'Small', 3)] }, deps);
+    assert.equal(seen.length, 0);
+    const big = bulk(e, 'Big', 501);
+    const r = await dropImport.importDrop({ paths: [big] }, deps);
+    assert.equal(r.added, 501);
+    assert.deepEqual(seen[0], { done: 0, total: 501 });
+    assert.deepEqual(seen.at(-1), { done: 501, total: 501 });
+});
+
+test('257: Stop adds nothing from that drop and keeps earlier links', async t => {
+    const e = await env(t, {});
+    await e.importDropped({ paths: [bulk(e, 'Earlier', 2)] });
+    const links = e.settings.get('linkedPaths'), groups = e.org.doc.state.groups.length;
+    const big = bulk(e, 'Big', 501);
+    for (const at of [0, 250, 501]) {
+        const abort = new AbortController();
+        const r = await dropImport.importDrop({ paths: [big] }, { settings: e.settings, organization: e.org, folderSource: folders,
+            signal: abort.signal, onProgress: p => { if (p.done >= at) abort.abort(); } });
+        assert.equal(r.text, 'Stopped. Nothing from that drop was added.');
+        assert.equal(r.revision, null);
+        assert.deepEqual(e.settings.get('linkedPaths'), links);
+        assert.equal(e.org.doc.state.groups.length, groups);
+        assert.equal((await e.visibleKeys()).size, 2);
+    }
+    const early = new AbortController(); early.abort();
+    const r = await dropImport.importDrop({ paths: [big] }, { settings: e.settings, organization: e.org, folderSource: folders, signal: early.signal });
+    assert.equal(r.outcome.stopped, true);
+    assert.deepEqual(e.settings.get('linkedPaths'), links);
+});
+
+test('257: the earlier drop can still be undone after a stopped one', async t => {
+    const e = await env(t, {});
+    await e.importDropped({ paths: [bulk(e, 'Earlier', 2)] });
+    const abort = new AbortController();
+    const r = await dropImport.importDrop({ paths: [bulk(e, 'Big', 501)] }, { settings: e.settings, organization: e.org, folderSource: folders,
+        signal: abort.signal, onProgress: p => { if (p.done >= 250) abort.abort(); } });
+    dropImport.undoDrop(r.lastDrop, { settings: e.settings, organization: e.org, folderSource: folders });
+    assert.deepEqual(e.settings.get('linkedPaths'), []);
+});

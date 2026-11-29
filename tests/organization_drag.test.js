@@ -391,3 +391,19 @@ test('a refused drop is an error toast and refreshes nothing', async () => {
     assert.ok(f.calls.some(c => c[0] === 'toast' && c[2] === 'err' && /personal albums/.test(c[1])));
     assert.equal(f.calls.includes('refreshed'), false);
 });
+
+test('257: a drop made while one is running waits its turn', async () => {
+    const f = fixture(); const first = explorerDrop(f), second = explorerDrop(f);
+    const releases = [];
+    f.context.api.importDropped = drop => new Promise(done => { f.calls.push(['import', drop]); releases.push(() => done({ revision: null, text: 'Stopped.', outcome: {} })); });
+    const running = f.listeners.drop(first.e);
+    await f.listeners.drop(second.e);
+    const sentSoFar = () => f.calls.filter(c => c[0] === 'import').length;
+    assert.equal(sentSoFar(), 1);
+    assert.ok(f.calls.some(c => c[0] === 'toast' && /added when the current drop finishes/.test(c[1])));
+    releases[0]();
+    await new Promise(setImmediate);
+    assert.equal(sentSoFar(), 2);
+    releases[1]();
+    await running;
+});

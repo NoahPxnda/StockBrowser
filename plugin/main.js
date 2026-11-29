@@ -1148,13 +1148,19 @@ function registerHandlers() {
         return { revision: doc.revision, settings: settings.all() };
     };
     const reapplyDrop = (dropId, overrides) => ({ ...replanDrop(dropId, overrides, { settings, organization, folderSource }), settings: settings.all() });
+    // The panel sends one drop at a time, so Stop means the running one.
+    let dropAbort = null;
+    ipcMain.on('stock:stopDrop', () => dropAbort?.abort());
     ipcMain.handle('stock:importDropped', wrap(async ({ paths, target, targetGroupId, active } = {}) => {
-        if (!Array.isArray(paths) || !paths.length || paths.length > 500 || paths.some(p => typeof p !== 'string' || !path.isAbsolute(p))) throw new Error('Invalid drop.');
+        if (!Array.isArray(paths) || !paths.length || paths.length > 100000 || paths.some(p => typeof p !== 'string' || !path.isAbsolute(p))) throw new Error('Invalid drop.');
         if (targetGroupId !== undefined && targetGroupId !== null && typeof targetGroupId !== 'string') throw new Error('Invalid drop target.');
         const text = v => v === undefined || v === null || typeof v === 'string' && v.length <= 200;
         if (target !== undefined && target !== null && (!['grid', 'tab', 'franchise', 'section', 'group', 'newFranchise'].includes(target.type)
             || ![target.id, target.label, target.section].every(text) || target.division && !DIVISIONS.has(target.division))) throw new Error('Invalid drop target.');
-        const result = await importDrop({ paths, target, targetGroupId, active }, { settings, organization, folderSource, durations: dropDurations });
+        dropAbort = new AbortController();
+        const onProgress = p => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:dropProgress', p); };
+        const result = await importDrop({ paths, target, targetGroupId, active },
+            { settings, organization, folderSource, durations: dropDurations, signal: dropAbort.signal, onProgress });
         searcher.cache.clear();
         return { ...result, settings: settings.all() }; // the renderer must not save over the new links
     }));

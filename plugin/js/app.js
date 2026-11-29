@@ -2237,7 +2237,7 @@
         label.style.top = Math.min(e.clientY + 18, innerHeight - 34) + 'px';
     }, true);
     document.addEventListener('dragleave', e => { if (hasFiles(e) && !e.relatedTarget) endCarry(); }, true);
-    document.addEventListener('drop', async e => {
+    document.addEventListener('drop', e => {
         if (!hasFiles(e)) return;
         e.preventDefault(); e.stopPropagation();
         const t = explorerTarget(e);
@@ -2245,23 +2245,62 @@
         if (!t) return toast('Drop files onto the Library.', 'err');
         const paths = api.pathsForFiles([...e.dataTransfer.files]).filter(Boolean); // a FileList arrives empty across the preload bridge
         if (!paths.length) return toast('Could not read the dropped files.', 'err');
+        // A plain Library drop names no target: the main process then lets the active audio tab decide.
+        const { type, id, division, label, section } = t.target;
+        const target = type === 'grid' ? null : type === 'group' ? { type, id } : { type, division, label, section };
+        dropQueue.push({ paths, kind: t.kind, request: { paths, ...(target ? { target } : {}), active: t.kind || state.kind } });
+        if (!dropBusy) return runDrops();
+        const name = paths.length === 1 ? '“' + paths[0].split(/[\\/]/).filter(Boolean).pop() + '” is' : paths.length + ' items are';
+        toast(name + ' added when the current drop finishes.');
+        paintDropJob();
+    }, true);
+    // One drop at a time: later ones wait. A big one shows its progress and Stop in the status bar.
+    const dropQueue = [];
+    let dropBusy = false, dropProgress = null, dropStopping = false;
+    async function runDrops() {
+        dropBusy = true;
+        while (dropQueue.length) await addDrop(dropQueue.shift());
+        dropBusy = false;
+    }
+    function paintDropJob() {
+        const box = $('#dropJob');
+        if (!box) return;
+        box.hidden = !dropProgress;
+        if (!dropProgress) return;
+        const { done, total } = dropProgress, waiting = dropQueue.length;
+        $('#dropJobText').textContent = (dropStopping ? 'Stopping…' : 'Adding ' + done.toLocaleString('en-US') + ' of ' + total.toLocaleString('en-US') + ' files')
+            + (waiting ? ' · ' + waiting + ' waiting' : '');
+        $('#dropJobBar').value = done / total;
+        $('#dropStop').disabled = dropStopping;
+        $('#dropStop').onclick = stopDrop;
+    }
+    function stopDrop() {
+        dropStopping = true;
+        api.stopDrop();
+        paintDropJob();
+    }
+    api.onDropProgress?.(p => {
+        if (!dropBusy) return;
+        dropProgress = p;
+        paintDropJob();
+    });
+    async function addDrop({ paths, kind, request }) {
         try {
-            // A plain Library drop names no target: the main process then lets the active audio tab decide.
-            const { type, id, division, label, section } = t.target;
-            const target = type === 'grid' ? null : type === 'group' ? { type, id } : { type, division, label, section };
-            const r = await api.importDropped({ paths, ...(target ? { target } : {}), active: t.kind || state.kind });
+            const r = await api.importDropped(request).finally(() => { dropProgress = null; dropStopping = false; paintDropJob(); });
             if (r.settings) state.settings = r.settings;
+            // A stopped drop moves the earlier drop's Undo to a new revision.
+            if (r.outcome.stopped && lastDrop != null) { justAdded?.close(); lastDrop = r.lastDrop; }
             if (r.revision == null) return toast(r.text, r.outcome.refused ? 'err' : 'ok');
             justAdded?.close(); // the column follows the newest drop
             lastDrop = r.revision;
             toast(r.text, 'ok', { label: 'Undo', run: () => undoLastDrop() });
-            if (t.kind && t.kind !== state.kind) $('#kindChips button[data-kind="' + t.kind + '"]').click();
+            if (kind && kind !== state.kind) $('#kindChips button[data-kind="' + kind + '"]').click();
             dotTabs(r.outcome.parts);
             manualChoices = await api.groupEditChoices().catch(() => manualChoices);
             await refreshManualView();
             if (lastDrop === r.revision) justAdded?.open(r, paths);
         } catch (err) { toast(err.message, 'err'); }
-    }, true);
+    }
     // Tabs that got files show a dot until opened; the view stays where it is.
     function dotTabs(parts) {
         for (const [part, n] of Object.entries(parts || {})) {
@@ -2284,7 +2323,7 @@
     }
     // Ctrl+Z outside Edit library undoes the last drop; Edit library's own undo already covers it.
     function dropUndoKey(e) {
-        if (editMode || lastDrop == null || e.defaultPrevented || document.querySelector('dialog[open]')) return;
+        if (editMode || dropBusy || lastDrop == null || e.defaultPrevented || document.querySelector('dialog[open]')) return;
         if (e.target?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target?.tagName)) return;
         if (Shortcuts.actionFor(e, state.settings, ['edit.undo']) !== 'edit.undo') return;
         e.preventDefault();

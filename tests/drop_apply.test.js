@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const folders = require('../plugin/core/sources/folders');
 const { LibraryOrganization } = require('../plugin/core/libraryorganization');
-const { importDrop, undoDrop } = require('../plugin/core/dropimport');
+const { importDrop, undoDrop, replanDrop } = require('../plugin/core/dropimport');
 const { register } = require('../plugin/core/ipc/organization');
 const { tempSettings, tempDir } = require('./helpers');
 
@@ -68,7 +68,7 @@ async function env(t) {
     const keys = async () => new Set((await folders.allFiles(settings)).map(f => folders.fileKey(f)));
     const handlers = {};
     register({ handle: (name, fn) => { handlers[name] = fn; } }, {
-        organization: org, folderSource: folders, organizationEdit: fn => fn(), undoDrop: revision => undoDrop(revision, deps),
+        organization: org, folderSource: folders, organizationEdit: fn => fn(), undoDrop: revision => undoDrop(revision, deps), replanDrop: (dropId, overrides) => replanDrop(dropId, overrides, deps),
         wrap: fn => async (event, ...args) => fn(...args),
     });
     return { base, roots, settings, org, deps, drop, linkState, keys, sets, handlers, before: () => before };
@@ -194,4 +194,73 @@ test('loose sound on the grid is one revision; undo removes the link and keeps t
     undoDrop(r.revision, e.deps);
     assert.deepEqual(e.linkState(), links);
     assert.equal(named(e, 'Kept name').length, 1);
+});
+
+const row = (view, name) => view.rows.find(r => r.name === name);
+const visible = async e => (await folders.libraryFiles(e.settings)).map(f => path.basename(f.path));
+
+test('re-applying a drop with row overrides keeps one undo that restores state and links', async t => {
+    const e = await env(t);
+    const links = e.linkState();
+    const r = await e.drop([goldenWind(e)]);
+    assert.deepEqual(r.view.rows.map(x => [x.name, x.role, x.franchise, x.count]), [
+        ['Golden Wind', 'season', 'JoJo\'s Bizarre Adventure', 39], ['Openings & Endings', 'season', 'JoJo\'s Bizarre Adventure', 4],
+        ['Golden Wind OST', 'album', 'JoJo\'s Bizarre Adventure', 12],
+    ]);
+    const [season, op, album] = r.view.rows, [first, second] = album.tracks;
+    assert.deepEqual(r.view.rows.map(x => e.org.current().state.groups.find(g => g.id === x.groupId)?.label.value), r.view.rows.map(x => x.name));
+    assert.deepEqual(r.view.loose, { video: 0, music: 0, sfx: 0, image: 0 });
+    const send = overrides => e.handlers['stock:reapplyDrop'](null, { dropId: r.dropId, overrides });
+    const done = await send({
+        [season.id]: { franchise: null, name: 'Part 5' },
+        [op.id]: { role: 'skip' },
+        [album.id]: { name: 'Vento Aureo', artist: 'Yugo Kanno', franchise: 'Golden Wind', section: 'Games', titles: { [first.key]: 'Opening' }, off: [second.key] },
+    });
+    const state = e.org.current().state;
+    const [five] = named(e, 'Part 5'), [vento] = named(e, 'Vento Aureo'), [owner] = named(e, 'Golden Wind');
+    assert.deepEqual([five.parent.value, members(e, five).length], [null, 39]);
+    assert.deepEqual([vento.parent.value, owner.role, vento.metadata.value.artist, members(e, vento).length], [owner.id, 'umbrella', 'Yugo Kanno', 11]);
+    assert.equal(state.sections.find(s => s.id === vento.section.value).label.value, 'Games');
+    assert.equal(state.assets.find(a => a.key === first.key).display.value.title, 'Opening');
+    assert.equal(named(e, 'Openings & Endings').length, 0);
+    const shown = await visible(e);
+    assert.ok(!shown.includes('op 01.mp4') && !shown.includes('track 02.flac') && shown.includes('track 01.flac'));
+    assert.deepEqual([e.org.current().lastDrop.id, done.revision], [r.dropId, e.org.current().revision]);
+    assert.deepEqual(e.org.current().undo, e.before().state);
+    assert.deepEqual([row(done.view, 'Openings & Endings').role, row(done.view, 'Vento Aureo').tracks[1].kept, row(done.view, 'Vento Aureo').newFranchise], ['skip', false, true]);
+
+    const back = await send({}); // taking a change back lists the files again
+    assert.equal(named(e, 'Openings & Endings').length, 1);
+    assert.ok((await visible(e)).includes('op 01.mp4'));
+    undoDrop(back.revision, e.deps);
+    assert.deepEqual(e.org.current().state, e.before().state);
+    assert.deepEqual(e.linkState(), links);
+});
+
+test('a role change files audio as sound, and bad or late overrides change nothing', async t => {
+    const e = await env(t);
+    const links = e.linkState();
+    const r = await e.drop([make(path.join(e.base, 'dropped', 'Booms'), ['a.flac', 'b.flac'])]);
+    const [card] = r.view.rows;
+    const send = (overrides, dropId = r.dropId) => e.handlers['stock:reapplyDrop'](null, { dropId, overrides });
+    const done = await send({ [card.id]: { role: 'sounds' } });
+    const [pack] = named(e, 'Booms');
+    assert.deepEqual([pack.division, members(e, pack).length, done.view.rows[0].role], ['sfx', 2, 'sounds']);
+    const before = structuredClone(e.org.current());
+    for (const bad of [null, [], { [card.id]: { role: 'nope' } }, { [card.id]: { name: 5 } }, { [card.id]: { off: 'a' } }]) await assert.rejects(async () => send(bad), /Invalid drop/);
+    await assert.rejects(async () => send({}, 'other'), /can no longer be changed/);
+    assert.deepEqual(e.org.current(), before);
+    undoDrop(done.revision, e.deps);
+    await assert.rejects(async () => send({}), /can no longer be changed/);
+    assert.deepEqual(e.linkState(), links);
+});
+
+test('leaving a card drop out hides the single file it linked', async t => {
+    const e = await env(t);
+    const file = path.join(make(path.join(e.base, 'dropped'), ['n.flac']), 'n.flac');
+    const r = await e.drop([file], { targetGroupId: e.sets.p3.id });
+    assert.deepEqual([r.view.rows[0].role, r.view.rows[0].name], ['into', 'Persona 3 OST']);
+    await e.handlers['stock:reapplyDrop'](null, { dropId: r.dropId, overrides: { '@card': { role: 'skip' } } });
+    assert.equal(members(e, e.sets.p3).length, 1);
+    assert.ok(!(await visible(e)).includes('n.flac'));
 });

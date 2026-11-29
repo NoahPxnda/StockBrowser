@@ -122,7 +122,7 @@ test('row 7: an album dropped again lands in itself and changes nothing', () => 
     const tree = samples.album();
     for (const f of tree[0].children) f.listed = { groupId: 'neon', personal: false, division: 'music' };
     const plan = planDrop(tree, grid, snap);
-    assert.deepEqual(plan.edit, { assets: [], umbrellas: [], sections: [], sets: [] });
+    assert.deepEqual(plan.edit, { assets: [], umbrellas: [], sections: [], sets: [], titles: [] });
     assert.equal(outcomeText(plan.outcome), '“Neon Hours” is already an album in the Library. Nothing changed.');
 });
 

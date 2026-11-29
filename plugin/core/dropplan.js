@@ -116,15 +116,25 @@
         return kept.flatMap(tokens).some(w => !/^\d+$/.test(w) && !OST_OR_VOL.test(w)) ? kept.join(' ') : name;
     }
 
+    // What a panel row may become, by the kind of its files; typed audio keeps its role.
+    const ROLES = { video: ['season', 'loose', 'skip'], audio: ['album', 'sounds', 'loose', 'skip'], image: ['images', 'loose', 'skip'] };
+    const DIVISION_OF = { season: 'video', album: 'music', sounds: 'sfx', images: 'image' };
+    const rolesOf = row => ROLES[row.files[0].kind].filter(r => !DIVISION_OF[r] || row.files.every(f => fits(f, DIVISION_OF[r])));
+
     // target: { type: 'grid' | 'tab' | 'franchise' | 'section' | 'group' | 'newFranchise', ... }
-    function planDrop(tree, target = { type: 'grid' }, snapshot = {}) {
+    // overrides: the user's corrections by row id, { role, division, name, franchise, section, artist, off: [keys], titles: { key: name } }.
+    function planDrop(tree, target = { type: 'grid' }, snapshot = {}, overrides = {}) {
         const { franchises = [], sets = [], sections = [] } = snapshot;
         const counts = tree.counts || {};
         const outcome = { target, groups: [], parts: { video: 0, music: 0, sfx: 0, image: 0 }, added: 0, movedIn: 0, kept: 0,
             duplicate: 0, already: counts.already || 0, misfit: [], outside: [], guessed: [], unsure: [], allDuplicates: [], noFranchise: false,
-            intoTarget: 0, ungrouped: 0, reused: [] };
-        const edit = { assets: [], umbrellas: [], sections: [], sets: [] };
-        const refuse = text => ({ rows: [], edit: { assets: [], umbrellas: [], sections: [], sets: [] }, outcome: { ...outcome, refused: text } });
+            intoTarget: 0, ungrouped: 0, looseParts: { video: 0, music: 0, sfx: 0, image: 0 }, reused: [] };
+        const edit = { assets: [], umbrellas: [], sections: [], sets: [], titles: [] };
+        const refuse = text => ({ rows: [], cards: [], leftOut: [], edit: { assets: [], umbrellas: [], sections: [], sets: [], titles: [] }, outcome: { ...outcome, refused: text } });
+        const cards = [], leftOut = [];
+        // New files the user left out get hidden; files the Library already lists stay where they were.
+        const leave = files => { for (const f of files) if (!f.duplicate && !f.listed) leftOut.push(f.path); };
+        const had = f => !f.listed ? null : sets.find(s => s.id === f.listed.groupId)?.label || '';
         const rows = readDrop(tree, { tab: target.type === 'tab' ? target.division : null });
         if (!rows.length && !counts.already) return refuse('No video, audio or image files in this drop. Nothing added.');
         const card = target.type === 'group' ? sets.find(s => s.id === target.id) : null;
@@ -151,7 +161,7 @@
         });
         // A file that gets no group: only new ones change anything.
         const loose = file => {
-            for (const f of movable([file], undefined)) { retype(f); counted(f); outcome.ungrouped++; }
+            for (const f of movable([file], undefined)) { retype(f); counted(f); outcome.ungrouped++; outcome.looseParts[PART[f.division]]++; }
         };
 
         // The group card takes everything that fits, flattened; the target's type wins.
@@ -166,9 +176,12 @@
                 if (outside.length) rest.push({ ...row, files: outside });
             }
             if (!fitting.length && rest.every(r => r.role === 'loose')) return refuse(`Nothing here fits ${card.label}.`);
-            const moved = movable(fitting, card.id);
+            const skip = overrides['@card']?.role === 'skip';
+            if (skip) leave(fitting);
+            const moved = skip ? [] : movable(fitting, card.id);
             for (const f of moved) { retype(f); counted(f); }
             outcome.intoTarget = moved.length;
+            if (fitting.length) cards.push({ id: '@card', name: card.label, role: skip ? 'skip' : 'into', roles: ['into', 'skip'], count: moved.length });
             if (moved.length) edit.sets.push({ ref: ref(), into: card.id, division: card.division, label: card.label, parent: card.parent || null, section: null, keys: moved.map(f => f.key) });
         }
 
@@ -218,37 +231,63 @@
         };
 
         for (const row of rest) {
+            const set = overrides[row.id] || {};
             if (row.role === 'loose') {
-                const file = row.files[0];
+                const typed = row.files[0].kind !== 'audio' || typedDivision(row.files[0]);
+                const file = !typed && FITS.audio.includes(set.division) ? { ...row.files[0], division: set.division } : row.files[0];
                 if (card) outcome.misfit.push(row.name);
-                if (row.guessed && !file.duplicate) outcome.guessed.push({ title: row.name, kind: KIND_WORD[file.division] || file.division });
+                if (row.guessed && !file.duplicate) outcome.guessed.push({ id: row.id, title: row.name, division: file.division, kind: KIND_WORD[file.division] || file.division });
                 loose(file);
                 continue;
             }
-            if (row.files.every(f => f.duplicate)) { outcome.duplicate += row.files.length; outcome.allDuplicates.push(row.name); continue; }
-            const { franchise, proposed } = owner.get(row) || {};
-            const name = franchise ? shortName(row.name, franchise.label) : row.name;
-            if (toFranchise && !franchise && !story(row)) outcome.outside.push(row.name);
-            const parent = franchise ? franchise.umbrellas?.[row.division] || null : null;
+            const roles = rolesOf(row), role = roles.includes(set.role) ? set.role : row.role;
+            const division = DIVISION_OF[role] || row.division;
+            const files = row.files.map(f => ({ ...f, division }));
+            const off = new Set(set.off || []);
+            const isStory = role === 'season' || role === 'album';
+            const owned = !isStory ? null : 'franchise' in set ? set.franchise && { franchise: known(set.franchise) } : story(row) ? owner.get(row) : null;
+            const franchise = owned?.franchise || null;
+            const unmade = !!franchise && !franchises.some(f => norm(f.label) === norm(franchise.label));
+            const name = set.name?.trim() || (franchise ? shortName(row.name, franchise.label) : row.name);
+            const view = { id: row.id, folder: [...row.trail, row.path.split(/[\\/]/).pop()].join(' / '), path: row.path, base: row.files[0].kind, roles, role, division,
+                name, franchise: franchise?.label || null, newFranchise: unmade, section: null, ref: null, count: 0, moved: 0,
+                duplicateOnly: row.files.every(f => f.duplicate), artist: set.artist || '',
+                tracks: files.map(f => ({ key: f.key || null, name: set.titles?.[f.key] || stem(f.name), duration: f.duration || null,
+                    kept: !f.duplicate && !off.has(f.key) && role !== 'skip', from: had(f), duplicate: !!f.duplicate })) };
+            cards.push(view);
+            if (view.duplicateOnly) { outcome.duplicate += files.length; outcome.allDuplicates.push(row.name); continue; }
+            if (role === 'skip') { leave(files); continue; }
+            if (role === 'loose') { for (const f of files) loose(f); view.count = files.filter(f => !f.duplicate).length; continue; }
+            leave(files.filter(f => off.has(f.key)));
+            const taken = files.filter(f => !off.has(f.key));
+            for (const f of taken) if (!f.duplicate && set.titles?.[f.key]?.trim()) edit.titles.push({ key: f.key, title: set.titles[f.key] });
+            if (toFranchise && !franchise && !isStory) outcome.outside.push(row.name);
+            const parent = franchise ? franchise.umbrellas?.[division] || null : null;
             // A row reuses an existing group of the same type, franchise and name (never a personal album).
-            const reuse = (!franchise || parent) && sets.find(s => !s.personal && s.division === row.division && (s.parent || null) === parent && norm(s.label) === norm(name));
-            const moved = movable(row.files, reuse ? reuse.id : null);
-            if (!moved.length) { if (reuse) outcome.reused.push({ name: reuse.label, division: row.division }); continue; }
+            const reuse = (!franchise || parent) && sets.find(s => !s.personal && s.division === division && (s.parent || null) === parent && norm(s.label) === norm(name));
+            const moved = movable(taken, reuse ? reuse.id : null);
+            view.count = moved.length;
+            view.moved = moved.filter(f => f.listed).length;
+            if (reuse) { view.name = reuse.label; view.artist ||= reuse.artist || ''; view.ref = reuse.id; view.section = sections.find(s => s.id === reuse.section)?.label || null; }
+            if (!moved.length) { if (reuse) outcome.reused.push({ name: reuse.label, division }); continue; }
             for (const f of moved) { retype(f); counted(f); }
-            outcome.groups.push({ name: reuse ? reuse.label : name, division: row.division, franchise: franchise?.label || null, newFranchise: !!proposed });
+            outcome.groups.push({ name: view.name, division, franchise: franchise?.label || null, newFranchise: !!owned?.proposed });
             const keys = moved.map(f => f.key);
-            if (reuse) { edit.sets.push({ ref: ref(), into: reuse.id, division: row.division, label: reuse.label, parent, section: reuse.section || null, keys }); continue; }
+            const artist = set.artist === undefined ? {} : { artist: set.artist };
+            if (reuse) { edit.sets.push({ ref: ref(), into: reuse.id, division, label: reuse.label, parent, section: reuse.section || null, keys, ...artist }); continue; }
             let owning = null, section = null;
             if (franchise) {
-                owning = umbrellaFor(franchise, row.division);
-                const wanted = row.section
-                    || (target.type === 'section' && target.division === row.division ? target.section : null)
-                    || (row.division === 'video' && franchise.dividers?.video?.length ? 'Episodes' : null);
+                owning = umbrellaFor(franchise, division);
+                const wanted = ('section' in set ? set.section : null) || (division === row.division ? row.section : null)
+                    || (target.type === 'section' && target.division === division ? target.section : null)
+                    || (division === 'video' && franchise.dividers?.video?.length ? 'Episodes' : null);
                 if (wanted) section = sectionFor(owning, wanted);
+                view.section = wanted;
             }
-            edit.sets.push({ ref: ref(), division: row.division, label: name, parent: owning, section, keys });
+            view.ref = ref();
+            edit.sets.push({ ref: view.ref, division, label: name, parent: owning, section, keys, ...artist });
         }
-        return { rows, edit, outcome };
+        return { rows, cards, leftOut, edit, outcome };
     }
 
     // The one toast sentence.

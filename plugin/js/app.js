@@ -279,6 +279,7 @@
         for (const b of document.querySelectorAll('#scopeTabs button')) { const on = b.dataset.scope === selected; b.setAttribute('aria-selected', String(on)); b.classList.toggle('on', on); }
         $('#siteTabs').hidden = scope !== 'online';
         paintCrumb();
+        justAdded?.sync();
         for (const b of document.querySelectorAll('#siteTabs button')) {
             const site = b.dataset.site, on = site === state.site, needsKey = site !== 'all' && siteOn(site) && !hasKey(site);
             b.setAttribute('aria-checked', String(on));
@@ -2142,6 +2143,7 @@
     const PART_TAB = { video: 'video', music: 'music', sfx: 'audio', image: 'image' };
     // carry: the Explorer drag now over the panel. lastDrop: the organization revision the last drop made.
     let carry = null, lastDrop = null;
+    var justAdded; // the Just added column and album page (justadded.js); var: syncControls is above
     function explorerTarget(e) {
         const el = e.target instanceof Element ? e.target : null;
         if (!el || !['folders', 'library'].includes(state.site)) return null;
@@ -2250,12 +2252,14 @@
             const r = await api.importDropped({ paths, ...(target ? { target } : {}), active: t.kind || state.kind });
             if (r.settings) state.settings = r.settings;
             if (r.revision == null) return toast(r.text, r.outcome.refused ? 'err' : 'ok');
+            justAdded?.close(); // the column follows the newest drop
             lastDrop = r.revision;
             toast(r.text, 'ok', { label: 'Undo', run: () => undoLastDrop() });
             if (t.kind && t.kind !== state.kind) $('#kindChips button[data-kind="' + t.kind + '"]').click();
             dotTabs(r.outcome.parts);
             manualChoices = await api.groupEditChoices().catch(() => manualChoices);
             await refreshManualView();
+            if (lastDrop === r.revision) justAdded?.open(r, paths);
         } catch (err) { toast(err.message, 'err'); }
     }, true);
     // Tabs that got files show a dot until opened; the view stays where it is.
@@ -2268,6 +2272,7 @@
         const revision = lastDrop;
         if (revision == null) return;
         lastDrop = null;
+        justAdded?.close();
         try {
             const r = await api.undoDrop({ revision });
             if (r.settings) state.settings = r.settings;
@@ -2286,6 +2291,32 @@
         if (!e.repeat) undoLastDrop();
     }
     document.addEventListener('keydown', dropUndoKey);
+    // A change in the column or on the album page planned the drop again.
+    async function dropReapplied(r, err) {
+        if (err) return toast(err.message, 'err');
+        if (r.settings) state.settings = r.settings;
+        lastDrop = r.revision;
+        dotTabs(r.outcome.parts);
+        manualChoices = await api.groupEditChoices().catch(() => manualChoices);
+        await refreshManualView();
+    }
+    const showKind = part => { const kind = PART_TAB[part]; if (kind && kind !== state.kind) $('#kindChips button[data-kind="' + kind + '"]').click(); };
+    // Show: the row's tab, its franchise open, and its card scrolled into view once the results are there.
+    function showDropped(row) {
+        showKind(row.division);
+        if (!row.groupId) return;
+        const until = Date.now() + 3000;
+        const look = () => {
+            const franchise = row.franchise && state.items.find(i => LV.isFranchise(i) && i.title === row.franchise);
+            if (franchise && !franchiseOpen.has(franchise.key)) { franchiseOpen.add(franchise.key); paintBands(); }
+            const card = [...document.querySelectorAll('#grid .card[data-key]')].find(c => itemByKey(c.dataset.key)?.group?.id === row.groupId);
+            if (!card) return void (Date.now() < until && setTimeout(look, 150));
+            card.scrollIntoView({ block: 'center' });
+            card.classList.add('just-shown');
+            setTimeout(() => card.classList.remove('just-shown'), 1600);
+        };
+        look();
+    }
     function manualGroupItem(g) {
         return { key: g.id, title: g.name, source: 'folders', category: g.division, group: { stable: true, id: g.id, division: g.division, role: g.role } };
     }
@@ -5609,6 +5640,8 @@
     $('#pStage').addEventListener('dragstart', e => e.preventDefault());
     // The click that ends such a drag must not play or pause the video under it.
     $('#pStage').addEventListener('click', e => { if (dragJustHappened) e.stopPropagation(); }, true);
+    justAdded = window.StockJustAdded({ api, $, h, icon, state, coverEl: item => coverEl(item), findAlbum: id => state.items.find(i => i.group?.id === id),
+        applied: dropReapplied, undo: undoLastDrop, show: showDropped, editAlbum: row => showKind(row.division) });
     const { openCoverEditor, openCoverChoices, frameEditor } = window.StockCoverEdit({ api, $, h, toast, settings: () => state.settings });
     const editDialogs = window.StockEditDialogs({ api, h, icon, toast, appearance: window.StockAppearance, groupArtwork, fileUrl, state, openCoverEditor, openCoverChoices, frameEditor, apply: applyGroupEdit, refresh: refreshManualView });
 

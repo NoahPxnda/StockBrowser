@@ -514,7 +514,8 @@ async function libraryFiles(settings) {
     if (merged.own === own && merged.linked === linked && merged.loose === loose && merged.skip === skip) return merged.files;
     const skipped = new Set(skipList);
     const byPath = new Map();
-    for (const list of [own, linked.filter(f => !skipped.has(f.path.toLowerCase())), loose]) {
+    // shortcut: a file inside one of the own folders cannot be left out of a drop, only linked ones.
+    for (const list of [own, ...[linked, loose].map(l => l.filter(f => !skipped.has(f.path.toLowerCase())))]) {
         for (const f of list) {
             const key = f.path.toLowerCase(), had = byPath.get(key);
             if (!had || f.top.length > had.top.length) byPath.set(key, f);

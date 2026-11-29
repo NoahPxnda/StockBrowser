@@ -50,6 +50,9 @@ function checkDrop(state, ops) {
     const refs = new Set(state.groups.map(g => g.id).concat(state.sections.map(x => x.id)));
     for (const o of [...ops.umbrellas, ...ops.sections]) { if (!/^new:\d+$/.test(o.ref) || refs.has(o.ref)) bad(); refs.add(o.ref); }
     const link = v => v === null || v === undefined || refs.has(v);
+    const titles = ops.titles || [];
+    if (!Array.isArray(titles) || titles.some(o => !o || !known.has(o.key) || !name(o.title))
+        || ops.sets.some(o => o.artist !== undefined && (typeof o.artist !== 'string' || o.artist.length > 80))) bad();
     if (ops.assets.some(o => !['music', 'sfx'].includes(o.division))
         || ops.umbrellas.some(o => !DIVISIONS.has(o.division) || !name(o.label) || o.color !== undefined && !(Number.isInteger(o.color) && o.color >= 1 && o.color <= 6))
         || ops.sections.some(o => !refs.has(o.owner) || !name(o.label))
@@ -113,6 +116,11 @@ function applyDrop(state, ops) {
             delete p.section;
             moved.add(key);
         }
+        if (o.artist !== undefined) target.metadata = decision({ ...target.metadata?.value, artist: clean(o.artist) });
+    }
+    for (const o of ops.titles || []) {
+        const a = assets.get(o.key);
+        a.display = decision({ ...a.display?.value, title: clean(o.title) });
     }
     state.exclusions = state.exclusions.filter(e => e.kind !== 'ungrouped' || !moved.has(e.assetKey));
 }
@@ -275,11 +283,11 @@ class LibraryOrganization {
     }
 
     // An edited plan in place of the last drop: one Undo still returns to before the drop.
-    reapplyDrop(dropId, ops) {
+    reapplyDrop(dropId, ops, changes = {}) {
         const doc = this.current();
         if (!dropId || doc.lastDrop?.id !== dropId) throw new Error('That drop can no longer be changed.');
         checkDrop(doc.undo, ops);
-        return this.change(s => applyDrop(s, ops), doc.revision, 'manual', { undo: doc.undo, drop: doc.lastDrop });
+        return this.change(s => applyDrop(s, ops), doc.revision, 'manual', { undo: doc.undo, drop: { ...doc.lastDrop, ...changes } });
     }
 
     redo(revision) {

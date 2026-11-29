@@ -165,7 +165,7 @@ function snapshotOf(state) {
     }
     return {
         franchises: [...franchises.values()],
-        sets: state.groups.filter(g => g.role === 'set').map(g => ({ id: g.id, division: g.division, label: g.label.value, parent: g.parent?.value || null, section: g.section?.value || null, personal: !!personalAlbum(g) })),
+        sets: state.groups.filter(g => g.role === 'set').map(g => ({ id: g.id, division: g.division, label: g.label.value, parent: g.parent?.value || null, section: g.section?.value || null, personal: !!personalAlbum(g), artist: g.metadata?.value?.artist || '' })),
         sections: state.sections.map(x => ({ id: x.id, groupId: x.groupId, label: x.label.value })),
     };
 }
@@ -196,6 +196,53 @@ function unlink({ links, skips }, { settings, folderSource }) {
         linkSkip: (settings.get('linkSkip') || []).filter(s => !skipped.has(s)),
     });
     folderSource.rescan('links');
+}
+
+// The last drop's tree, kept so the Just added column can re-plan it (gone after a restart).
+let last = null;
+
+// What the Just added column shows of one plan.
+function viewOf(tree, { cards, outcome, leftOut }, refused, { state }) {
+    // The real group behind a row, for its "Show" and "Edit album" links.
+    const placed = new Map(state.placements.map(p => [p.assetKey, p.groupId.value]));
+    const groupId = card => !card.ref ? null : !card.ref.startsWith('new:') ? card.ref : placed.get(card.tracks.find(t => t.kept)?.key) || null;
+    return { rows: cards.map(c => c.id === '@card' ? c : { ...c, groupId: groupId(c) }), loose: outcome.looseParts, ungrouped: outcome.ungrouped, guessed: outcome.guessed,
+        notes: { ...tree.counts, notMedia: refused.filter(r => r.reason === 'Unsupported file type.').map(r => r.name), leftOut: leftOut.length } };
+}
+
+// Overrides come from the renderer: the whole shape is checked before anything is planned.
+function checkOverrides(overrides) {
+    const plain = v => !!v && typeof v === 'object' && !Array.isArray(v);
+    const text = (v, max) => typeof v === 'string' && v.length <= max;
+    const rules = {
+        role: v => ['season', 'album', 'sounds', 'images', 'loose', 'skip', 'into'].includes(v),
+        division: v => v === 'music' || v === 'sfx',
+        name: v => text(v, 200), artist: v => text(v, 80),
+        franchise: v => v === null || text(v, 200), section: v => v === null || text(v, 200),
+        off: v => Array.isArray(v) && v.length <= 100000 && v.every(k => text(k, 2000)),
+        titles: v => plain(v) && Object.values(v).every(t => text(t, 200)),
+    };
+    if (!plain(overrides) || Object.values(overrides).some(o => !plain(o) || Object.entries(o).some(([k, v]) => !Object.hasOwn(rules, k) || !rules[k](v)))) throw new Error('Invalid drop.');
+}
+
+// The last drop planned again with the user's corrections, still one Undo.
+function replanDrop(dropId, overrides, { settings, organization, folderSource }) {
+    const doc = organization.current();
+    if (!dropId || last?.id !== dropId || doc.lastDrop?.id !== dropId) throw new Error('That drop can no longer be changed.');
+    checkOverrides(overrides);
+    const plan = planDrop(last.tree, last.target, snapshotOf(doc.undo), overrides);
+    const old = settings.get('linkSkip') || [], previous = new Set(last.left);
+    const kept = old.filter(s => !previous.has(s)), have = new Set(kept);
+    const left = [...new Set(plan.leftOut.map(norm))].filter(s => !have.has(s));
+    // The organization first: if it rejects the plan, no link changes.
+    const next = organization.reapplyDrop(dropId, plan.edit, { skips: [...last.skips, ...left] });
+    const changed = left.length !== previous.size || left.some(s => !previous.has(s));
+    last.left = left;
+    if (changed) {
+        settings.update({ linkSkip: [...kept, ...left] });
+        folderSource.rescan('links');
+    }
+    return { dropId, revision: next.revision, outcome: plan.outcome, view: viewOf(last.tree, plan, last.refused, next) };
 }
 
 // The whole drop (main.js stock:importDropped): classify, link, index, plan, and one organization edit.
@@ -264,7 +311,7 @@ async function importDrop({ paths, target = null, targetGroupId = null, active =
             const groupId = places.get(f.key) || null;
             f.listed = f.fresh ? null : { groupId, personal: personal.has(groupId), division: divisions.get(f.key) };
         }
-        const { edit, outcome } = planDrop(tree, target, snapshotOf(now));
+        const plan = planDrop(tree, target, snapshotOf(now)), { edit, outcome } = plan;
         const counted = { duplicate: walk.duplicate.length, refused };
         if (outcome.refused || !edit.sets.length && !(outcome.added + outcome.movedIn)) {
             unlink(drop, { settings, folderSource });
@@ -272,7 +319,8 @@ async function importDrop({ paths, target = null, targetGroupId = null, active =
             return result(outcome, { ...counted, filed: filed.length, keys: filed });
         }
         const doc = organization.edit({ action: 'drop', ops: edit, drop, expectedRevision: organization.current().revision });
-        return result(outcome, { ...counted, dropId: drop.id, revision: doc.revision, ops: edit,
+        last = { id: drop.id, tree, target, skips: [...drop.skips], left: [], refused };
+        return result(outcome, { ...counted, dropId: drop.id, revision: doc.revision, ops: edit, view: viewOf(tree, plan, refused, doc),
             added: linked.length, linked: linked.length, filed: filed.length, keys: [...linked, ...filed] });
     } catch (err) {
         unlink(drop, { settings, folderSource });
@@ -289,4 +337,4 @@ function undoDrop(revision, { settings, organization, folderSource }) {
     return doc;
 }
 
-module.exports = { walkDrop, wavDuration, snapshotOf, importDrop, undoDrop, kindOf };
+module.exports = { walkDrop, wavDuration, snapshotOf, importDrop, replanDrop, undoDrop, kindOf };

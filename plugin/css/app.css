@@ -1116,6 +1116,33 @@ input, textarea, [contenteditable], .err, .error, .status, .toast, pre, .move-pa
 .drop-row { flex: none; padding: 9px 10px; border: 1px dashed var(--accent-line, var(--accent)); border-radius: 8px; font-size: 12.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .drop-row.new { padding: 16px 10px; text-align: center; }
 .kinds button.has-new::before { content: ""; position: absolute; top: 9px; right: 2px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+/* Chunk 256: the Just added column and the album page. */
+.side.just-added { width: 300px; }
+.side.just-added[hidden], .album-page[hidden] { display: none; }
+body.editing :is(#justAdded, #albumPage), #mainRow:has(> #albumPanel:not([hidden])) > #justAdded { display: none; }
+body:not(.editing) #mainRow.on-album-page > :is(#scroller, #diskTree) { display: none; }
+.ja-head { display: flex; align-items: flex-start; gap: 8px; padding: 12px 12px 10px 16px; border-bottom: 1px solid var(--line); flex: none; }
+.ja-head h2 { margin: 0; font-size: 14px; font-weight: var(--head-w); }
+.ja-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 16px; }
+.ja-row { display: flex; flex-direction: column; gap: 6px; padding: 12px 0; border-top: 1px solid var(--line-2); }
+.ja-row > .input { width: 100%; box-sizing: border-box; flex: none; }
+.ja-name { font-size: 12.5px; font-weight: 600; }
+.ja-meta { margin: 0; font-size: 11.5px; color: var(--text-3); overflow-wrap: anywhere; }
+.ja-foot { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.ja-end { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--line); flex: none; }
+.card.just-shown { outline: 2px solid var(--accent); outline-offset: 3px; }
+.album-page { flex: 1; min-width: 0; overflow-y: auto; padding: 14px 24px 24px; }
+.album-page > * { max-width: 720px; }
+.ap-back { margin-bottom: 12px; }
+.ap-head { display: flex; gap: 18px; align-items: flex-end; }
+.ap-head .cover { width: 136px; flex: none; aspect-ratio: 1; border-radius: var(--r-art); background: #333 center / cover; }
+.ap-head .col { gap: 6px; }
+.input.ap-title { font-size: 17px; font-weight: var(--head-w); height: 38px; }
+.ap-form { display: flex; flex-wrap: wrap; gap: 12px; margin: 18px 0 8px; }
+.ap-form > .ja-meta { flex-basis: 100%; }
+.ap-tracks { list-style: none; margin: 0 0 14px; padding: 0; }
+.ap-tracks li { display: grid; grid-template-columns: 18px 26px minmax(0, 1fr) minmax(0, auto) 44px; align-items: center; gap: 10px; min-height: 36px; }
+.ap-tracks li.out { opacity: .55; }
 
 /* Orange focus rings (keyboard) are off unless the developer option "Orange focus highlight" is on. */
 html:not(.focus-glow) :focus-visible { outline: none !important; }

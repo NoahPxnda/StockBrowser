@@ -158,7 +158,9 @@
         <div id="empty" class="empty" hidden></div>
         <div id="sentinel" class="sentinel"><button class="btn" id="moreBtn" hidden>Load more</button></div>
     </main>
+    <section class="album-page" id="albumPage" aria-label="Album" hidden></section>
     <aside class="side" id="albumPanel" aria-label="Open album" hidden></aside>
+    <aside class="side just-added" id="justAdded" aria-label="Just added" hidden></aside>
     <aside class="side ungrouped-side" id="ungroupedSide" aria-label="Ungrouped files" hidden></aside>
     <button type="button" class="ungrouped-rail" id="ungroupedRail" hidden title="Show the Ungrouped list (U)" aria-label="Show the Ungrouped list, U"><span>Ungrouped</span><span class="mono" id="ungroupedRailCount"></span></button>
     </div>
@@ -867,6 +869,7 @@
     <script src="core/actions.js"></script>
     <script src="core/convertopts.js"></script>
     <script src="js/helptips.js"></script>
+    <script src="js/justadded.js"></script>
     <script src="js/app.js"></script>
 </body>
 </html>

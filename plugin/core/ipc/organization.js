@@ -1,6 +1,6 @@
 // Organization IPC: group/section edits and undo, franchise and divider names.
 // Called once from main.js with the main process' own services; tests call it with fakes.
-function register(ipcMain, { organization, ungroupCard, setVideoKind, setAlbumFranchise, setAlbumSection, renameFranchiseSection, removeFranchiseSection, setDivider, setFranchiseTag, folderSource, organizationEdit, undoDrop, remember, wrap }) {
+function register(ipcMain, { organization, ungroupCard, setVideoKind, setAlbumFranchise, setAlbumSection, renameFranchiseSection, removeFranchiseSection, setDivider, setFranchiseTag, folderSource, organizationEdit, undoDrop, replanDrop, remember, wrap }) {
     ipcMain.handle('stock:ungroup', wrap(key => ungroupCard(key)));
     ipcMain.handle('stock:setVideoKind', wrap((keys, kind) => setVideoKind(keys, kind)));
     ipcMain.handle('stock:setFranchise', wrap((key, name, revision) => setAlbumFranchise(key, name, revision)));
@@ -26,7 +26,7 @@ function register(ipcMain, { organization, ungroupCard, setVideoKind, setAlbumFr
     // Undoing a drop also removes the links it added.
     ipcMain.handle('stock:undoOrganization', wrap(revision => organizationEdit(() => (organization.current().lastDrop ? undoDrop(revision) : organization.undo(revision)))));
     ipcMain.handle('stock:undoDrop', wrap(({ revision } = {}) => organizationEdit(() => undoDrop(revision))));
-    ipcMain.handle('stock:reapplyDrop', wrap(({ dropId, ops } = {}) => organizationEdit(() => organization.reapplyDrop(dropId, ops))));
+    ipcMain.handle('stock:reapplyDrop', wrap(({ dropId, overrides } = {}) => organizationEdit(() => replanDrop(dropId, overrides))));
     ipcMain.handle('stock:redoOrganization', wrap(revision => organizationEdit(() => organization.redo(revision))));
 }
 

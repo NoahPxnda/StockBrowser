@@ -45,6 +45,12 @@
     </svg>
 
     <div class="titlebar" aria-hidden="true"><img src="img/app.png" alt="" width="16" height="16"><span>Stock Browser</span></div>
+    <!-- Window buttons: a popover so js/winctl.js can keep them clickable above modal dialogs. Not tabbable, like the Windows ones. -->
+    <div id="winctl" popover="manual">
+        <button type="button" tabindex="-1" data-win="minimize" aria-label="Minimize" title="Minimize"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h8"/></svg></button>
+        <button type="button" tabindex="-1" data-win="maximize" aria-label="Maximize" title="Maximize"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="max"><rect x="3" y="3" width="8" height="8" rx="1.5"/></svg><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="restore"><rect x="2.5" y="4.5" width="7" height="7" rx="1.5"/><path d="M5 4.5V4a1.5 1.5 0 0 1 1.5-1.5H10A1.5 1.5 0 0 1 11.5 4v3.5A1.5 1.5 0 0 1 10 9h-.5"/></svg></button>
+        <button type="button" tabindex="-1" data-win="close" aria-label="Close" title="Close"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 3.5l7 7M10.5 3.5l-7 7"/></svg></button>
+    </div>
     <header class="top">
         <h1 class="visually-hidden">Stock Browser</h1>
         <div class="seg" id="scopeTabs" role="group" aria-label="Where to look">
@@ -949,5 +955,6 @@
     <script src="js/helptips.js"></script>
     <script src="js/justadded.js"></script>
     <script src="js/app.js"></script>
+    <script src="js/winctl.js"></script>
 </body>
 </html>

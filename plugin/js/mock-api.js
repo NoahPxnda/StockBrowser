@@ -366,6 +366,7 @@
     }
 
     window.stockAPI = {
+        windowControls: true, windowControl: action => console.log('window', action),
         state: async () => ({ settings: { ...settings }, editLibraryPreview, indexFolder: 'C:\Users\you\AppData\Roaming\StockBrowser\libraries\0d1738b8ec86', sources: SOURCES, resolve: mockResolveInfo(), inResolve: mockResolve !== 'solo', version: '1.1.0' }),
         resolveStatus: async () => mockResolveInfo(),
         restoreConversions: async () => ({ done: 2, failed: [] }),

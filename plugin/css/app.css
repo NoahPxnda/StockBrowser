@@ -85,8 +85,15 @@ button:focus:not(:focus-visible), input:focus:not(:focus-visible), select:focus:
 .small { font-size: 12px; }
 
 /* ---------- header (Graphite, chunk 216): two rows, 52 + 42 px ---------- */
-/* Empty title bar row: as tall as the native caption buttons (titleBarOverlay height in main.js); the only sure place to drag the window. */
-.titlebar { height: 32px; flex: none; display: flex; align-items: center; gap: 8px; padding-left: 12px; font-size: 12px; font-weight: 500; color: var(--text-3); user-select: none; background: var(--surface); -webkit-app-region: drag; padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)); }
+/* Empty title bar row, room on the right for #winctl: the only sure place to drag the window. */
+.titlebar { height: 32px; flex: none; display: flex; align-items: center; gap: 8px; padding-left: 12px; font-size: 12px; font-weight: 500; color: var(--text-3); user-select: none; background: var(--surface); -webkit-app-region: drag; padding-right: 100px; }
+#winctl { position: fixed; inset: 0 0 auto auto; width: auto; height: var(--titlebar-h); margin: 0; padding: 0 6px 0 0; border: 0; background: transparent; overflow: visible; align-items: center; gap: 4px; -webkit-app-region: no-drag; }
+#winctl:popover-open { display: flex; }
+#winctl > button[data-win] { display: grid; place-items: center; width: 28px; height: 24px; min-width: 0; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: var(--r); background: transparent; color: var(--text-2); cursor: default; }
+#winctl > button[data-win]:hover { background: var(--hover); color: var(--text); }
+#winctl > button[data-win=close]:hover { background: var(--danger-tint-hover); color: var(--danger); }
+#winctl .restore, #winctl.maximized .max { display: none; }
+#winctl.maximized .restore { display: block; }
 .top {
     height: 52px; flex: none; display: flex; align-items: center; gap: 14px; padding: 0 14px;
     background: var(--surface); border-bottom: 1px solid var(--line);
@@ -1340,7 +1347,7 @@ kbd { font: 11px var(--mono); padding: 1px 5px; border: 1px solid var(--line-2);
 /* Pop-up player: a fixed box in the middle over a scrim. */
 #player.scrim { position: absolute; inset: var(--titlebar-h) 0 30px 0; /* the footer hints stay readable */ z-index: 20; background: rgba(6,6,8,.62); }
 #player[hidden] { display: none; }
-#player .pop { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: max(940px, min(1800px, (100vh - var(--titlebar-h) - 150px) * 16 / 9 + 303px)); /* as wide as the 16:9 picture can be without scrolling: 150 = header + transport + margin, 303 = side column + padding */ max-width: calc(100% - 24px); max-height: calc(100% - 24px); overflow: auto; background: var(--surface); border: 1px solid var(--line-2); border-radius: calc(var(--r-lg) + 2px); box-shadow: 0 30px 80px rgba(0,0,0,.7); display: flex; flex-direction: column; }
+#player .pop { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: max(940px, min(1800px, ((100vh - var(--titlebar-h) - 30px) * .84 - 120px) * 16 / 9 + 303px)); /* 84% of the area; as wide as the 16:9 picture can be without scrolling: 30 = footer, 120 = header + transport, 303 = side column + padding */ max-width: max(84%, min(940px, 100% - 24px)); max-height: max(84%, min(620px, 100% - 24px)); /* small windows keep the old room */ overflow: auto; background: var(--surface); border: 1px solid var(--line-2); border-radius: calc(var(--r-lg) + 2px); box-shadow: 0 30px 80px rgba(0,0,0,.7); display: flex; flex-direction: column; }
 #player .pop:focus, #player .pop:focus-visible { outline: none; } /* focus holder only; buttons keep their ring */
 #player .trunc { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #player .phead { padding: 10px 10px 10px 16px; border-bottom: 1px solid var(--line); flex: none; }

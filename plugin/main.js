@@ -608,6 +608,12 @@ function registerHandlers() {
     // Keep the operation context outside wrap, which preserves the existing IPC result shape.
     const handle = ipcMain.handle.bind(ipcMain);
     ipcMain.handle = (channel, fn) => handle(channel, (...args) => devlog.time('ipc', channel, () => fn(...args)));
+    ipcMain.on('stock:window', (event, action) => {
+        if (!mainWindow || event.sender !== mainWindow.webContents) return;
+        if (action === 'minimize') mainWindow.minimize();
+        else if (action === 'maximize') mainWindow[mainWindow.isMaximized() ? 'unmaximize' : 'maximize']();
+        else if (action === 'close') mainWindow.close();
+    });
     ipcMain.on('stock:log', (event, payload) => {
         if (!mainWindow || event.sender !== mainWindow.webContents || !event.senderFrame || event.senderFrame !== mainWindow.webContents.mainFrame) return;
         if (payload && typeof payload === 'object' && payload.kind === 'startup') {
@@ -1449,8 +1455,8 @@ function createWindow() {
     mainWindow = new BrowserWindow({
         width: init.width, height: init.height, x: init.x, y: init.y, minWidth: init.minWidth, minHeight: init.minHeight,
         useContentSize: true, show: false, backgroundColor: '#1b1b1d', title: 'Stock Browser',
-        // The top bar is the title bar; Windows keeps the native caption buttons, snap layouts and Alt+Space.
-        ...(process.platform === 'win32' ? { titleBarStyle: 'hidden', titleBarOverlay: { color: '#212124', symbolColor: '#e6e6e8', height: 32 } } : {}),
+        // The top bar is the title bar; the page draws the window buttons (js/winctl.js). Edge snapping and Alt+Space stay.
+        ...(process.platform === 'win32' ? { titleBarStyle: 'hidden' } : {}),
         icon: path.join(__dirname, 'img', 'app.ico'),
         webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: path.join(__dirname, 'preload.js'), zoomFactor: uiScale({ displayHeightDip: display.size.height, contentW: init.width, contentH: init.height, mode: settings.get('uiScale') }) },
     });
@@ -1475,6 +1481,10 @@ function createWindow() {
         if (ytdlp.paused()) mainWindow.webContents.send('stock:ytdlpNotice', { botCheckUntil: ytdlp.pausedUntil, resumed: true });
     });
     mainWindow.on('resize', rescale);
+    const sendMaximized = () => mainWindow.webContents.send('stock:maximized', mainWindow.isMaximized());
+    mainWindow.on('maximize', sendMaximized);
+    mainWindow.on('unmaximize', sendMaximized);
+    mainWindow.webContents.on('did-finish-load', sendMaximized);
     mainWindow.on('moved', () => { fitWindow(true); rescale(); });
     mainWindow.webContents.on('render-process-gone', (e, d) => { devlog.error('app', 'panel process gone', { event: 'renderer.gone', reason: d.reason, exitCode: d.exitCode }); });
     mainWindow.webContents.on('did-start-navigation', (event, url, inPlace, mainFrame) => { if (mainFrame && !inPlace) { searchGen.ctl.abort(); searchGen.id = 0; searchGen.ctl = new AbortController(); } });

@@ -70,7 +70,7 @@ test('diagnostics status and report action use logger path only and surface miss
 test('preload bounds structured diagnostics and exposes fixed report/status channels', async () => {
     let api;
     const sent = [], invoked = [];
-    vm.runInNewContext(source('preload.js'), { require: () => ({ contextBridge: { exposeInMainWorld: (name, value) => { api = value; } },
+    vm.runInNewContext(source('preload.js'), { process: { platform: 'win32' }, require: () => ({ contextBridge: { exposeInMainWorld: (name, value) => { api = value; } },
         ipcRenderer: { send: (...args) => sent.push(args), invoke: async (...args) => { invoked.push(args); return { ok: true, value: 'ok' }; } } }) });
     api.rendererError({ kind: 'error', message: 'x'.repeat(2000), stack: 's'.repeat(40000), private: 'hidden' });
     assert.equal(sent[0][0], 'stock:log');

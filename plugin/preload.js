@@ -8,6 +8,9 @@ async function call(channel, ...args) {
 }
 
 contextBridge.exposeInMainWorld('stockAPI', {
+    windowControls: process.platform === 'win32',
+    windowControl: action => ipcRenderer.send('stock:window', action),
+    onMaximized: fn => ipcRenderer.on('stock:maximized', (e, on) => fn(on)),
     onUiScale: fn => ipcRenderer.on('stock:uiScale', (e, f) => fn(f)),
     state: () => call('stock:state'),
     resolveStatus: () => call('stock:resolveStatus'),

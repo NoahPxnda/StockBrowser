@@ -30,6 +30,16 @@ test('Settings sections do not reuse the media card class (it brings a grab curs
     assert.doesNotMatch(fs.readFileSync(path.join(root, 'css/settings.css'), 'utf8'), /\.card(?![\w-])/);
 });
 
+test('Search results stack the location under the setting name, and site descriptions wrap instead of being cut', () => {
+    const js = fs.readFileSync(path.join(root, 'js/settings.js'), 'utf8');
+    const css = fs.readFileSync(path.join(root, 'css/settings.css'), 'utf8');
+    assert.match(js, /h\('button', \{ type: 'button', class: 'result', role: 'option'/);
+    assert.match(css, /\.settings-matches \.result \{[^}]*flex-direction:\s*column/);
+    const rules = [...css.matchAll(/^#settings[^{,]*\.provider-description \{([^}]*)\}/gm)];
+    assert.ok(rules.length);
+    for (const [, body] of rules) assert.doesNotMatch(body, /nowrap|ellipsis/);
+});
+
 test('Ten destinations (Appearance hidden behind a developer switch), Organization page removed', () => {
     const tabs = [...dlg.matchAll(/data-tab="([^"]+)"/g)].map(m => m[1]);
     const pages = [...dlg.matchAll(/data-page="([^"]+)"/g)].map(m => m[1]);

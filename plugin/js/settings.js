@@ -1210,7 +1210,7 @@ window.StockSettings = function createSettings(ctx) {
         $('#setNone').hidden = setHits.length > 0;
         box.hidden = !setHits.length;
         setHits.forEach((hit, i) => {
-            const b = h('button', { type: 'button', role: 'option', 'data-i': String(i) }, hit.label, h('small', {}, hit.where));
+            const b = h('button', { type: 'button', class: 'result', role: 'option', 'data-i': String(i) }, hit.label, h('small', {}, hit.where));
             box.append(b);
         });
     }

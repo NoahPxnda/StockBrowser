@@ -5,9 +5,7 @@ dist/
 .chunk58-temp/
 .handoffs/
 .test-tmp/
-.grill/*.lock
-.grill/*/*.lock
-.grill/*/.*.lock
-.grill/*/server.log
-archive/outputs/
-archive/handoffs/
+# Planning paperwork: its own private repo, backed up by tools/autobackup.sh
+paperwork/
+.grill/
+outputs/

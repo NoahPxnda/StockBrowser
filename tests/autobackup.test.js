@@ -31,3 +31,31 @@ esac
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('automatic backup commits and pushes the paperwork repo', () => {
+  const root = tempDir('stockbrowser-paperwork-');
+  const bash = process.platform === 'win32' ? 'C:/Program Files/Git/bin/bash.exe' : 'bash';
+  const git = (cwd, ...args) => {
+    const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.test', ...args], { cwd, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout;
+  };
+  try {
+    const paper = path.join(root, 'paperwork');
+    const remote = path.join(root, 'remote.git');
+    for (const dir of ['tools', 'paperwork']) fs.mkdirSync(path.join(root, dir));
+    fs.copyFileSync(path.join(__dirname, '../tools/autobackup.sh'), path.join(root, 'tools/autobackup.sh'));
+    git(root, 'init', '-q');
+    git(root, 'init', '-q', '--bare', remote);
+    git(paper, 'init', '-q');
+    git(paper, 'remote', 'add', 'origin', remote);
+    fs.writeFileSync(path.join(paper, 'ROADMAP.md'), 'plan');
+    const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t.test', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t.test' };
+    const result = spawnSync(bash, ['tools/autobackup.sh'], { cwd: root, env, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(git(remote, 'log', '--all', '--name-only', '--format=').trim(), 'ROADMAP.md');
+    assert.equal(git(paper, 'status', '--porcelain'), '');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

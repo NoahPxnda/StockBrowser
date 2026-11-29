@@ -1118,7 +1118,7 @@ input, textarea, [contenteditable], .err, .error, .status, .toast, pre, .move-pa
 .drop-h { font-size: 12px; font-weight: 600; color: var(--text); }
 .drop-k { font-size: 11px; color: var(--text-3); margin-top: auto; }
 .drop-list { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; min-height: 0; padding: 2px; }
-.drop-row { flex: none; padding: 9px 10px; border: 1px dashed var(--accent-line, var(--accent)); border-radius: 8px; font-size: 12.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.drop-row { flex: none; padding: 9px 10px; border: 1px dashed var(--accent-line, var(--accent)); border-radius: var(--r); font-size: 12.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .drop-row.new { padding: 16px 10px; text-align: center; }
 .kinds button.has-new::before { content: ""; position: absolute; top: 9px; right: 2px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
 /* Chunk 256: the Just added column and the album page. */

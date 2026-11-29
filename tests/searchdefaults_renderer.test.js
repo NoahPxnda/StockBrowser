@@ -46,7 +46,7 @@ test('editing defaults preserves current Video search; future GIF session inheri
     f.state.settings.searchDefaults = D.edit(f.state.settings.searchDefaults, {}, { kind: 'gif' }, { hideAi: false });
     assert.equal(JSON.stringify(f.state.filters), before);
     assert.equal(f.calls.length, 0);
-    f.$('#kindChips').handlers.click({ target: { closest: () => ({ dataset: { kind: 'gif' } }) } });
+    f.$('#kindChips').handlers.click({ target: { closest: () => ({ dataset: { kind: 'gif' }, classList: { remove() {} } }) } });
     assert.equal(f.state.filters.hideAi, false);
     f.state.filters.hideAi = true;
     f.state.filters.maxLength = 0;
@@ -136,7 +136,7 @@ test('filters and tags are dropped on media, site or scope switch and never save
     f.state.filters.exclude = 'cats';
     f.context.filtersChanged('exclude');
     assert.ok(!f.calls.some(([kind, patch]) => kind === 'save' && patch.filters), 'filters are not persisted');
-    f.$('#kindChips').handlers.click({ target: { closest: () => ({ dataset: { kind: 'gif' } }) } });
+    f.$('#kindChips').handlers.click({ target: { closest: () => ({ dataset: { kind: 'gif' }, classList: { remove() {} } }) } });
     assert.equal(f.state.filters.tag, '');
     assert.equal(f.state.filters.exclude, '');
     assert.equal(f.state.filters.hideAi, true, 'defaults come back');

@@ -12,7 +12,10 @@ const KEY_STEPS = {
         steps: ['Sign in with a Google account and open the button below.', 'Create a project in the Google Cloud console, if you have none.', 'Click **Enable** on **YouTube Data API v3**.', 'Open **Credentials**, click **Create credentials**, then **API key**.', 'Copy the key, paste it in the box above, then click **Test**.'] },
     freesound: { url: 'https://freesound.org/apiv2/apply/', minutes: 5, checked: null,
         note: 'Free. The same page also gives the Client ID for original-quality downloads.',
-        steps: ['Open **freesound.org/apiv2/apply** with the button below.', 'Log in, or make a free account.', 'Fill in the short form and submit it.', 'Copy the **Client secret / API key**, paste it in the box above, then click **Test**.'] },
+        steps: ['Open **freesound.org/apiv2/apply** with the button below.', 'Log in, or make a free account.', 'Fill in the short form and submit it.', 'Copy the **Client secret / API key**, paste it in the box above, then click **Test**.'],
+        // Optional second part: the key gives MP3 previews; originals need the Client ID and a one-time authorize on freesound.org.
+        more: { title: 'Optional: original WAV and FLAC files', url: 'https://freesound.org/home/app_permissions/', label: 'Manage Freesound access',
+            steps: ['On the same page, copy the **Client ID** shown next to your key.', 'Paste it in the **Client ID** box and click **Log in to Freesound**.', 'Freesound opens its authorize page. Click **Authorize** and you are done.'] } },
     unsplash: { url: 'https://unsplash.com/oauth/applications', minutes: 10, checked: '2026-11-24',
         note: 'Free: 50 requests an hour while the app is in demo mode.',
         steps: ['Open **unsplash.com/developers** with the button below and click **Register as a developer**.', 'Log in, or make a free account.', 'Click **New Application**, accept the terms and give it a name.', 'Copy the **Access Key**, paste it in the box above, then click **Test**.'] },

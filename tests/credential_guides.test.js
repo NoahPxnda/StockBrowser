@@ -52,3 +52,20 @@ test('unknown keyed sources keep an accessible official catalog link and unrevie
     assert.ok(!nodes.some(n => n.tag === 'time'));
     assert.equal(Welcome.credentialGuide(h, 'missing'), null);
 });
+
+test('Settings and the welcome page share one key guide built from core/keysteps.js', () => {
+    const { KEY_STEPS } = require('../plugin/core/keysteps');
+    const opened = [];
+    const text = node => typeof node === 'string' ? node : [node.attrs.text || '', ...node.children.map(text)].join('');
+    for (const [name, k] of Object.entries(KEY_STEPS)) {
+        const nodes = walk(Welcome.keyGuide(h, { name, label: name }, url => opened.push(url)));
+        const lists = nodes.filter(n => n.tag === 'ol');
+        assert.equal(lists[0].children.length, k.steps.length, name);
+        assert.equal(text(lists[0].children[0]), k.steps[0].replaceAll('**', ''), name);
+        assert.equal(lists.length, k.more ? 2 : 1, name);
+        nodes.filter(n => n.tag === 'button').forEach(b => b.attrs.onclick());
+    }
+    assert.ok(opened.includes('https://freesound.org/home/app_permissions/'));
+    // Sites without numbered steps fall back to the reviewed credential guide.
+    assert.equal(walk(Welcome.keyGuide(h, { name: 'jamendo', label: 'Jamendo' }, () => {}))[0].children[0].attrs.text, 'How to get a Client ID');
+});

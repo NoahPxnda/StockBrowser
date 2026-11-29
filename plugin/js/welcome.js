@@ -40,6 +40,25 @@
                 how ? h('time', { class: 'review-date', datetime: how.reviewed, text: `Reviewed ${new Date(how.reviewed + 'T00:00:00Z').toLocaleDateString('en-GB', { dateStyle: 'medium', timeZone: 'UTC' })}` }) : h('span', { class: 'review-date', text: 'Setup not reviewed' })));
     }
 
-    const api = { keyHowTo, credentialGuide };
+    // Numbered how-to from core/keysteps.js, shared by Settings → Sites and the welcome page so both always match.
+    // **bold** marks a button or page name. Sites without steps fall back to credentialGuide. `open(url)` opens a link.
+    const keySteps = () => root.KeySteps?.KEY_STEPS || (typeof module !== 'undefined' ? require('../core/keysteps.js').KEY_STEPS : {});
+    function keyGuide(h, src, open) {
+        const all = keySteps(), k = Object.hasOwn(all, src.name) ? all[src.name] : null;
+        if (!k) return credentialGuide(h, src.name, src);
+        const bold = text => text.split('**').map((part, i) => i % 2 ? h('b', { text: part }) : part);
+        const steps = list => h('ol', { class: 'howto' }, ...list.map(t => h('li', {}, h('span', {}, ...bold(t)))));
+        const host = k.url.replace(/^https?:\/\//, '').replace(/\/$/, '');
+        return h('div', { class: 'tutorial' },
+            h('div', { class: 'ktitle', text: `How to get ${/^[AEIOU]/i.test(src.label) ? 'an' : 'a'} ${src.label} key · about ${k.minutes} minutes` }),
+            steps(k.steps),
+            h('div', { class: 'kact' }, h('button', { type: 'button', text: `Open ${host} ↗`, onclick: () => open(k.url) }),
+                h('span', { class: 'knote', text: k.note })),
+            k.more ? h('div', { class: 'ktitle', text: k.more.title }) : null,
+            k.more ? steps(k.more.steps) : null,
+            k.more?.url ? h('div', { class: 'kact' }, h('button', { type: 'button', text: `${k.more.label} ↗`, onclick: () => open(k.more.url) })) : null);
+    }
+
+    const api = { keyHowTo, credentialGuide, keyGuide };
     if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Welcome = api;
 })(typeof window !== 'undefined' ? window : globalThis);

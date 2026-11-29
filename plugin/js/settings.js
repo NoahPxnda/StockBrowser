@@ -745,18 +745,8 @@ window.StockSettings = function createSettings(ctx) {
         }
     }
 
-    // Numbered how-to from core/keysteps.js; **bold** marks a button or page name. Sites without steps keep the shared guide.
-    function keyGuide(src) {
-        const k = globalThis.KeySteps?.KEY_STEPS?.[src.name];
-        if (!k) return Welcome.credentialGuide(h, src.name, src);
-        const bold = text => text.split('**').map((part, i) => i % 2 ? h('b', { text: part }) : part);
-        const host = k.url.replace(/^https?:\/\//, '').replace(/\/$/, '');
-        return h('div', { class: 'tutorial' },
-            h('div', { class: 'ktitle', text: `How to get a ${src.label} key · about ${k.minutes} minutes` }),
-            h('ol', { class: 'howto' }, ...k.steps.map(t => h('li', {}, h('span', {}, ...bold(t))))),
-            h('div', { class: 'kact' }, h('button', { type: 'button', text: `Open ${host} ↗`, onclick: () => api.openExternal(k.url) }),
-                h('span', { class: 'knote', text: k.note })));
-    }
+    // Shared with the welcome page (welcome.js) so both tutorials always match.
+    const keyGuide = src => Welcome.keyGuide(h, src, url => api.openExternal(url));
 
     function paintKeys() {
         const s = state.settings;

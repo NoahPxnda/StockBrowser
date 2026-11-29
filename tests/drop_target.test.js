@@ -2,7 +2,7 @@
 // known during a drag; a folder has none.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { judge } = require('../plugin/core/droptarget');
+const { judge, dockDivisions } = require('../plugin/core/droptarget');
 
 const ok = text => ({ ok: true, text });
 const no = text => ({ ok: false, text });
@@ -28,4 +28,15 @@ test('targets that cannot take any dragged item refuse', () => {
 
 test('a folder may hold anything, so it is accepted', () => {
     assert.equal(judge({ type: 'group', label: 'Discovery', division: 'music' }, ['', 'video/mp4']).ok, true);
+});
+
+test('the dock offers only franchises the dragged files can join', () => {
+    assert.deepEqual(dockDivisions(['audio/flac', 'audio/mpeg'], 'video'), ['music']);
+    assert.deepEqual(dockDivisions(['video/mp4'], 'music'), ['video']);
+    assert.deepEqual(dockDivisions(['image/png'], 'all'), []);
+    assert.deepEqual(dockDivisions(['audio/flac', 'video/mp4'], 'music'), ['video', 'music']);
+    // A folder has no type, so the open tab decides.
+    assert.deepEqual(dockDivisions([''], 'music'), ['music']);
+    assert.deepEqual(dockDivisions([''], 'video'), ['video']);
+    assert.deepEqual(dockDivisions([''], 'all'), ['video', 'music']);
 });

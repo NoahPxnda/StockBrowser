@@ -24,5 +24,13 @@
         return yes(type === 'newFranchise' ? 'Add as a new franchise' : items);
     }
 
-    return { judge };
+    // The franchise divisions the dock lists. Dragged types decide; a folder has none, so the open tab does.
+    function dockDivisions(types = [], tab = 'all') {
+        const both = ['video', 'music'];
+        const kinds = types.map(t => (t === 'image/gif' ? 'video' : t.split('/')[0]));
+        if (!kinds.length || kinds.includes('')) return both.includes(tab) ? [tab] : both;
+        return both.filter(d => kinds.includes(d === 'music' ? 'audio' : 'video'));
+    }
+
+    return { judge, dockDivisions };
 });

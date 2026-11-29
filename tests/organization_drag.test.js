@@ -407,3 +407,23 @@ test('257: a drop made while one is running waits its turn', async () => {
     releases[1]();
     await running;
 });
+
+test('the dock sits beside an open side column and lists music franchises on the Music tab', async () => {
+    const f = fixture(); const { e } = explorerDrop(f);
+    const docked = [];
+    f.context.StockDropTarget = require('../plugin/core/droptarget');
+    f.context.innerWidth = 1200; f.context.innerHeight = 800;
+    const h = f.context.h; f.context.h = (...args) => Object.assign(h(...args), { style: {} }); // the pointer label is positioned
+    f.context.setTimeout = () => 0; f.context.clearTimeout = () => {};
+    f.context.document.body = { classList: { add() {}, remove() {} }, append: (...nodes) => docked.push(...nodes) };
+    const $ = f.context.$;
+    f.context.$ = sel => (sel === '#scroller' ? { getBoundingClientRect: () => ({ top: 100, height: 600, width: 900, right: 900 }) }
+        : sel === '#grid' ? { id: 'grid', classList: { add() {} } } : $(sel));
+    f.context.api.groupEditChoices = async () => ({ groups: [{ role: 'umbrella', division: 'video', name: 'JoJo' }, { role: 'umbrella', division: 'music', name: 'FNAF' }] });
+    e.dataTransfer.items = [{ type: '' }];
+    f.listeners.dragover(e);
+    await new Promise(setImmediate);
+    const dock = docked.find(n => n.tag === 'aside');
+    assert.match(dock.attrs.style, /right: 300px/);
+    assert.deepEqual(dock.children.find(n => n.attrs?.class === 'drop-list').children.map(n => n.textContent), ['FNAF']);
+});

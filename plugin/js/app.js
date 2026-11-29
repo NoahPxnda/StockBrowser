@@ -2179,16 +2179,17 @@
     }
     // The franchises to drop on without scrolling to their band. It sits over the results, never over the top bars.
     function dropDock(session) {
+        const divisions = StockDropTarget.dockDivisions(session.types, state.kind), box = $('#scroller').getBoundingClientRect();
+        if (!divisions.length || !box.width) return null; // images join no franchise; the album page hides the results
         const row = (text, target, cls = '') => Object.assign(h('div', { class: 'drop-row' + cls, text }), { dropTarget: target });
         const list = h('div', { class: 'drop-list' });
-        const box = $('#scroller').getBoundingClientRect();
-        const dock = h('aside', { class: 'drop-dock', style: 'top: ' + box.top + 'px; height: ' + box.height + 'px' },
+        const dock = h('aside', { class: 'drop-dock', style: 'top: ' + box.top + 'px; height: ' + box.height + 'px; right: ' + (innerWidth - box.right) + 'px' },
             h('div', { class: 'drop-h', text: 'Drop on a franchise' }), row('Library', { type: 'grid' }), list,
             row('New franchise', { type: 'newFranchise' }, ' new'),
             h('div', { class: 'drop-k', text: 'Folders become seasons and albums. Loose files go to Ungrouped.' }));
         api.groupEditChoices().then(choices => {
             if (carry !== session) return;
-            const names = [...new Set(choices.groups.filter(g => g.role === 'umbrella' && ['video', 'music'].includes(g.division)).map(g => g.name))];
+            const names = [...new Set(choices.groups.filter(g => g.role === 'umbrella' && divisions.includes(g.division)).map(g => g.name))];
             list.replaceChildren(...names.sort((a, b) => a.localeCompare(b)).map(name => row(name, { type: 'franchise', label: name })));
         }).catch(() => {});
         return dock;
@@ -2200,7 +2201,7 @@
         session.label = h('div', { class: 'drop-act' });
         session.label.hidden = true;
         session.dock = dropDock(session);
-        document.body.append(session.dock, session.label);
+        document.body.append(...[session.dock, session.label].filter(Boolean));
         markDropCards();
     }
     function endCarry() {

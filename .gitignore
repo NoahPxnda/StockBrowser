@@ -9,3 +9,4 @@ dist/
 .grill/*/*.lock
 .grill/*/.*.lock
 .grill/*/server.log
+archive/outputs/

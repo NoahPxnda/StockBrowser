@@ -1943,7 +1943,7 @@
     // A divider drag moves the whole section inside its franchise; "order" is the franchise's dividers as drawn.
     // Divider labels: the open group's grid (.edit-sec-label) and the Library bands (.sec-label, wired in Edit library).
     const DIVIDER_SEL = '.edit-sec-label, .sec-label[data-owner]';
-    const dividerOrder = owner => [...new Set([...document.querySelectorAll(DIVIDER_SEL)].filter(el => el.dataset.owner === owner).map(el => el.dataset.section).filter(Boolean))];
+    const dividerOrder = owner => [...new Set([...document.querySelectorAll(DIVIDER_SEL)].filter(el => el.dataset.owner === owner).map(el => el.dataset.section))];
     function beginDividerDrag(e, owner, id) {
         if (!editMode || !manualChoices) { e.preventDefault(); return; }
         startMove(e, { divider: id, owner, order: dividerOrder(owner), sources: [], keys: [id], groupSelection: false, role: 'divider', count: 1, revision: manualChoices.revision, site: state.site, kind: state.kind, reqId: state.reqId, token: Math.random().toString(36).slice(2) + Date.now().toString(36) });
@@ -1959,7 +1959,7 @@
     function moveTargetReason(target) {
         if (!moveDrag) return 'No active move.';
         const d = moveDrag;
-        if (d.divider) return target.divider && target.divider !== d.divider && target.owner === d.owner ? '' : 'Dividers only move within their franchise.';
+        if (d.divider != null) return target.divider != null && target.divider !== d.divider && target.owner === d.owner ? '' : 'Dividers only move within their franchise.';
         if (d.role === 'umbrella') {
             const g = groupById(target.id);
             if (g?.role === 'umbrella' && g.division === d.division && !d.keys.includes(g.id)) return '';
@@ -2011,7 +2011,7 @@
         return listView?.item?.group?.stable ? { id: listView.item.group.id } : {};
     }
     // Cards inside a section have no say in a divider drag: the section around them is the target.
-    const dividerPassesBy = target => !!moveDrag?.divider && !('divider' in target) && !('section' in target);
+    const dividerPassesBy = target => moveDrag?.divider != null && !('divider' in target) && !('section' in target);
     const clearDropMark = el => { el.classList.remove('move-drag-over', 'move-invalid'); delete el.dataset.drop; };
     function moveOver(e, target) {
         if (!moveDrag || dividerPassesBy(target)) return;
@@ -2038,7 +2038,7 @@
             e.dataTransfer.dropEffect = 'move';
             el.classList.add('move-drag-over');
             el.classList.remove('move-invalid');
-            if (target.divider) el.dataset.drop = moveDrag.order.indexOf(moveDrag.divider) < moveDrag.order.indexOf(target.divider) ? 'after' : 'before'; // same side dropPlan inserts on
+            if (target.divider != null) el.dataset.drop = moveDrag.order.indexOf(moveDrag.divider) < moveDrag.order.indexOf(target.divider) ? 'after' : 'before'; // same side dropPlan inserts on
             else if (target.before || target.after || target.member) el.dataset.drop = target.before || (target.member && !target.after) ? 'before' : 'after'; else delete el.dataset.drop;
             el.title = '';
         }
@@ -2069,7 +2069,7 @@
     // What a drop sends: { label, merge } for the Merge dialog, { franchise } for merge-or-divider, else { label, sections | req, create }.
     function dropPlan(session, target) {
         const { keys, revision } = session, base = { keys, expectedRevision: revision };
-        if (session.divider) {
+        if (session.divider != null) {
             const order = session.order.filter(id => id !== session.divider), to = session.order.indexOf(target.divider), from = session.order.indexOf(session.divider);
             order.splice(order.indexOf(target.divider) + (from < to ? 1 : 0), 0, session.divider);
             return { label: 'the new position', sections: { action: 'reorderSections', groupId: session.owner, order, expectedRevision: revision } };
@@ -2121,7 +2121,7 @@
             clearMoveVisuals();
             try {
                 await refreshManualView();
-                toast(`Moved ${session.count} ${session.divider ? 'divider' : session.groupSelection ? 'group' : 'file'}${session.count === 1 ? '' : 's'} to ${plan.label}.`, 'ok');
+                toast(`Moved ${session.count} ${session.divider != null ? 'divider' : session.groupSelection ? 'group' : 'file'}${session.count === 1 ? '' : 's'} to ${plan.label}.`, 'ok');
                 const made = plan.create && manualChoices?.groups.find(g => !known.has(g.id));
                 if (made) openGroupEditor([manualGroupItem(made)], 'rename');
             } catch {
@@ -2721,11 +2721,11 @@
         showMenu(e, ...entries.filter(Boolean));
     }
     const keyOf = id => Shortcuts.binding(state.settings, id) || '';
-    // Section label: rename, or remove it (its albums stay, unsectioned).
+    // Section label: rename, or remove it (its albums stay, unsectioned). The built-in block (id '') only renames.
     function sectionMenu(e, f, s) {
         e.preventDefault(); e.stopPropagation();
         showMenu(e, mi('Rename section…', () => openSectionDialog('rename', s, [], { id: f.group.id, stable: true }), { k: keyOf('edit.rename') }),
-            mi('Remove section', () => removeDivider(f.group.id, s.id)), h('div', { class: 'msep' }), mi('Albums stay, just unsectioned', null, { disabled: true }));
+            ...(s.id ? [mi('Remove section', () => removeDivider(f.group.id, s.id)), h('div', { class: 'msep' }), mi('Albums stay, just unsectioned', null, { disabled: true })] : []));
     }
     // A track row in the open group's panel: dividers, take it out of the group, Details.
     function trackEditMenu(e, m) {
@@ -2805,7 +2805,7 @@
         case 'edit.open': { const card = focusedCard(), item = itemByKey(card?.dataset?.key); if (item?.playlist) toggleInline(item.key, card); return; }
         case 'edit.rename': {
             const label = document.activeElement?.closest?.(DIVIDER_SEL);
-            if (label?.dataset.section) return openSectionDialog('rename', { id: label.dataset.section, label: label.textContent }, [], { id: label.dataset.owner, stable: true });
+            if (label) return openSectionDialog('rename', { id: label.dataset.section, label: label.textContent.replace(/ · \d+$/, '') }, [], { id: label.dataset.owner, stable: true });
         }
             if (items.some(i => !i.group)) return toast('Rename works on groups.', 'err');
             return guarded('rename') && openGroupEditor(items, 'rename');
@@ -2818,7 +2818,7 @@
         }
         case 'edit.remove': {
             const label = document.activeElement?.closest?.(DIVIDER_SEL);
-            if (label?.dataset.section) return removeDivider(label.dataset.owner, label.dataset.section);
+            if (label) return label.dataset.section ? removeDivider(label.dataset.owner, label.dataset.section) : toast('This block holds the albums under no divider. Rename or move it instead.', 'err');
             return items.length === 1 && items[0].group?.role === 'umbrella' ? ungroupCard(items[0]) : editRemove(items);
         }
         }
@@ -2901,11 +2901,11 @@
     }
     // A divider label in Edit library: focusable (Delete, F2, Alt+arrows) and draggable to reorder; sectionZone makes its whole section the drop target.
     function dividerLabel(cls, text, id, owner) {
-        return h('div', { class: cls, text, tabindex: '0', 'data-section': id, 'data-owner': owner, 'aria-label': 'Divider ' + text, draggable: id ? 'true' : 'false',
+        return h('div', { class: cls, text, tabindex: '0', 'data-section': id, 'data-owner': owner, 'aria-label': 'Divider ' + text, draggable: 'true',
             ondragstart: e => beginDividerDrag(e, owner, id), ondragend: () => { if (moveBusy) clearMoveVisuals(); else cancelMoveDrag(); } });
     }
     function sectionZone(el, id, owner) {
-        return dropZone(el, () => (id && moveDrag?.divider ? { divider: id, owner } : { section: id || null, owner }), owner);
+        return dropZone(el, () => (moveDrag?.divider != null ? { divider: id || '', owner } : { section: id || null, owner }), owner);
     }
     // A franchise's section headings become labelled sections laid side by side (grid view).
     function editSections(nodes, owner) {
@@ -4517,8 +4517,8 @@
         band.addEventListener('contextmenu', e => {
             if (e.target.closest('.card')) return;
             e.preventDefault();
-            const lab = e.target.closest('.sec-label'), sid = lab?.parentElement.dataset.section;
-            if (editMode && sid) return sectionMenu(e, f, { id: sid, label: lab.textContent });
+            const lab = e.target.closest('.sec-label');
+            if (editMode && lab && f.group?.stable) return sectionMenu(e, f, { id: lab.parentElement.dataset.section, label: lab.textContent });
             if (editMode && f.group?.stable) editMenu(e, f); else bandMenu(e, f);
         });
         const blocks = shut ? [] : bandSectionList(sections, albums, editMode, GROUP_LABEL[state.kind] || 'Albums'), owner = f.group?.id;

@@ -366,3 +366,29 @@ test('nesting a franchise turns it into one divider of the target and drops its 
     assert.deepEqual(state(), before, 'one undo restores everything');
     assert.throws(() => edit({ action: 'nest', keys: [a], targetId: target }), /franchise/i);
 });
+
+test('the built-in block of a franchise can be renamed and moved: it becomes a real divider', async t => {
+    const f = await editable(t, 'music', ['Album A/01.mp3', 'Album B/01.mp3', 'Album C/01.mp3']);
+    const st = () => f.org.doc.state;
+    const edit = e => f.org.edit({ ...e, expectedRevision: f.org.doc.revision });
+    const sections = e => f.org.editSections({ ...e, expectedRevision: f.org.doc.revision });
+    const sets = st().groups.filter(g => g.role === 'set').map(g => g.id);
+    edit({ action: 'create', division: 'music', role: 'umbrella', label: 'Parent' });
+    const parent = st().groups.at(-1).id;
+    edit({ action: 'move', keys: sets, targetId: parent });
+    sections({ action: 'create', groupId: parent, label: 'Disc' });
+    const disc = st().sections[0].id;
+    sections({ action: 'assign', groupId: parent, keys: [sets[0]], destinationId: disc });
+    const inOrder = () => [...st().sections].sort((a, b) => a.order.value - b.order.value).map(s => s.label.value);
+    const sectionOf = id => st().sections.find(s => s.id === st().groups.find(g => g.id === id).section?.value)?.label.value;
+
+    sections({ action: 'rename', groupId: parent, sectionId: '', label: 'Main' });
+    assert.deepEqual(inOrder(), ['Disc', 'Main']);
+    assert.deepEqual(sets.map(sectionOf), ['Disc', 'Main', 'Main']);
+    assert.throws(() => sections({ action: 'rename', groupId: parent, sectionId: '', label: 'Empty' }), /changed/i);
+
+    f.org.undo(f.org.doc.revision);
+    sections({ action: 'reorderSections', groupId: parent, order: ['', disc] });
+    assert.deepEqual(inOrder(), ['Albums', 'Disc']);
+    assert.deepEqual(sets.map(sectionOf), ['Disc', 'Albums', 'Albums']);
+});

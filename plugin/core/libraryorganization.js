@@ -851,8 +851,22 @@ class LibraryOrganization {
             const owner = this.group(s, groupId);
             const section = s.sections.find(x => x.id === sectionId && x.groupId === owner.id);
             const siblings = s.sections.filter(x => x.groupId === owner.id);
-            if (['rename', 'remove'].includes(action) && !section) throw new Error('Section changed. Refresh and try again.');
-            if (action === 'create') {
+            // The built-in block (members under no divider) has the id ''. Renaming or moving it makes it a real divider, placed last.
+            const adopt = name => {
+                const unfiled = [...s.groups.filter(x => x.parent?.value === owner.id), ...s.placements.filter(x => x.groupId.value === owner.id)].filter(x => !siblings.some(d => d.id === x.section?.value));
+                if (!unfiled.length) throw new Error('Section changed. Refresh and try again.');
+                [...siblings].sort((a, b) => (a.order?.value ?? Infinity) - (b.order?.value ?? Infinity) || a.label.value.localeCompare(b.label.value, undefined, { numeric: true })).forEach((x, i) => { x.order = decision(i); });
+                const made = { id: randomUUID(), groupId: owner.id, label: decision(name), order: decision(siblings.length) };
+                s.sections.push(made); siblings.push(made);
+                for (const member of unfiled) member.section = decision(made.id);
+                return made.id;
+            };
+            const builtIn = action === 'rename' && sectionId === '';
+            if (['rename', 'remove'].includes(action) && !section && !builtIn) throw new Error('Section changed. Refresh and try again.');
+            if (builtIn) {
+                if (!clean(label)) throw new Error('Type a section name first.');
+                adopt(clean(label));
+            } else if (action === 'create') {
                 if (!clean(label)) throw new Error('Type a section name first.');
                 s.sections.push({ id: randomUUID(), groupId: owner.id, label: decision(clean(label)), order: decision(siblings.length) });
             } else if (action === 'rename') {
@@ -866,6 +880,7 @@ class LibraryOrganization {
                 for (const member of members) member.section = decision(destinationId);
                 if (action === 'remove') s.sections = s.sections.filter(x => x.id !== sectionId);
             } else if (action === 'reorderSections') {
+                if (Array.isArray(order) && order.includes('')) { const id = adopt({ music: 'Albums', sfx: 'Packs', video: 'Series' }[owner.division] || 'Unsectioned'); order = order.map(x => x || id); }
                 if (!Array.isArray(order) || order.length !== siblings.length || new Set(order).size !== order.length || order.some(id => !siblings.some(x => x.id === id))) throw new Error('Section order changed. Refresh and try again.');
                 order.forEach((id, i) => { siblings.find(x => x.id === id).order = decision(i); });
             } else if (action === 'reorderMembers') {

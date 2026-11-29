@@ -305,6 +305,25 @@ test('211: D adds a divider to the focused franchise, Del removes the focused di
     assert.deepEqual(f.calls.filter(c => c[0] === 'sections').at(-1)[1], { action: 'remove', groupId: 'u1', sectionId: 'sec1', destinationId: null, expectedRevision: 2 });
 });
 
+test('the built-in block (id "") drags, swaps and renames like a divider', async () => {
+    const f = fixture(); await f.run('setEditMode(true)');
+    f.run('document.querySelectorAll = s => s.includes("edit-sec-label") ? [{ dataset: { section: "d1", owner: "u1" } }, { dataset: { section: "", owner: "u1" } }] : []');
+    f.context.beginDividerDrag(f.dragEvent(), 'u1', '');
+    assert.equal(f.run('moveTargetReason({ divider: "d1", owner: "u1" })'), '');
+    await f.context.moveSubmit({ divider: 'd1', owner: 'u1' });
+    assert.deepEqual(f.calls.find(c => c[0] === 'sections')[1].order, ['', 'd1']);
+    f.context.beginDividerDrag(f.dragEvent(), 'u1', 'd1');
+    assert.equal(f.run('moveTargetReason({ divider: "", owner: "u1" })'), '');
+    f.run('cancelMoveDrag()');
+    f.context.document.activeElement = { closest: s => s === DIVIDERS ? { textContent: 'Albums · 2', dataset: { section: '', owner: 'u1' } } : null };
+    await f.context.runEditAction('edit.rename');
+    const form = f.context.document.body.children.at(-1).children[0];
+    assert.equal(form.children[2].children[0].value, 'Albums');
+    await form.onsubmit({ preventDefault() {} });
+    const call = f.calls.filter(c => c[0] === 'sections').at(-1)[1];
+    assert.deepEqual([call.action, call.sectionId, call.label], ['rename', '', 'Albums']);
+});
+
 test('211: Alt+arrows reorder a set, a panel row or a divider; a franchise sends nothing', async () => {
     const f = fixture(); tracks(f); await f.run('setEditMode(true)');
     const focus = (sel, dataset) => { f.context.document.activeElement = { closest: s => s === sel ? { dataset } : null }; };

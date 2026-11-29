@@ -8,6 +8,7 @@
     <title>Stock Browser</title>
     <link rel="stylesheet" href="css/app.css">
     <link rel="stylesheet" href="css/settings.css">
+    <link rel="stylesheet" href="css/welcome.css">
 </head>
 <body>
     <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -303,6 +304,7 @@
                                 <div class="row" data-setting="Stock Browser"><div class="label lbl">Stock Browser<small class="default-hint"><span id="versionText"></span></small></div><span class="actions"><span id="updateState" role="status"></span><button type="button" id="updateCheck">Check for updates</button></span></div>
                                 <div class="row" data-setting="Check for updates automatically"><label class="lbl" for="setting-updateChecks">Check for updates automatically</label><input id="setting-updateChecks" type="checkbox" class="switch" name="updateChecks"></div>
                                 <div class="row" data-setting="Sources and licensing"><div class="label lbl">Sources and licensing<small class="default-hint">How you may use files from each site.</small></div><button type="button" id="helpBtn">Open</button></div>
+                                <div class="row" data-setting="Welcome page"><div class="label lbl">Welcome page<small class="default-hint">Folder, download tools and site keys on one page.</small></div><button type="button" id="welcomeReplay">Show the welcome page</button></div>
                                 <div class="row" data-setting="Uninstall"><div class="label lbl">Uninstall<small class="default-hint">Removes the app. Your media files stay.</small></div><button type="button" class="danger" id="uninstallBtn" hidden>Uninstall…</button></div>
                             </div>
                         </section>
@@ -773,6 +775,80 @@
         <div id="actionList" class="action-list" role="listbox" aria-label="Actions"></div>
         <div class="action-foot">↑ ↓ choose · Enter run · Esc close</div>
     </dialog>
+    <dialog id="welcomePage" class="wl-page" aria-labelledby="wlTitle" tabindex="-1" autofocus>
+        <div class="wl-scroll">
+        <main class="wl" aria-labelledby="wlTitle">
+            <header class="wl-hero">
+                <img src="img/app.png" alt="">
+                <h1 id="wlTitle">Welcome to Stock Browser</h1>
+                <p>Find free footage, music, sound and images, and add them straight to Resolve.</p>
+            </header>
+            <div class="wl-offline" id="wlOffline" hidden><b>You're offline.</b> Your Library still works.</div>
+
+            <section class="wl-card" id="wlCardFolder" data-state="ok" aria-labelledby="wlHFolder">
+                <div class="wl-head">
+                    <span class="wl-mark" aria-hidden="true"><svg focusable="false"><use href="#i-check"/></svg></span>
+                    <div><h2 id="wlHFolder">Library folder<span class="sr">, ready</span></h2><p>Downloads go here, one subfolder per media type.</p></div>
+                </div>
+                <div class="wl-body">
+                    <div class="wl-folder">
+                        <svg aria-hidden="true" focusable="false"><use href="#i-folder"/></svg>
+                        <code id="wlFolderPath" dir="ltr"></code>
+                        <button type="button" class="btn sm" id="wlFolderChange" aria-label="Change the Library folder">Change…</button>
+                    </div>
+                    <details class="wl-kinds">
+                        <summary>Folder for each media type<small id="wlKindsSummary"></small></summary>
+                        <div class="wl-kind-list" id="wlKindList"></div>
+                    </details>
+                    <p class="wl-sub" id="wlFolderHint" role="status" hidden></p>
+                </div>
+            </section>
+
+            <section class="wl-card" id="wlCardTools" data-state="busy" aria-labelledby="wlHTools">
+                <div class="wl-head">
+                    <span class="wl-mark" aria-hidden="true"><svg focusable="false"><use href="#i-check"/></svg></span>
+                    <div><h2 id="wlHTools">Looking for the download tools…</h2><p>Needed for YouTube and link downloads.</p></div>
+                    <button type="button" class="btn sm primary" id="wlToolsAll" hidden>Install both</button>
+                </div>
+                <div class="wl-body">
+                    <div class="wl-row wl-tool" data-tool="ytdlp">
+                        <div class="name">yt-dlp</div><div class="what">Video downloader</div>
+                        <span class="actions"></span>
+                    </div>
+                    <div class="wl-row wl-tool" data-tool="ffmpeg">
+                        <div class="name">ffmpeg</div><div class="what">Joins video and audio</div>
+                        <span class="actions"></span>
+                    </div>
+                    <p class="wl-sub"><button type="button" class="linkish" id="wlPathsToggle" aria-expanded="false" aria-controls="wlPaths">Use copies you already have</button></p>
+                    <div class="wl-paths" id="wlPaths" hidden>
+                        <label>yt-dlp<input id="wlPathYtdlp" spellcheck="false" autocomplete="off" placeholder="C:\tools\yt-dlp.exe"></label>
+                        <label>ffmpeg<input id="wlPathFfmpeg" spellcheck="false" autocomplete="off" placeholder="C:\ffmpeg\bin\ffmpeg.exe"></label>
+                        <p>Paste the path to the .exe.</p>
+                    </div>
+                </div>
+            </section>
+
+            <section class="wl-card" id="wlCardSites" data-state="optional" aria-labelledby="wlHSites">
+                <div class="wl-head">
+                    <span class="wl-mark" aria-hidden="true"><svg focusable="false"><use href="#i-check"/></svg></span>
+                    <div><h2 id="wlHSites">Connect the big sites</h2><p id="wlSitesNote">Many sites work right away. A free key unlocks the largest libraries.</p></div>
+                </div>
+                <div class="wl-body">
+                    <div class="wl-free" id="wlFree" role="group" aria-label="Sites that work now"></div>
+                    <div class="wl-keys" id="wlKeys"></div>
+                    <p class="wl-more-note">More sites are in Settings → Sites. Keys stay on this computer.</p>
+                </div>
+            </section>
+        </main>
+        </div>
+        <footer class="wl-foot">
+            <div>
+                <span class="wl-status wl-ready" id="wlReady" role="status"></span>
+                <button type="button" class="btn primary" id="wlStart">Start searching</button>
+            </div>
+        </footer>
+    </dialog>
+
     <dialog id="helpDlg" class="settings help-dlg">
         <form method="dialog">
             <header role="none"><h2>Useful sites</h2><button class="btn icon" value="done" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
@@ -843,6 +919,7 @@
     <script src="core/previewscrub.js"></script>
     <script src="js/welcome.js"></script>
     <script src="js/settings.js"></script>
+    <script src="js/welcomepage.js"></script>
     <script src="js/player.js"></script>
     <script src="js/coveredit.js"></script>
     <script src="js/editdialogs.js"></script>

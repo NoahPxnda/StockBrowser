@@ -390,14 +390,14 @@ window.StockSettings = function createSettings(ctx) {
         const folder = (label, path, ...buttons) => h('div', { class: 'folder' },
             h('span', {}, label, h('span', { class: 'folder-path mono', text: path })),
             h('div', { class: 'folder-controls' }, ...buttons));
-        $('#saveDirs').replaceChildren(...Object.keys(SAVE_LABEL).map(g => folder(SAVE_LABEL[g], dirs[g] || (['texture', 'illustration'].includes(g) && dirs.image ? joinPath(dirs.image, SAVE_LABEL[g]) : joinPath(s.libraryDir, SAVE_SUB[g])),
+        $('#saveDirs').replaceChildren(...Object.keys(SAVE_LABEL).map(g => folder(SAVE_LABEL[g], saveDirOf(g, s),
             dirs[g] ? h('button', { type: 'button', text: 'Default', onclick: () => chooseSaveDir(g, true) }) : null,
             h('button', { type: 'button', text: 'Change…', 'aria-label': `Choose ${SAVE_LABEL[g]} folder`, onclick: () => chooseSaveDir(g, false) }))),
             folder('Library index', state.indexFolder || '', h('button', { type: 'button', text: 'Open', 'aria-label': 'Open the Library index folder', onclick: () => api.openLibraryFolder('index').catch(e => toast(e.message, 'err')) })));
         paintFolders();
         countKnown();
         paintBins();
-        status($('#fsState'), s.freesoundToken ? true : null, s.freesoundToken ? 'Logged in: original files are on' : 'Not logged in (you get high-quality MP3s)');
+        status($('#fsState'), s.freesoundToken ? true : null, freesoundStateText(s));
         $('#fsLogin').textContent = s.freesoundToken ? 'Log out' : 'Log in to Freesound';
         paintTools();
         for (const el of form.elements) if (el.name && el.tagName !== 'BUTTON') fieldBaseline.set(el, fieldValue(el));
@@ -589,6 +589,17 @@ window.StockSettings = function createSettings(ctx) {
                 h('div', { class: 'kgrp-rows' }, ...rows.map(rowOf)));
         }).filter(Boolean);
     }
+    // Where one media type saves; the welcome page shows the same paths.
+    function saveDirOf(g, s) {
+        const dirs = s.saveDirs || {};
+        return dirs[g] || (['texture', 'illustration'].includes(g) && dirs.image ? joinPath(dirs.image, SAVE_LABEL[g]) : joinPath(s.libraryDir, SAVE_SUB[g]));
+    }
+    const freesoundStateText = s => s.freesoundToken ? 'Logged in: original files are on' : 'Not logged in (you get high-quality MP3s)';
+    async function toggleFreesound(clientId) {
+        if (clientId !== undefined) state.settings = await saveSettings(() => ({ freesoundClientId: clientId }));
+        state.settings = state.settings.freesoundToken ? await api.freesoundLogout() : await api.freesoundLogin();
+        return state.settings;
+    }
     const keyResults = new Map(); // site -> { ok, text } of the last check, so it survives redrawing
     const keyTested = new Map();  // site -> the value last checked
     // The last check also survives restarts, tied to a fingerprint of the key it tested (never the key itself).
@@ -628,6 +639,7 @@ window.StockSettings = function createSettings(ctx) {
     function refreshAvailability() {
         if (!['all', 'folders', 'library', 'collections'].includes(state.site) && !siteUsable(state.site)) state.site = 'all';
         buildTabs(); syncControls(); paintSites(); paintKeyReminder(); paintChanged(); runSearch(true);
+        document.dispatchEvent(new Event('sb-availability'));
     }
     function flushCredentials() {
         clearTimeout(credentialTimer);
@@ -701,7 +713,7 @@ window.StockSettings = function createSettings(ctx) {
                     const add = h('button', { type: 'button', text: 'Add key', 'aria-label': `Add API key for ${src.label}`, onclick: async () => {
                         if (!await flushCredentials()) return;
                         showSettingsPage('sites'); paintKeys();
-                        const key = credentialRows.get(src.name);
+                        const key = credentialRows.get('settings:' + src.name);
                         if (key) { key.row.open = true; key.input.scrollIntoView({ block: 'center' }); key.input.focus(); }
                     } });
                     const needed = h('span', { class: 'key-needed' }, add);
@@ -748,6 +760,31 @@ window.StockSettings = function createSettings(ctx) {
     // Shared with the welcome page (welcome.js) so both tutorials always match.
     const keyGuide = src => Welcome.keyGuide(h, src, url => api.openExternal(url));
 
+    // One key's controls, shared by Settings → Sites and the welcome page: same save, test, status and remembered result.
+    function credentialRow(src, scope = 'settings') {
+        const s = state.settings;
+        let c = credentialRows.get(scope + ':' + src.name);
+        if (!c) {
+            const input = h('input', { name: src.keySetting, type: 'password', placeholder: 'Paste your key', autocomplete: 'off', spellcheck: 'false', 'aria-label': `${src.label} key` });
+            const out = h('span', { class: 'connection', 'data-test-result': src.name, role: 'status', 'aria-live': 'polite' });
+            const error = h('p', { class: 'error-line', role: 'status' });
+            const test = h('button', { type: 'button', text: 'Test', onclick: () => checkKey(input) });
+            const retry = h('button', { type: 'button', text: 'Retry save', hidden: true, onclick: () => flushCredentials() });
+            c = { src, input, out, error, test, retry, checking: false, enableEligible: !(s[src.keySetting] || '').trim(), enableRevision: disableRevision.get(src.name) || 0 };
+            c.entry = bindCredential((scope === 'settings' ? 'site' : scope) + ':' + src.name, input, src.keySetting, '', () => { c.checking = false; keyResults.delete(src.name); keyTested.delete(src.name); sourceConnection(c); });
+            credentialRows.set(scope + ':' + src.name, c);
+        }
+        if (!c.entry.dirty && document.activeElement !== c.input) c.input.value = s[src.keySetting] || '';
+        sourceConnection(c);
+        // A saved key nobody has checked yet gets checked once, so a working key reads Connected without a click.
+        const saved = (s[src.keySetting] || '').trim();
+        if (src.needsKey !== false && saved && !c.entry.dirty && !c.checking && !c.out.textContent && c.autoChecked !== saved) {
+            c.autoChecked = saved;
+            queueMicrotask(() => checkKey(c.input));
+        }
+        return c;
+    }
+
     function paintKeys() {
         const s = state.settings;
         // The board's sites first, in its order; other keyed sites follow in one list.
@@ -757,29 +794,11 @@ window.StockSettings = function createSettings(ctx) {
         const freesoundExtras = $('#freesoundExtras'), shutterstockExtras = $('#shutterstockExtras');
         shutterstockExtras.hidden = !needing.some(x => x.name === 'shutterstock');
         const row = src => {
-            let c = credentialRows.get(src.name);
-            if (!c) {
-                const input = h('input', { name: src.keySetting, type: 'password', placeholder: 'Paste your key', autocomplete: 'off', spellcheck: 'false', 'aria-label': `${src.label} key` });
-                const out = h('span', { class: 'connection', 'data-test-result': src.name, role: 'status', 'aria-live': 'polite' });
-                const error = h('p', { class: 'error-line', role: 'status' });
-                const test = h('button', { type: 'button', text: 'Test', onclick: () => checkKey(input) });
-                const retry = h('button', { type: 'button', text: 'Retry save', hidden: true, onclick: () => flushCredentials() });
-                c = { src, input, out, error, test, retry, checking: false, enableEligible: !(s[src.keySetting] || '').trim(), enableRevision: disableRevision.get(src.name) || 0 };
-                c.entry = bindCredential('site:' + src.name, input, src.keySetting, '', () => { c.checking = false; keyResults.delete(src.name); keyTested.delete(src.name); sourceConnection(c); });
-                c.row = h('details', { class: 'credential', 'data-site': src.name, 'data-setting': `${src.label} API key` },
-                    h('summary', {}, h('span', { class: 'credential-heading' }, h('span', { text: src.label }), h('span', { class: 'credential-use', text: SITE_WHAT[src.name] || Welcome.keyHowTo(src.name)?.purpose || '' }), ...sourceBadges(src)), h('span', { class: 'plan', text: KEY_PLAN[src.name] || 'free' }), out),
-                    h('div', { class: 'key-row' }, input, test, retry), error, keyGuide(src),
-                    src.name === 'freesound' ? freesoundExtras : src.name === 'shutterstock' ? shutterstockExtras : null);
-                credentialRows.set(src.name, c);
-            }
-            if (!c.entry.dirty && document.activeElement !== c.input) c.input.value = s[src.keySetting] || '';
-            sourceConnection(c);
-            // A saved key nobody has checked yet gets checked once, so a working key reads Connected without a click.
-            const saved = (s[src.keySetting] || '').trim();
-            if (src.needsKey !== false && saved && !c.entry.dirty && !c.checking && !c.out.textContent && c.autoChecked !== saved) {
-                c.autoChecked = saved;
-                queueMicrotask(() => checkKey(c.input));
-            }
+            const c = credentialRow(src);
+            c.row ||= h('details', { class: 'credential', 'data-site': src.name, 'data-setting': `${src.label} API key` },
+                h('summary', {}, h('span', { class: 'credential-heading' }, h('span', { text: src.label }), h('span', { class: 'credential-use', text: SITE_WHAT[src.name] || Welcome.keyHowTo(src.name)?.purpose || '' }), ...sourceBadges(src)), h('span', { class: 'plan', text: KEY_PLAN[src.name] || 'free' }), c.out),
+                h('div', { class: 'key-row' }, c.input, c.test, c.retry), c.error, keyGuide(src),
+                src.name === 'freesound' ? freesoundExtras : src.name === 'shutterstock' ? shutterstockExtras : null);
             return c.row;
         };
         const rows = [...keyed.map(row), ...more.map(row)], host = $('#keyRows');
@@ -1524,7 +1543,7 @@ window.StockSettings = function createSettings(ctx) {
             // Save typed keys first, the login needs them.
             if (!await flushCredentials()) return;
             state.settings = await saveSettings(collectSettings());
-            state.settings = state.settings.freesoundToken ? await api.freesoundLogout() : await api.freesoundLogin();
+            await toggleFreesound();
             fillSettings();
         } catch (e) { toast(e.message, 'err'); }
     });
@@ -1539,5 +1558,6 @@ window.StockSettings = function createSettings(ctx) {
         uninstallBtn.addEventListener('click', () => api.uninstall().catch(e => toast(e.message, 'err')));
     }
 
-    return { form, esc, SAVE_SUB, status, joinPath, sourceBadges, paintAppearance, paintHelp, paintKeyReminder, addFolder, plain, openSettings, flushCredentials };
+    return { form, esc, SAVE_SUB, status, joinPath, sourceBadges, paintAppearance, paintHelp, paintKeyReminder, addFolder, plain, openSettings, flushCredentials,
+        saveSettings, SAVE_LABEL, saveDirOf, credentialRow, checkKey, toggleFreesound, freesoundStateText, keyGuide };
 };

@@ -1,0 +1,178 @@
+/* First-run Welcome page (js/welcomepage.js). It fills the window below the title bar, which nothing may cover. */
+.wl-page { position: fixed; inset: var(--titlebar-h) 0 0; width: 100%; height: calc(100% - var(--titlebar-h)); max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--bg); color: var(--text); outline: none; }
+.wl-page:modal { height: calc(100dvh - var(--titlebar-h)); max-height: none; }
+.wl-page[open] { display: flex; flex-direction: column; }
+.wl-page::backdrop { background: var(--bg); }
+.wl-page [hidden] { display: none !important; }
+
+.wl-scroll { flex: 1; overflow: auto; scrollbar-gutter: stable; }
+.wl { max-width: 680px; margin: 0 auto; padding: 40px 24px 40px; }
+.wl-page .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Keyboard rings: app.css hides :focus-visible unless .focus-glow is set; this page always shows them. */
+.wl-page :is(button, a, summary, .wl-status[tabindex]):focus-visible { outline: 2px solid var(--accent) !important; outline-offset: 2px; border-radius: 4px; }
+.wl-page input:focus-visible { outline: none !important; }
+
+.wl-hero { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; align-items: center; margin-bottom: 26px; }
+.wl-hero img { grid-row: span 2; width: 48px; height: 48px; }
+.wl-hero h1 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.01em; }
+.wl-hero p { margin: 0; color: var(--text-2); font-size: 13.5px; max-width: 54ch; }
+.wl-offline { display: flex; gap: 10px; align-items: center; margin: -8px 0 18px; padding: 9px 12px; border-radius: var(--r); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); background: color-mix(in srgb, var(--warn) 8%, transparent); color: var(--text-2); font-size: 12.5px; }
+.wl-offline b { color: var(--warn); font-weight: 600; }
+
+.wl-card { background: var(--raised); border: 1px solid var(--line); border-radius: var(--r-lg); margin: 0 0 14px; }
+.wl-head { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px 10px; }
+.wl-head > div { margin-right: auto; min-width: 0; }
+.wl-head h2 { margin: 0; font-size: 14px; font-weight: 600; }
+.wl-head p { margin: 2px 0 0; color: var(--text-3); font-size: 12px; }
+.wl-body { padding: 0 16px 14px 50px; display: grid; gap: 8px; }
+
+/* Card state mark: hollow = optional, amber = needs you, spinner = checking, green check = ready. */
+.wl-mark { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; margin-top: -1px; border: 1.5px solid var(--line-2); color: transparent; transition: background .25s, border-color .25s; }
+.wl-mark svg { width: 13px; height: 13px; }
+.wl-card[data-state="ok"] .wl-mark { background: var(--ok); border-color: var(--ok); color: #0b1a10; }
+.wl-card[data-state="todo"] .wl-mark { border-color: var(--warn); }
+.wl-card[data-state="todo"] .wl-mark::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); }
+.wl-card[data-state="todo"] .wl-mark svg, .wl-card[data-state="busy"] .wl-mark svg, .wl-card[data-state="optional"] .wl-mark svg { display: none; }
+.wl-card[data-state="busy"] .wl-mark { border-color: var(--line-2); border-top-color: var(--text-2); animation: wl-spin .8s linear infinite; }
+@keyframes wl-spin { to { transform: rotate(360deg); } }
+
+/* 1. Folders */
+.wl-folder { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 12px; background: var(--field); border: 1px solid var(--line-2); border-radius: var(--r); }
+.wl-folder svg { width: 16px; height: 16px; color: var(--accent); flex: none; }
+.wl-folder code { font: 12.5px var(--mono); color: var(--text); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.wl-sub { color: var(--text-3); font-size: 12px; margin: 0; }
+.wl-sub.saved { color: var(--ok); }
+.wl-sub.bad { color: var(--danger); }
+.wl-kinds { border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
+.wl-kinds > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 8px 12px; font-size: 12.5px; color: var(--text-2); min-height: 34px; }
+.wl-kinds > summary::-webkit-details-marker { display: none; }
+.wl-kinds > summary::before { content: ""; flex: none; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform .15s; margin-right: 2px; }
+.wl-kinds[open] > summary::before { transform: rotate(45deg); }
+.wl-kinds > summary:hover { color: var(--text); }
+.wl-kinds > summary small { margin-left: auto; color: var(--text-3); font-size: 11.5px; text-align: right; }
+.wl-kind-list { padding: 2px 12px 10px; display: grid; gap: 2px; }
+.wl-kind { display: grid; grid-template-columns: 96px minmax(0, 1fr) auto auto; align-items: center; gap: 10px; min-height: 32px; }
+.wl-kind > span { font-size: 12.5px; }
+.wl-kind code { font: 12px var(--mono); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.wl-kind.own code { color: var(--text); }
+
+/* 2. Tools */
+.wl-row { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 36px; }
+.wl-row .name { font-weight: 500; }
+.wl-tool .what { color: var(--text-3); font-size: 12px; }
+.wl-tool .actions { display: inline-flex; align-items: center; gap: 10px; justify-content: flex-end; min-width: 150px; }
+.wl-page .linkish { background: none; border: 0; padding: 0; font: inherit; color: var(--info-text); cursor: pointer; }
+.wl-page .linkish:hover { text-decoration: underline; }
+.wl-paths { display: grid; gap: 8px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); }
+.wl-paths label { display: grid; grid-template-columns: 56px minmax(0, 1fr); align-items: center; gap: 8px; font-size: 12.5px; }
+.wl-paths p { margin: 0; color: var(--text-3); font-size: 11.5px; }
+.wl-page input { height: var(--ctl); width: 100%; min-width: 0; padding: 0 10px; background: var(--field); border: 1px solid var(--line-2); border-radius: var(--r); font: 12.5px var(--mono); color: var(--text); }
+.wl-page input:hover { border-color: var(--field-line-hover); }
+.wl-page input:focus { outline: none; border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-ring); }
+.wl-page input:disabled { opacity: .5; }
+
+/* Status dot + text: tool rows and footer use .wl-status, key rows the shared .connection classes. */
+.wl-status, .wl-key .connection { font-size: 12px; color: var(--text-3); display: inline-flex; align-items: center; gap: 6px; }
+.wl-status::before, .wl-key .connection::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: .9; }
+.wl-status:empty::before, .wl-key .connection:empty::before { display: none; }
+.wl-status.idle::before, .wl-key .connection.muted::before { background: none; border: 1.5px solid currentColor; width: 5px; height: 5px; }
+.wl-status.ok, .wl-key .connection.connected { color: var(--ok); }
+.wl-status.err, .wl-key .connection.error { color: var(--danger); }
+.wl-status.warn, .wl-key .connection.need { color: var(--warn); }
+.wl-status.busy { color: var(--text-2); }
+.wl-status.busy::before { animation: wl-pulse 1s ease-in-out infinite; }
+@keyframes wl-pulse { 50% { opacity: .25; } }
+.wl-tool .actions .wl-status { text-align: right; max-width: 280px; overflow-wrap: anywhere; }
+
+/* 3. Sites: "Works now" chips, then key rows grouped by media type. */
+.wl-free { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 12px; border-radius: var(--r); background: var(--info-tint-soft); border: 1px solid var(--line); }
+.wl-free > b { color: var(--ok); font-size: 12px; font-weight: 600; margin-right: 4px; display: inline-flex; align-items: center; gap: 5px; }
+.wl-free > b svg { width: 13px; height: 13px; }
+.wl-page .chip { font-size: 11.5px; color: var(--text-2); background: var(--surface); border: 1px solid var(--line-2); border-radius: 999px; padding: 2px 8px; }
+/* Key rows: one column grid so name, field, Test and status line up across every group. */
+.wl-keys { display: grid; margin-top: 2px; }
+.wl-group { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); margin: 16px 0 0; padding-bottom: 4px; }
+.wl-group:first-child { margin-top: 6px; }
+.wl-key { border-top: 1px solid var(--line); padding: 8px 0; }
+.wl-group + .wl-key { border-top: 0; padding-top: 2px; }
+.wl-key .wl-row { grid-template-columns: 132px minmax(0, 1fr) 104px; gap: 10px; min-height: 34px; }
+.wl-key .name { line-height: 1.3; }
+.wl-key .name small { display: block; color: var(--text-3); font-size: 11.5px; font-weight: 400; }
+.wl-key .name small .on { display: block; color: var(--ok); }
+.wl-key fieldset { display: flex; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.wl-key fieldset input { flex: 1; }
+.wl-key .key-help { display: inline-flex; align-items: center; min-height: 22px; margin: 2px 0 0 142px; font-size: 12px; color: var(--text-3); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-decoration-color: var(--line-2); text-underline-offset: 3px; }
+.wl-key .key-help:hover, .wl-key .key-help[aria-expanded="true"] { color: var(--text); }
+.wl-key .error-line { margin: 2px 0 0 142px; font-size: 12px; color: var(--danger); }
+.wl-key .error-line:empty { display: none; }
+.wl-more-note { color: var(--text-3); font-size: 12px; margin: 4px 0 0; padding-top: 10px; border-top: 1px solid var(--line); }
+
+/* Freesound originals: the Client ID step lives inside the how-to, where its steps point. */
+.wl-fs { display: grid; gap: 8px; padding: 10px 12px; background: var(--raised); border-radius: var(--r); }
+.wl-fs .line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.wl-fs .foot { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
+.wl-fs .foot .wl-status { margin-right: auto; }
+.wl-fs a { color: var(--info-text); text-decoration: none; font-size: 12px; }
+.wl-fs a:hover { text-decoration: underline; }
+
+/* Shared tutorial (Welcome.keyGuide); same look for the credentialGuide fallback (Jamendo, GIPHY). */
+.wl-page .tutorial { display: flex; flex-direction: column; gap: 8px; margin: 6px 0 2px 142px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); font-size: 12px; }
+.wl-page .tutorial .ktitle, .wl-page .tutorial h4 { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); margin: 4px 0 0; }
+.wl-page .tutorial .ktitle:first-child, .wl-page .tutorial h4:first-child { margin-top: 0; }
+.wl-page .tutorial p { margin: 0; }
+.wl-page .tutorial .muted { color: var(--text-3); }
+.wl-page .tutorial .warning { color: var(--warn); }
+.wl-page .tutorial ol { margin: 0; padding: 10px 12px 10px 30px; color: var(--text-2); background: var(--raised); border-radius: var(--r); }
+.wl-page .tutorial ol.howto { padding-left: 12px; }
+.wl-page .tutorial .howto li::before { background: var(--hover); }
+.wl-page .tutorial li { margin: 2px 0; }
+.wl-page .tutorial .kact { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.wl-page .tutorial .kact button { min-height: 28px; padding: 4px 10px; font-size: 12px; background: var(--raised); border: 1px solid var(--line-2); border-radius: var(--r); cursor: pointer; }
+.wl-page .tutorial .kact button:hover { background: var(--hover); }
+.wl-page .tutorial .knote { flex: 1 1 180px; font-size: 11.5px; color: var(--text-3); }
+.wl-page .guide-links { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
+.wl-page .guide-links a, .wl-page .review-date { white-space: nowrap; }
+.wl-page .guide-links a { color: var(--info-text); text-decoration: none; }
+.wl-page .guide-links a:hover { text-decoration: underline; }
+.wl-page .review-date { margin-left: auto; color: var(--text-3); font-size: 11px; }
+
+/* Footer: one readiness line and one button. */
+.wl-foot { flex: none; border-top: 1px solid var(--line); background: var(--surface); }
+.wl-foot > div { max-width: 680px; margin: 0 auto; padding: 12px 24px; display: flex; align-items: center; gap: 12px; }
+#wlReady { margin-right: auto; font-size: 12.5px; }
+
+@media (prefers-reduced-motion: no-preference) {
+    .wl-hero, .wl-offline, .wl-card { animation: wl-in .5s ease-out both; }
+    .wl-hero { animation-delay: .05s; }
+    .wl-offline { animation-delay: .45s; }
+    .wl-card:nth-of-type(1) { animation-delay: .8s; }
+    .wl-card:nth-of-type(2) { animation-delay: .95s; }
+    .wl-card:nth-of-type(3) { animation-delay: 1.1s; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .wl-status.busy::before, .wl-card[data-state="busy"] .wl-mark { animation: none; }
+}
+@keyframes wl-in { from { opacity: 0; transform: translateY(6px); } }
+
+@media (max-width: 640px) {
+    .wl { padding: 28px 16px 32px; }
+    .wl-body { padding-left: 16px; }
+    .wl-row { grid-template-columns: minmax(0, 1fr) auto; }
+    .wl-tool .what { grid-column: 1 / -1; grid-row: 2; margin-top: -8px; }
+    .wl-tool .actions { min-width: 0; }
+    .wl-key .wl-row { grid-template-columns: minmax(0, 1fr) auto; row-gap: 6px; }
+    .wl-key > .wl-row > .name { grid-column: 1; }
+    .wl-key > .wl-row > .connection { grid-column: 2; grid-row: 1; justify-self: end; }
+    .wl-key > .wl-row > fieldset { grid-column: 1 / -1; grid-row: 2; }
+    .wl-key .key-help, .wl-key .error-line, .wl-page .tutorial { margin-left: 0; }
+    .wl-kind { grid-template-columns: minmax(0, 1fr) auto auto; row-gap: 0; padding: 4px 0; }
+    .wl-kind code { grid-column: 1 / -1; grid-row: 2; }
+    .wl-foot > div { padding: 10px 16px; }
+}
+@media (max-width: 420px) {
+    .wl-hero { grid-template-columns: 1fr; }
+    .wl-hero img { grid-row: auto; width: 40px; height: 40px; }
+    .wl-foot > div { flex-wrap: wrap; }
+    .wl-foot .btn { flex: 1; }
+}

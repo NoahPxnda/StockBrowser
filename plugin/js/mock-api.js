@@ -56,6 +56,14 @@
         textureTab: 'own', illustrationTab: 'own', musicCoverTitles: 'always', gifAutoplay: true, showUngroupedBelow: true, showAppearancePage: false,
     };
     if (mockSetup === 'fresh') settings.localFolders = [];
+    // The welcome page only shows with ?fresh: a brand-new install with no keys and no ffmpeg.
+    const mockFresh = mockParams.has('fresh');
+    let mockFfmpeg = !mockFresh;
+    settings.welcomeDone = !mockFresh;
+    if (mockFresh) {
+        for (const k of Object.keys(settings)) if (/Key$/.test(k) && k !== 'hoverKey') settings[k] = '';
+        Object.assign(settings, { saveDirs: {}, localFolders: [], youtubeFolders: [] });
+    }
 
     // ?fixture=browse|images|sounds (chunk 216): the sample results of the redesign boards, for reports/redesign-check.cjs.
     // Only the board's sites are on, the day for result mixing is pinned, and the lists below are split between sites
@@ -509,9 +517,9 @@
             return new Uint8Array(data.buffer);
         },
         testKey: async (site, key) => (key && key.length > 3 ? { ok: true, message: 'Works' } : { ok: false, message: key ? 'Key not accepted. Check that you copied all of it (no spaces).' : 'Paste a key first.' }),
-        toolStatus: async () => ({ ffmpeg: { ok: true, message: 'ffmpeg found' }, ytdlp: { ok: true, message: 'yt-dlp found (version 2026.08.19)' } }),
+        toolStatus: async () => ({ ffmpeg: mockFfmpeg ? { ok: true, message: 'ffmpeg found' } : { ok: false }, ytdlp: { ok: true, message: 'yt-dlp found (version 2026.08.19)' } }),
         installYtdlp: async () => ({ installed: true, path: 'C:/Users/me/AppData/Local/StockBrowser/bin/yt-dlp.exe' }),
-        installFfmpeg: async () => {},
+        installFfmpeg: async () => { mockFfmpeg = true; },
         updateYtdlp: async () => ({ ok: false, message: 'yt-dlp was installed with winget. Update it with: winget upgrade yt-dlp' }),
         timelineCredits: async () => ({ timeline: 'Timeline 1', otherClips: 3, list: [
             { title: 'Thunder 01', author: 'Jo', site: 'Wikimedia Commons', license: 'CC BY-SA 4.0', ...(fixtureName === 'dialogs' ? { title: 'Neon street in the rain', author: 'Jonas K.', site: 'Openverse', license: 'CC BY' } : {}), link: 'https://commons.wikimedia.org/', credit: true, onTimeline: true },

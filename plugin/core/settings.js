@@ -8,6 +8,7 @@ const { readJson, replaceFileSync } = require('./jsonfile');
 const { GROUP_DEFAULTS, mergeGroupAppearance } = require('./appearance');
 
 const DEFAULTS = {
+    welcomeDone: false,
     pexelsKey: '',
     pixabayKey: '',
     braveKey: '',             // Brave Search API token (image discovery)
@@ -170,6 +171,7 @@ class Settings {
         this.vaulted = pick(saved, VAULTED);
         Object.assign(this.data, editChoices(this.data), choiceValues(this.data));
         if (existing && !Object.hasOwn(saved, 'groupAppearance')) this.data.groupAppearance = {};
+        if (existing && !Object.hasOwn(saved, 'welcomeDone')) this.data.welcomeDone = true;
     }
 
     get(key) { return this.data[key]; }

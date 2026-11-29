@@ -367,6 +367,11 @@
         $('#searchForm').classList.toggle('is-link', isLink($('#q').value));
         if (!$('#q').value.trim() && state.query) { state.query = ''; beginSearchSession(); runSearch(true); }
     });
+    $('#qClear').addEventListener('click', () => {
+        const q = $('#q');
+        q.value = ''; q.focus();
+        q.dispatchEvent(new Event('input', { bubbles: true }));
+    });
     // Slash filters typed in the search bar apply to this search only.
     const SL = StockSlashFilters;
     const slashCtx = () => ({ site: state.site, kind: state.site === 'collections' ? state.collKind : state.kind, youtube: siteUsable('youtube'), taggable: taggable() });

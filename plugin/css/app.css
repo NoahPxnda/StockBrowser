@@ -130,6 +130,9 @@ html.focus-glow .search:focus-within { border-color: var(--accent); }
 .search svg { flex: none; }
 .search input { flex: 1; min-width: 0; background: none; border: 0; color: var(--text); font: inherit; outline: 0; }
 .search input::-webkit-search-cancel-button { display: none; }
+#qClear { width: 24px; height: 24px; color: var(--text-3); }
+#qClear:hover { color: var(--text); }
+#q:placeholder-shown + #qClear { display: none; }
 .ib { width: var(--ctl); height: var(--ctl); display: grid; place-items: center; border: 0; background: none; border-radius: var(--r); color: var(--text-2); padding: 0; cursor: pointer; flex: none; }
 .ib:hover { background: var(--hover); color: var(--text); }
 .ib.on, .ib[aria-pressed="true"]#pinBtn { color: var(--accent); }

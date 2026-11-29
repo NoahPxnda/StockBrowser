@@ -4616,25 +4616,41 @@
     function closeAlbumPanel() {
         if (!albumPanel.key) return;
         stopHover();
-        state.items = LV.removeMembers(state.items, albumPanel.key);
+        dropPanelItems();
         albumPanel.key = null; ++albumPanel.req;
         $('#albumPanel').hidden = true; $('#albumPanel').replaceChildren();
         paintOpenCover();
     }
+    // The open panel's tracks leave state.items, and so does the stand-in group a "Random songs" list hangs them on.
+    const dropPanelItems = () => { state.items = LV.removeMembers(state.items, albumPanel.key).filter(i => !(i.random && i.key === albumPanel.key)); };
+    // "Random songs": up to 30 tracks from all of a franchise's albums. Only held while the panel is open; no album is made.
+    async function randomTracks(f) {
+        const open = async g => inlineCache.get(g.key) || api.openPlaylist(g.key, { category: g.category });
+        const parts = await Promise.all((await open(f)).items.map(async m => (m.playlist ? (await open(m)).items : [m])));
+        return { items: LV.pickRandom(browseVisible(parts.flat()).filter(i => !i.playlist), 30).map(({ divider, ...t }) => t) };
+    }
+    function openRandomSongs(f) {
+        // inlineOf keeps the stand-in out of the grid and its counts.
+        return openAlbumPanel({ key: 'random:' + f.key, title: 'Random songs', random: f, inlineOf: f.key });
+    }
     async function openAlbumPanel(item) {
-        if (albumPanel.key === item.key) return closeAlbumPanel();
-        if (albumPanel.key) state.items = LV.removeMembers(state.items, albumPanel.key);
+        const f = item.random;
+        if (albumPanel.key === item.key && !f) return closeAlbumPanel();
+        if (albumPanel.key) { stopHover(); dropPanelItems(); }
+        if (f) state.items = [...state.items, item];
         albumPanel.key = item.key; const req = ++albumPanel.req;
         const panel = $('#albumPanel'), fr = franchiseOf(item);
         paintOpenCover();
         const close = h('button', { type: 'button', class: 'ib sp-close', 'aria-label': 'Close album', onclick: closeAlbumPanel }, icon('close'));
-        const head = facts => h('div', { class: 'sp-head' }, coverEl(item), h('div', { class: 'col' },
+        // A random list wears its franchise's picture: the same four covers as the band's header.
+        const cover = () => f ? h('div', { class: 'cover' }, h('span', { class: 'fr-thumb' }, ...bandThumbs(state.items.filter(i => i.inlineOf === f.key && i.playlist)))) : coverEl(item);
+        const head = facts => h('div', { class: 'sp-head' }, cover(), h('div', { class: 'col' },
             h('div', { class: 'sp-crumb', text: [fr ? cardTitle(fr) : GROUP_LABEL[state.kind] || 'Albums', item.section].filter(Boolean).join(' · ') }), h('div', { class: 'sp-title', text: cardTitle(item), title: item.title }),
             item.author ? h('div', { class: 'sp-artist', text: item.author }) : null, h('div', { class: 'sp-facts', text: facts })), close);
         const body = h('div', { class: 'tracks' }, h('div', { class: 'sp-note', text: 'Opening…' }));
-        panel.hidden = false; panel.replaceChildren(head([trackWord(item.playlist?.count || 0)].filter(Boolean).join(' · ')), body);
+        panel.hidden = false; panel.replaceChildren(head(f ? '' : trackWord(item.playlist?.count || 0)), body);
         try {
-            const r = await api.openPlaylist(item.key, { category: item.category });
+            const r = f ? await randomTracks(f) : await api.openPlaylist(item.key, { category: item.category });
             if (req !== albumPanel.req) return;
             state.items = LV.insertMembers(state.items, item.key, browseVisible(r.items));
             const members = state.items.filter(i => i.inlineOf === item.key), discs = members.filter(i => i.divider).length;
@@ -4660,6 +4676,8 @@
             h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); toggleBand(f.key); } }, h('span', { text: shut ? 'Expand' : 'Collapse' })),
             h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); for (const o of state.items) if (o.group?.role === 'umbrella' && !o.inlineOf && o.key !== f.key) franchiseOpen.delete(o.key); franchiseOpen.add(f.key); paintBands(); } }, h('span', { text: 'Collapse all others' })),
             h('div', { class: 'msep', role: 'separator' }),
+            ...(state.kind === 'music' ? [h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openRandomSongs(f); } }, h('span', { text: 'Random songs' })),
+                h('div', { class: 'msep', role: 'separator' })] : []),
             h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); setEditMode(true); } }, h('span', { text: 'Edit library…' }), h('kbd', { text: Shortcuts.binding(state.settings, 'organization.edit') || '' })));
     }
 

@@ -88,3 +88,11 @@ test('Chunk 223: a folder franchise is a franchise, an album is not', () => {
     assert.ok(!LV.isFranchise(album));
     assert.ok(!LV.isFranchise(file));
 });
+
+test('pickRandom: n distinct items in shuffled order, the input untouched', () => {
+    const list = [1, 2, 3, 4, 5].map(n => ({ key: 'k' + n }));
+    const out = LV.pickRandom([...list, list[0]], 3, () => 0);
+    assert.deepStrictEqual(out.map(i => i.key), ['k2', 'k3', 'k4']);
+    assert.equal(list.length, 5);
+    assert.deepStrictEqual(LV.pickRandom(list, 30).map(i => i.key).sort(), ['k1', 'k2', 'k3', 'k4', 'k5']);
+});

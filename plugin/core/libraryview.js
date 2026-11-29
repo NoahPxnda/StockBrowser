@@ -69,5 +69,12 @@
         return 1 + h % 10;
     }
 
-    return { effective, insertMembers, removeMembers, isFranchise, bandLayout, libraryOrder, trackName, coverTint };
+    // Up to n distinct items in random order (Fisher-Yates on a copy).
+    function pickRandom(items, n, rnd = Math.random) {
+        const list = [...new Map(items.map(i => [i.key, i])).values()];
+        for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
+        return list.slice(0, n);
+    }
+
+    return { effective, insertMembers, removeMembers, isFranchise, bandLayout, libraryOrder, trackName, coverTint, pickRandom };
 });

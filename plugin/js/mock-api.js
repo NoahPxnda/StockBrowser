@@ -65,7 +65,7 @@
         Object.assign(settings, { saveDirs: {}, localFolders: [], youtubeFolders: [] });
     }
 
-    // ?fixture=browse|images|sounds (chunk 216): the sample results of the redesign boards, for reports/redesign-check.cjs.
+    // ?fixture=browse|images|sounds (chunk 216): the sample results of the redesign boards, for archive/reports/redesign-check.cjs.
     // Only the board's sites are on, the day for result mixing is pinned, and the lists below are split between sites
     // so that the seeded mix of that day comes out in the board's order.
     const editLibraryPreview = mockParams.get('fixture') === 'edit-preview';
@@ -269,7 +269,7 @@
 
     // Opt-in organization fixture (?orgFixture=repair) for visual drag-and-drop checks: a small
     // deterministic two-level store (umbrellas, sets, revision and undo) in its own namespace.
-    // ?fixture=library|edit (chunk 217): a small music library on the same store, for reports/redesign-check.cjs.
+    // ?fixture=library|edit (chunk 217): a small music library on the same store, for archive/reports/redesign-check.cjs.
     const orgFixture = mockParams.get('orgFixture') === 'repair' || libFixture;
     let orgState = null;
     const resetOrgFixture = () => { orgState = {

@@ -1,6 +1,6 @@
 :root {
     --titlebar-h: 32px; /* the .titlebar row: nothing may cover it (views start below it) */
-    /* Graphite (chunk 216): the tokens of plans/redesign/boards/theme.css. The primary colour drives --accent and what derives from it (core/appearance.js). */
+    /* Graphite (chunk 216): the tokens of archive/plans/redesign/boards/theme.css. The primary colour drives --accent and what derives from it (core/appearance.js). */
     --bg: #121214; --surface: #18181b; --raised: #202024; --hover: #27272c; --field: #0e0e10;
     --line: #26262c; --line-2: #34343c; --text: #ececef; --text-2: #b0b0b9; --text-3: #8e8e98;
     --accent: #e8743f; --accent-ink: #1a0d06; --accent-soft: rgba(232,116,63,.14); --accent-line: rgba(232,116,63,.55);
@@ -1422,7 +1422,7 @@ kbd { font: 11px var(--mono); padding: 1px 5px; border: 1px solid var(--line-2);
 #player .stage.sticker > img { object-fit: contain; }
 #player .save-as, #player .yt-options { margin: 0; }
 
-/* ---- Chunk 217: Library bands, sections, album covers, the album side panel (classes of plans/redesign/boards/theme.css) ---- */
+/* ---- Chunk 217: Library bands, sections, album covers, the album side panel (classes of archive/plans/redesign/boards/theme.css) ---- */
 #mainRow { flex: 1; min-height: 0; display: flex; }
 #mainRow > main#scroller { flex: 1; min-width: 0; }
 main#scroller[data-bands] { padding: 8px 10px 18px 20px; }

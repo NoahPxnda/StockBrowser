@@ -16,6 +16,9 @@
         <symbol id="g-mute" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><path d="M2.5 6h2.5l3.5-3v10l-3.5-3H2.5z"/><path d="M11 6l3 4M14 6l-3 4"/></symbol>
         <symbol id="g-pin" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><path d="M6 2h4l-.5 4 2.5 2.5H4L6.5 6zM8 8.5V14"/></symbol>
         <symbol id="g-gear" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="2.3"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4"/></symbol>
+        <symbol id="g-globe" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c-4 3.5-4 8.5 0 12 4-3.5 4-8.5 0-12"/></symbol>
+        <symbol id="g-folder" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><path d="M2 4.5h4l1.5 1.5H14v6.5H2z"/></symbol>
+        <symbol id="g-library" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"><path d="M3 3v10M6.5 3v10M9.5 3.5l3.5 9.5"/></symbol>
         <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 20l-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
         <symbol id="i-gear" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
         <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
@@ -54,9 +57,9 @@
     <header class="top">
         <h1 class="visually-hidden">Stock Browser</h1>
         <div class="seg" id="scopeTabs" role="group" aria-label="Where to look">
-            <button type="button" data-scope="online" title="Search the sites">Online</button>
-            <button type="button" data-scope="disk" title="Your own folders, as they are on your disk">Folders</button>
-            <button type="button" data-scope="folders" title="Your organised library of downloaded and own files. The Project filter shows what you used in a Resolve project.">Library</button>
+            <button type="button" data-scope="online" title="Search the sites"><svg width="14" height="14" aria-hidden="true"><use href="#g-globe"/></svg>Online</button>
+            <button type="button" data-scope="disk" title="Your own folders, as they are on your disk"><svg width="14" height="14" aria-hidden="true"><use href="#g-folder"/></svg>Folders</button>
+            <button type="button" data-scope="folders" title="Your organised library of downloaded and own files. The Project filter shows what you used in a Resolve project."><svg width="14" height="14" aria-hidden="true"><use href="#g-library"/></svg>Library</button>
         </div>
         <nav class="kinds" id="kindChips" role="radiogroup" aria-label="Media type">
             <button type="button" role="radio" data-kind="all" hidden>All</button>

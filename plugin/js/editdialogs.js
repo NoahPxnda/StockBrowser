@@ -323,5 +323,21 @@ window.StockEditDialogs = function createEditDialogs({ api, h, icon, toast, appe
         document.body.append(dlg); dlg.showModal(); buttons[1].focus();
     }
 
-    return { openDetailsDialog, openMergeDialog, openFranchiseDropDialog, colorDots };
+    // Leaving Edit library with unsaved changes. Enter saves, Esc keeps editing.
+    let leaving = null;
+    const closeIcon = () => { const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'), use = document.createElementNS(ns, 'use'); svg.setAttribute('class', 'ico'); use.setAttribute('href', '#i-close'); svg.append(use); return svg; };
+    function openLeaveDialog({ changes, onSave, onDiscard }) {
+        if (leaving?.open) return;
+        const dlg = leaving = shell('Save your changes?', document.activeElement, 440);
+        const answer = run => () => { dlg.close(); run(); };
+        const save = h('button', { type: 'button', class: 'btn primary', onclick: answer(onSave) }, 'Save');
+        dlg.append(h('div', { class: 'dlg-h' }, h('span', { class: 'grow', text: 'Save your changes?' }),
+            h('button', { type: 'button', class: 'btn icon', title: 'Close (Esc)', 'aria-label': 'Close', onclick: () => dlg.close() }, closeIcon())),
+            h('p', { class: 'dlg-text', text: `You made ${changes} change${changes === 1 ? '' : 's'} in Edit library. Save them, or discard them and go back to how the library was?` }),
+            h('div', { class: 'dlg-f' }, h('button', { type: 'button', class: 'btn danger-q', onclick: answer(onDiscard) }, 'Discard'), h('div', { class: 'grow' }),
+                h('button', { type: 'button', class: 'btn', onclick: () => dlg.close() }, 'Keep editing'), save));
+        document.body.append(dlg); dlg.showModal();
+        save.focus();
+    }
+    return { openDetailsDialog, openMergeDialog, openFranchiseDropDialog, openLeaveDialog, colorDots };
 };

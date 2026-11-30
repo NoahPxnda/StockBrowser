@@ -846,16 +846,17 @@ class LibraryOrganization {
         }, revision);
     }
 
-    editSections({ action, groupId, sectionId, label, destinationId = null, keys = [], order = [], expectedRevision }) {
+    editSections({ action, groupId, sectionId, label, destinationId = null, keys = [], order = [], after = null, expectedRevision }) {
         return this.change(s => {
             const owner = this.group(s, groupId);
             const section = s.sections.find(x => x.id === sectionId && x.groupId === owner.id);
             const siblings = s.sections.filter(x => x.groupId === owner.id);
             // The built-in block (members under no divider) has the id ''. Renaming or moving it makes it a real divider, placed last.
+            const sorted = () => [...siblings].sort((a, b) => (a.order?.value ?? Infinity) - (b.order?.value ?? Infinity) || a.label.value.localeCompare(b.label.value, undefined, { numeric: true }));
             const adopt = name => {
                 const unfiled = [...s.groups.filter(x => x.parent?.value === owner.id), ...s.placements.filter(x => x.groupId.value === owner.id)].filter(x => !siblings.some(d => d.id === x.section?.value));
                 if (!unfiled.length) throw new Error('Section changed. Refresh and try again.');
-                [...siblings].sort((a, b) => (a.order?.value ?? Infinity) - (b.order?.value ?? Infinity) || a.label.value.localeCompare(b.label.value, undefined, { numeric: true })).forEach((x, i) => { x.order = decision(i); });
+                sorted().forEach((x, i) => { x.order = decision(i); });
                 const made = { id: randomUUID(), groupId: owner.id, label: decision(name), order: decision(siblings.length) };
                 s.sections.push(made); siblings.push(made);
                 for (const member of unfiled) member.section = decision(made.id);
@@ -868,7 +869,14 @@ class LibraryOrganization {
                 adopt(clean(label));
             } else if (action === 'create') {
                 if (!clean(label)) throw new Error('Type a section name first.');
-                s.sections.push({ id: randomUUID(), groupId: owner.id, label: decision(clean(label)), order: decision(siblings.length) });
+                const made = { id: randomUUID(), groupId: owner.id, label: decision(clean(label)), order: decision(siblings.length) };
+                if (after) {
+                    const list = sorted(), at = list.findIndex(x => x.id === after);
+                    if (at < 0) throw new Error('Section changed. Refresh and try again.');
+                    list.splice(at + 1, 0, made);
+                    list.forEach((x, i) => { x.order = decision(i); });
+                }
+                s.sections.push(made);
             } else if (action === 'rename') {
                 if (!clean(label)) throw new Error('Type a section name first.');
                 section.label = decision(clean(label));

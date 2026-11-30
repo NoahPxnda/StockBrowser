@@ -23,6 +23,7 @@ function fixture() {
         setAttribute(key, value) { this.attrs[key] = value; }
         addEventListener(name, fn) { this.listeners[name] = fn; }
         focus() { document.activeElement = this; }
+        getBoundingClientRect() { return { top: 0 }; }
         showModal() { this.open = true; }
         close() { this.open = false; this.listeners.close?.(); }
         remove() { this.removed = true; }
@@ -65,6 +66,9 @@ function fixture() {
         clearOrganizationChanges() {}, leavePlaylistView() {}, paintLibView() {}, organizeFolders() {}, orgDivision: item => item.category,
         CSS: { escape: key => key }, failRefresh: () => { failRefresh = true; } };
     const source = fs.readFileSync(require.resolve('../plugin/js/app.js'), 'utf8');
+    Object.assign(context.api, { draftOpen: async () => ({ changes: 0, undo: '', redo: '' }), draftState: async () => ({ changes: 0, dirty: false, undo: '', redo: '', touched: { ids: [], divisions: [] } }),
+        draftSave: async () => ({ changes: 0, removed: 0 }), draftDiscard: async () => {} });
+    Object.assign(context, { savePrefs() {}, syncControls() {}, beginSearchSession() {}, albumPanel: {}, franchiseOpen: new Set(), setTimeout, clearTimeout });
     vm.createContext(context);
     vm.runInContext(source.slice(source.indexOf('    // ---------- picked group cards'), source.indexOf('    // Seeks the card')), context);
     const run = code => vm.runInContext(code, context);

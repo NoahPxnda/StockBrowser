@@ -101,22 +101,49 @@ const appdirs = require('./core/appdirs');
 const moveAppData = previous => { try { return appdirs.migrateAll(settings, library, previous); } catch { return null; } };
 moveAppData();
 const { LibraryOrganization } = require('./core/libraryorganization');
+const { openDraft } = require('./core/organizationdraft');
 const { resolveGroupCover } = require('./core/groupcover');
 const tags = new Tags(settings);
 const organization = new LibraryOrganization({ tags, file: path.join(path.dirname(settings.file), 'organization.json'), downloads: () => library.list({ organization: null }), version: () => { library.readIndex(); return library.keysVersion; } });
 folderSource.setOrganization(organization);
 library.organization = organization;
+// Edit library works on a draft until Done. While one is open, everything the panel shows and edits goes through org();
+// background writers (scans, downloads, Explorer drops, file moves) keep writing the real organization.
+let draft = null;
+const org = () => draft?.org || organization;
+const orgView = new Proxy({}, { get: (_, k) => { const o = org(), v = o[k]; return typeof v === 'function' ? v.bind(o) : v; } });
+function useDraft(next) {
+    draft = next;
+    folderSource.setOrganization(org());
+    library.organization = org();
+    searcher.cache.clear();
+}
+const draftState = () => ({ changes: draft?.steps() || 0, dirty: !!draft?.dirty(), revision: org().current().revision, touched: draft?.last() || { ids: [], divisions: [] }, ...(draft?.labels() || { undo: '', redo: '' }) });
+const editDraft = {
+    open: () => { if (!draft) useDraft(openDraft(organization)); return draftState(); },
+    state: draftState,
+    // A failed save throws and keeps the draft.
+    save: () => { const saved = draft ? draft.save() : { changes: 0, removed: 0 }; useDraft(null); return saved; },
+    discard: () => useDraft(null),
+};
+// Closing or restarting with unsaved changes: the panel asks Save / Discard first, then tries again.
+function askBeforeLeaving() {
+    if (!draft?.dirty() || !mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isCrashed()) return false;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.webContents.send('stock:askLeave');
+    return true;
+}
 // Your music / sound effect corrections win over what the sites say, in every search.
 searcher.categoryOverrides = () => library.categoryOverrides();
 searcher.knownDuration = a => a.duration || (a.path ? localMedia.measuredDuration(a.path) : 0);
 // Tags (own, from sites and from earlier AI tagging): searched like names, and the Tag filter, in the Library and your folders.
 const descriptive = (key, tag) => {
     if (!tag.ai) return true;
-    if (!organization.doc) return false;
-    const assets = organization.index().assets;
+    if (!org().doc) return false;
+    const assets = org().index().assets;
     // AI tags used by fewer than 3 files of a kind stay hidden.
     return tags.eligible(key, tag, assets, 3)
-        && !organization.context(key).split(' / ').some(name => tagKey(name) === tagKey(tag.name));
+        && !org().context(key).split(' / ').some(name => tagKey(name) === tagKey(tag.name));
 };
 tags.include = descriptive;
 const descriptiveTags = key => tags.shown(key);
@@ -235,9 +262,9 @@ function poolIds() {
 // A track inside an album wears the cover chosen for that album, on every page (search, collections, the album itself).
 async function trackCover(a, cache) {
     if (!(a.kind === 'audio' && !a.playlist && a.localFile)) return null;
-    const album = organization.albumFor(a.key);
+    const album = org().albumFor(a.key);
     if (!album) return null;
-    if (!cache.has(album.id)) cache.set(album.id, groupcover.effectiveTrackCover(a, organization, folderCover));
+    if (!cache.has(album.id)) cache.set(album.id, groupcover.effectiveTrackCover(a, org(), folderCover));
     const c = await cache.get(album.id);
     return c && fs.existsSync(c) ? { localThumb: c, thumbIsArt: true } : null;
 }
@@ -271,7 +298,7 @@ async function decorate(items) {
     const fixes = library.categoryOverrides();
     const albumCovers = new Map();
     return Promise.all(items.map(async a => {
-        a = organization.asset(a);
+        a = org().asset(a);
         const s = status[a.key];
         return {
             ...a, downloaded: s ? s.quality : null, ready: !!(s && s.usePath), aiTags: tagsForOwn(a),
@@ -451,7 +478,7 @@ async function playlistFolderReady(plKey, folder) {
 const memberHash = keys => require('crypto').createHash('sha256').update([...keys].sort().join('\n')).digest('hex');
 const AI_COVERS = () => path.join(app.getPath('userData'), 'covers', 'ai');
 function aiCoverPath(groupId) {
-    const state = organization.doc?.state;
+    const state = org().doc?.state;
     const group = state?.groups.find(g => g.id === groupId);
     const accepted = group?.albumArtwork?.value;
     const cover = accepted ? { memberHash: accepted.memberHash, cover: accepted } : group?.enrichment?.value;
@@ -465,8 +492,8 @@ organization.acceptedCover = aiCoverPath;
 // An album, series or season from your folders: covers come from the folder, the first track,
 // or (when switched on) MusicBrainz.
 function manualGroupCover(g) {
-    const reviewed = organization.coverOverride(g.id);
-    return reviewed === undefined ? resolveGroupCover(g, settings.get('coverOverrides') || {}, organization.doc?.migration) : reviewed;
+    const reviewed = org().coverOverride(g.id);
+    return reviewed === undefined ? resolveGroupCover(g, settings.get('coverOverrides') || {}, org().doc?.migration) : reviewed;
 }
 function folderCover(group) {
     return groupCover(group, { localMedia, online: !!settings.get('onlineCovers'), fetchFn: fetch, cacheDir: localMedia.cacheDir(), custom: g => { const m = manualGroupCover(g); return m === undefined ? aiCoverPath(g.id) : m; } });
@@ -483,13 +510,13 @@ async function coverImage(how, arg) {
 // "Change cover" on an album / series card (the work is in core/groupcover.js).
 async function setGroupCover(key, how, arg, expectedRevision) {
     const g = assetFor(key).group;
-    const revision = expectedRevision ?? organization.current().revision;
-    if (!g || !organization.current().state.groups.some(group => group.id === g.id)) throw new Error('Group changed. Refresh and try again.');
+    const revision = expectedRevision ?? org().current().revision;
+    if (!g || !org().current().state.groups.some(group => group.id === g.id)) throw new Error('Group changed. Refresh and try again.');
     return groupcover.setGroupCover(g, how, arg, {
         settings, dir: path.join(app.getPath('userData'), 'covers'), dialog, clipboard, parent: mainWindow,
         coverHosts: COVER_HOSTS, fetchFn: fetch, folderCover,
         validate: bytes => !nativeImage.createFromBuffer(bytes).isEmpty(),
-        save: file => organizationEdit(() => organization.cover(g.id, file, revision)),
+        save: file => organizationEdit(() => org().cover(g.id, file, revision)),
     });
 }
 
@@ -503,21 +530,21 @@ async function folderCards(items) {
 
 // Manual edits commit to the stable organization store. No media file is touched.
 function organizationEdit(action) { const result = action(); searcher.cache.clear(); return result; }
-const ungroupCard = (key, revision) => organizationEdit(() => organization.ungroup(key, revision));
-const moveCard = (key, name, artist, revision) => organizationEdit(() => organization.edit({ action: 'rename', keys: [key], label: name, artist, expectedRevision: revision }));
+const ungroupCard = (key, revision) => organizationEdit(() => org().ungroup(key, revision));
+const moveCard = (key, name, artist, revision) => organizationEdit(() => org().edit({ action: 'rename', keys: [key], label: name, artist, expectedRevision: revision }));
 // A sound Pack links to a Franchise by name (metadata.franchise); everything else joins it.
 const setAlbumFranchise = (key, target, revision) => organizationEdit(() => {
-    const g = organization.current().state.groups.find(x => x.id === key);
-    if (g?.division !== 'sfx') return organization.join(key, target, revision);
+    const g = org().current().state.groups.find(x => x.id === key);
+    if (g?.division !== 'sfx') return org().join(key, target, revision);
     const f = target ? folderSource.franchiseNames().find(x => x.id === target || x.name === target) : null;
     if (target && !f) throw new Error('Choose an existing franchise.');
-    return organization.metadata(key, 'franchise', f ? f.name : '', revision);
+    return org().metadata(key, 'franchise', f ? f.name : '', revision);
 });
-const setAlbumSection = (key, _franchise, name) => organizationEdit(() => organization.section(key, name));
-const renameFranchiseSection = (key, from, to) => organizationEdit(() => organization.editSection(key, from, to));
-const removeFranchiseSection = (key, name) => organizationEdit(() => organization.editSection(key, name, null));
-const setFranchiseTag = (key, tag) => organizationEdit(() => organization.metadata(key, 'tag', cleanOrganizationName(tag).slice(0, 24)));
-const setDivider = (key, label) => organizationEdit(() => organization.divider(key, label));
+const setAlbumSection = (key, _franchise, name) => organizationEdit(() => org().section(key, name));
+const renameFranchiseSection = (key, from, to) => organizationEdit(() => org().editSection(key, from, to));
+const removeFranchiseSection = (key, name) => organizationEdit(() => org().editSection(key, name, null));
+const setFranchiseTag = (key, tag) => organizationEdit(() => org().metadata(key, 'tag', cleanOrganizationName(tag).slice(0, 24)));
+const setDivider = (key, label) => organizationEdit(() => org().divider(key, label));
 
 // What an album / series / season holds, as normal cards (an album's tracks wear its cover).
 async function openFolderGroup(key) {
@@ -597,7 +624,7 @@ const searchGen = { id: 0, ctl: new AbortController() };
 
 let restarting = false;
 function restartApp() {
-    if (restarting) return;
+    if (restarting || askBeforeLeaving()) return;
     restarting = true;
     devlog.info('app', 'restart requested', { event: 'app.restart' });
     setImmediate(() => { app.relaunch(); app.exit(0); });
@@ -871,7 +898,7 @@ function registerHandlers() {
         return { ...result, items: await decorate(result.items) };
     }));
 
-    const { currentProject, libraryItems } = require('./core/ipc/library').register(ipcMain, { bridge, devlog, decorate, library, folderSource, settings, applyFilters, tagNames, organization, remember, wrap });
+    const { currentProject, libraryItems } = require('./core/ipc/library').register(ipcMain, { bridge, devlog, decorate, library, folderSource, settings, applyFilters, tagNames, organization: orgView, remember, wrap });
 
     // Collections: starred results. The panel only sends keys; the assets come from what it was shown.
     ipcMain.handle('stock:collections', wrap(() => library.collections()));
@@ -1169,7 +1196,7 @@ function registerHandlers() {
         searcher.cache.clear();
         return { ...result, settings: settings.all() }; // the renderer must not save over the new links
     }));
-    require('./core/ipc/organization').register(ipcMain, { organization, ungroupCard, setAlbumFranchise, setAlbumSection, renameFranchiseSection, removeFranchiseSection, setDivider, setFranchiseTag, folderSource, organizationEdit, undoDrop: undoLastDrop, replanDrop: reapplyDrop, remember, wrap });
+    require('./core/ipc/organization').register(ipcMain, { organization: orgView, draft: editDraft, ungroupCard, setAlbumFranchise, setAlbumSection, renameFranchiseSection, removeFranchiseSection, setDivider, setFranchiseTag, folderSource, organizationEdit, undoDrop: undoLastDrop, replanDrop: reapplyDrop, remember, wrap });
     require('./core/ipc/cover').register(ipcMain, { coverImage, setGroupCover, assetFor, coverCandidates, youtube, settings, wrap });
     require('./core/ipc/tags').register(ipcMain, { tags, descriptive, wrap });
     ipcMain.handle('stock:chooseLibraryDir', wrap(async () => {
@@ -1514,7 +1541,7 @@ function createWindow() {
         else if (level >= 2) devlog.warn('ui', 'console warning', { event: 'renderer.warning' });
     });
     if (settings.get('alwaysOnTop')) mainWindow.setAlwaysOnTop(true, 'floating'); // the top bar's pin: stays above Resolve
-    mainWindow.on('close', () => app.quit());
+    mainWindow.on('close', e => { if (askBeforeLeaving()) e.preventDefault(); else app.quit(); });
     mainWindow.loadFile('index.html');
     // Links inside the panel open in the normal browser, never inside the plugin.
     mainWindow.webContents.setWindowOpenHandler(({ url }) => {

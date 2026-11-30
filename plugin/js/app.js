@@ -231,6 +231,7 @@
     let lastOnline = 'all';
     function goSite(site) {
         if (site === state.site) return;
+        if (editMode && site !== 'folders') return askLeave(() => goSite(site));
         state.site = site;
         // Picking Freesound while on Video jumps to Sound, and back.
         const kinds = siteKinds(state.site);
@@ -858,13 +859,19 @@
 
     // "All" asks every site separately and shows each site's results as soon as they arrive,
     // so one slow site (Openverse can take 15 s) doesn't hold up the rest.
-    async function runSearch(reset) {
+    async function runSearch(reset, soft = false) {
         // A new search (also a tab or type switch) is for what the bar shows now.
         if (reset) {
             const query = searchQuery();
             if (query !== state.query) { state.query = query; beginSearchSession(); }
         }
-        if (reset) { closeAlbumPanel(); bandsApplied = false; $('#grid').classList.remove('bands'); delete $('#scroller').dataset.bands; leavePlaylistView(); if (groupSel.size) clearGroupSel(); inlineOpen.clear(); inlineCache.clear(); inlineApplied = false; }
+        const keep = reset && soft && bandsApplied;
+        if (reset) {
+            closeAlbumPanel(); leavePlaylistView(); if (groupSel.size) clearGroupSel(); inlineOpen.clear(); inlineApplied = false;
+            // Kept franchises show their old albums until the new ones arrive.
+            if (keep) for (const key of inlineCache.keys()) inlineStale.add(key);
+            else { bandsApplied = false; $('#grid').classList.remove('bands'); delete $('#scroller').dataset.bands; inlineCache.clear(); inlineStale.clear(); }
+        }
         if (isLink(state.query)) return runLink(state.query);
         const req = ++state.reqId;
         if (reset) {
@@ -873,13 +880,15 @@
             state.dupeCount = 0; state.hiddenCount = 0;
             stopHover();
             fetchAllAhead([], true);
-            releaseCardObservers();
-            $('#grid').replaceChildren(...Array.from({ length: 12 }, () => h('div', { class: 'skeleton' })));
-            $('#grid').classList.remove('tracklist');
+            if (!keep) {
+                releaseCardObservers();
+                $('#grid').replaceChildren(...Array.from({ length: 12 }, () => h('div', { class: 'skeleton' })));
+                $('#grid').classList.remove('tracklist');
+                $('#scroller').scrollTop = 0;
+            }
             $('#resultInfo').replaceChildren(''); // the old count must not name the new type
             $('#empty').hidden = true;
             clearSearchNotices();
-            $('#scroller').scrollTop = 0;
         }
         state.loading = true;
         $('#moreBtn').hidden = true;
@@ -914,7 +923,7 @@
 
         agg.pending = new Set(state.site === 'all' ? calls.map(c => c.name) : []);
         agg.started = performance.now();
-        let cleared = !reset;
+        let cleared = !reset || keep;
         const clearSkeletons = () => { if (!cleared) { $('#grid').replaceChildren(); cleared = true; } };
 
         // After the soft budget the result line names the sites still working (nothing is dropped).
@@ -1065,6 +1074,7 @@
     }
 
     function switchTo(site, kind) {
+        if (editMode && site !== 'folders') return askLeave(() => switchTo(site, kind));
         const changed = state.site !== site || state.kind !== kind;
         state.site = site; state.kind = kind;
         if (changed) beginSearchSession(true);
@@ -1743,25 +1753,142 @@
         if (editScope === scope) return;
         editScope = scope;
         if (!editMode) return;
-        if (state.site !== 'folders') editMode = false;
+        // Leaving Folders by a path that did not ask first still asks: the draft is never dropped silently.
+        if (editMode && state.site !== 'folders') { editMode = state.editing = false; askLeave(); }
         if (moveDrag) cancelMoveDrag();
         clearEditSelection(); paintEditBar();
         loadUngrouped();
     }
-    async function setEditMode(enabled) {
-        editMode = enabled && state.site === 'folders' && !basket.run;
-        editScope = state.site + ':' + state.kind;
+    // Edit library works on a draft held by main: Done saves it once, leaving asks first.
+    const EDIT_KINDS = ['video', 'music', 'audio', 'image'];
+    const kindOfDivision = d => ({ sfx: 'audio', gif: 'image', texture: 'image', illustration: 'image' })[d] || d;
+    const editScroll = new Map(); // media type -> scroll position, for one visit
+    let draftInfo = { changes: 0, undo: '', redo: '' }, saveFailed = false, editBusy = false;
+    async function readDraft() {
+        const next = await api.draftState().catch(() => draftInfo);
+        if (next.changes !== draftInfo.changes) saveFailed = false;
+        draftInfo = next;
+        return next;
+    }
+    // The card or franchise the user is looking at: the open album, the focused card, or the first one in view.
+    function browsedKey() {
+        const open = listView && viewRoot()?.item;
+        if (open) return open.key;
+        const keyOfEl = el => (el.classList.contains('fr-head') ? el.parentElement : el).dataset.key;
+        const focused = document.activeElement?.closest?.('#grid .card[data-key], #grid .fr-head');
+        if (focused) return keyOfEl(focused);
+        const top = $('#scroller').getBoundingClientRect().top;
+        const el = [...document.querySelectorAll('#grid .card[data-key], #grid .fr.band[data-key] > .fr-head')].find(c => c.getBoundingClientRect().bottom > top + 8);
+        return el ? keyOfEl(el) : null;
+    }
+    // Scrolls to a card or franchise once it is drawn (bands load their albums after the first paint).
+    function revealKey(key, tries = 20) {
+        const q = CSS.escape(key);
+        const el = document.querySelector(`#grid .card[data-key="${q}"], #grid .fr.band[data-key="${q}"] > .fr-head`);
+        if (!el) { if (tries) setTimeout(() => revealKey(key, tries - 1), 150); return; }
+        el.scrollIntoView({ block: 'center' });
+        if (!editMode) flash([key]); // entering Edit library only scrolls there: no highlight
+    }
+    let flashIds = new Set(), flashTimer = 0;
+    function flash(ids) {
+        flashIds = new Set(ids.filter(Boolean));
+        for (const el of document.querySelectorAll('#grid .flash')) el.classList.remove('flash');
+        paintFlash();
+        clearTimeout(flashTimer);
+        flashTimer = setTimeout(() => { flashIds.clear(); for (const el of document.querySelectorAll('#grid .flash')) el.classList.remove('flash'); }, 1400);
+    }
+    // Called after every paint too: what changed may only be drawn once its band has loaded.
+    function paintFlash() {
+        if (!flashIds.size) return;
+        for (const el of document.querySelectorAll('#grid .card[data-key], #grid .fr.band[data-key]')) {
+            if (flashIds.has(el.dataset.key) || flashIds.has(itemByKey(el.dataset.key)?.group?.id)) el.classList.add('flash');
+        }
+        for (const el of document.querySelectorAll('#grid .sec[data-section]')) if (flashIds.has(el.dataset.section)) el.classList.add('flash');
+    }
+    function setEditMode(enabled) { return enabled ? enterEdit() : askLeave(); }
+    async function enterEdit() {
+        if (editMode || editBusy || state.site !== 'folders' || basket.run) return;
+        editBusy = true;
+        try {
+            const key = browsedKey(), item = key ? itemByKey(key) : null;
+            const parent = item?.inlineOf || (item?.group?.role === 'umbrella' ? key : null);
+            draftInfo = await api.draftOpen();
+            saveFailed = false; editScroll.clear();
+            editMode = state.editing = true;
+            const kind = EDIT_KINDS.includes(state.kind) ? state.kind : kindOfDivision(state.kind);
+            if (kind !== state.kind) { state.kind = EDIT_KINDS.includes(kind) ? kind : 'video'; savePrefs(); syncControls(); }
+            editScope = state.site + ':' + state.kind;
+            if (typeof drag !== 'undefined') drag = null;
+            if (moveDrag) cancelMoveDrag();
+            franchiseOpen.clear(); if (parent) franchiseOpen.add(parent);
+            if (listView) leavePlaylistView();
+            clearEditSelection(); paintEditBar();
+            manualChoices = await api.groupEditChoices().catch(() => null);
+            beginSearchSession(true);
+            await runSearch(true);
+            paintEditBar();
+            if (key) revealKey(key);
+            await loadUngrouped();
+        } catch (err) { toast(err.message, 'err'); } finally { editBusy = false; }
+    }
+    async function switchEditKind(kind) {
+        if (!editMode || kind === state.kind) return;
+        const scroller = $('#scroller');
+        editScroll.set(state.kind, scroller.scrollTop);
+        state.kind = kind;
+        beginSearchSession(true); savePrefs(); syncControls(); paintEditBar();
+        await runSearch(true);
+        // shortcut: franchise albums that load later can leave the position a little short; restore after them if it shows.
+        if (editMode && state.kind === kind) scroller.scrollTop = editScroll.get(kind) || 0;
+    }
+    async function leaveEdit() {
+        const key = [...groupSel][0] || null, parent = key && itemByKey(key)?.inlineOf;
+        editMode = state.editing = false;
+        draftInfo = { changes: 0, undo: '', redo: '' }; saveFailed = false;
+        closeEditPanel();
         if (typeof drag !== 'undefined') drag = null;
         if (moveDrag) cancelMoveDrag();
-        if (!editMode) closeEditPanel();
-        if (hiddenDropped || state.items.some(i => i.group?.hidden)) { hiddenDropped = 0; await runSearch(true); } // hidden groups show only while editing
-        clearEditSelection(); paintEditBar(); paintLibView();
-        if (editMode) {
-            manualChoices = await api.groupEditChoices().catch(() => null);
-            paintEditBar();
-            await loadUngrouped();
-        }
+        clearEditSelection(); paintEditBar();
+        if (listView) leavePlaylistView();
+        if (parent) franchiseOpen.add(parent);
+        await runSearch(true);
+        manualChoices = await api.groupEditChoices().catch(() => null);
+        refreshEditActions();
+        if (key) revealKey(key);
+        $('#q').focus();
     }
+    // Done: save the draft once. A failed save stays in Edit library with the draft kept.
+    async function doneEdit() {
+        if (editBusy) return false;
+        editBusy = true;
+        try {
+            let saved;
+            try { saved = await api.draftSave(); } catch {
+                saveFailed = true; paintEditBar();
+                toast("Couldn't save your changes. They're still here: try Done again.", 'err');
+                return false;
+            }
+            if (saved?.changes) toast(`Saved ${plural(saved.changes, 'change')}${saved.removed ? ` · removed ${plural(saved.removed, 'empty divider')}` : ''}`, 'ok');
+            await leaveEdit();
+            return true;
+        } finally { editBusy = false; }
+    }
+    // Also answers a window close after a page reload, when the draft is open but the panel is not editing.
+    async function askLeave(then) {
+        try {
+            const draft = await api.draftState();
+            const discard = async () => { await api.draftDiscard(); if (editMode) await leaveEdit(); };
+            if (!draft.dirty) { await discard(); then?.(); return; }
+            editDialogs.openLeaveDialog({
+                changes: draft.changes,
+                onSave: async () => { if (await doneEdit()) then?.(); },
+                onDiscard: async () => {
+                    try { await discard(); toast('Discarded your changes'); then?.(); } catch (err) { toast(err.message, 'err'); }
+                },
+            });
+        } catch (err) { toast(err.message, 'err'); }
+    }
+    api.onAskLeave?.(() => askLeave(() => api.windowControl('close')));
     function toggleEditItem(key) {
         const item = itemByKey(key);
         if (!editMode || !item || !editEligible(item)) return;
@@ -1810,9 +1937,19 @@
         paintUngroupedSide();
         if (!editMode) return;
         const items = manualSelection();
-        const kindName = state.kind[0].toUpperCase() + state.kind.slice(1); $('#editKind').textContent = kindName;
-        $('#editFootL').textContent = 'Editing ' + kindName;
-        $('#editUndo').disabled = !manualChoices?.canUndo; $('#editRedo').disabled = !manualChoices?.canRedo;
+        for (const tab of document.querySelectorAll('#editKinds [data-kind]')) {
+            const on = tab.dataset.kind === state.kind;
+            tab.classList.toggle('on', on); tab.setAttribute('aria-selected', String(on));
+        }
+        const undo = $('#editUndo'), redo = $('#editRedo');
+        undo.disabled = !manualChoices?.canUndo; redo.disabled = !manualChoices?.canRedo;
+        undo.title = undo.disabled ? 'Nothing to undo' : `Undo: ${draftInfo.undo || 'last change'} (Ctrl+Z)`;
+        redo.title = redo.disabled ? 'Nothing to redo' : `Redo: ${draftInfo.redo || 'last change'} (Ctrl+Shift+Z)`;
+        const n = draftInfo.changes;
+        $('#editDot').className = 'dot edit-foot' + (saveFailed ? ' err' : n ? ' warn' : '');
+        $('#editFootL').textContent = saveFailed ? "Couldn't save · your changes are still here" : n ? `${plural(n, 'change')} not saved yet · Done saves them` : 'No changes yet';
+        $('#editFootR').textContent = $('#librarySize').textContent;
+        paintFlash();
         // Selection tools float only while something is picked; why an action is off stays in its tooltip.
         bar.hidden = !items.length;
         // Short labels; the tooltip keeps the long wording. Dissolve is deliberately not here.
@@ -1827,7 +1964,8 @@
     $('#editUndo').addEventListener('click', () => undoGroupEdit());
     $('#editRedo').addEventListener('click', () => redoGroupEdit());
     $('#editLibraryBtn').addEventListener('click', () => setEditMode(true));
-    $('#editFinish').addEventListener('click', () => { setEditMode(false); $('#q').focus(); });
+    $('#editFinish').addEventListener('click', () => doneEdit());
+    $('#editKinds').addEventListener('click', e => { const tab = e.target.closest('[data-kind]'); if (tab) switchEditKind(tab.dataset.kind); });
     async function refreshManualView() {
         const top = $('#scroller').scrollTop;
         const focusedLabel = document.activeElement?.getAttribute?.('aria-label');
@@ -1841,7 +1979,7 @@
             listView.saved.organizationDirty = true;
             for (const parent of listStack) parent.saved.organizationDirty = true;
             await reopenAlbum();
-        } else { if (listView) leavePlaylistView(); await runSearch(true); }
+        } else { if (listView) leavePlaylistView(); await runSearch(true, editMode); }
         if (editMode) {
             groupSel.clear();
             const files = [];
@@ -1857,6 +1995,7 @@
         }
         $('#scroller').scrollTop = top;
         manualChoices = await api.groupEditChoices().catch(() => null);
+        if (editMode) await readDraft();
         refreshEditActions(); paintEditBar();
         if (editMode) { replaceEditPanel(); await loadUngrouped(); }
         if (focusedLabel) refocusLater = { label: focusedLabel, until: Date.now() + 5000 };
@@ -2452,12 +2591,20 @@
     function paintGroupSel() {
         if (editMode) { $('#groupBar')?.remove(); paintEditBar(); }
     }
+    async function showStep() {
+        if (!editMode) return refreshManualView();
+        const { touched } = await api.draftState();
+        const kinds = touched.divisions.map(kindOfDivision).filter(k => EDIT_KINDS.includes(k));
+        if (kinds.length && !kinds.includes(state.kind)) await switchEditKind(kinds[0]);
+        await refreshManualView();
+        flash(touched.ids);
+    }
     async function undoGroupEdit() {
         try {
             const { revision, canUndo } = await api.groupEditChoices();
             if (!canUndo) return toast('No group edit to undo.', 'err');
             await api.undoOrganization(revision);
-            clearEditSelection(); await refreshManualView();
+            clearEditSelection(); await showStep();
             toast('Group edit undone.', 'ok');
             refreshEditActions();
         } catch (err) {
@@ -2473,7 +2620,7 @@
             await api.editSections({ ...edit, groupId: owner.id, expectedRevision: owner.revision });
             if (!editMode) clearGroupSel();
             await refreshManualView();
-            toast('Section edit saved. Undo is in Ctrl+K.', 'ok');
+            toast(editMode ? 'Changed. Ctrl+Z undoes it.' : 'Section edit saved. Undo is in Ctrl+K.', 'ok');
         } catch (err) { if (/stale|changed|refresh/i.test(err.message)) await refreshManualView(); toast(err.message, 'err'); }
     }
     // "ownerGroup" lets a franchise take a divider without being opened (the D key); its revision is read fresh on save.
@@ -2493,7 +2640,7 @@
             const keys = selected.map(i => i.group?.stable ? i.group.id : i.key);
             try {
                 await api.editSections({ action, groupId: owner.id, sectionId: section?.id, label: name.value, destinationId: destination.value || null, keys, expectedRevision: ownerGroup ? (await api.groupEditChoices()).revision : owner.revision });
-                dlg.close(); if (!editMode) { clearGroupSel(); clearBasket(); } await refreshManualView(); toast('Section edit saved. Undo is in Ctrl+K.', 'ok');
+                dlg.close(); if (!editMode) { clearGroupSel(); clearBasket(); } await refreshManualView(); toast(editMode ? 'Changed. Ctrl+Z undoes it.' : 'Section edit saved. Undo is in Ctrl+K.', 'ok');
             } catch (err) {
                 button.disabled = false;
                 if (/stale|changed|refresh/i.test(err.message) && !ownerGroup) {
@@ -2550,7 +2697,7 @@
                     await api.editGroups({ action, keys: action === 'merge' ? keys.filter(key => key !== target.value) : keys, expectedRevision: revision, ...(['create', 'rename'].includes(action) ? { label: name.value } : {}), ...(['move', 'merge'].includes(action) ? { targetId: target.value } : {}) });
                     saved = true;
                     dlg.close(); if (!editMode) { clearGroupSel(); clearBasket(); } await refreshManualView();
-                    toast('Group edit saved. Undo is in Ctrl+K.', 'ok');
+                    toast(editMode ? 'Changed. Ctrl+Z undoes it.' : 'Group edit saved. Undo is in Ctrl+K.', 'ok');
                 } catch (err) {
                     if (saved) { toast('Group edit saved. Refresh the view to see it.', 'err', { label: 'Refresh', run: refreshManualView }); return; }
                     if (/stale|changed|refresh/i.test(err.message)) {
@@ -2597,7 +2744,7 @@
             throw err;
         }
         await refreshManualView();
-        toast('Saved. Ctrl+Z undoes it.', 'ok');
+        toast(editMode ? 'Changed. Ctrl+Z undoes it.' : 'Saved. Ctrl+Z undoes it.', 'ok');
     }
     async function runGroupEdit(edit) { try { await applyGroupEdit(edit); } catch (err) { toast(err.message, 'err'); } }
     async function redoGroupEdit() {
@@ -2605,7 +2752,7 @@
             const { revision, canRedo } = await api.groupEditChoices();
             if (!canRedo) return toast('No group edit to redo.', 'err');
             await api.redoOrganization(revision);
-            clearEditSelection(); await refreshManualView();
+            clearEditSelection(); await showStep();
             toast('Group edit redone.', 'ok');
             refreshEditActions();
         } catch (err) {
@@ -2860,6 +3007,40 @@
         return h('div', { class: cls, text, tabindex: '0', 'data-section': id, 'data-owner': owner, 'aria-label': 'Divider ' + text, draggable: 'true',
             ondragstart: e => beginDividerDrag(e, owner, id), ondragend: () => { if (moveBusy) clearMoveVisuals(); else cancelMoveDrag(); } });
     }
+    // The plus at the end of a band's divider line. On the built-in block (no id) the new divider goes to the end.
+    function dividerPlus(text, id, owner) {
+        const button = h('button', { type: 'button', class: 'sec-add', title: 'Add divider after', 'aria-label': 'Add a divider after ' + text,
+            onclick: e => { e.stopPropagation(); nameNewDivider(e.target.closest('.sec'), owner, id || null); },
+            onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); } });
+        button.innerHTML = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>';
+        return h('span', { class: 'sec-end' }, button);
+    }
+    // A name field where the divider will go. Enter or leaving it adds the divider; Esc adds it under the default name. One undo step.
+    const secRow = () => state.kind === 'video' ? 'sec-row vid' : 'sec-row'; // an empty one takes the card's shape
+    function nameNewDivider(block, owner, after) {
+        if ($('#grid .sec-new')) return;
+        const input = h('input', { 'aria-label': 'Divider name', autocomplete: 'off' });
+        const slot = h('div', { class: 'sec sec-new' }, counted(h('div', { class: 'sec-label' }, input), 0), h('div', { class: secRow() }));
+        let done = false;
+        const commit = async name => {
+            if (done) return;
+            done = true;
+            try {
+                const { revision } = await api.groupEditChoices();
+                await api.editSections({ action: 'create', groupId: owner, after, label: name.trim() || 'New divider', expectedRevision: revision });
+                await refreshManualView();
+            } catch (err) { toast(err.message, 'err'); } finally { slot.remove(); }
+        };
+        input.value = 'New divider';
+        input.addEventListener('keydown', e => {
+            e.stopPropagation();
+            if (e.key !== 'Enter' && e.key !== 'Escape') return;
+            e.preventDefault(); commit(e.key === 'Enter' ? input.value : '');
+        });
+        input.addEventListener('blur', () => commit(input.value));
+        if (after) block.after(slot); else block.parentElement.append(slot);
+        input.focus(); input.select();
+    }
     function sectionZone(el, id, owner) {
         return dropZone(el, () => (moveDrag?.divider != null ? { divider: id || '', owner } : { section: id || null, owner }), owner);
     }
@@ -3011,8 +3192,18 @@
         }
         if (moveDrag) { e.preventDefault(); cancelMoveDrag(); return; }
         if ($('#cardMenu')?.hidden === false) return; // Esc closes an open menu first (its own listener)
-        if (editMode) { e.preventDefault(); setEditMode(false); $('#q').focus(); }
-        else if (groupSel.size) clearGroupSel();
+        if (editMode) {
+            const typing = e.target?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target?.tagName);
+            const selected = groupSel.size || basket.sel.keys.length;
+            // An open album panel or album closes through its own listener first.
+            if (e.defaultPrevented || !typing && !selected && !editOpen && (albumPanel.key || listView)) return;
+            e.preventDefault();
+            // Esc steps out one thing at a time: typing, selection, the open panel, then Edit library itself.
+            if (typing) e.target.blur();
+            else if (selected) { clearEditSelection(); paintEditBar(); }
+            else if (editOpen) closeEditPanel();
+            else askLeave();
+        } else if (groupSel.size) clearGroupSel();
     });
     // Where a horizontal position sits in the card's playing preview: seconds into the audio or video,
     // or null when that spot doesn't map to the preview (no preview yet, or an audio cover).
@@ -3637,7 +3828,7 @@
     // ---------- actions ----------
     async function doAction(act, key, opts) {
         const item = itemByKey(key);
-        if (!item) return;
+        if (!item || editMode && (act === 'add' || act === 'import')) return;
         if (state.busy.has(key) && act === 'download') return;
         if (act === 'add' || act === 'import') {
             opts = withPart(item, opts, true);
@@ -4215,6 +4406,9 @@
     const MEMBER_WORD = { music: 'album', audio: 'pack', video: 'series' };
     let bandsApplied = false;
     const bandLoading = new Set();
+    const inlineStale = new Set(); // franchises whose cached albums are from before the last edit
+    const bandCache = new Map();   // Edit library: franchise key -> { sig, node }, reused while nothing it draws changed
+    let bandPaints = 0;
     const franchiseOf = item => (item.inlineOf ? itemByKey(item.inlineOf) : null);
     const tagColour = n => `var(--tag-${n})`;
     // A card's picture: shown at once when known, else asked for (once per key while pending).
@@ -4284,14 +4478,15 @@
     // Members of a franchise: loaded once per search, then kept in state.items right after it (like inline expansion).
     function bandMembers(f) {
         const r = inlineCache.get(f.key);
-        if (!r) {
-            if (!bandLoading.has(f.key)) {
-                bandLoading.add(f.key);
-                api.openPlaylist(f.key, { category: f.category }).then(res => { inlineCache.set(f.key, res); }).catch(() => { inlineCache.set(f.key, { items: [], sections: [] }); })
-                    .finally(() => { bandLoading.delete(f.key); if (bandsOn()) paintBands(); });
-            }
-            return { items: [], sections: [], loading: true };
+        if ((!r || inlineStale.has(f.key)) && !bandLoading.has(f.key)) {
+            bandLoading.add(f.key); inlineStale.delete(f.key);
+            api.openPlaylist(f.key, { category: f.category }).then(res => {
+                inlineCache.set(f.key, res);
+                state.items = LV.removeMembers(state.items, f.key);
+            }).catch(() => { inlineCache.set(f.key, { items: [], sections: [] }); })
+                .finally(() => { bandLoading.delete(f.key); if (bandsOn()) paintBands(); });
         }
+        if (!r) return { items: [], sections: [], loading: true };
         state.items = LV.insertMembers(state.items, f.key, browseVisible(r.items));
         return { items: state.items.filter(i => i.inlineOf === f.key), sections: r.sections || [] };
     }
@@ -4302,8 +4497,31 @@
         return [...sections.map(s => ({ id: s.id, label: s.label })), { id: null, label }]
             .map(s => [s, albums.filter(a => secOf(a) === s.id)]).filter(([s, list]) => list.length || editing && s.id);
     }
-    function bandNode(f) {
-        const { items: members, sections, loading } = bandMembers(f), shut = !franchiseOpen.has(f.key);
+    // Everything a band draws. The group's revision changes with any edit, so it is left out.
+    function bandSig(f, { items, sections, loading }) {
+        const { revision, ...group } = f.group || {};
+        return JSON.stringify([state.kind, f.key, cardTitle(f), group, !!loading, franchiseOpen.has(f.key), sections.map(s => [s.id, s.label]),
+            items.map(a => [a.key, cardTitle(a), a.localThumb || a.thumb || '', a.playlist?.count || 0, a.sectionId || '', !!a.group?.hidden, albumPanel.key === a.key])]);
+    }
+    function editBands(franchises) {
+        const data = franchises.map(f => { const m = bandMembers(f); return { f, m, sig: bandSig(f, m) }; });
+        const { keep } = window.bandPatch.patchPlan(new Map([...bandCache].map(([k, v]) => [k, v.sig])), data.map(d => ({ key: d.f.key, sig: d.sig })));
+        const kept = new Set(keep);
+        const nodes = data.map(({ f, m, sig }) => {
+            if (kept.has(f.key)) return bandCache.get(f.key).node;
+            const node = bandNode(f, m);
+            node.dataset.paint = String(++bandPaints);
+            bandCache.set(f.key, { sig, node });
+            return node;
+        });
+        const now = new Set(data.map(d => d.f.key));
+        for (const key of [...bandCache.keys()]) if (!now.has(key)) bandCache.delete(key);
+        return nodes;
+    }
+    // Edit library headings show how many cards they hold; drawn by CSS so the label text stays the name.
+    function counted(label, n) { if (editMode) label.setAttribute('data-count', String(n)); return label; }
+    function bandNode(f, drawn = bandMembers(f)) {
+        const { items: members, sections, loading } = drawn, shut = !franchiseOpen.has(f.key);
         const albums = members.filter(i => i.playlist), tracks = albums.reduce((n, i) => n + (i.playlist.count || 0), 0);
         const word = MEMBER_WORD[state.kind] || 'album', total = state.kind === 'video' ? plural(tracks, 'video') : plural(tracks, 'track');
         const count = n => (word === 'series' ? `${n} series` : plural(n, word));
@@ -4311,13 +4529,16 @@
         const thumbs = bandThumbs(albums);
         const chev = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         for (const [k, v] of Object.entries({ width: 16, height: 16, viewBox: '0 0 16 16', fill: 'none', stroke: 'var(--text-3)', 'stroke-width': 1.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })) chev.setAttribute(k, v);
-        chev.innerHTML = shut ? '<path d="M4 6l4 4 4-4"/>' : '<path d="M4 10l4-4 4 4"/>';
-        const head = h('div', { class: 'fr-head', role: 'button', tabindex: '0', 'aria-expanded': String(!shut), onclick: e => { if (!e.target.closest('.fr-add')) toggleBand(f.key); }, onkeydown: e => {
+        // Edit library points right when shut and down when open; browsing keeps down and up.
+        const down = '<path d="M4 6l4 4 4-4"/>';
+        chev.setAttribute('class', 'fr-chev');
+        chev.innerHTML = editMode ? (shut ? '<path d="M6 4l4 4-4 4"/>' : down) : shut ? down : '<path d="M4 10l4-4 4 4"/>';
+        const head = h('div', { class: 'fr-head', role: 'button', tabindex: '0', 'aria-expanded': String(!shut), onclick: () => toggleBand(f.key), onkeydown: e => {
             if (e.key === 'Enter' && moveDrag?.keyboard && editMode && f.group?.stable) return movePlace(e, { id: f.group.id });
             if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); toggleBand(f.key); }
         } },
-            editMode ? h('span', { class: 'fc-dot' }) : null, h('span', { class: 'fr-thumb' }, ...thumbs), h('span', { class: 'fr-name', text: cardTitle(f), title: f.title }),
-            h('span', { class: 'fr-meta', text: loading ? 'Franchise' : editMode ? `Franchise · ${count(albums.length)}${sections.length ? ' · ' + plural(sections.length, 'divider') : ''}` : shut ? `Franchise · ${count(albums.length)}${sections.length ? ' · ' + plural(sections.length, 'section') : ''}` : `Franchise · ${count(albums.length)} · ${total}` }), h('span', { class: 'grow' }), editMode && !shut ? h('button', { type: 'button', class: 'btn ghost sm fr-add', onclick: () => openSectionDialog('create', null, [], { id: f.group.id, stable: true }) }, '+ Divider') : chev);
+            h('span', { class: 'fr-thumb' }, ...thumbs), h('span', { class: 'fr-name', text: cardTitle(f), title: f.title }),
+            h('span', { class: 'fr-meta', text: loading ? 'Franchise' : shut && !editMode ? `Franchise · ${count(albums.length)}${sections.length ? ' · ' + plural(sections.length, 'section') : ''}` : `Franchise · ${count(albums.length)} · ${total}` }), h('span', { class: 'grow' }), chev);
         const band = h('section', { class: 'fr band' + (shut ? ' shut' : ''), 'data-key': f.key, ...(f.group?.role === 'umbrella' ? { 'data-role': 'umbrella' } : {}), ...(color ? { 'data-color': String(color) } : {}), style: color ? `--fc: ${tagColour(color)}` : null }, head);
         if (editMode && f.group?.stable && f.group.role === 'umbrella') bindFranchiseDrag(head, f);
         band.addEventListener('contextmenu', e => {
@@ -4325,13 +4546,20 @@
             e.preventDefault();
             const lab = e.target.closest('.sec-label');
             if (editMode && lab && f.group?.stable) return sectionMenu(e, f, { id: lab.parentElement.dataset.section, label: lab.textContent });
-            if (editMode && f.group?.stable) editMenu(e, f); else bandMenu(e, f);
+            const now = itemByKey(f.key) || f;
+            if (editMode && f.group?.stable) editMenu(e, now); else bandMenu(e, now);
         });
         const blocks = shut ? [] : bandSectionList(sections, albums, editMode, GROUP_LABEL[state.kind] || 'Albums'), owner = f.group?.id;
         if (blocks.length) {
+            const heading = s => {
+                if (!editMode || !owner) return h('div', { class: 'sec-label', text: s.label });
+                const label = dividerLabel('sec-label', s.label, s.id || '', owner);
+                if (f.group.stable) label.append(dividerPlus(s.label, s.id, owner));
+                return label;
+            };
             band.append(h('div', { class: 'fr-secs' }, ...blocks.map(([s, list]) => sectionZone(h('div', { class: 'sec', 'data-section': s.id || '' },
-                editMode && owner ? dividerLabel('sec-label', s.label, s.id || '', owner) : h('div', { class: 'sec-label', text: s.label }),
-                h('div', { class: 'sec-row' }, ...list.map(a => albNode(a)))), s.id, owner))));
+                counted(heading(s), list.length),
+                h('div', { class: secRow() }, ...list.map(a => albNode(a)))), s.id, owner))));
         }
         // Edit library: drop on the band files into the franchise, on a section files under it (cards inside keep their own targets).
         return dropZone(band, { id: f.group?.id });
@@ -4371,8 +4599,9 @@
         // Every node is rebuilt: the card or franchise head that had keyboard focus gets it back below.
         const had = document.activeElement?.closest?.('#grid .card[data-key], #grid .fr-head');
         const focusSel = !had ? null : had.classList.contains('fr-head') ? `.fr.band[data-key="${CSS.escape(had.parentElement.dataset.key)}"] > .fr-head` : `.card[data-key="${CSS.escape(had.dataset.key)}"]`;
-        const secBlock = (label, body, cls = '') => h('section', { class: 'fr plain ' + cls }, h('div', { class: 'sec-label', text: label }), body);
-        grid.replaceChildren(...franchises.map(bandNode),
+        const secBlock = (label, body, cls = '') => h('section', { class: 'fr plain ' + cls }, counted(h('div', { class: 'sec-label', text: label }), body.children.length), body);
+        if (!editMode) bandCache.clear();
+        grid.replaceChildren(...(editMode ? editBands(franchises) : franchises.map(f => bandNode(f))),
             ...(loose.length ? [secBlock(GROUP_LABEL[state.kind] || 'Albums', h('div', { class: 'loose' }, ...loose.map(a => albNode(a))), 'loose-albums')] : []),
             ...(ungrouped.length ? [secBlock(online ? TRACK_LABEL[state.kind] || 'Tracks' : 'Ungrouped', h('div', { class: state.kind === 'video' ? 'grid ugrid' : 'grid audio ugrid' }, ...ungrouped.map(i => cardFor(i))), online ? 'online-tracks' : 'ungrouped-files')] : []));
         grid.classList.remove('audio');
@@ -4382,10 +4611,11 @@
         scroller.scrollTop = scroll; restore?.();
         if (focusSel && !document.activeElement?.closest?.('#grid')) grid.querySelector(focusSel)?.focus({ preventScroll: true });
         paintCrumb(); refocus();
+        if (editMode) paintEditBar();
     }
     function leaveBands() {
         if (!bandsApplied) return;
-        bandsApplied = false; $('#grid').classList.remove('bands'); delete $('#scroller').dataset.bands;
+        bandsApplied = false; bandCache.clear(); $('#grid').classList.remove('bands'); delete $('#scroller').dataset.bands;
         state.items = state.items.filter(i => !i.inlineOf);
         $('#grid').replaceChildren(...state.items.map(cardFor));
     }
@@ -5523,7 +5753,8 @@
     const welcomePage = window.createWelcomePage({ api, $, state, h, icon, siteOn, siteUsable, saveSettings, SAVE_LABEL, saveDirOf, credentialRow, checkKey, flushCredentials,
         toggleFreesound, freesoundStateText, keyGuide,
         // Leaving the page the first time lands on a working search; a reopened page changes nothing.
-        onStart: offline => {
+        onStart: function start(offline) {
+            if (editMode) return askLeave(() => start(offline));
             state.site = offline ? 'library' : 'all';
             state.kind = 'video';
             buildTabs(); syncControls(); runSearch(true);
@@ -5944,10 +6175,8 @@
         paintResolve();
         startupMark('firstPaint');
         if (!state.settings.welcomeDone) welcomePage.open({ first: true });
-        if (editLibraryPreview) {
-            await setEditMode(true);
-            await runSearch(true);
-        } else runSearch(true);
+        if (editLibraryPreview) await setEditMode(true);
+        else runSearch(true);
         paintKeyReminder();
         setTimeout(() => checkUpdates(false), 8000);
         setInterval(pollResolve, 4000);

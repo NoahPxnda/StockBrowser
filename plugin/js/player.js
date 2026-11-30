@@ -9,6 +9,7 @@ window.StockPlayer = function createPlayer(ctx) {
     let autoplayPreview = true;
 
     function openPlayer(key) {
+        if (state.editing) return; // no playing or marking in Edit library
         const idx = state.items.findIndex(i => i.key === key);
         if (idx < 0) return;
         stopHover();
@@ -436,6 +437,7 @@ window.StockPlayer = function createPlayer(ctx) {
 
     // ---------- in / out marks ----------
     function setMark(item, mark, dur) {
+        if (state.editing) return;
         if (Marks.isSet(mark)) marks.set(item.key, { in: mark.in, out: mark.out, dur: dur || marks.get(item.key)?.dur || item.duration || 0 });
         else marks.delete(item.key);
         paintMarks(item);

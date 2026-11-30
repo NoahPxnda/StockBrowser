@@ -20,6 +20,7 @@ function fixture() {
         setAttribute(key, value) { this.attrs[key] = value; }
         addEventListener(name, fn) { this.listeners[name] = fn; }
         focus() { document.activeElement = this; }
+        getBoundingClientRect() { return { top: 0 }; }
         showModal() { this.open = true; }
         close() { this.open = false; this.listeners.close?.(); }
         remove() { this.removed = true; }
@@ -50,6 +51,9 @@ function fixture() {
         leavePlaylistView() {}, paintLibView() {}, organizeFolders() {}, orgDivision: item => item.category, CSS: { escape: key => key },
         showMenu: (e, ...children) => { context.menu = children.flat().filter(Boolean); }, closeCardMenu() {}, cap: s => s[0].toUpperCase() + s.slice(1), KIND_LABEL: {} };
     const source = fs.readFileSync(require.resolve('../plugin/js/app.js'), 'utf8');
+    Object.assign(context.api, { draftOpen: async () => ({ changes: 0, undo: '', redo: '' }), draftState: async () => ({ changes: 0, dirty: false, undo: '', redo: '', touched: { ids: [], divisions: [] } }),
+        draftSave: async () => ({ changes: 0, removed: 0 }), draftDiscard: async () => {} });
+    Object.assign(context, { savePrefs() {}, syncControls() {}, beginSearchSession() {}, albumPanel: {}, franchiseOpen: new Set(), setTimeout, clearTimeout });
     vm.createContext(context);
     vm.runInContext(source.slice(source.indexOf('    // ---------- picked group cards'), source.indexOf('    // Seeks the card')), context);
     const sandbox = { window: {}, document };
@@ -65,6 +69,7 @@ function fixture() {
 test('ordinary organization controls create, rename and undo without destination dropdowns', async () => {
     const f = fixture();
     await f.run('setEditMode(true)');
+    f.calls.length = 0; // entering reloads the grid
     f.run("toggleEditItem('a'); toggleEditItem('b')");
     assert.equal(f.button('Group').disabled, false);
     await f.button('Group').onclick();
@@ -95,6 +100,7 @@ test('mixed selection is explained, division navigation clears selections, Escap
     f.run('syncEditScope()');
     assert.equal(f.context.basket.sel.keys.length, 0);
     f.listeners.keydown({ key: 'Escape', preventDefault() {} });
+    await tick();
     assert.equal(f.run('editMode'), false);
 });
 
@@ -122,6 +128,7 @@ test('stale edit retains label, refreshes revision and requires another submit; 
 test('selected groups explicitly merge into one selected target, and Cancel restores focus', async () => {
     const f = fixture();
     await f.run('setEditMode(true)');
+    f.calls.length = 0; // entering reloads the grid
     f.run("toggleEditItem('g'); toggleEditItem('g2')");
     assert.equal(f.button('Merge').disabled, false);
     const opener = f.button('Merge'); opener.focus();
@@ -202,17 +209,18 @@ test('Ungrouped queries cover all divisions, paginate without duplicates, restar
 test('edit mode starts off and Ctrl+Shift+E toggles it, except while typing, repeating or with a dialog open', async () => {
     const f = fixture();
     assert.equal(f.run('editMode'), false);
-    const press = (extra = {}) => f.listeners.keydown({ key: 'E', ctrlKey: true, shiftKey: true, target: { tagName: 'DIV' }, preventDefault() {}, ...extra });
-    press({ target: { tagName: 'INPUT' } }); press({ repeat: true });
+    // Entering opens a draft and leaving asks for its state, so both answer a tick later.
+    const press = async (extra = {}) => { f.listeners.keydown({ key: 'E', ctrlKey: true, shiftKey: true, target: { tagName: 'DIV' }, preventDefault() {}, ...extra }); await tick(); };
+    await press({ target: { tagName: 'INPUT' } }); await press({ repeat: true });
     assert.equal(f.run('editMode'), false);
-    press();
+    await press();
     assert.equal(f.run('editMode'), true);
-    press();
+    await press();
     assert.equal(f.run('editMode'), false);
     f.context.state.settings = { shortcuts: { 'organization.edit': 'Ctrl+Shift+G' } };
-    press();
+    await press();
     assert.equal(f.run('editMode'), false);
-    press({ key: 'G' });
+    await press({ key: 'G' });
     assert.equal(f.run('editMode'), true);
 });
 
@@ -222,6 +230,22 @@ test('the permanent Edit groups button is gone', () => {
 });
 
 const key = (f, k, extra = {}) => { const e = { key: k, preventDefault() { e.prevented = true; }, target: { tagName: 'BODY' }, ...extra }; f.listeners.keydown(e); return e; };
+
+test('leaving with changes asks, and Done saves the draft once', async () => {
+    const f = fixture(), asked = [];
+    await f.run('setEditMode(true)');
+    f.context.api.draftState = async () => ({ changes: 2, dirty: true, undo: '', redo: '', touched: { ids: [], divisions: [] } });
+    f.context.api.draftSave = async () => { f.calls.push('save'); return { changes: 2, removed: 1 }; };
+    f.context.editDialogs = { openLeaveDialog: options => asked.push(options) };
+    Object.assign(f.context, { plural: (n, word) => `${n} ${word}s` });
+    key(f, 'Escape'); await tick();
+    assert.equal(asked[0].changes, 2);
+    assert.equal(f.run('editMode'), true, 'nothing leaves until answered');
+    await asked[0].onSave();
+    assert.equal(f.calls.filter(c => c === 'save').length, 1);
+    assert.ok(f.calls.some(c => c[0] === 'Saved 2 changes · removed 1 empty dividers'));
+    assert.equal(f.run('editMode'), false);
+});
 
 test('chunk 217: L no longer cycles an edit view and still reaches playback', async () => {
     const f = fixture();

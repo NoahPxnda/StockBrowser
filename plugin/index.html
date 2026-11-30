@@ -131,14 +131,18 @@
         </div>
         <button class="btn sm" type="button" id="editLibraryBtn" hidden title="Edit library (Ctrl+Shift+E)"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 2.5l3 3L6 13H3v-3z"/></svg>Edit library</button>
     </div>
-    <header id="editFrame" class="editbar" hidden role="region" aria-label="Editing library">
-        <span class="badge-e">Editing</span>
-        <div class="crumb"><span>Library</span><span>/</span><b id="editKind"></b></div>
-        <span class="t3" style="font-size: 12px">Changes save as you go</span>
+    <header id="editFrame" class="editbar" hidden role="region" aria-label="Edit library">
+        <span class="badge-e">Edit library</span>
+        <div class="seg" id="editKinds" role="tablist" aria-label="Media type">
+            <button type="button" role="tab" data-kind="video"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h18v18H3zM7 3v18M17 3v18M3 7.5h4M3 12h18M3 16.5h4M17 7.5h4M17 16.5h4"/></svg>Video</button>
+            <button type="button" role="tab" data-kind="music"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 12V3.5l7-1.5v8.5"/><circle cx="4.2" cy="12" r="1.8"/><circle cx="11.2" cy="10.5" r="1.8"/></svg>Music</button>
+            <button type="button" role="tab" data-kind="audio"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h2M6 8v8M10 4v16M14 7v10M18 10v4M22 12h-2"/></svg>Sound</button>
+            <button type="button" role="tab" data-kind="image"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M2.5 11.5l3.5-3.5 3 3 2-2 2.5 2.5"/><circle cx="10.5" cy="5.8" r="1"/></svg>Image</button>
+        </div>
         <div class="grow"></div>
         <button type="button" class="ib" id="editUndo" aria-label="Undo, Ctrl+Z" title="Undo (Ctrl+Z)"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3L2 6l3 3"/><path d="M2 6h7a4 4 0 010 8H6"/></svg></button>
         <button type="button" class="ib" id="editRedo" aria-label="Redo, Ctrl+Shift+Z" title="Redo (Ctrl+Shift+Z)"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 3l3 3-3 3"/><path d="M14 6H7a4 4 0 000 8h3"/></svg></button>
-        <button type="button" class="btn primary sm" id="editFinish">Finish</button>
+        <button type="button" class="btn primary sm" id="editFinish" title="Save and go back to browsing">Done</button>
     </header>
 
     <div class="ctoast" id="countToast" role="status" hidden></div>
@@ -184,7 +188,7 @@
         <span class="row legend" id="legendFree"><span class="lic" style="background: var(--ok)"></span>Free for commercial use</span>
         <span class="row legend" id="legendWarn"><span class="lic" style="background: var(--warn)"></span>Check the rights yourself</span>
         <button class="quiet" type="button" id="creditsBtn" title="Credits for the clips on your timeline">Credits for this timeline</button>
-        <span class="mono" id="librarySize" hidden></span><span id="editFootL" class="edit-foot"></span><span class="grow edit-foot"></span><span id="editFootR" class="edit-foot">Changes save as you go</span>
+        <span class="mono" id="librarySize" hidden></span><span id="editDot" class="dot edit-foot" aria-hidden="true"></span><span id="editFootL" class="edit-foot" role="status"></span><span id="editFootR" class="edit-foot mono"></span><span class="grow edit-foot"></span>
     </footer>
 
     <div id="player" class="player scrim" hidden role="dialog" aria-modal="true" aria-labelledby="pTitle">
@@ -935,6 +939,7 @@
     <script src="js/editdialogs.js"></script>
     <script src="core/credits.js"></script>
     <script src="core/noticequeue.js"></script>
+    <script src="core/bandpatch.js"></script>
     <script src="core/appearance.js"></script>
     <script src="core/loadmore.js"></script>
     <script src="core/searchwait.js"></script>

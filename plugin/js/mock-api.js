@@ -344,7 +344,8 @@
         try { const saved = JSON.parse(sessionStorage.getItem('stock-corrections-fixture')); if (saved?.files && saved?.groups && saved?.sections) orgState = saved; } catch { /* fresh fixture */ }
     }
     const orgSnap = () => ({ groups: structuredClone(orgState.groups), files: structuredClone(orgState.files), sections: structuredClone(orgState.sections) });
-    const saveOrgFixture = () => { if (!editLibraryPreview) sessionStorage.setItem('stock-corrections-fixture', JSON.stringify(orgState)); };
+    let orgDraft = null; // the fixture as it was when Edit library opened
+    const saveOrgFixture = () => { if (!editLibraryPreview && !orgDraft) sessionStorage.setItem('stock-corrections-fixture', JSON.stringify(orgState)); };
     const fixtureGroupCard = g => ({ key: 'folders:group:' + g.id, title: g.name, source: 'folders', parentId: g.parentId || null,
         kind: ['music', 'sfx'].includes(g.division) ? 'audio' : g.division, category: g.division,
         playlist: { folder: g.role === 'umbrella' ? 'franchise' : g.division === 'music' ? 'album' : g.division === 'sfx' ? 'pack' : 'collection', count: editFx && !editLibraryPreview && g.id === 'a2' ? 52 : editFx && !editLibraryPreview && g.id === 'a3' ? 62 : orgState.files.filter(f => f.groupId === g.id).length },
@@ -569,6 +570,17 @@
             orgState.groups = orgState.groups.filter(g => g.id !== id); orgState.revision++; saveOrgFixture();
             return true;
         },
+        draftOpen: async () => { if (orgFixture && !orgDraft) orgDraft = structuredClone(orgState); return window.stockAPI.draftState(); },
+        draftState: async () => {
+            const changes = orgDraft ? orgState.revision - orgDraft.revision : 0;
+            return { changes, dirty: changes > 0, revision: orgFixture ? orgState.revision : 1, fileRevision: orgDraft?.revision ?? orgState?.revision,touched: { ids: [], divisions: [] }, undo: '', redo: '' };
+        },
+        draftSave: async () => {
+            const changes = orgDraft ? orgState.revision - orgDraft.revision : 0;
+            if (orgDraft) { orgState.revision = orgDraft.revision + (changes ? 1 : 0); orgState.undo = orgState.redo = null; orgDraft = null; saveOrgFixture(); }
+            return { changes, removed: 0 };
+        },
+        draftDiscard: async () => { if (orgDraft) { orgState = { ...orgDraft, revision: orgState.revision + 1 }; orgDraft = null; saveOrgFixture(); } },
         groupEditChoices: async () => orgFixture ? { revision: orgState.revision, canUndo: !!orgState.undo, canRedo: !!orgState.redo, groups: [...orgState.groups].sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || a.name.localeCompare(b.name)).map(g => ({ ...g })) } : { revision: 1, canUndo: false, groups: [] },
         editGroups: async edit => {
             if (!orgFixture) return true;
@@ -654,7 +666,13 @@
             const members = [...orgState.groups.filter(g => g.parentId === owner.id), ...orgState.files.filter(f => f.groupId === owner.id)];
             const idOf = m => m.key || m.id;
             orgState.undo = orgSnap(); orgState.redo = null;
-            if (edit.action === 'create') orgState.sections.push({ id: 'sec-' + orgState.revision, groupId: owner.id, label: edit.label, order: mine.length });
+            if (edit.action === 'create') {
+                const list = [...mine].sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity));
+                const made = { id: 'sec-' + orgState.revision, groupId: owner.id, label: edit.label };
+                list.splice(edit.after ? list.findIndex(x => x.id === edit.after) + 1 : list.length, 0, made);
+                list.forEach((x, i) => { x.order = i; });
+                orgState.sections.push(made);
+            }
             else if (edit.action === 'rename' && sec) sec.label = edit.label;
             else if (edit.action === 'remove' && sec) {
                 for (const m of members.filter(m => m.sectionId === sec.id)) { if (edit.destinationId) m.sectionId = edit.destinationId; else delete m.sectionId; }

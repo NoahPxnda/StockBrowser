@@ -177,6 +177,20 @@ test('sections keep IDs, batch membership, order, revision and undo across a res
     assert.equal(f.org.doc.state.groups.find(g => g.id === child.id).section.value, videoSection.id);
 });
 
+test('a divider can be created right after another one; without one it goes to the end', () => {
+    const f = fixture();
+    const video = f.refresh().groups.find(g => g.division === 'video');
+    const create = (label, rest = {}) => f.org.editSections({ groupId: video.id, action: 'create', label, expectedRevision: f.org.doc.revision, ...rest });
+    const mine = () => f.org.doc.state.sections.filter(s => s.groupId === video.id);
+    const order = () => mine().sort((a, b) => a.order.value - b.order.value).map(s => s.label.value).filter(label => ['One', 'Between', 'Two', 'Last'].includes(label));
+    create('One');
+    create('Two');
+    create('Between', { after: mine().find(s => s.label.value === 'One').id });
+    create('Last');
+    assert.deepEqual(order(), ['One', 'Between', 'Two', 'Last']);
+    assert.throws(() => create('Nowhere', { after: 'gone' }), /Section changed/);
+});
+
 test('episode fallback is numeric and manual order wins after restart', () => {
     const f = fixture();
     const folder = f.roots[2];

@@ -1,0 +1,210 @@
+// Edit library's working copy: a LibraryOrganization whose store lives in memory, written once on save.
+const { isDeepStrictEqual: same } = require('util');
+const { validateState, enforceOrigin } = require('./organization');
+
+const COLLECTIONS = { groups: x => x.id, sections: x => x.id, assets: x => x.key, placements: x => x.assetKey, exclusions: x => `${x.assetKey}|${x.kind}`, albumHistory: x => x.id };
+const rows = (state, name) => new Map((state[name] || []).map(x => [COLLECTIONS[name](x), x]));
+const conflict = () => new Error('The library changed while you edited, and your changes no longer fit. They\'re still here.');
+
+// What a step changed, for the flash: card ids (groups, sections, moved files and their groups) and their divisions.
+function touched(before, after) {
+    const ids = new Set(), divisions = new Set();
+    for (const name of ['groups', 'sections', 'assets', 'placements']) {
+        const a = rows(before, name), b = rows(after, name);
+        for (const key of new Set([...a.keys(), ...b.keys()])) {
+            const x = a.get(key), y = b.get(key);
+            if (x === y || same(x, y)) continue;
+            ids.add(key);
+            for (const [state, row] of [[before, x], [after, y]]) {
+                if (!row) continue;
+                const owner = name === 'sections' ? row.groupId : name === 'placements' ? row.groupId.value : null;
+                if (owner) ids.add(owner);
+                const division = row.division || state.groups.find(g => g.id === owner)?.division;
+                if (division) divisions.add(division);
+            }
+        }
+    }
+    return { ids: [...ids], divisions: [...divisions] };
+}
+
+// Three-way merge by row and field: our edits on top of whatever changed underneath (a scan, a download).
+function merge(base, ours, theirs) {
+    const out = structuredClone(theirs);
+    for (const name of Object.keys(COLLECTIONS)) {
+        const was = rows(base, name), mine = rows(ours, name), now = rows(out, name);
+        for (const key of new Set([...was.keys(), ...mine.keys()])) {
+            const a = was.get(key), b = mine.get(key), c = now.get(key);
+            if (same(a, b)) continue;
+            if (!b) { now.delete(key); continue; }
+            if (a && !c) throw conflict();
+            if (!c) { now.set(key, b); continue; }
+            for (const field of new Set([...Object.keys(a || {}), ...Object.keys(b)])) {
+                if (same(a?.[field], b[field])) continue;
+                if (b[field] === undefined) delete c[field]; else c[field] = b[field];
+            }
+        }
+        if (now.size || out[name]) out[name] = [...now.values()];
+    }
+    return out;
+}
+
+// Removes dividers nothing sits under, in the changed divisions only. Returns how many.
+function dropEmptyDividers(state, divisions) {
+    const used = new Set([...state.groups, ...state.placements].map(x => x.section?.value).filter(Boolean));
+    const groups = new Map(state.groups.map(g => [g.id, g]));
+    const before = state.sections.length;
+    state.sections = state.sections.filter(s => used.has(s.id) || !divisions.has(groups.get(s.groupId)?.division));
+    return before - state.sections.length;
+}
+
+// Names a step for the Undo and Redo tooltips.
+function describe(before, after) {
+    const diff = name => {
+        const a = rows(before, name), b = rows(after, name);
+        return {
+            added: [...b.keys()].filter(k => !a.has(k)).map(k => b.get(k)),
+            removed: [...a.keys()].filter(k => !b.has(k)).map(k => a.get(k)),
+            changed: field => [...b.keys()].filter(k => a.has(k) && !same(a.get(k)[field], b.get(k)[field])).map(k => [a.get(k), b.get(k)]),
+        };
+    };
+    const groups = diff('groups'), sections = diff('sections'), placements = diff('placements');
+    const name = row => row.label?.value ?? row.label;
+    const groupName = id => { const g = after.groups.find(x => x.id === id); return g ? name(g) : 'Ungrouped'; };
+    const many = (list, word) => `${list.length} ${word}${list.length === 1 ? '' : 's'}`;
+    const one = list => (list.length === 1 ? name(list[0]) : many(list, 'group'));
+    if (groups.added.length) return `Created ${one(groups.added)}`;
+    const renamed = groups.changed('label').filter(([a, b]) => name(a) !== name(b));
+    if (renamed.length) return `Renamed ${name(renamed[0][0])} to ${name(renamed[0][1])}`;
+    if (groups.removed.length) return `Removed ${one(groups.removed)}`;
+    const nested = groups.changed('parent').filter(([a, b]) => a.parent?.value !== b.parent?.value);
+    if (nested.length) return `Moved ${one(nested.map(x => x[1]))} to ${nested[0][1].parent?.value ? groupName(nested[0][1].parent.value) : 'the top'}`;
+    const moved = placements.changed('groupId').filter(([a, b]) => a.groupId.value !== b.groupId.value).map(x => x[1]).concat(placements.added);
+    if (moved.length) return `Moved ${many(moved, 'file')} to ${groupName(moved[0].groupId?.value)}`;
+    if (placements.removed.length) return `Removed ${many(placements.removed, 'file')} from a group`;
+    if (sections.added.length) return `Added divider ${name(sections.added[0])}`;
+    if (sections.removed.length) return `Removed divider ${name(sections.removed[0])}`;
+    const relabelled = sections.changed('label').filter(([a, b]) => name(a) !== name(b));
+    if (relabelled.length) return `Renamed divider ${name(relabelled[0][0])} to ${name(relabelled[0][1])}`;
+    const sectioned = groups.changed('section').concat(placements.changed('section')).filter(([a, b]) => a.section?.value !== b.section?.value);
+    if (sectioned.length) return `Moved ${many(sectioned, 'item')} under a divider`;
+    const coloured = groups.changed('color').filter(([a, b]) => a.color?.value !== b.color?.value);
+    if (coloured.length) return `Changed the colour of ${one(coloured.map(x => x[1]))}`;
+    const hidden = groups.changed('hidden').filter(([a, b]) => !!a.hidden !== !!b.hidden);
+    if (hidden.length) return `${hidden[0][1].hidden ? 'Hid' : 'Showed'} ${one(hidden.map(x => x[1]))}`;
+    if (groups.changed('order').length || sections.changed('order').length || placements.changed('order').length) return 'Reorder';
+    return 'Change';
+}
+
+// The part of OrganizationStore that LibraryOrganization uses, in memory, with many undo steps.
+class DraftStore {
+    constructor(real, doc, follow) {
+        this.real = real;
+        this.follow = follow;
+        this.file = real.file; // folder views rescan when the real file changes
+        this.reset(doc, doc.revision);
+    }
+
+    reset(doc, revision) {
+        this.base = doc;
+        this.past = [];
+        this.future = [];
+        this.last = { ids: [], divisions: [] };
+        this.set(doc.state, revision);
+    }
+
+    set(state, revision) {
+        const { lastDrop, undoTags, redo, ...rest } = this.base;
+        this.doc = { ...rest, revision, state, undo: this.past.at(-1)?.before || null, ...(this.future.length ? { redo: this.future.at(-1).after } : {}) };
+        return this.doc;
+    }
+
+    load() {
+        // A draft without steps stays current with downloads and scans.
+        if (this.follow && !this.past.length && !this.future.length) {
+            const doc = this.real.load();
+            if (doc && doc.revision !== this.base.revision) this.reset(doc, Math.max(this.doc.revision + 1, doc.revision));
+        }
+        return this.doc;
+    }
+
+    withLock(action) { return action(); }
+
+    check(revision) { if (this.load().revision !== revision) throw new Error('Stale organization revision'); }
+
+    commit(expectedRevision, candidate, origin) {
+        this.check(expectedRevision);
+        const before = this.doc.state, after = validateState(candidate);
+        enforceOrigin(before, after, origin);
+        this.last = touched(before, after);
+        this.past.push({ before, after, touched: this.last, label: describe(before, after) });
+        this.future = [];
+        return this.set(after, expectedRevision + 1);
+    }
+
+    undo(expectedRevision) {
+        this.check(expectedRevision);
+        const step = this.past.pop();
+        if (!step) throw new Error('No organization undo available');
+        this.future.push(step);
+        this.last = step.touched;
+        return this.set(step.before, expectedRevision + 1);
+    }
+
+    redo(expectedRevision) {
+        this.check(expectedRevision);
+        const step = this.future.pop();
+        if (!step) throw new Error('No organization redo available');
+        this.past.push(step);
+        this.last = step.touched;
+        return this.set(step.after, expectedRevision + 1);
+    }
+
+    paint() { return this.load(); }
+
+    // Tags live in another file: they save at once and are not a draft step.
+    commitTags(expectedRevision, keys, edit) {
+        this.check(expectedRevision);
+        this.real.commitTags(this.real.load().revision, keys, edit);
+        return this.load();
+    }
+}
+
+function openDraft(organization, from = null) {
+    const real = organization.store;
+    const doc = from || organization.current();
+    const store = new DraftStore(real, doc, !from);
+    const org = Object.assign(Object.create(organization), { store, doc: store.doc });
+    // Scans still write the real library; the draft only shows its own state.
+    org.refresh = (files, settings, makeAsset) => {
+        organization.refresh(files, settings, makeAsset);
+        for (const k of ['inventory', 'inventoryComplete', 'hydrate']) delete org[k];
+        org.current();
+        return org.project(files);
+    };
+    const reload = () => { const fresh = organization.current(); store.reset(fresh, Math.max(store.doc.revision + 1, fresh.revision)); org.doc = store.doc; };
+    return {
+        org, store,
+        steps: () => store.past.length,
+        dirty: () => store.past.length > 0,
+        labels: () => ({ undo: store.past.at(-1)?.label || '', redo: store.future.at(-1)?.label || '' }),
+        last: () => store.last,
+        // A throwaway draft of the current draft state, for previews.
+        fork: () => openDraft(organization, store.load()),
+        discard: reload,
+        save() {
+            const changes = store.past.length;
+            if (!changes) return { changes: 0, removed: 0 };
+            const current = organization.current();
+            const mine = store.doc.state;
+            const state = current.revision === store.base.revision ? structuredClone(mine) : merge(store.base.state, mine, current.state);
+            const divisions = new Set(store.past.flatMap(s => s.touched.divisions));
+            const removed = dropEmptyDividers(state, divisions);
+            try { validateState(state); } catch { throw conflict(); }
+            organization.change(s => { Object.assign(s, state); }, current.revision, 'manual');
+            reload();
+            return { changes, removed };
+        },
+    };
+}
+
+module.exports = { openDraft };

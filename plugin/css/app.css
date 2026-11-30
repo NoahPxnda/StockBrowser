@@ -1,3 +1,5 @@
+/* Bundled (plugin/fonts/LICENSE.txt): the panel does not find an installed Inter by this name. */
+@font-face { font-family: "Inter"; src: url("../fonts/Inter.ttf") format("truetype"); font-weight: 100 900; }
 :root {
     --titlebar-h: 32px; /* the .titlebar row: nothing may cover it (views start below it) */
     /* Graphite (chunk 216): the tokens of archive/plans/redesign/boards/theme.css. The primary colour drives --accent and what derives from it (core/appearance.js). */

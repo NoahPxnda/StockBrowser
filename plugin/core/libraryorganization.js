@@ -11,6 +11,16 @@ const idOf = key => String(key).split(':').pop();
 const lower = value => String(value || '').toLowerCase();
 const groupType = (division, role) => division === 'music' ? role === 'umbrella' ? 'franchise' : 'album' : division === 'video' ? role === 'umbrella' ? 'series' : 'season' : role === 'umbrella' ? 'collection' : division === 'sfx' ? 'pack' : 'folder';
 const divisionOf = a => a.division || a.category || (a.kind === 'audio' ? null : a.kind);
+const cardKind = division => ['music', 'sfx'].includes(division) ? 'audio' : ['texture', 'illustration'].includes(division) ? 'image' : division;
+const natural = (a, b) => NATURAL.compare(String(a), String(b));
+const nameOf = a => String(a.title || path.basename(a.path || a.localFile || a.key)).replace(/[\x00-\x1f\x7f]/g, '').slice(0, 240);
+// A franchise's own album order: divider, then the order the user gave, then the stored order, then name. `at` reads a child.
+const childOrder = (sectionIds, at) => (a, b) => {
+    const left = at(a), right = at(b);
+    const sectionRank = c => c.sectionId ? sectionIds.indexOf(c.sectionId) : sectionIds.length;
+    return sectionRank(left) - sectionRank(right) || (left.order?.origin === 'manual' ? left.order.value : Infinity) - (right.order?.origin === 'manual' ? right.order.value : Infinity)
+        || (left.order?.value ?? Infinity) - (right.order?.value ?? Infinity) || natural(left.title, right.title) || natural(left.id, right.id);
+};
 
 // One projection of persisted organization over the current inventories. Media remains owned by its source.
 // Empty groups never exist: a group that had members before an edit and has none after is removed, and a parent
@@ -328,7 +338,6 @@ class LibraryOrganization {
             if (!sectionsByGroup.has(s.groupId)) sectionsByGroup.set(s.groupId, []);
             sectionsByGroup.get(s.groupId).push(s);
         }
-        const natural = (a, b) => NATURAL.compare(String(a), String(b));
         const rank = (a, b) => (a.order?.value ?? Infinity) - (b.order?.value ?? Infinity) || natural(a.label.value, b.label.value) || natural(a.id, b.id);
         const memberRank = (a, b) => {
             if (a.order?.origin === 'manual' || b.order?.origin === 'manual') return (a.order?.origin === 'manual' ? a.order.value : Infinity) - (b.order?.origin === 'manual' ? b.order.value : Infinity);
@@ -348,7 +357,7 @@ class LibraryOrganization {
             const available = placements.map(p => raw.get(p.assetKey)).filter(Boolean);
             const type = meta.legacyType || groupType(g.division, g.role);
             const first = available[0];
-            const out = { ...meta, id: g.id, stable: true, division: g.division, revision, role: g.role, aliases: g.aliases?.value || [], type, title: g.label.value, kind: ['music', 'sfx'].includes(g.division) ? 'audio' : ['texture', 'illustration'].includes(g.division) ? 'image' : g.division, files: available, memberKeys: keys, dir: first ? path.dirname(first.path) : '', top: first?.top || '', virtual: true, artist: meta.artist || '', group: meta.group || '', section: g.section ? sections.get(g.section.value) || '' : '', sectionId: g.section?.value || null, ...(g.color ? { color: g.color.value } : {}), ...(g.hidden ? { hidden: true } : {}), ...(g.collage ? { collage: g.collage.value } : {}), mine: g.label.origin === 'manual', ai: g.label.origin === 'ai', parentId: g.parent?.value, sections: (sectionsByGroup.get(g.id) || []).sort(rank).map(s => ({ id: s.id, label: s.label.value })) };
+            const out = { ...meta, id: g.id, stable: true, division: g.division, revision, role: g.role, aliases: g.aliases?.value || [], type, title: g.label.value, kind: cardKind(g.division), files: available, memberKeys: keys, dir: first ? path.dirname(first.path) : '', top: first?.top || '', virtual: true, artist: meta.artist || '', group: meta.group || '', section: g.section ? sections.get(g.section.value) || '' : '', sectionId: g.section?.value || null, ...(g.color ? { color: g.color.value } : {}), ...(g.hidden ? { hidden: true } : {}), ...(g.collage ? { collage: g.collage.value } : {}), mine: g.label.origin === 'manual', ai: g.label.origin === 'ai', parentId: g.parent?.value, sections: (sectionsByGroup.get(g.id) || []).sort(rank).map(s => ({ id: s.id, label: s.label.value })) };
             byId.set(g.id, out);
         }
         const stateGroup = new Map(state.groups.map(x => [x.id, x]));
@@ -356,11 +365,7 @@ class LibraryOrganization {
         const showGroup = g => g.type !== 'album' || g.files.length > 0 || g.memberKeys.length === 0;
         for (const g of byId.values()) {
             const children = (childrenByParent.get(g.id) || []).map(id => byId.get(id)).filter(Boolean);
-            const sectionRank = child => child.sectionId ? g.sections.findIndex(s => s.id === child.sectionId) : g.sections.length;
-            const ordered = children.sort((a, b) => {
-                const left = stateGroup.get(a.id)?.order, right = stateGroup.get(b.id)?.order;
-                return sectionRank(a) - sectionRank(b) || (left?.origin === 'manual' ? left.value : Infinity) - (right?.origin === 'manual' ? right.value : Infinity) || (left?.value ?? Infinity) - (right?.value ?? Infinity) || natural(a.title, b.title) || natural(a.id, b.id);
-            });
+            const ordered = children.sort(childOrder(g.sections.map(s => s.id), c => ({ id: c.id, title: c.title, sectionId: c.sectionId, order: stateGroup.get(c.id)?.order })));
             if (g.type === 'series') { g.seasons = ordered; for (const c of ordered) c.series = g; }
             if (g.type === 'franchise') g.albums = ordered.filter(showGroup);
             if (g.type === 'collection') g.children = ordered;
@@ -490,7 +495,7 @@ class LibraryOrganization {
         const byKey = new Map(assets.map(a => [a.key, a])), members = new Map();
         for (const p of placements) if (p.groupId.value && byKey.has(p.assetKey)) (members.get(p.groupId.value) || members.set(p.groupId.value, []).get(p.groupId.value)).push(byKey.get(p.assetKey));
         const tagsOf = key => (this.tags?.shown(key) || []).map(t => t.name).filter(n => typeof n === 'string');
-        const kind = ['music', 'sfx'].includes(division) ? 'audio' : ['texture', 'illustration'].includes(division) ? 'image' : division;
+        const kind = cardKind(division);
         const counts = new Map();
         const file = a => { const tags = tagsOf(a.key); for (const t of tags) counts.set(t, (counts.get(t) || 0) + 1); const inv = this.inventory.get(a.key) || a; return { key: a.key, name: a.display?.value.title || String(inv.title || path.basename(inv.path || inv.localFile || a.key)), tags }; };
         // shortcut: at most 200 files per group are listed; page group members if real pools exceed it.
@@ -506,6 +511,42 @@ class LibraryOrganization {
             tags: [...counts].map(([name, count]) => ({ name, count })).sort((a, b) => a.name.localeCompare(b.name)) };
     }
 
+    // Assets stay stored for relinking; a folder file the last scan did not list is not shown.
+    isListed(a) { return a.source !== 'folders' || !this.listed || this.listed.has(a.key); }
+
+    shownName(stored) { return stored.display?.value.title || nameOf(this.inventory.get(stored.key) || stored); }
+
+    // Edit library's tree: franchises with their dividers and albums, then loose groups by name.
+    tree(options) {
+        if (!options || typeof options !== 'object' || Array.isArray(options) || Object.keys(options).some(k => k !== 'division') || !DIVISIONS.has(options.division)) throw new Error('Invalid tree query.');
+        const { division } = options, doc = this.current(), { groups, sections, placements } = doc.state, index = this.index();
+        const mine = groups.filter(g => g.division === division), children = new Map(), placed = new Map();
+        for (const g of mine) if (g.parent?.value) (children.get(g.parent.value) || children.set(g.parent.value, []).get(g.parent.value)).push(g);
+        for (const p of placements) if (p.groupId.value) (placed.get(p.groupId.value) || placed.set(p.groupId.value, []).get(p.groupId.value)).push(p.assetKey);
+        const typeOf = g => g.metadata?.value?.legacyType || groupType(g.division, g.role);
+        const row = g => {
+            const keys = [g, ...(children.get(g.id) || [])].flatMap(x => placed.get(x.id) || []);
+            const files = keys.map(k => index.assets.get(k)).filter(a => a && this.isListed(a)).map(a => ({ key: a.key, name: this.shownName(a) })).sort((a, b) => natural(a.name, b.name));
+            if (typeOf(g) === 'album' && keys.length && !files.length) return null;
+            return { id: g.id, key: `folders:${cardKind(division)}:${g.id}`, name: g.label.value, count: files.length, files };
+        };
+        const byRank = (a, b) => (a.order?.value ?? Infinity) - (b.order?.value ?? Infinity) || natural(a.label.value, b.label.value) || natural(a.id, b.id);
+        const franchises = [], loose = [];
+        for (const g of mine.filter(g => !g.parent?.value).sort(byRank)) {
+            const own = row(g);
+            if (!own) continue;
+            if (g.role !== 'umbrella' && typeOf(g) !== 'franchise') { loose.push(own); continue; }
+            const dividers = sections.filter(s => s.groupId === g.id).sort(byRank);
+            const kids = (children.get(g.id) || [])
+                .sort(childOrder(dividers.map(s => s.id), c => ({ id: c.id, title: c.label.value, sectionId: c.section?.value || null, order: c.order })))
+                .map(c => { const r = row(c); return r && { id: r.id, key: r.key, name: r.name, sectionId: c.section?.value || null, count: r.count, files: r.files }; }).filter(Boolean);
+            franchises.push({ id: g.id, key: own.key, name: own.name, color: g.color?.value || 0,
+                sections: dividers.map(s => ({ id: s.id, name: s.label.value, count: kids.filter(c => c.sectionId === s.id).length })), groups: kids });
+        }
+        loose.sort((a, b) => natural(a.name, b.name) || natural(a.id, b.id));
+        return { revision: doc.revision, franchises, loose };
+    }
+
     ungrouped(options) {
         if (!options || typeof options !== 'object' || Array.isArray(options)
             || Object.keys(options).some(k => !['division', 'query', 'offset', 'limit', 'expectedRevision'].includes(k))
@@ -518,15 +559,15 @@ class LibraryOrganization {
         const restart = options.expectedRevision !== undefined && options.expectedRevision !== doc.revision;
         const offset = restart ? 0 : options.offset || 0, limit = options.limit || 40;
         const index = this.index();
-        if (!index.ungrouped) {
+        // Ordered by shown name, which a rescan can change without a new document.
+        if (index.ungroupedFor !== this.inventory) {
+            index.ungroupedFor = this.inventory;
             index.ungrouped = new Map([...DIVISIONS].map(d => [d, []]));
-            for (const a of doc.state.assets) if (!index.placements.get(a.key)?.groupId.value) index.ungrouped.get(divisionOf(a))?.push(a);
-            for (const list of index.ungrouped.values()) list.sort((a, b) => a.key.localeCompare(b.key));
+            for (const a of doc.state.assets) if (!index.placements.get(a.key)?.groupId.value) index.ungrouped.get(divisionOf(a))?.push([this.shownName(a), a]);
+            for (const list of index.ungrouped.values()) list.sort((a, b) => NATURAL.compare(a[0], b[0]) || a[1].key.localeCompare(b[1].key));
         }
-        // Assets stay stored for relinking; a folder file the last scan did not list is not shown.
-        const list = index.ungrouped.get(options.division).filter(a => a.source !== 'folders' || !this.listed || this.listed.has(a.key));
+        const list = index.ungrouped.get(options.division).map(row => row[1]).filter(a => this.isListed(a));
         const words = lower(options.query).trim().split(/\s+/).filter(Boolean);
-        const nameOf = a => String(a.title || path.basename(a.path || a.localFile || a.key)).replace(/[\x00-\x1f\x7f]/g, '').slice(0, 240);
         let matching = 0;
         const items = [];
         for (const stored of list) {

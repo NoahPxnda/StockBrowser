@@ -19,6 +19,7 @@ function register(ipcMain, { organization, draft, ungroupCard, setAlbumFranchise
     ipcMain.handle('stock:draftSave', wrap(() => organizationEdit(() => draft.save())));
     ipcMain.handle('stock:draftDiscard', wrap(() => draft.discard()));
     ipcMain.handle('stock:organizationUngrouped', wrap(options => { const result = organization.ungrouped(options); remember?.(result.items); return result; }));
+    ipcMain.handle('stock:organizationTree', wrap(options => organization.tree(options)));
     ipcMain.handle('stock:organizationReview', wrap(options => organization.review(options)));
     ipcMain.handle('stock:organizationOverview', wrap(() => organization.overview()));
     ipcMain.handle('stock:editGroups', wrap(edit => organizationEdit(() => {

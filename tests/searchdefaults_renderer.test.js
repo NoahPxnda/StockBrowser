@@ -16,7 +16,7 @@ function fixture(defaults = null) {
     const state = { site: 'all', kind: 'video', query: '', sources: [], settings: { searchDefaults: defaults },
         filters: { ...D.DEFAULT_FILTERS, hideAi: false, tag: 'keep', project: 'current', libShow: '' } };
     const calls = [];
-    const context = { window: { StockSearchDefaults: D }, StockSlashFilters: SF, document: { activeElement: null }, state, $, paintFilters() {},
+    const context = { window: { StockSearchDefaults: D }, editMode: false, StockSlashFilters: SF, document: { activeElement: null }, state, $, paintFilters() {},
         api: { saveSettings: async patch => { calls.push(['save', patch]); } },
         runSearch: reset => { calls.push(['search', reset]); }, savePrefs() {}, syncControls() {},
         siteKinds: () => ['video', 'gif', 'audio', 'image'], isSound: k => k === 'audio' || k === 'music',

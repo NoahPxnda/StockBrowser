@@ -55,7 +55,7 @@ function fixture() {
         undoOrganization: async () => calls.push('undo'),
     };
     const basket = { sel: Sel.empty(), items: new Map() };
-    const context = { $, document, api, editDialogs: { openMergeDialog: g => calls.push(['merge', Array.from(g, i => i.group.id)]), openFranchiseDropDialog: (keys, target) => calls.push(['franchiseDrop', Array.from(keys), target.id]) }, Sel, Shortcuts, basket, state: { site: 'folders', kind: 'music', items, reqId: 7 },
+    const context = { window: { matchMedia: () => ({ matches: false, addEventListener() {} }), addEventListener() {} }, $, document, api, editDialogs: { openMergeDialog: g => calls.push(['merge', Array.from(g, i => i.group.id)]), openFranchiseDropDialog: (keys, target) => calls.push(['franchiseDrop', Array.from(keys), target.id]) }, Sel, Shortcuts, basket, state: { site: 'folders', kind: 'music', items, reqId: 7 },
         h: (tag, attrs, ...children) => new Element(tag, attrs, children), icon: () => null,
         itemByKey: key => items.find(i => i.key === key),
         basketItems: () => [...basket.items.values()],

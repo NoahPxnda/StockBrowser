@@ -352,6 +352,9 @@
         group: { stable: true, id: g.id, role: g.role, division: g.division, type: g.role === 'umbrella' ? 'franchise' : 'collection', ...(g.color ? { color: g.color } : {}), ...(g.hidden ? { hidden: true } : {}), ...(g.collage ? { collage: g.collage } : {}) },
         ...(g.sectionId ? { sectionId: g.sectionId, section: orgState.sections.find(x => x.id === g.sectionId)?.label } : {}), author: g.artist || '', tags: [], thumb: g.cover || '', variants: [], duration: 0 });
 
+    const byName = (a, b) => (a.name ?? a.title).localeCompare(b.name ?? b.title, undefined, { numeric: true });
+    const byOrderThenName = (a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || byName(a, b);
+
     const cancelled = new Set();
     async function fakeDownload(key) {
         if (library.has(key)) return { quality: library.get(key), reused: true };
@@ -371,11 +374,12 @@
         state: async () => ({ settings: { ...settings }, editLibraryPreview, indexFolder: 'C:\Users\you\AppData\Roaming\StockBrowser\libraries\0d1738b8ec86', sources: SOURCES, resolve: mockResolveInfo(), inResolve: mockResolve !== 'solo', version: '1.1.0' }),
         resolveStatus: async () => mockResolveInfo(),
         restoreConversions: async () => ({ done: 2, failed: [] }),
-        search: async ({ query, site, kind, page, skip = [], filters }) => {
+        search: async ({ query, site, kind, page, skip = [], filters, groupsOnly = false }) => {
             if (orgFixture && site === 'folders') {
                 const division = kind === 'audio' ? 'sfx' : kind;
-                const items = [...orgState.groups.filter(g => g.division === division && !g.parentId).sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity)).map(fixtureGroupCard),
-                    ...orgState.files.filter(f => f.division === division && !f.groupId).slice(0, 12)].filter(i => !query || i.title.toLowerCase().includes(query.toLowerCase()));
+                const top = orgState.groups.filter(g => g.division === division && !g.parentId);
+                const items = [...top.filter(g => g.role === 'umbrella').sort(byOrderThenName), ...top.filter(g => g.role !== 'umbrella').sort(byName)].map(fixtureGroupCard).concat(
+                    groupsOnly ? [] : orgState.files.filter(f => f.division === division && !f.groupId).slice(0, 12)).filter(i => !query || i.title.toLowerCase().includes(query.toLowerCase()));
                 items.forEach(i => all.set(i.key, i));
                 return { items, errors: [], hasMore: false, exhausted: [] };
             }
@@ -543,12 +547,31 @@
         organizationUngrouped: async ({ division, query = '', offset = 0, limit = 40, expectedRevision } = {}) => {
             const revision = orgFixture ? orgState.revision : 1, restart = expectedRevision !== undefined && expectedRevision !== revision;
             const loose = orgFixture ? orgState.files.filter(f => f.division === division && !f.groupId) : [];
+            loose.sort(byName);
             const matching = loose.filter(f => query.toLowerCase().trim().split(/\s+/).every(w => f.title.toLowerCase().includes(w)));
             if (restart) offset = 0;
             const items = matching.slice(offset, offset + limit);
             items.forEach(i => all.set(i.key, i));
             const extra = editFx && !editLibraryPreview ? 2 : 0;
             return { revision, canUndo: orgFixture && !!orgState.undo, restart, offset, limit, total: loose.length + extra, matching: matching.length + (query.trim() ? 0 : extra), items, hasMore: offset + items.length < matching.length };
+        },
+        organizationTree: async ({ division }) => {
+            if (!orgFixture) return { revision: 1, franchises: [], loose: [] };
+            const row = (g, ids) => {
+                const files = orgState.files.filter(f => ids.includes(f.groupId)).map(f => ({ key: f.key, name: f.title })).sort(byName);
+                return { id: g.id, key: fixtureGroupCard(g).key, name: g.name, count: files.length, files };
+            };
+            const mine = orgState.groups.filter(g => g.division === division), top = mine.filter(g => !g.parentId);
+            const franchises = top.filter(g => g.role === 'umbrella').sort(byOrderThenName).map(g => {
+                const sections = orgState.sections.filter(x => x.groupId === g.id).sort((a, b) => a.order - b.order);
+                const rank = c => (c.sectionId ? sections.findIndex(x => x.id === c.sectionId) : sections.length);
+                const kids = mine.filter(c => c.parentId === g.id).sort((a, b) => rank(a) - rank(b) || byOrderThenName(a, b));
+                const own = row(g, [g.id, ...kids.map(c => c.id)]);
+                return { id: g.id, key: own.key, name: g.name, color: g.color || 0,
+                    sections: sections.map(x => ({ id: x.id, name: x.label, count: kids.filter(c => c.sectionId === x.id).length })),
+                    groups: kids.map(c => ({ ...row(c, [c.id]), sectionId: c.sectionId || null })) };
+            });
+            return { revision: orgState.revision, franchises, loose: top.filter(g => g.role !== 'umbrella').sort(byName).map(g => row(g, [g.id])) };
         },
         organizationReview: async ({ division }) => {
             const groups = orgFixture ? orgState.groups.filter(g => g.division === division) : [];

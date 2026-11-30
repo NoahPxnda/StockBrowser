@@ -96,3 +96,21 @@ test('pickRandom: n distinct items in shuffled order, the input untouched', () =
     assert.equal(list.length, 5);
     assert.deepStrictEqual(LV.pickRandom(list, 30).map(i => i.key).sort(), ['k1', 'k2', 'k3', 'k4', 'k5']);
 });
+
+test('treeMatches lists franchise, divider, group and item hits in that order, items capped at 40', () => {
+    const files = (prefix, n) => Array.from({ length: n }, (_, i) => ({ key: prefix + i, name: prefix + ' star ' + i }));
+    const tree = {
+        franchises: [{ id: 'f', key: 'F', name: 'Star Saga', sections: [{ id: 's', name: 'Star Era', count: 1 }],
+            groups: [{ id: 'a', key: 'A', name: 'Star Disc', sectionId: 's', count: 30, files: files('in', 30) }, { id: 'b', key: 'B', name: 'Bonus star', sectionId: null, count: 0, files: [] }] }],
+        loose: [{ id: 'l', key: 'L', name: 'Lone Star', count: 0, files: [] }],
+    };
+    const res = LV.treeMatches(tree, files('un', 30).map(f => ({ key: f.key, title: f.name })), ' STAR ', 'Albums');
+    assert.deepEqual(res.slice(0, 5).map(r => [r.type, r.key, r.path]), [['f', 'F', 'Franchise'], ['v', 's', 'Star Saga'], ['g', 'A', 'Star Saga › Star Era'], ['g', 'B', 'Star Saga'], ['g', 'L', 'Albums']]);
+    assert.deepEqual([res[1].franchiseKey, res[1].sectionId, res[2].franchiseKey, res[2].sectionId], ['F', 's', 'F', 's']);
+    const items = res.slice(5);
+    assert.equal(items.length, 40);
+    assert.deepEqual([items[0].type, items[0].path, items[0].groupKey, items[0].franchiseKey], ['i', 'Star Disc', 'A', 'F']);
+    assert.deepEqual([items[30].path, items[30].groupKey], ['Ungrouped', undefined]);
+    assert.deepEqual(LV.treeMatches(tree, [], 'nothing', 'Albums'), []);
+    assert.deepEqual(LV.treeMatches(tree, [], '  ', 'Albums'), []);
+});

@@ -173,10 +173,11 @@
     }
 
     // Picked clips (the basket) can come from earlier searches, so they're found there too.
+    const ungroupedByKey = new Map(); // Edit library's tray: files that are not in state.items
     let byKeyCache = { arr: null, len: -1, map: new Map() }; // rebuilt when state.items is replaced or grows/shrinks
     function itemByKey(key) {
         if (byKeyCache.arr !== state.items || byKeyCache.len !== state.items.length) byKeyCache = { arr: state.items, len: state.items.length, map: new Map(state.items.map(i => [i.key, i])) };
-        return byKeyCache.map.get(key) || basket.items.get(key) || (listView && listView.item.key === key ? listView.item : undefined);
+        return byKeyCache.map.get(key) || basket.items.get(key) || (listView && listView.item.key === key ? listView.item : undefined) || ungroupedByKey.get(key);
     }
 
     const SITE_WHAT = {
@@ -836,6 +837,7 @@
             gifType: state.kind === 'gif' ? f.gifType || 'gifs' : undefined,
             tag: taggable() ? f.tag || '' : undefined,
             filters,
+            ...(state.editing ? { groupsOnly: true } : {}),
         };
     }
 
@@ -1003,7 +1005,8 @@
         if (state.site === 'collections') $('#grid').classList.toggle('audio', state.items.length > 0 && state.items.every(i => i.kind === 'audio'));
 
         if (!state.items.length) {
-            if (agg.unsupported) {
+            if (state.editing) paintEditEmpty();
+            else if (agg.unsupported) {
                 showEmpty(`No ${KIND_LABEL[state.kind]} on ${SITE_LABEL[state.site]}`, agg.unsupported, suggestionFor());
             } else if (state.site === 'folders' && !(state.settings.localFolders || []).length && !(state.settings.linkedPaths || []).length) {
                 showEmpty('No folders added yet', 'Add folders with your own textures, packs or downloads. They become searchable here and in “All”, and files are used where they are.',
@@ -1821,6 +1824,7 @@
             if (typeof drag !== 'undefined') drag = null;
             if (moveDrag) cancelMoveDrag();
             franchiseOpen.clear(); if (parent) franchiseOpen.add(parent);
+            resetTreeView(); treeOpen.clear();
             if (listView) leavePlaylistView();
             clearEditSelection(); paintEditBar();
             manualChoices = await api.groupEditChoices().catch(() => null);
@@ -1836,6 +1840,7 @@
         const scroller = $('#scroller');
         editScroll.set(state.kind, scroller.scrollTop);
         state.kind = kind;
+        resetTreeView(); ungroupedQuery = '';
         beginSearchSession(true); savePrefs(); syncControls(); paintEditBar();
         await runSearch(true);
         // shortcut: franchise albums that load later can leave the position a little short; restore after them if it shows.
@@ -1919,23 +1924,22 @@
         frame.hidden = !editMode; bar.hidden = true;
         document.body.classList.toggle('ungrouped-panel', editMode && ungroupedOpen());
         for (const box of document.querySelectorAll('#grid .inline-pick')) box.checked = groupSel.has(box.dataset.key);
-        let firstLoose = null;
         for (const card of document.querySelectorAll('#grid .card')) {
-            // Loose files sit after the groups behind a thin divider (or in the side panel instead).
             const it = itemByKey(card.dataset.key);
-            const loose = editMode && !!it && !it.group && !it.playlist && !it.inlineOf && editEligible(it) && !card.closest('.inline-group');
-            if (loose && !firstLoose) firstLoose = card;
-            card.classList.toggle('loose-file', loose); card.classList.toggle('loose-first', card === firstLoose);
             if (editMode) card.classList.toggle('picked', groupSel.has(card.dataset.key) || basket.items.has(card.dataset.key));
             const label = card.querySelector('.edit-pick');
             if (label) { label.hidden = !editMode; label.querySelector('input').checked = groupSel.has(card.dataset.key) || basket.items.has(card.dataset.key); }
             // No handles (chunk 217): the card itself drags; band covers are rebuilt without the old grip.
             card.draggable = editMode && !!it && editEligible(it);
         }
-        for (const d of document.querySelectorAll('#grid > .loose-sep')) d.remove();
-        if (firstLoose && firstLoose.previousElementSibling) firstLoose.before(h('div', { class: 'loose-sep', role: 'separator' }));
         paintUngroupedSide();
+        paintEditTree();
+        for (const tile of trayTiles.values()) {
+            const on = basket.items.has(tile.dataset.key);
+            tile.classList.toggle('picked', on); tile.setAttribute('aria-pressed', String(on));
+        }
         if (!editMode) return;
+        paintTrayAll();
         const items = manualSelection();
         for (const tab of document.querySelectorAll('#editKinds [data-kind]')) {
             const on = tab.dataset.kind === state.kind;
@@ -1997,7 +2001,11 @@
         manualChoices = await api.groupEditChoices().catch(() => null);
         if (editMode) await readDraft();
         refreshEditActions(); paintEditBar();
-        if (editMode) { replaceEditPanel(); await loadUngrouped(); }
+        if (editMode) {
+            replaceEditPanel(); await loadUngrouped();
+            const back = selected.filter(i => !i.group && !basket.items.has(i.key) && ungroupedByKey.has(i.key)).map(i => i.key);
+            if (back.length) setBasket({ keys: [...basket.sel.keys, ...back], anchor: back[0] });
+        }
         if (focusedLabel) refocusLater = { label: focusedLabel, until: Date.now() + 5000 };
         refocus();
     }
@@ -2514,52 +2522,392 @@
         return { key: g.id, title: g.name, source: 'folders', category: g.division, group: { stable: true, id: g.id, division: g.division, role: g.role } };
     }
 
-    async function loadUngrouped(append = false) {
+    // [one file, files, a group inside a franchise, a loose group, the tree's heading for loose groups]
+    const EDIT_WORDS = { video: ['video', 'videos', 'season', 'series', 'Series'], music: ['track', 'tracks', 'album', 'album', 'Albums'],
+        audio: ['sound', 'sounds', 'pack', 'pack', 'Packs'], image: ['image', 'images', 'gallery', 'gallery', 'Galleries'] };
+    const editWords = () => EDIT_WORDS[state.kind] || EDIT_WORDS.image;
+    // The grid holds groups only while editing, so its empty state is about groups.
+    function paintEditEmpty() {
+        showEmpty(`No ${editWords()[4].toLowerCase()} yet`, ungroupedPage && !ungroupedPage.total ? 'Ungrouped is empty too.' : '');
+    }
+    // The whole list of a media type, in name order: the tray draws only the rows in view.
+    let ungroupedDivision = null;
+    async function loadUngrouped() {
         if (!editMode || !api.organizationUngrouped) return;
-        const division = manualDivision(), query = ungroupedQuery, request = ++ungroupedRequest;
-        if (!division) { ungroupedItems = []; ungroupedPage = null; paintUngrouped(); return; }
+        const division = manualDivision(), request = ++ungroupedRequest;
+        const stale = () => request !== ungroupedRequest || !editMode || division !== manualDivision();
+        loadEditTree(); // not awaited: the tree and the tray fill on their own
+        if (division !== ungroupedDivision) {
+            ungroupedDivision = division; ungroupedItems = []; ungroupedPage = null; ungroupedByKey.clear();
+            paintUngrouped();
+        }
+        if (!division) return;
         try {
-            const page = await api.organizationUngrouped({ division, query, offset: append ? ungroupedItems.length : 0, limit: 40,
-                ...(append && ungroupedPage ? { expectedRevision: ungroupedPage.revision } : {}) });
-            if (request !== ungroupedRequest || !editMode || division !== manualDivision() || query !== ungroupedQuery) return;
-            ungroupedItems = [...new Map([...(append && !page.restart ? ungroupedItems : []), ...page.items].map(i => [i.key, i])).values()];
+            let items = [], page = null;
+            do {
+                const next = await api.organizationUngrouped({ division, offset: items.length, limit: 200, ...(page ? { expectedRevision: page.revision } : {}) });
+                if (stale()) return;
+                items = next.restart ? next.items : items.concat(next.items);
+                page = next;
+            } while (page.hasMore && page.items.length);
+            ungroupedItems = [...new Map(items.map(i => [i.key, i])).values()];
             ungroupedPage = page;
+            ungroupedByKey.clear();
+            for (const item of ungroupedItems) ungroupedByKey.set(item.key, item);
             paintUngrouped();
         } catch (err) {
-            if (request === ungroupedRequest) toast(err.message, 'err', { label: 'Retry', run: () => loadUngrouped(append) });
+            if (request === ungroupedRequest) toast(err.message, 'err', { label: 'Retry', run: () => loadUngrouped() });
         }
     }
-    function paintUngrouped() {
-        const list = $('#ungroupedList'), top = list.scrollTop;
-        $('#ungroupedRailCount').textContent = ungroupedPage ? String(ungroupedPage.total) : '';
-        $('#ungroupedCount').textContent = ungroupedPage ? String(ungroupedPage.matching === ungroupedPage.total ? ungroupedPage.total : `${ungroupedPage.matching} / ${ungroupedPage.total}`) : '';
-        list.replaceChildren(...[...ungroupedItems.map(item => h('div', { class: 'ungrouped-file lrow', 'data-key': item.key, tabindex: '0', draggable: 'true', 'aria-label': 'Pick up ' + item.title,
-                ondragstart: e => beginMoveDrag(e, item, true), ondragend: () => { if (moveBusy) clearMoveVisuals(); else cancelMoveDrag(); },
-                onclick: e => movePickup(e, item, true), onkeydown: e => { if (e.key === ' ') movePickup(e, item, true); }, oncontextmenu: e => ungroupedMenu(e, item, e.currentTarget) },
-            h('span', { class: 'trunc', text: item.title, title: item.title }), h('span', { class: 'd', text: item.duration ? fmtTrackTime(item.duration) : '' }))),
-            ungroupedPage?.hasMore ? h('button', { type: 'button', class: 'btn small', onclick: () => loadUngrouped(true) }, 'Load more') : null].filter(Boolean));
-        list.scrollTop = top;
-        const more = list.querySelector(':scope > button');
-        if (more) watchMore(more);
+    const trayList = () => {
+        const q = ungroupedQuery.trim().toLowerCase();
+        return q ? ungroupedItems.filter(i => String(i.title).toLowerCase().includes(q)) : ungroupedItems;
+    };
+    const trayAllPicked = list => list.length > 0 && list.every(i => basket.items.has(i.key));
+    function paintTrayAll() {
+        const button = $('#trayAll'), list = trayList();
+        if (!button) return;
+        button.hidden = !list.length;
+        button.textContent = trayAllPicked(list) ? 'Clear' : ungroupedQuery.trim() ? `Select ${list.length}` : 'Select all';
     }
-    // Edit library's Ungrouped list (EditMode board): an aside beside the grid; U folds it to a rail on the right edge.
+    function toggleTrayAll() {
+        const keys = trayList().map(i => i.key), mine = new Set(keys);
+        const rest = basket.sel.keys.filter(k => !mine.has(k));
+        setBasket(trayAllPicked(trayList()) ? { keys: rest, anchor: rest[0] || null } : { keys: [...rest, ...keys], anchor: keys[0] || null });
+    }
+    function paintUngrouped() {
+        const total = ungroupedPage ? String(ungroupedPage.total) : '';
+        $('#ungroupedRailCount').textContent = total;
+        if (!ungroupedSideBuilt) return;
+        $('#trayCount').textContent = total;
+        const input = $('#trayq');
+        input.value = ungroupedQuery; input.disabled = !ungroupedPage;
+        input.placeholder = 'Filter ' + editWords()[1];
+        $('#trayqClear').hidden = !ungroupedQuery;
+        paintTrayAll();
+        drawTray();
+        if (editMode && !state.loading && !state.items.length) paintEditEmpty();
+    }
+    // Only the tiles in view (and two rows around them) exist; the spacer keeps the full height.
+    const trayTiles = new Map(); // key -> tile on screen
+    let traySpacer = null, trayGeometry = null, trayView = '', trayWatched = false;
+    function dropTile(key, node) {
+        thumbObserver.unobserve(node); waveObserver.unobserve(node); stopHover(node);
+        node.remove(); trayTiles.delete(key);
+    }
+    function trayTile(item) {
+        const audio = item.kind === 'audio', key = item.key;
+        const length = item.duration ? fmtTrackTime(item.duration) : '';
+        const node = h('div', { class: 'titem ' + (audio ? 'aud' : item.kind === 'video' ? 'vid' : 'img'), 'data-key': key, 'data-tray': '1', tabindex: '0', role: 'button',
+            'aria-pressed': 'false', draggable: 'true', title: item.title, 'aria-label': item.title,
+            ondragstart: e => beginMoveDrag(e, item, true), ondragend: () => { if (moveBusy) clearMoveVisuals(); else cancelMoveDrag(); },
+            onclick: e => { setBasket(Sel.click(basket.sel, key, { ctrl: true, shift: e.shiftKey }, trayList().map(i => i.key))); },
+            onkeydown: e => { if (e.key === ' ') movePickup(e, item, true); }, oncontextmenu: e => ungroupedMenu(e, item, e.currentTarget),
+            onmouseenter: () => { startHover(node, item); hovered = { card: node, item }; },
+            onmouseleave: () => { if (hovered?.card === node) hovered = null; stopHover(node); } });
+        const tick = h('span', { class: 'tick' }, icon('check'));
+        if (audio) node.append(tick, h('span', { class: 'st' }, h('canvas', { class: 'wave' }), h('span', { class: 'playline' }), h('span', { class: 'nm' }, h('span', { text: item.title }))), h('span', { class: 'd', text: length }));
+        else node.append(h('span', { class: 'th media' }, h('img', { class: 'thumb pending', alt: '', draggable: 'false' }), h('span', { class: 'playline' })),
+            length ? h('span', { class: 'dur', text: length }) : '', tick, h('span', { class: 'cap', text: item.title }));
+        const on = basket.items.has(key);
+        node.classList.toggle('picked', on); node.setAttribute('aria-pressed', String(on));
+        return node;
+    }
+    function drawTray() {
+        const body = $('#ungroupedList');
+        if (!body) return;
+        const list = trayList(), words = editWords(), q = ungroupedQuery.trim();
+        body.setAttribute('data-count', String(list.length));
+        const view = state.kind + '\n' + q;
+        if (view !== trayView) { trayView = view; body.scrollTop = 0; }
+        if (!trayWatched) {
+            trayWatched = true;
+            body.addEventListener('scroll', drawTray, { passive: true });
+            if (window.ResizeObserver) new window.ResizeObserver(() => drawTray()).observe(body);
+        }
+        if (!ungroupedPage || !list.length) {
+            for (const [key, node] of [...trayTiles]) dropTile(key, node);
+            traySpacer = trayGeometry = null;
+            if (!ungroupedPage) {
+                body.replaceChildren(h('div', { class: 'tray-loading' }, ...Array.from({ length: 8 }, () => h('div', { class: 'sk', style: `height: ${state.kind === 'audio' || state.kind === 'music' ? 30 : 84}px` }))));
+                return;
+            }
+            // Nothing downloaded at all: neither loose files nor files in a group.
+            const grouped = editTree ? [...editTree.loose, ...editTree.franchises.flatMap(x => x.groups)].reduce((n, g) => n + g.count, 0) : 1;
+            const one = words[2] === 'album' ? 'an' : 'a';
+            const text = q ? [`No ungrouped ${words[1]} match “${q}”`]
+                : !ungroupedPage.total && !grouped ? [`No ${words[1]} downloaded yet`, 'Downloads land here first.']
+                : ['Ungrouped is empty', `Every ${words[0]} is in ${one} ${words[2]}${words[2] === words[3] ? '' : ' or ' + words[3]}.`];
+            body.replaceChildren(h('div', { class: 'tray-empty' }, ...text.map((t, i) => h('span', { class: i === 0 && !q ? 'big' : '', text: t }))));
+            return;
+        }
+        if (!traySpacer || traySpacer.parentNode !== body) {
+            for (const [key, node] of [...trayTiles]) dropTile(key, node);
+            traySpacer = h('div', { class: 'vlist' });
+            body.replaceChildren(traySpacer);
+        }
+        const audio = list[0].kind === 'audio', video = list[0].kind === 'video';
+        const pad = 8, gap = audio ? 2 : 6, iw = Math.max(120, (body.clientWidth || 290) - pad * 2);
+        const cols = audio ? (iw >= 560 ? 2 : 1) : Math.max(2, Math.floor((iw + gap) / 150));
+        const tw = (iw - gap * (cols - 1)) / cols, th = audio ? 34 : video ? tw * 9 / 16 : tw, rh = th + gap;
+        trayGeometry = { cols, rh, pad };
+        traySpacer.style.height = `${Math.ceil(list.length / cols) * rh + pad * 2}px`;
+        const first = Math.max(0, Math.floor((body.scrollTop - pad) / rh) - 2);
+        const from = first * cols, to = Math.min(list.length, (first + Math.ceil((body.clientHeight || 600) / rh) + 5) * cols);
+        const wanted = list.slice(from, to), keys = new Set(wanted.map(i => i.key));
+        for (const [key, node] of [...trayTiles]) if (!keys.has(key)) dropTile(key, node);
+        let previous = null;
+        wanted.forEach((item, n) => {
+            const i = from + n, sig = JSON.stringify([item.title, item.duration || 0, item.kind]);
+            let node = trayTiles.get(item.key);
+            if (node && node.sig !== sig) { dropTile(item.key, node); node = null; }
+            const fresh = !node;
+            if (fresh) { node = trayTile(item); node.sig = sig; trayTiles.set(item.key, node); }
+            node.setAttribute('data-i', String(i));
+            Object.assign(node.style, { left: `${pad + (i % cols) * (tw + gap)}px`, top: `${pad + Math.floor(i / cols) * rh}px`, width: `${tw}px`, height: `${th}px` });
+            // Tiles that stay are not moved: moving a node would stop its preview and drop focus.
+            const at = previous ? previous.nextSibling : traySpacer.firstChild;
+            if (node !== at) traySpacer.insertBefore(node, at || null);
+            previous = node;
+            if (fresh) watchTile(node);
+        });
+    }
+    function watchTile(node) {
+        if (node.classList.contains('aud')) waveObserver.observe(node);
+        else if (node.querySelector('img.pending')) thumbObserver.observe(node);
+    }
+    // The tray's width: dragged between 240 px and half the window, or flipped to half by the button.
+    let trayWide = false, trayLastW = 290;
+    function setTrayWidth(width, wide) {
+        trayWide = wide;
+        const side = $('#ungroupedSide');
+        document.body.style.setProperty('--tray-w', wide ? '50%' : width + 'px');
+        side.classList.toggle('wide', wide);
+        const button = $('#trayWiden');
+        button.title = wide ? 'Narrow' : 'Widen';
+        button.setAttribute('aria-label', wide ? 'Narrow the tray' : 'Widen the tray');
+        button.replaceChildren(icon(wide ? 'narrow' : 'widen'));
+        drawTray();
+    }
+    function startTrayResize(e) {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        const side = $('#ungroupedSide'), row = $('#mainRow').getBoundingClientRect(), right = side.getBoundingClientRect().right, max = row.width / 2;
+        const move = ev => {
+            const w = Math.round(Math.min(max, Math.max(240, right - ev.clientX)));
+            if (w < max - 6) trayLastW = w;
+            setTrayWidth(w, false);
+        };
+        const up = ev => {
+            window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+            document.body.classList.remove('resizing');
+            if (right - ev.clientX >= max - 6) setTrayWidth(trayLastW, true);
+        };
+        document.body.classList.add('resizing');
+        window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+    }
+    // Edit library's tray: an aside beside the grid; U folds it to a rail on the right edge.
     let ungroupedSideBuilt = false;
     function paintUngroupedSide() {
         const side = $('#ungroupedSide'), rail = $('#ungroupedRail'), open = editMode && ungroupedOpen();
         side.hidden = !open; rail.hidden = !editMode || open;
         document.body.classList.toggle('ungrouped-panel', open);
-        if (!editMode || ungroupedSideBuilt) return;
+        if (!editMode) return;
+        if (ungroupedSideBuilt) { if (open) drawTray(); return; }
         ungroupedSideBuilt = true;
         const toggle = () => runEditAction('edit.ungrouped');
         rail.onclick = toggle;
         side.ondragover = e => moveOver(e, { root: true });
         side.ondragleave = e => { if (e.target === e.currentTarget) e.currentTarget.classList.remove('move-drag-over', 'move-invalid'); };
         side.ondrop = e => moveDrop(e, { root: true });
+        const filter = value => { ungroupedQuery = value; paintUngrouped(); };
         side.replaceChildren(
-            h('div', { class: 'row ung-head' }, h('b', { class: 'grow', text: 'Ungrouped' }), h('span', { class: 'mono t3', id: 'ungroupedCount', role: 'status' }),
-                h('button', { type: 'button', class: 'ib', 'aria-label': 'Hide list, U', title: 'Hide list (U)', onclick: toggle }, icon('chev'))),
-            h('label', { class: 'mini-search' }, icon('search'), h('input', { type: 'search', maxlength: 200, placeholder: 'Filter', 'aria-label': 'Filter ungrouped', value: ungroupedQuery, oninput: e => { ungroupedQuery = e.target.value; loadUngrouped(); } })),
-            h('div', { class: 'ungrouped-list', id: 'ungroupedList' }));
+            h('div', { class: 'tray-edge', title: 'Drag to resize · double-click to widen', onpointerdown: startTrayResize, ondblclick: () => setTrayWidth(trayLastW, !trayWide) }),
+            h('div', { class: 'tray-head' },
+                h('div', { class: 'tray-title' }, h('b', { text: 'Ungrouped' }), h('span', { class: 'n', id: 'trayCount', role: 'status' }), h('span', { class: 'grow' }),
+                    h('button', { type: 'button', class: 'ib widen', id: 'trayWiden', title: 'Widen', 'aria-label': 'Widen the tray', onclick: () => setTrayWidth(trayLastW, !trayWide) }, icon('widen')),
+                    h('button', { type: 'button', class: 'ib tray-close', title: 'Close', 'aria-label': 'Close the Ungrouped tray', onclick: toggle }, icon('close'))),
+                h('div', { class: 'tray-tools' },
+                    h('label', { class: 'search' }, icon('search'),
+                        h('input', { id: 'trayq', maxlength: 200, autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Filter ungrouped', oninput: e => filter(e.target.value),
+                            onkeydown: e => { if (e.key !== 'Escape') return; e.stopPropagation(); e.preventDefault(); if (ungroupedQuery) filter(''); else e.target.blur(); } }),
+                        h('button', { type: 'button', class: 'ib x', id: 'trayqClear', title: 'Clear', 'aria-label': 'Clear the filter', onclick: () => { filter(''); $('#trayq').focus(); } }, icon('close'))),
+                    h('button', { type: 'button', class: 'btn sm selall', id: 'trayAll', onclick: toggleTrayAll }))),
+            h('div', { class: 'tray-body ungrouped-list', id: 'ungroupedList' }));
+        paintUngrouped();
+    }
+
+    // ---------- Edit library's tree: every franchise and group, and "Find in library" ----------
+    let editTree = null, treeDivision = null, treeRequest = 0, treeQuery = '', treeActive = '', editTreeBuilt = false;
+    const treeOpen = new Set(); // franchise keys unfolded in the tree
+    function resetTreeView() { treeQuery = ''; treeActive = ''; }
+    async function loadEditTree() {
+        if (!editMode || !api.organizationTree) return;
+        const division = manualDivision(), request = ++treeRequest;
+        if (division !== treeDivision) { treeDivision = division; editTree = null; paintTreeBody(); }
+        if (!division) return;
+        try {
+            const tree = await api.organizationTree({ division });
+            if (request !== treeRequest || !editMode || division !== manualDivision()) return;
+            editTree = tree;
+            paintTreeBody();
+            drawTray(); // the empty state depends on whether any group holds files
+        } catch (err) {
+            if (request === treeRequest) toast(err.message, 'err', { label: 'Retry', run: () => loadEditTree() });
+        }
+    }
+    function paintEditTree() {
+        const nav = $('#editTree');
+        if (!nav) return;
+        nav.hidden = !editMode;
+        if (!editMode) { document.body.classList.remove('edit-tree-open'); return; }
+        if (editTreeBuilt) return;
+        editTreeBuilt = true;
+        const find = value => { treeQuery = value; paintTreeBody(); $('#treeBody').scrollTop = 0; };
+        nav.replaceChildren(
+            h('div', { class: 'tree-top' }, h('label', { class: 'search' }, icon('search'),
+                h('input', { id: 'treeq', maxlength: 200, autocomplete: 'off', spellcheck: 'false', placeholder: 'Find in library', 'aria-label': 'Find in library', oninput: e => find(e.target.value),
+                    onkeydown: e => {
+                        if (e.key === 'Escape') {
+                            e.stopPropagation(); e.preventDefault();
+                            if (treeQuery) { find(''); e.target.value = ''; } else { e.target.blur(); closeTreeDrawer(); }
+                        } else if (e.key === 'Enter') { e.preventDefault(); const hit = treeHits()[0]; if (hit) jumpTo(hit); }
+                        else if (e.key === 'ArrowDown') { e.preventDefault(); $('#treeBody').querySelector('.tnode')?.focus(); }
+                    } }),
+                h('button', { type: 'button', class: 'ib x', id: 'treeqClear', title: 'Clear', 'aria-label': 'Clear the search', onclick: () => { $('#treeq').value = ''; find(''); $('#treeq').focus(); } }, icon('close')))),
+            h('div', { class: 'tree-body', id: 'treeBody' }));
+        paintTreeBody();
+    }
+    const treeHits = () => LV.treeMatches(editTree, ungroupedItems, treeQuery, editWords()[4]);
+    // A tree row: clicking or Enter jumps to it. data-drop and the ids are for the drag targets.
+    function treeNode(hit, cls, data, ...children) {
+        const act = () => jumpTo(hit);
+        const node = h('div', { class: 'tnode ' + cls, role: 'button', tabindex: '0', title: hit.name, ...data, onclick: act,
+            onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); act(); } } }, ...children);
+        const id = hit.type + ':' + hit.key;
+        node.setAttribute('data-hit', id);
+        node.classList.toggle('on', treeActive === id);
+        return node;
+    }
+    const treeName = name => h('span', { class: 'nm', text: name });
+    const treeCount = n => h('span', { class: 'n', text: String(n) });
+    function matchName(name) {
+        const q = treeQuery.trim().toLowerCase(), at = name.toLowerCase().indexOf(q);
+        return h('span', { class: 'nm' }, name.slice(0, at), h('mark', { text: name.slice(at, at + q.length) }), name.slice(at + q.length));
+    }
+    function treeResults() {
+        const hits = treeHits(), shown = hits.slice(0, 160);
+        if (!hits.length) return [h('div', { class: 'tree-none', text: `Nothing matches “${treeQuery.trim()}”` })];
+        const data = r => r.type === 'f' ? { 'data-drop': 'tree-fr', 'data-f': r.key } : r.type === 'v' ? { 'data-drop': 'tree-sec', 'data-f': r.franchiseKey, 'data-v': r.sectionId }
+            : r.type === 'g' ? { 'data-drop': 'tree-g', 'data-g': r.key } : {};
+        const rows = shown.map(r => treeNode(r, 'res', data(r), h('span', { class: 'col' }, matchName(r.name),
+            h('span', { class: 'path', text: r.type === 'i' ? `${editWords()[0]} · ${r.path}` : r.path }))));
+        if (hits.length > shown.length) rows.push(h('div', { class: 'tree-none', text: `and ${hits.length - shown.length} more · type to narrow` }));
+        return rows;
+    }
+    function treeRows() {
+        const rows = [], franchises = state.kind === 'video' || state.kind === 'music' || editTree.franchises.length;
+        if (franchises) {
+            rows.push(h('div', { class: 'thead', 'data-drop': 'tree-root', text: 'Franchises' }));
+            if (!editTree.franchises.length) rows.push(h('div', { class: 'tree-none', text: 'None' }));
+        }
+        for (const f of editTree.franchises) {
+            const shut = !treeOpen.has(f.key);
+            const twist = h('span', { class: 'tw' + (shut ? ' shut' : ''), title: shut ? 'Expand' : 'Collapse',
+                onclick: e => { e.stopPropagation(); if (shut) treeOpen.add(f.key); else treeOpen.delete(f.key); paintTreeBody(); } }, icon('chev'));
+            rows.push(treeNode({ type: 'f', key: f.key, name: f.name }, 'fr-node', { 'data-drop': 'tree-fr', 'data-f': f.key }, twist,
+                h('span', { class: 'sw', style: 'background: ' + (f.color ? tagColour(f.color) : 'var(--line-2)') }), treeName(f.name), treeCount(f.groups.length)));
+            if (!shut) for (const x of f.sections) rows.push(treeNode({ type: 'v', key: x.id, name: x.name, franchiseKey: f.key, sectionId: x.id }, 'l1 sec-node',
+                { 'data-drop': 'tree-sec', 'data-f': f.key, 'data-v': x.id }, treeName(x.name), treeCount(x.count)));
+        }
+        rows.push(h('div', { class: 'thead', 'data-drop': 'tree-loose', text: editWords()[4] }));
+        if (!editTree.loose.length) rows.push(h('div', { class: 'tree-none', text: 'None' }));
+        for (const g of editTree.loose) {
+            const mini = coverEl({ key: g.key, source: 'folders' });
+            mini.classList.add('mini');
+            if (state.kind === 'video') mini.classList.add('vid');
+            rows.push(treeNode({ type: 'g', key: g.key, name: g.name }, 'loose-node', { 'data-drop': 'tree-g', 'data-g': g.key }, mini, treeName(g.name), treeCount(g.count)));
+        }
+        return rows;
+    }
+    function paintTreeBody() {
+        const body = $('#treeBody');
+        if (!body) return;
+        $('#treeqClear').hidden = !treeQuery;
+        $('#treeq').value = treeQuery;
+        const top = body.scrollTop, focused = document.activeElement?.closest?.('#treeBody .tnode')?.getAttribute('data-hit');
+        body.replaceChildren(...(!editTree ? Array.from({ length: 9 }, () => h('div', { class: 'sk sk-row' })) : treeQuery.trim() ? treeResults() : treeRows()));
+        body.scrollTop = top;
+        if (focused) body.querySelector(`.tnode[data-hit="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+    }
+    // Runs `find` until it returns an element: bands and panels draw after their data arrives.
+    async function waitFor(find, tries = 30) {
+        for (let i = 0; i < tries; i++) {
+            const el = find();
+            if (el) return el;
+            await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        return null;
+    }
+    let jumpRequest = 0;
+    // Shows what a tree row names. It only opens things: a band or group that is open stays open.
+    async function jumpTo(hit) {
+        const request = ++jumpRequest, kind = state.kind;
+        const stale = () => request !== jumpRequest || !editMode || kind !== state.kind;
+        treeActive = hit.type + ':' + hit.key;
+        for (const node of document.querySelectorAll('#treeBody .tnode')) node.classList.toggle('on', node.getAttribute('data-hit') === treeActive);
+        closeTreeDrawer();
+        const middle = el => el?.scrollIntoView({ block: 'center' });
+        if (hit.type === 'i' && !hit.groupKey) return showTrayFile(hit.key);
+        const franchise = hit.type === 'f' ? hit.key : hit.franchiseKey;
+        const groupKey = hit.type === 'g' ? hit.key : hit.groupKey;
+        const q = key => CSS.escape(key);
+        const find = () => groupKey ? document.querySelector(`#grid .card[data-key="${q(groupKey)}"]`)
+            : hit.type === 'v' ? document.querySelector(`#grid .sec[data-section="${q(hit.sectionId)}"]`)
+            : document.querySelector(`#grid .fr.band[data-key="${q(franchise)}"] > .fr-head`);
+        // A franchise or loose group past the first page: load pages until it is there.
+        const top = franchise || groupKey;
+        while (!itemByKey(top) && state.hasMore && !state.loading) {
+            state.page += 1;
+            await runSearch(false);
+            if (stale()) return;
+        }
+        if (franchise && !franchiseOpen.has(franchise)) { franchiseOpen.add(franchise); paintBands(); }
+        const target = await waitFor(find);
+        if (stale() || !target) return;
+        middle(target);
+        if (!groupKey) return;
+        if (hit.type === 'g' || hit.groupKey) {
+            if (editOpen?.key !== groupKey) await openEditPanel(groupKey, target, { scroll: false });
+            if (stale()) return;
+        }
+        if (hit.type !== 'i') return middle(find());
+        const row = await waitFor(() => document.querySelector(`.edit-panel [data-key="${q(hit.key)}"]`));
+        if (stale() || !row) return;
+        middle(row);
+        if (!basket.items.has(hit.key)) { setBasket({ keys: [hit.key], anchor: hit.key }); }
+    }
+    function showTrayFile(key) {
+        if (!trayList().some(i => i.key === key)) ungroupedQuery = '';
+        if (!ungroupedOpen()) {
+            if (narrowWin.matches) narrowUngrouped = true;
+            else saveEditSetting({ showUngroupedPanel: true });
+            paintLibView();
+        }
+        paintEditBar(); paintUngrouped();
+        const body = $('#ungroupedList'), i = trayList().findIndex(item => item.key === key);
+        if (i < 0 || !trayGeometry) return;
+        const { cols, rh, pad } = trayGeometry;
+        body.scrollTop = pad + Math.floor(i / cols) * rh - (body.clientHeight - rh) / 2;
+        drawTray();
+        setBasket({ keys: [key], anchor: key });
+    }
+    // Under 860 px the tree is a drawer over the grid.
+    const treeDrawerOpen = () => document.body.classList.contains('edit-tree-open');
+    function closeTreeDrawer() { document.body.classList.remove('edit-tree-open'); }
+    function openTreeDrawer() {
+        document.body.classList.add('edit-tree-open');
+        if (narrowWin.matches && narrowUngrouped) { narrowUngrouped = false; paintLibView(); paintEditBar(); }
     }
 
     async function openGroupActions(item) {
@@ -2864,6 +3212,10 @@
     let narrowUngrouped = false;
     const ungroupedOpen = () => narrowWin.matches ? narrowUngrouped : !!state.settings?.showUngroupedPanel;
     narrowWin.addEventListener('change', () => { narrowUngrouped = false; if (editMode) { paintLibView(); paintEditBar(); } });
+    $('#editTreeBtn').addEventListener('click', () => treeDrawerOpen() ? closeTreeDrawer() : openTreeDrawer());
+    document.addEventListener('mousedown', e => {
+        if (treeDrawerOpen() && !e.target.closest?.('#editTree, #editTreeBtn, #editBar, #cardMenu, dialog')) closeTreeDrawer();
+    });
     const focusedCard = () => document.activeElement?.closest?.('.card') || null;
     // The selection wins when there is one, otherwise the focused card.
     function editTargets() {
@@ -3182,6 +3534,12 @@
 
     document.addEventListener('keydown', e => {
         if (document.querySelector('dialog[open]')) return;
+        if (editMode && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
+            e.preventDefault(); e.stopImmediatePropagation();
+            if (window.matchMedia('(max-width: 860px)').matches) openTreeDrawer();
+            $('#treeq')?.focus(); $('#treeq')?.select();
+            return;
+        }
         if (e.key !== 'Escape') {
             const typing = e.target?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target?.tagName);
             if (!typing && ['Tab', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) document.body.classList.add('kbd');
@@ -3198,6 +3556,7 @@
         }
         if (moveDrag) { e.preventDefault(); cancelMoveDrag(); return; }
         if ($('#cardMenu')?.hidden === false) return; // Esc closes an open menu first (its own listener)
+        if (editMode && treeDrawerOpen()) { e.preventDefault(); closeTreeDrawer(); return; }
         if (editMode) {
             const typing = e.target?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target?.tagName);
             const selected = groupSel.size || basket.sel.keys.length;
@@ -3693,7 +4052,7 @@
     function setPeaks(item, peaks, onlyNew = false) {
         if (!peaks || (onlyNew && waves.has(item.key))) return;
         waves.set(item.key, peaks);
-        const card = document.querySelector(`.card[data-key="${CSS.escape(item.key)}"]`);
+        const card = document.querySelector(`.card[data-key="${CSS.escape(item.key)}"], .titem[data-key="${CSS.escape(item.key)}"]`);
         if (card) drawWave(card.querySelector('canvas.wave'), peaks);
         if (state.playerIndex >= 0 && state.items[state.playerIndex] === item) drawWave($('#pStage canvas.wave'), peaks);
         clearTimeout(wavesSave);
@@ -3757,7 +4116,10 @@
     let waveQueue = [];
     let waveBusy = 0;
     // A new search drops the old cards: stop watching them so they can be freed.
-    function releaseCardObservers() { thumbObserver.disconnect(); waveObserver.disconnect(); dirtyWaves.disconnect(); waveQueue = []; }
+    function releaseCardObservers() {
+        thumbObserver.disconnect(); waveObserver.disconnect(); dirtyWaves.disconnect(); waveQueue = [];
+        if (typeof trayTiles !== 'undefined') for (const tile of trayTiles.values()) watchTile(tile); // the tray's tiles stay
+    }
     const waveObserver = new IntersectionObserver(entries => {
         for (const en of entries) {
             const item = itemByKey(en.target.dataset.key);
@@ -4600,7 +4962,7 @@
     }
     function paintBands() {
         const grid = $('#grid'), scroller = $('#scroller'), scroll = scroller.scrollTop, restore = anchorView(scroller, grid), online = onlineAudio();
-        const { franchises, loose, ungrouped } = LV.bandLayout(state.items, { showUngroupedBelow: online || (state.settings.showUngroupedBelow !== false && !(editMode && ungroupedOpen())) });
+        const { franchises, loose, ungrouped } = LV.bandLayout(state.items, { showUngroupedBelow: !editMode && (online || state.settings.showUngroupedBelow !== false) });
         bandsApplied = true; grid.classList.add('bands'); scroller.dataset.bands = '1';
         // Every node is rebuilt: the card or franchise head that had keyboard focus gets it back below.
         const had = document.activeElement?.closest?.('#grid .card[data-key], #grid .fr-head');

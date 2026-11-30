@@ -66,7 +66,8 @@ test('manual Library IPC exposes bounded Ungrouped query and validates mutations
     assert.deepEqual(remembered, []);
     for (const bad of [null, [], { action: 'create', division: 'music', role: 'set', label: {} }, { action: 'move', keys: [{}] }, { action: 'rename', keys: ['g'], label: 'X', expectedRevision: '1' }, { action: 'create', division: 'music', role: 'set', label: 'X', upload: true }]) assert.throws(() => h.get('stock:editGroups')(bad));
     assert.throws(() => h.get('stock:organizationUngrouped')({ division: 'image', limit: 10000 }), /Invalid/);
-    for (const file of ['plugin/preload.js', 'plugin/js/mock-api.js']) assert.match(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), /organizationUngrouped:/);
+    for (const file of ['plugin/preload.js', 'plugin/js/mock-api.js']) for (const name of [/organizationUngrouped:/, /organizationTree:/]) assert.match(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), name);
+    assert.equal(h.get('stock:organizationTree')({ division: 'image' }).loose[0].name, 'Empty');
 });
 
 

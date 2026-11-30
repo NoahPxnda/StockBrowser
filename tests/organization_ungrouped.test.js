@@ -48,3 +48,52 @@ test('Ungrouped leaves out folder files that are no longer listed, and keeps the
     refresh(files);
     assert.equal(org.ungrouped({ division: 'image' }).total, 2);
 });
+
+const asset = (n, title) => ({ key: `folders:audio:${n}`, source: 'folders', kind: 'audio', division: 'music', title, path: path.join('fixture', `${n}.mp3`) });
+function stocked(assets) {
+    const org = new LibraryOrganization({ file: path.join(tempDir(), 'organization.json') });
+    org.store.reconcile({ inventory: assets, groups: [], groupOverrides: {}, coverOverrides: {} });
+    org.inventory = new Map(assets.map(a => [a.key, a]));
+    org.current();
+    const edit = change => { org.edit({ ...change, expectedRevision: org.doc.revision }); return org.doc.state.groups.at(-1)?.id; };
+    return { org, edit };
+}
+
+test('Ungrouped is ordered by shown name, across pages, and a removed file returns to its place', () => {
+    const assets = [asset('a', 'item 10'), asset('b', 'item 2'), asset('c', 'zzz'), asset('d', 'item 1')];
+    const { org, edit } = stocked(assets);
+    edit({ action: 'display', keys: [assets[2].key], names: { [assets[2].key]: 'Alpha' } });
+    const names = options => org.ungrouped({ division: 'music', ...options }).items.map(i => i.name);
+    assert.deepEqual(names(), ['Alpha', 'item 1', 'item 2', 'item 10']);
+    assert.deepEqual([...names({ limit: 2 }), ...names({ offset: 2, limit: 2 })], names());
+    const group = edit({ action: 'create', division: 'music', role: 'set', label: 'Set' });
+    edit({ action: 'move', keys: [assets[1].key], targetId: group });
+    assert.deepEqual(names(), ['Alpha', 'item 1', 'item 10']);
+    edit({ action: 'remove', keys: [assets[1].key] });
+    assert.deepEqual(names(), ['Alpha', 'item 1', 'item 2', 'item 10']);
+});
+
+test('tree lists franchises with dividers and their own album order, and loose albums by name', () => {
+    const assets = [1, 2, 3, 4, 5].map(n => asset(String(n), `Track ${n}`));
+    const { org, edit } = stocked(assets);
+    const create = (label, role = 'set', parentId = null) => edit({ action: 'create', division: 'music', role, label, parentId });
+    const loose10 = create('Loose 10'), loose2 = create('Loose 2'), gone = create('Gone');
+    const fr = create('Franchise', 'umbrella'), alpha = create('Alpha', 'set', fr), omega = create('Omega', 'set', fr);
+    edit({ action: 'reorder', division: 'music', parentId: fr, order: [omega, alpha] });
+    org.editSections({ action: 'create', groupId: fr, label: 'Disc', expectedRevision: org.doc.revision });
+    const section = org.doc.state.sections[0].id;
+    [loose10, loose2, gone, omega].forEach((targetId, i) => edit({ action: 'move', keys: [assets[i].key], targetId }));
+    org.listed = new Set(assets.filter((_, i) => i !== 2).map(a => a.key));
+    const tree = org.tree({ division: 'music' });
+    assert.equal(tree.revision, org.doc.revision);
+    assert.equal(tree.franchises.length, 1);
+    const [f] = tree.franchises;
+    assert.deepEqual([f.id, f.key, f.name, typeof f.color], [fr, `folders:audio:${fr}`, 'Franchise', 'number']);
+    assert.deepEqual(f.sections, [{ id: section, name: 'Disc', count: 0 }]);
+    assert.deepEqual(f.groups.map(g => [g.name, g.count, g.sectionId]), [['Omega', 1, null], ['Alpha', 0, null]]);
+    assert.deepEqual(tree.loose.map(g => [g.name, g.count]), [['Loose 2', 1], ['Loose 10', 1]]);
+    assert.deepEqual(tree.loose[0], { id: loose2, key: `folders:audio:${loose2}`, name: 'Loose 2', count: 1, files: [{ key: assets[1].key, name: 'Track 2' }] });
+    edit({ action: 'move', keys: [alpha], targetId: fr, sectionId: section });
+    assert.equal(org.tree({ division: 'music' }).franchises[0].sections[0].count, 1);
+    for (const bad of [null, [], {}, { division: 'bad' }, { division: 'music', query: '' }]) assert.throws(() => org.tree(bad), /Invalid/);
+});

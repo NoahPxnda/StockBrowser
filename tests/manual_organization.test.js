@@ -13,7 +13,7 @@ function fixture() {
         constructor(tag, attrs = {}, children = []) {
             Object.assign(this, attrs); this.tag = tag; this.attrs = attrs; this.children = children.flat().filter(Boolean);
             this.textContent = attrs.text || ''; this.value = attrs.value || ''; this.listeners = {};
-            this.classList = { toggle() {}, add() {}, remove() {} };
+            this.classList = { toggle() {}, add() {}, remove() {}, contains: () => false };
         }
         append(...children) { this.children.push(...children.filter(Boolean)); }
         replaceChildren(...children) { this.children = children.filter(Boolean); }
@@ -53,7 +53,8 @@ function fixture() {
     const source = fs.readFileSync(require.resolve('../plugin/js/app.js'), 'utf8');
     Object.assign(context.api, { draftOpen: async () => ({ changes: 0, undo: '', redo: '' }), draftState: async () => ({ changes: 0, dirty: false, undo: '', redo: '', touched: { ids: [], divisions: [] } }),
         draftSave: async () => ({ changes: 0, removed: 0 }), draftDiscard: async () => {} });
-    Object.assign(context, { savePrefs() {}, syncControls() {}, beginSearchSession() {}, albumPanel: {}, franchiseOpen: new Set(), setTimeout, clearTimeout });
+    Object.assign(context, { savePrefs() {}, syncControls() {}, beginSearchSession() {}, albumPanel: {}, franchiseOpen: new Set(), ungroupedByKey: new Map(), setTimeout, clearTimeout,
+        window: { addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }) } });
     vm.createContext(context);
     vm.runInContext(source.slice(source.indexOf('    // ---------- picked group cards'), source.indexOf('    // Seeks the card')), context);
     const sandbox = { window: {}, document };
@@ -175,30 +176,34 @@ test('keyboard Remove sends no targetId, the same payload as a drag to the root'
 });
 
 
-test('Ungrouped queries cover all divisions, paginate without duplicates, restart and ignore late results', async () => {
+test('Ungrouped loads the whole list, restarts on a revision change and ignores late results', async () => {
     const f = fixture();
     const queries = [];
-    let revision = 1, pending;
+    let revision = 1, hold = false, pending, bump = false;
     f.context.api.organizationUngrouped = async opts => {
         queries.push(opts);
-        if (opts.query === 'late') return new Promise(resolve => { pending = resolve; });
-        const offset = opts.expectedRevision && opts.expectedRevision !== revision ? 0 : opts.offset;
-        const rows = Array.from({ length: 85 }, (_, n) => ({ key: 'loose-' + n, title: 'Track ' + n, source: 'folders', category: opts.division }));
-        return { revision, restart: offset !== opts.offset, matching: 85, total: 85, items: rows.slice(offset, offset + opts.limit), hasMore: offset + opts.limit < 85 };
+        if (hold) { hold = false; return new Promise(resolve => { pending = resolve; }); }
+        if (bump && opts.offset) { bump = false; revision++; }
+        const restart = opts.expectedRevision !== undefined && opts.expectedRevision !== revision;
+        const offset = restart ? 0 : opts.offset;
+        const rows = Array.from({ length: 450 }, (_, n) => ({ key: 'loose-' + n, title: 'Track ' + n, source: 'folders', category: opts.division }));
+        return { revision, restart, matching: 450, total: 450, items: rows.slice(offset, offset + opts.limit), hasMore: offset + opts.limit < 450 };
     };
+    const whole = () => assert.deepEqual([f.run('ungroupedItems.length'), f.run('new Set(ungroupedItems.map(i => i.key)).size'), f.run('ungroupedByKey.size')], [450, 450, 450]);
     await f.run('setEditMode(true)');
-    await f.run('loadUngrouped(true)');
-    await f.run('loadUngrouped(true)');
-    assert.equal(f.run('ungroupedItems.length'), 85);
-    assert.equal(f.run('new Set(ungroupedItems.map(i => i.key)).size'), 85);
-    revision++;
-    await f.run('loadUngrouped(true)');
-    assert.equal(f.run('ungroupedItems.length'), 40, 'revision change restarts the page');
-    const late = f.run("ungroupedQuery = 'late'; loadUngrouped()");
-    await f.run("ungroupedQuery = 'current'; loadUngrouped()");
+    await f.run('loadUngrouped()');
+    whole();
+    assert.equal(queries.at(-1).limit, 200);
+    bump = true;
+    await f.run('loadUngrouped()');
+    whole();
+    hold = true;
+    const late = f.run('loadUngrouped()');
+    await tick();
+    await f.run('loadUngrouped()');
     pending({ revision, matching: 0, total: 0, items: [], hasMore: false });
     await late;
-    assert.equal(f.run('ungroupedItems.length'), 40, 'late search never replaces the current list');
+    whole();
     for (const [kind, division] of [['audio', 'sfx'], ['music', 'music'], ['video', 'video'], ['image', 'image'], ['texture', 'texture'], ['gif', 'gif']]) {
         f.context.state.kind = kind;
         await f.run('loadUngrouped()');

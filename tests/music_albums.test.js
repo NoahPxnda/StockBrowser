@@ -83,3 +83,22 @@ test('cover choices also come from iTunes and Deezer, also when MusicBrainz is b
     assert.equal(list.length, 2);
     assert.match(list[0].url, /600x600bb/);
 });
+
+test('groupsOnly search returns groups alone, franchises first, loose albums by name', async t => {
+    const dir = tempDir();
+    fs.writeFileSync(path.join(dir, 'a.mp3'), 'x');
+    fs.writeFileSync(path.join(dir, 'b.mp3'), 'x');
+    const settings = tempSettings({ localFolders: [dir], folderTypes: { [dir]: 'music' } });
+    const { LibraryOrganization } = require('../plugin/core/libraryorganization');
+    const org = new LibraryOrganization({ file: path.join(settings.get('libraryDir'), 'organization.json') });
+    folders.setOrganization(org); t.after(() => folders.setOrganization(null));
+    const search = extra => folders.search({ query: '', kind: 'audio', page: 1, perPage: 50, groups: true, ...extra }, { settings });
+    await search();
+    for (const [label, role] of [['Disc 10', 'set'], ['Disc 2', 'set'], ['Zed', 'umbrella']]) org.edit({ action: 'create', division: 'music', role, label, expectedRevision: org.current().revision });
+    const only = await search({ groupsOnly: true });
+    assert.deepEqual(only.items.map(i => i.title), ['Zed', 'Disc 2', 'Disc 10']);
+    assert.equal(only.total, 3);
+    const all = await search();
+    assert.deepEqual(all.items.slice(0, 3).map(i => i.title), ['Zed', 'Disc 2', 'Disc 10']);
+    assert.equal(all.total, 5);
+});

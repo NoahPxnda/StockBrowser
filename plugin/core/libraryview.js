@@ -76,5 +76,29 @@
         return list.slice(0, n);
     }
 
-    return { effective, insertMembers, removeMembers, isFranchise, bandLayout, libraryOrder, trackName, coverTint, pickRandom };
+    // "Find in library": franchises, dividers, groups, then at most 40 files (grouped ones in tree order, then ungrouped).
+    function treeMatches(tree, ungrouped, query, looseHead) {
+        const q = String(query || '').trim().toLowerCase();
+        if (!q || !tree) return [];
+        const hit = name => String(name).toLowerCase().includes(q);
+        const franchises = [], dividers = [], groups = [], items = [];
+        const files = (g, franchiseKey) => { for (const x of g.files) if (hit(x.name)) items.push({ type: 'i', key: x.key, name: x.name, path: g.name, groupKey: g.key, franchiseKey }); };
+        for (const f of tree.franchises) {
+            if (hit(f.name)) franchises.push({ type: 'f', key: f.key, name: f.name, path: 'Franchise' });
+            for (const s of f.sections) if (hit(s.name)) dividers.push({ type: 'v', key: s.id, name: s.name, path: f.name, franchiseKey: f.key, sectionId: s.id });
+            for (const g of f.groups) {
+                const section = f.sections.find(s => s.id === g.sectionId);
+                if (hit(g.name)) groups.push({ type: 'g', key: g.key, name: g.name, path: f.name + (section ? ' › ' + section.name : ''), franchiseKey: f.key, sectionId: g.sectionId || undefined });
+                files(g, f.key);
+            }
+        }
+        for (const g of tree.loose) {
+            if (hit(g.name)) groups.push({ type: 'g', key: g.key, name: g.name, path: looseHead });
+            files(g);
+        }
+        for (const x of ungrouped) if (hit(x.title)) items.push({ type: 'i', key: x.key, name: x.title, path: 'Ungrouped' });
+        return [...franchises, ...dividers, ...groups, ...items.slice(0, 40)];
+    }
+
+    return { treeMatches, effective, insertMembers, removeMembers, isFranchise, bandLayout, libraryOrder, trackName, coverTint, pickRandom };
 });

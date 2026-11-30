@@ -1572,6 +1572,9 @@ body.editing #grid.bands .sec-label:has(> .sec-end:is(:hover, :focus-within))::a
 @media (hover: none) { .sec-end { width: 16px; margin-left: 0; } .sec-add { opacity: 1; pointer-events: auto; } body.editing #grid.bands .sec-label::after { min-width: 0; } }
 .sec-new input { font: 500 12px var(--font); color: var(--text); background: var(--field); border: 1px solid var(--accent-line); border-radius: 4px; box-shadow: 0 0 0 3px var(--accent-soft); padding: 1px 5px; outline: 0; width: 220px; max-width: 320px; text-transform: none; letter-spacing: 0; }
 @media (max-width: 860px) { body.editing { --cover: 116px; } }
+/* Edit library as the prototype shows it: thin scrollbars, a bare title bar. */
+body.editing * { scrollbar-color: var(--line-2) transparent; scrollbar-width: thin; }
+body.editing .titlebar > :is(img, span) { visibility: hidden; }
 body.editing #grid.bands .card.alb.picked { background: var(--accent-soft); border: 0; box-shadow: none; }
 body.editing #grid.bands .card.alb.picked .cover { transform: scale(.94); }
 body.editing #grid.bands .card.alb.picked .t { color: var(--accent); }

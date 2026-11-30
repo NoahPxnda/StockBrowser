@@ -1917,7 +1917,7 @@
         document.body.classList.toggle('editing', editMode);
         const bar = $('#editBar'), frame = $('#editFrame');
         frame.hidden = !editMode; bar.hidden = true;
-        document.body.classList.toggle('ungrouped-panel', editMode && !!state.settings?.showUngroupedPanel);
+        document.body.classList.toggle('ungrouped-panel', editMode && ungroupedOpen());
         for (const box of document.querySelectorAll('#grid .inline-pick')) box.checked = groupSel.has(box.dataset.key);
         let firstLoose = null;
         for (const card of document.querySelectorAll('#grid .card')) {
@@ -2545,7 +2545,7 @@
     // Edit library's Ungrouped list (EditMode board): an aside beside the grid; U folds it to a rail on the right edge.
     let ungroupedSideBuilt = false;
     function paintUngroupedSide() {
-        const side = $('#ungroupedSide'), rail = $('#ungroupedRail'), open = editMode && !!state.settings?.showUngroupedPanel;
+        const side = $('#ungroupedSide'), rail = $('#ungroupedRail'), open = editMode && ungroupedOpen();
         side.hidden = !open; rail.hidden = !editMode || open;
         document.body.classList.toggle('ungrouped-panel', open);
         if (!editMode || ungroupedSideBuilt) return;
@@ -2859,6 +2859,11 @@
     // ---------- Edit mode: view, keys and the open-group panel (chunk 209) ----------
     const EDIT_IDS = Shortcuts.ACTIONS.filter(a => a.scope === 'edit').map(a => a.id);
     const saveEditSetting = patch => { Object.assign(state.settings, patch); api.saveSettings(patch).catch(() => {}); };
+    // A narrow window folds the Ungrouped list by itself; opening it there lasts until the width changes and is not saved.
+    const narrowWin = window.matchMedia('(max-width: 600px)');
+    let narrowUngrouped = false;
+    const ungroupedOpen = () => narrowWin.matches ? narrowUngrouped : !!state.settings?.showUngroupedPanel;
+    narrowWin.addEventListener('change', () => { narrowUngrouped = false; if (editMode) { paintLibView(); paintEditBar(); } });
     const focusedCard = () => document.activeElement?.closest?.('.card') || null;
     // The selection wins when there is one, otherwise the focused card.
     function editTargets() {
@@ -2893,7 +2898,8 @@
         switch (act) {
         case 'edit.contents': setEditContents(editContents() === 'thumbs' ? 'names' : 'thumbs'); return;
         case 'edit.ungrouped':
-            saveEditSetting({ showUngroupedPanel: !state.settings.showUngroupedPanel });
+            if (narrowWin.matches) narrowUngrouped = !narrowUngrouped;
+            else saveEditSetting({ showUngroupedPanel: !state.settings.showUngroupedPanel });
             paintLibView(); paintEditBar(); return;
         case 'edit.undo': return undoGroupEdit();
         case 'edit.redo': return redoGroupEdit();
@@ -4594,7 +4600,7 @@
     }
     function paintBands() {
         const grid = $('#grid'), scroller = $('#scroller'), scroll = scroller.scrollTop, restore = anchorView(scroller, grid), online = onlineAudio();
-        const { franchises, loose, ungrouped } = LV.bandLayout(state.items, { showUngroupedBelow: online || (state.settings.showUngroupedBelow !== false && !(editMode && state.settings.showUngroupedPanel)) });
+        const { franchises, loose, ungrouped } = LV.bandLayout(state.items, { showUngroupedBelow: online || (state.settings.showUngroupedBelow !== false && !(editMode && ungroupedOpen())) });
         bandsApplied = true; grid.classList.add('bands'); scroller.dataset.bands = '1';
         // Every node is rebuilt: the card or franchise head that had keyboard focus gets it back below.
         const had = document.activeElement?.closest?.('#grid .card[data-key], #grid .fr-head');

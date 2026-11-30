@@ -50,7 +50,6 @@ const DEFAULTS = {
     uiScale: 'auto',           // auto | smaller | larger | fixed: Settings → General → Interface size
     musicLayout: 'list',       // list | grid: Music albums and tracks as compact rows or as cards
     albumTracks: 'list',       // list | grid: the tracks inside an opened album as rows or as cards
-    editView: 'grid',          // grid | list | row: the whole edit-mode page (chunk 209)
     editContents: {},          // media kind -> names | thumbs: how an open group shows its members in edit mode
     onlineCovers: false,      // look up missing album covers on MusicBrainz / Cover Art Archive
     soundQuality: 'hq-mp3',    // hq-mp3 | original (needs Freesound login)
@@ -139,10 +138,8 @@ const VAULTED_SECRETS = ['aiKeys', 'lastfmKey', 'tmdbKey'];
 const pick = (from, keys) => Object.fromEntries(keys.filter(k => from && Object.hasOwn(from, k)).map(k => [k, from[k]]));
 
 // Edit-mode presentation choices: anything unknown falls back to the default.
-const EDIT_VIEWS = ['grid', 'list', 'row'];
 function editChoices(patch) {
     const out = {};
-    if ('editView' in patch) out.editView = EDIT_VIEWS.includes(patch.editView) ? patch.editView : 'grid';
     if ('editContents' in patch) {
         const c = patch.editContents, o = {};
         if (c && typeof c === 'object' && !Array.isArray(c)) for (const [k, v] of Object.entries(c)) if (v === 'names' || v === 'thumbs') o[k] = v;

@@ -179,21 +179,17 @@ test('chunk 248: the redrawn pages use the prototype cards, and Backup buttons e
     for (const id of ['excludePick', 'setupExport', 'setupImport']) assert.ok(dlg.includes(`id="${id}"`), id);
 });
 
-test('chunk 209: editView and editContents fall back to defaults', () => {
+test('chunk 209: editContents fall back to defaults', () => {
     const os = require('os');
     const { Settings, DEFAULTS } = require('../plugin/core/settings');
-    assert.strictEqual(DEFAULTS.editView, 'grid');
     assert.deepStrictEqual(DEFAULTS.editContents, {});
     const file = path.join(tempDir('sb209-'), 'settings.json');
-    fs.writeFileSync(file, JSON.stringify({ editView: 'bogus', editContents: { music: 'names', video: 'huge', sfx: 3 } }));
+    fs.writeFileSync(file, JSON.stringify({ editContents: { music: 'names', video: 'huge', sfx: 3 } }));
     const s = new Settings(file);
-    assert.strictEqual(s.get('editView'), 'grid');
     assert.deepStrictEqual(s.get('editContents'), { music: 'names' });
-    s.update({ editView: 'row', editContents: 'x' });
-    assert.strictEqual(s.get('editView'), 'row');
+    s.update({ editContents: 'x' });
     assert.deepStrictEqual(s.get('editContents'), {});
-    s.update({ editView: 'nope', editContents: { video: 'thumbs' } });
-    assert.strictEqual(s.get('editView'), 'grid');
+    s.update({ editContents: { video: 'thumbs' } });
     assert.deepStrictEqual(s.get('editContents'), { video: 'thumbs' });
 });
 

@@ -76,7 +76,7 @@ function cards(settings, items) {
     const context = { editMode: false, window: { StockAppearance: A }, state: { settings, items, site: 'folders' }, inlineCache: new Map(), groupSel: new Set(), basket: { items: new Map() }, listView: null,
         h: (tag, attrs, ...children) => new Element(tag, attrs, children), fileUrl: src => 'file://' + src, icon: name => new Element('svg', { name }),
         countText: item => `${item.playlist.count || 0} tracks`, groupName: item => item.group.type, groupWord: item => item.group.type,
-        cardTitle: item => item.title, isFolderGroup: () => true, listUnit: () => 'track', openWord: () => 'album',
+        cardTitle: item => item.title, isFolderGroup: () => true, listUnit: () => 'track',
         canMark: () => false, editEligible: () => false, canConvert: () => false, tagRow: noop, paintFlags: noop,
         thumbObserver: { observe: noop }, SITE_LABEL: {}, inlineOpen: new Set(), marks: new Map(), fmtDuration: String,
     };

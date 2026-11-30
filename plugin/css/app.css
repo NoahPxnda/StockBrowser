@@ -478,7 +478,6 @@ button.link:hover { text-decoration: underline; }
 .card.is-folder-group::before { top: -3px; height: 5px; }
 .card.is-folder-group::after { display: none; }
 .card.is-folder-group .actions { flex-wrap: wrap; gap: 4px; margin-top: 4px; }
-.card.is-folder-group .group-edit { flex: none; font-size: 11px; padding: 3px 6px; }
 /* Albums, series and seasons in the Music view (a 4:1 strip would stretch the cover): a compact card, cover on the left. */
 .grid.audio .card.is-playlist {
     display: grid; grid-template-columns: var(--group-cover) minmax(0, 1fr); grid-template-rows: auto auto 1fr; align-items: start; margin-top: 8px; overflow: hidden;
@@ -883,7 +882,6 @@ html.hide-help .help:not(.dev-note), html.hide-help .explain, html.hide-help .se
 body.editing #scroller { box-shadow: inset 0 0 0 2px var(--accent-ring); background-image: repeating-linear-gradient(45deg, rgba(255,255,255,.012) 0 12px, transparent 12px 24px); }
 body.editing .card { cursor: grab; }
 /* Edit mode, matching the approved prototype: quiet cards, a corner select box, franchises as framed boxes. */
-body:not(.editing) .card .group-edit { display: none; }
 body.editing .card > .edit-pick { position: absolute; top: 8px; left: 8px; z-index: 5; width: 22px; height: 22px; padding: 0; border-radius: var(--r-sm); background: rgba(0,0,0,.65); border: 1px solid rgba(255,255,255,.4); justify-content: center; overflow: hidden; font-size: 0; }
 body.editing .card > .edit-pick input { margin: 0; }
 body.editing .grid .card.is-folder-group[data-role="umbrella"].inline-expanded { display: none; }
@@ -934,18 +932,6 @@ body.editing .card > .edit-pick:has(input:checked)::after { content: "✓"; posi
 .card.loose-first { position: relative; }
 .card.loose-first::before { content: ""; position: absolute; left: -9px; top: 0; bottom: 0; border-left: 1px solid var(--field-line); pointer-events: none; }
 body.ungrouped-panel .card.loose-file { display: none; }
-/* Ungrouped list preview and scrub ladder (chunk 212). */
-#ungroupedPreview { position: fixed; z-index: 70; width: 260px; display: flex; flex-direction: column; gap: 8px; padding: 10px; background: var(--panel); border: 1px solid var(--field-line); border-radius: var(--r-card); box-shadow: 0 8px 24px rgba(0, 0, 0, .4); }
-#ungroupedPreview[hidden] { display: none; }
-#ungroupedPreview video { width: 100%; border-radius: var(--r-ctl); background: #000; }
-#ungroupedPreview .ung-title { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#ungroupedPreview .ung-ladder { display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--muted); }
-#ungroupedPreview .ung-ladder span { padding: 1px 5px; border-radius: var(--r-ctl); border: 1px solid var(--line); }
-#ungroupedPreview .ung-ladder span.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 700; }
-#ungroupedPreview .ung-ladder span.ung-rate { margin-left: auto; border: 0; font-weight: 700; color: var(--text); }
-#ungroupedPreview .ung-line { height: 3px; border-radius: 2px; background: var(--line); overflow: hidden; }
-#ungroupedPreview .ung-line i { display: block; height: 100%; width: 0; background: var(--accent); }
-body.scrubbing, body.scrubbing * { cursor: none !important; }
 .move-badge { position: fixed; left: -200px; top: -200px; z-index: 60; background: var(--accent); color: var(--accent-text); font-weight: 700; border-radius: 999px; padding: 2px 9px; pointer-events: none; }
 .move-badge[hidden] { display: none; }
 
@@ -983,22 +969,6 @@ body.editing .inline-grid:has(> .edit-sec) { display: flex; flex-wrap: wrap; ali
 /* A franchise with an open group panel takes the full row so the panel has room. */
 body.editing .inline-group[data-role="umbrella"]:has(.edit-panel) { grid-column: 1 / -1 !important; }
 body.editing .edit-thumbs { grid-template-columns: repeat(auto-fill, minmax(var(--edit-tile), 1fr)); }
-/* List view: one row per card (restyled cards), franchises as a header with indented members. */
-body.editing[data-edit-view="list"] #grid, body.editing[data-edit-view="list"] #grid .inline-grid:not(.edit-thumbs) { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 4px; }
-body.editing[data-edit-view="list"] .edit-sec { display: flex; flex-direction: column; gap: 4px; }
-body.editing[data-edit-view="list"] #grid .card:not(.edit-thumbs .card) { position: relative; display: flex; flex-direction: row; justify-content: flex-start; align-items: center; gap: 12px; padding: 4px 10px 4px 36px; min-height: 56px; text-align: left; }
-body.editing[data-edit-view="list"] #grid .card:not(.edit-thumbs .card).is-folder-group[data-role="umbrella"].inline-expanded { display: none; }
-body.editing[data-edit-view="list"] #grid .card:not(.edit-thumbs .card) > .edit-pick { top: 50%; transform: translateY(-50%); }
-body.editing[data-edit-view="list"] #grid .card:not(.edit-thumbs .card) .media { flex: none; width: 48px; height: 48px; min-height: 0; aspect-ratio: 1; }
-body.editing[data-edit-view="list"] #grid .card:not(.edit-thumbs .card) .info { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 12px; padding: 0; }
-body.editing[data-edit-view="list"] #grid .card:not(.edit-thumbs .card) .tags, body.editing[data-edit-view="list"] #grid .card:not(.edit-thumbs .card) .edit-move-handle { display: none; }
-body.editing[data-edit-view="list"] #grid .inline-grid:not(.edit-thumbs) .card { margin-left: 20px; }
-/* Row view: franchises and loose groups are one scrollable strip each; the open panel sits below its strip. */
-body.editing[data-edit-view="row"] #grid { display: flex; flex-direction: column; gap: 16px; }
-body.editing[data-edit-view="row"] #grid .inline-grid:not(.edit-thumbs), .edit-strip { display: flex; flex-wrap: nowrap; gap: 14px; overflow-x: auto; padding-bottom: 8px; }
-body.editing[data-edit-view="row"] .edit-strip > .card, body.editing[data-edit-view="row"] #grid .inline-grid:not(.edit-thumbs) > .card { flex: 0 0 var(--edit-tile); }
-body.editing[data-edit-view="row"] .edit-sec { flex: none; grid-template-columns: repeat(var(--all, 1), var(--edit-tile)); }
-body.editing[data-edit-view="row"] .loose-sep { display: none; }
 @media (prefers-reduced-motion: reduce) { .edit-panel { animation: none; } body.editing .card .media { transition: none; } }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1085,7 +1055,6 @@ input, textarea, [contenteditable], .err, .error, .status, .toast, pre, .move-pa
 
 
 .group-editor .new-group-name { width: 100%; }
-.group-editor .new-group-note { padding: 0 16px 16px; line-height: 1.5; }
 
 
 /* ---------- masonry (chunk 192): Images, Illustrations, Textures and GIFs, image first ---------- */
@@ -1596,22 +1565,10 @@ body.editing #cardMenu { min-width: 240px; }
 .cdots i.y { box-shadow: 0 0 0 2px var(--raised), 0 0 0 3.5px var(--text); }
 .cdots i.none { border: 1.5px solid var(--line-2); background: linear-gradient(135deg, transparent 45%, var(--text-3) 45%, var(--text-3) 55%, transparent 55%); }
 
-#ungroupedPreview { width: 300px; padding: 10px 12px; gap: 0; background: var(--raised); border: 1px solid var(--accent-line); border-radius: var(--r-lg); box-shadow: 0 18px 40px rgba(0,0,0,.6); display: block; }
-#ungroupedPreview .ung-title { font-size: 12.5px; }
-#ungroupedPreview video { margin: 8px 0 0; }
-#ungroupedPreview img { display: block; width: 100%; max-height: 140px; object-fit: contain; margin-top: 8px; }
-#ungroupedPreview .pv-wave { position: relative; height: 40px; margin: 8px 0; border-radius: var(--r); background: var(--field); overflow: hidden; }
-#ungroupedPreview .pv-wave svg { position: absolute; inset: 3px 6px; width: calc(100% - 12px); height: 34px; }
-#ungroupedPreview .pv-line { position: absolute; top: 0; bottom: 0; left: 0; width: 2px; background: #fff; }
 .speed { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: 4px; font: 600 10.5px var(--mono); color: var(--text-3); background: var(--raised); }
-.speed.on { background: var(--accent); color: var(--accent-ink); }
-#ungroupedPreview .chip { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 4px; font-size: 11px; font-weight: 600; background: var(--accent-soft); color: #f3a27c; }
-#ungroupedPreview .chip[hidden] { display: none; }
-#ungroupedPreview .speed { padding: 0 4px; } #ungroupedPreview .row { gap: 3px; } #ungroupedPreview .mono { white-space: nowrap; }
 #cardMenu kbd.menu-key { float: none; margin-left: auto; opacity: 1; font: 11px var(--mono); }
 .ung-head .ib .ico { transform: rotate(-90deg); }
 .ungrouped-list .lrow { border: 0; }
-.ungrouped-list .lrow.prev { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
 #editBar .ib .ico { width: 12px; height: 12px; stroke-width: 2.4; }
 body.editing .fr .edit-names { column-gap: 24px; }
 body.editing .fr .edit-name { padding: 3px 0; gap: 8px; align-items: center; }

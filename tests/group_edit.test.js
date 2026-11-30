@@ -84,18 +84,6 @@ test('Library album cards can be selected to create a franchise', async t => {
     assert.ok(opened.items.every(card => card.group.role === 'set' && card.playlist.count === 2));
 });
 
-test('manual video kind changes and moves use stable IDs without rewriting overrides', async t => {
-    const f = await editable(t, 'video', ['Bebop/Season 1/Bebop S01E01.mkv', 'Bebop/Season 1/Bebop S01E02.mkv']);
-    const keys = f.org.doc.state.assets.map(a => a.key);
-    f.org.videos(keys, 'Personal show', 'clip', false, f.org.doc.revision);
-    const show = f.org.doc.state.groups.find(g => g.label.value === 'Personal show');
-    assert.ok(show);
-    assert.ok(keys.every(key => f.org.doc.state.assets.find(a => a.key === key).legacy.value.kinds === 'clip'));
-    const list = await f.refresh();
-    assert.ok(list.items.some(i => i.group?.id === show.id));
-    assert.deepEqual(f.settings.get('groupOverrides'), {});
-});
-
 test('manual sections and disc dividers survive refresh through the current tools', async t => {
     const f = await editable(t, 'music', ['Album/CD 1/01.mp3', 'Album/CD 1/02.mp3', 'Album/CD 2/01.mp3']);
     const album = f.org.doc.state.groups.find(g => g.role === 'set');

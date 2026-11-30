@@ -405,21 +405,7 @@ function asset(f, type = 'auto') {
 }
 
 // An album, series or season as a card that opens like a playlist.
-const UNIT = { album: 'track', series: 'season', season: 'episode', pack: 'sound', franchise: 'album' };
-const SEASON_UNIT = { Episodes: 'episode', Clips: 'clip' }; // what a season folder holds, by sub-group; any other divider (OVA & Movies, Openings & endings, your own) holds videos
-// A franchise's contents counted per sub-group: real seasons and their episodes, OVA / movie videos, clips.
-// A stored season sits under a divider of the franchise; that label (yours or the AI's too) says what it holds.
-const dividerOf = s => (s.stable && s.section) || s.group || 'Episodes';
-function seriesParts(g) {
-    const parts = { seasons: 0, episodes: 0, extras: 0, clips: 0 };
-    for (const s of g.seasons) {
-        const d = dividerOf(s);
-        if (d === 'Clips') parts.clips += s.files.length;
-        else if (d !== 'Episodes') parts.extras += s.files.length;
-        else { parts.seasons += 1; parts.episodes += s.files.length; }
-    }
-    return parts;
-}
+const UNIT = { album: 'track', series: 'season', season: 'video', pack: 'sound', franchise: 'album' };
 const franchiseOf = g => { const s = g.type === 'season' && g.series ? g.series : g; return { franchise: !!s.franchise, tag: s.tag || '', music: s.music || 0 }; };
 function groupAsset(g) {
     const id = g.id || `g${idOf(`${g.type}|${g.dir}${g.virtual ? `|${g.type === 'season' ? `${g.series.title}|` : ''}${g.title}` : ''}`)}`;
@@ -433,8 +419,8 @@ function groupAsset(g) {
         author: g.type === 'album' ? g.artist : g.type === 'series' ? `${g.files.length} videos` : g.type === 'franchise' ? `${g.files.length} tracks` : '',
         authorUrl: '', pageUrl: '', thumb: '', localThumb: null, preview: '', previewLarge: '',
         duration: 0, width: 0, height: 0, license: 'Your file', licenseUrl: '', credit: false, nc: false, variants: [],
-        playlist: { count, unit: g.type === 'season' ? SEASON_UNIT[dividerOf(g)] || 'video' : (UNIT[g.type] || (g.type === 'collection' ? 'group' : 'file')), folder: g.type, ...(g.type === 'series' ? { parts: seriesParts(g) } : {}) },
-        ...(g.type === 'season' ? { section: g.stable ? g.section : g.group || 'Episodes', show: g.series.title } : {}), // the sub-group a season is listed under
+        playlist: { count, unit: UNIT[g.type] || (g.type === 'collection' ? 'group' : 'file'), folder: g.type, ...(g.type === 'series' ? { parts: { seasons: g.seasons.length, videos: g.seasons.reduce((n, s) => n + s.files.length, 0) } } : {}) },
+        ...(g.type === 'season' ? { section: g.section || '', show: g.series.title } : {}), // the divider a season is listed under
         group: { ...franchiseOf(g), id, stable: !!g.stable, ...(g.stable ? { role: g.role } : {}), division: g.division, revision: g.revision, virtual: !!g.virtual && g.type !== 'franchise', type: g.type, dir: g.dir, first: g.files[0] ? g.files[0].path : null, album: g.type === 'franchise' ? g.albums[0]?.title || g.title : g.title, artist: (g.type === 'franchise' ? g.albums[0]?.artist : g.artist) || '', ...(g.type === 'franchise' && g.albums[0] ? { firstAlbumId: groupAsset(g.albums[0]).id, albums: g.albums.map(a => groupAsset(a).group) } : {}), seriesDir: g.series ? (g.series.coverDir || g.series.dir) : (g.coverDir || null), clip: !!g.clip, ...(g.color ? { color: g.color } : {}), ...(g.hidden ? { hidden: true } : {}), ...(g.collage ? { collage: g.collage } : {}), ai: !!(g.ai || (g.series && g.series.ai)), mine: !!(g.mine || (g.series && g.series.mine)) },
     };
 }
@@ -799,7 +785,7 @@ async function groupList(settings) {
     const entry = (x, extra) => ({ id: groupAsset(x).id, division: x.division, revision: x.revision, parentId: x.parentId, type: x.type, name: x.title, artist: x.artist || '', ...extra, count: x.files.length, examples: x.files.slice(0, 3).map(f => path.basename(f.path).replace(/\.[^.]+$/, '').slice(0, 60)) });
     for (const g of groupsOf(files, settings).groups) {
         out.push(entry(g, {}));
-        for (const s of Array.isArray(g.seasons) ? g.seasons : []) out.push(entry(s, { show: g.title, section: s.group || 'Episodes' }));
+        for (const s of Array.isArray(g.seasons) ? g.seasons : []) out.push(entry(s, { show: g.title, section: s.section || '' }));
         for (const a of Array.isArray(g.albums) ? g.albums : []) out.push(entry(a, { franchise: g.title }));
     }
     return out;

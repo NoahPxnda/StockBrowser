@@ -1429,12 +1429,9 @@
     // ---------- cards ----------
     // Playlists, and albums / series / seasons from your folders (they open the same way).
     const GROUP_NAME = { album: 'Album', series: 'Series', season: 'Season', pack: 'Pack', franchise: 'Franchise' };
-    // A season folder under OVA & Movies or Clips is not a season: it says what it is.
-    const extraSection = item => (item.playlist && item.playlist.folder === 'season' && item.section && item.section !== 'Episodes') ? item.section : '';
     const isFranchiseSeries = item => !!(item.group && item.group.franchise && item.playlist && item.playlist.folder === 'series');
-    const groupName = item => extraSection(item) || (item.group?.role === 'umbrella' && item.group.division === 'sfx' ? 'Collection' : isFranchiseSeries(item) ? 'Franchise' : GROUP_NAME[item.playlist && item.playlist.folder]) || 'Playlist';
-    const groupWord = item => extraSection(item) ? 'folder' : groupName(item).toLowerCase();
-    const openWord = item => extraSection(item) ? (item.section === 'Clips' ? 'clips' : item.section === 'OVA & Movies' ? 'OVAs & movies' : item.section) : groupWord(item);
+    const groupName = item => (item.group?.role === 'umbrella' && item.group.division === 'sfx' ? 'Collection' : isFranchiseSeries(item) ? 'Franchise' : GROUP_NAME[item.playlist && item.playlist.folder]) || 'Playlist';
+    const groupWord = item => groupName(item).toLowerCase();
     // The card's title without the show name a season repeats ("Cowboy Bebop · Season 1": the bar names the show once).
     const groupFor = item => item.group || (item.inlineOf ? itemByKey(item.inlineOf) : listView?.item)?.group;
     const cardTitle = item => {
@@ -1445,14 +1442,14 @@
     };
     const listUnit = item => (item.playlist && item.playlist.unit) || (item.kind === 'audio' ? 'track' : 'video');
     const isFolderGroup = item => !!(item.playlist && item.playlist.folder);
-    // What a group holds, counted per kind: "3 seasons · 152 episodes · 2 OVAs · 19 clips".
+    // What a group holds: "5 seasons · 173 videos".
     function countText(item) {
         const pl = item.playlist;
         if (!pl) return '';
         const p = pl.parts;
         if (p) {
             const music = isFranchiseSeries(item) && item.group.music ? plural(item.group.music, 'track') : '';
-            return [p.seasons ? `${plural(p.seasons, 'season')} · ${plural(p.episodes, 'episode')}` : '', p.extras ? plural(p.extras, 'OVA') : '', p.clips ? plural(p.clips, 'clip') : '', music].filter(Boolean).join(' · ') || '0 seasons';
+            return [p.seasons ? `${plural(p.seasons, 'season')} · ${plural(p.videos, 'video')}` : '', music].filter(Boolean).join(' · ') || '0 seasons';
         }
         return pl.count ? plural(pl.count, listUnit(item)) : '';
     }
@@ -1572,9 +1569,9 @@
         const actions = h('div', { class: 'actions' },
             isFolderGroup(item) && state.site === 'folders' && editMode ? h('button', { class: 'btn inline-toggle', type: 'button', 'data-act': 'inline-toggle', 'aria-expanded': String(inlineOpen.has(item.key)), title: 'Show what is in it here (Shift+Enter: open)', 'aria-label': (inlineOpen.has(item.key) ? 'Collapse ' : 'Expand ') + cardTitle(item) }, toggleText(inlineOpen.has(item.key))) : null,
             isFolderGroup(item) ? null : item.playlist // a folder group opens on a card click
-                ? h('button', { class: 'btn add', 'data-act': 'openlist', title: isFolderGroup(item) ? `See the ${listUnit(item)}s in this ${groupWord(item)}` : 'See the videos in this playlist, pick some or download all' }, icon('stack'), h('span', { class: 'lbl', text: `Open ${openWord(item)}` }))
+                ? h('button', { class: 'btn add', 'data-act': 'openlist', title: isFolderGroup(item) ? `See the ${listUnit(item)}s in this ${groupWord(item)}` : 'See the videos in this playlist, pick some or download all' }, icon('stack'), h('span', { class: 'lbl', text: `Open ${groupWord(item)}` }))
                 : h('button', { class: 'btn add', 'data-act': 'add', title: hasSound(item) ? 'Add at the playhead in the current timeline (Shift: video only · Alt: audio only · right-click for more)' : 'Add at the playhead in the current timeline' }, icon('plus'), h('span', { class: 'lbl', text: 'Add to timeline' })),
-            isFolderGroup(item) && editMode ? h('button', { class: 'btn group-edit', type: 'button', 'data-act': 'edit-group', title: 'Edit group', 'aria-label': 'Edit group' }, 'Edit group') : item.playlist ? h('button', { class: 'btn icon', 'data-act': 'playlist', title: 'Download all: every video into a folder named after the playlist', 'aria-label': 'Download all' }, icon('down'))
+            isFolderGroup(item) && editMode ? null : item.playlist ? h('button', { class: 'btn icon', 'data-act': 'playlist', title: 'Download all: every video into a folder named after the playlist', 'aria-label': 'Download all' }, icon('down'))
                 : item.source === 'folders' ? null : h('button', { class: 'btn icon', 'data-act': 'download', title: 'Download to library', 'aria-label': 'Download' }, icon('down')),
             isFolderGroup(item) ? null : h('button', { class: 'btn icon', 'data-act': 'open', title: 'Preview', 'aria-label': 'Preview' }, icon('expand')));
 
@@ -1705,7 +1702,6 @@
         if (act === 'playlist') return downloadAll(key);
         if (act === 'openlist') return openPlaylistView(key);
         if (act === 'inline-toggle') return toggleInline(key, card);
-        if (act === 'edit-group') return openGroupActions(itemByKey(key));
         if (act === 'edit-pick') { if (e.target.tagName !== 'INPUT') e.preventDefault(); return toggleEditItem(key); }
         if (act === 'cancel') return cancelDownload(key);
         if (act === 'star') return openStarMenu(e, itemByKey(key));
@@ -1792,7 +1788,6 @@
     }
     function paintEditBar() {
         document.body.classList.toggle('editing', editMode);
-        paintEditView(); unwrapEditStrips();
         const bar = $('#editBar'), frame = $('#editFrame');
         frame.hidden = !editMode; bar.hidden = true;
         document.body.classList.toggle('ungrouped-panel', editMode && !!state.settings?.showUngroupedPanel);
@@ -1812,7 +1807,6 @@
         }
         for (const d of document.querySelectorAll('#grid > .loose-sep')) d.remove();
         if (firstLoose && firstLoose.previousElementSibling) firstLoose.before(h('div', { class: 'loose-sep', role: 'separator' }));
-        wrapEditStrips();
         paintUngroupedSide();
         if (!editMode) return;
         const items = manualSelection();
@@ -2429,41 +2423,6 @@
             h('div', { class: 'ungrouped-list', id: 'ungroupedList' }));
     }
 
-    async function openEmptyGroup(role) {
-        const division = manualDivision();
-        const noun = role === 'set' ? 'group' : division === 'sfx' ? 'collection' : 'franchise';
-        if (!division) return toast('Choose a media division first.', 'err');
-        const opener = document.activeElement;
-        const choices = await api.groupEditChoices().catch(() => null);
-        if (!choices) return toast('Group choices are unavailable. Try again.', 'err');
-        const dlg = h('dialog', { class: 'settings tags-dlg group-editor', 'aria-label': 'New ' + noun });
-        const name = h('input', { class: 'new-group-name', 'aria-label': 'Group name', placeholder: noun === 'collection' ? 'Collection name' : 'Name', autocomplete: 'off', required: true });
-        const error = h('p', { role: 'alert', class: 'muted small', hidden: true });
-        const button = h('button', { type: 'submit', class: 'btn primary' }, 'Create');
-        let revision = choices.revision;
-        dlg.append(h('form', { onsubmit: async e => {
-            e.preventDefault();
-            if (!name.value.trim()) { error.textContent = 'Type a name first.'; error.hidden = false; return; }
-            button.disabled = true;
-            let saved = false;
-            try {
-                await api.editGroups({ action: 'create', keys: [], division, role, label: name.value.trim(), expectedRevision: revision });
-                saved = true; dlg.close(); await refreshManualView(); toast('Created. Drag files or groups here.', 'ok');
-            } catch (err) {
-                if (saved) toast('Group saved. Refresh the view to see it.', 'err', { label: 'Refresh', run: refreshManualView });
-                else {
-                    if (/stale|changed|refresh/i.test(err.message)) { const fresh = await api.groupEditChoices().catch(() => null); if (fresh) revision = fresh.revision; }
-                    error.textContent = err.message + ' Check the name and submit again.'; error.hidden = false;
-                }
-            } finally { button.disabled = false; }
-        } }, h('header', {}, h('h2', { text: 'New ' + noun })),
-        h('div', { class: 'row' }, name), error,
-        h('div', { class: 'new-group-note muted small', text: 'Nothing changes on disk. Same names remain separate groups.' }),
-        h('footer', {}, h('button', { type: 'button', class: 'btn', onclick: () => dlg.close() }, 'Cancel'), button)));
-        dlg.addEventListener('close', () => { dlg.remove(); opener?.focus({ preventScroll: true }); }, { once: true });
-        document.body.append(dlg); dlg.showModal(); name.focus();
-    }
-
     async function openGroupActions(item) {
         if (!item?.group?.stable) return;
         const opener = document.activeElement;
@@ -2739,8 +2698,7 @@
     function ungroupedMenu(e, item, row) {
         e.preventDefault(); e.stopPropagation();
         const music = item.category === 'music', thisIs = (cat, label) => mi(label, () => setCategory(item, cat), { checked: (cat === 'music') === music });
-        showMenu(e, mi('Preview', () => openUngroupedPreview(row, { scrub: false }), { k: 'Alt+click' }),
-            mi('Create group…', () => openGroupEditor([item], 'create'), { k: keyOf('edit.group') }), mi('Move to group…', () => openGroupEditor([item], 'move')),
+        showMenu(e, mi('Create group…', () => openGroupEditor([item], 'create'), { k: keyOf('edit.group') }), mi('Move to group…', () => openGroupEditor([item], 'move')),
             ...(item.kind === 'audio' ? [h('div', { class: 'msep' }), mi('This is…', null, { sub: [thisIs('sfx', 'A sound effect'), thisIs('music', 'Music')] })] : []),
             h('div', { class: 'msep' }), mi('Open in Explorer', () => api.showInFolder(item.key).catch(err => toast(err.message, 'err'))));
     }
@@ -2753,8 +2711,6 @@
     }
     // ---------- Edit mode: view, keys and the open-group panel (chunk 209) ----------
     const EDIT_IDS = Shortcuts.ACTIONS.filter(a => a.scope === 'edit').map(a => a.id);
-    const editView = () => 'grid'; // one layout; the list and row views are gone (chunk 217)
-    function paintEditView() { if (editMode) document.body.dataset.editView = 'grid'; else delete document.body.dataset.editView; }
     const saveEditSetting = patch => { Object.assign(state.settings, patch); api.saveSettings(patch).catch(() => {}); };
     const focusedCard = () => document.activeElement?.closest?.('.card') || null;
     // The selection wins when there is one, otherwise the focused card.
@@ -2919,33 +2875,17 @@
             else if (sec) sec.append(n);
             else out.push(n);
         }
-        for (const x of out) if (x.classList?.contains('edit-sec')) { const cards = Math.max(1, x.children.length - 1); x.style.setProperty('--n', String(Math.min(4, cards))); x.style.setProperty('--all', String(cards)); }
+        for (const x of out) if (x.classList?.contains('edit-sec')) { const cards = Math.max(1, x.children.length - 1); x.style.setProperty('--n', String(Math.min(4, cards))); }
         return out;
     }
 
-    // Row view: consecutive loose cards at the top level share one scrollable strip. Unwrapped again on every paint.
-    function unwrapEditStrips() { for (const strip of document.querySelectorAll('#grid > .edit-strip')) strip.replaceWith(...strip.children); }
-    function wrapEditStrips() {
-        if (!editMode || editView() !== 'row') return;
-        let strip = null;
-        for (const el of [...$('#grid').children]) {
-            if (el.classList?.contains('card') && el.dataset.role !== 'umbrella') {
-                if (!strip) { strip = h('div', { class: 'edit-strip' }); el.before(strip); }
-                strip.append(el);
-            } else strip = null;
-        }
-    }
-    // After the view changes the open panel goes back after its (new) row or strip.
+    // After a resize or repaint the open panel goes back after its (new) row.
     function replaceEditPanel() {
         if (!editOpen) return;
         const card = document.querySelector(`#grid .card[data-key="${CSS.escape(editOpen.key)}"]`);
         if (!card) return;
         if (editOpen.stale) openEditPanel(editOpen.key, card, { scroll: false });
         else { card.classList.add('edit-open'); placeEditPanel(editOpen.panel, card); }
-    }
-    function repaintEditLayout() {
-        if (editOpen) editOpen.panel.remove();
-        unwrapEditStrips(); wrapEditStrips(); paintEditView(); replaceEditPanel();
     }
     let editOpen = null; // the open group's panel: { key, item, panel, body, r }
     const editContents = () => state.settings?.editContents?.[state.kind] === 'thumbs' ? 'thumbs' : 'names';
@@ -2954,7 +2894,7 @@
         saveEditSetting({ editContents: { ...state.settings.editContents, [state.kind]: value } });
         renderEditPanel();
     }
-    // The panel goes after the last card of the card's row (row view: after its strip), with a notch under the card.
+    // The panel goes after the last card of the card's row, with a notch under the card.
     function placeEditPanel(panel, card) {
         const parent = card?.parentElement;
         if (!parent) return;
@@ -2975,10 +2915,9 @@
                 last.after(panel);
             }
         }
-        else if (editView() === 'row') (parent.closest?.('.edit-strip, .inline-grid') || parent).after(panel);
         else {
             // In a franchise's side-by-side sections the "row" is a row of sections, so the panel spans all of them.
-            const unit = editView() === 'grid' && parent.classList?.contains('edit-sec') ? parent : card, kind = unit === card ? 'card' : 'edit-sec';
+            const unit = parent.classList?.contains('edit-sec') ? parent : card, kind = unit === card ? 'card' : 'edit-sec';
             let last = unit;
             for (let el = unit.nextElementSibling; el && el.classList.contains(kind) && el.offsetTop === unit.offsetTop; el = el.nextElementSibling) last = el;
             last.after(panel);
@@ -3150,139 +3089,6 @@
     window.addEventListener('blur', cancelAltHover);
     document.addEventListener('pointercancel', cancelAltHover);
     document.addEventListener('visibilitychange', () => { if (document.hidden) cancelAltHover(); });
-    // Ungrouped list preview (chunk 212): Alt+click plays a file next to its row at 1x from 0:00; Alt+right-click
-    // pins it; Alt+right-hold scrubs with pointer lock (drag steps the speed ladder), Alt release closes.
-    const ungroupedPreview = { el: null, box: null, scrub: false, down: false, downAt: 0, lastX: 0, rate: { idx: PreviewScrub.ONE, acc: 0 }, raf: 0, last: 0, blockUntil: 0, label: null, line: null, steps: [] };
-    function applyRate(idx) {
-        const u = ungroupedPreview, el = u.el, speed = PreviewScrub.SPEEDS[idx];
-        if (!el) return;
-        u.rate.idx = idx;
-        if (speed > 0) {
-            el.playbackRate = speed;
-            if (el.tagName === 'AUDIO') el.preservesPitch = false;
-            el.play().catch(() => {});
-        } else el.pause(); // reverse: the frame loop steps currentTime back, silently
-        u.steps.forEach((s, i) => s.classList.toggle('on', i === idx));
-    }
-    function ungroupedTick(now) {
-        const u = ungroupedPreview, el = u.el;
-        if (!el) return;
-        const speed = PreviewScrub.SPEEDS[u.rate.idx];
-        if (speed < 0) el.currentTime = Math.max(0, el.currentTime + (now - u.last) / 1000 * speed);
-        u.last = now;
-        const frac = Number.isFinite(el.duration) && el.duration ? Math.min(1, el.currentTime / el.duration) : 0;
-        u.line.style.left = `${frac * 100}%`; u.done.setAttribute('width', String(frac * 600));
-        u.label.textContent = `${fmtTrackTime(el.currentTime || 0)} / ${fmtTrackTime(Number.isFinite(el.duration) ? el.duration : u.total || 0)}`;
-        u.raf = requestAnimationFrame(ungroupedTick);
-    }
-    function closeUngroupedPreview() {
-        const u = ungroupedPreview;
-        cancelAnimationFrame(u.raf);
-        if (u.el?.pause) unloadMedia(u.el);
-        document.querySelector('#ungroupedList .prev')?.classList.remove('prev');
-        u.box?.replaceChildren();
-        if (u.box) u.box.hidden = true;
-        u.el = null; u.scrub = false; u.down = false;
-        u.rate = { idx: PreviewScrub.ONE, acc: 0 };
-        u.blockUntil = performance.now() + 500;
-        document.body.classList.remove('scrubbing');
-        if (document.pointerLockElement) document.exitPointerLock();
-    }
-    function openUngroupedPreview(row, { scrub }) {
-        const u = ungroupedPreview;
-        closeUngroupedPreview();
-        const item = ungroupedItems.find(i => i.key === row.dataset.key);
-        const src = item && (item.localFile ? fileUrl(item.localFile) : item.previewFile ? fileUrl(item.previewFile) : item.preview);
-        if (!src) { toast('No preview for this file yet.'); return false; }
-        u.box = $('#ungroupedPreview');
-        const panel = row.closest('#ungroupedSide') || row;
-        const top = panel === row ? row.getBoundingClientRect().top : $('#mainRow').getBoundingClientRect().top + 214;
-        u.box.style.right = `${Math.max(8, window.innerWidth - panel.getBoundingClientRect().left + 12)}px`;
-        u.box.style.top = `${Math.max(8, Math.min(top, window.innerHeight - 200))}px`;
-        const title = h('b', { class: 'grow trunc ung-title', text: item.title });
-        if (item.kind === 'image' || /\.gif$/i.test(src)) {
-            u.el = h('img', { src, alt: item.title });
-            u.box.replaceChildren(title, u.el);
-            u.box.hidden = false; row.classList.add('prev');
-            return !scrub;
-        }
-        const isVideo = item.kind === 'video';
-        const media = trackPreview(isVideo ? h('video', { src, muted: true, playsinline: true, preload: 'auto' }) : new Audio(src), () => ungroupedPreview.el === media);
-        if (isVideo) media.muted = true;
-        else if (window.PreviewLevel) window.PreviewLevel.attach(media, 0);
-        u.el = media; u.scrub = scrub; u.rate = { idx: PreviewScrub.ONE, acc: 0 }; u.last = performance.now();
-        u.label = h('span', { class: 'mono t3', style: 'font-size: 11px' });
-        u.line = h('span', { class: 'pv-line' });
-        u.total = item.duration || 0;
-        const barsAt = (from, to) => { let d = ''; for (let i = from; i < to; i++) { const env = Math.sin(i / 120 * Math.PI) * 0.6 + 0.4, hh = Math.max(2, Math.abs(Math.sin(i * 1.3 + 5) * Math.cos(i * 0.27 + 10)) * 30 * env + 2); d += `M${i * 5} ${(17 - hh / 2).toFixed(1)}h3v${hh.toFixed(1)}h-3z`; } return d; };
-        const svgNS = 'http://www.w3.org/2000/svg', mk = (tag, attrs) => { const n = document.createElementNS(svgNS, tag); for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v); return n; };
-        u.done = mk('rect', { x: 0, y: 0, width: 0, height: 34 });
-        const clip = mk('clipPath', { id: 'pvClip' }); clip.append(u.done);
-        const wave = mk('svg', { viewBox: '0 0 600 34', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
-        wave.append(clip, mk('path', { d: barsAt(0, 120), fill: '#4a4a55' }), mk('path', { d: barsAt(0, 120), fill: 'var(--accent)', 'clip-path': 'url(#pvClip)' }));
-        u.pin = h('span', { class: 'chip acc', text: 'Pinned', hidden: true });
-        u.steps = PreviewScrub.SPEEDS.map(s => h('span', { class: 'speed', text: s === 1 ? '1×' : s < 0 ? String(s) : s + '×' }));
-        u.box.replaceChildren(h('div', { class: 'row', style: 'gap: 8px' }, title, u.pin), ...(isVideo ? [media] : []),
-            h('div', { class: 'pv-wave' }, wave, u.line), h('div', { class: 'row', style: 'gap: 4px' }, u.label, h('span', { class: 'grow' }), ...u.steps));
-        u.box.hidden = false; row.classList.add('prev');
-        if (scrub) document.body.classList.add('scrubbing');
-        applyRate(PreviewScrub.ONE);
-        u.raf = requestAnimationFrame(ungroupedTick);
-        return true;
-    }
-    {
-        // The side list is built when edit mode opens, so listen on the document.
-        const rowOf = e => e.target.closest?.('#ungroupedList .ungrouped-file');
-        document.addEventListener('click', e => { if (e.altKey && rowOf(e)) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
-        document.addEventListener('pointerdown', e => {
-            const row = rowOf(e);
-            if (!e.altKey || !row || (e.button !== 0 && e.button !== 2)) return;
-            e.preventDefault();
-            if (!openUngroupedPreview(row, { scrub: e.button === 2 }) || e.button !== 2) return;
-            Object.assign(ungroupedPreview, { down: true, downAt: performance.now(), lastX: e.clientX });
-            Promise.resolve($('#ungroupedList').requestPointerLock?.()).catch(() => {}); // refused: clientX deltas still drive it
-        });
-        document.addEventListener('pointermove', e => {
-            const u = ungroupedPreview;
-            if (!u.down) return;
-            const dx = document.pointerLockElement ? e.movementX : e.clientX - u.lastX;
-            u.lastX = e.clientX;
-            if (!dx) return;
-            const next = PreviewScrub.stepRate(u.rate, dx);
-            const moved = next.idx !== u.rate.idx;
-            u.rate = next;
-            if (moved) applyRate(next.idx);
-        });
-        document.addEventListener('pointerup', e => {
-            const u = ungroupedPreview;
-            if (e.button !== 2 || !u.down) return;
-            u.down = false;
-            u.blockUntil = performance.now() + 500;
-            if (PreviewScrub.classifyRelease({ heldMs: performance.now() - u.downAt, rateIdx: u.rate.idx }) !== 'pin') return;
-            u.scrub = false; u.pin.hidden = false;
-            document.body.classList.remove('scrubbing');
-            if (document.pointerLockElement) document.exitPointerLock();
-        });
-        document.addEventListener('pointerdown', e => {
-            const u = ungroupedPreview;
-            if (u.el && !u.box.contains(e.target) && !(e.altKey && rowOf(e))) closeUngroupedPreview();
-        }, true);
-        document.addEventListener('contextmenu', e => {
-            if (ungroupedPreview.el || performance.now() < ungroupedPreview.blockUntil) { e.preventDefault(); e.stopPropagation(); }
-        }, true);
-        // Chromium toggles the menu focus on a bare Alt press and release; keep it away while previewing.
-        document.addEventListener('keydown', e => {
-            if (!ungroupedPreview.el) return;
-            if (e.key === 'Escape') { e.stopImmediatePropagation(); closeUngroupedPreview(); } else if (e.key === 'Alt') e.preventDefault();
-        }, true);
-        document.addEventListener('keyup', e => {
-            if (e.key === 'Alt' && ungroupedPreview.el) { e.preventDefault(); if (ungroupedPreview.scrub) closeUngroupedPreview(); }
-        }, true);
-        window.addEventListener('blur', () => { if (ungroupedPreview.el) closeUngroupedPreview(); });
-        document.addEventListener('visibilitychange', () => { if (document.hidden && ungroupedPreview.el) closeUngroupedPreview(); });
-        document.addEventListener('dragstart', () => { if (ungroupedPreview.el) closeUngroupedPreview(); }, true);
-        window.matchMedia(`(max-width: ${PreviewScrub.FOLD_WIDTH}px)`).addEventListener('change', e => { if (e.matches && ungroupedPreview.el) closeUngroupedPreview(); });
-    }
     // Double-click opens the player (also on a playing preview, and in selection mode).
     $('#grid').addEventListener('dblclick', e => {
         const card = e.target.closest('.card');
@@ -4194,7 +4000,7 @@
     // The rows of an opened group (section headings, disc dividers, track rows; editing controls when
     // `editable`). Current / Group rail use it through openListView, Inline with editable: false.
     function listNodes(item, r, { editable, tiles = false }) {
-        // A franchise lists its seasons under sub-group headings (Episodes / OVA & Movies / Clips).
+        // A franchise lists its seasons under its dividers.
         const nodes = [];
         let section = null;
         const tracks = !tiles && !item.random && item.kind === 'audio' && listUnit(item) === 'track' && state.settings.albumTracks !== 'grid' && !(editMode && r.items.some(i => i.playlist)); // edit mode: a franchise shows its albums as tiles
@@ -4346,7 +4152,7 @@
                 item.group?.color && item.group.role === 'umbrella' ? h('span', { class: 'tag-dot inline-dot', 'data-color': String(item.group.color), role: 'img', 'aria-label': 'Colour ' + item.group.color }) : null,
                 item.group?.hidden && editMode ? h('span', { class: 'hidden-badge', text: 'Hidden' }) : null,
                 h('span', { class: 'inline-count', hidden: groupPresentationFor(item)?.details === false, text: countText(item) || groupName(item) }),
-                editMode ? null : h('button', { class: 'btn', type: 'button', title: 'Open with its sections and editing (Shift+Enter on the card)', onclick: () => openPlaylistView(key) }, `Open ${openWord(item)}`),
+                editMode ? null : h('button', { class: 'btn', type: 'button', title: 'Open with its sections and editing (Shift+Enter on the card)', onclick: () => openPlaylistView(key) }, `Open ${groupWord(item)}`),
                 h('button', { class: editMode ? 'inline-chev' : 'btn ghost', type: 'button', 'aria-label': 'Collapse ' + cardTitle(item), onclick: () => collapseInline(key) }, editMode ? '▾' : 'Collapse')),
             grid);
         if (editMode) head.addEventListener('click', e => { if (!e.target.closest('input, button')) collapseInline(key); });
@@ -5259,7 +5065,6 @@
             doAction('add', item.key, { ...base, ...(sound ? { mode: chosen.mode } : {}), convert: chosen.format, convertOptions: settings });
         };
         stopHover();
-        if (ungroupedPreview.el) closeUngroupedPreview();
         player.pausePlayback();
         dlg.showModal();
     }

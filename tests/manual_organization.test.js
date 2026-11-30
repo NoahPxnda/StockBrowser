@@ -168,23 +168,6 @@ test('keyboard Remove sends no targetId, the same payload as a drag to the root'
 });
 
 
-test('empty groups and franchises can be created without selection, with trimmed names and revision guards', async () => {
-    const f = fixture();
-    await f.run('setEditMode(true)');
-    for (const [label, role] of [['New group', 'set'], ['New franchise', 'umbrella']]) {
-        await f.run(`openEmptyGroup('${role}')`);
-        const dlg = f.dialog();
-        f.walk(dlg).find(e => e.attrs['aria-label'] === 'Group name').value = '  Custom  ';
-        await f.walk(dlg).find(e => e.tag === 'form').onsubmit({ preventDefault() {} });
-        const edit = f.calls.filter(c => c.action === 'create').at(-1);
-        assert.equal(edit.role, role);
-        assert.equal(edit.division, 'music');
-        assert.equal(edit.label, 'Custom');
-        assert.equal(edit.expectedRevision, 1);
-        assert.equal(edit.keys.length, 0);
-    }
-});
-
 test('Ungrouped queries cover all divisions, paginate without duplicates, restart and ignore late results', async () => {
     const f = fixture();
     const queries = [];
@@ -250,7 +233,6 @@ test('chunk 217: L no longer cycles an edit view and still reaches playback', as
     const e = key(f, 'l');
     assert.equal(e.prevented, undefined);
     assert.equal(f.calls.filter(c => c.save).length, 0);
-    assert.equal(f.context.document.body.dataset.editView, 'grid');
 });
 
 test('chunk 209: Delete ungroups files and loose groups, skips franchises; F2 on a file explains', async () => {
@@ -405,15 +387,4 @@ test('chunk 210: Details needs a name and sends one details edit', async () => {
     const edits = f.calls.filter(c => c.action === 'details');
     assert.equal(edits.length, 1);
     assert.deepEqual([edits[0].label, Object.keys(edits[0]).includes('color'), Object.keys(edits[0]).includes('hidden')], ['Renamed', false, false]);
-});
-
-test('chunk 212: ungrouped preview releases pointer lock on every close path; Alt keyup closes only in scrub mode', () => {
-    const app = fs.readFileSync(require.resolve('../plugin/js/app.js'), 'utf8');
-    const close = app.slice(app.indexOf('function closeUngroupedPreview('));
-    const body = close.slice(0, close.search(/\r?\n    \}\r?\n/));
-    assert.match(body, /exitPointerLock/);
-    assert.match(body, /classList\.remove\('scrubbing'\)/);
-    assert.match(app, /e\.key === 'Escape'[^\n]*\n?[^\n]*closeUngroupedPreview/);
-    assert.match(app, /e\.key === 'Alt'[^\n]*ungroupedPreview\.scrub[^\n]*closeUngroupedPreview/);
-    assert.match(fs.readFileSync(require.resolve('../plugin/main.js'), 'utf8'), /perm === 'pointerLock'/);
 });

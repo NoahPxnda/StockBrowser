@@ -87,7 +87,7 @@ test('a drop makes its groups in one revision, and organization undo restores th
     const r = await e.drop([top]);
     const state = e.org.current().state;
     const [season] = named(e, 'Golden Wind'), [songs] = named(e, 'Openings & Endings'), [album] = named(e, 'Golden Wind OST');
-    assert.deepEqual([season.role, season.parent.value, season.section.value, members(e, season).length], ['set', 'jojo', 'episodes', 39], r.text);
+    assert.deepEqual([season.role, season.parent.value, season.section?.value ?? null, members(e, season).length], ['set', 'jojo', null, 39], r.text);
     assert.deepEqual([songs.parent.value, members(e, songs).length], ['jojo', 4]);
     assert.equal(state.sections.find(s => s.id === songs.section.value).label.value, 'Openings & endings');
     const owner = state.groups.find(g => g.id === album.parent.value);

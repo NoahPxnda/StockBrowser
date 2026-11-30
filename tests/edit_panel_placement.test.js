@@ -20,7 +20,7 @@ test('243: panel goes after the last section on the clicked card\'s row, before 
     const [a, b, c, d] = [new El('edit-sec', 0), new El('edit-sec', 0), new El('edit-sec', 300), new El('edit-sec', 300)];
     band.add(a.add(card), b, c, d);
     const source = fs.readFileSync(require.resolve('../plugin/js/app.js'), 'utf8');
-    const ctx = vm.createContext({ editView: () => 'grid', Math });
+    const ctx = vm.createContext({ Math });
     vm.runInContext(source.slice(source.indexOf('    function placeEditPanel'), source.indexOf('    let editPlaceTimer')) + '\nthis.place = placeEditPanel;', ctx);
     const panel = new El('edit-panel');
     ctx.place(panel, card);

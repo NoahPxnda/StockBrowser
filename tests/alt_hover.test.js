@@ -21,7 +21,7 @@ function fixture(kind) {
     const card = { dataset: { key: 'clip' }, querySelector: () => surface, classList: { add() {}, remove() {}, contains: () => false } };
     const item = { key: 'clip', kind, preview: 'fixture' }, player = { hidden: true };
     const context = { document: { addEventListener: on, querySelector: () => null, hidden: false },
-        window: { addEventListener: on, PreviewLevel: { attach() {} }, matchMedia: () => ({ matches: false, addEventListener() {} }) }, PreviewScrub: require('../plugin/core/previewscrub'),
+        window: { addEventListener: on, PreviewLevel: { attach() {} }, matchMedia: () => ({ matches: false, addEventListener() {} }) },
         $: () => player, itemByKey: () => item, cardRangeDrag: null, plainMedia: new Set(),
         state: { settings: {} }, ui: { hoverQuietUntil: 0 }, performance: { now: () => 1000 },
         setTimeout: fn => { timers.push(fn); return timers.length; }, clearTimeout() {},

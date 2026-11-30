@@ -208,7 +208,7 @@
     // Albums, a series and its seasons from "your folders" (they open like playlists).
     function folderGroup(type, id, title, count, extra = {}) {
         const kind = type === 'album' ? 'audio' : 'video';
-        const unit = { album: 'track', series: 'season', season: 'episode' }[type];
+        const unit = { album: 'track', series: 'season', season: 'video' }[type];
         return {
             key: `folders:${kind}:g${id}`, source: 'folders', id: `g${id}`, kind, title, author: '', tags: '', thumb: thumb(title, id.length, 'video'),
             playlist: { count, unit: extra.unit || unit, folder: type, ...(extra.parts ? { parts: extra.parts } : {}) }, group: { type, id: `mock-group-${id}`, ai: true }, license: 'Your file', duration: 0, width: 0, height: 0, variants: [],
@@ -218,7 +218,7 @@
     function folderGroups(kind) {
         const list = kind === 'music'
             ? [folderGroup('album', 'a1', 'Discovery', 14, { author: 'Daft Punk' }), folderGroup('album', 'a2', 'Random Access Memories', 13, { author: 'Daft Punk' })]
-            : [folderGroup('series', 's1', 'Cowboy Bebop', 3, { parts: { seasons: 3, episodes: 26, extras: 0, clips: 0 } }), folderGroup('series', 's2', "JoJo's Bizarre Adventure", 6, { group: { type: 'series', franchise: true, tag: 'JOJO', music: 24 }, parts: { seasons: 3, episodes: 113, extras: 2, clips: 19 } })];
+            : [folderGroup('series', 's1', 'Cowboy Bebop', 3, { parts: { seasons: 3, videos: 26 } }), folderGroup('series', 's2', "JoJo's Bizarre Adventure", 6, { group: { type: 'series', franchise: true, tag: 'JOJO', music: 24 }, parts: { seasons: 6, videos: 134 } })];
         for (const g of list) all.set(g.key, g);
         return list;
     }
@@ -226,7 +226,7 @@
         await wait(300);
         const g = all.get(key);
         let items;
-        if (g.id === 'gs2') items = [['Episodes', 'Season 1 · Phantom Blood', 26], ['Episodes', 'Season 2 · Stardust Crusaders', 48], ['Episodes', 'Season 3 · Diamond Is Unbreakable', 39], ['OVA & Movies', 'OVA · Phantom Blood', 2], ['Clips', 'Clips', 14], ['Clips', 'Fan edits', 5]].map(([section, t, n], i) => ({ ...folderGroup('season', `s2-${i}`, t, n, { unit: section === 'Clips' ? 'clip' : section === 'Episodes' ? 'episode' : 'video' }), section, show: "JoJo's Bizarre Adventure", title: section === 'Episodes' ? `JoJo's Bizarre Adventure · ${t}` : t }));
+        if (g.id === 'gs2') items = [['Episodes', 'Season 1 · Phantom Blood', 26], ['Episodes', 'Season 2 · Stardust Crusaders', 48], ['Episodes', 'Season 3 · Diamond Is Unbreakable', 39], ['OVA & Movies', 'OVA · Phantom Blood', 2], ['Clips', 'Clips', 14], ['Clips', 'Fan edits', 5]].map(([section, t, n], i) => ({ ...folderGroup('season', `s2-${i}`, t, n, { unit: 'video' }), section, show: "JoJo's Bizarre Adventure", title: section === 'Episodes' ? `JoJo's Bizarre Adventure · ${t}` : t }));
         else if (g.playlist.folder === 'series') items = [1, 2, 3].map(n => ({ ...folderGroup('season', `s1-${n}`, `Cowboy Bebop · Season ${n}`, 9 - n), section: 'Episodes', show: 'Cowboy Bebop' }));
         else items = fake('folders', g.kind === 'audio' ? 'music' : 'video', g.title, 1, g.playlist.count)
             .map((i, n) => ({ ...i, key: `${g.key}-${n}`, title: g.kind === 'audio' ? `${n + 1}. Track ${n + 1}` : `Episode ${n + 1}`, ...(g.kind === 'audio' ? { thumb: g.thumb, thumbIsArt: true, ...(n === 0 ? { divider: 'Disc 1' } : n === 7 ? { divider: 'Disc 2' } : {}) } : {}) }));
@@ -677,7 +677,6 @@
             if (!orgFixture || !orgState.redo) throw new Error('No organization redo available.');
             orgState.undo = { groups: orgState.groups, files: orgState.files, sections: orgState.sections }; orgState.groups = orgState.redo.groups; orgState.files = orgState.redo.files; orgState.sections = orgState.redo.sections; orgState.redo = null; orgState.revision++; saveOrgFixture(); return true;
         },
-        setVideoKind: async () => true,
         setFranchise: async () => true,
         setFranchiseTag: async () => true,
         setSection: async () => true,

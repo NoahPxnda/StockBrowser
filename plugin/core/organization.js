@@ -2,7 +2,6 @@ const DIVISIONS = new Set(['video', 'music', 'sfx', 'image', 'texture', 'illustr
 // Divisions a folder type or download flag decides (a GIF is a video file, a texture an image).
 const TYPED_DIVISIONS = new Set(['texture', 'illustration', 'gif']);
 const kindDivision = a => a.gif ? 'gif' : a.texture ? 'texture' : a.illustration ? 'illustration' : a.kind === 'video' ? 'video' : null;
-const KINDS = ['episode', 'ova', 'movie', 'special', 'clip'];
 const clean = s => String(s || '').replace(/["*`#]/g, '').replace(/\s+/g, ' ').trim().slice(0, 80);
 const ORIGINS = new Set(['manual', 'ai', 'source', 'legacy']);
 const PROTECTED = new Set(['manual', 'legacy']);
@@ -266,4 +265,4 @@ function enforceOrigin(before, after, origin) {
     }
 }
 
-module.exports = { DIVISIONS, TYPED_DIVISIONS, kindDivision, KINDS, clean, checkState, stats, validateState, enforceOrigin, clone, ALBUM_FIELDS, personalAlbum };
+module.exports = { DIVISIONS, TYPED_DIVISIONS, kindDivision, clean, checkState, stats, validateState, enforceOrigin, clone, ALBUM_FIELDS, personalAlbum };

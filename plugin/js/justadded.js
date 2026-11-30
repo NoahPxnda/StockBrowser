@@ -1,7 +1,7 @@
 // The Just added column and the album page (chunk 256): corrections to the last drop. Every change sends the
 // whole set of overrides, the main process plans the drop again, and one Undo still takes all of it back.
 window.StockJustAdded = function createJustAdded({ api, $, h, icon, state, coverEl, findAlbum, applied, undo, show, editAlbum }) {
-    const SECTIONS = { video: ['Episodes', 'OVA & Movies', 'Openings & endings', 'Clips'], music: ['Series', 'Games', 'Movies'] };
+    const SECTIONS = { video: ['Openings & endings'], music: ['Series', 'Games', 'Movies'] };
     const PART_NAME = { video: 'Video', music: 'Music', sfx: 'Sound', image: 'Image' };
     const NEW = '\u0000new';
     const story = row => row.role === 'season' || row.role === 'album';

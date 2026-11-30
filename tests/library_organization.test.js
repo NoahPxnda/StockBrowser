@@ -362,18 +362,6 @@ test('join, section edits and divider adapters preserve explicit decisions', () 
     assert.ok(f.org.doc.state.exclusions.some(e => e.assetKey === folders.fileKey(f.songs[0]) && e.kind === 'noUmbrella'));
 });
 
-test('video adapter moves a batch into one newly named group atomically', () => {
-    const f = fixture();
-    f.refresh();
-    f.org.videos(f.videos.map(folders.fileKey), 'New show', 'clip', false, 0);
-    const show = f.org.doc.state.groups.find(g => g.label.value === 'New show');
-    assert.deepEqual(new Set(f.org.keys(f.org.doc.state, show.id)), new Set(f.videos.map(folders.fileKey)));
-    assert.equal(f.org.doc.revision, 1);
-    assert.ok(f.org.doc.state.assets.filter(a => a.kind === 'video').every(a => a.legacy.value.kinds === 'clip'));
-    assert.throws(() => f.org.videos([folders.fileKey(f.songs[0])], show.id, 'clip', false, 1), /Video changed/);
-    assert.equal(f.org.current().revision, 1);
-});
-
 test('live folders search and open keep media divisions and manual album title', async () => {
     const f = fixture();
     f.refresh();

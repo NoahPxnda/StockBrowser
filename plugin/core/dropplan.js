@@ -18,9 +18,10 @@
     const OST = /^(ost|soundtracks?|music|bgm)$/;
     const OST_OR_VOL = /^(ost|soundtracks?|music|bgm|vol)$/;
     const DIVIDERS = {
-        video: [['Openings & endings', /^(op|ed|openings?|endings?)$/], ['OVA & Movies', /^(movies?|films?|ova|specials?)$/], ['Clips', /^(clips?|extras|bonus)$/]],
+        video: [['Openings & endings', /^(op|ed|openings?|endings?)$/]],
         music: [['Games', /^games?$/], ['Movies', /^(movies?|films?)$/]],
     };
+    const EXTRAS = /^(op|ed|openings?|endings?|movies?|films?|ova|specials?|clips?|extras|bonus)$/; // such a folder is not a season of episodes
     const ROLE = { video: 'season', music: 'album', sfx: 'sounds' };
     const PART = { video: 'video', gif: 'video', music: 'music', sfx: 'sfx', image: 'image', texture: 'image', illustration: 'image' };
     const PART_NAME = { video: 'Video', music: 'Music', sfx: 'Sound', image: 'Image' };
@@ -71,7 +72,7 @@
                     const members = own.filter(f => divisionFor(f, audio) === division);
                     const section = DIVIDERS[division]?.find(([, re]) => words.some(w => re.test(w)))?.[0] || null;
                     const first = members.find(f => !f.duplicate) || members[0];
-                    const episodic = division === 'video' && !words.some(w => DIVIDERS.video.some(([, re]) => re.test(w)))
+                    const episodic = division === 'video' && !words.some(w => EXTRAS.test(w))
                         && (first.duration >= 600 || [folder.name, ...members.map(f => f.name)].some(n => EPISODE.test(n)));
                     const parent = trail[trail.length - 1];
                     const name = parent && words.length && words.every(w => OST.test(w)) ? `${parent} ${folder.name}` : folder.name;
@@ -279,8 +280,7 @@
             if (franchise) {
                 owning = umbrellaFor(franchise, division);
                 const wanted = ('section' in set ? set.section : null) || (division === row.division ? row.section : null)
-                    || (target.type === 'section' && target.division === division ? target.section : null)
-                    || (division === 'video' && franchise.dividers?.video?.length ? 'Episodes' : null);
+                    || (target.type === 'section' && target.division === division ? target.section : null);
                 if (wanted) section = sectionFor(owning, wanted);
                 view.section = wanted;
             }

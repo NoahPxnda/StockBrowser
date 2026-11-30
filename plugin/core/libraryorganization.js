@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { randomInt, randomUUID } = require('crypto');
 const { OrganizationStore } = require('./organizationstore');
-const { clean, KINDS, DIVISIONS, TYPED_DIVISIONS, kindDivision } = require('./organization');
+const { clean, DIVISIONS, TYPED_DIVISIONS, kindDivision } = require('./organization');
 const { franchiseInfo, showKey, episodeNumber } = require('./groupnames');
 // One shared collator: localeCompare with options builds a new one per call (700ms vs 40ms for 8.7k names).
 const NATURAL = new Intl.Collator(undefined, { numeric: true });
@@ -924,34 +924,6 @@ class LibraryOrganization {
             this.exclude(s, key, 'ungrouped');
         }, doc.revision);
     }
-
-    videos(keys, target, kind, whole, revision) {
-        if (kind && !KINDS.includes(kind)) throw new Error('Unknown video kind.');
-        return this.change(s => {
-            const wanted = whole ? this.keys(s, this.group(s, keys[0]).id) : keys;
-            if (!wanted.length) throw new Error('Select videos first.');
-            const destination = target ? this.target(s, target, 'video', 'umbrella') : null;
-            for (const key of wanted) {
-                const a = s.assets.find(a => a.key === key), p = s.placements.find(p => p.assetKey === key);
-                if (!a || a.kind !== 'video' || !p) throw new Error('Video changed. Refresh and try again.');
-                const old = s.groups.find(g => g.id === p.groupId.value);
-                const parent = destination || s.groups.find(g => g.id === (old?.parent?.value || (old?.role === 'umbrella' ? old.id : null)));
-                if (!parent) throw new Error('Move this video to a group first.');
-                const label = kind === 'clip' ? 'Clips' : ['ova', 'movie', 'special'].includes(kind) ? 'OVA & Movies' : old?.metadata?.value.group || 'Episodes';
-                let child = s.groups.find(g => g.parent?.value === parent.id && g.metadata?.value.group === label);
-                if (!child) { child = { id: randomUUID(), division: 'video', role: 'set', label: decision(label), parent: decision(parent.id), metadata: decision({ legacyType: 'season', group: label, number: null }) }; s.groups.push(child); }
-                // The season sits in the umbrella's divider of that name (made on first use), like an album under a disc heading.
-                let divider = s.sections.find(x => x.groupId === parent.id && lower(x.label.value) === lower(label));
-                if (!divider) { divider = { id: randomUUID(), groupId: parent.id, label: decision(label) }; s.sections.push(divider); }
-                child.section = decision(divider.id);
-                p.groupId = decision(child.id); delete p.section;
-                a.legacy = decision({ ...a.legacy?.value, kinds: kind || 'episode' });
-                s.exclusions = s.exclusions.filter(x => x.assetKey !== key);
-            }
-        }, revision);
-    }
-
-
 }
 
 module.exports = { LibraryOrganization, divisionOf, dropEmptied };

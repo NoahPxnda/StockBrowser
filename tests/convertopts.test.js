@@ -56,7 +56,6 @@ test('opening Convert to pauses the player and silences card previews before sho
     const app = fs.readFileSync(path.join(__dirname, '../plugin/js/app.js'), 'utf8');
     const open = app.slice(app.indexOf('function openConvertDialog'), app.indexOf('dlg.showModal()', app.indexOf('function openConvertDialog')));
     assert.match(open, /stopHover\(\)/);
-    assert.match(open, /closeUngroupedPreview\(\)/);
     assert.match(open, /player\.pausePlayback\(\)/);
 });
 

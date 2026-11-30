@@ -1,4 +1,4 @@
-// The matrix of chunk 251: sample drops and targets against a literal Library snapshot, pure.
+// null$2null$2The matrix of chunk 251: sample drops and targets against a literal Library snapshot, pure.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { planDrop, outcomeText, readDrop, norm, kindOf } = require('../plugin/core/dropplan');
@@ -63,7 +63,7 @@ const card = id => ({ type: 'group', id });
 const jojo = { type: 'franchise', label: 'JoJo\'s Bizarre Adventure' };
 const bebop = { type: 'franchise', label: 'Cowboy Bebop' };
 const fresh = { type: 'newFranchise' };
-const J = jojo.label, B = bebop.label, EPS = 'Episodes', OVA = 'OVA & Movies', OP = 'Openings & endings';
+const J = jojo.label, B = bebop.label, OVA = 'OVA & Movies', OP = 'Openings & endings';
 
 // Each made group as [name, division, franchise, divider, member count]; "+card" rows are files added to an existing set.
 function made({ edit }, snap) {
@@ -74,7 +74,7 @@ function made({ edit }, snap) {
         : [s.label, s.division, umbrella(s.parent) || null, divider(s.section) || null, s.keys.length]);
 }
 
-const golden = [['Golden Wind', 'video', J, EPS, 39], ['Openings & Endings', 'video', J, OP, 4], ['Golden Wind OST', 'music', J, null, 12]];
+const golden = [['Golden Wind', 'video', J, null, 39], ['Openings & Endings', 'video', J, OP, 4], ['Golden Wind OST', 'music', J, null, 12]];
 const matrix = [
     [1, 'sfx', grid, [], 'Added 8 files: Sound 8.'],
     [2, 'sfx', tab('music'), [], 'Added 8 files: Music 8.'],
@@ -93,8 +93,8 @@ const matrix = [
     [16, 'gw', card('phantom'), [['+Phantom Blood', 43], golden[2]], 'Added 43 files to Phantom Blood. The rest did not fit it and became 1 group: Golden Wind OST.'],
     [17, 'gw', fresh, [['JoJo Golden Wind', 'video', 'JoJo Golden Wind', null, 39], ['Openings & Endings', 'video', 'JoJo Golden Wind', OP, 4], ['JoJo Golden Wind OST', 'music', 'JoJo Golden Wind', null, 12]], 'Added Video 43 · Music 12 as 3 groups in JoJo Golden Wind.'],
     [18, 'gw', { type: 'section', label: J, section: OVA, division: 'video' }, [['Golden Wind', 'video', J, OVA, 39], golden[1], golden[2]], `Added Video 43 · Music 12 as 3 groups in ${J}.`],
-    [19, 'bebop', grid, [['The Movie', 'video', B, OVA, 1], ['Cowboy Bebop OST 1', 'music', B, null, 17], ['Blue', 'music', B, null, 15], ['Artwork', 'image', null, null, 24]], 'Added Video 1 · Music 32 · Image 24 as 4 groups, 3 in Cowboy Bebop. 26 already in the Library, skipped.'],
-    [20, 'bebop', card('tank'), [['+Tank! The Best', 32], ['The Movie', 'video', B, OVA, 1], ['Artwork', 'image', null, null, 24]], 'Added 32 files to Tank! The Best. The rest did not fit it and became 2 groups: The Movie, Artwork. 26 already in the Library, skipped.'],
+    [19, 'bebop', grid, [['The Movie', 'video', B, null, 1], ['Cowboy Bebop OST 1', 'music', B, null, 17], ['Blue', 'music', B, null, 15], ['Artwork', 'image', null, null, 24]], 'Added Video 1 · Music 32 · Image 24 as 4 groups, 3 in Cowboy Bebop. 26 already in the Library, skipped.'],
+    [20, 'bebop', card('tank'), [['+Tank! The Best', 32], ['The Movie', 'video', B, null, 1], ['Artwork', 'image', null, null, 24]], 'Added 32 files to Tank! The Best. The rest did not fit it and became 2 groups: The Movie, Artwork. 26 already in the Library, skipped.'],
     [21, 'albums', grid, [['Night Drive Vol. 1', 'music', null, null, 10], ['Persona 5 OST', 'music', 'Persona', null, 20], ['Field Recordings 2024', 'sfx', null, null, 14]], 'Added Music 30 · Sound 14 as 3 groups, 1 in Persona.'],
     [22, 'albums', fresh, [['Night Drive Vol. 1', 'music', 'New franchise', null, 10], ['Persona 5 OST', 'music', 'New franchise', null, 20], ['Field Recordings 2024', 'sfx', null, null, 14]], 'Added Music 30 · Sound 14 as 3 groups, 2 in New franchise. Sound collections and image sets stay outside franchises: Field Recordings 2024.'],
     [23, 'yours', grid, [], 'All 6 files are already in the Library. Nothing added.'],

@@ -505,7 +505,6 @@ async function folderCards(items) {
 function organizationEdit(action) { const result = action(); searcher.cache.clear(); return result; }
 const ungroupCard = (key, revision) => organizationEdit(() => organization.ungroup(key, revision));
 const moveCard = (key, name, artist, revision) => organizationEdit(() => organization.edit({ action: 'rename', keys: [key], label: name, artist, expectedRevision: revision }));
-const setVideoKind = (keys, kind) => organizationEdit(() => organization.videos(keys, null, kind, false));
 // A sound Pack links to a Franchise by name (metadata.franchise); everything else joins it.
 const setAlbumFranchise = (key, target, revision) => organizationEdit(() => {
     const g = organization.current().state.groups.find(x => x.id === key);
@@ -1170,7 +1169,7 @@ function registerHandlers() {
         searcher.cache.clear();
         return { ...result, settings: settings.all() }; // the renderer must not save over the new links
     }));
-    require('./core/ipc/organization').register(ipcMain, { organization, ungroupCard, setVideoKind, setAlbumFranchise, setAlbumSection, renameFranchiseSection, removeFranchiseSection, setDivider, setFranchiseTag, folderSource, organizationEdit, undoDrop: undoLastDrop, replanDrop: reapplyDrop, remember, wrap });
+    require('./core/ipc/organization').register(ipcMain, { organization, ungroupCard, setAlbumFranchise, setAlbumSection, renameFranchiseSection, removeFranchiseSection, setDivider, setFranchiseTag, folderSource, organizationEdit, undoDrop: undoLastDrop, replanDrop: reapplyDrop, remember, wrap });
     require('./core/ipc/cover').register(ipcMain, { coverImage, setGroupCover, assetFor, coverCandidates, youtube, settings, wrap });
     require('./core/ipc/tags').register(ipcMain, { tags, descriptive, wrap });
     ipcMain.handle('stock:chooseLibraryDir', wrap(async () => {
@@ -1490,7 +1489,7 @@ function createWindow() {
         event.preventDefault();
         restartApp();
     });
-    mainWindow.webContents.session.setPermissionRequestHandler((wc, perm, cb) => cb(perm === 'clipboard-sanitized-write' || perm === 'pointerLock'));
+    mainWindow.webContents.session.setPermissionRequestHandler((wc, perm, cb) => cb(perm === 'clipboard-sanitized-write'));
     fitWindow(); // corrects the frame estimate with the real one
     mainWindow.webContents.setVisualZoomLevelLimits(1, 1); // pinch must not change the zoom
     let scaleTimer = null;

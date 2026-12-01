@@ -258,6 +258,7 @@ window.StockEditDialogs = function createEditDialogs({ api, h, icon, toast, file
         return box;
     }
 
+    const STRIP_BATCH = 16; // a little more than the three rows in view
     async function openGroupDetails(item) {
         const g = item.group, division = g.division, words = A.words(division), word = words.group[0], music = division === 'music', video = division === 'video';
         let members = [];
@@ -290,14 +291,24 @@ window.StockEditDialogs = function createEditDialogs({ api, h, icon, toast, file
         const removeX = h('button', { type: 'button', class: 'cv-x', 'data-src': 'remove', title: 'Remove cover', 'aria-label': 'Remove cover', hidden: !shown(),
             onclick: () => { remove(); cropButton.parentElement.querySelector('[data-src=online]').focus(); } }, icon('close'));
         const seen = new Set();
-        const fromItems = members.filter(m => { const u = coverUrl(m); if (!u || seen.has(u)) return false; seen.add(u); return true; }).slice(0, 12);
+        const fromItems = members.filter(m => { const u = coverUrl(m); if (!u || seen.has(u)) return false; seen.add(u); return true; });
+        // The strip loads its pictures a batch at a time, as its own end scrolls into view.
+        const strip = h('div', { class: 'from-track' }), end = h('i', {});
+        let loaded = 0;
+        const more = () => {
+            strip.append(...fromItems.slice(loaded, loaded += STRIP_BATCH).map(m =>
+                h('button', { type: 'button', class: video ? 'vid' : '', title: m.title, 'aria-label': `Use ${m.title}`, style: artStyle(coverUrl(m)),
+                    onclick: () => (m.localThumb ? cropFrom(null, fileUrl(m.localThumb)) : cropFrom('url', m.thumb)) })), end);
+            watch.unobserve(end);
+            if (loaded < fromItems.length) watch.observe(end); else end.remove(); // observing anew reports an end still in view
+        };
+        const watch = new IntersectionObserver(entries => { if (entries.some(e => e.isIntersecting)) more(); }, { root: strip });
+        more();
         const left = h('div', {}, h('div', { class: 'cv-wrap' }, cover, removeX), h('div', { class: 'srcs' }, cropButton,
             source('online', 'globe', 'Find online…', () => openCoverSearch(item, setCover, { onRemove: shown() ? remove : null })),
             source('pick', 'upload', 'Upload…', () => cropFrom('pick')),
             source('paste', 'pool', 'Paste', () => cropFrom('paste'))),
-        fromItems.length ? h('div', { class: 'from' }, cap(`From ${aWord(words.item[0])}`), h('div', { class: 'from-track' }, ...fromItems.map(m =>
-            h('button', { type: 'button', class: video ? 'vid' : '', title: m.title, 'aria-label': `Use ${m.title}`, style: artStyle(coverUrl(m)),
-                onclick: () => (m.localThumb ? cropFrom(null, fileUrl(m.localThumb)) : cropFrom('url', m.thumb)) })))) : null);
+        fromItems.length ? h('div', { class: 'from' }, cap(`From ${aWord(words.item[0])}`), strip) : null);
         const edited = h('span', { class: 'edited', hidden: !g.mine }, h('i', {}), 'Edited by you: the app won\'t rename it');
         const f = frame({ title: `${capWord(word)} details`, cls: 'details',
             onOk: async () => {

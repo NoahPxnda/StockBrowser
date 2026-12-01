@@ -150,6 +150,27 @@ app.whenReady().then(async () => {
         await mouse('mouseUp', { x: to.x + 40, y: to.y });
         assert.deepEqual((await order()), [before[1], before[0]], 'dragging reorders and keeps the same cover kept');
 
+        step = 'From strip loads as it scrolls';
+        await openFranchise();
+        await run(`{ const o = window.stockAPI.openPlaylist; window.stockAPI.openPlaylist = async (...a) => { const r = await o(...a); if (r.items?.[0] && !r.items[0].group) r.items = Array.from({ length: 120 }, (_, i) => ({ ...r.items[0], key: 'many:' + i, title: 'Many ' + i, localThumb: null, thumb: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=#' + i })); return r; }; } 0`);
+        await menu(card('a1'), 'Details…');
+        await until(`${TOP}?.querySelector('.from-track button')`);
+        await settle();
+        const strip = () => run(`(() => { const t = ${TOP}.querySelector('.from-track'); return { n: t.querySelectorAll('button').length, own: t.scrollHeight > t.clientHeight, height: t.clientHeight, body: ${TOP}.querySelector('.dlg-b').scrollTop }; })()`);
+        const first = await strip();
+        assert.ok(first.n > 0 && first.n <= 24, 'only a first batch loads. ' + q(first));
+        assert.ok(first.own && first.height <= 180, 'the strip scrolls inside itself. ' + q(first));
+        // A hidden window only observes scrolling when it draws, so ask for frames.
+        const frames = async () => { page.invalidate(); await page.capturePage(); await settle(150); };
+        const down = async () => { await frames(); await run(`{ const t = ${TOP}.querySelector('.from-track'); t.scrollTop = t.scrollHeight; } 0`); await frames(); };
+        await down();
+        const second = await strip();
+        assert.ok(second.n > first.n && second.n < 120, 'scrolling loads the next batch, not the rest. ' + q(second));
+        assert.equal(second.body, first.body, 'the dialog does not scroll');
+        for (let i = 0; i < 20 && (await strip()).n < 120; i++) await down();
+        assert.equal((await strip()).n, 120, 'every cover is reachable');
+        await shoot('from-strip');
+
         assert.deepEqual(errors, [], 'no console errors');
         console.log('edit dialogs check OK');
         app.exit(0);

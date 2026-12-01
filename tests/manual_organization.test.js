@@ -69,7 +69,7 @@ function fixture() {
         window: { StockEditActions: require('../plugin/core/editactions'), addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }) } });
     vm.createContext(context);
     vm.runInContext(source.slice(source.indexOf('    // ---------- picked group cards'), source.indexOf('    // Seeks the card')), context);
-    const sandbox = { window: { StockEditActions: require('../plugin/core/editactions') }, document };
+    const sandbox = { window: { StockEditActions: require('../plugin/core/editactions') }, document, IntersectionObserver: class { observe() {} unobserve() {} } }; // the real lazy strip is checked by tools/check-edit-dialogs.cjs
     vm.runInNewContext(fs.readFileSync(require.resolve('../plugin/js/editdialogs.js'), 'utf8'), sandbox);
     context.editDialogs = sandbox.window.StockEditDialogs({ api, h: context.h, icon: () => null, toast: context.toast, fileUrl: x => x, state: context.state,
         frameEditor: () => ({ el: context.h('div'), load: async () => {}, draw() {}, reset() {}, changed: () => false, toDataURL: () => '' }),

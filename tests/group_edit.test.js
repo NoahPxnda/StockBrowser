@@ -382,3 +382,35 @@ test('the built-in block of a franchise can be renamed and moved: it becomes a r
     assert.deepEqual(inOrder(), ['Albums', 'Disc']);
     assert.deepEqual(sets.map(sectionOf), ['Disc', 'Albums', 'Albums']);
 });
+
+test('combining video series keeps the chosen order and writes a divider per series', async t => {
+    const f = await editable(t, 'video', ['Show A/01.mp4', 'Show A/02.mp4', 'Show B/01.mp4', 'Show B/02.mp4']);
+    const [a, b] = ['Show A', 'Show B'].map(name => f.org.doc.state.groups.find(g => g.label.value === name));
+    await f.refresh();
+    const items = async id => (await folders.openGroup(id, { settings: f.settings })).items;
+    const members = [...await items(b.id), ...await items(a.id)].map(i => i.key);
+    const request = { action: 'disc', keys: [b.id], targetId: a.id, members, names: { [members[0]]: 'Show B', [members[2]]: 'Show A' }, label: 'Both shows', expectedRevision: f.org.doc.revision };
+    f.org.edit({ ...request, confirmation: f.org.previewEdit(request).confirmation });
+    assert.ok(!f.org.doc.state.groups.some(g => g.id === b.id));
+    await f.refresh();
+    assert.deepEqual((await items(a.id)).map(i => i.key), members);
+    assert.deepEqual((await items(a.id)).map(i => i.divider || ''), ['Show B', '', 'Show A', '']);
+    f.org.divider(members[1], 'Specials', f.org.doc.revision);
+    await f.refresh();
+    assert.equal((await items(a.id))[1].divider, 'Specials');
+});
+
+test('a 79 character divider name survives combining and renaming', async t => {
+    const f = await editable(t, 'music', ['Album A/01.mp3', 'Album B/01.mp3']);
+    const [a, b] = ['Album A', 'Album B'].map(name => f.org.doc.state.groups.find(g => g.label.value === name));
+    const long = 'An extremely long album name that goes on and on until it is 79 characters long';
+    await f.refresh();
+    const keys = f.org.doc.state.assets.map(x => x.key);
+    const request = { action: 'disc', keys: [b.id], targetId: a.id, members: keys, names: { [keys[0]]: long }, expectedRevision: f.org.doc.revision };
+    f.org.edit({ ...request, confirmation: f.org.previewEdit(request).confirmation });
+    await f.refresh();
+    assert.equal((await folders.openGroup(a.id, { settings: f.settings })).items[0].divider, long);
+    f.org.divider(keys[1], long, f.org.doc.revision);
+    await f.refresh();
+    assert.equal((await folders.openGroup(a.id, { settings: f.settings })).items[1].divider, long);
+});

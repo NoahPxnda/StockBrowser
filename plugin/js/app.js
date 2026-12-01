@@ -2317,7 +2317,7 @@
         if (reason) { toast(reason, 'err'); return; }
         const session = moveDrag;
         const plan = dropPlan(session, target);
-        if (plan.merge) { cancelMoveDrag(); editDialogs.openMergeDialog(plan.merge, plan.merge[0]); return; }
+        if (plan.merge) { cancelMoveDrag(); editDialogs.openCombineDialog(plan.merge, plan.merge[0]); return; }
         if (plan.franchise) { cancelMoveDrag(); editDialogs.openFranchiseDropDialog(session.keys, plan.franchise, session.keys.map(k => groupById(k).name)); return; }
         const known = new Set(manualChoices.groups.map(g => g.id));
         moveBusy = true;
@@ -2588,7 +2588,7 @@
         const A = window.StockEditActions, division = manualDivision();
         if (id === 'combine') {
             const items = ids.map(x => groupItemById(x) || manualGroupItem(groupById(x)));
-            return editDialogs.openMergeDialog(items, items[0]);
+            return editDialogs.openCombineDialog(items, items[0]);
         }
         if (id === 'newFranchise') {
             return createThenName({ edit: { action: 'create', keys: ids, role: 'umbrella', label: 'New franchise' } },
@@ -3305,17 +3305,14 @@
 
     async function openGroupActions(item) {
         if (!item?.group?.stable) return;
-        const opener = document.activeElement;
         const choices = await api.groupEditChoices().catch(() => null);
-        const dlg = h('dialog', { class: 'settings tags-dlg group-editor', 'aria-label': 'Group actions' });
         const buttons = [['rename', 'Rename'], ['create', 'Create parent group'], ['remove', 'Remove from group'], ['merge', 'Merge'], ['ungroup', 'Ungroup']].map(([action, label]) => {
             const reason = manualActionReason([item], action, choices);
-            return h('button', { type: 'button', class: 'btn', disabled: !!reason, title: reason || label, onclick: () => { dlg.close(); openGroupEditor([item], action); } }, label);
+            return h('button', { type: 'button', class: 'btn', disabled: !!reason, title: reason || label, onclick: () => { f.dlg.close(); openGroupEditor([item], action); } }, label);
         });
-        dlg.append(h('header', {}, h('h2', { text: 'Edit ' + item.title })), h('div', { class: 'group-action-list' }, ...buttons, h('p', { class: 'muted small' }, ...[...new Set(buttons.filter(b => b.disabled).map(b => b.title))].map(text => h('span', { text: text + ' ' })))),
-            h('footer', {}, h('button', { type: 'button', class: 'btn', onclick: () => dlg.close() }, 'Close')));
-        dlg.addEventListener('close', () => { dlg.remove(); opener?.focus({ preventScroll: true }); }, { once: true });
-        document.body.append(dlg); dlg.showModal();
+        const f = editDialogs.frame({ title: 'Edit ' + item.title, light: true,
+            body: h('div', { class: 'dlg-b' }, h('div', { class: 'group-action-list' }, ...buttons), h('p', { class: 'sample-note' }, ...[...new Set(buttons.filter(b => b.disabled).map(b => b.title))].map(text => h('span', { text: text + ' ' })))) });
+        f.show();
     }
     function clearGroupSel() { groupSel.clear(); selAnchor = null; paintGroupSel(); }
     function paintGroupSel() {
@@ -3358,49 +3355,40 @@
     // "ownerGroup" lets a franchise take a divider without being opened (the D key); its revision is read fresh on save.
     function openSectionDialog(action, section = null, selected = [], ownerGroup = null) {
         let owner = ownerGroup || listView?.item?.group;
-        const opener = document.activeElement;
         if (!owner?.stable) return toast('Open a local group first.', 'err');
         let sections = ownerGroup ? [] : listView?.sections || [];
-        const dlg = h('dialog', { class: 'settings tags-dlg group-editor', 'aria-label': 'Edit section' });
-        const name = h('input', { 'aria-label': 'Section name', autocomplete: 'off', placeholder: 'Section name' });
+        const naming = ['create', 'rename'].includes(action);
+        const name = h('input', { class: 'input', 'aria-label': 'Section name', autocomplete: 'off', maxlength: '200', placeholder: 'Section name' });
         name.value = action === 'rename' ? section.label : '';
-        const destination = h('select', { 'aria-label': 'Destination section' }, h('option', { value: '', text: 'Unsectioned' }), ...sections.filter(s => s.id !== section?.id).map(s => h('option', { value: s.id, text: s.label })));
+        const options = () => [h('option', { value: '', text: 'Unsectioned' }), ...sections.filter(s => s.id !== section?.id).map(s => h('option', { value: s.id, text: s.label }))];
+        const destination = h('select', { class: 'input', 'aria-label': 'Destination section' }, ...options());
         const titles = { create: 'Create section', rename: 'Rename section', remove: 'Remove section', assign: 'Move to section' };
-        const error = h('p', { class: 'muted small', role: 'alert' });
         const submit = async () => {
-            const button = dlg.querySelector('button[type="submit"]'); button.disabled = true;
             const keys = selected.map(i => i.group?.stable ? i.group.id : i.key);
             try {
                 await api.editSections({ action, groupId: owner.id, sectionId: section?.id, label: name.value, destinationId: destination.value || null, keys, expectedRevision: ownerGroup ? (await api.groupEditChoices()).revision : owner.revision });
-                dlg.close(); if (!editMode) { clearGroupSel(); clearBasket(); } await refreshManualView(); if (editMode) editDone('Changed'); else toast('Section edit saved. Undo is in Ctrl+K.', 'ok');
+                f.dlg.close(); if (!editMode) { clearGroupSel(); clearBasket(); } await refreshManualView(); if (editMode) editDone('Changed'); else toast('Section edit saved. Undo is in Ctrl+K.', 'ok');
             } catch (err) {
-                button.disabled = false;
                 if (/stale|changed|refresh/i.test(err.message) && !ownerGroup) {
                     try {
                         const fresh = await api.openPlaylist(listView.item.key, { category: listView.item.category });
                         owner = fresh.group?.group; sections = fresh.sections || [];
-                        destination.replaceChildren(h('option', { value: '', text: 'Unsectioned' }), ...sections.filter(s => s.id !== section?.id).map(s => h('option', { value: s.id, text: s.label })));
-                        button.disabled = !owner?.stable || (!!section && !sections.some(s => s.id === section.id));
-                    } catch { button.disabled = true; }
+                        destination.replaceChildren(...options());
+                        f.setOk(!!owner?.stable && (!section || sections.some(s => s.id === section.id)));
+                    } catch { f.setOk(false); }
                 }
-                error.textContent = err.message + ' Check the refreshed choices and submit again.';
                 toast(err.message, 'err');
+                throw new Error(err.message + ' Check the refreshed choices and submit again.');
             }
         };
-        dlg.append(h('form', { method: 'dialog', onsubmit: e => { e.preventDefault(); return submit(); } },
-            h('header', {}, h('h2', { text: titles[action] }), h('button', { class: 'btn icon', type: 'button', 'aria-label': 'Close', onclick: () => dlg.close() }, icon('close'))),
-            error,
-            ['create', 'rename'].includes(action) ? h('div', { class: 'row' }, name) : h('div', { class: 'row' }, destination),
-            h('p', { class: 'muted small', text: action === 'remove' ? 'Members move to the selected destination. Nothing changes on disk.' : 'Nothing changes on disk.' }),
-            h('footer', {}, h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, 'Cancel'), h('button', { class: 'btn primary', type: 'submit' }, 'Save'))));
-        dlg.addEventListener('close', () => { dlg.remove(); opener?.focus({ preventScroll: true }); }, { once: true });
-        document.body.append(dlg); dlg.showModal(); (['create', 'rename'].includes(action) ? name : destination).focus();
+        const f = editDialogs.frame({ title: titles[action], light: true, note: action === 'remove' ? 'Members move to the selected destination. Nothing changes on disk.' : 'Nothing changes on disk.', onOk: submit,
+            body: h('div', { class: 'dlg-b' }, h('label', { class: 'field' }, h('span', { class: 'lab', text: naming ? 'Name' : 'Move to' }), naming ? name : destination)) });
+        f.show(naming ? name : destination);
     }
 
     async function openGroupEditor(items, action) {
         if (!items.length) return toast('Select groups or local files first.', 'err');
         try {
-            const opener = document.activeElement;
             let { revision, groups } = await api.groupEditChoices();
             const selectedGroups = items.every(i => i.group?.stable);
             if (!selectedGroups && items.some(i => i.group || (i.source !== 'folders' && !i.downloaded))) throw new Error('Select groups or downloaded files, not both.');
@@ -3415,20 +3403,17 @@
             let targets = groups.filter(g => g.division === division && g.role === (action === 'merge' ? role : selectedGroups ? 'umbrella' : 'set') && (action === 'merge' && keys.length > 1 || !keys.includes(g.id)));
             if (['move', 'merge'].includes(action) && !targets.length) throw new Error('No compatible target group exists.');
             if (selectedGroups && selected.some(g => g.role !== role)) throw new Error('Select groups with the same role.');
-            const dlg = h('dialog', { class: 'settings tags-dlg group-editor', 'aria-label': 'Edit grouping' });
             const title = { create: 'Create group', move: 'Move to group', remove: 'Remove from group', rename: 'Rename group', merge: 'Merge groups', ungroup: 'Ungroup' }[action];
-            const name = h('input', { 'aria-label': 'Group name', placeholder: 'Group name', autocomplete: 'off' });
+            const naming = ['create', 'rename'].includes(action), aiming = ['move', 'merge'].includes(action);
+            const name = h('input', { class: 'input', 'aria-label': 'Group name', placeholder: 'Group name', maxlength: '200', autocomplete: 'off' });
             if (action === 'rename') name.value = selected[0].name;
-            const target = h('select', { 'aria-label': 'Target group' }, ...targets.map(g => h('option', { value: g.id, text: g.name })));
-            const error = h('p', { class: 'muted small', role: 'alert', hidden: true });
+            const target = h('select', { class: 'input', 'aria-label': 'Target group' }, ...targets.map(g => h('option', { value: g.id, text: g.name })));
             const save = async () => {
-                const submit = dlg.querySelector('button[type="submit"]');
-                submit.disabled = true;
                 let saved = false;
                 try {
-                    await api.editGroups({ action, keys: action === 'merge' ? keys.filter(key => key !== target.value) : keys, expectedRevision: revision, ...(['create', 'rename'].includes(action) ? { label: name.value } : {}), ...(['move', 'merge'].includes(action) ? { targetId: target.value } : {}) });
+                    await api.editGroups({ action, keys: action === 'merge' ? keys.filter(key => key !== target.value) : keys, expectedRevision: revision, ...(naming ? { label: name.value } : {}), ...(aiming ? { targetId: target.value } : {}) });
                     saved = true;
-                    dlg.close(); if (!editMode) { clearGroupSel(); clearBasket(); } await refreshManualView();
+                    f.dlg.close(); if (!editMode) { clearGroupSel(); clearBasket(); } await refreshManualView();
                     if (editMode) editDone('Changed'); else toast('Group edit saved. Undo is in Ctrl+K.', 'ok');
                 } catch (err) {
                     if (saved) { toast('Group edit saved. Refresh the view to see it.', 'err', { label: 'Refresh', run: refreshManualView }); return; }
@@ -3437,24 +3422,17 @@
                             const fresh = await api.groupEditChoices(); revision = fresh.revision; groups = fresh.groups;
                             targets = groups.filter(g => g.division === division && g.role === (action === 'merge' ? role : selectedGroups ? 'umbrella' : 'set') && (action === 'merge' && keys.length > 1 || !keys.includes(g.id)));
                             target.replaceChildren(...targets.map(g => h('option', { value: g.id, text: g.name })));
-                            submit.disabled = selectedGroups && keys.some(key => !groups.some(g => g.id === key)) || (['move', 'merge'].includes(action) && !targets.length);
-                        } catch { submit.disabled = true; }
-                    } else submit.disabled = false;
-                    error.textContent = err.message + ' Check the refreshed choices and submit again.';
-                    error.hidden = false;
+                            f.setOk(!(selectedGroups && keys.some(key => !groups.some(g => g.id === key)) || (aiming && !targets.length)));
+                        } catch { f.setOk(false); }
+                    }
                     toast(err.message, 'err');
+                    throw new Error(err.message + ' Check the refreshed choices and submit again.');
                 }
             };
-            dlg.append(h('form', { method: 'dialog', onsubmit: e => { e.preventDefault(); return save(); } },
-                h('header', {}, h('h2', { text: title }), h('button', { class: 'btn icon', type: 'button', 'aria-label': 'Close', onclick: () => dlg.close() }, icon('close'))),
-                error,
-                ['create', 'rename'].includes(action) ? h('div', { class: 'row' }, name) : null,
-                ['move', 'merge'].includes(action) ? h('div', { class: 'row' }, target) : null,
-                h('p', { class: 'muted small', text: 'Nothing changes on disk.' }),
-                h('footer', {}, h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, 'Cancel'), h('button', { class: 'btn primary', type: 'submit' }, action === 'remove' ? 'Remove' : 'Save'))));
-            dlg.addEventListener('close', () => { dlg.remove(); opener?.focus({ preventScroll: true }); }, { once: true });
-            document.body.append(dlg); dlg.showModal();
-            (['create', 'rename'].includes(action) ? name : ['move', 'merge'].includes(action) ? target : dlg.querySelector('footer button:last-child')).focus();
+            const f = editDialogs.frame({ title, light: true, note: 'Nothing changes on disk.', okLabel: action === 'remove' ? 'Remove' : 'Save', onOk: save,
+                body: h('div', { class: 'dlg-b' }, naming ? h('label', { class: 'field' }, h('span', { class: 'lab', text: 'Name' }), name) : null,
+                    aiming ? h('label', { class: 'field' }, h('span', { class: 'lab', text: 'Target group' }), target) : null) });
+            f.show(naming ? name : aiming ? target : null);
         } catch (err) { toast(err.message, 'err'); }
     }
     // ---------- Edit mode: details, merge, menu, colour, hide, redo (chunk 210) ----------
@@ -3477,7 +3455,7 @@
         }
         await refreshManualView();
         if (!editMode) return toast('Saved. Ctrl+Z undoes it.', 'ok');
-        editDone(edit.action === 'rename' ? `Renamed to ${window.StockEditActions.quote(edit.label)}` : { merge: 'Combined into one', details: 'Saved the details' }[edit.action] || 'Changed');
+        editDone(edit.action === 'rename' ? `Renamed to ${window.StockEditActions.quote(edit.label)}` : { merge: 'Combined into one', disc: 'Combined into one', details: 'Saved the details' }[edit.action] || 'Changed');
     }
     async function runGroupEdit(edit) { try { await applyGroupEdit(edit); } catch (err) { toast(err.message, 'err'); } }
     async function redoGroupEdit() {
@@ -3826,13 +3804,13 @@
         case 'preview': return openQuickPreview(selAnchor?.id || ids[0]);
         case 'rename': return renameInline(el);
         case 'details': case 'cover': return editDialogs.openDetailsDialog(items[0]);
-        case 'tag': return openMoveDialog(items[0], 'tag');
+        case 'tag': return openTagDialog(items[0]);
         case 'thisIs': {
             const music = items[0].category === 'music';
             return openMenu('menu', at.x, at.y, 'This is…', [{ id: 'sfx', label: 'A sound effect', disabled: !music }, { id: 'music', label: 'Music', disabled: music }], { run: row => setCategory(items[0], row.id) });
         }
         case 'explorer': return api.showInFolder(items[0].key).catch(err => toast(err.message, 'err'));
-        case 'combine': return items.length > 1 ? editDialogs.openMergeDialog(items, items[0]) : undefined;
+        case 'combine': return items.length > 1 ? editDialogs.openCombineDialog(items, items[0]) : undefined;
         case 'newFranchise':
             return createThenName({ edit: { action: 'create', keys: groupIds(), role: 'umbrella', label: 'New franchise' } }, `Put ${A.groupsWord(info.division, ids.length, info.inFranchise)} in a new franchise`);
         case 'newGroup': {
@@ -3876,7 +3854,7 @@
                 { label: one ? `Removed the divider ${quoted}` : `Removed ${name}` }));
         case 'divider': {
             const item = items[0];
-            if (!item.divider) return openMoveDialog(item, 'divider');
+            if (!item.divider) return openDividerDialog(item);
             try {
                 await api.setDivider(item.key, '');
                 await refreshManualView();
@@ -4062,7 +4040,7 @@
             'edit.newGroup': kind === 'i' && 'newGroup',
             'edit.merge': kind === 'g' && !one && 'combine',
             'edit.remove': { g: 'ungroup', f: 'dissolve', v: 'removeDivider', i: items?.every(i => i.inlineOf) && 'toUngrouped' }[kind],
-            'edit.divider': one && { f: 'addDivider', v: 'addAfter', i: item?.inlineOf && item.kind === 'audio' && 'divider' }[kind],
+            'edit.divider': one && { f: 'addDivider', v: 'addAfter', i: item?.inlineOf && 'divider' }[kind],
             'edit.top': (kind === 'g' || kind === 'f') && 'top',
             'edit.hide': (kind === 'g' || kind === 'f') && 'hide',
         }[act];
@@ -4862,6 +4840,14 @@
     const waves = (() => { try { return new Map(Object.entries(JSON.parse(localStorage.getItem(WAVES_KEY) || '{}'))); } catch { return new Map(); } })();
     let wavesSave = 0;
 
+    // A still waveform for a dialog: drawn once it is on screen, measured in the background if still unknown.
+    function stillWave(item) {
+        const canvas = h('canvas', { class: 'wave' }), peaks = waves.get(item.key) || item.peaks;
+        requestAnimationFrame(() => drawWave(canvas, peaks));
+        if (!peaks) backgroundWave(item, whichFor(item) || 'preview').then(w => { if (w?.peaks) { setPeaks(item, w.peaks); drawWave(canvas, w.peaks); } }).catch(() => {});
+        return canvas;
+    }
+
     // onlyNew: peaks that come with the levelling (hover, player) only fill in a missing waveform;
     // they'd look a bit different from the site's picture, so a drawn waveform isn't redrawn.
     function setPeaks(item, peaks, onlyNew = false) {
@@ -5425,7 +5411,7 @@
             const label = it.section || (editable && r.sections?.length ? (inFranchise ? 'Albums' : 'Unsectioned') : '');
             if ((!editable || !r.sections?.length) && label && label !== section && (inFranchise || item.playlist.folder === 'series' || editable)) nodes.push(sectionHead(r.sections?.find(s => s.id === it.sectionId), label));
             section = label;
-            if (item.playlist.folder === 'album' && it.divider) nodes.push(h('div', { class: 'grid-divider', role: 'separator', 'aria-label': it.divider, text: it.divider }));
+            if (it.divider) nodes.push(h('div', { class: 'grid-divider', role: 'separator', 'aria-label': it.divider, text: it.divider }));
             const card = cardFor(it, tracks ? { row: n + 1 } : {});
             if (editable) {
                 const peers = r.items.filter(i => (i.sectionId || null) === (it.sectionId || null));
@@ -6396,7 +6382,7 @@
             ...(item.kind === 'audio' ? [] : [h('div', { class: 'msep' }), h('div', { class: 'mh', text: 'Download as' }), mode('av', 'Video and audio'), mode('video', 'Only video'), mode('audio', 'Only audio')]));
     }
 
-    const nextDiscLabel = it => `Disc ${state.items.slice(0, Math.max(0, state.items.indexOf(it))).filter(x => x.divider).length + (state.items[0] && state.items[0].divider ? 1 : 2)}`;
+    const nextDiscLabel = it => `${it.kind === 'audio' ? 'Disc' : 'Part'} ${state.items.slice(0, Math.max(0, state.items.indexOf(it))).filter(x => x.divider).length + (state.items[0] && state.items[0].divider ? 1 : 2)}`;
     // Open the same album again (after a divider edit) and keep the scroll position.
     async function reopenAlbum() {
         const top = $('#scroller').scrollTop, it = listView.item;
@@ -6514,67 +6500,42 @@
         if (show) $('#libraryLine').textContent = [`${o.organized.toLocaleString('en-US')} ${o.organized === 1 ? 'file' : 'files'} organized`, o.ungrouped ? `${o.ungrouped.toLocaleString('en-US')} ungrouped` : ''].filter(Boolean).join(' · ');
     }
 
-    // Metadata and older video-kind actions share a small name dialog. No media file is touched.
-    const MOVE_MODES = {
-        franchise: { title: i => `Add “${i.title}” to a franchise`, ok: 'Add', hint: 'Type a franchise name, such as the game or anime. Leave it empty to take it out of its franchise.', start: () => '' },
-        tag: { title: i => `Franchise tag of “${i.title}”`, ok: 'Save', hint: 'A short tag such as JOJO. Leave empty to use the franchise name.', start: i => (i.group && i.group.tag) || '' },
-        divider: { title: i => i.divider ? `Rename the divider “${i.divider}”` : `Divider before “${i.title}”`, ok: 'Save', hint: 'A short label such as Disc 2, Part 2 or Act II. It is only a line in this panel: nothing changes in Resolve or on disk.', start: i => i.divider || nextDiscLabel(i) },
-        section: { title: i => `Section of “${i.title}”`, ok: 'Move', hint: 'Pick or type a section name (Show, Games, Movies...). Leave it empty to take the album out of its section. Only a heading in this panel.', start: i => (i.section && i.section !== 'Albums' ? i.section : '') },
-        renameSection: { title: i => `Rename the section “${i.title}”`, ok: 'Rename', hint: 'Type the new name. A name that already exists joins the two sections.', start: i => i.title },
-    };
-    async function openMoveDialog(item, mode) {
-        const dlg = $('#moveDlg'), input = $('#moveName'), spec = MOVE_MODES[mode];
-        $('#moveTitle').textContent = spec.title(item);
-        $('#moveHint').textContent = spec.hint;
-        input.value = spec.start(item);
-        const list = $('#moveNames');
-        list.replaceChildren();
-        let names = [];
-        if (mode === 'section') names = [...new Set(state.items.map(i => i.section).filter(s => s && s !== 'Albums'))].map(name => ({ name }));
-        else if (mode !== 'divider' && mode !== 'renameSection') try {
-            const r = await api.groupNames(item.key);
-            names = mode === 'tag' ? [] : mode === 'franchise' ? (r.franchises || []) : (r.names || []);
-        } catch (err) { toast(err.message, 'err'); return; }
-        for (const n of names) list.append(h('option', { value: n.name, label: n.artist ? `${n.name} · ${n.artist}` : n.name }));
-        dlg.showModal();
-        input.focus();
-        input.select();
-        $('#moveOk').textContent = spec.ok;
-        $('#moveOk').onclick = async () => {
-            const name = input.value.trim();
-            if (!name && !['franchise', 'tag', 'section'].includes(mode)) return;
-            const matches = names.filter(n => n.name.toLowerCase() === name.toLowerCase());
-            if (mode === 'franchise' && matches.length > 1) return toast('Pick one unambiguous existing group.', 'err');
-            const target = matches[0];
-            const destination = target ? target.id : name;
-            const revision = item.group?.revision ?? target?.revision;
-            try {
-                if (mode === 'divider') {
-                    await api.setDivider(item.key, name);
-                    dlg.close();
-                    if (editMode) { await refreshManualView(); editDone('Started a divider', { quiet: true }); return; }
-                    toast(`Divider: “${name}”.`, 'ok');
-                    await reopenAlbum();
-                    return;
-                }
-                if (mode === 'section' || mode === 'renameSection') {
-                    if (mode === 'section') await api.setSection(item.key, item.franchiseName, name);
-                    else await api.renameSection(item.key, item.sectionFrom, name);
-                    dlg.close();
-                    toast(name ? `Section: “${name}”.` : 'Taken out of its section.', 'ok');
-                    await reopenAlbum();
-                    return;
-                }
-                if (mode === 'franchise') await api.setFranchise(item.key, destination, revision);
-                else if (mode === 'tag') await api.setFranchiseTag(item.key, name);
-                else throw new Error('Unknown edit action.');
-                dlg.close();
-                if (editMode) { await refreshManualView(); editDone('Changed the tag'); return; }
-                toast(mode === 'tag' ? (name ? `Tag: “${name}”.` : 'Using the franchise name.') : name ? `Done: “${name}”.` : 'Taken out of its franchise.', 'ok');
-                leavePlaylistView();
-                runSearch(true);
-            } catch (err) { toast(err.message, 'err'); }
-        };
+    // Franchise tag and colour, shown as the tree heading will look. No media file is touched.
+    function openTagDialog(item) {
+        const start = item.group?.tag || '', startColor = item.group?.color || 0;
+        let color = startColor;
+        const input = h('input', { class: 'input', 'aria-label': 'Tag', maxlength: '6', placeholder: 'e.g. OST', autocomplete: 'off', spellcheck: 'false' });
+        input.value = start;
+        const swatch = h('span', { class: 'sw' }), tag = h('span', { class: 'fr-tag' });
+        const paint = () => { swatch.style.background = color ? window.StockEditActions.COLOURS[color].css : ''; tag.textContent = input.value.trim(); tag.hidden = !input.value.trim(); tag.style.background = swatch.style.background; };
+        input.addEventListener('input', paint);
+        const f = editDialogs.frame({ title: 'Franchise tag',
+            onOk: async () => {
+                if (input.value.trim() !== start) { await api.setFranchiseTag(item.key, input.value.trim()); await refreshManualView(); if (editMode) editDone('Changed the tag'); }
+                if (color !== startColor) await applyGroupEdit({ action: 'details', keys: [item.group.id], color });
+            },
+            body: h('div', { class: 'dlg-b' }, h('label', { class: 'field' }, h('span', { class: 'lab', text: 'Tag · up to 6 letters' }), input),
+                h('div', { class: 'field' }, h('span', { class: 'lab', text: 'Colour' }), editDialogs.swatches(color, n => { color = n; paint(); })),
+                h('div', { class: 'tag-prev', 'aria-hidden': 'true' }, swatch, h('span', { class: 'nm', text: item.title }), tag)) });
+        paint();
+        f.show(input);
+    }
+    // The name of a new divider before a track; it is only a line in this panel.
+    function openDividerDialog(item) {
+        const input = h('input', { class: 'input', 'aria-label': 'Name', maxlength: '200', autocomplete: 'off', spellcheck: 'false' });
+        input.value = nextDiscLabel(item);
+        const f = editDialogs.frame({ title: `Divider before “${item.title}”`, light: true,
+            onOk: async () => {
+                const name = input.value.trim();
+                await api.setDivider(item.key, name);
+                if (editMode) { await refreshManualView(); editDone('Started a divider', { quiet: true }); return; }
+                toast(`Divider: “${name}”.`, 'ok');
+                await reopenAlbum();
+            },
+            body: h('div', { class: 'dlg-b' }, h('label', { class: 'field' }, h('span', { class: 'lab', text: 'Name' }), input),
+                h('p', { class: 'sample-note', text: 'A short label such as Disc 2, Part 2 or Act II.' })) });
+        input.addEventListener('input', () => f.setOk(!!input.value.trim()));
+        f.show(input);
     }
 
     // Graphite menu pieces. mi: one row (a label, a key hint, or a fly-out list); div.mh is a heading and div.msep a rule.
@@ -6903,7 +6864,7 @@
     // Clicking outside any open modal dialog acts like Esc: the dialog's own 'cancel' handler can veto it (unsaved Settings, setup guide).
     document.addEventListener('click', e => {
         const dlg = e.target;
-        if (!(dlg instanceof HTMLDialogElement) || !dlg.open) return;
+        if (!(dlg instanceof HTMLDialogElement) || !dlg.open || dlg.classList.contains('edit-dlg')) return; // those decide for themselves
         const r = dlg.getBoundingClientRect();
         if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) return;
         if (dlg.dispatchEvent(new Event('cancel', { cancelable: true }))) dlg.close();
@@ -6949,8 +6910,9 @@
     $('#pStage').addEventListener('click', e => { if (dragJustHappened) e.stopPropagation(); }, true);
     justAdded = window.StockJustAdded({ api, $, h, icon, state, coverEl: item => coverEl(item), findAlbum: id => state.items.find(i => i.group?.id === id),
         applied: dropReapplied, undo: undoLastDrop, show: showDropped, editAlbum: row => showKind(row.division) });
-    const { openCoverEditor, openCoverChoices, frameEditor } = window.StockCoverEdit({ api, $, h, toast, settings: () => state.settings });
-    const editDialogs = window.StockEditDialogs({ api, h, icon, toast, appearance: window.StockAppearance, groupArtwork, fileUrl, state, openCoverEditor, openCoverChoices, frameEditor, apply: applyGroupEdit, refresh: refreshManualView, done: label => editDone(label) });
+    const { frameEditor } = window.StockCoverEdit({ h });
+    const editDialogs = window.StockEditDialogs({ api, h, icon, toast, fileUrl, state, wave: item => stillWave(item), frameEditor, apply: applyGroupEdit, refresh: refreshManualView, done: label => editDone(label),
+        placeOf: item => { const owner = !ungroupedByKey.has(item.key) && (itemByKey(item.inlineOf) || listView?.item); return owner ? cardTitle(owner) : 'Ungrouped'; } });
 
     // ---------- collections ----------
     function currentCollection() { return state.collections.find(c => c.id === state.collection) || null; }

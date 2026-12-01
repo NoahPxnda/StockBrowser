@@ -603,9 +603,10 @@ async function openGroup(key, { settings, readTags = null }) {
     // An album's tracks open as music, also a game OST that lies in a Sound folder.
     const items = g.files.map(f => organization ? organization.asset(asset(f, g.type === 'album' ? 'music' : typeOf(f))) : asset(f, g.type === 'album' ? 'music' : typeOf(f)));
     let title = g.title;
+    // Manual dividers work in every group; only albums also derive them from discs.
+    const over = organization ? organization.legacyMetadata() : settings.get('groupOverrides') || {};
     if (g.type === 'album') {
         // Disc per track when the tags have none: the Organize answer, else a "CD 2" folder.
-        const over = organization ? organization.legacyMetadata() : settings.get('groupOverrides') || {};
         const fallback = g.files.map(f => {
             const o = Number(((over.albums || {})[String(f.path).toLowerCase()] || {}).disc);
             return o > 0 ? o : (path.dirname(f.path) !== g.dir ? discOfFolder(path.basename(path.dirname(f.path))) : 0);
@@ -616,8 +617,6 @@ async function openGroup(key, { settings, readTags = null }) {
             items.forEach((a, i) => { a.disc = fallback[i]; });
             items.sort((a, b) => a.disc - b.disc || idx.get(a) - idx.get(b));
         }
-        const labels = dividersOf(items.map(a => ({ disc: a.disc || 0, path: a.localFile })), over.dividers || {});
-        items.forEach((a, i) => { if (labels[i]) a.divider = labels[i]; });
     }
     if (g.type === 'season') items.forEach(a => { a.author = g.series.title; });
     if (g.stable) {
@@ -633,6 +632,8 @@ async function openGroup(key, { settings, readTags = null }) {
         }
         if (g.sections?.length) items.sort((a, b) => (a.sectionId ? g.sections.findIndex(s => s.id === a.sectionId) : g.sections.length) - (b.sectionId ? g.sections.findIndex(s => s.id === b.sectionId) : g.sections.length));
     }
+    const labels = dividersOf(items.map(a => ({ disc: a.disc || 0, path: a.localFile })), over.dividers || {});
+    items.forEach((a, i) => { if (labels[i]) a.divider = labels[i]; });
     return { title, group: groupAsset(g), items, sections: g.sections || [], ...(g.type === 'season' && (g.group || 'Episodes') === 'Episodes' && !g.loose ? { showName: g.series.title, seasonNumber: g.number } : {}) };
 }
 

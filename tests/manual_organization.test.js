@@ -71,8 +71,9 @@ function fixture() {
     vm.runInContext(source.slice(source.indexOf('    // ---------- picked group cards'), source.indexOf('    // Seeks the card')), context);
     const sandbox = { window: { StockEditActions: require('../plugin/core/editactions') }, document };
     vm.runInNewContext(fs.readFileSync(require.resolve('../plugin/js/editdialogs.js'), 'utf8'), sandbox);
-    context.editDialogs = sandbox.window.StockEditDialogs({ api, h: context.h, icon: () => null, toast: context.toast, appearance: require('../plugin/core/appearance'), groupArtwork: () => null, fileUrl: x => x, state: context.state,
-        coverGo: () => () => async () => {}, openCoverEditor() {}, openCoverChoices() {}, frameEditor: () => ({ el: context.h('div'), load: async () => {}, fit() {}, fill() {}, reset() {}, changed: () => false, toDataURL: () => '' }), apply: edit => context.applyGroupEdit(edit) });
+    context.editDialogs = sandbox.window.StockEditDialogs({ api, h: context.h, icon: () => null, toast: context.toast, fileUrl: x => x, state: context.state,
+        frameEditor: () => ({ el: context.h('div'), load: async () => {}, draw() {}, reset() {}, changed: () => false, toDataURL: () => '' }),
+        apply: edit => context.applyGroupEdit(edit), refresh: async () => {}, done: () => {}, placeOf: () => '' });
     const run = code => vm.runInContext(code, context);
     const dialog = () => document.body.children.filter(e => e.tag === 'dialog' && !e.removed).at(-1);
     const steps = () => calls.filter(c => c.steps).flatMap(c => c.steps);
@@ -132,8 +133,9 @@ test('stale edit retains label, refreshes revision and requires another submit; 
     assert.equal(f.run('groupSel.has("g")'), true, 'valid selection survives refresh');
 });
 
-test('selected groups explicitly merge into one selected target, and Cancel restores focus', async () => {
+test('selected groups explicitly combine into the kept one, and Cancel restores focus', async () => {
     const f = fixture();
+    f.context.api.openPlaylist = async () => ({ items: [] });
     await f.run('setEditMode(true)');
     f.calls.length = 0; // entering reloads the grid
     f.run("toggleEditItem('g'); toggleEditItem('g2')");
@@ -146,7 +148,7 @@ test('selected groups explicitly merge into one selected target, and Cancel rest
     await f.run("runEditAction('edit.merge')"); dlg = f.dialog();
     f.walk(dlg).find(e => e.attrs['aria-label'] === 'Name').value = 'Both';
     await f.walk(dlg).find(e => e.tag === 'form').onsubmit({ preventDefault() {} });
-    assert.equal(f.calls[0].action, 'merge');
+    assert.equal(f.calls[0].action, 'disc');
     assert.equal(f.calls[0].label, 'Both');
 });
 
@@ -372,15 +374,16 @@ test('chunk 210: edit menu lists the group actions and 7 colour buttons for a fr
     assert.ok(labels().includes('Dissolve'), labels().join(', '));
 });
 
-test('chunk 210: Merge sends nothing until pressed, then one merge with the name', async () => {
+test('chunk 266: Combine sends nothing until pressed, then one combine with the name', async () => {
     const f = fixture();
-    f.context.editDialogs.openMergeDialog([f.group, f.context.itemByKey('g2')]);
+    f.context.api.openPlaylist = async () => ({ items: [] });
+    await f.context.editDialogs.openCombineDialog([f.group, f.context.itemByKey('g2')]);
     const dlg = f.dialog();
     assert.equal(f.calls.filter(c => c.action).length, 0);
     const name = f.walk(dlg).find(e => e.attrs['aria-label'] === 'Name');
     name.value = 'Both albums';
     await f.walk(dlg).find(e => e.tag === 'form').onsubmit({ preventDefault() {} });
-    const merges = f.calls.filter(c => c.action === 'merge');
+    const merges = f.calls.filter(c => c.action === 'disc');
     assert.equal(merges.length, 1);
     assert.deepEqual([merges[0].label, Array.from(merges[0].keys), merges[0].targetId], ['Both albums', ['g2'], 'g']);
 });

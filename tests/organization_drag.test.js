@@ -65,7 +65,7 @@ function fixture() {
     const basket = { sel: Sel.empty(), items: new Map() };
     const context = { cardTitle: i => i.title, titleBarBottom: () => 0, thumbObserver: { observe() {}, unobserve() {} }, waveObserver: { unobserve() {} }, stopHover() {},
         editSteps: async (steps, options) => { calls.push({ steps: JSON.parse(JSON.stringify(steps)), label: options.label }); return { created: [] }; },
-        editDone: label => calls.push(['toast', label]), window: { StockEditActions: require('../plugin/core/editactions'), matchMedia: () => ({ matches: false, addEventListener() {} }), addEventListener() {} }, $, document, api, editDialogs: { openMergeDialog: g => calls.push(['merge', Array.from(g, i => i.group.id)]), openFranchiseDropDialog: (keys, target) => calls.push(['franchiseDrop', Array.from(keys), target.id]) }, Sel, Shortcuts, basket, state: { site: 'folders', kind: 'music', items, reqId: 7 },
+        editDone: label => calls.push(['toast', label]), window: { StockEditActions: require('../plugin/core/editactions'), matchMedia: () => ({ matches: false, addEventListener() {} }), addEventListener() {} }, $, document, api, editDialogs: { openCombineDialog: g => calls.push(['merge', Array.from(g, i => i.group.id)]), openFranchiseDropDialog: (keys, target) => calls.push(['franchiseDrop', Array.from(keys), target.id]) }, Sel, Shortcuts, basket, state: { site: 'folders', kind: 'music', items, reqId: 7 },
         h: (tag, attrs, ...children) => new Element(tag, attrs, children), icon: () => null,
         itemByKey: key => items.find(i => i.key === key),
         basketItems: () => [...basket.items.values()],
@@ -79,6 +79,9 @@ function fixture() {
     Object.assign(context.api, { draftOpen: async () => ({ changes: 0, undo: '', redo: '' }), draftState: async () => ({ changes: 0, dirty: false, undo: '', redo: '', touched: { ids: [], divisions: [] } }),
         draftSave: async () => ({ changes: 0, removed: 0 }), draftDiscard: async () => {} });
     Object.assign(context, { savePrefs() {}, syncControls() {}, beginSearchSession() {}, albumPanel: {}, franchiseOpen: new Set(), setTimeout, clearTimeout });
+    const sandbox = { window: {}, document };
+    vm.runInNewContext(fs.readFileSync(require.resolve('../plugin/js/editdialogs.js'), 'utf8'), sandbox);
+    context.editDialogs.frame = sandbox.window.StockEditDialogs({ h: context.h, icon: context.icon }).frame;
     vm.createContext(context);
     vm.runInContext(source.slice(source.indexOf('    // ---------- picked group cards'), source.indexOf('    // Seeks the card')), context);
     const run = code => vm.runInContext(code, context);
@@ -322,7 +325,8 @@ test('the built-in block (id "") drags, swaps and renames like a divider', async
     f.context.document.activeElement = { closest: s => s === DIVIDERS ? { textContent: 'Albums · 2', dataset: { section: '', owner: 'u1' } } : null };
     await f.context.runEditAction('edit.rename');
     const form = f.context.document.body.children.at(-1).children[0];
-    assert.equal(form.children[2].children[0].value, 'Albums');
+    const walk = node => [node, ...(node.children || []).flatMap(walk)];
+    assert.equal(walk(form).find(e => e.attrs?.['aria-label'] === 'Section name').value, 'Albums');
     await form.onsubmit({ preventDefault() {} });
     const call = f.calls.filter(c => c[0] === 'sections').at(-1)[1];
     assert.deepEqual([call.action, call.sectionId, call.label], ['rename', '', 'Albums']);

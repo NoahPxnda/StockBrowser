@@ -29,6 +29,9 @@ const childOrder = (sectionIds, at) => (a, b) => {
 // One projection of persisted organization over the current inventories. Media remains owned by its source.
 // Empty groups never exist: a group that had members before an edit and has none after is removed, and a parent
 // that loses its last group goes with it. Groups that were already empty (just created) are left for the edit to fill.
+// A divider name made by combining is "group › divider"; one group can hold thousands of files.
+const MAX_DIVIDER = 200, MAX_MEMBERS = 20000;
+
 function dropEmptied(before, after) {
     // Members per group id in one pass: children of an umbrella, placements of anything else.
     const counter = state => {
@@ -638,7 +641,7 @@ class LibraryOrganization {
             || Object.keys(edit).some(k => !['action', 'keys', 'targetId', 'label', 'artist', 'expectedRevision', 'division', 'role', 'parentId', 'order', 'confirmation', 'names', 'fields', 'tags', 'color', 'hidden', 'collage', 'members', 'sectionId', 'ops', 'drop'].includes(k))
             || edit.color !== undefined && (!Number.isInteger(edit.color) || edit.color < 0 || edit.color > 6)
             || edit.hidden !== undefined && typeof edit.hidden !== 'boolean'
-            || ['collage', 'members'].some(k => edit[k] !== undefined && (!Array.isArray(edit[k]) || edit[k].length > 500 || edit[k].some(x => typeof x !== 'string' || !x)))
+            || ['collage', 'members'].some(k => edit[k] !== undefined && (!Array.isArray(edit[k]) || edit[k].length > (k === 'members' ? MAX_MEMBERS : 500) || edit[k].some(x => typeof x !== 'string' || !x)))
             || ['label', 'artist', 'division', 'role'].some(k => edit[k] !== undefined && typeof edit[k] !== 'string')
             || edit.sectionId !== undefined && edit.sectionId !== null && typeof edit.sectionId !== 'string'
             || edit.targetId !== undefined && edit.targetId !== null && typeof edit.targetId !== 'string'
@@ -754,10 +757,10 @@ class LibraryOrganization {
                     this.mergeState(s, g.id, target.id, true);
                 }
             } else if (action === 'disc') {
-                // The other albums merge into the target as further discs. "members" is the track order, "names" the disc divider on a track.
+                // Combine: the other groups merge into the target. "members" is the file order, "names" the divider on a file.
                 if (!groupSelection || !targetId || keys.includes(targetId)) throw new Error('Choose a separate target group.');
                 const target = this.group(s, targetId);
-                if ([target, ...groups].some(g => g.role !== 'set' || g.division !== 'music')) throw new Error('Choose music albums.');
+                if ([target, ...groups].some(g => g.role !== 'set' || g.division !== target.division)) throw new Error('Choose groups of one type.');
                 const ids = [target, ...groups].map(g => g.id);
                 const placed = ids.flatMap(id => s.placements.filter(p => p.groupId.value === id));
                 const { members, names } = edit;
@@ -766,10 +769,7 @@ class LibraryOrganization {
                 if (label !== undefined) { if (!clean(label)) throw new Error('Type a name first.'); this.group(s, targetId).label = decision(clean(label)); }
                 for (const g of groups) this.mergeState(s, g.id, target.id, true);
                 [...members, ...placed.map(p => p.assetKey).filter(k => !members.includes(k))].forEach((k, i) => { placed.find(p => p.assetKey === k).order = decision(i); });
-                for (const key of members) {
-                    const a = s.assets.find(a => a.key === key);
-                    a.legacy = decision({ ...a.legacy?.value, dividers: clean(names[key] || '').slice(0, 40) });
-                }
+                for (const a of members.map(key => s.assets.find(a => a.key === key))) a.legacy = decision({ ...a.legacy?.value, dividers: clean(names[a.key] || '').slice(0, MAX_DIVIDER) });
             } else if (action === 'create' || action === 'move') {
                 if (groupSelection && role !== 'set') throw new Error('Only leaf groups can move under a parent.');
                 if (action === 'create' && !clean(label)) throw new Error('Type a group name first.');
@@ -987,7 +987,7 @@ class LibraryOrganization {
     }
 
     divider(key, label, revision) {
-        return this.change(s => { const a = s.assets.find(a => a.key === key); if (!a || a.kind !== 'audio') throw new Error('Track changed. Refresh and try again.'); a.legacy = decision({ ...a.legacy?.value, dividers: clean(label).slice(0, 40) }); }, revision);
+        return this.change(s => { const a = s.assets.find(a => a.key === key); if (!a) throw new Error('File changed. Refresh and try again.'); a.legacy = decision({ ...a.legacy?.value, dividers: clean(label).slice(0, MAX_DIVIDER) }); }, revision);
     }
 
     // The user's "Music" / "Sound effect" choice for a sound: it moves to that view (the file stays where it is),

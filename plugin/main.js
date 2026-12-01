@@ -1153,6 +1153,13 @@ function registerHandlers() {
         shell.showItemInFolder(s.usePath || s.path);
     }));
 
+    // The file behind a card and when it appeared on disk, for Item details.
+    ipcMain.handle('stock:fileFacts', wrap(async key => {
+        const file = libraryStatus([String(key)])[key]?.path;
+        const stat = file && await fs.promises.stat(file).catch(() => null);
+        return stat ? { file, added: stat.mtimeMs } : null;
+    }));
+
     // A folder from the Folders tree: only inside the folders added in Settings.
     ipcMain.handle('stock:openFolder', wrap(async dir => {
         const roots = (settings.get('localFolders') || []).map(r => path.resolve(r));

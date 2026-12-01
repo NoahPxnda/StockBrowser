@@ -88,7 +88,7 @@
                 one && SEP,
                 row('newGroup', `New ${w.looseGroup[0]} from ${one ? 'this ' + w.item[0] : itemsWord(c.division, n)}`, { key: 'N' }),
                 row('addTo', 'Add to…'),
-                one && c.inGroup && audio && row('divider', c.hasDivider ? 'Remove divider' : 'Start a divider here', { key: 'D' }),
+                one && c.inGroup && row('divider', c.hasDivider ? 'Remove divider' : 'Start a divider here', { key: 'D' }),
                 one && c.inGroup && !audio && row('useCover', 'Use as cover'),
                 c.inGroup && SEP,
                 c.inGroup && danger('toUngrouped', 'Back to Ungrouped'),
@@ -152,5 +152,16 @@
         return [...visible.slice(last + 1), ...visible.slice(0, Math.max(0, last)).reverse()].find(key => !gone.has(key)) || null;
     }
 
-    return { NAME_ORDERED, looseByName, orderRank, words, plural, itemsWord, groupsWord, placeName, placeKey, quote, COLOURS, menuRows, pickerRows, nudge, edgeText, afterRemoval };
+    // Combine: the groups' files in the dragged order. asDivs starts a divider named after each group on its first file.
+    function combinePlan(groups, asDivs) {
+        const members = [], names = {};
+        for (const g of groups) g.items.forEach((it, i) => {
+            members.push(it.key);
+            const label = asDivs && !i ? [g.name, it.divider].filter(Boolean).join(' › ') : it.divider;
+            if (label) names[it.key] = label;
+        });
+        return { members, names, dividers: Object.keys(names).length };
+    }
+
+    return { combinePlan, NAME_ORDERED, looseByName, orderRank, words, plural, itemsWord, groupsWord, placeName, placeKey, quote, COLOURS, menuRows, pickerRows, nudge, edgeText, afterRemoval };
 });

@@ -48,7 +48,7 @@ app.whenReady().then(async () => {
         // Esc with changes asks; Keep editing stays; Discard restores the name (no file write: organization_draft test).
         const escape = () => run(`document.activeElement.blur(); document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); 0`);
         const answer = label => run(`[...document.querySelectorAll('dialog[open] button')].find(b => b.textContent === '${label}').click(); 0`);
-        const asking = `document.querySelector('dialog[open] .dlg-text')`;
+        const asking = `document.querySelector('dialog[open] .dlg-p')`;
         await run(`document.querySelector('#editLibraryBtn').click()`);
         await until(`document.body.classList.contains('editing') && document.querySelector('#grid .fr.band .fr-head')`);
         await settle();

@@ -550,6 +550,7 @@
         localThumb: async () => null,
         setCover: async () => undefined,
         coverImage: async () => undefined,
+        fileFacts: async () => ({ file: 'D:/Media/Soundtracks/Danganronpa/01 New World Order.flac', added: Date.UTC(2026, 2, 14, 12) }),
         coverChoices: async () => [],
         coverSearch: async () => [],
         organizationUngrouped: async ({ division, query = '', offset = 0, limit = 40, expectedRevision } = {}) => {

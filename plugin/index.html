@@ -50,6 +50,9 @@
         <symbol id="i-album" viewBox="0 0 24 24"><path d="M3 3h18v18H3zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
         <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
         <symbol id="i-info" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 16v-4M12 8h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+        <symbol id="i-globe" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+        <symbol id="i-crop" viewBox="0 0 24 24"><path d="M6 2v14a2 2 0 0 0 2 2h14M18 22V8a2 2 0 0 0-2-2H2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+        <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
         <symbol id="i-image" viewBox="0 0 24 24"><path d="M3 3h18v18H3zM8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM21 15l-5-5L5 21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
         <symbol id="i-merge" viewBox="0 0 24 24"><path d="M18 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21V9a9 9 0 0 0 9 9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
         <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
@@ -897,40 +900,6 @@
         </form>
     </dialog>
 
-    <dialog id="moveDlg" class="settings tags-dlg">
-        <form method="dialog">
-            <header role="none"><h2 id="moveTitle">Move to…</h2><button class="btn icon" value="cancel" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
-            <div class="row"><input id="moveName" aria-label="Name" list="moveNames" placeholder="Name" autocomplete="off" spellcheck="false"><datalist id="moveNames"></datalist></div>
-            <p class="muted small" id="moveHint">Nothing is moved on disk.</p>
-            <footer><button class="btn" value="cancel">Cancel</button><button class="btn primary" type="button" id="moveOk">Move</button></footer>
-        </form>
-    </dialog>
-    <dialog id="cropDlg" class="settings tags-dlg">
-        <form method="dialog">
-            <header role="none"><h2>Adjust the cover</h2><button class="btn icon" value="cancel" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
-            <div class="crop-wrap">
-                <div id="cropFrame"></div>
-                <p class="muted crop-hint">Drag the picture to centre it. The saved cover is square.</p>
-                <div class="crop-actions"><button type="button" class="btn" id="cropFit">Reset</button><button type="button" class="btn primary" id="cropSave">Use this cover</button></div>
-            </div>
-        </form>
-    </dialog>
-    <dialog id="coverDlg" class="settings">
-        <form method="dialog">
-            <header role="none"><h2 id="coverTitle">Cover</h2><button class="btn icon" value="done" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
-            <div class="cover-q"><svg class="ico"><use href="#i-search"/></svg><input type="text" id="coverQuery" aria-label="Search for a cover" placeholder="Search for a cover, for example the album and artist" spellcheck="false" autocomplete="off"><button type="button" class="btn primary sm" id="coverGo">Search</button></div>
-            <div class="cover-tabs"><button type="button" class="on" id="coverSrcAlbums" title="MusicBrainz, iTunes and Deezer">Album services</button><button type="button" id="coverSrcYoutube" title="Thumbnails of YouTube videos (needs your YouTube key)">YouTube</button><button type="button" id="coverSrcBrave" title="Pictures from the web through Brave Image Search (uses your Brave credits; check the rights at the source)" hidden>Web (Brave)</button><span id="coverCount" role="status"></span></div>
-            <div class="cover-split">
-                <div class="cover-list" id="coverList"></div>
-                <div class="cover-side">
-                    <div class="cover-empty" id="coverEmpty"><svg class="ico"><use href="#i-search"/></svg></div>
-                    <div id="coverFrame"></div>
-                    <div class="cover-pick"><b id="coverPickName"></b><span id="coverPickFrom"></span></div>
-                    <button type="button" class="btn primary" id="coverUse" disabled>Use this cover</button>
-                </div>
-            </div>
-        </form>
-    </dialog>
     <dialog id="tagsDlg" class="settings tags-dlg">
         <form method="dialog">
             <header role="none"><h2 id="tagsTitle">Tags</h2><button class="btn icon" value="done" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>

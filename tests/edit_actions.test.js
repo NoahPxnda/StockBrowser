@@ -37,7 +37,7 @@ test('franchise, divider, file and background menus', () => {
     assert.deepEqual(list({ kind: 'i', division: 'music', count: 1, inGroup: true, panel: true }),
         ['Quick preview|Space', 'Rename|F2', 'Details…|I', 'This is…', 'Open in Explorer', 'New album from this track|N', 'Add to…', 'Start a divider here|D', 'Back to Ungrouped|Del']);
     assert.deepEqual(list({ kind: 'i', division: 'video', count: 1, inGroup: true }),
-        ['Quick preview|Space', 'Rename|F2', 'Details…|I', 'New series from this video|N', 'Add to…', 'Use as cover', 'Back to Ungrouped|Del']);
+        ['Quick preview|Space', 'Rename|F2', 'Details…|I', 'New series from this video|N', 'Add to…', 'Start a divider here|D', 'Use as cover', 'Back to Ungrouped|Del']);
     assert.deepEqual(list({ kind: 'i', division: 'image', count: 3 }), ['New gallery from 3 images|N', 'Add to…']);
     assert.deepEqual(list({ kind: 'bg', division: 'video', hasGroups: true, hasFranchises: true, anyOpen: true }),
         ['New franchise', 'Select all seasons and series|Ctrl+A', 'Collapse all franchises']);
@@ -88,4 +88,14 @@ test('after a removal the neighbour is selected', () => {
 
 test('every division is ordered by name', () => {
     assert.deepEqual([...A.NAME_ORDERED].sort(), [...DIVISIONS].sort());
+});
+
+test('combinePlan keeps the dragged order and names a divider after each group', () => {
+    const groups = [
+        { name: 'Part 2', items: [{ key: 'c' }, { key: 'd', divider: 'Bonus' }] },
+        { name: 'Empty', items: [] },
+        { name: 'Part 1', items: [{ key: 'a', divider: 'Disc A' }, { key: 'b' }] },
+    ];
+    assert.deepEqual(A.combinePlan(groups, true), { members: ['c', 'd', 'a', 'b'], names: { c: 'Part 2', d: 'Bonus', a: 'Part 1 › Disc A' }, dividers: 3 });
+    assert.deepEqual(A.combinePlan(groups, false), { members: ['c', 'd', 'a', 'b'], names: { d: 'Bonus', a: 'Disc A' }, dividers: 2 });
 });

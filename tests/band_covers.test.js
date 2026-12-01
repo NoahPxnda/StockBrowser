@@ -8,9 +8,9 @@ const slice = (from, to) => source.slice(source.indexOf(from), source.indexOf(to
 
 test('a shut franchise band fetches its header covers itself', async () => {
     const asked = [];
-    const h = () => ({ style: {} });
+    const h = () => ({ style: {}, classList: { remove() {} } }), LV = { coverTint: () => 1 };
     const api = { localThumb: async key => { asked.push(key); return key === 'none' ? null : `${key}.jpg`; } };
-    const ctx = vm.createContext({ h, api, fileUrl: p => `file:${p}` });
+    const ctx = vm.createContext({ h, LV, api, fileUrl: p => `file:${p}` });
     vm.runInContext(slice('    // A card\'s picture', '    function coverEl') + '\nthis.thumbs = bandThumbs;', ctx);
     const albums = [{ key: 'a', source: 'folders' }, { key: 'b', source: 'folders', localThumb: 'known.jpg' }, { key: 'none', source: 'folders' }];
     const first = ctx.thumbs(albums), again = ctx.thumbs(albums); // a repaint while the first answer is pending

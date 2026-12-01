@@ -30,7 +30,7 @@ test('a count with more pages still to load says so', () => {
 });
 
 test('the status line joins only present parts and pluralizes the file count', () => {
-    const src2 = app.slice(app.indexOf('    function paintLibraryLine()'), app.indexOf('    // Metadata and older video-kind actions'));
+    const src2 = app.slice(app.indexOf('    function paintLibraryLine()'), app.indexOf('    // Franchise tag and colour, shown as the tree heading'));
     const libraryLine = {};
     const context = { $: id => libraryLine[id] ??= {}, state: { site: 'folders' }, libraryOverview: null, o: null };
     context.libraryOverview = { organized: 1, ungrouped: 0 };

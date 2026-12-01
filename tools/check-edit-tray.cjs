@@ -60,7 +60,6 @@ app.whenReady().then(async () => {
         assert.equal(await run(`document.querySelector('#trayAll').textContent`), 'Select 100');
         await click('#trayAll');
         await until(`document.querySelector('#trayAll').textContent === 'Clear' && document.querySelector('.titem.picked[aria-pressed="true"]')`);
-        assert.equal(await run(`document.querySelector('#editBar').hidden`), true, 'no selection bar');
         await click('#trayAll');
         await until(`!document.querySelector('.titem.picked')`);
         await click('#trayqClear');

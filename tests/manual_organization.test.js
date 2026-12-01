@@ -80,24 +80,6 @@ function fixture() {
     return { $, context, calls, files, group, second, run, steps, dialog, walk, document, listeners, stale: () => { stale = true; } };
 }
 
-test('ordinary organization actions create, rename and undo without destination dropdowns', async () => {
-    const f = fixture();
-    await f.run('setEditMode(true)');
-    f.calls.length = 0; // entering reloads the grid
-    f.run("toggleEditItem('a'); toggleEditItem('b')");
-    await f.run("runEditAction('edit.newGroup')");
-    assert.deepEqual(f.steps()[0].edit.keys, ['a', 'b']);
-    assert.equal(f.steps()[0].edit.action, 'create');
-    f.run("clearEditSelection(); toggleEditItem('g')");
-    await f.run("openGroupEditor(manualSelection(), 'rename')");
-    const dlg = f.dialog();
-    f.walk(dlg).find(e => e.attrs['aria-label'] === 'Group name').value = 'Renamed';
-    await f.walk(dlg).find(e => e.tag === 'form').onsubmit({ preventDefault() {} });
-    assert.equal(f.calls.find(c => c.action === 'rename').label, 'Renamed');
-    await f.run('undoGroupEdit()');
-    assert.ok(f.calls.includes('undo'));
-});
-
 test('mixed selection is explained, division navigation clears selections, Escape exits mode', async () => {
     const f = fixture();
     await f.run('setEditMode(true)');
@@ -110,27 +92,6 @@ test('mixed selection is explained, division navigation clears selections, Escap
     f.listeners.keydown({ key: 'Escape', preventDefault() {} });
     await tick();
     assert.equal(f.run('editMode'), false);
-});
-
-test('stale edit retains label, refreshes revision and requires another submit; opened group survives', async () => {
-    const f = fixture();
-    await f.run('setEditMode(true)');
-    f.run("toggleEditItem('g')");
-    await f.run("openGroupEditor(manualSelection(), 'rename')");
-    const dlg = f.dialog(), input = f.walk(dlg).find(e => e.attrs['aria-label'] === 'Group name');
-    input.value = 'Keep this';
-    const form = f.walk(dlg).find(e => e.tag === 'form');
-    f.stale();
-    await form.onsubmit({ preventDefault() {} });
-    assert.equal(input.value, 'Keep this');
-    assert.equal(f.calls.filter(c => c.action === 'rename').length, 1);
-    f.context.listView = { item: f.group, saved: {} };
-    await form.onsubmit({ preventDefault() {} });
-    assert.equal(f.calls.filter(c => c.action === 'rename').at(-1).expectedRevision, 2);
-    assert.ok(f.calls.includes('reopen'));
-    assert.equal(f.context.listView.item.key, 'g');
-    assert.equal(f.context.listView.saved.organizationDirty, true);
-    assert.equal(f.run('groupSel.has("g")'), true, 'valid selection survives refresh');
 });
 
 test('selected groups explicitly combine into the kept one, and Cancel restores focus', async () => {
@@ -150,23 +111,6 @@ test('selected groups explicitly combine into the kept one, and Cancel restores 
     await f.walk(dlg).find(e => e.tag === 'form').onsubmit({ preventDefault() {} });
     assert.equal(f.calls[0].action, 'disc');
     assert.equal(f.calls[0].label, 'Both');
-});
-
-test('stale section name survives refreshing destinations without an automatic retry', async () => {
-    const f = fixture();
-    f.context.listView = { item: { ...f.group, group: { ...f.group.group, revision: 1 } }, saved: {}, sections: [] };
-    let attempts = 0;
-    f.context.api.editSections = async edit => { f.calls.push(edit); if (!attempts++) throw new Error('Stale organization revision'); };
-    f.context.api.openPlaylist = async () => ({ group: { ...f.group, group: { ...f.group.group, revision: 2 } }, sections: [{ id: 's', label: 'New destination' }] });
-    f.run("openSectionDialog('create')");
-    const dlg = f.dialog(), name = f.walk(dlg).find(e => e.attrs['aria-label'] === 'Section name');
-    name.value = 'Kept section';
-    const form = f.walk(dlg).find(e => e.tag === 'form');
-    await form.onsubmit({ preventDefault() {} });
-    assert.equal(name.value, 'Kept section');
-    assert.equal(attempts, 1);
-    await form.onsubmit({ preventDefault() {} });
-    assert.equal(f.calls.filter(c => c.action === 'create').at(-1).expectedRevision, 2);
 });
 
 test('Delete on files in a group sends them to Ungrouped, with no targetId; tray files are left alone', async () => {
@@ -299,7 +243,6 @@ test('chunk 209: one open group panel at a time; no selection bar', async () => 
     assert.equal(a.removed, true, 'the first panel is gone');
     assert.equal(f.run('editOpen.key'), 'g2');
     f.run("toggleEditItem('g')");
-    assert.equal(f.$('#editBar').hidden, true);
 });
 
 test('chunk 264: in edit mode a click selects a group card and never opens it', async () => {
@@ -321,7 +264,7 @@ test('chunk 209: hover previews are not blocked in edit mode, panel thumbnails a
     assert.doesNotMatch(app.slice(start, start + app.slice(start).search(/\r?\n    \}\r?\n/)), /editMode/);
     assert.match(app, /card\.addEventListener\('mouseenter', \(\) => \{ startHover\(card, item\)/);
     const panel = app.slice(app.indexOf('async function openEditPanel('), app.indexOf('function closeEditPanel('));
-    assert.match(panel, /listNodes\(item, \{ \.\.\.r, items: members \}, \{ editable: false, tiles: true \}\)/);
+    assert.match(panel, /listNodes\(item, \{ \.\.\.r, items: members \}, \{ tiles: true \}\)/);
 });
 
 const tick = () => new Promise(r => setImmediate(r));

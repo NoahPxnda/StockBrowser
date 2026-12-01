@@ -47,7 +47,7 @@ test('status bar gone', () => {
 });
 
 test('tokens', () => {
-    const root1 = css.slice(0, css.indexOf('}'));
+    const root1 = css.slice(css.indexOf(':root {'), css.indexOf('}', css.indexOf(':root {')));
     ['--s1: 4px', '--s2: 8px', '--s3: 12px', '--s4: 16px', '--s5: 20px', '--s6: 24px', '--r-sm:', '--r-ctl:', '--r-card:', '--r-dlg:', '--r-pill: 13px', '--pill-h: 26px'].forEach(t => assert.ok(root1.includes(t), t));
     assert.ok(!/--radius\b/.test(css));
     assert.ok(!/\.statusbar|\.resolve-status|\.chips\b/.test(css));

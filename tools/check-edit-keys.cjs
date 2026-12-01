@@ -85,7 +85,6 @@ app.whenReady().then(async () => {
         const before = await state();
         await act();
         await check(await changed(before));
-        assert.equal(await run(`document.querySelector('#editBar').hidden`), true, 'no selection bar');
         await undo(before);
     };
 

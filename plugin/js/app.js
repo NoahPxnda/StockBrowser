@@ -1628,14 +1628,6 @@
             const checkbox = h('input', { type: 'checkbox', 'data-act': 'edit-pick', 'aria-label': 'Select ' + item.title });
             checkbox.checked = groupSel.has(item.key) || basket.items.has(item.key);
             card.prepend(h('label', { class: 'edit-pick', 'data-act': 'edit-pick', hidden: !editMode }, checkbox, 'Select'));
-            card.draggable = editMode; // cards built after Edit starts (inline members) must drag too
-            card.addEventListener('dragend', () => { if (moveBusy) clearMoveVisuals(); else cancelMoveDrag(); });
-        }
-        const dropGroup = item.group?.stable ? item.group : (item.inlineOf ? itemByKey(item.inlineOf)?.group : listView?.item?.group);
-        if (dropGroup?.stable) {
-            card.addEventListener('dragover', e => moveOver(e, cardDropTarget(e, item)));
-            card.addEventListener('dragleave', e => clearDropMark(e.currentTarget));
-            card.addEventListener('drop', e => moveDrop(e, cardDropTarget(e, item)));
         }
         paintFlags(card, item);
         if (basket.items.has(item.key)) { basket.items.set(item.key, item); card.classList.add('picked'); }
@@ -1646,13 +1638,12 @@
         });
         if (marks.has(item.key)) requestAnimationFrame(() => paintCardMark(card, item));
         card.addEventListener('mouseleave', () => { if (hovered?.card === card) hovered = null; stopHover(card); });
-        // Dragging is handled below (needs a clear move). In edit mode the whole card carries the move.
-        card.addEventListener('dragstart', e => { if (editMode && editEligible(item)) beginMoveDrag(e, item); else e.preventDefault(); });
+        // Dragging is handled below (needs a clear move); Edit library has its own pointer drag.
+        card.addEventListener('dragstart', e => e.preventDefault());
         card.addEventListener('pointerdown', e => armDrag(e, card, () => item));
         card.addEventListener('pointermove', e => { if (dragged === card && !e.buttons) { dragged = null; startHover(card, item); } });
         card.addEventListener('mousedown', e => {
             // In browsing mode, keep "Add to timeline" actions from sticking after a click.
-            // In Edit library, the browser owns the native drag from the card.
             if (!editMode && e.button === 0 && !e.target.closest('button, input, select, a, textarea, [data-act]')) {
                 e.preventDefault();
                 if (document.activeElement?.tagName === 'INPUT') document.activeElement.blur(); // so Esc clears picks instead of being read as typing
@@ -1843,7 +1834,7 @@
         if (!editMode) return;
         // Leaving Folders by a path that did not ask first still asks: the draft is never dropped silently.
         if (editMode && state.site !== 'folders') { editMode = state.editing = false; askLeave(); }
-        if (moveDrag) cancelMoveDrag();
+        cancelMoveDrag();
         clearEditSelection(); paintEditBar();
         loadUngrouped();
     }
@@ -1887,6 +1878,7 @@
     }
     // Called after every paint too: what changed may only be drawn once its band has loaded.
     function paintFlash() {
+        paintPreview();
         if (!flashIds.size) return;
         for (const el of document.querySelectorAll('#grid .card[data-key], #grid .fr.band[data-key]')) {
             if (flashIds.has(el.dataset.key) || flashIds.has(itemByKey(el.dataset.key)?.group?.id)) el.classList.add('flash');
@@ -1907,7 +1899,7 @@
             if (kind !== state.kind) { state.kind = EDIT_KINDS.includes(kind) ? kind : 'video'; savePrefs(); syncControls(); }
             editScope = state.site + ':' + state.kind;
             if (typeof drag !== 'undefined') drag = null;
-            if (moveDrag) cancelMoveDrag();
+            cancelMoveDrag();
             franchiseOpen.clear(); if (parent) franchiseOpen.add(parent);
             resetTreeView(); treeOpen.clear();
             if (listView) leavePlaylistView();
@@ -1937,7 +1929,7 @@
         draftInfo = { changes: 0, undo: '', redo: '' }; saveFailed = false;
         closeEditPanel();
         if (typeof drag !== 'undefined') drag = null;
-        if (moveDrag) cancelMoveDrag();
+        cancelMoveDrag();
         clearEditSelection(); paintEditBar();
         if (listView) leavePlaylistView();
         if (parent) franchiseOpen.add(parent);
@@ -2009,13 +2001,12 @@
         document.body.classList.toggle('ungrouped-panel', editMode && ungroupedOpen());
         for (const box of document.querySelectorAll('#grid .inline-pick')) box.checked = groupSel.has(box.dataset.key);
         for (const card of document.querySelectorAll('#grid .card')) {
-            const it = itemByKey(card.dataset.key), on = groupSel.has(card.dataset.key) || basket.items.has(card.dataset.key);
+            const on = groupSel.has(card.dataset.key) || basket.items.has(card.dataset.key);
             if (editMode) { card.classList.toggle('picked', on); card.setAttribute('aria-selected', String(on)); }
             else card.removeAttribute('aria-selected');
             const label = card.querySelector('.edit-pick');
             if (label) { label.hidden = !editMode; label.querySelector('input').checked = groupSel.has(card.dataset.key) || basket.items.has(card.dataset.key); }
-            // No handles (chunk 217): the card itself drags; band covers are rebuilt without the old grip.
-            card.draggable = editMode && !!it && editEligible(it);
+            card.draggable = false;
         }
         for (const el of document.querySelectorAll('#grid .fr-head, #grid .edit-sec-label, #grid .sec-label[data-owner], #grid .edit-name')) {
             const on = editMode && isSelected(selOf(el));
@@ -2038,7 +2029,8 @@
             tab.classList.toggle('on', on); tab.setAttribute('aria-selected', String(on));
         }
         const undo = $('#editUndo'), redo = $('#editRedo');
-        undo.disabled = !manualChoices?.canUndo; redo.disabled = !manualChoices?.canRedo;
+        const history = previewBase || manualChoices; // a preview is not a step to undo
+        undo.disabled = !history?.canUndo; redo.disabled = !history?.canRedo;
         undo.title = undo.disabled ? 'Nothing to undo' : `Undo: ${draftInfo.undo || 'last change'} (Ctrl+Z)`;
         redo.title = redo.disabled ? 'Nothing to redo' : `Redo: ${draftInfo.redo || 'last change'} (Ctrl+Shift+Z)`;
         const n = draftInfo.changes;
@@ -2105,12 +2097,7 @@
     let ungroupedQuery = '', ungroupedPage = null, ungroupedItems = [], ungroupedRequest = 0;
     const manualDivision = () => state.kind === 'audio' ? 'sfx' : ['music', 'sfx', 'video', 'image', 'texture', 'illustration', 'gif'].includes(state.kind) ? state.kind : null;
     document.addEventListener('drag', e => { const badge = $('#moveBadge'); if (!badge.hidden) { badge.style.left = (e.clientX + 14) + 'px'; badge.style.top = (e.clientY + 14) + 'px'; } });
-    if (typeof window !== 'undefined') window.addEventListener('blur', () => { moveDrag = null; clearMoveVisuals(); });
-
-    // Empty Library space: a new group for files, out of its franchise for a group.
-    $('#grid').addEventListener('dragover', e => moveOver(e, { empty: true, owner: null }));
-    $('#grid').addEventListener('dragleave', e => { if (e.target === e.currentTarget) clearDropMark(e.currentTarget); });
-    $('#grid').addEventListener('drop', e => moveDrop(e, { empty: true, owner: null }));
+    if (typeof window !== 'undefined') window.addEventListener('blur', () => { editPress = null; cancelMoveDrag(); });
     function moveSources(item) {
         if (!item) return [];
         const picked = item.group ? groupSel.has(item.key) : basket.items.has(item.key);
@@ -2268,7 +2255,7 @@
         document.body.classList.remove('moving'); $('#moveBadge').hidden = true;
         for (const el of document.querySelectorAll('.move-drag-over, .move-invalid')) { clearDropMark(el); el.title = ''; }
     }
-    function cancelMoveDrag() { moveDrag = null; clearMoveVisuals(); }
+    function cancelMoveDrag() { moveDrag = null; clearMoveVisuals(); endEditDrag(); }
 
     // Every group edit from a drop goes through here. A "Preview and confirm" refusal becomes a toast that previews, then resends once.
     async function sendDrop(req) {
@@ -2365,6 +2352,334 @@
         if (!moveDrag || e.dataTransfer?.getData(MOVE_MIME) !== moveDrag.token) return;
         return moveSubmit(target);
     }
+    // ---------- Edit library drag and drop (chunk 265) ----------
+    const DRAG_START = 6, SPRING_MS = 700;
+    const NO_DRAG = 'input, button, textarea, a, [data-act], .tray-edge, .menu, label.search, .edit-tree, .tw';
+    let editDrag = null, editPress = null;
+
+    const treeEntries = () => editTree ? [...editTree.franchises, ...editTree.franchises.flatMap(f => f.groups), ...editTree.loose] : [];
+    // Marks every drop target drawn now: element -> { type, f, v, g, i } holding group ids, divider ids and file keys.
+    function tagDrops() {
+        const map = new Map();
+        const mark = (el, type, info = {}) => { el.dataset.drop = type; map.set(el, { type, ...info }); };
+        const idOf = key => key && (itemByKey(key)?.group?.id || treeEntries().find(x => x.key === key)?.id);
+        const markGroup = (el, group, inside) => mark(el, group.role === 'umbrella' ? 'fr' : inside, group.role === 'umbrella' ? { f: group.id } : { g: group.id });
+        const grid = $('#grid');
+        // Without bands (images, textures) the grid's own empty space is the loose area.
+        if (grid.classList.contains('bands')) delete grid.dataset.drop; else mark(grid, 'loose');
+        for (const el of document.querySelectorAll('#grid .fr.band[data-role="umbrella"]')) { const f = idOf(el.dataset.key); if (f) mark(el, 'fr', { f }); }
+        for (const el of document.querySelectorAll('#grid .sec[data-section], #grid .edit-sec')) {
+            const label = el.querySelector('[data-owner]');
+            if (label) mark(el, 'sec', { f: label.dataset.owner, v: label.dataset.section });
+        }
+        for (const el of document.querySelectorAll('#grid .loose-albums')) mark(el, 'loose');
+        for (const el of document.querySelectorAll('#grid .edit-panel[data-of], #grid .inline-group[data-of]')) {
+            const group = itemByKey(el.dataset.of)?.group;
+            if (group?.stable) markGroup(el, group, 'drawer');
+        }
+        for (const el of document.querySelectorAll('#grid .card[data-key], #grid .edit-name')) {
+            const item = itemByKey(el.dataset.key);
+            if (item?.group?.stable) { markGroup(el, item.group, 'group'); continue; }
+            const owner = item?.inlineOf && itemByKey(item.inlineOf)?.group;
+            if (owner?.stable) mark(el, 'item', { g: owner.id, i: item.key });
+        }
+        for (const el of [$('#ungroupedList'), $('#ungroupedRail')]) if (el) mark(el, 'tray');
+        for (const el of document.querySelectorAll('#editTree [data-drop]')) {
+            const { drop, f, v, g } = el.dataset;
+            if (drop === 'tree-root') continue; // the tree's franchise heading takes nothing, so it neither glows nor dims
+            map.set(el, { type: drop, f: idOf(f), v, g: idOf(g) });
+        }
+        return map;
+    }
+    // Places that take nothing of this kind go dim.
+    function dimDrops(d) {
+        const takes = type => window.StockEditDrop.ACC[d.k].includes(type) && !(d.k === 'g' && type === 'drawer') && !(d.fromTray && type === 'tray');
+        for (const [el, info] of d.targets) {
+            let held = false;
+            for (let up = el.parentElement; up && !held; up = up.parentElement) held = d.targets.has(up) && takes(d.targets.get(up).type);
+            el.classList.toggle('no-drop', !takes(info.type) && !held);
+        }
+    }
+
+    // What the pointer drags: the pressed thing, or the whole selection it belongs to, in screen order.
+    function dragSelection({ el, t }) {
+        if (!isSelected(t)) setSelection(t.kind, [t.id]);
+        const shown = el.matches('.titem') ? trayList().map(i => i.key) : gridSelectables().map(selOf).filter(x => x.kind === t.kind).map(x => x.id);
+        const picked = selectedIds(t.kind);
+        const keys = [...new Set([...shown.filter(id => picked.includes(id)), ...picked])];
+        if (t.kind === 'v') return { k: t.kind, keys, ids: keys, fromTray: false };
+        const items = keys.map(itemByKey);
+        if (t.kind === 'i') return items.every(i => i && editEligible(i)) ? { k: 'i', keys, ids: keys, fromTray: items.every(i => !i.inlineOf) } : null;
+        return items.every(i => i?.group?.stable) ? { k: t.kind, keys, ids: items.map(i => i.group.id), fromTray: false } : null;
+    }
+    function dropContext() {
+        return { division: manualDivision(), groups: manualChoices.groups, sections: manualChoices.sections,
+            counts: new Map(treeEntries().map(x => [x.id, x.count])), members: id => membersOf(id).map(i => i.key) };
+    }
+    // The stack under the pointer: up to three covers (names for sounds, franchises and dividers), a count and the caption.
+    function dragGhost(d) {
+        const first = itemByKey(d.keys[0]), label = d.k === 'f' || d.k === 'v';
+        const text = !label && first?.kind === 'audio' && !first.playlist;
+        const shape = label ? ' aud lbl' : text ? ' aud' : state.kind === 'video' ? ' wide' : '';
+        const layers = d.keys.slice(0, 3).map((key, n) => {
+            const layer = h('i', { style: `z-index: ${3 - n}` }), item = itemByKey(key);
+            if (d.k === 'v') layer.textContent = manualChoices.sections.find(s => s.id === key.split('|')[1])?.name || 'Divider';
+            else if (item && (label || text)) layer.textContent = cardTitle(item);
+            else if (item) loadCover(item, src => { layer.style.backgroundImage = `url("${src}")`; });
+            return layer;
+        });
+        return h('div', { class: 'dghost' }, h('div', { class: 'stack' + shape }, ...layers, d.keys.length > 1 ? h('span', { class: 'cnt', text: String(d.keys.length) }) : null),
+            h('div', { class: 'cap idle' }));
+    }
+    function setCaption(d, ok, text, idle = false) {
+        const cap = d.ghost.querySelector('.cap');
+        cap.className = 'cap' + (idle ? ' idle' : ok ? '' : ' bad');
+        cap.replaceChildren(icon(idle ? 'arrow' : ok ? 'check' : 'close'), h('span', { text }));
+    }
+    function placeGhost(d) {
+        const box = d.ghost.getBoundingClientRect();
+        let x = d.x + 14, y = Math.max(36, d.y + 14);
+        if (x + box.width > window.innerWidth - 6) x = Math.max(6, d.x - box.width - 14);
+        if (y + box.height > window.innerHeight - 6) y = Math.max(36, d.y - box.height - 14);
+        d.ghost.style.transform = `translate(${x}px, ${y}px)`;
+    }
+    const clearDropGlow = () => { for (const el of document.querySelectorAll('.drop-on, .drop-before, .drop-after, .no-drop-msg')) el.classList.remove('drop-on', 'drop-before', 'drop-after', 'no-drop-msg'); };
+    // Finds what is under the pointer and says, in the caption, what dropping there would do.
+    function retarget() {
+        const d = editDrag, Drop = window.StockEditDrop;
+        let el = document.elementFromPoint(d.x, d.y), info = null, refused = false;
+        for (; el; el = el.parentElement) {
+            if (el.classList.contains('no-drop')) refused = true;
+            else if (d.targets.has(el) && Drop.ACC[d.k].includes(d.targets.get(el).type)) { info = d.targets.get(el); break; }
+        }
+        let result = null, zone = 'on';
+        if (info) {
+            const rect = el.getBoundingClientRect(), head = el.querySelector?.(':scope > .fr-head')?.getBoundingClientRect();
+            zone = Drop.zoneOf(info.type, d.k, rect, d.x, d.y, { head, audio: el.classList.contains('edit-name') || rect.width > rect.height * 3,
+                loose: !!info.g && !d.ctx.groups.find(g => g.id === info.g)?.parentId });
+            result = Drop.resolveDrop(d.ctx, d, { ...info, zone });
+        }
+        d.result = result; d.over = result ? el : null;
+        const why = !result && refused ? Drop.noDropWhy(d.k, d.ctx.division, d.fromTray) : null;
+        const sig = result ? [info.type, info.f, info.v, info.g, info.i, zone].join() : 'x' + why;
+        if (sig === d.sig) return;
+        d.sig = sig;
+        clearDropGlow(); clearTimeout(d.spring);
+        if (!result) return setCaption(d, false, why || Drop.idleText(d.k, d.ctx.division), !why);
+        if (result.idle) setCaption(d, false, result.why, true);
+        else {
+            setCaption(d, result.ok, result.ok ? result.cap : result.why);
+            el.classList.add(!result.ok ? 'no-drop-msg' : zone === 'on' ? 'drop-on' : 'drop-' + zone);
+        }
+        springOpen(d, el, info.type);
+    }
+    // Resting on a shut franchise opens it, so its places can take the drop.
+    function springOpen(d, el, type) {
+        const tree = type === 'tree-fr', key = tree ? el.dataset.f : type === 'fr' ? el.dataset.key : null, open = tree ? treeOpen : franchiseOpen;
+        if (!key || d.k === 'f' || open.has(key)) return;
+        d.spring = setTimeout(() => {
+            if (editDrag !== d) return;
+            open.add(key);
+            if (tree) paintTreeBody(); else paintBands();
+        }, SPRING_MS);
+    }
+    // Every frame: re-mark after a repaint, and scroll a box the pointer holds near its edge.
+    function dragFrame(now) {
+        const d = editDrag;
+        if (!d) return;
+        if (d.stale) { d.stale = false; d.targets = tagDrops(); dimDrops(d); markDragged(d); d.sig = null; retarget(); }
+        const box = document.elementFromPoint(d.x, d.y)?.closest('#scroller, .tray-body, .tree-body') || d.box;
+        const rect = box?.getBoundingClientRect(), speed = window.StockEdgeScroll.edgeSpeed;
+        const inBand = !!rect && !!speed(rect, d.x, d.y, Infinity);
+        if (!inBand || box !== d.box) d.since = now;
+        d.box = box;
+        const by = inBand ? speed(rect, d.x, d.y, now - d.since) : 0;
+        if (by) { box.scrollTop += by; retarget(); }
+        d.frame = requestAnimationFrame(dragFrame);
+    }
+    function markDragged(d) {
+        for (const el of document.querySelectorAll(SELECTABLE)) {
+            const t = selOf(el);
+            if (t?.kind === d.k && d.keys.includes(t.id)) (t.kind === 'f' && el.closest('.fr.band')?.querySelector(':scope > .fr-head') || el).classList.add('dragging-src');
+        }
+    }
+    function startEditDrag(press) {
+        if (!manualChoices || !manualDivision()) return toast('Group choices are unavailable. Reopen Edit groups to refresh.', 'err');
+        closeCardMenu();
+        const picked = dragSelection(press);
+        if (!picked) return toast('Only your own files and groups can be moved.', 'err');
+        const d = editDrag = { ...picked, ctx: dropContext(), x: press.x, y: press.y, sig: null, stale: false };
+        window.getSelection?.()?.removeAllRanges();
+        stopHover();
+        d.ghost = dragGhost(d); document.body.append(d.ghost); document.body.classList.add('dragging');
+        d.targets = tagDrops(); dimDrops(d); markDragged(d);
+        d.watch = new MutationObserver(() => { d.stale = true; });
+        for (const root of [$('#grid'), $('#editTree'), $('#ungroupedSide')]) d.watch.observe(root, { childList: true, subtree: true });
+        window.addEventListener('keydown', dragKey, true);
+        d.frame = requestAnimationFrame(dragFrame);
+    }
+    function endEditDrag() {
+        const d = editDrag;
+        if (!d) return;
+        editDrag = null;
+        clearTimeout(d.spring); cancelAnimationFrame(d.frame); d.watch.disconnect();
+        window.removeEventListener('keydown', dragKey, true);
+        d.ghost.remove(); clearDropGlow(); document.body.classList.remove('dragging');
+        for (const el of document.querySelectorAll('.no-drop, .dragging-src')) el.classList.remove('no-drop', 'dragging-src');
+    }
+    // The click that follows a drag's release must not open or select anything.
+    function swallowClick() {
+        const eat = e => { e.stopPropagation(); e.preventDefault(); };
+        window.addEventListener('click', eat, true);
+        setTimeout(() => window.removeEventListener('click', eat, true), 0);
+    }
+    // Esc ends only the drag.
+    function dragKey(e) {
+        if (e.key !== 'Escape') return;
+        e.preventDefault(); e.stopImmediatePropagation();
+        endEditDrag();
+        window.addEventListener('pointerup', swallowClick, { capture: true, once: true });
+    }
+    $('#mainRow').addEventListener('pointerdown', e => {
+        editPress = null;
+        if (!editMode || e.button !== 0 || basket.run || e.target.closest(NO_DRAG)) return;
+        const el = e.target.closest(SELECTABLE), t = el && selOf(el);
+        if (t) editPress = { x: e.clientX, y: e.clientY, el, t };
+    });
+    // Pictures and text have drags of their own, which would end ours.
+    $('#mainRow').addEventListener('dragstart', e => { if (editMode) e.preventDefault(); });
+    window.addEventListener('pointermove', e => {
+        if (editPress && !(e.buttons & 1)) editPress = null;
+        if (editPress && Math.hypot(e.clientX - editPress.x, e.clientY - editPress.y) >= DRAG_START) {
+            const press = editPress;
+            editPress = null;
+            startEditDrag(press);
+        }
+        if (!editDrag) return;
+        editDrag.x = e.clientX; editDrag.y = e.clientY;
+        retarget(); placeGhost(editDrag);
+    });
+    window.addEventListener('pointerup', e => {
+        editPress = null;
+        const d = editDrag;
+        if (!d) return;
+        d.x = e.clientX; d.y = e.clientY;
+        retarget();
+        const { result, over } = d, rect = over?.getBoundingClientRect();
+        endEditDrag(); swallowClick();
+        if (!result?.ok) return;
+        // Beside a narrow target (a card or a tree row) the menu does not cover it; otherwise it opens at the pointer.
+        const beside = rect && rect.width < 400;
+        runDrop(result, beside ? { x: rect.right + 8, y: rect.top, x2: rect.left - 8 } : { x: e.clientX, y: e.clientY });
+    });
+    window.addEventListener('pointercancel', () => { editPress = null; endEditDrag(); });
+
+    async function runDrop(result, at) {
+        if (result.menu) return openDropMenu(result, at);
+        if (result.act) return dropAct(result.act);
+        if (await editSteps(result.steps, { label: result.label }) && result.after) await showGroup(result.after.select);
+    }
+    async function showGroup(id) {
+        openFranchise((await readChoices())?.groups.find(g => g.id === id)?.parentId);
+        await selectGroup(id);
+    }
+    // A drop that continues in a dialog or ends in a name to type.
+    async function dropAct({ id, ids, place }) {
+        const A = window.StockEditActions, division = manualDivision();
+        if (id === 'combine') {
+            const items = ids.map(x => groupItemById(x) || manualGroupItem(groupById(x)));
+            return editDialogs.openMergeDialog(items, items[0]);
+        }
+        if (id === 'newFranchise') {
+            return createThenName({ edit: { action: 'create', keys: ids, role: 'umbrella', label: 'New franchise' } },
+                `Put ${A.groupsWord(division, ids.length, ids.every(x => groupById(x)?.parentId))} in a new franchise`);
+        }
+        if (id === 'newGroup') {
+            const word = A.words(division).looseGroup[0];
+            return createThenName({ edit: { action: 'create', keys: ids, label: `New ${word}` } }, `New ${word} from ${A.itemsWord(division, ids.length)}`, place);
+        }
+        const dividers = ids.map(x => { const [groupId, sectionId] = x.split('|'); return { groupId, sectionId }; });
+        const what = ids.length === 1 ? A.quote(manualChoices.sections.find(s => s.id === dividers[0].sectionId)?.name || 'divider') + ' into a franchise' : `${ids.length} dividers into franchises`;
+        const made = await editSteps(dividers.map(d => ({ sections: { action: 'toFranchise', ...d } })), { label: `Made ${what}` });
+        if (made?.created?.[0]) await selectGroup(made.created[0]);
+    }
+
+    // ---------- The drop menu and its live preview ----------
+    let previewWanted = null, previewShown = null, previewQueue = Promise.resolve(), previewIds = new Set(), previewKeep = null, previewBase = null, previewOpened = [];
+    // What a preview puts somewhere new: new or moved groups and dividers, plus the group a merge keeps.
+    function changedBy(before, after, steps) {
+        const ids = new Set(steps.flatMap(s => s.edit?.action === 'merge' ? [s.edit.targetId] : s.edit?.action === 'move' ? s.edit.keys : []));
+        const was = new Map([...before.groups, ...before.sections].map(x => [x.id, x]));
+        for (const x of [...after.groups, ...after.sections]) {
+            const old = was.get(x.id);
+            if (!old || ['parentId', 'sectionId', 'groupId'].some(f => (old[f] || null) !== (x[f] || null))) ids.add(x.id);
+        }
+        return ids;
+    }
+    // Franchises opened only to show a preview shut again with it.
+    function shutPreviewOpened() {
+        for (const key of previewOpened) franchiseOpen.delete(key);
+        previewOpened = [];
+    }
+    function paintPreview() {
+        for (const el of document.querySelectorAll('#grid .card[data-key], #grid .fr.band[data-key]')) el.classList.toggle('pv', previewIds.has(el.dataset.key) || previewIds.has(itemByKey(el.dataset.key)?.group?.id));
+        for (const el of document.querySelectorAll('#grid .sec[data-section]')) el.classList.toggle('pv', previewIds.has(el.dataset.section));
+    }
+    // Shows the library as a menu row would leave it (null: as it is). Calls queue up and only the latest wish is drawn.
+    function showPreview(row) {
+        previewWanted = row;
+        previewQueue = previewQueue.then(async () => {
+            const want = previewWanted;
+            if (want === previewShown) return;
+            document.querySelector('.pv-chip')?.remove();
+            previewShown = want;
+            if (want) {
+                previewBase ||= manualChoices;
+                await api.draftPreview(want.steps);
+                const after = await api.groupEditChoices();
+                previewIds = changedBy(previewBase, after, want.steps);
+                shutPreviewOpened();
+                // shortcut: an open panel whose group the preview merges away closes and stays closed.
+                await refreshManualView();
+                for (const group of after.groups.filter(g => previewIds.has(g.id))) {
+                    const key = keyForGroup(group.parentId || (group.role === 'umbrella' ? group.id : null));
+                    if (key && !franchiseOpen.has(key)) { franchiseOpen.add(key); previewOpened.push(key); }
+                }
+                if (previewOpened.length) paintBands();
+                const box = $('#scroller').getBoundingClientRect();
+                document.body.append(h('div', { class: 'pv-chip', style: `left: ${box.left + box.width / 2}px; top: ${box.bottom - 44}px` }, 'Preview: ', h('b', { text: want.label })));
+                $('#grid .pv')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+            } else {
+                previewIds = new Set(); previewBase = null;
+                shutPreviewOpened();
+                await api.draftPreviewEnd();
+                await refreshManualView();
+                if (previewKeep) setSelection(previewKeep.kind, previewKeep.ids);
+            }
+        }).catch(async err => {
+            previewShown = null; previewIds = new Set(); previewBase = null;
+            shutPreviewOpened();
+            await api.draftPreviewEnd();
+            await refreshManualView();
+            toast(err.message, 'err');
+        });
+        return previewQueue;
+    }
+    function openDropMenu(result, at) {
+        const kind = selKind();
+        previewKeep = kind ? { kind, ids: [...selectedIds(kind)] } : null;
+        openMenu('drop', at.x, at.y, result.cap, result.menu, {
+            x2: at.x2,
+            keep: true, // a preview scrolls the grid; that must not close the menu
+            hover: row => showPreview(row || null),
+            closed: () => showPreview(null),
+            run: async row => {
+                await previewQueue;
+                if (row.act) return dropAct(row.act);
+                if (await editSteps(row.steps, { label: row.done || row.label }) && row.after) await showGroup(row.after.select);
+            },
+        });
+    }
     // Files dragged in from File Explorer (chunks 195, 252). Internal drags carry custom MIME types and never reach this.
     const hasFiles = e => Array.from(e.dataTransfer?.types || []).includes('Files');
     const TAB_DIVISION = { music: 'music', audio: 'sfx', texture: 'texture', illustration: 'illustration', gif: 'gif' };
@@ -2382,9 +2697,9 @@
             const kind = tab.dataset.kind, division = TAB_DIVISION[kind];
             return kind === 'all' ? null : { zone: tab, kind, target: division ? { type: 'tab', division } : { type: 'grid' } };
         }
-        const keyed = el.closest('.card[data-key]'), block = el.closest('.inline-group[data-of]');
+        const keyed = el.closest('.card[data-key]'), block = el.closest('.inline-group[data-of], .edit-panel[data-of]');
         const card = [keyed && itemByKey(keyed.dataset.key), block && itemByKey(block.dataset.of)].find(i => i?.group?.stable);
-        if (card && card.group.role !== 'umbrella') return { zone: block && !keyed ? block : keyed, target: { type: 'group', id: card.group.id, label: card.title, division: card.group.division || card.category } };
+        if (card && card.group.role !== 'umbrella') return { zone: keyed && itemByKey(keyed.dataset.key)?.group?.stable ? keyed : block, target: { type: 'group', id: card.group.id, label: card.title, division: card.group.division || card.category } };
         const band = el.closest('.fr.band[data-role="umbrella"]');
         const franchise = band ? itemByKey(band.dataset.key) : card;
         if (franchise) {
@@ -2395,6 +2710,9 @@
         }
         return el.closest('#scroller') ? { zone: $('#grid'), target: { type: 'grid' } } : null;
     }
+    // Added files go straight into the saved library, which an unsaved Edit library draft would then overwrite.
+    const DONE_FIRST = 'Press Done first to add files';
+    const unsavedDraft = () => editMode && draftInfo.changes > 0;
     const dropMark = (zone, bad = false) => {
         for (const z of document.querySelectorAll('.file-drop-over, .drop-hot, .drop-bad')) z.classList.remove('file-drop-over', 'drop-hot', 'drop-bad');
         zone?.classList.add(bad ? 'drop-bad' : zone.id === 'grid' ? 'file-drop-over' : 'drop-hot');
@@ -2453,7 +2771,7 @@
         // A drag that ends outside any target sends no event here; dragover stopping is the signal.
         clearTimeout(carry.watch); carry.watch = setTimeout(endCarry, 600);
         const t = explorerTarget(e);
-        const verdict = t && StockDropTarget.judge(t.target, carry.types, { shut: !!t.band });
+        const verdict = t && (unsavedDraft() ? { ok: false, text: DONE_FIRST } : StockDropTarget.judge(t.target, carry.types, { shut: !!t.band }));
         e.dataTransfer.dropEffect = verdict?.ok ? 'copy' : 'none';
         dropMark(t?.zone, verdict && !verdict.ok);
         springBand(t?.band || null);
@@ -2472,6 +2790,7 @@
         const t = explorerTarget(e);
         endCarry();
         if (!t) return toast('Drop files onto the Library.', 'err');
+        if (unsavedDraft()) return toast(DONE_FIRST, 'err');
         const paths = api.pathsForFiles([...e.dataTransfer.files]).filter(Boolean); // a FileList arrives empty across the preload bridge
         if (!paths.length) return toast('Could not read the dropped files.', 'err');
         // A plain Library drop names no target: the main process then lets the active audio tab decide.
@@ -2488,8 +2807,12 @@
     let dropBusy = false, dropProgress = null, dropStopping = false;
     async function runDrops() {
         dropBusy = true;
-        while (dropQueue.length) await addDrop(dropQueue.shift());
-        dropBusy = false;
+        // shortcut: Edit library's clean draft is closed while files are added, so an edit made meanwhile is refused.
+        if (editMode) await api.draftDiscard();
+        try { while (dropQueue.length) await addDrop(dropQueue.shift()); } finally {
+            dropBusy = false;
+            if (editMode) draftInfo = await api.draftOpen(); // addDrop already repainted what was added
+        }
     }
     function paintDropJob() {
         const box = $('#dropJob');
@@ -2666,8 +2989,7 @@
         const audio = item.kind === 'audio', key = item.key;
         const length = item.duration ? fmtTrackTime(item.duration) : '';
         const node = h('div', { class: 'titem ' + (audio ? 'aud' : item.kind === 'video' ? 'vid' : 'img'), 'data-key': key, 'data-tray': '1', tabindex: '0', role: 'button',
-            'aria-pressed': 'false', draggable: 'true', title: item.title, 'aria-label': item.title,
-            ondragstart: e => beginMoveDrag(e, item, true), ondragend: () => { if (moveBusy) clearMoveVisuals(); else cancelMoveDrag(); },
+            'aria-pressed': 'false', title: item.title, 'aria-label': item.title,
             onclick: e => selectEl(e.currentTarget, pickMods(e)),
             oncontextmenu: e => ungroupedMenu(e, item),
             onmouseenter: () => { startHover(node, item); hovered = { card: node, item }; },
@@ -2784,9 +3106,6 @@
         ungroupedSideBuilt = true;
         const toggle = () => runEditAction('edit.ungrouped');
         rail.onclick = toggle;
-        side.ondragover = e => moveOver(e, { root: true });
-        side.ondragleave = e => { if (e.target === e.currentTarget) e.currentTarget.classList.remove('move-drag-over', 'move-invalid'); };
-        side.ondrop = e => moveDrop(e, { root: true });
         const filter = value => { ungroupedQuery = value; paintUngrouped(); };
         side.replaceChildren(
             h('div', { class: 'tray-edge', title: 'Drag to resize · double-click to widen', onpointerdown: startTrayResize, ondblclick: () => setTrayWidth(trayLastW, !trayWide) }),
@@ -3206,6 +3525,7 @@
     // A row's icon by its id; rows without one keep an empty icon so the labels line up.
     const MENU_ICONS = { open: 'album', rename: 'pencil', details: 'info', cover: 'image', combine: 'merge', newFranchise: 'layers', move: 'arrow', top: 'top', ungroup: 'unlink', tag: 'tag', addDivider: 'divider', addAfter: 'divider', mergeFranchises: 'merge', dissolve: 'unlink', toFranchise: 'layers', removeDivider: 'close', preview: 'play', thisIs: 'tag', explorer: 'folder', newGroup: 'plus', addTo: 'arrow', divider: 'divider', useCover: 'image', toUngrouped: 'inbox', selectAll: 'selall' };
     const menuIcon = row => {
+        if (row.ico) return row.ico;
         if (row.ungrouped) return 'inbox';
         if (row.groupId) return 'album';
         if (row.place) return row.place.divider ? 'divider' : row.place.franchise ? 'layers' : 'album';
@@ -3219,7 +3539,8 @@
     function openMenu(kind, x, y, title, rows, extra = {}) {
         const menu = $('#cardMenu'), picker = kind === 'picker';
         const st = editMenuState = { rows: [], items: [], hl: -1, extra, picker, anchor: document.activeElement };
-        menu.className = 'menu card-menu edit-menu' + (picker ? ' picker' : '');
+        menu.className = 'menu card-menu edit-menu' + (picker ? ' picker' : '') + (kind === 'drop' ? ' dropmenu' : '');
+        menu.onmouseleave = extra.hover ? () => highlight(-1) : null;
         menu.tabIndex = -1;
         const list = h('div', { class: 'list' });
         const draw = next => {
@@ -3253,7 +3574,8 @@
         if (picker) highlight(st.items.findIndex(i => !i.row.disabled));
         menu.hidden = false;
         const r = menu.getBoundingClientRect();
-        menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - r.width - 8))}px`;
+        const left = extra.x2 != null && x + r.width > window.innerWidth - 8 ? extra.x2 - r.width : x;
+        menu.style.left = `${Math.max(8, Math.min(left, window.innerWidth - r.width - 8))}px`;
         menu.style.top = `${Math.max(titleBarBottom() + 8, Math.min(y, window.innerHeight - r.height - 8))}px`;
         (search || menu).focus({ preventScroll: true });
     }
@@ -3263,6 +3585,7 @@
         st.hl = index;
         st.items.forEach((i, n) => i.button.classList.toggle('hl', n === index));
         st.items[index]?.button.scrollIntoView?.({ block: 'nearest' });
+        st.extra.hover?.(st.items[index]?.row);
     }
     // The default key hint, or the user's own binding when they changed it.
     const MENU_SHORTCUTS = { open: 'edit.open', rename: 'edit.rename', details: 'edit.details', combine: 'edit.merge', newFranchise: 'edit.group', top: 'edit.top', hide: 'edit.hide', ungroup: 'edit.remove', dissolve: 'edit.remove', removeDivider: 'edit.remove', toUngrouped: 'edit.remove', addDivider: 'edit.divider', addAfter: 'edit.divider', divider: 'edit.divider', toggle: 'edit.open', preview: 'edit.select', newGroup: 'edit.newGroup' };
@@ -3388,10 +3711,17 @@
         if (keys.length) setSelection('g', keys);
     }
     // A new group or franchise: one step, then its name is ready to type.
-    async function createThenName(step, label) {
+    async function createThenName(step, label, place) {
         const made = await editSteps([step], { label });
         const id = made?.created?.[0];
         if (!id) return;
+        if (place?.fid) {
+            try {
+                const { revision } = await api.groupEditChoices();
+                await api.editSteps([{ edit: { action: 'move', keys: [id], targetId: place.fid, sectionId: place.sid } }], { revision, fold: true, label });
+                await refreshManualView();
+            } catch (err) { toast(err.message, 'err'); }
+        }
         openFranchise((await readChoices())?.groups.find(g => g.id === id)?.parentId);
         const el = await selectGroup(id);
         if (el) renameInline(el, { fold: true });
@@ -3838,10 +4168,9 @@
         if (bandsOn() && item.kind === 'video') return openPlaylistView(item.key);
         return inlineActive() ? toggleInline(item.key, card) : openPlaylistView(item.key);
     }
-    // A divider label in Edit library: focusable (Delete, F2, Alt+arrows) and draggable to reorder; sectionZone makes its whole section the drop target.
+    // A divider label in Edit library: focusable (Delete, F2, Alt+arrows) and draggable to reorder.
     function dividerLabel(cls, text, id, owner) {
-        return h('div', { class: cls, text, tabindex: '0', 'data-section': id, 'data-owner': owner, 'aria-label': 'Divider ' + text, draggable: 'true',
-            ondragstart: e => beginDividerDrag(e, owner, id), ondragend: () => { if (moveBusy) clearMoveVisuals(); else cancelMoveDrag(); } });
+        return h('div', { class: cls, text, tabindex: '0', 'data-section': id, 'data-owner': owner, 'aria-label': 'Divider ' + text });
     }
     // The plus at the end of a band's divider line. On the built-in block (no id) the new divider goes to the end.
     function dividerPlus(text, id, owner) {
@@ -3877,9 +4206,6 @@
         if (after) block.after(slot); else block.parentElement.append(slot);
         input.focus(); input.select();
     }
-    function sectionZone(el, id, owner) {
-        return dropZone(el, () => (moveDrag?.divider != null ? { divider: id || '', owner } : { section: id || null, owner }), owner);
-    }
     // A franchise's section headings become labelled sections laid side by side (grid view).
     function editSections(nodes, owner) {
         const out = [];
@@ -3887,7 +4213,7 @@
         for (const n of nodes) {
             if (n.classList?.contains('section-head')) {
                 const id = n.dataset.section || '';
-                sec = sectionZone(h('div', { class: 'edit-sec' }, dividerLabel('edit-sec-label', n.textContent, id, owner)), id, owner); out.push(sec);
+                sec = h('div', { class: 'edit-sec' }, dividerLabel('edit-sec-label', n.textContent, id, owner)); out.push(sec);
             }
             else if (sec) sec.append(n);
             else out.push(n);
@@ -3973,7 +4299,6 @@
         if (!editOpen?.r) return;
         const { key, item, panel, body, r } = editOpen, mode = editContents();
         const members = state.items.filter(i => i.inlineOf === key);
-        const rowTarget = (e, m) => { const b = e.currentTarget.getBoundingClientRect?.(); return { member: m.key, owner: item.group?.id, after: !!b?.height && e.clientY - b.top > b.height / 2 }; };
         const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Show contents as' },
             ...[['names', 'Names'], ['thumbs', 'Thumbnails']].map(([value, label]) =>
                 h('button', { type: 'button', class: 'btn small' + (mode === value ? ' on' : ''), 'aria-pressed': String(mode === value), onclick: () => setEditContents(value) }, label)));
@@ -3982,9 +4307,7 @@
             h('button', { type: 'button', class: 'btn small ghost', 'aria-label': 'Close ' + cardTitle(item), onclick: () => collapseInline(key) }, 'Close'));
         if (mode === 'names') {
             body.replaceChildren(members.length
-                ? h('ol', { class: 'edit-names' }, ...members.map((m, i) => h('li', { class: 'edit-name', tabindex: '0', 'data-key': m.key, 'data-owner': item.group?.id, draggable: String(editMode), oncontextmenu: e => trackEditMenu(e, m),
-                    ondragstart: e => beginMoveDrag(e, m), ondragend: () => { if (moveBusy) clearMoveVisuals(); else cancelMoveDrag(); },
-                    ondragover: e => moveOver(e, rowTarget(e, m)), ondragleave: e => clearDropMark(e.currentTarget), ondrop: e => moveDrop(e, rowTarget(e, m)) },
+                ? h('ol', { class: 'edit-names' }, ...members.map((m, i) => h('li', { class: 'edit-name', tabindex: '0', 'data-key': m.key, 'data-owner': item.group?.id, oncontextmenu: e => trackEditMenu(e, m) },
                     h('span', { class: 'edit-no', text: String(i + 1) }), h('span', { class: 'edit-name-text', text: cardTitle(m) }))))
                 : h('div', { class: 'inline-note', text: `This ${groupWord(item)} is empty.` }));
         } else {
@@ -3994,9 +4317,6 @@
             body.replaceChildren(grid);
             fetchAllAhead(members);
         }
-        // Dropping on the panel but not on a row places the files last.
-        const last = members.at(-1), end = () => last ? { member: last.key, owner: item.group?.id, after: true } : { id: item.group?.id };
-        if (item.group?.stable) { body.ondragover = e => moveOver(e, end()); body.ondragleave = e => clearDropMark(e.currentTarget); body.ondrop = e => moveDrop(e, end()); }
         panel.replaceChildren(head, body);
         paintEditBar();
     }
@@ -5211,14 +5531,7 @@
             grid);
         if (editMode) head.addEventListener('click', e => { if (!e.target.closest('input, button')) collapseInline(key); });
         if (editMode && editEligible(item)) head.addEventListener('contextmenu', e => editMenu(e, item));
-        if (editMode && item.group?.stable && item.group.role === 'umbrella') bindFranchiseDrag(head, item);
         card.after(block);
-        if (editMode && item.group?.stable) {
-            const at = e => (e.target.closest?.('.inline-head') || moveDrag?.role === 'umbrella' ? { id: item.group.id } : { empty: true, owner: item.group.id });
-            block.addEventListener('dragover', e => moveOver(e, at(e)));
-            block.addEventListener('dragleave', e => { if (e.target === block) clearDropMark(e.currentTarget); });
-            block.addEventListener('drop', e => moveDrop(e, at(e)));
-        }
         const req = state.reqId;
         try {
             let r = inlineCache.get(key);
@@ -5410,7 +5723,6 @@
             h('span', { class: 'fr-thumb' }, ...thumbs), h('span', { class: 'fr-name', text: cardTitle(f), title: f.title }),
             h('span', { class: 'fr-meta', text: loading ? 'Franchise' : shut && !editMode ? `Franchise · ${count(albums.length)}${sections.length ? ' · ' + plural(sections.length, 'section') : ''}` : `Franchise · ${count(albums.length)} · ${total}` }), h('span', { class: 'grow' }), chev);
         const band = h('section', { class: 'fr band' + (shut ? ' shut' : ''), 'data-key': f.key, ...(f.group?.role === 'umbrella' ? { 'data-role': 'umbrella' } : {}), ...(color ? { 'data-color': String(color) } : {}), style: color ? `--fc: ${tagColour(color)}` : null }, head);
-        if (editMode && f.group?.stable && f.group.role === 'umbrella') bindFranchiseDrag(head, f);
         band.addEventListener('contextmenu', e => {
             if (e.target.closest('.card')) return;
             e.preventDefault();
@@ -5427,26 +5739,11 @@
                 if (f.group.stable) label.append(dividerPlus(s.label, s.id, owner));
                 return label;
             };
-            band.append(h('div', { class: 'fr-secs' }, ...blocks.map(([s, list]) => sectionZone(h('div', { class: 'sec', 'data-section': s.id || '' },
+            band.append(h('div', { class: 'fr-secs' }, ...blocks.map(([s, list]) => h('div', { class: 'sec', 'data-section': s.id || '' },
                 counted(heading(s), list.length),
-                h('div', { class: secRow() }, ...list.map(a => albNode(a)))), s.id, owner))));
+                h('div', { class: secRow() }, ...list.map(a => albNode(a)))))));
         }
-        // Edit library: drop on the band files into the franchise, on a section files under it (cards inside keep their own targets).
-        return dropZone(band, { id: f.group?.id });
-    }
-    function bindFranchiseDrag(head, item) {
-        head.draggable = true;
-        head.addEventListener('dragstart', e => beginMoveDrag(e, item));
-        head.addEventListener('dragend', () => { if (moveBusy) clearMoveVisuals(); else cancelMoveDrag(); });
-    }
-    // "target" may be a function when it depends on what is being dragged; "known" then says it has somewhere to point.
-    function dropZone(el, target, known = target.id || target.owner) {
-        if (!editMode || !known) return el;
-        const now = () => (typeof target === 'function' ? target() : target);
-        el.addEventListener('dragover', e => moveOver(e, now()));
-        el.addEventListener('dragleave', e => { if (!el.contains(e.relatedTarget)) clearDropMark(el); });
-        el.addEventListener('drop', e => moveDrop(e, now()));
-        return el;
+        return band;
     }
     function toggleBand(key) {
         if (franchiseOpen.has(key)) franchiseOpen.delete(key); else franchiseOpen.add(key);
@@ -6344,10 +6641,10 @@
             rows[(i + (e.key === 'ArrowDown' ? 1 : rows.length - 1)) % rows.length]?.focus();
         }
     });
-    function closeCardMenu() { $('#cardMenu').hidden = true; editMenuState = null; }
+    function closeCardMenu() { const st = editMenuState; $('#cardMenu').hidden = true; editMenuState = null; st?.extra.closed?.(); }
     document.addEventListener('mousedown', e => { if (!e.target.closest('#cardMenu')) closeCardMenu(); });
     document.addEventListener('keydown', e => { if (e.key === 'Escape') closeCardMenu(); });
-    $('#scroller').addEventListener('scroll', closeCardMenu, { passive: true });
+    $('#scroller').addEventListener('scroll', () => { if (!editMenuState?.extra.keep) closeCardMenu(); }, { passive: true });
 
     api.onProgress(({ key, fraction, done, quality }) => {
         if (done) {

@@ -901,7 +901,7 @@ class LibraryOrganization {
         }, revision);
     }
 
-    editSections({ action, groupId, sectionId, label, destinationId = null, keys = [], order = [], after = null, expectedRevision }) {
+    editSections({ action, groupId, sectionId, label, destinationId = null, keys = [], order = [], after = null, before = null, expectedRevision }) {
         return this.change(s => {
             const owner = this.group(s, groupId);
             const section = s.sections.find(x => x.id === sectionId && x.groupId === owner.id);
@@ -918,7 +918,7 @@ class LibraryOrganization {
                 return made.id;
             };
             const builtIn = action === 'rename' && sectionId === '';
-            if (['rename', 'remove', 'toFranchise'].includes(action) && !section && !builtIn) throw new Error('Section changed. Refresh and try again.');
+            if (['rename', 'remove', 'toFranchise', 'moveSection'].includes(action) && !section && !builtIn) throw new Error('Section changed. Refresh and try again.');
             if (builtIn) {
                 if (!clean(label)) throw new Error('Type a section name first.');
                 adopt(clean(label));
@@ -951,6 +951,18 @@ class LibraryOrganization {
                 for (const p of s.placements.filter(x => x.groupId.value === owner.id && x.section?.value === sectionId)) { p.groupId = decision(made.id); delete p.section; }
                 s.sections = s.sections.filter(x => x.id !== sectionId);
                 this.placeFranchise(s, made, owner.id);
+            } else if (action === 'moveSection') {
+                // The divider goes to another franchise, before one of its dividers or last; what sits under it moves along.
+                const target = this.group(s, destinationId);
+                if (target.id === owner.id || target.role !== 'umbrella' || target.division !== owner.division) throw new Error('Choose another franchise.');
+                const list = s.sections.filter(x => x.groupId === target.id).sort((a, b) => (a.order?.value ?? Infinity) - (b.order?.value ?? Infinity) || a.label.value.localeCompare(b.label.value, undefined, { numeric: true }));
+                const at = before ? list.findIndex(x => x.id === before) : list.length;
+                if (at < 0) throw new Error('Section changed. Refresh and try again.');
+                section.groupId = target.id;
+                for (const g of s.groups.filter(x => x.parent?.value === owner.id && x.section?.value === sectionId)) g.parent = decision(target.id);
+                for (const p of s.placements.filter(x => x.groupId.value === owner.id && x.section?.value === sectionId)) p.groupId = decision(target.id);
+                list.splice(at, 0, section);
+                list.forEach((x, i) => { x.order = decision(i); });
             } else if (action === 'reorderSections') {
                 if (Array.isArray(order) && order.includes('')) { const id = adopt({ music: 'Albums', sfx: 'Packs', video: 'Series' }[owner.division] || 'Unsectioned'); order = order.map(x => x || id); }
                 if (!Array.isArray(order) || order.length !== siblings.length || new Set(order).size !== order.length || order.some(id => !siblings.some(x => x.id === id))) throw new Error('Section order changed. Refresh and try again.');

@@ -64,6 +64,8 @@ contextBridge.exposeInMainWorld('stockAPI', {
     draftState: () => call('stock:draftState'),
     draftSave: () => call('stock:draftSave'),
     draftDiscard: () => call('stock:draftDiscard'),
+    draftPreview: steps => call('stock:draftPreview', steps),
+    draftPreviewEnd: () => call('stock:draftPreviewEnd'),
     onAskLeave: fn => ipcRenderer.on('stock:askLeave', () => fn()),
     organizationUngrouped: options => call('stock:organizationUngrouped', options),
     organizationTree: options => call('stock:organizationTree', options),

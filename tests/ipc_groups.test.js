@@ -122,3 +122,72 @@ test('editSteps makes one draft step and refuses a stale revision, no draft and 
     assert.equal(d.labels().undo, 'Two things');
     for (const file of ['plugin/preload.js', 'plugin/js/mock-api.js']) assert.match(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), /editSteps:/);
 });
+
+test('Chunk 265: a preview shows each drop menu entry and leaves the draft untouched', () => {
+    const { LibraryOrganization } = require('../plugin/core/libraryorganization');
+    const { openDraft } = require('../plugin/core/organizationdraft');
+    const { draftSlot } = require('../plugin/core/draftslot');
+    const { runSteps } = require(path.join(dir, 'organization.js'));
+    const { resolveDrop } = require('../plugin/core/editdrop');
+    const { tempDir } = require('./helpers');
+    const real = new LibraryOrganization({ file: path.join(tempDir(), 'organization.json') });
+    real.store.reconcile({ soundKeys: new Set(), inventory: [], groups: [], groupOverrides: {}, coverOverrides: {} });
+    const add = (label, role, parentId = null) => real.edit({ action: 'create', keys: [], division: 'music', role, label, parentId, expectedRevision: real.current().revision });
+    add('Zelda', 'umbrella'); add('Mario', 'umbrella'); add('Alpha', 'set'); add('Beta', 'set');
+    const id = name => real.current().state.groups.find(g => g.label.value === name).id;
+    add('Inside', 'set', id('Zelda'));
+    let current;
+    const slot = draftSlot({ open: () => openDraft(real), run: runSteps, use: org => { current = org; } });
+    slot.open();
+    const org = new Proxy({}, { get: (_, k) => { const o = slot.org() || real, v = o[k]; return typeof v === 'function' ? v.bind(o) : v; } });
+    const h = registered('organization', { organization: org, organizationEdit: fn => fn(), draft: slot });
+    const choices = () => h.get('stock:groupEditChoices')();
+    h.get('stock:editSteps')([{ edit: { action: 'details', keys: [id('Alpha')], color: 2 } }], { revision: choices().revision, label: 'Coloured' });
+    const snapshot = () => { const d = slot.draft(); return structuredClone({ state: d.org.current().state, steps: d.steps(), labels: d.labels(), revision: d.org.current().revision }); };
+    const ctx = () => ({ division: 'music', ...choices(), counts: new Map(), members: () => [] });
+    const entries = [
+        ...resolveDrop(ctx(), { k: 'g', ids: [id('Alpha')] }, { type: 'group', zone: 'on', g: id('Beta') }).menu,
+        ...resolveDrop(ctx(), { k: 'g', ids: [id('Alpha')] }, { type: 'group', zone: 'on', g: id('Inside') }).menu,
+        ...resolveDrop(ctx(), { k: 'f', ids: [id('Zelda')] }, { type: 'fr', zone: 'on', f: id('Mario') }).menu,
+    ];
+    assert.equal(entries.length, 6);
+    for (const entry of entries) {
+        const before = snapshot(), shown = choices();
+        const { touched } = h.get('stock:draftPreview')(entry.steps);
+        assert.ok(touched.ids.length, entry.label);
+        assert.notDeepEqual([choices().groups, choices().sections], [shown.groups, shown.sections], entry.label);
+        h.get('stock:draftPreviewEnd')();
+        assert.deepEqual(snapshot(), before, entry.label);
+        assert.deepEqual(choices(), shown, entry.label);
+    }
+    h.get('stock:draftPreview')(entries[0].steps);
+    h.get('stock:editSteps')([{ edit: { action: 'details', keys: [id('Beta')], color: 3 } }], { revision: slot.draft().org.current().revision });
+    assert.equal(current, slot.draft().org, 'editing ends the preview');
+    assert.equal(slot.draft().steps(), 2);
+    assert.ok(choices().groups.some(g => g.id === id('Alpha')));
+    assert.throws(() => h.get('stock:draftPreview')([{ edit: { action: 'drop' } }]), /Invalid/);
+    slot.discard();
+    assert.throws(() => h.get('stock:draftPreview')(entries[0].steps), /Edit library/);
+    for (const file of ['plugin/preload.js', 'plugin/js/mock-api.js']) for (const name of [/draftPreview:/, /draftPreviewEnd:/]) assert.match(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), name);
+});
+
+test('Chunk 265: a divider moves to another franchise with what sits under it', () => {
+    const { LibraryOrganization } = require('../plugin/core/libraryorganization');
+    const { tempDir } = require('./helpers');
+    const org = new LibraryOrganization({ file: path.join(tempDir(), 'organization.json') });
+    org.store.reconcile({ soundKeys: new Set(), inventory: [], groups: [], groupOverrides: {}, coverOverrides: {} });
+    const rev = () => org.current().revision, state = () => org.current().state;
+    const add = (label, role, parentId = null) => org.edit({ action: 'create', keys: [], division: 'music', role, label, parentId, expectedRevision: rev() });
+    add('Zelda', 'umbrella'); add('Mario', 'umbrella');
+    const id = name => state().groups.find(g => g.label.value === name).id;
+    add('Inside', 'set', id('Zelda'));
+    for (const [owner, label] of [['Zelda', 'Early'], ['Mario', 'Kart']]) org.editSections({ action: 'create', groupId: id(owner), label, expectedRevision: rev() });
+    const sec = name => state().sections.find(s => s.label.value === name);
+    org.edit({ action: 'move', keys: [id('Inside')], targetId: id('Zelda'), sectionId: sec('Early').id, expectedRevision: rev() });
+    org.editSections({ action: 'moveSection', groupId: id('Zelda'), sectionId: sec('Early').id, destinationId: id('Mario'), before: sec('Kart').id, expectedRevision: rev() });
+    assert.equal(sec('Early').groupId, id('Mario'));
+    assert.ok(sec('Early').order.value < sec('Kart').order.value);
+    const moved = state().groups.find(g => g.id === id('Inside'));
+    assert.deepEqual([moved.parent.value, moved.section.value], [id('Mario'), sec('Early').id]);
+    assert.throws(() => org.editSections({ action: 'moveSection', groupId: id('Mario'), sectionId: sec('Early').id, destinationId: id('Mario'), expectedRevision: rev() }), /franchise/);
+});

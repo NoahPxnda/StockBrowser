@@ -25,10 +25,27 @@ window.StockEditDialogs = function createEditDialogs({ api, h, icon, toast, appe
     const GRIP = () => { const n = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); n.setAttribute('width', '10'); n.setAttribute('height', '14'); n.setAttribute('viewBox', '0 0 10 14'); n.setAttribute('fill', 'var(--text-3)'); n.setAttribute('aria-hidden', 'true'); n.innerHTML = [3, 7, 11].flatMap(y => [3, 7].map(x => `<circle cx="${x}" cy="${y}" r="1.2"/>`)).join(''); return n; };
     const clock = sec => Number.isFinite(sec) && sec > 0 ? `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}` : '';
 
+    // Scrolls the box around a dragged row or cover while the pointer is held near its top or bottom edge.
+    function edgeScroller() {
+        let since = null;
+        return (from, x, y, now) => {
+            let box = from;
+            while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+            const rect = box?.getBoundingClientRect(), speed = window.StockEdgeScroll.edgeSpeed;
+            if (!rect || !speed(rect, x, y, Infinity)) { since = null; return false; }
+            since ??= now;
+            const before = box.scrollTop;
+            box.scrollTop += speed(rect, x, y, now - since);
+            return box.scrollTop !== before;
+        };
+    }
+
     // Drag rows (or Alt+Up / Alt+Down on a focused row) to reorder the tracks.
     function trackList(members, onChange) {
         const ol = h('ol', { class: 'edit-tracks', 'aria-label': 'Track order' });
         let order = [...members], dragging = null;
+        const scroll = edgeScroller();
+        ol.addEventListener('dragover', e => scroll(ol, e.clientX, e.clientY, e.timeStamp));
         const move = (from, to, focusKey) => {
             if (to < 0 || to >= order.length || from === to) return;
             order.splice(to, 0, order.splice(from, 1)[0]);
@@ -176,7 +193,12 @@ window.StockEditDialogs = function createEditDialogs({ api, h, icon, toast, appe
             e.preventDefault();
             lift = { id: m.group.id, m };
             const ghost = coverTile(m, { class: 'cover flift', 'aria-hidden': 'true' }); ghost.style.position = 'fixed'; ghost.style.zIndex = 9999; document.body.append(ghost);
+            const scroll = edgeScroller();
+            let at = e;
+            const tick = now => { if (scroll(list, at.clientX, at.clientY, now)) place(at); frame = requestAnimationFrame(tick); };
+            let frame = requestAnimationFrame(tick);
             const place = ev => {
+                at = ev;
                 ghost.style.left = ev.clientX - 20 + 'px'; ghost.style.top = ev.clientY - 20 + 'px';
                 const secEl = document.elementsFromPoint(ev.clientX, ev.clientY).find(n => n.classList?.contains('fsec') && list.contains(n));
                 hover = secEl ? Number(secEl.dataset.index) : null; slotAt = null;
@@ -184,7 +206,7 @@ window.StockEditDialogs = function createEditDialogs({ api, h, icon, toast, appe
                 paintSections();
             };
             const done = ev => {
-                document.removeEventListener('pointermove', place); document.removeEventListener('pointerup', done); ghost.remove();
+                document.removeEventListener('pointermove', place); document.removeEventListener('pointerup', done); ghost.remove(); cancelAnimationFrame(frame);
                 const to = hover; lift = null;
                 if (to !== null) {
                     const from = layout.find(sec => sec.items.includes(m));

@@ -3,6 +3,23 @@
 const { orderRank } = require('../editactions');
 const rankOf = g => orderRank({ division: g.division, role: g.role, type: g.metadata?.value?.legacyType, parentId: g.parent?.value, order: g.order?.value });
 
+// Steps are { edit } or { sections }, applied in order; a membership edit confirms itself.
+function validSteps(steps) {
+    const valid = x => x && typeof x === 'object' && !x.edit !== !x.sections && typeof (x.edit || x.sections) === 'object'
+        && (x.edit || x.sections).action !== 'drop' && (x.edit || x.sections).expectedRevision === undefined;
+    return Array.isArray(steps) && steps.length > 0 && steps.length <= 500 && steps.every(valid);
+}
+function runSteps(organization, steps) {
+    const state = () => organization.current();
+    for (const step of steps) {
+        const expectedRevision = state().revision;
+        if (step.sections) { organization.editSections({ ...step.sections, expectedRevision }); continue; }
+        const edit = { ...step.edit, expectedRevision };
+        if (edit.keys?.length && ['create', 'move', 'remove', 'merge', 'nest'].includes(edit.action)) edit.confirmation = organization.previewEdit(edit).confirmation;
+        organization.edit(edit);
+    }
+}
+
 function register(ipcMain, { organization, draft, ungroupCard, setAlbumFranchise, setAlbumSection, renameFranchiseSection, removeFranchiseSection, setDivider, setFranchiseTag, folderSource, organizationEdit, undoDrop, replanDrop, remember, wrap }) {
     ipcMain.handle('stock:ungroup', wrap(key => ungroupCard(key)));
     ipcMain.handle('stock:setFranchise', wrap((key, name, revision) => setAlbumFranchise(key, name, revision)));
@@ -21,6 +38,12 @@ function register(ipcMain, { organization, draft, ungroupCard, setAlbumFranchise
     ipcMain.handle('stock:draftState', wrap(() => draft.state()));
     ipcMain.handle('stock:draftSave', wrap(() => organizationEdit(() => draft.save())));
     ipcMain.handle('stock:draftDiscard', wrap(() => draft.discard()));
+    // Shows a drop menu entry on a throwaway copy of the draft.
+    ipcMain.handle('stock:draftPreview', wrap(steps => {
+        if (!validSteps(steps)) throw new Error('Invalid group edit.');
+        return draft.preview(steps);
+    }));
+    ipcMain.handle('stock:draftPreviewEnd', wrap(() => draft.endPreview()));
     ipcMain.handle('stock:organizationUngrouped', wrap(options => { const result = organization.ungrouped(options); remember?.(result.items); return result; }));
     ipcMain.handle('stock:organizationTree', wrap(options => organization.tree(options)));
     ipcMain.handle('stock:organizationReview', wrap(options => organization.review(options)));
@@ -31,24 +54,15 @@ function register(ipcMain, { organization, draft, ungroupCard, setAlbumFranchise
     })));
     ipcMain.handle('stock:previewGroupEdit', wrap(edit => organization.previewEdit(edit)));
     ipcMain.handle('stock:editSections', wrap(edit => organizationEdit(() => organization.editSections(edit))));
-    // Several group or divider edits as one draft step; a membership edit confirms itself.
+    // Several group or divider edits as one draft step.
     ipcMain.handle('stock:editSteps', wrap((steps, options) => organizationEdit(() => {
         const { revision, fold, label } = options || {};
-        const valid = x => x && typeof x === 'object' && !x.edit !== !x.sections && typeof (x.edit || x.sections) === 'object'
-            && (x.edit || x.sections).action !== 'drop' && (x.edit || x.sections).expectedRevision === undefined;
-        if (!Array.isArray(steps) || !steps.length || steps.length > 500 || !steps.every(valid)
-            || !Number.isSafeInteger(revision) || label !== undefined && typeof label !== 'string') throw new Error('Invalid group edit.');
+        if (!validSteps(steps) || !Number.isSafeInteger(revision) || label !== undefined && typeof label !== 'string') throw new Error('Invalid group edit.');
         return draft.group(() => {
             const state = () => organization.current();
             if (state().revision !== revision) throw new Error('Stale organization revision. Refresh and try again.');
             const before = new Set(state().state.groups.map(g => g.id));
-            for (const step of steps) {
-                const expectedRevision = state().revision;
-                if (step.sections) { organization.editSections({ ...step.sections, expectedRevision }); continue; }
-                const edit = { ...step.edit, expectedRevision };
-                if (edit.keys?.length && ['create', 'move', 'remove', 'merge'].includes(edit.action)) edit.confirmation = organization.previewEdit(edit).confirmation;
-                organization.edit(edit);
-            }
+            runSteps(organization, steps);
             return { created: state().state.groups.filter(g => !before.has(g.id)).map(g => g.id) };
         }, { fold: !!fold, label });
     })));
@@ -59,4 +73,4 @@ function register(ipcMain, { organization, draft, ungroupCard, setAlbumFranchise
     ipcMain.handle('stock:redoOrganization', wrap(revision => organizationEdit(() => organization.redo(revision))));
 }
 
-module.exports = { register };
+module.exports = { register, runSteps };

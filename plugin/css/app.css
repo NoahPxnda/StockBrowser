@@ -890,7 +890,6 @@ body.editing .card > .edit-pick input { margin: 0; }
 body.editing .grid .card.is-folder-group[data-role="umbrella"].inline-expanded { display: none; }
 body.editing .inline-group { grid-column: 1 / -1; }
 .inline-head .inline-pick { accent-color: var(--accent); width: 16px; height: 16px; }
-.inline-group.move-drag-over { outline: 2px dashed var(--accent); outline-offset: 3px; background: var(--accent-tint); }
 /* Prototype tiles: vertical cards (square cover, name with its chevron, count), no buttons or badges. */
 body.editing .card .actions { display: contents; }
 body.editing .card .actions .btn { display: none; }
@@ -920,7 +919,6 @@ body.editing .card.is-folder-group .media { box-shadow: 4px -4px 0 -1px #2b2b30,
 /* Sketch colors: franchises are blue frames, groups inside are neutral, a drop target turns orange. */
 body.editing .inline-group[data-role="umbrella"] { background: var(--surface); border: 1.5px solid var(--line-2); }
 body.editing .inline-group:not([data-role="umbrella"]) { background: #212124cc; border: 1px solid #4a4a54; }
-body.editing .inline-group.move-drag-over { background: #e0703c1a; border-color: var(--accent); box-shadow: 0 0 0 3px #e0703c33; outline: 0; }
 /* One small corner box: the label is the box, the native checkbox is hidden inside it. */
 body.editing .card > .edit-pick { top: 6px; left: 6px; width: 18px; height: 18px; border-radius: var(--r-sm); opacity: 0; transition: opacity .12s; }
 body.editing .card:hover > .edit-pick, body.editing .card:focus-within:not(.quiet-focus) > .edit-pick, body.editing .card.picked > .edit-pick { opacity: 1; }
@@ -1200,20 +1198,9 @@ html:not(.focus-glow) :focus-visible { outline: none !important; }
 .edit-dlg .edit-collage-pick input, .edit-dlg .edit-field .edit-merge-row input { width: auto; flex: none; margin: 0; }
 
 /* Chunk 211: drop positions and dividers. A card edge, track row or divider shows where the drop lands. */
-.card.move-drag-over:not([data-drop]) { outline: 2px solid var(--accent); outline-offset: 2px; }
-body.editing #grid.bands .card[data-drop="before"].move-drag-over, .card[data-drop="before"].move-drag-over { outline: 0; box-shadow: inset 3px 0 0 var(--accent); }
-body.editing #grid.bands .card[data-drop="after"].move-drag-over, .card[data-drop="after"].move-drag-over { outline: 0; box-shadow: inset -3px 0 0 var(--accent); }
-.edit-name[data-drop="before"].move-drag-over { box-shadow: inset 0 3px 0 var(--accent); }
-.edit-name[data-drop="after"].move-drag-over { box-shadow: inset 0 -3px 0 var(--accent); }
 .edit-name[draggable="true"], .edit-sec-label[draggable="true"], .sec-label[draggable="true"] { cursor: grab; }
 /* A dragged divider: a bar in front of or behind the whole section it will land next to. */
-:is(.sec, .edit-sec).move-drag-over { position: relative; }
-:is(.sec, .edit-sec)[data-drop].move-drag-over::before { content: ""; position: absolute; top: -2px; bottom: -2px; width: 3px; border-radius: 2px; background: var(--accent); pointer-events: none; }
-:is(.sec, .edit-sec)[data-drop="before"].move-drag-over::before { left: -10px; }
-:is(.sec, .edit-sec)[data-drop="after"].move-drag-over::before { right: -10px; }
-:is(.sec, .edit-sec).move-drag-over > :is(.sec-label, .edit-sec-label) { color: var(--accent); }
 .edit-sec-label:focus-visible, .sec-label[data-owner]:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; border-radius: var(--r-sm); }
-#grid.move-drag-over { outline: 2px dashed var(--accent); outline-offset: -4px; }
 
 
 /* ---------- results grid and the one result card (Graphite, chunk 216) ---------- */
@@ -1545,7 +1532,6 @@ body.editing #grid.bands .sec-row { gap: 6px; }
 body.editing #grid.bands .sec-row:empty { width: calc(var(--cover) + 12px); height: calc(var(--cover) + 12px); border: 1px dashed var(--line-2); border-radius: calc(var(--r-art) + 4px); }
 body.editing #grid.bands .sec-row.vid:empty { width: calc(var(--cover) * 1.6 + 12px); height: calc(var(--cover) * .9 + 12px); }
 body.editing #grid.bands .sec-row:empty::before { content: "Empty"; margin: auto; color: var(--text-3); font-size: 11.5px; }
-body.editing #grid.bands .sec.move-drag-over .sec-row:empty { border-color: var(--accent); background: var(--accent-tint); }
 body.editing #grid.bands .loose > .card.alb { width: 100%; max-width: calc(var(--cover) + 12px); }
 body.editing #grid.bands .loose > .card.alb.vid { max-width: calc(var(--cover) * 1.6 + 12px); }
 /* A divider with 5+ cards (video: 4+) takes the whole line and fills it the same way; smaller ones stay side by side. */
@@ -1582,7 +1568,6 @@ body.editing #grid.bands .card.alb.open .t, body.editing #grid.bands .card.alb.e
 
 #grid.bands .fr-head[role=button] { cursor: pointer; }
 body.editing :is(.fr-head, .inline-head)[draggable="true"] { cursor: grab; }
-body.editing #grid.bands .fr.band.move-drag-over { outline: 2px solid var(--accent); outline-offset: 2px; }
 body.editing .fr .edit-panel { position: relative; margin: 12px 0 0; background: var(--raised); border: 1px solid var(--line-2); border-radius: var(--r-lg); padding: 12px 16px 14px; }
 body.editing .fr .edit-panel::before { background: var(--raised); border-color: var(--line-2); }
 body.editing .fr .edit-panel-head { flex-wrap: nowrap; margin-bottom: 8px; }
@@ -1593,7 +1578,6 @@ body.editing .fr .edit-names { columns: 3; font-size: 12px; }
 /* Edit library's Ungrouped list: an aside beside the grid (EditMode board); U folds it to the rail. */
 #ungroupedSide { width: var(--tray-w, 290px); position: relative; flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--surface); border-left: 1px solid var(--line); }
 #ungroupedSide[hidden] { display: none; }
-#ungroupedSide.move-drag-over { box-shadow: inset 0 0 0 2px var(--accent); }
 .ungrouped-rail { flex: none; width: 28px; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 0; background: var(--surface); border: 0; border-left: 1px solid var(--line); color: var(--text-2); font: 600 11.5px var(--font); cursor: pointer; }
 .ungrouped-rail[hidden] { display: none; }
 .ungrouped-rail:hover { color: var(--text); background: var(--hover); }
@@ -2021,3 +2005,64 @@ body.editing #grid .fr.band:has(> .fr-head .hidden-badge) { opacity: .55; }
 body.editing #grid.bands .card.alb.picked::before { content: "✓"; display: grid; place-items: center; position: absolute; inset: 11px auto auto 11px; width: 20px; height: 20px; margin: 0; border: 0; border-radius: var(--r-sm); background: var(--accent); color: var(--accent-text); font-size: 12px; font-weight: 700; opacity: 1; transform: none; z-index: 2; }
 body.editing .toasts { left: calc(var(--tree-shown, 0px) + 14px); }
 body.editing .toast.ok::before, body.editing .toast.err::before { margin-right: -4px; }
+
+/* Edit library drag and drop (chunk 265): the target glows or shows where things land, other places go dim. */
+.drop-on { position: relative; }
+body.editing .card.alb.drop-on { background: var(--accent-soft) !important; box-shadow: inset 0 0 0 2px var(--accent) !important; }
+.card.alb.drop-on .cover { transform: scale(.96); }
+body.editing #grid .card.drop-before::before, body.editing #grid .card.drop-after::after { content: ""; display: block; position: absolute; inset: 4px auto 26px auto; width: 3px; height: auto; margin: 0; border: 0; opacity: 1; transform: none; border-radius: 2px; background: var(--accent); z-index: 3; box-shadow: 0 0 0 3px var(--accent-soft); }
+body.editing #grid .card.drop-before::before { left: -5px; }
+body.editing #grid .card.drop-after::after { right: -5px; }
+body.editing #grid .sec.drop-on > .sec-row, body.editing #grid .fr.band.drop-on, body.editing #grid .loose-albums.drop-on > .loose, body.editing #grid .edit-sec.drop-on { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: var(--r-lg); background-color: rgba(232,116,63,.06); }
+:is(.sec, .edit-sec).drop-on > :is(.sec-label, .edit-sec-label) { color: var(--accent); }
+.sec.drop-on > .sec-row > .empty-slot { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+#grid.drop-on { outline: 2px dashed var(--accent); outline-offset: -4px; }
+:is(.sec, .edit-sec, .fr.band, .edit-name, .tnode):is(.drop-before, .drop-after) { position: relative; }
+.fr.band.drop-before::before, .fr.band.drop-after::after { content: ""; display: block; position: absolute; left: 0; right: 0; height: 3px; background: var(--accent); border-radius: 2px; }
+.fr.band.drop-before::before { top: -11px; }
+.fr.band.drop-after::after { bottom: -11px; }
+:is(.sec, .edit-sec).drop-before::before, :is(.sec, .edit-sec).drop-after::after { content: ""; display: block; position: absolute; top: 0; bottom: 0; width: 3px; border-radius: 2px; background: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+:is(.sec, .edit-sec).drop-before::before { left: -18px; }
+:is(.sec, .edit-sec).drop-after::after { right: -18px; }
+body.editing .no-drop { opacity: .45; filter: grayscale(.6); }
+body.editing .no-drop-msg { outline: 1px dashed var(--danger-edge) !important; }
+body.editing .dragging-src { opacity: .35; }
+body.dragging, body.dragging * { cursor: grabbing !important; }
+body.dragging { user-select: none; }
+body.dragging .card:hover { background: none; }
+body.dragging .toast { pointer-events: none; opacity: .35; }
+.tnode.drop-on { background: var(--accent-soft); box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--text); }
+.tnode.drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+.tnode.drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
+.thead.drop-on { color: var(--accent); background: var(--accent-soft); border-radius: var(--r); }
+#ungroupedList.drop-on, #ungroupedRail.drop-on { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
+body.editing .edit-panel.drop-on { box-shadow: inset 0 0 0 2px var(--accent), 0 12px 30px rgba(0,0,0,.35); }
+.edit-name.drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+.edit-name.drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
+/* The live preview of a drop menu row. */
+body.editing .pv { position: relative; }
+body.editing .pv::after { content: ""; display: block !important; position: absolute; inset: -3px; width: auto; height: auto; margin: 0; transform: none; background: none; border: 2px dashed var(--accent); border-radius: calc(var(--r-art) + 6px); pointer-events: none; animation: pvpulse 1.2s ease-in-out infinite; z-index: 4; }
+body.editing .sec.pv::after, body.editing .fr.band.pv::after { border-radius: var(--r-lg); inset: -6px; }
+@keyframes pvpulse { 50% { border-color: rgba(232,116,63,.35); } }
+.pv-chip { position: fixed; transform: translateX(-50%); z-index: 20; display: flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 999px; background: rgba(30,19,13,.95); border: 1px solid var(--accent-line); color: #f1c9b6; font-size: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.5); pointer-events: none; white-space: nowrap; }
+.pv-chip b { color: var(--accent); font-weight: 600; }
+#cardMenu.dropmenu { min-width: 280px; max-width: 360px; }
+#cardMenu.dropmenu .menu-head { color: var(--text-2); }
+/* What follows the pointer. */
+.dghost { position: fixed; left: 0; top: 0; z-index: 200; pointer-events: none; will-change: transform; }
+.dghost .stack { position: relative; width: 64px; height: 64px; }
+.dghost .stack.wide { width: 96px; height: 54px; }
+.dghost .stack.aud { width: 200px; height: 30px; }
+.dghost .stack > i { position: absolute; inset: 0; border-radius: 6px; background-color: #444; background-position: center; background-size: cover; box-shadow: 0 8px 22px rgba(0,0,0,.6), 0 0 0 1.5px rgba(255,255,255,.9); }
+.dghost .stack.wide > i { background-size: 600% 100%; }
+.dghost .stack > i:nth-child(2) { transform: rotate(-6deg) translate(-4px, 2px); }
+.dghost .stack > i:nth-child(3) { transform: rotate(5deg) translate(5px, 3px); }
+.dghost .stack.aud > i { display: block; padding: 0 8px; font-size: 12px; line-height: 30px; color: #fff; background: var(--raised); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dghost .stack.lbl > i { font: 600 10.5px/30px var(--font); letter-spacing: .09em; text-transform: uppercase; color: var(--text-2); padding: 0 10px; }
+.dghost .cnt { position: absolute; right: -8px; top: -8px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: var(--accent); color: var(--accent-ink); font: 700 11.5px var(--font); display: grid; place-items: center; z-index: 5; box-shadow: 0 2px 6px rgba(0,0,0,.5); }
+.dghost .cap { margin-top: 10px; display: inline-flex; align-items: center; gap: 7px; max-width: 340px; padding: 6px 10px; border-radius: var(--r); background: rgba(20,20,23,.96); border: 1px solid var(--line-2); font-size: 12.5px; color: var(--text); box-shadow: 0 8px 24px rgba(0,0,0,.5); white-space: nowrap; }
+.dghost .cap span { overflow: hidden; text-overflow: ellipsis; }
+.dghost .cap .ico { flex: none; color: var(--accent); width: 14px; height: 14px; }
+.dghost .cap.bad { color: #f3b0aa; border-color: var(--danger-edge); }
+.dghost .cap.bad .ico { color: var(--danger); }
+.dghost .cap.idle { color: var(--text-3); }

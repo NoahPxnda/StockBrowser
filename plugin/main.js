@@ -102,6 +102,8 @@ const moveAppData = previous => { try { return appdirs.migrateAll(settings, libr
 moveAppData();
 const { LibraryOrganization } = require('./core/libraryorganization');
 const { openDraft } = require('./core/organizationdraft');
+const { draftSlot } = require('./core/draftslot');
+const { runSteps } = require('./core/ipc/organization');
 const { resolveGroupCover } = require('./core/groupcover');
 const tags = new Tags(settings);
 const organization = new LibraryOrganization({ tags, file: path.join(path.dirname(settings.file), 'organization.json'), downloads: () => library.list({ organization: null }), version: () => { library.readIndex(); return library.keysVersion; } });
@@ -109,27 +111,21 @@ folderSource.setOrganization(organization);
 library.organization = organization;
 // Edit library works on a draft until Done. While one is open, everything the panel shows and edits goes through org();
 // background writers (scans, downloads, Explorer drops, file moves) keep writing the real organization.
-let draft = null;
-const org = () => draft?.org || organization;
+const editDraft = draftSlot({
+    real: organization,
+    open: () => openDraft(organization),
+    run: runSteps,
+    use: shown => {
+        folderSource.setOrganization(shown || organization);
+        library.organization = shown || organization;
+        searcher.cache.clear();
+    },
+});
+const org = () => editDraft.org() || organization;
 const orgView = new Proxy({}, { get: (_, k) => { const o = org(), v = o[k]; return typeof v === 'function' ? v.bind(o) : v; } });
-function useDraft(next) {
-    draft = next;
-    folderSource.setOrganization(org());
-    library.organization = org();
-    searcher.cache.clear();
-}
-const draftState = () => ({ changes: draft?.steps() || 0, dirty: !!draft?.dirty(), revision: org().current().revision, touched: draft?.last() || { ids: [], divisions: [] }, ...(draft?.labels() || { undo: '', redo: '' }) });
-const editDraft = {
-    open: () => { if (!draft) useDraft(openDraft(organization)); return draftState(); },
-    state: draftState,
-    group: (run, options) => { if (!draft) throw new Error('Open Edit library first.'); return draft.group(run, options); },
-    // A failed save throws and keeps the draft.
-    save: () => { const saved = draft ? draft.save() : { changes: 0, removed: 0 }; useDraft(null); return saved; },
-    discard: () => useDraft(null),
-};
 // Closing or restarting with unsaved changes: the panel asks Save / Discard first, then tries again.
 function askBeforeLeaving() {
-    if (!draft?.dirty() || !mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isCrashed()) return false;
+    if (!editDraft.draft()?.dirty() || !mainWindow || mainWindow.isDestroyed() || mainWindow.webContents.isCrashed()) return false;
     if (mainWindow.isMinimized()) mainWindow.restore();
     mainWindow.webContents.send('stock:askLeave');
     return true;

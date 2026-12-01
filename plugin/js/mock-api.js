@@ -345,7 +345,10 @@
     }
     const orgSnap = () => ({ groups: structuredClone(orgState.groups), files: structuredClone(orgState.files), sections: structuredClone(orgState.sections) });
     let orgDraft = null; // the fixture as it was when Edit library opened
-    const saveOrgFixture = () => { if (!editLibraryPreview && !orgDraft) sessionStorage.setItem('stock-corrections-fixture', JSON.stringify(orgState)); };
+    let orgPreview = null; // the fixture as it was before a drop preview
+    const endOrgPreview = () => { if (orgPreview) { orgState = orgPreview; orgPreview = null; } };
+    const applySteps = async steps => { for (const step of steps) await window.stockAPI[step.sections ? 'editSections' : 'editGroups']({ ...(step.sections || step.edit), expectedRevision: orgState.revision }); };
+    const saveOrgFixture = () => { if (!editLibraryPreview && !orgDraft && !orgPreview) sessionStorage.setItem('stock-corrections-fixture', JSON.stringify(orgState)); };
     const fixtureGroupCard = g => ({ key: 'folders:group:' + g.id, title: g.name, source: 'folders', parentId: g.parentId || null,
         kind: ['music', 'sfx'].includes(g.division) ? 'audio' : g.division, category: g.division,
         playlist: { folder: g.role === 'umbrella' ? 'franchise' : g.division === 'music' ? 'album' : g.division === 'sfx' ? 'pack' : 'collection', count: editFx && !editLibraryPreview && g.id === 'a2' ? 52 : editFx && !editLibraryPreview && g.id === 'a3' ? 62 : orgState.files.filter(f => f.groupId === g.id).length },
@@ -600,15 +603,26 @@
         },
         draftOpen: async () => { if (orgFixture && !orgDraft) orgDraft = structuredClone(orgState); return window.stockAPI.draftState(); },
         draftState: async () => {
-            const changes = orgDraft ? orgState.revision - orgDraft.revision : 0;
+            const changes = orgDraft ? (orgPreview || orgState).revision - orgDraft.revision : 0; // a preview is no change
             return { changes, dirty: changes > 0, revision: orgFixture ? orgState.revision : 1, fileRevision: orgDraft?.revision ?? orgState?.revision,touched: { ids: [], divisions: [] }, undo: '', redo: '' };
         },
+        draftPreview: async steps => {
+            if (!orgFixture || !orgDraft) throw new Error('Open Edit library first.');
+            endOrgPreview();
+            const before = structuredClone(orgState);
+            orgPreview = before;
+            try { await applySteps(steps); } catch (error) { endOrgPreview(); throw error; }
+            const was = new Map([...before.groups, ...before.files, ...before.sections].map(x => [x.key || x.id, JSON.stringify(x)]));
+            return { touched: { ids: [...orgState.groups, ...orgState.files, ...orgState.sections].filter(x => was.get(x.key || x.id) !== JSON.stringify(x)).map(x => x.key || x.id), divisions: [] } };
+        },
+        draftPreviewEnd: async () => endOrgPreview(),
         draftSave: async () => {
+            endOrgPreview();
             const changes = orgDraft ? orgState.revision - orgDraft.revision : 0;
             if (orgDraft) { orgState.revision = orgDraft.revision + (changes ? 1 : 0); orgState.undo = orgState.redo = null; orgDraft = null; saveOrgFixture(); }
             return { changes, removed: 0 };
         },
-        draftDiscard: async () => { if (orgDraft) { orgState = { ...orgDraft, revision: orgState.revision + 1 }; orgDraft = null; saveOrgFixture(); } },
+        draftDiscard: async () => { endOrgPreview(); if (orgDraft) { orgState = { ...orgDraft, revision: orgState.revision + 1 }; orgDraft = null; saveOrgFixture(); } },
         groupEditChoices: async () => orgFixture ? { revision: orgState.revision, canUndo: !!orgState.undo, canRedo: !!orgState.redo, groups: [...orgState.groups].sort((a, b) => window.StockEditActions.orderRank(a) - window.StockEditActions.orderRank(b) || a.name.localeCompare(b.name, undefined, { numeric: true })).map(g => ({ ...g })), sections: [...orgState.sections].sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || a.label.localeCompare(b.label, undefined, { numeric: true })).map(x => ({ id: x.id, groupId: x.groupId, name: x.label })) } : { revision: 1, canUndo: false, groups: [], sections: [] },
         editGroups: async edit => {
             if (!orgFixture) return true;
@@ -715,6 +729,13 @@
                 orgState.groups.push(made);
                 placeFranchise(made, owner.id);
             }
+            else if (edit.action === 'moveSection' && sec) {
+                const list = orgState.sections.filter(x => x.groupId === edit.destinationId).sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity));
+                list.splice(edit.before ? list.findIndex(x => x.id === edit.before) : list.length, 0, sec);
+                sec.groupId = edit.destinationId;
+                for (const m of members.filter(m => m.sectionId === sec.id)) { if (m.key) m.groupId = edit.destinationId; else m.parentId = edit.destinationId; }
+                list.forEach((x, i) => { x.order = i; });
+            }
             else if (edit.action === 'reorderSections') edit.order.forEach((id, i) => { const x = mine.find(x => x.id === id); if (x) x.order = i; });
             else if (edit.action === 'reorderMembers') {
                 const inSec = members.filter(m => (m.sectionId || null) === (edit.sectionId || null));
@@ -725,10 +746,11 @@
         },
         editSteps: async (steps, { revision, fold } = {}) => {
             if (!orgFixture || !orgDraft) throw new Error('Open Edit library first.');
+            endOrgPreview();
             if (revision !== orgState.revision) throw new Error('Stale organization revision. Refresh and try again.');
             const before = orgSnap(), prior = orgState.undo, redo = orgState.redo, ids = new Set(orgState.groups.map(g => g.id));
             try {
-                for (const step of steps) await window.stockAPI[step.sections ? 'editSections' : 'editGroups']({ ...(step.sections || step.edit), expectedRevision: orgState.revision });
+                await applySteps(steps);
             } catch (error) { Object.assign(orgState, before, { undo: prior, redo }); saveOrgFixture(); throw error; }
             orgState.undo = fold && prior ? prior : before; saveOrgFixture();
             return { created: orgState.groups.filter(g => !ids.has(g.id)).map(g => g.id) };

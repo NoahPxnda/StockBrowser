@@ -159,6 +159,29 @@ class DraftStore {
         return this.set(step.after, expectedRevision + 1);
     }
 
+    // Runs several edits as one step; fold adds them to the step before. A throw leaves the draft as it was.
+    group(run, { fold = false, label } = {}) {
+        this.load();
+        const past = this.past.slice(), future = this.future, state = this.doc.state, last = this.last;
+        let result;
+        try { result = run(); } catch (error) {
+            if (this.past.length !== past.length || this.future !== future) {
+                Object.assign(this, { past, future, last });
+                this.set(state, this.doc.revision + 1);
+            }
+            throw error;
+        }
+        if (this.past.length === past.length) return result;
+        const from = fold && past.length ? past.length - 1 : past.length;
+        const steps = this.past.splice(from);
+        const before = steps[0].before, after = steps.at(-1).after;
+        const union = key => [...new Set(steps.flatMap(s => s.touched[key]))];
+        this.last = { ids: union('ids'), divisions: union('divisions') };
+        this.past.push({ before, after, touched: this.last, label: label || (from < past.length ? steps[0].label : describe(before, after)) });
+        this.set(this.doc.state, this.doc.revision);
+        return result;
+    }
+
     paint() { return this.load(); }
 
     // Tags live in another file: they save at once and are not a draft step.
@@ -188,6 +211,7 @@ function openDraft(organization, from = null) {
         dirty: () => store.past.length > 0,
         labels: () => ({ undo: store.past.at(-1)?.label || '', redo: store.future.at(-1)?.label || '' }),
         last: () => store.last,
+        group: (run, options) => store.group(run, options),
         // A throwaway draft of the current draft state, for previews.
         fork: () => openDraft(organization, store.load()),
         discard: reload,

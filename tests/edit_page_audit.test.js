@@ -43,11 +43,3 @@ test('Edit library keeps empty dividers in a band; the unnamed group needs album
     assert.deepEqual(ids([], true), ['m', 's']);
     assert.deepEqual(ids([{ sectionId: 'gone' }], false), [null], 'an unknown section shows unnamed');
 });
-
-test('a focused franchise band is an edit target (Details, colour keys)', () => {
-    const band = { dataset: { key: 'fr1' } };
-    const document = { activeElement: { closest: sel => (sel.includes('.fr.band') ? band : null) } };
-    const ctx = vm.createContext({ document, manualSelection: () => [], itemByKey: k => (k === 'fr1' ? { key: 'fr1' } : undefined) });
-    vm.runInContext(slice('    const focusedCard', '    async function ungroupCard') + '\nthis.targets = editTargets;', ctx);
-    assert.deepEqual([...ctx.targets()].map(i => i.key), ['fr1']);
-});

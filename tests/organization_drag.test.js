@@ -23,6 +23,9 @@ function fixture() {
         setAttribute(key, value) { this.attrs[key] = value; }
         addEventListener(name, fn) { this.listeners[name] = fn; }
         focus() { document.activeElement = this; }
+        matches() { return false; }
+        closest() { return null; }
+        querySelectorAll() { return []; }
         getBoundingClientRect() { return { top: 0 }; }
         showModal() { this.open = true; }
         close() { this.open = false; this.listeners.close?.(); }
@@ -42,20 +45,27 @@ function fixture() {
         { id: 'v1', name: 'Cowboy Bebop', division: 'video', role: 'umbrella', parentId: null },
         { id: 'vs1', name: 'Season 1', division: 'video', role: 'set', parentId: 'v1' },
     ];
+    // The drawn card or row behind a key, as toggleEditItem looks it up.
+    document.querySelector = selector => {
+        const found = /data-key="([^"]+)"/.exec(selector);
+        return found ? Object.assign(new Element('div'), { dataset: { key: found[1] } }) : null;
+    };
     const files = ['a', 'b'].map(key => ({ key, title: key, source: 'folders', kind: 'audio', category: 'music', downloaded: 'on disk' }));
     const groups = ['s1', 's2'].map(id => ({ key: id, title: choiceGroups.find(g => g.id === id).name, source: 'folders', kind: 'audio', category: 'music', group: { stable: true, id, division: 'music' } }));
     const umbrellas = ['u1', 'u2'].map(id => ({ key: id, title: choiceGroups.find(g => g.id === id).name, source: 'folders', kind: 'audio', category: 'music', group: { stable: true, id, division: 'music' } }));
     const items = [...files, ...groups, ...umbrellas];
     let revision = 1, stale = false, failRefresh = false, needConfirm = false;
     const api = {
-        groupEditChoices: async () => ({ revision, canUndo: true, groups: choiceGroups.map(g => ({ ...g })) }),
+        groupEditChoices: async () => ({ revision, canUndo: true, sections: [], groups: choiceGroups.map(g => ({ ...g })) }),
         previewGroupEdit: async edit => { calls.push(['preview', edit.action]); return { confirmation: 'ok' }; },
         editSections: async edit => { calls.push(['sections', JSON.parse(JSON.stringify(edit))]); revision++; },
         editGroups: async edit => { calls.push(JSON.parse(JSON.stringify(edit))); if (needConfirm && !edit.confirmation) throw new Error('Preview and confirm this membership change first.'); if (stale) { stale = false; revision++; throw new Error('Stale organization revision. Refresh and try again.'); } revision++; },
         undoOrganization: async () => calls.push('undo'),
     };
     const basket = { sel: Sel.empty(), items: new Map() };
-    const context = { window: { matchMedia: () => ({ matches: false, addEventListener() {} }), addEventListener() {} }, $, document, api, editDialogs: { openMergeDialog: g => calls.push(['merge', Array.from(g, i => i.group.id)]), openFranchiseDropDialog: (keys, target) => calls.push(['franchiseDrop', Array.from(keys), target.id]) }, Sel, Shortcuts, basket, state: { site: 'folders', kind: 'music', items, reqId: 7 },
+    const context = { cardTitle: i => i.title, titleBarBottom: () => 0, thumbObserver: { observe() {}, unobserve() {} }, waveObserver: { unobserve() {} }, stopHover() {},
+        editSteps: async (steps, options) => { calls.push({ steps: JSON.parse(JSON.stringify(steps)), label: options.label }); return { created: [] }; },
+        editDone: label => calls.push(['toast', label]), window: { StockEditActions: require('../plugin/core/editactions'), matchMedia: () => ({ matches: false, addEventListener() {} }), addEventListener() {} }, $, document, api, editDialogs: { openMergeDialog: g => calls.push(['merge', Array.from(g, i => i.group.id)]), openFranchiseDropDialog: (keys, target) => calls.push(['franchiseDrop', Array.from(keys), target.id]) }, Sel, Shortcuts, basket, state: { site: 'folders', kind: 'music', items, reqId: 7 },
         h: (tag, attrs, ...children) => new Element(tag, attrs, children), icon: () => null,
         itemByKey: key => items.find(i => i.key === key),
         basketItems: () => [...basket.items.values()],
@@ -63,7 +73,7 @@ function fixture() {
         clearBasket: () => { basket.sel = Sel.empty(); basket.items.clear(); },
         toast: (...args) => calls.push(['toast', ...args]), listView: null, listStack: [], refreshEditActions() {},
         runSearch: async () => calls.push('search'), reopenAlbum: async () => calls.push('reopen'),
-        clearOrganizationChanges() {}, leavePlaylistView() {}, paintLibView() {}, organizeFolders() {}, orgDivision: item => item.category,
+        clearOrganizationChanges() {}, leavePlaylistView() {}, paintLibView() {}, paintBands() {}, organizeFolders() {}, orgDivision: item => item.category,
         CSS: { escape: key => key }, failRefresh: () => { failRefresh = true; } };
     const source = fs.readFileSync(require.resolve('../plugin/js/app.js'), 'utf8');
     Object.assign(context.api, { draftOpen: async () => ({ changes: 0, undo: '', redo: '' }), draftState: async () => ({ changes: 0, dirty: false, undo: '', redo: '', touched: { ids: [], divisions: [] } }),
@@ -186,16 +196,12 @@ test('ordering a group before a sibling uses one atomic move with complete sibli
     assert.deepEqual(f.calls.find(c => c.action), { action: 'move', keys: ['s1'], expectedRevision: 1, targetId: 'u2', order: ['s1', 's2'], sectionId: null });
 });
 
-test('keyboard pickup and placement share native validation; forged drops cannot submit', async () => {
+test('forged drops cannot submit', async () => {
     const f = fixture();
     await f.run('setEditMode(true)');
-    f.context.movePickup({ preventDefault() {}, stopPropagation() {} }, f.file('a'));
-    await f.context.movePlace({ key: 'Enter', preventDefault() {}, stopPropagation() {} }, { id: 's1' });
-    assert.equal(f.calls.filter(c => c.action).length, 1);
-    const ev = f.dragEvent();
-    f.context.beginMoveDrag(ev, f.file('b'));
+    f.context.beginMoveDrag(f.dragEvent(), f.file('b'));
     await f.context.moveDrop(f.dragEvent(), { root: true });
-    assert.equal(f.calls.filter(c => c.action).length, 1, 'external data cannot reuse a live session');
+    assert.equal(f.calls.filter(c => c.action).length, 0, 'external data cannot reuse a live session');
 });
 
 
@@ -290,23 +296,17 @@ test('a dragged divider marks the side of the whole section it will land on', as
     assert.equal(stopped, false, 'a card lets a divider drag reach its section');
 });
 
-test('211: D adds a divider to the focused franchise, Del removes the focused divider', async () => {
+test('chunk 264: D adds a divider after the picked one, Delete removes it', async () => {
     const f = fixture(); await f.run('setEditMode(true)');
     f.run('clearEditSelection()');
-    await f.context.runEditAction('edit.divider');
-    assert.ok(f.calls.some(c => c[0] === 'toast' && c[2] === 'err'), 'no franchise: toast');
-    assert.equal(f.calls.filter(c => c[0] === 'sections').length, 0);
-    f.run("toggleEditItem('s1')"); // a set inside u1 counts as its franchise
-    await f.context.runEditAction('edit.divider');
-    const dlg = f.context.document.body.children.at(-1), form = dlg.children[0];
-    form.children[2].children[0].value = 'Disc 2';
-    await form.onsubmit({ preventDefault() {} });
-    const call = f.calls.find(c => c[0] === 'sections')[1];
-    assert.deepEqual({ action: call.action, groupId: call.groupId, label: call.label, expectedRevision: call.expectedRevision }, { action: 'create', groupId: 'u1', label: 'Disc 2', expectedRevision: 1 });
-    f.context.document.activeElement = { closest: s => s === DIVIDERS ? { dataset: { section: 'sec1', owner: 'u1' } } : null };
-    f.run('clearEditSelection()');
     await f.context.runEditAction('edit.remove');
-    assert.deepEqual(f.calls.filter(c => c[0] === 'sections').at(-1)[1], { action: 'remove', groupId: 'u1', sectionId: 'sec1', destinationId: null, expectedRevision: 2 });
+    assert.equal(f.calls.filter(c => c.steps).length, 0, 'nothing picked, nothing done');
+    f.run("setSelection('v', ['u1|sec1'])");
+    await f.context.runEditAction('edit.remove');
+    assert.deepEqual(f.calls.find(c => c.steps).steps, [{ sections: { action: 'remove', groupId: 'u1', sectionId: 'sec1', destinationId: null } }]);
+    f.run("setSelection('v', ['u1|sec1'])");
+    await f.context.runEditAction('edit.divider');
+    assert.deepEqual(f.calls.filter(c => c.steps).at(-1).steps, [{ sections: { action: 'create', groupId: 'u1', label: 'New divider', after: 'sec1' } }]);
 });
 
 test('the built-in block (id "") drags, swaps and renames like a divider', async () => {
@@ -328,23 +328,16 @@ test('the built-in block (id "") drags, swaps and renames like a divider', async
     assert.deepEqual([call.action, call.sectionId, call.label], ['rename', '', 'Albums']);
 });
 
-test('211: Alt+arrows reorder a set, a panel row or a divider; a franchise sends nothing', async () => {
+test('chunk 264: Alt+arrows move a group, a file or a divider among its siblings; a loose group stays', async () => {
     const f = fixture(); tracks(f); await f.run('setEditMode(true)');
-    const focus = (sel, dataset) => { f.context.document.activeElement = { closest: s => s === sel ? { dataset } : null }; };
-    focus('.card', { key: 's1' });
-    await f.context.editReorderKey(1);
-    assert.deepEqual(sent(f).at(-1), { action: 'reorder', division: 'music', parentId: 'u1', order: ['s3', 's1'], expectedRevision: 1 });
-    focus('.edit-name', { key: 't1' });
-    await f.context.editReorderKey(1);
-    assert.deepEqual(f.calls.filter(c => c[0] === 'sections').at(-1)[1], { action: 'reorderMembers', groupId: 's1', sectionId: null, order: ['t2', 't1'], expectedRevision: 2 });
-    f.run('document.querySelectorAll = s => s.includes("edit-sec-label") ? [{ dataset: { section: "d1", owner: "u1" } }, { dataset: { section: "d2", owner: "u1" } }] : []');
-    focus(DIVIDERS, { section: 'd1', owner: 'u1' });
-    await f.context.editReorderKey(1);
-    assert.deepEqual(f.calls.filter(c => c[0] === 'sections').at(-1)[1], { action: 'reorderSections', groupId: 'u1', order: ['d2', 'd1'], expectedRevision: 3 });
-    const n = f.calls.length;
-    focus('.card', { key: 'u1' });
-    await f.context.editReorderKey(1);
-    assert.equal(f.calls.length, n);
+    const nudge = async (kind, id) => { f.run(`setSelection('${kind}', ['${id}'])`); await f.context.nudgeSelection(1, false); return f.calls.filter(c => c.steps).at(-1)?.steps; };
+    assert.deepEqual(await nudge('g', 's1'), [{ edit: { action: 'reorder', division: 'music', parentId: 'u1', order: ['s3', 's1'] } }]);
+    assert.deepEqual(await nudge('i', 't1'), [{ sections: { action: 'reorderMembers', groupId: 's1', sectionId: null, order: ['t2', 't1'] } }]);
+    f.run('document.querySelectorAll = s => s.includes("edit-sec-label") ? ["d1", "d2"].map(section => ({ dataset: { section, owner: "u1" }, matches: () => true, classList: { toggle() {} }, setAttribute() {}, removeAttribute() {}, focus() {}, scrollIntoView() {} })) : []');
+    assert.deepEqual(await nudge('v', 'u1|d1'), [{ sections: { action: 'reorderSections', groupId: 'u1', order: ['d2', 'd1'] } }]);
+    const before = f.calls.filter(c => c.steps).length;
+    await nudge('g', 's2');
+    assert.equal(f.calls.filter(c => c.steps).length, before, 'the only group of its franchise has nowhere to go');
 });
 
 test('211: a Preview and confirm error offers Move anyway, which previews and resends once', async () => {

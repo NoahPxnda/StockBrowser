@@ -117,7 +117,7 @@ test('manual group edits preserve album identity, division, restart, undo, and f
     assert.equal(parent.role, 'umbrella');
     assert.deepEqual(f.org.doc.state.groups.filter(g => ids.includes(g.id)).map(g => g.parent.value), [parent.id, parent.id]);
     assert.equal(f.org.doc.state.groups.find(g => g.id === videoId).label.value, 'JoJo');
-    assert.deepEqual(f.org.project(f.files).groups.find(g => g.id === parent.id).albums.map(a => a.id), ids);
+    assert.deepEqual(f.org.project(f.files).groups.find(g => g.id === parent.id).albums.map(a => a.id).sort(), [...ids].sort());
     assert.throws(() => f.org.change(s => { s.groups.find(g => g.id === parent.id).label = { value: 'AI replacement', origin: 'ai' }; }, f.org.doc.revision, 'ai'), /protected/);
     edit('remove', [ids[0]]);
     assert.equal(f.org.doc.state.groups.find(g => g.id === ids[0]).parent.value, null);
@@ -353,7 +353,7 @@ test('removing downloads hides their emptied albums from Library and franchise c
     downloads.splice(0, downloads.length, ...library.list());
 
     const projection = f.refresh([], []);
-    assert.deepEqual(projection.groups.map(g => g.title), ['Empty draft', 'Franchise']);
+    assert.deepEqual(projection.groups.map(g => g.title), ['Franchise', 'Empty draft']);
     assert.deepEqual(projection.byId.get(byTitle('Franchise').id).albums.map(g => g.title), ['kept']);
     assert.deepEqual(f.org.groupItems(downloads, { division: 'music' }).map(card => card.title), ['Franchise', 'Empty draft']);
     assert.equal(fs.readFileSync(tracks[0].localFile, 'utf8'), 'loose');
@@ -361,7 +361,7 @@ test('removing downloads hides their emptied albums from Library and franchise c
 
 test('join, section edits and divider adapters preserve explicit decisions', () => {
     const f = fixture();
-    const album = f.refresh().groups.find(g => g.division === 'music');
+    const album = f.refresh().groups.find(g => g.memberKeys.includes(folders.fileKey(f.songs[0])));
     f.org.join(album.id, 'Collection', 0);
     const parentId = f.org.doc.state.groups.find(g => g.id === album.id).parent.value;
     f.org.section(album.id, 'Soundtracks', 1);
@@ -498,7 +498,7 @@ test('group title and alias searches return direct files once with scoped locati
     const f = fixture();
     folders.setOrganization(f.org);
     try {
-        const musicGroup = f.refresh().groups.find(g => g.division === 'music');
+        const musicGroup = f.refresh().groups.find(g => g.memberKeys.includes(folders.fileKey(f.songs[0])));
         f.org.change(s => { s.groups.find(g => g.id === musicGroup.id).aliases = { value: ['Stardust Crusaders'], origin: 'manual' }; });
         const find = (query, division, page = 1, perPage = 20) => folders.search({ query, kind: division === 'music' ? 'audio' : 'video', division, page, perPage, groups: true }, { settings: f.settings });
         const alias = await find('stardust crusaders', 'music');
@@ -696,9 +696,10 @@ test('overview counts a removed file as ungrouped', () => {
 test('a sound pack linked to a franchise by metadata carries its tag; undo removes it', () => {
     const f = fixture();
     const albums = f.refresh().groups.filter(g => g.division === 'music');
-    f.org.join(albums[0].id, 'JoJo', f.org.doc.revision);
     const key = folders.fileKey(f.songs[1]);
-    const pack = f.org.doc.state.groups.find(g => g.id === albums[1].id);
+    const holder = albums.find(g => g.memberKeys.includes(key));
+    f.org.join(albums.find(g => g !== holder).id, 'JoJo', f.org.doc.revision);
+    const pack = f.org.doc.state.groups.find(g => g.id === holder.id);
     f.org.change(s => {
         const g = s.groups.find(x => x.id === pack.id);
         g.division = 'sfx';
@@ -773,4 +774,52 @@ test('Library search lists downloads that are in no group', async () => {
         f.org.change(s => { s.placements.find(p => p.assetKey === 'provider:audio:loose').groupId = { value: album.id, origin: 'manual' }; });
         assert.ok(!(await keys('', 'music')).includes('provider:audio:loose'));
     } finally { folders.setOrganization(null); }
+});
+
+test('loose groups are ordered by name in every view; franchises and their groups by hand', () => {
+    const dir = tempDir(), org = new LibraryOrganization({ file: path.join(dir, 'organization.json') });
+    org.store.reconcile({ soundKeys: new Set(), inventory: [], groups: [], groupOverrides: {}, coverOverrides: {} });
+    const edit = e => org.edit({ ...e, expectedRevision: org.current().revision });
+    const id = label => org.current().state.groups.find(g => g.label.value === label).id;
+    for (const division of ['video', 'music', 'sfx', 'image']) {
+        const names = ['10', '9', 'b'].map(n => `${division} ${n}`);
+        for (const label of [...names].reverse()) edit({ action: 'create', division, role: 'set', label });
+        edit({ action: 'reorder', division, parentId: null, order: [id(names[2]), id(names[0]), id(names[1])] });
+        const want = [names[1], names[0], names[2]];
+        assert.deepEqual(org.tree({ division }).loose.map(g => g.name), want, division);
+        assert.deepEqual(org.overview().divisions[division].map(g => g.name), want, division);
+        assert.deepEqual(org.review({ division }).groups.map(g => g.name), want, division);
+        assert.deepEqual(org.project([]).groups.filter(g => g.division === division).map(g => g.title), want, division);
+    }
+    for (const label of ['F2', 'F1']) edit({ action: 'create', division: 'video', role: 'umbrella', label });
+    edit({ action: 'reorder', division: 'video', parentId: null, order: [id('F2'), id('F1')] });
+    assert.deepEqual(org.tree({ division: 'video' }).franchises.map(g => g.name), ['F2', 'F1']);
+    for (const label of ['x', 'y']) edit({ action: 'create', division: 'video', role: 'set', label, parentId: id('F2') });
+    edit({ action: 'reorder', division: 'video', parentId: id('F2'), order: [id('y'), id('x')] });
+    assert.deepEqual(org.tree({ division: 'video' }).franchises[0].groups.map(g => g.name), ['y', 'x']);
+});
+
+test('a new franchise lands after the one its groups came from; a divider can become a franchise', () => {
+    const f = fixture();
+    f.refresh([], []);
+    const edit = e => f.org.edit({ ...e, expectedRevision: f.org.current().revision });
+    const sections = e => f.org.editSections({ ...e, expectedRevision: f.org.current().revision });
+    const id = label => f.org.current().state.groups.find(g => g.label.value === label).id;
+    const names = () => f.org.tree({ division: 'video' }).franchises.map(g => g.name);
+    for (const label of ['F1', 'F2']) edit({ action: 'create', division: 'video', role: 'umbrella', label });
+    edit({ action: 'reorder', division: 'video', parentId: null, order: [id('F1'), id('F2')] });
+    for (const label of ['a', 'b', 'c']) edit({ action: 'create', division: 'video', role: 'set', label, parentId: id('F1') });
+    edit({ action: 'create', division: 'video', role: 'set', label: 'loose' });
+    edit({ action: 'create', keys: [id('c')], label: 'From F1' });
+    assert.deepEqual(names(), ['F1', 'From F1', 'F2']);
+    edit({ action: 'create', keys: [id('loose')], label: 'From loose' });
+    assert.deepEqual(names(), ['From loose', 'F1', 'From F1', 'F2']);
+    sections({ action: 'create', groupId: id('F1'), label: 'Part' });
+    const sectionId = f.org.current().state.sections[0].id;
+    sections({ action: 'assign', groupId: id('F1'), sectionId: '', destinationId: sectionId, keys: [id('b')] });
+    sections({ action: 'toFranchise', groupId: id('F1'), sectionId });
+    assert.deepEqual(names(), ['From loose', 'F1', 'Part', 'From F1', 'F2']);
+    const part = f.org.tree({ division: 'video' }).franchises[2];
+    assert.deepEqual([part.groups.map(g => g.name), part.groups[0].sectionId, part.sections], [['b'], null, []]);
+    assert.equal(f.org.current().state.sections.length, 0);
 });

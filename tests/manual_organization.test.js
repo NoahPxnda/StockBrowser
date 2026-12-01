@@ -14,12 +14,16 @@ function fixture() {
             Object.assign(this, attrs); this.tag = tag; this.attrs = attrs; this.children = children.flat().filter(Boolean);
             this.textContent = attrs.text || ''; this.value = attrs.value || ''; this.listeners = {};
             this.classList = { toggle() {}, add() {}, remove() {}, contains: () => false };
+            this.style = this.style || {};
         }
         append(...children) { this.children.push(...children.filter(Boolean)); }
         replaceChildren(...children) { this.children = children.filter(Boolean); }
         setAttribute(key, value) { this.attrs[key] = value; }
         addEventListener(name, fn) { this.listeners[name] = fn; }
         focus() { document.activeElement = this; }
+        matches() { return false; }
+        closest() { return null; }
+        querySelectorAll() { return []; }
         getBoundingClientRect() { return { top: 0 }; }
         showModal() { this.open = true; }
         close() { this.open = false; this.listeners.close?.(); }
@@ -32,11 +36,16 @@ function fixture() {
         return elements.get(selector);
     };
     document.body = new Element('body'); document.body.dataset = {};
+    // The drawn card or row behind a key, as toggleEditItem looks it up.
+    document.querySelector = selector => {
+        const found = /data-key="([^"]+)"/.exec(selector);
+        return found ? Object.assign(new Element('div'), { dataset: { key: found[1] } }) : null;
+    };
     const files = ['a', 'b'].map(key => ({ key, title: key, source: 'folders', kind: 'audio', category: 'music' }));
     const group = { key: 'g', title: 'Album', source: 'folders', playlist: { folder: 'album' }, group: { stable: true, id: 'g', role: 'set', division: 'music' } };
     const second = { ...group, key: 'g2', title: 'Second album', group: { ...group.group, id: 'g2' } };
     let revision = 1, stale = false;
-    const api = { groupEditChoices: async () => ({ revision, canUndo: true, canRedo: true, groups: [group, second].map(i => ({ id: i.key, name: i.title, role: 'set', division: 'music' })) }),
+    const api = { groupEditChoices: async () => ({ revision, canUndo: true, canRedo: true, sections: [], groups: [group, second].map(i => ({ id: i.key, name: i.title, role: i.group.role, division: 'music', parentId: null })) }),
         editGroups: async edit => { calls.push(edit); if (stale) { stale = false; revision++; throw new Error('Stale organization revision. Refresh and try again.'); } },
         undoOrganization: async () => calls.push('undo'), redoOrganization: async () => calls.push('redo'), previewGroupEdit: async () => ({ confirmation: 'ok' }), ungroup: async key => calls.push({ ungroup: key }),
         saveSettings: async patch => { Object.assign(context.state.settings, patch); calls.push({ save: patch }); } };
@@ -49,41 +58,38 @@ function fixture() {
         toast: (...args) => calls.push(args), listView: null, listStack: [], refreshEditActions() {}, clearOrganizationChanges() {},
         runSearch: async () => calls.push('search'), reopenAlbum: async () => calls.push('reopen'),
         leavePlaylistView() {}, paintLibView() {}, organizeFolders() {}, orgDivision: item => item.category, CSS: { escape: key => key },
+        thumbObserver: { observe() {}, unobserve() {} }, waveObserver: { unobserve() {} }, stopHover() {},
+        cardTitle: i => i.title, titleBarBottom: () => 0, editDone: label => calls.push([label]),
+        editSteps: async (steps, options) => { calls.push({ steps: JSON.parse(JSON.stringify(steps)), label: options.label }); return { created: [] }; },
         showMenu: (e, ...children) => { context.menu = children.flat().filter(Boolean); }, closeCardMenu() {}, cap: s => s[0].toUpperCase() + s.slice(1), KIND_LABEL: {} };
     const source = fs.readFileSync(require.resolve('../plugin/js/app.js'), 'utf8');
     Object.assign(context.api, { draftOpen: async () => ({ changes: 0, undo: '', redo: '' }), draftState: async () => ({ changes: 0, dirty: false, undo: '', redo: '', touched: { ids: [], divisions: [] } }),
         draftSave: async () => ({ changes: 0, removed: 0 }), draftDiscard: async () => {} });
     Object.assign(context, { savePrefs() {}, syncControls() {}, beginSearchSession() {}, albumPanel: {}, franchiseOpen: new Set(), ungroupedByKey: new Map(), setTimeout, clearTimeout,
-        window: { addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }) } });
+        window: { StockEditActions: require('../plugin/core/editactions'), addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }) } });
     vm.createContext(context);
     vm.runInContext(source.slice(source.indexOf('    // ---------- picked group cards'), source.indexOf('    // Seeks the card')), context);
-    const sandbox = { window: {}, document };
+    const sandbox = { window: { StockEditActions: require('../plugin/core/editactions') }, document };
     vm.runInNewContext(fs.readFileSync(require.resolve('../plugin/js/editdialogs.js'), 'utf8'), sandbox);
     context.editDialogs = sandbox.window.StockEditDialogs({ api, h: context.h, icon: () => null, toast: context.toast, appearance: require('../plugin/core/appearance'), groupArtwork: () => null, fileUrl: x => x, state: context.state,
         coverGo: () => () => async () => {}, openCoverEditor() {}, openCoverChoices() {}, frameEditor: () => ({ el: context.h('div'), load: async () => {}, fit() {}, fill() {}, reset() {}, changed: () => false, toDataURL: () => '' }), apply: edit => context.applyGroupEdit(edit) });
     const run = code => vm.runInContext(code, context);
-    const button = label => [...walk($('#editBar')), ...walk($('#editFrameTools'))].find(e => e.tag === 'button' && e.children.includes(label));
     const dialog = () => document.body.children.filter(e => e.tag === 'dialog' && !e.removed).at(-1);
-    return { $, context, calls, files, group, run, button, dialog, walk, document, listeners, stale: () => { stale = true; } };
+    const steps = () => calls.filter(c => c.steps).flatMap(c => c.steps);
+    return { $, context, calls, files, group, second, run, steps, dialog, walk, document, listeners, stale: () => { stale = true; } };
 }
 
-test('ordinary organization controls create, rename and undo without destination dropdowns', async () => {
+test('ordinary organization actions create, rename and undo without destination dropdowns', async () => {
     const f = fixture();
     await f.run('setEditMode(true)');
     f.calls.length = 0; // entering reloads the grid
     f.run("toggleEditItem('a'); toggleEditItem('b')");
-    assert.equal(f.button('Group').disabled, false);
-    await f.button('Group').onclick();
-    let dlg = f.dialog();
-    f.walk(dlg).find(e => e.attrs['aria-label'] === 'Group name').value = 'New album';
-    await f.walk(dlg).find(e => e.tag === 'form').onsubmit({ preventDefault() {} });
-    assert.deepEqual(Array.from(f.calls[0].keys), ['a', 'b']);
-    assert.equal(f.calls[0].label, 'New album');
-    f.run("toggleEditItem('a')");
-    assert.equal(f.button('Move to group'), undefined);
+    await f.run("runEditAction('edit.newGroup')");
+    assert.deepEqual(f.steps()[0].edit.keys, ['a', 'b']);
+    assert.equal(f.steps()[0].edit.action, 'create');
     f.run("clearEditSelection(); toggleEditItem('g')");
     await f.run("openGroupEditor(manualSelection(), 'rename')");
-    dlg = f.dialog();
+    const dlg = f.dialog();
     f.walk(dlg).find(e => e.attrs['aria-label'] === 'Group name').value = 'Renamed';
     await f.walk(dlg).find(e => e.tag === 'form').onsubmit({ preventDefault() {} });
     assert.equal(f.calls.find(c => c.action === 'rename').label, 'Renamed');
@@ -95,8 +101,8 @@ test('mixed selection is explained, division navigation clears selections, Escap
     const f = fixture();
     await f.run('setEditMode(true)');
     f.run("toggleEditItem('a'); toggleEditItem('g')");
-    assert.equal(f.button('Group').disabled, true);
-    assert.match(f.button('Group').title, /groups or files/);
+    assert.deepEqual([f.context.basket.sel.keys.length, f.run('groupSel.size')], [0, 1], 'one kind is picked at a time');
+    f.run("clearEditSelection(); toggleEditItem('a')");
     f.context.state.kind = 'video';
     f.run('syncEditScope()');
     assert.equal(f.context.basket.sel.keys.length, 0);
@@ -131,14 +137,13 @@ test('selected groups explicitly merge into one selected target, and Cancel rest
     await f.run('setEditMode(true)');
     f.calls.length = 0; // entering reloads the grid
     f.run("toggleEditItem('g'); toggleEditItem('g2')");
-    assert.equal(f.button('Merge').disabled, false);
-    const opener = f.button('Merge'); opener.focus();
-    await opener.onclick();
+    const opener = f.context.h('button'); opener.focus();
+    await f.run("runEditAction('edit.merge')");
     let dlg = f.dialog();
     f.walk(dlg).find(e => e.children.includes('Cancel')).onclick();
     assert.equal(f.document.activeElement, opener);
     assert.equal(f.calls.length, 0);
-    await opener.onclick(); dlg = f.dialog();
+    await f.run("runEditAction('edit.merge')"); dlg = f.dialog();
     f.walk(dlg).find(e => e.attrs['aria-label'] === 'Name').value = 'Both';
     await f.walk(dlg).find(e => e.tag === 'form').onsubmit({ preventDefault() {} });
     assert.equal(f.calls[0].action, 'merge');
@@ -162,18 +167,17 @@ test('stale section name survives refreshing destinations without an automatic r
     assert.equal(f.calls.filter(c => c.action === 'create').at(-1).expectedRevision, 2);
 });
 
-test('keyboard Remove sends no targetId, the same payload as a drag to the root', async () => {
+test('Delete on files in a group sends them to Ungrouped, with no targetId; tray files are left alone', async () => {
     const f = fixture();
     await f.run('setEditMode(true)');
     f.run("toggleEditItem('a'); toggleEditItem('b')");
-    await f.button('Remove').onclick();
-    const dlg = f.dialog();
-    await f.walk(dlg).find(e => e.tag === 'form').onsubmit({ preventDefault() {} });
-    const remove = f.calls.find(c => c.action === 'remove');
-    assert.deepEqual(Array.from(remove.keys), ['a', 'b']);
-    assert.equal('targetId' in remove, false);
-    assert.equal(remove.expectedRevision, 1);
+    await f.run("runEditAction('edit.remove')");
+    assert.deepEqual(f.steps(), []);
+    for (const file of f.files) file.inlineOf = 'g';
+    await f.run("runEditAction('edit.remove')");
+    assert.deepEqual(f.steps(), [{ edit: { action: 'remove', keys: ['a', 'b'] } }]);
 });
+
 
 
 test('Ungrouped loads the whole list, restarts on a revision change and ignores late results', async () => {
@@ -264,42 +268,27 @@ test('chunk 217: L no longer cycles an edit view and still reaches playback', as
     assert.equal(f.calls.filter(c => c.save).length, 0);
 });
 
-test('chunk 209: Delete ungroups files and loose groups, skips franchises; F2 on a file explains', async () => {
+test('chunk 209: Delete ungroups a group and dissolves a franchise', async () => {
     const f = fixture();
     await f.run('setEditMode(true)');
-    f.run("toggleEditItem('a')");
-    key(f, 'Delete');
-    await new Promise(r => setImmediate(r));
-    assert.equal(f.dialog()?.attrs['aria-label'], 'Edit grouping');
-    assert.ok(f.walk(f.dialog()).some(e => e.tag === 'h2' && e.attrs.text === 'Remove from group'));
-    f.dialog().close();
-    f.run("clearEditSelection(); toggleEditItem('g')");
-    key(f, 'Delete');
-    await new Promise(r => setImmediate(r));
-    assert.deepEqual(f.calls.filter(c => c.ungroup), [{ ungroup: 'g' }]);
-    const before = f.calls.length;
+    f.run("toggleEditItem('g')");
+    key(f, 'Delete'); await tick();
+    assert.deepEqual(f.steps(), [{ edit: { action: 'ungroup', keys: ['g'] } }]);
     f.group.group.role = 'umbrella';
     f.run("clearEditSelection(); toggleEditItem('g')");
-    key(f, 'Delete');
-    await new Promise(r => setImmediate(r));
-    assert.deepEqual(f.calls.slice(before).filter(c => c.ungroup), [{ ungroup: 'g' }], 'Delete dissolves a franchise (chunk 210); its groups stay');
-    f.group.group.role = 'set';
-    f.run("clearEditSelection(); toggleEditItem('a')");
-    const open = f.document.body.children.length;
-    key(f, 'F2');
-    await new Promise(r => setImmediate(r));
-    assert.match(String(f.calls.at(-1)), /Rename works on groups/);
+    key(f, 'Delete'); await tick();
+    assert.match(f.calls.filter(c => c.steps).at(-1).label, /^Dissolved/);
     assert.equal(f.document.body.children.filter(e => e.tag === 'dialog' && !e.removed).length, 0);
 });
 
 function panelStubs(f) {
-    Object.assign(f.context, { cardTitle: i => i.title, countText: () => '', fetchAllAhead() {}, plural: (n, w) => n + ' ' + w, groupWord: () => 'album', listUnit: () => 'track',
+    Object.assign(f.context, { countText: () => '', fetchAllAhead() {}, plural: (n, w) => n + ' ' + w, groupWord: () => 'album', listUnit: () => 'track',
         listNodes: () => ({ nodes: [], tracks: false, soundGrid: false }),
         LV: { insertMembers: items => items, removeMembers: items => items } });
     f.context.api.openPlaylist = async () => ({ items: [] });
 }
 
-test('chunk 209: one open group panel at a time; selection bar uses short labels', async () => {
+test('chunk 209: one open group panel at a time; no selection bar', async () => {
     const f = fixture(); panelStubs(f);
     await f.run('setEditMode(true)');
     await f.run("openEditPanel('g', { parentElement: null })");
@@ -308,21 +297,19 @@ test('chunk 209: one open group panel at a time; selection bar uses short labels
     assert.equal(a.removed, true, 'the first panel is gone');
     assert.equal(f.run('editOpen.key'), 'g2');
     f.run("toggleEditItem('g')");
-    const labels = f.walk(f.$('#editBar')).filter(e => e.tag === 'button').map(e => e.children[0]);
-    assert.deepEqual(labels, ['Merge', 'Group', 'Ungroup', undefined]);
-    f.run("clearEditSelection(); toggleEditItem('a')");
-    assert.equal(f.walk(f.$('#editBar')).filter(e => e.tag === 'button').map(e => e.children[0])[2], 'Remove');
+    assert.equal(f.$('#editBar').hidden, true);
 });
 
-test('chunk 209: in edit mode a click opens a group card and Ctrl-click picks it', async () => {
+test('chunk 264: in edit mode a click selects a group card and never opens it', async () => {
     const f = fixture(), opened = [];
     Object.assign(f.context, { toggleInline: k => opened.push(k), openPlaylistView: k => opened.push('view:' + k), inlineActive: () => true });
     await f.run('setEditMode(true)');
-    f.run("playlistCardClick({ ctrlKey: true }, itemByKey('g'), {})");
+    const click = mods => f.run(`playlistCardClick(${mods}, itemByKey('g'), document.querySelector('[data-key="g"]'))`);
+    click('{ ctrlKey: true }');
     assert.equal(f.run('groupSel.has("g")'), true);
-    assert.deepEqual(opened, [], 'picking does not open');
-    f.run("playlistCardClick({}, itemByKey('g'), {})");
-    assert.deepEqual(opened, ['g']);
+    click('{}');
+    assert.equal(f.run('groupSel.size'), 1);
+    assert.deepEqual(opened, []);
 });
 
 test('chunk 209: hover previews are not blocked in edit mode, panel thumbnails are normal cards', () => {
@@ -337,27 +324,24 @@ test('chunk 209: hover previews are not blocked in edit mode, panel thumbnails a
 
 const tick = () => new Promise(r => setImmediate(r));
 
-test('chunk 210: colour, hide, top, redo and Delete-on-franchise keys', async () => {
+test('chunk 210: colour, hide, top and redo keys', async () => {
     const f = fixture();
     await f.run('setEditMode(true)');
     f.run("toggleEditItem('g')");
     key(f, '3'); await tick();
-    assert.equal(f.calls.filter(c => c.action === 'details').length, 0, 'chunk 217: colour is for franchises only');
-    f.group.group.role = 'umbrella';
-    key(f, '3'); await tick();
-    assert.deepEqual(f.calls.filter(c => c.action === 'details').map(c => [Array.from(c.keys), c.color]), [[['g'], 3]]);
-    f.group.group.role = 'set';
-    key(f, 'h'); await tick();
-    assert.equal(f.calls.filter(c => c.action === 'details').at(-1).hidden, true);
+    assert.deepEqual(f.steps(), [], 'chunk 217: colour is for franchises only');
     key(f, 'p'); await tick();
-    const top = f.calls.find(c => c.action === 'reorder');
-    assert.deepEqual([top.division, top.parentId, Array.from(top.order)], ['music', null, ['g']]);
+    assert.match(f.calls.at(-1)[0], /ordered by name/);
+    f.group.group.role = f.second.group.role = 'umbrella';
+    key(f, '3'); await tick();
+    assert.deepEqual(f.steps().at(-1), { edit: { action: 'details', keys: ['g'], color: 3 } });
+    key(f, 'h'); await tick();
+    assert.equal(f.steps().at(-1).edit.hidden, true);
+    f.run("clearEditSelection(); toggleEditItem('g2')");
+    key(f, 'p'); await tick();
+    assert.deepEqual(f.steps().at(-1), { edit: { action: 'reorder', division: 'music', parentId: null, order: ['g2'] } });
     key(f, 'z', { ctrlKey: true, shiftKey: true }); await tick();
     assert.ok(f.calls.includes('redo'));
-    f.group.group.role = 'umbrella';
-    f.run("toggleEditItem('g')");
-    key(f, 'Delete'); await tick();
-    assert.deepEqual(f.calls.filter(c => c.ungroup), [{ ungroup: 'g' }]);
 });
 
 test('chunk 210: hidden groups are left out of browsing and kept while editing', async () => {
@@ -371,19 +355,21 @@ test('chunk 210: hidden groups are left out of browsing and kept while editing',
     assert.match(app, /const mixed = StockSiteSplit\.mixLists\([\s\S]*?const all = [^\n]*browseVisible\(mixed\.items\)/);
 });
 
-test('chunk 210: edit menu lists the group actions and 7 colour buttons; a franchise dissolves', async () => {
+test('chunk 210: edit menu lists the group actions and 7 colour buttons for a franchise', async () => {
     const f = fixture();
     await f.run('setEditMode(true)');
-    const labels = () => f.context.menu.filter(e => e.attrs.role === 'menuitem').map(e => e.children[0].attrs?.text ?? e.children[0]);
-    const dots = () => f.context.menu.flatMap(e => f.walk(e)).filter(e => e.attrs.role === 'radio');
-    f.run("editMenu({ preventDefault() {}, stopPropagation() {} }, itemByKey('g'))");
-    assert.deepEqual(labels(), ['Rename…', 'Merge into…', 'Create parent group…', 'Move to group…', 'File under section…', 'Remove from parent group', 'Move to top', 'Hide', 'Ungroup']);
+    const shown = () => f.walk(f.$('#cardMenu'));
+    const labels = () => shown().filter(e => e.attrs.role === 'menuitem').map(e => e.children[0].children[0].attrs.text);
+    const dots = () => shown().filter(e => /^swatch( |$)/.test(e.attrs.class || ''));
+    const open = async () => { f.run("editMenu({ preventDefault() {}, stopPropagation() {} }, itemByKey('g'))"); await tick(); };
+    await open();
+    assert.ok(labels().includes('Ungroup') && labels().includes('Rename'), labels().join(', '));
     assert.equal(dots().length, 0, 'chunk 217: no colour dots on an album');
     f.group.group.role = 'umbrella';
-    f.run("editMenu({ preventDefault() {}, stopPropagation() {} }, itemByKey('g'))");
+    f.run('clearEditSelection()');
+    await open();
     assert.equal(dots().length, 7);
-    assert.deepEqual(labels(), ['Rename…', 'Add divider', 'Franchise tag…', 'Move to top', 'Hide', 'Dissolve franchise']);
-    f.group.group.role = 'set';
+    assert.ok(labels().includes('Dissolve'), labels().join(', '));
 });
 
 test('chunk 210: Merge sends nothing until pressed, then one merge with the name', async () => {
@@ -411,9 +397,20 @@ test('chunk 210: Details needs a name and sends one details edit', async () => {
     name.value = 'Renamed'; name.listeners.input();
     assert.equal(save.disabled, false);
     // Only franchises have a colour (chunk 217), so an album's Details has no colour dots.
-    assert.equal(f.walk(dlg).some(e => e.attrs['aria-label'] === 'Colour 2'), false);
+    assert.equal(f.walk(dlg).some(e => e.attrs['aria-label'] === 'Orange'), false);
     await f.walk(dlg).find(e => e.tag === 'form').onsubmit({ preventDefault() {} });
     const edits = f.calls.filter(c => c.action === 'details');
     assert.equal(edits.length, 1);
     assert.deepEqual([edits[0].label, Object.keys(edits[0]).includes('color'), Object.keys(edits[0]).includes('hidden')], ['Renamed', false, false]);
+});
+
+test('with nothing picked, a key takes the focused franchise head', async () => {
+    const f = fixture();
+    await f.run('setEditMode(true)');
+    f.group.group.role = 'umbrella';
+    const head = Object.assign(f.context.h('div'), { dataset: { key: 'g' } });
+    head.closest = () => head;
+    f.document.activeElement = head;
+    await f.run("runEditAction('edit.hide')");
+    assert.deepEqual(f.steps(), [{ edit: { action: 'details', keys: ['g'], hidden: true } }]);
 });

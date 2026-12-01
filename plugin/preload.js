@@ -78,6 +78,7 @@ contextBridge.exposeInMainWorld('stockAPI', {
     pathsForFiles: files => Array.from(files || [], f => { try { return webUtils.getPathForFile(f) || f.path || ''; } catch { return f.path || ''; } }).filter(Boolean),
     previewGroupEdit: edit => call('stock:previewGroupEdit', edit),
     editSections: edit => call('stock:editSections', edit),
+    editSteps: (steps, options) => call('stock:editSteps', steps, options),
     undoOrganization: expectedRevision => call('stock:undoOrganization', expectedRevision),
     redoOrganization: expectedRevision => call('stock:redoOrganization', expectedRevision),
     setFranchise: (key, name, expectedRevision) => call('stock:setFranchise', key, name, expectedRevision),

@@ -140,3 +140,36 @@ test('a scan through the draft shows draft groups and writes only the real libra
     assert.deepEqual(labels(f.org), ['A', 'B']);
     assert.equal(d.steps(), 1);
 });
+
+test('a group of edits is one undo step', () => {
+    const f = fixture(), d = openDraft(f.org);
+    d.group(() => { f.edit(d.org, { action: 'rename', keys: [f.a], label: 'A2' }); f.edit(d.org, { action: 'rename', keys: [f.b], label: 'B2' }); }, { label: 'Renamed 2' });
+    assert.equal(d.steps(), 1);
+    assert.equal(d.labels().undo, 'Renamed 2');
+    d.org.undo(d.org.current().revision);
+    assert.deepEqual(labels(d.org), ['A', 'B']);
+});
+
+test('a folded group joins the step before it', () => {
+    const f = fixture(), d = openDraft(f.org);
+    f.edit(d.org, { action: 'rename', keys: [f.a], label: 'new' });
+    d.group(() => f.edit(d.org, { action: 'rename', keys: [f.a], label: 'typed' }), { fold: true });
+    assert.equal(d.steps(), 1);
+    assert.equal(d.labels().undo, 'Renamed A to new');
+    d.group(() => {}, { fold: true });
+    assert.equal(d.steps(), 1);
+    d.org.undo(d.org.current().revision);
+    assert.deepEqual(labels(d.org), ['A', 'B']);
+});
+
+test('a failing group of edits changes nothing', () => {
+    const f = fixture(), d = openDraft(f.org);
+    f.edit(d.org, { action: 'rename', keys: [f.a], label: 'one' });
+    f.edit(d.org, { action: 'rename', keys: [f.a], label: 'two' });
+    d.org.undo(d.org.current().revision);
+    const state = structuredClone(d.org.current().state), kept = d.labels();
+    assert.throws(() => d.group(() => { f.edit(d.org, { action: 'rename', keys: [f.b], label: 'x' }); f.edit(d.org, { action: 'rename', keys: ['nope'], label: 'y' }); }));
+    assert.deepEqual(d.org.current().state, state);
+    assert.equal(d.steps(), 1);
+    assert.deepEqual(d.labels(), kept);
+});

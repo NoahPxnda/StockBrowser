@@ -369,6 +369,11 @@
         return { quality: q, reused: false };
     }
 
+    const placeFranchise = (made, after) => {
+        const list = orgState.groups.filter(g => g.division === made.division && g.role === 'umbrella' && !g.parentId && g !== made).sort(byOrderThenName);
+        list.splice(list.findIndex(g => g.id === after) + 1, 0, made);
+        list.forEach((g, i) => { g.order = i; });
+    };
     window.stockAPI = {
         windowControls: true, windowControl: action => console.log('window', action),
         state: async () => ({ settings: { ...settings }, editLibraryPreview, indexFolder: 'C:\Users\you\AppData\Roaming\StockBrowser\libraries\0d1738b8ec86', sources: SOURCES, resolve: mockResolveInfo(), inResolve: mockResolve !== 'solo', version: '1.1.0' }),
@@ -604,7 +609,7 @@
             return { changes, removed: 0 };
         },
         draftDiscard: async () => { if (orgDraft) { orgState = { ...orgDraft, revision: orgState.revision + 1 }; orgDraft = null; saveOrgFixture(); } },
-        groupEditChoices: async () => orgFixture ? { revision: orgState.revision, canUndo: !!orgState.undo, canRedo: !!orgState.redo, groups: [...orgState.groups].sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || a.name.localeCompare(b.name)).map(g => ({ ...g })) } : { revision: 1, canUndo: false, groups: [] },
+        groupEditChoices: async () => orgFixture ? { revision: orgState.revision, canUndo: !!orgState.undo, canRedo: !!orgState.redo, groups: [...orgState.groups].sort((a, b) => window.StockEditActions.orderRank(a) - window.StockEditActions.orderRank(b) || a.name.localeCompare(b.name, undefined, { numeric: true })).map(g => ({ ...g })), sections: [...orgState.sections].sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || a.label.localeCompare(b.label, undefined, { numeric: true })).map(x => ({ id: x.id, groupId: x.groupId, name: x.label })) } : { revision: 1, canUndo: false, groups: [], sections: [] },
         editGroups: async edit => {
             if (!orgFixture) return true;
             if (edit.expectedRevision !== orgState.revision) throw new Error('Stale organization revision. Refresh and try again.');
@@ -650,10 +655,12 @@
             if (edit.action === 'create') {
                 const first = orgState.files.find(f => f.key === edit.keys?.[0]);
                 const firstGroup = orgState.groups.find(g => g.id === edit.keys?.[0]);
+                const from = firstGroup?.parentId;
                 const made = { id: 'mock-' + orgState.revision, name: edit.label, division: edit.division || first?.division || firstGroup?.division, role: edit.role || (firstGroup ? 'umbrella' : 'set'), parentId: edit.parentId || null };
                 orgState.groups.push(made);
                 for (const f of orgState.files) if (edit.keys?.includes(f.key)) f.groupId = made.id;
                 for (const g of orgState.groups) if (edit.keys?.includes(g.id)) { g.parentId = made.id; delete g.sectionId; }
+                if (firstGroup && !edit.order) placeFranchise(made, from);
             }
             for (const key of edit.keys || []) {
                 const g = orgState.groups.find(x => x.id === key);
@@ -701,6 +708,13 @@
                 for (const m of members.filter(m => m.sectionId === sec.id)) { if (edit.destinationId) m.sectionId = edit.destinationId; else delete m.sectionId; }
                 orgState.sections = orgState.sections.filter(x => x.id !== sec.id);
             } else if (edit.action === 'assign') for (const m of members.filter(m => edit.keys.includes(idOf(m)))) { if (edit.destinationId) m.sectionId = edit.destinationId; else delete m.sectionId; }
+            else if (edit.action === 'toFranchise' && sec) {
+                const made = { id: 'mock-' + orgState.revision + '-' + sec.id, name: sec.label, division: owner.division, role: 'umbrella', parentId: null };
+                for (const m of members.filter(m => m.sectionId === sec.id)) { if (m.key) m.groupId = made.id; else m.parentId = made.id; delete m.sectionId; }
+                orgState.sections = orgState.sections.filter(x => x.id !== sec.id);
+                orgState.groups.push(made);
+                placeFranchise(made, owner.id);
+            }
             else if (edit.action === 'reorderSections') edit.order.forEach((id, i) => { const x = mine.find(x => x.id === id); if (x) x.order = i; });
             else if (edit.action === 'reorderMembers') {
                 const inSec = members.filter(m => (m.sectionId || null) === (edit.sectionId || null));
@@ -708,6 +722,16 @@
             }
             orgState.revision++; saveOrgFixture();
             return true;
+        },
+        editSteps: async (steps, { revision, fold } = {}) => {
+            if (!orgFixture || !orgDraft) throw new Error('Open Edit library first.');
+            if (revision !== orgState.revision) throw new Error('Stale organization revision. Refresh and try again.');
+            const before = orgSnap(), prior = orgState.undo, redo = orgState.redo, ids = new Set(orgState.groups.map(g => g.id));
+            try {
+                for (const step of steps) await window.stockAPI[step.sections ? 'editSections' : 'editGroups']({ ...(step.sections || step.edit), expectedRevision: orgState.revision });
+            } catch (error) { Object.assign(orgState, before, { undo: prior, redo }); saveOrgFixture(); throw error; }
+            orgState.undo = fold && prior ? prior : before; saveOrgFixture();
+            return { created: orgState.groups.filter(g => !ids.has(g.id)).map(g => g.id) };
         },
         undoDrop: async () => { throw new Error('There is no drop to undo.'); },
         reapplyDrop: async () => { throw new Error('That drop can no longer be changed.'); },

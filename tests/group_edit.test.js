@@ -174,7 +174,9 @@ test('root and child order persists, subset order retains hidden siblings, and r
     const edit = value => f.org.edit({ ...value, expectedRevision: f.org.doc.revision });
     const ids = f.org.project([]).groups.map(g => g.id);
     edit({ action: 'reorder', division: 'music', order: [ids[2], ids[0]] });
-    assert.deepEqual(f.org.project([]).groups.map(g => g.id), [ids[2], ids[0], ids[1]]);
+    // Loose albums are shown by name, so the saved order is read from the document.
+    const saved = f.org.doc.state.groups.filter(g => ids.includes(g.id)).sort((a, b) => a.order.value - b.order.value).map(g => g.id);
+    assert.deepEqual(saved, [ids[2], ids[0], ids[1]]);
     edit({ action: 'create', division: 'music', role: 'umbrella', label: 'Parent' });
     const parent = f.org.doc.state.groups.at(-1).id;
     const before = structuredClone(f.org.doc.state);

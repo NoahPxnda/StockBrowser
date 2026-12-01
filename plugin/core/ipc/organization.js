@@ -1,5 +1,8 @@
 // Organization IPC: group/section edits and undo, franchise and divider names.
 // Called once from main.js with the main process' own services; tests call it with fakes.
+const { orderRank } = require('../editactions');
+const rankOf = g => orderRank({ division: g.division, role: g.role, type: g.metadata?.value?.legacyType, parentId: g.parent?.value, order: g.order?.value });
+
 function register(ipcMain, { organization, draft, ungroupCard, setAlbumFranchise, setAlbumSection, renameFranchiseSection, removeFranchiseSection, setDivider, setFranchiseTag, folderSource, organizationEdit, undoDrop, replanDrop, remember, wrap }) {
     ipcMain.handle('stock:ungroup', wrap(key => ungroupCard(key)));
     ipcMain.handle('stock:setFranchise', wrap((key, name, revision) => setAlbumFranchise(key, name, revision)));
@@ -11,7 +14,7 @@ function register(ipcMain, { organization, draft, ungroupCard, setAlbumFranchise
     ipcMain.handle('stock:groupNames', wrap(key => ({ names: folderSource.groupNames(key), franchises: folderSource.franchiseNames() })));
     ipcMain.handle('stock:groupEditChoices', wrap(() => {
         const doc = organization.current();
-        return { revision: doc.revision, ...(draft ? { changes: draft.state().changes } : {}), canUndo: !!doc.undo, canRedo: !!doc.redo, groups: [...doc.state.groups].sort((a, b) => (a.order?.value ?? Infinity) - (b.order?.value ?? Infinity) || a.label.value.localeCompare(b.label.value, undefined, { numeric: true })).map(g => ({ id: g.id, name: g.label.value, division: g.division, role: g.role, parentId: g.parent?.value || null, sectionId: g.section?.value || null, color: g.color?.value || 0, hidden: !!g.hidden })) };
+        return { revision: doc.revision, ...(draft ? { changes: draft.state().changes } : {}), canUndo: !!doc.undo, canRedo: !!doc.redo, groups: [...doc.state.groups].sort((a, b) => rankOf(a) - rankOf(b) || a.label.value.localeCompare(b.label.value, undefined, { numeric: true })).map(g => ({ id: g.id, name: g.label.value, division: g.division, role: g.role, parentId: g.parent?.value || null, sectionId: g.section?.value || null, color: g.color?.value || 0, hidden: !!g.hidden })), sections: [...doc.state.sections].sort((a, b) => (a.order?.value ?? Infinity) - (b.order?.value ?? Infinity) || a.label.value.localeCompare(b.label.value, undefined, { numeric: true })).map(s => ({ id: s.id, groupId: s.groupId, name: s.label.value })) };
     }));
     // Edit library's draft: save writes it once and closes it, discard just closes it.
     ipcMain.handle('stock:draftOpen', wrap(() => draft.open()));
@@ -28,6 +31,27 @@ function register(ipcMain, { organization, draft, ungroupCard, setAlbumFranchise
     })));
     ipcMain.handle('stock:previewGroupEdit', wrap(edit => organization.previewEdit(edit)));
     ipcMain.handle('stock:editSections', wrap(edit => organizationEdit(() => organization.editSections(edit))));
+    // Several group or divider edits as one draft step; a membership edit confirms itself.
+    ipcMain.handle('stock:editSteps', wrap((steps, options) => organizationEdit(() => {
+        const { revision, fold, label } = options || {};
+        const valid = x => x && typeof x === 'object' && !x.edit !== !x.sections && typeof (x.edit || x.sections) === 'object'
+            && (x.edit || x.sections).action !== 'drop' && (x.edit || x.sections).expectedRevision === undefined;
+        if (!Array.isArray(steps) || !steps.length || steps.length > 500 || !steps.every(valid)
+            || !Number.isSafeInteger(revision) || label !== undefined && typeof label !== 'string') throw new Error('Invalid group edit.');
+        return draft.group(() => {
+            const state = () => organization.current();
+            if (state().revision !== revision) throw new Error('Stale organization revision. Refresh and try again.');
+            const before = new Set(state().state.groups.map(g => g.id));
+            for (const step of steps) {
+                const expectedRevision = state().revision;
+                if (step.sections) { organization.editSections({ ...step.sections, expectedRevision }); continue; }
+                const edit = { ...step.edit, expectedRevision };
+                if (edit.keys?.length && ['create', 'move', 'remove', 'merge'].includes(edit.action)) edit.confirmation = organization.previewEdit(edit).confirmation;
+                organization.edit(edit);
+            }
+            return { created: state().state.groups.filter(g => !before.has(g.id)).map(g => g.id) };
+        }, { fold: !!fold, label });
+    })));
     // Undoing a drop also removes the links it added.
     ipcMain.handle('stock:undoOrganization', wrap(revision => organizationEdit(() => (organization.current().lastDrop ? undoDrop(revision) : organization.undo(revision)))));
     ipcMain.handle('stock:undoDrop', wrap(({ revision } = {}) => organizationEdit(() => undoDrop(revision))));

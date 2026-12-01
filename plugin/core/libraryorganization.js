@@ -4,6 +4,7 @@ const { randomInt, randomUUID } = require('crypto');
 const { OrganizationStore } = require('./organizationstore');
 const { clean, DIVISIONS, TYPED_DIVISIONS, kindDivision } = require('./organization');
 const { franchiseInfo, showKey, episodeNumber } = require('./groupnames');
+const { orderRank } = require('./editactions');
 // One shared collator: localeCompare with options builds a new one per call (700ms vs 40ms for 8.7k names).
 const NATURAL = new Intl.Collator(undefined, { numeric: true });
 const decision = (value, origin = 'manual') => ({ value, origin });
@@ -14,6 +15,9 @@ const divisionOf = a => a.division || a.category || (a.kind === 'audio' ? null :
 const cardKind = division => ['music', 'sfx'].includes(division) ? 'audio' : ['texture', 'illustration'].includes(division) ? 'image' : division;
 const natural = (a, b) => NATURAL.compare(String(a), String(b));
 const nameOf = a => String(a.title || path.basename(a.path || a.localFile || a.key)).replace(/[\x00-\x1f\x7f]/g, '').slice(0, 240);
+// Where a stored group or divider sorts before its name: loose groups ignore the stored order.
+const rankOf = g => orderRank({ division: g.division, role: g.role, type: g.metadata?.value?.legacyType, parentId: g.parent?.value, order: g.order?.value });
+
 // A franchise's own album order: divider, then the order the user gave, then the stored order, then name. `at` reads a child.
 const childOrder = (sectionIds, at) => (a, b) => {
     const left = at(a), right = at(b);
@@ -338,7 +342,7 @@ class LibraryOrganization {
             if (!sectionsByGroup.has(s.groupId)) sectionsByGroup.set(s.groupId, []);
             sectionsByGroup.get(s.groupId).push(s);
         }
-        const rank = (a, b) => (a.order?.value ?? Infinity) - (b.order?.value ?? Infinity) || natural(a.label.value, b.label.value) || natural(a.id, b.id);
+        const rank = (a, b) => rankOf(a) - rankOf(b) || natural(a.label.value, b.label.value) || natural(a.id, b.id);
         const memberRank = (a, b) => {
             if (a.order?.origin === 'manual' || b.order?.origin === 'manual') return (a.order?.origin === 'manual' ? a.order.value : Infinity) - (b.order?.origin === 'manual' ? b.order.value : Infinity);
             const left = raw.get(a.assetKey), right = raw.get(b.assetKey);
@@ -467,7 +471,7 @@ class LibraryOrganization {
         for (const p of placements) if (p.groupId.value && byKey.has(p.assetKey)) (members.get(p.groupId.value) || members.set(p.groupId.value, []).get(p.groupId.value)).push(byKey.get(p.assetKey));
         const divisions = { video: [], music: [], sfx: [], image: [], texture: [], illustration: [], gif: [] };
         let organized = 0;
-        for (const g of [...groups].sort((a, b) => Number(!!a.parent?.value) - Number(!!b.parent?.value) || (a.order?.value ?? Infinity) - (b.order?.value ?? Infinity) || a.label.value.localeCompare(b.label.value, undefined, { numeric: true }) || a.id.localeCompare(b.id))) {
+        for (const g of [...groups].sort((a, b) => Number(!!a.parent?.value) - Number(!!b.parent?.value) || rankOf(a) - rankOf(b) || a.label.value.localeCompare(b.label.value, undefined, { numeric: true }) || a.id.localeCompare(b.id))) {
             if (!divisions[g.division]) continue;
             const list = members.get(g.id) || [];
             organized += list.length;
@@ -500,7 +504,7 @@ class LibraryOrganization {
         const file = a => { const tags = tagsOf(a.key); for (const t of tags) counts.set(t, (counts.get(t) || 0) + 1); const inv = this.inventory.get(a.key) || a; return { key: a.key, name: a.display?.value.title || String(inv.title || path.basename(inv.path || inv.localFile || a.key)), tags }; };
         // shortcut: at most 200 files per group are listed; page group members if real pools exceed it.
         const list = groups.filter(g => g.division === division)
-            .sort((a, b) => (a.order?.value ?? Infinity) - (b.order?.value ?? Infinity) || a.label.value.localeCompare(b.label.value, undefined, { numeric: true }) || a.id.localeCompare(b.id))
+            .sort((a, b) => rankOf(a) - rankOf(b) || a.label.value.localeCompare(b.label.value, undefined, { numeric: true }) || a.id.localeCompare(b.id))
             .map(g => { const all = members.get(g.id) || [], meta = g.metadata?.value || {};
                 return { id: g.id, key: `folders:${kind}:${g.id}`, name: g.label.value, role: g.role, parentId: g.parent?.value || null,
                     artist: meta.artist || '', year: meta.year || '', genre: meta.genre || '', files: all.slice(0, 200).map(file), more: Math.max(0, all.length - 200) }; });
@@ -530,7 +534,7 @@ class LibraryOrganization {
             if (typeOf(g) === 'album' && keys.length && !files.length) return null;
             return { id: g.id, key: `folders:${cardKind(division)}:${g.id}`, name: g.label.value, count: files.length, files };
         };
-        const byRank = (a, b) => (a.order?.value ?? Infinity) - (b.order?.value ?? Infinity) || natural(a.label.value, b.label.value) || natural(a.id, b.id);
+        const byRank = (a, b) => rankOf(a) - rankOf(b) || natural(a.label.value, b.label.value) || natural(a.id, b.id);
         const franchises = [], loose = [];
         for (const g of mine.filter(g => !g.parent?.value).sort(byRank)) {
             const own = row(g);
@@ -773,6 +777,7 @@ class LibraryOrganization {
                     id: randomUUID(), division, role: groupSelection ? 'umbrella' : 'set', label: decision(clean(label)), parent: decision(null), metadata: decision({})
                 } : groupSelection && targetId === null ? null : this.group(s, targetId);
                 if (action === 'create') s.groups.push(target);
+                const from = groupSelection ? groups[0].parent?.value || null : null;
                 if (target && (target.division !== division || target.role !== (groupSelection ? 'umbrella' : 'set'))) throw new Error('Choose a compatible group in the same division.');
                 if (!groupSelection && edit.confirmation) this.retainCover(target);
                 if (groupSelection) for (const g of groups) {
@@ -800,6 +805,7 @@ class LibraryOrganization {
                     [...edit.members, ...own.map(p => p.assetKey).filter(k => !edit.members.includes(k))].forEach((k, i) => { own.find(p => p.assetKey === k).order = decision(i); });
                 }
                 if (order !== undefined) { if (!groupSelection) throw new Error('Only groups have sibling order.'); this.orderGroups(s, division, target?.id || null, order); }
+                else if (action === 'create' && groupSelection) this.placeFranchise(s, target, from);
             } else if (action === 'remove') {
                 if (groupSelection) {
                     if (groups.some(g => g.role !== 'set')) throw new Error('Select leaf groups to remove from their parent.');
@@ -827,6 +833,14 @@ class LibraryOrganization {
                 s.groups = s.groups.filter(x => x.id !== g.id);
             } else throw new Error('Unknown group edit.');
         }, expectedRevision);
+    }
+
+    // Puts a new franchise right after the one it came from, else first.
+    placeFranchise(s, made, after) {
+        const list = s.groups.filter(g => g.division === made.division && g.role === 'umbrella' && !g.parent?.value && g.id !== made.id)
+            .sort((a, b) => rankOf(a) - rankOf(b) || natural(a.label.value, b.label.value) || natural(a.id, b.id)).map(g => g.id);
+        list.splice(list.indexOf(after) + 1, 0, made.id);
+        this.orderGroups(s, made.division, null, list);
     }
 
     orderGroups(s, division, parentId, order) {
@@ -904,7 +918,7 @@ class LibraryOrganization {
                 return made.id;
             };
             const builtIn = action === 'rename' && sectionId === '';
-            if (['rename', 'remove'].includes(action) && !section && !builtIn) throw new Error('Section changed. Refresh and try again.');
+            if (['rename', 'remove', 'toFranchise'].includes(action) && !section && !builtIn) throw new Error('Section changed. Refresh and try again.');
             if (builtIn) {
                 if (!clean(label)) throw new Error('Type a section name first.');
                 adopt(clean(label));
@@ -928,6 +942,15 @@ class LibraryOrganization {
                 if (members.some(x => !x || ('assetKey' in x ? x.groupId.value !== owner.id : x.parent?.value !== owner.id))) throw new Error('Selected member changed or belongs to another group.');
                 for (const member of members) member.section = decision(destinationId);
                 if (action === 'remove') s.sections = s.sections.filter(x => x.id !== sectionId);
+            } else if (action === 'toFranchise') {
+                // The divider becomes a franchise of its own; what sat under it moves along.
+                if (owner.role !== 'umbrella') throw new Error('Choose a franchise divider.');
+                const made = { id: randomUUID(), division: owner.division, role: 'umbrella', label: decision(section.label.value), parent: decision(null), metadata: decision({}) };
+                s.groups.push(made);
+                for (const g of s.groups.filter(x => x.parent?.value === owner.id && x.section?.value === sectionId)) { g.parent = decision(made.id); delete g.section; }
+                for (const p of s.placements.filter(x => x.groupId.value === owner.id && x.section?.value === sectionId)) { p.groupId = decision(made.id); delete p.section; }
+                s.sections = s.sections.filter(x => x.id !== sectionId);
+                this.placeFranchise(s, made, owner.id);
             } else if (action === 'reorderSections') {
                 if (Array.isArray(order) && order.includes('')) { const id = adopt({ music: 'Albums', sfx: 'Packs', video: 'Series' }[owner.division] || 'Unsectioned'); order = order.map(x => x || id); }
                 if (!Array.isArray(order) || order.length !== siblings.length || new Set(order).size !== order.length || order.some(id => !siblings.some(x => x.id === id))) throw new Error('Section order changed. Refresh and try again.');

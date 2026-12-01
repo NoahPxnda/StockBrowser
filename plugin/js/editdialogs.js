@@ -1,16 +1,16 @@
 // Edit mode dialogs (chunk 210): Details for a group, franchise or file, and Merge for several groups.
 // app.js creates it once with the panel's helpers. Both dialogs change nothing until their button is pressed;
 // Details changes (cover included) apply on Save; Cancel discards them.
-window.StockEditDialogs = function createEditDialogs({ api, h, icon, toast, appearance, groupArtwork, fileUrl, state, openCoverEditor, openCoverChoices, frameEditor, apply, refresh }) {
+window.StockEditDialogs = function createEditDialogs({ api, h, icon, toast, appearance, groupArtwork, fileUrl, state, openCoverEditor, openCoverChoices, frameEditor, apply, refresh, done }) {
     const COLORS = [1, 2, 3, 4, 5, 6];
     const sameList = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 
     // A row of 7 buttons: colours 1-6, then none. The current one is aria-pressed.
-    const COLOUR_NAMES = ['None', 'Red', 'Orange', 'Yellow', 'Green', 'Indigo', 'Lilac'];
+    const COLOUR_NAMES = window.StockEditActions.COLOURS.map(c => c.name);
     function colorDots(current, pick) {
         const row = h('div', { class: 'cdots', role: 'group', 'aria-label': 'Colour tag', style: 'padding:2px 0' });
         let value = current || 0;
-        const dots = [...COLORS, 0].map(n => h('button', { type: 'button', class: 'edit-dot', 'data-color': n, title: COLOUR_NAMES[n], 'aria-label': n ? 'Colour ' + n : 'No colour', 'aria-pressed': String(n === value),
+        const dots = [...COLORS, 0].map(n => h('button', { type: 'button', class: 'edit-dot', 'data-color': n, title: COLOUR_NAMES[n], 'aria-label': COLOUR_NAMES[n], 'aria-pressed': String(n === value),
             onclick: () => { value = n; dots.forEach(b => b.setAttribute('aria-pressed', String(Number(b.dataset.color) === n))); pick(n); } }));
         row.append(...dots);
         return row;
@@ -140,7 +140,7 @@ window.StockEditDialogs = function createEditDialogs({ api, h, icon, toast, appe
                 if (artist.value.trim() !== startArtist.trim()) { await apply({ action: 'rename', keys: [group.id], label, artist: artist.value.trim() }); delete edit.label; applied = true; }
                 if (!sameList(order, members.map(m => m.key))) edit.members = order;
                 if (Object.keys(edit).length > 2) { await apply(edit); applied = true; }
-                if (cover && !applied) { await refresh(); toast('Cover changed. Ctrl+Z undoes it.', 'ok'); } // apply() repaints; a cover alone must too
+                if (cover && !applied) { await refresh(); done('Changed the cover'); } // apply() repaints; a cover alone must too
             } });
         name.addEventListener('input', () => { save.disabled = !name.value.trim(); });
         name.focus();

@@ -24,11 +24,11 @@ test('Chunk 140: main.js registers the organization, cover and tag groups throug
 
 test('organization IPC forwards to the edit helpers', async () => {
     const h = registered('organization', {
-        organization: { overview: () => 'ov', current: () => ({ revision: 3, undo: null, state: { groups: [{ id: 'g', label: { value: 'N' }, division: 'd', role: 'r' }] } }) },
+        organization: { overview: () => 'ov', current: () => ({ revision: 3, undo: null, state: { groups: [{ id: 'g', label: { value: 'N' }, division: 'd', role: 'r' }], sections: [] } }) },
         organizationEdit: fn => fn(), folderSource: {}, ungroupCard: k => ['u', k],
     });
     assert.equal(h.get('stock:organizationOverview')(), 'ov');
-    assert.deepEqual(h.get('stock:groupEditChoices')(), { revision: 3, canUndo: false, canRedo: false, groups: [{ id: 'g', name: 'N', division: 'd', role: 'r', parentId: null, sectionId: null, color: 0, hidden: false }] });
+    assert.deepEqual(h.get('stock:groupEditChoices')(), { revision: 3, canUndo: false, canRedo: false, groups: [{ id: 'g', name: 'N', division: 'd', role: 'r', parentId: null, sectionId: null, color: 0, hidden: false }], sections: [] });
     assert.deepEqual(h.get('stock:ungroup')('k'), ['u', 'k']);
 });
 
@@ -73,9 +73,9 @@ test('manual Library IPC exposes bounded Ungrouped query and validates mutations
 
 test('manual choices expose saved sibling order before names, including siblings hidden by renderer filters', () => {
     const groups = [['hidden', 'Zulu', 1], ['first', 'Beta', 0], ['last', 'Alpha', undefined]].map(([id, name, order]) => ({
-        id, label: { value: name }, division: 'music', role: 'set', ...(order === undefined ? {} : { order: { value: order } }),
+        id, label: { value: name }, division: 'music', role: 'umbrella', ...(order === undefined ? {} : { order: { value: order } }),
     }));
-    const h = registered('organization', { organization: { current: () => ({ revision: 4, undo: null, state: { groups } }) } });
+    const h = registered('organization', { organization: { current: () => ({ revision: 4, undo: null, state: { groups, sections: [] } }) } });
     assert.deepEqual(h.get('stock:groupEditChoices')().groups.map(g => g.id), ['first', 'hidden', 'last']);
 });
 
@@ -93,4 +93,32 @@ test('review IPC exposes previews, coordinates edits and validates optional cove
     const cover = registered('cover', { setGroupCover: (...args) => args });
     assert.deepEqual(cover.get('stock:setCover')('id', 'clear', null, 4), ['id', 'clear', null, 4]);
     for (const revision of [-1, '4', null, 1.2]) assert.throws(() => cover.get('stock:setCover')('id', 'clear', null, revision), /revision/);
+});
+
+test('editSteps makes one draft step and refuses a stale revision, no draft and drop', () => {
+    const { LibraryOrganization } = require('../plugin/core/libraryorganization');
+    const { openDraft } = require('../plugin/core/organizationdraft');
+    const { personalAlbum } = require('../plugin/core/organization');
+    const { tempDir } = require('./helpers');
+    const home = tempDir(), real = new LibraryOrganization({ file: path.join(home, 'organization.json') });
+    const key = 'folders:file:a';
+    real.store.reconcile({ soundKeys: new Set(), inventory: [{ key, kind: 'audio', division: 'music', title: 'a', path: path.join(home, 'a.mp3') }], groups: [], groupOverrides: {}, coverOverrides: {} });
+    real.edit({ action: 'create', keys: [key], label: 'Mine', expectedRevision: real.current().revision });
+    real.change(s => { s.groups[0].albumRejections = { value: [], origin: 'manual' }; }, real.current().revision);
+    const d = openDraft(real);
+    const handlers = open => registered('organization', { organization: open ? d.org : real, organizationEdit: fn => fn(), draft: { group: (run, options) => { if (!open) throw new Error('Open Edit library first.'); return d.group(run, options); } } });
+    const run = handlers(true).get('stock:editSteps');
+    assert.ok(personalAlbum(d.org.current().state.groups[0]), 'fixture is a personal album');
+    const revision = () => d.org.current().revision;
+    const steps = [{ edit: { action: 'create', division: 'music', role: 'set', label: 'New' } }, { edit: { action: 'remove', keys: [key] } }];
+    assert.throws(() => run(steps, { revision: revision() - 1 }), /Stale/);
+    assert.throws(() => run([{ edit: { action: 'drop' } }], { revision: revision() }), /Invalid/);
+    assert.throws(() => run([], { revision: revision() }), /Invalid/);
+    assert.throws(() => handlers(false).get('stock:editSteps')(steps, { revision: real.current().revision }), /Edit library/);
+    assert.equal(d.steps(), 0);
+    const { created } = run(steps, { revision: revision(), label: 'Two things' });
+    assert.equal(created.length, 1);
+    assert.equal(d.steps(), 1);
+    assert.equal(d.labels().undo, 'Two things');
+    for (const file of ['plugin/preload.js', 'plugin/js/mock-api.js']) assert.match(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), /editSteps:/);
 });

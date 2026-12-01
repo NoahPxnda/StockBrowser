@@ -19,10 +19,10 @@ app.whenReady().then(async () => {
     const rename = async name => {
         await until(`document.querySelector('#grid .fr.band .card.alb')`);
         await run(`document.querySelector('#grid .fr.band .card.alb').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 200, clientY: 200 }))`);
-        await until(`[...document.querySelectorAll('[role=menuitem]')].find(b => /^(Details|Rename)/.test(b.textContent.trim()))`);
-        await run(`[...document.querySelectorAll('[role=menuitem]')].find(b => /^(Details|Rename)/.test(b.textContent.trim())).click()`);
-        await until(`document.querySelector('dialog[open] input[aria-label="Group name"]')`);
-        await run(`{ const i = document.querySelector('dialog[open] input[aria-label="Group name"]'); i.value = ${JSON.stringify(name)}; i.dispatchEvent(new Event('input', { bubbles: true })); i.form.requestSubmit(); } 0`);
+        await until(`[...document.querySelectorAll('#cardMenu [role=menuitem]')].find(b => b.textContent.startsWith('Rename'))`);
+        await run(`[...document.querySelectorAll('#cardMenu [role=menuitem]')].find(b => b.textContent.startsWith('Rename')).click()`);
+        await until(`document.querySelector('#grid input.ren')`);
+        await run(`{ const i = document.querySelector('#grid input.ren'); i.value = ${JSON.stringify(name)}; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); } 0`);
         await until(`[...document.querySelectorAll('#grid .card.alb .t')].some(t => t.textContent === ${JSON.stringify(name)})`);
     };
     try {

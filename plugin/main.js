@@ -122,6 +122,7 @@ const draftState = () => ({ changes: draft?.steps() || 0, dirty: !!draft?.dirty(
 const editDraft = {
     open: () => { if (!draft) useDraft(openDraft(organization)); return draftState(); },
     state: draftState,
+    group: (run, options) => { if (!draft) throw new Error('Open Edit library first.'); return draft.group(run, options); },
     // A failed save throws and keeps the draft.
     save: () => { const saved = draft ? draft.save() : { changes: 0, removed: 0 }; useDraft(null); return saved; },
     discard: () => useDraft(null),

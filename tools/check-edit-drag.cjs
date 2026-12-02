@@ -198,6 +198,17 @@ app.whenReady().then(async () => {
         assert.deepEqual(await run(`[!!document.querySelector('.dghost, .drop-on, .no-drop, .dragging-src'), document.body.classList.contains('editing')]`), [false, true]);
         assert.equal(await state(), before);
 
+        step = 'C-2 C-3 keys and right-click during a drag';
+        await openFranchise();
+        before = await state();
+        await lift(card('a1'));
+        await key('Delete');
+        await key('Backspace');
+        await fire(card('l3'), 'contextmenu');
+        assert.deepEqual(await run(`[!!document.querySelector('.dghost'), document.querySelector('#cardMenu')?.hidden !== false]`), [true, true], 'the drag goes on and no menu opens');
+        await key('Escape');
+        assert.equal(await state(), before, 'nothing changed');
+
         step = 'refused';
         await openFranchise();
         await lift(HEAD);

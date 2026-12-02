@@ -263,6 +263,51 @@ app.whenReady().then(async () => {
         await changed(undone);
         assert.equal(await state(), hidden);
 
+        // ---- chunk 269: keys act on what is in front ----
+        step = 'B-1 player over Edit library';
+        await openFranchise();
+        await clear();
+        await run(`document.activeElement?.blur(); document.querySelector('#player').hidden = false; 0`);
+        await key('E', { ctrlKey: true, shiftKey: true });
+        await key('Escape');
+        const stayed = await run(`[document.body.classList.contains('editing'), !!document.querySelector('dialog[open]')]`);
+        await run(`document.querySelector('#player').hidden = true; 0`);
+        assert.deepEqual(stayed, [true, false], 'still in Edit library, no Leave dialog');
+
+        step = 'B-2 D-2 tree arrows';
+        await run(`document.querySelector('#treeBody .fr-node').focus(); 0`);
+        const rowKey = name => key(name).then(() => run(`document.activeElement.getAttribute('data-hit')`));
+        const rows = await run(`[...document.querySelectorAll('#treeBody .tnode')].map(n => n.getAttribute('data-hit'))`);
+        assert.equal(await rowKey('ArrowDown'), rows[1], 'Down goes to the next row');
+        assert.equal(await rowKey('ArrowUp'), rows[0], 'Up goes back');
+        await key('ArrowLeft');
+        assert.equal(await run(`document.activeElement.getAttribute('aria-expanded')`), 'false', 'Left shuts the franchise');
+        await key('ArrowRight');
+        assert.equal(await run(`document.activeElement.getAttribute('aria-expanded')`), 'true', 'Right opens it');
+
+        step = 'B-4 right-click on empty space';
+        await clear();
+        await fire('#scroller', 'contextmenu');
+        await until(`document.querySelector('${MENU} [role=menuitem]')`);
+        await key('Escape');
+
+        step = 'B-7 Esc shows no Cleared toast';
+        await openFranchise();
+        await clear();
+        await run(`document.querySelectorAll('#toasts .toast').forEach(t => t.remove()); 0`);
+        await pick('.titem');
+        await key('Escape');
+        await until(`!document.querySelector('.titem.picked')`);
+        assert.equal(await run(`[...document.querySelectorAll('#toasts .toast')].some(t => t.textContent.includes('Cleared'))`), false);
+
+        step = 'D-4 divider arrows land on the row start';
+        await openFranchise();
+        await clear();
+        await pick(divider('sec-fan'));
+        await key('ArrowDown');
+        assert.equal(await run(`(() => { const p = document.querySelector('#grid .card.picked'); if (!p) return 'no card'; const t = p.getBoundingClientRect().top; return [...document.querySelectorAll('#grid .card[data-key]')].filter(c => Math.abs(c.getBoundingClientRect().top - t) < 4).every(c => c.getBoundingClientRect().left >= p.getBoundingClientRect().left - 1); })()`), true, 'the first card of the row');
+        await clear();
+
         // E-1: Done while typing a name saves that name. Last: Done leaves Edit library.
         step = 'Done while typing';
         await openFranchise();
@@ -273,6 +318,11 @@ app.whenReady().then(async () => {
         await run(`{ const i = document.querySelector('input.ren'); i.value = 'Typed before Done'; document.querySelector('#editFinish').click(); } 0`);
         await until(`!document.body.classList.contains('editing')`);
         assert.equal(group(JSON.parse(await state()), 'a1').name, 'Typed before Done');
+
+        step = 'F-1 toggle from the search box';
+        await run(`document.querySelector('#q').focus(); 0`);
+        await key('E', { ctrlKey: true, shiftKey: true });
+        await until(`document.body.classList.contains('editing')`);
 
         assert.deepEqual(errors, [], 'no console errors');
         console.log('edit keys check OK');

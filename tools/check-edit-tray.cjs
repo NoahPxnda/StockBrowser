@@ -83,6 +83,39 @@ app.whenReady().then(async () => {
         const share = await run(`document.querySelector('#ungroupedSide').offsetWidth / document.querySelector('#mainRow').offsetWidth`);
         assert.ok(Math.abs(share - 0.5) < 0.01, `widened to half, got ${share}`);
         await click('#trayWiden');
+
+        // B-8: dragging to the maximum must not change what Narrow returns to.
+        const narrow = await run(`document.querySelector('#ungroupedSide').offsetWidth`);
+        const edge = (type, x) => run(`{ const t = ${type === 'pointerdown' ? `document.querySelector('#ungroupedSide .tray-edge')` : 'window'}; t.dispatchEvent(new PointerEvent('${type}', { bubbles: true, cancelable: true, button: 0, clientX: ${x} })); } 0`);
+        const right = await run(`document.querySelector('#ungroupedSide').getBoundingClientRect().right`);
+        await edge('pointerdown', right - narrow);
+        await edge('pointermove', right - narrow - 10);
+        await edge('pointermove', 0);
+        await edge('pointerup', 0);
+        await click('#trayWiden');
+        await until(`!document.querySelector('#ungroupedSide').classList.contains('wide')`);
+        assert.equal(await run(`document.querySelector('#ungroupedSide').offsetWidth`), narrow, 'Narrow returns to the width from before the drag');
+
+        // B-3: after scrolling the focused file away, an arrow key moves to the next file.
+        await click('#trayqClear');
+        await run(`document.querySelector('#ungroupedList').scrollTop = 0; 0`);
+        await until(`document.querySelector('.titem[data-key="check:music:0"]')`);
+        await click('.titem[data-key="check:music:0"]');
+        await until(`document.querySelector('.titem.picked[data-key="check:music:0"]')`);
+        await run(`document.querySelector('#ungroupedList').scrollTop = 30000; 0`);
+        await until(`!document.querySelector('.titem[data-key="check:music:0"]')`);
+        await run(`document.activeElement?.blur(); document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })); 0`);
+        await until(`document.querySelector('.titem.picked[data-key="check:music:1"]')`);
+        await run(`document.querySelector('#ungroupedList').scrollTop = 0; 0`);
+
+        // B-6: a tray file's menu closes when the tray scrolls.
+        await until(`document.querySelector('.titem')`);
+        await run(`document.querySelector('.titem').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 300 })); 0`);
+        await until(`document.querySelector('#cardMenu:not([hidden])')`);
+        await run(`document.querySelector('#ungroupedList').scrollTop = 200; 0`);
+        await until(`document.querySelector('#cardMenu').hidden`);
+        await run(`document.querySelector('#ungroupedList').scrollTop = 0; 0`);
+
         await pressU();
         await until(`document.querySelector('#ungroupedSide').hidden && !document.querySelector('#ungroupedRail').hidden`);
         await pressU();

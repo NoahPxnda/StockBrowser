@@ -2276,7 +2276,7 @@
         d.targets = tagDrops(); dimDrops(d); markDragged(d);
         d.watch = new MutationObserver(() => { d.stale = true; });
         for (const root of [$('#grid'), $('#editTree'), $('#ungroupedSide')]) d.watch.observe(root, { childList: true, subtree: true });
-        window.addEventListener('keydown', dragKey, true);
+        window.addEventListener('keydown', dragKey, true); window.addEventListener('contextmenu', dragMenu, true);
         d.frame = requestAnimationFrame(dragFrame);
     }
     function endEditDrag() {
@@ -2284,7 +2284,7 @@
         if (!d) return;
         editDrag = null;
         clearTimeout(d.spring); cancelAnimationFrame(d.frame); d.watch.disconnect();
-        window.removeEventListener('keydown', dragKey, true);
+        window.removeEventListener('keydown', dragKey, true); window.removeEventListener('contextmenu', dragMenu, true);
         d.ghost.remove(); clearDropGlow(); document.body.classList.remove('dragging');
         for (const el of document.querySelectorAll('.no-drop, .dragging-src')) el.classList.remove('no-drop', 'dragging-src');
     }
@@ -2294,10 +2294,11 @@
         window.addEventListener('click', eat, true);
         setTimeout(() => window.removeEventListener('click', eat, true), 0);
     }
-    // Esc ends only the drag.
+    const dragMenu = (e) => { e.preventDefault(); e.stopImmediatePropagation(); }; // no menu while a drag is on
+    // Esc ends only the drag; every other key is swallowed.
     function dragKey(e) {
-        if (e.key !== 'Escape') return;
         e.preventDefault(); e.stopImmediatePropagation();
+        if (e.key !== 'Escape') return;
         endEditDrag();
         window.addEventListener('pointerup', swallowClick, { capture: true, once: true });
     }
@@ -2794,7 +2795,7 @@
         if (view !== trayView) { trayView = view; body.scrollTop = 0; }
         if (!trayWatched) {
             trayWatched = true;
-            body.addEventListener('scroll', drawTray, { passive: true });
+            body.addEventListener('scroll', () => { if (!editMenuState?.extra.keep) closeCardMenu(); drawTray(); }, { passive: true });
             if (window.ResizeObserver) new window.ResizeObserver(() => drawTray()).observe(body);
         }
         if (!ungroupedPage || !list.length) {
@@ -2865,15 +2866,12 @@
         if (e.button !== 0) return;
         e.preventDefault();
         const side = $('#ungroupedSide'), row = $('#mainRow').getBoundingClientRect(), right = side.getBoundingClientRect().right, max = row.width / 2;
-        const move = ev => {
-            const w = Math.round(Math.min(max, Math.max(240, right - ev.clientX)));
-            if (w < max - 6) trayLastW = w;
-            setTrayWidth(w, false);
-        };
+        let last = trayLastW;
+        const move = ev => setTrayWidth(last = Math.round(Math.min(max, Math.max(240, right - ev.clientX))), false);
         const up = ev => {
             window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
             document.body.classList.remove('resizing');
-            if (right - ev.clientX >= max - 6) setTrayWidth(trayLastW, true);
+            if (right - ev.clientX >= max - 6) setTrayWidth(trayLastW, true); else trayLastW = last;
         };
         document.body.classList.add('resizing');
         window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
@@ -2952,7 +2950,18 @@
     function treeNode(hit, cls, data, ...children) {
         const act = () => jumpTo(hit);
         const node = h('div', { class: 'tnode ' + cls, role: 'button', tabindex: '0', title: hit.name, ...data, onclick: act,
-            onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); act(); } } }, ...children);
+            onkeydown: e => {
+                if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); act(); }
+                else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                    const rows = [...document.querySelectorAll('#treeBody .tnode')];
+                    e.preventDefault(); e.stopPropagation();
+                    rows[rows.indexOf(e.currentTarget) + (e.key === 'ArrowDown' ? 1 : -1)]?.focus();
+                } else if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && data['aria-expanded']) {
+                    e.preventDefault(); e.stopPropagation();
+                    if (e.key === 'ArrowRight') treeOpen.add(hit.key); else treeOpen.delete(hit.key);
+                    paintTreeBody();
+                }
+            } }, ...children);
         const id = hit.type + ':' + hit.key;
         node.setAttribute('data-hit', id);
         markTreeNode(node);
@@ -2990,7 +2999,7 @@
             const shut = !treeOpen.has(f.key);
             const twist = h('span', { class: 'tw' + (shut ? ' shut' : ''), title: shut ? 'Expand' : 'Collapse',
                 onclick: e => { e.stopPropagation(); if (shut) treeOpen.add(f.key); else treeOpen.delete(f.key); paintTreeBody(); } }, icon('chev'));
-            rows.push(treeNode({ type: 'f', key: f.key, name: f.name }, 'fr-node', { 'data-drop': 'tree-fr', 'data-f': f.key }, twist,
+            rows.push(treeNode({ type: 'f', key: f.key, name: f.name }, 'fr-node', { 'data-drop': 'tree-fr', 'data-f': f.key, 'aria-expanded': String(!shut) }, twist,
                 h('span', { class: 'sw', style: 'background: ' + (f.color ? tagColour(f.color) : 'var(--line-2)') }), treeName(f.name), treeCount(f.groups.length)));
             if (!shut) for (const x of f.sections) rows.push(treeNode({ type: 'v', key: x.id, name: x.name, franchiseKey: f.key, sectionId: x.id }, 'l1 sec-node',
                 { 'data-drop': 'tree-sec', 'data-f': f.key, 'data-v': x.id }, treeName(x.name), treeCount(x.count)));
@@ -3794,11 +3803,12 @@
             if (e.shiftKey) return false;
             e.preventDefault(); nudgeSelection(dx || dy, !!dy); return true;
         }
+        if (document.activeElement?.closest?.('#editTree')) return false; // the tree has its own arrows
         const here = document.activeElement?.closest?.(SELECTABLE);
         const go = (el, shift = e.shiftKey) => { selectEl(el, { shift }); el.focus({ preventScroll: true }); el.scrollIntoView({ block: 'nearest' }); paintRoving(); };
-        if (here?.matches('.titem')) {
+        const stepTray = from => {
             e.preventDefault();
-            const list = trayList(), at = list.findIndex(i => i.key === here.dataset.key), { cols = 1, rh = 0, pad = 0 } = trayGeometry || {};
+            const list = trayList(), at = list.findIndex(i => i.key === from), { cols = 1, rh = 0, pad = 0 } = trayGeometry || {};
             const to = Math.max(0, Math.min(list.length - 1, at + dx + dy * cols));
             if (at < 0 || to === at) return true;
             const body = $('#ungroupedList'), top = pad + Math.floor(to / cols) * rh;
@@ -3807,7 +3817,10 @@
             const tile = trayTiles.get(list[to].key);
             if (tile) go(tile);
             return true;
-        }
+        };
+        if (here?.matches('.titem')) return stepTray(here.dataset.key);
+        // The focused tile was scrolled away and dropped: carry on from the selected file.
+        if (!here && document.activeElement === document.body && selAnchor?.kind === 'i' && trayList().some(i => i.key === selAnchor.id)) return stepTray(selAnchor.id);
         const all = gridSelectables();
         if (!here) {
             const top = $('#scroller').getBoundingClientRect().top;
@@ -3821,11 +3834,12 @@
             const inside = all.find(el => el.closest('.edit-panel'));
             if (inside) { go(inside); return true; }
         }
-        const box = here.getBoundingClientRect(), cx = box.left + box.width / 2, cy = box.top + box.height / 2;
+        // A divider is measured from its left edge, so Down lands on the first card of the row under it.
+        const box = here.getBoundingClientRect(), edge = here.matches(DIVIDER_SEL), cx = edge ? box.left : box.left + box.width / 2, cy = box.top + box.height / 2;
         let best = null, score = Infinity;
         for (const el of all) {
             if (el === here || el.closest('.edit-panel') !== panel) continue;
-            const b = el.getBoundingClientRect(), x = b.left + b.width / 2 - cx, y = b.top + b.height / 2 - cy;
+            const b = el.getBoundingClientRect(), x = (edge ? b.left : b.left + b.width / 2) - cx, y = b.top + b.height / 2 - cy;
             const along = dx ? x * dx : y * dy, across = Math.abs(dx ? y : x);
             if (along > 4 && along + 3 * across < score) { score = along + 3 * across; best = el; }
         }
@@ -4005,7 +4019,8 @@
 
     document.addEventListener('keydown', e => {
         if (document.querySelector('dialog[open]')) return;
-        if (editMode && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
+        const playerOpen = $('#player')?.hidden === false; // the full player sits over Edit library and owns the keys
+        if (editMode && !playerOpen && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
             e.preventDefault(); e.stopImmediatePropagation();
             if (window.matchMedia('(max-width: 860px)').matches) openTreeDrawer();
             $('#treeq')?.focus(); $('#treeq')?.select();
@@ -4024,13 +4039,13 @@
                 const onControl = ['BUTTON', 'A'].includes(e.target?.tagName) && !e.target.closest?.('.card');
                 if (act && !(onControl && ['edit.open', 'edit.select'].includes(act))) { e.preventDefault(); if (!e.repeat) runEditAction(act); return; }
             }
-            if (!e.repeat && !e.defaultPrevented && !typing && state.site === 'folders' &&
+            if (!e.repeat && !e.defaultPrevented && !playerOpen && (!typing || e.ctrlKey || e.metaKey || e.altKey) && state.site === 'folders' &&
                 Shortcuts.actionFor(e, state.settings, ['organization.edit']) === 'organization.edit') { e.preventDefault(); setEditMode(!editMode); }
             return;
         }
         if ($('#cardMenu')?.hidden === false) return; // Esc closes an open menu first (its own listener)
         if (editMode && treeDrawerOpen()) { e.preventDefault(); closeTreeDrawer(); return; }
-        if (editMode) {
+        if (editMode && !playerOpen) {
             const typing = e.target?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target?.tagName);
             const selected = groupSel.size || divSel.size || basket.sel.keys.length;
             // An open album panel or album closes through its own listener first.
@@ -4186,7 +4201,7 @@
         card.classList.remove('marking');
         if (card.hasPointerCapture?.(pointerId)) card.releasePointerCapture(pointerId);
     }
-    $('#grid').addEventListener('contextmenu', e => { if (editMode && !e.target.closest('.card, .fr, .edit-name, .edit-panel, .edit-sec-label')) emptyEditMenu(e); });
+    $('#scroller').addEventListener('contextmenu', e => { if (editMode && !e.target.closest('.card, .fr, .edit-name, .edit-panel, .edit-sec-label')) emptyEditMenu(e); });
     for (const root of [$('#grid'), $('#albumPanel')]) {
         root.addEventListener('pointerdown', rangeDown); root.addEventListener('pointermove', rangeMove);
         root.addEventListener('pointerup', endCardRange); root.addEventListener('pointercancel', endCardRange);
@@ -4959,7 +4974,7 @@
 
     // Esc empties the basket, unless it first closes something else (a menu, the player, a dialog).
     document.addEventListener('keydown', e => {
-        if (e.key !== 'Escape' || !basket.sel.keys.length || basket.run || quick) return; // quick preview closes first
+        if (e.key !== 'Escape' || editMode || !basket.sel.keys.length || basket.run || quick) return; // quick preview closes first; Edit library clears its own selection
         if (!$('#cardMenu').hidden || !$('#player').hidden || document.querySelector('dialog[open]') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
         e.preventDefault(); // handled: an opened playlist stays open
         if (!$('#basketList').hidden) { $('#basketList').hidden = true; paintBasket(); return; }

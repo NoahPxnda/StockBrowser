@@ -59,7 +59,7 @@ function fixture() {
         runSearch: async () => calls.push('search'), reopenAlbum: async () => calls.push('reopen'),
         leavePlaylistView() {}, paintLibView() {}, organizeFolders() {}, orgDivision: item => item.category, CSS: { escape: key => key },
         thumbObserver: { observe() {}, unobserve() {} }, waveObserver: { unobserve() {} }, stopHover() {},
-        cardTitle: i => i.title, titleBarBottom: () => 0, editDone: label => calls.push([label]),
+        cardTitle: i => i.title, titleBarBottom: () => 0, editDone: label => calls.push([label]), guardDrop() {},
         editSteps: async (steps, options) => { calls.push({ steps: JSON.parse(JSON.stringify(steps)), label: options.label }); return { created: [] }; },
         showMenu: (e, ...children) => { context.menu = children.flat().filter(Boolean); }, closeCardMenu() {}, cap: s => s[0].toUpperCase() + s.slice(1), KIND_LABEL: {} };
     const source = fs.readFileSync(require.resolve('../plugin/js/app.js'), 'utf8');
@@ -166,9 +166,9 @@ test('edit mode starts off and Ctrl+Shift+E toggles it, except while typing, rep
     assert.equal(f.run('editMode'), false);
     // Entering opens a draft and leaving asks for its state, so both answer a tick later.
     const press = async (extra = {}) => { f.listeners.keydown({ key: 'E', ctrlKey: true, shiftKey: true, target: { tagName: 'DIV' }, preventDefault() {}, ...extra }); await tick(); };
-    await press({ target: { tagName: 'INPUT' } }); await press({ repeat: true });
+    await press({ repeat: true });
     assert.equal(f.run('editMode'), false);
-    await press();
+    await press({ target: { tagName: 'INPUT' } }); // the chord works from a name box: leaving saves the typed name
     assert.equal(f.run('editMode'), true);
     await press();
     assert.equal(f.run('editMode'), false);
@@ -359,4 +359,24 @@ test('with nothing picked, a key takes the focused franchise head', async () => 
     f.document.activeElement = head;
     await f.run("runEditAction('edit.hide')");
     assert.deepEqual(f.steps(), [{ edit: { action: 'details', keys: ['g'], hidden: true } }]);
+});
+
+test('chunk 271: a right-clicked thing outside the selection is its own target and the selection stays', async () => {
+    const f = fixture();
+    await f.run('setEditMode(true)');
+    f.run("toggleEditItem('g')");
+    f.context.choices = await f.context.api.groupEditChoices();
+    assert.deepEqual(Array.from(f.run("selectionInfo(choices, { kind: 'g', ids: ['g2'] }).ids")), ['g2']);
+    assert.deepEqual(Array.from(f.run("selectionInfo(choices).ids")), ['g']);
+    assert.deepEqual(Array.from(f.run('groupSel')), ['g']);
+});
+
+test('chunk 271: files hidden by the tray filter are not acted on', async () => {
+    const f = fixture();
+    await f.run('setEditMode(true)');
+    f.run("toggleEditItem('a'); toggleEditItem('b')");
+    assert.deepEqual(Array.from(f.run("selectedIds('i')")), ['a', 'b']);
+    f.context.ungroupedByKey.set('a', f.files[0]);
+    f.run("ungroupedQuery = 'b'; ungroupedItems = [{ key: 'a', title: 'a' }, { key: 'b', title: 'b' }]");
+    assert.deepEqual(Array.from(f.run("selectedIds('i')")), ['b']);
 });

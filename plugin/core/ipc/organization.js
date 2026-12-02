@@ -7,7 +7,7 @@ const rankOf = g => orderRank({ division: g.division, role: g.role, type: g.meta
 function validSteps(steps) {
     const valid = x => x && typeof x === 'object' && !x.edit !== !x.sections && typeof (x.edit || x.sections) === 'object'
         && (x.edit || x.sections).action !== 'drop' && (x.edit || x.sections).expectedRevision === undefined;
-    return Array.isArray(steps) && steps.length > 0 && steps.length <= 500 && steps.every(valid);
+    return Array.isArray(steps) && steps.length > 0 && steps.length <= 20000 && steps.every(valid);
 }
 function runSteps(organization, steps) {
     const state = () => organization.current();

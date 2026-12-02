@@ -1787,7 +1787,12 @@
         return { kind: item.group ? (item.group.role === 'umbrella' ? 'f' : 'g') : 'i', id: key };
     }
     const selKind = () => divSel.size ? 'v' : groupSel.size ? (itemByKey([...groupSel][0])?.group?.role === 'umbrella' ? 'f' : 'g') : basket.sel.keys.length ? 'i' : null;
-    const selectedIds = kind => kind === 'v' ? [...divSel] : kind === 'i' ? basket.sel.keys : [...groupSel];
+    // Files the tray filter hides are never acted on; they are picked again when the filter is cleared.
+    function pickedFiles() {
+        const keys = basket.sel.keys, shown = ungroupedQuery.trim() ? new Set(trayList().map(i => i.key)) : null;
+        return shown ? keys.filter(k => !ungroupedByKey.has(k) || shown.has(k)) : keys;
+    }
+    const selectedIds = kind => kind === 'v' ? [...divSel] : kind === 'i' ? pickedFiles() : [...groupSel];
     const isSelected = t => !!t && (t.kind === 'v' ? divSel.has(t.id) : t.kind === 'i' ? basket.items.has(t.id) : groupSel.has(t.id));
     function setSelection(kind, ids, anchor = ids[0]) {
         groupSel.clear(); divSel.clear();
@@ -1968,6 +1973,7 @@
     // Also answers a window close after a page reload, when the draft is open but the panel is not editing.
     async function askLeave(then) {
         try {
+            nameToken++; namePending = false; // a name box still on its way keeps the default name
             await settleRename();
             const draft = await api.draftState();
             const discard = async () => { await api.draftDiscard(); if (editMode) await leaveEdit(); };
@@ -2020,7 +2026,7 @@
         paintTrayAll();
         for (const tab of document.querySelectorAll('#editKinds [data-kind]')) {
             const on = tab.dataset.kind === state.kind;
-            tab.classList.toggle('on', on); tab.setAttribute('aria-selected', String(on));
+            tab.classList.toggle('on', on); tab.setAttribute('aria-selected', String(on)); tab.tabIndex = on ? 0 : -1;
         }
         const undo = $('#editUndo'), redo = $('#editRedo');
         const history = previewBase || manualChoices; // a preview is not a step to undo
@@ -2037,6 +2043,14 @@
     $('#editRedo').addEventListener('click', () => redoGroupEdit());
     $('#editLibraryBtn').addEventListener('click', () => setEditMode(true));
     $('#editFinish').addEventListener('click', () => doneEdit());
+    $('#editKinds').addEventListener('keydown', e => {
+        const tabs = [...document.querySelectorAll('#editKinds [data-kind]')], at = tabs.indexOf(document.activeElement);
+        const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: tabs.length - 1 }[e.key];
+        if (at < 0 || to === undefined) return;
+        e.preventDefault();
+        const tab = tabs[(to + tabs.length) % tabs.length];
+        tab.focus(); switchEditKind(tab.dataset.kind);
+    });
     $('#editKinds').addEventListener('click', e => { const tab = e.target.closest('[data-kind]'); if (tab) switchEditKind(tab.dataset.kind); });
     async function refreshManualView() {
         const top = $('#scroller').scrollTop;
@@ -2944,14 +2958,14 @@
                         else if (e.key === 'ArrowDown') { e.preventDefault(); $('#treeBody').querySelector('.tnode')?.focus(); }
                     } }),
                 h('button', { type: 'button', class: 'ib x', id: 'treeqClear', title: 'Clear', 'aria-label': 'Clear the search', onclick: () => { $('#treeq').value = ''; find(''); $('#treeq').focus(); } }, icon('close')))),
-            h('div', { class: 'tree-body', id: 'treeBody' }));
+            h('div', { class: 'tree-body', id: 'treeBody', role: 'tree', 'aria-label': 'Library tree' }));
         paintTreeBody();
     }
     const treeHits = () => LV.treeMatches(editTree, ungroupedItems, treeQuery, editWords()[4]);
     // A tree row: clicking or Enter jumps to it. data-drop and the ids are for the drag targets.
     function treeNode(hit, cls, data, ...children) {
         const act = () => jumpTo(hit);
-        const node = h('div', { class: 'tnode ' + cls, role: 'button', tabindex: '0', title: hit.name, ...data, onclick: act,
+        const node = h('div', { class: 'tnode ' + cls, role: 'treeitem', 'aria-level': cls.includes('l1') ? '2' : '1', tabindex: '0', title: hit.name, ...data, onclick: act,
             onkeydown: e => {
                 if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); act(); }
                 else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -2975,6 +2989,7 @@
         const picked = id.startsWith('v:') ? [...divSel].some(sel => sel.endsWith('|' + key) && String(node.getAttribute('data-f')).endsWith(sel.slice(0, sel.indexOf('|'))))
             : !id.startsWith('i:') && groupSel.has(key);
         node.classList.toggle('on', treeActive === id || picked);
+        node.setAttribute('aria-selected', String(node.classList.contains('on')));
     }
     const treeName = name => h('span', { class: 'nm', text: name });
     const treeCount = n => h('span', { class: 'n', text: String(n) });
@@ -3202,26 +3217,28 @@
     };
 
     // The one menu of Edit library, in #cardMenu. extra: { run(row, value), rows(query) for a picker }.
-    let editMenuState = null;
+    let editMenuState = null, menuSeq = 0;
     function openMenu(kind, x, y, title, rows, extra = {}) {
         const menu = $('#cardMenu'), picker = kind === 'picker';
+        menuSeq++;
         const st = editMenuState = { rows: [], items: [], hl: -1, extra, picker, anchor: document.activeElement };
         menu.className = 'menu card-menu edit-menu' + (picker ? ' picker' : '') + (kind === 'drop' ? ' dropmenu' : '');
         menu.onmouseleave = extra.hover ? () => highlight(-1) : null;
         menu.tabIndex = -1;
+        menu.setAttribute('role', picker ? 'dialog' : 'menu'); menu.setAttribute('aria-label', title || 'Menu');
         const list = h('div', { class: 'list' });
         const draw = next => {
             st.rows = next; st.items = [];
             const nodes = next.map(row => {
                 if (row.sep) return h('div', { class: 'menu-sep', role: 'separator' });
                 if (row.swatches) {
-                    return h('div', { class: 'swatches', role: 'group', 'aria-label': 'Colour' }, ...window.StockEditActions.COLOURS.map(c =>
-                        h('button', { type: 'button', class: 'swatch' + (c.value ? '' : ' none') + (row.value === c.value ? ' on' : ''), title: `${c.name} (${c.value})`, 'aria-label': c.name,
+                    return h('div', { class: 'swatches', role: 'radiogroup', 'aria-label': 'Colour' }, ...window.StockEditActions.COLOURS.map(c =>
+                        h('button', { type: 'button', role: 'radio', 'aria-checked': String(row.value === c.value), class: 'swatch' + (c.value ? '' : ' none') + (row.value === c.value ? ' on' : ''), title: `${c.name} (${c.value})`, 'aria-label': c.name,
                             style: c.value ? `background:${c.css}` : null, onclick: () => runMenuItem(row, c.value) })));
                 }
                 const index = st.items.length, side = row.sub || row.path;
-                const button = h('button', { type: 'button', role: 'menuitem', class: 'menu-item' + (row.sub ? ' two' : '') + (row.danger ? ' danger' : ''), disabled: !!row.disabled,
-                    onclick: () => runMenuItem(row), onmouseenter: () => highlight(index) },
+                const button = h('button', { type: 'button', role: 'menuitem', id: `em-${menuSeq}-${index}`, class: 'menu-item' + (row.sub ? ' two' : '') + (row.danger ? ' danger' : ''), disabled: !!row.disabled,
+                    onclick: () => runMenuItem(row), onmousemove: () => { if (st.hl !== index) highlight(index); } },
                     menuIcon(row) ? icon(menuIcon(row)) : h('span', { class: 'ico' }),
                     h('span', { class: 'txt' }, h('span', { text: row.label }), side ? h('span', { class: 'sub', text: side }) : null),
                     row.key ? h('span', { class: 'key', text: hintFor(row) }) : null);
@@ -3241,15 +3258,19 @@
         if (picker) highlight(st.items.findIndex(i => !i.row.disabled));
         menu.hidden = false;
         const r = menu.getBoundingClientRect();
-        const left = extra.x2 != null && x + r.width > window.innerWidth - 8 ? extra.x2 - r.width : x;
+        // Beside the cursor, flipped to its other side where it does not fit, so the pointer never starts on an option.
+        const left = x + r.width > window.innerWidth - 8 ? (extra.x2 ?? x - 2) - r.width : x + 2;
+        const top = y + r.height > window.innerHeight - 8 ? y - 2 - r.height : y + 2;
         menu.style.left = `${Math.max(8, Math.min(left, window.innerWidth - r.width - 8))}px`;
-        menu.style.top = `${Math.max(titleBarBottom() + 8, Math.min(y, window.innerHeight - r.height - 8))}px`;
+        menu.style.top = `${Math.max(titleBarBottom() + 8, Math.min(top, window.innerHeight - r.height - 8))}px`;
         (search || menu).focus({ preventScroll: true });
     }
     function highlight(index) {
         const st = editMenuState;
         if (!st) return;
         st.hl = index;
+        const active = st.items[index]?.button.id;
+        for (const owner of [$('#cardMenu'), $('#cardMenu input')]) if (owner) { if (active) owner.setAttribute('aria-activedescendant', active); else owner.removeAttribute('aria-activedescendant'); }
         st.items.forEach((i, n) => i.button.classList.toggle('hl', n === index));
         st.items[index]?.button.scrollIntoView?.({ block: 'nearest' });
         st.extra.hover?.(st.items[index]?.row);
@@ -3269,9 +3290,10 @@
     }
     function menuKey(e) {
         const st = editMenuState;
-        if (!st || e.key === 'Tab') return;
+        if (!st) return;
         e.stopPropagation();
         const eat = () => e.preventDefault();
+        if (e.key === 'Tab') { eat(); closeCardMenu(); st.anchor?.focus?.({ preventScroll: true }); return; }
         if (e.key === 'Escape') { eat(); closeCardMenu(); st.anchor?.focus?.({ preventScroll: true }); return; }
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
             eat();
@@ -3298,12 +3320,13 @@
     $('#cardMenu').addEventListener('keydown', menuKey);
 
     // What the selection is, for its menu and its actions.
-    function selectionInfo(choices) {
-        const A = window.StockEditActions, kind = selKind();
+    // target { kind, ids }: a right-clicked thing outside the selection; the menu acts on it and leaves the selection alone.
+    function selectionInfo(choices, target) {
+        const A = window.StockEditActions, kind = target?.kind || selKind();
         if (!kind) return null;
         const drawn = gridSelectables().map(selOf).filter(t => t.kind === kind).map(t => t.id);
         const rank = id => { const at = drawn.indexOf(id); return at < 0 ? drawn.length : at; };
-        const ids = [...selectedIds(kind)].sort((a, b) => rank(a) - rank(b)), n = ids.length;
+        const ids = [...(target?.ids || selectedIds(kind))].sort((a, b) => rank(a) - rank(b)), n = ids.length;
         const meta = id => choices.groups.find(g => g.id === id);
         if (kind === 'v') {
             const dividers = ids.map(id => { const [owner, section] = id.split('|'); return { id, owner, section, name: choices.sections.find(s => s.id === section)?.name || 'divider' }; });
@@ -3332,16 +3355,17 @@
         try { return manualChoices = await api.groupEditChoices(); }
         catch (err) { toast(err.message, 'err'); return null; }
     }
-    async function showSelectionMenu(x, y) {
-        const choices = await readChoices(), info = choices && selectionInfo(choices);
+    async function showSelectionMenu(x, y, target) {
+        const choices = await readChoices(), info = choices && selectionInfo(choices, target);
         if (!info) return;
-        openMenu('menu', x, y, info.title, window.StockEditActions.menuRows(info.ctx), { run: (row, value) => editAct(row.id, value, { x, y }) });
+        const el = target && elementFor(target.kind, target.ids[0]);
+        el?.classList.add('ctx-target');
+        openMenu('menu', x, y, info.title, window.StockEditActions.menuRows(info.ctx), { run: (row, value) => editAct(row.id, value, { x, y }, target), closed: () => el?.classList.remove('ctx-target') });
     }
-    // Right-click: the clicked thing joins the menu's selection if it is picked, otherwise it becomes the selection.
+    // Right-click never changes the selection: a picked thing opens the menu of the whole selection, anything else a menu of itself alone.
     function menuOn(e, kind, id) {
         e.preventDefault(); e.stopPropagation();
-        if (!isSelected({ kind, id })) setSelection(kind, [id]);
-        showSelectionMenu(e.clientX, e.clientY);
+        showSelectionMenu(e.clientX, e.clientY, isSelected({ kind, id }) ? null : { kind, ids: [id] });
     }
     const editMenu = (e, item) => menuOn(e, item.group ? (item.group.role === 'umbrella' ? 'f' : 'g') : 'i', item.key);
     const trackEditMenu = (e, m) => menuOn(e, 'i', m.key);
@@ -3379,6 +3403,11 @@
     }
     // A new group or franchise: one step, then its name is ready to type.
     async function createThenName(step, label, place) {
+        const mine = ++nameToken;
+        namePending = true;
+        try { await createAndName(step, label, place, mine); } finally { if (nameToken === mine) namePending = false; }
+    }
+    async function createAndName(step, label, place, mine) {
         const made = await editSteps([step], { label });
         const id = made?.created?.[0];
         if (!id) return;
@@ -3391,7 +3420,7 @@
         }
         openFranchise((await readChoices())?.groups.find(g => g.id === id)?.parentId);
         const el = await selectGroup(id);
-        if (el) renameInline(el, { fold: true });
+        if (el && nameToken === mine) renameInline(el, { fold: true, auto: true });
     }
     async function createDivider(owner, after) {
         openFranchise(owner);
@@ -3402,7 +3431,7 @@
         const el = await waitFor(() => elementFor('v', `${owner}|${made.id}`));
         if (!el) return;
         setSelection('v', [`${owner}|${made.id}`]); showElement(el);
-        renameInline(el, { fold: true });
+        renameInline(el, { fold: true, auto: true });
     }
     // Every removal: afterwards the neighbour is selected and in view, and the scroll position stays.
     async function keepPlace(info, run) {
@@ -3480,17 +3509,17 @@
         } catch (err) { toast(err.message, 'err'); }
     }
     // Every action of a menu row or key, on the current selection. at: where a follow-up menu opens.
-    async function editAct(id, value, at) {
-        const A = window.StockEditActions, choices = await readChoices(), info = choices && selectionInfo(choices);
+    async function editAct(id, value, at, target) {
+        const A = window.StockEditActions, choices = await readChoices(), info = choices && selectionInfo(choices, target);
         if (!info) return;
         const { kind, ids, items, name } = info, one = ids.length === 1, quoted = one ? A.quote(name) : name;
-        const el = elementFor(kind, selAnchor?.id) || elementFor(kind, ids[0]);
+        const el = (!target && elementFor(kind, selAnchor?.id)) || elementFor(kind, ids[0]);
         if (!at) { const box = el?.getBoundingClientRect(); at = { x: box?.left ?? 8, y: box ? box.top + Math.min(box.height, 48) : 80 }; }
         const groupIds = () => info.metas.map(m => m.id);
         switch (id) {
         case 'open': return toggleInline(items[0].key, el);
         case 'toggle': return toggleBand(items[0].key);
-        case 'preview': return openQuickPreview(selAnchor?.id || ids[0]);
+        case 'preview': return openQuickPreview((!target && selAnchor?.id) || ids[0]);
         case 'rename': return renameInline(el);
         case 'details': case 'cover': return editDialogs.openDetailsDialog(items[0]);
         case 'tag': return openTagDialog(items[0]);
@@ -3565,8 +3594,11 @@
         document.querySelector('input.ren')?.dispatchEvent(new Event('blur')); // not .blur(): that does nothing in a window without focus
         return renameRun ? renameRun : true;
     }
-    function renameInline(el, { fold = false } = {}) {
-        if (document.querySelector('input.ren') || !el?.isConnected) return;
+    // A name box that opens by itself (after N, G or a drop) never opens over a dialog, menu or Quick preview, or while Edit library is being left.
+    const nameBoxBlocked = () => !editMode || editBusy || !!quick || !!editMenuState || !!document.querySelector('dialog[open]');
+    let nameToken = 0, namePending = false; // namePending: a new name box is on its way, so typed letters are not shortcuts
+    function renameInline(el, { fold = false, auto = false } = {}) {
+        if (document.querySelector('input.ren') || !el?.isConnected || auto && nameBoxBlocked()) return;
         const title = el.matches('.edit-panel-title');
         const t = title ? { kind: 'g', id: editOpen?.key } : selOf(el);
         if (!t) return;
@@ -3609,7 +3641,7 @@
         };
         for (const type of ['pointerdown', 'mousedown', 'click', 'dblclick', 'contextmenu', 'dragstart']) input.addEventListener(type, e => e.stopPropagation());
         input.addEventListener('keydown', e => {
-            e.stopPropagation();
+            if (!e.ctrlKey && !e.metaKey) e.stopPropagation(); // Ctrl chords such as Ctrl+Shift+E reach the page
             if (e.key !== 'Enter' && e.key !== 'Escape') return;
             e.preventDefault(); end(e.key === 'Enter', true);
         });
@@ -3646,8 +3678,9 @@
         el.style.top = `${titleBarBottom()}px`;
         el.addEventListener('pointerdown', e => { if (e.target === el) closeQuickPreview(true); });
         el.addEventListener('keydown', e => {
-            if (e.key === 'Tab') return;
-            e.stopPropagation(); e.preventDefault();
+            e.stopPropagation();
+            if (e.key === 'Tab') { e.preventDefault(); (document.activeElement === close ? el : close).focus({ preventScroll: true }); return; }
+            e.preventDefault();
             if (e.key === 'Escape' || e.key === ' ' || e.key === 'Enter' && e.target === close) return closeQuickPreview(true);
             const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
             const next = step && list[list.indexOf(key) + step];
@@ -3858,7 +3891,7 @@
     }
     // A divider label in Edit library: focusable (Delete, F2, Alt+arrows) and draggable to reorder.
     function dividerLabel(cls, text, id, owner) {
-        return h('div', { class: cls, text, tabindex: '0', 'data-section': id, 'data-owner': owner, 'aria-label': 'Divider ' + text });
+        return h('div', { class: cls, text, tabindex: '0', role: 'button', 'data-section': id, 'data-owner': owner, 'aria-label': 'Divider ' + text });
     }
     // The plus at the end of a band's divider line. On the built-in block (no id) the new divider goes to the end.
     function dividerPlus(text, id, owner) {
@@ -3868,30 +3901,47 @@
         button.innerHTML = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>';
         return h('span', { class: 'sec-end' }, button);
     }
-    // A name field where the divider will go. Enter or leaving it adds the divider; Esc adds it under the default name. One undo step.
+    // A name field where the divider will go. Enter, Done, leaving it or closing the window adds the divider; Esc cancels it.
+    // A name another divider of the Franchise already has is refused and the box stays open. One undo step, focus goes to the new divider.
     const secRow = () => state.kind === 'video' ? 'sec-row vid' : 'sec-row'; // an empty one takes the card's shape
     function nameNewDivider(block, owner, after) {
         if ($('#grid .sec-new')) return;
-        const input = h('input', { 'aria-label': 'Divider name', autocomplete: 'off' });
+        const input = h('input', { class: 'ren', 'aria-label': 'Divider name', autocomplete: 'off', spellcheck: 'false', maxlength: '80' });
         const slot = h('div', { class: 'sec sec-new' }, counted(h('div', { class: 'sec-label' }, input), 0), h('div', { class: secRow() }));
-        let done = false;
-        const commit = async name => {
-            if (done) return;
-            done = true;
+        let busy = false, gone = false;
+        const close = () => { gone = true; slot.remove(); if (repaintOwed) { repaintOwed = false; paintBands(); } };
+        const commit = async () => {
+            if (busy || gone) return !gone;
+            busy = true;
             try {
                 guardDrop();
-                const { revision } = await api.groupEditChoices();
-                await api.editSections({ action: 'create', groupId: owner, after, label: name.trim() || 'New divider', expectedRevision: revision });
-                await refreshManualView();
-            } catch (err) { toast(err.message, 'err'); } finally { slot.remove(); }
+                const label = input.value.trim() || 'New divider';
+                const before = await readChoices();
+                if (!before) return false;
+                if (before.sections.some(s => s.groupId === owner && s.name.trim().toLowerCase() === label.toLowerCase())) {
+                    toast(`This franchise already has a divider called “${label}”.`, 'err');
+                    input.focus({ preventScroll: true });
+                    return false;
+                }
+                const ids = new Set(before.sections.map(s => s.id));
+                close();
+                if (!await editSteps([{ sections: { action: 'create', groupId: owner, label, ...(after ? { after } : {}) } }], { label: 'Added a divider' })) return false;
+                const made = (await readChoices())?.sections.find(s => !ids.has(s.id));
+                const el = made && await waitFor(() => elementFor('v', `${owner}|${made.id}`));
+                if (el) { setSelection('v', [`${owner}|${made.id}`]); showElement(el); }
+                return true;
+            } catch (err) { toast(err.message, 'err'); return false; } finally { busy = false; }
         };
+        const end = () => { const run = commit().finally(() => { if (renameRun === run) renameRun = null; }); renameRun = run; };
         input.value = 'New divider';
+        for (const type of ['pointerdown', 'mousedown', 'click', 'dblclick', 'contextmenu']) input.addEventListener(type, e => e.stopPropagation());
         input.addEventListener('keydown', e => {
-            e.stopPropagation();
+            if (!e.ctrlKey && !e.metaKey) e.stopPropagation();
             if (e.key !== 'Enter' && e.key !== 'Escape') return;
-            e.preventDefault(); commit(e.key === 'Enter' ? input.value : '');
+            e.preventDefault();
+            if (e.key === 'Escape') close(); else end();
         });
-        input.addEventListener('blur', () => commit(input.value));
+        input.addEventListener('blur', () => { if (!gone && !busy) end(); });
         if (after) block.after(slot); else block.parentElement.append(slot);
         input.focus(); input.select();
     }
@@ -3996,7 +4046,7 @@
             h('button', { type: 'button', class: 'btn small ghost', 'aria-label': 'Close ' + cardTitle(item), onclick: () => collapseInline(key) }, 'Close'));
         if (mode === 'names') {
             body.replaceChildren(members.length
-                ? h('ol', { class: 'edit-names' }, ...members.map((m, i) => h('li', { class: 'edit-name', tabindex: '0', 'data-key': m.key, 'data-owner': item.group?.id, oncontextmenu: e => trackEditMenu(e, m) },
+                ? h('ol', { class: 'edit-names' }, ...members.map((m, i) => h('li', { class: 'edit-name', tabindex: '0', role: 'button', 'aria-label': cardTitle(m), 'data-key': m.key, 'data-owner': item.group?.id, oncontextmenu: e => trackEditMenu(e, m) },
                     h('span', { class: 'edit-no', text: String(i + 1) }), h('span', { class: 'edit-name-text', text: cardTitle(m) }))))
                 : h('div', { class: 'inline-note', text: `This ${groupWord(item)} is empty.` }));
         } else {
@@ -4020,7 +4070,7 @@
     document.addEventListener('mousedown', () => document.body.classList.remove('kbd'));
 
     document.addEventListener('keydown', e => {
-        if (document.querySelector('dialog[open]')) return;
+        if (document.querySelector('dialog[open]') || quick) return; // Quick preview owns the keys while it is open
         const playerOpen = $('#player')?.hidden === false; // the full player sits over Edit library and owns the keys
         if (editMode && !playerOpen && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') {
             e.preventDefault(); e.stopImmediatePropagation();
@@ -4032,7 +4082,7 @@
             const typing = e.target?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target?.tagName);
             if (!typing && ['Tab', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) document.body.classList.add('kbd');
             // Edit mode has its own key layer; playback keys are not consulted while it is on.
-            if (editMode && !typing && !e.defaultPrevented && $('#player')?.hidden !== false) {
+            if (editMode && !typing && !namePending && !e.defaultPrevented && $('#player')?.hidden !== false) {
                 if (editArrow(e)) return;
                 const chord = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey ? e.key.toLowerCase() : '';
                 if (chord === 'a' || chord === 'y') { e.preventDefault(); if (chord === 'a') selectAll(); else if (!e.repeat) redoGroupEdit(); return; }
@@ -4153,11 +4203,6 @@
         if ((e.target === $('#scroller') || e.target === $('#grid')) && basket.sel.keys.length && !basket.run) clearBasket();
     });
     $('#ungroupedSide').addEventListener('click', e => { if (editMode && !e.target.closest(EMPTY_NOT)) clearEditSelection(); });
-    // Right-click on something unselected selects it before its menu opens.
-    for (const root of ['#grid', '#ungroupedSide']) $(root).addEventListener('contextmenu', e => {
-        const el = editMode && e.target.closest(SELECTABLE), t = el && selOf(el);
-        if (t && !isSelected(t)) selectEl(el);
-    }, true);
 
     // Right-click drag across a playing preview sets In and Out, like the player's scrub bar.
     // A plain right-click (no drag) opens the menu; Alt + right-click (no drag) clears the marks; while dragging, the preview seeks so you
@@ -5411,7 +5456,12 @@
         return () => { const n = grid.querySelector(`.card[data-key="${CSS.escape(key)}"]`); if (n) scroller.scrollTop += n.getBoundingClientRect().top - at; };
     }
     function paintBands() {
-        if ($('#grid').querySelector('input.ren')) { repaintOwed = true; return; } // a repaint would take the name box away
+        const box = $('#grid').querySelector('input.ren');
+        if (box) { // a repaint would take the name box away; a box without focus is settled instead of holding the screen for ever
+            repaintOwed = true;
+            if (document.activeElement !== box) settleRename();
+            return;
+        }
         const grid = $('#grid'), scroller = $('#scroller'), scroll = scroller.scrollTop, restore = anchorView(scroller, grid), online = onlineAudio();
         const { franchises, loose, ungrouped } = LV.bandLayout(state.items, { showUngroupedBelow: !editMode && (online || state.settings.showUngroupedBelow !== false) });
         bandsApplied = true; grid.classList.add('bands'); scroller.dataset.bands = '1';
@@ -5824,7 +5874,7 @@
         const u = diskUi(), rows = visibleRows(), pins = u.pins.map(rowOf).filter(Boolean);
         const pinRow = r => { const up = r.parent && rowOf(r.parent); return `<div class="ti${dkey(r.path) === dkey(disk.path) ? ' on' : ''}" data-path="${escD(r.path)}" style="--pad:6px" title="${escD(r.path)}"><span class="ico">${FOLDER_SVG(15)}</span><span class="nm">${escD(r.name)}${up ? `<small>${escD(up.name)}</small>` : ''}</span><button type="button" class="pin is" data-pin tabindex="-1" aria-label="Unpin ${escD(r.name)}" title="Unpin">${PIN_SVG(true)}</button></div>`; };
         box.innerHTML = (pins.length ? `<div class="sec"><span>Pinned</span><i class="ln"></i><button type="button" data-act="secPins">${u.pinsHidden ? 'Show' : 'Hide'}</button></div>${u.pinsHidden ? '' : pins.map(pinRow).join('')}`
-            : '<div class="sec"><span>Pinned</span><i class="ln"></i></div><div class="hint">Click the pin on any folder to keep it here.</div>')
+            : '')
             + '<div class="sec"><span>Your folders</span><i class="ln"></i><button type="button" data-act="expandAll">Expand all</button></div>'
             + (rows.length ? rows.map(treeRowHtml).join('') : `<div class="hint">${v && v.tree.length ? `No folder named “${escD(disk.filter)}”.` : 'No folders added yet.'}</div>`);
     }
@@ -6941,6 +6991,28 @@
         startupMarks[name] = Math.round(performance.now());
         if (name === 'firstResults') api.startup(startupMarks);
     }
+    function startRamView() {
+        let lastScroll = -Infinity;
+        const grid = $('#grid');
+        const sendView = () => {
+            const scope = scopeOf(state.site);
+            api.ramView({
+                scope, provider: scope === 'online' ? state.site : undefined,
+                mediaKind: ['collections', 'disk'].includes(scope) ? state.collKind : state.kind,
+                page: state.page, viewId: state.reqId, resultCount: state.items.length, cardCount: grid.childElementCount,
+                scrolling: performance.now() - lastScroll < 2500, loading: !!state.loading, playing: state.playerIndex >= 0,
+                editing: !!state.editing, hidden: document.hidden,
+            });
+        };
+        document.addEventListener('scroll', () => {
+            const now = performance.now(), started = now - lastScroll >= 2500;
+            lastScroll = now;
+            if (started) sendView();
+        }, { capture: true, passive: true });
+        sendView();
+        setInterval(sendView, 2000);
+    }
+
     async function init() {
         let editLibraryPreview = false;
         try {
@@ -6974,6 +7046,7 @@
         paintSoundControls();
         paintResolve();
         startupMark('firstPaint');
+        if (state.devDefault && api.ramView) startRamView();
         if (!state.settings.welcomeDone) welcomePage.open({ first: true });
         if (editLibraryPreview) await setEditMode(true);
         else runSearch(true);

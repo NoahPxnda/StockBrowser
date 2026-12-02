@@ -605,7 +605,7 @@ class LibraryOrganization {
 
     previewEdit(edit) {
         if (!edit || typeof edit !== 'object' || Array.isArray(edit) || !Array.isArray(edit.keys) || !edit.keys.length
-            || edit.keys.length > 500 || edit.keys.some(k => typeof k !== 'string' || !k) || new Set(edit.keys).size !== edit.keys.length) throw new Error('Invalid review selection.');
+            || edit.keys.length > MAX_MEMBERS || edit.keys.some(k => typeof k !== 'string' || !k) || new Set(edit.keys).size !== edit.keys.length) throw new Error('Invalid review selection.');
         const doc = this.current();
         if (edit.expectedRevision !== doc.revision) throw new Error('Stale organization revision. Refresh and confirm again.');
         const { confirmation, ...request } = edit;

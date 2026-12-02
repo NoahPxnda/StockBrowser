@@ -30,6 +30,7 @@ test('organization IPC forwards to the edit helpers', async () => {
     assert.equal(h.get('stock:organizationOverview')(), 'ov');
     assert.deepEqual(h.get('stock:groupEditChoices')(), { revision: 3, canUndo: false, canRedo: false, groups: [{ id: 'g', name: 'N', division: 'd', role: 'r', parentId: null, sectionId: null, color: 0, hidden: false }], sections: [] });
     assert.deepEqual(h.get('stock:ungroup')('k'), ['u', 'k']);
+    for (const dead of ['setFranchise', 'setSection', 'renameSection', 'removeSection', 'groupNames']) assert.equal(h.has('stock:' + dead), false, dead);
 });
 
 test('cover IPC: an empty cover search asks no source', async () => {

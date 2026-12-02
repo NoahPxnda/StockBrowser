@@ -765,13 +765,8 @@
             if (!orgFixture || !orgState.redo) throw new Error('No organization redo available.');
             orgState.undo = { groups: orgState.groups, files: orgState.files, sections: orgState.sections }; orgState.groups = orgState.redo.groups; orgState.files = orgState.redo.files; orgState.sections = orgState.redo.sections; orgState.redo = null; orgState.revision++; saveOrgFixture(); return true;
         },
-        setFranchise: async () => true,
         setFranchiseTag: async () => true,
-        setSection: async () => true,
-        renameSection: async () => true,
-        removeSection: async () => true,
         setDivider: async () => true,
-        groupNames: async () => ({ names: [{ id: 'group:jojo', division: 'video', name: "JoJo's Bizarre Adventure", artist: '', revision: 1 }, { id: 'group:bebop', division: 'video', name: 'Cowboy Bebop', artist: '', revision: 1 }], franchises: [{ id: 'group:danganronpa', division: 'music', name: 'Danganronpa', artist: '', revision: 1 }] }),
         previewWave: async () => null,
         previewLevel: async () => null,
         previewStream: async () => { await wait(300); return null; },

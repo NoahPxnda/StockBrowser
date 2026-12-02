@@ -58,12 +58,14 @@ app.whenReady().then(async () => {
         await type('#trayq', 'Loose 29');
         await until(`document.querySelector('#ungroupedList').getAttribute('data-count') === '100'`);
         assert.equal(await run(`document.querySelector('#trayAll').textContent`), 'Select 100');
+        assert.equal(await run(`document.querySelector('#trayCount').textContent`), '100 of 3000', 'D-13: the count follows the filter');
         await click('#trayAll');
         await until(`document.querySelector('#trayAll').textContent === 'Clear' && document.querySelector('.titem.picked[aria-pressed="true"]')`);
         await click('#trayAll');
         await until(`!document.querySelector('.titem.picked')`);
         await click('#trayqClear');
         await until(`document.querySelector('#ungroupedList').getAttribute('data-count') === '3000'`);
+        assert.equal(await run(`document.querySelector('#trayCount').textContent`), '3000', 'D-13: no filter, the total');
 
         // Tree: a franchise opens in the grid; a loose file found by name shows in the tray.
         await until(`document.querySelector('#treeBody .fr-node')`);
@@ -120,15 +122,23 @@ app.whenReady().then(async () => {
         await until(`document.querySelector('#ungroupedSide').hidden && !document.querySelector('#ungroupedRail').hidden`);
         await pressU();
         await until(`!document.querySelector('#ungroupedSide').hidden && document.querySelector('#ungroupedRail').hidden`);
+        // B-5 and D-7: the close button shows at full width and folds the tray; the rail says whether it is open.
+        assert.equal(await shown('#ungroupedSide .tray-close'), true, '1280px: the tray has a close button');
+        await click('#ungroupedSide .tray-close');
+        await until(`document.querySelector('#ungroupedSide').hidden && document.querySelector('#ungroupedRail').getAttribute('aria-expanded') === 'false'`);
+        await pressU();
+        await until(`!document.querySelector('#ungroupedSide').hidden && document.querySelector('#ungroupedRail').getAttribute('aria-expanded') === 'true'`);
 
         await resize(800);
         assert.equal(await shown('#editTree'), false, '800px: the tree is a closed drawer');
         await click('#editTreeBtn');
         await settle();
         assert.equal(await shown('#editTree'), true, '800px: the drawer opens');
+        assert.equal(await run(`document.querySelector('#editTreeBtn').getAttribute('aria-expanded')`), 'true', '800px: the tree button says it is open');
         await run(`document.querySelector('#editTreeBtn').click(); document.querySelector('#grid').dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); 0`);
         await settle();
         assert.equal(await shown('#editTree'), false, '800px: the drawer closes');
+        assert.equal(await run(`document.querySelector('#editTreeBtn').getAttribute('aria-expanded')`), 'false', '800px: the tree button says it is shut');
         await resize(760);
         assert.ok(await run('document.documentElement.scrollWidth <= innerWidth'), '760px: no sideways scroll');
 

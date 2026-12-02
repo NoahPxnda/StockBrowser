@@ -20,15 +20,10 @@ function runSteps(organization, steps) {
     }
 }
 
-function register(ipcMain, { organization, draft, ungroupCard, setAlbumFranchise, setAlbumSection, renameFranchiseSection, removeFranchiseSection, setDivider, setFranchiseTag, folderSource, organizationEdit, undoDrop, replanDrop, remember, wrap }) {
+function register(ipcMain, { organization, draft, ungroupCard, setDivider, setFranchiseTag, organizationEdit, undoDrop, replanDrop, remember, wrap }) {
     ipcMain.handle('stock:ungroup', wrap(key => ungroupCard(key)));
-    ipcMain.handle('stock:setFranchise', wrap((key, name, revision) => setAlbumFranchise(key, name, revision)));
-    ipcMain.handle('stock:setSection', wrap((key, franchise, name) => setAlbumSection(key, franchise, name)));
-    ipcMain.handle('stock:renameSection', wrap((key, from, to) => renameFranchiseSection(key, from, to)));
-    ipcMain.handle('stock:removeSection', wrap((key, name) => removeFranchiseSection(key, name)));
     ipcMain.handle('stock:setDivider', wrap((key, label) => setDivider(key, label)));
     ipcMain.handle('stock:setFranchiseTag', wrap((key, tag) => setFranchiseTag(key, tag)));
-    ipcMain.handle('stock:groupNames', wrap(key => ({ names: folderSource.groupNames(key), franchises: folderSource.franchiseNames() })));
     ipcMain.handle('stock:groupEditChoices', wrap(() => {
         const doc = organization.current();
         return { revision: doc.revision, ...(draft ? { changes: draft.state().changes } : {}), canUndo: !!doc.undo, canRedo: !!doc.redo, groups: [...doc.state.groups].sort((a, b) => rankOf(a) - rankOf(b) || a.label.value.localeCompare(b.label.value, undefined, { numeric: true })).map(g => ({ id: g.id, name: g.label.value, division: g.division, role: g.role, parentId: g.parent?.value || null, sectionId: g.section?.value || null, color: g.color?.value || 0, hidden: !!g.hidden })), sections: [...doc.state.sections].sort((a, b) => (a.order?.value ?? Infinity) - (b.order?.value ?? Infinity) || a.label.value.localeCompare(b.label.value, undefined, { numeric: true })).map(s => ({ id: s.id, groupId: s.groupId, name: s.label.value })) };

@@ -1995,8 +1995,8 @@
         for (const box of document.querySelectorAll('#grid .inline-pick')) box.checked = groupSel.has(box.dataset.key);
         for (const card of document.querySelectorAll('#grid .card')) {
             const on = groupSel.has(card.dataset.key) || basket.items.has(card.dataset.key);
-            if (editMode) { card.classList.toggle('picked', on); card.setAttribute('aria-selected', String(on)); }
-            else card.removeAttribute('aria-selected');
+            card.classList.toggle('picked', editMode && on);
+            if (editMode && on) card.setAttribute('aria-description', 'Selected'); else card.removeAttribute('aria-description');
             const label = card.querySelector('.edit-pick');
             if (label) { label.hidden = !editMode; label.querySelector('input').checked = groupSel.has(card.dataset.key) || basket.items.has(card.dataset.key); }
             card.draggable = false;
@@ -2004,8 +2004,9 @@
         for (const el of document.querySelectorAll('#grid .fr-head, #grid .edit-sec-label, #grid .sec-label[data-owner], #grid .edit-name')) {
             const on = editMode && isSelected(selOf(el));
             el.classList.toggle('picked', on);
-            if (editMode) el.setAttribute('aria-selected', String(on)); else el.removeAttribute('aria-selected');
+            if (on) el.setAttribute('aria-description', 'Selected'); else el.removeAttribute('aria-description');
         }
+        $('#grid').setAttribute('aria-live', editMode ? 'off' : 'polite');
         paintUngroupedSide();
         paintEditTree();
         document.querySelectorAll('#treeBody .tnode').forEach(markTreeNode);
@@ -2752,7 +2753,7 @@
         const total = ungroupedPage && !editLoadError ? String(ungroupedPage.total) : '';
         $('#ungroupedRailCount').textContent = total;
         if (!ungroupedSideBuilt) return;
-        $('#trayCount').textContent = total;
+        $('#trayCount').textContent = total && ungroupedQuery.trim() ? `${trayList().length} of ${total}` : total;
         const input = $('#trayq');
         input.value = ungroupedQuery; input.disabled = !ungroupedPage;
         input.placeholder = 'Filter ' + editWords()[1];
@@ -2881,6 +2882,7 @@
     function paintUngroupedSide() {
         const side = $('#ungroupedSide'), rail = $('#ungroupedRail'), open = editMode && ungroupedOpen();
         side.hidden = !open; rail.hidden = !editMode || open;
+        rail.setAttribute('aria-expanded', String(open)); rail.setAttribute('aria-controls', 'ungroupedSide');
         document.body.classList.toggle('ungrouped-panel', open);
         if (!editMode) return;
         if (ungroupedSideBuilt) { if (open) drawTray(); return; }
@@ -3088,9 +3090,9 @@
     }
     // Under 860 px the tree is a drawer over the grid.
     const treeDrawerOpen = () => document.body.classList.contains('edit-tree-open');
-    function closeTreeDrawer() { document.body.classList.remove('edit-tree-open'); }
+    function closeTreeDrawer() { document.body.classList.remove('edit-tree-open'); $('#editTreeBtn').setAttribute('aria-expanded', 'false'); }
     function openTreeDrawer() {
-        document.body.classList.add('edit-tree-open');
+        document.body.classList.add('edit-tree-open'); $('#editTreeBtn').setAttribute('aria-expanded', 'true');
         if (narrowWin.matches && narrowUngrouped) { narrowUngrouped = false; paintLibView(); paintEditBar(); }
     }
 
@@ -3637,7 +3639,7 @@
         const box = h('div', { class: 'qp-media ' + type });
         const bar = type === 'img' ? null : h('span', { class: 'bar' }, h('i'));
         const close = h('button', { type: 'button', class: 'ib', title: 'Close (Esc)', 'aria-label': 'Close', onclick: () => closeQuickPreview(true) }, icon('close'));
-        const el = h('div', { class: 'qp', role: 'dialog', 'aria-label': 'Preview: ' + name, tabindex: '-1' },
+        const el = h('div', { class: 'qp', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Preview: ' + name, tabindex: '-1' },
             h('div', { class: 'qp-box' }, box, h('div', { class: 'qp-cap' }, h('span', { class: 'nm', text: name, title: name }),
                 item.duration ? h('span', { class: 't3', text: fmtTrackTime(item.duration) }) : null,
                 list.length > 1 ? h('span', { class: 't3', text: `${list.indexOf(key) + 1} of ${list.length}` }) : null, close)));
@@ -5221,7 +5223,7 @@
     // Video's Library uses the same bands (franchise boxes, sections side by side); its members are series / seasons on 16:9 tiles.
     const bandsOn = () => !listView && (['music', 'audio'].includes(state.kind) ? inlineActive() || onlineAudio() : state.kind === 'video' && inlineActive());
     const GROUP_LABEL = { music: 'Albums', audio: 'Packs', video: 'Series' }, TRACK_LABEL = { music: 'Tracks', audio: 'Sounds' };
-    const MEMBER_WORD = { music: 'album', audio: 'pack', video: 'series' };
+    const MEMBER_WORD = { music: 'album', audio: 'pack', video: 'season' };
     let bandsApplied = false;
     const bandLoading = new Set();
     const inlineStale = new Set(); // franchises whose cached albums are from before the last edit
@@ -5351,7 +5353,7 @@
         const { items: members, sections, loading } = drawn, shut = !franchiseOpen.has(f.key);
         const albums = members.filter(i => i.playlist), tracks = albums.reduce((n, i) => n + (i.playlist.count || 0), 0);
         const word = MEMBER_WORD[state.kind] || 'album', total = state.kind === 'video' ? plural(tracks, 'video') : plural(tracks, 'track');
-        const count = n => (word === 'series' ? `${n} series` : plural(n, word));
+        const count = n => plural(n, word);
         const color = f.group?.color;
         const thumbs = bandThumbs(albums);
         const chev = document.createElementNS('http://www.w3.org/2000/svg', 'svg');

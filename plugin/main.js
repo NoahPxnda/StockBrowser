@@ -529,17 +529,6 @@ async function folderCards(items) {
 function organizationEdit(action) { const result = action(); searcher.cache.clear(); return result; }
 const ungroupCard = (key, revision) => organizationEdit(() => org().ungroup(key, revision));
 const moveCard = (key, name, artist, revision) => organizationEdit(() => org().edit({ action: 'rename', keys: [key], label: name, artist, expectedRevision: revision }));
-// A sound Pack links to a Franchise by name (metadata.franchise); everything else joins it.
-const setAlbumFranchise = (key, target, revision) => organizationEdit(() => {
-    const g = org().current().state.groups.find(x => x.id === key);
-    if (g?.division !== 'sfx') return org().join(key, target, revision);
-    const f = target ? folderSource.franchiseNames().find(x => x.id === target || x.name === target) : null;
-    if (target && !f) throw new Error('Choose an existing franchise.');
-    return org().metadata(key, 'franchise', f ? f.name : '', revision);
-});
-const setAlbumSection = (key, _franchise, name) => organizationEdit(() => org().section(key, name));
-const renameFranchiseSection = (key, from, to) => organizationEdit(() => org().editSection(key, from, to));
-const removeFranchiseSection = (key, name) => organizationEdit(() => org().editSection(key, name, null));
 const setFranchiseTag = (key, tag) => organizationEdit(() => org().metadata(key, 'tag', cleanOrganizationName(tag).slice(0, 24)));
 const setDivider = (key, label) => organizationEdit(() => org().divider(key, label));
 
@@ -1200,7 +1189,7 @@ function registerHandlers() {
         searcher.cache.clear();
         return { ...result, settings: settings.all() }; // the renderer must not save over the new links
     }));
-    require('./core/ipc/organization').register(ipcMain, { organization: orgView, draft: editDraft, ungroupCard, setAlbumFranchise, setAlbumSection, renameFranchiseSection, removeFranchiseSection, setDivider, setFranchiseTag, folderSource, organizationEdit, undoDrop: undoLastDrop, replanDrop: reapplyDrop, remember, wrap });
+    require('./core/ipc/organization').register(ipcMain, { organization: orgView, draft: editDraft, ungroupCard, setDivider, setFranchiseTag, organizationEdit, undoDrop: undoLastDrop, replanDrop: reapplyDrop, remember, wrap });
     require('./core/ipc/cover').register(ipcMain, { coverImage, setGroupCover, assetFor, coverCandidates, youtube, settings, wrap });
     require('./core/ipc/tags').register(ipcMain, { tags, descriptive, wrap });
     ipcMain.handle('stock:chooseLibraryDir', wrap(async () => {

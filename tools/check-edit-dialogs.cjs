@@ -144,11 +144,31 @@ app.whenReady().then(async () => {
         assert.deepEqual(await order(), before, 'the order and kept cover are unchanged');
         assert.equal(await run(`!!document.querySelector('.lift, .slot-before, .slot-after, body.dragging')`), false, 'no drag marks are left');
 
+        step = 'Combine shows the stored names';
+        const stored = await run(`window.stockAPI.groupEditChoices().then(c => ['a1', 'a2'].map(id => c.groups.find(g => g.id === id).name))`);
+        assert.deepEqual([...before].map(t => t.replace(/\*$/, '')).sort(), [...stored].sort(), 'the names to save are the stored ones, with no franchise prefix');
+
         step = 'drag reorders';
         await mouse('mouseDown', from);
         await mouse('mouseMove', { x: to.x + 40, y: to.y });
         await mouse('mouseUp', { x: to.x + 40, y: to.y });
         assert.deepEqual((await order()), [before[1], before[0]], 'dragging reorders and keeps the same cover kept');
+
+        step = 'the built-in block can be renamed';
+        await clear();
+        await openFranchise();
+        // Removing the first divider hands its albums to the franchise's built-in block.
+        await pick(`#grid .sec-label[data-section="sec-off"]`);
+        await key('Delete');
+        await run(`{ window.__sent = []; const o = window.stockAPI.editSections; window.stockAPI.editSections = (e, ...r) => { window.__sent.push(e); return o(e, ...r); }; } 0`);
+        const block = `#grid [data-owner="fa"][data-section=""]`;
+        await until(`document.querySelector(${q(block)})`);
+        await run(`{ const b = document.querySelector(${q(block)}); b.focus(); b.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true, cancelable: true })); } 0`);
+        await until(`${TOP}?.querySelector('input')`);
+        await run(`{ const i = ${TOP}.querySelector('input'); i.value = 'Main block'; i.dispatchEvent(new Event('input', { bubbles: true })); ${TOP}.querySelector('.dlg-f .primary').click(); } 0`);
+        await until(`!document.querySelector('dialog[open]')`);
+        assert.equal(await run(`[...document.querySelectorAll('#toasts .toast.err')].length`), 0, 'no error toast');
+        assert.deepEqual(await run(`window.__sent.map(e => [e.action, e.sectionId])`), [['rename', '']], 'the built-in block is named by an empty section id');
 
         step = 'From strip loads as it scrolls';
         await openFranchise();

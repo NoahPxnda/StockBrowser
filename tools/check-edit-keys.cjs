@@ -133,6 +133,32 @@ app.whenReady().then(async () => {
 
         await action('F2', () => pick(card('a1')), async () => { await key('F2'); await rename('Key renamed'); },
             s => assert.equal(group(s, 'a1').name, 'Key renamed'));
+        // C-1: a repaint while the name box is open must not take the box away.
+        step = 'name box survives a repaint';
+        await openFranchise();
+        await pick(card('a1'));
+        await key('F2');
+        await until(`document.querySelector('input.ren')`);
+        await run(`{ const heads = document.querySelectorAll(${q(HEAD)}); heads[heads.length - 1].dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); } 0`);
+        await settle(600);
+        assert.ok(await run(`!!document.querySelector('input.ren')?.isConnected`), 'the name box is still there');
+        await escapeRename();
+        await run(`{ const heads = document.querySelectorAll(${q(HEAD)}); heads[heads.length - 1].dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); } 0`);
+        await settle(300);
+        // A-1: a name box taken off the page must not block the next Rename.
+        step = 'rename after a lost name box';
+        await openFranchise();
+        await clear();
+        await pick(card('a1'));
+        await key('F2');
+        await until(`document.querySelector('input.ren')`);
+        await run(`document.querySelector('input.ren').remove(); 0`);
+        await clear();
+        await pick(card('a2'));
+        await key('F2');
+        await until(`document.querySelector('input.ren')`);
+        await escapeRename();
+        await clear();
         for (const name of ['Delete', 'Backspace']) {
             await action(name + ' ungroups', () => pick(card('a1')), () => key(name), async s => {
                 assert.equal(group(s, 'a1'), undefined);
@@ -236,6 +262,17 @@ app.whenReady().then(async () => {
         await key('y', { ctrlKey: true });
         await changed(undone);
         assert.equal(await state(), hidden);
+
+        // E-1: Done while typing a name saves that name. Last: Done leaves Edit library.
+        step = 'Done while typing';
+        await openFranchise();
+        await clear();
+        await pick(card('a1'));
+        await key('F2');
+        await until(`document.querySelector('input.ren')`);
+        await run(`{ const i = document.querySelector('input.ren'); i.value = 'Typed before Done'; document.querySelector('#editFinish').click(); } 0`);
+        await until(`!document.body.classList.contains('editing')`);
+        assert.equal(group(JSON.parse(await state()), 'a1').name, 'Typed before Done');
 
         assert.deepEqual(errors, [], 'no console errors');
         console.log('edit keys check OK');

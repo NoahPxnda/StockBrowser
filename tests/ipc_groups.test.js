@@ -95,6 +95,17 @@ test('review IPC exposes previews, coordinates edits and validates optional cove
     for (const revision of [-1, '4', null, 1.2]) assert.throws(() => cover.get('stock:setCover')('id', 'clear', null, revision), /revision/);
 });
 
+test('a combine through editGroups is one draft step labelled Combined, and a preview ends first', () => {
+    const calls = [];
+    const draft = { draft: () => ({}), group: (run, options) => { calls.push(['group', options?.label]); return run(); }, endPreview: () => calls.push(['endPreview']) };
+    const h = registered('organization', { organization: { edit: edit => { calls.push(['edit']); return edit; }, editSections: () => { calls.push(['sections']); } }, organizationEdit: fn => fn(), draft });
+    h.get('stock:editGroups')({ action: 'disc', keys: ['a', 'b'], targetId: 'c', expectedRevision: 1 });
+    assert.deepEqual(calls, [['endPreview'], ['group', 'Combined 3 groups'], ['edit']]);
+    calls.length = 0;
+    h.get('stock:editSections')({ action: 'create', groupId: 'g', label: 'x', expectedRevision: 1 });
+    assert.deepEqual(calls, [['endPreview'], ['sections']]);
+});
+
 test('editSteps makes one draft step and refuses a stale revision, no draft and drop', () => {
     const { LibraryOrganization } = require('../plugin/core/libraryorganization');
     const { openDraft } = require('../plugin/core/organizationdraft');

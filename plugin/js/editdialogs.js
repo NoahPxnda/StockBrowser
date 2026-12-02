@@ -456,9 +456,10 @@ window.StockEditDialogs = function createEditDialogs({ api, h, icon, toast, file
         const division = groups[0].group.division, words = A.words(division), word = words.group[0], music = division === 'music', video = division === 'video';
         let parts;
         try {
+            const stored = new Map(((await api.groupEditChoices()).groups || []).map(g => [g.id, g.name])); // g.title may carry the franchise ("JoJo · Season 1")
             parts = await Promise.all(groups.map(async g => {
                 const pl = await api.openPlaylist(g.key, { category: g.category }), items = pl.items || [];
-                return { group: g, name: g.title, items, art: coverUrl(g) || coverUrl(items.find(coverUrl)), dividers: new Set(items.map(m => m.divider).filter(Boolean)).size };
+                return { group: g, name: stored.get(g.group.id) || g.title, items, art: coverUrl(g) || coverUrl(items.find(coverUrl)), dividers: new Set(items.map(m => m.divider).filter(Boolean)).size };
             }));
         } catch (err) { return toast(err.message, 'err'); }
         let kept = parts.find(p => p.group === keep) || parts.reduce((best, p) => p.items.length > best.items.length ? p : best, parts[0]);

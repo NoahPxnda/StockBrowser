@@ -50,10 +50,13 @@ function register(ipcMain, { organization, draft, ungroupCard, setAlbumFranchise
     ipcMain.handle('stock:organizationOverview', wrap(() => organization.overview()));
     ipcMain.handle('stock:editGroups', wrap(edit => organizationEdit(() => {
         if (edit?.action === 'drop') throw new Error('Invalid group edit.'); // only an Explorer drop makes one
+        draft?.endPreview?.();
+        // A combine is one draft step with its own label (the draft would call it "Edited").
+        if (edit?.action === 'disc' && Array.isArray(edit.keys) && draft?.draft?.()) return draft.group(() => organization.edit(edit), { label: `Combined ${edit.keys.length + 1} groups` });
         return organization.edit(edit);
     })));
     ipcMain.handle('stock:previewGroupEdit', wrap(edit => organization.previewEdit(edit)));
-    ipcMain.handle('stock:editSections', wrap(edit => organizationEdit(() => organization.editSections(edit))));
+    ipcMain.handle('stock:editSections', wrap(edit => organizationEdit(() => { draft?.endPreview?.(); return organization.editSections(edit); })));
     // Several group or divider edits as one draft step.
     ipcMain.handle('stock:editSteps', wrap((steps, options) => organizationEdit(() => {
         const { revision, fold, label } = options || {};

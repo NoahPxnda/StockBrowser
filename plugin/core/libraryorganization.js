@@ -964,6 +964,8 @@ class LibraryOrganization {
                 list.splice(at, 0, section);
                 list.forEach((x, i) => { x.order = decision(i); });
             } else if (action === 'reorderSections') {
+                // The built-in block is drawn last anyway: a trailing '' needs no divider.
+                if (Array.isArray(order) && order.at(-1) === '') order = order.slice(0, -1);
                 if (Array.isArray(order) && order.includes('')) { const id = adopt({ music: 'Albums', sfx: 'Packs', video: 'Series' }[owner.division] || 'Unsectioned'); order = order.map(x => x || id); }
                 if (!Array.isArray(order) || order.length !== siblings.length || new Set(order).size !== order.length || order.some(id => !siblings.some(x => x.id === id))) throw new Error('Section order changed. Refresh and try again.');
                 order.forEach((id, i) => { siblings.find(x => x.id === id).order = decision(i); });

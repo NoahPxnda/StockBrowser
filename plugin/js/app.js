@@ -151,7 +151,7 @@
     async function editSteps(steps, { label, quiet, fold } = {}) {
         try {
             const { revision } = await api.groupEditChoices();
-            const result = await api.editSteps(steps, { revision, fold, label });
+            const result = await api.editSteps(steps, { revision, fold, label: fold ? undefined : label }); // a folded step keeps the first step's name
             await refreshManualView();
             editDone(label, { quiet });
             return result;
@@ -160,6 +160,11 @@
             toast(err.message, 'err');
             return null;
         }
+    }
+
+    // While an Explorer drop is adding files the draft is closed, so edits would hit the saved library.
+    function guardDrop() {
+        if (editMode && dropBusy) throw new Error('Wait until the files are added.');
     }
 
     // Errors from YouTube downloads that a newer yt-dlp usually fixes get an "Update yt-dlp" button.
@@ -1948,6 +1953,7 @@
         if (editBusy) return false;
         editBusy = true;
         try {
+            if (await settleRename() === false) return false; // the toast already says why
             let saved;
             try { saved = await api.draftSave(); } catch {
                 saveFailed = true; paintEditBar();
@@ -1962,6 +1968,7 @@
     // Also answers a window close after a page reload, when the draft is open but the panel is not editing.
     async function askLeave(then) {
         try {
+            await settleRename();
             const draft = await api.draftState();
             const discard = async () => { await api.draftDiscard(); if (editMode) await leaveEdit(); };
             if (!draft.dirty) { await discard(); then?.(); return; }
@@ -2084,7 +2091,8 @@
         name.value = label;
         const submit = async () => {
             try {
-                await api.editSections({ action: 'rename', groupId, sectionId: undefined, label: name.value, expectedRevision: (await api.groupEditChoices()).revision });
+                guardDrop();
+                await api.editSections({ action: 'rename', groupId, sectionId: '', label: name.value, expectedRevision: (await api.groupEditChoices()).revision });
                 f.dlg.close(); await refreshManualView(); editDone('Changed');
             } catch (err) { toast(err.message, 'err'); throw err; }
         };
@@ -2560,9 +2568,11 @@
     let dropBusy = false, dropProgress = null, dropStopping = false;
     async function runDrops() {
         dropBusy = true;
-        // shortcut: Edit library's clean draft is closed while files are added, so an edit made meanwhile is refused.
-        if (editMode) await api.draftDiscard();
-        try { while (dropQueue.length) await addDrop(dropQueue.shift()); } finally {
+        try {
+            // shortcut: Edit library's clean draft is closed while files are added, so an edit made meanwhile is refused.
+            if (editMode) await api.draftDiscard();
+            while (dropQueue.length) await addDrop(dropQueue.shift());
+        } catch (err) { dropQueue.length = 0; toast(err.message, 'err'); } finally {
             dropBusy = false;
             if (editMode) draftInfo = await api.draftOpen(); // addDrop already repainted what was added
         }
@@ -3115,6 +3125,7 @@
     // One manual edit: current revision, one request, then refresh. Throws, so a dialog can show the message.
     async function applyGroupEdit(edit) {
         try {
+            guardDrop();
             const { revision } = await api.groupEditChoices();
             await api.editGroups({ expectedRevision: revision, ...edit });
         } catch (err) {
@@ -3523,6 +3534,7 @@
             const item = items[0];
             if (!item.divider) return openDividerDialog(item);
             try {
+                guardDrop();
                 await api.setDivider(item.key, '');
                 await refreshManualView();
                 editDone(`Removed the divider ${A.quote(item.divider)}`, { quiet: true });
@@ -3535,9 +3547,15 @@
     }
 
     // A name field over the name itself. Enter or leaving it saves, Esc keeps the old name.
-    let renaming = false;
+    // renameRun: the save of a name being written; repaintOwed: a repaint that waited for the name box to close.
+    let renameRun = null, repaintOwed = false;
+    // Closes an open name box and waits until its name is saved; false when the name was refused.
+    async function settleRename() {
+        document.querySelector('input.ren')?.dispatchEvent(new Event('blur')); // not .blur(): that does nothing in a window without focus
+        return renameRun ? renameRun : true;
+    }
     function renameInline(el, { fold = false } = {}) {
-        if (renaming || !el?.isConnected) return;
+        if (document.querySelector('input.ren') || !el?.isConnected) return;
         const title = el.matches('.edit-panel-title');
         const t = title ? { kind: 'g', id: editOpen?.key } : selOf(el);
         if (!t) return;
@@ -3545,37 +3563,46 @@
         const host = title || t.kind === 'v' ? el : el.querySelector(t.kind === 'f' ? '.fr-name' : '.title, .t, .edit-name-text, .nm > span, .st > .nm, .cap');
         if (!host) return item && editDialogs.openDetailsDialog(item);
         const old = t.kind === 'v' ? el.getAttribute('aria-label').replace(/^Divider /, '') : cardTitle(item);
-        const input = h('input', { class: 'ren', 'aria-label': 'Name', autocomplete: 'off', spellcheck: 'false' });
+        const input = h('input', { class: 'ren', 'aria-label': 'Name', autocomplete: 'off', spellcheck: 'false', maxlength: '80' }); // the store cuts names at 80
         input.value = old;
         const dragged = host.closest('[draggable="true"]');
         dragged?.setAttribute('draggable', 'false');
         const kept = [...host.childNodes];
         let done = false;
         const finish = async (save, refocus) => {
-            if (done) return;
-            done = true; renaming = false;
+            done = true;
             const value = input.value.trim();
             host.replaceChildren(...kept);
             dragged?.setAttribute('draggable', 'true');
             if (refocus) showElement(el);
-            if (!save || !value || value === old) return;
+            if (!save || !value || value === old) {
+                if (repaintOwed) { repaintOwed = false; paintBands(); }
+                return true;
+            }
             const [owner, sectionId] = t.kind === 'v' ? t.id.split('|') : [];
             const step = t.kind === 'v' ? { sections: { action: 'rename', groupId: owner, sectionId, label: value } }
                 : item.group ? { edit: { action: 'rename', keys: [item.group.id], label: value } }
                     : { edit: { action: 'details', keys: [t.id], label: value } };
-            if (await editSteps([step], { label: `Renamed to ${window.StockEditActions.quote(value)}`, quiet: true, fold }) && refocus) {
+            const saved = await editSteps([step], { label: `Renamed to ${window.StockEditActions.quote(value)}`, quiet: true, fold });
+            if (repaintOwed) { repaintOwed = false; if (!saved) paintBands(); } // a saved edit repaints anyway
+            if (saved && refocus) {
                 const next = await waitFor(() => elementFor(t.kind, t.id));
                 if (next) { setSelection(t.kind, [t.id]); showElement(next); }
             }
+            return !!saved;
+        };
+        const end = (save, refocus) => {
+            if (done) return;
+            const run = finish(save, refocus).finally(() => { if (renameRun === run) renameRun = null; });
+            renameRun = run;
         };
         for (const type of ['pointerdown', 'mousedown', 'click', 'dblclick', 'contextmenu', 'dragstart']) input.addEventListener(type, e => e.stopPropagation());
         input.addEventListener('keydown', e => {
             e.stopPropagation();
             if (e.key !== 'Enter' && e.key !== 'Escape') return;
-            e.preventDefault(); finish(e.key === 'Enter', true);
+            e.preventDefault(); end(e.key === 'Enter', true);
         });
-        input.addEventListener('blur', () => finish(true, false));
-        renaming = true;
+        input.addEventListener('blur', () => end(true, false));
         host.replaceChildren(input);
         input.focus(); input.select();
     }
@@ -3836,6 +3863,7 @@
             if (done) return;
             done = true;
             try {
+                guardDrop();
                 const { revision } = await api.groupEditChoices();
                 await api.editSections({ action: 'create', groupId: owner, after, label: name.trim() || 'New divider', expectedRevision: revision });
                 await refreshManualView();
@@ -5366,6 +5394,7 @@
         return () => { const n = grid.querySelector(`.card[data-key="${CSS.escape(key)}"]`); if (n) scroller.scrollTop += n.getBoundingClientRect().top - at; };
     }
     function paintBands() {
+        if ($('#grid').querySelector('input.ren')) { repaintOwed = true; return; } // a repaint would take the name box away
         const grid = $('#grid'), scroller = $('#scroller'), scroll = scroller.scrollTop, restore = anchorView(scroller, grid), online = onlineAudio();
         const { franchises, loose, ungrouped } = LV.bandLayout(state.items, { showUngroupedBelow: !editMode && (online || state.settings.showUngroupedBelow !== false) });
         bandsApplied = true; grid.classList.add('bands'); scroller.dataset.bands = '1';
@@ -6146,6 +6175,7 @@
         const f = editDialogs.frame({ title: `Divider before “${item.title}”`, light: true,
             onOk: async () => {
                 const name = input.value.trim();
+                guardDrop();
                 await api.setDivider(item.key, name);
                 if (editMode) { await refreshManualView(); editDone('Started a divider', { quiet: true }); return; }
                 toast(`Divider: “${name}”.`, 'ok');

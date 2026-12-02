@@ -383,6 +383,22 @@ test('the built-in block of a franchise can be renamed and moved: it becomes a r
     assert.deepEqual(sets.map(sectionOf), ['Disc', 'Albums', 'Albums']);
 });
 
+test('a section order that ends with the built-in block adds no divider', async t => {
+    const f = await editable(t, 'music', ['Album A/01.mp3', 'Album B/01.mp3']);
+    const st = () => f.org.doc.state;
+    const edit = e => f.org.edit({ ...e, expectedRevision: f.org.doc.revision });
+    const sections = e => f.org.editSections({ ...e, expectedRevision: f.org.doc.revision });
+    const sets = st().groups.filter(g => g.role === 'set').map(g => g.id);
+    edit({ action: 'create', division: 'music', role: 'umbrella', label: 'Parent' });
+    const parent = st().groups.at(-1).id;
+    edit({ action: 'move', keys: sets, targetId: parent });
+    sections({ action: 'create', groupId: parent, label: 'Disc' });
+    const disc = st().sections[0].id;
+    sections({ action: 'assign', groupId: parent, keys: [sets[0]], destinationId: disc });
+    sections({ action: 'reorderSections', groupId: parent, order: [disc, ''] });
+    assert.deepEqual(st().sections.map(s => s.label.value), ['Disc']);
+});
+
 test('combining video series keeps the chosen order and writes a divider per series', async t => {
     const f = await editable(t, 'video', ['Show A/01.mp4', 'Show A/02.mp4', 'Show B/01.mp4', 'Show B/02.mp4']);
     const [a, b] = ['Show A', 'Show B'].map(name => f.org.doc.state.groups.find(g => g.label.value === name));

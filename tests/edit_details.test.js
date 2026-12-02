@@ -52,10 +52,10 @@ test('details is one undo step, redo brings it back, and a new edit clears redo'
     f.org.redo(f.org.doc.revision);
     assert.deepEqual(f.org.doc.state, edited);
     f.org.undo(f.org.doc.revision);
-    assert.throws(() => f.org.redo(f.org.doc.revision - 1), /Stale/);
+    assert.throws(() => f.org.redo(f.org.doc.revision - 1), /library changed/);
     f.edit({ action: 'details', keys: [a.id], color: 4 });
     assert.equal(f.org.doc.redo, undefined, 'a new edit clears redo');
-    assert.throws(() => f.org.redo(f.org.doc.revision), /No organization redo/);
+    assert.throws(() => f.org.redo(f.org.doc.revision), /Nothing to redo/);
 });
 
 test('details colour 0 and hidden false delete the fields; groups reject foreign members', async t => {

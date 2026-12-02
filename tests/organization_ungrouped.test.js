@@ -31,7 +31,7 @@ test('Ungrouped searches all 10000 assets with bounded stable pages, downloads a
     const group = org.current().state.groups.at(-1);
     org.edit({ action: 'move', keys: [assets[0].key], targetId: group.id, expectedRevision: org.doc.revision });
     assert.equal(org.ungrouped({ division: 'image' }).total, 9999);
-    for (const bad of [null, [], { division: 'bad' }, { division: 'image', offset: -1 }, { division: 'image', limit: 201 }, { division: 'image', limit: 0 }, { division: 'image', query: {} }, { division: 'image', offset: 0.5 }, { division: 'image', expectedRevision: '1' }, { division: 'image', path: 'secret' }]) assert.throws(() => org.ungrouped(bad), /Invalid Ungrouped query/);
+    for (const bad of [null, [], { division: 'bad' }, { division: 'image', offset: -1 }, { division: 'image', limit: 201 }, { division: 'image', limit: 0 }, { division: 'image', query: {} }, { division: 'image', offset: 0.5 }, { division: 'image', expectedRevision: '1' }, { division: 'image', path: 'secret' }]) assert.throws(() => org.ungrouped(bad), /not valid/);
 });
 
 test('Ungrouped leaves out folder files that are no longer listed, and keeps them stored', () => {
@@ -95,5 +95,5 @@ test('tree lists franchises with dividers and their own album order, and loose a
     assert.deepEqual(tree.loose[0], { id: loose2, key: `folders:audio:${loose2}`, name: 'Loose 2', count: 1, files: [{ key: assets[1].key, name: 'Track 2' }] });
     edit({ action: 'move', keys: [alpha], targetId: fr, sectionId: section });
     assert.equal(org.tree({ division: 'music' }).franchises[0].sections[0].count, 1);
-    for (const bad of [null, [], {}, { division: 'bad' }, { division: 'music', query: '' }]) assert.throws(() => org.tree(bad), /Invalid/);
+    for (const bad of [null, [], {}, { division: 'bad' }, { division: 'music', query: '' }]) assert.throws(() => org.tree(bad), /not valid/);
 });

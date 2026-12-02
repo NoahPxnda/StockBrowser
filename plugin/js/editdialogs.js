@@ -168,7 +168,7 @@ window.StockEditDialogs = function createEditDialogs({ guard = () => {}, api, h,
                 await openCropDialog(src, data => { f.dlg.close(); return onPick(data); });
             } catch (err) { toast(err.message, 'err'); }
         };
-        const sources = h('select', { class: 'input', 'aria-label': 'Source', onchange: () => { source = sources.value; search(); } },
+        const sources = h('select', { class: 'input', 'aria-label': 'Site', onchange: () => { source = sources.value; search(); } },
             ...[['albums', 'Album services', 'MusicBrainz, iTunes and Deezer'], ['youtube', 'YouTube', 'Thumbnails of YouTube videos (needs your YouTube key)'], ...(brave ? [['brave', 'Web (Brave)', 'Pictures from the web through Brave Image Search (uses your Brave credits; check the rights at the source)']] : [])]
                 .map(([value, text, title]) => h('option', { value, title, text })));
         const note = text => grid.replaceChildren(h('div', { class: 'tree-none', text }));

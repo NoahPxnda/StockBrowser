@@ -131,7 +131,7 @@ class DraftStore {
 
     withLock(action) { return action(); }
 
-    check(revision) { if (this.load().revision !== revision) throw new Error('Stale organization revision'); }
+    check(revision) { if (this.load().revision !== revision) throw new Error('The library changed. Refresh and try again.'); }
 
     commit(expectedRevision, candidate, origin) {
         this.check(expectedRevision);
@@ -146,7 +146,7 @@ class DraftStore {
     undo(expectedRevision) {
         this.check(expectedRevision);
         const step = this.past.pop();
-        if (!step) throw new Error('No organization undo available');
+        if (!step) throw new Error('Nothing to undo.');
         this.future.push(step);
         this.last = step.touched;
         return this.set(step.before, expectedRevision + 1);
@@ -155,7 +155,7 @@ class DraftStore {
     redo(expectedRevision) {
         this.check(expectedRevision);
         const step = this.future.pop();
-        if (!step) throw new Error('No organization redo available');
+        if (!step) throw new Error('Nothing to redo.');
         this.past.push(step);
         this.last = step.touched;
         return this.set(step.after, expectedRevision + 1);

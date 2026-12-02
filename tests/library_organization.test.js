@@ -168,7 +168,7 @@ test('sections keep IDs, batch membership, order, revision and undo across a res
     const before = fs.readFileSync(f.org.store.file, 'utf8');
     assert.throws(() => edit(video.id, 'assign', { keys: music.map(g => g.id), destinationId: videoSection.id }), /another group/);
     assert.throws(() => edit(video.id, 'remove', { sectionId: videoSection.id, destinationId: musicSection.id }), /another section/);
-    assert.throws(() => f.org.editSections({ groupId: video.id, action: 'rename', sectionId: videoSection.id, label: 'Stale', expectedRevision: 0 }), /Stale/);
+    assert.throws(() => f.org.editSections({ groupId: video.id, action: 'rename', sectionId: videoSection.id, label: 'Stale', expectedRevision: 0 }), /library changed/);
     assert.equal(fs.readFileSync(f.org.store.file, 'utf8'), before);
     edit(video.id, 'remove', { sectionId: videoSection.id, destinationId: null });
     assert.equal(f.org.doc.state.groups.find(g => g.id === child.id).section.value, null);
@@ -245,7 +245,7 @@ test('manual batches reject stale, duplicate, missing and cross-division keys at
     assert.throws(() => edit([key, 'missing']), /changed/);
     assert.throws(() => edit([key, key]), /distinct/);
     assert.throws(() => edit([key], { label: ' ' }), /name/);
-    assert.throws(() => edit([key], { expectedRevision: 5 }), /Stale/);
+    assert.throws(() => edit([key], { expectedRevision: 5 }), /library changed/);
     assert.equal(fs.readFileSync(f.org.store.file, 'utf8'), before);
 });
 
@@ -282,7 +282,7 @@ test('rename keeps identity, explicit merge retains target, stale edits are atom
     assert.equal(f.org.doc.state.groups.filter(g => g.division === 'music').length, 2);
     assert.equal(f.org.doc.state.groups.find(g => g.id === albums[0].id).metadata.value.artist, 'New artist');
     const before = fs.readFileSync(f.org.store.file, 'utf8');
-    assert.throws(() => f.org.merge(albums[0].id, albums[1].id, 0), /Stale/);
+    assert.throws(() => f.org.merge(albums[0].id, albums[1].id, 0), /library changed/);
     assert.equal(fs.readFileSync(f.org.store.file, 'utf8'), before);
     const video = f.org.doc.state.groups.find(g => g.division === 'video' && g.role === 'set');
     assert.throws(() => f.org.merge(albums[0].id, video.id, 1), /same division/);
@@ -365,15 +365,16 @@ test('join, section edits and divider adapters preserve explicit decisions', () 
     f.org.join(album.id, 'Collection', 0);
     const parentId = f.org.doc.state.groups.find(g => g.id === album.id).parent.value;
     f.org.section(album.id, 'Soundtracks', 1);
-    f.org.editSection(parentId, 'Soundtracks', 'Scores', 2);
+    const sectionNamed = name => f.org.doc.state.sections.find(x => x.groupId === parentId && x.label.value === name).id;
+    f.org.editSections({ action: 'rename', groupId: parentId, sectionId: sectionNamed('Soundtracks'), label: 'Scores', expectedRevision: 2 });
     assert.equal(f.refresh().byId.get(album.id).section, 'Scores');
     f.org.divider(folders.fileKey(f.songs[0]), 'Disc A', 3);
     assert.equal(f.org.doc.state.assets.find(a => a.key === folders.fileKey(f.songs[0])).legacy.value.dividers, 'Disc A');
-    f.org.editSection(parentId, 'Scores', null, 4);
+    f.org.editSections({ action: 'remove', groupId: parentId, sectionId: sectionNamed('Scores'), expectedRevision: 4 });
     assert.equal(f.org.doc.state.groups.find(g => g.id === album.id).section.value, null);
     f.org.join(album.id, null, 5);
     assert.equal(f.org.doc.state.groups.find(g => g.id === album.id).parent.value, null);
-    assert.ok(f.org.doc.state.exclusions.some(e => e.assetKey === folders.fileKey(f.songs[0]) && e.kind === 'noUmbrella'));
+    assert.equal(f.org.doc.state.exclusions.some(e => e.kind === 'noUmbrella'), false);
 });
 
 test('live folders search and open keep media divisions and manual album title', async () => {
@@ -645,7 +646,7 @@ test('sets move between umbrellas and to root, clearing sections, and stale batc
     assert.equal(f.org.doc.state.groups.find(g => g.id === music[0].id).parent.value, null, 'remove returns a set to root');
 
     const before = fs.readFileSync(f.org.store.file, 'utf8');
-    assert.throws(() => f.org.edit({ action: 'move', keys: [music[0].id], targetId: a.id, expectedRevision: 0 }), /Stale/);
+    assert.throws(() => f.org.edit({ action: 'move', keys: [music[0].id], targetId: a.id, expectedRevision: 0 }), /library changed/);
     assert.equal(fs.readFileSync(f.org.store.file, 'utf8'), before, 'a stale batch preserves persisted bytes');
     for (const [file, content] of original) assert.equal(fs.readFileSync(file, 'utf8'), content);
 });

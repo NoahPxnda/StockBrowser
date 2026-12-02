@@ -55,7 +55,7 @@ function dropEmptied(before, after) {
 
 // The ops of one Explorer drop (dropplan.js): checked whole before anything is applied.
 function checkDrop(state, ops) {
-    const bad = () => { throw new Error('Invalid drop.'); };
+    const bad = () => { throw new Error('That drop is not valid.'); };
     const text = v => typeof v === 'string' && !!v;
     const name = v => text(v) && !!clean(v);
     if (!ops || ['assets', 'umbrellas', 'sections', 'sets'].some(k => !Array.isArray(ops[k]) || ops[k].some(x => !x || typeof x !== 'object'))) bad();
@@ -264,7 +264,7 @@ class LibraryOrganization {
 
     current() {
         const doc = this.store.load();
-        if (!doc) throw new Error('Scan the Library before editing groups.');
+        if (!doc) throw new Error('Scan the library before editing.');
         this.doc = doc;
         return doc;
     }
@@ -272,7 +272,7 @@ class LibraryOrganization {
     // opts.undo: apply to that state instead of the current one. opts.drop: commit even when nothing changed.
     change(action, expectedRevision = this.doc?.revision, origin = 'manual', opts = {}) {
         const doc = this.current();
-        if (expectedRevision !== doc.revision) throw new Error('Stale organization revision. Refresh and try again.');
+        if (expectedRevision !== doc.revision) throw new Error('The library changed. Refresh and try again.');
         const base = opts.undo || doc.state;
         const state = structuredClone(base);
         action(state);
@@ -427,7 +427,7 @@ class LibraryOrganization {
     coverOverride(id) { return this.doc && this.index().groups.get(id)?.metadata?.value?.reviewCover; }
 
     cover(id, file, revision) {
-        if (file !== null && (typeof file !== 'string' || !path.isAbsolute(file) || !fs.existsSync(file))) throw new Error('Invalid saved cover.');
+        if (file !== null && (typeof file !== 'string' || !path.isAbsolute(file) || !fs.existsSync(file))) throw new Error('That saved cover is not valid.');
         return this.change(s => { const g = this.group(s, id); g.metadata = decision({ ...g.metadata?.value, reviewCover: file }); }, revision);
     }
 
@@ -497,7 +497,7 @@ class LibraryOrganization {
 
     // One pool for the editable review: stable group IDs, card keys, members with tags, and the pool's tag counts.
     review(options) {
-        if (!options || typeof options !== 'object' || Array.isArray(options) || Object.keys(options).some(k => k !== 'division') || !DIVISIONS.has(options.division)) throw new Error('Invalid review pool.');
+        if (!options || typeof options !== 'object' || Array.isArray(options) || Object.keys(options).some(k => k !== 'division') || !DIVISIONS.has(options.division)) throw new Error('That review list is not valid.');
         const { division } = options, doc = this.current(), { assets, placements, groups } = doc.state;
         const byKey = new Map(assets.map(a => [a.key, a])), members = new Map();
         for (const p of placements) if (p.groupId.value && byKey.has(p.assetKey)) (members.get(p.groupId.value) || members.set(p.groupId.value, []).get(p.groupId.value)).push(byKey.get(p.assetKey));
@@ -525,7 +525,7 @@ class LibraryOrganization {
 
     // Edit library's tree: franchises with their dividers and albums, then loose groups by name.
     tree(options) {
-        if (!options || typeof options !== 'object' || Array.isArray(options) || Object.keys(options).some(k => k !== 'division') || !DIVISIONS.has(options.division)) throw new Error('Invalid tree query.');
+        if (!options || typeof options !== 'object' || Array.isArray(options) || Object.keys(options).some(k => k !== 'division') || !DIVISIONS.has(options.division)) throw new Error('That tree search is not valid.');
         const { division } = options, doc = this.current(), { groups, sections, placements } = doc.state, index = this.index();
         const mine = groups.filter(g => g.division === division), children = new Map(), placed = new Map();
         for (const g of mine) if (g.parent?.value) (children.get(g.parent.value) || children.set(g.parent.value, []).get(g.parent.value)).push(g);
@@ -561,7 +561,7 @@ class LibraryOrganization {
             || 'query' in options && (typeof options.query !== 'string' || options.query.length > 200)
             || 'offset' in options && (!Number.isSafeInteger(options.offset) || options.offset < 0)
             || 'limit' in options && (!Number.isSafeInteger(options.limit) || options.limit < 1 || options.limit > 200)
-            || 'expectedRevision' in options && (!Number.isSafeInteger(options.expectedRevision) || options.expectedRevision < 0)) throw new Error('Invalid Ungrouped query.');
+            || 'expectedRevision' in options && (!Number.isSafeInteger(options.expectedRevision) || options.expectedRevision < 0)) throw new Error('That Ungrouped search is not valid.');
         const doc = this.current();
         const restart = options.expectedRevision !== undefined && options.expectedRevision !== doc.revision;
         const offset = restart ? 0 : options.offset || 0, limit = options.limit || 40;
@@ -605,9 +605,9 @@ class LibraryOrganization {
 
     previewEdit(edit) {
         if (!edit || typeof edit !== 'object' || Array.isArray(edit) || !Array.isArray(edit.keys) || !edit.keys.length
-            || edit.keys.length > MAX_MEMBERS || edit.keys.some(k => typeof k !== 'string' || !k) || new Set(edit.keys).size !== edit.keys.length) throw new Error('Invalid review selection.');
+            || edit.keys.length > MAX_MEMBERS || edit.keys.some(k => typeof k !== 'string' || !k) || new Set(edit.keys).size !== edit.keys.length) throw new Error('Those review picks are not valid.');
         const doc = this.current();
-        if (edit.expectedRevision !== doc.revision) throw new Error('Stale organization revision. Refresh and confirm again.');
+        if (edit.expectedRevision !== doc.revision) throw new Error('The library changed. Refresh and confirm again.');
         const { confirmation, ...request } = edit;
         const keys = new Set();
         for (const key of [...(edit.keys || []), ...(edit.targetId ? [edit.targetId] : [])]) {
@@ -648,7 +648,7 @@ class LibraryOrganization {
             || edit.sectionId !== undefined && edit.sectionId !== null && typeof edit.sectionId !== 'string'
             || edit.targetId !== undefined && edit.targetId !== null && typeof edit.targetId !== 'string'
             || edit.parentId !== undefined && edit.parentId !== null && typeof edit.parentId !== 'string'
-            || edit.expectedRevision !== undefined && (!Number.isSafeInteger(edit.expectedRevision) || edit.expectedRevision < 0)) throw new Error('Invalid group edit.');
+            || edit.expectedRevision !== undefined && (!Number.isSafeInteger(edit.expectedRevision) || edit.expectedRevision < 0)) throw new Error('That change is not valid.');
         for (const v of [edit.label, edit.artist, ...Object.values(edit.fields || {})]) if (typeof v === 'string') nameFits(v);
         const { action, keys = [], targetId, label, artist, expectedRevision, division: selectedDivision, role: selectedRole, parentId = null, order } = edit;
         const personal = this.current().state.groups.filter(require('./organization').personalAlbum);
@@ -660,7 +660,7 @@ class LibraryOrganization {
         }
         if (action === 'drop') {
             const { drop, ops } = edit;
-            if (typeof drop?.id !== 'string' || !drop.id || !Array.isArray(drop.links) || !Array.isArray(drop.skips)) throw new Error('Invalid drop.');
+            if (typeof drop?.id !== 'string' || !drop.id || !Array.isArray(drop.links) || !Array.isArray(drop.skips)) throw new Error('That drop is not valid.');
             checkDrop(this.doc.state, ops);
             return this.change(s => applyDrop(s, ops), expectedRevision, 'manual', { drop });
         }
@@ -681,7 +681,7 @@ class LibraryOrganization {
             const state = this.current().state;
             const selected = keys.map(key => state.assets.find(a => a.key === key));
             if (selected.some(a => !a) || selected.some(a => divisionOf(a) !== divisionOf(selected[0]))) throw new Error('Select files in one media division.');
-            if (!edit.tags || typeof edit.tags !== 'object' || Array.isArray(edit.tags) || Object.keys(edit.tags).some(k => !['add', 'remove'].includes(k))) throw new Error('Invalid tag batch.');
+            if (!edit.tags || typeof edit.tags !== 'object' || Array.isArray(edit.tags) || Object.keys(edit.tags).some(k => !['add', 'remove'].includes(k))) throw new Error('Those tag changes are not valid.');
             this.doc = this.store.commitTags(expectedRevision, keys, edit.tags);
             return this.doc;
         }
@@ -704,7 +704,7 @@ class LibraryOrganization {
                 if (!groupSelection || division !== 'music' || role !== 'set' || !fields || typeof fields !== 'object' || Array.isArray(fields)
                     || !Object.keys(fields).length || Object.keys(fields).some(k => !['album', 'artist', 'year', 'genre'].includes(k))
                     || Object.values(fields).some(v => typeof v !== 'string' || v.length > 80) || fields.album !== undefined && !clean(fields.album)
-                    || fields.year && !/^\d{4}$/.test(fields.year)) throw new Error('Invalid album fields.');
+                    || fields.year && !/^\d{4}$/.test(fields.year)) throw new Error('Those album details are not valid.');
                 for (const g of groups) {
                     if (fields.album !== undefined) g.label = decision(clean(fields.album));
                     const { album, ...metadata } = fields;
@@ -788,7 +788,6 @@ class LibraryOrganization {
                 if (groupSelection) for (const g of groups) {
                     if (g.id === target?.id) throw new Error('A group cannot contain itself.');
                     if ((g.parent?.value || null) !== (target?.id || null)) { g.parent = decision(target?.id || null); delete g.section; }
-                    if (!target) for (const key of this.keys(s, g.id)) this.exclude(s, key, 'noUmbrella');
                 }
                 else for (const a of assets) {
                     const p = s.placements.find(p => p.assetKey === a.key);
@@ -814,7 +813,7 @@ class LibraryOrganization {
             } else if (action === 'remove') {
                 if (groupSelection) {
                     if (groups.some(g => g.role !== 'set')) throw new Error('Select leaf groups to remove from their parent.');
-                    for (const g of groups) { g.parent = decision(null); delete g.section; for (const key of this.keys(s, g.id)) this.exclude(s, key, 'noUmbrella'); }
+                    for (const g of groups) { g.parent = decision(null); delete g.section; }
                 } else for (const a of assets) {
                     const p = s.placements.find(p => p.assetKey === a.key);
                     if (!p) throw new Error('A selected file has no placement. Refresh and try again.');
@@ -833,10 +832,9 @@ class LibraryOrganization {
                 if (require('./organization').personalAlbum(g)) throw new Error('Reset personal album decisions before deleting their group.');
                 if (g.role === 'umbrella') for (const c of s.groups.filter(c => c.parent?.value === g.id)) { c.parent = decision(null); delete c.section; }
                 for (const p of s.placements.filter(p => p.groupId.value === g.id)) { p.groupId = decision(null); delete p.section; this.exclude(s, p.assetKey, 'ungrouped'); }
-                if (g.role === 'umbrella') for (const key of this.keys(this.doc.state, g.id)) this.exclude(s, key, 'noUmbrella');
                 s.sections = s.sections.filter(x => x.groupId !== g.id);
                 s.groups = s.groups.filter(x => x.id !== g.id);
-            } else throw new Error('Unknown group edit.');
+            } else throw new Error('That change is not supported.');
         }, expectedRevision);
     }
 
@@ -873,7 +871,7 @@ class LibraryOrganization {
         const direct = s.groups.find(g => g.id === idOf(nameOrId));
         if (direct) { if (direct.division !== division || direct.role !== role) throw new Error('Target is in another division or has an incompatible role.'); return direct; }
         const matches = s.groups.filter(g => g.division === division && g.role === role && lower(g.label.value) === lower(nameOrId));
-        if (matches.length) throw new Error('Select the existing group by ID. Refresh the group choices.');
+        if (matches.length) throw new Error('That group is no longer in the library. Refresh the group choices.');
         if (!clean(nameOrId)) throw new Error('Type a name first.');
         const g = { id: randomUUID(), division, role, label: decision(clean(nameOrId), origin), parent: decision(null, origin), metadata: decision({ legacyType: type || (division === 'music' ? role === 'umbrella' ? 'franchise' : 'album' : division === 'sfx' ? role === 'umbrella' ? 'collection' : 'pack' : role === 'umbrella' ? 'series' : 'season') }, origin) };
         s.groups.push(g);
@@ -890,7 +888,7 @@ class LibraryOrganization {
     }
 
     join(key, target, revision) {
-        return this.change(s => { const g = this.group(s, key); if (g.role !== 'set') throw new Error('Only a playable set can join a group.'); const to = target ? this.target(s, target, g.division, 'umbrella') : null; g.parent = decision(to?.id || null); delete g.section; if (!to) for (const k of this.keys(s, g.id)) this.exclude(s, k, 'noUmbrella'); }, revision);
+        return this.change(s => { const g = this.group(s, key); if (g.role !== 'set') throw new Error('Only a playable set can join a group.'); const to = target ? this.target(s, target, g.division, 'umbrella') : null; g.parent = decision(to?.id || null); delete g.section; }, revision);
     }
 
     // Franchise details: the dividers in order, each with its groups in order, in one change. A group from another franchise moves in.
@@ -1002,18 +1000,8 @@ class LibraryOrganization {
                 const members = [...s.groups.filter(x => x.parent?.value === owner.id && (x.section?.value || null) === (sectionId || null)), ...s.placements.filter(x => x.groupId.value === owner.id && (x.section?.value || null) === (sectionId || null))];
                 if (!Array.isArray(order) || !order.length || new Set(order).size !== order.length || order.some(id => !members.some(x => (x.assetKey || x.id) === id))) throw new Error('Member order changed. Refresh and try again.');
                 [...order, ...members.map(x => x.assetKey || x.id).filter(id => !order.includes(id))].forEach((id, i) => { const member = members.find(x => (x.assetKey || x.id) === id); member.order = decision(i); });
-            } else throw new Error('Unknown section edit.');
+            } else throw new Error('That divider change is not supported.');
         }, expectedRevision);
-    }
-
-    editSection(key, from, to, revision) {
-        return this.change(s => {
-            const g = this.group(s, key), found = s.sections.filter(x => x.groupId === g.id && x.label.value === from);
-            if (found.length !== 1) throw new Error('Section changed. Refresh and try again.');
-            const section = found[0];
-            if (to !== null) { if (!clean(to)) throw new Error('Type a name first.'); section.label = decision(clean(to)); }
-            else { for (const x of [...s.groups, ...s.placements]) if (x.section?.value === section.id) x.section = decision(null); s.sections = s.sections.filter(x => x.id !== section.id); }
-        }, revision);
     }
 
     divider(key, label, revision) {
@@ -1023,7 +1011,7 @@ class LibraryOrganization {
     // The user's "Music" / "Sound effect" choice for a sound: it moves to that view (the file stays where it is),
     // leaves a group of the other division, and `chosen` keeps scans from re-sorting it. Unknown keys are ignored.
     setDivision(key, division) {
-        if (!['music', 'sfx'].includes(division)) throw new Error('Unknown category.');
+        if (!['music', 'sfx'].includes(division)) throw new Error('That category is not supported.');
         const doc = this.store.load();
         if (!doc?.state.assets.some(a => a.key === key && a.kind === 'audio')) return;
         this.doc = doc;

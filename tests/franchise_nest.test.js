@@ -70,7 +70,7 @@ test('nest: an empty franchise becomes an empty divider and survives a reload', 
 test('nest: stale revision and a preview-confirm round trip', async t => {
     const f = await lib(t, ['A/1.mp3', 'B/1.mp3']);
     const target = f.franchise('T', ['A']), src = f.franchise('S', ['B']);
-    assert.throws(() => f.org.edit({ action: 'nest', keys: [src], targetId: target, expectedRevision: f.org.doc.revision - 1 }), /Stale/);
+    assert.throws(() => f.org.edit({ action: 'nest', keys: [src], targetId: target, expectedRevision: f.org.doc.revision - 1 }), /library changed/);
     const req = { action: 'nest', keys: [src], targetId: target, expectedRevision: f.org.doc.revision };
     f.org.edit({ ...req, confirmation: f.org.previewEdit(req).confirmation });
     assert.ok(!f.st().groups.some(g => g.id === src));

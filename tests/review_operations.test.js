@@ -70,7 +70,7 @@ test('tag batch is one durable Undo and refuses stale selections', () => {
     f.org.edit({ action: 'tags', keys: ['a','b'], tags: { add: ['Score'], remove: ['Happy'] }, expectedRevision: f.org.doc.revision });
     assert.deepEqual(f.tags.shown('a').map(t => t.name), ['Score']);
     assert.deepEqual(f.tags.shown('b').map(t => t.name), ['Score']);
-    assert.throws(() => f.org.edit({ action: 'tags', keys: ['a'], tags: { add: ['Bad'] }, expectedRevision: 0 }), /Stale/);
+    assert.throws(() => f.org.edit({ action: 'tags', keys: ['a'], tags: { add: ['Bad'] }, expectedRevision: 0 }), /library changed/);
     const org = f.reload(); org.current();
     org.undo(org.doc.revision);
     assert.deepEqual(JSON.parse(fs.readFileSync(f.tags.file)), JSON.parse(before));
@@ -218,7 +218,7 @@ test('cover save rejects invalid pictures and stale revisions and never deletes 
     assert.ok(fs.existsSync(old)); assert.notEqual(old, next);
     f.org.undo(f.org.doc.revision);
     assert.equal(f.org.coverOverride('one'), old);
-    assert.throws(() => f.org.cover('one', next, revision), /Stale/);
+    assert.throws(() => f.org.cover('one', next, revision), /library changed/);
 });
 
 test('dissolving a franchise preserves rejected placement evidence about a nonaccepted destination', () => {

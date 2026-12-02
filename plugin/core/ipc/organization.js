@@ -35,7 +35,7 @@ function register(ipcMain, { organization, draft, ungroupCard, setDivider, setFr
     ipcMain.handle('stock:draftDiscard', wrap(() => draft.discard()));
     // Shows a drop menu entry on a throwaway copy of the draft.
     ipcMain.handle('stock:draftPreview', wrap(steps => {
-        if (!validSteps(steps)) throw new Error('Invalid group edit.');
+        if (!validSteps(steps)) throw new Error('That change is not valid.');
         return draft.preview(steps);
     }));
     ipcMain.handle('stock:draftPreviewEnd', wrap(() => draft.endPreview()));
@@ -44,7 +44,7 @@ function register(ipcMain, { organization, draft, ungroupCard, setDivider, setFr
     ipcMain.handle('stock:organizationReview', wrap(options => organization.review(options)));
     ipcMain.handle('stock:organizationOverview', wrap(() => organization.overview()));
     ipcMain.handle('stock:editGroups', wrap(edit => organizationEdit(() => {
-        if (edit?.action === 'drop') throw new Error('Invalid group edit.'); // only an Explorer drop makes one
+        if (edit?.action === 'drop') throw new Error('That change is not valid.'); // only an Explorer drop makes one
         draft?.endPreview?.();
         // A combine is one draft step with its own label (the draft would call it "Edited").
         if (edit?.action === 'disc' && Array.isArray(edit.keys) && draft?.draft?.()) return draft.group(() => organization.edit(edit), { label: `Combined ${edit.keys.length + 1} groups` });
@@ -55,10 +55,10 @@ function register(ipcMain, { organization, draft, ungroupCard, setDivider, setFr
     // Several group or divider edits as one draft step.
     ipcMain.handle('stock:editSteps', wrap((steps, options) => organizationEdit(() => {
         const { revision, fold, label } = options || {};
-        if (!validSteps(steps) || !Number.isSafeInteger(revision) || label !== undefined && typeof label !== 'string') throw new Error('Invalid group edit.');
+        if (!validSteps(steps) || !Number.isSafeInteger(revision) || label !== undefined && typeof label !== 'string') throw new Error('That change is not valid.');
         return draft.group(() => {
             const state = () => organization.current();
-            if (state().revision !== revision) throw new Error('Stale organization revision. Refresh and try again.');
+            if (state().revision !== revision) throw new Error('The library changed. Refresh and try again.');
             const before = new Set(state().state.groups.map(g => g.id));
             runSteps(organization, steps);
             return { created: state().state.groups.filter(g => !before.has(g.id)).map(g => g.id) };

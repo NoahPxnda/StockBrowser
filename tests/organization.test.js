@@ -98,14 +98,14 @@ test('validation, provenance, stale revision and durable undo are atomic', () =>
     edited.groups[0].label = { value: 'New JoJo', origin: 'manual' };
     const committed = store.commit(0, edited, 'manual');
     assert.equal(committed.revision, 1);
-    assert.throws(() => store.commit(0, edited, 'manual'), /Stale/);
+    assert.throws(() => store.commit(0, edited, 'manual'), /library changed/);
     const reopened = new OrganizationStore(store.file);
     assert.deepEqual(reopened.load(), committed);
     const undone = reopened.undo(1);
     assert.equal(undone.revision, 2);
     assert.deepEqual(undone.state, initial.state);
     assert.equal(undone.undo, null);
-    assert.throws(() => reopened.undo(2), /No organization undo/);
+    assert.throws(() => reopened.undo(2), /Nothing to undo/);
 });
 
 test('occupied lock, malformed document and failed rename leave files untouched', () => {

@@ -55,7 +55,7 @@ test('names stop at one limit; stripped characters are removed, long names are r
     assert.throws(() => f.edit(f.org, { action: 'rename', keys: [f.a], label: 'x'.repeat(81) }), /up to 80/);
     f.edit(f.org, { action: 'rename', keys: [f.a], label: ' "Hi" *there* ' });
     assert.equal(group(f.org, f.a).label.value, 'Hi there');
-    assert.throws(() => f.edit(f.org, { action: 'details', keys: [f.f || f.a], tag: 'toolongtag' }), /Invalid|tag|characters/i);
+    assert.throws(() => f.edit(f.org, { action: 'details', keys: [f.f || f.a], tag: 'toolongtag' }), /not valid|tag|characters/i);
 });
 
 test('Franchise details saves the name, tag, colour and a reorder inside a divider as one draft step', () => {

@@ -228,7 +228,7 @@ function checkOverrides(overrides) {
         off: v => Array.isArray(v) && v.length <= 100000 && v.every(k => text(k, 2000)),
         titles: v => plain(v) && Object.values(v).every(t => text(t, 200)),
     };
-    if (!plain(overrides) || Object.values(overrides).some(o => !plain(o) || Object.entries(o).some(([k, v]) => !Object.hasOwn(rules, k) || !rules[k](v)))) throw new Error('Invalid drop.');
+    if (!plain(overrides) || Object.values(overrides).some(o => !plain(o) || Object.entries(o).some(([k, v]) => !Object.hasOwn(rules, k) || !rules[k](v)))) throw new Error('That drop is not valid.');
 }
 
 // The last drop planned again with the user's corrections, still one Undo.

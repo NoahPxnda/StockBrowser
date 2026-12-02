@@ -15,7 +15,7 @@ async function braveCovers(query, settings, fetchFn = fetch) {
 function register(ipcMain, { coverImage, setGroupCover, assetFor, coverCandidates, youtube, settings, wrap }) {
     ipcMain.handle('stock:coverImage', wrap((how, arg) => coverImage(how, arg)));
     ipcMain.handle('stock:setCover', wrap((key, how, arg, revision) => {
-        if (revision !== undefined && (!Number.isSafeInteger(revision) || revision < 0)) throw new Error('Invalid cover revision.');
+        if (revision !== undefined && (!Number.isSafeInteger(revision) || revision < 0)) throw new Error('That cover change is out of date. Refresh and try again.');
         return setGroupCover(key, how, arg, revision);
     }));
     // Pictures to choose from: MusicBrainz for albums, TVmaze for series and seasons.

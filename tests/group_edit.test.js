@@ -190,14 +190,14 @@ test('root and child order persists, subset order retains hidden siblings, and r
     edit({ action: 'move', keys: [ids[0]], targetId: parent });
     edit({ action: 'move', keys: [ids[0]], targetId: null, order: [ids[0]] });
     assert.equal(f.org.doc.state.groups.find(g => g.id === ids[0]).parent.value, null);
-    assert.ok(f.org.doc.state.exclusions.some(e => e.kind === 'noUmbrella'));
+    assert.equal(f.org.doc.state.exclusions.some(e => e.kind === 'noUmbrella'), false);
     const bytes = fs.readFileSync(f.org.store.file, 'utf8');
     for (const order of [[ids[0], ids[0]], [parent, 'missing'], []]) assert.throws(() => edit({ action: 'reorder', division: 'music', order }));
     assert.throws(() => edit({ action: 'reorder', division: 'video', order: ids }));
     assert.throws(() => edit({ action: 'move', keys: [ids[0]], targetId: ids[0] }));
     assert.throws(() => edit({ action: 'move', keys: [parent], targetId: parent }));
     assert.throws(() => edit({ action: 'reorder', division: 'music', parentId: ids[0], order: ids }));
-    assert.throws(() => f.org.edit({ action: 'reorder', division: 'music', order: ids, expectedRevision: 0 }), /Stale/);
+    assert.throws(() => f.org.edit({ action: 'reorder', division: 'music', order: ids, expectedRevision: 0 }), /library changed/);
     assert.equal(fs.readFileSync(f.org.store.file, 'utf8'), bytes);
 });
 

@@ -172,11 +172,11 @@ class OrganizationStore {
     }
 
     commitTags(expectedRevision, keys, edit) {
-        if (!this.tags) throw new Error('Tags are unavailable.');
+        if (!this.tags) throw new Error('Tags are not available right now.');
         return this.withLock(() => {
             const current = this.load();
-            if (!current || current.revision !== expectedRevision) throw new Error('Stale organization revision');
-            if (!keys.length || keys.length > 500 || keys.some(key => !current.state.assets.some(a => a.key === key))) throw new Error('Invalid tag selection');
+            if (!current || current.revision !== expectedRevision) throw new Error('The library changed. Refresh and try again.');
+            if (!keys.length || keys.length > 500 || keys.some(key => !current.state.assets.some(a => a.key === key))) throw new Error('Those files cannot be tagged');
             return this.tags.withLock(() => {
                 const data = clone(this.tags.fresh());
                 const before = clone(this.tagSnapshot(data, keys));
@@ -266,8 +266,8 @@ class OrganizationStore {
     commit(expectedRevision, candidateState, origin, { undo, drop } = {}) {
         return this.withLock(() => {
             const current = this.load();
-            if (!current) throw new Error('Organization store is uninitialized');
-            if (current.revision !== expectedRevision) throw new Error('Stale organization revision');
+            if (!current) throw new Error('The library is not loaded yet.');
+            if (current.revision !== expectedRevision) throw new Error('The library changed. Refresh and try again.');
             const state = validateState(candidateState);
             enforceOrigin(current.state, state, origin);
             const next = { ...current, revision: current.revision + 1, state, undo: undo || current.state };
@@ -296,9 +296,9 @@ class OrganizationStore {
     undo(expectedRevision, { redo = true } = {}) {
         return this.withLock(() => {
             const current = this.load();
-            if (!current) throw new Error('Organization store is uninitialized');
-            if (current.revision !== expectedRevision) throw new Error('Stale organization revision');
-            if (!current.undo) throw new Error('No organization undo available');
+            if (!current) throw new Error('The library is not loaded yet.');
+            if (current.revision !== expectedRevision) throw new Error('The library changed. Refresh and try again.');
+            if (!current.undo) throw new Error('Nothing to undo.');
             const next = { ...current, revision: current.revision + 1, state: current.undo, undo: null, lastManualRevision: current.revision + 1 };
             delete next.undoTags;
             delete next.redo;
@@ -323,9 +323,9 @@ class OrganizationStore {
     redo(expectedRevision) {
         return this.withLock(() => {
             const current = this.load();
-            if (!current) throw new Error('Organization store is uninitialized');
-            if (current.revision !== expectedRevision) throw new Error('Stale organization revision');
-            if (!current.redo) throw new Error('No organization redo available');
+            if (!current) throw new Error('The library is not loaded yet.');
+            if (current.revision !== expectedRevision) throw new Error('The library changed. Refresh and try again.');
+            if (!current.redo) throw new Error('Nothing to redo.');
             const next = { ...current, revision: current.revision + 1, state: current.redo, undo: current.state, lastManualRevision: current.revision + 1 };
             delete next.redo;
             delete next.undoTags;

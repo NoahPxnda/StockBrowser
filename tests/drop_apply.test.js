@@ -163,7 +163,7 @@ test('duplicates inside a dropped folder stay hidden', async t => {
 test('the renderer cannot send a drop edit, and a personal album refuses a drop', async t => {
     const e = await env(t);
     const ops = { assets: [], umbrellas: [], sections: [], sets: [] };
-    await assert.rejects(e.handlers['stock:editGroups'](null, { action: 'drop', ops, drop: { id: 'd', links: [], skips: [] }, expectedRevision: e.org.current().revision }), /Invalid group edit/);
+    await assert.rejects(e.handlers['stock:editGroups'](null, { action: 'drop', ops, drop: { id: 'd', links: [], skips: [] }, expectedRevision: e.org.current().revision }), /That change is not valid/);
     const keys = members(e, e.sets.tank);
     const memberHash = require('node:crypto').createHash('sha256').update([...keys].sort().join('\n')).digest('hex');
     e.org.change(s => { s.groups.find(g => g.id === e.sets.tank.id).albumIdentity = { value: { version: 1, source: 'musicbrainz', releaseGroupId: '11111111-2222-3333-4444-555555555555', title: 'X', memberKeys: [...keys].sort(), memberHash }, origin: 'manual' }; }, e.org.current().revision);
@@ -247,7 +247,7 @@ test('a role change files audio as sound, and bad or late overrides change nothi
     const [pack] = named(e, 'Booms');
     assert.deepEqual([pack.division, members(e, pack).length, done.view.rows[0].role], ['sfx', 2, 'sounds']);
     const before = structuredClone(e.org.current());
-    for (const bad of [null, [], { [card.id]: { role: 'nope' } }, { [card.id]: { name: 5 } }, { [card.id]: { off: 'a' } }]) await assert.rejects(async () => send(bad), /Invalid drop/);
+    for (const bad of [null, [], { [card.id]: { role: 'nope' } }, { [card.id]: { name: 5 } }, { [card.id]: { off: 'a' } }]) await assert.rejects(async () => send(bad), /That drop is not valid/);
     await assert.rejects(async () => send({}, 'other'), /can no longer be changed/);
     assert.deepEqual(e.org.current(), before);
     undoDrop(done.revision, e.deps);

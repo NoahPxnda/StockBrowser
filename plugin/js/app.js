@@ -2706,9 +2706,7 @@
     }
 
     // [one file, files, a group inside a franchise, a loose group, the tree's heading for loose groups]
-    const EDIT_WORDS = { video: ['video', 'videos', 'season', 'series', 'Series'], music: ['track', 'tracks', 'album', 'album', 'Albums'],
-        audio: ['sound', 'sounds', 'pack', 'pack', 'Packs'], image: ['image', 'images', 'gallery', 'gallery', 'Galleries'] };
-    const editWords = () => EDIT_WORDS[state.kind] || EDIT_WORDS.image;
+    const editWords = () => { const w = window.StockEditActions.words(state.kind); return [w.item[0], w.item[1], w.group[0], w.looseGroup[0], w.looseHead]; };
     // The grid holds groups only while editing, so its empty state is about groups.
     let editLoadError = null; // set while edit mode could not load its list
     const EDIT_EMPTY_ICON = { video: 'play', music: 'note', audio: 'sound', image: 'image' };
@@ -4054,7 +4052,7 @@
         const { key, item, panel, body, r } = editOpen, mode = editContents();
         const members = state.items.filter(i => i.inlineOf === key);
         const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Show contents as' },
-            ...[['names', 'Names'], ['thumbs', 'Thumbnails']].map(([value, label]) =>
+            ...[['names', 'Names'], ['thumbs', 'Cards']].map(([value, label]) =>
                 h('button', { type: 'button', class: 'btn small' + (mode === value ? ' on' : ''), 'aria-pressed': String(mode === value), onclick: () => setEditContents(value) }, label)));
         const head = h('header', { class: 'edit-panel-head' }, h('strong', { class: 'edit-panel-title', text: cardTitle(item) }),
             h('span', { class: 'muted small', text: plural(item.playlist?.count > members.length ? item.playlist.count : members.length, listUnit(item)) }), seg,

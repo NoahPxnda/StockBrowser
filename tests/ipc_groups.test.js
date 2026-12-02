@@ -66,7 +66,7 @@ test('manual Library IPC exposes bounded Ungrouped query and validates mutations
     assert.equal(h.get('stock:organizationUngrouped')({ division: 'image' }).total, 0);
     assert.deepEqual(remembered, []);
     for (const bad of [null, [], { action: 'create', division: 'music', role: 'set', label: {} }, { action: 'move', keys: [{}] }, { action: 'rename', keys: ['g'], label: 'X', expectedRevision: '1' }, { action: 'create', division: 'music', role: 'set', label: 'X', upload: true }]) assert.throws(() => h.get('stock:editGroups')(bad));
-    assert.throws(() => h.get('stock:organizationUngrouped')({ division: 'image', limit: 10000 }), /Invalid/);
+    assert.throws(() => h.get('stock:organizationUngrouped')({ division: 'image', limit: 10000 }), /not valid/);
     for (const file of ['plugin/preload.js', 'plugin/js/mock-api.js']) for (const name of [/organizationUngrouped:/, /organizationTree:/]) assert.match(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), name);
     assert.equal(h.get('stock:organizationTree')({ division: 'image' }).loose[0].name, 'Empty');
 });
@@ -93,7 +93,7 @@ test('review IPC exposes previews, coordinates edits and validates optional cove
     assert.deepEqual(seen, ['preview', 'pause', 'edit']);
     const cover = registered('cover', { setGroupCover: (...args) => args });
     assert.deepEqual(cover.get('stock:setCover')('id', 'clear', null, 4), ['id', 'clear', null, 4]);
-    for (const revision of [-1, '4', null, 1.2]) assert.throws(() => cover.get('stock:setCover')('id', 'clear', null, revision), /revision/);
+    for (const revision of [-1, '4', null, 1.2]) assert.throws(() => cover.get('stock:setCover')('id', 'clear', null, revision), /out of date/);
 });
 
 test('a combine through editGroups is one draft step labelled Combined, and a preview ends first', () => {
@@ -123,9 +123,9 @@ test('editSteps makes one draft step and refuses a stale revision, no draft and 
     assert.ok(personalAlbum(d.org.current().state.groups[0]), 'fixture is a personal album');
     const revision = () => d.org.current().revision;
     const steps = [{ edit: { action: 'create', division: 'music', role: 'set', label: 'New' } }, { edit: { action: 'remove', keys: [key] } }];
-    assert.throws(() => run(steps, { revision: revision() - 1 }), /Stale/);
-    assert.throws(() => run([{ edit: { action: 'drop' } }], { revision: revision() }), /Invalid/);
-    assert.throws(() => run([], { revision: revision() }), /Invalid/);
+    assert.throws(() => run(steps, { revision: revision() - 1 }), /library changed/);
+    assert.throws(() => run([{ edit: { action: 'drop' } }], { revision: revision() }), /not valid/);
+    assert.throws(() => run([], { revision: revision() }), /not valid/);
     assert.throws(() => handlers(false).get('stock:editSteps')(steps, { revision: real.current().revision }), /Edit library/);
     assert.equal(d.steps(), 0);
     const { created } = run(steps, { revision: revision(), label: 'Two things' });
@@ -177,7 +177,7 @@ test('Chunk 265: a preview shows each drop menu entry and leaves the draft untou
     assert.equal(current, slot.draft().org, 'editing ends the preview');
     assert.equal(slot.draft().steps(), 2);
     assert.ok(choices().groups.some(g => g.id === id('Alpha')));
-    assert.throws(() => h.get('stock:draftPreview')([{ edit: { action: 'drop' } }]), /Invalid/);
+    assert.throws(() => h.get('stock:draftPreview')([{ edit: { action: 'drop' } }]), /not valid/);
     slot.discard();
     assert.throws(() => h.get('stock:draftPreview')(entries[0].steps), /Edit library/);
     for (const file of ['plugin/preload.js', 'plugin/js/mock-api.js']) for (const name of [/draftPreview:/, /draftPreviewEnd:/]) assert.match(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), name);

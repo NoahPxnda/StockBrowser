@@ -155,10 +155,11 @@
     // Combine: the groups' files in the dragged order. asDivs starts a divider named after each group on its first file.
     function combinePlan(groups, asDivs) {
         const members = [], names = {};
+        let open = false; // a divider runs until the next one: a group's first file must not fall under the one before it
         for (const g of groups) g.items.forEach((it, i) => {
             members.push(it.key);
-            const label = asDivs && !i ? [g.name, it.divider].filter(Boolean).join(' › ') : it.divider;
-            if (label) names[it.key] = label;
+            const label = asDivs && !i ? [g.name, it.divider].filter(Boolean).join(' › ') : it.divider || (!i && open ? g.name : '');
+            if (label) { names[it.key] = label; open = true; }
         });
         return { members, names, dividers: Object.keys(names).length };
     }

@@ -2,7 +2,11 @@ const DIVISIONS = new Set(['video', 'music', 'sfx', 'image', 'texture', 'illustr
 // Divisions a folder type or download flag decides (a GIF is a video file, a texture an image).
 const TYPED_DIVISIONS = new Set(['texture', 'illustration', 'gif']);
 const kindDivision = a => a.gif ? 'gif' : a.texture ? 'texture' : a.illustration ? 'illustration' : a.kind === 'video' ? 'video' : null;
-const clean = s => String(s || '').replace(/["*`#]/g, '').replace(/\s+/g, ' ').trim().slice(0, 80);
+const NAME_LIMIT = 80, TAG_LIMIT = 6;
+const tidy = s => String(s || '').replace(/["*`#]/g, '').replace(/\s+/g, ' ').trim();
+const clean = s => tidy(s).slice(0, NAME_LIMIT);
+// A name over the limit is refused, never cut.
+const nameFits = s => { if (tidy(s).length > NAME_LIMIT) throw new Error('Names can be up to ' + NAME_LIMIT + ' characters.'); return s; };
 const ORIGINS = new Set(['manual', 'ai', 'source', 'legacy']);
 const PROTECTED = new Set(['manual', 'legacy']);
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -167,7 +171,7 @@ function checkState(state, scope) {
         if (g.parent) decision(g.parent, nullableId, 'group parent');
         if (g.section) decision(g.section, nullableId, 'group section');
         if (g.order) decision(g.order, optionalOrder, 'group order');
-        if (g.color) decision(g.color, x => Number.isInteger(x) && x >= 1 && x <= 6, 'group colour');
+        if (g.color) decision(g.color, x => Number.isInteger(x) && x >= 0 && x <= 6, 'group colour');
         if (g.hidden) decision(g.hidden, x => x === true, 'group hidden');
         if (g.collage) decision(g.collage, x => Array.isArray(x) && x.length >= 1 && x.length <= 4 && new Set(x).size === x.length && x.every(id), 'group collage');
     }
@@ -265,4 +269,4 @@ function enforceOrigin(before, after, origin) {
     }
 }
 
-module.exports = { DIVISIONS, TYPED_DIVISIONS, kindDivision, clean, checkState, stats, validateState, enforceOrigin, clone, ALBUM_FIELDS, personalAlbum };
+module.exports = { NAME_LIMIT, TAG_LIMIT, nameFits, DIVISIONS, TYPED_DIVISIONS, kindDivision, clean, checkState, stats, validateState, enforceOrigin, clone, ALBUM_FIELDS, personalAlbum };

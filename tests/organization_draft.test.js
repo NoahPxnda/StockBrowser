@@ -101,7 +101,7 @@ test('a draft that no longer fits fails to save and is kept', () => {
     f.edit(d.org, { action: 'rename', keys: [f.a], label: 'A2' });
     f.edit(f.org, { action: 'ungroup', keys: [f.a] });
     const after = f.bytes();
-    assert.throws(() => d.save(), /no longer fit/);
+    assert.throws(() => d.save(), /“A” was removed in another panel/);
     assert.equal(f.bytes(), after);
     assert.equal(d.steps(), 1);
     assert.ok(labels(d.org).includes('A2'));

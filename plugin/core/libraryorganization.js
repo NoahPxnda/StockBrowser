@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { randomInt, randomUUID } = require('crypto');
 const { OrganizationStore } = require('./organizationstore');
-const { clean, DIVISIONS, TYPED_DIVISIONS, kindDivision } = require('./organization');
+const { clean, nameFits, TAG_LIMIT, DIVISIONS, TYPED_DIVISIONS, kindDivision } = require('./organization');
 const { franchiseInfo, showKey, episodeNumber } = require('./groupnames');
 const { orderRank } = require('./editactions');
 // One shared collator: localeCompare with options builds a new one per call (700ms vs 40ms for 8.7k names).
@@ -638,15 +638,18 @@ class LibraryOrganization {
 
     edit(edit) {
         if (!edit || typeof edit !== 'object' || Array.isArray(edit)
-            || Object.keys(edit).some(k => !['action', 'keys', 'targetId', 'label', 'artist', 'expectedRevision', 'division', 'role', 'parentId', 'order', 'confirmation', 'names', 'fields', 'tags', 'color', 'hidden', 'collage', 'members', 'sectionId', 'ops', 'drop'].includes(k))
+            || Object.keys(edit).some(k => !['action', 'keys', 'targetId', 'label', 'artist', 'expectedRevision', 'division', 'role', 'parentId', 'order', 'confirmation', 'names', 'fields', 'tags', 'color', 'hidden', 'collage', 'members', 'sectionId', 'ops', 'drop', 'layout', 'tag'].includes(k))
             || edit.color !== undefined && (!Number.isInteger(edit.color) || edit.color < 0 || edit.color > 6)
             || edit.hidden !== undefined && typeof edit.hidden !== 'boolean'
+            || edit.tag !== undefined && (typeof edit.tag !== 'string' || clean(edit.tag).length > TAG_LIMIT)
+            || edit.layout !== undefined && (!Array.isArray(edit.layout) || edit.layout.length > 500 || edit.layout.some(x => !x || typeof x !== 'object' || x.sectionId !== null && typeof x.sectionId !== 'string' || !Array.isArray(x.ids) || x.ids.length > 5000 || x.ids.some(id => typeof id !== 'string' || !id)))
             || ['collage', 'members'].some(k => edit[k] !== undefined && (!Array.isArray(edit[k]) || edit[k].length > (k === 'members' ? MAX_MEMBERS : 500) || edit[k].some(x => typeof x !== 'string' || !x)))
             || ['label', 'artist', 'division', 'role'].some(k => edit[k] !== undefined && typeof edit[k] !== 'string')
             || edit.sectionId !== undefined && edit.sectionId !== null && typeof edit.sectionId !== 'string'
             || edit.targetId !== undefined && edit.targetId !== null && typeof edit.targetId !== 'string'
             || edit.parentId !== undefined && edit.parentId !== null && typeof edit.parentId !== 'string'
             || edit.expectedRevision !== undefined && (!Number.isSafeInteger(edit.expectedRevision) || edit.expectedRevision < 0)) throw new Error('Invalid group edit.');
+        for (const v of [edit.label, edit.artist, ...Object.values(edit.fields || {})]) if (typeof v === 'string') nameFits(v);
         const { action, keys = [], targetId, label, artist, expectedRevision, division: selectedDivision, role: selectedRole, parentId = null, order } = edit;
         const personal = this.current().state.groups.filter(require('./organization').personalAlbum);
         const membershipEdit = ['move', 'remove', 'create'].includes(action) && keys.some(key => personal.some(g => this.keys(this.doc.state, g.id).includes(key)))
@@ -714,7 +717,7 @@ class LibraryOrganization {
                 }
                 if (artist !== undefined && (groups[0].metadata?.value.artist || '') !== clean(artist)) groups[0].metadata = decision({ ...groups[0].metadata?.value, artist: clean(artist) });
             } else if (action === 'details') {
-                const { color, hidden, collage, members } = edit;
+                const { color, hidden, collage, members, layout, tag } = edit;
                 if (!groupSelection) {
                     if (assets.length !== 1 || [color, hidden, collage, members].some(x => x !== undefined) || !clean(label)) throw new Error('A file can only be renamed here.');
                     assets[0].display = decision({ ...assets[0].display?.value, title: clean(label) });
@@ -726,9 +729,11 @@ class LibraryOrganization {
                         }
                     }
                     for (const g of groups) {
-                        if (color !== undefined) { if (color) g.color = decision(color); else delete g.color; }
+                        if (color !== undefined) { if (color || g.role === 'umbrella') g.color = decision(color); else delete g.color; } // 0 on a franchise is the user's None: kept, never re-dealt
                         if (hidden !== undefined) { if (hidden) g.hidden = decision(true); else delete g.hidden; }
                     }
+                    if (tag !== undefined) { if (groups.length !== 1 || groups[0].role !== 'umbrella') throw new Error('Only a franchise has a tag.'); groups[0].metadata = decision({ ...groups[0].metadata?.value, tag: clean(tag) }); }
+                    if (layout !== undefined) this.applyLayout(s, groups, layout);
                     if (collage !== undefined) {
                         if (groups.length !== 1 || groups[0].role !== 'umbrella' || collage.length > 4 || new Set(collage).size !== collage.length
                             || collage.some(c => s.groups.find(x => x.id === c)?.parent?.value !== groups[0].id)) throw new Error('Group changed. Refresh and try again.');
@@ -888,6 +893,24 @@ class LibraryOrganization {
         return this.change(s => { const g = this.group(s, key); if (g.role !== 'set') throw new Error('Only a playable set can join a group.'); const to = target ? this.target(s, target, g.division, 'umbrella') : null; g.parent = decision(to?.id || null); delete g.section; if (!to) for (const k of this.keys(s, g.id)) this.exclude(s, k, 'noUmbrella'); }, revision);
     }
 
+    // Franchise details: the dividers in order, each with its groups in order, in one change. A group from another franchise moves in.
+    applyLayout(s, groups, layout) {
+        const [franchise] = groups;
+        if (groups.length !== 1 || franchise.role !== 'umbrella') throw new Error('Group changed. Refresh and try again.');
+        const seen = new Set();
+        for (const { sectionId, ids } of layout) {
+            if (sectionId && s.sections.find(x => x.id === sectionId)?.groupId !== franchise.id) throw new Error('Section changed. Refresh and try again.');
+            ids.forEach((id, i) => {
+                const g = s.groups.find(x => x.id === id);
+                if (!g || g.role !== 'set' || g.division !== franchise.division || seen.has(id)) throw new Error('Group changed. Refresh and try again.');
+                seen.add(id);
+                if ((g.parent?.value || null) !== franchise.id) g.parent = decision(franchise.id);
+                if (sectionId) { if (g.section?.value !== sectionId) g.section = decision(sectionId); } else delete g.section;
+                if (g.order?.value !== i) g.order = decision(i);
+            });
+        }
+    }
+
     metadata(key, field, value, revision) {
         return this.change(s => { const g = this.group(s, key); g.metadata = decision({ ...g.metadata?.value, [field]: value }); }, revision);
     }
@@ -904,7 +927,7 @@ class LibraryOrganization {
     editSections({ action, groupId, sectionId, label, destinationId = null, keys = [], order = [], after = null, before = null, expectedRevision }) {
         return this.change(s => {
             const owner = this.group(s, groupId);
-            const section = s.sections.find(x => x.id === sectionId && x.groupId === owner.id);
+            let section = s.sections.find(x => x.id === sectionId && x.groupId === owner.id);
             const siblings = s.sections.filter(x => x.groupId === owner.id);
             // The built-in block (members under no divider) has the id ''. Renaming or moving it makes it a real divider, placed last.
             const sorted = () => [...siblings].sort((a, b) => (a.order?.value ?? Infinity) - (b.order?.value ?? Infinity) || a.label.value.localeCompare(b.label.value, undefined, { numeric: true }));
@@ -917,6 +940,10 @@ class LibraryOrganization {
                 for (const member of unfiled) member.section = decision(made.id);
                 return made.id;
             };
+            const blockName = { music: 'Albums', sfx: 'Packs', video: 'Series' }[owner.division] || 'Unsectioned';
+            // Moving the built-in block to another franchise makes it a real divider first.
+            if (action === 'moveSection' && sectionId === '') { sectionId = adopt(blockName); section = s.sections.find(x => x.id === sectionId); }
+            if (sectionId === '' && ['remove', 'toFranchise'].includes(action)) throw new Error('Rename or move that block first, then it is a divider.');
             const builtIn = action === 'rename' && sectionId === '';
             if (['rename', 'remove', 'toFranchise', 'moveSection'].includes(action) && !section && !builtIn) throw new Error('Section changed. Refresh and try again.');
             if (builtIn) {
@@ -945,6 +972,7 @@ class LibraryOrganization {
             } else if (action === 'toFranchise') {
                 // The divider becomes a franchise of its own; what sat under it moves along.
                 if (owner.role !== 'umbrella') throw new Error('Choose a franchise divider.');
+                if (![...s.groups.filter(x => x.parent?.value === owner.id), ...s.placements.filter(x => x.groupId.value === owner.id)].some(x => x.section?.value === sectionId)) throw new Error('That divider is empty. Put something in it first.');
                 const made = { id: randomUUID(), division: owner.division, role: 'umbrella', label: decision(section.label.value), parent: decision(null), metadata: decision({}) };
                 s.groups.push(made);
                 for (const g of s.groups.filter(x => x.parent?.value === owner.id && x.section?.value === sectionId)) { g.parent = decision(made.id); delete g.section; }
@@ -966,7 +994,7 @@ class LibraryOrganization {
             } else if (action === 'reorderSections') {
                 // The built-in block is drawn last anyway: a trailing '' needs no divider.
                 if (Array.isArray(order) && order.at(-1) === '') order = order.slice(0, -1);
-                if (Array.isArray(order) && order.includes('')) { const id = adopt({ music: 'Albums', sfx: 'Packs', video: 'Series' }[owner.division] || 'Unsectioned'); order = order.map(x => x || id); }
+                if (Array.isArray(order) && order.includes('')) { const id = adopt(blockName); order = order.map(x => x || id); }
                 if (!Array.isArray(order) || order.length !== siblings.length || new Set(order).size !== order.length || order.some(id => !siblings.some(x => x.id === id))) throw new Error('Section order changed. Refresh and try again.');
                 order.forEach((id, i) => { siblings.find(x => x.id === id).order = decision(i); });
             } else if (action === 'reorderMembers') {

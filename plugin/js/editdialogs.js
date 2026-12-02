@@ -1,7 +1,7 @@
 // Edit library dialogs (chunks 210, 266): combine, details, crop, online covers, franchise drop, leave.
 // One frame for all of them. app.js creates this once with the panel's helpers; nothing changes before the
 // dialog's own button is pressed. A click outside closes only the dialogs that hold no edits (`light`).
-window.StockEditDialogs = function createEditDialogs({ api, h, icon, toast, fileUrl, state, frameEditor, wave, apply, refresh, done, placeOf }) {
+window.StockEditDialogs = function createEditDialogs({ guard = () => {}, api, h, icon, toast, fileUrl, state, frameEditor, wave, apply, refresh, done, placeOf }) {
     const A = window.StockEditActions;
     const sameList = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
     const capWord = s => s[0].toUpperCase() + s.slice(1);
@@ -16,9 +16,12 @@ window.StockEditDialogs = function createEditDialogs({ api, h, icon, toast, file
     const cap = text => h('span', { class: 'sec-cap', text });
     const field = (label, control) => h('label', { class: 'field' }, h('span', { class: 'lab', text: label }), control);
     const group = (label, ...controls) => h('div', { class: 'field' }, h('span', { class: 'lab', text: label }), ...controls);
+    // Names are stored without " * ` # and up to 80 characters: the box takes no more, and drops those characters as they are typed.
+    const NAME_LIMIT = 80, STRIPPED = /["*`#]/g;
     const textInput = (label, value, extra = {}) => {
-        const input = h('input', { class: 'input', 'aria-label': label, autocomplete: 'off', spellcheck: 'false', maxlength: '200', ...extra });
+        const input = h('input', { class: 'input', 'aria-label': label, autocomplete: 'off', spellcheck: 'false', maxlength: String(NAME_LIMIT), ...extra });
         input.value = value || '';
+        input.addEventListener('input', () => { if (STRIPPED.test(input.value)) input.value = input.value.replace(STRIPPED, ''); STRIPPED.lastIndex = 0; });
         return input;
     };
     const readOnly = (text, iconId = 'folder') => {
@@ -268,7 +271,9 @@ window.StockEditDialogs = function createEditDialogs({ api, h, icon, toast, file
         if (parentId) {
             try { const parent = await api.openPlaylist(item.key.replace(/[^:]*$/, parentId)); place = A.placeName(parent.title || '', item.section); } catch { /* stays the loose head */ }
         }
-        const name = textInput('Name', item.title);
+        let plain = item.title; // the card may carry the franchise ("JoJo · Season 2"); only the stored name is edited
+        try { plain = ((await api.groupEditChoices()).groups || []).find(x => x.id === g.id)?.name || plain; } catch { /* the shown title stands */ }
+        const name = textInput('Name', plain);
         const startArtist = item.artist || item.author || '';
         const artist = music ? textInput('Artist', startArtist, { placeholder: 'Unknown' }) : null;
         let order = members.map(m => m.key), hidden = !!g.hidden;
@@ -312,13 +317,15 @@ window.StockEditDialogs = function createEditDialogs({ api, h, icon, toast, file
         const edited = h('span', { class: 'edited', hidden: !g.mine }, h('i', {}), 'Edited by you: the app won\'t rename it');
         const f = frame({ title: `${capWord(word)} details`, cls: 'details',
             onOk: async () => {
+                guard();
+                if (!name.value.trim()) throw new Error('Type a name first.');
                 let changedCover = false, applied = false;
                 if (pending) {
                     const path = await api.setCover(item.key, ...(pending === 'clear' ? ['clear'] : ['data', pending]));
                     if (pending === 'clear' || path) { item.localThumb = path || null; changedCover = true; }
                 }
                 const label = name.value.trim(), edit = { action: 'details', keys: [g.id] };
-                if (label !== item.title) edit.label = label;
+                if (label !== plain) edit.label = label;
                 if (artist && artist.value.trim() !== startArtist.trim()) { await apply({ action: 'rename', keys: [g.id], label, artist: artist.value.trim() }); delete edit.label; applied = true; }
                 if (hidden !== !!g.hidden) edit.hidden = hidden;
                 if (!sameList(order, members.map(m => m.key))) edit.members = order;
@@ -331,7 +338,7 @@ window.StockEditDialogs = function createEditDialogs({ api, h, icon, toast, file
                     toggle(hidden, 'Hidden while browsing', value => { hidden = value; }),
                     group(`Order · ${A.itemsWord(division, members.length)}`, members.length ? orderList(members, keys => { order = keys; }) : readOnly('Empty')),
                     edited))) });
-        name.addEventListener('input', () => { f.setOk(!!name.value.trim()); edited.hidden = !g.mine && name.value.trim() === item.title; });
+        name.addEventListener('input', () => { f.setOk(!!name.value.trim()); edited.hidden = !g.mine && name.value.trim() === plain; });
         f.show(name);
     }
 
@@ -348,7 +355,8 @@ window.StockEditDialogs = function createEditDialogs({ api, h, icon, toast, file
         const layout = real.map(x => ({ id: x.id, label: x.label, items: albums.filter(m => m.sectionId === x.id) }));
         const loose = albums.filter(m => !m.sectionId || !real.some(x => x.id === m.sectionId));
         if (loose.length || !layout.length) layout.unshift({ id: null, label: real.length ? 'Not in a divider' : capWord(words.group[1]), items: loose });
-        const original = new Map(layout.flatMap(sec => sec.items.map(m => [m.group.id, sec.id])));
+        const shape = () => JSON.stringify(layout.map(sec => [sec.id, sec.items.map(m => m.group.id)]));
+        const startShape = shape();
         const added = new Set();
         const list = h('div', { class: 'fsecs' });
         let hover = null, slotAt = null, lift = null;
@@ -382,6 +390,7 @@ window.StockEditDialogs = function createEditDialogs({ api, h, icon, toast, file
             const tick = now => { if (scroll(list, at.clientX, at.clientY, now)) place(at); raf = requestAnimationFrame(tick); };
             const end = () => {
                 document.removeEventListener('pointermove', place); document.removeEventListener('pointerup', drop); document.removeEventListener('keydown', key, true);
+                document.removeEventListener('pointercancel', end);
                 cancelAnimationFrame(raf); lift = null; hover = null; slotAt = null; paintSections();
             };
             const drop = () => {
@@ -393,7 +402,7 @@ window.StockEditDialogs = function createEditDialogs({ api, h, icon, toast, file
                 end();
             };
             const key = ev => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); end(); } };
-            document.addEventListener('pointermove', place); document.addEventListener('pointerup', drop); document.addEventListener('keydown', key, true);
+            document.addEventListener('pointermove', place); document.addEventListener('pointerup', drop); document.addEventListener('pointercancel', end); document.addEventListener('keydown', key, true);
             raf = requestAnimationFrame(tick); place(e);
         };
         // Add a group: groups outside this franchise, matched by title; Add puts it in the last divider.
@@ -427,11 +436,12 @@ window.StockEditDialogs = function createEditDialogs({ api, h, icon, toast, file
         const facts = [`${albums.length} ${albums.length === 1 ? words.group[0] : words.group[1]}`, tracks ? A.itemsWord(division, tracks) : '', `${real.length} divider${real.length === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
         const f = frame({ title: 'Franchise details', cls: 'details',
             onOk: async () => {
-                const moves = new Map();
-                for (const sec of layout) for (const m of sec.items) if (m.group.id && original.get(m.group.id) !== sec.id || added.has(m.group.id)) moves.set(sec.id, [...(moves.get(sec.id) || []), m.group.id]);
-                for (const [sectionId, keys] of moves) await apply({ action: 'move', keys, targetId: g.id, sectionId });
-                if (tag.value.trim() !== startTag) { await api.setFranchiseTag(item.key, tag.value.trim()); await refresh(); done('Changed the tag'); }
+                guard();
+                if (!name.value.trim()) throw new Error('Type a name first.');
+                // Everything is one edit, so one Save is one Undo step.
                 const edit = { action: 'details', keys: [g.id] };
+                if (shape() !== startShape) edit.layout = layout.map(sec => ({ sectionId: sec.id, ids: sec.items.map(m => m.group.id) }));
+                if (tag.value.trim() !== startTag) edit.tag = tag.value.trim();
                 if (name.value.trim() !== item.title) edit.label = name.value.trim();
                 if (color !== (g.color || 0)) edit.color = color;
                 if (hidden !== !!g.hidden) edit.hidden = hidden;
@@ -544,5 +554,11 @@ window.StockEditDialogs = function createEditDialogs({ api, h, icon, toast, file
         leaving = f.dlg;
         f.show();
     }
-    return { openDetailsDialog, openCombineDialog, openFranchiseDropDialog, openLeaveDialog, frame, swatches };
+    // Done found that another panel removed something edited here: drop just that change, or keep editing.
+    function openConflictDialog({ message, onDrop }) {
+        const f = frame({ title: "Couldn't save", cancelLabel: 'Keep editing', okLabel: 'Drop that change', onOk: async () => { f.dlg.close(); onDrop(); },
+            body: h('div', { class: 'dlg-b' }, h('p', { class: 'dlg-p', text: message }), h('p', { class: 'dlg-p', text: 'Drop that change to save the rest, or keep editing.' })) });
+        f.show();
+    }
+    return { openConflictDialog, openDetailsDialog, openCombineDialog, openFranchiseDropDialog, openLeaveDialog, frame, swatches };
 };

@@ -49,7 +49,7 @@ const { throwIfCancelled, cancelledError } = require('./core/cancel');
 const { testKey } = require('./core/keytest');
 const { LocalMedia } = require('./core/localmedia');
 const { groupCover, coverCandidates, albumExists } = require('./core/covers');
-const { clean: cleanOrganizationName, DIVISIONS } = require('./core/organization');
+const { clean: cleanOrganizationName, DIVISIONS, TAG_LIMIT } = require('./core/organization');
 const { importDrop, undoDrop, replanDrop, wavDuration } = require('./core/dropimport');
 const { PreviewCache } = require('./core/previewcache');
 const { isLink, resolveLink } = require('./core/links');
@@ -529,7 +529,7 @@ async function folderCards(items) {
 function organizationEdit(action) { const result = action(); searcher.cache.clear(); return result; }
 const ungroupCard = (key, revision) => organizationEdit(() => org().ungroup(key, revision));
 const moveCard = (key, name, artist, revision) => organizationEdit(() => org().edit({ action: 'rename', keys: [key], label: name, artist, expectedRevision: revision }));
-const setFranchiseTag = (key, tag) => organizationEdit(() => org().metadata(key, 'tag', cleanOrganizationName(tag).slice(0, 24)));
+const setFranchiseTag = (key, tag) => organizationEdit(() => org().metadata(key, 'tag', cleanOrganizationName(tag).slice(0, TAG_LIMIT)));
 const setDivider = (key, label) => organizationEdit(() => org().divider(key, label));
 
 // What an album / series / season holds, as normal cards (an album's tracks wear its cover).

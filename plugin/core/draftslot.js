@@ -22,7 +22,7 @@ function draftSlot({ real, open, run, use }) {
         },
         endPreview,
         // A failed save throws and keeps the draft.
-        save: () => { endPreview(); const saved = draft ? draft.save() : { changes: 0, removed: 0 }; show(null); return saved; },
+        save: options => { endPreview(); const saved = draft ? draft.save(options) : { changes: 0, removed: 0 }; show(null); return saved; },
         discard: () => show(null),
     };
 }

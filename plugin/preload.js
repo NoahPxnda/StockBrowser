@@ -63,7 +63,7 @@ contextBridge.exposeInMainWorld('stockAPI', {
     groupEditChoices: () => call('stock:groupEditChoices'),
     draftOpen: () => call('stock:draftOpen'),
     draftState: () => call('stock:draftState'),
-    draftSave: () => call('stock:draftSave'),
+    draftSave: options => call('stock:draftSave', options),
     draftDiscard: () => call('stock:draftDiscard'),
     draftPreview: steps => call('stock:draftPreview', steps),
     draftPreviewEnd: () => call('stock:draftPreviewEnd'),

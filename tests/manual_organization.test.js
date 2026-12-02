@@ -59,7 +59,7 @@ function fixture() {
         runSearch: async () => calls.push('search'), reopenAlbum: async () => calls.push('reopen'),
         leavePlaylistView() {}, paintLibView() {}, organizeFolders() {}, orgDivision: item => item.category, CSS: { escape: key => key },
         thumbObserver: { observe() {}, unobserve() {} }, waveObserver: { unobserve() {} }, stopHover() {},
-        cardTitle: i => i.title, titleBarBottom: () => 0, editDone: label => calls.push([label]), guardDrop() {},
+        cardTitle: i => i.title, titleBarBottom: () => 0, editDone: label => calls.push([label]), guardDrop() {}, serial: run => Promise.resolve().then(run),
         editSteps: async (steps, options) => { calls.push({ steps: JSON.parse(JSON.stringify(steps)), label: options.label }); return { created: [] }; },
         showMenu: (e, ...children) => { context.menu = children.flat().filter(Boolean); }, closeCardMenu() {}, cap: s => s[0].toUpperCase() + s.slice(1), KIND_LABEL: {} };
     const source = fs.readFileSync(require.resolve('../plugin/js/app.js'), 'utf8');
@@ -73,7 +73,7 @@ function fixture() {
     vm.runInNewContext(fs.readFileSync(require.resolve('../plugin/js/editdialogs.js'), 'utf8'), sandbox);
     context.editDialogs = sandbox.window.StockEditDialogs({ api, h: context.h, icon: () => null, toast: context.toast, fileUrl: x => x, state: context.state,
         frameEditor: () => ({ el: context.h('div'), load: async () => {}, draw() {}, reset() {}, changed: () => false, toDataURL: () => '' }),
-        apply: edit => context.applyGroupEdit(edit), refresh: async () => {}, done: () => {}, placeOf: () => '' });
+        apply: edit => context.applyGroupEdit(edit), guard() {}, refresh: async () => {}, done: () => {}, placeOf: () => '' });
     const run = code => vm.runInContext(code, context);
     const dialog = () => document.body.children.filter(e => e.tag === 'dialog' && !e.removed).at(-1);
     const steps = () => calls.filter(c => c.steps).flatMap(c => c.steps);

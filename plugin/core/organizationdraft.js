@@ -4,7 +4,8 @@ const { validateState, enforceOrigin } = require('./organization');
 
 const COLLECTIONS = { groups: x => x.id, sections: x => x.id, assets: x => x.key, placements: x => x.assetKey, exclusions: x => `${x.assetKey}|${x.kind}`, albumHistory: x => x.id };
 const rows = (state, name) => new Map((state[name] || []).map(x => [COLLECTIONS[name](x), x]));
-const conflict = () => new Error('The library changed while you edited, and your changes no longer fit. They\'re still here.');
+const conflict = what => new Error(what ? `${what} was removed in another panel. Your changes to it can't be saved.` : 'The library changed while you edited, and your changes no longer fit. They\'re still here.');
+const called = (row, key) => row?.label?.value ? `“${row.label.value}”` : row?.display?.value?.title ? `“${row.display.value.title}”` : 'Something you edited';
 
 // What a step changed, for the flash: card ids (groups, sections, moved files and their groups) and their divisions.
 function touched(before, after) {
@@ -28,7 +29,8 @@ function touched(before, after) {
 }
 
 // Three-way merge by row and field: our edits on top of whatever changed underneath (a scan, a download).
-function merge(base, ours, theirs) {
+// dropGone: a row our edits touched that another panel removed keeps the other panel's version instead of failing.
+function merge(base, ours, theirs, dropGone = false) {
     const out = structuredClone(theirs);
     for (const name of Object.keys(COLLECTIONS)) {
         const was = rows(base, name), mine = rows(ours, name), now = rows(out, name);
@@ -36,7 +38,7 @@ function merge(base, ours, theirs) {
             const a = was.get(key), b = mine.get(key), c = now.get(key);
             if (same(a, b)) continue;
             if (!b) { now.delete(key); continue; }
-            if (a && !c) throw conflict();
+            if (a && !c) { if (dropGone) continue; throw conflict(called(a)); }
             if (!c) { now.set(key, b); continue; }
             for (const field of new Set([...Object.keys(a || {}), ...Object.keys(b)])) {
                 if (same(a?.[field], b[field])) continue;
@@ -215,12 +217,12 @@ function openDraft(organization, from = null) {
         // A throwaway draft of the current draft state, for previews.
         fork: () => openDraft(organization, store.load()),
         discard: reload,
-        save() {
+        save({ dropGone = false } = {}) {
             const changes = store.past.length;
             if (!changes) return { changes: 0, removed: 0 };
             const current = organization.current();
             const mine = store.doc.state;
-            const state = current.revision === store.base.revision ? structuredClone(mine) : merge(store.base.state, mine, current.state);
+            const state = current.revision === store.base.revision ? structuredClone(mine) : merge(store.base.state, mine, current.state, dropGone);
             const divisions = new Set(store.past.flatMap(s => s.touched.divisions));
             const removed = dropEmptyDividers(state, divisions);
             try { validateState(state); } catch { throw conflict(); }

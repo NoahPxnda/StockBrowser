@@ -151,7 +151,7 @@ test('empty manual groups persist with division-aware cards and independent dupl
         assert.equal(projected.get(child.id).type, division === 'music' ? 'album' : division === 'video' ? 'season' : division === 'sfx' ? 'pack' : 'folder');
         assert.equal(f.org.groupItems([]).find(a => a.group.id === parent.id).playlist.count, 1);
         edit({ action: 'details', keys: [parent.id], color: 0 });
-        assert.equal(f.org.doc.state.groups.find(g => g.id === parent.id).color, undefined);
+        assert.equal(f.org.doc.state.groups.find(g => g.id === parent.id).color.value, 0); // None is the user's choice and is kept
     }
     edit({ action: 'create', division: 'music', role: 'set', label: 'Custom' });
     const id = f.org.doc.state.groups.at(-1).id;

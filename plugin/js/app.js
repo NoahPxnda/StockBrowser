@@ -148,8 +148,10 @@
         toast(label, 'ok', quiet ? null : { label: 'Undo', run: () => undoGroupEdit() }, 5000);
     }
     // Several group or divider edits as one undo step; null when refused (the toast says why).
-    async function editSteps(steps, { label, quiet, fold } = {}) {
+    function editSteps(steps, options) { return serial(() => editStepsNow(steps, options)); }
+    async function editStepsNow(steps, { label, quiet, fold } = {}) {
         try {
+            guardDrop();
             const { revision } = await api.groupEditChoices();
             const result = await api.editSteps(steps, { revision, fold, label: fold ? undefined : label }); // a folded step keeps the first step's name
             await refreshManualView();
@@ -163,6 +165,9 @@
     }
 
     // While an Explorer drop is adding files the draft is closed, so edits would hit the saved library.
+    // Undo, Redo and edits read the revision, then write it: one at a time, so fast keys never race ("Stale organization revision").
+    let editQueue = Promise.resolve();
+    function serial(run) { const next = editQueue.then(run); editQueue = next.catch(() => {}); return next; }
     function guardDrop() {
         if (editMode && dropBusy) throw new Error('Wait until the files are added.');
     }
@@ -1780,7 +1785,7 @@
     function clearEditSelection() { groupSel.clear(); divSel.clear(); selAnchor = null; setBasket(Sel.empty()); paintGroupSel(); }
     // What an element stands for: { kind: 'g' | 'f' | 'v' | 'i', id }, or null when it can't be selected.
     function selOf(el) {
-        if (el.matches(DIVIDER_SEL)) return el.dataset.section ? { kind: 'v', id: `${el.dataset.owner}|${el.dataset.section}` } : null;
+        if (el.matches(DIVIDER_SEL)) return { kind: 'v', id: `${el.dataset.owner}|${el.dataset.section || ''}` }; // the built-in block has no section id
         const key = el.matches('.fr-head') ? el.parentElement.dataset.key : el.dataset.key;
         const item = itemByKey(key);
         if (!item || !editEligible(item)) return null;
@@ -1960,9 +1965,18 @@
         try {
             if (await settleRename() === false) return false; // the toast already says why
             let saved;
-            try { saved = await api.draftSave(); } catch {
+            try { saved = await api.draftSave(); } catch (err) {
                 saveFailed = true; paintEditBar();
-                toast("Couldn't save your changes. They're still here: try Done again.", 'err');
+                if (/removed in another panel/.test(err.message)) { // name what collided and offer a way out
+                    editDialogs.openConflictDialog({ message: err.message, onDrop: async () => {
+                        try { saved = await api.draftSave({ dropGone: true }); } catch (again) { toast(again.message, 'err'); return; }
+                        saveFailed = false;
+                        if (saved?.changes) toast(`Saved ${plural(saved.changes, 'change')}`, 'ok');
+                        await leaveEdit();
+                    } });
+                    return false;
+                }
+                toast(`Couldn't save your changes: ${err.message} They're still here.`, 'err');
                 return false;
             }
             if (saved?.changes) toast(`Saved ${plural(saved.changes, 'change')}${saved.removed ? ` · removed ${plural(saved.removed, 'empty divider')}` : ''}`, 'ok');
@@ -2102,7 +2116,7 @@
     // ---------- Move destinations (drag and drop) ----------
     // The built-in block of a franchise (no section id) can only be renamed.
     function renameBuiltinSection(groupId, label) {
-        const name = h('input', { class: 'input', 'aria-label': 'Section name', autocomplete: 'off', maxlength: '200', placeholder: 'Section name' });
+        const name = h('input', { class: 'input', 'aria-label': 'Section name', autocomplete: 'off', maxlength: '80', placeholder: 'Section name' });
         name.value = label;
         const submit = async () => {
             try {
@@ -3123,8 +3137,10 @@
         await refreshManualView();
         flash(touched.ids);
     }
-    async function undoGroupEdit() {
+    function undoGroupEdit() { return serial(undoNow); }
+    async function undoNow() {
         try {
+            guardDrop();
             const { revision, canUndo } = await api.groupEditChoices();
             if (!canUndo) return toast('No group edit to undo.', 'err');
             const label = editMode ? (await api.draftState())?.undo : '';
@@ -3149,7 +3165,8 @@
         return kept;
     }
     // One manual edit: current revision, one request, then refresh. Throws, so a dialog can show the message.
-    async function applyGroupEdit(edit) {
+    function applyGroupEdit(edit) { return serial(() => applyNow(edit)); }
+    async function applyNow(edit) {
         try {
             guardDrop();
             const { revision } = await api.groupEditChoices();
@@ -3162,8 +3179,10 @@
         if (!editMode) return toast('Saved. Ctrl+Z undoes it.', 'ok');
         editDone(edit.action === 'rename' ? `Renamed to ${window.StockEditActions.quote(edit.label)}` : { merge: 'Combined into one', disc: 'Combined into one', details: 'Saved the details' }[edit.action] || 'Changed');
     }
-    async function redoGroupEdit() {
+    function redoGroupEdit() { return serial(redoNow); }
+    async function redoNow() {
         try {
+            guardDrop();
             const { revision, canRedo } = await api.groupEditChoices();
             if (!canRedo) return toast('No group edit to redo.', 'err');
             const label = editMode ? (await api.draftState())?.redo : '';
@@ -3329,11 +3348,11 @@
         const ids = [...(target?.ids || selectedIds(kind))].sort((a, b) => rank(a) - rank(b)), n = ids.length;
         const meta = id => choices.groups.find(g => g.id === id);
         if (kind === 'v') {
-            const dividers = ids.map(id => { const [owner, section] = id.split('|'); return { id, owner, section, name: choices.sections.find(s => s.id === section)?.name || 'divider' }; });
-            const { owner, section } = dividers[0], own = choices.sections.filter(s => s.groupId === owner), division = meta(owner)?.division;
+            const dividers = ids.map(id => { const [owner, section] = id.split('|'); return { id, owner, section, name: choices.sections.find(s => s.id === section)?.name || elementFor('v', id)?.getAttribute('aria-label')?.replace(/^Divider /, '') || 'divider' }; });
+            const { owner, section } = dividers[0], own = dividerOrder(owner), division = meta(owner)?.division;
             const name = n === 1 ? dividers[0].name : `${n} dividers`;
             return { kind, ids, dividers, division, name, title: name,
-                ctx: { kind, division, count: n, atStart: own[0]?.id === section, atEnd: own.at(-1)?.id === section, franchise: meta(owner)?.name || '' } };
+                ctx: { kind, division, count: n, atStart: own[0] === section, atEnd: own.at(-1) === section, franchise: meta(owner)?.name || '' } };
         }
         const items = ids.map(itemByKey).filter(Boolean);
         if (!items.length) return null;
@@ -3370,12 +3389,8 @@
     const editMenu = (e, item) => menuOn(e, item.group ? (item.group.role === 'umbrella' ? 'f' : 'g') : 'i', item.key);
     const trackEditMenu = (e, m) => menuOn(e, 'i', m.key);
     const ungroupedMenu = (e, item) => menuOn(e, 'i', item.key);
-    // The built-in block (no id) can only be renamed.
-    function sectionMenu(e, f, s) {
-        if (s.id) return menuOn(e, 'v', `${f.group.id}|${s.id}`);
-        e.preventDefault(); e.stopPropagation();
-        showMenu(e, mi('Rename section…', () => renameBuiltinSection(f.group.id, s.label), { k: keyOf('edit.rename') }));
-    }
+    // The built-in block (no id) is a divider like the others: it can be moved, and renaming it makes it a real one.
+    function sectionMenu(e, f, s) { return menuOn(e, 'v', `${f.group.id}|${s.id || ''}`); }
     // Empty space in the grid while editing.
     async function emptyEditMenu(e) {
         e.preventDefault();
@@ -3489,7 +3504,7 @@
         if (info.kind === 'g' && info.metas.some(m => !m.parentId)) return toast(`${A.words(info.division).looseHead} are ordered by name`);
         const ids = info.metas.map(m => m.id);
         const settled = info.metas.every(m => {
-            const siblings = manualChoices.groups.filter(g => g.division === m.division && g.parentId === m.parentId && (m.parentId || g.role === 'umbrella'));
+            const siblings = manualChoices.groups.filter(g => g.division === m.division && g.parentId === m.parentId && (m.parentId || g.role === 'umbrella') && (g.sectionId || null) === (m.sectionId || null)); // a divider is its own run
             const moving = siblings.filter(g => ids.includes(g.id)).length;
             return siblings.slice(0, moving).some(g => g.id === m.id);
         });
@@ -3501,6 +3516,7 @@
         const item = info.items[0], owner = itemByKey(item.inlineOf);
         if (!owner) return;
         try {
+            guardDrop();
             const frame = frameEditor();
             await frame.load(item.localThumb ? fileUrl(item.localThumb) : await api.coverImage('url', item.thumb));
             await api.setCover(owner.key, 'data', frame.toDataURL());
@@ -6226,6 +6242,7 @@
         input.addEventListener('input', paint);
         const f = editDialogs.frame({ title: 'Franchise tag',
             onOk: async () => {
+                guardDrop();
                 if (input.value.trim() !== start) { await api.setFranchiseTag(item.key, input.value.trim()); await refreshManualView(); if (editMode) editDone('Changed the tag'); }
                 if (color !== startColor) await applyGroupEdit({ action: 'details', keys: [item.group.id], color });
             },
@@ -6237,7 +6254,7 @@
     }
     // The name of a new divider before a track; it is only a line in this panel.
     function openDividerDialog(item) {
-        const input = h('input', { class: 'input', 'aria-label': 'Name', maxlength: '200', autocomplete: 'off', spellcheck: 'false' });
+        const input = h('input', { class: 'input', 'aria-label': 'Name', maxlength: '80', autocomplete: 'off', spellcheck: 'false' });
         input.value = nextDiscLabel(item);
         const f = editDialogs.frame({ title: `Divider before “${item.title}”`, light: true,
             onOk: async () => {
@@ -6627,7 +6644,7 @@
     justAdded = window.StockJustAdded({ api, $, h, icon, state, coverEl: item => coverEl(item), findAlbum: id => state.items.find(i => i.group?.id === id),
         applied: dropReapplied, undo: undoLastDrop, show: showDropped, editAlbum: row => showKind(row.division) });
     const { frameEditor } = window.StockCoverEdit({ h });
-    const editDialogs = window.StockEditDialogs({ api, h, icon, toast, fileUrl, state, wave: item => stillWave(item), frameEditor, apply: applyGroupEdit, refresh: refreshManualView, done: label => editDone(label),
+    const editDialogs = window.StockEditDialogs({ guard: guardDrop, api, h, icon, toast, fileUrl, state, wave: item => stillWave(item), frameEditor, apply: applyGroupEdit, refresh: refreshManualView, done: label => editDone(label),
         placeOf: item => { const owner = !ungroupedByKey.has(item.key) && (itemByKey(item.inlineOf) || listView?.item); return owner ? cardTitle(owner) : 'Ungrouped'; } });
 
     // ---------- collections ----------

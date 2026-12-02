@@ -2116,16 +2116,16 @@
     // ---------- Move destinations (drag and drop) ----------
     // The built-in block of a franchise (no section id) can only be renamed.
     function renameBuiltinSection(groupId, label) {
-        const name = h('input', { class: 'input', 'aria-label': 'Section name', autocomplete: 'off', maxlength: '80', placeholder: 'Section name' });
+        const name = h('input', { class: 'input', 'aria-label': 'Divider name', autocomplete: 'off', maxlength: '80', placeholder: 'Divider name' });
         name.value = label;
         const submit = async () => {
             try {
                 guardDrop();
                 await api.editSections({ action: 'rename', groupId, sectionId: '', label: name.value, expectedRevision: (await api.groupEditChoices()).revision });
-                f.dlg.close(); await refreshManualView(); editDone('Changed');
+                f.dlg.close(); await refreshManualView(); editDone('Renamed the divider');
             } catch (err) { toast(err.message, 'err'); throw err; }
         };
-        const f = editDialogs.frame({ title: 'Rename section', light: true, note: 'Nothing changes on disk.', onOk: submit,
+        const f = editDialogs.frame({ title: 'Rename divider', light: true, note: 'Nothing changes on disk.', onOk: submit,
             body: h('div', { class: 'dlg-b' }, h('label', { class: 'field' }, h('span', { class: 'lab', text: 'Name' }), name)) });
         f.show(name);
     }
@@ -2294,7 +2294,7 @@
         }
     }
     function startEditDrag(press) {
-        if (!manualChoices || !manualDivision()) return toast('Group choices are unavailable. Reopen Edit groups to refresh.', 'err');
+        if (!manualChoices || !manualDivision()) return toast('Group choices are unavailable. Reopen Edit library to refresh.', 'err');
         closeCardMenu();
         const picked = dragSelection(press);
         if (!picked) return toast('Only your own files and groups can be moved.', 'err');
@@ -3127,7 +3127,7 @@
 
     function clearGroupSel() { groupSel.clear(); selAnchor = null; paintGroupSel(); }
     function paintGroupSel() {
-        if (editMode) { $('#groupBar')?.remove(); paintEditBar(); }
+        if (editMode) paintEditBar();
     }
     async function showStep() {
         if (!editMode) return refreshManualView();
@@ -3142,12 +3142,12 @@
         try {
             guardDrop();
             const { revision, canUndo } = await api.groupEditChoices();
-            if (!canUndo) return toast('No group edit to undo.', 'err');
+            if (!canUndo) return toast('Nothing to undo.', 'err');
             const label = editMode ? (await api.draftState())?.undo : '';
             await api.undoOrganization(revision);
             clearEditSelection(); await showStep();
             dropToastUndo();
-            toast(label ? `Undone: ${label}` : 'Group edit undone.', 'ok', null, 5000);
+            toast(label ? `Undone: ${label}` : 'Undone.', 'ok', null, 5000);
             refreshEditActions();
         } catch (err) {
             if (/stale|changed|refresh/i.test(err.message)) await refreshManualView().catch(() => {});
@@ -3177,19 +3177,19 @@
         }
         await refreshManualView();
         if (!editMode) return toast('Saved. Ctrl+Z undoes it.', 'ok');
-        editDone(edit.action === 'rename' ? `Renamed to ${window.StockEditActions.quote(edit.label)}` : { merge: 'Combined into one', disc: 'Combined into one', details: 'Saved the details' }[edit.action] || 'Changed');
+        editDone(edit.action === 'rename' ? `Renamed to ${window.StockEditActions.quote(edit.label)}` : { merge: 'Combined into one', disc: 'Combined into one', details: 'Saved the details' }[edit.action] || 'Saved');
     }
     function redoGroupEdit() { return serial(redoNow); }
     async function redoNow() {
         try {
             guardDrop();
             const { revision, canRedo } = await api.groupEditChoices();
-            if (!canRedo) return toast('No group edit to redo.', 'err');
+            if (!canRedo) return toast('Nothing to redo.', 'err');
             const label = editMode ? (await api.draftState())?.redo : '';
             await api.redoOrganization(revision);
             clearEditSelection(); await showStep();
             dropToastUndo();
-            toast(label ? `Redone: ${label}` : 'Group edit redone.', 'ok', null, 5000);
+            toast(label ? `Redone: ${label}` : 'Redone.', 'ok', null, 5000);
             refreshEditActions();
         } catch (err) {
             if (/stale|changed|refresh/i.test(err.message)) await refreshManualView().catch(() => {});
@@ -3752,7 +3752,6 @@
     document.addEventListener('mousedown', e => {
         if (treeDrawerOpen() && !e.target.closest?.('#editTree, #editTreeBtn, #cardMenu, dialog')) closeTreeDrawer();
     });
-    const focusedCard = () => document.activeElement?.closest?.('.card') || null;
     async function ungroupCard(item) {
         try {
             await api.ungroup(item.key);
@@ -6532,7 +6531,7 @@
     actions.add({ id: 'random', title: ctx => `Random ${Act.noun(ctx.kind, 1)}`, keywords: 'shuffle pick play', hint: 'opens the player', run: ctx => listRandom(ctx, 25, true) });
     actions.add({ id: 'shuffle-again', title: 'Shuffle again', keywords: 'random new', when: ctx => ctx.randomOpen, run: () => shuffleAgain() });
     const inEditScope = ctx => ctx.scope === 'folders' || ctx.scope === 'library';
-    actions.add({ id: 'edit-manual', title: () => (editMode ? 'Finish editing groups' : 'Edit groups'), keywords: 'organise organization select groups move', hint: 'library', when: inEditScope, run: () => setEditMode(!editMode) });
+    actions.add({ id: 'edit-manual', title: () => (editMode ? 'Finish editing library' : 'Edit library'), keywords: 'organise organization select groups move', hint: 'library', when: inEditScope, run: () => setEditMode(!editMode) });
     actions.add({ id: 'edit-undo', title: 'Undo last organization change', keywords: 'organise organization undo revert', hint: 'library', when: ctx => inEditScope(ctx) && groupCanUndo, run: () => undoGroupEdit() });
     Act.addScopeActions(actions, goScope);
     for (const kind of ALL_KINDS) {

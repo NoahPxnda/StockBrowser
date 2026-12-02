@@ -522,28 +522,6 @@ window.StockEditDialogs = function createEditDialogs({ guard = () => {}, api, h,
         f.show(name);
     }
 
-    // A franchise dropped on a franchise: merge them, or turn each dragged one into a divider of the target.
-    function openFranchiseDropDialog(keys, target, names) {
-        const request = async action => {
-            const { revision } = await api.groupEditChoices();
-            const edit = { action, keys, targetId: target.id, expectedRevision: revision };
-            edit.confirmation = (await api.previewGroupEdit(edit)).confirmation;
-            await apply(edit);
-        };
-        const merge = h('button', { type: 'button', class: 'btn', onclick: async () => {
-            merge.disabled = true; f.setOk(false);
-            try { await request('merge'); f.dlg.close(); } catch (err) { f.fail(err); merge.disabled = false; f.setOk(true); }
-        } }, 'Merge franchises');
-        const named = names.map(n => `"${n}"`).join(', ');
-        const f = frame({ title: `Drop on ${target.name}`, light: true, note: 'Nothing changes on disk.', extra: [merge], okLabel: 'Add as divider', onOk: () => request('nest'),
-            body: h('div', { class: 'dlg-b' }, h('dl', { class: 'drop-options' },
-                h('dt', { text: 'Add as divider' }),
-                h('dd', { text: `${named} ${names.length === 1 ? 'becomes one divider' : 'become dividers'} in ${target.name}. The albums move into ${names.length === 1 ? 'it' : 'them'} and the original dividers are removed.` }),
-                h('dt', { text: 'Merge franchises' }),
-                h('dd', { text: `Keep the name ${target.name} and all dividers from the combined franchises.` }))) });
-        f.show();
-    }
-
     // Leaving Edit library with unsaved changes. Enter saves, Esc keeps editing.
     let leaving = null;
     function openLeaveDialog({ changes, onSave, onDiscard }) {
@@ -560,5 +538,5 @@ window.StockEditDialogs = function createEditDialogs({ guard = () => {}, api, h,
             body: h('div', { class: 'dlg-b' }, h('p', { class: 'dlg-p', text: message }), h('p', { class: 'dlg-p', text: 'Drop that change to save the rest, or keep editing.' })) });
         f.show();
     }
-    return { openConflictDialog, openDetailsDialog, openCombineDialog, openFranchiseDropDialog, openLeaveDialog, frame, swatches };
+    return { openConflictDialog, openDetailsDialog, openCombineDialog, openLeaveDialog, frame, swatches };
 };

@@ -88,13 +88,13 @@ function describe(before, after) {
     const relabelled = sections.changed('label').filter(([a, b]) => name(a) !== name(b));
     if (relabelled.length) return `Renamed divider ${name(relabelled[0][0])} to ${name(relabelled[0][1])}`;
     const sectioned = groups.changed('section').concat(placements.changed('section')).filter(([a, b]) => a.section?.value !== b.section?.value);
-    if (sectioned.length) return `Moved ${many(sectioned, 'item')} under a divider`;
+    if (sectioned.length) return `Put ${many(sectioned, 'item')} in a divider`;
     const coloured = groups.changed('color').filter(([a, b]) => a.color?.value !== b.color?.value);
     if (coloured.length) return `Changed the colour of ${one(coloured.map(x => x[1]))}`;
     const hidden = groups.changed('hidden').filter(([a, b]) => !!a.hidden !== !!b.hidden);
     if (hidden.length) return `${hidden[0][1].hidden ? 'Hid' : 'Showed'} ${one(hidden.map(x => x[1]))}`;
-    if (groups.changed('order').length || sections.changed('order').length || placements.changed('order').length) return 'Reorder';
-    return 'Change';
+    if (groups.changed('order').length || sections.changed('order').length || placements.changed('order').length) return 'Changed the order';
+    return 'Edited the library';
 }
 
 // The part of OrganizationStore that LibraryOrganization uses, in memory, with many undo steps.

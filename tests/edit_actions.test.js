@@ -45,7 +45,7 @@ test('franchise, divider, file and background menus', () => {
 });
 
 test('no menu says collection, or a bare Group or Merge', () => {
-    for (const division of A.NAME_ORDERED) for (const kind of ['g', 'f', 'v', 'i', 'idiv', 'bg']) for (const count of [1, 2]) {
+    for (const division of A.NAME_ORDERED) for (const kind of ['g', 'f', 'v', 'i', 'bg']) for (const count of [1, 2]) {
         for (const r of A.menuRows({ kind, division, count, inGroup: true, inFranchise: true, panel: true, hasGroups: true, hasFranchises: true, first: 'X', franchise: 'X' })) {
             const text = `${r.label || ''} ${r.sub || ''}`;
             assert.doesNotMatch(text, /collection/i);

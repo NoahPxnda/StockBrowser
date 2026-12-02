@@ -73,10 +73,8 @@
                 one && row('right', 'Move right', { key: 'Alt+→', disabled: !!c.atEnd }),
                 row('toFranchise', one ? 'Make it a franchise' : `Make ${n} franchises`),
                 SEP,
-                danger('removeDivider', one ? 'Remove divider' : `Remove ${n} dividers`, `Its ${w.group[1]} stay in ${quote(c.franchise)}`),
+                danger('removeDivider', one ? 'Remove divider' : `Remove ${n} dividers`, `${one ? 'Its' : 'Their'} ${w.group[1]} stay in ${quote(c.franchise)}`),
             ];
-        } else if (c.kind === 'idiv') {
-            rows = [row('rename', 'Rename', { key: 'F2' }), SEP, row('removeDivider', 'Remove divider', { key: 'Del', danger: true })];
         } else if (c.kind === 'i') {
             const audio = c.division === 'music' || c.division === 'sfx';
             rows = [

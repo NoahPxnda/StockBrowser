@@ -143,7 +143,7 @@ test('Ungrouped loads the whole list, restarts on a revision change and ignores 
     await f.run('setEditMode(true)');
     await f.run('loadUngrouped()');
     whole();
-    assert.equal(queries.at(-1).limit, 200);
+    assert.equal(queries.at(-1).limit, 20000);
     bump = true;
     await f.run('loadUngrouped()');
     whole();

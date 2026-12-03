@@ -97,6 +97,9 @@
         for (const en of entries) {
             if (!en.isIntersecting) continue;
             picsAhead.unobserve(en.target);
+            // On screen first: pictures ahead must not split the bandwidth with the ones you're looking at.
+            const r = en.boundingClientRect;
+            en.target.fetchPriority = r.top < window.innerHeight && r.bottom > 0 ? 'high' : 'low';
             if (!en.target.getAttribute('src')) en.target.src = en.target.dataset.src; // GIF autoplay may have set it already
         }
     }, { rootMargin: '200% 0px', scrollMargin: '200% 0px' });

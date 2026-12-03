@@ -77,6 +77,8 @@ test('pixabay video parsing skips empty sizes and filters vertical', async () =>
     assert.equal(a.title, 'sky, clouds, blue');
     assert.equal(a.variants.length, 4);
     assert.equal(a.authorUrl, 'https://pixabay.com/users/Coverr-2/');
+    assert.equal(a.thumb, 'https://cdn.pixabay.com/t.jpg'); // cards: the small still loads fast
+    assert.equal(a.thumbLarge, 'https://cdn.pixabay.com/m.jpg');
     const b = pixabay.videoAsset(PIXABAY_VIDEOS.hits[1]);
     assert.equal(b.variants.length, 1);
 

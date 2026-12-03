@@ -19,13 +19,15 @@ function videoAsset(h) {
             quality: qualityLabel(f.width, f.height), width: f.width, height: f.height,
             url: f.url, ext: extFromUrl(f.url, 'mp4'), bytes: f.size || null,
         }));
-    const thumb = v.medium?.thumbnail || v.small?.thumbnail || v.tiny?.thumbnail || v.large?.thumbnail || '';
+    // Cards are a few hundred pixels wide: the 640 px still loads in a quarter of the time of the 1280 px one.
+    const thumb = v.tiny?.thumbnail || v.small?.thumbnail || v.medium?.thumbnail || v.large?.thumbnail || '';
+    const thumbLarge = v.medium?.thumbnail || v.large?.thumbnail || thumb;
     const big = v.large?.url ? v.large : v.medium;
     return {
         key: assetKey(NAME, 'video', h.id), source: NAME, id: String(h.id), kind: 'video',
         title: titleFromTags(h.tags, `Pixabay video ${h.id}`), tags: h.tags || '',
         author: h.user || '', authorUrl: userUrl(h), pageUrl: h.pageURL || '',
-        thumb, preview: (v.tiny?.url || v.small?.url || ''), previewLarge: (v.medium?.url || big?.url || ''),
+        thumb, thumbLarge, preview: (v.tiny?.url || v.small?.url || ''), previewLarge: (v.medium?.url || big?.url || ''),
         duration: h.duration || 0, width: big?.width || 0, height: big?.height || 0,
         license: 'Pixabay Content License', licenseUrl: 'https://pixabay.com/service/license-summary/', credit: false,
         variants,

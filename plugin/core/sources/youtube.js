@@ -260,6 +260,6 @@ function countByFolder(settings, map) {
 }
 
 module.exports = {
-    NAME, KINDS, DEFAULT_OFF, search, asset, playlistAsset, classify, isoDuration, liveExcluded, videoById, playlistById,
+    NAME, KINDS, DEFAULT_OFF, search, asset, playlistAsset, classify, isoDuration, videoById, playlistById,
     existingFiles, existingFilesNow, rescanExisting, countByFolder, scanFolders, label: 'YouTube', keyUrl: 'https://console.cloud.google.com/apis/library/youtube.googleapis.com',
 };

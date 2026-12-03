@@ -16,7 +16,7 @@ const { finished } = require('stream/promises');
 const { pickVideoVariant, QUALITY_ORDER, isMusic, siteHeaders } = require('./sources/common');
 const { extractMatching } = require('./unzip');
 const { throwIfCancelled, cancelledError } = require('./cancel');
-const { readJson, replaceFileSync, writeJsonAtomic } = require('./jsonfile');
+const { readJson, replaceFileSync, writeJsonAtomic, sleepSync } = require('./jsonfile');
 const { usageText, sidecarPath, writeSidecar } = require('./usage');
 const appdirs = require('./appdirs');
 
@@ -196,7 +196,7 @@ class Library {
                         const age = Date.now() - fs.statSync(lock).mtimeMs;
                         if (age > 30000) { fs.rmSync(lock); continue; }
                     } catch (readError) { if (!['ENOENT', 'EPERM'].includes(readError.code)) throw readError; }
-                    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+                    sleepSync(25);
                 }
             }
             const tmp = `${this.indexFile}.${crypto.randomUUID()}.tmp`;
@@ -843,7 +843,7 @@ class Library {
             const list = idx.collections || (idx.collections = []);
             const same = list.find(c => c.name.toLowerCase() === clean.toLowerCase());
             if (same) return same.id;
-            const id = `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+            const id = `c${Date.now().toString(36)}${crypto.randomUUID().slice(0, 4)}`;
             list.push({ id, name: clean, items: [] });
             return id;
         });
@@ -999,4 +999,4 @@ function migrateIndex(oldDir, newDir) {
     return true;
 }
 
-module.exports = { looksLikeHtml, Library, slug, saveGroup, kindMatches, migrateIndex, moveFile, SAVE_DIRS, safeExt, occupiedStem };
+module.exports = { looksLikeHtml, Library, slug, saveGroup, kindMatches, migrateIndex, SAVE_DIRS, safeExt, occupiedStem };

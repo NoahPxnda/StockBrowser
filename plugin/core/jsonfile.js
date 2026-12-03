@@ -18,13 +18,16 @@ function readJson(file, fallback, onBad) {
     }
 }
 
+// Blocks this thread for ms (retry back-off in synchronous file code).
+const sleepSync = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
 // Windows scanners can briefly deny replacement after a file has been closed.
 function replaceFileSync(temporary, file) {
     for (let attempt = 0; ; attempt++) {
         try { fs.renameSync(temporary, file); return; }
         catch (error) {
             if (attempt >= 4 || !['EPERM', 'EACCES', 'EBUSY'].includes(error.code)) throw error;
-            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+            sleepSync(25);
         }
     }
 }
@@ -44,4 +47,4 @@ function writeFileAtomic(file, content) {
 
 function writeJsonAtomic(file, data, space) { writeFileAtomic(file, JSON.stringify(data, null, space)); }
 
-module.exports = { readJson, replaceFileSync, writeFileAtomic, writeJsonAtomic };
+module.exports = { readJson, sleepSync, replaceFileSync, writeFileAtomic, writeJsonAtomic };

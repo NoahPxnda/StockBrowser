@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const pause = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const { sleepSync: pause } = require('./jsonfile');
 
 // A dead writer must not leave recovery permanently locked out; a live one is waited for up to waitMs.
 function withLock(file, action, { waitMs = 5000 } = {}) {

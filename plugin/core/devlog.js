@@ -360,4 +360,4 @@ class DevLog {
         if (s.samples >= 5) { this.snapshot(s); this.samples = null; }
     }
 }
-module.exports = { DevLog, scrub, lastSeq, SLOW_MS };
+module.exports = { DevLog, SLOW_MS };

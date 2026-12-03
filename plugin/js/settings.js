@@ -599,29 +599,10 @@ window.StockSettings = function createSettings(ctx) {
     ];
     // Key sites by what they offer (Settings and the welcome step share this). Recommended sites
     // lead their group and carry a tag; each credential guide explains access and pricing.
-    const KEY_GROUPS = [
-        ['Video & photos', ['pixabay', 'youtube', 'pexels', 'unsplash', 'flickr', 'smithsonian', 'brave']],
-        ['Sound & music', ['freesound', 'jamendo']],
-        ['GIFs', ['giphy', 'klipy']],
-        ['Paid (your own account)', ['shutterstock']],
-    ];
     const KEY_PLAN = { brave: 'metered', shutterstock: 'paid' };
     const KEY_RECOMMENDED = new Set(['youtube', 'pixabay', 'freesound', 'giphy', 'brave']);
     const recTag = name => KEY_RECOMMENDED.has(name) ? h('span', { class: 'pill recommended rec', text: 'Recommended' }) : null;
     const sourceBadges = src => [recTag(src.name), src.aiOnly ? h('span', { class: 'pill rec ai', text: 'AI only' }) : null, src.paid ? h('span', { class: 'pill rec paid', text: 'Paid' }) : null].filter(Boolean);
-    // Sites with keys, grouped; a group starts open when it holds a recommended site or one still without a key.
-    function keyGroupBlocks(items, nameOf, rowOf, hasKey) {
-        const by = new Map(items.map(x => [nameOf(x), x]));
-        const listed = new Set(KEY_GROUPS.flatMap(([, n]) => n));
-        const groups = [...KEY_GROUPS, ['More', [...by.keys()].filter(n => !listed.has(n))]];
-        return groups.map(([title, names]) => {
-            const rows = names.filter(n => by.has(n)).map(n => by.get(n));
-            if (!rows.length) return null;
-            const open = rows.some(x => KEY_RECOMMENDED.has(nameOf(x)) && !hasKey(x));
-            return h('details', { class: 'kgrp', open }, h('summary', {}, h('span', { text: title })),
-                h('div', { class: 'kgrp-rows' }, ...rows.map(rowOf)));
-        }).filter(Boolean);
-    }
     // Where one media type saves; the welcome page shows the same paths.
     function saveDirOf(g, s) {
         const dirs = s.saveDirs || {};

@@ -230,7 +230,7 @@
     const countLocal = by => { draftInfo = { ...draftInfo, changes: Math.max(0, draftInfo.changes + by) }; };
     // A group card the page makes up for N, until the draft's own card replaces it.
     function madeUpGroup(label, count) {
-        const id = 'new-' + Math.random().toString(36).slice(2, 10), division = manualDivision();
+        const id = 'new-' + crypto.randomUUID().slice(0, 8), division = manualDivision();
         const unit = state.kind === 'video' ? 'video' : 'track';
         return { key: `folders:${state.kind}:${id}`, source: 'folders', id, kind: state.kind, title: label, tags: '', division, sectionId: null, author: '', authorUrl: '', pageUrl: '', thumb: '', localThumb: null, preview: '', previewLarge: '', duration: 0, width: 0, height: 0, license: 'Your file', licenseUrl: '', credit: false, nc: false, variants: [], downloaded: null, ready: false, aiTags: [], inProject: false,
             playlist: { count, unit, folder: 'series' }, group: { franchise: false, tag: '', music: 0, id, stable: true, role: 'set', division, album: label, type: 'series', color: 0, ai: false, mine: true } };

@@ -30,7 +30,7 @@ test('album track titles drop hierarchical numbering without changing stored nam
 
 test('source pills preserve independent Recommended, AI only and Paid flags', () => {
     const start = settings.indexOf('    const KEY_RECOMMENDED =');
-    const end = settings.indexOf('    // Sites with keys, grouped;');
+    const end = settings.indexOf('    // Where one media type saves;');
     const context = { h };
     vm.runInNewContext(settings.slice(start, end) + '\nglobalThis.badges = sourceBadges;', context);
     assert.deepEqual(Array.from(context.badges({ name: 'pixabay', paid: true, aiOnly: true }), e => e.text), ['Recommended', 'AI only', 'Paid']);

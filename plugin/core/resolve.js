@@ -11,11 +11,6 @@ const DEFAULT_BINS = { video: 'Stock Library/Videos', sfx: 'Stock Library/Sounds
 const STILL_SECONDS = 5; // Resolve's default still duration, used to find a free track
 const POOL_REFRESH_MS = 60000; // how often the Media Pool map is refreshed in the background
 
-function samePath(a, b) {
-    if (!a || !b) return false;
-    return path.normalize(a).toLowerCase() === path.normalize(b).toLowerCase();
-}
-
 // Media files named by Loader / MediaIn tools of a Fusion comp. TOOLST_Clip_Name is a Lua table
 // ({1: path}), which arrives as an object or an array.
 async function compFiles(comp) {
@@ -488,4 +483,4 @@ async function addTracks(tl, trackType, count, upTo) {
     return upTo;
 }
 
-module.exports = { ResolveBridge, timecodeToFrames, framesToTimecode, samePath, trackFree, DEFAULT_BINS };
+module.exports = { ResolveBridge, timecodeToFrames, framesToTimecode, trackFree, DEFAULT_BINS };

@@ -587,7 +587,7 @@ class Library {
             for (const entry of await fs.promises.readdir(dir, { withFileTypes: true }).catch(() => [])) {
                 const full = path.join(dir, entry.name);
                 if (entry.isDirectory()) await walk(full);
-                else if (entry.name.endsWith('.part') && (await fs.promises.stat(full).catch(() => null))?.mtimeMs < cutoff) {
+                else if (/\.[0-9a-f-]{36}\.part$/i.test(entry.name) && (await fs.promises.stat(full).catch(() => null))?.mtimeMs < cutoff) {
                     await fs.promises.rm(full, { force: true });
                 }
             }

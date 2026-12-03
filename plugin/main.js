@@ -613,6 +613,10 @@ async function applyCategories(list = []) {
     const notMoved = [];
     for (const { key, category } of list) {
         try {
+            if (!assets.has(key)) {
+                const saved = library.readIndex().items[key]?.asset;
+                if (saved) assets.set(key, saved); // after a restart the key is no longer among this session's results
+            }
             const a = assetFor(key);
             assets.set(key, { ...a, category });
             const s = libraryStatus([key])[key];

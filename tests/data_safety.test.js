@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
+const crypto = require('crypto');
 const path = require('path');
 const { Library } = require('../plugin/core/library');
 const { Settings } = require('../plugin/core/settings');
@@ -149,13 +150,15 @@ test('stale .part leftovers are removed at startup; fresh ones stay', async () =
     const lib = new Library(tempSettings(), () => { throw new Error('no net'); });
     const dir = path.join(lib.root, 'Videos', 'pexels');
     fs.mkdirSync(dir, { recursive: true });
-    const old = path.join(dir, 'a.mp4.1-x.part'), fresh = path.join(dir, 'b.mp4.2-y.part');
-    fs.writeFileSync(old, 'x'); fs.writeFileSync(fresh, 'y');
+    const old = path.join(dir, `a.mp4.${crypto.randomUUID()}.part`), fresh = path.join(dir, `b.mp4.${crypto.randomUUID()}.part`);
+    const foreign = path.join(dir, 'movie.mkv.part'); // another program's partial download
+    fs.writeFileSync(old, 'x'); fs.writeFileSync(fresh, 'y'); fs.writeFileSync(foreign, 'z');
     const twoDays = new Date(Date.now() - 2 * 86400e3);
-    fs.utimesSync(old, twoDays, twoDays);
+    fs.utimesSync(old, twoDays, twoDays); fs.utimesSync(foreign, twoDays, twoDays);
     await lib.cleanStaleParts();
     assert.ok(!fs.existsSync(old));
     assert.ok(fs.existsSync(fresh));
+    assert.ok(fs.existsSync(foreign));
 });
 
 test('a finished download is linked to its name, not copied', async t => {

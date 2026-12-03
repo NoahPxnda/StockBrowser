@@ -1557,9 +1557,14 @@ app.whenReady().then(() => {
     previewCache.clear(); // leftovers of a crashed run
     registerHandlers();
     const lifecycle = applyResolveLifecycle({ inResolve: !!WorkflowIntegration, get: k => settings.get(k), quit: () => app.quit(), log: event => devlog.info('app', event, { event }) }).catch(() => false);
+// Keep thumbnails and hovered videos out of GPU memory, which never gives it back (reports/ram-audit-2026-12-02.md).
+app.commandLine.appendSwitch('disable-gpu-rasterization');
+app.commandLine.appendSwitch('disable-accelerated-video-decode');
+
     const open = () => { createWindow(); startup.window = Math.round(performance.now() - T0); };
     if (holdsWindow(k => settings.get(k))) lifecycle.then(quit => { if (!quit) open(); });
     else open();
+    try { const g = app.getGPUFeatureStatus(); devlog.info('app', 'gpu features', { event: 'gpu.features', reason: `rasterization:${g.rasterization}+video_decode:${g.video_decode}` }); } catch { /* status is only a diagnostic */ }
     for (const ev of ['display-metrics-changed', 'display-added', 'display-removed']) screen.on(ev, () => { fitWindow(); applyUiScale(); });
     // Previews older than a day go, at start and every hour.
     setTimeout(() => previewCache.sweep(), 5000);

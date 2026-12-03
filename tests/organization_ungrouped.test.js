@@ -31,7 +31,7 @@ test('Ungrouped searches all 10000 assets with bounded stable pages, downloads a
     const group = org.current().state.groups.at(-1);
     org.edit({ action: 'move', keys: [assets[0].key], targetId: group.id, expectedRevision: org.doc.revision });
     assert.equal(org.ungrouped({ division: 'image' }).total, 9999);
-    for (const bad of [null, [], { division: 'bad' }, { division: 'image', offset: -1 }, { division: 'image', limit: 201 }, { division: 'image', limit: 0 }, { division: 'image', query: {} }, { division: 'image', offset: 0.5 }, { division: 'image', expectedRevision: '1' }, { division: 'image', path: 'secret' }]) assert.throws(() => org.ungrouped(bad), /not valid/);
+    for (const bad of [null, [], { division: 'bad' }, { division: 'image', offset: -1 }, { division: 'image', limit: 20001 }, { division: 'image', limit: 0 }, { division: 'image', query: {} }, { division: 'image', offset: 0.5 }, { division: 'image', expectedRevision: '1' }, { division: 'image', path: 'secret' }]) assert.throws(() => org.ungrouped(bad), /not valid/);
 });
 
 test('Ungrouped leaves out folder files that are no longer listed, and keeps them stored', () => {
@@ -96,4 +96,17 @@ test('tree lists franchises with dividers and their own album order, and loose a
     edit({ action: 'move', keys: [alpha], targetId: fr, sectionId: section });
     assert.equal(org.tree({ division: 'music' }).franchises[0].sections[0].count, 1);
     for (const bad of [null, [], {}, { division: 'bad' }, { division: 'music', query: '' }]) assert.throws(() => org.tree(bad), /not valid/);
+});
+
+test('Ungrouped returns 8000 loose files in one call; a limit past 20000 is refused', () => {
+    const assets = Array.from({ length: 8000 }, (_, i) => ({ key: `folders:image:${String(i).padStart(5, '0')}`, source: 'folders', kind: 'image', division: 'image', path: path.join('fixture', `Picture ${i}.png`) }));
+    const org = new LibraryOrganization({ file: path.join(tempDir(), 'organization.json'), downloads: () => [] });
+    org.store.reconcile({ inventory: assets, groups: [], groupOverrides: {}, coverOverrides: {} });
+    org.inventory = new Map();
+    const t = Date.now();
+    const page = org.ungrouped({ division: 'image', limit: 20000 });
+    const ms = Date.now() - t;
+    assert.equal(page.items.length, 8000); assert.equal(page.hasMore, false);
+    assert.ok(ms < 150, `ungrouped took ${ms} ms`);
+    assert.throws(() => org.ungrouped({ division: 'image', limit: 20001 }), /not valid/);
 });

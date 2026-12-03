@@ -2096,7 +2096,7 @@
         }
         if (!editMode && (document.activeElement === document.body || !document.activeElement?.isConnected)) $('#q')?.focus({ preventScroll: true });
         $('#scroller').scrollTop = top;
-        manualChoices = await api.groupEditChoices().catch(() => null);
+        manualChoices = choices; // the grid reload does not change the organization
         if (editMode) await readDraft();
         refreshEditActions(); paintEditBar();
         if (editMode) {
@@ -2751,7 +2751,7 @@
         try {
             let items = [], page = null;
             do {
-                const next = await api.organizationUngrouped({ division, offset: items.length, limit: 200, ...(page ? { expectedRevision: page.revision } : {}) });
+                const next = await api.organizationUngrouped({ division, offset: items.length, limit: 20000, ...(page ? { expectedRevision: page.revision } : {}) });
                 if (stale()) return;
                 items = next.restart ? next.items : items.concat(next.items);
                 page = next;
@@ -3437,7 +3437,7 @@
                 await refreshManualView();
             } catch (err) { toast(err.message, 'err'); }
         }
-        openFranchise((await readChoices())?.groups.find(g => g.id === id)?.parentId);
+        openFranchise(manualChoices?.groups.find(g => g.id === id)?.parentId);
         const el = await selectGroup(id);
         if (el && nameToken === mine) renameInline(el, { fold: true, auto: true });
     }

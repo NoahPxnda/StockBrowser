@@ -568,7 +568,7 @@ class LibraryOrganization {
             || !DIVISIONS.has(options.division)
             || 'query' in options && (typeof options.query !== 'string' || options.query.length > 200)
             || 'offset' in options && (!Number.isSafeInteger(options.offset) || options.offset < 0)
-            || 'limit' in options && (!Number.isSafeInteger(options.limit) || options.limit < 1 || options.limit > 200)
+            || 'limit' in options && (!Number.isSafeInteger(options.limit) || options.limit < 1 || options.limit > 20000)
             || 'expectedRevision' in options && (!Number.isSafeInteger(options.expectedRevision) || options.expectedRevision < 0)) throw new Error('That Ungrouped search is not valid.');
         const doc = this.current();
         const restart = options.expectedRevision !== undefined && options.expectedRevision !== doc.revision;

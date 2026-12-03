@@ -203,3 +203,25 @@ test('Chunk 265: a divider moves to another franchise with what sits under it', 
     assert.deepEqual([moved.parent.value, moved.section.value], [id('Mario'), sec('Early').id]);
     assert.throws(() => org.editSections({ action: 'moveSection', groupId: id('Mario'), sectionId: sec('Early').id, destinationId: id('Mario'), expectedRevision: rev() }), /franchise/);
 });
+
+test('Chunk 278: afterSave runs once after a save with the saved result, never on discard', async () => {
+    const { LibraryOrganization } = require('../plugin/core/libraryorganization');
+    const { openDraft } = require('../plugin/core/organizationdraft');
+    const { draftSlot } = require('../plugin/core/draftslot');
+    const { tempDir } = require('./helpers');
+    const real = new LibraryOrganization({ file: path.join(tempDir(), 'organization.json') });
+    real.store.reconcile({ soundKeys: new Set(), inventory: [], groups: [], groupOverrides: {}, coverOverrides: {} });
+    const seen = [];
+    const slot = draftSlot({ open: () => openDraft(real), run: () => {}, use: () => {}, afterSave: async saved => { seen.push(saved); return { moved: 1 }; } });
+    slot.open();
+    slot.group(() => slot.org().edit({ action: 'create', keys: [], division: 'music', role: 'set', label: 'X', expectedRevision: slot.org().current().revision }));
+    slot.discard();
+    assert.equal(seen.length, 0);
+    slot.open();
+    slot.group(() => slot.org().edit({ action: 'create', keys: [], division: 'music', role: 'set', label: 'Y', expectedRevision: slot.org().current().revision }));
+    const saved = await slot.save();
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].changes, 1);
+    assert.equal(saved.moved, 1);
+    assert.equal(saved.changes, 1);
+});

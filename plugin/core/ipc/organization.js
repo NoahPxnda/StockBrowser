@@ -32,7 +32,7 @@ function register(ipcMain, { organization, draft, ungroupCard, setDivider, setFr
     // Edit library's draft: save writes it once and closes it, discard just closes it.
     ipcMain.handle('stock:draftOpen', wrap(() => draft.open()));
     ipcMain.handle('stock:draftState', wrap(() => draft.state()));
-    ipcMain.handle('stock:draftSave', wrap(options => organizationEdit(() => draft.save(options))));
+    ipcMain.handle('stock:draftSave', wrap(async options => { const saved = await draft.save(options); return organizationEdit(() => saved); }));
     ipcMain.handle('stock:draftDiscard', wrap(() => draft.discard()));
     // Shows a drop menu entry on a throwaway copy of the draft.
     ipcMain.handle('stock:draftPreview', wrap(steps => {

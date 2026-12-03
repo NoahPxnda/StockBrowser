@@ -621,7 +621,7 @@
             endOrgPreview();
             const changes = orgDraft ? orgState.revision - orgDraft.revision : 0;
             if (orgDraft) { orgState.revision = orgDraft.revision + (changes ? 1 : 0); orgState.undo = orgState.redo = null; orgDraft = null; saveOrgFixture(); }
-            return { changes, removed: 0 };
+            return { changes, removed: 0, categories: [], moved: 0, notMoved: [] };
         },
         draftDiscard: async () => { endOrgPreview(); if (orgDraft) { orgState = { ...orgDraft, revision: orgState.revision + 1 }; orgDraft = null; saveOrgFixture(); } },
         groupEditChoices: async () => orgFixture ? { revision: orgState.revision, canUndo: !!orgState.undo, canRedo: !!orgState.redo, groups: [...orgState.groups].sort((a, b) => window.StockEditActions.orderRank(a) - window.StockEditActions.orderRank(b) || a.name.localeCompare(b.name, undefined, { numeric: true })).map(g => ({ ...g })), sections: [...orgState.sections].sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || a.label.localeCompare(b.label, undefined, { numeric: true })).map(x => ({ id: x.id, groupId: x.groupId, name: x.label })) } : { revision: 1, canUndo: false, groups: [], sections: [] },

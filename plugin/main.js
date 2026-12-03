@@ -118,6 +118,7 @@ const editDraft = draftSlot({
     use: shown => {
         folderSource.setOrganization(shown || organization);
         library.organization = shown || organization;
+    afterSave: saved => applyCategories(saved.categories),
         searcher.cache.clear();
     },
 });
@@ -583,6 +584,13 @@ async function setCategory(key, category) {
     assets.set(key, { ...a, category });
     const s = libraryStatus([key])[key];
     // Your own files (folders, earlier yt-dlp downloads) are never moved, only labelled.
+    // In Edit library this is a draft step; the file moves on Done (applyCategories).
+    const draft = editDraft.draft();
+    if (draft?.org.current().state.assets.some(x => x.key === key && x.kind === 'audio')) {
+        const label = `Marked “${a.title || 'a file'}” as ${category === 'sfx' ? 'a sound effect' : 'music'}`;
+        organizationEdit(() => editDraft.group(() => org().setDivision(key, category), { label }));
+        return { draft: true, label };
+    }
     if (s && ['on disk', 'your file'].includes(s.quality)) {
         organization.setDivision(key, category); // first: if it refuses, nothing is written
         library.setCategory(key, category);
@@ -599,6 +607,25 @@ async function setCategory(key, category) {
 function wrap(fn) {
     return devlog.wrap(fn);
 }
+// After Edit library's Done: the label is saved, now the files follow. A move that fails leaves the file in its old folder.
+async function applyCategories(list = []) {
+    let moved = 0;
+    const notMoved = [];
+    for (const { key, category } of list) {
+        try {
+            const a = assetFor(key);
+            assets.set(key, { ...a, category });
+            const s = libraryStatus([key])[key];
+            if (s && ['on disk', 'your file'].includes(s.quality)) { library.setCategory(key, category); continue; }
+            const file = s && (s.usePath || s.path);
+            const inUse = !!file && (await bridge.inProject([file]).catch(() => [])).length > 0;
+            const result = library.setCategory(key, category, { inUse });
+            if (result?.moved) moved++;
+        } catch (error) { notMoved.push({ title: assets.get?.(key)?.title || key, error: error.message }); }
+    }
+    return { moved, notMoved };
+}
+
 
 function diagnosticsStatus() {
     return { recording: !devlog.storageError, dir: devlog.dir, lastWrite: devlog.lastWrite, storageError: devlog.storageError };

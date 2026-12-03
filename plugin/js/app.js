@@ -1958,6 +1958,10 @@
         if (key) revealKey(key);
         $('#q').focus();
     }
+    function reportSaved(saved) {
+        if (saved?.changes) toast(`Saved ${plural(saved.changes, 'change')}${saved.removed ? ` · removed ${plural(saved.removed, 'empty divider')}` : ''}${saved.moved ? ` · moved ${plural(saved.moved, 'file')}` : ''}`, 'ok');
+        for (const m of saved?.notMoved || []) toast(`Couldn't move “${m.title}”: ${m.error} It stays in its old folder.`, 'err');
+    }
     // Done: save the draft once. A failed save stays in Edit library with the draft kept.
     async function doneEdit() {
         if (editBusy) return false;
@@ -1971,7 +1975,7 @@
                     editDialogs.openConflictDialog({ message: err.message, onDrop: async () => {
                         try { saved = await api.draftSave({ dropGone: true }); } catch (again) { toast(again.message, 'err'); return; }
                         saveFailed = false;
-                        if (saved?.changes) toast(`Saved ${plural(saved.changes, 'change')}`, 'ok');
+                        reportSaved(saved);
                         await leaveEdit();
                     } });
                     return false;
@@ -1979,7 +1983,7 @@
                 toast(`Couldn't save your changes: ${err.message} They're still here.`, 'err');
                 return false;
             }
-            if (saved?.changes) toast(`Saved ${plural(saved.changes, 'change')}${saved.removed ? ` · removed ${plural(saved.removed, 'empty divider')}` : ''}`, 'ok');
+            reportSaved(saved);
             await leaveEdit();
             return true;
         } finally { editBusy = false; }
@@ -5666,6 +5670,18 @@
     // Resolve project already uses it (then it stays put, so nothing goes offline).
     async function setCategory(item, category) {
         if (!item || (item.category === 'music') === (category === 'music')) return;
+        if (editMode) return serial(async () => {
+            try {
+                guardDrop();
+                const r = await api.setCategory(item.key, category);
+                item.category = category;
+                await refreshManualView();
+                editDone(r.label || `Marked as ${CAT_WORD[category]}`);
+            } catch (err) {
+                if (err.code === 'STALE') await refreshManualView().catch(() => {});
+                toast(err.message, 'err');
+            }
+        });
         try {
             const r = await api.setCategory(item.key, category);
             item.category = category;

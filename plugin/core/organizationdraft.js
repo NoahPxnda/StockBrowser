@@ -69,11 +69,13 @@ function describe(before, after) {
             changed: field => [...b.keys()].filter(k => a.has(k) && !same(a.get(k)[field], b.get(k)[field])).map(k => [a.get(k), b.get(k)]),
         };
     };
-    const groups = diff('groups'), sections = diff('sections'), placements = diff('placements');
+    const groups = diff('groups'), sections = diff('sections'), placements = diff('placements'), assets = diff('assets');
     const name = row => row.label?.value ?? row.label;
     const groupName = id => { const g = after.groups.find(x => x.id === id); return g ? name(g) : 'Ungrouped'; };
     const many = (list, word) => `${list.length} ${word}${list.length === 1 ? '' : 's'}`;
     const one = list => (list.length === 1 ? name(list[0]) : many(list, 'group'));
+    const marked = assets.changed('division').filter(([a, b]) => a.division !== b.division);
+    if (marked.length) return `Marked ${many(marked, 'file')} as ${marked[0][1].division === 'sfx' ? 'a sound effect' : 'music'}`;
     if (groups.added.length) return `Created ${one(groups.added)}`;
     const renamed = groups.changed('label').filter(([a, b]) => name(a) !== name(b));
     if (renamed.length) return `Renamed ${name(renamed[0][0])} to ${name(renamed[0][1])}`;
@@ -89,6 +91,8 @@ function describe(before, after) {
     if (relabelled.length) return `Renamed divider ${name(relabelled[0][0])} to ${name(relabelled[0][1])}`;
     const sectioned = groups.changed('section').concat(placements.changed('section')).filter(([a, b]) => a.section?.value !== b.section?.value);
     if (sectioned.length) return `Put ${many(sectioned, 'item')} in a divider`;
+    const covered = groups.changed('metadata').filter(([a, b]) => a.metadata?.value?.reviewCover !== b.metadata?.value?.reviewCover);
+    if (covered.length) return `Changed the cover of ${one(covered.map(x => x[1]))}`;
     const coloured = groups.changed('color').filter(([a, b]) => a.color?.value !== b.color?.value);
     if (coloured.length) return `Changed the colour of ${one(coloured.map(x => x[1]))}`;
     const hidden = groups.changed('hidden').filter(([a, b]) => !!a.hidden !== !!b.hidden);
@@ -226,9 +230,12 @@ function openDraft(organization, from = null) {
             const divisions = new Set(store.past.flatMap(s => s.touched.divisions));
             const removed = dropEmptyDividers(state, divisions);
             try { validateState(state); } catch { throw conflict(); }
+            // Net change against the saved library, so a mark that was undone is not in it.
+            const was = rows(store.base.state, 'assets');
+            const categories = [...rows(mine, 'assets').values()].filter(a => a.kind === 'audio' && was.get(a.key)?.division !== a.division).map(a => ({ key: a.key, category: a.division }));
             organization.change(s => { Object.assign(s, state); }, current.revision, 'manual');
             reload();
-            return { changes, removed };
+            return { changes, removed, categories };
         },
     };
 }

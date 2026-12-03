@@ -67,7 +67,7 @@ test('save writes once and removes empty dividers only in changed types', () => 
     f.edit(d.org, { action: 'rename', keys: [f.a], label: 'A2' });
     f.edit(d.org, { action: 'move', keys: [f.a], targetId: id('M') });
     f.edit(d.org, { action: 'rename', keys: [f.b], label: 'B2' });
-    assert.deepEqual(d.save(), { changes: 3, removed: 1 });
+    assert.deepEqual(d.save(), { changes: 3, removed: 1, categories: [] });
     assert.equal(f.org.current().revision, revision + 1);
     assert.deepEqual(f.org.current().state.sections.map(s => s.groupId), [id('V')]);
     assert.ok(labels(f.org).includes('A2') && labels(f.org).includes('B2'));
@@ -172,4 +172,42 @@ test('a failing group of edits changes nothing', () => {
     assert.deepEqual(d.org.current().state, state);
     assert.equal(d.steps(), 1);
     assert.deepEqual(d.labels(), kept);
+});
+
+test('This is… in the draft: one step, saved file untouched, undo restores the album', () => {
+    const f = fixture(), before = f.bytes(), d = openDraft(f.org);
+    const inA = () => d.org.current().state.placements.some(p => p.assetKey === f.keys[0] && p.groupId.value === f.a);
+    assert.ok(inA());
+    d.org.setDivision(f.keys[0], 'sfx');
+    assert.equal(d.steps(), 1);
+    assert.equal(f.bytes(), before);
+    assert.ok(!inA());
+    assert.equal(d.labels().undo, 'Marked 1 file as a sound effect');
+    d.org.undo(d.org.current().revision);
+    assert.ok(inA());
+});
+
+test('save reports net category changes; discard leaves the saved file', () => {
+    const f = fixture();
+    let d = openDraft(f.org);
+    d.org.setDivision(f.keys[0], 'sfx');
+    assert.deepEqual(d.save().categories, [{ key: f.keys[0], category: 'sfx' }]);
+    d = openDraft(f.org);
+    d.org.setDivision(f.keys[1], 'sfx');
+    d.org.undo(d.org.current().revision);
+    f.edit(d.org, { action: 'rename', keys: [f.b], label: 'B2' });
+    assert.deepEqual(d.save().categories, []);
+    d = openDraft(f.org);
+    const before = f.bytes();
+    d.org.setDivision(f.keys[2], 'sfx');
+    d.discard();
+    assert.equal(f.bytes(), before);
+});
+
+test('a cover change is named', () => {
+    const f = fixture(), d = openDraft(f.org);
+    const png = path.join(path.dirname(f.files[0].path), 'cover.png');
+    fs.writeFileSync(png, 'x');
+    d.org.cover(f.a, png, d.org.current().revision);
+    assert.equal(d.labels().undo, 'Changed the cover of A');
 });

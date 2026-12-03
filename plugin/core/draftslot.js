@@ -1,6 +1,7 @@
 // Edit library's open draft, and the throwaway copy that previews a drop on top of it.
 // real: the saved library; open(): a new draft; run(org, steps): applies edit steps; use(org|null): shows that library.
-function draftSlot({ real, open, run, use }) {
+// afterSave(saved): runs once after a successful save (never on discard); what it returns is merged into the result.
+function draftSlot({ real, open, run, use, afterSave }) {
     let draft = null, preview = null;
     const org = () => preview?.org || draft?.org || null;
     const show = (next, shown = null) => { draft = next; preview = shown; use(org()); };
@@ -22,7 +23,12 @@ function draftSlot({ real, open, run, use }) {
         },
         endPreview,
         // A failed save throws and keeps the draft.
-        save: options => { endPreview(); const saved = draft ? draft.save(options) : { changes: 0, removed: 0 }; show(null); return saved; },
+        save: async options => {
+            endPreview();
+            const saved = draft ? draft.save(options) : { changes: 0, removed: 0 };
+            show(null);
+            return { ...saved, ...(await afterSave?.(saved)) };
+        },
         discard: () => show(null),
     };
 }

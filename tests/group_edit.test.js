@@ -327,7 +327,7 @@ test('chunk 211: move members orders placements; move sectionId sets the section
     assert.equal(st().groups.find(g => g.id === a.id).section.value, sec);
     edit({ action: 'move', keys: [c.id], targetId: parent, sectionId: sec });
     assert.ok(st().groups.find(g => g.id === c.id).order.value > st().groups.find(g => g.id === a.id).order.value);
-    assert.throws(() => edit({ action: 'move', keys: [a.id], targetId: parent, sectionId: foreign }), /section/i);
+    assert.throws(() => edit({ action: 'move', keys: [a.id], targetId: parent, sectionId: foreign }), /library changed/);
     edit({ action: 'move', keys: [a.id], targetId: parent, sectionId: null });
     assert.equal(st().groups.find(g => g.id === a.id).section.value, null);
     edit({ action: 'ungroup', keys: [parent] });

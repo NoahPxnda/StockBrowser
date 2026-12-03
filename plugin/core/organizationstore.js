@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { replaceFileSync } = require('./jsonfile');
-const { validateState, enforceOrigin, clone, TYPED_DIVISIONS } = require('./organization');
+const { staleError, validateState, enforceOrigin, clone, TYPED_DIVISIONS } = require('./organization');
 const { migrateLegacy } = require('./organizationmigration');
 const { showKey } = require('./groupnames');
 
@@ -175,7 +175,7 @@ class OrganizationStore {
         if (!this.tags) throw new Error('Tags are not available right now.');
         return this.withLock(() => {
             const current = this.load();
-            if (!current || current.revision !== expectedRevision) throw new Error('The library changed. Refresh and try again.');
+            if (!current || current.revision !== expectedRevision) throw staleError('The library changed. Refresh and try again.');
             if (!keys.length || keys.length > 500 || keys.some(key => !current.state.assets.some(a => a.key === key))) throw new Error('Those files cannot be tagged');
             return this.tags.withLock(() => {
                 const data = clone(this.tags.fresh());
@@ -267,7 +267,7 @@ class OrganizationStore {
         return this.withLock(() => {
             const current = this.load();
             if (!current) throw new Error('The library is not loaded yet.');
-            if (current.revision !== expectedRevision) throw new Error('The library changed. Refresh and try again.');
+            if (current.revision !== expectedRevision) throw staleError('The library changed. Refresh and try again.');
             const state = validateState(candidateState);
             enforceOrigin(current.state, state, origin);
             const next = { ...current, revision: current.revision + 1, state, undo: undo || current.state };
@@ -297,7 +297,7 @@ class OrganizationStore {
         return this.withLock(() => {
             const current = this.load();
             if (!current) throw new Error('The library is not loaded yet.');
-            if (current.revision !== expectedRevision) throw new Error('The library changed. Refresh and try again.');
+            if (current.revision !== expectedRevision) throw staleError('The library changed. Refresh and try again.');
             if (!current.undo) throw new Error('Nothing to undo.');
             const next = { ...current, revision: current.revision + 1, state: current.undo, undo: null, lastManualRevision: current.revision + 1 };
             delete next.undoTags;
@@ -324,7 +324,7 @@ class OrganizationStore {
         return this.withLock(() => {
             const current = this.load();
             if (!current) throw new Error('The library is not loaded yet.');
-            if (current.revision !== expectedRevision) throw new Error('The library changed. Refresh and try again.');
+            if (current.revision !== expectedRevision) throw staleError('The library changed. Refresh and try again.');
             if (!current.redo) throw new Error('Nothing to redo.');
             const next = { ...current, revision: current.revision + 1, state: current.redo, undo: current.state, lastManualRevision: current.revision + 1 };
             delete next.redo;

@@ -269,4 +269,7 @@ function enforceOrigin(before, after, origin) {
     }
 }
 
-module.exports = { NAME_LIMIT, TAG_LIMIT, nameFits, DIVISIONS, TYPED_DIVISIONS, kindDivision, clean, checkState, stats, validateState, enforceOrigin, clone, ALBUM_FIELDS, personalAlbum };
+// A revision mismatch: the panel reads the code, not the words, to know it must refresh.
+const staleError = message => Object.assign(new Error(message), { code: 'STALE' });
+
+module.exports = { staleError, NAME_LIMIT, TAG_LIMIT, nameFits, DIVISIONS, TYPED_DIVISIONS, kindDivision, clean, checkState, stats, validateState, enforceOrigin, clone, ALBUM_FIELDS, personalAlbum };

@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { randomInt, randomUUID } = require('crypto');
 const { OrganizationStore } = require('./organizationstore');
-const { clean, nameFits, TAG_LIMIT, DIVISIONS, TYPED_DIVISIONS, kindDivision } = require('./organization');
+const { staleError, clean, nameFits, TAG_LIMIT, DIVISIONS, TYPED_DIVISIONS, kindDivision } = require('./organization');
 const { franchiseInfo, showKey, episodeNumber } = require('./groupnames');
 const { orderRank } = require('./editactions');
 // One shared collator: localeCompare with options builds a new one per call (700ms vs 40ms for 8.7k names).
@@ -142,6 +142,14 @@ function applyDrop(state, ops) {
     state.exclusions = state.exclusions.filter(e => e.kind !== 'ungrouped' || !moved.has(e.assetKey));
 }
 
+// A colour (1..6) the fewest franchises of the division wear, so a new one differs from its neighbours; ties are random.
+function unusedColour(state, division) {
+    const worn = new Map();
+    for (const g of state.groups) if (g.role === 'umbrella' && g.division === division && g.color) worn.set(g.color.value, (worn.get(g.color.value) || 0) + 1);
+    const fewest = Math.min(...[1, 2, 3, 4, 5, 6].map(c => worn.get(c) || 0));
+    const pool = [1, 2, 3, 4, 5, 6].filter(c => (worn.get(c) || 0) === fewest);
+    return pool[randomInt(0, pool.length)];
+}
 class LibraryOrganization {
     constructor({ file, downloads = () => [], version = null, tags = null }) {
         this.store = new OrganizationStore(file, tags);
@@ -272,7 +280,7 @@ class LibraryOrganization {
     // opts.undo: apply to that state instead of the current one. opts.drop: commit even when nothing changed.
     change(action, expectedRevision = this.doc?.revision, origin = 'manual', opts = {}) {
         const doc = this.current();
-        if (expectedRevision !== doc.revision) throw new Error('The library changed. Refresh and try again.');
+        if (expectedRevision !== doc.revision) throw staleError('The library changed. Refresh and try again.');
         const base = opts.undo || doc.state;
         const state = structuredClone(base);
         action(state);
@@ -287,7 +295,7 @@ class LibraryOrganization {
         // A new franchise starts with a random colour; AI and scan ones get theirs on the next refresh (colourFranchises).
         if (origin === 'manual') {
             const existing = new Set(base.groups.map(g => g.id));
-            for (const g of state.groups) if (g.role === 'umbrella' && !g.color && !existing.has(g.id)) g.color = decision(randomInt(1, 7));
+            for (const g of state.groups) if (g.role === 'umbrella' && !g.color && !existing.has(g.id)) g.color = decision(unusedColour(state, g.division));
         }
         if (!opts.drop && JSON.stringify(state) === JSON.stringify(doc.state)) return doc;
         this.doc = this.store.commit(expectedRevision, state, origin, opts);
@@ -607,7 +615,7 @@ class LibraryOrganization {
         if (!edit || typeof edit !== 'object' || Array.isArray(edit) || !Array.isArray(edit.keys) || !edit.keys.length
             || edit.keys.length > MAX_MEMBERS || edit.keys.some(k => typeof k !== 'string' || !k) || new Set(edit.keys).size !== edit.keys.length) throw new Error('Those review picks are not valid.');
         const doc = this.current();
-        if (edit.expectedRevision !== doc.revision) throw new Error('The library changed. Refresh and confirm again.');
+        if (edit.expectedRevision !== doc.revision) throw staleError('The library changed. Refresh and confirm again.');
         const { confirmation, ...request } = edit;
         const keys = new Set();
         for (const key of [...(edit.keys || []), ...(edit.targetId ? [edit.targetId] : [])]) {
@@ -797,7 +805,7 @@ class LibraryOrganization {
                 }
                 if ('sectionId' in edit) {
                     const sec = edit.sectionId && s.sections.find(x => x.id === edit.sectionId);
-                    if (!groupSelection || !target || edit.sectionId && sec?.groupId !== target.id) throw new Error('Section changed. Refresh and try again.');
+                    if (!groupSelection || !target || edit.sectionId && sec?.groupId !== target.id) throw staleError('The library changed. Refresh and try again.');
                     const peers = s.groups.filter(x => x.parent?.value === target.id && !keys.includes(x.id) && (x.section?.value || null) === edit.sectionId);
                     let next = Math.max(-1, ...peers.map(x => x.order?.value ?? -1)) + 1;
                     for (const g of groups) { g.section = decision(edit.sectionId); g.order = decision(next++); }
@@ -897,7 +905,7 @@ class LibraryOrganization {
         if (groups.length !== 1 || franchise.role !== 'umbrella') throw new Error('Group changed. Refresh and try again.');
         const seen = new Set();
         for (const { sectionId, ids } of layout) {
-            if (sectionId && s.sections.find(x => x.id === sectionId)?.groupId !== franchise.id) throw new Error('Section changed. Refresh and try again.');
+            if (sectionId && s.sections.find(x => x.id === sectionId)?.groupId !== franchise.id) throw staleError('The library changed. Refresh and try again.');
             ids.forEach((id, i) => {
                 const g = s.groups.find(x => x.id === id);
                 if (!g || g.role !== 'set' || g.division !== franchise.division || seen.has(id)) throw new Error('Group changed. Refresh and try again.');
@@ -931,34 +939,34 @@ class LibraryOrganization {
             const sorted = () => [...siblings].sort((a, b) => (a.order?.value ?? Infinity) - (b.order?.value ?? Infinity) || a.label.value.localeCompare(b.label.value, undefined, { numeric: true }));
             const adopt = name => {
                 const unfiled = [...s.groups.filter(x => x.parent?.value === owner.id), ...s.placements.filter(x => x.groupId.value === owner.id)].filter(x => !siblings.some(d => d.id === x.section?.value));
-                if (!unfiled.length) throw new Error('Section changed. Refresh and try again.');
+                if (!unfiled.length) throw staleError('The library changed. Refresh and try again.');
                 sorted().forEach((x, i) => { x.order = decision(i); });
                 const made = { id: randomUUID(), groupId: owner.id, label: decision(name), order: decision(siblings.length) };
                 s.sections.push(made); siblings.push(made);
                 for (const member of unfiled) member.section = decision(made.id);
                 return made.id;
             };
-            const blockName = { music: 'Albums', sfx: 'Packs', video: 'Series' }[owner.division] || 'Unsectioned';
+            const blockName = require('./editactions').words(owner.division).looseHead;
             // Moving the built-in block to another franchise makes it a real divider first.
             if (action === 'moveSection' && sectionId === '') { sectionId = adopt(blockName); section = s.sections.find(x => x.id === sectionId); }
             if (sectionId === '' && ['remove', 'toFranchise'].includes(action)) throw new Error('Rename or move that block first, then it is a divider.');
             const builtIn = action === 'rename' && sectionId === '';
-            if (['rename', 'remove', 'toFranchise', 'moveSection'].includes(action) && !section && !builtIn) throw new Error('Section changed. Refresh and try again.');
+            if (['rename', 'remove', 'toFranchise', 'moveSection'].includes(action) && !section && !builtIn) throw staleError('The library changed. Refresh and try again.');
             if (builtIn) {
-                if (!clean(label)) throw new Error('Type a section name first.');
+                if (!clean(label)) throw new Error('Type a divider name first.');
                 adopt(clean(label));
             } else if (action === 'create') {
-                if (!clean(label)) throw new Error('Type a section name first.');
+                if (!clean(label)) throw new Error('Type a divider name first.');
                 const made = { id: randomUUID(), groupId: owner.id, label: decision(clean(label)), order: decision(siblings.length) };
                 if (after) {
                     const list = sorted(), at = list.findIndex(x => x.id === after);
-                    if (at < 0) throw new Error('Section changed. Refresh and try again.');
+                    if (at < 0) throw staleError('The library changed. Refresh and try again.');
                     list.splice(at + 1, 0, made);
                     list.forEach((x, i) => { x.order = decision(i); });
                 }
                 s.sections.push(made);
             } else if (action === 'rename') {
-                if (!clean(label)) throw new Error('Type a section name first.');
+                if (!clean(label)) throw new Error('Type a divider name first.');
                 section.label = decision(clean(label));
             } else if (action === 'remove' || action === 'assign') {
                 if (action === 'assign' && (!Array.isArray(keys) || !keys.length || new Set(keys).size !== keys.length)) throw new Error('Select distinct members first.');
@@ -983,7 +991,7 @@ class LibraryOrganization {
                 if (target.id === owner.id || target.role !== 'umbrella' || target.division !== owner.division) throw new Error('Choose another franchise.');
                 const list = s.sections.filter(x => x.groupId === target.id).sort((a, b) => (a.order?.value ?? Infinity) - (b.order?.value ?? Infinity) || a.label.value.localeCompare(b.label.value, undefined, { numeric: true }));
                 const at = before ? list.findIndex(x => x.id === before) : list.length;
-                if (at < 0) throw new Error('Section changed. Refresh and try again.');
+                if (at < 0) throw staleError('The library changed. Refresh and try again.');
                 section.groupId = target.id;
                 for (const g of s.groups.filter(x => x.parent?.value === owner.id && x.section?.value === sectionId)) g.parent = decision(target.id);
                 for (const p of s.placements.filter(x => x.groupId.value === owner.id && x.section?.value === sectionId)) p.groupId = decision(target.id);
@@ -993,10 +1001,10 @@ class LibraryOrganization {
                 // The built-in block is drawn last anyway: a trailing '' needs no divider.
                 if (Array.isArray(order) && order.at(-1) === '') order = order.slice(0, -1);
                 if (Array.isArray(order) && order.includes('')) { const id = adopt(blockName); order = order.map(x => x || id); }
-                if (!Array.isArray(order) || order.length !== siblings.length || new Set(order).size !== order.length || order.some(id => !siblings.some(x => x.id === id))) throw new Error('Section order changed. Refresh and try again.');
+                if (!Array.isArray(order) || order.length !== siblings.length || new Set(order).size !== order.length || order.some(id => !siblings.some(x => x.id === id))) throw staleError('The library changed. Refresh and try again.');
                 order.forEach((id, i) => { siblings.find(x => x.id === id).order = decision(i); });
             } else if (action === 'reorderMembers') {
-                if (sectionId && !section) throw new Error('Section changed. Refresh and try again.');
+                if (sectionId && !section) throw staleError('The library changed. Refresh and try again.');
                 const members = [...s.groups.filter(x => x.parent?.value === owner.id && (x.section?.value || null) === (sectionId || null)), ...s.placements.filter(x => x.groupId.value === owner.id && (x.section?.value || null) === (sectionId || null))];
                 if (!Array.isArray(order) || !order.length || new Set(order).size !== order.length || order.some(id => !members.some(x => (x.assetKey || x.id) === id))) throw new Error('Member order changed. Refresh and try again.');
                 [...order, ...members.map(x => x.assetKey || x.id).filter(id => !order.includes(id))].forEach((id, i) => { const member = members.find(x => (x.assetKey || x.id) === id); member.order = decision(i); });

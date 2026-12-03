@@ -1,6 +1,6 @@
 // Edit library's working copy: a LibraryOrganization whose store lives in memory, written once on save.
 const { isDeepStrictEqual: same } = require('util');
-const { validateState, enforceOrigin } = require('./organization');
+const { staleError, validateState, enforceOrigin } = require('./organization');
 
 const COLLECTIONS = { groups: x => x.id, sections: x => x.id, assets: x => x.key, placements: x => x.assetKey, exclusions: x => `${x.assetKey}|${x.kind}`, albumHistory: x => x.id };
 const rows = (state, name) => new Map((state[name] || []).map(x => [COLLECTIONS[name](x), x]));
@@ -131,7 +131,7 @@ class DraftStore {
 
     withLock(action) { return action(); }
 
-    check(revision) { if (this.load().revision !== revision) throw new Error('The library changed. Refresh and try again.'); }
+    check(revision) { if (this.load().revision !== revision) throw staleError('The library changed. Refresh and try again.'); }
 
     commit(expectedRevision, candidate, origin) {
         this.check(expectedRevision);

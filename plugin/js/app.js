@@ -158,7 +158,7 @@
             editDone(label, { quiet });
             return result;
         } catch (err) {
-            if (/stale|changed|refresh/i.test(err.message)) await refreshManualView().catch(() => {});
+            if (err.code === 'STALE') await refreshManualView().catch(() => {});
             toast(err.message, 'err');
             return null;
         }
@@ -1489,7 +1489,7 @@
         return item.kind === 'audio' && !item.playlist && groupFor(item)?.type === 'album'
             ? item.title.replace(/^\d+(?:\.\d+){2,}\.?\s+(?=\S)/, '') : item.title;
     };
-    const listUnit = item => (item.playlist && item.playlist.unit) || (item.kind === 'audio' ? 'track' : 'video');
+    const listUnit = item => (item.playlist && item.playlist.unit) || (item.kind === 'audio' ? (item.category === 'music' ? 'track' : 'sound') : 'video');
     const isFolderGroup = item => !!(item.playlist && item.playlist.folder);
     // What a group holds: "5 seasons · 173 videos".
     function countText(item) {
@@ -2387,7 +2387,9 @@
         }
         if (id === 'newGroup') {
             const word = A.words(division).looseGroup[0];
-            return createThenName({ edit: { action: 'create', keys: ids, label: `New ${word}` } }, `New ${word} from ${A.itemsWord(division, ids.length)}`, place);
+            const home = place?.fid ? A.placeName(groupById(place.fid)?.name, place.sid && manualChoices.sections.find(s => s.id === place.sid)?.name) : '';
+            const made = place?.fid ? A.words(division).group[0] : word; // the drag caption's words: New season in JoJo · 1 video
+            return createThenName({ edit: { action: 'create', keys: ids, label: `New ${word}` } }, `New ${made}${home ? ' in ' + home : ''} · ${A.itemsWord(division, ids.length)}`, place);
         }
         const dividers = ids.map(x => { const [groupId, sectionId] = x.split('|'); return { groupId, sectionId }; });
         const what = ids.length === 1 ? A.quote(manualChoices.sections.find(s => s.id === dividers[0].sectionId)?.name || 'divider') + ' into a franchise' : `${ids.length} dividers into franchises`;
@@ -3148,7 +3150,7 @@
             toast(label ? `Undone: ${label}` : 'Undone.', 'ok', null, 5000);
             refreshEditActions();
         } catch (err) {
-            if (/stale|changed|refresh/i.test(err.message)) await refreshManualView().catch(() => {});
+            if (err.code === 'STALE') await refreshManualView().catch(() => {});
             toast(err.message, 'err');
         }
     }
@@ -3170,7 +3172,7 @@
             const { revision } = await api.groupEditChoices();
             await api.editGroups({ expectedRevision: revision, ...edit });
         } catch (err) {
-            if (/stale|changed|refresh/i.test(err.message)) await refreshManualView().catch(() => {});
+            if (err.code === 'STALE') await refreshManualView().catch(() => {});
             throw err;
         }
         await refreshManualView();
@@ -3190,7 +3192,7 @@
             toast(label ? `Redone: ${label}` : 'Redone.', 'ok', null, 5000);
             refreshEditActions();
         } catch (err) {
-            if (/stale|changed|refresh/i.test(err.message)) await refreshManualView().catch(() => {});
+            if (err.code === 'STALE') await refreshManualView().catch(() => {});
             toast(err.message, 'err');
         }
     }
@@ -3479,7 +3481,7 @@
     async function moveGroupsTo(info, row) {
         const { franchise = null, divider = null } = row.place;
         const keys = info.metas.map(m => m.id);
-        const place = row.path === 'Franchise' || !franchise ? row.label : window.StockEditActions.placeName(row.path, row.label);
+        const place = divider ? window.StockEditActions.placeName(row.path, row.label) : row.label;
         const edit = { action: 'move', keys, targetId: franchise, ...(franchise ? { sectionId: divider } : {}) };
         if (!await editSteps([{ edit }], { label: `Moved ${info.ids.length === 1 ? window.StockEditActions.quote(info.name) : info.name} to ${place}` })) return;
         openFranchise(franchise);
@@ -3547,7 +3549,7 @@
             return createThenName({ edit: { action: 'create', keys: groupIds(), role: 'umbrella', label: 'New franchise' } }, `Put ${A.groupsWord(info.division, ids.length, info.inFranchise)} in a new franchise`);
         case 'newGroup': {
             const word = A.words(info.division).looseGroup[0];
-            return createThenName({ edit: { action: 'create', keys: ids, label: `New ${word}` } }, `New ${word} from ${A.itemsWord(info.division, ids.length)}`);
+            return createThenName({ edit: { action: 'create', keys: ids, label: `New ${word}` } }, `New ${word} · ${A.itemsWord(info.division, ids.length)}`);
         }
         case 'move': return openPicker(info, 'groups', choices, at);
         case 'addTo': return openPicker(info, 'items', choices, at);
@@ -3640,7 +3642,7 @@
             const step = t.kind === 'v' ? { sections: { action: 'rename', groupId: owner, sectionId, label: value } }
                 : item.group ? { edit: { action: 'rename', keys: [item.group.id], label: value } }
                     : { edit: { action: 'details', keys: [t.id], label: value } };
-            const saved = await editSteps([step], { label: `Renamed to ${window.StockEditActions.quote(value)}`, quiet: true, fold });
+            const saved = await editSteps([step], { label: `Renamed to ${window.StockEditActions.quote(value)}`, fold });
             if (repaintOwed) { repaintOwed = false; if (!saved) paintBands(); } // a saved edit repaints anyway
             if (saved && refocus) {
                 const next = await waitFor(() => elementFor(t.kind, t.id));
@@ -3906,58 +3908,15 @@
     function dividerLabel(cls, text, id, owner) {
         return h('div', { class: cls, text, tabindex: '0', role: 'button', 'data-section': id, 'data-owner': owner, 'aria-label': 'Divider ' + text });
     }
-    // The plus at the end of a band's divider line. On the built-in block (no id) the new divider goes to the end.
+    // The plus at the end of a band's divider line: the same path as the Add divider menu row. On the built-in block (no id) the new divider goes to the end.
     function dividerPlus(text, id, owner) {
         const button = h('button', { type: 'button', class: 'sec-add', title: 'Add divider after', 'aria-label': 'Add a divider after ' + text,
-            onclick: e => { e.stopPropagation(); nameNewDivider(e.target.closest('.sec'), owner, id || null); },
+            onclick: e => { e.stopPropagation(); createDivider(owner, id || null); },
             onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); } });
         button.innerHTML = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>';
         return h('span', { class: 'sec-end' }, button);
     }
-    // A name field where the divider will go. Enter, Done, leaving it or closing the window adds the divider; Esc cancels it.
-    // A name another divider of the Franchise already has is refused and the box stays open. One undo step, focus goes to the new divider.
     const secRow = () => state.kind === 'video' ? 'sec-row vid' : 'sec-row'; // an empty one takes the card's shape
-    function nameNewDivider(block, owner, after) {
-        if ($('#grid .sec-new')) return;
-        const input = h('input', { class: 'ren', 'aria-label': 'Divider name', autocomplete: 'off', spellcheck: 'false', maxlength: '80' });
-        const slot = h('div', { class: 'sec sec-new' }, counted(h('div', { class: 'sec-label' }, input), 0), h('div', { class: secRow() }));
-        let busy = false, gone = false;
-        const close = () => { gone = true; slot.remove(); if (repaintOwed) { repaintOwed = false; paintBands(); } };
-        const commit = async () => {
-            if (busy || gone) return !gone;
-            busy = true;
-            try {
-                guardDrop();
-                const label = input.value.trim() || 'New divider';
-                const before = await readChoices();
-                if (!before) return false;
-                if (before.sections.some(s => s.groupId === owner && s.name.trim().toLowerCase() === label.toLowerCase())) {
-                    toast(`This franchise already has a divider called “${label}”.`, 'err');
-                    input.focus({ preventScroll: true });
-                    return false;
-                }
-                const ids = new Set(before.sections.map(s => s.id));
-                close();
-                if (!await editSteps([{ sections: { action: 'create', groupId: owner, label, ...(after ? { after } : {}) } }], { label: 'Added a divider' })) return false;
-                const made = (await readChoices())?.sections.find(s => !ids.has(s.id));
-                const el = made && await waitFor(() => elementFor('v', `${owner}|${made.id}`));
-                if (el) { setSelection('v', [`${owner}|${made.id}`]); showElement(el); }
-                return true;
-            } catch (err) { toast(err.message, 'err'); return false; } finally { busy = false; }
-        };
-        const end = () => { const run = commit().finally(() => { if (renameRun === run) renameRun = null; }); renameRun = run; };
-        input.value = 'New divider';
-        for (const type of ['pointerdown', 'mousedown', 'click', 'dblclick', 'contextmenu']) input.addEventListener(type, e => e.stopPropagation());
-        input.addEventListener('keydown', e => {
-            if (!e.ctrlKey && !e.metaKey) e.stopPropagation();
-            if (e.key !== 'Enter' && e.key !== 'Escape') return;
-            e.preventDefault();
-            if (e.key === 'Escape') close(); else end();
-        });
-        input.addEventListener('blur', () => { if (!gone && !busy) end(); });
-        if (after) block.after(slot); else block.parentElement.append(slot);
-        input.focus(); input.select();
-    }
     // A franchise's section headings become labelled sections laid side by side (grid view).
     function editSections(nodes, owner) {
         const out = [];
@@ -5280,7 +5239,7 @@
     const onlineAudio = () => !['folders', 'library', 'collections', 'disk'].includes(state.site) && ['music', 'audio'].includes(state.kind);
     // Video's Library uses the same bands (franchise boxes, sections side by side); its members are series / seasons on 16:9 tiles.
     const bandsOn = () => !listView && (['music', 'audio'].includes(state.kind) ? inlineActive() || onlineAudio() : state.kind === 'video' && inlineActive());
-    const GROUP_LABEL = { music: 'Albums', audio: 'Packs', video: 'Series' }, TRACK_LABEL = { music: 'Tracks', audio: 'Sounds' };
+    const looseLabel = () => window.StockEditActions.words(state.kind).looseHead, TRACK_LABEL = { music: 'Tracks', audio: 'Sounds' };
     const MEMBER_WORD = { music: 'album', audio: 'pack', video: 'season' };
     let bandsApplied = false;
     const bandLoading = new Set();
@@ -5430,7 +5389,7 @@
             if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); toggleBand(f.key); }
         } },
             h('span', { class: 'fr-thumb' }, ...thumbs), h('span', { class: 'fr-name', text: cardTitle(f), title: f.title }),
-            h('span', { class: 'fr-meta', text: loading ? 'Franchise' : shut && !editMode ? `Franchise · ${count(albums.length)}${sections.length ? ' · ' + plural(sections.length, 'section') : ''}` : `Franchise · ${count(albums.length)} · ${total}` }), h('span', { class: 'grow' }), chev);
+            h('span', { class: 'fr-meta', text: loading ? 'Franchise' : shut && !editMode ? `Franchise · ${count(albums.length)}${sections.length ? ' · ' + plural(sections.length, 'divider') : ''}` : `Franchise · ${count(albums.length)} · ${total}` }), h('span', { class: 'grow' }), chev);
         const band = h('section', { class: 'fr band' + (shut ? ' shut' : ''), 'data-key': f.key, ...(f.group?.role === 'umbrella' ? { 'data-role': 'umbrella' } : {}), ...(color ? { 'data-color': String(color) } : {}), style: color ? `--fc: ${tagColour(color)}` : null }, head);
         band.addEventListener('contextmenu', e => {
             if (e.target.closest('.card')) return;
@@ -5440,7 +5399,7 @@
             const now = itemByKey(f.key) || f;
             if (editMode && f.group?.stable) editMenu(e, now); else bandMenu(e, now);
         });
-        const blocks = shut ? [] : bandSectionList(sections, albums, editMode, GROUP_LABEL[state.kind] || 'Albums'), owner = f.group?.id;
+        const blocks = shut ? [] : bandSectionList(sections, albums, editMode, looseLabel()), owner = f.group?.id;
         if (blocks.length) {
             const heading = s => {
                 if (!editMode || !owner) return h('div', { class: 'sec-label', text: s.label });
@@ -5484,7 +5443,7 @@
         const secBlock = (label, body, cls = '') => h('section', { class: 'fr plain ' + cls }, counted(h('div', { class: 'sec-label', text: label }), body.children.length), body);
         if (!editMode) bandCache.clear();
         grid.replaceChildren(...(editMode ? editBands(franchises) : franchises.map(f => bandNode(f))),
-            ...(loose.length ? [secBlock(GROUP_LABEL[state.kind] || 'Albums', h('div', { class: 'loose' }, ...loose.map(a => albNode(a))), 'loose-albums')] : []),
+            ...(loose.length ? [secBlock(looseLabel(), h('div', { class: 'loose' }, ...loose.map(a => albNode(a))), 'loose-albums')] : []),
             ...(ungrouped.length ? [secBlock(online ? TRACK_LABEL[state.kind] || 'Tracks' : 'Ungrouped', h('div', { class: state.kind === 'video' ? 'grid ugrid' : 'grid audio ugrid' }, ...ungrouped.map(i => cardFor(i))), online ? 'online-tracks' : 'ungrouped-files')] : []));
         grid.classList.remove('audio');
         replaceEditPanel();
@@ -5563,7 +5522,7 @@
         // A random list wears its franchise's picture: the same four covers as the band's header.
         const cover = () => f ? h('div', { class: 'cover' }, h('span', { class: 'fr-thumb' }, ...bandThumbs(state.items.filter(i => i.inlineOf === f.key && i.playlist)))) : coverEl(item);
         const head = facts => h('div', { class: 'sp-head' }, cover(), h('div', { class: 'col' },
-            h('div', { class: 'sp-crumb', text: [fr ? cardTitle(fr) : GROUP_LABEL[state.kind] || 'Albums', item.section].filter(Boolean).join(' · ') }), h('div', { class: 'sp-title', text: cardTitle(item), title: item.title }),
+            h('div', { class: 'sp-crumb', text: [fr ? cardTitle(fr) : looseLabel(), item.section].filter(Boolean).join(' · ') }), h('div', { class: 'sp-title', text: cardTitle(item), title: item.title }),
             item.author ? h('div', { class: 'sp-artist', text: item.author }) : null, h('div', { class: 'sp-facts', text: facts })), close);
         const body = h('div', { class: 'tracks' }, h('div', { class: 'sp-note', text: 'Opening…' }));
         panel.hidden = false; panel.replaceChildren(head(f ? '' : trackWord(item.playlist?.count || 0)), body);
@@ -6258,7 +6217,7 @@
                 const name = input.value.trim();
                 guardDrop();
                 await api.setDivider(item.key, name);
-                if (editMode) { await refreshManualView(); editDone('Started a divider', { quiet: true }); return; }
+                if (editMode) { await refreshManualView(); editDone('Started a divider'); return; }
                 toast(`Divider: “${name}”.`, 'ok');
                 await reopenAlbum();
             },

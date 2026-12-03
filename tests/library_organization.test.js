@@ -168,7 +168,7 @@ test('sections keep IDs, batch membership, order, revision and undo across a res
     const before = fs.readFileSync(f.org.store.file, 'utf8');
     assert.throws(() => edit(video.id, 'assign', { keys: music.map(g => g.id), destinationId: videoSection.id }), /another group/);
     assert.throws(() => edit(video.id, 'remove', { sectionId: videoSection.id, destinationId: musicSection.id }), /another section/);
-    assert.throws(() => f.org.editSections({ groupId: video.id, action: 'rename', sectionId: videoSection.id, label: 'Stale', expectedRevision: 0 }), /library changed/);
+    assert.throws(() => f.org.editSections({ groupId: video.id, action: 'rename', sectionId: videoSection.id, label: 'Stale', expectedRevision: 0 }), { code: 'STALE' });
     assert.equal(fs.readFileSync(f.org.store.file, 'utf8'), before);
     edit(video.id, 'remove', { sectionId: videoSection.id, destinationId: null });
     assert.equal(f.org.doc.state.groups.find(g => g.id === child.id).section.value, null);
@@ -188,7 +188,7 @@ test('a divider can be created right after another one; without one it goes to t
     create('Between', { after: mine().find(s => s.label.value === 'One').id });
     create('Last');
     assert.deepEqual(order(), ['One', 'Between', 'Two', 'Last']);
-    assert.throws(() => create('Nowhere', { after: 'gone' }), /Section changed/);
+    assert.throws(() => create('Nowhere', { after: 'gone' }), /library changed/);
 });
 
 test('episode fallback is numeric and manual order wins after restart', () => {

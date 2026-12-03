@@ -1,6 +1,7 @@
 // Organization IPC: group/section edits and undo, franchise and divider names.
 // Called once from main.js with the main process' own services; tests call it with fakes.
 const { orderRank } = require('../editactions');
+const { staleError } = require('../organization');
 const rankOf = g => orderRank({ division: g.division, role: g.role, type: g.metadata?.value?.legacyType, parentId: g.parent?.value, order: g.order?.value });
 
 // Steps are { edit } or { sections }, applied in order; a membership edit confirms itself.
@@ -58,7 +59,7 @@ function register(ipcMain, { organization, draft, ungroupCard, setDivider, setFr
         if (!validSteps(steps) || !Number.isSafeInteger(revision) || label !== undefined && typeof label !== 'string') throw new Error('That change is not valid.');
         return draft.group(() => {
             const state = () => organization.current();
-            if (state().revision !== revision) throw new Error('The library changed. Refresh and try again.');
+            if (state().revision !== revision) throw staleError('The library changed. Refresh and try again.');
             const before = new Set(state().state.groups.map(g => g.id));
             runSteps(organization, steps);
             return { created: state().state.groups.filter(g => !before.has(g.id)).map(g => g.id) };

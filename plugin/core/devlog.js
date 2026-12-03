@@ -303,7 +303,7 @@ class DevLog {
                 const context = this.context.getStore();
                 if (context) context.error = error;
                 else this.error('app', 'handler failed', { event: 'handler.failed', error });
-                return { ok: false, error: error.message || String(error) };
+                return { ok: false, error: error.message || String(error), ...(error.code === 'STALE' ? { code: 'STALE' } : {}) };
             }
         };
     }

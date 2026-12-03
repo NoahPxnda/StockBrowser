@@ -523,7 +523,9 @@ class Library {
             throw Object.assign(new Error(`Download failed (HTTP ${res.status})`), { status: res.status });
         }
         const labelledHtml = (res.headers.get('content-type') || '').startsWith('text/html');
-        const total = Number(res.headers.get('content-length')) || 0;
+        // content-length is the packed size when the body was gzip/br: it can't be compared with the bytes read.
+        const packed = !['', 'identity'].includes((res.headers.get('content-encoding') || '').trim().toLowerCase());
+        const total = packed ? 0 : Number(res.headers.get('content-length')) || 0;
         fs.mkdirSync(path.dirname(dest), { recursive: true });
         const part = `${dest}.${crypto.randomUUID()}.part`;
         const out = fs.createWriteStream(part);

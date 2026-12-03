@@ -35,7 +35,7 @@ function register(ipcMain, { bridge, devlog, decorate, library, folderSource, se
         const { page = 1, ...rest } = params;
         // Page 1 always recomputes (the library may have changed); later pages reuse that list.
         if (page === 1) libraryList.key = null;
-        const all = await libraryList.getAsync(JSON.stringify(rest), () => libraryItems(rest));
+        const all = await libraryList.getAsync(JSON.stringify(rest), () => libraryItems(rest), Date.now(), page > 1);
         const { items, hasMore } = pageOf(all, page);
         remember(items);
         return { items: await libraryStage('decorate', () => decorate(items)), errors: [], hasMore, exhausted: [] };

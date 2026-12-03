@@ -34,3 +34,14 @@ test('indexEntries turns the index object map into keyed rows for the site-tag b
     assert.deepEqual(rows.map(r => r.key), ['a', 'b']);
     assert.equal(rows[0].asset.tags, 'x');
 });
+
+test('ListCache getAsync: later pages reuse an expired list, page 1 or another query rebuilds', async () => {
+    const cache = new ListCache(30000);
+    let calls = 0;
+    const make = async () => { calls++; return [calls]; };
+    const t0 = Date.now();
+    await cache.getAsync('a', make, t0);
+    await cache.getAsync('a', make, t0 + 31000, true); assert.equal(calls, 1);
+    await cache.getAsync('a', make, t0 + 31000); assert.equal(calls, 2);
+    await cache.getAsync('b', make, t0 + 31000, true); assert.equal(calls, 3);
+});

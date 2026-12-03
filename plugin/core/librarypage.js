@@ -23,8 +23,9 @@ class ListCache {
         this.value = make(); this.key = key; this.at = now;
         return this.value;
     }
-    async getAsync(key, make, now = Date.now()) {
-        if (this.key === key && now - this.at < this.ttl) return this.value;
+    // later: a page after the first reuses the same list however old, so pages never shift under the reader.
+    async getAsync(key, make, now = Date.now(), later = false) {
+        if (this.key === key && this.value && (later || now - this.at < this.ttl)) return this.value;
         const value = await make();
         this.value = value; this.key = key; this.at = Date.now();
         return value;

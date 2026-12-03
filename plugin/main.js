@@ -718,7 +718,7 @@ function registerHandlers() {
         if (which === 'local') {
             const s = libraryStatus([key])[key];
             const file = (s && (s.usePath || s.path)) || a.localFile;
-            if (!file || fs.statSync(file).size > PREVIEW_MAX_BYTES) return null;
+            if (!file || !fs.existsSync(file) || fs.statSync(file).size > PREVIEW_MAX_BYTES) return null;
             return fs.promises.readFile(file);
         }
         return previewCache.bytes(`${key}|${cacheName(a, which)}`, await previewUrl(a, which));

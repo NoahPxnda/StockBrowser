@@ -27,6 +27,19 @@ function routes() {
     return { [FILE_720]: Buffer.from('720-bytes'), [FILE_1080]: Buffer.from('1080-bytes-here'), [THUMB]: Buffer.from('jpg') };
 }
 
+test('a gzip-encoded download is not reported as cut off', async () => {
+    const plain = fakeFetch(routes());
+    const fetchFn = async (url, opts) => {
+        const res = await plain(url, opts);
+        if (url !== FILE_1080) return res;
+        const get = res.headers.get;
+        res.headers = { get: h => (h.toLowerCase() === 'content-encoding' ? 'gzip' : h.toLowerCase() === 'content-length' ? '5' : get(h)) };
+        return res;
+    };
+    const r = await new Library(tempSettings(), fetchFn).ensure(skyAsset());
+    assert.equal(fs.readFileSync(r.path, 'utf8'), '1080-bytes-here');
+});
+
 test('downloads once, then reuses the file', async () => {
     const settings = tempSettings();
     const fetchFn = fakeFetch(routes());

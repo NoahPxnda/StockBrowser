@@ -96,3 +96,12 @@ test('cachedTags stats a file once however often it is asked', () => {
     try { lm.cachedTags(f); lm.cachedTags(f); lm.cachedTags(f); } finally { fs.statSync = orig; }
     assert.equal(n, 1);
 });
+
+test('thumbnails never wait behind busy sound decoding', async () => {
+    const lm = new LocalMedia(tempSettings());
+    const stuck = [];
+    for (let i = 0; i < 3; i++) lm.once(`w${i}`, () => new Promise(res => stuck.push(res)));
+    const thumb = await Promise.race([lm.once('t1', async () => 'thumb', 'thumb'), new Promise(r => setTimeout(() => r('waited'), 200))]);
+    assert.equal(thumb, 'thumb');
+    for (const res of stuck) res();
+});

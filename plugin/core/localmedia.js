@@ -79,20 +79,21 @@ class LocalMedia {
         return d;
     }
 
-    // Same job asked twice (scrolling back and forth) shares one run; at most 3 run at once.
-    once(id, fn) {
+    // Same job asked twice (scrolling back and forth) shares one run; at most 3 run at once per pool.
+    // Thumbnails have their own pool: they are quick and should never wait behind sound decoding.
+    once(id, fn, pool = 'decode') {
         if (this.jobs.has(id)) return this.jobs.get(id);
-        const p = this.slot().then(release => fn().finally(release)).finally(() => this.jobs.delete(id));
+        const p = this.slot(pool).then(release => fn().finally(release)).finally(() => this.jobs.delete(id));
         this.jobs.set(id, p);
         return p;
     }
 
-    slot() {
-        this.running = this.running || 0;
-        this.waiting = this.waiting || [];
+    slot(pool = 'decode') {
+        this.pools = this.pools || {};
+        const q = this.pools[pool] ||= { running: 0, waiting: [] };
         return new Promise(res => {
-            const go = () => { this.running++; res(() => { this.running--; const next = this.waiting.shift(); if (next) next(); }); };
-            if (this.running < 3) go(); else this.waiting.push(go);
+            const go = () => { q.running++; res(() => { q.running--; const next = q.waiting.shift(); if (next) next(); }); };
+            if (q.running < 3) go(); else q.waiting.push(go);
         });
     }
 
@@ -199,7 +200,7 @@ class LocalMedia {
             args.push('-i', file, '-frames:v', '1', '-vf', 'scale=480:-2', '-q:v', '4', out);
             await new Promise(res => { const p = track(spawn(ff, args, { windowsHide: true })); p.on('close', res); p.on('error', res); });
             return fs.existsSync(out) ? out : null;
-        });
+        }, 'thumb');
     }
 
     // Cached header length for the file as it is now, or 0; never probes.

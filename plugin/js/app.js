@@ -4671,27 +4671,41 @@
         }
     }
 
-    // Your own files: thumbnails made in the background when the card scrolls into view.
+    // Your own files: thumbnails made in the background, a few at a time, for cards on screen or about to be.
+    // Cards scrolled out of range leave the queue, so the ones you're looking at never wait behind them.
+    let thumbQueue = [];
+    let thumbBusy = 0;
     const thumbObserver = new IntersectionObserver(entries => {
         for (const en of entries) {
-            if (!en.isIntersecting) continue;
-            thumbObserver.unobserve(en.target);
-            const img = en.target.querySelector('img.pending');
-            api.localThumb(en.target.dataset.key).then(p => {
-                if (!p || !img) return;
-                const it = itemByKey(en.target.dataset.key);
+            if (!en.isIntersecting) { thumbQueue = thumbQueue.filter(c => c !== en.target); continue; }
+            if (!thumbQueue.includes(en.target)) thumbQueue.push(en.target);
+        }
+        // Nearest the top of the screen first.
+        thumbQueue.sort((a, b) => Math.abs(a.getBoundingClientRect().top) - Math.abs(b.getBoundingClientRect().top));
+        pumpThumbs();
+    }, { rootMargin: '200% 0px', scrollMargin: '200% 0px' });
+    function pumpThumbs() {
+        while (thumbBusy < 4 && thumbQueue.length) {
+            const card = thumbQueue.shift();
+            thumbObserver.unobserve(card);
+            const img = card.isConnected && card.querySelector('img.pending');
+            if (!img) continue;
+            thumbBusy++;
+            api.localThumb(card.dataset.key).then(p => {
+                if (!p) return;
+                const it = itemByKey(card.dataset.key);
                 if (it && it.playlist) it.localThumb = p;
                 img.onload = () => {
                     img.classList.remove('pending');
                     img.closest('.media')?.querySelector('.group-artwork')?.remove();
-                    const item = itemByKey(en.target.dataset.key);
+                    const item = itemByKey(card.dataset.key);
                     // A video's thumbnail has its shape.
                     if (item && item.kind === 'video') learnShape(item, img.naturalWidth, img.naturalHeight);
                 };
                 img.src = fileUrl(p);
-            }).catch(() => {});
+            }).catch(() => {}).finally(() => { thumbBusy--; pumpThumbs(); });
         }
-    }, { rootMargin: '200% 0px', scrollMargin: '200% 0px' });
+    }
 
     // Cards on screen get their waveform, made in the background a few at a time. Cards scrolled
     // past before their turn leave the queue, so the ones you're looking at come first.
@@ -4699,7 +4713,7 @@
     let waveBusy = 0;
     // A new search drops the old cards: stop watching them so they can be freed.
     function releaseCardObservers() {
-        thumbObserver.disconnect(); waveObserver.disconnect(); dirtyWaves.disconnect(); waveQueue = [];
+        thumbObserver.disconnect(); waveObserver.disconnect(); dirtyWaves.disconnect(); waveQueue = []; thumbQueue = [];
         if (typeof trayTiles !== 'undefined') for (const tile of trayTiles.values()) watchTile(tile); // the tray's tiles stay
     }
     const waveObserver = new IntersectionObserver(entries => {

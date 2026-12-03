@@ -929,7 +929,7 @@
         state.loading = true;
         $('#moreBtn').hidden = true;
 
-        if (state.site === 'disk') return paintDisk(req);
+        if (state.site === 'disk') return paintDisk(req, state.page > 1 && !!disk.view);
         const params = searchParams(state.query, state.page);
         const filters = params.filters;
 
@@ -5800,6 +5800,8 @@
     function fileRowHtml(f) {
         return `<div class="fr file" data-key="${escD(f.key)}" tabindex="0"><span class="th">${f.thumb ? `<img src="${escD(f.thumb)}" alt="" loading="lazy">` : ''}</span><span class="trunc">${escD(f.title || f.name || '')}</span><span class="num l">${escD(f.kind || '')}${f.duration ? ` · ${fmtDuration(f.duration, f.kind)}` : ''}</span><span class="num">${f.width ? `${f.width}×${f.height}` : ''}</span><span class="num l">${fmtDay(f.mtime)}</span><span></span></div>`;
     }
+    // The loaded files of the open folder: the first page(s) in the chosen order. The listing is whole; the panel shows 120 more per page.
+    const diskShown = () => sortedFiles(disk.view.files).slice(0, StockLoadMore.diskPage(disk.view.files.length, state.page).to);
     // The open folder's header (clickable path, counts, Pin) and, above the cards, its subfolders (in the list view its files too).
     function paintDiskTop() {
         const v = disk.view, top = $('#diskTop'), u = diskUi();
@@ -5814,7 +5816,7 @@
         const folders = !subs.length ? '' : label('Folders in here') + (list
             ? `<div class="flist"><div class="fr h"><span></span><span>Name</span><span class="num">Folders</span><span class="num">Files</span><span class="num l">Modified</span><span></span></div>${subs.map(folderRowHtml).join('')}</div>`
             : `<div class="fgrid">${subs.map(tileHtml).join('')}</div>`);
-        const files = list && v.files.length ? label(subs.length ? 'Files directly in this folder' : 'Files') + `<div class="flist"><div class="fr h file"><span></span><span>Name</span><span class="num l">Type</span><span class="num">Size</span><span class="num l">Modified</span><span></span></div>${sortedFiles(v.files).map(fileRowHtml).join('')}</div>` : '';
+        const files = list && v.files.length ? label(subs.length ? 'Files directly in this folder' : 'Files') + `<div class="flist"><div class="fr h file"><span></span><span>Name</span><span class="num l">Type</span><span class="num">Size</span><span class="num l">Modified</span><span></span></div>${diskShown().map(fileRowHtml).join('')}</div>` : '';
         top.innerHTML = head + folders + files;
     }
     // Rows the tree shows: every folder whose parents are open; a filter shows the matches and the folders above them.
@@ -5883,8 +5885,16 @@
         paintTree();
         paintDiskTop();
     }
-    async function paintDisk(req) {
+    async function paintDisk(req, more = false) {
         let v;
+        if (more) { // the next page of the folder already read: no new listing
+            v = disk.view; state.loading = false;
+            const pg = StockLoadMore.diskPage(v.files.length, state.page), u = diskUi(), list = u.view === 'list' && !v.searched;
+            state.items = diskShown(); state.keys = new Set(state.items.map(f => f.key)); state.hasMore = pg.hasMore;
+            if (list) paintDiskTop(); else $('#grid').append(...state.items.slice(pg.from).map(f => cardFor(f)));
+            $('#moreBtn').hidden = !state.hasMore; watchMore($('#moreBtn'));
+            return;
+        }
         try { v = await api.disk({ path: disk.path, kind: state.collKind, query: state.query }); }
         catch (err) { if (req === state.reqId) { state.loading = false; $('#grid').replaceChildren(); showEmpty('Could not read the folders', err.message); } return; }
         if (req !== state.reqId) return;
@@ -5894,9 +5904,10 @@
         if (!u.open) u.open = v.tree.filter(r => !r.depth).map(r => r.path);
         // Opening a folder opens the folders above it.
         for (let r = rowOf(v.path); r && r.parent; r = rowOf(r.parent)) if (!isOpenDir(r.parent)) setOpen([r.parent], true);
-        state.items = v.files; state.keys = new Set(v.files.map(f => f.key));
+        state.items = diskShown(); state.keys = new Set(state.items.map(f => f.key)); state.hasMore = StockLoadMore.diskPage(v.files.length, state.page).hasMore;
+        $('#moreBtn').hidden = !state.hasMore;
         // The list view shows the files as rows in #diskTop; a search always shows cards.
-        $('#grid').replaceChildren(...(u.view === 'list' && !v.searched ? [] : sortedFiles(v.files).map(f => cardFor(f))));
+        $('#grid').replaceChildren(...(u.view === 'list' && !v.searched ? [] : state.items.map(f => cardFor(f))));
         const here = v.crumb.length ? v.crumb[v.crumb.length - 1].name : 'this folder';
         $('#resultInfo').replaceChildren(v.searched ? (v.matches > v.files.length ? `${v.files.length} of ${v.matches} matches in ${here} and below — refine search` : `${v.files.length} ${v.files.length === 1 ? 'match' : 'matches'} in ${here} and below`) : `${plural(v.subs.length, 'folder')} · ${plural(v.total, 'file')}`);
         $('#empty').hidden = true;

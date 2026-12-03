@@ -36,5 +36,12 @@
     // No YouTube page cap here: the setting stands in for the click.
     function shouldPress(s) { return s.setting !== false && !s.loading && s.hasMore && !s.failed && s.fresh; }
 
-    return { shouldLoad, shouldPress, filteredRetries, resumePage, retryPage, YOUTUBE_AUTO_PAGES };
+    // Folders keeps the whole listing in the panel and shows it a page at a time: files [from, to) of page 1..page.
+    const DISK_PAGE = 120;
+    function diskPage(total, page) {
+        const to = Math.min(total, page * DISK_PAGE);
+        return { from: Math.min(total, (page - 1) * DISK_PAGE), to, hasMore: to < total };
+    }
+
+    return { shouldLoad, shouldPress, filteredRetries, resumePage, retryPage, diskPage, DISK_PAGE, YOUTUBE_AUTO_PAGES };
 });

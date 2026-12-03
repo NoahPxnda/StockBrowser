@@ -2,6 +2,7 @@
 // the panel so scrolling stays smooth. Results are cached by path + size + date, in memory and
 // in <cache>/local (appdirs.js), so each file is only looked at once.
 const fs = require('fs');
+const { writeFileAtomic, writeJsonAtomic } = require('./jsonfile');
 const path = require('path');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
@@ -114,7 +115,7 @@ class LocalMedia {
             const m = Loudness.measure([samples], RATE);
             const w = { peaks: peaksOf(samples), gainDb: Loudness.gainFor(m) };
             this.waves.set(sig, w);
-            fs.writeFileSync(disk, JSON.stringify(w));
+            writeJsonAtomic(disk, w);
             return w;
         });
     }
@@ -131,7 +132,7 @@ class LocalMedia {
     keep(sig, w) {
         if (!w) return w;
         this.waves.set(sig, w);
-        fs.writeFileSync(path.join(this.cacheDir(), `${sig}.wave.json`), JSON.stringify(w));
+        writeJsonAtomic(path.join(this.cacheDir(), `${sig}.wave.json`), w);
         return w;
     }
 
@@ -190,7 +191,7 @@ class LocalMedia {
             if (this.nativeImage && this.nativeImage.createThumbnailFromPath) {
                 try {
                     const img = await this.nativeImage.createThumbnailFromPath(file, { width: 480, height: 480 });
-                    if (img && !img.isEmpty()) { fs.writeFileSync(out, img.toJPEG(82)); return out; }
+                    if (img && !img.isEmpty()) { writeFileAtomic(out, img.toJPEG(82)); return out; }
                 } catch { /* fall back to ffmpeg */ }
             }
             let ff;
@@ -326,8 +327,7 @@ class LocalMedia {
         const all = {};
         for (const [sig, t] of this.tagMemo) if (t) all[sig] = t;
         const file = path.join(this.cacheDir(), 'tags-index.json');
-        const tmp = `${file}.${process.pid}.tmp`;
-        try { fs.writeFileSync(tmp, JSON.stringify(all)); fs.renameSync(tmp, file); } catch { this.tagsDirty = true; }
+        try { writeJsonAtomic(file, all); } catch { this.tagsDirty = true; }
     }
 
     // The tags if they were read before (no ffmpeg run, no waiting), else null.

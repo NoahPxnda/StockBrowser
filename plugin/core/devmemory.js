@@ -52,7 +52,8 @@ class MemoryMonitor {
             workingSetKiB += memory?.workingSetSize || 0;
             const workingSetMiB = toMiB(memory?.workingSetSize), peakWorkingSetMiB = toMiB(memory?.peakWorkingSetSize);
             const prev = last?.byPid.get(pid);
-            const residentGrowth = (workingSetMiB ?? 0) - (prev?.workingSetMiB ?? 0);
+            // A process with no earlier sample has no growth yet: its whole working set is not a spike.
+            const residentGrowth = prev ? (workingSetMiB ?? 0) - (prev.workingSetMiB ?? 0) : 0;
             const peakGrowth = prev?.peakWorkingSetMiB === undefined ? 0 : (peakWorkingSetMiB ?? 0) - prev.peakWorkingSetMiB;
             const growthMiB = last ? Math.max(0, residentGrowth, peakGrowth) : undefined;
             return { pid, kind: type, workingSetMiB, privateMiB: toMiB(memory?.privateBytes),

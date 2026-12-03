@@ -66,10 +66,10 @@ function fixture() {
     Object.assign(context.api, { draftOpen: async () => ({ changes: 0, undo: '', redo: '' }), draftState: async () => ({ changes: 0, dirty: false, undo: '', redo: '', touched: { ids: [], divisions: [] } }),
         draftSave: async () => ({ changes: 0, removed: 0 }), draftDiscard: async () => {} });
     Object.assign(context, { savePrefs() {}, syncControls() {}, beginSearchSession() {}, albumPanel: {}, franchiseOpen: new Set(), ungroupedByKey: new Map(), setTimeout, clearTimeout,
-        window: { StockEditActions: require('../plugin/core/editactions'), addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }) } });
+        window: { StockDuration: require('../plugin/core/duration'), StockEditActions: require('../plugin/core/editactions'), addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }) } });
     vm.createContext(context);
     vm.runInContext(source.slice(source.indexOf('    // ---------- picked group cards'), source.indexOf('    // Seeks the card')), context);
-    const sandbox = { window: { StockEditActions: require('../plugin/core/editactions') }, document, IntersectionObserver: class { observe() {} unobserve() {} } }; // the real lazy strip is checked by tools/check-edit-dialogs.cjs
+    const sandbox = { window: { StockDuration: require('../plugin/core/duration'), StockEditActions: require('../plugin/core/editactions') }, document, IntersectionObserver: class { observe() {} unobserve() {} } }; // the real lazy strip is checked by tools/check-edit-dialogs.cjs
     vm.runInNewContext(fs.readFileSync(require.resolve('../plugin/js/editdialogs.js'), 'utf8'), sandbox);
     context.editDialogs = sandbox.window.StockEditDialogs({ api, h: context.h, icon: () => null, toast: context.toast, fileUrl: x => x, state: context.state,
         frameEditor: () => ({ el: context.h('div'), load: async () => {}, draw() {}, reset() {}, changed: () => false, toDataURL: () => '' }),

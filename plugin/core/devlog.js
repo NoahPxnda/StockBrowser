@@ -116,7 +116,7 @@ class DevLog {
             row.count = 1;
             const key = `${row.area}|${row.event}|${row.code || row.status || ''}|${row.stack?.split('\n')[0] || ''}`;
             const incident = lvl === 'error' || row.event === 'loop.stall';
-            if (!incident || !this.repeats.has(key)) {
+            if (row.area !== 'memory' && (!incident || !this.repeats.has(key))) { // RAM samples would push out the real operation history
                 this.breadcrumbs.push(row);
                 if (this.breadcrumbs.length > 100) this.breadcrumbs.shift();
             }
@@ -175,7 +175,7 @@ class DevLog {
                             if (fs.existsSync(to)) fs.unlinkSync(to);
                             if (fs.existsSync(from)) fs.renameSync(from, to);
                         }
-                    } catch { fs.writeFileSync(this.file, ''); this.dropped++; }
+                    } catch { /* rotation failed: keep appending to the current file, never wipe it */ }
                 }
                 fs.appendFileSync(this.file, batch);
                 if (notice) this.seq++;

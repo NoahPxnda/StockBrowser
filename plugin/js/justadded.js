@@ -6,7 +6,7 @@ window.StockJustAdded = function createJustAdded({ api, $, h, icon, state, cover
     const NEW = '\u0000new';
     const story = row => row.role === 'season' || row.role === 'album';
     const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
-    const clock = s => { s = Math.round(s || 0); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+    const clock = s => window.StockDuration.clock(s);
 
     // drop: { id, view, overrides (wanted), good (last accepted), from, franchises }; page: the row id the album page shows.
     let drop = null, page = null, pageAt = '', naming = null, painting = false, chain = Promise.resolve(), sent = 0;

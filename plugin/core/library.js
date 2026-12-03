@@ -16,7 +16,7 @@ const { finished } = require('stream/promises');
 const { pickVideoVariant, QUALITY_ORDER, isMusic, siteHeaders } = require('./sources/common');
 const { extractMatching } = require('./unzip');
 const { throwIfCancelled, cancelledError } = require('./cancel');
-const { readJson, replaceFileSync } = require('./jsonfile');
+const { readJson, replaceFileSync, writeJsonAtomic } = require('./jsonfile');
 const { usageText, sidecarPath, writeSidecar } = require('./usage');
 const appdirs = require('./appdirs');
 
@@ -950,7 +950,7 @@ function migrateIndex(oldDir, newDir) {
         if (e.thumb) e.thumb = absolute(e.thumb);
     }
     fs.mkdirSync(newDir, { recursive: true });
-    fs.writeFileSync(newIndex, JSON.stringify(data, null, 1));
+    writeJsonAtomic(newIndex, data, 1);
     fs.renameSync(oldIndex, oldIndex + '.moved'); // kept as a backup
     return true;
 }

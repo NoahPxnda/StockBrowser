@@ -7,7 +7,7 @@ window.StockEditDialogs = function createEditDialogs({ guard = () => {}, api, h,
     const capWord = s => s[0].toUpperCase() + s.slice(1);
     const short = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
     const aWord = word => (/^[aeiou]/.test(word) ? 'an ' : 'a ') + word;
-    const clock = sec => Number.isFinite(sec) && sec > 0 ? `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}` : '';
+    const clock = sec => Number.isFinite(sec) && sec > 0 ? window.StockDuration.clock(sec) : '';
     const coverUrl = m => m?.localThumb ? fileUrl(m.localThumb) : (m?.thumb || '');
     const artStyle = url => url ? `background-image:url(${JSON.stringify(url)})` : null;
     // A block that shows a cover, or the placeholder art when there is none.

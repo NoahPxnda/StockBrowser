@@ -2,6 +2,7 @@
 // Files are found by file and folder names. Nothing is copied: Add to timeline and drag use
 // the file where it is. The library folder itself is skipped (that's the Library tab).
 const fs = require('fs');
+const { writeFileAtomic } = require('../jsonfile');
 const path = require('path');
 const crypto = require('crypto');
 const { assetKey } = require('./common');
@@ -188,10 +189,8 @@ class FolderIndex {
         try {
             const dirs = [...this.dirs].map(([dir, c]) => [dir, { root: c.root, top: c.top, sig: c.sig, files: c.files }]);
             fs.mkdirSync(path.dirname(this.cacheFile), { recursive: true });
-            const tmp = `${this.cacheFile}.${process.pid}.part`;
             const text = JSON.stringify({ sig: this.sig, dirs });
-            fs.writeFileSync(tmp, text);
-            fs.renameSync(tmp, this.cacheFile);
+            writeFileAtomic(this.cacheFile, text);
             this.trace('index.save', { bytes: Buffer.byteLength(text), files: this.files.length, dirs: dirs.length, ms: Date.now() - started });
         } catch { /* a cache that cannot be written only costs the next cold scan */ }
     }

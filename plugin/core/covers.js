@@ -3,6 +3,7 @@
 // then (when switched on) MusicBrainz + Cover Art Archive (free, no key). Online answers are
 // cached on disk, "nothing found" too, so each album is looked up once.
 const fs = require('fs');
+const { writeFileAtomic } = require('./jsonfile');
 const path = require('path');
 const crypto = require('crypto');
 const { cleanShowName } = require('./groupnames');
@@ -130,7 +131,7 @@ async function onlineCover({ album, artist }, { fetchFn = fetch, cacheDir }) {
     const save = async url => {
         const img = await fetchFn(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15000) }).catch(() => null);
         if (!img || !img.ok) return null;
-        fs.writeFileSync(out, Buffer.from(await img.arrayBuffer()));
+        writeFileAtomic(out, Buffer.from(await img.arrayBuffer()));
         return out;
     };
     const title = gameTitle(album);
@@ -180,7 +181,7 @@ function packIcon(group, cacheDir) {
     const [, name, glyph, color] = hit || [null, 'sound', '\u{1F50A}', '#64748b'];
     const out = path.join(cacheDir, `pack-icon-${name}.svg`);
     if (!fs.existsSync(out)) {
-        fs.writeFileSync(out, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${color}"/><stop offset="1" stop-color="#0f172a"/></linearGradient></defs><rect width="200" height="200" fill="url(#g)"/><text x="100" y="128" font-size="84" text-anchor="middle">${glyph}</text></svg>`);
+        writeFileAtomic(out, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${color}"/><stop offset="1" stop-color="#0f172a"/></linearGradient></defs><rect width="200" height="200" fill="url(#g)"/><text x="100" y="128" font-size="84" text-anchor="middle">${glyph}</text></svg>`);
     }
     return out;
 }

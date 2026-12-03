@@ -22,6 +22,7 @@ devlog.start({ version: VERSION, electron: process.versions.electron, node: proc
 process.on('uncaughtException', error => devlog.error('app', 'uncaught exception', { event: 'process.uncaught', error }));
 process.on('unhandledRejection', error => devlog.error('app', 'unhandled rejection', { event: 'process.rejection', error }));
 const { Settings } = require('./core/settings');
+const { writeJsonAtomic } = require('./core/jsonfile');
 const { applyResolveLifecycle, holdsWindow } = require('./core/resolvelife');
 const { buildSetup, readSetup } = require('./core/setupfile');
 const { toolPathOk } = require('./core/toolpath');
@@ -1035,9 +1036,7 @@ function registerHandlers() {
         if (c.response === 2) return { saved: false };
         const r = await dialog.showSaveDialog(mainWindow, { title: 'Export Setup', defaultPath: `StockBrowser-setup-${new Date().toISOString().slice(0, 10)}.json`, filters: [{ name: 'Setup file', extensions: ['json'] }] });
         if (r.canceled || !r.filePath) return { saved: false };
-        const tmp = r.filePath + '.tmp';
-        fs.writeFileSync(tmp, JSON.stringify(buildSetup(settings.all(), { keys: c.response === 1 }), null, 2));
-        fs.renameSync(tmp, r.filePath);
+        writeJsonAtomic(r.filePath, buildSetup(settings.all(), { keys: c.response === 1 }), 2);
         return { saved: true, file: r.filePath };
     }));
 

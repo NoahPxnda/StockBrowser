@@ -127,7 +127,8 @@ test('bounded queue reports dropped events and storage stays bounded if rotation
     const rename = fs.renameSync;
     t.mock.method(fs, 'renameSync', (...args) => { if (args[0] === log.file) throw Object.assign(new Error('locked'), { code: 'EPERM' }); return rename(...args); });
     log.error('app', 'failure', { event: 'disk.failed' });
-    assert.ok(fs.statSync(log.file).size <= 5 * 1024 * 1024);
+    assert.ok(fs.statSync(log.file).size >= 5 * 1024 * 1024, 'a failed rotation keeps appending, never wipes the log');
+    assert.ok(fs.readFileSync(log.file, 'utf8').includes('disk.failed'));
     log.close();
 });
 

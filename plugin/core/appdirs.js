@@ -7,6 +7,7 @@
 //
 // Paths inside the per-library files keep their meaning: relative entries are relative to the library folder.
 const fs = require('fs');
+const { replaceFileSync } = require('./jsonfile');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
@@ -72,7 +73,7 @@ function moveJson(from, to, field) {
         fs.writeFileSync(tmp, text);
         if (count(JSON.parse(fs.readFileSync(tmp, 'utf8'))) !== wanted) return false;
         if (fs.existsSync(to)) return false;
-        fs.renameSync(tmp, to);
+        replaceFileSync(tmp, to);
     } finally {
         fs.rmSync(tmp, { force: true });
     }

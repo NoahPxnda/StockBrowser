@@ -4,7 +4,7 @@ const { execFile, spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const { cancelledError, throwIfCancelled } = require('./cancel');
-const { readJson } = require('./jsonfile');
+const { readJson, writeFileAtomic, writeJsonAtomic } = require('./jsonfile');
 const { appDir, denoBin } = require('./ytdlpinstall');
 const { safeName } = require('./playlist');
 
@@ -79,7 +79,7 @@ function saveCookies(from) {
     const text = fs.readFileSync(from, 'utf8').replace(/^\uFEFF/, '');
     if (!/^# (?:Netscape )?HTTP Cookie File/.test(text)) throw new Error('That is not a cookies.txt file in Netscape format.');
     fs.mkdirSync(path.dirname(cookiesFile()), { recursive: true });
-    fs.writeFileSync(cookiesFile(), text);
+    writeFileAtomic(cookiesFile(), text);
 }
 
 // The Deno yt-dlp should use: a copy it wouldn't find by itself (the app's, or winget's before a new sign-in
@@ -237,7 +237,7 @@ class YtDlp {
         if (!this.pauseFile) return;
         try {
             fs.mkdirSync(path.dirname(this.pauseFile), { recursive: true });
-            fs.writeFileSync(this.pauseFile, JSON.stringify({ until: this.pausedUntil, level: this.pauseLevel }));
+            writeJsonAtomic(this.pauseFile, { until: this.pausedUntil, level: this.pauseLevel });
         } catch { /* only a safeguard */ }
     }
 
@@ -272,8 +272,13 @@ class YtDlp {
         this.spend(1);
     }
 
-    async find() {
-        if (this.bin) return this.bin;
+    // Callers arriving together share one discovery run.
+    find() {
+        if (this.bin) return Promise.resolve(this.bin);
+        return this.finding ||= this.discover().finally(() => { this.finding = null; });
+    }
+
+    async discover() {
         for (const c of candidates(this.settings.get('ytdlpPath'))) {
             if (path.isAbsolute(c) && !fs.existsSync(c)) continue;
             const finish = this.log?.begin?.('tool', 'ytdlp.discovery', { tool: 'ytdlp', phase: 'discovery' });
@@ -531,7 +536,7 @@ class YtDlp {
             }
             try {
                 fs.mkdirSync(path.dirname(this.streamFile), { recursive: true });
-                fs.writeFileSync(this.streamFile, JSON.stringify(keep));
+                writeJsonAtomic(this.streamFile, keep);
             } catch { /* only a speed-up */ }
         }, 500);
     }

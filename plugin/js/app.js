@@ -145,9 +145,7 @@
     function fmtDuration(s, kind) {
         if (!s) return '';
         if (s < 10 && kind === 'audio') return `${s.toFixed(1)} s`;
-        const m = Math.floor(s / 60);
-        const sec = Math.round(s % 60);
-        return `${m}:${String(sec).padStart(2, '0')}`;
+        return window.StockDuration.clock(s);
     }
 
     function qualityText(q) {
@@ -1053,7 +1051,7 @@
             closeAlbumPanel(); leavePlaylistView(); if (groupSel.size) clearGroupSel(); inlineOpen.clear(); inlineApplied = false;
             // Kept franchises show their old albums until the new ones arrive.
             if (keep) for (const key of inlineCache.keys()) inlineStale.add(key);
-            else { bandsApplied = false; $('#grid').classList.remove('bands'); delete $('#scroller').dataset.bands; inlineCache.clear(); inlineStale.clear(); }
+            else { bandsApplied = false; $('#grid').classList.remove('bands'); delete $('#scroller').dataset.bands; inlineCache.clear(); inlineStale.clear(); bandLoading.clear(); }
         }
         if (isLink(state.query)) return runLink(state.query);
         const req = ++state.reqId;
@@ -1225,7 +1223,7 @@
     // A pasted link: what's behind it, as one or two cards (a YouTube link with a playlist gives both).
     async function runLink(url) {
         leavePlaylistView();
-        inlineOpen.clear(); inlineCache.clear(); inlineApplied = false;
+        inlineOpen.clear(); inlineCache.clear(); bandLoading.clear(); inlineApplied = false;
         const req = ++state.reqId;
         state.page = 1; state.items = []; state.keys = new Set(); state.exhausted = []; state.mixCarry = new Map(); state.hasMore = false;
         state.dupeCount = 0; state.hiddenCount = 0; state.loading = true;
@@ -5498,7 +5496,7 @@
         if (card.dataset.hidden) card.append(h('span', { class: 'hid-badge', title: 'Hidden while browsing' }, icon('eyeoff')));
         return card;
     }
-    const fmtTrackTime = s => { s = Math.round(s || 0); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+    const fmtTrackTime = s => window.StockDuration.clock(s);
     // A track or an ungrouped file: its name on its own faint waveform; hovering swaps the name for the preview waveform.
     function strkNode(item, no = '') {
         const card = cardFor(item);
@@ -5544,11 +5542,13 @@
         const r = inlineCache.get(f.key);
         if ((!r || inlineStale.has(f.key)) && !bandLoading.has(f.key)) {
             bandLoading.add(f.key); inlineStale.delete(f.key);
+            const req = state.reqId; // a new search started meanwhile: this answer belongs to the old one
             api.openPlaylist(f.key, { category: f.category }).then(res => {
+                if (req !== state.reqId) return;
                 inlineCache.set(f.key, res);
                 state.items = LV.removeMembers(state.items, f.key);
-            }).catch(() => { inlineCache.set(f.key, { items: [], sections: [] }); })
-                .finally(() => { bandLoading.delete(f.key); repaintBandsSoon(); });
+            }).catch(() => { if (req === state.reqId) inlineCache.set(f.key, { items: [], sections: [] }); })
+                .finally(() => { if (req !== state.reqId) return; bandLoading.delete(f.key); repaintBandsSoon(); });
         }
         if (!r) return { items: [], sections: [], loading: true };
         state.items = LV.insertMembers(state.items, f.key, browseVisible(r.items));

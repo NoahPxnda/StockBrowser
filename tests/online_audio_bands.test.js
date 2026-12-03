@@ -30,7 +30,7 @@ function fixture(site, kind, extra = {}) {
     const grid = new El('div'), scroller = new El('main'), els = { '#grid': grid, '#scroller': scroller };
     const context = {
         state: { site, kind, settings: { showUngroupedBelow: false }, items: [] }, listView: null, inlineActive: () => false, editMode: false, editOpen: null, albumPanel: { key: null },
-        window: { StockEditActions: require('../plugin/core/editactions') }, LV: require('../plugin/core/libraryview'), h: (tag, attrs, ...c) => new El(tag, attrs, c), $: s => els[s], fileUrl: p => p, plural: (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`,
+        window: { StockDuration: require('../plugin/core/duration'), StockEditActions: require('../plugin/core/editactions') }, LV: require('../plugin/core/libraryview'), h: (tag, attrs, ...c) => new El(tag, attrs, c), $: s => els[s], fileUrl: p => p, plural: (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`,
         cardTitle: i => i.title, itemByKey: () => null, api: {}, bandNode: () => new El('section'), observeAhead() {}, counted: label => label, fetchAllAhead() {}, paintCrumb() {}, refocus() {}, replaceEditPanel() {}, document: { activeElement: null },
         cardFor: item => { const c = new El('div', { class: 'card' + (item.playlist ? ' is-playlist' : ' vcard') }); c.dataset.key = item.key; return c; },
         ...extra,

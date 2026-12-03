@@ -228,6 +228,8 @@
         if (left.size) { const keep = basket.sel.keys.filter(k => !left.has(k)); setBasket({ keys: keep, anchor: keep[0] || null }); }
         paintBands(); paintUngrouped(); paintEditBar();
     }
+    // The footer's change count moves with the page; the draft's own number replaces it when its check ends.
+    const countLocal = by => { draftInfo = { ...draftInfo, changes: Math.max(0, draftInfo.changes + by) }; };
     // A group card the page makes up for N, until the draft's own card replaces it.
     function madeUpGroup(label, count) {
         const id = 'new-' + Math.random().toString(36).slice(2, 10), division = manualDivision();
@@ -247,7 +249,8 @@
             view = next.view;
         }
         if (view === before) return null;
-        if (fold && histUndo.length) histUndo[histUndo.length - 1].after = view; else histUndo.push({ before, after: view, label });
+        if (fold && histUndo.length) histUndo[histUndo.length - 1].after = view;
+        else { histUndo.push({ before, after: view, label }); countLocal(1); }
         histRedo = [];
         if (manualChoices) manualChoices = { ...manualChoices, canUndo: true, canRedo: false };
         showView(view);
@@ -255,6 +258,22 @@
         return { created: made };
     }
     const realStepsLocal = step => step; // the page's own copy knows the made-up ids
+    // Once the draft names a made-up group, its card (and every copy Undo/Redo hold) takes the real id,
+    // so drags, menus and the tree, which look groups up in manualChoices, find it.
+    function adoptRealIds() {
+        const fix = i => {
+            const real = tempIds.get(i.id);
+            if (!real) return;
+            const old = i.key;
+            i.key = old.slice(0, -i.id.length) + real;
+            if (i.group?.id === i.id) i.group.id = real;
+            i.id = real;
+            if (groupSel.delete(old)) groupSel.add(i.key);
+        };
+        const views = [viewNow(), ...[...histUndo, ...histRedo].flatMap(e => [e.before, e.after])];
+        for (const v of views) { v.items.forEach(fix); for (const entry of Object.values(v.inline)) entry?.items?.forEach(fix); }
+        if (editMode) paintBands();
+    }
     const realId = id => tempIds.get(id) || id;
     function realSteps(steps) {
         const fix = o => ({ ...o, ...(o.keys ? { keys: o.keys.map(realId) } : {}), ...(o.targetId ? { targetId: realId(o.targetId) } : {}), ...(o.groupId ? { groupId: realId(o.groupId) } : {}) });
@@ -266,6 +285,7 @@
             const revision = editRevision !== null ? editRevision : (await api.groupEditChoices()).revision;
             const result = await api.editSteps(realSteps(steps), { revision, fold, label: fold ? undefined : label });
             local.created.forEach((id, i) => { if (result.created?.[i]) tempIds.set(id, result.created[i]); });
+            if (local.created.length) adoptRealIds();
             takeDraftNumbers(result);
             return result;
         } catch (err) {
@@ -2054,6 +2074,7 @@
             const parent = item?.inlineOf || (item?.group?.role === 'umbrella' ? key : null);
             draftInfo = await api.draftOpen();
             saveFailed = false; editScroll.clear();
+            editRevision = null; clearHistory(); tempIds.clear(); // a new draft: the last visit's revision and Undo copies no longer apply
             editMode = state.editing = true; ungroupedPage = null; ungroupedItems = []; editTree = null; // both show grey bars until they load
             if (editTreeBuilt) paintTreeBody();
             if (ungroupedSideBuilt) paintUngrouped();
@@ -2079,6 +2100,7 @@
         const scroller = $('#scroller');
         editScroll.set(state.kind, scroller.scrollTop);
         state.kind = kind;
+        clearHistory(); // Undo copies hold the other kind's page; the draft's own Undo takes over
         resetTreeView(); ungroupedQuery = '';
         beginSearchSession(true); savePrefs(); syncControls(); paintEditBar();
         await runSearch(true);
@@ -3300,6 +3322,7 @@
         to.push(entry);
         if (manualChoices) manualChoices = { ...manualChoices, canUndo: !!histUndo.length || manualChoices.canUndo, canRedo: !!histRedo.length };
         clearEditSelection();
+        countLocal(back ? -1 : 1);
         showView(back ? entry.before : entry.after);
         toast(entry.label ? `${back ? 'Undone' : 'Redone'}: ${entry.label}` : back ? 'Undone.' : 'Redone.', 'ok', null, 5000);
         serial(async () => {

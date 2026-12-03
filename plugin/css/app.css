@@ -2090,3 +2090,6 @@ body.editing .sec.pv::after, body.editing .fr.band.pv::after { border-radius: va
 .mid-empty .ico { width: 34px; height: 34px; color: var(--text-3); }
 .mid-empty svg { width: 34px; height: 34px; }
 .skeleton.sk-band { grid-column: 1 / -1; height: 230px; aspect-ratio: auto; }
+
+/* chunk 277: the Select box shows only once two or more things are picked */
+body.editing:not(.multi-pick) .card > .edit-pick, body.editing:not(.multi-pick) .inline-head .inline-pick, body:not(.multi-pick) #ungroupedSide .titem > .tick { display: none !important; }

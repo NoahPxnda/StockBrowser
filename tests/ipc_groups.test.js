@@ -118,7 +118,7 @@ test('editSteps makes one draft step and refuses a stale revision, no draft and 
     real.edit({ action: 'create', keys: [key], label: 'Mine', expectedRevision: real.current().revision });
     real.change(s => { s.groups[0].albumRejections = { value: [], origin: 'manual' }; }, real.current().revision);
     const d = openDraft(real);
-    const handlers = open => registered('organization', { organization: open ? d.org : real, organizationEdit: fn => fn(), draft: { group: (run, options) => { if (!open) throw new Error('Open Edit library first.'); return d.group(run, options); } } });
+    const handlers = open => registered('organization', { organization: open ? d.org : real, organizationEdit: fn => fn(), draft: { group: (run, options) => { if (!open) throw new Error('Open Edit library first.'); return d.group(run, options); }, state: () => ({ revision: d.org.current().revision, changes: d.steps(), touched: d.last(), ...d.labels() }) } });
     const run = handlers(true).get('stock:editSteps');
     assert.ok(personalAlbum(d.org.current().state.groups[0]), 'fixture is a personal album');
     const revision = () => d.org.current().revision;
@@ -128,8 +128,10 @@ test('editSteps makes one draft step and refuses a stale revision, no draft and 
     assert.throws(() => run([], { revision: revision() }), /not valid/);
     assert.throws(() => handlers(false).get('stock:editSteps')(steps, { revision: real.current().revision }), /Edit library/);
     assert.equal(d.steps(), 0);
-    const { created } = run(steps, { revision: revision(), label: 'Two things' });
+    const { created, ...after } = run(steps, { revision: revision(), label: 'Two things' });
     assert.equal(created.length, 1);
+    // The panel keeps its own copy of the draft's numbers, so it needs no second read after an edit.
+    assert.deepEqual([after.revision, after.changes, after.undo, after.touched.ids.includes(created[0]), after.canUndo, after.canRedo], [revision(), 1, 'Two things', true, true, false]);
     assert.equal(d.steps(), 1);
     assert.equal(d.labels().undo, 'Two things');
     for (const file of ['plugin/preload.js', 'plugin/js/mock-api.js']) assert.match(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), /editSteps:/);

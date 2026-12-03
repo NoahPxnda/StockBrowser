@@ -57,13 +57,16 @@ function register(ipcMain, { organization, draft, ungroupCard, setDivider, setFr
     ipcMain.handle('stock:editSteps', wrap((steps, options) => organizationEdit(() => {
         const { revision, fold, label } = options || {};
         if (!validSteps(steps) || !Number.isSafeInteger(revision) || label !== undefined && typeof label !== 'string') throw new Error('That change is not valid.');
-        return draft.group(() => {
+        const result = draft.group(() => {
             const state = () => organization.current();
             if (state().revision !== revision) throw staleError('The library changed. Refresh and try again.');
             const before = new Set(state().state.groups.map(g => g.id));
             runSteps(organization, steps);
             return { created: state().state.groups.filter(g => !before.has(g.id)).map(g => g.id) };
         }, { fold: !!fold, label });
+        // The draft's numbers ride along, so the panel needs no second read.
+        const doc = organization.current();
+        return { ...result, ...draft.state(), canUndo: !!doc.undo, canRedo: !!doc.redo };
     })));
     // Undoing a drop also removes the links it added.
     ipcMain.handle('stock:undoOrganization', wrap(revision => organizationEdit(() => (organization.current().lastDrop ? undoDrop(revision) : organization.undo(revision)))));

@@ -206,7 +206,8 @@
 
     <footer class="footbar" id="statusBar">
         <span id="resultInfo" class="result-info"></span><span id="libraryLine" class="result-info" hidden></span><span id="giphyMark" class="giphy-mark" hidden>Powered by GIPHY</span>
-        <span id="footHint" class="result-info"></span>
+        <!-- Vaulted: the usage hint line is hidden; its texts (core/footerhints.js) still update. -->
+        <span id="footHint" class="result-info" hidden></span>
         <span class="grow"></span>
         <span id="dropJob" class="drop-job" hidden><span id="dropJobText" role="status"></span><progress id="dropJobBar" max="1" value="0" aria-label="Drop progress"></progress><button class="quiet" type="button" id="dropStop">Stop</button></span>
         <span class="row legend" id="legendFree"><span class="lic" style="background: var(--ok)"></span>Free for commercial use</span>
@@ -930,6 +931,7 @@
     <script src="core/credits.js"></script>
     <script src="core/noticequeue.js"></script>
     <script src="core/bandpatch.js"></script>
+    <script src="core/editlocal.js"></script>
     <script src="core/appearance.js"></script>
     <script src="core/loadmore.js"></script>
     <script src="core/searchwait.js"></script>

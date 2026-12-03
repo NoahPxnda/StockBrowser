@@ -114,7 +114,11 @@ test('the panel queues Undo, Redo and edits and refuses them during an Explorer 
         const body = source.slice(source.indexOf(`async function ${name}(`));
         assert.match(body.slice(0, 300), /guardDrop\(\)/, name);
     }
-    for (const name of ['editSteps', 'undoGroupEdit', 'redoGroupEdit', 'applyGroupEdit']) assert.ok(source.includes(`function ${name}(`) && source.includes(`) { return serial(`) && new RegExp(`function ${name}\\([^)]*\\) \\{ return serial\\(`).test(source), name);
+    // A local step is shown only while no drop runs (tryLocal checks dropBusy); every other way in goes through the queue.
+    assert.match(source, /if \(!editMode \|\| listView \|\| editBusy \|\| slowEdits \|\| dropBusy/);
+    assert.match(source, /if \(!local\) return serial\(\(\) => editStepsNow\(/);
+    for (const [name, run] of [['undoGroupEdit', 'undoNow'], ['redoGroupEdit', 'redoNow']]) assert.ok(new RegExp(`function ${name}\\([^)]*\\) \\{[^}]*serial\\(${run}\\)`).test(source), name);
+    assert.ok(/function applyGroupEdit\([^)]*\) \{ return serial\(/.test(source), 'applyGroupEdit');
     assert.match(source, /Wait until the files are added/);
 });
 

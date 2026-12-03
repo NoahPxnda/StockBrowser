@@ -183,13 +183,21 @@
         toast(label, 'ok', quiet ? null : { label: 'Undo', run: () => undoGroupEdit() }, 5000);
     }
     // Several group or divider edits as one undo step; null when refused (the toast says why).
-    function editSteps(steps, options) { return serial(() => editStepsNow(steps, options)); }
+    // Edit library shows an edit at once: core/editlocal.js changes the page's own copy, the draft in main checks the step in the
+    // background (same queue). A step the local model cannot show, or any error, reloads the page from the draft instead.
+    function editSteps(steps, options) {
+        const local = options?.slow ? null : tryLocal(steps, options || {});
+        if (!local) return serial(() => editStepsNow(steps, options));
+        serial(() => checkStepsInDraft(steps, options || {}, local), { quick: true });
+        return Promise.resolve({ created: local.created, local: true });
+    }
+    // An edit that has to be reloaded from the draft (combine, merge, nest, reorder, ...).
     async function editStepsNow(steps, { label, quiet, fold } = {}) {
         try {
             guardDrop();
             const { revision } = await api.groupEditChoices();
-            const result = await api.editSteps(steps, { revision, fold, label: fold ? undefined : label }); // a folded step keeps the first step's name
-            await refreshManualView();
+            const result = await api.editSteps(realSteps(steps), { revision, fold, label: fold ? undefined : label }); // a folded step keeps the first step's name
+            await refreshManualView({ tray: stepsTouchTray(steps) });
             editDone(label, { quiet });
             return result;
         } catch (err) {
@@ -198,11 +206,95 @@
             return null;
         }
     }
+    // Edits that only rename, hide, colour or reorder never change which files are Ungrouped.
+    const stepsTouchTray = steps => steps.some(s => s.edit && !(['reorder', 'details', 'rename'].includes(s.edit.action) || s.edit.action === 'create' && !s.edit.keys?.length));
+
+    // The page's own copy: what Edit library shows is state.items, the franchises' members and the Ungrouped list.
+    let editRevision = null; // the draft's revision after the last edit this panel made; null = read it
+    let histUndo = [], histRedo = []; // { before, after, label } of local edits; they match the draft's own steps while nothing slow ran
+    const clearHistory = () => { histUndo = []; histRedo = []; };
+    const tempIds = new Map(); // id of a group the page made up -> the id the draft gave it
+    const viewNow = () => ({ items: state.items, inline: Object.fromEntries(inlineCache), tray: ungroupedItems });
+    function showView(view) {
+        const pickedInTray = basket.sel.keys.filter(k => ungroupedByKey.has(k));
+        state.items = view.items;
+        for (const [key, entry] of Object.entries(view.inline)) if (inlineCache.get(key) !== entry) inlineCache.set(key, entry);
+        if (view.tray !== ungroupedItems) {
+            ungroupedItems = view.tray; ungroupedByKey.clear();
+            for (const item of view.tray) ungroupedByKey.set(item.key, item);
+            if (ungroupedPage) ungroupedPage = { ...ungroupedPage, total: view.tray.length };
+        }
+        const left = new Set(pickedInTray.filter(k => !ungroupedByKey.has(k)));
+        if (left.size) { const keep = basket.sel.keys.filter(k => !left.has(k)); setBasket({ keys: keep, anchor: keep[0] || null }); }
+        paintBands(); paintUngrouped(); paintEditBar();
+    }
+    // A group card the page makes up for N, until the draft's own card replaces it.
+    function madeUpGroup(label, count) {
+        const id = 'new-' + Math.random().toString(36).slice(2, 10), division = manualDivision();
+        const unit = state.kind === 'video' ? 'video' : 'track';
+        return { key: `folders:${state.kind}:${id}`, source: 'folders', id, kind: state.kind, title: label, tags: '', division, sectionId: null, author: '', authorUrl: '', pageUrl: '', thumb: '', localThumb: null, preview: '', previewLarge: '', duration: 0, width: 0, height: 0, license: 'Your file', licenseUrl: '', credit: false, nc: false, variants: [], downloaded: null, ready: false, aiTags: [], inProject: false,
+            playlist: { count, unit, folder: 'series' }, group: { franchise: false, tag: '', music: 0, id, stable: true, role: 'set', division, album: label, type: 'series', color: 0, ai: false, mine: true } };
+    }
+    // Applies the steps to the page at once; null when it cannot (the caller takes the slow way).
+    function tryLocal(steps, { label, quiet, fold }) {
+        if (!editMode || listView || editBusy || slowEdits || dropBusy || !window.StockEditLocal) return null;
+        const before = viewNow(), made = [];
+        const ctx = { make: (text, count) => { const card = madeUpGroup(text, count); made.push(card.group.id); return card; } };
+        let view = before;
+        for (const step of steps) {
+            const next = window.StockEditLocal.apply(view, realStepsLocal(step), ctx);
+            if (!next) return null;
+            view = next.view;
+        }
+        if (view === before) return null;
+        if (fold && histUndo.length) histUndo[histUndo.length - 1].after = view; else histUndo.push({ before, after: view, label });
+        histRedo = [];
+        if (manualChoices) manualChoices = { ...manualChoices, canUndo: true, canRedo: false };
+        showView(view);
+        editDone(label, { quiet });
+        return { created: made };
+    }
+    const realStepsLocal = step => step; // the page's own copy knows the made-up ids
+    const realId = id => tempIds.get(id) || id;
+    function realSteps(steps) {
+        const fix = o => ({ ...o, ...(o.keys ? { keys: o.keys.map(realId) } : {}), ...(o.targetId ? { targetId: realId(o.targetId) } : {}), ...(o.groupId ? { groupId: realId(o.groupId) } : {}) });
+        return steps.map(s => (s.edit ? { edit: fix(s.edit) } : { sections: fix(s.sections) }));
+    }
+    // The draft's check of a step the page already shows. Any trouble reloads the page from the draft.
+    async function checkStepsInDraft(steps, { label, fold }, local) {
+        try {
+            const revision = editRevision !== null ? editRevision : (await api.groupEditChoices()).revision;
+            const result = await api.editSteps(realSteps(steps), { revision, fold, label: fold ? undefined : label });
+            local.created.forEach((id, i) => { if (result.created?.[i]) tempIds.set(id, result.created[i]); });
+            takeDraftNumbers(result);
+            return result;
+        } catch (err) {
+            editRevision = null; clearHistory();
+            toast(err.message, 'err');
+            await refreshManualView().catch(() => {});
+            return null;
+        }
+    }
+    function takeDraftNumbers(result) {
+        editRevision = result.revision;
+        if (result.changes !== draftInfo.changes) saveFailed = false;
+        draftInfo = { ...draftInfo, changes: result.changes, undo: result.undo, redo: result.redo, dirty: result.dirty, touched: result.touched };
+        if (manualChoices) manualChoices = { ...manualChoices, revision: result.revision, canUndo: result.canUndo, canRedo: result.canRedo };
+        paintEditBar();
+        // The groups list behind the menus catches up in the background.
+        api.groupEditChoices().then(c => { if (editMode && !(editRevision > c.revision)) { editRevision = c.revision; manualChoices = c; paintEditBar(); } }).catch(() => {});
+    }
 
     // While an Explorer drop is adding files the draft is closed, so edits would hit the saved library.
     // Undo, Redo and edits read the revision, then write it: one at a time, so fast keys never race ("Stale organization revision").
-    let editQueue = Promise.resolve();
-    function serial(run) { const next = editQueue.then(run); editQueue = next.catch(() => {}); return next; }
+    // quick: the page already shows the result. Anything else is slow (it reloads the page), so no local edit starts until it ends.
+    let editQueue = Promise.resolve(), slowEdits = 0;
+    function serial(run, { quick } = {}) {
+        if (!quick) { slowEdits++; editRevision = null; clearHistory(); }
+        const next = editQueue.then(run);
+        editQueue = next.catch(() => {}).then(() => { if (!quick) slowEdits--; });
+        return next;
+    }
     function guardDrop() {
         if (editMode && dropBusy) throw new Error('Wait until the files are added.');
     }
@@ -2020,7 +2112,10 @@
         try {
             if (await settleRename() === false) return false; // the toast already says why
             let saved;
-            try { saved = await api.draftSave(); } catch (err) {
+            const finish = $('#editFinish'), finishText = finish.textContent;
+            if (draftInfo.changes) { finish.textContent = `Saving ${plural(draftInfo.changes, 'change')}…`; finish.disabled = true; }
+            try { await editQueue; saved = await api.draftSave(); } catch (err) {
+                finish.textContent = finishText; finish.disabled = false;
                 saveFailed = true; paintEditBar();
                 if (/removed in another panel/.test(err.message)) { // name what collided and offer a way out
                     editDialogs.openConflictDialog({ message: err.message, onDrop: async () => {
@@ -2034,6 +2129,7 @@
                 toast(`Couldn't save your changes: ${err.message} They're still here.`, 'err');
                 return false;
             }
+            finish.textContent = finishText; finish.disabled = false;
             reportSaved(saved);
             await leaveEdit();
             return true;
@@ -2044,6 +2140,7 @@
         try {
             nameToken++; namePending = false; // a name box still on its way keeps the default name
             await settleRename();
+            await editQueue; // background checks of shown edits finish first
             const draft = await api.draftState();
             const discard = async () => { await api.draftDiscard(); if (editMode) await leaveEdit(); };
             if (!draft.dirty) { await discard(); then?.(); return; }
@@ -2065,6 +2162,8 @@
     }
     function paintEditBar() {
         document.body.classList.toggle('editing', editMode);
+        // The Select box is only for building a pick of several; one thing is picked by clicking it.
+        document.body.classList.toggle('multi-pick', editMode && basket.sel.keys.length + groupSel.size + divSel.size >= 2);
         $('#editFrame').hidden = !editMode;
         document.body.classList.toggle('ungrouped-panel', editMode && ungroupedOpen());
         for (const box of document.querySelectorAll('#grid .inline-pick')) box.checked = groupSel.has(box.dataset.key);
@@ -2121,7 +2220,8 @@
         tab.focus(); switchEditKind(tab.dataset.kind);
     });
     $('#editKinds').addEventListener('click', e => { const tab = e.target.closest('[data-kind]'); if (tab) switchEditKind(tab.dataset.kind); });
-    async function refreshManualView() {
+    async function refreshManualView({ tray = true } = {}) {
+        editRevision = null; clearHistory(); tempIds.clear();
         const top = $('#scroller').scrollTop;
         const focusedLabel = document.activeElement?.getAttribute?.('aria-label');
         const selected = editMode ? manualSelection() : [];
@@ -2151,8 +2251,8 @@
         if (editMode) await readDraft();
         refreshEditActions(); paintEditBar();
         if (editMode) {
-            replaceEditPanel(); await loadUngrouped();
-            const back = selected.filter(i => !i.group && !basket.items.has(i.key) && ungroupedByKey.has(i.key)).map(i => i.key);
+            replaceEditPanel(); if (tray) await loadUngrouped();
+            const back =selected.filter(i => !i.group && !basket.items.has(i.key) && ungroupedByKey.has(i.key)).map(i => i.key);
             if (back.length) setBasket({ keys: [...basket.sel.keys, ...back], anchor: back[0] });
         }
         if (focusedLabel) refocusLater = { label: focusedLabel, until: Date.now() + 5000 };
@@ -3192,7 +3292,27 @@
         await refreshManualView();
         flash(touched.ids);
     }
-    function undoGroupEdit() { return serial(undoNow); }
+    // Undo and Redo of the edits the page showed itself: the page goes back at once, the draft follows in the queue.
+    function stepLocal(back) {
+        const from = back ? histUndo : histRedo, to = back ? histRedo : histUndo;
+        if (!editMode || listView || editBusy || slowEdits || dropBusy || !from.length) return false;
+        const entry = from.pop();
+        to.push(entry);
+        if (manualChoices) manualChoices = { ...manualChoices, canUndo: !!histUndo.length || manualChoices.canUndo, canRedo: !!histRedo.length };
+        clearEditSelection();
+        showView(back ? entry.before : entry.after);
+        toast(entry.label ? `${back ? 'Undone' : 'Redone'}: ${entry.label}` : back ? 'Undone.' : 'Redone.', 'ok', null, 5000);
+        serial(async () => {
+            try {
+                const revision = editRevision !== null ? editRevision : (await api.groupEditChoices()).revision;
+                await (back ? api.undoOrganization(revision) : api.redoOrganization(revision));
+                const [choices] = await Promise.all([api.groupEditChoices(), readDraft()]);
+                editRevision = choices.revision; manualChoices = choices; paintEditBar();
+            } catch (err) { editRevision = null; clearHistory(); toast(err.message, 'err'); await refreshManualView().catch(() => {}); }
+        }, { quick: true });
+        return true;
+    }
+    function undoGroupEdit() { return stepLocal(true) ? Promise.resolve() : serial(undoNow); }
     async function undoNow() {
         try {
             guardDrop();
@@ -3234,7 +3354,7 @@
         if (!editMode) return toast('Saved. Ctrl+Z undoes it.', 'ok');
         editDone(edit.action === 'rename' ? `Renamed to ${window.StockEditActions.quote(edit.label)}` : { merge: 'Combined into one', disc: 'Combined into one', details: 'Saved the details' }[edit.action] || 'Saved');
     }
-    function redoGroupEdit() { return serial(redoNow); }
+    function redoGroupEdit() { return stepLocal(false) ? Promise.resolve() : serial(redoNow); }
     async function redoNow() {
         try {
             guardDrop();
@@ -3478,7 +3598,7 @@
         try { await createAndName(step, label, place, mine); } finally { if (nameToken === mine) namePending = false; }
     }
     async function createAndName(step, label, place, mine) {
-        const made = await editSteps([step], { label });
+        const made = await editSteps([step], { label, slow: !!place?.fid }); // a drop target needs the draft's own id at once
         const id = made?.created?.[0];
         if (!id) return;
         if (place?.fid) {
@@ -4315,7 +4435,7 @@
     // force: asked for with the preview key, so neither the off switch nor the quiet moment applies.
     function startHover(card, item, force) {
         if ((!force && (state.settings.hoverPreviews === false || performance.now() < ui.hoverQuietUntil)) || !$('#player').hidden || card.classList.contains('autoplay')) return;
-        if (previewsOff(item)) return;
+        if (!force && previewsOff(item)) return;
         stopHover();
         hover.card = card;
         // Spinner until the preview actually plays (downloading, buffering, or a lookup).
@@ -6489,7 +6609,7 @@
     });
 
 
-    // With hover previews off, the preview key plays the card under the pointer (rebindable in Settings → Browsing).
+    // With hover previews off (everywhere, or for this card's site), the preview key plays the card under the pointer (rebindable in Settings → Browsing).
     const RESERVED_KEYS = { has: key => !!Shortcuts.conflict({ ...state.settings, hoverKey: '\u0000' }, 'hover', key === ' ' ? 'Space' : key.toUpperCase()) };
     function setHoverPreviews(on) {
         state.settings.hoverPreviews = on;
@@ -6502,7 +6622,7 @@
         if (e.key.toLowerCase() !== String(state.settings.hoverKey || 'p').toLowerCase()) return;
         if (!$('#player').hidden || document.querySelector('dialog[open]')) return;
         // :hover also rules out a card that was redrawn away without a mouseleave.
-        if (state.settings.hoverPreviews !== false || !hovered?.card.matches(':hover')) return;
+        if (!hovered?.card.matches(':hover') || (state.settings.hoverPreviews !== false && !previewsOff(hovered.item))) return;
         e.preventDefault();
         if (hover.card === hovered.card) stopHover(); else startHover(hovered.card, hovered.item, true);
     });

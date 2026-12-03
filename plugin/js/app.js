@@ -1467,9 +1467,12 @@
         requestAnimationFrame(() => {
             const cards = [...$('#grid').querySelectorAll('.card.kind-audio')].filter(c => waves.has(c.dataset.key));
             const rects = cards.map(c => c.getBoundingClientRect()); // all reads before any canvas write
+            const canvases = cards.map(c => c.querySelector('canvas.wave'));
+            const sizes = canvases.map(cv => cv && { w: cv.clientWidth || 300, h: cv.clientHeight || 60 });
+            const color = canvases[0] ? getComputedStyle(canvases[0]).color : '';
             const edge = window.innerHeight + 300;
             cards.forEach((c, i) => {
-                if (rects[i].bottom > -300 && rects[i].top < edge) drawWave(c.querySelector('canvas.wave'), waves.get(c.dataset.key));
+                if (rects[i].bottom > -300 && rects[i].top < edge) drawWave(canvases[i], waves.get(c.dataset.key), { ...sizes[i], color });
                 else dirtyWaves.observe(c);
             });
         });
@@ -1662,6 +1665,7 @@
     }
 
     function groupPresentationFor(item) {
+        if (!window.StockAppearance.groupType(item)) return null; // not a group: skip scanning every item for children
         const children = inlineCache.get(item.key)?.items || state.items.filter(child => child.inlineOf === item.key);
         const presentation = window.StockAppearance.groupPresentation(item, state.settings, children);
         return presentation?.explicit ? presentation : null;
@@ -2936,9 +2940,11 @@
             if (request === ungroupedRequest) setTimeout(() => { if (!editLoadError) toast(err.message, 'err', { label: 'Retry', run: () => loadUngrouped() }); }, 300);
         }
     }
+    let trayMemo = { items: null, q: null, list: null }; // the filtered list, until the items or the query change
     const trayList = () => {
         const q = ungroupedQuery.trim().toLowerCase();
-        return q ? ungroupedItems.filter(i => String(i.title).toLowerCase().includes(q)) : ungroupedItems;
+        if (trayMemo.items !== ungroupedItems || trayMemo.q !== q) trayMemo = { items: ungroupedItems, q, list: q ? ungroupedItems.filter(i => String(i.title).toLowerCase().includes(q)) : ungroupedItems };
+        return trayMemo.list;
     };
     const trayAllPicked = list => list.length > 0 && list.every(i => basket.items.has(i.key));
     function paintTrayAll() {
@@ -3092,7 +3098,13 @@
         ungroupedSideBuilt = true;
         const toggle = () => runEditAction('edit.ungrouped');
         rail.onclick = toggle;
-        const filter = value => { ungroupedQuery = value; paintUngrouped(); };
+        let filterTimer = 0;
+        const filter = (value, typing = false) => {
+            ungroupedQuery = value;
+            clearTimeout(filterTimer);
+            if (typing) filterTimer = setTimeout(paintUngrouped, 120); // keystrokes share one repaint
+            else paintUngrouped();
+        };
         side.replaceChildren(
             h('div', { class: 'tray-edge', title: 'Drag to resize · double-click to widen', onpointerdown: startTrayResize, ondblclick: () => setTrayWidth(trayLastW, !trayWide) }),
             h('div', { class: 'tray-head' },
@@ -3101,7 +3113,7 @@
                     h('button', { type: 'button', class: 'ib tray-close', title: 'Close', 'aria-label': 'Close the Ungrouped tray', onclick: toggle }, icon('close'))),
                 h('div', { class: 'tray-tools' },
                     h('label', { class: 'search' }, icon('search'),
-                        h('input', { id: 'trayq', maxlength: 200, autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Filter ungrouped', oninput: e => filter(e.target.value),
+                        h('input', { id: 'trayq', maxlength: 200, autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Filter ungrouped', oninput: e => filter(e.target.value, true),
                             onkeydown: e => { if (e.key !== 'Escape') return; e.stopPropagation(); e.preventDefault(); if (ungroupedQuery) filter(''); else e.target.blur(); } }),
                         h('button', { type: 'button', class: 'ib x', id: 'trayqClear', title: 'Clear', 'aria-label': 'Clear the filter', onclick: () => { filter(''); $('#trayq').focus(); } }, icon('close'))),
                     h('button', { type: 'button', class: 'btn sm selall', id: 'trayAll', onclick: toggleTrayAll }))),
@@ -4597,10 +4609,11 @@
     const aheadWanted = items => items.filter(i => !i.playlist && !i.gif && !i.sticker && (i.kind === 'audio' || i.kind === 'video') && !i.localFile && !i.ready && !tooLongAhead(i));
     // Links not looked up yet start when their card nears the screen (cards rebuilt by a repaint need watching again).
     function observeAhead(items) {
-        for (const i of aheadWanted(items)) {
-            const card = i.ytdlp && !i.preview && document.querySelector(`.card[data-key="${CSS.escape(i.key)}"]`);
-            if (card) nearObserver.observe(card);
-        }
+        const need = aheadWanted(items).filter(i => i.ytdlp && !i.preview);
+        if (!need.length) return;
+        const cards = new Map(); // one query, not one per link
+        for (const c of document.querySelectorAll('.card[data-key]')) cards.set(c.dataset.key, c);
+        for (const i of need) { const card = cards.get(i.key); if (card) nearObserver.observe(card); }
     }
     function fetchAllAhead(items, reset = false) {
         if (reset) { aheadQueue = []; nearObserver.disconnect(); api.dropPreviewQueue(); } // the old results' links aren't needed now
@@ -4795,17 +4808,18 @@
         wavesSave = setTimeout(() => (window.requestIdleCallback ? requestIdleCallback(write, { timeout: 5000 }) : write()), 5000);
     }
 
-    function drawWave(canvas, peaks) {
+    // `read` is the size and colour the caller already read, so a batch of cards never reads layout after a canvas write.
+    function drawWave(canvas, peaks, read = {}) {
         if (!canvas) return;
-        const w = canvas.clientWidth || 300;
-        const hgt = canvas.clientHeight || 60;
+        const w = read.w || canvas.clientWidth || 300;
+        const hgt = read.h || canvas.clientHeight || 60;
         const dpr = window.devicePixelRatio || 1;
         canvas.width = Math.round(w * dpr);
         canvas.height = Math.round(hgt * dpr);
         const g = canvas.getContext('2d');
         g.scale(dpr, dpr);
         g.clearRect(0, 0, w, hgt);
-        const color = getComputedStyle(canvas).color || '#9a9aa2';
+        const color = read.color || getComputedStyle(canvas).color || '#9a9aa2';
         g.fillStyle = color;
         const bars = peaks ? peaks.length : 80;
         const bw = w / bars;
@@ -4823,12 +4837,16 @@
     let thumbQueue = [];
     let thumbBusy = 0;
     const thumbObserver = new IntersectionObserver(entries => {
+        const queued = new Set(thumbQueue), gone = new Set();
         for (const en of entries) {
-            if (!en.isIntersecting) { thumbQueue = thumbQueue.filter(c => c !== en.target); continue; }
-            if (!thumbQueue.includes(en.target)) thumbQueue.push(en.target);
+            if (!en.isIntersecting) { gone.add(en.target); queued.delete(en.target); continue; }
+            gone.delete(en.target);
+            if (!queued.has(en.target)) { queued.add(en.target); thumbQueue.push(en.target); }
         }
-        // Nearest the top of the screen first.
-        thumbQueue.sort((a, b) => Math.abs(a.getBoundingClientRect().top) - Math.abs(b.getBoundingClientRect().top));
+        if (gone.size) thumbQueue = thumbQueue.filter(c => !gone.has(c));
+        // Nearest the top of the screen first (each distance read once, not inside the comparison).
+        const away = new Map(thumbQueue.map(c => [c, Math.abs(c.getBoundingClientRect().top)]));
+        thumbQueue.sort((a, b) => away.get(a) - away.get(b));
         pumpThumbs();
     }, { rootMargin: '200% 0px', scrollMargin: '200% 0px' });
     function pumpThumbs() {
@@ -4861,20 +4879,25 @@
     // A new search drops the old cards: stop watching them so they can be freed.
     function releaseCardObservers() {
         thumbObserver.disconnect(); waveObserver.disconnect(); dirtyWaves.disconnect(); waveQueue = []; thumbQueue = [];
+        picsAhead.disconnect();
+        for (const c of $('#grid').querySelectorAll('.card.autoplay')) gifStop(c); // the grid is about to be replaced: free its videos
         if (typeof trayTiles !== 'undefined') for (const tile of trayTiles.values()) watchTile(tile); // the tray's tiles stay
     }
     const waveObserver = new IntersectionObserver(entries => {
+        const queued = new Set(waveQueue), gone = new Set();
         for (const en of entries) {
             const item = itemByKey(en.target.dataset.key);
             if (!item) { waveObserver.unobserve(en.target); continue; }
-            if (!en.isIntersecting) { waveQueue = waveQueue.filter(i => i !== item); continue; }
+            if (!en.isIntersecting) { gone.add(item); queued.delete(item); continue; }
+            gone.delete(item);
             aheadFirst(item);
             const canvas = en.target.querySelector('canvas.wave');
             if (waves.has(item.key)) { waveObserver.unobserve(en.target); drawWave(canvas, waves.get(item.key)); continue; }
             if (item.peaks) { waveObserver.unobserve(en.target); setPeaks(item, item.peaks); continue; }
             drawWave(canvas, null);
-            if (!waveQueue.includes(item)) waveQueue.push(item);
+            if (!queued.has(item)) { queued.add(item); waveQueue.push(item); }
         }
+        if (gone.size) waveQueue = waveQueue.filter(i => !gone.has(i));
         pumpWaves();
     }, { rootMargin: '100% 0px', scrollMargin: '100% 0px' });
 
@@ -4999,9 +5022,11 @@
         for (const k of [...basket.items.keys()]) if (!now.has(k)) basket.items.delete(k);
         for (const k of sel.keys) if (!basket.items.has(k)) { const it = itemByKey(k); if (it) basket.items.set(k, it); }
         let ripple = 0; // a range ripples: 15ms per card, 150ms at most (see .card --dl)
-        for (const k of new Set([...before, ...now])) {
-            if (before.has(k) === now.has(k)) continue;
-            const card = document.querySelector(`.card[data-key="${CSS.escape(k)}"]`);
+        const changed = [...new Set([...before, ...now])].filter(k => before.has(k) !== now.has(k));
+        const cards = new Map();
+        if (changed.length) for (const c of document.querySelectorAll('.card[data-key]')) cards.set(c.dataset.key, c);
+        for (const k of changed) {
+            const card = cards.get(k);
             if (!card) continue;
             card.style.setProperty('--dl', `${Math.min(ripple++ * 15, 150)}ms`);
             card.classList.toggle('picked', now.has(k));
@@ -5538,7 +5563,16 @@
         bandRepaint = setTimeout(() => { if (bandsOn()) paintBands(); }, 150);
     };
     // Members of a franchise: loaded once per search, then kept in state.items right after it (like inline expansion).
-    function bandMembers(f) {
+    // While a paint is under way, prepareBands has already placed every franchise's members in one pass.
+    let bandBucket = null;
+    function prepareBands(franchises) {
+        const groups = new Map();
+        for (const f of franchises) { const r = startBandLoad(f); if (r) groups.set(f.key, browseVisible(r.items)); }
+        state.items = LV.insertMembersMany(state.items, groups);
+        bandBucket = new Map();
+        for (const i of state.items) if (i.inlineOf) { const list = bandBucket.get(i.inlineOf); if (list) list.push(i); else bandBucket.set(i.inlineOf, [i]); }
+    }
+    function startBandLoad(f) {
         const r = inlineCache.get(f.key);
         if ((!r || inlineStale.has(f.key)) && !bandLoading.has(f.key)) {
             bandLoading.add(f.key); inlineStale.delete(f.key);
@@ -5550,7 +5584,12 @@
             }).catch(() => { if (req === state.reqId) inlineCache.set(f.key, { items: [], sections: [] }); })
                 .finally(() => { if (req !== state.reqId) return; bandLoading.delete(f.key); repaintBandsSoon(); });
         }
+        return r;
+    }
+    function bandMembers(f) {
+        const r = startBandLoad(f);
         if (!r) return { items: [], sections: [], loading: true };
+        if (bandBucket) return { items: bandBucket.get(f.key) || [], sections: r.sections || [] };
         state.items = LV.insertMembers(state.items, f.key, browseVisible(r.items));
         return { items: state.items.filter(i => i.inlineOf === f.key), sections: r.sections || [] };
     }
@@ -5564,7 +5603,7 @@
     // Everything a band draws. The group's revision changes with any edit, so it is left out.
     function bandSig(f, { items, sections, loading }) {
         const { revision, ...group } = f.group || {};
-        return JSON.stringify([state.kind, f.key, cardTitle(f), group, !!loading, franchiseOpen.has(f.key), sections.map(s => [s.id, s.label]),
+        return JSON.stringify([state.kind, editMode, f.key, cardTitle(f), group, !!loading, franchiseOpen.has(f.key), sections.map(s => [s.id, s.label]),
             items.map(a => [a.key, cardTitle(a), a.localThumb || a.thumb || '', a.playlist?.count || 0, a.sectionId || '', !!a.group?.hidden, albumPanel.key === a.key])]);
     }
     function editBands(franchises) {
@@ -5659,10 +5698,13 @@
         const had = document.activeElement?.closest?.('#grid .card[data-key], #grid .fr-head');
         const focusSel = !had ? null : had.classList.contains('fr-head') ? `.fr.band[data-key="${CSS.escape(had.parentElement.dataset.key)}"] > .fr-head` : `.card[data-key="${CSS.escape(had.dataset.key)}"]`;
         const secBlock = (label, body, cls = '') => h('section', { class: 'fr plain ' + cls }, counted(h('div', { class: 'sec-label', text: label }), body.children.length), body);
-        if (!editMode) bandCache.clear();
-        grid.replaceChildren(...(editMode ? editBands(franchises) : franchises.map(f => bandNode(f))),
+        prepareBands(franchises);
+        try {
+        grid.replaceChildren(...editBands(franchises),
             ...(loose.length ? [secBlock(looseLabel(), h('div', { class: 'loose' }, ...loose.map(a => albNode(a))), 'loose-albums')] : []),
             ...(ungrouped.length ? [secBlock(online ? TRACK_LABEL[state.kind] || 'Tracks' : 'Ungrouped', h('div', { class: state.kind === 'video' ? 'grid ugrid' : 'grid audio ugrid' }, ...ungrouped.map(i => cardFor(i))), online ? 'online-tracks' : 'ungrouped-files')] : []));
+        } finally { bandBucket = null; }
+        if (hover.card && !hover.card.isConnected) stopHover(); // its card was rebuilt: the preview would play on unseen
         grid.classList.remove('audio');
         replaceEditPanel();
         // Online results were queued as they arrived (runSearch); the new cards only need watching again.
@@ -5677,6 +5719,7 @@
         bandsApplied = false; bandCache.clear(); $('#grid').classList.remove('bands'); delete $('#scroller').dataset.bands;
         state.items = state.items.filter(i => !i.inlineOf);
         $('#grid').replaceChildren(...state.items.map(cardFor));
+        if (hover.card && !hover.card.isConnected) stopHover();
     }
     // Each media type counts in its own words; the group part only when there are groups.
     const CRUMB_WORDS = { music: ['track', 'album'], audio: ['sound', 'pack'], video: ['video'], image: ['image'], texture: ['texture'], gif: ['GIF'], illustration: ['illustration'] };
@@ -5748,8 +5791,8 @@
             const r = f ? await randomTracks(f) : await api.openPlaylist(item.key, { category: item.category });
             if (req !== albumPanel.req) return;
             state.items = LV.insertMembers(state.items, item.key, browseVisible(r.items));
-            const members = state.items.filter(i => i.inlineOf === item.key), discs = members.filter(i => i.divider).length;
-            body.replaceChildren(...(members.length ? members.flatMap((m, n) => [...(m.divider && discs > 1 ? [h('div', { class: 'disc', text: m.divider })] : []), strkNode(m, n + 1 - (discs > 1 ? Math.max(0, members.slice(0, n + 1).map(x => !!x.divider).lastIndexOf(true)) : 0))]) : [h('div', { class: 'sp-note', text: `This ${groupWord(item)} is empty.` })]));
+            const members = state.items.filter(i => i.inlineOf === item.key), discs = members.filter(i => i.divider).length; let lastDiv = 0;
+            body.replaceChildren(...(members.length ? members.flatMap((m, n) => { if (m.divider) lastDiv = n; return [...(m.divider && discs > 1 ? [h('div', { class: 'disc', text: m.divider })] : []), strkNode(m, n + 1 - (discs > 1 ? lastDiv : 0))]; }) : [h('div', { class: 'sp-note', text: `This ${groupWord(item)} is empty.` })]));
             panel.firstChild.replaceWith(head([discs > 1 ? `${discs} discs` : '', trackWord(members.length)].filter(Boolean).join(' · ')));
             fetchAllAhead(members);
             fillLengths(members, () => req === albumPanel.req);

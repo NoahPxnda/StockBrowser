@@ -12,6 +12,8 @@
     const cache = new Map(); // key|which -> Promise<{ url, gainDb, peaks } | null>
     const sizes = new Map(); // same keys -> bytes held by that blob
     const live = new Set();  // { gain, base } of sounds playing right now
+    const playing = new Set(); // blob URLs an element is playing right now: trim must not revoke these
+    const evicted = new Set(); // evicted while playing: revoked once the element lets go
     let volume = 1;
     let compress = false;    // Compress volume: squeeze the loud/quiet range of previews
     let ctx = null;
@@ -54,7 +56,7 @@
             cache.delete(oldId);
             total -= sizes.get(oldId) || 0;
             sizes.delete(oldId);
-            oldP.then(r => r && URL.revokeObjectURL(r.url));
+            oldP.then(r => { if (!r) return; if (playing.has(r.url)) evicted.add(r.url); else URL.revokeObjectURL(r.url); });
             if (api.onEvict) api.onEvict(oldId);
         }
     }
@@ -136,9 +138,11 @@
             src.connect(gain).connect(lim).connect(c.destination);
         }
         live.add(entry);
+        const url = el.currentSrc || el.src;
+        if (url) playing.add(url);
         // Free the audio graph with the element; otherwise every hover leaves its nodes processing.
         const nodes = compress ? [src, gain, extra, lim] : [src, gain, lim];
-        el.addEventListener('emptied', () => { live.delete(entry); for (const n of nodes) n.disconnect(); }, { once: true });
+        el.addEventListener('emptied', () => { live.delete(entry); playing.delete(url); if (evicted.delete(url)) URL.revokeObjectURL(url); for (const n of nodes) n.disconnect(); }, { once: true });
         return entry;
     }
 

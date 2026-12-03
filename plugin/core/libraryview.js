@@ -19,6 +19,18 @@
         return [...items.slice(0, at + 1), ...add, ...items.slice(at + 1)];
     }
 
+    // insertMembers for many groups at once, in one pass: `groups` maps a group key to its members.
+    function insertMembersMany(items, groups) {
+        const have = new Set(items.map(i => i.key)), out = [];
+        for (const item of items) {
+            out.push(item);
+            const members = groups.get(item.key);
+            if (!members) continue;
+            for (const m of members) if (!have.has(m.key)) { have.add(m.key); out.push(Object.assign({}, m, { inlineOf: item.key })); }
+        }
+        return out;
+    }
+
     // Removes a group's inline members and, recursively, the members of groups expanded inside it.
     function removeMembers(items, groupKey) {
         const gone = new Set([groupKey]);
@@ -100,5 +112,5 @@
         return [...franchises, ...dividers, ...groups, ...items.slice(0, 40)];
     }
 
-    return { treeMatches, effective, insertMembers, removeMembers, isFranchise, bandLayout, libraryOrder, trackName, coverTint, pickRandom };
+    return { treeMatches, effective, insertMembers, insertMembersMany, removeMembers, isFranchise, bandLayout, libraryOrder, trackName, coverTint, pickRandom };
 });

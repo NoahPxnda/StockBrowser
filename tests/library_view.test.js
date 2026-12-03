@@ -114,3 +114,13 @@ test('treeMatches lists franchise, divider, group and item hits in that order, i
     assert.deepEqual(LV.treeMatches(tree, [], 'nothing', 'Albums'), []);
     assert.deepEqual(LV.treeMatches(tree, [], '  ', 'Albums'), []);
 });
+
+test('Chunk 282: insertMembersMany gives the same list as inserting group by group, in one pass', () => {
+    const items = [g('a'), f('x'), g('b'), f('y')];
+    const groups = new Map([['a', [f('m1'), f('x')]], ['b', [f('m2'), f('m1')]], ['gone', [f('z')]]]);
+    let seq = items;
+    for (const [k, m] of groups) seq = LV.insertMembers(seq, k, m);
+    const out = LV.insertMembersMany(items, groups);
+    assert.deepStrictEqual(out.map(i => [i.key, i.inlineOf]), seq.map(i => [i.key, i.inlineOf]));
+    assert.strictEqual(items.length, 4, 'the input array is not mutated');
+});

@@ -301,22 +301,31 @@ window.StockPlayer = function createPlayer(ctx) {
     }
 
     // The playhead and the clock every frame; backward shuttle steps the media back meanwhile.
+    let tickNodes = null, tickSig = ''; // the nodes the frame writes, and what was drawn last (a paused player draws nothing new)
     function tick(now) {
         const m = playerMedia;
-        const line = $('#pStage .pline'), row = $('#pTransport');
-        if (m && line) {
+        if (!tickNodes || !tickNodes.line.isConnected) {
+            const line = $('#pStage .pline'), row = $('#pTransport');
+            tickNodes = line && row ? { line, fill: line.querySelector('.fill'), ph: line.querySelector('.ph'), now: row.querySelector('.tc .now'), dur: row.querySelector('.tc .dur') } : null;
+            tickSig = '';
+        }
+        if (m && tickNodes) {
             if (shuttleRate < 0 && lastTick) {
                 const t = Math.max(0, m.currentTime + shuttleRate * (now - lastTick) / 1000);
                 m.currentTime = t;
                 if (t <= 0) setShuttle(0);
             }
-            const dur = mediaDur();
-            const pct = `${playFraction(m, dur) * 100}%`;
-            line.querySelector('.fill').style.width = pct;
-            line.querySelector('.ph').style.left = pct;
-            row.querySelector('.tc .now').textContent = Marks.timecode(m.currentTime);
-            row.querySelector('.tc .dur').textContent = ` / ${Marks.timecode(dur)}`;
-            paintStageWave(dur ? playFraction(m, dur) : 0, dur);
+            const dur = mediaDur(), item = current(), mk = (item && marks.get(item.key)) || {};
+            const sig = `${m.currentTime}|${dur}|${mk.in}|${mk.out}|${item && waves.get(item.key)?.length}|${window.innerWidth}`;
+            if (sig !== tickSig) { // paused, not shuttling and nothing dragged: the last frame still stands
+                tickSig = sig;
+                const pct = `${playFraction(m, dur) * 100}%`;
+                tickNodes.fill.style.width = pct;
+                tickNodes.ph.style.left = pct;
+                tickNodes.now.textContent = Marks.timecode(m.currentTime);
+                tickNodes.dur.textContent = ` / ${Marks.timecode(dur)}`;
+                paintStageWave(dur ? playFraction(m, dur) : 0, dur);
+            }
         }
         lastTick = now;
         playerRaf = requestAnimationFrame(tick);

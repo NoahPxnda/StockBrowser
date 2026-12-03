@@ -339,6 +339,7 @@ window.StockEditDialogs = function createEditDialogs({ guard = () => {}, api, h,
                     group(`Order · ${A.itemsWord(division, members.length)}`, members.length ? orderList(members, keys => { order = keys; }) : readOnly('Empty')),
                     edited))) });
         name.addEventListener('input', () => { f.setOk(!!name.value.trim()); edited.hidden = !g.mine && name.value.trim() === plain; });
+        f.dlg.addEventListener('close', () => watch.disconnect(), { once: true });
         f.show(name);
     }
 

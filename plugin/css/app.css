@@ -302,7 +302,7 @@ main { flex: 1; overflow-y: auto; padding: var(--s4); }
 .card.kind-image .media img { object-fit: cover; }
 .card.kind-audio .media { aspect-ratio: 4 / 1; background: #121215; }
 .card.kind-audio .media img { object-fit: fill; opacity: .9; }
-.card.kind-audio .media img.art { object-fit: cover; opacity: .55; filter: blur(1px); }
+.card.kind-audio .media img.art { object-fit: cover; opacity: .55; }
 .card .media .wave-fallback { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); }
 .card .media .wave-fallback .ico { width: 28px; height: 28px; }
 .card .playline { z-index: 2; position: absolute; top: 0; bottom: 0; width: var(--ph-w, 2px); background: var(--ph-color, var(--accent)); left: 0; display: none; pointer-events: none; }
@@ -409,7 +409,7 @@ button.link:hover { text-decoration: underline; }
 .card .audio-face img.cover { position: static; height: 100%; aspect-ratio: 1; width: auto; border-radius: var(--r-ctl); object-fit: cover; box-shadow: 0 2px 10px rgba(0,0,0,.45); flex: none; }
 .card .media.has-cover::before {
     content: ""; position: absolute; inset: -20px; background: var(--cover) center / cover;
-    filter: blur(18px) saturate(1.2); opacity: .28;
+    opacity: .16; /* no blur: a live filter per card is costly; the faint cover keeps the tint */
 }
 .card.kind-audio .media .badge.src { z-index: 1; }
 .card.kind-audio.playing canvas.wave { color: #e6e6e8; }
@@ -1053,7 +1053,7 @@ input, textarea, [contenteditable], .err, .error, .status, .toast, pre, .folder-
 #grid.masonry .card.is-playlist { margin-top: 0; }
 #grid.masonry .group-label {
     display: block; position: absolute; left: 6px; bottom: 6px; z-index: 1; max-width: calc(100% - 12px);
-    padding: 3px 8px; border-radius: 999px; background: rgba(0, 0, 0, .62); backdrop-filter: blur(6px);
+    padding: 3px 8px; border-radius: 999px; background: rgba(0, 0, 0, .72);
     color: #f2f2f4; font-size: 12px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 #grid.masonry .card:is(:hover, :focus-within:not(.quiet-focus)) .group-label { opacity: 0; }

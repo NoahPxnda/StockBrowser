@@ -1902,7 +1902,7 @@
         if (dragJustHappened) { dragJustHappened = false; return; }
         const key = card.dataset.key;
         const act = e.target.closest('[data-act]')?.dataset.act;
-        if (act === 'add') { const item = itemByKey(key); return doAction('add', key, item && hasSound(item) ? trackMode(e) : undefined); }
+        if (act === 'add') { if (e.detail) e.target.closest('[data-act]').blur(); const item = itemByKey(key); return doAction('add', key, item && hasSound(item) ? trackMode(e) : undefined); }
         if (act === 'import') return doAction('import', key);
         if (act === 'download') return doAction('download', key);
         if (act === 'playlist') return downloadAll(key);
@@ -6655,6 +6655,36 @@
         if (Shortcuts.actionFor(e, state.settings, ['search.focus']) !== 'search.focus') return;
         e.preventDefault(); $('#q').focus();
     });
+
+    // One key adds the open clip in the player, else every picked card, else the card under the pointer: through that Add to timeline button.
+    // mods: { shiftKey } adds video only, { altKey } audio only (what Shift / Alt do on a click).
+    function addFromShortcut(e, mods = {}) {
+        if ($('#player').hidden && basketItems().length && basket.run) return; // the picked clips are already being added or downloaded
+        const btn = !$('#player').hidden ? $('#pAdd')
+            : basketItems().length ? $('#basketBar .btn.primary')
+                : hovered?.card.matches(':hover') && hovered.card.querySelector('[data-act="add"]');
+        if (!btn) return;
+        e.preventDefault();
+        if (btn.disabled || !state.resolve.connected) { toast('Open this panel from Resolve to add to the timeline.'); return; }
+        const mode = trackMode(mods);
+        if (btn.matches('#basketBar .btn.primary')) { if (mode) askAddBasket(btn.getBoundingClientRect(), mode); else btn.click(); }
+        else btn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ...mods }));
+        // Focus left on the card or its button would keep the hover buttons (+) showing after the pointer leaves.
+        const card = btn.closest('.card');
+        if (card?.contains(document.activeElement)) document.activeElement.blur();
+    }
+    document.addEventListener('keydown', e => {
+        if (e.defaultPrevented || e.repeat || e.target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) || editMode || document.querySelector('dialog[open]')) return;
+        if (Shortcuts.actionFor(e, state.settings, ['card.add']) !== 'card.add') return;
+        addFromShortcut(e);
+    });
+    // Side mouse buttons: forward adds video only, back adds audio only.
+    const sideAdd = e => {
+        if ((e.button !== 3 && e.button !== 4) || editMode || document.querySelector('dialog[open]')) return;
+        e.preventDefault(); // no browser-style history navigation
+        if (e.type === 'mousedown') addFromShortcut(e, e.button === 4 ? { shiftKey: true } : { altKey: true });
+    };
+    for (const t of ['mousedown', 'mouseup', 'auxclick']) document.addEventListener(t, sideAdd);
 
     // ---------- footer hints ----------
     // The bottom-left text follows the pointer and the keyboard focus (texts: core/footerhints.js).

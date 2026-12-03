@@ -7,7 +7,7 @@ const { DevLog } = require('../plugin/core/devlog');
 const { tempDir } = require('./helpers');
 const source = file => fs.readFileSync(path.join(__dirname, '../plugin', file), 'utf8');
 
-function mainHandlers(t) {
+function mainHandlers(t, memoryMonitor = null) {
     const dir = tempDir('diagnostics-wiring-');
     const devlog = new DevLog(dir);
     t.after(() => { devlog.close(); fs.rmSync(dir, { recursive: true, force: true }); });
@@ -15,7 +15,7 @@ function mainHandlers(t) {
     const webContents = { mainFrame: {} };
     const code = source('main.js');
     const pluginRequire = require('node:module').createRequire(path.join(__dirname, '../plugin/main.js'));
-    const context = { devlog, fs, path, AbortController, require: id => id.startsWith('./core/ipc/') ? { register: () => ({}) } : pluginRequire(id), setCategory() {}, downloadPlaylist() {}, openPlaylist() {}, mainWindow: { webContents }, shell: { openPath: async file => { opened.push(file); return ''; } },
+    const context = { devlog, memoryMonitor, SOURCES: { pexels: {} }, fs, path, AbortController, require: id => id.startsWith('./core/ipc/') ? { register: () => ({}) } : pluginRequire(id), setCategory() {}, downloadPlaylist() {}, openPlaylist() {}, mainWindow: { webContents }, shell: { openPath: async file => { opened.push(file); return ''; } },
         clipboard: { writeText() { const error = new TypeError('private caller detail'); error.stack = `TypeError: private\n    at copy (${path.join(__dirname, '../plugin/main.js')}:600:4)`; throw error; } },
         ipcMain: { handle: (channel, fn) => handlers.set(channel, fn), on: (channel, fn) => listeners.set(channel, fn) } };
     // main.js wiring names many app objects these handlers never touch; unknown names read as undefined.
@@ -67,16 +67,30 @@ test('diagnostics status and report action use logger path only and surface miss
     assert.equal(path.dirname(f.opened[0]), f.dir);
 });
 
+test('RAM view telemetry is dev-only, with frame and provider validation', t => {
+    const views = [], dev = mainHandlers(t, { updateView: view => views.push(view) }), release = mainHandlers(t);
+    for (const f of [dev, release]) {
+        const log = f.listeners.get('stock:log');
+        const payload = { kind: 'ram.view', scope: 'online', provider: 'pexels' };
+        log({ sender: f.webContents, senderFrame: {} }, payload);
+        log({ sender: f.webContents, senderFrame: f.webContents.mainFrame }, payload);
+        log({ sender: f.webContents, senderFrame: f.webContents.mainFrame }, { ...payload, provider: 'private' });
+    }
+    assert.deepEqual(views.map(view => view.provider), ['pexels', undefined]);
+});
+
 test('preload bounds structured diagnostics and exposes fixed report/status channels', async () => {
     let api;
     const sent = [], invoked = [];
-    vm.runInNewContext(source('preload.js'), { process: { platform: 'win32' }, require: () => ({ contextBridge: { exposeInMainWorld: (name, value) => { api = value; } },
+    vm.runInNewContext(source('preload.js'), { process: { platform: 'win32', getHeapStatistics: () => ({ usedHeapSize: 24 * 1024 }), getBlinkMemoryInfo: () => ({ allocated: 8 * 1024 }) }, require: () => ({ contextBridge: { exposeInMainWorld: (name, value) => { api = value; } },
         ipcRenderer: { send: (...args) => sent.push(args), invoke: async (...args) => { invoked.push(args); return { ok: true, value: 'ok' }; } } }) });
     api.rendererError({ kind: 'error', message: 'x'.repeat(2000), stack: 's'.repeat(40000), private: 'hidden' });
     assert.equal(sent[0][0], 'stock:log');
     assert.equal(sent[0][1].message.length, 800);
     assert.equal(sent[0][1].stack.length, 24000);
     assert.equal(sent[0][1].private, undefined);
+    api.ramView({ scope: 'online', scrolling: true });
+    assert.deepEqual({ ...sent[1][1] }, { kind: 'ram.view', scope: 'online', scrolling: true, rendererHeapMiB: 24, blinkMiB: 8 });
     await api.openReport('attacker-path');
     await api.diagnosticsStatus();
     assert.deepEqual(invoked.map(args => Array.from(args)), [['stock:openReport'], ['stock:diagnosticsStatus']]);

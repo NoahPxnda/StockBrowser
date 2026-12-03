@@ -74,3 +74,12 @@ test('Chunk 216: Graphite accent tokens come from the primary colour', () => {
     assert.deepStrictEqual(Object.keys(vars).sort(), ['--accent', '--accent-ink', '--accent-line', '--accent-ring', '--accent-soft']);
     assert.deepStrictEqual(appearance({ ...DEFAULTS, panelTone: 'warm', cardRound: 16 }).vars, {});
 });
+
+test('theme defaults to dark, saves light, rejects unknown values', () => {
+    const os = require('os'), path = require('path'), fs = require('fs');
+    const { Settings } = require('../plugin/core/settings');
+    const s = new Settings(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'theme-')), 'settings.json'));
+    assert.equal(s.get('theme'), 'dark');
+    assert.equal(s.update({ theme: 'light' }).theme, 'light');
+    assert.equal(s.update({ theme: 'sepia' }).theme, 'dark');
+});

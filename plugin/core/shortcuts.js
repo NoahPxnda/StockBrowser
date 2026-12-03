@@ -21,6 +21,7 @@
         { id: 'player.start', group: 'Playback', label: 'Jump to the start', def: 'Home' },
         { id: 'player.end', group: 'Playback', label: 'Jump to the end', def: 'End' },
         { id: 'search.focus', group: 'Search and navigation', label: 'Focus search', def: '/' },
+        { id: 'card.add', group: 'Search and navigation', label: 'Add to the timeline: the open clip, the picked cards, or the card under the pointer', def: 'R' },
         { id: 'player.previous', group: 'Search and navigation', label: 'Previous clip', def: 'ArrowLeft', aliases: ['ArrowUp', 'PageUp'] },
         { id: 'player.next', group: 'Search and navigation', label: 'Next clip', def: 'ArrowRight', aliases: ['ArrowDown', 'PageDown'] },
         { id: 'mark.in', group: 'Marks and trimming', label: 'Set the in point', def: 'I' },

@@ -11,6 +11,10 @@ const ROOT = path.resolve(__dirname, '..').replace(/\\/g, '/');
 const NUMBERS = new Set('modules ready window didFinishLoad renderer_stateLoaded renderer_firstPaint renderer_firstResults ms maxMs totalMs duration count files n pictures estIn actIn estOut actOut inputTokens outputTokens retries status exitCode rssMB heapMB upMin delayMs queueMs resultCount entryCount dropped web kept titleDropped batchCount estimate samples maxRssMB maxDelayMs readdirs changedDirs stats prepMs reconcileMs projectMs batch relations skipped salvaged windows calls skippedRelations'.split(' '));
 const LABELS = new Set('event operationId parentId provider model kind phase outcome code signal reason version electron node chrome platform arch release by tool cache why step division name'.split(' '));
 const BOOLEANS = new Set(['packaged', 'resolve', 'available', 'cacheHit', 'timeout', 'cancelled', 'fast']);
+for (const key of ['workingSetMiB', 'deltaMiB', 'growthMiB', 'privateMiB', 'peakWorkingSetMiB', 'freeSystemMiB', 'processCount', 'pid',
+    'cpuPercent', 'page', 'viewId', 'cardCount', 'rendererHeapMiB', 'blinkMiB']) NUMBERS.add(key);
+for (const key of ['scope', 'mediaKind']) LABELS.add(key);
+for (const key of ['scrolling', 'loading', 'playing', 'editing', 'hidden']) BOOLEANS.add(key);
 function isCancelled(error) { return error?.cancelled === true || error?.name === 'AbortError' || error?.code === 'CANCELLED' || error?.code === 'ABORT_ERR' || error?.message === 'Cancelled'; }
 function label(value, fallback = 'unknown') {
     return typeof value === 'string' && /^[a-zA-Z0-9_:.+-]{1,100}$/.test(value) && !/sk-|AIza|Bearer|token|secret|cookie|password/i.test(value) ? value : fallback;
@@ -50,7 +54,10 @@ function safeDetails(data, depth = 0) {
         else if (LABELS.has(key)) out[key] = label(value);
         else if (BOOLEANS.has(key) && typeof value === 'boolean') out[key] = value;
         else if (key === 'errorExcerpt' && ['authentication', 'rate-limit', 'network', 'decode', 'tool-failure'].includes(value)) out[key] = value;
-        else if (key === 'detail' || key === 'environment') out[key] = safeDetails(value, depth + 1);
+        else if ((key === 'detail' || key === 'environment') && value !== undefined) out[key] = safeDetails(value, depth + 1);
+        else if (key === 'processes' && depth === 0 && ['ram.sample', 'ram.spike'].includes(data.event) && Array.isArray(value)) {
+            out[key] = value.slice(0, 24).map(metric => safeDetails(metric, depth + 1));
+        }
     }
     const error = data.error;
     if (error && typeof error === 'object') {
@@ -241,7 +248,8 @@ class DevLog {
     writeReport() {
         const report = { schemaVersion: 1, sessionId: this.sessionId, untrusted: true, environment: this.environment,
             incidents: [...this.incidents.values()], breadcrumbs: this.breadcrumbs,
-            operations: this.breadcrumbs.filter(r => r.operationId), memory: this.breadcrumbs.filter(r => r.event === 'snapshot'),
+            operations: this.breadcrumbs.filter(r => r.operationId),
+            memory: this.breadcrumbs.filter(r => ['snapshot', 'ram.sample', 'ram.spike'].includes(r.event)).slice(-20),
             gaps: { dropped: this.totalDropped + this.dropped, storageError: this.storageError },
             missingEvidence: ['No native dumps or private payloads retained.', 'Earlier context may have rotated away; interruption does not prove a crash.'] };
         while (Buffer.byteLength(JSON.stringify(report)) > 256 * 1024) {

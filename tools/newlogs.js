@@ -4,6 +4,7 @@
 //   node tools/newlogs.js --commit   print it and move the cursor, so these lines are never shown again
 //   --dir <logs folder>              override the app-written diagnostics locator
 //   --report / --json                latest incident / machine-readable evidence
+//   --memory                         RAM summary and latest 12 samples, independent of the read cursor
 // Healthy log = one line. Output is capped at MAX_LINES lines, so it costs a few hundred tokens at most.
 const fs = require('fs');
 const os = require('os');
@@ -63,6 +64,30 @@ function group(rows, keyFn) {
     return [...m.entries()].sort((a, b) => b[1].length - a[1].length);
 }
 
+function memorySummary(samples) {
+    const peak = samples.reduce((max, row) => row.workingSetMiB > max.workingSetMiB ? row : max);
+    const latest = samples.at(-1);
+    const spikes = samples.filter(row => row.event === 'ram.spike').length;
+    return `RAM: ${samples.length} samples, ${spikes} spike(s), latest ${latest.workingSetMiB} MiB, highest sampled total ${peak.workingSetMiB} MiB at ${peak.t}.`;
+}
+
+const isRamSample = row => ['ram.sample', 'ram.spike'].includes(row.event) && Number.isFinite(row.workingSetMiB);
+
+function memoryReport(samples) {
+    const latest = samples.slice(-12);
+    const summary = samples.length ? [memorySummary(samples)] : ['No retained dev RAM samples.'];
+    for (const row of latest) {
+        const view = row.detail || {};
+        const activity = [view.scope, view.provider, view.mediaKind, view.page && `page ${view.page}`, view.scrolling && 'scrolling',
+            view.loading && 'loading', view.playing && 'player open', view.hidden && 'hidden'].filter(Boolean).map(clean).join(' / ');
+        const growth = (Array.isArray(row.processes) ? row.processes : [])
+            .filter(p => Number.isFinite(p?.growthMiB) && p.growthMiB >= 32)
+            .map(p => `${clean(p.kind)} +${p.growthMiB} MiB`).join(', ');
+        summary.push(`${row.t} | ${row.workingSetMiB} MiB${row.event === 'ram.spike' ? ' | spike' : ''}${growth ? ` (${growth})` : ''} | ${activity || 'view unavailable'}`);
+    }
+    return { status: samples.length ? 'memory' : 'empty', summary, retained: samples.length, samples: latest.map(row => boundedReport(row)) };
+}
+
 function summarize(lines) {
     if (!lines.length) return ['No new log lines.'];
     const out = [];
@@ -80,6 +105,8 @@ function summarize(lines) {
         const first = mem[0].rssMB, last = mem[mem.length - 1].rssMB;
         if (last > first * 1.5 && last - first > 100) out.push(`memory grew ${first} -> ${last} MB over ${mem.length} snapshots`);
     }
+    const ram = lines.filter(isRamSample);
+    if (ram.length) out.push(memorySummary(ram));
 
     const tags = checks.filter(l => l.msg === 'tags');
     if (tags.length) {
@@ -188,6 +215,7 @@ function main(argv) {
         const stat = fs.statSync(dir);
         if (!stat.isDirectory()) throw new Error('unreadable');
         if (argv.includes('--report')) result = latestReport(dir, issues);
+        else if (argv.includes('--memory')) result = memoryReport(readLines(dir, issues).filter(isRamSample));
         else {
             const curFile = path.join(dir, '.read-cursor');
             let cursor = null;

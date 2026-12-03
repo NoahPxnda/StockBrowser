@@ -48,6 +48,7 @@ const DEFAULTS = {
     accent: '', playheadColor: '', playheadStyle: 'line', playheadWidth: 2, panelTone: 'charcoal', cardRound: 10,
     groupAppearance: GROUP_DEFAULTS, // independent artwork, density and secondary details for local groups
     uiScale: 'auto',           // auto | smaller | larger | fixed: Settings → General → Interface size
+    theme: 'dark',             // dark | light: Settings → General → Interface colours
     musicLayout: 'list',       // list | grid: Music albums and tracks as compact rows or as cards
     albumTracks: 'list',       // list | grid: the tracks inside an opened album as rows or as cards
     editContents: {},          // media kind -> names | thumbs: how an open group shows its members in edit mode
@@ -149,7 +150,7 @@ function editChoices(patch) {
 }
 
 // Choice settings: anything unknown falls back to the default.
-const CHOICES = { textureTab: ['own', 'image'], illustrationTab: ['own', 'image'], gifTab: ['own', 'image'], musicCoverTitles: ['always', 'hover'], ytdlpCookies: ['', 'firefox', 'file'] };
+const CHOICES = { theme: ['dark', 'light'], textureTab: ['own', 'image'], illustrationTab: ['own', 'image'], gifTab: ['own', 'image'], musicCoverTitles: ['always', 'hover'], ytdlpCookies: ['', 'firefox', 'file'] };
 function choiceValues(patch) {
     const out = {};
     for (const [k, ok] of Object.entries(CHOICES)) if (k in patch) out[k] = ok.includes(patch[k]) ? patch[k] : DEFAULTS[k];

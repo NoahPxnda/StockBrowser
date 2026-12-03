@@ -143,6 +143,8 @@ node --test "tests/*.test.js"
 
 **UI work:** open `plugin/index.html` through any local web server to work with fake data (`js/mock-api.js` loads when there's no Electron bridge). Run outside Resolve with `npx electron plugin` (everything except Add to timeline works).
 
+**RAM diagnostics:** the dev build records background RAM samples in the rolling diagnostics log. Run `node tools/newlogs.js --memory` for the latest samples and spikes. Add `--json` for per-process measurements and view context.
+
 **Releasing:** needs Inno Setup 6 (`winget install JRSoftware.InnoSetup`; free for non-commercial use).
 
 ```

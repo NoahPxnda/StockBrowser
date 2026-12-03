@@ -36,6 +36,18 @@ function fixture(t) {
 }
 const record = (sessionId, seq, extra = {}) => JSON.stringify({ schemaVersion: 1, sessionId, seq, t: '2026-11-08T12:00:00Z', lvl: 'error', area: 'test', msg: 'failure', ...extra });
 
+test('RAM report lists retained samples and growth even after the read cursor advances', t => {
+    const f = fixture(t);
+    f.write('dev.log', [
+        record('dev', 1, { event: 'ram.sample', workingSetMiB: 240 }),
+        record('dev', 2, { event: 'ram.spike', workingSetMiB: 310, processes: [{ kind: 'Tab', growthMiB: 70 }],
+            detail: { scope: 'online', provider: 'pexels', mediaKind: 'video', scrolling: true } }),
+    ].join('\n'));
+    f.run('--commit');
+    assert.match(f.run('--memory'), /310 MiB \| spike \(Tab \+70 MiB\) \| online \/ pexels \/ video \/ scrolling/);
+    assert.equal(JSON.parse(f.run('--memory', '--json')).samples[1].processes[0].growthMiB, 70);
+});
+
 test('reader distinguishes missing, empty, reviewed and unreadable logs', t => {
     const f = fixture(t);
     assert.match(f.run(), /No retained events/);

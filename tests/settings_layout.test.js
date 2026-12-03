@@ -50,7 +50,7 @@ test('Ten destinations (Appearance hidden behind a developer switch), Organizati
 test('Chunk 144: existing controls have their inventoried destinations', () => {
     const pages = Object.fromEntries([...dlg.matchAll(/data-page="([^"]+)"([\s\S]*?)(?=data-page=|<footer>)/g)].map(m => [m[1], m[2]]));
     const expected = {
-        general: ['uiScale', 'hideHelp', 'updateChecks'],
+        general: ['uiScale', 'theme', 'hideHelp', 'updateChecks'],
         browsing: ['hoverKey', 'hoverPreviews', 'gifAutoplay', 'textureTab', 'illustrationTab', 'musicCoverTitles', 'showUngroupedBelow', 'autoLoadMore', 'levelPreviews', 'compressVolume', 'skipSilence', 'sa.silenceDb', 'sa.silenceMin'],
         sites: ['freesoundClientId', 'shutterstockSubscription', 'shutterstockSandbox'],
         downloads: ['videoQuality', 'imageQuality', 'textureQuality', 'soundQuality', 'copySiteTags', 'youtubeMode', 'ytdlpCookies', 'ytdlpPath', 'normalizeSounds', 'sa.lufs', 'sa.truePeak', 'sa.lra', 'sa.peak', 'convertVideo', 'convertAudio', 'convertSaveTo', 'cleanConverted', 'ffmpegPath'],

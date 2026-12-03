@@ -112,3 +112,16 @@ test('chunk 220: M mutes the player and clashes with nothing', () => {
     assert.strictEqual(S.conflict({}, 'player.mute', 'M'), null);
     assert.strictEqual(S.actionFor({ key: 'm' }, {}), 'player.mute');
 });
+
+test('Side mouse buttons add video only (forward) or audio only (back)', () => {
+    const src = fs.readFileSync(path.join(__dirname, '../plugin/js/app.js'), 'utf8');
+    assert.ok(src.includes("e.button === 4 ? { shiftKey: true } : { altKey: true }"));
+});
+
+test('R adds the card under the pointer to the timeline, and can be rebound', () => {
+    assert.equal(S.actionFor({ key: 'r' }, {}), 'card.add');
+    assert.equal(S.actionFor({ key: 'a' }, {}), null);
+    assert.equal(S.actionFor({ key: 'r', ctrlKey: true }, {}), null); // Ctrl+A stays native select-all
+    assert.equal(S.actionFor({ key: 'q' }, { shortcuts: { 'card.add': 'Q' } }), 'card.add');
+    assert.ok(fs.readFileSync(path.join(__dirname, '../plugin/js/app.js'), 'utf8').includes("['card.add']"));
+});

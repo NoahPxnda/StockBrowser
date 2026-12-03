@@ -148,6 +148,8 @@ window.StockSettings = function createSettings(ctx) {
         for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v);
         paintedVars = Object.keys(vars);
         root.classList.toggle('focus-glow', !!state.settings.focusGlow);
+        const light = state.settings.theme === 'light';
+        if (light) root.dataset.theme = 'light'; else delete root.dataset.theme;
         if (playhead === 'line') delete root.dataset.ph; else root.dataset.ph = playhead;
     }
     // Appearance pickers: preset swatches and preview cards. The hidden input/select with the same name stays the saved value.
@@ -158,9 +160,12 @@ window.StockSettings = function createSettings(ctx) {
         const settingsRoot = $('#settings');
         settingsRoot.style.setProperty('--accent', A.derive(state.settings.accent)?.accent || A.PRESETS[0]);
         const palette = A.tone(state.settings.panelTone);
-        for (const [name, value] of Object.entries({ '--panel': palette?.panel || '#212124', '--panel-2': palette?.panel2 || '#424249' })) settingsRoot.style.setProperty(name, value);
-        const chrome = state.settings.panelTone === 'warm' ? ['#201d1b', '#292522'] : state.settings.panelTone === 'slate' ? ['#191e25', '#242b34'] : ['#1c1c1f', '#242427'];
-        settingsRoot.style.setProperty('--nav', chrome[0]); settingsRoot.style.setProperty('--chrome', chrome[1]);
+        if (state.settings.theme === 'light') for (const name of ['--panel', '--panel-2', '--nav', '--chrome']) settingsRoot.style.removeProperty(name);
+        else {
+            for (const [name, value] of Object.entries({ '--panel': palette?.panel || '#212124', '--panel-2': palette?.panel2 || '#424249' })) settingsRoot.style.setProperty(name, value);
+            const chrome = state.settings.panelTone === 'warm' ? ['#201d1b', '#292522'] : state.settings.panelTone === 'slate' ? ['#191e25', '#242b34'] : ['#1c1c1f', '#242427'];
+            settingsRoot.style.setProperty('--nav', chrome[0]); settingsRoot.style.setProperty('--chrome', chrome[1]);
+        }
         for (const card of form.querySelectorAll('.tag-example .media-card, .sample-cards span, .corners-preview > div:nth-child(2) .media-card')) card.style.borderRadius = `${form.elements.cardRound.value || 10}px`;
         for (const box of form.querySelectorAll('[data-choices]')) {
             const name = box.dataset.choices, input = form.elements[name], swatch = !A.CHOICES[name];
@@ -1349,9 +1354,11 @@ window.StockSettings = function createSettings(ctx) {
     const currentPage = () => document.querySelector('#settings main[data-page]:not([hidden])')?.dataset.page;
     function paintDependents() {
         const on = state.settings.hoverPreviews !== false;
-        $('#hoverKey').disabled = on;
-        $('#hoverKeyHint').textContent = on ? 'Not needed while Play on hover is on.' : 'Press it over a card to preview that card.';
-        $('#hoverKey').closest('.row')?.classList.toggle('off', on);
+        const someOff = (state.settings.noPreview || []).length > 0; // sites with previews off still use the key
+        $('#hoverKey').disabled = on && !someOff;
+        $('#hoverKeyHint').textContent = !on ? 'Press it over a card to preview that card.'
+            : someOff ? 'Previews cards from sites whose previews are off.' : 'Not needed while Play on hover is on.';
+        $('#hoverKey').closest('.row')?.classList.toggle('off', on && !someOff);
         const s = state.settings, hint = (id, text) => { $(id).textContent = text; };
         $('#silenceSettings').hidden = !s.skipSilence;
         hint('#uiScaleHint', (s.uiScale || 'auto') === 'auto' ? 'Auto matches your screen.' : 'Sets the size of text and buttons.');

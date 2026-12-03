@@ -792,3 +792,32 @@
   #settings.sheet main.redrawn .keys .row .label { flex: 1 1 0; }
   #settings.sheet main.redrawn .keys .row { flex-wrap: nowrap; }
 }
+
+/* Light mode (Settings → General → Interface colours): the dialog writes many colours directly, so they are re-valued here. */
+:root[data-theme="light"] #settings { --panel: #ffffff; --panel-2: #ececf0; --control: #ffffff; --control-line: #c4c4cd; --secondary: #484852; --text: #1b1b1f; --line: #dcdce2; --field: #ffffff; --link: #2c63d6; --success: #1f8a4c; --warning: #a8710b; --danger: #d23b30; color-scheme: light; background: var(--panel); color: var(--text); border-color: var(--line-2); }
+:root[data-theme="light"] #settings header { border-bottom-color: var(--line); }
+:root[data-theme="light"] #settings footer { border-top-color: var(--line); color: var(--text-3); }
+:root[data-theme="light"] #settings button:hover { background: var(--hover); border-color: var(--field-line-hover); }
+:root[data-theme="light"] #settings button:active { background: var(--line); }
+:root[data-theme="light"] #settings .primary, :root[data-theme="light"] #settings .primary:hover { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+:root[data-theme="light"] #settings nav button[aria-current=page], :root[data-theme="light"] #settings.sheet nav #setTabs button[aria-current=page] { background: var(--accent-soft); color: var(--text); }
+:root[data-theme="light"] #settings nav button:last-child, :root[data-theme="light"] #settings #setTabs button[data-tab=developer] { border-top-color: var(--line-2); color: var(--dev-color); }
+:root[data-theme="light"] #settings .searchbar input, :root[data-theme="light"] #settings .searchbar #settingsClear { background: var(--field) !important; color: var(--text) !important; border-color: var(--line-2) !important; }
+:root[data-theme="light"] #settings .searchbar input::placeholder { color: var(--text-3); }
+:root[data-theme="light"] #settings .group, :root[data-theme="light"] #settings .provider, :root[data-theme="light"] #settings .credential, :root[data-theme="light"] #settings .folder { border-color: var(--line); }
+:root[data-theme="light"] #settings .switch { background: var(--line-2); }
+:root[data-theme="light"] #settings .switch:checked { background: var(--accent); }
+:root[data-theme="light"] #settings.sheet .switch:before { background: #ffffff; }
+:root[data-theme="light"] #settings .muted, :root[data-theme="light"] #settings .result small, :root[data-theme="light"] #settings .folder-path, :root[data-theme="light"] #settings .corner-label, :root[data-theme="light"] #settings .preview-caption, :root[data-theme="light"] #settings .review-date, :root[data-theme="light"] #settings .scope-note, :root[data-theme="light"] #settings .provider-category, :root[data-theme="light"] #settings .page-intro, :root[data-theme="light"] #settings .tutorial { color: var(--text-3); }
+:root[data-theme="light"] #settings .tile, :root[data-theme="light"] #settings .live-preview, :root[data-theme="light"] #settings .effective, :root[data-theme="light"] #settings .result, :root[data-theme="light"] #settings .media-card { background: var(--surface); border-color: var(--line-2); }
+:root[data-theme="light"] #settings .pill, :root[data-theme="light"] #settings .recommended { background: var(--raised); border-color: var(--line-2); color: var(--text-2); }
+:root[data-theme="light"] #settings .help { color: var(--info); border-color: var(--info); }
+:root[data-theme="light"] #settings .help-tooltip { background: var(--surface); color: var(--text); border-color: var(--line-2); box-shadow: 0 4px 16px #0003; }
+:root[data-theme="light"] #settings .status, :root[data-theme="light"] #settings .connection.connected { color: var(--ok); }
+:root[data-theme="light"] #settings .connection.error, :root[data-theme="light"] #settings .error-line { color: var(--danger); }
+:root[data-theme="light"] #settings .warning, :root[data-theme="light"] #settings .key-needed { color: var(--warn); }
+:root[data-theme="light"] #settings.sheet main[data-page=sites] .provider .key-needed button, :root[data-theme="light"] #settings.sheet details.credential .connection.need { color: var(--warn); }
+:root[data-theme="light"] #settings .tutorial a { color: var(--info); }
+:root[data-theme="light"] #settings .key-row input[readonly], :root[data-theme="light"] #settings .shortcut-row kbd { color: var(--text-2); background: var(--raised); }
+:root[data-theme="light"] #settings .dev-note { color: var(--dev-color); background: var(--raised); border-left-color: var(--dev-color); }
+:root[data-theme="light"] #settings::backdrop { background: #ffffff66; }

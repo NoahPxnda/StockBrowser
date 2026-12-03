@@ -7,12 +7,15 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { DevLog } = require('./core/devlog');
+const { MemoryMonitor } = require('./core/devmemory');
 const { folderToOpen } = require('./core/folderopen');
 const { safeFolderPatch } = require('./core/folderpatch');
 const VERSION = require('./package.json').version;
+const DEV_BUILD = !app.isPackaged && fs.existsSync(path.join(__dirname, '..', '.git'));
 // Capture startup failures before settings, migrations and services are loaded.
 const uninstall = require('./core/uninstall');
 const devlog = new DevLog(path.join(app.getPath('userData'), 'logs'));
+const memoryMonitor = DEV_BUILD ? new MemoryMonitor(() => app.getAppMetrics(), devlog) : null;
 devlog.start({ version: VERSION, electron: process.versions.electron, node: process.versions.node,
     chrome: process.versions.chrome, platform: process.platform, arch: process.arch, release: os.release(), packaged: app.isPackaged },
     path.join(process.env.APPDATA || path.join(os.homedir(), '.config'), 'StockBrowser', 'diagnostics.json'));
@@ -114,10 +117,10 @@ const editDraft = draftSlot({
     real: organization,
     open: () => openDraft(organization),
     run: runSteps,
+    afterSave: saved => applyCategories(saved.categories),
     use: shown => {
         folderSource.setOrganization(shown || organization);
         library.organization = shown || organization;
-    afterSave: saved => applyCategories(saved.categories),
         searcher.cache.clear();
     },
 });
@@ -580,9 +583,6 @@ async function downloadPlaylist(key, opts = {}) {
 async function setCategory(key, category) {
     const a = assetFor(key);
     if (!['music', 'sfx'].includes(category)) throw new Error('Unknown category.');
-    assets.set(key, { ...a, category });
-    const s = libraryStatus([key])[key];
-    // Your own files (folders, earlier yt-dlp downloads) are never moved, only labelled.
     // In Edit library this is a draft step; the file moves on Done (applyCategories).
     const draft = editDraft.draft();
     if (draft?.org.current().state.assets.some(x => x.key === key && x.kind === 'audio')) {
@@ -590,6 +590,9 @@ async function setCategory(key, category) {
         organizationEdit(() => editDraft.group(() => org().setDivision(key, category), { label }));
         return { draft: true, label };
     }
+    assets.set(key, { ...a, category });
+    const s = libraryStatus([key])[key];
+    // Your own files (folders, earlier yt-dlp downloads) are never moved, only labelled.
     if (s && ['on disk', 'your file'].includes(s.quality)) {
         organization.setDivision(key, category); // first: if it refuses, nothing is written
         library.setCategory(key, category);
@@ -603,9 +606,6 @@ async function setCategory(key, category) {
     return result;
 }
 
-function wrap(fn) {
-    return devlog.wrap(fn);
-}
 // After Edit library's Done: the label is saved, now the files follow. A move that fails leaves the file in its old folder.
 async function applyCategories(list = []) {
     let moved = 0;
@@ -629,6 +629,9 @@ async function applyCategories(list = []) {
     return { moved, notMoved };
 }
 
+function wrap(fn) {
+    return devlog.wrap(fn);
+}
 
 function diagnosticsStatus() {
     return { recording: !devlog.storageError, dir: devlog.dir, lastWrite: devlog.lastWrite, storageError: devlog.storageError };
@@ -662,6 +665,11 @@ function registerHandlers() {
             const r = {};
             for (const k of ['stateLoaded', 'firstPaint', 'firstResults']) if (Number.isFinite(payload.marks?.[k])) r['renderer_' + k] = payload.marks[k];
             devlog.info('app', 'startup', { event: 'startup', ...startup, ...r });
+        } else if (payload?.kind === 'ram.view') {
+            if (memoryMonitor) {
+                const provider = typeof payload.provider === 'string' && (payload.provider === 'all' || Object.hasOwn(SOURCES, payload.provider)) ? payload.provider : undefined;
+                memoryMonitor.updateView({ ...payload, provider });
+            }
         } else if (payload && typeof payload === 'object' && ['error', 'rejection', 'console'].includes(payload.kind)) {
             devlog.renderer({ kind: payload.kind, message: typeof payload.message === 'string' ? payload.message.slice(0, 800) : '',
                 stack: typeof payload.stack === 'string' ? payload.stack.slice(0, 24000) : '' });
@@ -691,7 +699,7 @@ function registerHandlers() {
         sources: sourceInfo(),
         resolve: await statusWithConversions(),
         inResolve: !!WorkflowIntegration,
-        devDefault: fs.existsSync(path.join(__dirname, '..', '.git')), // running from the repo = the dev build
+        devDefault: DEV_BUILD,
         version: VERSION,
         // Where the running code is and when it last changed, shown in Settings.
         pluginDir: __dirname,
@@ -1582,22 +1590,23 @@ function createWindow() {
     });
 }
 
-app.whenReady().then(() => {
-    startup.ready = Math.round(performance.now() - T0);
-    devlog.snapshot();
-    devlog.monitor();
-    youtube.existingFiles(settings); // start looking for earlier yt-dlp downloads right away
-    previewCache.clear(); // leftovers of a crashed run
-    registerHandlers();
-    const lifecycle = applyResolveLifecycle({ inResolve: !!WorkflowIntegration, get: k => settings.get(k), quit: () => app.quit(), log: event => devlog.info('app', event, { event }) }).catch(() => false);
 // Keep thumbnails and hovered videos out of GPU memory, which never gives it back (reports/ram-audit-2026-12-02.md).
 app.commandLine.appendSwitch('disable-gpu-rasterization');
 app.commandLine.appendSwitch('disable-accelerated-video-decode');
 
+app.whenReady().then(() => {
+    startup.ready = Math.round(performance.now() - T0);
+    devlog.snapshot();
+    try { const g = app.getGPUFeatureStatus(); devlog.info('app', 'gpu features', { event: 'gpu.features', reason: `rasterization:${g.rasterization}+video_decode:${g.video_decode}` }); } catch { /* status is only a diagnostic */ }
+    devlog.monitor();
+    memoryMonitor?.start();
+    youtube.existingFiles(settings); // start looking for earlier yt-dlp downloads right away
+    previewCache.clear(); // leftovers of a crashed run
+    registerHandlers();
+    const lifecycle = applyResolveLifecycle({ inResolve: !!WorkflowIntegration, get: k => settings.get(k), quit: () => app.quit(), log: event => devlog.info('app', event, { event }) }).catch(() => false);
     const open = () => { createWindow(); startup.window = Math.round(performance.now() - T0); };
     if (holdsWindow(k => settings.get(k))) lifecycle.then(quit => { if (!quit) open(); });
     else open();
-    try { const g = app.getGPUFeatureStatus(); devlog.info('app', 'gpu features', { event: 'gpu.features', reason: `rasterization:${g.rasterization}+video_decode:${g.video_decode}` }); } catch { /* status is only a diagnostic */ }
     for (const ev of ['display-metrics-changed', 'display-added', 'display-removed']) screen.on(ev, () => { fitWindow(); applyUiScale(); });
     // Previews older than a day go, at start and every hour.
     setTimeout(() => previewCache.sweep(), 5000);
@@ -1614,6 +1623,7 @@ app.on('child-process-gone', (event, details) => devlog.error('app', 'child proc
 }));
 
 app.on('before-quit', () => {
+    memoryMonitor?.stop();
     try {
         require('./core/normalize').killAll(); require('./core/localmedia').killAll();
         ytdlp.killAll(); // no yt-dlp left running after the panel closes

@@ -122,6 +122,15 @@ contextBridge.exposeInMainWorld('stockAPI', {
             stack: typeof payload.stack === 'string' ? payload.stack.slice(0, 24000) : '' });
     },
     startup: marks => ipcRenderer.send('stock:log', { kind: 'startup', marks }),
+    ramView: view => {
+        const payload = { ...view, kind: 'ram.view' };
+        try {
+            const heap = process.getHeapStatistics?.(), blink = process.getBlinkMemoryInfo?.();
+            if (heap) payload.rendererHeapMiB = Math.round(heap.usedHeapSize / 1024);
+            if (blink) payload.blinkMiB = Math.round(blink.allocated / 1024);
+        } catch { /* Older hosts can still report view context. */ }
+        ipcRenderer.send('stock:log', payload);
+    },
     openLog: () => call('stock:openLog'),
     restart: () => call('stock:restart'),
     diagnosticsStatus: () => call('stock:diagnosticsStatus'),

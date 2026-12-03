@@ -355,9 +355,15 @@ window.StockPlayer = function createPlayer(ctx) {
             g.save(); g.beginPath(); g.rect(from * w, 0, (to - from) * w, hgt); g.clip();
             g.fillStyle = color; g.fill(waveShape.path); g.restore();
         };
-        pass(set ? '#34343c' : '#4a4a54', 0, 1);
-        if (set) pass('#4a4a54', a, b);
-        pass(getComputedStyle(canvas).getPropertyValue('--accent').trim() || '#e8743f', 0, played);
+        const accent = getComputedStyle(canvas).getPropertyValue('--accent').trim() || '#e8743f';
+        pass(set ? '#2a2a31' : '#4a4a54', 0, 1);
+        if (set) {
+            // The chosen range: a tinted accent band behind a lighter accent wave, so it reads at a glance.
+            g.save(); g.fillStyle = `color-mix(in srgb, ${accent} 16%, transparent)`;
+            g.fillRect(a * w, 0, (b - a) * w, hgt); g.restore();
+            pass(`color-mix(in srgb, ${accent} 55%, #4a4a54)`, a, b);
+        }
+        pass(accent, 0, played);
     }
 
     function seekTo(t) {

@@ -360,7 +360,7 @@ class YtDlp {
                     else if (line.trim() && fs.existsSync(line.trim())) finalPath = line.trim();
                 }
             });
-            p.stderr.on('data', d => { err += d; });
+            p.stderr.on('data', d => { err = (err + d).slice(-8192); }); // the end of stderr holds the reason
             p.on('error', e => { clearTimeout(watchdog); this.children.delete(p); if (signal) signal.removeEventListener('abort', onAbort); finish?.(e, exitDetail(e, err, cancelled)); reject(e); });
             p.on('close', (code, signalName) => {
                 clearTimeout(watchdog);
@@ -406,6 +406,7 @@ class YtDlp {
             return known;
         }
         if (known && known.expires > Date.now() + 5 * 60 * 1000) return Promise.resolve(known);
+        if (known && !known.then) this.streams.delete(id); // expired: dropped on read, not only when saving
         const refused = this.refusal(kind, link, urgent);
         if (refused) return Promise.reject(refused);
         const p = new Promise((resolve, reject) => this.queueStream(kind, link, resolve, reject, urgent));

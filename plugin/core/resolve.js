@@ -124,22 +124,12 @@ class ResolveBridge {
     // clips) through the plugin bridge takes seconds, so the map is kept per project and only
     // refreshed in the background; searches never wait for it.
     async walkPool(project) {
-        const pool = await project.GetMediaPool();
-        const map = new Map();
-        const walk = async folder => {
-            for (const clip of (await folder.GetClipList()) || []) {
-                const p = await clip.GetClipProperty('File Path');
-                if (p) map.set(path.normalize(p).toLowerCase(), clip);
-            }
-            for (const sub of (await folder.GetSubFolderList()) || []) await walk(sub);
-        };
-        await walk(await pool.GetRootFolder());
-        return map;
+        return new Map((await this.poolFiles(project)).map(c => [path.normalize(c.path).toLowerCase(), c.clip]));
     }
 
     // Every Media Pool clip with its file path, uncached (the health check wants the live state).
-    async poolFiles() {
-        const project = await this.project();
+    async poolFiles(known) {
+        const project = known || await this.project();
         if (!project) return [];
         const out = [];
         const walk = async folder => {
@@ -156,9 +146,9 @@ class ResolveBridge {
     // One scripting call (= one undo step) for all clips that now live in `folder`.
     async relinkPool(paths, folder) {
         const want = new Set(paths.map(p => path.normalize(p).toLowerCase()));
-        const clips = (await this.poolFiles()).filter(c => want.has(path.normalize(c.path).toLowerCase())).map(c => c.clip);
-        if (!clips.length) return 0;
         const project = await this.project();
+        const clips = (await this.poolFiles(project)).filter(c => want.has(path.normalize(c.path).toLowerCase())).map(c => c.clip);
+        if (!clips.length) return 0;
         return (await (await project.GetMediaPool()).RelinkClips(clips, folder)) ? clips.length : 0;
     }
 

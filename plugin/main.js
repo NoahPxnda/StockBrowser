@@ -611,6 +611,8 @@ async function setCategory(key, category) {
 async function applyCategories(list = []) {
     let moved = 0;
     const notMoved = [];
+    // Ask Resolve first (async), then apply every change in one index write.
+    const steps = [];
     for (const { key, category } of list) {
         try {
             if (!assets.has(key)) {
@@ -620,13 +622,19 @@ async function applyCategories(list = []) {
             const a = assetFor(key);
             assets.set(key, { ...a, category });
             const s = libraryStatus([key])[key];
-            if (s && ['on disk', 'your file'].includes(s.quality)) { library.setCategory(key, category); continue; }
+            if (s && ['on disk', 'your file'].includes(s.quality)) { steps.push({ key, category, own: true }); continue; }
             const file = s && (s.usePath || s.path);
-            const inUse = !!file && (await bridge.inProject([file]).catch(() => [])).length > 0;
-            const result = library.setCategory(key, category, { inUse });
-            if (result?.moved) moved++;
+            steps.push({ key, category, inUse: !!file && (await bridge.inProject([file]).catch(() => [])).length > 0 });
         } catch (error) { notMoved.push({ title: assets.get?.(key)?.title || key, error: error.message }); }
     }
+    library.batch(() => {
+        for (const { key, category, own, inUse } of steps) {
+            try {
+                const result = library.setCategory(key, category, own ? {} : { inUse });
+                if (!own && result?.moved) moved++;
+            } catch (error) { notMoved.push({ title: assets.get?.(key)?.title || key, error: error.message }); }
+        }
+    });
     return { moved, notMoved };
 }
 
@@ -1285,8 +1293,8 @@ function registerHandlers() {
     // { folder: number of recognised files } for both folder lists, after a fresh scan.
     ipcMain.handle('stock:knownDownloads', wrap(async () => {
         youtube.rescanExisting(); freesound.rescanExisting();
-        const yt = youtube.countByFolder(settings, await youtube.existingFilesNow(settings));
-        const fsMap = await freesound.existingFilesNow(settings);
+        const [ytMap, fsMap] = await Promise.all([youtube.existingFilesNow(settings), freesound.existingFilesNow(settings)]);
+        const yt = youtube.countByFolder(settings, ytMap);
         const fsCounts = youtube.countByFolder(settings, fsMap);
         for (const f of Object.keys(yt)) yt[f] += fsCounts[f] || 0;
         return { ...yt, unmatchedFreesound: freesound.unmatchedCount(fsMap, new Map([...fsUsers].map(([k, u]) => [k.split(':')[2], u]))) };
@@ -1349,7 +1357,7 @@ function registerHandlers() {
             }).catch(() => null);
             if (w) return w;
         }
-        return previewLevel(key);
+        return decoded; // already measured above: a second pass would repeat it
     }));
     ipcMain.handle('stock:previewLevel', wrap(async key => previewLevel(key)));
     ipcMain.handle('stock:localThumb', wrap(async key => {
@@ -1628,6 +1636,7 @@ app.on('before-quit', () => {
         ytdlp.killAll(); // no yt-dlp left running after the panel closes
         previewCache.clear(); // previews don't outlive the panel
         localMedia.flushTags();
+        library.flushTouches();
         require('./core/sources/folders').flush();
         if (WorkflowIntegration && bridge.resolve) {
             try { WorkflowIntegration.CleanUp(); } catch { /* quitting anyway */ }

@@ -131,6 +131,7 @@ async function search({ query, kind, page = 1, perPage, sort, commercialOnly, au
         const list = tokens.get(sig) || [];
         list[page - 1] = data.nextPageToken;
         tokens.set(sig, list);
+        while (tokens.size > 200) tokens.delete(tokens.keys().next().value);
     }
     const ids = (data.items || []).map(i => i.id.videoId).filter(Boolean);
     // Lengths, licenses and categories need a second (cheap, 1 unit) call.

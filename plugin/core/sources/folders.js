@@ -443,7 +443,8 @@ function groupsOf(files, settings) {
         organization.version ? organization.version() : indexStamp(settings),
         fileStamp(organization.store.file), organization.doc?.revision,
     ]);
-    if (grouped.sourceFiles === files && grouped.sig === signature()) { trace('groups.cached', { files: files.length }); return grouped; }
+    const before = signature();
+    if (grouped.sourceFiles === files && grouped.sig === before) { trace('groups.cached', { files: files.length }); return grouped; }
     const started = Date.now();
     const typeOf = typeFor(settings);
     grouped = organization.refresh(files, settings, f => {
@@ -453,7 +454,7 @@ function groupsOf(files, settings) {
         return media;
     });
     grouped.sourceFiles = files;
-    grouped.sig = signature();
+    grouped.sig = signature(); // read after the refresh: a refresh may rewrite the store
     trace('groups.refresh', { files: files.length, groups: grouped.groups.length, ms: Date.now() - started });
     return grouped;
 }

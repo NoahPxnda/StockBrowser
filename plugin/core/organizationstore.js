@@ -28,13 +28,15 @@ function reconcileState(previous, fresh, ids, newIds, soundKeys) {
         if (!stored || newIds.has(stored.id) || !evidence || stored.metadata?.origin !== 'source' || stored.label?.origin !== 'source') continue;
         if (JSON.stringify(stored.metadata.value?.evidence) !== JSON.stringify(evidence)) stored.metadata = { ...stored.metadata, value: { ...stored.metadata.value, evidence: clone(evidence) } };
     }
+    const sectionAt = new Map(state.sections.map(x => [`${x.groupId}\u0000${x.label.value}`, x]));
     for (const s of fresh.sections) {
         const groupId = ids.get(s.groupId);
         if (!groups.has(groupId)) continue;
-        const existing = state.sections.find(x => x.groupId === groupId && x.label.value === s.label.value);
+        const existing = sectionAt.get(`${groupId}\u0000${s.label.value}`);
         if (existing) sections.set(s.id, existing.id);
         else if (newIds.has(groupId)) {
-            state.sections.push({ ...clone(s), groupId });
+            const added = { ...clone(s), groupId };
+            state.sections.push(added); sectionAt.set(`${groupId}\u0000${s.label.value}`, added);
             sections.set(s.id, s.id);
         }
     }

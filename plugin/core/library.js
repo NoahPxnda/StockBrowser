@@ -68,10 +68,11 @@ function safeExt(ext) {
 }
 
 // A save name is taken when a file starts with it. Unfinished downloads (.part) never take a name.
-function occupiedStem(candidate) {
+// names: the folder's listing when the caller already read it (a collision loop reads it once).
+function occupiedStem(candidate, names) {
     const dir = path.dirname(candidate), base = path.basename(candidate).toLowerCase() + '.';
-    return fs.existsSync(dir) && fs.readdirSync(dir)
-        .some(name => name.toLowerCase().startsWith(base) && !name.endsWith('.part'));
+    names ||= fs.existsSync(dir) ? fs.readdirSync(dir) : [];
+    return names.some(name => name.toLowerCase().startsWith(base) && !name.endsWith('.part'));
 }
 
 // Same folder, so a hard link gives the finished name with no second write. Drives without hard links (FAT, exFAT) copy.
@@ -151,7 +152,30 @@ class Library {
 
     // Read-modify-write so a second running copy (standalone app + Resolve panel) doesn't get overwritten.
     // keepFiles: the change cannot add or remove files on disk (touch, usage marks), so the file-presence caches stay.
+    // batch(fn): the mutates inside edit the cached index and write it once at the end (synchronous code only).
+    batch(fn) {
+        if (this.batching) return fn();
+        if (!this.indexCache) this.mutate(() => {}); // a missing file would otherwise lose the in-memory edits
+        this.batching = true; this.batchDirty = false;
+        try { return fn(); }
+        finally {
+            this.batching = false;
+            if (this.batchDirty) { this.batchDirty = false; this.mutate(() => {}, { keepFiles: true }); }
+        }
+    }
+
     mutate(fn, { keepFiles = false } = {}) {
+        if (this.batching) {
+            if (!keepFiles) { this.presence.clear(); this.dirStamp.clear(); }
+            const idx = this.readIndex();
+            if (this.indexBroken) throw new Error('Library index could not be read. Nothing was changed.');
+            const before = new Set(Object.keys(idx.items));
+            const out = fn(idx);
+            const after = Object.keys(idx.items);
+            if (after.length !== before.size || after.some(k => !before.has(k))) this.keysVersion++;
+            this.batchDirty = true;
+            return out;
+        }
         const finish = this.log?.begin?.('library', 'write', { phase: 'write' });
         let entryCount;
         try {
@@ -397,7 +421,8 @@ class Library {
                 `${slug(asset.title)}_${String(asset.id).replace(/[^\w-]/g, '').slice(0, 40)}_${variant.quality.replace(/[^\w-]/g, '-')}`);
             const originalStem = stem;
             let collision = 0;
-            while (occupiedStem(stem)) stem = `${originalStem}_${++collision}`;
+            const taken = fs.existsSync(path.dirname(stem)) ? fs.readdirSync(path.dirname(stem)) : [];
+            while (occupiedStem(stem, taken)) stem = `${originalStem}_${++collision}`;
             let dest = `${stem}.${safeExt(variant.ext)}`;
             const headers = variant.auth === 'freesound-oauth' ? { Authorization: `Bearer ${authToken}` } : {};
             if (variant.paid || variant.signed) {
@@ -577,8 +602,18 @@ class Library {
         }
     }
 
+    // Cache hits only mark "used": batched into one index write after 2 s (and on quit), not one fsync each.
     touch(key) {
-        this.mutate(idx => { if (idx.items[key]) idx.items[key].lastUsedAt = new Date().toISOString(); }, { keepFiles: true });
+        (this.pendingTouches ||= new Map()).set(key, new Date().toISOString());
+        this.touchTimer ||= setTimeout(() => this.flushTouches(), 2000).unref?.() ?? 1;
+    }
+    flushTouches() {
+        clearTimeout(this.touchTimer); this.touchTimer = null;
+        const pending = this.pendingTouches;
+        if (!pending?.size) return;
+        this.pendingTouches = new Map();
+        try { this.mutate(idx => { for (const [key, at] of pending) if (idx.items[key]) idx.items[key].lastUsedAt = at; }, { keepFiles: true }); }
+        catch { /* a busy index: the marks are only for ordering */ }
     }
 
     // Removes unfinished downloads left by a crash (a `.part` older than a day) from the library and its save folders.
@@ -660,11 +695,12 @@ class Library {
     // Duplicate cleanup: stores the kept entry's merged form, re-points collections at it and drops
     // the removed entries (index only; the caller has already dealt with their files).
     mergeEntries(keepKey, removeKeys, mergedEntry) {
+        const gone = new Set(removeKeys);
         this.mutate(idx => {
             idx.items[keepKey] = mergedEntry;
             for (const c of idx.collections || []) {
                 const seen = new Set();
-                c.items = c.items.map(i => (removeKeys.includes(i.key) ? { ...i, key: keepKey } : i)).filter(i => !seen.has(i.key) && seen.add(i.key));
+                c.items = c.items.map(i => (gone.has(i.key) ? { ...i, key: keepKey } : i)).filter(i => !seen.has(i.key) && seen.add(i.key));
             }
             for (const k of removeKeys) delete idx.items[k];
         });
@@ -690,7 +726,13 @@ class Library {
     // it (`inUse` also covers the open project). Returns { downloaded, moved, inUse, path }.
     setCategory(key, category, { inUse = false } = {}) {
         const before = this.readIndex().items[key];
+        let moved = new Map(); // old ref -> new ref, applied to the index together with the category
+        const applyMoved = (idx, e) => {
+            if (!e || !moved.size) return;
+            for (const item of [...Object.values(e.files || {}), ...Object.values(e.derived || {})]) if (moved.has(item.file)) item.file = moved.get(item.file);
+        };
         const saveCategory = () => this.mutate(idx => {
+            applyMoved(idx, idx.items[key]);
             idx.overrides = { ...(idx.overrides || {}), [key]: category };
             const e = idx.items[key];
             if (e && e.asset) e.asset = { ...e.asset, category };
@@ -719,21 +761,21 @@ class Library {
                 throw new Error(`Cannot move file: target already exists (${to}).`);
             }
         }
-        const moved = new Map(); // old ref -> new ref
+        try {
         for (const f of [...Object.values(before.files || {}), ...Object.values(before.derived || {})]) {
             if (!this.exists(f.file) || moved.has(f.file)) continue;
             const from = this.abs(f.file);
             const to = moveFile(from, target(from));
             if (to !== from) {
                 moved.set(f.file, this.ref(to));
-                this.mutate(idx => {
-                    const e = idx.items[key];
-                    if (!e) return;
-                    for (const item of [...Object.values(e.files || {}), ...Object.values(e.derived || {})]) if (item.file === f.file) item.file = this.ref(to);
-                });
                 // The usage .txt goes along with its file.
                 if (fs.existsSync(sidecarPath(from))) moveFile(sidecarPath(from), sidecarPath(to));
             }
+        }
+        } catch (error) {
+            // Files that did move must still be found in the index.
+            if (moved.size) this.mutate(idx => applyMoved(idx, idx.items[key]), { keepFiles: true });
+            throw error;
         }
         saveCategory();
         return { downloaded: true, moved: moved.size > 0, inUse: false, path: this.presentFiles(this.readIndex().items[key])[0]?.path };
@@ -746,6 +788,7 @@ class Library {
         let entryCount;
         try {
             const { tagKey } = require('./tagnames');
+            this.flushTouches();
             const idx = this.readIndex();
             entryCount = Object.keys(idx.items).length;
             const overrides = idx.overrides || {};
@@ -891,8 +934,9 @@ class Library {
     // Credits for items that need them (or all, with `all`).
     credits({ keys, all = false } = {}) {
         const idx = this.readIndex();
+        const wanted = keys && new Set(keys);
         const entries = Object.entries(idx.items)
-            .filter(([k, e]) => e.asset && (!keys || keys.includes(k)) && this.presentFiles(e).length)
+            .filter(([k, e]) => e.asset && (!wanted || wanted.has(k)) && this.presentFiles(e).length)
             .map(([, e]) => e.asset)
             .filter(a => all || a.credit);
         return entries.map(a => `"${a.title}" by ${a.author || 'unknown'} (${a.source}) - ${a.license} - ${a.pageUrl}`).join('\n');

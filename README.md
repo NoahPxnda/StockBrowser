@@ -72,7 +72,7 @@ Two special tabs: **Folders** searches your own folders (add them in Settings â†
 - The top bar has a volume slider, a mute button, and **Normalize**, which plays every sound at the same loudness (your files aren't changed).
 
 ### Get it into Resolve
-- **Add to timeline** puts the clip at your playhead on the first free track.
+- **Add to timeline** puts the clip at your playhead on a new track (video, audio, or both), or on the outermost track when that one is entirely empty. "Add all" one after another keeps the clips on the first one's track.
 - **Media Pool only** adds it to the Media Pool without touching the timeline.
 - Or just **drag** a card into Resolve. If it isn't downloaded yet, a longer drag starts the download; drag again once it's ready. A clip with In/Out marks lands marked: the original file goes into the open Media Pool bin with those marks, and no trimmed copy is made. If you let go before Resolve is ready, drag again. Shift / Alt (picture or sound only) work on **Add to timeline**, not on a drag.
 

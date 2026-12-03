@@ -1277,6 +1277,9 @@
     viewportFillObserver.observe($('#scroller'));
     viewportFillObserver.observe($('#grid'));
 
+    // "One after another": the tracks a placed clip used, so the next clip of the sequence follows it there.
+    function keepTracks(keep, r) { return { ...keep, [r.trackType]: r.track, ...(r.audioTrack ? { audio: r.audioTrack } : {}) }; }
+
     // A Load more button near the screen presses itself (grid and Edit library's Ungrouped list), three
     // screens early so the next page is there before you reach the end. Views asking YouTube wait until it
     // is really on screen: its pages cost quota and yt-dlp lookups.
@@ -4998,6 +5001,7 @@
         if (act !== 'download') {
             run.label = label;
             const opts = how === 'sequence' ? { sequence: true } : how === 'stack' ? { stack: true } : undefined;
+            let keep = null; // a sequence: the tracks its first clip got
             for (const item of items) {
                 if (run.stop) break;
                 if (!got.has(item.key)) { run.done += 1; continue; }
@@ -5006,8 +5010,9 @@
                 if (withPart(item, base) === null) { failed.push(`${item.title} (${NO_PART})`); run.done += 1; continue; }
                 state.busy.set(item.key, null); repaint(item.key);
                 try {
-                    const o = withPart(item, base);
+                    const o = withPart(item, how === 'sequence' && keep ? { ...base, keep } : base);
                     const r = act === 'add' ? await api.addToTimeline(item.key, o) : await api.importToPool(item.key, o);
+                    if (how === 'sequence' && r.trackType) keep = keepTracks(keep, r);
                     item.downloaded = r.quality; item.ready = true; item.inProject = true;
                     placed += 1;
                     if (r.markFailed) failed.push(`${item.title} (imported without its In / Out marks)`);
@@ -6879,12 +6884,14 @@
         toast(`Adding ${items.length} clip${items.length === 1 ? '' : 's'} from “${c.name}”…`);
         let placed = 0;
         const failed = [];
+        let keep = null; // the tracks the first clip got: the rest follow it there
         for (const item of items) {
-            const opts = withPart(item, { sequence: true });
+            const opts = withPart(item, { sequence: true, ...(keep ? { keep } : {}) });
             if (opts === null) { failed.push(`${item.title} (${NO_PART})`); continue; }
             state.busy.set(item.key, null); repaint(item.key);
             try {
                 const r = await api.addToTimeline(item.key, opts);
+                keep = keepTracks(keep, r);
                 item.downloaded = r.quality; item.ready = true; item.inProject = true;
                 placed += 1;
             } catch (err) {

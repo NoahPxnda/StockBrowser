@@ -26,7 +26,6 @@ const { Searcher, sourceInfo, resolveAsset, applyNewSourceDefaults, SOURCES, KEY
 const { Library, migrateIndex, saveGroup, SAVE_DIRS } = require('./core/library');
 const { usageText } = require('./core/usage');
 const { uiScale, initialSize, fitBounds, MIN } = require('./core/uiscale');
-const { isMusic } = require('./core/sources/common');
 const { ResolveBridge, DEFAULT_BINS } = require('./core/resolve');
 const { scanHealth, findMovedMany } = require('./core/libraryhealth');
 const dup = require('./core/duplicates');
@@ -1145,15 +1144,16 @@ function registerHandlers() {
         const st = await bridge.status().catch(() => ({})); // one status per add, shared below
         const r = await convertedFor(got.r, opts, st);
         const part = got.part;
-        // Sound effects go on the outermost free audio track; music and video take the first free one.
-        const outermost = r.asset.kind === 'audio' && !isMusic(r.asset);
+        // Each clip gets a track of its own; a sequence keeps its clips on the tracks its first one got.
+        const keep = opts && opts.sequence && opts.keep && typeof opts.keep === 'object'
+            ? Object.fromEntries(['video', 'audio'].filter(t => Number.isInteger(opts.keep[t]) && opts.keep[t] > 0).map(t => [t, opts.keep[t]])) : null;
         // Videos: picture and sound unless the right-click menu (or the player's yt-dlp choice) says otherwise.
         const media = ['av', 'video', 'audio'].includes(opts && opts.mode) ? opts.mode : 'av';
         // "Add all" of a collection / the basket one after another: each clip goes after the one before,
         // so the playhead always moves on. Stacked (the basket): every clip at the same playhead, each
         // on the next free track, so it never moves.
         const movePlayhead = opts && opts.stack ? false : !!(opts && opts.sequence) || settings.get('movePlayhead');
-        const placed = await bridge.addToTimeline(r.path, resolveKind(r), r.asset.duration, { movePlayhead, bin: await binFor(r.asset, st), part, outermost, media, status: st });
+        const placed = await bridge.addToTimeline(r.path, resolveKind(r), r.asset.duration, { movePlayhead, bin: await binFor(r.asset, st), part, keep, media, status: st });
         markUsedSafely(key, st.projectId ? { id: st.projectId, name: st.project } : null);
         return { ...placed, reused: r.reused, quality: r.quality, silent: !!r.silent, convertNote: r.convertNote };
     }));

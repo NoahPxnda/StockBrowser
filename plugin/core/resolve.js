@@ -338,13 +338,12 @@ class ResolveBridge {
         return { imported, marked };
     }
 
-    // Puts the clip at the playhead on the first track that is free there; adds a track if none is.
-    // outermost: the highest free track instead (sound effects stack outward, away from dialogue/music).
+    // Puts the clip at the playhead on a track of its own (see clipTrack); keep: the tracks a sequence uses.
     // media (videos): 'av' picture and sound, linked (the sound is left out when the file has none),
     // 'video' picture only, 'audio' sound only.
     // part: { start, end } in seconds of the clip: only that part goes on the timeline (the whole file
     // stays in the Media Pool).
-    async addToTimeline(filePath, kind, durationSec, { movePlayhead = true, bin, part = null, outermost = false, media = 'av', status = null } = {}) {
+    async addToTimeline(filePath, kind, durationSec, { movePlayhead = true, bin, part = null, keep = null, media = 'av', status = null } = {}) {
         const project = await this.project();
         if (!project) throw new Error('No project is open in Resolve.');
         const { item, imported } = await this.mediaPoolItem(filePath, kind, bin, project);
@@ -370,8 +369,8 @@ class ResolveBridge {
         // type: Resolve places both on track N, already linked. Two appends + SetClipsLinked were 3 steps.
         const both = kind === 'video' && media === 'av';
         const track = both
-            ? await freePair(tl, playhead, playhead + length)
-            : await freeTrack(tl, trackType, playhead, playhead + length, { outermost });
+            ? await pairTrack(tl, playhead, playhead + length, keep)
+            : await clipTrack(tl, trackType, playhead, playhead + length, keep);
 
         const base = { mediaPoolItem: item, recordFrame: playhead };
         if (usePart) Object.assign(base, await sourceFrames(item, part, fps));
@@ -451,17 +450,6 @@ async function childFolder(folder, name) {
     return null;
 }
 
-// First track with nothing between [start, end), skipping locked tracks (outermost: the highest such
-// track). Adds a track when all are busy.
-async function freeTrack(tl, trackType, start, end, { outermost = false } = {}) {
-    const count = (await tl.GetTrackCount(trackType)) || 0;
-    const order = Array.from({ length: count }, (_, k) => (outermost ? count - k : k + 1));
-    for (const i of order) if (await trackFree(tl, trackType, i, start, end)) return i;
-    const ok = await addTrack(tl, trackType);
-    if (!ok) throw new Error(`Every ${trackType} track is busy at the playhead and Resolve could not add one.`);
-    return count + 1;
-}
-
 const addTrack = (tl, trackType) => (trackType === 'audio' ? tl.AddTrack('audio', 'stereo') : tl.AddTrack('video'));
 
 // Clips on one track never overlap and come back in timeline order, so only the last clip starting
@@ -477,24 +465,37 @@ async function trackFree(tl, trackType, i, start, end) {
     return lo === 0 || !((await list[lo - 1].GetEnd()) > start);
 }
 
-// Lowest N where video track N and audio track N are both free in [start, end), for a linked
-// picture + sound append (Resolve puts both on the same index). A missing track counts as free and is
-// added; each added track is one more undo step, so existing tracks are preferred.
-async function freePair(tl, start, end) {
+// Every clip goes on a track of its own, so nothing already on the timeline is covered: the outermost
+// track when it holds no clips at all (and isn't locked), otherwise a new one added above it.
+// keep: { video, audio } tracks a sequence ("Add all" one after another) already uses; its next clip
+// stays on them when they are free there.
+async function clipTrack(tl, trackType, start, end, keep) {
+    const count = (await tl.GetTrackCount(trackType)) || 0;
+    const want = keep && keep[trackType];
+    if (want && want <= count && (await trackFree(tl, trackType, want, start, end))) return want;
+    return (await outerEmpty(tl, trackType, count)) ? count : addTracks(tl, trackType, count, count + 1);
+}
+
+// Picture and sound of one linked append land on the same index N (V_N and A_N): the lowest N that is a
+// new or entirely empty outermost track for both; missing tracks up to N are added.
+async function pairTrack(tl, start, end, keep) {
     const counts = { video: (await tl.GetTrackCount('video')) || 0, audio: (await tl.GetTrackCount('audio')) || 0 };
-    const ok = async (type, i) => i > counts[type] || (await trackFree(tl, type, i, start, end));
+    const want = keep && keep.video && keep.video === keep.audio ? keep.video : 0;
+    if (want && want <= counts.video && want <= counts.audio
+        && (await trackFree(tl, 'video', want, start, end)) && (await trackFree(tl, 'audio', want, start, end))) return want;
     let pick = 0;
-    for (let i = 1; i <= Math.max(counts.video, counts.audio) && !pick; i++) {
-        if (i <= counts.video && i <= counts.audio && (await ok('video', i)) && (await ok('audio', i))) pick = i;
-    }
-    for (let i = 1; !pick; i++) if ((await ok('video', i)) && (await ok('audio', i))) pick = i;
-    for (const type of ['video', 'audio']) {
-        while (counts[type] < pick) {
-            if (!(await addTrack(tl, type))) throw new Error(`Every ${type} track is busy at the playhead and Resolve could not add one.`);
-            counts[type]++;
-        }
-    }
+    for (const type of ['video', 'audio']) pick = Math.max(pick, (await outerEmpty(tl, type, counts[type])) ? counts[type] : counts[type] + 1);
+    for (const type of ['video', 'audio']) await addTracks(tl, type, counts[type], pick);
     return pick;
 }
 
-module.exports = { ResolveBridge, timecodeToFrames, framesToTimecode, samePath, freeTrack, freePair, DEFAULT_BINS };
+async function outerEmpty(tl, trackType, count) {
+    return count > 0 && !((await tl.GetItemListInTrack(trackType, count)) || []).length && !(await tl.GetIsTrackLocked(trackType, count));
+}
+
+async function addTracks(tl, trackType, count, upTo) {
+    for (; count < upTo; count++) if (!(await addTrack(tl, trackType))) throw new Error(`Resolve could not add a ${trackType} track.`);
+    return upTo;
+}
+
+module.exports = { ResolveBridge, timecodeToFrames, framesToTimecode, samePath, trackFree, DEFAULT_BINS };

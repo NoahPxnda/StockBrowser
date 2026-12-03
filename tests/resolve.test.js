@@ -43,17 +43,29 @@ test('new clip goes into Stock Library/Videos and lands at the playhead', async 
     assert.equal(f.log.filter(l => l[0] === 'AddSubFolder').length, 2, 'bins created once');
 });
 
-test('busy track -> next free track; all busy -> new track', async () => {
+test('every add gets a new track unless the outermost one is entirely empty', async () => {
     const start = timecodeToFrames('01:00:10:00', 24);
-    const f = fakeResolve({ tracks: { video: [[[start - 10, start + 50]], []], audio: [[[start, start + 5]]] } });
+    const far = [[start + 5000, start + 5100]]; // a clip nowhere near the playhead still makes the track used
+    const f = fakeResolve({ tracks: { video: [[], far], audio: [[], []] } });
     const b = new ResolveBridge(f.wi, 'id');
-    const v = await b.addToTimeline('C:\\Lib\\v.mp4', 'video', 3, { movePlayhead: false, media: 'video' });
-    assert.equal(v.track, 2);
-    const a = await b.addToTimeline('C:\\Lib\\s.mp3', 'audio', 1, { movePlayhead: false });
-    assert.equal(a.track, 2);
-    assert.equal(a.trackType, 'audio');
-    assert.deepEqual(f.log.find(l => l[0] === 'AddTrack'), ['AddTrack', 'audio']);
+    const v = await b.addToTimeline('C:\Lib\v.mp4', 'video', 3, { movePlayhead: false, media: 'video' });
+    assert.equal(v.track, 3, 'V1 is free at the playhead, but only the outermost track counts and V2 has a clip');
+    const a = await b.addToTimeline('C:\Lib\s.mp3', 'audio', 1, { movePlayhead: false });
+    assert.deepEqual([a.track, a.trackType], [2, 'audio'], 'A2 is the outermost and entirely empty: no new track');
+    const a2 = await b.addToTimeline('C:\Lib\s.mp3', 'audio', 1, { movePlayhead: false });
+    assert.equal(a2.track, 3);
+    assert.deepEqual(f.log.filter(l => l[0] === 'AddTrack').map(l => l[1]), ['video', 'audio']);
     assert.equal(f.log.filter(l => l[0] === 'Append')[1][1].mediaType, 2);
+});
+
+test('a sequence keeps its clips on the tracks its first clip got', async () => {
+    const f = fakeResolve({ tracks: { video: [[[0, 10]]], audio: [[[0, 10]]] } });
+    const b = new ResolveBridge(f.wi, 'id');
+    const first = await b.addToTimeline('C:\Lib\1.mp4', 'video', 3);
+    assert.deepEqual([first.track, first.audioTrack], [2, 2]);
+    const next = await b.addToTimeline('C:\Lib\2.mp4', 'video', 3, { keep: { video: 2, audio: 2 } });
+    assert.equal(next.track, 2);
+    assert.equal(f.log.filter(l => l[0] === 'AddTrack').length, 2, 'no tracks beyond the first clip\'s');
 });
 
 test('inProject reports which library files the project has', async () => {
@@ -155,17 +167,11 @@ test('timeline credits do not export when there is no compound clip', async () =
     assert.equal(exports, 0);
 });
 
-test('sound effects: outermost free audio track; none free -> new track', async () => {
-    const start = timecodeToFrames('01:00:10:00', 24);
-    const busy = [[start - 10, start + 50]];
-    const f = fakeResolve({ tracks: { video: [[]], audio: [busy, [], [], busy] } });
-    const b = new ResolveBridge(f.wi, 'id');
-    const a = await b.addToTimeline('C:\Lib\hit.wav', 'audio', 1, { movePlayhead: false, outermost: true });
-    assert.equal(a.track, 3); // A4 is busy, A3 is the outermost free one
-    const g = fakeResolve({ tracks: { video: [[]], audio: [busy, busy] } });
-    const c = await new ResolveBridge(g.wi, 'id').addToTimeline('C:\Lib\hit.wav', 'audio', 1, { movePlayhead: false, outermost: true });
-    assert.equal(c.track, 3);
-    assert.deepEqual(g.log.find(l => l[0] === 'AddTrack'), ['AddTrack', 'audio']);
+test('a locked outermost track is never used, even when empty', async () => {
+    const f = fakeResolve({ tracks: { video: [[]], audio: [[[0, 10]], []] } });
+    f.tl.GetIsTrackLocked = async (t, i) => t === 'audio' && i === 2;
+    const a = await new ResolveBridge(f.wi, 'id').addToTimeline('C:\Lib\hit.wav', 'audio', 1, { movePlayhead: false });
+    assert.equal(a.track, 3);
 });
 
 test('videos: picture and sound in ONE linked append (one undo step), only the sound, or no sound', async () => {
@@ -189,29 +195,28 @@ test('videos: picture and sound in ONE linked append (one undo step), only the s
     await assert.rejects(s.addToTimeline('C:\\Lib\\silent.mp4', 'video', 3, { movePlayhead: false, media: 'audio' }), /no sound/);
 });
 
-test('picture + sound: lowest index free on both V and A; tracks added only when needed', async () => {
-    const start = timecodeToFrames('01:00:10:00', 24);
-    const busy = [[start - 10, start + 50]];
-    // V1 free but A1 busy; V2 busy; A2 free -> index 3, adding V3 and A3.
-    const f = fakeResolve({ tracks: { video: [[], busy], audio: [busy, []] } });
-    const r = await new ResolveBridge(f.wi, 'id').addToTimeline('C:\\Lib\\v.mp4', 'video', 3, { movePlayhead: false });
-    assert.equal(r.track, 3);
-    assert.deepEqual(f.log.filter(l => l[0] === 'AddTrack').map(l => l[1]), ['video', 'audio']);
-    // V1 busy, A1 busy, V2 and A2 exist and are free -> 2, nothing added.
-    const g = fakeResolve({ tracks: { video: [busy, []], audio: [busy, []] } });
-    const r2 = await new ResolveBridge(g.wi, 'id').addToTimeline('C:\\Lib\\v.mp4', 'video', 3, { movePlayhead: false });
+test('picture + sound: one new index for both, reusing empty outermost tracks', async () => {
+    const used = [[0, 10]];
+    // V2 is the outermost and empty, A3 has a clip -> index 4 for both (V3, V4 and A4 added).
+    const f = fakeResolve({ tracks: { video: [used, []], audio: [[], [], used] } });
+    const r = await new ResolveBridge(f.wi, 'id').addToTimeline('C:\Lib\v.mp4', 'video', 3, { movePlayhead: false });
+    assert.equal(r.track, 4);
+    assert.deepEqual(f.log.filter(l => l[0] === 'AddTrack').map(l => l[1]), ['video', 'video', 'audio']);
+    // V2 and A2 are both outermost and empty -> 2, nothing added.
+    const g = fakeResolve({ tracks: { video: [used, []], audio: [used, []] } });
+    const r2 = await new ResolveBridge(g.wi, 'id').addToTimeline('C:\Lib\v.mp4', 'video', 3, { movePlayhead: false });
     assert.equal(r2.track, 2);
     assert.equal(g.log.filter(l => l[0] === 'AddTrack').length, 0);
 });
 
 test('track scan stays logarithmic on a long track', async () => {
-    const { freeTrack } = require('../plugin/core/resolve');
+    const { trackFree } = require('../plugin/core/resolve');
     const items = Array.from({ length: 1000 }, (_, i) => [i * 100, i * 100 + 90]);
     const f = fakeResolve({ tracks: { video: [items, []], audio: [[]] } });
-    assert.strictEqual(await freeTrack(f.tl, 'video', 50095, 50099), 1); // in the gap after item 500
+    assert.strictEqual(await trackFree(f.tl, 'video', 1, 50095, 50099), true); // in the gap after item 500
     assert.ok(f.tl.calls <= 25, `calls: ${f.tl.calls}`);
     f.tl.calls = 0;
-    assert.strictEqual(await freeTrack(f.tl, 'video', 50050, 50060), 2); // on a busy clip
+    assert.strictEqual(await trackFree(f.tl, 'video', 1, 50050, 50060), false); // on a busy clip
     assert.ok(f.tl.calls <= 25, `calls: ${f.tl.calls}`);
 });
 
@@ -232,7 +237,7 @@ test('adding one clip to a busy timeline stays under the Resolve call budget', a
     const n = { count: 0 };
     const b = new ResolveBridge(counted(f.wi, n), 'id');
     await b.addToTimeline('C:\Lib\a.mp4', 'video', 10, { status: { timeline: 'Timeline 1' } });
-    assert.ok(n.count <= 21, `Resolve calls: ${n.count}`);
+    assert.ok(n.count <= 22, `Resolve calls: ${n.count}`); // 2 of them add the clip's own V and A track
 });
 
 // A drag onto the timeline keeps the In/Out of the clip in the open Media Pool bin: that clip gets the marks.

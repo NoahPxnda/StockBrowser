@@ -327,10 +327,12 @@ class Library {
 
     // A converted or normalized copy is the only file kept: the index points at it and the file it was
     // made from goes (one copy of each download). Returns the kept path, or null when there
-    // is no such copy yet or it is the download itself.
+    // is no such copy yet, it is the download itself, or a project uses the item (its file must stay).
     replaceWithDerived(key, base, mode) {
         const slot = `${base.quality}:${mode}`;
-        const d = ((this.readIndex().items[key] || {}).derived || {})[slot];
+        const entry = this.readIndex().items[key] || {};
+        if (entry.used) return null;
+        const d = (entry.derived || {})[slot];
         if (!d || !this.exists(d.file)) return null;
         const kept = this.abs(d.file);
         if (path.resolve(kept) === path.resolve(base.path)) return null;

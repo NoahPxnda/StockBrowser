@@ -1109,6 +1109,8 @@ function registerHandlers() {
                 let src = m.source;
                 if (!fs.existsSync(src)) {
                     if (!m.key) throw new Error('the original is gone');
+                    const a = library.readIndex().items[m.key]?.asset;
+                    if (a) assets.set(m.key, a); // after a restart the key is no longer among this session's results
                     src = (await ensure(m.key, {})).path;
                 }
                 const c = await converter.convert(src, m.profile, m.options);

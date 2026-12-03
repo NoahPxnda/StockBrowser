@@ -9,6 +9,10 @@ test('timecode helpers', () => {
     assert.equal(timecodeToFrames('00:00:01:12', 24), 36);
     assert.equal(framesToTimecode(86400 + 36, 24), '01:00:01:12');
     assert.equal(timecodeToFrames('00:01:00;02', 29.97), 1800);
+    // Drop frame writes back what it reads, so the playhead lands where the clip ends.
+    for (const [tc, fps] of [['01:00:00;00', 29.97], ['00:01:00;02', 29.97], ['00:10:00;00', 29.97], ['01:23:45;16', 29.97], ['00:01:00;04', 59.94]]) {
+        assert.equal(framesToTimecode(timecodeToFrames(tc, fps), fps, true), tc);
+    }
 });
 
 test('clip already in the project is reused, not imported again', async () => {

@@ -60,12 +60,18 @@ function timecodeToFrames(tc, fps) {
     return frames;
 }
 
-function framesToTimecode(frames, fps) {
+// `drop`: write drop-frame timecode (";"), the inverse of timecodeToFrames, for 29.97/59.94 timelines.
+function framesToTimecode(frames, fps, drop = false) {
     const base = Math.round(fps);
+    if (drop && (base === 30 || base === 60)) {
+        const d = base === 30 ? 2 : 4, perMin = base * 60 - d, per10 = base * 600 - d * 9;
+        const m = frames % per10;
+        frames += d * 9 * Math.floor(frames / per10) + (m > d ? d * Math.floor((m - d) / perMin) : 0);
+    } else drop = false;
     const f = frames % base;
     const s = Math.floor(frames / base);
     const pad = n => String(n).padStart(2, '0');
-    return `${pad(Math.floor(s / 3600))}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}:${pad(f)}`;
+    return `${pad(Math.floor(s / 3600))}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}${drop ? ';' : ':'}${pad(f)}`;
 }
 
 class ResolveBridge {
@@ -385,7 +391,8 @@ class ResolveBridge {
         }
         const end = newItem.GetEnd ? await newItem.GetEnd() : playhead + length;
         // AppendToTimeline moves the playhead on its own: put it back when it should stay.
-        await tl.SetCurrentTimecode(movePlayhead ? framesToTimecode(end, fps) : timecode || framesToTimecode(playhead, fps));
+        const drop = /;/.test(timecode || '');
+        await tl.SetCurrentTimecode(movePlayhead ? framesToTimecode(end, fps, drop) : timecode || framesToTimecode(playhead, fps, drop));
         return { imported, track, trackType, audioTrack, timeline: status && status.timeline ? status.timeline : await tl.GetName() };
     }
 }

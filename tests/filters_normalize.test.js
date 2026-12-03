@@ -162,3 +162,15 @@ test('normalized sound replaces the download: one file on disk, no second downlo
     assert.equal(again.reused, true);
     assert.equal(again.path, made.path);
 });
+
+test('a sound already used in a project keeps its file when a normalized copy is made', async () => {
+    const lib = new Library(tempSettings({ normalizeSounds: 'peak' }), fakeFetch({ 'https://fs.example/u.mp3': Buffer.from('mp3') }));
+    const asset = { key: 'freesound:audio:7', source: 'freesound', id: '7', kind: 'audio', title: 'boop', duration: 1, variants: [{ quality: 'hq-mp3', url: 'https://fs.example/u.mp3', ext: 'mp3' }] };
+    const base = await lib.ensure(asset);
+    lib.markUsed(asset.key, { id: 'p1', name: 'Film' });
+    const made = await lib.ensureDerived(asset.key, base, 'peak', (i, o) => { fs.writeFileSync(o, 'wav'); });
+    assert.equal(lib.replaceWithDerived(asset.key, base, 'peak'), null);
+    assert.equal(fs.existsSync(base.path), true, 'the project still points at the download');
+    assert.equal(fs.existsSync(made.path), true);
+    assert.equal(lib.status([asset.key])[asset.key].path, base.path);
+});

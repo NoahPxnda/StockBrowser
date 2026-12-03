@@ -26,7 +26,7 @@ function fixture(kind) {
         state: { settings: {} }, ui: { hoverQuietUntil: 0 }, performance: { now: () => 1000 },
         setTimeout: fn => { timers.push(fn); return timers.length; }, clearTimeout() {},
         requestAnimationFrame: () => 1, cancelAnimationFrame() {},
-        h: () => new Media(), Audio: Media, whichFor: () => 'preview', readyAhead: () => false,
+        h: () => new Media(), showWhenFramed: v => v, Audio: Media, whichFor: () => 'preview', readyAhead: () => false,
         knownLevel: () => null, startQuiet() {}, playPlain() {}, whenLevelled() {}, skipLeadingSilence() {},
         playFraction: () => 0, learnShape() {}, previewsOff: () => false };
     vm.createContext(context);

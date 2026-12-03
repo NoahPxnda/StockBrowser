@@ -371,6 +371,7 @@ main { flex: 1; overflow-y: auto; padding: var(--s4); }
 
 .level-note { text-align: center; min-height: 16px; }
 .card .media video.still { pointer-events: none; }
+.card .media video.warming { opacity: 0; } /* until its first frame: the thumbnail shows, not black */
 .badge.src.polyhaven { color: #7fe0b0; }
 .badge.src.ambientcg { color: #f0b37a; }
 .badge.src.folders { color: #e6e6e8; }

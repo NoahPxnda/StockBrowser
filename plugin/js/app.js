@@ -90,6 +90,38 @@
         for (const c of children.flat()) if (c != null) el.append(c);
         return el;
     }
+    // Card pictures load about two screens before they scroll into view, so cards rarely show empty.
+    // Native loading="lazy" waits until a picture is nearly on screen inside the scrolling grid;
+    // scrollMargin reaches past a scroller's edge the way rootMargin reaches past the window's.
+    const picsAhead = new IntersectionObserver(entries => {
+        for (const en of entries) {
+            if (!en.isIntersecting) continue;
+            picsAhead.unobserve(en.target);
+            if (!en.target.getAttribute('src')) en.target.src = en.target.dataset.src; // GIF autoplay may have set it already
+        }
+    }, { rootMargin: '200% 0px', scrollMargin: '200% 0px' });
+    function aheadImg({ src, ...attrs }) {
+        const img = h('img', { ...attrs, 'data-src': src });
+        picsAhead.observe(img);
+        return img;
+    }
+    // A <video> shows black until its first frame: keep it see-through (the thumbnail shows) until then.
+    function showWhenFramed(v) {
+        v.classList.add('warming');
+        const show = () => v.classList.remove('warming');
+        if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(show); else v.addEventListener('loadeddata', show, { once: true });
+        return v;
+    }
+    // Before the first page shows: its first screen of pictures, fetched while the placeholders still show
+    // (at most `ms`), so the cards appear with their pictures.
+    function warmPics(items, count, ms = 1500) {
+        const srcs = items.slice(0, count).map(i => (i.localThumb ? fileUrl(i.localThumb) : i.kind === 'audio' && !i.thumbIsArt ? '' : i.thumb)).filter(Boolean);
+        if (!srcs.length) return Promise.resolve();
+        return Promise.race([
+            Promise.allSettled(srcs.map(src => { const img = new Image(); img.src = src; return img.decode(); })),
+            new Promise(r => setTimeout(r, ms)),
+        ]);
+    }
 
     function icon(id) {
         const ns = 'http://www.w3.org/2000/svg';
@@ -992,8 +1024,10 @@
             paintLibView();
         };
         const budget = setTimeout(() => { if (req === state.reqId) { flush(); updateResultInfo(agg); } }, StockSearchWait.SOFT_BUDGET_MS);
-        await Promise.all(calls.map(c => c.run().then(r => {
+        await Promise.all(calls.map(c => c.run().then(async r => {
             agg.pending.delete(c.name);
+            if (req !== state.reqId) return;
+            if (reset && !keep) await warmPics(r.items, Math.ceil(36 / calls.length) + 2);
             if (req !== state.reqId) return;
             buffered.push({ name: c.name, items: r.items });
             agg.errors.push(...(r.errors || []));
@@ -1240,19 +1274,27 @@
     viewportFillObserver.observe($('#scroller'));
     viewportFillObserver.observe($('#grid'));
 
-    // A Load more button that comes on screen presses itself (grid and Edit library's Ungrouped list).
-    const autoMore = new IntersectionObserver(entries => {
-        for (const { target, isIntersecting } of entries) {
-            if (!target.isConnected) { autoMore.unobserve(target); continue; }
-            const grid = target.id === 'moreBtn';
-            if (isIntersecting && StockLoadMore.shouldPress({
-                setting: state.settings.autoLoadMore, loading: grid && state.loading, hasMore: !grid || state.hasMore,
-                failed: grid && state.pageFailed, fresh: !grid || state.viewportFill,
-            })) target.click();
-        }
-    });
+    // A Load more button near the screen presses itself (grid and Edit library's Ungrouped list), three
+    // screens early so the next page is there before you reach the end. Views asking YouTube wait until it
+    // is really on screen: its pages cost quota and yt-dlp lookups.
+    const autoMoreFor = ahead => {
+        const obs = new IntersectionObserver(entries => {
+            for (const { target, isIntersecting } of entries) {
+                if (!target.isConnected) { obs.unobserve(target); continue; }
+                const grid = target.id === 'moreBtn';
+                if (grid && ahead === asksYoutube()) continue; // the other observer's turn
+                if (!grid && !ahead) continue;
+                if (isIntersecting && StockLoadMore.shouldPress({
+                    setting: state.settings.autoLoadMore, loading: grid && state.loading, hasMore: !grid || state.hasMore,
+                    failed: grid && state.pageFailed, fresh: !grid || state.viewportFill,
+                })) target.click();
+            }
+        }, ahead ? { rootMargin: '0px 0px 300% 0px', scrollMargin: '0px 0px 300% 0px' } : {});
+        return obs;
+    };
+    const autoMore = [autoMoreFor(true), autoMoreFor(false)];
     // Observing again reports the button's place anew, even when it never visibly left the screen.
-    function watchMore(button) { autoMore.unobserve(button); autoMore.observe(button); }
+    function watchMore(button) { for (const obs of autoMore) { obs.unobserve(button); obs.observe(button); } }
 
     let lastScrollTop = 0;
     $('#scroller').addEventListener('scroll', () => {
@@ -1423,7 +1465,7 @@
             // Same animated source the hover preview uses, without its sound, playline or player side effects.
             const src = item.localFile && item.kind !== 'image' ? fileUrl(item.localFile) : item.previewFile ? fileUrl(item.previewFile) : item.preview;
             if (!src || item.kind !== 'video') return;
-            const v = h('video', { class: 'gif-auto', src, muted: true, loop: true, playsinline: true, preload: 'auto' });
+            const v = showWhenFramed(h('video', { class: 'gif-auto', src, muted: true, loop: true, playsinline: true, preload: 'auto' }));
             v.muted = true;
             const media = card.querySelector('.media');
             media.insertBefore(v, media.querySelector(':scope > .badge, :scope > .flags'));
@@ -1512,8 +1554,8 @@
         const artwork = h('span', { class: `group-artwork ${presentation.artwork}`, 'aria-hidden': 'true', style: presentation.images.length === 1 ? 'grid-template-columns:1fr' : '' });
         const folder = () => { artwork.classList.add('folder'); artwork.replaceChildren(icon('folder')); };
         if (!presentation.images.length) folder();
-        else for (const src of presentation.images) artwork.append(h('img', {
-            src: /^(?:https?:|data:|blob:|file:)/i.test(src) ? src : fileUrl(src), alt: '', loading: 'lazy', draggable: 'false',
+        else for (const src of presentation.images) artwork.append(aheadImg({
+            src: /^(?:https?:|data:|blob:|file:)/i.test(src) ? src : fileUrl(src), alt: '', draggable: 'false',
             onerror: e => { e.target.remove(); if (!artwork.querySelector('img')) folder(); },
         }));
         return artwork;
@@ -1564,7 +1606,7 @@
         if (item.playlist) {
             // A playlist: its cover, how many videos, and "Open playlist".
             if (customArt) media.append(groupArtwork(presentation));
-            else if (thumb) media.append(h('img', { src: thumb, alt: '', loading: 'lazy', draggable: 'false', class: 'thumb' }));
+            else if (thumb) media.append(aheadImg({ src: thumb, alt: '', draggable: 'false', class: 'thumb' }));
             media.classList.add('playlist');
         } else if (item.kind === 'audio') {
             // Sounds always show a waveform the panel draws itself; a cover, if there is one, sits beside it.
@@ -1575,11 +1617,11 @@
             const mute = previewsOff(item) && !item.localFile && !item.ready;
             if (mute) media.classList.add('no-preview');
             media.append(h('div', { class: 'audio-face' },
-                cover ? h('img', { class: 'cover', src: cover, alt: '', loading: 'lazy', draggable: 'false' }) : null,
+                cover ? aheadImg({ class: 'cover', src: cover, alt: '', draggable: 'false' }) : null,
                 h('canvas', { class: 'wave' }),
                 mute ? icon(item.category === 'music' || state.kind === 'music' ? 'note' : 'volume') : null));
         } else if (thumb) {
-            media.append(h('img', { src: thumb, alt: '', loading: 'lazy', draggable: 'false', class: 'thumb' }));
+            media.append(aheadImg({ src: thumb, alt: '', draggable: 'false', class: 'thumb' }));
         }
         if (item.sticker) media.classList.add('sticker'); // see-through background shows as a checkerboard
         media.classList.add(`src-${item.source}`);
@@ -1643,7 +1685,7 @@
         }
         paintFlags(card, item);
         if (basket.items.has(item.key)) { basket.items.set(item.key, item); card.classList.add('picked'); }
-        card.addEventListener('mouseenter', () => { startHover(card, item); hovered = { card, item }; if (marks.has(item.key)) paintCardMark(card, item); });
+        card.addEventListener('mouseenter', () => { startHover(card, item); enteredQuiet = performance.now() < ui.hoverQuietUntil ? card : null; hovered = { card, item }; if (marks.has(item.key)) paintCardMark(card, item); });
         // GPUOpen MatLib knows its download sizes only after a lookup.
         if (plain && item.texture && item.lazy && !item.width) card.addEventListener('mouseenter', async () => {
             if (await lookUpFiles(item, { quiet: true }) && !media.querySelector('.facts-tip')) media.append(...imageFacts(item));
@@ -1653,7 +1695,10 @@
         // Dragging is handled below (needs a clear move); Edit library has its own pointer drag.
         card.addEventListener('dragstart', e => e.preventDefault());
         card.addEventListener('pointerdown', e => armDrag(e, card, () => item));
-        card.addEventListener('pointermove', e => { if (dragged === card && !e.buttons) { dragged = null; startHover(card, item); } });
+        card.addEventListener('pointermove', e => {
+            if (e.buttons || (dragged !== card && enteredQuiet !== card) || performance.now() < ui.hoverQuietUntil) return;
+            dragged = enteredQuiet = null; startHover(card, item);
+        });
         card.addEventListener('mousedown', e => {
             // In browsing mode, keep "Add to timeline" actions from sticking after a click.
             if (!editMode && e.button === 0 && !e.target.closest('button, input, select, a, textarea, [data-act]')) {
@@ -4236,6 +4281,10 @@
     // ---------- hover previews ----------
     const hover = { card: null, timer: null, video: null, audio: null, raf: 0 };
     let hovered = null; // the card under the pointer, for the preview key
+    // Scrolling slides cards under a still pointer: no preview starts until the scrolling stops and the
+    // pointer moves (it used to flash a black video and jump the playline on every card passed).
+    let enteredQuiet = null;
+    document.addEventListener('scroll', () => { ui.hoverQuietUntil = Math.max(ui.hoverQuietUntil, performance.now() + 200); }, { capture: true, passive: true });
 
     // Every preview element made (hover, player), so closing can silence them all. Each one also
     // stops itself if it starts while no longer the current one (its audio, levelled copy or
@@ -4297,7 +4346,7 @@
             if (!src || item.kind === 'image') return;
             if (item.kind === 'video') {
                 if (!card.querySelector('.media')) return; // a row in an album: nowhere to show a picture
-                const v = trackPreview(h('video', { src, muted: true, loop: true, playsinline: true, preload: 'auto' }), () => hover.video === v);
+                const v = trackPreview(showWhenFramed(h('video', { src, muted: true, loop: true, playsinline: true, preload: 'auto' })), () => hover.video === v);
                 v.muted = true;
                 const media = card.querySelector('.media');
                 // Direct child only: "In project" is a .badge nested in .flags, which insertBefore rejects.
@@ -4421,7 +4470,7 @@
             if (item && !aheadQueue.includes(item)) aheadQueue.unshift(item);
         }
         pumpAhead();
-    }, { rootMargin: '0px 0px 25% 0px' });
+    }, { rootMargin: '0px 0px 25% 0px', scrollMargin: '0px 0px 100% 0px' });
 
     // Sounds measured ahead whose preview is in the cache on disk: they play levelled from the start.
     const cachedAhead = new Set();
@@ -4642,7 +4691,7 @@
                 img.src = fileUrl(p);
             }).catch(() => {});
         }
-    }, { rootMargin: '300px' });
+    }, { rootMargin: '200% 0px', scrollMargin: '200% 0px' });
 
     // Cards on screen get their waveform, made in the background a few at a time. Cards scrolled
     // past before their turn leave the queue, so the ones you're looking at come first.
@@ -4666,7 +4715,7 @@
             if (!waveQueue.includes(item)) waveQueue.push(item);
         }
         pumpWaves();
-    }, { rootMargin: '200px' });
+    }, { rootMargin: '100% 0px', scrollMargin: '100% 0px' });
 
     async function pumpWaves() {
         while (waveBusy < 6 && waveQueue.length) {

@@ -4571,6 +4571,7 @@
         if (known.has(item.key) && !urgent) return known.get(item.key);
         const p = api.previewStream(item.key, kind, urgent).catch(() => null).then(url => {
             if (!url && known.get(item.key) === p) known.delete(item.key);
+            if (url) answerBytes.set(p, 2 * url.length + 100);
             return url;
         });
         known.set(item.key, p);
@@ -4578,9 +4579,18 @@
         return p;
     }
 
-    // Per-item caches only grow while the panel stays open: forget the oldest past this many.
-    function capSize(c, max = 2000) {
-        while (c.size > max) c.delete(c.keys().next().value);
+    // Per-item caches only grow while the panel stays open: forget the oldest past this many entries
+    // or this many estimated bytes (a pending/resolved promise weighs what its answer was noted at).
+    const answerBytes = new WeakMap();
+    const weigh = v => typeof v === 'string' ? 2 * v.length : Array.isArray(v) ? 8 * v.length : v?.then ? answerBytes.get(v) || 100 : (v?.peaks?.length || 0) * 8 + 100;
+    function capSize(c, max = 2000, maxBytes = 8 * 1024 * 1024) {
+        let bytes = 0;
+        for (const e of c) bytes += weigh(c instanceof Set ? e : e[1]);
+        while (c.size > 1 && (c.size > max || bytes > maxBytes)) {
+            const k = c.keys().next().value;
+            bytes -= weigh(c instanceof Set ? k : c.get(k));
+            c.delete(k);
+        }
     }
 
     // ---------- previews fetched ahead ----------
@@ -4741,10 +4751,12 @@
         const id = `${local ? 'l' : forLevel ? 'v' : 'p'}|${item.key}`;
         const call = local ? api.localWave : forLevel ? api.previewLevel : api.previewWave;
         if (!bgWaves.has(id)) {
-            bgWaves.set(id, call(item.key).catch(() => null).then(w => {
+            const p = call(item.key).catch(() => null).then(w => {
                 if (forLevel && !local && w && w.gainDb != null) { measured.add(item.key); capSize(measured); }
+                if (w) answerBytes.set(p, (w.peaks?.length || 0) * 8 + 100);
                 return w;
-            }));
+            });
+            bgWaves.set(id, p);
             capSize(bgWaves);
         }
         return bgWaves.get(id);
@@ -4800,7 +4812,7 @@
         clearTimeout(wavesSave);
         const write = () => {
             try {
-                while (waves.size > 1500) waves.delete(waves.keys().next().value);
+                capSize(waves, 1500, 4 * 1024 * 1024);
                 localStorage.setItem(WAVES_KEY, JSON.stringify(Object.fromEntries(waves)));
             } catch { /* storage full or blocked: waveforms are just redrawn next time */ }
         };
@@ -7247,6 +7259,11 @@
         } catch { /* badges stay as they are */ }
     }
     if (api.onPoolFresh) api.onPoolFresh(refreshAllFlags);
+    // The main process saw the app past its RAM limit: forget the per-item caches and rebuild the grid (not while playing or editing).
+    if (api.onTrimMemory) api.onTrimMemory(() => {
+        for (const c of [streams, videoStreams, bgWaves, levelsKnown, measured]) c.clear();
+        if (state.playerIndex < 0 && !state.editing && !editMode) runSearch(true);
+    });
 
     // Converted files this project uses were cleaned up: one offer per project opening.
     let restoreOffered = '';

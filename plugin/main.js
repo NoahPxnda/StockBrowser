@@ -7,7 +7,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { DevLog } = require('./core/devlog');
-const { MemoryMonitor } = require('./core/devmemory');
+const { MemoryMonitor, ramGuard } = require('./core/devmemory');
 const { folderToOpen } = require('./core/folderopen');
 const { safeFolderPatch } = require('./core/folderpatch');
 const VERSION = require('./package.json').version;
@@ -1599,7 +1599,7 @@ function createWindow() {
 
 // Keep thumbnails and hovered videos out of GPU memory, which never gives it back (reports/ram-audit-2026-12-02.md).
 app.commandLine.appendSwitch('disable-gpu-rasterization');
-app.commandLine.appendSwitch('disable-accelerated-video-decode');
+if (!settings.get('smooth4kHover')) app.commandLine.appendSwitch('disable-accelerated-video-decode'); // Settings → Browsing → Smooth 4K hover, read at start
 
 // Own taskbar identity: without it Windows groups the window under the host exe (Resolve / Electron) and shows that icon.
 if (process.platform === 'win32') app.setAppUserModelId('com.stockbrowser.panel');
@@ -1609,6 +1609,12 @@ app.whenReady().then(() => {
     try { const g = app.getGPUFeatureStatus(); devlog.info('app', 'gpu features', { event: 'gpu.features', reason: `rasterization:${g.rasterization}+video_decode:${g.video_decode}` }); } catch { /* status is only a diagnostic */ }
     devlog.monitor();
     memoryMonitor?.start();
+    // Release builds too: past ~1.5 GB private memory the panel drops its caches and rebuilds the grid (checked every 30 s).
+    const guard = ramGuard(() => app.getAppMetrics(), mib => {
+        devlog.warn('memory', 'RAM over limit, panel asked to drop caches', { event: 'ram.trim', workingSetMiB: mib });
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:trimMemory');
+    });
+    setInterval(guard, 30 * 1000).unref();
     youtube.existingFiles(settings); // start looking for earlier yt-dlp downloads right away
     previewCache.clear(); // leftovers of a crashed run
     registerHandlers();

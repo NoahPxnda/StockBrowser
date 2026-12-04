@@ -30,7 +30,7 @@ test('cache is capped by bytes, not just by count', async () => {
     const { level, revoked } = load(() => 30 * 1024 * 1024);
     for (let i = 0; i < 7; i++) await level.prepareGiven(`k${i}`, 'local', 0);
     await new Promise(r => setImmediate(r));
-    assert.equal(revoked.length, 2, '7 x 30 MB over 150 MB drops the two oldest');
+    assert.equal(revoked.length, 5, '7 x 30 MB over 70 MB keeps the newest two');
 });
 
 test('attach disconnects every node when the element empties', () => {

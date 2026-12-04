@@ -140,5 +140,6 @@ contextBridge.exposeInMainWorld('stockAPI', {
     tagList: () => call('stock:tagList'),
     onProgress: fn => ipcRenderer.on('stock:progress', (e, data) => fn(data)),
     onPoolFresh: fn => ipcRenderer.on('stock:poolFresh', () => fn()),
+    onTrimMemory: fn => ipcRenderer.on('stock:trimMemory', () => fn()),
     onYtdlpNotice: fn => ipcRenderer.on('stock:ytdlpNotice', (e, data) => fn(data)),
 });

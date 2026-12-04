@@ -71,4 +71,21 @@ class MemoryMonitor {
     }
 }
 
-module.exports = { MemoryMonitor };
+// Also runs in release builds (the full MemoryMonitor is dev only): once all processes together hold over
+// limitMiB of private memory, onOver() asks the panel to drop its caches. Fires again only after the total
+// has dropped below the limit or `cooldownMs` has passed.
+const OVER_LIMIT_MIB = 1536;
+function ramGuard(getMetrics, onOver, { limitMiB = OVER_LIMIT_MIB, cooldownMs = 5 * 60 * 1000 } = {}) {
+    let firedAt = -Infinity, over = false;
+    return (now = Date.now()) => {
+        let kib = 0;
+        try { for (const m of getMetrics()) kib += m.memory?.privateBytes || 0; } catch { return; }
+        const mib = Math.round(kib / 1024);
+        if (mib <= limitMiB) { over = false; return; }
+        if (over && now - firedAt < cooldownMs) return;
+        over = true; firedAt = now;
+        onOver(mib);
+    };
+}
+
+module.exports = { MemoryMonitor, ramGuard };

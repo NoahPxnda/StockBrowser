@@ -55,3 +55,17 @@ test('Folders omits the Pinned section until a pin resolves, then hides it on la
         assert.match(box.innerHTML, /Your folders/);
     }
 });
+
+test('RAM guard fires once past the limit, then again only after a dip or the cooldown', () => {
+    const { ramGuard } = require('../plugin/core/devmemory');
+    let mib = 1000;
+    const fired = [];
+    const check = ramGuard(() => [{ memory: { privateBytes: mib * 1024 } }], v => fired.push(v), { limitMiB: 1500, cooldownMs: 1000 });
+    check(0);
+    mib = 1600; check(1); check(2);
+    assert.deepEqual(fired, [1600]);
+    check(2000);
+    assert.equal(fired.length, 2, 'cooldown passed');
+    mib = 900; check(2001); mib = 1700; check(2002);
+    assert.equal(fired.length, 3, 'back over after a dip');
+});

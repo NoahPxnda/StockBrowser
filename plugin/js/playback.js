@@ -7,7 +7,7 @@
 // with Loudness, and play it through gain -> limiter.
 (function () {
     const MAX_CACHED = 40;
-    const MAX_BYTES = 150 * 1024 * 1024;
+    const MAX_BYTES = 70 * 1024 * 1024;
     const WAVE_BARS = 160;
     const cache = new Map(); // key|which -> Promise<{ url, gainDb, peaks } | null>
     const sizes = new Map(); // same keys -> bytes held by that blob

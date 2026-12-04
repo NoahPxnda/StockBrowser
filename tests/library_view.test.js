@@ -53,6 +53,19 @@ test('Chunk 217: bandLayout orders franchises, loose groups, then ungrouped file
     assert.deepStrictEqual(LV.bandLayout([loose, file], { showUngroupedBelow: false }).ungrouped, []);
 });
 
+test('Chunk 285: bandTail returns only the new ungrouped items, else null', () => {
+    const k = a => a.map(key => ({ key }));
+    const next = (fr, lo, un) => ({ franchises: k(fr), loose: k(lo), ungrouped: k(un) });
+    const prev = { franchises: ['f'], loose: ['l1', 'l2'], ungrouped: ['a', 'b'] };
+    assert.deepStrictEqual(LV.bandTail(prev, next(['f'], ['l1', 'l2'], ['a', 'b', 'c', 'd'])).map(i => i.key), ['c', 'd']);
+    assert.deepStrictEqual(LV.bandTail(prev, next(['f'], ['l1', 'l2'], ['a', 'b'])), []);
+    for (const n of [next(['f', 'g'], ['l1', 'l2'], ['a', 'b', 'c']), next([], ['l1', 'l2'], ['a', 'b', 'c']), next(['f'], ['l2', 'l1'], ['a', 'b', 'c']), next(['f'], ['l1'], ['a', 'b', 'c'])])
+        assert.strictEqual(LV.bandTail(prev, n), null);
+    for (const un of [['a'], ['b', 'a', 'c'], ['a', 'x', 'c']]) assert.strictEqual(LV.bandTail(prev, next(['f'], ['l1', 'l2'], un)), null);
+    assert.strictEqual(LV.bandTail(null, next(['f'], ['l1', 'l2'], ['a'])), null);
+    assert.strictEqual(LV.bandTail({ ...prev, ungrouped: [] }, next(['f'], ['l1', 'l2'], ['a'])), null);
+});
+
 test('libraryOrder puts franchises, then loose groups, then files, stable inside each', () => {
     const fr = k => ({ key: k, group: { role: 'umbrella' }, playlist: { count: 1 } });
     const out = LV.libraryOrder([{ key: 'f1' }, { key: 'a1', playlist: { count: 1 } }, fr('x1'), { key: 'f2' }, { key: 'a2', playlist: { count: 1 } }, fr('x2')]);

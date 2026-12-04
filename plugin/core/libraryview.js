@@ -57,6 +57,17 @@
         return { franchises, loose, ungrouped: showUngroupedBelow === false ? [] : ungrouped };
     }
 
+    // Load more: the ungrouped items to append to the last paint, or null when anything else changed (repaint everything).
+    // `prev` holds key arrays from that paint; `next` is a bandLayout result.
+    function bandTail(prev, next) {
+        if (!prev || !prev.ungrouped?.length) return null;
+        const same = (keys, items) => keys.length === items.length && keys.every((k, n) => k === items[n].key);
+        if (!same(prev.franchises, next.franchises) || !same(prev.loose, next.loose)) return null;
+        const n = prev.ungrouped.length;
+        if (next.ungrouped.length < n || !same(prev.ungrouped, next.ungrouped.slice(0, n))) return null;
+        return next.ungrouped.slice(n);
+    }
+
     // Any media type: franchises first, then loose groups, then ungrouped files. Stable within each rank.
     const libraryRank = i => (isFranchise(i) ? 0 : i.playlist ? 1 : 2);
     const libraryOrder = items => items.map((i, n) => [libraryRank(i), n, i]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]);
@@ -112,5 +123,5 @@
         return [...franchises, ...dividers, ...groups, ...items.slice(0, 40)];
     }
 
-    return { treeMatches, effective, insertMembers, insertMembersMany, removeMembers, isFranchise, bandLayout, libraryOrder, trackName, coverTint, pickRandom };
+    return { treeMatches, effective, insertMembers, insertMembersMany, removeMembers, isFranchise, bandLayout, bandTail, libraryOrder, trackName, coverTint, pickRandom };
 });

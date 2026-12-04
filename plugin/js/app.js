@@ -1134,7 +1134,7 @@
             updateResultInfo(agg);
             if (COUNT_TOAST && state.site === 'all' && state.page === 1 && !agg.pending.size) showCountToast(agg.totals);
             if (fresh.length) $('#empty').hidden = true;
-            paintLibView();
+            paintLibView({ more: !reset });
         };
         const budget = setTimeout(() => { if (req === state.reqId) { flush(); updateResultInfo(agg); } }, StockSearchWait.SOFT_BUDGET_MS);
         await Promise.all(calls.map(c => c.run().then(async r => {
@@ -1214,7 +1214,7 @@
             $('#empty').hidden = true;
         }
         $('#moreBtn').hidden = !state.hasMore;
-        paintLibView();
+        paintLibView({ more: !reset });
         state.viewportFill = !!agg.fresh;
         queueViewportFill();
         watchMore($('#moreBtn'));
@@ -5365,10 +5365,10 @@
     const inlineActive = () => shownView() === 'inline';
     const blockOf = key => $('#grid').querySelector(`.inline-group[data-of="${CSS.escape(key)}"]`);
 
-    function paintLibView() {
+    function paintLibView(opts = {}) {
         const shown = shownView();
         document.body.dataset.libView = shown;
-        if (bandsOn()) { if (inlineApplied) applyInline(false); paintBands(); return; }
+        if (bandsOn()) { if (inlineApplied) applyInline(false); paintBands(opts); return; }
         if (bandsApplied) { closeAlbumPanel(); leaveBands(); }
         if (!listView && (shown === 'inline') !== inlineApplied) applyInline(shown === 'inline');
         paintCrumb();
@@ -5684,7 +5684,8 @@
         const key = a.dataset.key, at = a.getBoundingClientRect().top;
         return () => { const n = grid.querySelector(`.card[data-key="${CSS.escape(key)}"]`); if (n) scroller.scrollTop += n.getBoundingClientRect().top - at; };
     }
-    function paintBands() {
+    let bandShown = null; // last full paint: key arrays plus the ungrouped grid node, so load more can append to it
+    function paintBands(opts = {}) {
         const box = $('#grid').querySelector('input.ren');
         if (box) { // a repaint would take the name box away; a box without focus is settled instead of holding the screen for ever
             repaintOwed = true;
@@ -5693,6 +5694,17 @@
         }
         const grid = $('#grid'), scroller = $('#scroller'), scroll = scroller.scrollTop, restore = anchorView(scroller, grid), online = onlineAudio();
         const { franchises, loose, ungrouped } = LV.bandLayout(state.items, { showUngroupedBelow: !editMode && (online || state.settings.showUngroupedBelow !== false) });
+        const tail = opts.more && bandsApplied && bandShown?.body?.isConnected ? LV.bandTail(bandShown, { franchises, loose, ungrouped }) : null;
+        if (tail) { // load more: only the new cards are built, the ones shown stay
+            const { body } = bandShown;
+            body.append(...tail.map(i => cardFor(i)));
+            if (editMode) counted(body.previousElementSibling, body.children.length);
+            if (online) observeAhead(tail); else fetchAllAhead(tail);
+            bandShown.ungrouped.push(...tail.map(i => i.key));
+            paintCrumb(); refocus();
+            if (editMode) paintEditBar();
+            return;
+        }
         bandsApplied = true; grid.classList.add('bands'); scroller.dataset.bands = '1';
         // Every node is rebuilt: the card or franchise head that had keyboard focus gets it back below.
         const had = document.activeElement?.closest?.('#grid .card[data-key], #grid .fr-head');
@@ -5704,6 +5716,7 @@
             ...(loose.length ? [secBlock(looseLabel(), h('div', { class: 'loose' }, ...loose.map(a => albNode(a))), 'loose-albums')] : []),
             ...(ungrouped.length ? [secBlock(online ? TRACK_LABEL[state.kind] || 'Tracks' : 'Ungrouped', h('div', { class: state.kind === 'video' ? 'grid ugrid' : 'grid audio ugrid' }, ...ungrouped.map(i => cardFor(i))), online ? 'online-tracks' : 'ungrouped-files')] : []));
         } finally { bandBucket = null; }
+        bandShown = { franchises: franchises.map(i => i.key), loose: loose.map(i => i.key), ungrouped: ungrouped.map(i => i.key), body: ungrouped.length ? grid.querySelector(':scope > .ungrouped-files .ugrid, :scope > .online-tracks .ugrid') : null };
         if (hover.card && !hover.card.isConnected) stopHover(); // its card was rebuilt: the preview would play on unseen
         grid.classList.remove('audio');
         replaceEditPanel();
@@ -5716,7 +5729,7 @@
     }
     function leaveBands() {
         if (!bandsApplied) return;
-        bandsApplied = false; bandCache.clear(); $('#grid').classList.remove('bands'); delete $('#scroller').dataset.bands;
+        bandsApplied = false; bandShown = null; bandCache.clear(); $('#grid').classList.remove('bands'); delete $('#scroller').dataset.bands;
         state.items = state.items.filter(i => !i.inlineOf);
         $('#grid').replaceChildren(...state.items.map(cardFor));
         if (hover.card && !hover.card.isConnected) stopHover();
@@ -7288,7 +7301,7 @@
             api.ramView({
                 scope, provider: scope === 'online' ? state.site : undefined,
                 mediaKind: ['collections', 'disk'].includes(scope) ? state.collKind : state.kind,
-                page: state.page, viewId: state.reqId, resultCount: state.items.length, cardCount: grid.childElementCount,
+                page: state.page, viewId: state.reqId, resultCount: state.items.length, cardCount: grid.querySelectorAll('.card').length,
                 scrolling: performance.now() - lastScroll < 2500, loading: !!state.loading, playing: state.playerIndex >= 0,
                 editing: !!state.editing, hidden: document.hidden,
             });

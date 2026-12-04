@@ -1338,7 +1338,7 @@ body.editing #grid.bands .card.alb.vid { width: calc(var(--cover) * 1.6 + 12px);
 .card.alb.open .t { color: var(--accent); }
 /* ungrouped files and album tracks: a row that is its own waveform */
 .ugrid { gap: var(--grid-gap); }
-.card.strk { display: grid; grid-template-columns: 22px minmax(0, 1fr) 40px; align-items: center; gap: 8px; height: 34px; padding: 0 6px; border: 0; border-radius: var(--r); background: none; overflow: visible; cursor: pointer; content-visibility: visible; container: none; position: relative; }
+.card.strk { display: grid; grid-template-columns: 22px minmax(0, 1fr) 62px; align-items: center; gap: 8px; height: 34px; padding: 0 6px; border: 0; border-radius: var(--r); background: none; overflow: visible; cursor: pointer; content-visibility: visible; container: none; position: relative; }
 .card.strk:hover { background: var(--hover); }
 .strk .no { color: var(--text-3); font: 11px var(--mono); text-align: right; }
 #albumPanel .strk .no { cursor: pointer; border-radius: 3px; }

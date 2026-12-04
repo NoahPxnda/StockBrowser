@@ -1233,7 +1233,7 @@ function registerHandlers() {
         dropAbort = new AbortController();
         const onProgress = p => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('stock:dropProgress', p); };
         const result = await importDrop({ paths, target, targetGroupId, active },
-            { settings, organization, folderSource, durations: dropDurations, signal: dropAbort.signal, onProgress });
+            { settings, organization, folderSource, durations: dropDurations, signal: dropAbort.signal, onProgress, dev: devlog.checks });
         searcher.cache.clear();
         return { ...result, settings: settings.all() }; // the renderer must not save over the new links
     }));
@@ -1544,7 +1544,7 @@ function createWindow() {
         useContentSize: true, show: false, backgroundColor: '#1b1b1d', title: 'Stock Browser',
         // The top bar is the title bar; the page draws the window buttons (js/winctl.js). Edge snapping and Alt+Space stay.
         ...(process.platform === 'win32' ? { titleBarStyle: 'hidden' } : {}),
-        icon: path.join(__dirname, 'img', 'app.ico'),
+        icon: nativeImage.createFromPath(path.join(__dirname, 'img', 'app.ico')),
         webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, preload: path.join(__dirname, 'preload.js'), zoomFactor: uiScale({ displayHeightDip: display.size.height, contentW: init.width, contentH: init.height, mode: settings.get('uiScale') }) },
     });
     mainWindow.once('ready-to-show', () => mainWindow.show()); // no white flash while the panel loads
@@ -1601,6 +1601,8 @@ function createWindow() {
 app.commandLine.appendSwitch('disable-gpu-rasterization');
 app.commandLine.appendSwitch('disable-accelerated-video-decode');
 
+// Own taskbar identity: without it Windows groups the window under the host exe (Resolve / Electron) and shows that icon.
+if (process.platform === 'win32') app.setAppUserModelId('com.stockbrowser.panel');
 app.whenReady().then(() => {
     startup.ready = Math.round(performance.now() - T0);
     devlog.snapshot();

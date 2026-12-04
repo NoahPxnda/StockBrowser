@@ -269,7 +269,7 @@ const index = ({ settings, folderSource }) => folderSource.search({ query: '', k
 
 // Classify, link, index, plan, and one organization edit.
 async function runDrop({ paths, target = null, targetGroupId = null, active = null },
-    { settings, organization, folderSource, durations = { known: wavDuration, probe: () => null }, signal = null, onProgress = null }) {
+    { settings, organization, folderSource, durations = { known: wavDuration, probe: () => null }, signal = null, onProgress = null, dev = true }) {
     target ||= targetGroupId ? { type: 'group', id: targetGroupId }
         : active === 'music' ? { type: 'tab', division: 'music' } : active === 'audio' ? { type: 'tab', division: 'sfx' } : { type: 'grid' };
     if (target.type === 'group') target = { ...target, id: String(target.id).split(':').pop() };
@@ -330,6 +330,7 @@ async function runDrop({ paths, target = null, targetGroupId = null, active = nu
         });
         for (const t of walk.twins) files.set(norm(t.path), { ...t, name: path.basename(t.path), duplicate: true });
         const tree = treeOf(walk.tops, files);
+        tree.detect = dev; // season and album detection is a dev-only feature for now: outside dev every file drops loose
         tree.counts = { ...walk.counts, already: walk.already.length, duplicate: walk.duplicate.length, refused: walk.refused.length };
         await measure(tree, durations, signal);
         signal?.throwIfAborted(); // the last chance to stop

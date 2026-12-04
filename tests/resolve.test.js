@@ -276,3 +276,21 @@ test('playhead stays put when it should not move, though Resolve moves it on app
     const second = await b.addToTimeline('C:\Lib\w.mp4', 'video', 10, { movePlayhead: false });
     assert.deepEqual([first.track, second.track], [1, 2]);
 });
+
+test('on the Fusion page a picture becomes a Loader node; sound still goes on the timeline', async () => {
+    const f = fakeResolve();
+    const tools = [], comp = {
+        StartUndo: async () => {}, EndUndo: async () => {}, SetActiveTool: async () => {},
+        AddTool: async name => { const t = { name, inputs: {}, SetInput: async (k, v) => { t.inputs[k] = v; }, GetAttrs: async () => ({ TOOLS_Name: `${name}1` }) }; tools.push(t); return t; },
+    };
+    (await f.wi.GetResolve()).GetCurrentPage = async () => 'fusion';
+    f.tl.GetCurrentVideoItem = async () => ({ GetFusionCompByIndex: async () => comp });
+    const b = new ResolveBridge(f.wi, 'id');
+    const r = await b.addToTimeline('C:\Lib\a.png', 'image', 5);
+    assert.equal(r.fusion, 'Loader1');
+    assert.deepEqual([tools[0].name, tools[0].inputs.Clip], ['Loader', 'C:\Lib\a.png']);
+    assert.equal(f.log.filter(l => l[0] === 'Append').length, 0);
+    const s = await b.addToTimeline('C:\Lib\a.wav', 'audio', 5);
+    assert.equal(s.fusion, undefined);
+    assert.equal(f.log.filter(l => l[0] === 'Append').length, 1);
+});

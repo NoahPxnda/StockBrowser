@@ -323,6 +323,23 @@ class ResolveBridge {
         return { imported, marked };
     }
 
+    // Fusion page: a Loader for `filePath` in the open clip's comp, selected. Returns its name, or null when no comp is open.
+    async addFusionNode(project, filePath) {
+        const tl = await project.GetCurrentTimeline();
+        const item = tl && tl.GetCurrentVideoItem ? await tl.GetCurrentVideoItem() : null;
+        const comp = item && item.GetFusionCompByIndex && (await item.GetFusionCompByIndex(1));
+        if (!comp || !comp.AddTool) return null;
+        await comp.StartUndo('Add stock clip');
+        let tool;
+        try {
+            tool = await comp.AddTool('Loader', -32768, -32768); // -32768: the next free spot
+            if (!tool) throw new Error('Fusion refused to add the node.');
+            await tool.SetInput('Clip', filePath);
+            if (comp.SetActiveTool) await comp.SetActiveTool(tool);
+        } finally { await comp.EndUndo(!!tool); }
+        return (tool.GetAttrs ? (await tool.GetAttrs() || {}).TOOLS_Name : null) || 'Loader';
+    }
+
     // Puts the clip at the playhead on a track of its own (see clipTrack); keep: the tracks a sequence uses.
     // media (videos): 'av' picture and sound, linked (the sound is left out when the file has none),
     // 'video' picture only, 'audio' sound only.
@@ -333,6 +350,13 @@ class ResolveBridge {
         if (!project) throw new Error('No project is open in Resolve.');
         const { item, imported } = await this.mediaPoolItem(filePath, kind, bin, project);
         const pool = await project.GetMediaPool();
+
+        // On the Fusion page a picture goes into the comp's node tree (sound has no node and still goes on the timeline).
+        const soundKind = kind === 'audio' || (kind === 'video' && media === 'audio');
+        if (!soundKind && this.resolve && this.resolve.GetCurrentPage && (await this.resolve.GetCurrentPage()) === 'fusion') {
+            const node = await this.addFusionNode(project, filePath);
+            if (node) return { imported, fusion: node, timeline: status && status.timeline ? status.timeline : null };
+        }
 
         let tl = await project.GetCurrentTimeline();
         if (!tl) {

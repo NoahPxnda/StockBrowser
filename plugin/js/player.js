@@ -524,6 +524,15 @@ window.StockPlayer = function createPlayer(ctx) {
     function paintCardMark(card, item) {
         const band = card.querySelector('.mark-band');
         if (!band) return;
+        // The X that removes the part: it slides in only while the pointer is near the band (see markNear).
+        if (!band.firstChild) {
+            const x = document.createElement('button');
+            x.type = 'button'; x.className = 'mark-x'; x.title = 'Remove in / out'; x.setAttribute('aria-label', 'Remove in / out');
+            x.innerHTML = '<svg class="ico"><use href="#i-close"/></svg>';
+            for (const ev of ['pointerdown', 'mousedown', 'dblclick']) x.addEventListener(ev, e => e.stopPropagation());
+            x.addEventListener('click', e => { e.stopPropagation(); e.preventDefault(); band.classList.remove('near'); setMark(item, null); });
+            band.append(x);
+        }
         const m = marks.get(item.key);
         const dur = (m && m.dur) || item.duration || 0;
         if (!Marks.isSet(m) || !dur) { band.hidden = true; return; }
@@ -540,6 +549,24 @@ window.StockPlayer = function createPlayer(ctx) {
         band.classList.toggle('on-wave', !!wave);
         band.hidden = false;
     }
+
+    // The band's X shows while the pointer is within NEAR px of the band, and goes again when it moves away.
+    const NEAR = 36;
+    let nearBand = null;
+    document.addEventListener('pointermove', e => {
+        const card = e.target.closest ? e.target.closest('.card') : null;
+        const band = card && !card.classList.contains('marking') ? card.querySelector('.mark-band:not([hidden])') : null;
+        let near = false;
+        if (band) {
+            const r = band.getBoundingClientRect();
+            near = e.clientX >= r.left - NEAR && e.clientX <= r.right + NEAR && e.clientY >= r.top - NEAR && e.clientY <= r.bottom + NEAR;
+        }
+        const next = near ? band : null;
+        if (next === nearBand) return;
+        nearBand?.classList.remove('near');
+        next?.classList.add('near');
+        nearBand = next;
+    }, { passive: true });
 
     // Mark bindings work in the player or at the hovered preview's playhead.
     document.addEventListener('keydown', e => {

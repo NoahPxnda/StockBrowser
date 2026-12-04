@@ -1388,7 +1388,7 @@
     viewportFillObserver.observe($('#grid'));
 
     // "One after another": the tracks a placed clip used, so the next clip of the sequence follows it there.
-    function keepTracks(keep, r) { return { ...keep, [r.trackType]: r.track, ...(r.audioTrack ? { audio: r.audioTrack } : {}) }; }
+    function keepTracks(keep, r) { return r.fusion ? keep : { ...keep, [r.trackType]: r.track, ...(r.audioTrack ? { audio: r.audioTrack } : {}) }; }
 
     // A Load more button near the screen presses itself (grid and Edit library's Ungrouped list), three
     // screens early so the next page is there before you reach the end. Views asking YouTube wait until it
@@ -4978,9 +4978,12 @@
             } else if (act === 'add') {
                 const r = await api.addToTimeline(key, opts);
                 item.downloaded = r.quality; item.ready = true; item.inProject = true;
-                const where = `${r.trackType === 'audio' ? 'A' : 'V'}${r.track}${r.audioTrack ? ` + A${r.audioTrack}` : ''}`;
                 const from = r.reused ? 'from your library' : 'downloaded';
-                toast(`Added to ${where} at the playhead (${from}${r.imported ? '' : ', reused the clip already in this project'}).` + silentNote(r), 'ok');
+                if (r.fusion) toast(`Added to the Fusion node tree as ${r.fusion} (${from}).`, 'ok');
+                else {
+                    const where = `${r.trackType === 'audio' ? 'A' : 'V'}${r.track}${r.audioTrack ? ` + A${r.audioTrack}` : ''}`;
+                    toast(`Added to ${where} at the playhead (${from}${r.imported ? '' : ', reused the clip already in this project'}).` + silentNote(r), 'ok');
+                }
             } else if (act === 'import') {
                 const r = await api.importToPool(key, opts);
                 item.downloaded = r.quality; item.ready = true; item.inProject = true;
@@ -5582,7 +5585,8 @@
                 inlineCache.set(f.key, res);
                 state.items = LV.removeMembers(state.items, f.key);
             }).catch(() => { if (req === state.reqId) inlineCache.set(f.key, { items: [], sections: [] }); })
-                .finally(() => { if (req !== state.reqId) return; bandLoading.delete(f.key); repaintBandsSoon(); });
+                // A stale answer still frees the key (a soft reset keeps bandLoading) and repaints, so the new search loads the band itself.
+                .finally(() => { bandLoading.delete(f.key); repaintBandsSoon(); });
         }
         return r;
     }

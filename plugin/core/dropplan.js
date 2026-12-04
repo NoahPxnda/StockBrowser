@@ -52,6 +52,7 @@
 
     // Folder rows (one per folder and kind) and one 'loose' row per loose file, in tree order.
     function readDrop(tree, { tab = null } = {}) {
+        const detect = tree.detect !== false;
         const rows = [], seen = new Set();
         const override = FITS.audio.includes(tab) ? tab : null;
         const take = node => { const id = String(node.path).toLowerCase(); if (seen.has(id)) return false; seen.add(id); return true; };
@@ -77,7 +78,7 @@
                     const parent = trail[trail.length - 1];
                     const name = parent && words.length && words.every(w => OST.test(w)) ? `${parent} ${folder.name}` : folder.name;
                     rows.push({ id: `${folder.path}|${division}`, name, path: folder.path, trail, top, files: members.map(f => ({ ...f, division })),
-                        role: ROLE[division] || 'images', division, section, episodic });
+                        role: detect ? ROLE[division] || 'images' : 'loose', division, section, episodic });
                 }
             }
             for (const child of folder.children) if (child.dir) walk(child, [...trail, folder.name], top);

@@ -8,6 +8,9 @@
 //   --electron  default: an Electron 45 found in the npx cache or node_modules. Resolve's own build:
 //               "C:\Program Files\Blackmagic Design\DaVinci Resolve\Electron\electron.exe" (36.3.2)
 //   --wait      seconds between "left + GC" and the measurement (default 10)
+//   --objs      log renderer object counts and total collection entries
+//   --pressure  simulate critical renderer memory pressure after GC
+//   --leave     leave DaVinci for Online (default) or another Folders folder (disk)
 //   --hammer    also pushes thousands of synthetic keys through the panel's own capSize()/waves-cap code (read from
 //               plugin/js/app.js) and checks that the live caches in the panel never exceed 2,000 / 1,500 entries
 //   --cycles 0 with --hammer runs only the synthetic check (no app).
@@ -90,6 +93,7 @@ async function main() {
     const onData = d => { log += d; const m = /ws:\/\/127\.0\.0\.1:\d+\/[\w-]+/.exec(String(d)); if (m && !inspectUrl) inspectUrl = m[0]; };
     child.stdout.on('data', onData); child.stderr.on('data', onData);
     let alive = true; child.on('exit', () => { alive = false; });
+    process.on('exit', () => { if (alive && !child.killed) child.kill(); });
     const quit = async () => { try { await call('POST', '/quit'); } catch { /* already gone */ } await sleep(800); if (alive) child.kill(); };
     process.on('SIGINT', async () => { await quit(); process.exit(130); });
 
@@ -130,6 +134,7 @@ async function main() {
         if (ws) await main('HeapProfiler.collectGarbage').catch(() => {});
         await cdp('HeapProfiler.collectGarbage').catch(() => {});
         await ev('(window.gc && window.gc(), 1)').catch(() => {});
+        if (flag('pressure')) await cdp('Memory.simulatePressureNotification', { level: 'critical' }).catch(() => {}); // diagnostic: drops purgeable caches, so what is left is a real leak
     };
     const electronVersion = ws ? await mainEval('process.versions.electron') : (await ev('navigator.userAgent')).match(/Electron\/([\d.]+)/)[1];
     if (!ws) console.log('no inspector in this Electron: memory from Windows private bytes (PowerShell), main-process GC skipped');
@@ -151,7 +156,7 @@ async function main() {
         await waitFor(`document.querySelectorAll('.card').length > 0`, 30000);
     }
     async function leave() {
-        if (view === 'disk-davinci') await scope('online');
+        if (view === 'disk-davinci' && arg('leave', 'online') === 'online') await scope('online');
         else { await scope('disk'); await waitFor(`!!document.querySelector('#diskTree .nm')`); await openFolder('Sound Effects'); }
         await sleep(1500);
     }
@@ -180,27 +185,50 @@ async function main() {
         await call('POST', '/mouse', { type: 'move', x: 5, y: 5 });
         return done;
     }
+    async function sampleObjects(constructor, functionDeclaration) {
+        // CDP retains the query result and all its objects until the named group is released.
+        const objectGroup = 'stockbrowser-soak-sample';
+        try {
+            const proto = await cdp('Runtime.evaluate', { expression: `${constructor}.prototype`, objectGroup });
+            const query = await cdp('Runtime.queryObjects', { prototypeObjectId: proto.result.objectId, objectGroup });
+            const sample = await cdp('Runtime.callFunctionOn', {
+                objectId: query.objects.objectId, objectGroup, returnByValue: true, functionDeclaration,
+            });
+            if (sample.exceptionDetails) throw new Error(`Could not sample ${constructor} objects`);
+            return sample.result.value;
+        } finally {
+            const released = await cdp('Runtime.releaseObjectGroup', { objectGroup });
+            if (released.error) throw new Error(released.error);
+        }
+    }
+
     // Sizes of every Map in the panel, grouped by what is in them.
     async function caches() {
-        try {
-            const proto = (await cdp('Runtime.evaluate', { expression: 'Map.prototype' })).result.objectId;
-            const objs = (await cdp('Runtime.queryObjects', { prototypeObjectId: proto })).objects.objectId;
-            const r = await cdp('Runtime.callFunctionOn', { objectId: objs, returnByValue: true, functionDeclaration: `function () {
-                const o = { bgWaves: 0, waves: 0, promiseMaps: [], blobs: 0, biggest: 0 };
-                for (const m of this) {
-                    if (m.size < 10) continue;
-                    o.biggest = Math.max(o.biggest, m.size);
-                    const [k, v] = m.entries().next().value;
-                    if (typeof k !== 'string') continue;
-                    if (v && typeof v.then === 'function') { if (/^[lvp]\\|/.test(k)) o.bgWaves = Math.max(o.bgWaves, m.size); else o.promiseMaps.push(m.size); }
-                    else if (Array.isArray(v) || ArrayBuffer.isView(v)) o.waves = Math.max(o.waves, m.size);
-                    else if (v instanceof Blob || (typeof v === 'string' && v.startsWith('blob:')) || (v && typeof v === 'object' && (v.blob || v.url))) o.blobs = Math.max(o.blobs, m.size);
-                }
-                o.promiseMaps.sort((a, b) => b - a); return o;
-            }` });
-            await cdp('Runtime.releaseObjectGroup', { objectGroup: '' }).catch(() => {});
-            return r.result.value;
-        } catch { return { bgWaves: -1, waves: -1, promiseMaps: [], blobs: -1, biggest: -1 }; }
+        return sampleObjects('Map', `function () {
+            const o = { bgWaves: 0, waves: 0, promiseMaps: [], blobs: 0, biggest: 0 };
+            for (const m of this) {
+                if (m.size < 10) continue;
+                o.biggest = Math.max(o.biggest, m.size);
+                const [k, v] = m.entries().next().value;
+                if (typeof k !== 'string') continue;
+                if (v && typeof v.then === 'function') { if (/^[lvp]\\|/.test(k)) o.bgWaves = Math.max(o.bgWaves, m.size); else o.promiseMaps.push(m.size); }
+                else if (Array.isArray(v) || ArrayBuffer.isView(v)) o.waves = Math.max(o.waves, m.size);
+                else if (v instanceof Blob || (typeof v === 'string' && v.startsWith('blob:')) || (v && typeof v === 'object' && (v.blob || v.url))) o.blobs = Math.max(o.blobs, m.size);
+            }
+            o.promiseMaps.sort((a, b) => b - a); return o;
+        }`);
+    }
+    // diagnostic (--objs): live object counts by kind, to see which JS objects pile up from cycle to cycle
+    async function objCounts() {
+        const out = {};
+        for (const k of ['Map', 'Set', 'Array', 'Promise', 'Function', 'WeakMap', 'Error', 'ArrayBuffer', 'Blob', 'AbortController']) {
+            out[k] = await sampleObjects(k, `function () {
+                let entries = 0;
+                for (const object of this) entries += object.size ?? object.length ?? 0;
+                return { count: this.length, entries };
+            }`);
+        }
+        return out;
     }
     const domNodes = () => ev(`document.getElementsByTagName('*').length`);
 
@@ -223,9 +251,11 @@ async function main() {
         await sleep(waitS * 1000);
         await gc(); await sleep(500);
         const m = await metrics(), nodes = await domNodes(), cs = await caches();
-        const row = { cycle: c, peak, ...m, nodes, cards, hovered, bgWaves: cs.bgWaves, streams: cs.promiseMaps[0] ?? 0, waves: cs.waves, blobs: cs.blobs, secs: Math.round((Date.now() - tc) / 1000) };
+        const hu = await cdp('Runtime.getHeapUsage').catch(() => null); // panel JS heap: separates JS growth from decode/GPU memory
+        if (flag('objs')) console.log('  objs ' + JSON.stringify(await objCounts()));
+        const row = { cycle: c, jsHeap: hu ? Math.round(hu.usedSize / 1048576) : -1, peak, ...m, nodes, cards, hovered, bgWaves: cs.bgWaves, streams: cs.promiseMaps[0] ?? 0, waves: cs.waves, blobs: cs.blobs, secs: Math.round((Date.now() - tc) / 1000) };
         results.push(row);
-        console.log(`${String(c).padStart(5)} ${String(peak).padStart(5)} ${String(m.total).padStart(6)} ${String(m.main).padStart(5)} ${String(m.gpu).padStart(5)} ${String(m.panel).padStart(5)} ${String(m.other).padStart(5)} ${String(nodes).padStart(7)} ${String(cards).padStart(6)} ${String(cs.bgWaves).padStart(8)} ${String(row.streams).padStart(7)} ${String(cs.waves).padStart(5)} ${String(row.secs).padStart(5)}`);
+        console.log(`${String(c).padStart(5)} ${String(peak).padStart(5)} ${String(m.total).padStart(6)} ${String(m.main).padStart(5)} ${String(m.gpu).padStart(5)} ${String(m.panel).padStart(5)} ${String(m.other).padStart(5)} ${String(nodes).padStart(7)} ${String(cards).padStart(6)} ${String(cs.bgWaves).padStart(8)} ${String(row.streams).padStart(7)} ${String(cs.waves).padStart(5)} ${String(row.secs).padStart(5)}   js ${row.jsHeap} MB`);
     }
     const events = (await call('GET', '/console?since=' + cons0)).events;
     const crashes = events.filter(e => e.kind === 'crash' || e.kind === 'unresponsive').length, errors = events.filter(e => e.kind === 'console' && e.level >= 3).length;

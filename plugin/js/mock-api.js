@@ -453,8 +453,10 @@
             errors: [], hasMore: false, exhausted: [],
         }),
         randomItems: async ({ kind, count }) => {
-            const items = fake('pexels', kind || 'video', 'random', 1 + Math.floor(Math.random() * 50), Math.min(Number(count) || 20, 200));
-            return { items: items.map(i => ({ ...i, downloaded: null, ready: false })), total: 1240 };
+            const items = fake('pexels', kind || 'video', 'random', 1 + Math.floor(Math.random() * 50), Math.min(Number(count) || 20, 200))
+                .map(i => ({ ...i, downloaded: null, ready: false }));
+            for (const item of items) all.set(item.key, item);
+            return { items, total: 1240 };
         },
         startup: () => {},
         collections: async () => collList(),

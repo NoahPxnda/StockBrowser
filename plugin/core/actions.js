@@ -90,8 +90,7 @@
         return { add: a => { list.push(a); return a; }, available, match };
     }
 
-    // Scope actions (chunk 216). Online, Folders and Library have buttons; Collections has none, so "Show collections"
-    // is always offered; Project is reached from Library with the Project filter.
+    // Keep "Show collections" in the palette in every scope. Project is reached from Library with the Project filter.
     const SCOPES = [['online', 'Online'], ['disk', 'Folders'], ['folders', 'Library'], ['library', 'Project']];
     function addScopeActions(registry, goScope) {
         for (const [scope, label] of SCOPES) {

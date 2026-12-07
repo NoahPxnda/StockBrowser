@@ -1,8 +1,43 @@
 const test = require('node:test');
 const assert = require('node:assert');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
 const { Library } = require('../plugin/core/library');
 const { format, STYLES, groupCredits } = require('../plugin/core/credits');
 const { tempSettings } = require('./helpers');
+
+test('Collections has a scope button and removing a checked item requires confirmation', async () => {
+    const source = fs.readFileSync(path.join(__dirname, '../plugin/js/app.js'), 'utf8');
+    const html = fs.readFileSync(path.join(__dirname, '../plugin/index.html'), 'utf8');
+    const from = source.indexOf('    function collectionMenuItems(');
+    const to = source.indexOf('    function afterCollect(', from);
+    const item = { key: 'song', title: 'Theme' };
+    const collection = { id: 'favorites', name: 'Favorites', keys: [] };
+    const calls = [];
+    let confirmation;
+    const context = {
+        state: { collections: [collection] }, h: (tag, attrs) => attrs, icon() {}, closeCardMenu() {}, toast() {}, afterCollect() {},
+        editDialogs: { frame: options => { confirmation = options; return { dlg: { querySelector() {} }, show() {} }; } },
+        api: { collect: async (id, key, on) => {
+            calls.push([id, key, on]);
+            collection.keys = on ? [key] : [];
+            return [collection];
+        } },
+    };
+    const menu = vm.runInNewContext(`${source.slice(from, to)}\ncollectionMenuItems;`, context);
+    const check = () => menu(item).find(row => row.role === 'menuitemcheckbox');
+    await check().onclick();
+    assert.deepStrictEqual(calls, [['favorites', 'song', true]]);
+    assert.strictEqual(check()['aria-checked'], 'true');
+    check().onclick();
+    assert.deepStrictEqual(calls, [['favorites', 'song', true]]);
+    assert.strictEqual(confirmation.title, 'Remove from collection?');
+    await confirmation.onOk();
+    assert.deepStrictEqual(calls, [['favorites', 'song', true], ['favorites', 'song', false]]);
+    assert.strictEqual(check()['aria-checked'], 'false');
+    assert.match(html, /id="scopeTabs"[\s\S]*?data-scope="collections"[^>]*>[\s\S]*?Collections<\/button>/);
+});
 
 const CLIPS = [
     { title: 'Thunder 01', author: 'Jo', site: 'Wikimedia Commons', license: 'CC BY-SA 4.0', link: 'https://commons.example/t', credit: true },

@@ -7,18 +7,21 @@ window.StockPlayer = function createPlayer(ctx) {
     let playerMedia = null;
     let playerRaf = 0;
     let autoplayPreview = true;
+    const items = () => state.playerItems || state.items;
+    const playerCard = key => document.querySelector(`${state.playerItems ? '#albumPanel ' : ''}.card[data-key="${CSS.escape(key)}"]`);
 
-    function openPlayer(key) {
+    function openPlayer(key, queue = null) {
         if (state.editing) return; // no playing or marking in Edit library
-        const idx = state.items.findIndex(i => i.key === key);
+        const idx = (queue || state.items).findIndex(i => i.key === key);
         if (idx < 0) return;
         stopHover();
+        state.playerItems = queue;
         state.playerIndex = idx;
         autoplayPreview = true;
         $('#player').hidden = false;
         // A failed lookup (timeout, pause, dropped) isn't permanent: opening again tries the custom player again.
-        state.items[idx].noVideoStream = false;
-        state.items[idx].srcRetried = false;
+        items()[idx].noVideoStream = false;
+        items()[idx].srcRetried = false;
         buildStage();
         paintPlayer();
         // Focus the player itself, not the X: Space would press the focused button and close the clip.
@@ -27,9 +30,9 @@ window.StockPlayer = function createPlayer(ctx) {
     }
 
     async function refreshLazyStage() {
-        const item = state.items[state.playerIndex];
+        const item = current();
         if (!item || !item.lazy || item.localFile) return;
-        if (await lookUpFiles(item) && state.items[state.playerIndex] === item) { buildStage(); paintPlayer(); }
+        if (await lookUpFiles(item) && current() === item) { buildStage(); paintPlayer(); }
     }
 
     function closePlayer() {
@@ -41,9 +44,10 @@ window.StockPlayer = function createPlayer(ctx) {
         $('#pStage').replaceChildren();
         $('#pTransport').replaceChildren();
         $('#player').hidden = true;
-        const key = state.items[state.playerIndex]?.key;
+        const key = current()?.key;
+        const card = key ? playerCard(key) : null;
         state.playerIndex = -1;
-        const card = key ? document.querySelector(`.card[data-key="${CSS.escape(key)}"]`) : null;
+        state.playerItems = null;
         if (card) {
             // Return focus for keyboard users, without painting a ring after a pointer close.
             card.classList.add('quiet-focus');
@@ -54,11 +58,11 @@ window.StockPlayer = function createPlayer(ctx) {
 
     function stepPlayer(d) {
         const n = state.playerIndex + d;
-        if (n < 0 || n >= state.items.length) return;
+        if (n < 0 || n >= items().length) return;
         state.playerIndex = n;
         autoplayPreview = true;
         // Keep the card behind the player on screen so closing lands focus on a visible card.
-        document.querySelector(`.card[data-key="${CSS.escape(state.items[n].key)}"]`)?.scrollIntoView({ block: 'nearest' });
+        playerCard(items()[n].key)?.scrollIntoView({ block: 'nearest' });
         buildStage();
         paintPlayer();
         refreshLazyStage();
@@ -68,7 +72,7 @@ window.StockPlayer = function createPlayer(ctx) {
         cancelAnimationFrame(playerRaf);
         $('#pTransport').replaceChildren();
         if (playerMedia) unloadMedia(playerMedia);
-        const item = state.items[state.playerIndex];
+        const item = current();
         const stage = $('#pStage');
         const local = item.localFile ? fileUrl(item.localFile) : '';
         // YouTube videos play in the panel's own player from their small MP4 (like hovering), so in / out
@@ -108,7 +112,7 @@ window.StockPlayer = function createPlayer(ctx) {
                 // One retry: the first ask can lose to a busy queue or a dropped lookup.
                 const url = await quickly(videoStream(item, true), 12000) || await quickly(videoStream(item, true), 12000);
                 if (url) item.playerSrc = url; else item.noVideoStream = true;
-                if (state.items[state.playerIndex] === item && !$('#player').hidden) { buildStage(); }
+                if (current() === item && !$('#player').hidden) { buildStage(); }
             })();
         } else if (item.kind === 'video' && !local && !item.playerSrc && !item.previewLarge && !item.preview) {
             // A pasted link (yt-dlp): no preview before downloading, just its picture.
@@ -622,7 +626,7 @@ window.StockPlayer = function createPlayer(ctx) {
     // The choices in the open player for this item: the yt-dlp version (the part comes from its in / out
     // marks, see doAction). Nothing when the player isn't showing it (Settings decide).
     function playerOpts(item) {
-        if (!item || state.items[state.playerIndex] !== item || $('#player').hidden) return undefined;
+        if (!item || current() !== item || $('#player').hidden) return undefined;
         const opts = {};
         if (item.ytdlp) opts.mode = $('#pYtMode').value;
         return opts;
@@ -646,7 +650,7 @@ window.StockPlayer = function createPlayer(ctx) {
     }
 
     function paintPlayer() {
-        const item = state.items[state.playerIndex];
+        const item = current();
         if (!item) return;
         $('#pTitle').textContent = cardTitle(item);
         const by = $('#pByline');
@@ -654,7 +658,7 @@ window.StockPlayer = function createPlayer(ctx) {
         by.append(item.authorUrl ? h('a', { text: item.author || 'unknown', onclick: () => api.openExternal(item.authorUrl) }) : (item.author || 'unknown'));
         by.append(` on ${SITE_LABEL[item.source]}`);
         // The count the footer shows, when this list is the one it counts.
-        $('#pCount').textContent = `${state.playerIndex + 1} of ${state.resultTotalFor === state.items ? state.resultTotal : state.items.length}`;
+        $('#pCount').textContent = `${state.playerIndex + 1} of ${state.resultTotalFor === items() ? state.resultTotal : items().length}`;
 
         const size = item.width && item.height && !item.sizeIsShape ? `${item.width} × ${item.height}` : '';
         const file = fileFact(item);
@@ -701,7 +705,7 @@ window.StockPlayer = function createPlayer(ctx) {
         $('#pPage').disabled = !item.pageUrl;
         $('#pPage').textContent = `Open on ${item.source === 'youtube' || /youtube\.com/.test(item.pageUrl || '') ? 'YouTube' : item.pageUrl && SITE_LABEL[item.source] || 'site'} ↗`;
         $('#pPrev').disabled = state.playerIndex <= 0;
-        $('#pNext').disabled = state.playerIndex >= state.items.length - 1;
+        $('#pNext').disabled = state.playerIndex >= items().length - 1;
         const busy = state.busy.has(item.key);
         $('#pProgress').hidden = !busy;
         $('#pCancel').hidden = !busy;
@@ -716,7 +720,7 @@ window.StockPlayer = function createPlayer(ctx) {
         return (s.saveDirs || {})[group] || joinPath(s.libraryDir || '', SAVE_SUB[group]);
     }
 
-    const current = () => state.items[state.playerIndex];
+    const current = () => items()[state.playerIndex];
     $('#pClose').addEventListener('click', closePlayer);
     $('#pCancel').addEventListener('click', () => { const it = current(); if (it) cancelDownload(it.key); });
     $('#player').addEventListener('click', e => { if (e.target.id === 'player') closePlayer(); });

@@ -65,11 +65,12 @@
         loading: false, reqId: 0, viewportFill: false,
         settings: {}, sources: [], resolve: { connected: false }, inResolve: false,
         busy: new Map(),     // key -> fraction (null = unknown)
-        playerIndex: -1,
+        playerIndex: -1, playerItems: null,
         collections: [],     // [{ id, name, keys }]
         collection: '',      // the one open on the Collections tab
         collKind: '',        // optional type filter there ('' = every type)
     };
+    const currentPlayerItem = () => (state.playerItems || state.items)[state.playerIndex];
 
     // The basket: picked cards, kept across searches and tabs (see core/selection.js).
     const Sel = window.StockSelection;
@@ -353,10 +354,11 @@
 
     // Picked clips (the basket) can come from earlier searches, so they're found there too.
     const ungroupedByKey = new Map(); // Edit library's tray: files that are not in state.items
+    const panelTracks = new Map();
     let byKeyCache = { arr: null, len: -1, map: new Map() }; // rebuilt when state.items is replaced or grows/shrinks
     function itemByKey(key) {
         if (byKeyCache.arr !== state.items || byKeyCache.len !== state.items.length) byKeyCache = { arr: state.items, len: state.items.length, map: new Map(state.items.map(i => [i.key, i])) };
-        return byKeyCache.map.get(key) || basket.items.get(key) || (listView && listView.item.key === key ? listView.item : undefined) || ungroupedByKey.get(key);
+        return byKeyCache.map.get(key) || panelTracks.get(key) || basket.items.get(key) || (listView && listView.item.key === key ? listView.item : undefined) || ungroupedByKey.get(key);
     }
 
     const SITE_WHAT = {
@@ -406,8 +408,8 @@
 
     // Scopes (where to look) are not sites: Online has the site tabs, the other three are views of your own stuff.
     const scopeOf = site => ({ disk: 'disk', folders: 'folders', library: 'library', collections: 'collections' })[site] || 'online';
-    // Three buttons: Online, Folders (your disk), Library. Project is Library with the Project filter; Collections has no button.
-    const scopeButton = site => ({ disk: 'disk', folders: 'folders', library: 'folders', collections: '' })[site] ?? 'online';
+    // Project is Library with the Project filter.
+    const scopeButton = site => ({ disk: 'disk', folders: 'folders', library: 'folders', collections: 'collections' })[site] ?? 'online';
     let lastOnline = 'all';
     function goSite(site) {
         if (site === state.site) return;
@@ -1839,7 +1841,7 @@
         if (media.querySelector('img.pending')) thumbObserver.observe(card);
         // Right-click: star into collections (sounds: also correct music / sound effect).
         if (!item.playlist) card.addEventListener('contextmenu', e => { e.preventDefault(); if (editMode && editEligible(item)) editMenu(e, item); else if (!e.altKey) openCardMenu(e, item); });
-        else if (item.group && item.group.id) card.addEventListener('contextmenu', e => { e.preventDefault(); if (editMode && editEligible(item)) editMenu(e, item); else coverMenu(e, item); });
+        else if (item.group?.id || item.source === 'folders' && isMusicAlbum(item)) card.addEventListener('contextmenu', e => { e.preventDefault(); if (editMode && editEligible(item)) editMenu(e, item); else coverMenu(e, item); });
         else if (item.ytdlp && item.source === 'youtube' || item.kind === 'audio' && item.source !== 'folders') card.addEventListener('contextmenu', e => { e.preventDefault(); playlistMenu(e, item); });
         if (item.group?.color && item.group.role === 'umbrella') { card.dataset.color = String(item.group.color); media.append(h('span', { class: 'tag-dot', 'aria-hidden': 'true' })); }
         if (item.group?.hidden && editMode) { card.dataset.hidden = 'true'; media.append(h('span', { class: 'hidden-badge', text: 'Hidden' })); }
@@ -1850,7 +1852,7 @@
             if (e.key === 'Enter' && editMode && !e.shiftKey) return; // edit mode: the edit keys (Enter opens, Space picks) are rebindable and handled once, on the document
             if (e.key === 'Enter' && item.playlist && bandsOn() && item.kind === 'audio' && !LV.isFranchise(item) && !e.shiftKey) { e.preventDefault(); return openAlbumPanel(item); }
             if (e.key === 'Enter' && item.playlist && inlineActive() && !e.shiftKey) return toggleInline(item.key, card);
-            if (e.key === 'Enter') { e.preventDefault(); return item.playlist ? openPlaylistView(item.key) : editMode ? toggleEditItem(item.key) : openPlayer(item.key); } // handled: the pop-up's own Enter (add) must not also see it
+            if (e.key === 'Enter') { e.preventDefault(); return item.playlist ? openPlaylistView(item.key) : editMode ? toggleEditItem(item.key) : openCardPlayer(card, item.key); } // handled: the pop-up's own Enter (add) must not also see it
         });
         return card;
     }
@@ -1891,9 +1893,10 @@
         if (item && card) paintFlags(card, item);
         if (listView && listView.item.key === key) paintListBar();
         if (!$('#basketList').hidden && basket.items.has(key)) paintBasketList();
-        if (state.playerIndex >= 0 && state.items[state.playerIndex]?.key === key) paintPlayer();
+        if (currentPlayerItem()?.key === key) paintPlayer();
     }
 
+    const openCardPlayer = (card, key) => openPlayer(key, panelTracks.size && card.closest('#albumPanel') ? [...panelTracks.values()] : null);
     const gridClick = e => {
         if (editMode && !dragJustHappened) {
             const row = e.target.closest('.edit-name, .edit-sec-label, .sec-label[data-owner]');
@@ -1913,7 +1916,7 @@
         if (act === 'edit-pick') { if (e.target.tagName !== 'INPUT') e.preventDefault(); return toggleEditItem(key, { ctrl: !e.shiftKey, shift: !!e.shiftKey }); }
         if (act === 'cancel') return cancelDownload(key);
         if (act === 'star') return openStarMenu(e, itemByKey(key));
-        if (act === 'open') return editMode ? undefined : openPlayer(key);
+        if (act === 'open') return editMode ? undefined : openCardPlayer(card, key);
         if (act === 'tags-edit') return openTags(itemByKey(key));
         if (act === 'tag') return showTag(e.target.closest('[data-tag]').dataset.tag, itemByKey(key));
         if (act && act !== 'pick') return;
@@ -1926,7 +1929,7 @@
         const ctrl = e.ctrlKey || e.metaKey || act === 'pick';
         // An album track row: the waveform moves the playhead, the track number opens the full preview.
         if (!ctrl && !e.shiftKey && card.classList.contains('strk') && card.querySelector('.no')?.textContent) {
-            if (e.target.closest('.no')) return openPlayer(key);
+            if (e.target.closest('.no')) return openCardPlayer(card, key);
             if (e.target.closest('.st')) return void seekHover(e, card, item);
         }
         // A plain click on a playing hover preview moves its playhead there (also in selection mode).
@@ -1934,7 +1937,7 @@
         // Elsewhere a click opens the player; Ctrl / Shift-click (or the tick) picks, see Sel.intent.
         const mods = !basket.run && Sel.intent(basket.sel, { ctrl, shift: e.shiftKey });
         if (mods) return pick(key, mods);
-        openPlayer(key);
+        openCardPlayer(card, key);
     };
     $('#grid').addEventListener('click', gridClick);
     $('#albumPanel').addEventListener('click', gridClick);
@@ -4782,7 +4785,7 @@
             const b = card.querySelector('.shape-txt');
             if (b) b.textContent = cardShape(w, hgt) ? ` · ${cardShape(w, hgt)}` : '';
         }
-        if (state.playerIndex >= 0 && state.items[state.playerIndex] === item) paintPlayer();
+        if (currentPlayerItem() === item) paintPlayer();
     }
 
     // ---------- waveforms ----------
@@ -4808,7 +4811,7 @@
         waves.set(item.key, peaks);
         const card = document.querySelector(`.card[data-key="${CSS.escape(item.key)}"], .titem[data-key="${CSS.escape(item.key)}"]`);
         if (card) drawWave(card.querySelector('canvas.wave'), peaks);
-        if (state.playerIndex >= 0 && state.items[state.playerIndex] === item) drawWave($('#pStage canvas.wave'), peaks);
+        if (currentPlayerItem() === item) drawWave($('#pStage canvas.wave'), peaks);
         clearTimeout(wavesSave);
         const write = () => {
             try {
@@ -5299,6 +5302,7 @@
     async function openListView(item, load) {
         const key = item.key;
         if (!$('#player').hidden) closePlayer();
+        closeAlbumPanel();
         const req = ++state.reqId;
         stopHover();
         if (listView && listView.item.key !== key) { listStack.push(listView); listView = null; }
@@ -5776,7 +5780,7 @@
     }
 
     // The album side panel: audio groups open beside the grid, never full screen.
-    const albumPanel = { key: null, req: 0 };
+    const albumPanel = { key: null, req: 0, palette: null, detached: false };
     function paintOpenCover() {
         for (const c of $('#grid').querySelectorAll('.card.alb')) c.classList.toggle('open', c.dataset.key === albumPanel.key);
     }
@@ -5789,52 +5793,76 @@
         paintOpenCover();
     }
     // The open panel's tracks leave state.items, and so does the stand-in group a "Random songs" list hangs them on.
-    const dropPanelItems = () => { state.items = LV.removeMembers(state.items, albumPanel.key).filter(i => !(i.random && i.key === albumPanel.key)); };
+    function dropPanelItems() {
+        if (albumPanel.detached) {
+            if (state.playerItems) closePlayer();
+            panelTracks.clear();
+            albumPanel.palette = null;
+            albumPanel.detached = false;
+            return;
+        }
+        state.items = LV.removeMembers(state.items, albumPanel.key).filter(i => !(i.random && i.key === albumPanel.key));
+    }
     // "Random songs": up to 30 tracks from all of a franchise's albums. Only held while the panel is open; no album is made.
+    const openTracksGroup = async g => inlineCache.get(g.key) || api.openPlaylist(g.key, { category: g.category });
+    const pickTracks = (items, count) => ({ items: LV.pickRandom(browseVisible(items).filter(i => !i.playlist), count).map(({ divider, ...track }) => track) });
     async function randomTracks(f) {
-        const open = async g => inlineCache.get(g.key) || api.openPlaylist(g.key, { category: g.category });
-        const parts = await Promise.all((await open(f)).items.map(async m => (m.playlist ? (await open(m)).items : [m])));
-        return { items: LV.pickRandom(browseVisible(parts.flat()).filter(i => !i.playlist), 30).map(({ divider, ...t }) => t) };
+        const parts = await Promise.all((await openTracksGroup(f)).items.map(async m => (m.playlist ? (await openTracksGroup(m)).items : [m])));
+        return pickTracks(parts.flat(), 30);
     }
     function openRandomSongs(f) {
         // inlineOf keeps the stand-in out of the grid and its counts.
-        return openAlbumPanel({ key: 'random:' + f.key, title: 'Random songs', random: f, inlineOf: f.key });
+        return openAlbumPanel({ key: 'random:' + f.key, title: 'Random songs', random: { franchise: f }, inlineOf: f.key });
     }
-    function openRandomAlbum(f) {
-        const albums = state.items.filter(i => i.inlineOf === f.key && i.playlist && !i.group?.hidden);
-        if (!albums.length) return toast(bandLoading.has(f.key) ? 'Albums are still loading.' : 'This franchise has no visible albums.');
-        const choices = albums.length > 1 ? albums.filter(i => i.key !== albumPanel.key) : albums;
-        const [album] = LV.pickRandom(choices, 1);
-        if (album.key !== albumPanel.key) return openAlbumPanel(album);
+    const isMusicAlbum = item => item.playlist && item.kind === 'audio'
+        && (item.category === 'music' || item.playlist.folder === 'album') && !LV.isFranchise(item);
+    function openRandomAlbumSongs(album) {
+        return openAlbumPanel({ key: 'random:' + album.key, title: 'Random songs', random: { album } },
+            async () => pickTracks((await openTracksGroup(album)).items, 20));
     }
-    async function openAlbumPanel(item) {
-        const f = item.random;
-        if (albumPanel.key === item.key && !f) return closeAlbumPanel();
+    async function openAlbumPanel(item, load = null) {
+        const f = item.random?.franchise, album = item.random?.album;
+        const palette = item.palette;
+        if (albumPanel.key === item.key && !item.random && !palette) return closeAlbumPanel();
         if (albumPanel.key) { stopHover(); dropPanelItems(); }
         if (f) state.items = [...state.items, item];
+        albumPanel.palette = palette || null;
+        albumPanel.detached = !!load;
         albumPanel.key = item.key; const req = ++albumPanel.req;
         const panel = $('#albumPanel'), fr = franchiseOf(item);
         paintOpenCover();
-        const close = h('button', { type: 'button', class: 'ib sp-close', 'aria-label': 'Close album', onclick: closeAlbumPanel }, icon('close'));
-        // A random list wears its franchise's picture: the same four covers as the band's header.
-        const cover = () => f ? h('div', { class: 'cover' }, h('span', { class: 'fr-thumb' }, ...bandThumbs(state.items.filter(i => i.inlineOf === f.key && i.playlist)))) : coverEl(item);
-        const head = facts => h('div', { class: 'sp-head' }, cover(), h('div', { class: 'col' },
-            h('div', { class: 'sp-crumb', text: [fr ? cardTitle(fr) : looseLabel(), item.section].filter(Boolean).join(' · ') }), h('div', { class: 'sp-title', text: cardTitle(item), title: item.title }),
-            item.author ? h('div', { class: 'sp-artist', text: item.author }) : null, h('div', { class: 'sp-facts', text: facts })), close);
-        const body = h('div', { class: 'tracks' }, h('div', { class: 'sp-note', text: 'Opening…' }));
-        panel.hidden = false; panel.replaceChildren(head(f ? '' : trackWord(item.playlist?.count || 0)), body);
+        const close = h('button', { type: 'button', class: 'ib sp-close', 'aria-label': item.random || palette ? 'Close random songs' : 'Close album', onclick: closeAlbumPanel }, icon('close'));
+        const cover = () => {
+            if (palette) return h('div', { class: 'cover shuffle-cover', 'aria-hidden': 'true' }, icon('shuffle'));
+            if (f) return h('div', { class: 'cover' }, h('span', { class: 'fr-thumb' }, ...bandThumbs(state.items.filter(i => i.inlineOf === f.key && i.playlist))));
+            return coverEl(album || item);
+        };
+        const head = (facts, loading = false) => h('div', { class: 'sp-head' }, cover(), h('div', { class: 'col' },
+            h('div', { class: 'sp-crumb', text: palette?.where || [album ? cardTitle(album) : fr ? cardTitle(fr) : looseLabel(), item.section].filter(Boolean).join(' · ') }), h('div', { class: 'sp-title', text: cardTitle(item), title: item.title }),
+            item.author ? h('div', { class: 'sp-artist', text: item.author }) : null, h('div', { class: 'sp-facts', text: facts }),
+            palette ? h('button', { type: 'button', class: 'btn sp-shuffle', disabled: loading, onclick: () => shuffleAgain() }, 'Shuffle again') : null), close);
+        const body = h('div', { class: 'tracks' }, h('div', { class: 'sp-note', text: palette ? 'Picking…' : 'Opening…' }));
+        panel.hidden = false; panel.replaceChildren(head(item.random || palette ? '' : trackWord(item.playlist?.count || 0), true), body);
         try {
-            const r = f ? await randomTracks(f) : await api.openPlaylist(item.key, { category: item.category });
+            const r = load ? await load() : f ? await randomTracks(f) : await api.openPlaylist(item.key, { category: item.category });
             if (req !== albumPanel.req) return;
-            state.items = LV.insertMembers(state.items, item.key, browseVisible(r.items));
-            const members = state.items.filter(i => i.inlineOf === item.key), discs = members.filter(i => i.divider).length; let lastDiv = 0;
-            body.replaceChildren(...(members.length ? members.flatMap((m, n) => { if (m.divider) lastDiv = n; return [...(m.divider && discs > 1 ? [h('div', { class: 'disc', text: m.divider })] : []), strkNode(m, n + 1 - (discs > 1 ? lastDiv : 0))]; }) : [h('div', { class: 'sp-note', text: `This ${groupWord(item)} is empty.` })]));
-            panel.firstChild.replaceWith(head([discs > 1 ? `${discs} discs` : '', trackWord(members.length)].filter(Boolean).join(' · ')));
+            const visible = browseVisible(r.items);
+            if (load) {
+                for (const track of visible) panelTracks.set(track.key, itemByKey(track.key) || track);
+            } else {
+                state.items = LV.insertMembers(state.items, item.key, visible);
+            }
+            const members = load ? [...panelTracks.values()] : state.items.filter(i => i.inlineOf === item.key);
+            const discs = load ? 0 : members.filter(i => i.divider).length; let lastDiv = 0;
+            const empty = palette ? 'Nothing to pick from here.' : `This ${groupWord(item)} is empty.`;
+            body.replaceChildren(...(members.length ? members.flatMap((m, n) => { if (m.divider) lastDiv = n; return [...(m.divider && discs > 1 ? [h('div', { class: 'disc', text: m.divider })] : []), strkNode(m, n + 1 - (discs > 1 ? lastDiv : 0))]; }) : [h('div', { class: 'sp-note', text: empty })]));
+            panel.firstChild.replaceWith(head(palette ? r.info : [discs > 1 ? `${discs} discs` : '', trackWord(members.length)].filter(Boolean).join(' · ')));
             fetchAllAhead(members);
             fillLengths(members, () => req === albumPanel.req);
         } catch (e) {
             if (req !== albumPanel.req) return;
-            body.replaceChildren(h('div', { class: 'sp-note', text: `Couldn't open the ${groupWord(item)}: ${e.message}` }));
+            if (palette) panel.firstChild.replaceWith(head(''));
+            body.replaceChildren(h('div', { class: 'sp-note', text: palette ? `Couldn't pick random songs: ${e.message}` : `Couldn't open the ${groupWord(item)}: ${e.message}` }));
         }
     }
     document.addEventListener('keydown', e => {
@@ -5851,7 +5879,6 @@
             h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); for (const o of state.items) if (o.group?.role === 'umbrella' && !o.inlineOf && o.key !== f.key) franchiseOpen.delete(o.key); franchiseOpen.add(f.key); paintBands(); } }, h('span', { text: 'Collapse all others' })),
             h('div', { class: 'msep', role: 'separator' }),
             ...(state.kind === 'music' ? [h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openRandomSongs(f); } }, h('span', { text: 'Random songs' })),
-                h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); return openRandomAlbum(f); } }, h('span', { text: 'Random album' })),
                 h('div', { class: 'msep', role: 'separator' })] : []),
             h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); setEditMode(true); } }, h('span', { text: 'Edit library…' }), h('kbd', { text: Shortcuts.binding(state.settings, 'organization.edit') || '' })));
     }
@@ -5860,6 +5887,7 @@
     function leavePlaylistView(restore = false) {
         if (editMode) clearEditSelection();
         if (!listView) return;
+        closeAlbumPanel();
         const { saved, item } = listView;
         listView = restore ? listStack.pop() || null : null;
         if (!restore) listStack = [];
@@ -5949,7 +5977,7 @@
     });
 
     function playlistOpts(item) {
-        const open = state.items[state.playerIndex] === item && !$('#player').hidden;
+        const open = currentPlayerItem() === item && !$('#player').hidden;
         const opts = {};
         if (open && item.kind !== 'audio') opts.mode = $('#pYtMode').value;
         else if (item.ytMode && item.kind !== 'audio') opts.mode = item.ytMode;
@@ -5989,7 +6017,7 @@
             toast(msg, 'ok');
             const card = document.querySelector(`.card[data-key="${CSS.escape(item.key)}"]`);
             if (card) card.classList.toggle('moved-away', isSound(state.kind) && state.site !== 'library' && item.source !== 'folders' && state.kind !== (category === 'music' ? 'music' : 'audio'));
-            if (state.items[state.playerIndex] === item) paintPlayer();
+            if (currentPlayerItem() === item) paintPlayer();
         } catch (e) { toast(e.message, 'err'); }
     }
 
@@ -6352,7 +6380,7 @@
             h('div', { class: 'msep' }), mi('Find similar', () => findSimilar(item)),
             mi('Open in Explorer', () => api.showInFolder(item.key).catch(err => toast(err.message, 'err'))),
             mi('Copy path', () => api.copyText(item.path || item.key).then(() => toast('Path copied'), () => toast('Could not copy'))), h('div', { class: 'msep' }),
-            mi('Star into', null, { sub: collectionMenuItems(item).slice(1) }));
+            mi('Add to collections', null, { sub: collectionMenuItems(item).slice(1) }));
     }
 
     function findSimilar(item) {
@@ -6379,14 +6407,15 @@
         const site = item.gif && item.pageUrl ? mi('Open page', () => api.openExternal(item.pageUrl))
             : item.key && item.downloaded ? mi('Open in Explorer', () => api.showInFolder(item.key).catch(err => toast(err.message, 'err'))) : null;
         showMenu(e, ...put, tagItem, similar, site, h('div', { class: 'msep' }),
-            mi('Star into', null, { sub: collectionMenuItems(item).slice(1) }));
+            mi('Add to collections', null, { sub: collectionMenuItems(item).slice(1) }));
     }
 
     // Right-click on a YouTube playlist card: open it or download it all, in the way chosen here (kept on the card).
     function playlistMenu(e, item) {
         const cur = item.ytMode || state.settings.youtubeMode || 'av';
         const mode = (v, label) => mi(label, () => { item.ytMode = v; }, { checked: cur === v });
-        showMenu(e, mi('Open playlist', () => openPlaylistView(item.key), { k: 'Enter' }), mi('Download all', () => downloadAll(item.key, playlistOpts(item))),
+        showMenu(e, mi('Open playlist', () => openPlaylistView(item.key), { k: 'Enter' }),
+            isMusicAlbum(item) ? mi('Random songs', () => openRandomAlbumSongs(item)) : null, mi('Download all', () => downloadAll(item.key, playlistOpts(item))),
             ...(item.kind === 'audio' ? [] : [h('div', { class: 'msep' }), h('div', { class: 'mh', text: 'Download as' }), mode('av', 'Video and audio'), mode('video', 'Only video'), mode('audio', 'Only audio')]));
     }
 
@@ -6473,9 +6502,10 @@
     }
 
     async function coverMenu(e, item) {
-        if (!item || !item.group) return;
+        if (!item || (!item.group && !isMusicAlbum(item))) return;
         e.stopPropagation();
-        showMenu(e, mi('Details…', () => { closeCardMenu(); editDialogs.openDetailsDialog(item); }, { k: keyOf('edit.details') }),
+        showMenu(e, isMusicAlbum(item) ? mi('Random songs', () => openRandomAlbumSongs(item)) : null,
+            item.group ? mi('Details…', () => { closeCardMenu(); editDialogs.openDetailsDialog(item); }, { k: keyOf('edit.details') }) : null,
             h('div', { class: 'msep' }),
             state.site === 'folders' ? mi('Edit library…', () => setEditMode(true), { k: keyOf('organization.edit') }) : null);
     }
@@ -6771,7 +6801,7 @@
     const showHint = el => {
         const text = FooterHints.hint(el, {
             settings: state.settings, connected: state.resolve.connected, sound: !$('#skipBtn').disabled,
-            item: itemByKey, playerItem: () => state.items[state.playerIndex], hasSound, canConvert, canMark,
+            item: itemByKey, playerItem: currentPlayerItem, hasSound, canConvert, canMark,
         });
         const line = $('#footHint');
         line.textContent = line.title = text;
@@ -6786,7 +6816,7 @@
     const actions = Act.createRegistry();
     const paletteCtx = () => ({
         site: state.site, scope: scopeOf(state.site), kind: state.site === 'collections' ? state.collKind : state.kind,
-        query: state.query, randomOpen: !!(listView && listView.item.random),
+        query: state.query, randomOpen: !!(albumPanel.palette || listView?.item.random),
     });
     const sectionLabel = ctx => {
         const where = ctx.scope === 'online' ? (ctx.site === 'all' ? 'Online' : SITE_LABEL[ctx.site] || ctx.site) : SITE_LABEL[ctx.site];
@@ -6819,6 +6849,10 @@
 
     async function listRandom(ctx, count, play = false) {
         const n = Act.clampCount(count);
+        if (ctx.kind === 'music' && !play) {
+            const palette = { ctx, count: n, where: sectionLabel(ctx) };
+            return openAlbumPanel({ key: 'random:palette', title: 'Random songs', palette }, () => randomItems(ctx, n));
+        }
         let r;
         try { r = await randomItems(ctx, n); } catch (e) { toast(e.message, 'err'); return; }
         if (!r.items.length) { toast('Nothing to pick from here.'); return; }
@@ -6830,9 +6864,8 @@
         if (play && listView && listView.item.key === item.key && state.items.length) openPlayer(state.items[0].key);
     }
     const shuffleAgain = () => {
-        if (!listView || !listView.item.random) return undefined;
-        const { ctx, count } = listView.item.random;
-        return listRandom(ctx, count);
+        const pick = albumPanel.palette || listView?.item.random;
+        if (pick) return listRandom(pick.ctx, pick.count);
     };
 
     actions.add({ id: 'list-random', title: ctx => `List random ${Act.noun(ctx.kind, 2)}`, keywords: 'shuffle pick', hint: (ctx, arg) => `${Act.clampCount(arg.count)} shown`, run: (ctx, arg) => listRandom(ctx, arg.count) });
@@ -6944,7 +6977,7 @@
     const player = window.StockPlayer({ api, $, ui, SITE_LABEL, state, cardTitle, groupFor, h, icon, fileUrl, fmtDuration, qualityText, toast, shapeText, applyFilter, showTag, itemByKey, toggleMute, applyVolume, startQuiet, playPlain, setVolumeFromUi, skipLeadingSilence, playFraction, hover, previewEls, trackPreview, unloadMedia, stream, videoStreams, videoStream, readyAhead, quickly, knownLevel, whenLevelled, levelLocalVideo, levelFor, measured, learnShape, waves, setPeaks, drawWave, fmtGain, lookUpFiles, stopHover, doAction, cancelDownload, downloadAll, openPlaylistView, playlistOpts, setCategory, findSimilar, hasSound, canConvert, openAddMenu, trackMode, SAVE_SUB, joinPath });
     const { openPlayer, closePlayer, marks, markFps, canMark, setMark, withPart, paintCardMark, playerOpts, paintPlayer } = player;
     // The player's picture / waveform drags out like its card (the scrub line keeps its own drag).
-    $('#pStage').addEventListener('pointerdown', e => { if (!e.target.closest('.pline')) armDrag(e, $('#pStage'), () => state.items[state.playerIndex]); });
+    $('#pStage').addEventListener('pointerdown', e => { if (!e.target.closest('.pline')) armDrag(e, $('#pStage'), currentPlayerItem); });
     $('#pStage').addEventListener('dragstart', e => e.preventDefault());
     // The click that ends such a drag must not play or pause the video under it.
     $('#pStage').addEventListener('click', e => { if (dragJustHappened) e.stopPropagation(); }, true);
@@ -6982,7 +7015,11 @@
     function collectionMenuItems(item) {
         const ticks = state.collections.map(c => {
             const has = c.keys.includes(item.key);
-            return h('button', { role: 'menuitemcheckbox', class: 'mi chk' + (has ? ' y' : ''), 'aria-checked': String(has), onclick: () => { closeCardMenu(); collect(item, c.id, !has); } }, c.name);
+            return h('button', { role: 'menuitemcheckbox', class: 'mi chk' + (has ? ' y' : ''), 'aria-checked': String(has), onclick: () => {
+                closeCardMenu();
+                if (has) return confirmCollectionRemoval(item, c);
+                return collect(item, c.id, true).catch(err => toast(err.message, 'err'));
+            } }, c.name);
         });
         const add = h('button', { role: 'menuitem', class: 'mi menu-new', onclick: e => {
             e.stopPropagation();
@@ -6990,7 +7027,7 @@
             add.replaceWith(h('div', { class: 'menu-field' }, field));
             field.focus();
         } }, icon('plus'), 'New collection…');
-        return [h('div', { class: 'mh', text: state.collections.length ? 'Star into' : 'No collections yet' }), ...ticks, add];
+        return [h('div', { class: 'mh', text: state.collections.length ? 'Add to collections' : 'No collections yet' }), ...ticks, add];
     }
 
     // From the card's star or the player's Star button: the menu opens under the button.
@@ -7007,17 +7044,24 @@
             const r = await api.createCollection(name, item ? item.key : undefined);
             state.collections = r.list;
             const c = state.collections.find(x => x.id === r.id);
-            if (item) { toast(`Starred into “${c.name}”.`, 'ok'); afterCollect(item.key, r.id, true); } else openCollection(r.id);
+            if (item) { toast(`Added to “${c.name}”.`, 'ok'); afterCollect(item.key, r.id, true); } else openCollection(r.id);
         } catch (err) { toast(err.message, 'err'); }
     }
 
+    function confirmCollectionRemoval(item, collection) {
+        const f = editDialogs.frame({
+            title: 'Remove from collection?', okLabel: 'Remove', light: true,
+            body: h('div', { class: 'dlg-b', text: `Remove “${item.title}” from “${collection.name}”?` }),
+            onOk: () => collect(item, collection.id, false),
+        });
+        f.show(f.dlg.querySelector('.dlg-f button[type="button"]'));
+    }
+
     async function collect(item, id, on) {
-        try {
-            state.collections = await api.collect(id, item.key, on);
-            const c = state.collections.find(x => x.id === id);
-            toast(on ? `Starred into “${c.name}”.` : `Removed from “${c.name}”.`, 'ok');
-            afterCollect(item.key, id, on);
-        } catch (err) { toast(err.message, 'err'); }
+        state.collections = await api.collect(id, item.key, on);
+        const c = state.collections.find(x => x.id === id);
+        toast(on ? `Added to “${c.name}”.` : `Removed from “${c.name}”.`, 'ok');
+        afterCollect(item.key, id, on);
     }
 
     function afterCollect(key, id, on) {
@@ -7027,11 +7071,12 @@
         paintCollBar();
         if (id !== state.collection) return;
         if (on) { if ($('#player').hidden) runSearch(true); return; }
+        if (albumPanel.palette?.ctx.site === 'collections') closeAlbumPanel();
         // Taken out of the open collection: its card goes (the player, if it shows it, closes first).
         const idx = state.items.findIndex(i => i.key === key);
         if (idx < 0) return;
-        if (!$('#player').hidden && state.playerIndex === idx) closePlayer();
-        if (state.playerIndex > idx) state.playerIndex -= 1;
+        if (!$('#player').hidden && currentPlayerItem()?.key === key) closePlayer();
+        if (!state.playerItems && state.playerIndex > idx) state.playerIndex -= 1;
         state.items.splice(idx, 1);
         state.keys.delete(key);
         card?.remove();
@@ -7118,12 +7163,12 @@
 
     function showCollectionsEmpty() {
         if (!state.collections.length) {
-            showEmpty('No collections yet', 'Star any result (the star on a card, or right-click it) to keep it in a collection like “Project X b-roll” or “whooshes”. It shows here again without searching.',
+            showEmpty('No collections yet', 'Right-click a result and choose Add to collections to save it here.',
                 h('button', { class: 'btn primary', text: 'New collection', onclick: () => startNewCollection($('#collList .new')) }));
         } else if (state.query) {
             showEmpty('No matches', `Nothing in “${currentCollection()?.name || ''}” matches “${state.query}”.`);
         } else {
-            showEmpty('Nothing in this collection yet', 'Star results into it from a card (the star, or right-click) or from the player.');
+            showEmpty('Nothing in this collection yet', 'Right-click a result and choose Add to collections to put it here.');
         }
     }
 

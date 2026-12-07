@@ -5800,6 +5800,13 @@
         // inlineOf keeps the stand-in out of the grid and its counts.
         return openAlbumPanel({ key: 'random:' + f.key, title: 'Random songs', random: f, inlineOf: f.key });
     }
+    function openRandomAlbum(f) {
+        const albums = state.items.filter(i => i.inlineOf === f.key && i.playlist && !i.group?.hidden);
+        if (!albums.length) return toast(bandLoading.has(f.key) ? 'Albums are still loading.' : 'This franchise has no visible albums.');
+        const choices = albums.length > 1 ? albums.filter(i => i.key !== albumPanel.key) : albums;
+        const [album] = LV.pickRandom(choices, 1);
+        if (album.key !== albumPanel.key) return openAlbumPanel(album);
+    }
     async function openAlbumPanel(item) {
         const f = item.random;
         if (albumPanel.key === item.key && !f) return closeAlbumPanel();
@@ -5844,6 +5851,7 @@
             h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); for (const o of state.items) if (o.group?.role === 'umbrella' && !o.inlineOf && o.key !== f.key) franchiseOpen.delete(o.key); franchiseOpen.add(f.key); paintBands(); } }, h('span', { text: 'Collapse all others' })),
             h('div', { class: 'msep', role: 'separator' }),
             ...(state.kind === 'music' ? [h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); openRandomSongs(f); } }, h('span', { text: 'Random songs' })),
+                h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); return openRandomAlbum(f); } }, h('span', { text: 'Random album' })),
                 h('div', { class: 'msep', role: 'separator' })] : []),
             h('button', { role: 'menuitem', onclick: () => { closeCardMenu(); setEditMode(true); } }, h('span', { text: 'Edit library…' }), h('kbd', { text: Shortcuts.binding(state.settings, 'organization.edit') || '' })));
     }

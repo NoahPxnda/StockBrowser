@@ -99,6 +99,8 @@ class Library {
         this.dirStamp = new Map(); // directory -> { mtime, at }; checked at most every DIR_WINDOW
         this.indexCache = null; // { mtime, data } for the parsed index file
         this.keysVersion = 0; // changes when entries are added/removed/recategorised, or the other running copy wrote
+        // shortcut: pending licences live only until restart; persist them if a busy index ever outlasts a session
+        this.pendingLicences = new Map(); // key -> bought licence the index could not store yet
     }
 
     get root() { return this.settings.get('libraryDir'); }
@@ -428,7 +430,9 @@ class Library {
                 if (!lic) {
                     lic = await licenseDownload(asset, variant);
                     const rec = { url: lic.url, ext: lic.ext, extract: lic.extract, at: new Date().toISOString() };
+                    this.pendingLicences.set(asset.key, rec);
                     this.mutate(idx => { (idx.licences ||= {})[asset.key] = rec; });
+                    this.pendingLicences.delete(asset.key);
                 }
                 variant = { ...variant, url: lic.url, ext: lic.ext || variant.ext, extract: lic.extract };
                 dest = `${stem}.${safeExt(variant.ext)}`;
@@ -489,7 +493,7 @@ class Library {
     }
 
     // The stored result of a bought licence ({ url, ext }), or undefined.
-    licence(key) { return (this.readIndex().licences || {})[key]; }
+    licence(key) { return (this.readIndex().licences || {})[key] || this.pendingLicences.get(key); }
 
     // Older downloads (from before usage texts were kept): add the text and the .txt on next use.
     keepUsage(asset, file) {
@@ -772,7 +776,18 @@ class Library {
             if (moved.size) this.mutate(idx => applyMoved(idx, idx.items[key]), { keepFiles: true });
             throw error;
         }
-        saveCategory();
+        try { saveCategory(); }
+        catch (error) {
+            // The index still points at the old paths: put the moved files (and their usage .txt) back there.
+            for (const [oldRef, newRef] of moved) {
+                try {
+                    const from = this.abs(newRef), to = this.abs(oldRef);
+                    moveFile(from, to);
+                    if (fs.existsSync(sidecarPath(from))) moveFile(sidecarPath(from), sidecarPath(to));
+                } catch { /* left where it is */ }
+            }
+            throw error;
+        }
         return { downloaded: true, moved: moved.size > 0, inUse: false, path: this.presentFiles(this.readIndex().items[key])[0]?.path };
     }
 

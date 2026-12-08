@@ -197,6 +197,22 @@ test('failed category move leaves completed files indexed and can be retried', (
     assert.equal(lib.readIndex().items[asset.key].asset.category, 'music');
 });
 
+test('category move puts files back when the index cannot be saved', () => {
+    const lib = new Library(tempSettings());
+    const asset = { key: 'freesound:audio:back', source: 'freesound', kind: 'audio', category: 'sfx' };
+    const oldDir = path.join(lib.saveDir(asset), asset.source);
+    fs.mkdirSync(oldDir, { recursive: true });
+    const file = path.join(oldDir, 'clip.mp3');
+    fs.writeFileSync(file, 'clip');
+    fs.writeFileSync(path.join(oldDir, 'clip.txt'), 'credit');
+    lib.mutate(idx => { idx.items[asset.key] = { asset, files: { mp3: { file: lib.ref(file) } } }; });
+    lib.mutate = () => { throw new Error('Library is busy. Try again.'); };
+    assert.throws(() => lib.setCategory(asset.key, 'music'), /busy/);
+    assert.equal(fs.readFileSync(file, 'utf8'), 'clip');
+    assert.equal(fs.readFileSync(path.join(oldDir, 'clip.txt'), 'utf8'), 'credit');
+    assert.ok(!fs.existsSync(path.join(lib.saveDir({ ...asset, category: 'music' }), asset.source, 'clip.mp3')));
+});
+
 test('category move checks media and credit collisions before moving, then retries', () => {
     for (const conflict of ['file', 'sidecar']) {
         const settings = tempSettings();

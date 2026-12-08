@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { SOUND_DEFAULTS } = require('./normalize');
-const { readJson, replaceFileSync } = require('./jsonfile');
+const { readJson, writeFileAtomic } = require('./jsonfile');
 const { GROUP_DEFAULTS, mergeGroupAppearance } = require('./appearance');
 
 const DEFAULTS = {
@@ -191,14 +191,15 @@ class Settings {
 
     update(patch) {
         // Re-read so keys saved meanwhile by another running copy are kept.
-        const disk = readJson(this.file, {});
+        let bad = false;
+        const disk = readJson(this.file, {}, () => { bad = true; });
         const known = {};
         for (const [k, v] of Object.entries(disk)) if (k in DEFAULTS) known[k] = v;
         const mine = {};
         for (const [k, v] of Object.entries(patch)) if (k in DEFAULTS) mine[k] = v;
         if ('groupAppearance' in mine) mine.groupAppearance = mergeGroupAppearance(known.groupAppearance || this.data.groupAppearance, mine.groupAppearance);
         Object.assign(mine, editChoices(mine), choiceValues(mine));
-        this.vaulted = pick(disk, VAULTED);
+        if (!bad) this.vaulted = pick(disk, VAULTED); // a corrupt file keeps the vaulted keys read earlier
         const next = { ...this.data, ...known, ...mine };
         Object.assign(next, editChoices(next), choiceValues(next));
         this.write(next);
@@ -207,13 +208,7 @@ class Settings {
 
     write(next) {
         fs.mkdirSync(path.dirname(this.file), { recursive: true });
-        const tmp = `${this.file}.${process.pid}.${Date.now()}.tmp`;
-        try {
-            fs.writeFileSync(tmp, JSON.stringify({ ...next, ...this.vaulted }, null, 2));
-            replaceFileSync(tmp, this.file);
-        } finally {
-            fs.rmSync(tmp, { force: true });
-        }
+        writeFileAtomic(this.file, JSON.stringify({ ...next, ...this.vaulted }, null, 2));
         this.data = next;
     }
 }

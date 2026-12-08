@@ -28,6 +28,11 @@ function withLock(file, action, { waitMs = 5000 } = {}) {
                 }
                 if (probe.code !== 'EPERM') throw probe; // EPERM: the process exists
             }
+        } else {
+            // No pid: a writer died between create and write. A fresh empty file is still being written, so only an old one is stale.
+            try {
+                if (Date.now() - fs.statSync(file).mtimeMs > 30000) { fs.unlinkSync(file); continue; }
+            } catch (error) { if (error.code === 'ENOENT' || deleting(error)) continue; throw error; }
         }
         if (Date.now() >= deadline) throw new Error('Organization store is locked');
         pause(25);

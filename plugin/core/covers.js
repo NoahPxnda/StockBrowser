@@ -141,7 +141,7 @@ async function onlineCover({ album, artist }, { fetchFn = fetch, cacheDir }) {
     try {
         for (const t of tries) {
             const query = `release:${q(t.album)}${t.artist ? ` AND artist:${q(t.artist)}` : ''}`;
-            const r = await politely(() => fetchFn(`https://musicbrainz.org/ws/2/release/?fmt=json&limit=5&query=${encodeURIComponent(query)}`, { headers: { 'User-Agent': UA, Accept: 'application/json' } }));
+            const r = await politely(() => fetchFn(`https://musicbrainz.org/ws/2/release/?fmt=json&limit=5&query=${encodeURIComponent(query)}`, { headers: { 'User-Agent': UA, Accept: 'application/json' }, signal: AbortSignal.timeout(12000) }));
             if (!r.ok) return null; // busy or offline: try again another time
             const cands = ((await r.json()).releases || []).filter(x => (x.score ?? 100) >= 80)
                 .map(x => ({ ...x, artist: (x['artist-credit'] || []).map(a => a.name).join(', ') }));
@@ -247,7 +247,7 @@ async function albumExists({ album, artist }, { fetchFn = fetch } = {}) {
     const q = s => `"${String(s).replace(/["\\]/g, ' ')}"`;
     const query = `release:${q(album)}${artist ? ` AND artist:${q(artist)}` : ''}`;
     try {
-        const r = await politely(() => fetchFn(`https://musicbrainz.org/ws/2/release/?fmt=json&limit=3&query=${encodeURIComponent(query)}`, { headers: { 'User-Agent': UA, Accept: 'application/json' } }));
+        const r = await politely(() => fetchFn(`https://musicbrainz.org/ws/2/release/?fmt=json&limit=3&query=${encodeURIComponent(query)}`, { headers: { 'User-Agent': UA, Accept: 'application/json' }, signal: AbortSignal.timeout(12000) }));
         if (!r.ok) return null;
         return ((await r.json()).releases || []).some(x => (x.score ?? 100) >= 90);
     } catch { return null; }

@@ -45,3 +45,11 @@ test('waits out the EPERM Windows gives while a released lock is still being del
     });
     assert.strictEqual(withLock(file, () => 'ran'), 'ran');
 });
+
+test('takes over an old empty lock file left by a crash before the pid was written', () => {
+    const file = path.join(tempDir(), 'store.lock');
+    fs.writeFileSync(file, '');
+    const old = (Date.now() - 60000) / 1000;
+    fs.utimesSync(file, old, old);
+    assert.strictEqual(withLock(file, () => 1, { waitMs: 200 }), 1);
+});

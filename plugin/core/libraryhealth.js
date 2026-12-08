@@ -17,7 +17,7 @@ function scanHealth({ items, roots = [], exists, poolPaths = [] }) {
         if (!refs.length || refs.some(exists)) continue;
         const file = refs[0];
         const root = path.isAbsolute(file) ? roots.find(r => under(file, r) && !fs.existsSync(r)) : null;
-        if (root) offline.set(root, [...(offline.get(root) || []), key]);
+        if (root) { if (!offline.has(root)) offline.set(root, []); offline.get(root).push(key); }
         else missing.push({ key, title: (e.asset && e.asset.title) || key, file });
     }
     const poolBroken = poolPaths.filter(p => !fs.existsSync(p)).map(p => ({ path: p, name: path.basename(p) }));

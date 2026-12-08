@@ -50,3 +50,14 @@ test('a licence timeout does not claim nothing was charged', async () => {
         shutterstock.license({ id: '7' }, { key: 'k', fetchFn, settings: { get: () => '' } }),
         e => /may have been bought/.test(e.message) && !/Nothing was charged/.test(e.message));
 });
+
+test('a licence that could not be stored is not bought again on the next try', async () => {
+    const { lib, licenseDownload, count } = setup(0);
+    const mutate = lib.mutate.bind(lib);
+    let failed = false;
+    lib.mutate = fn => { if (!failed) { failed = true; throw new Error('Library is busy. Try again.'); } return mutate(fn); };
+    await assert.rejects(lib.ensure(paidAsset(), { licenseDownload }), /busy/);
+    const r = await lib.ensure(paidAsset(), { licenseDownload });
+    assert.equal(fs.readFileSync(r.path, 'utf8'), 'jpg-bytes');
+    assert.equal(count(), 1);
+});

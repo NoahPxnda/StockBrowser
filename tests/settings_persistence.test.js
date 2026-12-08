@@ -63,3 +63,12 @@ test('a failed atomic save keeps both live and persisted credentials unchanged u
     assert.equal(settings.get('pixabayKey') === 'dummy-after', true);
     assert.equal(JSON.stringify(settings.get('freesoundToken')), JSON.stringify({ access_token: 'dummy-cloud', future: 'dummy-future' }));
 });
+
+test('a corrupt settings file does not drop vaulted keys on the next save', () => {
+    const file = path.join(tempDir(), 'settings.json');
+    fs.writeFileSync(file, JSON.stringify({ aiKeys: { openai: 'fixture-ai' } }));
+    const settings = new Settings(file);
+    fs.writeFileSync(file, '{oops');
+    settings.update({});
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).aiKeys, { openai: 'fixture-ai' });
+});

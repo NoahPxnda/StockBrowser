@@ -37,7 +37,8 @@ function replaceFileSync(temporary, file) {
 function writeFileAtomic(file, content) {
     const tmp = `${file}.${process.pid}.${Date.now().toString(36)}.tmp`;
     try {
-        fs.writeFileSync(tmp, content);
+        const fd = fs.openSync(tmp, 'w');
+        try { fs.writeFileSync(fd, content); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
         replaceFileSync(tmp, file);
     } catch (error) {
         try { fs.rmSync(tmp, { force: true }); } catch { /* nothing more to clean */ }

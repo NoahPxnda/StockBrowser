@@ -177,13 +177,18 @@ test('withTimes:false index (youtube shape) revalidates without any stats and ke
 // Chunk 87: a dirty flag that finds no directory change must not rewrite the 3.3 MB cache; a real
 // change still persists the new facts.
 function countingWrites(file) {
-    const real = fs.writeFileSync;
+    const real = fs.writeFileSync, realOpen = fs.openSync;
     let writes = 0;
     fs.writeFileSync = (target, ...rest) => {
         if (String(target).startsWith(file)) writes += 1;
         return real(target, ...rest);
     };
-    return { writes: () => writes, restore: () => { fs.writeFileSync = real; } };
+    // writeFileAtomic writes through a file handle (to fsync it), so its open for writing counts too.
+    fs.openSync = (target, flags, ...rest) => {
+        if (String(target).startsWith(file) && /[wa]/.test(String(flags))) writes += 1;
+        return realOpen(target, flags, ...rest);
+    };
+    return { writes: () => writes, restore: () => { fs.writeFileSync = real; fs.openSync = realOpen; } };
 }
 
 test('folders search with sample returns at most n items but the full total', async () => {

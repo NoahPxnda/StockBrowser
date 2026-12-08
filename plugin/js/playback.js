@@ -60,6 +60,15 @@
             if (api.onEvict) api.onEvict(oldId);
         }
     }
+    // RAM limit reached: drop every cached preview (playing ones keep their URL until they stop).
+    function clear() {
+        for (const [id, p] of [...cache]) {
+            cache.delete(id);
+            sizes.delete(id);
+            p.then(r => { if (!r) return; if (playing.has(r.url)) evicted.add(r.url); else URL.revokeObjectURL(r.url); });
+            if (api.onEvict) api.onEvict(id);
+        }
+    }
 
     // Remember a fetched file's size for the byte cap, then trim.
     function sized(id, bytes) {
@@ -157,6 +166,6 @@
         compress = v;
     }
 
-    const api = { prepare, prepareGiven, attach, setVolume, setCompress, WAVE_BARS, onEvict: null };
+    const api = { prepare, prepareGiven, attach, setVolume, setCompress, WAVE_BARS, clear, onEvict: null };
     window.PreviewLevel = api;
 })();

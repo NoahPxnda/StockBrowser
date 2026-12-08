@@ -270,6 +270,7 @@
         };
         const views = [viewNow(), ...[...histUndo, ...histRedo].flatMap(e => [e.before, e.after])];
         for (const v of views) { v.items.forEach(fix); for (const entry of Object.values(v.inline)) entry?.items?.forEach(fix); }
+        byKeyCache = { arr: null, len: -1, map: new Map() }; // the keys changed in place
         if (editMode) paintBands();
     }
     const realId = id => tempIds.get(id) || id;
@@ -7293,7 +7294,8 @@
     if (api.onPoolFresh) api.onPoolFresh(refreshAllFlags);
     // The main process saw the app past its RAM limit: forget the per-item caches and rebuild the grid (not while playing or editing).
     if (api.onTrimMemory) api.onTrimMemory(() => {
-        for (const c of [streams, videoStreams, bgWaves, levelsKnown, measured]) c.clear();
+        for (const c of [streams, videoStreams, bgWaves, levelsKnown, measured, inlineCache]) c.clear();
+        window.PreviewLevel.clear();
         if (state.playerIndex < 0 && !state.editing && !editMode) runSearch(true);
     });
 

@@ -305,4 +305,6 @@ test('a sound is normalized by Resolve on the timeline, not by a copy on disk', 
     assert.equal(f.log.filter(l => l[0] === 'Normalize')[1][2].normalizationMode, 'Sample Peak Program');
     await b.addToTimeline('C:\Lib\v.mp4', 'video', 1, { normalize: { mode: 'peak', target: -1 } });
     assert.equal(f.log.filter(l => l[0] === 'Normalize').length, 2, 'videos are left alone');
+    await b.addToTimeline('C:\Lib\off.mp3', 'audio', 1);
+    assert.equal(f.log.filter(l => l[0] === 'Normalize').length, 2, 'setting off: no normalizing');
 });

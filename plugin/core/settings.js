@@ -104,8 +104,6 @@ const DEFAULTS = {
     updateCheckedAt: 0,
     updateLatest: null,        // { version, zip, sha256, notes } from the last check
     updateFeed: '',            // overrides the address in update.json (testing)
-    lastSite: 'all',
-    lastKind: 'video',
     lastCollection: '',        // the collection open on the Collections tab
     creditsStyle: 'youtube',   // youtube | endcard | lines: how the Credits dialog copies
     copySiteTags: false,       // downloads keep the tags their site lists for them

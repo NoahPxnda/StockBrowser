@@ -390,10 +390,6 @@
         return (state.sources.find(s => s.name === site) || {}).kinds || [];
     }
 
-    function savePrefs() {
-        api.saveSettings({ lastSite: state.site, lastKind: state.kind }).catch(() => {});
-    }
-
     // ---------- controls ----------
     function buildTabs() {
         const tab = (site, label, tip) => h('button', { type: 'button', role: 'radio', 'aria-checked': 'false', 'data-site': site, title: tip || null, text: label });
@@ -419,7 +415,6 @@
         const kinds = siteKinds(state.site);
         if (!kinds.includes(state.kind)) state.kind = kinds[0];
         beginSearchSession(true);
-        savePrefs();
         syncControls();
         runSearch(true);
     }
@@ -540,7 +535,6 @@
         state.kind = b.dataset.kind;
         if (!siteKinds(state.site).includes(state.kind)) state.site = 'all';
         beginSearchSession(true);
-        savePrefs();
         syncControls();
         runSearch(true);
     });
@@ -946,7 +940,7 @@
     function showTag(name, item) {
         if (!taggable()) state.site = item && item.source === 'folders' ? 'folders' : 'library';
         state.filters.tag = name;
-        savePrefs(); syncControls();
+        syncControls();
         filtersChanged();
         toast(`Showing everything tagged “${name}”.`, '', { label: 'Show all', run: () => { state.filters.tag = ''; filtersChanged(); } });
     }
@@ -954,7 +948,7 @@
     // A clickable chip in the player: filter the results by it.
     function applyFilter(key, value) {
         state.filters[key] = value;
-        savePrefs(); syncControls();
+        syncControls();
         filtersChanged(key);
         toast('Filtered by that tag.', '', { label: 'Undo', run: () => { state.filters[key] = DEFAULT_FILTERS[key]; syncControls(); filtersChanged(); } });
     }
@@ -1266,7 +1260,7 @@
         const changed = state.site !== site || state.kind !== kind;
         state.site = site; state.kind = kind;
         if (changed) beginSearchSession(true);
-        savePrefs(); syncControls(); runSearch(true);
+        syncControls(); runSearch(true);
     }
 
     function showEmpty(title, text, extra) {
@@ -2084,7 +2078,7 @@
             if (editTreeBuilt) paintTreeBody();
             if (ungroupedSideBuilt) paintUngrouped();
             const kind = EDIT_KINDS.includes(state.kind) ? state.kind : kindOfDivision(state.kind);
-            if (kind !== state.kind) { state.kind = EDIT_KINDS.includes(kind) ? kind : 'video'; savePrefs(); syncControls(); }
+            if (kind !== state.kind) { state.kind = EDIT_KINDS.includes(kind) ? kind : 'video'; syncControls(); }
             editScope = state.site + ':' + state.kind;
             if (typeof drag !== 'undefined') drag = null;
             cancelMoveDrag();
@@ -2107,7 +2101,7 @@
         state.kind = kind;
         clearHistory(); // Undo copies hold the other kind's page; the draft's own Undo takes over
         resetTreeView(); ungroupedQuery = '';
-        beginSearchSession(true); savePrefs(); syncControls(); paintEditBar();
+        beginSearchSession(true); syncControls(); paintEditBar();
         await runSearch(true);
         // shortcut: franchise albums that load later can leave the position a little short; restore after them if it shows.
         if (editMode && state.kind === kind) scroller.scrollTop = editScroll.get(kind) || 0;
@@ -6952,7 +6946,7 @@
 
     // ---------- settings (plugin/js/settings.js) ----------
     const { form, esc, SAVE_SUB, status, joinPath, sourceBadges, paintAppearance, paintHelp, paintKeyReminder, addFolder, plain, openSettings, flushCredentials,
-        saveSettings, SAVE_LABEL, saveDirOf, credentialRow, checkKey, toggleFreesound, freesoundStateText, keyGuide } = window.StockSettings({ api, $, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, savePrefs, buildTabs, syncControls, paintMusicLayout, runSearch, hover, pick, leavePlaylistView, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, paintSoundControls, syncGifAutoplay, paintEditBar, paintLibrary: () => { if (bandsOn()) paintBands(); }, watchMore: () => watchMore($('#moreBtn')) });
+        saveSettings, SAVE_LABEL, saveDirOf, credentialRow, checkKey, toggleFreesound, freesoundStateText, keyGuide } = window.StockSettings({ api, $, SITE_LABEL, state, h, icon, devOn, toast, SITE_WHAT, siteOn, hasKey, siteUsable, siteKinds, buildTabs, syncControls, paintMusicLayout, runSearch, hover, pick, leavePlaylistView, RESERVED_KEYS, actions, paintCollBar, refreshAllFlags, paintSoundControls, syncGifAutoplay, paintEditBar, paintLibrary: () => { if (bandsOn()) paintBands(); }, watchMore: () => watchMore($('#moreBtn')) });
 
     // ---------- first-run welcome page (plugin/js/welcomepage.js) ----------
     const welcomePage = window.createWelcomePage({ api, $, state, h, icon, siteOn, siteUsable, saveSettings, SAVE_LABEL, saveDirOf, credentialRow, checkKey, flushCredentials,

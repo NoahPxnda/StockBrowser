@@ -164,7 +164,8 @@ const routes = {
     'POST /key': async body => {
         const { key, mods: m } = JSON.parse(body), modifiers = mods(m), page = win.webContents;
         page.sendInputEvent({ type: 'keyDown', keyCode: key, modifiers });
-        if (key.length === 1 && !modifiers.some(x => x === 'control' || x === 'alt')) page.sendInputEvent({ type: 'char', keyCode: key, modifiers });
+        const char = key === 'Enter' ? '\r' : key.length === 1 ? key : null; // Enter submits forms only with its char event
+        if (char && !modifiers.some(x => x === 'control' || x === 'alt')) page.sendInputEvent({ type: 'char', keyCode: char, modifiers });
         page.sendInputEvent({ type: 'keyUp', keyCode: key, modifiers });
         await wait(60);
         return { ok: true };

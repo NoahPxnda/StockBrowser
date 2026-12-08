@@ -465,7 +465,7 @@
                             </div>
                         </section>
                         <section class="set-card">
-                            <div class="head"><div><h3>Processing</h3><p>Normalizing and WebM/Ogg conversion replace the download. "Convert to" makes a copy.</p></div></div>
+                            <div class="head"><div><h3>Processing</h3><p>WebM/Ogg conversion replaces the download. "Convert to" makes a copy. Normalizing is done by Resolve on the timeline.</p></div></div>
                             <div class="rows">
                                 <div class="row" data-setting="Normalize new sounds"><div class="label lbl">Normalize new sounds<small class="default-hint" id="normalizeHint"></small></div><span class="seg" data-seg="normalizeSounds" role="group" aria-label="Normalize new sounds"><input type="hidden" name="normalizeSounds"><button type="button" data-value="off">Off</button><button type="button" data-value="peak">Peak</button><button type="button" data-value="loudness">Loudness</button></span></div>
                                 <div class="row" data-setting="Convert videos to"><label class="lbl" for="setting-convertVideo">Convert videos to<small class="default-hint">Applied when a video is added to Resolve. Needs ffmpeg.</small></label><select id="setting-convertVideo" name="convertVideo"><option value="">Leave as is</option><option value="dnxhr">DNxHR HQ (.mov)</option><option value="prores">ProRes 422 (.mov)</option><option value="mp4">MP4 H.264</option></select></div>
@@ -474,8 +474,6 @@
                                 <div class="row" data-setting="Clean up unused converted copies"><label class="lbl" for="setting-cleanConverted">Clean up unused converted copies<small class="default-hint">Deletes copies whose project stayed closed for 30 days. Originals are kept.</small></label><input id="setting-cleanConverted" type="checkbox" class="switch" name="cleanConverted"></div>
                                 <details class="more"><summary>Audio targets</summary>
                                     <div class="row" data-setting="Loudness target (LUFS)"><label class="lbl" for="setting-sa.lufs">Loudness target (LUFS)</label><input id="setting-sa.lufs" name="sa.lufs" type="number" step="0.5" min="-40" max="-5"></div>
-                                    <div class="row" data-setting="True peak (dBTP)"><label class="lbl" for="setting-sa.truePeak">True peak (dBTP)</label><input id="setting-sa.truePeak" name="sa.truePeak" type="number" step="0.1" min="-9" max="0"></div>
-                                    <div class="row" data-setting="Loudness range (LU)"><label class="lbl" for="setting-sa.lra">Loudness range (LU)</label><input id="setting-sa.lra" name="sa.lra" type="number" step="1" min="1" max="20"></div>
                                     <div class="row" data-setting="Peak mode level (dB)"><label class="lbl" for="setting-sa.peak">Peak mode level (dB)</label><input id="setting-sa.peak" name="sa.peak" type="number" step="0.1" min="-20" max="0"></div>
                                     <div class="row" data-setting="Audio targets"><div class="label lbl">Audio targets</div><button type="button" id="soundReset">Restore audio defaults</button></div>
                                 </details>

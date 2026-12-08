@@ -287,10 +287,9 @@ class Library {
     }
 
     // What the panel shows as badges. Returns { key: { quality, path, usePath } } for downloaded keys.
-    // `usePath` is the file that goes into Resolve: the normalized copy for sounds when
-    // normalizing is on (null until it has been made), otherwise the download itself.
+    // `usePath` is the file that goes into Resolve: a copy Resolve can open when one was made, else the download.
     // prefer(quality): which of several files is wanted (the downloaded part that matches the marks).
-    status(keys, { normalize = 'off', prefer = () => false } = {}) {
+    status(keys, { prefer = () => false } = {}) {
         const idx = this.readIndex();
         const out = {};
         for (const k of keys) {
@@ -300,11 +299,7 @@ class Library {
             if (!f) continue;
             // GIFs go in as downloaded: copies converted by earlier versions are left unused.
             const compat = !/\.gif$/i.test(f.path) && (e.derived || {})[`${f.quality}:compat`];
-            let usePath = compat && this.exists(compat.file) ? this.abs(compat.file) : f.path;
-            if (normalize !== 'off' && e.asset && e.asset.kind === 'audio') {
-                const d = (e.derived || {})[`${f.quality}:${normalize}`];
-                usePath = d && this.exists(d.file) ? this.abs(d.file) : null;
-            }
+            const usePath = compat && this.exists(compat.file) ? this.abs(compat.file) : f.path;
             out[k] = { quality: f.quality, path: f.path, usePath };
         }
         return out;

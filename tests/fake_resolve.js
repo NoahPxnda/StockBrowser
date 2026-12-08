@@ -24,6 +24,8 @@ function fakeResolve({ clips = [], tracks = { video: [[]], audio: [[]] }, playhe
         GetIsTrackLocked: async () => false,
         GetItemListInTrack: async (t, i) => tracks[t][i - 1].map(([s, e]) => ({ GetStart: async () => { tl.calls++; return s; }, GetEnd: async () => { tl.calls++; return e; } })),
         AddTrack: async t => { tracks[t].push([]); log.push(['AddTrack', t]); return true; },
+        GetNormalizeAudioModes: async () => ['Sample Peak Program', 'True Peak', 'ITU-R BS.1770-4', 'EBU R128'],
+        NormalizeAudioLevel: async (items, opts) => { log.push(['Normalize', items.length, opts]); return true; },
     };
     const pool = {
         GetRootFolder: async () => root,
@@ -53,7 +55,7 @@ function fakeResolve({ clips = [], tracks = { video: [[]], audio: [[]] }, playhe
     // Other project timelines (nested-timeline tests): each needs GetMediaPoolItem, like Resolve's.
     project.GetTimelineCount = async () => timelines.length;
     project.GetTimelineByIndex = async i => timelines[i - 1];
-    const resolve = { EXPORT_OTIO: 'otio', EXPORT_NONE: 'none', GetProjectManager: async () => ({ GetCurrentProject: async () => project }) };
+    const resolve = { EXPORT_OTIO: 'otio', EXPORT_NONE: 'none', NORMALIZE_AUDIO_SET_LEVEL_INDEPENDENT: 'independent', GetProjectManager: async () => ({ GetCurrentProject: async () => project }) };
     const wi = { Initialize: async () => true, GetResolve: async () => resolve };
     return { wi, log, root, tl };
 }

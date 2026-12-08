@@ -61,7 +61,6 @@ test('normalize with real ffmpeg: quiet sound -> peak at -1 dB, then reused', { 
     const lib = new Library(settings, fetchFn);
     const asset = { key: 'freesound:audio:5', source: 'freesound', id: '5', kind: 'audio', title: 'beep', duration: 1, variants: [{ quality: 'hq-mp3', url: 'https://fs.example/q.mp3', ext: 'mp3' }] };
     const base = await lib.ensure(asset);
-    assert.equal(lib.status([asset.key], { normalize: 'peak' })[asset.key].usePath, null, 'not ready before normalizing');
 
     const norm = new Normalizer(settings);
     let calls = 0;
@@ -69,8 +68,7 @@ test('normalize with real ffmpeg: quiet sound -> peak at -1 dB, then reused', { 
     const r = await lib.ensureDerived(asset.key, base, 'peak', make);
     assert.match(r.path, /_norm-peak\.wav$/);
     assert.ok(Math.abs(measure(r.path) - -1) < 0.6, `peak ${measure(r.path)}`);
-    assert.equal(lib.status([asset.key], { normalize: 'peak' })[asset.key].usePath, r.path);
-    assert.equal(lib.status([asset.key])[asset.key].usePath, base.path, 'normalizing off -> original');
+    assert.equal(lib.status([asset.key])[asset.key].usePath, base.path, 'the original goes into Resolve: Resolve normalizes it');
 
     const again = await lib.ensureDerived(asset.key, base, 'peak', make);
     assert.equal(again.reused, true);

@@ -799,3 +799,6 @@
 :root[data-theme="light"] #settings .key-row input[readonly], :root[data-theme="light"] #settings .shortcut-row kbd { color: var(--text-2); background: var(--raised); }
 :root[data-theme="light"] #settings .dev-note { color: var(--dev-color); background: var(--raised); border-left-color: var(--dev-color); }
 :root[data-theme="light"] #settings::backdrop { background: #ffffff66; }
+/* Row controls at the board's small size, like the folder-row buttons: 26 px buttons, 28 px fields, 12-13 px text */
+#settings.sheet .row button:not(.seg button, .switch) { height: 26px; min-height: 0; padding: 0 9px; font-size: 12px; font-weight: 500; line-height: normal; background: var(--raised); }
+#settings.sheet .row select, #settings.sheet .row input:not([type]), #settings.sheet .row input[type=text], #settings.sheet .row input[type=number], #settings.sheet .row input[type=password] { height: 28px; padding: 0 8px; font-size: 13px; line-height: normal; }

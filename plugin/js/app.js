@@ -4988,8 +4988,7 @@
             if (act === 'download') {
                 const r = await api.download(key, opts);
                 item.downloaded = r.quality; item.ready = true;
-                const norm = r.normalized ? ' and normalized' : '';
-                toast((r.reused ? `Already in your library (${qualityText(r.quality)})${norm}, nothing downloaded.` : `Downloaded ${qualityText(r.quality)}${norm}.`) + silentNote(r), 'ok');
+                toast((r.reused ? `Already in your library (${qualityText(r.quality)}), nothing downloaded.` : `Downloaded ${qualityText(r.quality)}.`) + silentNote(r), 'ok');
             } else if (act === 'add') {
                 const r = await api.addToTimeline(key, opts);
                 item.downloaded = r.quality; item.ready = true; item.inProject = true;
@@ -4997,7 +4996,7 @@
                 if (r.fusion) toast(`Added to the Fusion node tree as ${r.fusion} (${from}).`, 'ok');
                 else {
                     const where = `${r.trackType === 'audio' ? 'A' : 'V'}${r.track}${r.audioTrack ? ` + A${r.audioTrack}` : ''}`;
-                    toast(`Added to ${where} at the playhead (${from}${r.imported ? '' : ', reused the clip already in this project'}).` + silentNote(r), 'ok');
+                    toast(`Added to ${where} at the playhead (${from}${r.imported ? '' : ', reused the clip already in this project'})${r.normalized ? ', normalized by Resolve' : ''}.` + silentNote(r), 'ok');
                 }
             } else if (act === 'import') {
                 const r = await api.importToPool(key, opts);
@@ -6129,7 +6128,7 @@
     }
     function tileHtml(d) {
         const pin = isPinned(d.path);
-        return `<div class="ft" role="button" tabindex="0" data-path="${escD(d.path)}" aria-label="Open folder ${escD(d.name)}"><span class="fi">${FOLDER_SVG(18)}</span><span class="tx"><span class="n">${escD(d.name)}</span><span class="s">${d.files == null ? 'folder' : d.files ? `${compact(d.files)} files` : 'empty'}${d.folders ? ` · ${plural(d.folders, 'folder')}` : ''}</span></span><button type="button" class="pin${pin ? ' is' : ''}" data-pin aria-label="${pin ? 'Unpin' : 'Pin'} ${escD(d.name)}" title="${pin ? 'Unpin' : 'Pin to top'}">${PIN_SVG(pin)}</button></div>`;
+        return `<div class="ft" role="button" tabindex="0" data-path="${escD(d.path)}" aria-label="Open folder ${escD(d.name)}"><span class="fi">${FOLDER_SVG(18)}</span><span class="tx"><span class="n">${escD(d.name)}</span><span class="s">${d.files == null ? 'folder' : d.files === 1 ? '1 file' : d.files ? `${compact(d.files)} files` : 'empty'}${d.folders ? ` · ${plural(d.folders, 'folder')}` : ''}</span></span><button type="button" class="pin${pin ? ' is' : ''}" data-pin aria-label="${pin ? 'Unpin' : 'Pin'} ${escD(d.name)}" title="${pin ? 'Unpin' : 'Pin to top'}">${PIN_SVG(pin)}</button></div>`;
     }
     function folderRowHtml(d) {
         const pin = isPinned(d.path);
@@ -7223,7 +7222,10 @@
             const r = await api.timelineCredits();
             creditList = r.list;
             if (!r.list.length) { body.replaceChildren(h('p', { class: 't3 credits-pad', text: 'Nothing downloaded from Stock Browser yet.' })); return; }
-            const shown = r.list.some(c => c.onTimeline) ? r.list.filter(c => c.onTimeline) : r.list;
+            const onTimeline = r.list.some(c => c.onTimeline);
+            const shown = onTimeline ? r.list.filter(c => c.onTimeline) : r.list;
+            // Nothing of the library on the timeline (or no Resolve): the list is the whole library, and says so.
+            $('#creditsTitle').textContent = onTimeline ? 'Credits for this timeline' : 'Credits for your whole library';
             const b = Credits.bucketCredits(shown);
             const row = (c, rights) => h('div', { class: 'row credit-row' },
                 c.localThumb || c.thumb ? h('img', { class: 'thumb', src: c.localThumb ? fileUrl(c.localThumb) : c.thumb, alt: '', draggable: 'false' }) : h('div', { class: 'thumb' }),

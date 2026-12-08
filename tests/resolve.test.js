@@ -294,3 +294,15 @@ test('on the Fusion page a picture becomes a Loader node; sound still goes on th
     assert.equal(s.fusion, undefined);
     assert.equal(f.log.filter(l => l[0] === 'Append').length, 1);
 });
+
+test('a sound is normalized by Resolve on the timeline, not by a copy on disk', async () => {
+    const f = fakeResolve();
+    const b = new ResolveBridge(f.wi, 'id');
+    const r = await b.addToTimeline('C:\Lib\s.mp3', 'audio', 1, { normalize: { mode: 'loudness', target: -16 } });
+    assert.equal(r.normalized, true);
+    assert.deepEqual(f.log.find(l => l[0] === 'Normalize'), ['Normalize', 1, { normalizationMode: 'ITU-R BS.1770-4', targetLoudness: -16, setLevelMode: 'independent' }]);
+    await b.addToTimeline('C:\Lib\p.mp3', 'audio', 1, { normalize: { mode: 'peak', target: -1 } });
+    assert.equal(f.log.filter(l => l[0] === 'Normalize')[1][2].normalizationMode, 'Sample Peak Program');
+    await b.addToTimeline('C:\Lib\v.mp4', 'video', 1, { normalize: { mode: 'peak', target: -1 } });
+    assert.equal(f.log.filter(l => l[0] === 'Normalize').length, 2, 'videos are left alone');
+});

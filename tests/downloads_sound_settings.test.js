@@ -102,6 +102,4 @@ test('loudness at -23 LUFS with real ffmpeg measures -23 and gets its own copy',
     const out = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-i', r.path, '-af', 'ebur128', '-f', 'null', '-'], { encoding: 'utf8' }).stderr;
     const i = Number(/I:\s+(-?[\d.]+) LUFS/.exec(out.slice(out.lastIndexOf('Summary')))[1]);
     assert.ok(Math.abs(i - -23) <= 0.5, `integrated ${i}`);
-    assert.equal(lib.status([asset.key], { normalize: key })[asset.key].usePath, r.path);
-    assert.equal(lib.status([asset.key], { normalize: 'loudness' })[asset.key].usePath, null, 'the -16 copy is a different one');
 });

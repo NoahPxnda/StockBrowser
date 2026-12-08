@@ -35,7 +35,7 @@ const { scanHealth, findMovedMany } = require('./core/libraryhealth');
 const dup = require('./core/duplicates');
 const freesoundAuth = require('./core/freesoundAuth');
 const groupcover = require('./core/groupcover');
-const { Normalizer, soundSettings, modeKey } = require('./core/normalize');
+const { Normalizer, soundSettings } = require('./core/normalize');
 const { Converter, chooseProfile } = require('./core/convert');
 const Opts = require('./core/convertopts');
 const { Conversions } = require('./core/conversions');
@@ -194,14 +194,14 @@ function assetFor(key) {
 }
 
 // Adds "downloaded" and "in this project" flags to a list of assets.
-// `ready` means the file that goes into Resolve exists (for sounds with normalizing on: the normalized copy).
+// `ready` means the file that goes into Resolve exists.
 // Files from your own folders count as "on disk" where they are; they never go into the library.
 // YouTube videos found in your yt-dlp folders count as "your file" (never downloaded again).
 let fsEarlier = new Map(); // Freesound id -> earlier files (see freesound.existingFiles)
 const fsUsers = new Map(); // freesound key -> uploader of the latest result seen
 // onDisk: Set of folder-result keys already known to exist (decorate checks them without blocking); otherwise checked here.
 function libraryStatus(keys, onDisk = null, prefer = undefined) {
-    const out = library.status(keys.filter(k => !k.startsWith('folders:')), { normalize: modeKey(settings.get('normalizeSounds'), settings.get('soundAdvanced')), prefer });
+    const out = library.status(keys.filter(k => !k.startsWith('folders:')), { prefer });
     for (const k of keys) {
         const a = k.startsWith('folders:') && assets.get(k);
         if (a && (onDisk ? onDisk.has(k) : fs.existsSync(a.localFile))) out[k] = { quality: 'on disk', path: a.localFile, usePath: a.localFile };
@@ -445,14 +445,7 @@ async function ensureFile(key, opts, signal) {
         const conv = await library.ensureDerived(key, result, 'compat', (input, stem) => normalizer.convertForResolve(input, stem, asset.kind, signal));
         result.path = library.replaceWithDerived(key, result, 'compat') || conv.path; // only the converted file stays
     }
-    const mode = settings.get('normalizeSounds');
-    if (asset.kind === 'audio' && mode && mode !== 'off') {
-        progressSender(key)(null); // normalizing: show the bar as busy
-        // Other Advanced numbers make their own copy; copies made with earlier numbers stay for those.
-        const norm = await library.ensureDerived(key, result, modeKey(mode, settings.get('soundAdvanced')), (input, output) => normalizer.normalize(input, output, mode, signal));
-        result.path = library.replaceWithDerived(key, result, modeKey(mode, settings.get('soundAdvanced'))) || norm.path;
-        result.normalized = mode;
-    }
+    // Normalizing sounds happens in Resolve when one goes on the timeline: the library keeps one file.
     // A fresh video that should have sound but doesn't: the panel says so, so it isn't taken for a broken download.
     const wantsSound = asset.kind === 'video' && !asset.audioOnly && !asset.gif && !(asset.ytdlp && asset.variants[0].opts.mode === 'video');
     if (!result.reused && wantsSound && await normalizer.hasAudio(result.path) === false) result.silent = true;
@@ -1073,7 +1066,7 @@ function registerHandlers() {
 
     ipcMain.handle('stock:download', wrap(async (key, opts) => {
         const r = await ensure(key, opts);
-        return { path: r.path, quality: r.quality, reused: r.reused, normalized: r.normalized || null, silent: !!r.silent };
+        return { path: r.path, quality: r.quality, reused: r.reused, silent: !!r.silent };
     }));
 
     // An audio-only download of a video is a sound in Resolve.
@@ -1169,7 +1162,11 @@ function registerHandlers() {
         // so the playhead always moves on. Stacked (the basket): every clip at the same playhead, each
         // on the next free track, so it never moves.
         const movePlayhead = opts && opts.stack ? false : !!(opts && opts.sequence) || settings.get('movePlayhead');
-        const placed = await bridge.addToTimeline(r.path, resolveKind(r), r.asset.duration, { movePlayhead, bin: await binFor(r.asset, st), part, keep, media, status: st });
+        // Sounds: Resolve's Normalize Audio Levels on the placed clip (Settings > Downloads > Normalize sounds).
+        const mode = settings.get('normalizeSounds');
+        const sa = soundSettings(settings.get('soundAdvanced'));
+        const normalize = mode === 'peak' || mode === 'loudness' ? { mode, target: mode === 'peak' ? sa.peak : sa.lufs } : null;
+        const placed = await bridge.addToTimeline(r.path, resolveKind(r), r.asset.duration, { movePlayhead, bin: await binFor(r.asset, st), part, keep, media, status: st, normalize });
         markUsedSafely(key, st.projectId ? { id: st.projectId, name: st.project } : null);
         return { ...placed, reused: r.reused, quality: r.quality, silent: !!r.silent, convertNote: r.convertNote };
     }));
@@ -1476,7 +1473,6 @@ function registerHandlers() {
     ipcMain.on('stock:startDrag', (event, key, opts) => {
         const s = dragSource(key, opts && opts.part, opts && opts.media);
         if (!s) { event.returnValue = { pending: false }; return; }
-        if (!s.usePath) { event.returnValue = { error: 'This sound’s normalized copy isn’t made yet. Press “Add to timeline” once, then drag.' }; return; }
         const section = dragSection(s.quality, opts && opts.part);
         if (section === 'other') { event.returnValue = { error: 'Only another part of this clip is downloaded. Press “Add to timeline” once for these marks, then drag.' }; return; }
         event.sender.startDrag({ file: s.usePath, icon: dragIcon(key) });

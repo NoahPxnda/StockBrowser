@@ -1348,7 +1348,7 @@ window.StockSettings = function createSettings(ctx) {
         for (const b of format.querySelectorAll('button')) b.disabled = noAudio;
         format.closest('.row')?.classList.toggle('off', noAudio);
         hint('#audioFormatHint', noAudio ? 'Only used with Audio only.' : '');
-        hint('#normalizeHint', { peak: 'Best for short hits.', loudness: 'Best for longer sounds.' }[s.normalizeSounds] || 'Makes an even-volume copy. Needs ffmpeg.');
+        hint('#normalizeHint', { peak: 'Best for short hits.', loudness: 'Best for longer sounds.' }[s.normalizeSounds] || 'Resolve evens out each sound you add to the timeline. Your file stays as is.');
         const beside = s.convertSaveTo === 'beside';
         hint('#convertSaveHint', beside ? 'Copies next to an original are never cleaned up.' : 'In the Library’s Converted folder.');
         form.elements.cleanConverted.disabled = beside;

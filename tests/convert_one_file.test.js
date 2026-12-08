@@ -30,6 +30,6 @@ for (const normalizeSounds of ['off', 'peak']) {
         const again = await context.run(asset.key);
         assert.equal(again.reused, true);
         assert.equal(again.path, first.path);
-        assert.equal(library.status([asset.key], { normalize: normalizeSounds })[asset.key].usePath, first.path);
+        assert.equal(library.status([asset.key])[asset.key].usePath, first.path);
     });
 }

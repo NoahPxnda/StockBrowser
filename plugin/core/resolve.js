@@ -345,7 +345,9 @@ class ResolveBridge {
     // 'video' picture only, 'audio' sound only.
     // part: { start, end } in seconds of the clip: only that part goes on the timeline (the whole file
     // stays in the Media Pool).
-    async addToTimeline(filePath, kind, durationSec, { movePlayhead = true, bin, part = null, keep = null, media = 'av', status = null } = {}) {
+    // normalize: { mode: 'peak' | 'loudness', target } levels a sound on the timeline (Resolve's Normalize
+    // Audio Levels), so the library keeps one file per sound.
+    async addToTimeline(filePath, kind, durationSec, { movePlayhead = true, bin, part = null, keep = null, media = 'av', status = null, normalize = null } = {}) {
         const project = await this.project();
         if (!project) throw new Error('No project is open in Resolve.');
         const { item, imported } = await this.mediaPoolItem(filePath, kind, bin, project);
@@ -397,12 +399,28 @@ class ResolveBridge {
             const linked = (await newItem.GetLinkedItems()) || [];
             if (linked.length) audioTrack = track;
         }
+        const normalized = kind === 'audio' && normalize ? await normalizeLevel(this.resolve, tl, newItem, normalize) : undefined;
         const end = newItem.GetEnd ? await newItem.GetEnd() : playhead + length;
         // AppendToTimeline moves the playhead on its own: put it back when it should stay.
         const drop = /;/.test(timecode || '');
         await tl.SetCurrentTimecode(movePlayhead ? framesToTimecode(end, fps, drop) : timecode || framesToTimecode(playhead, fps, drop));
-        return { imported, track, trackType, audioTrack, timeline: status && status.timeline ? status.timeline : await tl.GetName() };
+        return { imported, track, trackType, audioTrack, normalized, timeline: status && status.timeline ? status.timeline : await tl.GetName() };
     }
+}
+
+// Resolve's Normalize Audio Levels on one timeline item. False when this Resolve can't (before 21) or refuses:
+// the clip stays placed at its own level.
+async function normalizeLevel(resolve, tl, item, { mode, target }) {
+    try {
+        if (!tl.NormalizeAudioLevel || !tl.GetNormalizeAudioModes) return false;
+        const modes = (await tl.GetNormalizeAudioModes()) || [];
+        const name = modes.find(m => (mode === 'peak' ? /sample peak/i : /1770/i).test(m)) || (mode !== 'peak' && modes.find(m => /r ?128/i.test(m)));
+        if (!name) return false;
+        const opts = { normalizationMode: name, targetLoudness: target };
+        const independent = resolve && await resolve.NORMALIZE_AUDIO_SET_LEVEL_INDEPENDENT;
+        if (independent != null) opts.setLevelMode = independent;
+        return !!(await tl.NormalizeAudioLevel([item], opts));
+    } catch { return false; }
 }
 
 // A part of a clip ({ start, end } in seconds) as source frames in the clip's own frame rate: the in

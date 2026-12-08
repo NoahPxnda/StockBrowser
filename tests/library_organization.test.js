@@ -824,3 +824,14 @@ test('a new franchise lands after the one its groups came from; a divider can be
     assert.deepEqual([part.groups.map(g => g.name), part.groups[0].sectionId, part.sections], [['b'], null, []]);
     assert.equal(f.org.current().state.sections.length, 0);
 });
+
+test('copies the app made (normalized, Resolve-ready, converted) are not listed as files of their own', async () => {
+    const f = fixture();
+    const dir = path.dirname(f.songs[0].path);
+    const made = ['track_norm-peak.wav', 'track_norm-loudness_i-23_tp-1.5_lra11.wav', 'clip_resolve.mp4', 'clip_converted.mov', 'clip_converted_dnxhr_2.mov'];
+    for (const name of [...made, 'my_resolve_notes.mp3']) fs.writeFileSync(path.join(dir, name), name);
+    f.settings.update({ libraryDir: path.join(f.dir, 'saved'), localFolders: [f.roots[0]], linkedPaths: [] });
+    folders.rescan();
+    const names = (await folders.libraryFiles(f.settings)).map(x => path.basename(x.path)).sort();
+    assert.deepEqual(names, ['my_resolve_notes.mp3', 'track.mp3']);
+});

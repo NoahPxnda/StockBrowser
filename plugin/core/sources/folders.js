@@ -341,9 +341,11 @@ function setTagsReader(fn) { tagsReader = fn; grouped.sourceFiles = null; }
 // The "YouTube" folder the panel creates inside its save folders is the Library's business, not
 // "your folders": it stays out of this tab (a folder you chose yourself is never hidden).
 const visibleMemo = new WeakMap();
+// Copies the panel made from a file (normalized WAV, Resolve-ready copy, "Convert to"): the original is listed, not these.
+const MADE_COPY = /(_norm-[^\\/]*\.wav|_resolve\.\w+|_converted(?:_\w+)?\.\w+)$/i;
 function visible(files) {
     if (!visibleMemo.has(files)) {
-        visibleMemo.set(files, files.filter(f => !path.relative(f.top, path.dirname(f.path)).split(/[\\/]/).some(seg => seg.toLowerCase() === 'youtube')));
+        visibleMemo.set(files, files.filter(f => !MADE_COPY.test(f.path) && !path.relative(f.top, path.dirname(f.path)).split(/[\\/]/).some(seg => seg.toLowerCase() === 'youtube')));
     }
     return visibleMemo.get(files);
 }
@@ -493,7 +495,8 @@ async function libraryFiles(settings) {
     const own = visible(await index.get(listOf(settings, 'localFolders'), libraryDir, exclude));
     const paths = listOf(settings, 'linkedPaths');
     if (!paths.length) return own;
-    const { folders, loose } = await readLinks(paths);
+    const { folders, loose: links } = await readLinks(paths);
+    const loose = visible(links);
     const linked = folders.length ? visible(await linkIndex.get(folders, libraryDir, exclude)) : EMPTY;
     if (!linked.length && !loose.length) return own;
     const skipList = listOf(settings, 'linkSkip'), skip = skipList.join('\n');

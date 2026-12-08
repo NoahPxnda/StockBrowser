@@ -57,7 +57,7 @@ function fakeResolve({ clips = [], tracks = { video: [[]], audio: [[]] }, playhe
     project.GetTimelineByIndex = async i => timelines[i - 1];
     const resolve = { EXPORT_OTIO: 'otio', EXPORT_NONE: 'none', NORMALIZE_AUDIO_SET_LEVEL_INDEPENDENT: 'independent', GetProjectManager: async () => ({ GetCurrentProject: async () => project }) };
     const wi = { Initialize: async () => true, GetResolve: async () => resolve };
-    return { wi, log, root, tl };
+    return { wi, log, root, tl, pool };
 }
 
 module.exports = { fakeResolve };

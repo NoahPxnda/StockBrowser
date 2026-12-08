@@ -326,7 +326,7 @@ class YtDlp {
         const ff = await this.ffmpegPath();
         throwIfCancelled(signal); // a cancel during the awaits above has no listener yet
         if (ff && path.isAbsolute(ff)) args.push('--ffmpeg-location', ff);
-        args.push(linkFor(videoId));
+        args.push('--', linkFor(videoId));
         this.calls.download++;
         const before = new Set(stemFiles(stem));
         const finish = this.log?.begin?.('tool', 'ytdlp.download', { tool: 'ytdlp', phase: 'download', ...versionDetail(this.version) });
@@ -500,7 +500,7 @@ class YtDlp {
         try {
             const bin = await this.find();
             this.spend(list.filter(x => isYouTubeLink(x.link)).length);
-            const args = [...this.baseArgs(), '--print','%(original_url)s\t%(url)s', '-f', STREAM_FORMAT[kind], '--no-playlist', '--no-warnings', '--ignore-errors', ...list.map(x => x.link)];
+            const args = [...this.baseArgs(), '--print','%(original_url)s\t%(url)s', '-f', STREAM_FORMAT[kind], '--no-playlist', '--no-warnings', '--ignore-errors', '--', ...list.map(x => x.link)];
             [out, err] = await this.run(bin, args, { what: 'lookup', timeout: 30000 + 15000 * list.length, queueMs, batchCount: list.length, onLine });
         } catch (e) {
             err = e.message;
@@ -547,7 +547,7 @@ class YtDlp {
     async info(url, { playlist = false } = {}) {
         this.guardYouTube(linkFor(url));
         const bin = await this.find();
-        const args = [...this.baseArgs({ auth: true }), '-J','--no-warnings', playlist ? '--flat-playlist' : '--no-playlist', url];
+        const args = [...this.baseArgs({ auth: true }), '-J','--no-warnings', playlist ? '--flat-playlist' : '--no-playlist', '--', url];
         const [out, errOut] = await this.run(bin, args, { what: 'info', maxBuffer: 64 * 1024 * 1024, timeout: 90000 });
         try { return JSON.parse(out); } catch { /* an error instead */ }
         if (/Unsupported URL/i.test(errOut)) throw new Error('Nothing that can be downloaded was found at this link.');

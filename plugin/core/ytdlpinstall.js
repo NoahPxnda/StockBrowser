@@ -8,7 +8,7 @@ const { extractAll } = require('./unzip');
 const BASE = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/';
 
 async function httpGet(url) {
-    const r = await fetch(url, { redirect: 'follow' });
+    const r = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(5 * 60_000) });
     if (!r.ok) throw new Error(`Download failed (${r.status}) for ${url.split('/').pop()}.`);
     return Buffer.from(await r.arrayBuffer());
 }

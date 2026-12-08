@@ -201,8 +201,9 @@ class ResolveBridge {
         }
         const before = await pool.GetCurrentFolder();
         await pool.SetCurrentFolder(bin);
-        const items = await pool.ImportMedia([filePath]);
-        if (before) await pool.SetCurrentFolder(before);
+        let items;
+        try { items = await pool.ImportMedia([filePath]); }
+        finally { if (before) await pool.SetCurrentFolder(before); }
         const item = items && items[0];
         if (!item) throw new Error('Resolve could not import the file.');
         if (map) map.set(key, item);
@@ -311,16 +312,19 @@ class ResolveBridge {
 
     // part: { start, end } in seconds: set as the clip's In / Out in the Media Pool (one undo step), so
     // dragging it from there or pressing Insert uses only that part.
-    async importOnly(filePath, kind, { bin, part = null } = {}) {
-        const { item, imported } = await this.mediaPoolItem(filePath, kind, bin);
-        let marked = false;
-        if (part && kind !== 'image' && part.end > part.start && item.SetMarkInOut) {
-            const project = await this.project();
-            const fps = await frameRate((await project.GetCurrentTimeline()) || {}, project);
-            const { startFrame, endFrame } = await sourceFrames(item, part, fps);
-            marked = !!(await item.SetMarkInOut(startFrame, endFrame - 1)); // marks name the last frame kept
-        }
-        return { imported, marked };
+    // Calls run one after another (with markClip and addToTimeline): two at once would import twice.
+    importOnly(filePath, kind, { bin, part = null } = {}) {
+        return this.inTurn(async () => {
+            const { item, imported } = await this.mediaPoolItem(filePath, kind, bin);
+            let marked = false;
+            if (part && kind !== 'image' && part.end > part.start && item.SetMarkInOut) {
+                const project = await this.project();
+                const fps = await frameRate((await project.GetCurrentTimeline()) || {}, project);
+                const { startFrame, endFrame } = await sourceFrames(item, part, fps);
+                marked = !!(await item.SetMarkInOut(startFrame, endFrame - 1)); // marks name the last frame kept
+            }
+            return { imported, marked };
+        });
     }
 
     // Fusion page: a Loader for `filePath` in the open clip's comp, selected. Returns its name, or null when no comp is open.
@@ -347,64 +351,66 @@ class ResolveBridge {
     // stays in the Media Pool).
     // normalize: { mode: 'peak' | 'loudness', target } levels a sound on the timeline (Resolve's Normalize
     // Audio Levels), so the library keeps one file per sound.
-    async addToTimeline(filePath, kind, durationSec, { movePlayhead = true, bin, part = null, keep = null, media = 'av', status = null, normalize = null } = {}) {
-        const project = await this.project();
-        if (!project) throw new Error('No project is open in Resolve.');
-        const { item, imported } = await this.mediaPoolItem(filePath, kind, bin, project);
-        const pool = await project.GetMediaPool();
+    addToTimeline(filePath, kind, durationSec, { movePlayhead = true, bin, part = null, keep = null, media = 'av', status = null, normalize = null } = {}) {
+        return this.inTurn(async () => {
+            const project = await this.project();
+            if (!project) throw new Error('No project is open in Resolve.');
+            const { item, imported } = await this.mediaPoolItem(filePath, kind, bin, project);
+            const pool = await project.GetMediaPool();
 
-        // On the Fusion page a picture goes into the comp's node tree (sound has no node and still goes on the timeline).
-        const soundKind = kind === 'audio' || (kind === 'video' && media === 'audio');
-        if (!soundKind && this.resolve && this.resolve.GetCurrentPage && (await this.resolve.GetCurrentPage()) === 'fusion') {
-            const node = await this.addFusionNode(project, filePath);
-            if (node) return { imported, fusion: node, timeline: status && status.timeline ? status.timeline : null };
-        }
+            // On the Fusion page a picture goes into the comp's node tree (sound has no node and still goes on the timeline).
+            const soundKind = kind === 'audio' || (kind === 'video' && media === 'audio');
+            if (!soundKind && this.resolve && this.resolve.GetCurrentPage && (await this.resolve.GetCurrentPage()) === 'fusion') {
+                const node = await this.addFusionNode(project, filePath);
+                if (node) return { imported, fusion: node, timeline: status && status.timeline ? status.timeline : null };
+            }
 
-        let tl = await project.GetCurrentTimeline();
-        if (!tl) {
-            tl = await pool.CreateEmptyTimeline('Timeline 1');
-            if (!tl) throw new Error('No timeline is open and Resolve could not create one.');
-            await project.SetCurrentTimeline(tl);
-        }
-        const fps = await frameRate(tl, project);
-        const timecode = await tl.GetCurrentTimecode();
-        const playhead = timecodeToFrames(timecode, fps) ?? (await tl.GetStartFrame());
-        const usePart = !!part && kind !== 'image' && part.end > part.start;
-        const seconds = kind === 'image' ? STILL_SECONDS : usePart ? part.end - part.start : (durationSec || (await clipSeconds(item, fps)) || STILL_SECONDS);
-        const length = Math.max(1, Math.ceil(seconds * fps));
+            let tl = await project.GetCurrentTimeline();
+            if (!tl) {
+                tl = await pool.CreateEmptyTimeline('Timeline 1');
+                if (!tl) throw new Error('No timeline is open and Resolve could not create one.');
+                await project.SetCurrentTimeline(tl);
+            }
+            const fps = await frameRate(tl, project);
+            const timecode = await tl.GetCurrentTimecode();
+            const playhead = timecodeToFrames(timecode, fps) ?? (await tl.GetStartFrame());
+            const usePart = !!part && kind !== 'image' && part.end > part.start;
+            const seconds = kind === 'image' ? STILL_SECONDS : usePart ? part.end - part.start : (durationSec || (await clipSeconds(item, fps)) || STILL_SECONDS);
+            const length = Math.max(1, Math.ceil(seconds * fps));
 
-        const soundOnly = kind === 'audio' || (kind === 'video' && media === 'audio');
-        const trackType = soundOnly ? 'audio' : 'video';
-        // Every Resolve API call that changes the project is its own undo step (checked in Resolve's
-        // Edit > History). Picture and sound therefore go on in ONE AppendToTimeline without a media
-        // type: Resolve places both on track N, already linked. Two appends + SetClipsLinked were 3 steps.
-        const both = kind === 'video' && media === 'av';
-        const track = both
-            ? await pairTrack(tl, playhead, playhead + length, keep)
-            : await clipTrack(tl, trackType, playhead, playhead + length, keep);
+            const soundOnly = kind === 'audio' || (kind === 'video' && media === 'audio');
+            const trackType = soundOnly ? 'audio' : 'video';
+            // Every Resolve API call that changes the project is its own undo step (checked in Resolve's
+            // Edit > History). Picture and sound therefore go on in ONE AppendToTimeline without a media
+            // type: Resolve places both on track N, already linked. Two appends + SetClipsLinked were 3 steps.
+            const both = kind === 'video' && media === 'av';
+            const track = both
+                ? await pairTrack(tl, playhead, playhead + length, keep)
+                : await clipTrack(tl, trackType, playhead, playhead + length, keep);
 
-        const base = { mediaPoolItem: item, recordFrame: playhead };
-        if (usePart) Object.assign(base, await sourceFrames(item, part, fps));
-        // Resolve returns [null] instead of an error when it can't place the clip.
-        const info = { ...base, trackIndex: track };
-        if (!both) info.mediaType = soundOnly ? 2 : 1;
-        const placed = await pool.AppendToTimeline([info]);
-        const newItem = (placed && placed[0]) || null;
-        if (!newItem) {
-            throw new Error(kind === 'video' && soundOnly ? 'This video has no sound to place.' : 'Resolve refused to place the clip on the timeline.');
-        }
-        // Resolve returns only the picture; its linked sound (none for a silent file) sits on A<track>.
-        let audioTrack = null;
-        if (both && newItem.GetLinkedItems) {
-            const linked = (await newItem.GetLinkedItems()) || [];
-            if (linked.length) audioTrack = track;
-        }
-        const normalized = kind === 'audio' && normalize ? await normalizeLevel(this.resolve, tl, newItem, normalize) : undefined;
-        const end = newItem.GetEnd ? await newItem.GetEnd() : playhead + length;
-        // AppendToTimeline moves the playhead on its own: put it back when it should stay.
-        const drop = /;/.test(timecode || '');
-        await tl.SetCurrentTimecode(movePlayhead ? framesToTimecode(end, fps, drop) : timecode || framesToTimecode(playhead, fps, drop));
-        return { imported, track, trackType, audioTrack, normalized, timeline: status && status.timeline ? status.timeline : await tl.GetName() };
+            const base = { mediaPoolItem: item, recordFrame: playhead };
+            if (usePart) Object.assign(base, await sourceFrames(item, part, fps));
+            // Resolve returns [null] instead of an error when it can't place the clip.
+            const info = { ...base, trackIndex: track };
+            if (!both) info.mediaType = soundOnly ? 2 : 1;
+            const placed = await pool.AppendToTimeline([info]);
+            const newItem = (placed && placed[0]) || null;
+            if (!newItem) {
+                throw new Error(kind === 'video' && soundOnly ? 'This video has no sound to place.' : 'Resolve refused to place the clip on the timeline.');
+            }
+            // Resolve returns only the picture; its linked sound (none for a silent file) sits on A<track>.
+            let audioTrack = null;
+            if (both && newItem.GetLinkedItems) {
+                const linked = (await newItem.GetLinkedItems()) || [];
+                if (linked.length) audioTrack = track;
+            }
+            const normalized = kind === 'audio' && normalize ? await normalizeLevel(this.resolve, tl, newItem, normalize) : undefined;
+            const end = newItem.GetEnd ? await newItem.GetEnd() : playhead + length;
+            // AppendToTimeline moves the playhead on its own: put it back when it should stay.
+            const drop = /;/.test(timecode || '');
+            await tl.SetCurrentTimecode(movePlayhead ? framesToTimecode(end, fps, drop) : timecode || framesToTimecode(playhead, fps, drop));
+            return { imported, track, trackType, audioTrack, normalized, timeline: status && status.timeline ? status.timeline : await tl.GetName() };
+        });
     }
 }
 

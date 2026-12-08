@@ -210,3 +210,22 @@ test('Chunk 128: an http update feed is refused', async () => {
     const u = new Updater(tempSettings(), { current: '1.1.0', pluginDir: tempDir(), feed: 'http://example.com/latest.json', workDir: tempDir(), fetchFn: async () => { throw new Error('should not fetch'); } });
     await assert.rejects(u.check({ force: true }), /https/);
 });
+
+test('updates: a second install while one runs shares it instead of downloading again', async () => {
+    const dir = path.join(tempDir(), 'Workflow Integration Plugins', 'com.noahp.stockbrowser');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'main.js'), 'old');
+    const zip = zipOf({ 'main.js': 'new', 'manifest.xml': '<x/>' });
+    const feed = { version: '1.2.0', zip: 'https://example.com/StockBrowser-1.2.0.zip', sha256: crypto.createHash('sha256').update(zip).digest('hex') };
+    let downloads = 0;
+    const fetchFn = async url => {
+        if (url.endsWith('latest.json')) return { ok: true, status: 200, json: async () => feed };
+        downloads++;
+        return { ok: true, status: 200, headers: { get: () => String(zip.length) }, body: { getReader: () => { let sent = false; return { read: async () => (sent ? { done: true } : ((sent = true), { done: false, value: new Uint8Array(zip) })) }; } } };
+    };
+    const u = new Updater(tempSettings(), { current: '1.1.0', pluginDir: dir, feed: 'https://example.com/latest.json', workDir: tempDir(), fetchFn });
+    const [a, b] = await Promise.all([u.install(), u.install()]);
+    assert.deepEqual(a, { updated: true, version: '1.2.0' });
+    assert.deepEqual(b, a);
+    assert.equal(downloads, 1);
+});

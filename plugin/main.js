@@ -57,7 +57,7 @@ const { importDrop, undoDrop, replanDrop, wavDuration } = require('./core/dropim
 const { within } = require('./core/diskview');
 const { PreviewCache } = require('./core/previewcache');
 const { isLink, resolveLink } = require('./core/links');
-const { downloadPlaylist: playlistDownload, listTracks, trackStem } = require('./core/playlist');
+const { downloadPlaylist: playlistDownload, listTracks, trackStem, safeId } = require('./core/playlist');
 const { Updater } = require('./core/updater');
 const { Tags } = require('./core/tags');
 const { tagKey, siteTags } = require('./core/tagnames');
@@ -421,7 +421,7 @@ async function ensureFile(key, opts, signal) {
             const folder = library.downloadDir(asset, asset.inPlaylist.name);
             if (folder !== library.saveDir(asset)) await playlistFolderReady(asset.inPlaylist.key, folder);
             const o = variant.opts;
-            stem = o.section || o.mode === 'video' ? youtubeStem(folder, { ...asset, id: asset.inPlaylist.fileId }, o) : trackStem(folder, asset);
+            stem = o.section || o.mode === 'video' ? youtubeStem(folder, { ...asset, id: safeId(asset.inPlaylist.fileId) }, o) : trackStem(folder, asset);
         } else if (asset.source === 'youtube') stem = youtubeStem(library.downloadDir(asset, 'youtube'), asset, variant.opts);
     }
     const needsLogin = asset.kind === 'audio' && settings.get('soundQuality') === 'original';

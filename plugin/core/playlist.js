@@ -29,9 +29,12 @@ function trackAsset(pl, list, e, kind, category) {
     };
 }
 
+// A playlist entry id from yt-dlp, safe inside a file name (no path separators, no Windows-reserved characters).
+const safeId = id => String(id).replace(/[^\w-]/g, '_');
+
 // Where a track lands inside its playlist's folder: "<title> [ID]" (+ extension).
 function trackStem(folder, track) {
-    return path.join(folder, `${safeName(track.title)} [${track.inPlaylist.fileId}]`);
+    return path.join(folder, `${safeName(track.title)} [${safeId(track.inPlaylist.fileId)}]`);
 }
 
 // The playlist's videos as result cards, without downloading anything (yt-dlp --flat-playlist).
@@ -94,4 +97,4 @@ async function downloadPlaylist(pl, opts, deps) {
     return out;
 }
 
-module.exports = { downloadPlaylist, listTracks, trackAsset, trackStem, safeName };
+module.exports = { downloadPlaylist, listTracks, trackAsset, trackStem, safeName, safeId };

@@ -308,3 +308,20 @@ test('a sound is normalized by Resolve on the timeline, not by a copy on disk', 
     await b.addToTimeline('C:\Lib\off.mp3', 'audio', 1);
     assert.equal(f.log.filter(l => l[0] === 'Normalize').length, 2, 'setting off: no normalizing');
 });
+
+test('two imports of the same file started together import it once', async () => {
+    const f = fakeResolve();
+    const b = new ResolveBridge(f.wi, 'id');
+    const [a, c] = await Promise.all([b.importOnly('C:\Lib\a.mp4', 'video'), b.importOnly('C:\Lib\a.mp4', 'video')]);
+    assert.equal(f.log.filter(l => l[0] === 'ImportMedia').length, 1);
+    assert.deepEqual([a.imported, c.imported].sort(), [false, true]);
+});
+
+test('a failed import puts the open Media Pool bin back', async () => {
+    const f = fakeResolve();
+    const b = new ResolveBridge(f.wi, 'id');
+    const open = await f.pool.GetCurrentFolder();
+    f.pool.ImportMedia = async () => { throw new Error('import failed'); };
+    await assert.rejects(b.importOnly('C:\Lib\a.mp4', 'video'), /import failed/);
+    assert.equal(await f.pool.GetCurrentFolder(), open);
+});

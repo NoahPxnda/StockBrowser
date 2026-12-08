@@ -62,7 +62,12 @@ class Updater {
         return newer(latest.version, current) ? { available: true, current, ...latest } : { available: false, current, version: latest.version };
     }
 
-    async install(onProgress = () => {}) {
+    // A double click or a repeated request shares the running install: two would fight over one zip and staging folder.
+    install(onProgress = () => {}) {
+        return this.installing ||= this.doInstall(onProgress).finally(() => { this.installing = null; });
+    }
+
+    async doInstall(onProgress) {
         if (!this.canInstall()) throw new Error('This copy is linked to its source folder (development); update it there instead.');
         const info = await this.check({ force: true });
         if (!info.available) return { updated: false, version: info.current };

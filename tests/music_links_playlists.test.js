@@ -8,7 +8,7 @@ const giphy = require('../plugin/core/sources/giphy');
 const { Searcher } = require('../plugin/core/search');
 const { Library, kindMatches } = require('../plugin/core/library');
 const { resolveLink, isLink } = require('../plugin/core/links');
-const { downloadPlaylist, safeName } = require('../plugin/core/playlist');
+const { downloadPlaylist, safeName, trackStem } = require('../plugin/core/playlist');
 const { formatArgs, linkFor } = require('../plugin/core/ytdlp');
 const { testKey } = require('../plugin/core/keytest');
 const { applyFilters } = require('../plugin/core/filters');
@@ -338,4 +338,11 @@ test('chunk 219: a list of kinds matches any of them', () => {
     assert.ok(kindMatches(texture, ['image', 'texture']));
     assert.ok(!kindMatches(texture, 'image'));
     assert.ok(kindMatches({ kind: 'image' }, ['image', 'texture']));
+});
+
+test('a playlist entry id cannot leave the playlist folder or break a Windows name', () => {
+    const folder = path.join(path.parse(process.cwd()).root, 'pl');
+    const stem = trackStem(folder, { title: 'a', inPlaylist: { fileId: '..\../x:y' } });
+    assert.strictEqual(path.dirname(stem), folder);
+    assert.ok(!stem.slice(folder.length).includes(':'), stem);
 });

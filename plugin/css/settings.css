@@ -76,7 +76,6 @@
 #settings summary { cursor:pointer;padding:8px 0 }
 #settings .result { display:block;text-align:left;width:100%;background:#18181a;margin:8px 0;padding:12px }
 #settings .result small { display:block;color:#aaaab4 }
-#settings .purple { color:#c9a4f5 }
 #settings .folder { display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid #3c3c44 }
 #settings .actions { display:flex;flex-wrap:wrap;gap:8px }
 #settings .highlight { outline:2px solid var(--accent);outline-offset:3px }
@@ -97,7 +96,6 @@
 #settings .searchbar { padding:16px 18px 12px }
 #settings .provider { grid-template-columns:minmax(0,1fr) 50px 50px;gap:8px }
 }
-#settings .page-intro { margin:-12px 0 22px;color:#b5b5bf;font-size:13px;max-width:580px }
 #settings .credential summary { display:flex;align-items:center;gap:10px;list-style:none }
 #settings .credential summary::-webkit-details-marker { display:none }
 #settings .credential summary:before { content:'›';font-size:18px;color:#aaa }
@@ -113,7 +111,6 @@
 #settings .tutorial li { padding:4px 0 }
 #settings .tutorial a { color:#9ac7f9 }
 #settings .tutorial .warning { margin:8px 0 }
-#settings .folder-icon { width:18px;height:18px;display:block }
 #settings .folder-controls { display:flex;gap:8px;flex-shrink:0 }
 #settings .folder-path { display:block;font-size:12px;color:#aaaab4;overflow-wrap:anywhere }
 #settings .folder>span { min-width:0 }
@@ -163,23 +160,15 @@
 #settings .searchbar #settingsClear { position:absolute;right:3px;top:4px;background:#121214;border:0;padding:3px 6px }
 #settings .searchbar:has(#settingsClear:not([hidden])) input { padding-right:30px }
 #settings .content>.searchbar { margin:16px 18px 0 }
-#settings .provider-category { padding:13px 0 6px;font-size:12px;color:#bcbcc5 }
-#settings .provider-category:first-of-type { padding-top:0 }
 #settings .key-needed { display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:3px;color:#edc669;font-size:12px }
 #settings .credential .pill { margin-left:0 }
-#settings .site-link { color:inherit;text-decoration:none }
-#settings .site-link:hover { text-decoration:underline }
 #settings .tutorial { margin-bottom:14px }
-#settings .section-heading { display:flex;align-items:center;justify-content:space-between;margin-bottom:10px }
-#settings .section-heading h3 { margin:0 }
 #settings .shortcut-row { min-height:42px }
 #settings .shortcut-row button { min-width:130px }
 #settings .recording { border-color:var(--accent)!important }
 #settings .tag-example { display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:14px 0 }
-#settings .tag-card .media-thumb { height:90px }
 #settings .card-tags { display:flex;gap:4px;padding:0 9px 9px }
 #settings .card-tags span { background:#3c463f;color:#c3dfcc;font-size:10px;border-radius:4px;padding:2px 5px }
-#settings .preview-caption { text-align:center;font-size:12px;color:#aaaab4;margin-top:7px }
 #settings .effective { background:#18181a;border:1px solid #45454e;border-radius:8px;padding:14px;margin:16px 0 }
 #settings .effective strong { display:block;margin-bottom:6px }
 #settings .scope-note { font-size:12px;color:#bcbcc5;margin-top:10px }
@@ -207,8 +196,7 @@
 #settings .group { padding-bottom:28px;margin-bottom:28px;border-color:var(--line) }
 #settings .group>h3 { font-size:16px;font-weight:600;line-height:1.5;margin-bottom:14px }
 #settings h3, #settings .row, #settings .folder { font-size:14px;line-height:1.5 }
-#settings .muted, #settings .page-intro, #settings .folder-path, #settings .preview-caption, #settings .corner-label, #settings .scope-note { color:var(--secondary);font-size:12px;line-height:1.6 }
-#settings .page-intro { font-size:13px;margin:0 0 28px;max-width:65ch }
+#settings .muted, #settings .folder-path, #settings .corner-label, #settings .scope-note { color:var(--secondary);font-size:12px;line-height:1.6 }
 #settings .section-intro { color:var(--secondary);font-size:13px;line-height:1.6;margin:0 0 18px;max-width:65ch }
 #settings nav button { font-size:13px;color:var(--secondary);border-radius:6px }
 #settings nav button[aria-current=page] { background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--text) }
@@ -218,13 +206,11 @@
 #settings .primary, #settings .primary:hover { background:var(--accent);border-color:var(--accent);color:#17120f }
 #settings .searchbar input { background:var(--field)!important;color:var(--text)!important;border-color:#55555e!important }
 #settings button:focus-visible, #settings input:focus-visible, #settings select:focus-visible, #settings summary:focus-visible { outline:2px solid var(--accent);outline-offset:3px }
-#settings .provider-category { margin:0;color:#ceced5;font-size:13px;font-weight:600;line-height:1.5;padding:0 }
 #settings .provider { padding:11px 0;min-height:46px;border-color:#35353c }
 #settings .provider strong { display:inline;font-size:13px;font-weight:600;color:var(--text) }
 #settings .provider-description { font-size:12px;color:var(--secondary);margin-left:7px;line-height:1.5 }
 #settings .provider input[type=checkbox] { appearance:auto;accent-color:var(--accent);width:16px;height:16px;margin:0;cursor:pointer }
 #settings .provider input:disabled { cursor:default;opacity:.55 }
-#settings .provider.inactive strong { font-weight:500;color:var(--secondary) }
 #settings .key-needed { display:flex;align-items:center;gap:10px;margin-top:7px;color:var(--secondary);font-size:12px }
 #settings .key-needed button { font-size:12px;padding:4px 9px;min-height:28px;background:transparent;border-color:#62626d;color:var(--text);text-decoration:none }
 #settings .tutorial a { color:var(--link) }
@@ -251,10 +237,7 @@
 #settings .key-row input { background:var(--field) }
 #settings .folder { border-color:var(--line) }
 #settings .folder-path { margin-top:2px }
-#settings .backup-actions { display:flex;flex-wrap:wrap;gap:12px;margin-top:20px }
-#settings .backup-actions button { padding:10px 16px }
 #settings .help { color:var(--secondary);border-color:#62626d;vertical-align:middle;margin-left:6px }
-#settings.help-hidden .help { display:none }
 #settings .dev-note { display:none;color:#ceb3ec;background:#2c2535;border-left:2px solid #a783cf;padding:10px 12px;margin:12px 0;font-size:12px }
 #settings.narrow [data-page] { padding-top:22px }
 #settings.narrow .provider { grid-template-columns:minmax(0,1fr) 44px 44px;gap:8px }
@@ -284,8 +267,6 @@
 #settings .provider:has(.key-needed) { grid-template-columns:minmax(0,1fr) 44px 44px }
 #settings #setting-freesoundClientId { width:45%;min-width:0 }
 }
-/* Site headings read as quiet bands, not another layer of cards. */
-#settings .provider-category { font-size:12px }
 #settings .provider { padding-left:10px;padding-right:8px }
 #settings .freesound-originals { margin:0 0 18px 22px;padding:16px 0 0;border-top:1px solid var(--line) }
 #settings .freesound-originals h4 { font-size:13px;margin:0 0 8px }
@@ -294,9 +275,6 @@
 #settings .media-defaults button { background:transparent;border-color:transparent;padding:8px 12px;color:var(--secondary) }
 #settings .media-defaults button[aria-pressed=true] { background:color-mix(in srgb,var(--accent) 12%,var(--panel));color:var(--text);border-color:color-mix(in srgb,var(--accent) 65%,var(--line)) }
 #settings .search-editor { border:1px solid var(--line);border-radius:8px;padding:20px;margin-bottom:28px }
-#settings .search-editor-heading { display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:14px }
-#settings .search-editor-heading h3 { font-size:16px;margin-bottom:6px }
-#settings .search-editor-heading button { font-size:12px;flex-shrink:0 }
 #settings .search-editor .row { border-bottom:1px solid color-mix(in srgb,var(--line) 65%,transparent);padding:12px 0;gap:14px }
 #settings .search-editor .row select { width:210px;max-width:55% }
 #settings .search-editor-footer { display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:18px }
@@ -305,17 +283,15 @@
 #settings .site-exception small { display:block;font-size:12px;color:var(--secondary);margin-top:3px }
 #settings .site-exception>span:last-child { font-size:12px;color:var(--secondary) }
 #settings .empty-exceptions { font-size:13px;color:var(--secondary);padding:0 0 16px }
-#settings .exception-add { display:flex;justify-content:space-between;align-items:center;gap:12px;padding-top:16px;font-size:13px }
-#settings .exception-add select { max-width:55% }
 #settings.narrow .freesound-originals { margin-left:0 }
 #settings.narrow .search-editor { padding:14px }
-#settings.narrow .search-editor-heading, #settings.narrow .search-editor-footer { flex-wrap:wrap }
+#settings.narrow .search-editor-footer { flex-wrap:wrap }
 #settings.narrow .media-defaults { gap:4px }
 #settings.narrow .media-defaults button { padding:8px 10px }
 @media(max-width:620px) {
 #settings .freesound-originals { margin-left:0 }
 #settings .search-editor { padding:14px }
-#settings .search-editor-heading, #settings .search-editor-footer { flex-wrap:wrap }
+#settings .search-editor-footer { flex-wrap:wrap }
 #settings .media-defaults { gap:4px }
 #settings .media-defaults button { padding:8px 10px }
 }
@@ -324,12 +300,10 @@
 #settings .content>.searchbar { flex-shrink:0 }
 #settings .settings-matches { flex:0 0 100%;min-width:0;max-height:min(400px,45vh);overflow:auto;margin-top:12px }
 #settings .settings-matches[hidden] { display:none }
-#settings .matches-count { font-size:12px;line-height:1.5;color:var(--secondary);padding:0 2px 8px }
 #settings .settings-matches .result { display:flex;flex-direction:column;align-items:flex-start;width:100%;height:auto;background:transparent;border:0;border-bottom:1px solid var(--line);border-radius:0;margin:0;padding:11px 4px;font-size:13px;line-height:1.45;min-height:44px;overflow-wrap:anywhere;text-align:left }
 #settings .settings-matches .result:hover, #settings .settings-matches .result:focus-visible { background:var(--panel) }
 #settings .settings-matches .result:focus-visible { outline-offset:-2px }
 #settings .settings-matches .result small { font-size:12px;margin-top:4px;color:var(--secondary) }
-#settings.settings-searching nav>[data-nav] { display:none }
 /* Compact page identity, quiet headings, and representative group cards. */
 #settings .settings-heading { display:flex;align-items:baseline;gap:12px;min-width:0 }
 #settings .settings-heading>span { color:var(--secondary) }
@@ -395,9 +369,6 @@
 #settings .site-exception strong { font-size:13px }
 #settings .site-exception small { line-height:1.6;max-width:65ch }
 #settings .site-exception>span:last-child { color:var(--link);text-decoration:underline;text-underline-offset:3px }
-#settings .exception-add { border-top:1px solid var(--line);margin-top:12px;padding-top:12px }
-#settings .site-exceptions:has(.site-exception)+.exception-add { border-top:0;margin-top:0 }
-#settings .exception-add select { font-size:12px }
 #settings .empty-exceptions { padding:0;margin:0 }
 /* General uses one compact section rhythm rather than stacked large gaps. */
 
@@ -487,7 +458,7 @@
 #settings.sheet .folder { display: flex; align-items: center; gap: 14px; padding: 9px 0; border-bottom: 1px solid var(--line); }
 #settings.sheet .folder > span { flex: 1; font-weight: 500; }
 #settings.sheet .folder-path { display: block; font-weight: 400; font-size: 11.5px; color: var(--text-3); margin-top: 1px; }
-#settings.sheet .set-note, #settings.sheet .muted, #settings.sheet .section-intro { color: var(--text-3); font-size: 12px; }
+#settings.sheet .muted, #settings.sheet .section-intro { color: var(--text-3); font-size: 12px; }
 
 /* Sites and keys */
 #settings.sheet [data-page=sites]:not([hidden]) { display: grid; grid-template-columns: minmax(0,1.15fr) minmax(0,1fr); gap: 0 28px; align-content: start; }
@@ -499,20 +470,9 @@
 .st-head { font-size: 10.5px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--text-3); min-height: 26px; border-bottom-color: var(--line-2); }
 .st-head span:not(:first-child) { text-align: center; }
 .st-group { font-size: 11.5px; font-weight: 600; color: var(--text-3); padding: 12px 4px 4px; }
-#settings.sheet .st-addkey { flex: none; height: 20px; padding: 0 8px; font-size: 11px; border-radius: 10px; color: var(--warn, #e6b450); border-color: currentColor; background: none; }
-#settings.sheet input.cbx { appearance: none; width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid var(--line-2); background: var(--field, var(--bg)); justify-self: center; margin: 0; cursor: pointer; display: grid; place-items: center; }
-#settings.sheet input.cbx:checked { background: var(--accent); border-color: var(--accent); }
-#settings.sheet input.cbx:checked::after { content: ""; width: 8px; height: 4px; border-left: 2px solid var(--accent-ink, #151518); border-bottom: 2px solid var(--accent-ink, #151518); transform: translateY(-1px) rotate(-45deg); }
-#settings.sheet input.cbx:disabled { opacity: .35; cursor: default; }
 .kr { border: 1px solid var(--line); border-radius: var(--r-lg, 8px); background: var(--bg); }
 .kr + .kr { margin-top: 6px; }
 .kr.open { border-color: var(--line-2); }
-#settings.sheet .kr .kh { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 12px; width: 100%; border: 0; background: none; text-align: left; border-radius: var(--r-lg, 8px); }
-.kr .kh .grow { flex: 1; font-weight: 500; }
-.kr.open .kh .grow { font-weight: 600; }
-.kr .kh .plan { font-size: 11.5px; color: var(--text-3); }
-.kr .kh .stat { display: flex; align-items: center; gap: 6px; font-size: 12px; }
-.okdot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: currentColor; }
 .howto { counter-reset: st; display: flex; flex-direction: column; gap: 7px; margin: 2px 0 0; padding: 10px 12px; border-radius: var(--r, 6px); background: var(--surface); list-style: none; }
 .howto li { counter-increment: st; display: flex; gap: 9px; font-size: 12px; line-height: 1.4; color: var(--text-2); }
 .howto li::before { content: counter(st); flex: none; width: 17px; height: 17px; border-radius: 50%; display: grid; place-items: center; font: 600 10.5px var(--mono, monospace); background: var(--raised); color: var(--text); }
@@ -539,7 +499,6 @@
 
 /* Sites table on the existing .provider markup */
 #settings.sheet .provider { display: grid; grid-template-columns: minmax(0,1fr) 44px 44px 60px; align-items: center; gap: 12px; padding: 0 4px; min-height: 40px; border-bottom: 1px solid var(--line); }
-#settings.sheet .provider-category { font-size: 11.5px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text-3); margin: 0; padding: 0; }
 #settings.sheet .provider-identity { display: flex; align-items: center; gap: 8px; min-width: 0; }
 #settings.sheet .provider strong { font-size: 13px; font-weight: 500; color: var(--text); }
 #settings.sheet .provider-description { font-size: 11.5px; color: var(--text-3); }
@@ -787,7 +746,7 @@
 :root[data-theme="light"] #settings .switch { background: var(--line-2); }
 :root[data-theme="light"] #settings .switch:checked { background: var(--accent); }
 :root[data-theme="light"] #settings.sheet .switch:before { background: #ffffff; }
-:root[data-theme="light"] #settings .muted, :root[data-theme="light"] #settings .result small, :root[data-theme="light"] #settings .folder-path, :root[data-theme="light"] #settings .corner-label, :root[data-theme="light"] #settings .preview-caption, :root[data-theme="light"] #settings .review-date, :root[data-theme="light"] #settings .scope-note, :root[data-theme="light"] #settings .provider-category, :root[data-theme="light"] #settings .page-intro, :root[data-theme="light"] #settings .tutorial { color: var(--text-3); }
+:root[data-theme="light"] #settings .muted, :root[data-theme="light"] #settings .result small, :root[data-theme="light"] #settings .folder-path, :root[data-theme="light"] #settings .corner-label, :root[data-theme="light"] #settings .review-date, :root[data-theme="light"] #settings .scope-note, :root[data-theme="light"] #settings .tutorial { color: var(--text-3); }
 :root[data-theme="light"] #settings .tile, :root[data-theme="light"] #settings .live-preview, :root[data-theme="light"] #settings .effective, :root[data-theme="light"] #settings .result, :root[data-theme="light"] #settings .media-card { background: var(--surface); border-color: var(--line-2); }
 :root[data-theme="light"] #settings .pill, :root[data-theme="light"] #settings .recommended { background: var(--raised); border-color: var(--line-2); color: var(--text-2); }
 :root[data-theme="light"] #settings .help { color: var(--info); border-color: var(--info); }

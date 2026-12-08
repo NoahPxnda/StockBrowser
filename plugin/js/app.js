@@ -1019,21 +1019,6 @@
     // Same day, type and query give the same order: the day keeps a result list stable, tomorrow shuffles it.
     const mixSeed = () => { const d = new Date(); return `${window.__mixDay || `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`}|${state.kind}|${state.query}`; };
 
-    // A short note under the sub bar after the first page of an All search: how many each site found. It fades out.
-    let toastTimer = 0, toastHide = 0;
-    const COUNT_TOAST = false; // top per-site pill, off since 2026-11-25; set true to bring it back
-    function showCountToast(totals) {
-        const toast = $('#countToast');
-        const inAll = new Set(StockSiteSplit.splitByAll(state.sources.map(s => s.name), state.settings.notInAll).inAll);
-        const rows = state.sources.filter(s => inAll.has(s.name) && totals[s.name] > 0);
-        clearTimeout(toastTimer); clearTimeout(toastHide);
-        if (!rows.length) { toast.hidden = true; return; }
-        toast.replaceChildren(...rows.map(s => h('span', { text: s.label }, h('b', { text: Number(totals[s.name]).toLocaleString() }))));
-        toast.classList.remove('fade');
-        toast.hidden = false;
-        toastTimer = setTimeout(() => { toast.classList.add('fade'); toastHide = setTimeout(() => { toast.hidden = true; }, 500); }, 2000);
-    }
-
     // "All" asks every site separately and shows each site's results as soon as they arrive,
     // so one slow site (Openverse can take 15 s) doesn't hold up the rest.
     async function runSearch(reset, soft = false) {
@@ -1128,7 +1113,6 @@
             agg.fresh = (agg.fresh || 0) + fresh.length;
             state.dupeCount += all.length - fresh.length;
             updateResultInfo(agg);
-            if (COUNT_TOAST && state.site === 'all' && state.page === 1 && !agg.pending.size) showCountToast(agg.totals);
             if (fresh.length) $('#empty').hidden = true;
             paintLibView({ more: !reset });
         };

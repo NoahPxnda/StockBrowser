@@ -50,7 +50,7 @@
         pexelsKey: '', pixabayKey: 'x', braveKey: '', freesoundKey: 'x', freesoundClientId: '', freesoundToken: null,
         libraryDir: 'C:\\Users\\you\\Videos\\Stock Library', saveDirs: { video: '', sfx: 'D:\\SFX', music: '', image: '', texture: '', gif: '' },
         unsplashKey: '', flickrKey: 'x', smithsonianKey: 'x', shutterstockKey: 'x', youtubeKey: 'x', jamendoKey: 'x', giphyKey: 'x', youtubePlaylists: true, embedCovers: true, keyReminder: true, poolBins: { video: '', sfx: 'SFX', music: '', image: '', gif: '' }, poolBinsCurrent: false, projectBins: {}, notInAll: ['folders', 'brave'], youtubeMode: 'av', youtubeAudioFormat: 'mp3', youtubeFolders: ['C:/Users/you/Videos/yt-dlp'], ytdlpPath: '', videoQuality: '1080p', imageQuality: 'large',
-        soundQuality: 'hq-mp3', reuseAnyQuality: true, movePlayhead: true, searchDefaults: null, hoverVolume: 0.5, lastSite: 'all', lastKind: 'video', cardSize: {},
+        soundQuality: 'hq-mp3', reuseAnyQuality: true, movePlayhead: true, searchDefaults: null, hoverVolume: 0.5, cardSize: {},
         disabledSources: ['unsplash', 'cleveland', 'shutterstock', 'wikimedia', 'met'], knownSources: [], levelPreviews: true, compressVolume: false, normalizeSounds: 'off', ffmpegPath: '', textureQuality: '2k', localFolders: ['C:/Textures/Texturelabs', 'D:/Music', 'D:/Anime'], folderTypes: { 'D:/Music': 'music' }, onlineCovers: false, filters: { hideAi: true, minQuality: '', maxLength: 0, sort: 'popular', exclude: '' },
         // Chunk 219 defaults.
         textureTab: 'own', illustrationTab: 'own', musicCoverTitles: 'always', gifAutoplay: true, showUngroupedBelow: true, autoLoadMore: true, showAppearancePage: false,
@@ -117,16 +117,15 @@
             images: { pexels: 900, pixabay: 800, unsplash: 410, nasa: 200 },
         };
         const kind = { browse: 'video', sounds: 'audio', images: 'image' }[fixtureName];
-        const sites = { browse: ['pexels', 'pixabay', 'nasa', 'archive', 'youtube', 'vimeo'], sounds: ['freesound', 'pixabay', 'openverse'], images: ['pexels', 'pixabay', 'unsplash', 'nasa', 'wikimedia', 'brave'] }[fixtureName];
-        const notInAll = { browse: ['youtube', 'vimeo', 'folders'], sounds: ['openverse', 'folders'], images: ['wikimedia', 'brave', 'folders'] }[fixtureName];
-        const extra = { browse: { nasa: { vimeo: 200 } }, sounds: { freesound: { openverse: 43 } }, images: {} }[fixtureName]; // totals of sites outside All still count in the footer
+        const sites = { browse: ['pexels', 'pixabay', 'nasa', 'archive', 'youtube'], sounds: ['freesound', 'pixabay', 'openverse'], images: ['pexels', 'pixabay', 'unsplash', 'nasa', 'wikimedia', 'brave'] }[fixtureName];
+        const notInAll = { browse: ['youtube', 'folders'], sounds: ['openverse', 'folders'], images: ['wikimedia', 'brave', 'folders'] }[fixtureName];
+        const extra = { browse: {}, sounds: { freesound: { openverse: 43 } }, images: {} }[fixtureName]; // totals of sites outside All still count in the footer
         return { kind, extra, cards: cards[fixtureName], split: split[fixtureName], totals: totals[fixtureName], sites: [...sites, 'giphy'], notInAll };
     })();
     if (FIXTURE) {
-        if (!SOURCES.some(x => x.name === 'vimeo')) SOURCES.push({ name: 'vimeo', label: 'Vimeo', kinds: ['video'], keyUrl: 'https://vimeo.com/', needsKey: true, keySetting: 'vimeoKey' });
         SOURCES.find(x => x.name === 'pixabay').kinds.push('audio');
         Object.assign(settings, {
-            uiScale: 'fixed', hoverVolume: 0.64, lastKind: FIXTURE.kind, lastSite: 'all', notInAll: FIXTURE.notInAll, pexelsKey: 'x', unsplashKey: 'x', keyReminder: false, skipSilence: true, localFolders: [],
+            uiScale: 'fixed', hoverVolume: 0.64, notInAll: FIXTURE.notInAll, pexelsKey: 'x', unsplashKey: 'x', keyReminder: false, skipSilence: true, localFolders: [],
             disabledSources: SOURCES.map(x => x.name).filter(n => !FIXTURE.sites.includes(n) && n !== 'folders'),
         });
         window.__mixDay = '2026-11-20';
@@ -143,8 +142,8 @@
         searchDefaults: { version: 1, common: { hideAi: true, commercialOnly: false, hideShortForm: false, orientation: '', minQuality: '', maxLength: 0, sort: 'popular', cc0Only: false, exclude: '', gifType: 'gifs' },
             media: { video: { maxLength: 60 } }, sites: {}, siteMedia: { pexels: { video: { minQuality: '4k' } }, youtube: { video: { minQuality: '1080p' } } } } });
     // ?fixture=folders (chunk 218): the Folders board, your disk read-only. Roots: the library and two folders.
-    if (fixtureName === 'folders') Object.assign(settings, { uiScale: 'fixed', hoverVolume: 0.64, lastSite: 'disk', lastKind: 'video', keyReminder: false, libraryDir: 'C:\\Stock Library', localFolders: ['D:\\Projects', 'E:\\Samples'] });
-    if (libFixture) Object.assign(settings, { uiScale: 'fixed', hoverVolume: 0.64, lastKind: 'music', lastSite: 'folders', showUngroupedPanel: true, keyReminder: false, localFolders: ['C:\\Music'] });
+    if (fixtureName === 'folders') Object.assign(settings, { uiScale: 'fixed', hoverVolume: 0.64, keyReminder: false, libraryDir: 'C:\\Stock Library', localFolders: ['D:\\Projects', 'E:\\Samples'] });
+    if (libFixture) Object.assign(settings, { uiScale: 'fixed', hoverVolume: 0.64, showUngroupedPanel: true, keyReminder: false, localFolders: ['C:\\Music'] });
     if (setupStorage) {
         try {
             const saved = JSON.parse(localStorage.getItem(setupStorage));
@@ -849,6 +848,20 @@
         tagAdd: async (key, name) => { const l = (mockTags.get(key) || []).filter(t => t.name !== name); l.unshift({ name, ai: false }); mockTags.set(key, l); return l; },
         tagRemove: async (key, name) => { const l = (mockTags.get(key) || []).filter(t => t.name !== name); mockTags.set(key, l); return l; },
         onProgress: fn => { progressFn = fn; },
+        onMaximized: () => {},
+        onUiScale: () => {},
+        resetToDefaults: async () => {},
+        openFolder: async () => {},
+        onAskLeave: () => {},
+        importDropped: async () => ({ outcome: { refused: true }, text: 'Adding dropped files needs the real app.' }),
+        stopDrop: () => {},
+        onDropProgress: () => {},
+        pathsForFiles: files => Array.from(files || [], f => f.path || '').filter(Boolean),
+        canUninstall: async () => false,
+        uninstall: async () => {},
+        ramView: () => {},
+        onPoolFresh: () => {},
+        onTrimMemory: () => {},
         onYtdlpNotice: cb => { (window.__fire ||= {}).ytdlp = cb; }, // test hook: raises the bot notice
     };
 })();

@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { derive, appearance, DEFAULTS } = require('../plugin/core/appearance.js');
 const { DEFAULTS: SETTINGS } = require('../plugin/core/settings.js');
+const { tempDir } = require('./helpers');
 
 test('Chunk 89: text on the main colour stays readable', () => {
     assert.strictEqual(derive('#ffd84a').accentInk, '#1a0d06');
@@ -76,9 +77,8 @@ test('Chunk 216: Graphite accent tokens come from the primary colour', () => {
 });
 
 test('theme defaults to dark, saves light, rejects unknown values', () => {
-    const os = require('os'), path = require('path'), fs = require('fs');
     const { Settings } = require('../plugin/core/settings');
-    const s = new Settings(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'theme-')), 'settings.json'));
+    const s = new Settings(path.join(tempDir(), 'settings.json'));
     assert.equal(s.get('theme'), 'dark');
     assert.equal(s.update({ theme: 'light' }).theme, 'light');
     assert.equal(s.update({ theme: 'sepia' }).theme, 'dark');

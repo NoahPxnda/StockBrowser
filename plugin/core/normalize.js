@@ -29,15 +29,6 @@ function soundSettings(raw) {
     return out;
 }
 
-// The name a normalized copy is stored under. With the default numbers it's just the mode, so copies made
-// before these settings existed stay valid; other numbers get their own copy ("loudness_i-23_tp-1.5_lra11").
-function modeKey(mode, raw) {
-    const s = soundSettings(raw);
-    if (mode === 'loudness' && (s.lufs !== LUFS_TARGET || s.truePeak !== TP_TARGET || s.lra !== SOUND_DEFAULTS.lra)) return `loudness_i${s.lufs}_tp${s.truePeak}_lra${s.lra}`;
-    if (mode === 'peak' && s.peak !== PEAK_TARGET) return `peak_${s.peak}`;
-    return mode;
-}
-
 function candidates(custom) {
     const list = [];
     if (custom) list.push(custom);
@@ -258,4 +249,4 @@ class Normalizer {
     }
 }
 
-module.exports = { killAll, Normalizer, PEAK_TARGET, LUFS_TARGET, SOUND_DEFAULTS, soundSettings, modeKey };
+module.exports = { killAll, Normalizer, PEAK_TARGET, LUFS_TARGET, SOUND_DEFAULTS, soundSettings };

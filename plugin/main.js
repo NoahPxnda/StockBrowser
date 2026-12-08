@@ -526,7 +526,6 @@ async function folderCards(items) {
 // Manual edits commit to the stable organization store. No media file is touched.
 function organizationEdit(action) { const result = action(); searcher.cache.clear(); return result; }
 const ungroupCard = (key, revision) => organizationEdit(() => org().ungroup(key, revision));
-const moveCard = (key, name, artist, revision) => organizationEdit(() => org().edit({ action: 'rename', keys: [key], label: name, artist, expectedRevision: revision }));
 const setFranchiseTag = (key, tag) => organizationEdit(() => org().metadata(key, 'tag', cleanOrganizationName(tag).slice(0, TAG_LIMIT)));
 const setDivider = (key, label) => organizationEdit(() => org().divider(key, label));
 

@@ -5,14 +5,6 @@ const path = require('node:path');
 const norm = p => path.resolve(p).toLowerCase();
 const within = (dir, root) => { const r = path.relative(root, dir); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)); };
 
-// Files below a folder, all depths (what the tree shows next to it).
-function countUnder(dirs, dir) {
-    const base = norm(dir);
-    let n = 0;
-    for (const [d, c] of dirs) if (within(norm(d), base)) n += c.files.length;
-    return n;
-}
-
 // Direct subfolders of a folder, A-Z (empty ones included: they are on the disk).
 function subfolders(dirs, dir) {
     const base = norm(dir), out = [];
@@ -144,4 +136,4 @@ function view(dirs, allRoots, dir, { kind = '', query = '' } = {}) {
     return { path: open, up: open ? parentOf(roots, open) : null, crumb: parts.length || !open ? parts : outsideCrumb(open), tree: treeRows(dirs, roots, open, added), subs, files, total: ix.below.get(base) || 0, searched: words.length > 0, matches };
 }
 
-module.exports = { within, outsideCrumb, view, treeRows, mergeRoots, subfolders, countUnder, crumb, parentOf };
+module.exports = { within, outsideCrumb, view, treeRows, mergeRoots, subfolders, crumb, parentOf };

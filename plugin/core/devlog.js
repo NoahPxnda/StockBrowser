@@ -19,13 +19,6 @@ function isCancelled(error) { return error?.cancelled === true || error?.name ==
 function label(value, fallback = 'unknown') {
     return typeof value === 'string' && /^[a-zA-Z0-9_:.+-]{1,100}$/.test(value) && !/sk-|AIza|Bearer|token|secret|cookie|password/i.test(value) ? value : fallback;
 }
-function scrub(text) {
-    return String(text ?? '').slice(0, 12000)
-        .replace(/https?:\/\/[^\s"'<>]+/gi, '[url]')
-        .replace(/(?:[a-z]:[\\/]|\\\\|\/)[^\s"'<>)]*/gi, '[path]')
-        .replace(/(?:sk-[\w-]+|AIza[\w-]+|Bearer\s+\S+|(?:token|key|password|cookie|secret)\s*[:=]\s*\S+)/gi, '[hidden]')
-        .slice(0, 800);
-}
 function stackFrames(value) {
     if (typeof value !== 'string') return undefined;
     const frames = [];
@@ -273,17 +266,6 @@ class DevLog {
         try {
             if (this.marker && JSON.parse(fs.readFileSync(this.marker, 'utf8')).sessionId === this.sessionId) fs.writeFileSync(this.marker, JSON.stringify({ sessionId: this.sessionId, clean: true }));
         } catch { /* leave interruption evidence */ }
-    }
-    // Newest parsed rows of the current dev.log (oldest first); bad lines are skipped.
-    readRecent({ area, limit = 200 } = {}) {
-        this.flush();
-        let text = '';
-        try { text = fs.readFileSync(this.file, 'utf8'); } catch { return []; }
-        const rows = [];
-        for (const line of text.split('\n')) {
-            try { const r = JSON.parse(line); if (!area || r.area === area) rows.push(r); } catch { /* bad line */ }
-        }
-        return rows.slice(-Math.min(Math.max(limit | 0, 1), 300));
     }
     check(name, data = {}) { if (this.checks) { this.write('info', 'check', name, data); this.flush(); } }
     info(area, msg, extra) { this.write('info', area, msg, extra); }

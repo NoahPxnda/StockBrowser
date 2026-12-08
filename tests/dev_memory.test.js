@@ -46,7 +46,7 @@ test('Folders omits the Pinned section until a pin resolves, then hides it on la
     const row = { path: 'fixture', name: 'fixture' };
     const paint = vm.runInNewContext(source.slice(source.indexOf('    function paintTreeRows('), source.indexOf('    function paintTree()'))
         + '\npaintTreeRows', { $: () => box, disk: { path: '', view: { tree: [row] } }, diskUi: () => ui,
-        visibleRows: () => [row], rowOf: value => value === row.path ? row : null, dkey: x => x, escD: x => x,
+        visibleRows: () => [row], rowOf: value => value === row.path ? row : null, dkey: x => x, esc: x => x,
         FOLDER_SVG: () => '', PIN_SVG: () => '', treeRowHtml: entry => entry.name });
     for (const pins of [[], ['missing'], ['fixture'], []]) {
         ui.pins = pins;

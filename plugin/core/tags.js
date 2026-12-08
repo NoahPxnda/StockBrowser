@@ -174,16 +174,6 @@ class Tags {
         return this.shown(key);
     }
 
-    // { key: [{ name, ai }] } for the keys that have tags.
-    forKeys(keys) {
-        const out = {};
-        for (const k of keys) {
-            const s = this.shown(k);
-            if (s.length) out[k] = s;
-        }
-        return out;
-    }
-
     // [{ name, count, ai }] over everything, most used first: the Tag filter's list.
     counts(include = this.include || (() => true)) {
         const map = new Map();
@@ -198,12 +188,6 @@ class Tags {
             }
         }
         return [...map.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
-    }
-
-    // Does this key show this tag (case ignored)?
-    hasTag(key, name) {
-        const low = tagKey(name);
-        return this.shown(key).some(t => tagKey(t.name) === low);
     }
 }
 

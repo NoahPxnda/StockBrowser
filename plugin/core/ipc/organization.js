@@ -1,8 +1,7 @@
 // Organization IPC: group/section edits and undo, franchise and divider names.
 // Called once from main.js with the main process' own services; tests call it with fakes.
-const { orderRank } = require('../editactions');
 const { staleError } = require('../organization');
-const rankOf = g => orderRank({ division: g.division, role: g.role, type: g.metadata?.value?.legacyType, parentId: g.parent?.value, order: g.order?.value });
+const { rankOf } = require('../libraryorganization');
 
 // Steps are { edit } or { sections }, applied in order; a membership edit confirms itself.
 function validSteps(steps) {

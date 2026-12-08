@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
-const { scanHealth, findMoved, findMovedMany } = require('../plugin/core/libraryhealth');
+const { scanHealth, findMovedMany } = require('../plugin/core/libraryhealth');
 const { Library } = require('../plugin/core/library');
 const { ResolveBridge } = require('../plugin/core/resolve');
 const { fakeResolve } = require('./fake_resolve');
@@ -25,13 +25,13 @@ test('scanHealth reports a missing file and an offline root, nothing for a prese
     assert.deepStrictEqual(r.offline, [{ root: gone, keys: ['c'] }]);
 });
 
-test('findMoved finds a moved file by name and size', () => {
+test('findMovedMany finds a moved file by name and size', () => {
     const dir = tempDir();
     fs.mkdirSync(path.join(dir, 'a', 'b'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'a', 'b', 'clip.mp4'), 'abc');
     fs.writeFileSync(path.join(dir, 'a', 'clip.mp4'), 'abcdef'); // same name, other size
-    assert.strictEqual(findMoved(dir, 'clip.mp4', 3), path.join(dir, 'a', 'b', 'clip.mp4'));
-    assert.strictEqual(findMoved(dir, 'nope.mp4', 3), null);
+    assert.strictEqual(findMovedMany(dir, [{ name: 'clip.mp4', size: 3 }]).get('clip.mp4|3'), path.join(dir, 'a', 'b', 'clip.mp4'));
+    assert.strictEqual(findMovedMany(dir, [{ name: 'nope.mp4', size: 3 }]).get('nope.mp4|3'), undefined);
 });
 
 test('removeEntry drops the entry and keeps the file', () => {

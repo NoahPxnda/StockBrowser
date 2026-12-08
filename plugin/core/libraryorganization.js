@@ -1036,4 +1036,4 @@ class LibraryOrganization {
     }
 }
 
-module.exports = { LibraryOrganization, divisionOf, dropEmptied };
+module.exports = { LibraryOrganization, divisionOf, dropEmptied, rankOf };

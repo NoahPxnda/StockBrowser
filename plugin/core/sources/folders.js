@@ -763,15 +763,6 @@ async function folderCounts(settings) {
     return counts;
 }
 
-// The names a card can be merged into: other groups of the same family. [{ name, artist }]
-function groupNames(key) {
-    const g = grouped.byId.get(String(key).split(':').pop());
-    if (!g) return grouped.groups.filter(x => x.type === 'series').map(x => ({ id: x.id, division: x.division, revision: x.revision, name: x.title, artist: '' })); // a single video: the franchises it can join
-    const family = x => x.type === 'series' || x.type === 'season' ? 'video' : x.type;
-    const base = g.type === 'season' ? g.series : g;
-    return grouped.groups.filter(x => family(x) === family(base) && x !== base).map(x => ({ id: x.id, division: x.division, revision: x.revision, name: x.title, artist: x.artist || '' }));
-}
-
 // Every group on the Folders tab, flat: [{ id, type, name, artist, show?, section?, franchise?, count, examples }].
 // Refresh the scan before listing current groups for editing and discovery.
 async function groupList(settings) {
@@ -787,18 +778,10 @@ async function groupList(settings) {
     return out;
 }
 
-// The franchise tag of a file (card key), or ''; and the tags with counts for the Tag filter list.
-const franchiseTagOf = key => grouped.tagByKey.get(key) || '';
-function franchiseTagCounts() {
-    const n = new Map();
-    for (const t of grouped.tagByKey.values()) n.set(t, (n.get(t) || 0) + 1);
-    return [...n].map(([name, count]) => ({ name, count, ai: false, franchise: true }));
-}
-
 // Keys of the files inside an album, series or season card (from the last scan).
 function memberKeys(key) {
     const g = grouped.byId.get(String(key).split(':').pop());
     return g ? g.memberKeys || g.files.map(fileKey) : [];
 }
 
-module.exports = { typeAllows, setOrganization, setCacheFile, setTrace, groupsOf, NAME, KINDS, TYPES, setTagsReader, visible, search, asset, assetByKey, openGroup, withTags, rescan, allFiles, folderCounts, diskView, memberKeys, groupNames, groupList, franchiseTagOf, franchiseTagCounts, FolderIndex, makeExcluder, groupAsset, fileKey, __setIndex, libraryFiles, entfilter, flush: () => { index.flush(); linkIndex.flush(); }, label: 'Your folders', keyUrl: '' };
+module.exports = { typeAllows, setOrganization, setCacheFile, setTrace, groupsOf, NAME, KINDS, TYPES, setTagsReader, visible, search, asset, assetByKey, openGroup, withTags, rescan, allFiles, folderCounts, diskView, memberKeys, groupList, FolderIndex, makeExcluder, groupAsset, fileKey, __setIndex, libraryFiles, entfilter, flush: () => { index.flush(); linkIndex.flush(); }, label: 'Your folders', keyUrl: '' };

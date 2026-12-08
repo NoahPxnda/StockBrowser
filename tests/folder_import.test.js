@@ -2,7 +2,6 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
 const folders = require('../plugin/core/sources/folders');
 const { episodeNumber } = require('../plugin/core/groupnames');
 const { LocalMedia } = require('../plugin/core/localmedia');
@@ -10,11 +9,7 @@ const { Normalizer } = require('../plugin/core/normalize');
 const { groupCover, onlineCover } = require('../plugin/core/covers');
 const { tempSettings, tempDir, fakeFetch } = require('./helpers');
 
-function haveFfmpeg() {
-    try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; }
-}
 const touch = (...parts) => { const p = path.join(...parts); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, 'x'); return p; };
-const ff = (...args) => execFileSync('ffmpeg', ['-loglevel', 'error', '-y', ...args]);
 const find = (settings, kind, query = '', groups = true) => folders.search({ query, kind, page: 1, perPage: 100, groups }, { settings });
 
 test('episode names', () => {

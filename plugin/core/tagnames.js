@@ -76,12 +76,6 @@ const MUSIC = [
 
 const LISTS = { visual: VISUAL, sound: SOUND, music: MUSIC };
 
-// Which list a file uses: pictures and video frames, music, or sound effects.
-function listFor(asset) {
-    if (asset.kind !== 'audio') return 'visual';
-    return asset.category === 'music' ? 'music' : 'sound';
-}
-
 // tag name -> other spellings found in titles (lower case; punctuation is ignored)
 const ALIASES = {
     'Greenscreen': ['green screen', 'chroma key', 'chromakey'],

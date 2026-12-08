@@ -49,6 +49,5 @@ function findMovedMany(root, wanted, depth = 6) {
     walk(root, depth);
     return found;
 }
-const findMoved = (root, name, size, depth = 6) => findMovedMany(root, [{ name, size }], depth).get(`${name.toLowerCase()}|${size}`) || null;
 
-module.exports = { scanHealth, findMoved, findMovedMany };
+module.exports = { scanHealth, findMovedMany };

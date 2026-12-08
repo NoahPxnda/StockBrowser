@@ -21,7 +21,7 @@ test('Chunk 149: uninstalling removes only the panel folder, never settings, his
     const removes = iss.slice(iss.indexOf('[UninstallDelete]'), iss.indexOf('[Code]')).split(/\r?\n/).filter(l => /^Type:/.test(l));
     assert.deepEqual(removes, ['Type: filesandordirs; Name: "{app}"']);
     const plugin = path.resolve(__dirname, '../plugin');
-    const settingsFile = require('../plugin/core/settings').settingsFile?.() || path.join(process.env.APPDATA || '', 'StockBrowser', 'settings.json');
+    const settingsFile = require('../plugin/core/settings').defaultSettingsPath();
     assert.ok(!path.resolve(settingsFile).startsWith(plugin + path.sep), 'settings live outside the panel folder');
     const text = uninstallMessage({ libraryDir: 'D:/Stock Library', dataDir: 'C:/Users/x/AppData/Roaming/StockBrowser' });
     assert.ok(text.includes('D:/Stock Library'));

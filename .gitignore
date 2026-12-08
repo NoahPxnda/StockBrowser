@@ -2,10 +2,7 @@ node_modules/
 plugin/WorkflowIntegration.node
 dist/
 .claude/worktrees/
-.chunk58-temp/
-.handoffs/
 .test-tmp/
 # Planning paperwork: its own private repo, backed up by tools/autobackup.sh
 paperwork/
-.grill/
 outputs/

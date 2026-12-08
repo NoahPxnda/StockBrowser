@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync, spawnSync } = require('child_process');
 const { Library, looksLikeHtml } = require('../plugin/core/library');
-const { Normalizer, soundSettings, modeKey, SOUND_DEFAULTS } = require('../plugin/core/normalize');
+const { Normalizer, soundSettings, SOUND_DEFAULTS } = require('../plugin/core/normalize');
 const { firstSoundAt } = require('../plugin/js/loudness');
 const { asset: jamendoAsset } = require('../plugin/core/sources/jamendo');
 const { tempSettings, tempDir } = require('./helpers');
@@ -70,11 +70,6 @@ test('Advanced sound numbers: kept in range, defaults keep the old normalized co
     assert.deepEqual(soundSettings(undefined), SOUND_DEFAULTS);
     assert.deepEqual(soundSettings({ lufs: -99, truePeak: 3, lra: '', peak: 'x', silenceDb: -30, silenceMin: 0.25 }),
         { lufs: -40, truePeak: 0, lra: 11, peak: -1, silenceDb: -30, silenceMin: 0.3 });
-    assert.equal(modeKey('loudness', SOUND_DEFAULTS), 'loudness');
-    assert.equal(modeKey('peak', { silenceDb: -40 }), 'peak', 'skip-silence numbers never change the file');
-    assert.equal(modeKey('loudness', { lufs: -23 }), 'loudness_i-23_tp-1.5_lra11');
-    assert.equal(modeKey('peak', { peak: -3 }), 'peak_-3');
-    assert.equal(modeKey('off', { lufs: -23 }), 'off');
 });
 
 test('Skip silence level: a lower level finds quieter sound', () => {
@@ -96,7 +91,7 @@ test('loudness at -23 LUFS with real ffmpeg measures -23 and gets its own copy',
     const asset = { key: 'x:audio:1', source: 'x', id: '1', kind: 'audio', title: 'pink', duration: 8, variants: [{ quality: 'hq', url: 'https://x.example/p.wav', ext: 'wav' }] };
     const base = await lib.ensure(asset);
     const norm = new Normalizer(settings);
-    const key = modeKey('loudness', settings.get('soundAdvanced'));
+    const key = 'loudness_i-23_tp-1.5_lra11';
     const r = await lib.ensureDerived(asset.key, base, key, (i, o) => norm.normalize(i, o, 'loudness'));
     assert.match(r.path, /_norm-loudness_i-23_tp-1\.5_lra11\.wav$/);
     const out = spawnSync('ffmpeg', ['-hide_banner', '-nostats', '-i', r.path, '-af', 'ebur128', '-f', 'null', '-'], { encoding: 'utf8' }).stderr;

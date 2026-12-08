@@ -714,7 +714,6 @@ class Library {
             }
         });
     }
-    relinkEntry(key, file) { this.relinkEntries({ [key]: file }); }
 
     categoryOverrides() {
         return this.readIndex().overrides || {};

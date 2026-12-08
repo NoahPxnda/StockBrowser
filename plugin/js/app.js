@@ -243,7 +243,7 @@
         const ctx = { make: (text, count) => { const card = madeUpGroup(text, count); made.push(card.group.id); return card; } };
         let view = before;
         for (const step of steps) {
-            const next = window.StockEditLocal.apply(view, realStepsLocal(step), ctx);
+            const next = window.StockEditLocal.apply(view, step, ctx);
             if (!next) return null;
             view = next.view;
         }
@@ -256,7 +256,6 @@
         editDone(label, { quiet });
         return { created: made };
     }
-    const realStepsLocal = step => step; // the page's own copy knows the made-up ids
     // Once the draft names a made-up group, its card (and every copy Undo/Redo hold) takes the real id,
     // so drags, menus and the tree, which look groups up in manualChoices, find it.
     function adoptRealIds() {
@@ -1294,8 +1293,6 @@
         clearTimeout(paintBotNotice.timer);
         paintBotNotice.timer = setTimeout(paintBotNotice, Math.max(0, botUntil - Date.now()));
     });
-    window.__notices = notices; // test hook: the notice queue
-    window.__toast = toast; // test hook: raise a toast with exact text (redesign check)
 
     function updateResultInfo(result) {
         const n = state.items.filter(i => !i.inlineOf).length;
@@ -2297,9 +2294,8 @@
     const dividerOrder = owner => [...new Set([...document.querySelectorAll(DIVIDER_SEL)].filter(el => el.dataset.owner === owner).map(el => el.dataset.section))];
     const groupById = id => manualChoices?.groups.find(g => g.id === id);
     const groupItemById = id => state.items.find(i => i.group?.id === id);
-    // Files shown in a set's open panel, in order; "sectionOf" is the disc divider each belongs to.
+    // Files shown in a set's open panel, in order.
     const membersOf = id => { const key = groupItemById(id)?.key; return key ? state.items.filter(i => i.inlineOf === key && !i.group) : []; };
-    const sectionOf = key => itemByKey(key)?.sectionId || null;
     const cancelMoveDrag = () => endEditDrag();
 
     // ---------- Edit library drag and drop (chunk 265) ----------
@@ -6065,7 +6061,6 @@
     const PIN_SVG = on => `<svg width="13" height="13" viewBox="0 0 16 16" fill="${on ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M6 2h4l-.6 4 2.1 2.5v1H4.5v-1L6.6 6zM8 9.5V14"/></svg>`;
     const PANEL_SVG = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.6"/><path d="M6 3v10"/></svg>';
     const compact = n => n >= 1000 ? `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k` : String(n);
-    const escD = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
     const dkey = p => String(p).replace(/[\\/]+$/, '').toLowerCase();
     const SORT_LABELS = { name: 'Name', files: 'Files', mod: 'Date modified' };
     const NAT = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
@@ -6106,14 +6101,14 @@
     }
     function tileHtml(d) {
         const pin = isPinned(d.path);
-        return `<div class="ft" role="button" tabindex="0" data-path="${escD(d.path)}" aria-label="Open folder ${escD(d.name)}"><span class="fi">${FOLDER_SVG(18)}</span><span class="tx"><span class="n">${escD(d.name)}</span><span class="s">${d.files == null ? 'folder' : d.files === 1 ? '1 file' : d.files ? `${compact(d.files)} files` : 'empty'}${d.folders ? ` · ${plural(d.folders, 'folder')}` : ''}</span></span><button type="button" class="pin${pin ? ' is' : ''}" data-pin aria-label="${pin ? 'Unpin' : 'Pin'} ${escD(d.name)}" title="${pin ? 'Unpin' : 'Pin to top'}">${PIN_SVG(pin)}</button></div>`;
+        return `<div class="ft" role="button" tabindex="0" data-path="${esc(d.path)}" aria-label="Open folder ${esc(d.name)}"><span class="fi">${FOLDER_SVG(18)}</span><span class="tx"><span class="n">${esc(d.name)}</span><span class="s">${d.files == null ? 'folder' : d.files === 1 ? '1 file' : d.files ? `${compact(d.files)} files` : 'empty'}${d.folders ? ` · ${plural(d.folders, 'folder')}` : ''}</span></span><button type="button" class="pin${pin ? ' is' : ''}" data-pin aria-label="${pin ? 'Unpin' : 'Pin'} ${esc(d.name)}" title="${pin ? 'Unpin' : 'Pin to top'}">${PIN_SVG(pin)}</button></div>`;
     }
     function folderRowHtml(d) {
         const pin = isPinned(d.path);
-        return `<div class="fr" data-path="${escD(d.path)}" tabindex="0"><span class="ico">${FOLDER_SVG(16)}</span><span class="trunc">${escD(d.name)}</span><span class="num">${d.folders || '–'}</span><span class="num">${d.files == null ? '–' : compact(d.files)}</span><span class="num l">${fmtDay(d.mtime)}</span><button type="button" class="pin${pin ? ' is' : ''}" data-pin aria-label="${pin ? 'Unpin' : 'Pin'} ${escD(d.name)}">${PIN_SVG(pin)}</button></div>`;
+        return `<div class="fr" data-path="${esc(d.path)}" tabindex="0"><span class="ico">${FOLDER_SVG(16)}</span><span class="trunc">${esc(d.name)}</span><span class="num">${d.folders || '–'}</span><span class="num">${d.files == null ? '–' : compact(d.files)}</span><span class="num l">${fmtDay(d.mtime)}</span><button type="button" class="pin${pin ? ' is' : ''}" data-pin aria-label="${pin ? 'Unpin' : 'Pin'} ${esc(d.name)}">${PIN_SVG(pin)}</button></div>`;
     }
     function fileRowHtml(f) {
-        return `<div class="fr file" data-key="${escD(f.key)}" tabindex="0"><span class="th">${f.thumb ? `<img src="${escD(f.thumb)}" alt="" loading="lazy">` : ''}</span><span class="trunc">${escD(f.title || f.name || '')}</span><span class="num l">${escD(f.kind || '')}${f.duration ? ` · ${fmtDuration(f.duration, f.kind)}` : ''}</span><span class="num">${f.width ? `${f.width}×${f.height}` : ''}</span><span class="num l">${fmtDay(f.mtime)}</span><span></span></div>`;
+        return `<div class="fr file" data-key="${esc(f.key)}" tabindex="0"><span class="th">${f.thumb ? `<img src="${esc(f.thumb)}" alt="" loading="lazy">` : ''}</span><span class="trunc">${esc(f.title || f.name || '')}</span><span class="num l">${esc(f.kind || '')}${f.duration ? ` · ${fmtDuration(f.duration, f.kind)}` : ''}</span><span class="num">${f.width ? `${f.width}×${f.height}` : ''}</span><span class="num l">${fmtDay(f.mtime)}</span><span></span></div>`;
     }
     // The loaded files of the open folder: the first page(s) in the chosen order. The listing is whole; the panel shows 120 more per page.
     const diskShown = () => sortedFiles(disk.view.files).slice(0, StockLoadMore.diskPage(disk.view.files.length, state.page).to);
@@ -6123,7 +6118,7 @@
         top.hidden = state.site !== 'disk' || !v || !v.path;
         if (top.hidden) return;
         const parts = v.crumb, pin = isPinned(v.path);
-        const path = parts.map((c, i) => `${i ? '<span class="sep">›</span>' : ''}${i === parts.length - 1 ? `<h2>${escD(c.name)}</h2>` : `<button type="button" data-path="${escD(c.path)}" title="${escD(c.path)}">${escD(c.name)}</button>`}`).join('');
+        const path = parts.map((c, i) => `${i ? '<span class="sep">›</span>' : ''}${i === parts.length - 1 ? `<h2>${esc(c.name)}</h2>` : `<button type="button" data-path="${esc(c.path)}" title="${esc(c.path)}">${esc(c.name)}</button>`}`).join('');
         const meta = v.searched ? '' : `${v.subs.length ? `${plural(v.subs.length, 'folder')} · ` : ''}${plural(v.total, 'file')}`;
         const subs = v.searched ? [] : sortedSubs(v.subs), list = u.view === 'list' && !v.searched;
         const head = `<div class="fhead"><div class="path" aria-label="Folder path">${path}</div><span class="meta">${meta}</span><span class="grow"></span><button type="button" class="btn sm" data-pin aria-pressed="${pin}">${PIN_SVG(pin)} ${pin ? 'Pinned' : 'Pin folder'}</button></div>`;
@@ -6154,18 +6149,18 @@
     }
     function treeRowHtml(r, i) {
         const on = dkey(r.path) === dkey(disk.path), q = !!disk.filter.trim(), open = q || isOpenDir(r.path), pin = isPinned(r.path);
-        return `<div class="ti${r.depth ? '' : ' root'}${r.group ? ' group' : ''}${on ? ' on' : ''}${r.empty ? ' empty' : ''}${disk.kb === i ? ' kb' : ''}" role="treeitem" aria-level="${r.depth + 1}"${r.kids ? ` aria-expanded="${open}"` : ''} aria-selected="${on}" data-path="${escD(r.path)}" style="--pad:${6 + r.depth * 22}px" title="${escD(r.path)}"><button type="button" class="chev${r.kids ? (open ? ' open' : '') : ' none'}" data-chev tabindex="-1" aria-label="${open ? 'Collapse' : 'Expand'} ${escD(r.name)}">${CHEV_SVG}</button><span class="ico">${FOLDER_SVG(15)}</span><span class="nm">${escD(r.name)}${r.added ? '<small title="Also added on its own in Settings. Listed once, here.">· also added</small>' : ''}</span>${r.empty ? '<span class="tag">empty</span>' : `<span class="cnt">${compact(r.count)}</span>`}${r.group ? '' : `<button type="button" class="pin${pin ? ' is' : ''}" data-pin tabindex="-1" aria-label="${pin ? 'Unpin' : 'Pin'} ${escD(r.name)}" title="${pin ? 'Unpin' : 'Pin to top'}">${PIN_SVG(pin)}</button>`}</div>`;
+        return `<div class="ti${r.depth ? '' : ' root'}${r.group ? ' group' : ''}${on ? ' on' : ''}${r.empty ? ' empty' : ''}${disk.kb === i ? ' kb' : ''}" role="treeitem" aria-level="${r.depth + 1}"${r.kids ? ` aria-expanded="${open}"` : ''} aria-selected="${on}" data-path="${esc(r.path)}" style="--pad:${6 + r.depth * 22}px" title="${esc(r.path)}"><button type="button" class="chev${r.kids ? (open ? ' open' : '') : ' none'}" data-chev tabindex="-1" aria-label="${open ? 'Collapse' : 'Expand'} ${esc(r.name)}">${CHEV_SVG}</button><span class="ico">${FOLDER_SVG(15)}</span><span class="nm">${esc(r.name)}${r.added ? '<small title="Also added on its own in Settings. Listed once, here.">· also added</small>' : ''}</span>${r.empty ? '<span class="tag">empty</span>' : `<span class="cnt">${compact(r.count)}</span>`}${r.group ? '' : `<button type="button" class="pin${pin ? ' is' : ''}" data-pin tabindex="-1" aria-label="${pin ? 'Unpin' : 'Pin'} ${esc(r.name)}" title="${pin ? 'Unpin' : 'Pin to top'}">${PIN_SVG(pin)}</button>`}</div>`;
     }
     // Only the scrolling part (the filter box keeps its focus while you type).
     function paintTreeRows() {
         const v = disk.view, box = $('#diskTree .t-scroll');
         if (!box) return;
         const u = diskUi(), rows = visibleRows(), pins = u.pins.map(rowOf).filter(Boolean);
-        const pinRow = r => { const up = r.parent && rowOf(r.parent); return `<div class="ti${dkey(r.path) === dkey(disk.path) ? ' on' : ''}" data-path="${escD(r.path)}" style="--pad:6px" title="${escD(r.path)}"><span class="ico">${FOLDER_SVG(15)}</span><span class="nm">${escD(r.name)}${up ? `<small>${escD(up.name)}</small>` : ''}</span><button type="button" class="pin is" data-pin tabindex="-1" aria-label="Unpin ${escD(r.name)}" title="Unpin">${PIN_SVG(true)}</button></div>`; };
+        const pinRow = r => { const up = r.parent && rowOf(r.parent); return `<div class="ti${dkey(r.path) === dkey(disk.path) ? ' on' : ''}" data-path="${esc(r.path)}" style="--pad:6px" title="${esc(r.path)}"><span class="ico">${FOLDER_SVG(15)}</span><span class="nm">${esc(r.name)}${up ? `<small>${esc(up.name)}</small>` : ''}</span><button type="button" class="pin is" data-pin tabindex="-1" aria-label="Unpin ${esc(r.name)}" title="Unpin">${PIN_SVG(true)}</button></div>`; };
         box.innerHTML = (pins.length ? `<div class="sec"><span>Pinned</span><i class="ln"></i><button type="button" data-act="secPins">${u.pinsHidden ? 'Show' : 'Hide'}</button></div>${u.pinsHidden ? '' : pins.map(pinRow).join('')}`
             : '')
             + '<div class="sec"><span>Your folders</span><i class="ln"></i><button type="button" data-act="expandAll">Expand all</button></div>'
-            + (rows.length ? rows.map(treeRowHtml).join('') : `<div class="hint">${v && v.tree.length ? `No folder named “${escD(disk.filter)}”.` : 'No folders added yet.'}</div>`);
+            + (rows.length ? rows.map(treeRowHtml).join('') : `<div class="hint">${v && v.tree.length ? `No folder named “${esc(disk.filter)}”.` : 'No folders added yet.'}</div>`);
     }
     function paintTree() {
         const v = disk.view, t = $('#diskTree'), u = diskUi();
@@ -6173,12 +6168,12 @@
         t.style.setProperty('--sw', `${u.width}px`);
         if (u.rail) {
             const pins = u.pins.map(rowOf).filter(Boolean), roots = (v ? v.tree : []).filter(r => !r.group && (!r.depth || (r.depth === 1 && (rowOf(r.parent) || {}).group)));
-            const ico = r => `<div class="ti${dkey(r.path) === dkey(disk.path) ? ' on' : ''}" data-path="${escD(r.path)}" title="${escD(r.name)}"><span class="ico">${FOLDER_SVG(16)}</span></div>`;
+            const ico = r => `<div class="ti${dkey(r.path) === dkey(disk.path) ? ' on' : ''}" data-path="${esc(r.path)}" title="${esc(r.name)}"><span class="ico">${FOLDER_SVG(16)}</span></div>`;
             t.innerHTML = `<div class="t-head"><button type="button" class="ib" data-act="rail" title="Show folder panel" aria-label="Show folder panel">${PANEL_SVG}</button></div><div class="t-scroll">${pins.map(ico).join('')}${pins.length ? '<hr>' : ''}${roots.map(ico).join('')}</div>`;
             return;
         }
         const had = t.contains(document.activeElement) ? (document.activeElement.id === 'diskFilter' ? '#diskFilter' : '.t-scroll') : '';
-        t.innerHTML = `<div class="t-head"><label class="t-filter"><input id="diskFilter" placeholder="Filter folders" value="${escD(disk.filter)}" aria-label="Filter folders" autocomplete="off"></label>
+        t.innerHTML = `<div class="t-head"><label class="t-filter"><input id="diskFilter" placeholder="Filter folders" value="${esc(disk.filter)}" aria-label="Filter folders" autocomplete="off"></label>
             <button type="button" class="ib" data-act="collapseAll" title="Collapse / expand all" aria-label="Collapse or expand all"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4-3 4 3M4 10l4 3 4-3"/></svg></button>
             <button type="button" class="ib" data-act="rail" title="Shrink the folder panel to a rail" aria-label="Collapse panel">${PANEL_SVG}</button></div>
             <div class="t-scroll" role="tree" aria-label="Folders" tabindex="0"></div>
@@ -7284,12 +7279,16 @@
     // The main process finished reading this project's Media Pool: update the "In project" badges.
     async function refreshAllFlags() {
         if (!state.items.length) return;
-        try {
+        try { await applyFlags(); } catch { /* badges stay as they are */ }
+    }
+    // Re-read the "In project" badges of the shown cards, then repaint them.
+    async function applyFlags() {
+        if (state.items.length) {
             const flags = await api.refreshFlags(state.items.map(i => i.key));
             for (const f of flags) Object.assign(itemByKey(f.key) || {}, f);
-            paintResolve();
-            if (state.playerIndex >= 0) paintPlayer();
-        } catch { /* badges stay as they are */ }
+        }
+        paintResolve();
+        if (state.playerIndex >= 0) paintPlayer();
     }
     if (api.onPoolFresh) api.onPoolFresh(refreshAllFlags);
     // The main process saw the app past its RAM limit: forget the per-item caches and rebuild the grid (not while playing or editing).
@@ -7329,12 +7328,7 @@
             offerRestore();
             if (prev.project !== state.resolve.project || prev.timeline !== state.resolve.timeline) {
                 // Different project: "In project" badges have to be checked again.
-                if (state.items.length) {
-                    const flags = await api.refreshFlags(state.items.map(i => i.key));
-                    for (const f of flags) Object.assign(itemByKey(f.key) || {}, f);
-                }
-                paintResolve();
-                if (state.playerIndex >= 0) paintPlayer();
+                await applyFlags();
             }
         } catch { /* keep the old status */ } finally { polling = false; }
     }

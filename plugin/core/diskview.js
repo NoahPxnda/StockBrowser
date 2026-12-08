@@ -144,4 +144,4 @@ function view(dirs, allRoots, dir, { kind = '', query = '' } = {}) {
     return { path: open, up: open ? parentOf(roots, open) : null, crumb: parts.length || !open ? parts : outsideCrumb(open), tree: treeRows(dirs, roots, open, added), subs, files, total: ix.below.get(base) || 0, searched: words.length > 0, matches };
 }
 
-module.exports = { outsideCrumb, view, treeRows, mergeRoots, subfolders, countUnder, crumb, parentOf };
+module.exports = { within, outsideCrumb, view, treeRows, mergeRoots, subfolders, countUnder, crumb, parentOf };

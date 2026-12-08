@@ -6,7 +6,12 @@ const path = require('path');
 const vm = require('vm');
 
 const src = fs.readFileSync(path.join(__dirname, '../plugin/js/app.js'), 'utf8');
-const code = src.slice(src.indexOf('let drag = null;'), src.indexOf('// With hover previews off, the preview key'));
+const between = (from, to) => {
+    const a = src.indexOf(from), b = src.indexOf(to, a);
+    if (a < 0 || b < 0) throw new Error(`app.js marker not found: ${a < 0 ? from : to}`);
+    return src.slice(a, b);
+};
+const code = between('let drag = null;', '// With hover previews off (everywhere');
 
 function panel({ part, kind = 'audio', fail } = {}) {
     const on = {}, log = [];

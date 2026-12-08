@@ -67,8 +67,17 @@ function fixture() {
         draftSave: async () => ({ changes: 0, removed: 0 }), draftDiscard: async () => {} });
     Object.assign(context, { savePrefs() {}, syncControls() {}, beginSearchSession() {}, albumPanel: {}, franchiseOpen: new Set(), ungroupedByKey: new Map(), setTimeout, clearTimeout,
         window: { StockDuration: require('../plugin/core/duration'), StockEditActions: require('../plugin/core/editactions'), addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }) } });
+    const between = (from, to) => {
+        const a = source.indexOf(from), b = source.indexOf(to, a);
+        if (a < 0 || b < 0) throw new Error(`app.js marker not found: ${a < 0 ? from : to}`);
+        return source.slice(a, b);
+    };
+    // Defined outside the slice: the page's local Undo copies (empty here, so Undo / Redo take the draft's path), the edit queue,
+    // the bands switch (off: no franchise bands in this fixture) and the real isMusicAlbum.
+    Object.assign(context, { editRevision: null, histUndo: [], histRedo: [], clearHistory() {}, tempIds: new Map(), slowEdits: 0, editQueue: Promise.resolve(), bandsOn: () => false,
+        LV: require('../plugin/core/libraryview.js') });
     vm.createContext(context);
-    vm.runInContext(source.slice(source.indexOf('    // ---------- picked group cards'), source.indexOf('    // Seeks the card')), context);
+    vm.runInContext(between('    // ---------- picked group cards', '    // Seeks the card') + between('    const isMusicAlbum = ', '    function openRandomAlbumSongs('), context);
     const sandbox = { window: { StockDuration: require('../plugin/core/duration'), StockEditActions: require('../plugin/core/editactions') }, document, IntersectionObserver: class { observe() {} unobserve() {} } }; // the real lazy strip is checked by tools/check-edit-dialogs.cjs
     vm.runInNewContext(fs.readFileSync(require.resolve('../plugin/js/editdialogs.js'), 'utf8'), sandbox);
     context.editDialogs = sandbox.window.StockEditDialogs({ api, h: context.h, icon: () => null, toast: context.toast, fileUrl: x => x, state: context.state,

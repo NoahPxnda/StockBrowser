@@ -13,7 +13,7 @@ test('the library folder picker accepts nested roots in either order and rejects
         const values = {}, handlers = new Map();
         let selected;
         vm.runInNewContext(code, {
-            ipcMain: { handle: (name, fn) => handlers.set(name, fn) }, wrap: fn => fn, mainWindow: null, path,
+            ipcMain: { handle: (name, fn) => handlers.set(name, fn) }, wrap: fn => fn, mainWindow: null, path, within: require('../plugin/core/diskview').within,
             settings: { get: key => values[key], update: patch => Object.assign(values, patch), all: () => values },
             dialog: { showOpenDialog: async () => ({ filePaths: selected }) },
             folderSource: { rescan() {} }, youtube: { rescanExisting() {} },

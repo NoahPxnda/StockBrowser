@@ -8,7 +8,7 @@ const read = file => fs.readFileSync(path.join(root, file));
 
 test('app branding ships a multi-size Windows icon and wires window and installer', () => {
     const main = read('plugin/main.js').toString();
-    assert.match(main, /icon: path\.join\(__dirname, 'img', 'app\.ico'\)/);
+    assert.match(main, /icon: (?:nativeImage\.createFromPath\()?path\.join\(__dirname, 'img', 'app\.ico'\)/);
     const installer = read('installer/StockBrowser.iss').toString();
     assert.match(installer, /SetupIconFile=\{#SourceDir\}\\img\\app\.ico/);
     assert.match(installer, /UninstallDisplayIcon=\{app\}\\img\\app\.ico/);

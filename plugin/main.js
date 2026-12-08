@@ -54,6 +54,7 @@ const { LocalMedia } = require('./core/localmedia');
 const { groupCover, coverCandidates, albumExists } = require('./core/covers');
 const { clean: cleanOrganizationName, DIVISIONS, TAG_LIMIT } = require('./core/organization');
 const { importDrop, undoDrop, replanDrop, wavDuration } = require('./core/dropimport');
+const { within } = require('./core/diskview');
 const { PreviewCache } = require('./core/previewcache');
 const { isLink, resolveLink } = require('./core/links');
 const { downloadPlaylist: playlistDownload, listTracks, trackStem } = require('./core/playlist');
@@ -1199,9 +1200,10 @@ function registerHandlers() {
 
     // A folder from the Folders tree: only inside the folders added in Settings.
     ipcMain.handle('stock:openFolder', wrap(async dir => {
-        const roots = (settings.get('localFolders') || []).map(r => path.resolve(r));
+        const roots = (settings.get('localFolders') || []).map(r => path.resolve(r).toLowerCase());
         const p = typeof dir === 'string' ? path.resolve(dir) : '';
-        if (!p || !roots.some(r => p === r || p.startsWith(r + path.sep))) throw new Error('That folder is not one of yours.');
+        // path.relative copes with drive roots (D:\) where a "root + separator" prefix does not.
+        if (!p || !roots.some(r => within(p.toLowerCase(), r))) throw new Error('That folder is not one of yours.');
         const err = await shell.openPath(await folderToOpen(p));
         if (err) throw new Error(err);
     }));
@@ -1261,7 +1263,8 @@ function registerHandlers() {
         const list = [...(settings.get(name) || [])];
         // Library roots can overlap so each registered subfolder can have its own type.
         // Earlier yt-dlp download roots still disallow overlap.
-        const norm = p => path.resolve(p).replace(/[\\/]+$/, '').toLowerCase();
+        // path.resolve already drops trailing separators, except a drive root's, which must stay (D:\, not D:).
+        const norm = p => path.resolve(p).toLowerCase();
         const notes = [];
         let added = 0;
         for (const folder of r.filePaths) {
@@ -1271,8 +1274,8 @@ function registerHandlers() {
                 const have = norm(f);
                 if (have === picked) note = `“${f}” is already in the list.`;
                 else if (name === 'youtubeFolders') {
-                    if (picked.startsWith(have + path.sep)) note = `That folder is already included through “${f}”.`;
-                    else if (have.startsWith(picked + path.sep)) note = `That folder contains “${f}”, which is already in the list. Remove it first to add the larger folder.`;
+                    if (within(picked, have)) note = `That folder is already included through “${f}”.`;
+                    else if (within(have, picked)) note = `That folder contains “${f}”, which is already in the list. Remove it first to add the larger folder.`;
                 }
                 if (note) break;
             }

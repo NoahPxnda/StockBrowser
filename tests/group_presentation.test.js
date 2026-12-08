@@ -78,10 +78,17 @@ function cards(settings, items) {
         countText: item => `${item.playlist.count || 0} tracks`, groupName: item => item.group.type, groupWord: item => item.group.type,
         cardTitle: item => item.title, isFolderGroup: () => true, listUnit: () => 'track',
         canMark: () => false, editEligible: () => false, canConvert: () => false, tagRow: noop, paintFlags: noop,
-        thumbObserver: { observe: noop }, SITE_LABEL: {}, inlineOpen: new Set(), marks: new Map(), fmtDuration: String,
+        thumbObserver: { observe: noop }, SITE_LABEL: {}, LV: require('../plugin/core/libraryview.js'), inlineOpen: new Set(), marks: new Map(), fmtDuration: String,
     };
     const source = fs.readFileSync(path.join(__dirname, '../plugin/js/app.js'), 'utf8');
-    vm.runInNewContext(source.slice(source.indexOf('    function groupPresentationFor('), source.indexOf('    function paintFlags(')) + '\nthis.build = cardFor;', context);
+    const between = (from, to) => {
+        const a = source.indexOf(from), b = source.indexOf(to, a);
+        if (a < 0 || b < 0) throw new Error(`app.js marker not found: ${a < 0 ? from : to}`);
+        return source.slice(a, b);
+    };
+    // The card builder calls isMusicAlbum (defined later in app.js): load the real one.
+    const musicAlbum = between('    const isMusicAlbum = ', '    function openRandomAlbumSongs(');
+    vm.runInNewContext(between('    function groupPresentationFor(', '    function paintFlags(') + musicAlbum + '\nthis.build = cardFor;', context);
     return (item, options) => context.build(item, options);
 }
 

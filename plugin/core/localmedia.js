@@ -27,11 +27,11 @@ function decodeSmall(ffmpeg, input) {
             '-vn', '-ac', '1', '-ar', String(RATE), '-f', 'f32le', '-'], { windowsHide: true }));
         const chunks = [];
         p.stdout.on('data', d => chunks.push(d));
-        p.on('error', reject);
         if (piped) { p.stdin.on('error', () => {}); p.stdin.end(input); }
-        p.on('close', code => {
+        // Up to an hour of sound: a generous limit, but a hung decode must not hold its slot forever.
+        exited(p, 120000).then(({ code, ok }) => {
             const buf = Buffer.concat(chunks);
-            if (code !== 0 && !buf.length) return reject(new Error('ffmpeg could not read the file'));
+            if (!ok || (code !== 0 && !buf.length)) return reject(new Error('ffmpeg could not read the file'));
             resolve(new Float32Array(buf.buffer, buf.byteOffset, Math.floor(buf.length / 4)));
         });
     });
@@ -183,14 +183,17 @@ class LocalMedia {
 
     // A small JPEG for an image or video, or null. Uses Windows' thumbnail maker first
     // (fast, also knows video frames), ffmpeg as a fallback.
-    async thumb(file, kind) {
+    async thumb(file, kind, { spawnFn = spawn } = {}) {
         const sig = fileSig(file);
         const out = path.join(this.cacheDir(), `${sig}.jpg`);
         if (fs.existsSync(out)) return out;
         return this.once(`t${sig}`, async () => {
             if (this.nativeImage && this.nativeImage.createThumbnailFromPath) {
                 try {
-                    const img = await this.nativeImage.createThumbnailFromPath(file, { width: 480, height: 480 });
+                    let timer;
+                    // Windows' thumbnail maker can hang on a broken file; ffmpeg gets its turn instead.
+                    const img = await Promise.race([this.nativeImage.createThumbnailFromPath(file, { width: 480, height: 480 }),
+                        new Promise((_, no) => { timer = setTimeout(() => no(new Error('timeout')), 10000); })]).finally(() => clearTimeout(timer));
                     if (img && !img.isEmpty()) { writeFileAtomic(out, img.toJPEG(82)); return out; }
                 } catch { /* fall back to ffmpeg */ }
             }
@@ -198,9 +201,10 @@ class LocalMedia {
             try { ff = await this.ffmpegPath(); } catch { return null; }
             const args = ['-hide_banner', '-loglevel', 'error', '-y'];
             if (kind === 'video') args.push('-ss', '1');
-            args.push('-i', file, '-frames:v', '1', '-vf', 'scale=480:-2', '-q:v', '4', out);
-            await new Promise(res => { const p = track(spawn(ff, args, { windowsHide: true })); p.on('close', res); p.on('error', res); });
-            return fs.existsSync(out) ? out : null;
+            const part = `${out}.part.jpg`;
+            args.push('-i', file, '-frames:v', '1', '-vf', 'scale=480:-2', '-q:v', '4', part);
+            const r = await exited(track(spawnFn(ff, args, { windowsHide: true })), 20000);
+            return keepPart(part, out, r) ? out : null;
         }, 'thumb');
     }
 
@@ -278,14 +282,12 @@ class LocalMedia {
         return this.once(`g${sig}`, async () => {
             let ff;
             try { ff = await this.ffmpegPath(); } catch { return null; }
-            const text = await new Promise(res => {
-                const chunks = [];
-                const p = track(spawn(ff, ['-hide_banner', '-loglevel', 'error', '-i', file, '-f', 'ffmetadata', '-'], { windowsHide: true }));
-                p.stdout.on('data', d => chunks.push(d));
-                p.on('close', () => res(Buffer.concat(chunks).toString('utf8')));
-                p.on('error', () => res(''));
-            });
-            const t = parseMetadata(text);
+            const chunks = [];
+            const p = track(spawn(ff, ['-hide_banner', '-loglevel', 'error', '-i', file, '-f', 'ffmetadata', '-'], { windowsHide: true }));
+            p.stdout.on('data', d => chunks.push(d));
+            const r = await exited(p, 20000);
+            if (r.timedOut || r.stopped) return null; // half-read tags are not remembered; asked again later
+            const t = parseMetadata(r.error ? '' : Buffer.concat(chunks).toString('utf8'));
             this.learnTags(sig, t);
             return t;
         });
@@ -348,14 +350,13 @@ class LocalMedia {
     async clip(file, { rate = 48000, seconds = 10, from = 0 } = {}) {
         let ff;
         try { ff = await this.ffmpegPath(); } catch { return null; }
-        const read = start => new Promise(resolve => {
+        const read = async start => {
             const p = track(spawn(ff, ['-hide_banner', '-loglevel', 'error', ...(start ? ['-ss', String(start)] : []), '-t', String(seconds), '-i', file,
                 '-vn', '-ac', '1', '-ar', String(rate), '-f', 'f32le', '-'], { windowsHide: true }));
             const chunks = [];
             p.stdout.on('data', d => chunks.push(d));
-            p.on('error', () => resolve(Buffer.alloc(0)));
-            p.on('close', () => resolve(Buffer.concat(chunks)));
-        });
+            return (await exited(p, 20000)).ok ? Buffer.concat(chunks) : Buffer.alloc(0);
+        };
         let buf = await read(from);
         if (from && buf.length < rate * 4) buf = await read(0);
         if (!buf.length) throw new Error('ffmpeg could not read the sound');
@@ -363,7 +364,7 @@ class LocalMedia {
     }
 
     // The picture inside a music file (album cover) as a small JPEG, or null.
-    async embeddedCover(file) {
+    async embeddedCover(file, { spawnFn = spawn } = {}) {
         const sig = fileSig(file);
         const out = path.join(this.cacheDir(), `${sig}.cover.jpg`);
         const none = `${out}.none`;
@@ -372,10 +373,12 @@ class LocalMedia {
         return this.once(`c${sig}`, async () => {
             let ff;
             try { ff = await this.ffmpegPath(); } catch { return null; }
-            const args = ['-hide_banner', '-loglevel', 'error', '-y', '-i', file, '-map', '0:v:0', '-frames:v', '1', '-vf', 'scale=480:-2', '-q:v', '4', out];
-            await new Promise(res => { const p = track(spawn(ff, args, { windowsHide: true })); p.on('close', res); p.on('error', res); });
-            if (fs.existsSync(out)) return out;
-            fs.writeFileSync(none, '');
+            const part = `${out}.part.jpg`;
+            const args = ['-hide_banner', '-loglevel', 'error', '-y', '-i', file, '-map', '0:v:0', '-frames:v', '1', '-vf', 'scale=480:-2', '-q:v', '4', part];
+            const r = await exited(track(spawnFn(ff, args, { windowsHide: true })), 20000);
+            if (keepPart(part, out, r)) return out;
+            // Only an ffmpeg that ran to its end may say "no cover"; a killed or stuck one tries again next time.
+            if (r.ok) fs.writeFileSync(none, '');
             return null;
         });
     }
@@ -399,6 +402,29 @@ function parseMetadata(text) {
 // Running ffmpeg children, killed on quit.
 const running = new Set();
 function track(p) { running.add(p); p.on('close', () => running.delete(p)); return p; }
-function killAll() { for (const p of running) p.kill(); running.clear(); }
+function killAll() { for (const p of running) { p.stopped = true; p.kill(); } running.clear(); }
+
+// Waits for a child to end, killing it after `ms` so a hung file cannot hold a pool slot forever.
+// ok: it ran to its own end (not timed out, not stopped by killAll, started fine).
+function exited(p, ms) {
+    return new Promise(resolve => {
+        let error = false;
+        const timer = setTimeout(() => { p.timedOut = true; try { p.kill(); } catch { /* already gone */ } }, ms);
+        const done = code => {
+            clearTimeout(timer);
+            const timedOut = !!p.timedOut, stopped = !!p.stopped;
+            resolve({ code, timedOut, stopped, error, ok: !error && !timedOut && !stopped && code !== null });
+        };
+        p.on('error', () => { error = true; done(null); });
+        p.on('close', done);
+    });
+}
+
+// ffmpeg writes beside the cache file; only a clean exit with a non-empty picture takes the real name.
+function keepPart(part, out, r) {
+    try { if (r.ok && r.code === 0 && fs.statSync(part).size > 0) { fs.renameSync(part, out); return true; } } catch { /* nothing written */ }
+    try { fs.unlinkSync(part); } catch { /* nothing to remove */ }
+    return false;
+}
 
 module.exports = { killAll, LocalMedia, peaksOf, parseMetadata, WAVE_BARS };

@@ -5414,14 +5414,6 @@
     const inlineActive = () => shownView() === 'inline';
     const blockOf = key => $('#grid').querySelector(`.inline-group[data-of="${CSS.escape(key)}"]`);
 
-    function paintLibView(opts = {}) {
-        const shown = shownView();
-        document.body.dataset.libView = shown;
-        if (bandsOn()) { if (inlineApplied) applyInline(false); paintBands(opts); return; }
-        if (bandsApplied) { closeAlbumPanel(); leaveBands(); }
-        if (!listView && (shown === 'inline') !== inlineApplied) applyInline(shown === 'inline');
-        paintCrumb();
-    }
     // ---------- Library › Image galleries (chunk 259) ----------
     // A gallery is a tile in the justified rows; clicking it opens it in place: a heading tile, its images and Divider chips, on one tint.
     // Order and chips come from core/gallerybrowse.js. Members are inserted into state.items (tagged inlineOf) so hover, picking and the player work unchanged.
@@ -5503,10 +5495,12 @@
         galCard(key)?.querySelector(`.chip[data-chip="${CSS.escape(id || '')}"]`)?.focus({ preventScroll: true });
     }
 
+    const galPending = new Map(); // key -> in-flight load, so a click during a preview fetch reuses it
     async function galleryLoad(key) {
-        let r = inlineCache.get(key);
-        if (!r) { r = await api.openPlaylist(key, { category: itemByKey(key)?.category }); inlineCache.set(key, r); }
-        return r;
+        const r = inlineCache.get(key);
+        if (r) return r;
+        if (!galPending.has(key)) galPending.set(key, api.openPlaylist(key, { category: itemByKey(key)?.category }).then(x => { inlineCache.set(key, x); return x; }).finally(() => galPending.delete(key)));
+        return galPending.get(key);
     }
     async function toggleGallery(key) {
         const item = itemByKey(key);
@@ -5672,11 +5666,19 @@
     }
 
 
+    function paintLibView(opts = {}) {
+        const shown = shownView();
+        document.body.dataset.libView = shown;
+        if (galleriesOn()) { if (inlineApplied) applyInline(false); galApplied = true; paintGalleries(); paintCrumb(); return; }
+        if (galApplied) leaveGalleries();
+        if (bandsOn()) { if (inlineApplied) applyInline(false); paintBands(opts); return; }
+        if (bandsApplied) { closeAlbumPanel(); leaveBands(); }
+        if (!listView && (shown === 'inline') !== inlineApplied) applyInline(shown === 'inline');
+        paintCrumb();
+    }
 
     // Inline: a group's members go into state.items right after it (so hover, the player, picking,
     // Add to timeline and the card menu work unchanged) and its rows into a block after its card.
-        if (galleriesOn()) { if (inlineApplied) applyInline(false); galApplied = true; paintGalleries(); paintCrumb(); return; }
-        if (galApplied) leaveGalleries();
     function applyInline(on) {
         inlineApplied = on;
         if (!on) {

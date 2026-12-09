@@ -27,7 +27,7 @@ const { applyResolveLifecycle, holdsWindow } = require('./core/resolvelife');
 const { buildSetup, readSetup } = require('./core/setupfile');
 const { toolPathOk } = require('./core/toolpath');
 const { Searcher, sourceInfo, resolveAsset, applyNewSourceDefaults, SOURCES, KEY_SETTING } = require('./core/search');
-const { Library, migrateIndex, saveGroup, SAVE_DIRS } = require('./core/library');
+const { Library, saveGroup, SAVE_DIRS } = require('./core/library');
 const { usageText } = require('./core/usage');
 const { uiScale, initialSize, fitBounds, MIN } = require('./core/uiscale');
 const { ResolveBridge, DEFAULT_BINS } = require('./core/resolve');
@@ -78,16 +78,6 @@ devlog.info('app', 'integration discovery', { event: 'dependency.resolve', avail
 
 const settings = new Settings();
 
-// The library used to live in Documents\StockLibrary. Its index moves to the new default in
-// Videos once; the files stay where they are, so Resolve projects using them keep working.
-const OLD_LIBRARY = path.join(os.homedir(), 'Documents', 'StockLibrary');
-const NEW_LIBRARY = path.join(app.getPath('videos'), 'Stock Library');
-if (path.resolve(settings.get('libraryDir')).toLowerCase() === OLD_LIBRARY.toLowerCase()) {
-    try {
-        migrateIndex(OLD_LIBRARY, NEW_LIBRARY);
-        settings.update({ libraryDir: NEW_LIBRARY });
-    } catch { /* keep using the old place */ }
-}
 applyNewSourceDefaults(settings);
 if (!settings.get('klipyCustomer')) settings.update({ klipyCustomer: require('crypto').randomUUID() });
 

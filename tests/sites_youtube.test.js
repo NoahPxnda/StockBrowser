@@ -3,7 +3,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { Library, migrateIndex, saveGroup } = require('../plugin/core/library');
+const { Library, saveGroup } = require('../plugin/core/library');
 const { Searcher, applyNewSourceDefaults, SOURCES } = require('../plugin/core/search');
 const { formatArgs, qualityLabel, videoIdFromName, explain } = require('../plugin/core/ytdlp');
 const youtube = require('../plugin/core/sources/youtube');
@@ -37,23 +37,6 @@ test('save folders: each type has its own, defaults inside the library', async (
     assert.equal(saveGroup({ kind: 'video', source: 'youtube', audioOnly: true, category: 'music' }), 'music');
     assert.equal(saveGroup({ kind: 'video', source: 'youtube', audioOnly: true }), 'sfx');
     assert.equal(saveGroup({ kind: 'video', source: 'youtube', category: 'music' }), 'video');
-});
-
-test('the old Documents library index moves; files stay and still count', async () => {
-    const oldDir = tempDir();
-    const settings = tempSettings({ libraryDir: oldDir });
-    const lib = new Library(settings, fakeFetch({ 'https://x/s.mp3': Buffer.from('s'), 'https://x/t.jpg': Buffer.from('t') }));
-    const r = await lib.ensure({ key: 'freesound:audio:9', source: 'freesound', id: '9', kind: 'audio', title: 'S', thumb: 'https://x/t.jpg', variants: [{ quality: 'hq-mp3', url: 'https://x/s.mp3', ext: 'mp3' }] });
-    const newDir = path.join(tempDir(), 'Stock Library');
-    fs.copyFileSync(lib.indexFile, path.join(oldDir, 'library.json')); // what an older version kept in the library folder
-    assert.equal(migrateIndex(oldDir, newDir), true);
-    assert.equal(migrateIndex(oldDir, newDir), false, 'only once');
-    settings.update({ libraryDir: newDir });
-    assert.deepEqual(require('../plugin/core/appdirs').migrateLibraryData(settings), ['library.json']);
-    const st = lib.status(['freesound:audio:9'])['freesound:audio:9'];
-    assert.equal(st.path, r.path, 'same file, still in the old folder');
-    assert.ok(lib.thumbPath('freesound:audio:9'));
-    assert.ok(fs.existsSync(path.join(oldDir, 'library.json.moved')), 'old index kept as a backup');
 });
 
 test('new sites start off once; your later choice stands', () => {

@@ -988,24 +988,4 @@ function rank(q) {
     return { original: 10, large: 5, 'hq-mp3': 5 }[res] ?? 0;
 }
 
-// One-time move of the index from the old default (Documents\StockLibrary) to the new one
-// (Videos\Stock Library). Files are NOT moved, Resolve projects may use them; their entries
-// just get full paths. Returns true when it moved something.
-function migrateIndex(oldDir, newDir) {
-    const oldIndex = path.join(oldDir, INDEX);
-    const newIndex = path.join(newDir, INDEX);
-    if (!fs.existsSync(oldIndex) || fs.existsSync(newIndex)) return false;
-    const data = JSON.parse(fs.readFileSync(oldIndex, 'utf8'));
-    const absolute = ref => (ref && !path.isAbsolute(ref) ? path.join(oldDir, ref) : ref);
-    for (const e of Object.values(data.items || {})) {
-        for (const f of Object.values(e.files || {})) f.file = absolute(f.file);
-        for (const d of Object.values(e.derived || {})) d.file = absolute(d.file);
-        if (e.thumb) e.thumb = absolute(e.thumb);
-    }
-    fs.mkdirSync(newDir, { recursive: true });
-    writeJsonAtomic(newIndex, data, 1);
-    fs.renameSync(oldIndex, oldIndex + '.moved'); // kept as a backup
-    return true;
-}
-
-module.exports = { looksLikeHtml, Library, slug, saveGroup, kindMatches, migrateIndex, SAVE_DIRS, safeExt, occupiedStem };
+module.exports = { looksLikeHtml, Library, slug, saveGroup, kindMatches, SAVE_DIRS, safeExt, occupiedStem };

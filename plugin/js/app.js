@@ -5463,7 +5463,7 @@
         if (!shown.length) return;
         box.dataset.done = '1';
         box.replaceChildren(...shown.map(i => h('span', {}, h('img', { src: thumbOf(i), alt: '', draggable: 'false', class: 'ok' }))),
-            items.length > shown.length ? h('b', { text: `+${items.length - shown.length}` }) : null);
+            ...(items.length > shown.length ? [h('b', { text: `+${items.length - shown.length}` })] : [])); // replaceChildren(null) writes the text "null"
     }
 
     // The heading tile of an open gallery: name, how much is showing, and a chip per Divider.
@@ -5482,8 +5482,8 @@
             box.replaceChildren(
                 h('div', { class: 'gal-hrow' }, item.group?.color ? h('span', { class: 'gal-dot' }) : null, h('span', { class: 'gal-nm', text: title, title }), h('span', { class: 'gal-chev', 'aria-hidden': 'true' }, icon('chev'))),
                 h('div', { class: 'gal-meta', text: meta }),
-                chips.length ? h('div', { class: 'gal-chips', role: 'group', 'aria-label': `Filter ${title} by Divider` },
-                    ...chips.map(c => h('button', { class: 'chip', type: 'button', 'data-chip': c.id || '', 'aria-pressed': String((c.id || null) === want) }, c.label, h('i', { text: String(c.n) })))) : null);
+                ...(chips.length ? [h('div', { class: 'gal-chips', role: 'group', 'aria-label': `Filter ${title} by Divider` },
+                    ...chips.map(c => h('button', { class: 'chip', type: 'button', 'data-chip': c.id || '', 'aria-pressed': String((c.id || null) === want) }, c.label, h('i', { text: String(c.n) }))))] : []));
         }
         return chips;
     }

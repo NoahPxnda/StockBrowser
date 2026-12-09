@@ -2053,6 +2053,8 @@ body.editing:not(.multi-pick) .card > .edit-pick, body.editing:not(.multi-pick) 
 /* ---------- Library > Image galleries (chunk 259): tiles that open in place ---------- */
 /* Placement is by transform (so rows can glide); the tint sits behind every tile. */
 #grid.masonry > .card { left: 0; top: 0; }
+#grid.galleries { --ease: cubic-bezier(.22, .8, .2, 1); }
+#grid.galleries.glide { transition: height .42s var(--ease); }
 #grid.galleries > .gal-tints { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
 #grid.galleries > .card { z-index: 1; }
 .gal-tint { position: absolute; left: 0; top: 0; border-radius: 10px; background: color-mix(in srgb, var(--fc, #c4c4ce) 20%, var(--bg)); transition: opacity .3s ease; }
@@ -2108,5 +2110,5 @@ body.editing:not(.multi-pick) .card > .edit-pick, body.editing:not(.multi-pick) 
 @container gal (max-height: 88px) { .gal-chips { flex-wrap: nowrap; overflow-x: auto; } .chip { padding: 0 6px; } .chip i { display: none; } }
 @container gal (max-height: 68px) { .gal-meta { display: none; } .gal-hrow .gal-nm { -webkit-line-clamp: 1; } }
 @media (prefers-reduced-motion: reduce) {
-    #grid.galleries > .card, #grid.galleries > .gal-tints > .gal-tint, #grid.galleries .card img.thumb, .gal-peek .e1, .gal-peek .e2, #grid.galleries .card.gal .media { transition: none !important; }
+    #grid.galleries, #grid.galleries > .card, #grid.galleries > .gal-tints > .gal-tint, #grid.galleries .card img.thumb, .gal-peek .e1, .gal-peek .e2, #grid.galleries .card.gal .media { transition: none !important; }
 }

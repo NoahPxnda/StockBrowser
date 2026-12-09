@@ -1843,7 +1843,7 @@
             if (e.key === 'Enter' && editMode && !e.shiftKey) return; // edit mode: the edit keys (Enter opens, Space picks) are rebindable and handled once, on the document
             if (e.key === 'Enter' && item.playlist && bandsOn() && item.kind === 'audio' && !LV.isFranchise(item) && !e.shiftKey) { e.preventDefault(); return openAlbumPanel(item); }
             if (e.key === 'Enter' && item.playlist && inlineActive() && !e.shiftKey) return toggleInline(item.key, card);
-            if (e.key === 'Enter') { e.preventDefault(); return item.playlist ? openPlaylistView(item.key) : editMode ? toggleEditItem(item.key) : openCardPlayer(card, item.key); } // handled: the pop-up's own Enter (add) must not also see it
+            if (e.key === 'Enter') { e.preventDefault(); return item.playlist ? (e.shiftKey ? openPlaylistView(item.key) : playlistCardClick(e, item, card)) : editMode ? toggleEditItem(item.key) : openCardPlayer(card, item.key); } // handled: the pop-up's own Enter (add) must not also see it
         });
         return card;
     }
@@ -4367,7 +4367,7 @@
     });
     $('#grid').addEventListener('dblclick', e => {
         const card = e.target.closest('.card');
-        if (card && !editMode && !e.target.closest('[data-act]')) (itemByKey(card.dataset.key)?.playlist ? openPlaylistView : openPlayer)(card.dataset.key);
+        if (card && !editMode && !e.target.closest('[data-act]') && !itemByKey(card.dataset.key)?.playlist) openPlayer(card.dataset.key);
     });
     // A click on empty space between the cards clears the basket (with Undo); in Edit library, the selection.
     const EMPTY_NOT = '.card, .fr-head, .edit-name, .edit-sec-label, .sec-label[data-owner], .titem, button, input, label, a';

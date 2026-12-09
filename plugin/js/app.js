@@ -509,7 +509,21 @@
         $('#giphyMark').textContent = `Powered by ${gifSites.map(n => SITE_LABEL[n]).join(' · ')}`;
         paintSoundControls();
         paintFilters();
+        fitTopBar();
     }
+    // Media types get their own row when the bar cannot hold everything in one. Measures only widths the wrap does not change
+    // (the wrapped type row stretches to full width, so its buttons' span is used, not its own width), so it cannot flip back and forth.
+    function fitTopBar() {
+        const top = $('header.top'), cs = getComputedStyle(top);
+        const items = [...top.children].filter(c => { const s = getComputedStyle(c); return s.display !== 'none' && s.position !== 'absolute'; });
+        const types = [...$('#kindChips').children].filter(c => c.getClientRects().length);
+        const span = types.length ? types.at(-1).getBoundingClientRect().right - types[0].getBoundingClientRect().left : 0;
+        const need = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + $('#scopeTabs').offsetWidth + span
+            + parseFloat(getComputedStyle($('#searchForm')).minWidth) + top.querySelector('.bar-right').offsetWidth
+            + (items.length - 1) * parseFloat(cs.columnGap);
+        top.classList.toggle('kinds-wrap', need > top.clientWidth);
+    }
+    new ResizeObserver(() => fitTopBar()).observe($('header.top'));
 
     // Settings → Music layout: "grid" shows albums as covers-on-top cards and an opened album's tracks as cards; "list" as rows.
     const trackRows = () => state.settings.musicLayout !== 'grid';

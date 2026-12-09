@@ -164,13 +164,11 @@ html.focus-glow .search:focus-within { border-color: var(--accent); }
 .bar-right { gap: 2px; flex: none; }
 .resolve-stat { font-size: 12px; gap: 7px; margin: 0 6px 0 0; }
 @media (max-width: 1060px) { .resolve-stat, .top .vsep { display: none; } .kinds button { padding: 0 7px; } .kinds button.on::after, .kinds button[aria-checked="true"]::after { left: 7px; right: 7px; } .vol .rng { width: 64px; } }
-/* Too narrow for one row: media types wrap onto their own second row (chunk 241) */
-@media (max-width: 980px) {
-    .top { height: auto; min-height: 52px; flex-wrap: wrap; align-content: flex-start; row-gap: 0; padding: 10px 14px 0; }
-    .top > * { margin-bottom: 10px; }
-    .top > .kinds { order: 3; flex: 1 0 100%; align-self: auto; height: 32px; margin: -2px 0 0; overflow-x: auto; }
-    .top .kinds button.on::after, .top .kinds button[aria-checked="true"]::after { bottom: 0; } /* below the row it counts as overflow and draws a vertical scrollbar */
-}
+/* Too little room for one row (measured in app.js): media types wrap onto their own second row (chunk 241) */
+.top.kinds-wrap { height: auto; min-height: 52px; flex-wrap: wrap; align-content: flex-start; row-gap: 0; padding: 10px 14px 0; }
+.top.kinds-wrap > * { margin-bottom: 10px; }
+.top.kinds-wrap > .kinds { order: 3; flex: 1 0 100%; align-self: auto; height: 32px; margin: -2px 0 0; overflow-x: auto; }
+.top.kinds-wrap .kinds button.on::after, .top.kinds-wrap .kinds button[aria-checked="true"]::after { bottom: 0; } /* below the row it counts as overflow and draws a vertical scrollbar */
 
 /* ---------- sub bar: sites, Filters, Sort, Size ---------- */
 .subbar { height: 42px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 16px; border-bottom: 1px solid var(--line); position: relative; z-index: 3; }

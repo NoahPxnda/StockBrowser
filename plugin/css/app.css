@@ -1322,12 +1322,12 @@ body.editing #grid.bands .card.alb.vid { width: calc(var(--cover) * 1.6 + 12px);
 .sp-head { padding: 18px; display: flex; gap: 16px; border-bottom: 1px solid var(--line); position: relative; flex: none; }
 .sp-head .cover { width: 112px; flex: none; position: relative; aspect-ratio: 1; border-radius: var(--r-art); overflow: hidden; background: #333 center / cover; box-shadow: 0 1px 2px rgba(0,0,0,.5), 0 6px 16px rgba(0,0,0,.25); }
 .sp-head .cover .fr-thumb { width: 100%; height: 100%; border-radius: 0; }
-.sp-head .shuffle-cover { display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); }
+.sp-head .shuffle-cover { display: grid; place-items: center; background: #378add; color: #fff; }
 .sp-head .shuffle-cover .ico { width: 54px; height: 54px; }
 /* Random songs: tinted panel, dashed edge; the cover is the shuffle button. */
-.side.rnd { background: color-mix(in srgb, var(--accent) 7%, var(--surface)); border-left: 1.5px dashed color-mix(in srgb, var(--accent) 55%, transparent); }
+.side.rnd { background: color-mix(in srgb, #378add 10%, var(--surface)); border-left: 1.5px dashed color-mix(in srgb, #378add 65%, transparent); }
 .sp-head .cover.rnd { cursor: pointer; }
-.sp-head .cover.rnd:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sp-head .cover.rnd:focus-visible { outline: 2px solid #378add; outline-offset: 2px; }
 .sp-head .cover.rnd .ico { transition: transform .35s; }
 .sp-head .cover.rnd:hover .ico { transform: rotate(20deg) scale(1.08); }
 .sp-head .cover.busy { pointer-events: none; }

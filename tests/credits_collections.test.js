@@ -36,7 +36,7 @@ test('Collections has a scope button and removing a checked item requires confir
     await confirmation.onOk();
     assert.deepStrictEqual(calls, [['favorites', 'song', true], ['favorites', 'song', false]]);
     assert.strictEqual(check()['aria-checked'], 'false');
-    assert.match(html, /id="scopeTabs"[\s\S]*?data-scope="collections"[^>]*>[\s\S]*?Collections<\/button>/);
+    assert.match(html, /id="scopeTabs"[\s\S]*?data-scope="collections"[^>]*aria-label="Collections"[^>]*>[\s\S]*?#i-star[\s\S]*?<\/button>/);
 });
 
 const CLIPS = [

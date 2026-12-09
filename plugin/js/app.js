@@ -1486,6 +1486,7 @@
     const cardRatio = card => Number(card.style.getPropertyValue('--ratio')) || 1;
     const ROW_HEIGHT = [90, 120, 150, 190, 240]; // XS S M L XL
     let masonry = { cards: [], ratios: [], rows: null, key: '' };
+    let galMotion = null; // { key, open, from } while paintGalleries animates a gallery (chunk 259)
     // Library › Image shows galleries as tiles that open in place (chunk 259); Edit library and the list view keep the old look.
     const galleriesOn = () => isMasonry() && state.site === 'folders' && !editMode && !listView;
     function layoutMasonry() {
@@ -1534,19 +1535,34 @@
         if (gal) paintTints(tintBox, rows, cards, rects);
     }
     // One soft panel behind each open gallery's heading and members, per row (so a gallery that wraps gets one per row).
+    // While a gallery opens or closes (galMotion), its tint grows out of the cover and shrinks back into the closed tile.
     function paintTints(box, rows, cards, rects) {
         const list = StockGalleries.tints(rows, cards.map(c => ({ of: c.dataset.of })), rects);
-        const old = new Map([...box.children].map(el => [el.dataset.id, el]));
+        const old = new Map([...box.children].filter(el => !el.classList.contains('leaving')).map(el => [el.dataset.id, el]));
+        const place = (el, r) => { el.style.transform = `translate(${r.x}px, ${r.y}px)`; el.style.width = `${r.w}px`; el.style.height = `${r.h}px`; };
+        const m = galMotion, anchor = m && cards.find(c => c.dataset.key === m.key), at = anchor && placedAt(anchor);
+        const pad = r => r && { x: r.x - 4, y: r.y - 4, w: r.w + 8, h: r.h + 8 };
         for (const t of list) {
             const id = `${t.of}|${t.row}`;
             let el = old.get(id);
             old.delete(id);
-            if (!el) { el = h('div', { class: 'gal-tint new', 'data-id': id }); box.append(el); requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove('new'))); }
+            if (!el) {
+                el = h('div', { class: 'gal-tint new', 'data-id': id, 'data-of': t.of });
+                box.append(el);
+                place(el, (m?.key === t.of && pad(m.from || at)) || t);
+                requestAnimationFrame(() => requestAnimationFrame(() => { el.classList.remove('new'); place(el, el._to); el.style.borderRadius = el._to.radius; }));
+            }
+            el._to = t;
             const color = itemByKey(t.of)?.group?.color;
             el.style.setProperty('--fc', color ? tagColour(color) : '');
-            el.style.transform = `translate(${t.x}px, ${t.y}px)`; el.style.width = `${t.w}px`; el.style.height = `${t.h}px`;
+            if (!el.classList.contains('new')) { place(el, t); el.style.borderRadius = t.radius; }
         }
-        for (const el of old.values()) el.remove();
+        for (const el of old.values()) {
+            if (!at || el.dataset.of !== m.key) { el.remove(); continue; }
+            el.classList.add('leaving');
+            place(el, pad(at));
+            setTimeout(() => el.remove(), 440);
+        }
     }
     let masonryRaf = 0;
     const queueMasonry = () => { if (!masonryRaf) masonryRaf = requestAnimationFrame(() => { masonryRaf = 0; layoutMasonry(); }); };
@@ -5425,12 +5441,18 @@
     const imageWord = n => `${n} image${n === 1 ? '' : 's'}`;
     function resetGalleries() { galOpen.clear(); galleryChip.clear(); galFailed.clear(); }
     // Rows glide to their new places for half a second after a toggle, a chip or a size change (never while resizing the window).
-    function glide() {
+    // ms must outlast the longest move plus its stagger delay: dropping .glide mid-move makes tiles jump to the end.
+    let glideUntil = 0;
+    function glide(ms = 500) {
         const grid = $('#grid');
         grid.classList.add('glide');
+        const until = performance.now() + ms;
+        if (until <= glideUntil) return;
+        glideUntil = until;
         clearTimeout(glideTimer);
-        glideTimer = setTimeout(() => grid.classList.remove('glide'), 500);
+        glideTimer = setTimeout(() => { glideUntil = 0; grid.classList.remove('glide'); }, ms);
     }
+    const GLIDE_STAGGER = 900; // 260 ms last delay + 420 ms move + margin
     const thumbOf = i => (i.localThumb ? fileUrl(i.localThumb) : i.thumb);
     const placedAt = card => { const m = /translate\(([-\d.]+)px,\s*([-\d.]+)px\)/.exec(card.style.transform); return m ? { x: +m[1], y: +m[2], w: parseFloat(card.style.width), h: parseFloat(card.style.height) } : null; };
     const galCard = key => $('#grid').querySelector(`:scope > .card[data-key="${CSS.escape(key)}"]`);
@@ -5490,8 +5512,8 @@
 
     function pickChip(key, id) {
         if (!id || galleryChip.get(key) === id) galleryChip.delete(key); else galleryChip.set(key, id);
-        glide();
-        paintGalleries({ motion: { key, open: false } });
+        glide(GLIDE_STAGGER);
+        paintGalleries({ motion: { key, open: true } }); // images the chip brings back grow out of the heading
         galCard(key)?.querySelector(`.chip[data-chip="${CSS.escape(id || '')}"]`)?.focus({ preventScroll: true });
     }
 
@@ -5506,7 +5528,7 @@
         const item = itemByKey(key);
         if (!item?.playlist) return;
         const grid = $('#grid');
-        glide();
+        glide(GLIDE_STAGGER);
         if (galOpen.has(key)) {
             const hadFocus = grid.contains(document.activeElement) && document.activeElement !== galCard(key);
             galOpen.delete(key); galleryChip.delete(key);
@@ -5518,15 +5540,17 @@
             if (y != null && grid.offsetTop + y < sc.scrollTop) sc.scrollTo({ top: Math.max(0, grid.offsetTop + y - 8), behavior: reduceMotion.matches ? 'auto' : 'smooth' });
             return;
         }
+        const from = placedAt(galCard(key)); // the images and tint grow out of the cover where it was, not the heading it becomes
         galOpen.add(key);
-        paintGalleries({ motion: { key, open: false } }); // the heading shows at once
+        paintGalleries({ motion: { key, open: true, from } }); // the heading shows at once
         const req = state.reqId;
         try {
             const r = await galleryLoad(key);
             if (req !== state.reqId || !galOpen.has(key) || !galleriesOn()) return;
             state.items = LV.insertMembers(state.items, key, browseVisible(r.items));
             fetchAllAhead(state.items.filter(i => i.inlineOf === key));
-            paintGalleries({ motion: { key, open: true } });
+            glide(GLIDE_STAGGER); // the fetch may have outlasted the first glide
+            paintGalleries({ motion: { key, open: true, from } });
             revealGallery(key);
         } catch (e) {
             if (req !== state.reqId) return;
@@ -5595,22 +5619,25 @@
             card._gone = setTimeout(() => card.remove(), 440);
         }
         for (const img of grid.querySelectorAll('.card img.thumb:not(.ok)')) if (img.complete && img.naturalWidth) img.classList.add('ok');
+        galMotion = animate ? opts.motion : null; // paintTints grows and shrinks the tint with the same anchor
         layoutMasonry();
+        galMotion = null;
         const head = anchorKey && galCard(anchorKey), hp = head && placedAt(head);
         if (animate && hp) {
             for (const c of grid.querySelectorAll(':scope > .card.leaving')) { c.style.transform = head.style.transform; c.style.width = head.style.width; c.style.height = head.style.height; }
             if (opts.motion.open) {
+                const src = opts.motion.from || hp;
                 entering.forEach((c, i) => {
                     c._final = placedAt(c);
                     const f = { t: c.style.transform, w: c.style.width, h: c.style.height };
                     c.classList.add('entering');
-                    c.style.transform = head.style.transform; c.style.width = head.style.width; c.style.height = head.style.height;
-                    c._enter = [f, i];
+                    c.style.transform = `translate(${src.x}px, ${src.y}px)`; c.style.width = `${src.w}px`; c.style.height = `${src.h}px`;
+                    c._enter = [f, i + 1]; // the heading is step 0 of the stagger
                 });
                 requestAnimationFrame(() => requestAnimationFrame(() => {
                     for (const c of entering) {
                         const [f, i] = c._enter;
-                        if (i) { c.style.transitionDelay = `${Math.min(i * 14, 260)}ms`; setTimeout(() => { c.style.transitionDelay = ''; }, 800); }
+                        c.style.transitionDelay = `${Math.min(i * 14, 260)}ms`; setTimeout(() => { c.style.transitionDelay = ''; }, GLIDE_STAGGER);
                         c.style.transform = f.t; c.style.width = f.w; c.style.height = f.h;
                         c.classList.remove('entering'); c._final = null;
                     }

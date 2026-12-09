@@ -2053,28 +2053,31 @@ body.editing:not(.multi-pick) .card > .edit-pick, body.editing:not(.multi-pick) 
 /* ---------- Library > Image galleries (chunk 259): tiles that open in place ---------- */
 /* Placement is by transform (so rows can glide); the tint sits behind every tile. */
 #grid.masonry > .card { left: 0; top: 0; }
-#grid.galleries { --ease: cubic-bezier(.22, .8, .2, 1); }
+#grid.galleries { --ease: cubic-bezier(.22, .72, .18, 1); } /* the prototype's curve */
 #grid.galleries.glide { transition: height .42s var(--ease); }
 #grid.galleries > .gal-tints { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
 #grid.galleries > .card { z-index: 1; }
 .gal-tint { position: absolute; left: 0; top: 0; border-radius: 10px; background: color-mix(in srgb, var(--fc, #c4c4ce) 20%, var(--bg)); transition: opacity .3s ease; }
-.gal-tint.new { opacity: 0; }
+.gal-tint.new, .gal-tint.leaving { opacity: 0; }
 #grid.galleries .card img.thumb { opacity: 0; transition: opacity .35s ease; }
 #grid.galleries .card img.thumb.ok { opacity: 1; }
 #grid.galleries.glide > .card, #grid.galleries.glide > .gal-tints > .gal-tint { transition: transform .42s var(--ease), width .42s var(--ease), height .42s var(--ease), opacity .26s ease; }
 #grid.galleries > .card.entering { opacity: 0; transition: none !important; }
 #grid.galleries > .card.leaving { opacity: 0; pointer-events: none; z-index: 0; }
 .gal-peek, .gal-headbox { display: none; }
-#grid.galleries .card.gal { overflow: visible; container: gal / size; --fc: #6b6b76; }
+#grid.galleries .card.gal { overflow: visible; container: gal / size; --fc: #6b6b76; background: transparent; }
 #grid.galleries .card.gal .media { border-radius: var(--r-card); }
+/* Cover and heading are stacked layers of one tile, so opening and closing crossfade while the tile changes size. */
+#grid.galleries .card.gal .gal-peek, #grid.galleries .card.gal .media { transition: transform .18s var(--ease), box-shadow .18s, opacity .26s ease; }
+#grid.galleries .card.gal[data-role="head"] .gal-peek, #grid.galleries .card.gal[data-role="head"] .media { opacity: 0; pointer-events: none; }
+#grid.galleries .card.gal[data-role="head"] .gal-open { pointer-events: none; }
 #grid.galleries .card.gal .info, #grid.galleries .card.gal .group-label, #grid.galleries .card.gal .badge.src, #grid.galleries .card.gal .edit-pick { display: none; }
-#grid.galleries .card.gal[data-role="closed"] .gal-peek { display: block; position: absolute; inset: 0; pointer-events: none; }
+#grid.galleries .card.gal .gal-peek { display: block; position: absolute; inset: 0; pointer-events: none; }
 #grid.galleries .card.gal .gal-peek .e1, #grid.galleries .card.gal .gal-peek .e2 { position: absolute; left: 7%; right: 7%; top: -3px; height: 12px; border-radius: 5px 5px 0 0; background: #3b3b44; border: 1px solid #4a4a54; border-bottom: 0; transition: transform .18s var(--ease); z-index: -1; }
 #grid.galleries .card.gal .gal-peek .e2 { left: 14%; right: 14%; top: -5px; background: #2a2a31; border-color: #393941; }
 #grid.galleries .card.gal[data-role="closed"]:hover .media { transform: translateY(-1px); box-shadow: 0 8px 18px rgba(0,0,0,.45); }
 #grid.galleries .card.gal[data-role="closed"]:hover .e1 { transform: translateY(-1px); }
 #grid.galleries .card.gal[data-role="closed"]:hover .e2 { transform: translateY(-2px); }
-#grid.galleries .card.gal .media { transition: transform .18s var(--ease), box-shadow .18s; }
 .gal-ov { position: absolute; left: 0; right: 0; bottom: 0; padding: 26px 9px 8px; border-radius: 0 0 var(--r-card) var(--r-card); background: linear-gradient(transparent, rgba(8,8,10,.55) 35%, rgba(8,8,10,.86)); display: flex; align-items: flex-end; gap: 6px; }
 .gal-txt { min-width: 0; flex: 1; display: grid; gap: 1px; }
 .gal-nm { font-size: 12.5px; font-weight: 600; color: #fff; display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -2082,7 +2085,8 @@ body.editing:not(.multi-pick) .card > .edit-pick, body.editing:not(.multi-pick) 
 .gal-ct { font-size: 11px; color: rgba(255,255,255,.72); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .gal-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--fc); flex: none; }
 .gal-open { pointer-events: auto; flex: none; width: 22px; height: 22px; border-radius: 11px; display: grid; place-items: center; padding: 0; border: 0; cursor: pointer; background: rgba(255,255,255,.14); color: #fff; opacity: .8; transition: background .15s, opacity .15s; }
-.gal-open svg { width: 12px; height: 12px; }
+.gal-open svg { width: 12px; height: 12px; transition: transform .2s var(--ease); }
+.card.gal.on .gal-open svg { transform: rotate(180deg); }
 .card.gal:hover .gal-open, .gal-open:focus-visible { opacity: 1; background: var(--accent); color: #1a0d06; }
 .gal-minis { display: flex; gap: 3px; margin-top: 5px; align-items: center; min-height: 24px; }
 .gal-minis:empty { display: none; }
@@ -2093,13 +2097,13 @@ body.editing:not(.multi-pick) .card > .edit-pick, body.editing:not(.multi-pick) 
 @container gal (max-height: 104px) { .gal-minis { display: none; } .gal-ov { padding-top: 16px; } }
 @container gal (max-width: 150px) { .gal-minis span:nth-child(3) { display: none; } }
 /* An open gallery's heading tile: name, count, one chip per Divider. */
-#grid.galleries .card.gal[data-role="head"] { background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--fc); border-radius: var(--r-card); overflow: hidden; }
-#grid.galleries .card.gal[data-role="head"] .media { display: none; }
-#grid.galleries .card.gal[data-role="head"] .gal-headbox { display: flex; flex-direction: column; gap: 3px; padding: 9px 9px 8px 10px; height: 100%; min-height: 0; cursor: pointer; }
-#grid.galleries .card.gal[data-role="head"]:hover { background: var(--hover); }
+#grid.galleries .card.gal .gal-headbox { display: flex; flex-direction: column; gap: 3px; padding: 9px 9px 8px 10px; position: absolute; inset: 0; min-height: 0; overflow: hidden; cursor: pointer; background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--fc); border-radius: var(--r-card); opacity: 0; pointer-events: none; transition: opacity .26s ease, background-color .11s ease; }
+#grid.galleries .card.gal[data-role="head"] .gal-headbox { opacity: 1; pointer-events: auto; }
+#grid.galleries .card.gal[data-role="head"]:hover .gal-headbox { background: var(--hover); }
 .gal-hrow { display: flex; align-items: flex-start; gap: 8px; }
 .gal-hrow .gal-nm { flex: 1; min-width: 0; font-size: 14.5px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--text); white-space: normal; }
-.gal-chev { width: 16px; height: 16px; flex: none; color: var(--text-3); transform: rotate(180deg); }
+.gal-chev { width: 16px; height: 16px; flex: none; color: var(--text-3); transition: transform .2s var(--ease); }
+.card.gal.on .gal-chev { transform: rotate(180deg); }
 .gal-chev svg { width: 16px; height: 16px; }
 .gal-meta { font-size: 11px; color: var(--text-3); }
 .gal-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: auto; overflow-y: auto; scrollbar-width: none; }
@@ -2110,5 +2114,5 @@ body.editing:not(.multi-pick) .card > .edit-pick, body.editing:not(.multi-pick) 
 @container gal (max-height: 88px) { .gal-chips { flex-wrap: nowrap; overflow-x: auto; } .chip { padding: 0 6px; } .chip i { display: none; } }
 @container gal (max-height: 68px) { .gal-meta { display: none; } .gal-hrow .gal-nm { -webkit-line-clamp: 1; } }
 @media (prefers-reduced-motion: reduce) {
-    #grid.galleries, #grid.galleries > .card, #grid.galleries > .gal-tints > .gal-tint, #grid.galleries .card img.thumb, .gal-peek .e1, .gal-peek .e2, #grid.galleries .card.gal .media { transition: none !important; }
+    #grid.galleries, #grid.galleries > .card, #grid.galleries > .gal-tints > .gal-tint, #grid.galleries .card img.thumb, .gal-peek, .gal-peek .e1, .gal-peek .e2, #grid.galleries .card.gal .media, .gal-headbox, .gal-open svg, .gal-chev { transition: none !important; }
 }

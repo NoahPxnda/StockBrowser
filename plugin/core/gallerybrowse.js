@@ -54,6 +54,16 @@
             }
             for (const [of, b] of by) out.push({ of, row: r, x: b.x0 - pad, y: b.y0 - pad, w: b.x1 - b.x0 + pad * 2, h: b.y1 - b.y0 + pad * 2 });
         });
+        // One shape per gallery: consecutive rows meet halfway through the gap; only corners no neighbour covers are round.
+        const R = 10;
+        out.forEach((t, i) => {
+            const prev = out[i - 1]?.of === t.of && out[i - 1].row === t.row - 1 ? out[i - 1] : null;
+            const next = out[i + 1]?.of === t.of && out[i + 1].row === t.row + 1 ? out[i + 1] : null;
+            if (next) { const mid = (t.y + t.h + next.y) / 2; t.h = mid - t.y; next.h += next.y - mid; next.y = mid; }
+            const tl = !prev || prev.x > t.x ? R : 0, tr = !prev || prev.x + prev.w < t.x + t.w ? R : 0;
+            const bl = !next || next.x > t.x ? R : 0, br = !next || next.x + next.w < t.x + t.w ? R : 0;
+            t.radius = `${tl}px ${tr}px ${br}px ${bl}px`;
+        });
         return out;
     }
 

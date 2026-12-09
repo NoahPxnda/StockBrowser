@@ -43,6 +43,10 @@ test('tints: one rect per row for a gallery over two rows, none when closed', ()
     assert.deepStrictEqual(t.map(x => x.row), [...new Set(t.map(x => x.row))]);
     assert.strictEqual(t[0].x, -4);
     assert.deepStrictEqual(G.tints(rs, G.flow(items, { open: new Set(), chip: new Map(), members }), rects.slice(0, 4)), []);
+    // Rows of one gallery are stitched into one shape: they meet halfway through the gap, and only outer corners are round.
+    assert.strictEqual(t[0].y + t[0].h, t[1].y);
+    assert.match(t[0].radius, /^10px 10px \d+px \d+px$/);
+    assert.match(t[1].radius, /^\d+px \d+px 10px 10px$/);
 });
 
 test('headRatio keeps its minimum and the grid width; closedRatio clamps to 1-1.6', () => {

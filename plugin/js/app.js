@@ -6837,7 +6837,7 @@
 
     async function listRandom(ctx, count, play = false) {
         const n = Act.clampCount(count);
-        if (ctx.kind === 'music' && !play) {
+        if (ctx.kind === 'music') {
             const palette = { ctx, count: n, where: sectionLabel(ctx) };
             return openAlbumPanel({ key: 'random:palette', title: 'Random songs', palette }, () => randomItems(ctx, n));
         }
@@ -6857,7 +6857,7 @@
     };
 
     actions.add({ id: 'list-random', title: ctx => `List random ${Act.noun(ctx.kind, 2)}`, keywords: 'shuffle pick', hint: (ctx, arg) => `${Act.clampCount(arg.count)} shown`, run: (ctx, arg) => listRandom(ctx, arg.count) });
-    actions.add({ id: 'random', title: ctx => `Random ${Act.noun(ctx.kind, 1)}`, keywords: 'shuffle pick play', hint: 'opens the player', run: ctx => listRandom(ctx, 25, true) });
+    actions.add({ id: 'random', title: ctx => `Random ${Act.noun(ctx.kind, 1)}`, keywords: 'shuffle pick play', hint: 'opens the player', when: ctx => ctx.kind !== 'music', run: ctx => listRandom(ctx, 25, true) });
     actions.add({ id: 'shuffle-again', title: 'Shuffle again', keywords: 'random new', when: ctx => ctx.randomOpen, run: () => shuffleAgain() });
     const inEditScope = ctx => ctx.scope === 'folders' || ctx.scope === 'library';
     actions.add({ id: 'edit-manual', title: () => (editMode ? 'Finish editing library' : 'Edit library'), keywords: 'organise organization select groups move', hint: 'library', when: inEditScope, run: () => setEditMode(!editMode) });

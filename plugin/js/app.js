@@ -1511,7 +1511,7 @@
         let tintBox = grid.querySelector(':scope > .gal-tints');
         if (gal && !tintBox) { tintBox = h('div', { class: 'gal-tints', 'aria-hidden': 'true' }); grid.prepend(tintBox); masonry.key = ''; }
         if (!gal && tintBox) { tintBox.remove(); masonry.key = ''; }
-        const gap = parseFloat(StockCardSize.vars(sizeKey(), currentStep())['--grid-gap']);
+        const gap = gal ? 8 : parseFloat(StockCardSize.vars(sizeKey(), currentStep())['--grid-gap']); // galleries: tight 8 px, as in the prototype
         const ratios = cards.map(cardRatio);
         const roles = gal ? cards.map(c => c.dataset.role || '').join(',') : '';
         const key = [width, gap, currentStep(), cards.length, ratios.join(','), roles].join('|');
@@ -1550,6 +1550,10 @@
                 el = h('div', { class: 'gal-tint new', 'data-id': id, 'data-of': t.of });
                 box.append(el);
                 place(el, (m?.key === t.of && pad(m.from || at)) || t);
+                if (m?.open && m.key === t.of) { // last in the stagger, after every member (members may still be fetching, so count from the gallery)
+                    el.style.transitionDelay = `${Math.min(((itemByKey(t.of)?.playlist?.count || 0) + 1 + t.row) * 14, 260)}ms`;
+                    setTimeout(() => { el.style.transitionDelay = ''; }, GLIDE_STAGGER);
+                }
                 requestAnimationFrame(() => requestAnimationFrame(() => { el.classList.remove('new'); place(el, el._to); el.style.borderRadius = el._to.radius; }));
             }
             el._to = t;
@@ -5467,7 +5471,6 @@
         const title = cardTitle(item);
         card.append(
             h('div', { class: 'gal-peek' },
-                h('i', { class: 'e1' }), h('i', { class: 'e2' }),
                 h('div', { class: 'gal-ov' },
                     h('div', { class: 'gal-txt' },
                         h('div', { class: 'gal-nm' }, item.group?.color ? h('span', { class: 'gal-dot' }) : null, h('span', { text: title })),

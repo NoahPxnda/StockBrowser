@@ -1044,7 +1044,7 @@
         }
         const keep = reset && soft && bandsApplied;
         if (reset) {
-            closeAlbumPanel(); leavePlaylistView(); if (groupSel.size) clearGroupSel(); inlineOpen.clear(); inlineApplied = false;
+            closeAlbumPanel(); leavePlaylistView(); if (groupSel.size) clearGroupSel(); inlineOpen.clear(); inlineApplied = false; resetGalleries();
             // Kept franchises show their old albums until the new ones arrive.
             if (keep) for (const key of inlineCache.keys()) inlineStale.add(key);
             else { bandsApplied = false; $('#grid').classList.remove('bands'); delete $('#scroller').dataset.bands; inlineCache.clear(); inlineStale.clear(); bandLoading.clear(); }
@@ -1218,7 +1218,7 @@
     // A pasted link: what's behind it, as one or two cards (a YouTube link with a playlist gives both).
     async function runLink(url) {
         leavePlaylistView();
-        inlineOpen.clear(); inlineCache.clear(); bandLoading.clear(); inlineApplied = false;
+        inlineOpen.clear(); inlineCache.clear(); bandLoading.clear(); inlineApplied = false; resetGalleries();
         const req = ++state.reqId;
         state.page = 1; state.items = []; state.keys = new Set(); state.exhausted = []; state.mixCarry = new Map(); state.hasMore = false;
         state.dupeCount = 0; state.hiddenCount = 0; state.loading = true;
@@ -1450,6 +1450,7 @@
     const currentStep = () => StockCardSize.stepFor(state.settings.cardSize, sizeKey());
     function setCardSize(step) {
         state.settings.cardSize = StockCardSize.withStep(state.settings.cardSize, sizeKey(), step);
+        glide();
         paintCardSize(true);
         redrawWaves();
         clearTimeout(sizeSaveTimer);
@@ -1485,39 +1486,67 @@
     const cardRatio = card => Number(card.style.getPropertyValue('--ratio')) || 1;
     const ROW_HEIGHT = [90, 120, 150, 190, 240]; // XS S M L XL
     let masonry = { cards: [], ratios: [], rows: null, key: '' };
+    // Library › Image shows galleries as tiles that open in place (chunk 259); Edit library and the list view keep the old look.
+    const galleriesOn = () => isMasonry() && state.site === 'folders' && !editMode && !listView;
     function layoutMasonry() {
         const grid = $('#grid');
-        const cards = [...grid.children].filter(c => c.classList.contains('card'));
+        const cards = [...grid.children].filter(c => c.classList.contains('card') && !c.classList.contains('leaving'));
         const on = isMasonry() && cards.length > 0 && !grid.classList.contains('tracklist');
         grid.classList.toggle('masonry', on);
         if (!on) {
             if (masonry.rows) {
-                for (const c of masonry.cards) for (const k of ['left', 'top', 'width', 'height', 'contain-intrinsic-size']) c.style.removeProperty(k);
+                for (const c of masonry.cards) for (const k of ['transform', 'width', 'height', 'contain-intrinsic-size']) c.style.removeProperty(k);
                 grid.style.removeProperty('height');
             }
+            grid.querySelector(':scope > .gal-tints')?.remove();
+            grid.classList.remove('galleries');
             masonry = { cards: [], ratios: [], rows: null, key: '' };
             return;
         }
         const width = grid.clientWidth;
         if (!width) return; // hidden: the ResizeObserver lays it out once it shows
+        const gal = galleriesOn();
+        grid.classList.toggle('galleries', gal);
+        let tintBox = grid.querySelector(':scope > .gal-tints');
+        if (gal && !tintBox) { tintBox = h('div', { class: 'gal-tints', 'aria-hidden': 'true' }); grid.prepend(tintBox); masonry.key = ''; }
+        if (!gal && tintBox) { tintBox.remove(); masonry.key = ''; }
         const gap = parseFloat(StockCardSize.vars(sizeKey(), currentStep())['--grid-gap']);
         const ratios = cards.map(cardRatio);
-        const key = [width, gap, currentStep(), cards.length, ratios.join(',')].join('|');
+        const roles = gal ? cards.map(c => c.dataset.role || '').join(',') : '';
+        const key = [width, gap, currentStep(), cards.length, ratios.join(','), roles].join('|');
         if (masonry.rows && masonry.key === key && cards.every((c, i) => c === masonry.cards[i])) return;
         const rows = StockJustify.rows(ratios, width, ROW_HEIGHT[currentStep()], gap);
         let top = 0;
+        const rects = [];
         for (const row of rows) {
             let left = 0;
             for (let i = row.start; i < row.end; i++) {
                 const w = ratios[i] * row.height, s = cards[i].style;
-                s.left = `${left}px`; s.top = `${top}px`; s.width = `${w}px`; s.height = `${row.height}px`;
+                s.transform = `translate(${left}px, ${top}px)`; s.width = `${w}px`; s.height = `${row.height}px`;
                 s.containIntrinsicSize = `${Math.round(w)}px ${Math.round(row.height)}px`; // content-visibility keeps off-screen tiles at their placed size
+                rects.push({ x: left, y: top, w, h: row.height });
                 left += w + gap;
             }
             top += row.height + gap;
         }
         grid.style.height = `${Math.max(0, top - gap)}px`;
         masonry = { cards, ratios, rows, key, gap };
+        if (gal) paintTints(tintBox, rows, cards, rects);
+    }
+    // One soft panel behind each open gallery's heading and members, per row (so a gallery that wraps gets one per row).
+    function paintTints(box, rows, cards, rects) {
+        const list = StockGalleries.tints(rows, cards.map(c => ({ of: c.dataset.of })), rects);
+        const old = new Map([...box.children].map(el => [el.dataset.id, el]));
+        for (const t of list) {
+            const id = `${t.of}|${t.row}`;
+            let el = old.get(id);
+            old.delete(id);
+            if (!el) { el = h('div', { class: 'gal-tint new', 'data-id': id }); box.append(el); requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove('new'))); }
+            const color = itemByKey(t.of)?.group?.color;
+            el.style.setProperty('--fc', color ? tagColour(color) : '');
+            el.style.transform = `translate(${t.x}px, ${t.y}px)`; el.style.width = `${t.w}px`; el.style.height = `${t.h}px`;
+        }
+        for (const el of old.values()) el.remove();
     }
     let masonryRaf = 0;
     const queueMasonry = () => { if (!masonryRaf) masonryRaf = requestAnimationFrame(() => { masonryRaf = 0; layoutMasonry(); }); };
@@ -1528,7 +1557,13 @@
     $('#grid').addEventListener('load', e => {
         const img = e.target;
         if (!(img instanceof HTMLImageElement) || !img.classList.contains('thumb') || img.dataset.still || !img.naturalWidth) return;
+        img.classList.add('ok');
         const card = img.closest('.card');
+        if (card?.classList.contains('gal') && card.closest('#grid.galleries')) { // a gallery tile keeps a calm shape; its cover only nudges it
+            card.dataset.closedRatio = StockGalleries.closedRatio(img.naturalWidth / img.naturalHeight).toFixed(4);
+            if (card.dataset.role !== 'head') { card.style.setProperty('--ratio', card.dataset.closedRatio); queueMasonry(); }
+            return;
+        }
         if (!card || card.dataset.ratioKnown) return;
         card.style.setProperty('--ratio', (img.naturalWidth / img.naturalHeight).toFixed(4));
         card.dataset.ratioKnown = '1';
@@ -1790,6 +1825,7 @@
         opts.row ? actions : null);
         // Masonry tiles take this shape; YouTube's sizeIsShape still gives the right ratio. Unknown: learnt from the thumbnail.
         if (item.width > 0 && item.height > 0) { card.style.setProperty('--ratio', (item.width / item.height).toFixed(4)); card.dataset.ratioKnown = '1'; }
+        if (item.playlist && galleriesOn()) galleryDress(card, item);
 
         if (editEligible(item)) {
             const checkbox = h('input', { type: 'checkbox', 'data-act': 'edit-pick', 'aria-label': 'Select ' + item.title });
@@ -1842,6 +1878,7 @@
             if (e.target !== card) return; // Buttons handle their own keyboard activation.
             if (e.key === 'Enter' && editMode && !e.shiftKey) return; // edit mode: the edit keys (Enter opens, Space picks) are rebindable and handled once, on the document
             if (e.key === 'Enter' && item.playlist && bandsOn() && item.kind === 'audio' && !LV.isFranchise(item) && !e.shiftKey) { e.preventDefault(); return openAlbumPanel(item); }
+            if (e.key === 'Enter' && item.playlist && galleriesOn() && !e.shiftKey) { e.preventDefault(); return toggleGallery(item.key); }
             if (e.key === 'Enter' && item.playlist && inlineActive() && !e.shiftKey) return toggleInline(item.key, card);
             if (e.key === 'Enter') { e.preventDefault(); return item.playlist ? (e.shiftKey ? openPlaylistView(item.key) : playlistCardClick(e, item, card)) : editMode ? toggleEditItem(item.key) : openCardPlayer(card, item.key); } // handled: the pop-up's own Enter (add) must not also see it
         });
@@ -1898,6 +1935,9 @@
         if (dragJustHappened) { dragJustHappened = false; return; }
         const key = card.dataset.key;
         const act = e.target.closest('[data-act]')?.dataset.act;
+        const chip = e.target.closest('.chip');
+        if (chip && card.classList.contains('gal')) return pickChip(key, chip.dataset.chip);
+        if (act === 'gal') return toggleGallery(key);
         if (act === 'add') { if (e.detail) e.target.closest('[data-act]').blur(); const item = itemByKey(key); return doAction('add', key, item && hasSound(item) ? trackMode(e) : undefined); }
         if (act === 'import') return doAction('import', key);
         if (act === 'download') return doAction('download', key);
@@ -4101,6 +4141,7 @@
     // Edit-mode click rules for a group card: a click opens its contents; Ctrl / Shift picks it.
     function playlistCardClick(e, item, card) {
         if (editMode && editEligible(item)) return selectEl(card, pickMods(e));
+        if (galleriesOn() && !e.shiftKey) return toggleGallery(item.key);
         if (bandsOn() && item.kind === 'audio' && !LV.isFranchise(item)) return openAlbumPanel(item);
         if (bandsOn() && item.kind === 'video') return openPlaylistView(item.key);
         return inlineActive() ? toggleInline(item.key, card) : openPlaylistView(item.key);
@@ -5381,9 +5422,261 @@
         if (!listView && (shown === 'inline') !== inlineApplied) applyInline(shown === 'inline');
         paintCrumb();
     }
+    // ---------- Library › Image galleries (chunk 259) ----------
+    // A gallery is a tile in the justified rows; clicking it opens it in place: a heading tile, its images and Divider chips, on one tint.
+    // Order and chips come from core/gallerybrowse.js. Members are inserted into state.items (tagged inlineOf) so hover, picking and the player work unchanged.
+    const galOpen = new Set();       // galleries open in place (cleared by a new search)
+    const galleryChip = new Map();   // gallery key -> the Divider id its chip filters to (absent: All)
+    const galFailed = new Set();     // galleries whose preview could not be fetched
+    let galApplied = false, glideTimer = 0, galPeeking = false;
+    const GAL = StockGalleries;
+    const imageWord = n => `${n} image${n === 1 ? '' : 's'}`;
+    function resetGalleries() { galOpen.clear(); galleryChip.clear(); galFailed.clear(); }
+    // Rows glide to their new places for half a second after a toggle, a chip or a size change (never while resizing the window).
+    function glide() {
+        const grid = $('#grid');
+        grid.classList.add('glide');
+        clearTimeout(glideTimer);
+        glideTimer = setTimeout(() => grid.classList.remove('glide'), 500);
+    }
+    const thumbOf = i => (i.localThumb ? fileUrl(i.localThumb) : i.thumb);
+    const placedAt = card => { const m = /translate\(([-\d.]+)px,\s*([-\d.]+)px\)/.exec(card.style.transform); return m ? { x: +m[1], y: +m[2], w: parseFloat(card.style.width), h: parseFloat(card.style.height) } : null; };
+    const galCard = key => $('#grid').querySelector(`:scope > .card[data-key="${CSS.escape(key)}"]`);
+
+    // What a gallery tile carries besides its cover: the stacked edges, name, count, a few previews, the open arrow, and the heading it turns into.
+    function galleryDress(card, item) {
+        card.classList.add('gal');
+        card.dataset.role = 'closed';
+        card.dataset.natRatio = card.style.getPropertyValue('--ratio');
+        card.style.setProperty('--ratio', GAL.closedRatio(item.width > 0 && item.height > 0 ? item.width / item.height : 0).toFixed(4));
+        if (item.group?.color) card.style.setProperty('--fc', tagColour(item.group.color));
+        const title = cardTitle(item);
+        card.append(
+            h('div', { class: 'gal-peek' },
+                h('i', { class: 'e1' }), h('i', { class: 'e2' }),
+                h('div', { class: 'gal-ov' },
+                    h('div', { class: 'gal-txt' },
+                        h('div', { class: 'gal-nm' }, item.group?.color ? h('span', { class: 'gal-dot' }) : null, h('span', { text: title })),
+                        h('div', { class: 'gal-ct', text: imageWord(item.playlist.count || 0) }),
+                        h('div', { class: 'gal-minis' })),
+                    h('button', { class: 'gal-open', type: 'button', 'data-act': 'gal', 'aria-expanded': 'false', title: `Open ${title} here (Shift+Enter: the full list)`, 'aria-label': `Open ${title}` }, icon('chev')))),
+            h('div', { class: 'gal-headbox' }));
+        const r = inlineCache.get(item.key);
+        if (r) fillMinis(card, r.items);
+    }
+    function fillMinis(card, items) {
+        const box = card.querySelector('.gal-minis');
+        if (!box || box.dataset.done) return;
+        const shown = items.filter(thumbOf).slice(0, 3);
+        if (!shown.length) return;
+        box.dataset.done = '1';
+        box.replaceChildren(...shown.map(i => h('span', {}, h('img', { src: thumbOf(i), alt: '', draggable: 'false', class: 'ok' }))),
+            items.length > shown.length ? h('b', { text: `+${items.length - shown.length}` }) : null);
+    }
+
+    // The heading tile of an open gallery: name, how much is showing, and a chip per Divider.
+    function paintHead(card, item, members, sections) {
+        const box = card.querySelector('.gal-headbox');
+        if (!box) return [];
+        const chips = GAL.chips(members, sections);
+        const want = galleryChip.get(item.key) || null;
+        const total = members.length || item.playlist.count || 0;
+        const shown = want ? members.filter(m => m.sectionId === want).length : total;
+        const meta = want ? `${shown} of ${imageWord(total)}` : chips.length ? `${imageWord(total)} · ${plural(chips.length - 1, 'divider')}` : imageWord(total);
+        const sig = [item.key, meta, want, chips.map(c => `${c.id}:${c.label}:${c.n}`).join(',')].join('|');
+        if (box.dataset.sig !== sig) {
+            box.dataset.sig = sig;
+            const title = cardTitle(item);
+            box.replaceChildren(
+                h('div', { class: 'gal-hrow' }, item.group?.color ? h('span', { class: 'gal-dot' }) : null, h('span', { class: 'gal-nm', text: title, title }), h('span', { class: 'gal-chev', 'aria-hidden': 'true' }, icon('chev'))),
+                h('div', { class: 'gal-meta', text: meta }),
+                chips.length ? h('div', { class: 'gal-chips', role: 'group', 'aria-label': `Filter ${title} by Divider` },
+                    ...chips.map(c => h('button', { class: 'chip', type: 'button', 'data-chip': c.id || '', 'aria-pressed': String((c.id || null) === want) }, c.label, h('i', { text: String(c.n) })))) : null);
+        }
+        return chips;
+    }
+
+    function pickChip(key, id) {
+        if (!id || galleryChip.get(key) === id) galleryChip.delete(key); else galleryChip.set(key, id);
+        glide();
+        paintGalleries({ motion: { key, open: false } });
+        galCard(key)?.querySelector(`.chip[data-chip="${CSS.escape(id || '')}"]`)?.focus({ preventScroll: true });
+    }
+
+    async function galleryLoad(key) {
+        let r = inlineCache.get(key);
+        if (!r) { r = await api.openPlaylist(key, { category: itemByKey(key)?.category }); inlineCache.set(key, r); }
+        return r;
+    }
+    async function toggleGallery(key) {
+        const item = itemByKey(key);
+        if (!item?.playlist) return;
+        const grid = $('#grid');
+        glide();
+        if (galOpen.has(key)) {
+            const hadFocus = grid.contains(document.activeElement) && document.activeElement !== galCard(key);
+            galOpen.delete(key); galleryChip.delete(key);
+            state.items = LV.removeMembers(state.items, key);
+            paintGalleries({ motion: { key, open: false } });
+            const head = galCard(key);
+            if (hadFocus) head?.focus({ preventScroll: true });
+            const sc = $('#scroller'), y = head && placedAt(head)?.y;
+            if (y != null && grid.offsetTop + y < sc.scrollTop) sc.scrollTo({ top: Math.max(0, grid.offsetTop + y - 8), behavior: reduceMotion.matches ? 'auto' : 'smooth' });
+            return;
+        }
+        galOpen.add(key);
+        paintGalleries({ motion: { key, open: false } }); // the heading shows at once
+        const req = state.reqId;
+        try {
+            const r = await galleryLoad(key);
+            if (req !== state.reqId || !galOpen.has(key) || !galleriesOn()) return;
+            state.items = LV.insertMembers(state.items, key, browseVisible(r.items));
+            fetchAllAhead(state.items.filter(i => i.inlineOf === key));
+            paintGalleries({ motion: { key, open: true } });
+            revealGallery(key);
+        } catch (e) {
+            if (req !== state.reqId) return;
+            galOpen.delete(key);
+            paintGalleries();
+            toast(`Couldn't open ${cardTitle(item)}: ${e.message}`, 'err');
+        }
+    }
+    // Scrolls so an opened gallery is on screen (only when it would run off the bottom).
+    function revealGallery(key) {
+        const sc = $('#scroller'), top0 = $('#grid').offsetTop;
+        const head = galCard(key), hp = head && placedAt(head);
+        if (!hp) return;
+        let last = hp.y + hp.h;
+        for (const c of $('#grid').querySelectorAll(`:scope > .card[data-of="${CSS.escape(key)}"]`)) { const p = c._final || placedAt(c); if (p) last = Math.max(last, p.y + p.h); }
+        const top = sc.scrollTop, vh = sc.clientHeight, headY = top0 + hp.y, lastY = top0 + last;
+        if (lastY > top + vh - 40 && headY > top + vh * .35) sc.scrollTo({ top: Math.max(0, Math.min(headY - 8, lastY - vh + 40)) + 6, behavior: reduceMotion.matches ? 'auto' : 'smooth' });
+    }
+
+    // Brings the grid's tiles in line with the flow: galleries (open ones followed by their images), then loose images.
+    function paintGalleries(opts = {}) {
+        const grid = $('#grid');
+        const members = new Map();
+        for (const i of state.items) if (i.inlineOf) (members.get(i.inlineOf) || members.set(i.inlineOf, []).get(i.inlineOf)).push(i);
+        const flow = GAL.flow(state.items, { open: galOpen, chip: galleryChip, members });
+        const have = new Map();
+        for (const c of grid.children) if (c.classList.contains('card')) have.set(c.dataset.key, c);
+        const keep = new Set(flow.map(e => e.key));
+        const animate = !reduceMotion.matches && opts.motion;
+        const entering = [];
+        const wasHere = new Set(have.keys());
+        let prev = grid.querySelector(':scope > .gal-tints');
+        const nextCard = el => { let n = el ? el.nextElementSibling : grid.firstElementChild; while (n && (n.classList.contains('leaving') || !n.classList.contains('card'))) n = n.nextElementSibling; return n; };
+        for (const e of flow) {
+            const item = itemByKey(e.key);
+            if (!item) continue;
+            let card = have.get(e.key);
+            if (card?.classList.contains('leaving')) { card.classList.remove('leaving'); clearTimeout(card._gone); }
+            if (!card) { card = cardFor(item); have.set(e.key, card); }
+            card.dataset.role = e.role;
+            if (e.of) card.dataset.of = e.of; else delete card.dataset.of;
+            if (card.parentNode !== grid || nextCard(prev) !== card) { if (prev) prev.after(card); else grid.prepend(card); }
+            prev = card;
+            if (e.role === 'member' && !wasHere.has(e.key)) entering.push(card);
+            if (card.classList.contains('gal')) {
+                const open = e.role === 'head';
+                card.classList.toggle('on', open);
+                card.querySelector('.gal-open')?.setAttribute('aria-expanded', String(open));
+                if (open) {
+                    const labels = paintHead(card, item, members.get(e.key) || [], inlineCache.get(e.key)?.sections);
+                    card.style.setProperty('--ratio', GAL.headRatio(labels.slice(1).map(c => c.label), ROW_HEIGHT[currentStep()], grid.clientWidth || 600).toFixed(4));
+                } else {
+                    card.style.setProperty('--ratio', card.dataset.closedRatio || GAL.closedRatio(0).toFixed(4));
+                    const r = inlineCache.get(e.key);
+                    if (r) fillMinis(card, r.items);
+                }
+            }
+        }
+        // Tiles that left the flow shrink back into their heading, then go.
+        const anchorKey = opts.motion?.key;
+        for (const [key, card] of have) {
+            if (keep.has(key) || card.classList.contains('leaving')) continue;
+            if (!animate || !galCard(anchorKey) || card.dataset.of !== anchorKey) { card.remove(); continue; }
+            card.classList.add('leaving');
+            if (card.contains(document.activeElement)) card.blur();
+            card._gone = setTimeout(() => card.remove(), 440);
+        }
+        for (const img of grid.querySelectorAll('.card img.thumb:not(.ok)')) if (img.complete && img.naturalWidth) img.classList.add('ok');
+        layoutMasonry();
+        const head = anchorKey && galCard(anchorKey), hp = head && placedAt(head);
+        if (animate && hp) {
+            for (const c of grid.querySelectorAll(':scope > .card.leaving')) { c.style.transform = head.style.transform; c.style.width = head.style.width; c.style.height = head.style.height; }
+            if (opts.motion.open) {
+                entering.forEach((c, i) => {
+                    c._final = placedAt(c);
+                    const f = { t: c.style.transform, w: c.style.width, h: c.style.height };
+                    c.classList.add('entering');
+                    c.style.transform = head.style.transform; c.style.width = head.style.width; c.style.height = head.style.height;
+                    c._enter = [f, i];
+                });
+                requestAnimationFrame(() => requestAnimationFrame(() => {
+                    for (const c of entering) {
+                        const [f, i] = c._enter;
+                        if (i) { c.style.transitionDelay = `${Math.min(i * 14, 260)}ms`; setTimeout(() => { c.style.transitionDelay = ''; }, 800); }
+                        c.style.transform = f.t; c.style.width = f.w; c.style.height = f.h;
+                        c.classList.remove('entering'); c._final = null;
+                    }
+                }));
+            }
+        }
+        peekAhead();
+    }
+
+    // Closed galleries show a few of their images: fetched one gallery at a time, nearest the top first, and kept for opening.
+    async function peekAhead() {
+        if (galPeeking) return;
+        galPeeking = true;
+        const req = state.reqId;
+        try {
+            for (;;) {
+                const sc = $('#scroller'), edge = sc.getBoundingClientRect().bottom + sc.clientHeight;
+                const card = [...$('#grid').querySelectorAll(':scope > .card.gal[data-role="closed"]')].find(c => !inlineCache.has(c.dataset.key) && !galFailed.has(c.dataset.key) && c.getBoundingClientRect().top < edge);
+                if (!card || req !== state.reqId || !galleriesOn()) return;
+                const key = card.dataset.key;
+                try { const r = await galleryLoad(key); if (req === state.reqId && card.isConnected) fillMinis(card, r.items); } catch { galFailed.add(key); }
+            }
+        } finally { galPeeking = false; }
+    }
+    $('#scroller').addEventListener('scroll', () => { if (galApplied) { clearTimeout(galScrollT); galScrollT = setTimeout(peekAhead, 200); } }, { passive: true });
+    let galScrollT = 0;
+
+    // Escape on an open gallery's heading or one of its images closes it.
+    $('#grid').addEventListener('keydown', e => {
+        if (e.key !== 'Escape' || e.defaultPrevented || !galleriesOn() || basket.sel.keys.length) return;
+        const of = e.target.closest?.('.card')?.dataset.of;
+        if (!of || !galOpen.has(of)) return;
+        e.preventDefault(); e.stopPropagation();
+        toggleGallery(of);
+    });
+
+    // Back to the plain tiles (Edit library, list view): the open galleries' images go, the gallery tiles keep only their cover.
+    function leaveGalleries() {
+        galApplied = false;
+        for (const key of galOpen) state.items = LV.removeMembers(state.items, key);
+        galOpen.clear(); galleryChip.clear();
+        const grid = $('#grid');
+        for (const c of grid.querySelectorAll(':scope > .card')) {
+            if (c.classList.contains('leaving') || c.dataset.role === 'member') { c.remove(); continue; }
+            delete c.dataset.of; delete c.dataset.role; c.classList.remove('on');
+            if (c.classList.contains('gal')) {
+                const img = c.querySelector('img.thumb');
+                const nat = c.dataset.natRatio || (img?.naturalWidth ? (img.naturalWidth / img.naturalHeight).toFixed(4) : '');
+                if (nat) { c.style.setProperty('--ratio', nat); c.dataset.ratioKnown = '1'; } else { c.style.removeProperty('--ratio'); delete c.dataset.ratioKnown; }
+            }
+        }
+        grid.classList.remove('glide');
+    }
+
+
 
     // Inline: a group's members go into state.items right after it (so hover, the player, picking,
     // Add to timeline and the card menu work unchanged) and its rows into a block after its card.
+        if (galleriesOn()) { if (inlineApplied) applyInline(false); galApplied = true; paintGalleries(); paintCrumb(); return; }
+        if (galApplied) leaveGalleries();
     function applyInline(on) {
         inlineApplied = on;
         if (!on) {

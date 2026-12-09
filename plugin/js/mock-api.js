@@ -202,6 +202,25 @@
         });
     }
 
+    // ?fixture=galleries (chunk 259): Library > Image with three galleries (one with two Dividers, one coloured, one small) and loose images.
+    const galleryData = (() => {
+        if (fixtureName !== 'galleries') return null;
+        const sizes = [[1600, 1067], [1067, 1600], [1600, 900], [1200, 1200], [1500, 1000], [900, 1350], [1920, 1080], [1400, 1000]];
+        const image = (key, title, i, extra = {}) => { const [w, h] = sizes[i % sizes.length]; return { key: `folders:image:${key}`, source: 'folders', id: key, kind: 'image', title, tags: '', author: '', pageUrl: '', thumb: art(i % 8 + 1, Math.round(w / 5), Math.round(h / 5)), width: w, height: h, license: 'Your file', credit: false, downloaded: 'on disk', ready: true, inProject: false, variants: [], localFile: `C:/Pictures/${key}.jpg`, ...extra }; };
+        const defs = [['brand', 'Brand shoot', 14, 3, [['hero', 'Hero', 6], ['details', 'Details', 5]]], ['moods', 'Moodboard', 9, 5, []], ['logos', 'Logos', 4, 0, []]];
+        const galleries = defs.map(([id, title, n, color, secs], gi) => {
+            const sections = secs.map(([sid, label]) => ({ id: `sec-${id}-${sid}`, label }));
+            const items = Array.from({ length: n }, (_, i) => {
+                const sec = secs.find((s, si) => i < secs.slice(0, si + 1).reduce((a, x) => a + x[2], 0));
+                return image(`${id}-${i}`, `${title} ${i + 1}`, gi * 3 + i, sec ? { sectionId: `sec-${id}-${sec[0]}`, section: sec[1] } : {});
+            });
+            const card = { key: `folders:image:g-${id}`, source: 'folders', id: `g-${id}`, kind: 'image', title, tags: '', author: '', thumb: items[0].thumb, width: 0, height: 0, license: 'Your file', downloaded: 'on disk', variants: [], playlist: { count: n, unit: 'image', folder: 'pack' }, group: { stable: true, id: `g-${id}`, role: 'group', division: 'image', type: 'collection', ...(color ? { color } : {}) } };
+            return { card, items, sections };
+        });
+        const loose = Array.from({ length: 12 }, (_, i) => image(`loose-${i}`, `Loose image ${i + 1}`, i + 2));
+        return { galleries, loose };
+    })();
+
     const wait = ms => new Promise(r => setTimeout(r, ms));
 
     // Albums, a series and its seasons from "your folders" (they open like playlists).
@@ -389,6 +408,12 @@
                     groupsOnly ? [] : orgState.files.filter(f => f.division === division && !f.groupId).slice(0, 12)).filter(i => !query || i.title.toLowerCase().includes(query.toLowerCase()));
                 items.forEach(i => all.set(i.key, i));
                 return { items, errors: [], hasMore: false, exhausted: [] };
+            }
+            if (galleryData && site === 'folders' && kind === 'image') {
+                await wait(250);
+                const items = [...galleryData.galleries.map(g => g.card), ...galleryData.loose];
+                items.forEach(i => all.set(i.key, i));
+                return { items, errors: [], hasMore: false, exhausted: [site], totals: {} };
             }
             window.__mockFilters = filters;
             if (FIXTURE && kind === FIXTURE.kind) {
@@ -820,6 +845,8 @@
                 items.forEach(i => all.set(i.key, i));
                 return { title: g.name, group: fixtureGroupCard(g), items, sections: sections.map(x => ({ id: x.id, label: x.label })) };
             }
+            const gal = galleryData?.galleries.find(g => g.card.key === key);
+            if (gal) { await wait(300); gal.items.forEach(i => all.set(i.key, i)); return { title: gal.card.title, items: gal.items, sections: gal.sections }; }
             if (key.startsWith('folders:')) return openFolderGroup(key);
             await wait(700);
             const pl = all.get(key);

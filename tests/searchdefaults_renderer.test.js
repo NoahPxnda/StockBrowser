@@ -147,3 +147,14 @@ test('filters and tags are dropped on media, site or scope switch and never save
     f.context.goSite('all');
     assert.equal(f.state.filters.tag, '');
 });
+
+test('a visit to Folders keeps the Library media type; Online sites still clamp it', () => {
+    const f = fixture();
+    f.context.siteKinds = s => s === 'disk' ? ['video', 'image', 'audio'] : s === 'pixabay' ? ['video', 'image'] : ['video', 'image', 'audio', 'music'];
+    f.state.site = 'library'; f.state.kind = 'music';
+    f.context.goSite('disk');
+    f.context.goSite('library');
+    assert.equal(f.state.kind, 'music');
+    f.context.goSite('pixabay');
+    assert.equal(f.state.kind, 'video');
+});

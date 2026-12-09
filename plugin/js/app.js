@@ -413,7 +413,8 @@
         state.site = site;
         // Picking Freesound while on Video jumps to Sound, and back.
         const kinds = siteKinds(state.site);
-        if (!kinds.includes(state.kind)) state.kind = kinds[0];
+        // Folders has its own type choice (collKind), so it leaves Library's and Online's type alone.
+        if (site !== 'disk' && !kinds.includes(state.kind)) state.kind = kinds[0];
         beginSearchSession(true);
         syncControls();
         runSearch(true);

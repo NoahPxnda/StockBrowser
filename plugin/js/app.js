@@ -5769,7 +5769,7 @@
     }
 
     // The album side panel: audio groups open beside the grid, never full screen.
-    const albumPanel = { key: null, req: 0, palette: null, detached: false };
+    const albumPanel = { key: null, req: 0, palette: null, detached: false, again: null };
     function paintOpenCover() {
         for (const c of $('#grid').querySelectorAll('.card.alb')) c.classList.toggle('open', c.dataset.key === albumPanel.key);
     }
@@ -5777,7 +5777,7 @@
         if (!albumPanel.key) return;
         stopHover();
         dropPanelItems();
-        albumPanel.key = null; ++albumPanel.req;
+        albumPanel.key = null; albumPanel.again = null; ++albumPanel.req;
         $('#albumPanel').hidden = true; $('#albumPanel').replaceChildren();
         paintOpenCover();
     }
@@ -5820,18 +5820,43 @@
         albumPanel.key = item.key; const req = ++albumPanel.req;
         const panel = $('#albumPanel'), fr = franchiseOf(item);
         paintOpenCover();
-        const close = h('button', { type: 'button', class: 'ib sp-close', 'aria-label': item.random || palette ? 'Close random songs' : 'Close album', onclick: closeAlbumPanel }, icon('close'));
+        const isRandom = !!(item.random || palette);
+        const close = h('button', { type: 'button', class: 'ib sp-close', 'aria-label': isRandom ? 'Close random songs' : 'Close album', onclick: closeAlbumPanel }, icon('close'));
+        // On a random list the cover is the shuffle button: a click picks a new set in place.
         const cover = () => {
-            if (palette) return h('div', { class: 'cover shuffle-cover', 'aria-hidden': 'true' }, icon('shuffle'));
-            if (f) return h('div', { class: 'cover' }, h('span', { class: 'fr-thumb' }, ...bandThumbs(state.items.filter(i => i.inlineOf === f.key && i.playlist))));
-            return coverEl(album || item);
+            const el = palette ? h('div', { class: 'cover shuffle-cover' }, icon('shuffle'))
+                : f ? h('div', { class: 'cover' }, h('span', { class: 'fr-thumb' }, ...bandThumbs(state.items.filter(i => i.inlineOf === f.key && i.playlist))))
+                    : coverEl(album || item);
+            if (!isRandom) return el;
+            if (!palette) el.append(h('span', { class: 'rnd-veil' }, icon('shuffle')));
+            el.classList.add('rnd'); el.title = 'Shuffle again'; el.tabIndex = 0; el.setAttribute('role', 'button'); el.setAttribute('aria-label', 'Shuffle again');
+            el.onclick = () => again();
+            el.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); again(); } };
+            return el;
         };
-        const head = (facts, loading = false) => h('div', { class: 'sp-head' }, cover(), h('div', { class: 'col' },
+        const head = facts => h('div', { class: 'sp-head' }, cover(), h('div', { class: 'col' },
             h('div', { class: 'sp-crumb', text: palette?.where || [album ? cardTitle(album) : fr ? cardTitle(fr) : looseLabel(), item.section].filter(Boolean).join(' · ') }), h('div', { class: 'sp-title', text: cardTitle(item), title: item.title }),
-            item.author ? h('div', { class: 'sp-artist', text: item.author }) : null, h('div', { class: 'sp-facts', text: facts }),
-            palette ? h('button', { type: 'button', class: 'btn sp-shuffle', disabled: loading, onclick: () => shuffleAgain() }, 'Shuffle again') : null), close);
+            item.author ? h('div', { class: 'sp-artist', text: item.author }) : null, h('div', { class: 'sp-facts', text: facts })), close);
         const body = h('div', { class: 'tracks' }, h('div', { class: 'sp-note', text: palette ? 'Picking…' : 'Opening…' }));
-        panel.hidden = false; panel.replaceChildren(head(item.random || palette ? '' : trackWord(item.playlist?.count || 0), true), body);
+        panel.classList.toggle('rnd', isRandom);
+        panel.hidden = false; panel.replaceChildren(head(isRandom ? '' : trackWord(item.playlist?.count || 0)), body);
+        let busy = false;
+        // A new random set without rebuilding the panel: the old tracks go, light rows show while the next set loads.
+        async function again() {
+            if (busy || req !== albumPanel.req) return;
+            busy = true;
+            stopHover();
+            if (load) { if (state.playerItems) closePlayer(); panelTracks.clear(); } else state.items = LV.removeMembers(state.items, item.key);
+            panel.firstChild.querySelector('.cover')?.classList.add('busy');
+            body.scrollTop = 0;
+            body.replaceChildren(...Array.from({ length: 8 }, () => h('div', { class: 'skeleton sk-trk' })));
+            await fill();
+            busy = false;
+            panel.firstChild?.querySelector('.cover')?.classList.remove('busy');
+        }
+        albumPanel.again = isRandom ? again : null;
+        await fill();
+        async function fill() {
         try {
             const r = load ? await load() : f ? await randomTracks(f) : await api.openPlaylist(item.key, { category: item.category });
             if (req !== albumPanel.req) return;
@@ -5852,6 +5877,7 @@
             if (req !== albumPanel.req) return;
             if (palette) panel.firstChild.replaceWith(head(''));
             body.replaceChildren(h('div', { class: 'sp-note', text: palette ? `Couldn't pick random songs: ${e.message}` : `Couldn't open the ${groupWord(item)}: ${e.message}` }));
+        }
         }
     }
     document.addEventListener('keydown', e => {
@@ -6804,7 +6830,7 @@
     const actions = Act.createRegistry();
     const paletteCtx = () => ({
         site: state.site, scope: scopeOf(state.site), kind: state.site === 'collections' ? state.collKind : state.kind,
-        query: state.query, randomOpen: !!(albumPanel.palette || listView?.item.random),
+        query: state.query, randomOpen: !!(albumPanel.again || listView?.item.random),
     });
     const sectionLabel = ctx => {
         const where = ctx.scope === 'online' ? (ctx.site === 'all' ? 'Online' : SITE_LABEL[ctx.site] || ctx.site) : SITE_LABEL[ctx.site];
@@ -6852,7 +6878,8 @@
         if (play && listView && listView.item.key === item.key && state.items.length) openPlayer(state.items[0].key);
     }
     const shuffleAgain = () => {
-        const pick = albumPanel.palette || listView?.item.random;
+        if (albumPanel.again) return albumPanel.again();
+        const pick = listView?.item.random;
         if (pick) return listRandom(pick.ctx, pick.count);
     };
 

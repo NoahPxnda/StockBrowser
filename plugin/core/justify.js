@@ -1,5 +1,5 @@
 // Justified rows for image-first tabs (chunk 216): every full row fills the width, tiles keep their
-// real shape, the last row keeps the target height. Pure, so the panel loads it as a plain script
+// real shape, the last row keeps the target height unless maxLast lets it grow. Pure, so the panel loads it as a plain script
 // (window.StockJustify) and the tests require() it.
 (function (root, factory) {
     if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -8,7 +8,7 @@
     const ratioOf = r => (Number(r) > 0 && Number.isFinite(Number(r)) ? Number(r) : 1);
 
     // ratios = width / height of each tile -> [{ start, end, height }] (end exclusive).
-    function rows(ratios, width, targetHeight, gap) {
+    function rows(ratios, width, targetHeight, gap, maxLast = 1) {
         const out = [];
         let start = 0, sum = 0;
         for (let i = 0; i < ratios.length; i++) {
@@ -19,7 +19,8 @@
                 start = i + 1; sum = 0;
             }
         }
-        if (start < ratios.length) out.push({ start, end: ratios.length, height: targetHeight });
+        // The unfilled last row: stretched to the width, at most maxLast times the target height.
+        if (start < ratios.length) out.push({ start, end: ratios.length, height: Math.min(targetHeight * maxLast, (width - gap * (ratios.length - start - 1)) / sum) });
         return out;
     }
 

@@ -1516,7 +1516,7 @@
         const roles = gal ? cards.map(c => c.dataset.role || '').join(',') : '';
         const key = [width, gap, currentStep(), cards.length, ratios.join(','), roles].join('|');
         if (masonry.rows && masonry.key === key && cards.every((c, i) => c === masonry.cards[i])) return;
-        const rows = StockJustify.rows(ratios, width, ROW_HEIGHT[currentStep()], gap);
+        const rows = StockJustify.rows(ratios, width, ROW_HEIGHT[currentStep()], gap, gal ? 1.5 : 1);
         let top = 0;
         const rects = [];
         for (const row of rows) {
@@ -5500,7 +5500,7 @@
         const total = members.length || item.playlist.count || 0;
         const shown = want ? members.filter(m => m.sectionId === want).length : total;
         const meta = want ? `${shown} of ${imageWord(total)}` : chips.length ? `${imageWord(total)} · ${plural(chips.length - 1, 'divider')}` : imageWord(total);
-        const sig = [item.key, meta, want, chips.map(c => `${c.id}:${c.label}:${c.n}`).join(',')].join('|');
+        const sig = [item.key, meta, want, chips.map(c => `${c.id}:${c.label}`).join(',')].join('|');
         if (box.dataset.sig !== sig) {
             box.dataset.sig = sig;
             const title = cardTitle(item);
@@ -5508,7 +5508,7 @@
                 h('div', { class: 'gal-hrow' }, item.group?.color ? h('span', { class: 'gal-dot' }) : null, h('span', { class: 'gal-nm', text: title, title }), h('span', { class: 'gal-chev', 'aria-hidden': 'true' }, icon('chev'))),
                 h('div', { class: 'gal-meta', text: meta }),
                 ...(chips.length ? [h('div', { class: 'gal-chips', role: 'group', 'aria-label': `Filter ${title} by Divider` },
-                    ...chips.map(c => h('button', { class: 'chip', type: 'button', 'data-chip': c.id || '', 'aria-pressed': String((c.id || null) === want) }, c.label, h('i', { text: String(c.n) }))))] : []));
+                    ...chips.map(c => h('button', { class: 'chip', type: 'button', 'data-chip': c.id || '', 'aria-pressed': String((c.id || null) === want) }, c.label)))] : []));
         }
         return chips;
     }
@@ -6069,11 +6069,11 @@
         if (hover.card && !hover.card.isConnected) stopHover();
     }
     // Each media type counts in its own words; the group part only when there are groups.
-    const CRUMB_WORDS = { music: ['track', 'album'], audio: ['sound', 'pack'], video: ['video'], image: ['image'], texture: ['texture'], gif: ['GIF'], illustration: ['illustration'] };
+    const CRUMB_WORDS = { music: ['track', 'album'], audio: ['sound', 'pack'], video: ['video'], image: ['image', 'gallery'], texture: ['texture'], gif: ['GIF'], illustration: ['illustration'] };
     // more: pages not loaded yet, so the count is only a floor ("88+ tracks").
     function crumbCounts(kind, n, groups, more = false) {
         const [unit, group] = CRUMB_WORDS[kind] || ['item'];
-        return [n ? (more ? `${n}+ ${unit}s` : plural(n, unit)) : '', groups && group ? plural(groups, group) : ''].filter(Boolean).join(' · ');
+        return [n ? (more ? `${n}+ ${unit}s` : plural(n, unit)) : '', groups && group ? plural(groups, group).replace(/gallerys$/, 'galleries') : ''].filter(Boolean).join(' · ');
     }
     function paintCrumb() {
         const inLib = state.site === 'folders';

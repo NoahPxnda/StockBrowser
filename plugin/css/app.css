@@ -2106,10 +2106,9 @@ body.editing:not(.multi-pick) .card > .edit-pick, body.editing:not(.multi-pick) 
 .gal-meta { font-size: 11px; color: var(--text-3); }
 .gal-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: auto; overflow-y: auto; scrollbar-width: none; }
 .chip { height: 22px; padding: 0 8px; border-radius: 11px; border: 1px solid var(--line-2); background: transparent; color: var(--text-2); font-size: 11.5px; cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; flex: none; }
-.chip i { font: normal 500 10px var(--mono, monospace); color: var(--text-3); }
 .chip:hover { background: var(--hover); color: var(--text); }
 .chip[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-line); color: var(--text); }
-@container gal (max-height: 88px) { .gal-chips { flex-wrap: nowrap; overflow-x: auto; } .chip { padding: 0 6px; } .chip i { display: none; } }
+@container gal (max-height: 88px) { .gal-chips { flex-wrap: nowrap; overflow-x: auto; } .chip { padding: 0 6px; } }
 @container gal (max-height: 68px) { .gal-meta { display: none; } .gal-hrow .gal-nm { -webkit-line-clamp: 1; } }
 @media (prefers-reduced-motion: reduce) {
     #grid.galleries, #grid.galleries > .card, #grid.galleries > .gal-tints > .gal-tint, #grid.galleries .card img.thumb, .gal-peek, #grid.galleries .card.gal .media, .gal-headbox, .gal-open svg, .gal-chev { transition: none !important; }

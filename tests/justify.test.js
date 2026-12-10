@@ -44,3 +44,9 @@ test('neighbour moves up and down to the item with the nearest centre', () => {
     assert.strictEqual(neighbour(out, ratios, ratios.length - 1, 'ArrowDown', gap), ratios.length - 1);
     assert.strictEqual(neighbour(out, ratios, 3, 'ArrowRight', gap), 4);
 });
+
+test('with a stretch cap the last row fills the width, up to the cap', () => {
+    const [near] = rows([1.5, 1.5, 1.5, 1.5, 1.5], width, target, gap, 1.5);
+    assert.ok(Math.abs(7.5 * near.height + 4 * gap - width) <= 1);
+    assert.strictEqual(rows([1.5], width, target, gap, 1.5)[0].height, target * 1.5);
+});

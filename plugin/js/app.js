@@ -1980,7 +1980,7 @@
         // An album track row: the waveform moves the playhead, the track number opens the full preview.
         if (!ctrl && !e.shiftKey && card.classList.contains('strk') && card.querySelector('.no')?.textContent) {
             if (e.target.closest('.no')) return openCardPlayer(card, key);
-            if (e.target.closest('.st')) return void seekHover(e, card, item);
+            if (onStrip(e, card)) return void seekHover(e, card, item);
         }
         // A plain click on a playing hover preview moves its playhead there (also in selection mode).
         if (!ctrl && !e.shiftKey && seekHover(e, card, item)) return;
@@ -4352,6 +4352,14 @@
     // or null when that spot doesn't map to the preview (no preview yet, or an audio cover).
     // Left of an audio card's waveform: only a shown cover counts as "off the waveform" (it opens the
     // player); plain margin seeks to the start.
+    // A track row's waveform strip, including the few px of row padding above and below it.
+    function onStrip(e, card) {
+        if (e.target.closest('.st')) return true;
+        const st = card.classList.contains('strk') && !e.target.closest('.ha, .no, .d, button') && card.querySelector('.st');
+        if (!st) return false;
+        const r = st.getBoundingClientRect();
+        return e.clientX >= r.left && e.clientX <= r.right;
+    }
     function onCover(card, clientX) {
         const cover = card.querySelector('img.cover');
         return !!(cover && cover.offsetWidth && clientX < card.querySelector('canvas.wave').getBoundingClientRect().left);
@@ -4375,7 +4383,7 @@
     // Seeks the card's playing hover preview to the clicked spot: an audio card's waveform, or a
     // video's picture (it stays silent). False when the click wasn't on a playing preview.
     function seekHover(e, card, item) {
-        if (hover.card !== card || !e.target.closest('.media, .strk .st')) return false;
+        if (hover.card !== card || !(e.target.closest('.media') || onStrip(e, card))) return false;
         if (item.kind === 'audio' && hover.audio) {
             if (onCover(card, e.clientX)) return false; // on the cover: opens the player
         }
@@ -4453,7 +4461,7 @@
     const rangeDown = e => {
         if (e.button !== 2) return;
         const card = e.target.closest('.card');
-        if (!card || card !== hover.card || !e.target.closest('.media, .st')) return;
+        if (!card || card !== hover.card || !(e.target.closest('.media') || onStrip(e, card))) return;
         const item = itemByKey(card.dataset.key);
         const from = item && hoverTimeAt(card, item, e.clientX);
         if (from == null || !canMark(item)) return;

@@ -240,7 +240,8 @@ html.focus-glow .search:focus-within { border-color: var(--accent); }
 .size-ticks span { flex: 0 0 0; display: flex; justify-content: center; white-space: nowrap; }
 /* Hover the count for a count per site: fades in like the other popovers. */
 .result-info:has(.count-tip) { overflow: visible; }
-#resultInfo:not(:empty) + #libraryLine::before { content: ' · '; }
+#libraryLine:not([hidden]) + #resultInfo:not(:empty)::before { content: ' · '; }
+#libraryLine .open-n { color: var(--accent); }
 .count-tip { position: relative; outline: none; }
 .count-tip .tip {
     position: absolute; left: 0; top: calc(100% + 10px); z-index: 30; min-width: 200px; padding: var(--s2) var(--s3);
@@ -1350,7 +1351,7 @@ body.editing #grid.bands .card.alb.vid { width: calc(var(--cover) * 1.6 + 12px);
 .crumb b { color: var(--text); font-weight: 600; }
 .card.alb::before, .card.alb::after { display: none; }
 .card.alb { margin-top: 0; isolation: auto; }
-body:has(#grid.bands) #resultInfo, body:has(#grid.bands) #libraryLine, body:has(#grid.bands) #legendFree, body:has(#grid.bands) #legendWarn { display: none; }
+body:has(#grid.bands) #resultInfo, body:has(#grid.bands) #legendFree, body:has(#grid.bands) #legendWarn { display: none; }
 #librarySize { margin-left: 0; }
 
 /* ---- Chunk 217: Edit library, its own room ---- */

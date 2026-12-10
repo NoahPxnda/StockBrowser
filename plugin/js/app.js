@@ -495,7 +495,6 @@
         $('#resultsBar .filters').hidden = onDisk;
         paintDiskChrome();
         $('#collBar').hidden = !coll;
-        paintLibraryLine();
         paintEmptyTabs();
         syncEditScope();
         if (coll) paintCollBar();
@@ -1319,7 +1318,7 @@
         const txt = n ? `${shown} ${state.site === 'collections' ? (n === 1 ? 'item' : 'items') : COUNT_LABEL[state.kind] || KIND_LABEL[state.kind]}` : '';
         const bits = [];
         // One count; hovering it names how many each site found. Settings → Appearance can switch it off.
-        if (txt && state.settings.showResultCount !== false) {
+        if (txt && state.site !== 'folders' && state.settings.showResultCount !== false) { // the Library has its own footer line (paintCrumb)
             const count = h('span', { text: txt });
             const by = result.totals && state.site === 'all' ? Object.entries(result.totals).filter(([, t]) => t) : [];
             const row = (a, b, cls) => h('div', { class: cls || '' }, h('span', { text: a }), h('span', { text: b.toLocaleString() }));
@@ -5647,6 +5646,7 @@
                 }));
             }
         }
+        paintCrumb(); // the footer's "open" count
         peekAhead();
     }
 
@@ -5699,7 +5699,7 @@
     function paintLibView(opts = {}) {
         const shown = shownView();
         document.body.dataset.libView = shown;
-        if (galleriesOn()) { if (inlineApplied) applyInline(false); galApplied = true; paintGalleries(); paintCrumb(); return; }
+        if (galleriesOn()) { if (inlineApplied) applyInline(false); galApplied = true; paintGalleries(); return; }
         if (galApplied) leaveGalleries();
         if (bandsOn()) { if (inlineApplied) applyInline(false); paintBands(opts); return; }
         if (bandsApplied) { closeAlbumPanel(); leaveBands(); }
@@ -6069,23 +6069,34 @@
         if (hover.card && !hover.card.isConnected) stopHover();
     }
     // Each media type counts in its own words; the group part only when there are groups.
-    const CRUMB_WORDS = { music: ['track', 'album'], audio: ['sound', 'pack'], video: ['video'], image: ['image', 'gallery'], texture: ['texture'], gif: ['GIF'], illustration: ['illustration'] };
+    const CRUMB_WORDS = { music: ['track', 'album'], audio: ['sound', 'pack'], video: ['video', 'series'], image: ['image', 'gallery'], texture: ['texture', 'gallery'], gif: ['GIF', 'gallery'], illustration: ['illustration', 'gallery'] };
     // more: pages not loaded yet, so the count is only a floor ("88+ tracks").
     function crumbCounts(kind, n, groups, more = false) {
         const [unit, group] = CRUMB_WORDS[kind] || ['item'];
-        return [n ? (more ? `${n}+ ${unit}s` : plural(n, unit)) : '', groups && group ? plural(groups, group).replace(/gallerys$/, 'galleries') : ''].filter(Boolean).join(' · ');
+        return [n ? (more ? `${n}+ ${unit}s` : plural(n, unit)) : '', groups && group ? plural(groups, group).replace(/rys$/, 'ries').replace(/seriess$/, 'series') : ''].filter(Boolean).join(' · ');
+    }
+    // The Library footer: the breadcrumb's counts plus the ungrouped files. Only the first part shows a zero.
+    function footerCounts(kind, n, groups, ungrouped, more = false) {
+        const [unit] = CRUMB_WORDS[kind] || ['item'];
+        return [n ? '' : plural(0, unit), crumbCounts(kind, n, groups, more), ungrouped ? `${ungrouped}${more ? '+' : ''} ungrouped` : ''].filter(Boolean).join(' · ');
     }
     function paintCrumb() {
         const inLib = state.site === 'folders';
         $('#libraryCrumb').hidden = !inLib; $('#editLibraryBtn').hidden = !inLib || editMode;
         $('#librarySize').hidden = !inLib;
+        const foot = $('#libraryLine');
+        foot.hidden = !inLib || !!listView || state.settings.showResultCount === false;
         const q = $('#q'); if (!q.dataset.ph) q.dataset.ph = q.placeholder;
         q.placeholder = inLib && ['music', 'audio'].includes(state.kind) ? `Search your ${state.kind === 'music' ? 'music' : 'sounds'}, groups, moods` : q.dataset.ph;
         if (!inLib) return;
         const top = state.items.filter(i => !i.inlineOf), albums = state.items.filter(i => i.playlist && !LV.isFranchise(i));
-        const n = albums.reduce((s, i) => s + (i.playlist.count || 0), 0) + top.filter(i => !i.playlist).length;
+        const ungrouped = top.filter(i => !i.playlist).length, more = state.hasMore && !state.loading;
+        const n = albums.reduce((s, i) => s + (i.playlist.count || 0), 0) + ungrouped;
+        const open = galleriesOn() ? galOpen.size : 0;
+        foot.hidden ||= !n && state.loading;
+        foot.replaceChildren(footerCounts(state.kind, n, albums.length, ungrouped, more), ...(open ? [' · ', h('span', { class: 'open-n', text: `${open} open` })] : []));
         // An open group names itself instead: its own bar carries the counts (state.items holds its parts, not the Library).
-        const counts = listView ? '' : crumbCounts(state.kind, n, albums.length, state.hasMore && !state.loading);
+        const counts = listView ? '' : crumbCounts(state.kind, n, albums.length, more);
         $('#libraryCrumb').replaceChildren(h('span', { text: 'Library' }), h('span', { text: '/' }), h('b', { text: cap(KIND_LABEL[state.kind] || state.kind) }),
             ...(listView ? [h('span', { text: '/' }), h('b', { text: listView.title })] : []),
             ...(counts ? [h('span', { class: 'mono', style: 'font-size: 11px; margin-left: 4px', text: counts })] : []));
@@ -6853,7 +6864,6 @@
         const choices = await api.groupEditChoices().catch(() => null);
         groupCanUndo = !!choices?.canUndo;
         libraryOverview = await api.organizationOverview().catch(() => null);
-        paintLibraryLine();
         paintEmptyTabs();
     }
     let libraryOverview = null, groupCanUndo = false;
@@ -6870,11 +6880,6 @@
             const kind = b.dataset.kind;
             b.classList.toggle('no-files', !!divisions && kind !== 'all' && emptyTab(divisions, kind, kind === 'image' ? merged : []));
         }
-    }
-    function paintLibraryLine() {
-        const o = libraryOverview, show = state.site === 'folders' && !!o?.organized;
-        $('#libraryLine').hidden = !show;
-        if (show) $('#libraryLine').textContent = [`${o.organized.toLocaleString('en-US')} ${o.organized === 1 ? 'file' : 'files'} organized`, o.ungrouped ? `${o.ungrouped.toLocaleString('en-US')} ungrouped` : ''].filter(Boolean).join(' · ');
     }
 
     // Franchise tag and colour, shown as the tree heading will look. No media file is touched.

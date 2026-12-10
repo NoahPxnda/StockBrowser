@@ -31,20 +31,23 @@ test('a count with more pages still to load says so', () => {
     assert.equal(crumb('music', 88, 2, false), '88 tracks · 2 albums');
 });
 
-test('the status line joins only present parts and pluralizes the file count', () => {
-    const src2 = app.slice(app.indexOf('    function paintLibraryLine()'), app.indexOf('    // Franchise tag and colour, shown as the tree heading'));
-    const libraryLine = {};
-    const context = { $: id => libraryLine[id] ??= {}, state: { site: 'folders' }, libraryOverview: null, o: null };
-    context.libraryOverview = { organized: 1, ungrouped: 0 };
-    vm.createContext(context);
-    const run = () => vm.runInContext(`${src2}\npaintLibraryLine();`, context);
-    run();
-    assert.equal(libraryLine['#libraryLine'].textContent, '1 file organized');
-    context.libraryOverview = { organized: 62, ungrouped: 4 };
-    run();
-    assert.equal(libraryLine['#libraryLine'].textContent, '62 files organized · 4 ungrouped');
+test('video, texture and GIF groups have their own word', () => {
+    assert.equal(crumb('video', 40, 3), '40 videos · 3 series');
+    assert.equal(crumb('video', 4, 1), '4 videos · 1 series');
+    assert.equal(crumb('gif', 8, 2), '8 GIFs · 2 galleries');
 });
 
-test('the status line no longer carries a hard-coded leading separator', () => {
-    assert.doesNotMatch(app, /textContent = ` · \$\{o\.organized/);
+function footer(...args) {
+    const context = { plural: (n, word) => `${n} ${word}${n === 1 ? '' : 's'}` };
+    vm.createContext(context);
+    return vm.runInContext(`${src}\nfooterCounts(...${JSON.stringify(args)});`, context);
+}
+
+test('the Library footer adds the ungrouped files to the breadcrumb counts, hiding zero parts', () => {
+    assert.equal(footer('image', 39, 4, 20), '39 images · 4 galleries · 20 ungrouped');
+    assert.equal(footer('music', 212, 18, 7), '212 tracks · 18 albums · 7 ungrouped');
+    assert.equal(footer('audio', 5, 1, 0), '5 sounds · 1 pack');
+    assert.equal(footer('image', 0, 0, 0), '0 images');
+    assert.equal(footer('image', 0, 1, 0), '0 images · 1 gallery');
+    assert.equal(footer('video', 88, 0, 88, true), '88+ videos · 88+ ungrouped');
 });

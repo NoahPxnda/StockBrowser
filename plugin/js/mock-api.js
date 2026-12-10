@@ -366,6 +366,13 @@
     let orgDraft = null; // the fixture as it was when Edit library opened
     let orgPreview = null; // the fixture as it was before a drop preview
     const endOrgPreview = () => { if (orgPreview) { orgState = orgPreview; orgPreview = null; } };
+    // Groups with no files, a franchise once nothing under it has any.
+    const mockEmptyGroups = () => {
+        const full = new Set((orgState?.files || []).map(f => f.groupId));
+        const parents = new Map((orgState?.groups || []).map(g => [g.id, g.parentId]));
+        for (let id of [...full]) while ((id = parents.get(id)) && !full.has(id)) full.add(id);
+        return (orgState?.groups || []).filter(g => !full.has(g.id));
+    };
     const applySteps = async steps => { for (const step of steps) await window.stockAPI[step.sections ? 'editSections' : 'editGroups']({ ...(step.sections || step.edit), expectedRevision: orgState.revision }); };
     const saveOrgFixture = () => { if (!editLibraryPreview && !orgDraft && !orgPreview) sessionStorage.setItem('stock-corrections-fixture', JSON.stringify(orgState)); };
     const fixtureGroupCard = g => ({ key: 'folders:group:' + g.id, title: g.name, source: 'folders', parentId: g.parentId || null,
@@ -632,7 +639,7 @@
         draftOpen: async () => { if (orgFixture && !orgDraft) orgDraft = structuredClone(orgState); return window.stockAPI.draftState(); },
         draftState: async () => {
             const changes = orgDraft ? (orgPreview || orgState).revision - orgDraft.revision : 0; // a preview is no change
-            return { changes, dirty: changes > 0, revision: orgFixture ? orgState.revision : 1, fileRevision: orgDraft?.revision ?? orgState?.revision,touched: { ids: [], divisions: [] }, undo: '', redo: '' };
+            return { empty: changes ? mockEmptyGroups().map(g => g.name) : [], changes, dirty: changes > 0, revision: orgFixture ? orgState.revision : 1, fileRevision: orgDraft?.revision ?? orgState?.revision,touched: { ids: [], divisions: [] }, undo: '', redo: '' };
         },
         draftPreview: async steps => {
             if (!orgFixture || !orgDraft) throw new Error('Open Edit library first.');
@@ -647,8 +654,10 @@
         draftSave: async () => {
             endOrgPreview();
             const changes = orgDraft ? orgState.revision - orgDraft.revision : 0;
+            const gone = changes ? mockEmptyGroups() : [];
+            orgState.groups = (orgState?.groups || []).filter(g => !gone.includes(g));
             if (orgDraft) { orgState.revision = orgDraft.revision + (changes ? 1 : 0); orgState.undo = orgState.redo = null; orgDraft = null; saveOrgFixture(); }
-            return { changes, removed: 0, categories: [], moved: 0, notMoved: [] };
+            return { changes, removed: 0, removedGroups: gone.length, categories: [], moved: 0, notMoved: [] };
         },
         draftDiscard: async () => { endOrgPreview(); if (orgDraft) { orgState = { ...orgDraft, revision: orgState.revision + 1 }; orgDraft = null; saveOrgFixture(); } },
         groupEditChoices: async () => orgFixture ? { revision: orgState.revision, canUndo: !!orgState.undo, canRedo: !!orgState.redo, groups: [...orgState.groups].sort((a, b) => window.StockEditActions.orderRank(a) - window.StockEditActions.orderRank(b) || a.name.localeCompare(b.name, undefined, { numeric: true })).map(g => ({ ...g })), sections: [...orgState.sections].sort((a, b) => (a.order ?? Infinity) - (b.order ?? Infinity) || a.label.localeCompare(b.label, undefined, { numeric: true })).map(x => ({ id: x.id, groupId: x.groupId, name: x.label })) } : { revision: 1, canUndo: false, groups: [], sections: [] },

@@ -128,3 +128,19 @@ test('Done offers Drop that change or Keep editing for a removed row', () => {
     assert.match(dialogs, /okLabel: 'Drop that change'/);
     assert.match(dialogs, /cancelLabel: 'Keep editing'/);
 });
+
+test('Done saves without empty Groups and an empty Franchise, and names them first', () => {
+    const f = fixture(), d = openDraft(f.org);
+    for (const [role, label] of [['set', 'Empty'], ['umbrella', 'Bare']]) f.edit(d.org, { action: 'create', division: 'music', role, label });
+    assert.deepEqual(d.empties().sort(), ['Bare', 'Empty']);
+    assert.equal(d.save().removedGroups, 2);
+    assert.deepEqual(labels(f.org), ['A', 'B']);
+});
+
+test('an empty Group is listed in Edit library only, not in the Library', () => {
+    const f = fixture();
+    f.edit(f.org, { action: 'create', division: 'music', role: 'set', label: 'Empty' });
+    const listed = org => org.groupItems([], { division: 'music' }).map(a => a.title);
+    assert.ok(!listed(f.org).includes('Empty'));
+    assert.ok(listed(openDraft(f.org).org).includes('Empty'));
+});

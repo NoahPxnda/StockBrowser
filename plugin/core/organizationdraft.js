@@ -50,6 +50,18 @@ function merge(base, ours, theirs, dropGone = false) {
     return out;
 }
 
+// Removes groups with no files (a franchise once nothing under it has any), in the changed divisions only. Returns their names.
+function dropEmptyGroups(state, divisions) {
+    const full = new Set(state.placements.map(p => p.groupId.value));
+    const parents = new Map(state.groups.map(g => [g.id, g.parent?.value]));
+    for (let id of [...full]) while ((id = parents.get(id)) && !full.has(id)) full.add(id);
+    const gone = state.groups.filter(g => !full.has(g.id) && divisions.has(g.division));
+    const ids = new Set(gone.map(g => g.id));
+    state.groups = state.groups.filter(g => !ids.has(g.id));
+    state.sections = state.sections.filter(s => !ids.has(s.groupId));
+    return gone.map(g => g.label.value);
+}
+
 // Removes dividers nothing sits under, in the changed divisions only. Returns how many.
 function dropEmptyDividers(state, divisions) {
     const used = new Set([...state.groups, ...state.placements].map(x => x.section?.value).filter(Boolean));
@@ -202,7 +214,8 @@ function openDraft(organization, from = null) {
     const real = organization.store;
     const doc = from || organization.current();
     const store = new DraftStore(real, doc, !from);
-    const org = Object.assign(Object.create(organization), { store, doc: store.doc });
+    const org = Object.assign(Object.create(organization), { store, doc: store.doc, showEmpty: true });
+    const changed = () => new Set(store.past.flatMap(s => s.touched.divisions));
     // Scans still write the real library; the draft only shows its own state.
     org.refresh = (files, settings, makeAsset) => {
         organization.refresh(files, settings, makeAsset);
@@ -221,13 +234,16 @@ function openDraft(organization, from = null) {
         // A throwaway draft of the current draft state, for previews.
         fork: () => openDraft(organization, store.load()),
         discard: reload,
+        // The names save() would remove as empty groups.
+        empties: () => dropEmptyGroups({ ...store.load().state }, changed()),
         save({ dropGone = false } = {}) {
             const changes = store.past.length;
-            if (!changes) return { changes: 0, removed: 0 };
+            if (!changes) return { changes: 0, removed: 0, removedGroups: 0 };
             const current = organization.current();
             const mine = store.doc.state;
             const state = current.revision === store.base.revision ? structuredClone(mine) : merge(store.base.state, mine, current.state, dropGone);
-            const divisions = new Set(store.past.flatMap(s => s.touched.divisions));
+            const divisions = changed();
+            const removedGroups = dropEmptyGroups(state, divisions).length; // first: a divider may hold only an empty group
             const removed = dropEmptyDividers(state, divisions);
             try { validateState(state); } catch { throw conflict(); }
             // Net change against the saved library, so a mark that was undone is not in it.
@@ -235,7 +251,7 @@ function openDraft(organization, from = null) {
             const categories = [...rows(mine, 'assets').values()].filter(a => a.kind === 'audio' && was.get(a.key)?.division !== a.division).map(a => ({ key: a.key, category: a.division }));
             organization.change(s => { Object.assign(s, state); }, current.revision, 'manual');
             reload();
-            return { changes, removed, categories };
+            return { changes, removed, removedGroups, categories };
         },
     };
 }

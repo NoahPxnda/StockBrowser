@@ -551,9 +551,9 @@ async function search({ query, kind, division, page, perPage, sample = 0, groups
     if (groups) {
         if (want === 'audio') readLooseTags(files, settings, readTags);
         const g = current || groupsOf(files, settings);
-        list = g.groups.filter(x => !q.length && !low && (!division || x.division === (division === 'audio' ? 'sfx' : division) || (!organization && kind !== 'gif' && x.kind === want)) && (x.kind === want || x.kind === kind))
+        list = g.groups.filter(x => listed(x) && !q.length && !low && (!division || x.division === (division === 'audio' ? 'sfx' : division) || (!organization && kind !== 'gif' && x.kind === want)) && (x.kind === want || x.kind === kind))
             .map((x, n) => [x.role === 'umbrella' || x.type === 'franchise' ? 0 : 1, n, x]).sort((a, b) => a[0] - b[0] || (a[0] ? NATURAL.compare(a[2].title, b[2].title) : 0) || a[1] - b[1]) // franchises first (so page 1 holds them), then by name
-            .map(([, , x]) => () => groupAsset(x));
+            .map(([, , x]) => () => groupAsset(withoutEmpty(x)));
         // Downloads lie outside your folders (only the organization lists them), so they join the loose files here.
         const downloads = (g.files || []).filter(f => f.asset && f.asset.source !== NAME);
         const loose = f => (q.length || low || !g.member.has(f.path)) && matches(organization ? f.name : f.rel, f) && tagged(f);
@@ -589,10 +589,16 @@ async function assetByKey(key, { settings }) {
     return f ? asset(f, 'auto') : null;
 }
 
+// A group with nothing in it is listed only in Edit library.
+const listed = g => !!organization?.showEmpty || !g.memberKeys || g.memberKeys.length > 0;
+// The same group without the empty groups under it.
+const withoutEmpty = g => ({ ...g, ...Object.fromEntries(['albums', 'seasons', 'children'].filter(k => Array.isArray(g[k])).map(k => [k, g[k].filter(listed)])) });
+
 async function openGroup(key, { settings, readTags = null }) {
     const files = await libraryFiles(settings);
-    const g = groupsOf(files, settings).byId.get(String(key).split(':').pop());
-    if (!g) throw new Error('That folder has changed. Search again.');
+    const found = groupsOf(files, settings).byId.get(String(key).split(':').pop());
+    if (!found) throw new Error('That folder has changed. Search again.');
+    const g = withoutEmpty(found);
     if (g.type === 'collection') return { title: g.title, group: groupAsset(g), items: g.children.map(groupAsset), sections: g.sections || [] };
     if (g.type === 'series') return { title: g.title, group: groupAsset(g), items: g.seasons.map(groupAsset), sections: g.sections || [], showName: g.title };
     if (g.type === 'franchise') {

@@ -95,6 +95,11 @@ test('groupsOnly search returns groups alone, franchises first, loose albums by 
     const search = extra => folders.search({ query: '', kind: 'audio', page: 1, perPage: 50, groups: true, ...extra }, { settings });
     await search();
     for (const [label, role] of [['Disc 10', 'set'], ['Disc 2', 'set'], ['Zed', 'umbrella']]) org.edit({ action: 'create', division: 'music', role, label, expectedRevision: org.current().revision });
+    assert.equal((await search({ groupsOnly: true })).total, 0); // empty groups: Edit library only
+    const zed = org.current().state.groups.find(g => g.label.value === 'Zed').id;
+    org.edit({ action: 'create', division: 'music', role: 'set', label: 'Hollow', parentId: zed, expectedRevision: org.current().revision });
+    assert.deepEqual((await folders.openGroup(zed, { settings })).items, []);
+    org.showEmpty = true;
     const only = await search({ groupsOnly: true });
     assert.deepEqual(only.items.map(i => i.title), ['Zed', 'Disc 2', 'Disc 10']);
     assert.equal(only.total, 3);

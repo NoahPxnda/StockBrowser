@@ -355,7 +355,7 @@ test('removing downloads hides their emptied albums from Library and franchise c
     const projection = f.refresh([], []);
     assert.deepEqual(projection.groups.map(g => g.title), ['Franchise', 'Empty draft']);
     assert.deepEqual(projection.byId.get(byTitle('Franchise').id).albums.map(g => g.title), ['kept']);
-    assert.deepEqual(f.org.groupItems(downloads, { division: 'music' }).map(card => card.title), ['Franchise', 'Empty draft']);
+    assert.deepEqual(f.org.groupItems(downloads, { division: 'music' }).map(card => card.title), ['Franchise']);
     assert.equal(fs.readFileSync(tracks[0].localFile, 'utf8'), 'loose');
 });
 

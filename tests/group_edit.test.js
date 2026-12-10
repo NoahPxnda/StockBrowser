@@ -137,6 +137,7 @@ test('franchise: library filter keeps franchise or regular series cards', () => 
 
 test('empty manual groups persist with division-aware cards and independent duplicate names', async t => {
     const f = await editable(t, 'music', ['Album/01.mp3']);
+    f.org.showEmpty = true; // as in Edit library, which lists empty groups
     const edit = value => f.org.edit({ ...value, expectedRevision: f.org.doc.revision });
     for (const division of ['music', 'sfx', 'video', 'image', 'texture', 'gif']) {
         edit({ action: 'create', division, role: 'umbrella', label: 'Custom' });
@@ -213,6 +214,7 @@ test('no-op rename and move preserve revision, undo and correction examples', as
 
 test('empty cards respect Library division and project scope without showing filtered-out populated groups', async t => {
     const f = await editable(t, 'music', ['Album/01.mp3']);
+    f.org.showEmpty = true; // as in Edit library, which lists empty groups
     const edit = value => f.org.edit({ ...value, expectedRevision: f.org.doc.revision });
     const album = f.org.doc.state.groups.find(g => g.role === 'set');
     edit({ action: 'rename', keys: [album.id], label: 'Personal album' });
@@ -225,6 +227,7 @@ test('empty cards respect Library division and project scope without showing fil
 
 test('Library cards list franchises before other groups so they land on the first page', async t => {
     const f = await editable(t, 'music', ['Album/01.mp3']);
+    f.org.showEmpty = true; // as in Edit library, which lists empty groups
     const edit = value => f.org.edit({ ...value, expectedRevision: f.org.doc.revision });
     edit({ action: 'create', division: 'music', role: 'set', label: 'AAA album' });
     edit({ action: 'create', division: 'music', role: 'umbrella', label: 'ZZZ franchise' });

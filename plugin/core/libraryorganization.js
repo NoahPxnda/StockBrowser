@@ -453,7 +453,8 @@ class LibraryOrganization {
         const projection = this.project([]);
         const grouped = new Set();
         const cards = [], franchiseCards = [];
-        const keep = g => g.files.some(f => eligible.has(f.key || f.asset?.key)) || !g.files.length && g.mine && project === 'all' && (!division || g.division === division) && (!kind || kind === 'all' || g.kind === (kind === 'texture' ? 'image' : kind));
+        // A group with nothing in it is listed only in Edit library (showEmpty).
+        const keep = g => g.files.some(f => eligible.has(f.key || f.asset?.key)) || !g.files.length && g.mine && (g.memberKeys.length > 0 || this.showEmpty) && project === 'all' && (!division || g.division === division) && (!kind || kind === 'all' || g.kind === (kind === 'texture' ? 'image' : kind));
         const trim = g => {
             const out = { ...g, files: g.files.filter(f => eligible.has(f.key || f.asset?.key)) };
             if (Array.isArray(g.seasons)) out.seasons = g.seasons.filter(keep).map(trim);

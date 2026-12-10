@@ -2179,17 +2179,21 @@
         $('#q').focus();
     }
     function reportSaved(saved) {
-        if (saved?.changes) toast(`Saved ${plural(saved.changes, 'change')}${saved.removed ? ` · removed ${plural(saved.removed, 'empty divider')}` : ''}${saved.moved ? ` · moved ${plural(saved.moved, 'file')}` : ''}`, 'ok');
+        if (saved?.changes) toast(`Saved ${plural(saved.changes, 'change')}${saved.removedGroups ? ` · removed ${plural(saved.removedGroups, 'empty group')}` : ''}${saved.removed ? ` · removed ${plural(saved.removed, 'empty divider')}` : ''}${saved.moved ? ` · moved ${plural(saved.moved, 'file')}` : ''}`, 'ok');
         for (const m of saved?.notMoved || []) toast(`Couldn't move “${m.title}”: ${m.error} It stays in its old folder.`, 'err');
     }
     // Done: save the draft once. A failed save stays in Edit library with the draft kept.
-    async function doneEdit() {
+    // confirmed: the user already saw that empty groups are removed.
+    async function doneEdit(confirmed = false) {
         if (editBusy) return false;
         editBusy = true;
         try {
             if (await settleRename() === false) return false; // the toast already says why
             let saved;
             const finish = $('#editFinish'), finishText = finish.textContent;
+            await editQueue;
+            const empty = confirmed ? [] : (await api.draftState()).empty || [];
+            if (empty.length) { editDialogs.openEmptyDialog({ names: empty, onOk: () => doneEdit(true) }); return false; }
             if (draftInfo.changes) { finish.textContent = `Saving ${plural(draftInfo.changes, 'change')}…`; finish.disabled = true; }
             try { await editQueue; saved = await api.draftSave(); } catch (err) {
                 finish.textContent = finishText; finish.disabled = false;
@@ -2223,7 +2227,8 @@
             if (!draft.dirty) { await discard(); then?.(); return; }
             editDialogs.openLeaveDialog({
                 changes: draft.changes,
-                onSave: async () => { if (await doneEdit()) then?.(); },
+                empty: draft.empty?.length,
+                onSave: async () => { if (await doneEdit(true)) then?.(); },
                 onDiscard: async () => {
                     try { await discard(); toast('Discarded your changes'); then?.(); } catch (err) { toast(err.message, 'err'); }
                 },

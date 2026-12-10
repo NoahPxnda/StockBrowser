@@ -525,12 +525,19 @@ window.StockEditDialogs = function createEditDialogs({ guard = () => {}, api, h,
 
     // Leaving Edit library with unsaved changes. Enter saves, Esc keeps editing.
     let leaving = null;
-    function openLeaveDialog({ changes, onSave, onDiscard }) {
+    function openLeaveDialog({ changes, empty, onSave, onDiscard }) {
         if (leaving?.open) return;
         const f = frame({ title: 'Save your changes?', light: true, cancelLabel: 'Keep editing', onOk: async () => { f.dlg.close(); onSave(); },
             extra: [h('button', { type: 'button', class: 'btn danger-q', onclick: () => { f.dlg.close(); onDiscard(); } }, 'Discard'), h('span', { class: 'grow' })],
-            body: h('div', { class: 'dlg-b' }, h('p', { class: 'dlg-p', text: `You made ${changes} change${changes === 1 ? '' : 's'} in Edit library. Save them, or discard them and go back to how the library was?` })) });
+            body: h('div', { class: 'dlg-b' }, h('p', { class: 'dlg-p', text: `You made ${changes} change${changes === 1 ? '' : 's'} in Edit library. Save them, or discard them and go back to how the library was?` }), empty ? h('p', { class: 'dlg-p', text: 'Empty groups are removed automatically when you save.' }) : null) });
         leaving = f.dlg;
+        f.show();
+    }
+    // Done with empty groups in the draft: name them before they go.
+    function openEmptyDialog({ names, onOk }) {
+        const list = names.slice(0, 5).map(n => `“${n}”`).join(', ') + (names.length > 5 ? ` and ${names.length - 5} more` : '');
+        const f = frame({ title: 'Empty groups are removed automatically', light: true, cancelLabel: 'Keep editing', okLabel: 'Remove and save', onOk: async () => { f.dlg.close(); onOk(); },
+            body: h('div', { class: 'dlg-b' }, h('p', { class: 'dlg-p', text: list })) });
         f.show();
     }
     // Done found that another panel removed something edited here: drop just that change, or keep editing.
@@ -539,5 +546,5 @@ window.StockEditDialogs = function createEditDialogs({ guard = () => {}, api, h,
             body: h('div', { class: 'dlg-b' }, h('p', { class: 'dlg-p', text: message }), h('p', { class: 'dlg-p', text: 'Drop that change to save the rest, or keep editing.' })) });
         f.show();
     }
-    return { openConflictDialog, openDetailsDialog, openCombineDialog, openLeaveDialog, frame, swatches };
+    return { openConflictDialog, openEmptyDialog, openDetailsDialog, openCombineDialog, openLeaveDialog, frame, swatches };
 };

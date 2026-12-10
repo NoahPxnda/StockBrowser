@@ -67,7 +67,7 @@ test('save writes once and removes empty dividers only in changed types', () => 
     f.edit(d.org, { action: 'rename', keys: [f.a], label: 'A2' });
     f.edit(d.org, { action: 'move', keys: [f.a], targetId: id('M') });
     f.edit(d.org, { action: 'rename', keys: [f.b], label: 'B2' });
-    assert.deepEqual(d.save(), { changes: 3, removed: 1, categories: [] });
+    assert.deepEqual(d.save(), { changes: 3, removed: 1, removedGroups: 0, categories: [] });
     assert.equal(f.org.current().revision, revision + 1);
     assert.deepEqual(f.org.current().state.sections.map(s => s.groupId), [id('V')]);
     assert.ok(labels(f.org).includes('A2') && labels(f.org).includes('B2'));

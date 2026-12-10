@@ -6,7 +6,7 @@ function draftSlot({ real, open, run, use, afterSave }) {
     const org = () => preview?.org || draft?.org || null;
     const show = (next, shown = null) => { draft = next; preview = shown; use(org()); };
     const endPreview = () => { if (preview) show(draft); };
-    const state = () => ({ changes: draft?.steps() || 0, dirty: !!draft?.dirty(), revision: (draft?.org || real)?.current().revision, touched: draft?.last() || { ids: [], divisions: [] }, ...(draft?.labels() || { undo: '', redo: '' }) });
+    const state = () => ({ empty: draft?.empties() || [], changes: draft?.steps() || 0, dirty: !!draft?.dirty(), revision: (draft?.org || real)?.current().revision, touched: draft?.last() || { ids: [], divisions: [] }, ...(draft?.labels() || { undo: '', redo: '' }) });
     const need = () => { if (!draft) throw new Error('Open Edit library first.'); };
     return {
         draft: () => draft,

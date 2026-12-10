@@ -6,3 +6,10 @@ dist/
 # Planning paperwork: its own private repo, backed up by tools/autobackup.sh
 paperwork/
 outputs/
+
+# AI agent files and local tools: never pushed
+AGENTS.md
+CLAUDE.md
+.claude/
+.codex/
+.deeptutor/

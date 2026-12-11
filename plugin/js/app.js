@@ -6761,10 +6761,11 @@
         const thisIs = (cat, label) => mi(label, () => setCategory(item, cat), { checked: (cat === 'music') === music });
         const connected = state.resolve.connected, why = connected ? undefined : 'Open this panel from Resolve to add to the timeline';
         const inPanel = item.kind === 'audio' && !item.playlist && e.target?.closest?.('#albumPanel');
-        const put = inPanel ? [mi('Add to timeline', () => doAction('add', item.key), { k: 'Enter', disabled: !connected, title: why }), mi('Media Pool only', () => doAction('import', item.key), { disabled: !connected, title: why }),
+        const download = item.source === 'folders' ? null : mi('Download', () => doAction('download', item.key), { disabled: !!item.downloaded, title: item.downloaded ? 'Already in your library' : undefined });
+        const put = inPanel ? [mi('Add to timeline', () => doAction('add', item.key), { k: 'Enter', disabled: !connected, title: why }), mi('Media Pool only', () => doAction('import', item.key), { disabled: !connected, title: why }), download,
             mi('Clear In and Out', () => setMark(item, null), { k: 'Alt+X' }), h('div', { class: 'msep' }), mi('This is…', null, { sub: [thisIs('sfx', 'A sound effect'), thisIs('music', 'Music')] }), h('div', { class: 'msep' })]
             : item.kind === 'audio' ? [mi('This is…', null, { sub: [thisIs('sfx', 'A sound effect'), thisIs('music', 'Music')] }), h('div', { class: 'msep' })]
-            : [mi('Add to timeline', () => doAction('add', item.key), { k: 'Enter', disabled: !connected, title: why }), mi('Media Pool only', () => doAction('import', item.key), { disabled: !connected, title: why }), h('div', { class: 'msep' })];
+            : [mi('Add to timeline', () => doAction('add', item.key), { k: 'Enter', disabled: !connected, title: why }), mi('Media Pool only', () => doAction('import', item.key), { disabled: !connected, title: why }), download, h('div', { class: 'msep' })];
         const tagItem = mi('Edit tags…', () => openTags(item));
         const similar = item.playlist ? null : mi('Find similar', () => findSimilar(item));
         const site = item.gif && item.pageUrl ? mi('Open page', () => api.openExternal(item.pageUrl))

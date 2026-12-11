@@ -28,3 +28,24 @@ test('numbers roll only when a shown number changes in the same view', () => {
     assert.strictEqual(roll({ viewBefore: '', viewAfter: '' }), false); // Library counts not exact yet
     assert.strictEqual(roll({ sinceMs: 80 }), false);
 });
+
+test('a download that ends in the open Library reads its counts again', async () => {
+    const app = require('node:fs').readFileSync(require('node:path').join(__dirname, '../plugin/js/app.js'), 'utf8');
+    const start = app.indexOf('    async function recountLibrary()');
+    assert.ok(start > 0, 'recountLibrary exists');
+    const src = app.slice(start, app.indexOf('\n    }\n', start) + 7);
+    const run = async ({ site = 'folders', scrollTop = 0, n = 2 }) => {
+        const log = [];
+        const ctx = {
+            state: { site, loading: false, reqId: 1, playerIndex: -1, libCounts: { n: 1 } }, editMode: false, listView: null, albumPanel: { key: null }, groupSel: new Set(),
+            $: () => ({ scrollTop, clientHeight: 500 }), callsFor: () => ({ calls: [] }), fetchAnswers: async () => [{ response: { counts: { n } } }],
+            keepPage: async () => log.push('keep'), runSearch: () => log.push('reload'), paintCrumb: () => log.push('numbers'),
+        };
+        await require('node:vm').runInNewContext(`${src}\nrecountLibrary()`, ctx);
+        return log;
+    };
+    assert.deepEqual(await run({}), ['keep', 'reload']);
+    assert.deepEqual(await run({ scrollTop: 900 }), ['numbers']); // scrolled down: your place stays
+    assert.deepEqual(await run({ n: 1 }), []);                    // nothing new
+    assert.deepEqual(await run({ site: 'all' }), []);
+});

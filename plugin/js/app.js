@@ -23,11 +23,13 @@
     let readyGen = 0;       // bumped by every change, so an older answer is not kept
     let readyTimer = 0;
     const WIPES_ALL = new Set(['saveSettings', 'resetToDefaults', 'importSetup', 'testKey', 'freesoundLogin', 'freesoundLogout']);
+    const DOWNLOADS = new Set(['download', 'downloadPlaylist', 'addToTimeline', 'importToPool', 'prepareDrag']);
     api = StockScopePages.watch(api, name => {
         readyGen += 1;
         if (WIPES_ALL.has(name)) readyPages.clear();
         else { readyPages.drop('library'); readyPages.drop('folders'); }
         prepareScopes();
+        if (DOWNLOADS.has(name)) recountLibrary();
     });
     // Shorter names for the tab row.
     const TAB_LABEL = { archive: 'Archive', wikimedia: 'Wikimedia', folders: 'Library' };
@@ -1137,6 +1139,20 @@
             const box = $('#scroller');
             if (req === state.reqId && box.scrollTop < box.clientHeight && !listView && !albumPanel.key && !editMode && !groupSel.size && state.playerIndex < 0) runSearch(true);
         } catch { /* the kept page stays */ }
+    }
+    // A download that ends while the Library is open adds a file there: show it and its counts.
+    async function recountLibrary() {
+        if (state.site !== 'folders' || state.loading || editMode || !state.libCounts) return;
+        const req = state.reqId, had = JSON.stringify(state.libCounts);
+        const answers = await fetchAnswers(callsFor('folders', 1).calls).catch(() => null);
+        const counts = answers?.[0]?.response.counts;
+        if (!counts || req !== state.reqId || JSON.stringify(counts) === had) return;
+        const box = $('#scroller');
+        // Reading the page again would lose your place or selection: then only the numbers change.
+        if (box.scrollTop < box.clientHeight && !listView && !albumPanel.key && !groupSel.size && state.playerIndex < 0) {
+            await keepPage('library', answers);
+            runSearch(true);
+        } else { state.libCounts = counts; paintCrumb(); }
     }
     // Gets the local Scopes you are not on ready, once the panel is idle. Online is never fetched here.
     function prepareScopes() {

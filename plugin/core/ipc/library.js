@@ -1,6 +1,7 @@
 // Library / project IPC: the Library list (inventory, "This project" reconcile, groups, pages) and the project list.
 // Called once from main.js with the main process' own services; tests call it with fakes.
 const { pageOf, ListCache } = require('../librarypage');
+const { countsOf } = require('../libraryview');
 
 function register(ipcMain, { bridge, devlog, decorate, library, folderSource, settings, applyFilters, tagNames, organization, remember, wrap }) {
     // The open Resolve project ({ id, name }); with none open, "This project" matches nothing.
@@ -38,7 +39,7 @@ function register(ipcMain, { bridge, devlog, decorate, library, folderSource, se
         const all = await libraryList.getAsync(JSON.stringify(rest), () => libraryItems(rest), Date.now(), page > 1);
         const { items, hasMore } = pageOf(all, page);
         remember(items);
-        return { items: await libraryStage('decorate', () => decorate(items)), errors: [], hasMore, exhausted: [] };
+        return { items: await libraryStage('decorate', () => decorate(items)), errors: [], hasMore, exhausted: [], ...(page === 1 ? { counts: countsOf(all) } : {}) };
     }));
 
     // Folders scope: one folder of the disk, read-only (chunk 218).

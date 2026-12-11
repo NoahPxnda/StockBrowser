@@ -1,6 +1,6 @@
 // Stock Browser panel (renderer). Talks to the main process only through window.stockAPI.
 (() => {
-    const api = window.stockAPI;
+    let api = window.stockAPI;
     // Register before renderer startup so initialization failures retain a safe stack.
     window.addEventListener('error', event => api.rendererError({ kind: 'error', message: event.message,
         stack: event.error && event.error.stack }));
@@ -16,6 +16,19 @@
         jamendo: 'Jamendo', giphy: 'GIPHY', klipy: 'KLIPY', link: 'Link',
         flickr: 'Flickr', smithsonian: 'Smithsonian', cleveland: 'Cleveland Museum', shutterstock: 'Shutterstock',
     };
+
+    // Page 1 of each Scope, kept so a switch shows it at once. A replayed result stays usable: main remembers the last 5000.
+    const readyPages = StockScopePages.create();
+    let readyFill = false;  // the page being shown came from readyPages
+    let readyGen = 0;       // bumped by every change, so an older answer is not kept
+    let readyTimer = 0;
+    const WIPES_ALL = new Set(['saveSettings', 'resetToDefaults', 'importSetup', 'testKey', 'freesoundLogin', 'freesoundLogout']);
+    api = StockScopePages.watch(api, name => {
+        readyGen += 1;
+        if (WIPES_ALL.has(name)) readyPages.clear();
+        else { readyPages.drop('library'); readyPages.drop('folders'); }
+        prepareScopes();
+    });
     // Shorter names for the tab row.
     const TAB_LABEL = { archive: 'Archive', wikimedia: 'Wikimedia', folders: 'Library' };
     const TAB_TIP = {
@@ -417,10 +430,10 @@
         if (site !== 'disk' && !kinds.includes(state.kind)) state.kind = kinds[0];
         beginSearchSession(true);
         syncControls();
-        runSearch(true);
+        return runSearch(true);
     }
     function goScope(scope) {
-        goSite(scope === 'online' ? (siteUsable(lastOnline) || lastOnline === 'all' ? lastOnline : 'all') : scope);
+        return goSite(scope === 'online' ? (siteUsable(lastOnline) || lastOnline === 'all' ? lastOnline : 'all') : scope);
     }
     $('#scopeTabs').addEventListener('click', e => {
         const b = e.target.closest('button[data-scope]');
@@ -1004,14 +1017,14 @@
     // ---------- searching ----------
 
     // What a search for `query` on `page` sends: the current type and filters (also used by the action palette's random picks).
-    function searchParams(query, page, source = state.site) {
+    function searchParams(query, page, source = state.site, { site = state.site, filters: picked = state.filters } = {}) {
         // Slash picks win for this search only: never saved, never written into searchSession.explicit.
-        const f = { ...(searchSession && !['disk', 'folders', 'library', 'collections'].includes(state.site)
-            ? { ...state.filters, ...SD.resolve(searchSession.defaults, state.kind, source, searchSession.explicit) } : state.filters), ...state.slash };
+        const f = { ...(searchSession && !['disk', 'folders', 'library', 'collections'].includes(site)
+            ? { ...picked, ...SD.resolve(searchSession.defaults, state.kind, source, searchSession.explicit) } : picked), ...state.slash };
         const audio = isSound(state.kind);
         const filters = {
             hideAi: f.hideAi, exclude: f.exclude, commercialOnly: f.commercialOnly, hideShortForm: !!f.hideShortForm,
-            libShow: state.site === 'folders' && state.kind === 'video' ? f.libShow || '' : '',
+            libShow: site === 'folders' && state.kind === 'video' ? f.libShow || '' : '',
             minQuality: audio || (searchSession && state.kind === 'texture') ? '' : f.minQuality,
             maxLength: state.kind === 'video' || audio ? Number(f.maxLength) || 0 : 0,
         };
@@ -1024,7 +1037,7 @@
             cc0Only: audio && f.cc0Only,
             commercialOnly: f.commercialOnly,
             gifType: state.kind === 'gif' ? f.gifType || 'gifs' : undefined,
-            tag: taggable() ? f.tag || '' : undefined,
+            tag: ['library', 'folders'].includes(site) ? f.tag || '' : undefined,
             filters,
             ...(state.editing ? { groupsOnly: true } : {}),
         };
@@ -1032,6 +1045,97 @@
 
     // Same day, type and query give the same order: the day keeps a result list stable, tomorrow shuffles it.
     const mixSeed = () => { const d = new Date(); return `${window.__mixDay || `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`}|${state.kind}|${state.query}`; };
+
+    // The calls that fill one page of a Scope. `args` is exactly what is sent; `req` numbers a foreground search.
+    function callsFor(site, page, { filters = state.filters, req } = {}) {
+        const params = searchParams(state.query, page, site, { site, filters });
+        const extraKinds = StockKinds.withMerged(state.settings, state.kind).slice(1);
+        const also = extraKinds.length ? { alsoKinds: extraKinds } : {};
+        const gen = req ? { gen: req } : {};
+        const call = (name, method, args) => ({ name, args, run: () => api[method](args) });
+        const out = { calls: [], missingKeys: [], unsupported: null };
+        if (site === 'collections') {
+            if (currentCollection()) out.calls = [call('collections', 'collectionItems', { id: state.collection, query: state.query, kind: state.collKind, filters: params.filters })];
+        } else if (site === 'library' || (site === 'folders' && filters.project)) {
+            const merged = StockKinds.withMerged(state.settings, state.kind);
+            out.calls = [call('library', 'library', { query: state.query, kind: merged.length > 1 ? merged : state.kind, filters: { ...params.filters, orientation: params.orientation }, tag: params.tag, project: filters.project || 'current', page })];
+        } else if (site === 'all') {
+            const inAll = n => !(state.settings.notInAll || []).includes(n);
+            const names = state.sources.filter(src => siteOn(src.name) && inAll(src.name) && [state.kind, ...extraKinds].some(k => src.kinds.includes(k)) && !(page > 1 && state.exhausted.includes(src.name))).map(src => src.name);
+            out.missingKeys = names.filter(n => !hasKey(n));
+            out.calls = names.filter(n => !out.missingKeys.includes(n))
+                .map(n => call(n, 'search', { ...searchParams(state.query, page, n, { site, filters }), ...also, site: n, forAll: true, ...gen }));
+            if (!out.calls.length && !out.missingKeys.length) out.unsupported = `None of the sites offer ${KIND_LABEL[state.kind]}.`;
+        } else {
+            out.calls = [call(site, 'search', { ...params, ...also, site, skip: page > 1 ? state.exhausted : [], ...gen })];
+        }
+        return out;
+    }
+
+    // ---------- ready Scopes (core/scopepages.js) ----------
+    // Which kept page a site belongs to; null: not kept (Collections, Project, the Library with a Project filter).
+    const readyScope = site => (projectView() ? null : ({ folders: 'library', disk: 'folders' })[site] || (scopeOf(site) === 'online' ? 'online' : null));
+    const diskCalls = () => {
+        const args = { path: disk.path, kind: state.collKind, query: state.query };
+        return [{ name: 'disk', args, run: () => api.disk(args) }];
+    };
+    // Every call's kept answer, or null.
+    function takeReady(scope, calls) {
+        if (!calls.length) return null;
+        const hits = calls.map(c => readyPages.take(scope, c.name, readyPages.keyOf(c.name, c.args)));
+        const missed = calls[hits.findIndex(h => !h)];
+        if (devOn()) api.log('info', missed ? `ready miss: ${scope} (${missed.name}: ${readyPages.why(scope, missed.name, readyPages.keyOf(missed.name, missed.args)).replace(' ', '-')})` : `ready hit: ${scope}`);
+        return missed ? null : hits;
+    }
+    function markReady() { readyFill = true; $('#grid').dataset.ready = '1'; }
+    // The first cards' pictures are cached: show them in the same frame.
+    function showReadyPics() {
+        for (const img of [...$('#grid').querySelectorAll('img[data-src]')].slice(0, 12)) if (!img.getAttribute('src')) img.src = img.dataset.src;
+    }
+    const answerOf = (c, response) => ({ name: c.name, key: readyPages.keyOf(c.name, c.args), response });
+    const fetchAnswers = calls => Promise.all(calls.map(async c => answerOf(c, await c.run())));
+    // Keeps a Scope's page; a local one also gets the thumbnails of its first cards.
+    function keepPage(scope, answers) {
+        readyPages.put(scope, { calls: answers });
+        if (scope === 'online') return Promise.resolve();
+        return Promise.all(answers.map(a => fillLocalThumbs(a.response.items || sortedFiles(a.response.files))));
+    }
+    async function fillLocalThumbs(items, n = 12) {
+        const need = items.slice(0, n).filter(i => i.source === 'folders' && !i.localThumb && !i.thumb && (i.kind !== 'audio' || i.playlist));
+        await Sel.pool(need, 4, async item => {
+            const p = await api.localThumb(item.key).catch(() => null);
+            if (p) item.localThumb = p;
+        });
+        await warmPics(items, n);
+    }
+    const pageSig = responses => JSON.stringify(responses.map(r => [(r.items || r.files).map(i => i.key), r.counts, r.subs, r.total]));
+    // Files can change outside the panel: a local page just shown from memory is read again, quietly.
+    async function revalidate(scope, was, req) {
+        const gen = readyGen;
+        try {
+            const answers = await fetchAnswers(scope === 'folders' ? diskCalls() : callsFor('folders', 1).calls);
+            if (gen !== readyGen || pageSig(answers.map(a => a.response)) === was) return;
+            await keepPage(scope, answers);
+            const box = $('#scroller');
+            if (req === state.reqId && box.scrollTop < box.clientHeight && !listView && !albumPanel.key && !editMode && !groupSel.size && state.playerIndex < 0) runSearch(true);
+        } catch { /* the kept page stays */ }
+    }
+    // Gets the local Scopes you are not on ready, once the panel is idle. Online is never fetched here.
+    function prepareScopes() {
+        clearTimeout(readyTimer);
+        readyTimer = setTimeout(() => requestIdleCallback(async () => {
+            if (state.loading || editMode || document.querySelector('dialog[open]')) return;
+            for (const scope of ['library', 'folders']) {
+                if (scope === readyScope(state.site) || (scope === 'library' && !siteKinds('folders').includes(state.kind))) continue;
+                try {
+                    const calls = scope === 'folders' ? diskCalls() : callsFor('folders', 1, { filters: { ...DEFAULT_FILTERS, project: '' } }).calls;
+                    if (calls.every(c => readyPages.take(scope, c.name, readyPages.keyOf(c.name, c.args)))) continue;
+                    const gen = readyGen, answers = await fetchAnswers(calls);
+                    if (gen === readyGen) await keepPage(scope, answers);
+                } catch { /* fetched when you go there */ }
+            }
+        }, { timeout: 3000 }), 1500);
+    }
 
     // "All" asks every site separately and shows each site's results as soon as they arrive,
     // so one slow site (Openverse can take 15 s) doesn't hold up the rest.
@@ -1042,6 +1146,8 @@
             if (query !== state.query) { state.query = query; beginSearchSession(); }
         }
         const keep = reset && soft && bandsApplied;
+        readyFill = false;
+        delete $('#grid').dataset.ready;
         if (reset) {
             closeAlbumPanel(); leavePlaylistView(); if (groupSel.size) clearGroupSel(); inlineOpen.clear(); inlineApplied = false; resetGalleries();
             // Kept franchises show their old albums until the new ones arrive.
@@ -1054,6 +1160,8 @@
             state.filteredPages = 0;
             state.page = 1; state.pageFailed = false; state.items = []; state.keys = new Set(); state.exhausted = []; state.mixCarry = new Map(); state.hasMore = false;
             state.dupeCount = 0; state.hiddenCount = 0;
+            const view = JSON.stringify([state.site, state.kind, state.query, state.filters]);
+            if (view !== state.libView) { state.libView = view; state.libCounts = null; }
             stopHover();
             fetchAllAhead([], true);
             if (!keep) {
@@ -1069,34 +1177,13 @@
         state.loading = true;
         $('#moreBtn').hidden = true;
 
-        if (state.site === 'disk') return paintDisk(req, state.page > 1 && !!disk.view);
-        const params = searchParams(state.query, state.page);
-        const filters = params.filters;
-
-        const agg = { errors: [], hidden: 0, hasMore: false, exhausted: [...state.exhausted], totals: {}, unsupported: null, missingKeys: [] };
-        let calls;
-        const extraKinds = StockKinds.withMerged(state.settings, state.kind).slice(1);
-        const also = extraKinds.length ? { alsoKinds: extraKinds } : {};
-        if (state.site === 'collections') {
-            calls = currentCollection() ? [{ name: 'collections', run: () => api.collectionItems({ id: state.collection, query: state.query, kind: state.collKind, filters }) }] : [];
-        } else if (state.site === 'library' || projectView()) {
-            const merged = StockKinds.withMerged(state.settings, state.kind);
-            calls = [{ name: 'library', run: () => api.library({ query: state.query, kind: merged.length > 1 ? merged : state.kind, filters: { ...filters, orientation: params.orientation }, tag: params.tag, project: state.filters.project || 'current', page: state.page }) }];
-        } else if (state.site === 'all') {
-            const inAll = n => !(state.settings.notInAll || []).includes(n);
-            const names = state.sources.filter(src => siteOn(src.name) && inAll(src.name) && [state.kind, ...extraKinds].some(k => src.kinds.includes(k)) && !state.exhausted.includes(src.name)).map(src => src.name);
-            agg.missingKeys = names.filter(n => !hasKey(n));
-            agg.exhausted.push(...agg.missingKeys);
-            calls = names.filter(n => !agg.missingKeys.includes(n))
-                .map(n => {
-                    const ownParams = searchParams(state.query, state.page, n);
-                    return { name: n, run: () => api.search({ ...ownParams, ...also, site: n, forAll: true, gen: req }) };
-                });
-            if (!calls.length && !agg.missingKeys.length) agg.unsupported = `None of the sites offer ${KIND_LABEL[state.kind]}.`;
-        } else {
-            calls = [{ name: state.site, run: () => api.search({ ...params, ...also, site: state.site, skip: state.exhausted, gen: req }) }];
-        }
-
+        if (state.site === 'disk') return paintDisk(req, state.page > 1 && !!disk.view, reset);
+        const { calls, missingKeys, unsupported } = callsFor(state.site, state.page, { req });
+        const agg = { errors: [], hidden: 0, hasMore: false, exhausted: [...state.exhausted, ...missingKeys], totals: {}, unsupported, missingKeys };
+        const scope = reset && state.page === 1 && !editMode ? readyScope(state.site) : null;
+        const gen = readyGen, answers = [];
+        const hits = scope ? takeReady(scope, calls) : null;
+        if (hits) markReady();
         agg.pending = new Set(state.site === 'all' ? calls.map(c => c.name) : []);
         agg.started = performance.now();
         let cleared = !reset || keep;
@@ -1131,11 +1218,14 @@
             paintLibView({ more: !reset });
         };
         const budget = setTimeout(() => { if (req === state.reqId) { flush(); updateResultInfo(agg); } }, StockSearchWait.SOFT_BUDGET_MS);
-        await Promise.all(calls.map(c => c.run().then(async r => {
+        const was = hits && pageSig(hits);
+        await Promise.all(calls.map((c, at) => (hits ? Promise.resolve(hits[at]) : c.run()).then(async r => {
             agg.pending.delete(c.name);
             if (req !== state.reqId) return;
-            if (reset && !keep) await warmPics(r.items, Math.ceil(36 / calls.length) + 2);
+            if (scope && !hits) answers.push(answerOf(c, structuredClone(r))); // before the panel changes the items
+            if (reset && !keep && !hits) await warmPics(r.items, Math.ceil(36 / calls.length) + 2);
             if (req !== state.reqId) return;
+            if (r.counts && state.page === 1) state.libCounts = r.counts;
             buffered.push({ name: c.name, items: r.items });
             agg.errors.push(...(r.errors || []));
             agg.hidden += r.hidden || 0;
@@ -1168,6 +1258,7 @@
         // Sites without a key are simply left out (Settings → Sites says "needs a free key").
         if (reset || agg.errors.length) showNotices(agg.errors);
         updateResultInfo(agg);
+        if (scope && !hits && calls.length && answers.length === calls.length && !agg.errors.length && gen === readyGen) keepPage(scope, answers);
 
         // The filters hid a whole page: fetch the next one by itself (a few times at most).
         if (!agg.fresh && agg.hidden && state.hasMore && state.filteredPages < StockLoadMore.filteredRetries(asksYoutube())) {
@@ -1209,9 +1300,11 @@
         }
         $('#moreBtn').hidden = !state.hasMore;
         paintLibView({ more: !reset });
+        if (hits) { showReadyPics(); if (scope !== 'online') revalidate(scope, was, req); }
         state.viewportFill = !!agg.fresh;
         queueViewportFill();
         watchMore($('#moreBtn'));
+        if (reset) prepareScopes();
     }
 
     // A pasted link: what's behind it, as one or two cards (a YouTube link with a playlist gives both).
@@ -4936,7 +5029,7 @@
             api.localThumb(card.dataset.key).then(p => {
                 if (!p) return;
                 const it = itemByKey(card.dataset.key);
-                if (it && it.playlist) it.localThumb = p;
+                if (it) it.localThumb = p;
                 img.onload = () => {
                     img.classList.remove('pending');
                     img.closest('.media')?.querySelector('.group-artwork')?.remove();
@@ -6102,13 +6195,16 @@
         q.placeholder = inLib && ['music', 'audio'].includes(state.kind) ? `Search your ${state.kind === 'music' ? 'music' : 'sounds'}, groups, moods` : q.dataset.ph;
         if (!inLib) return;
         const top = state.items.filter(i => !i.inlineOf), albums = state.items.filter(i => i.playlist && !LV.isFranchise(i));
-        const ungrouped = top.filter(i => !i.playlist).length, more = state.hasMore && !state.loading;
-        const n = albums.reduce((s, i) => s + (i.playlist.count || 0), 0) + ungrouped;
+        // Exact totals of the whole list from main; Edit library counts what is loaded (it shows hidden groups too).
+        const exact = editMode ? null : state.libCounts;
+        const loose = top.filter(i => !i.playlist).length, more = !exact && state.hasMore && !state.loading;
+        const n = exact ? exact.n : albums.reduce((s, i) => s + (i.playlist.count || 0), 0) + loose;
+        const groups = exact ? exact.groups : albums.length, ungrouped = exact ? exact.ungrouped : loose;
         const open = galleriesOn() ? galOpen.size : 0;
         foot.hidden ||= !n && state.loading;
-        foot.replaceChildren(footerCounts(state.kind, n, albums.length, ungrouped, more), ...(open ? [' · ', h('span', { class: 'open-n', text: `${open} open` })] : []));
+        foot.replaceChildren(footerCounts(state.kind, n, groups, ungrouped, more), ...(open ? [' · ', h('span', { class: 'open-n', text: `${open} open` })] : []));
         // An open group names itself instead: its own bar carries the counts (state.items holds its parts, not the Library).
-        const counts = listView ? '' : crumbCounts(state.kind, n, albums.length, more);
+        const counts = listView ? '' : crumbCounts(state.kind, n, groups, more);
         $('#libraryCrumb').replaceChildren(h('span', { text: 'Library' }), h('span', { text: '/' }), h('b', { text: cap(KIND_LABEL[state.kind] || state.kind) }),
             ...(listView ? [h('span', { text: '/' }), h('b', { text: listView.title })] : []),
             ...(counts ? [h('span', { class: 'mono', style: 'font-size: 11px; margin-left: 4px', text: counts })] : []));
@@ -6585,7 +6681,7 @@
         paintTree();
         paintDiskTop();
     }
-    async function paintDisk(req, more = false) {
+    async function paintDisk(req, more = false, reset = false) {
         let v;
         if (more) { // the next page of the folder already read: no new listing
             v = disk.view; state.loading = false;
@@ -6595,11 +6691,16 @@
             $('#moreBtn').hidden = !state.hasMore; watchMore($('#moreBtn'));
             return;
         }
-        try { v = await api.disk({ path: disk.path, kind: state.collKind, query: state.query }); }
+        const calls = diskCalls(), gen = readyGen;
+        const hit = reset ? takeReady('folders', calls)?.[0] : null;
+        if (hit) markReady();
+        try { v = hit || await calls[0].run(); }
         catch (err) { if (req === state.reqId) { state.loading = false; $('#grid').replaceChildren(); showEmpty('Could not read the folders', err.message); } return; }
         if (req !== state.reqId) return;
         state.loading = false;
         disk.view = v; disk.path = v.path; disk.kb = null;
+        // Kept under the folder that was opened: that is what the next visit asks for.
+        if (!hit && gen === readyGen) keepPage('folders', [answerOf({ name: 'disk', args: { ...calls[0].args, path: v.path } }, structuredClone(v))]);
         const u = diskUi();
         if (!u.open) u.open = v.tree.filter(r => !r.depth).map(r => r.path);
         // Opening a folder opens the folders above it.
@@ -6617,6 +6718,8 @@
         paintDiskChrome();
         paintLegend();
         paintLibView();
+        if (hit) { showReadyPics(); revalidate('folders', pageSig([hit]), req); }
+        if (reset) prepareScopes();
     }
     const repaintDisk = () => { if (disk.view) paintDisk(state.reqId); };
     function diskFolderMenu(e, dir) {
@@ -7681,6 +7784,7 @@
     if (api.onTrimMemory) api.onTrimMemory(() => {
         for (const c of [streams, videoStreams, bgWaves, levelsKnown, measured, inlineCache]) c.clear();
         window.PreviewLevel.clear();
+        readyPages.clear();
         if (state.playerIndex < 0 && !state.editing && !editMode) runSearch(true);
     });
 

@@ -133,7 +133,7 @@
         if (grid.classList.contains('galleries') && !fresh) return; // the Gallery keeps its own motion
         if (fresh) waiting.clear();
         // A view that redraws its cards before they have arrived (the Library does) hides the new nodes too.
-        if (on()) for (const c of cards) {
+        if (on() && !grid.dataset.ready) for (const c of cards) { // a kept page has already arrived
             const k = c.dataset.key;
             if (!added.includes(c) && (!waiting.has(k) || waiting.get(k) === c)) continue;
             waiting.set(k, c); c.classList.add('m-hide'); io.observe(c);

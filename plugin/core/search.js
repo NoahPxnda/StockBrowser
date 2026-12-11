@@ -148,7 +148,8 @@ class Searcher {
             errors: ok.flatMap(r => r.errors || []),
             hasMore: ok.some(r => r.hasMore),
             exhausted: ok[0].exhausted.filter(n => ok.every(r => r.exhausted.includes(n))),
-            totals: Object.fromEntries(Object.keys(ok[0].totals || {}).map(n => [n, ok.reduce((t, r) => t + (r.totals?.[n] || 0), 0)])) };
+            totals: Object.fromEntries(Object.keys(ok[0].totals || {}).map(n => [n, ok.reduce((t, r) => t + (r.totals?.[n] || 0), 0)])),
+            ...(ok.every(r => r.counts) ? { counts: Object.fromEntries(['n', 'groups', 'ungrouped'].map(k => [k, ok.reduce((t, r) => t + r.counts[k], 0)])) } : {}) };
     }
 
     async searchKind({ site = 'all', kind = 'video', skip = [], filters = {}, forAll = false, signal, defaultsContext, ...params }) {
@@ -163,6 +164,9 @@ class Searcher {
         const missingKeys = site === 'all' ? names.filter(n => KEY_SETTING[n] && !this.settings.get(KEY_SETTING[n])) : [];
         const run = names.filter(n => !skip.includes(n) && !missingKeys.includes(n));
         const ask = ASK[kind] || { kind };
+        const shortSeconds = this.settings.get('shortAudioSoundSeconds');
+        // Folders totals its whole list, not only the page, with the same rules the page goes through below.
+        const keep = a => fitsType(a, kind, shortSeconds) && applyFilters([{ ...a }], { ...filters, orientation: params.orientation }).length > 0;
         // Playlists only on YouTube's own tab (they cost a second search there).
         const lists = site === 'youtube' && !forAll && this.settings.get('youtubePlaylists') !== false;
         const context = defaultsContext ? JSON.parse(JSON.stringify(defaultsContext)) : null;
@@ -170,7 +174,7 @@ class Searcher {
             ? searchDefaults.request(searchDefaults.resolve(context.defaults, kind, n, context.explicit), kind) : null]));
         const settled = await Promise.all(run.map(async n => {
             try {
-                const own = { ...(n === 'openverse' ? extra : {}), ...(n === 'youtube' ? { playlists: lists } : {}), ...(n === 'folders' ? { groups: site === 'folders' && !forAll, division: kind } : {}) };
+                const own = { ...(n === 'openverse' ? extra : {}), ...(n === 'youtube' ? { playlists: lists } : {}), ...(n === 'folders' ? { groups: site === 'folders' && !forAll, division: kind, keep } : {}) };
                 const request = effective[n];
                 const { filters: postFilters, ...native } = request || {};
                 return { name: n, ...(await this.searchOne(n, { ...params, ...native, filters: postFilters || filters, ...own, query, ...ask }, { signal })) };
@@ -184,8 +188,7 @@ class Searcher {
         const fixes = this.categoryOverrides ? this.categoryOverrides() : {};
         const fixed = r => r.items.map(a => (fixes[a.key] ? { ...a, category: fixes[a.key] } : a));
         // Music under Sound (and the other way round) is sorted out, not "hidden by filters".
-        const short = this.settings.get('shortAudioSoundSeconds');
-        const typed = settled.map(r => fixed(r).filter(a => fitsType(a, kind, short, this.knownDuration ? this.knownDuration(a) : a.duration)));
+        const typed = settled.map(r => fixed(r).filter(a => fitsType(a, kind, shortSeconds, this.knownDuration ? this.knownDuration(a) : a.duration)));
         // The shape is filtered here too: many sites' searches ignore it (NASA, Wikimedia, The Met, GIFs, folders...).
         const kept = typed.map((list, i) => {
             const request = effective[settled[i].name];
@@ -201,6 +204,7 @@ class Searcher {
             hasMore: settled.some(r => r.hasMore),
             exhausted: [...skip, ...missingKeys, ...settled.filter(r => !r.hasMore).map(r => r.name)],
             totals: Object.fromEntries(settled.map(r => [r.name, r.total || 0])),
+            ...(site === 'folders' && settled[0]?.counts ? { counts: settled[0].counts } : {}),
         };
     }
 }

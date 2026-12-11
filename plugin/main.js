@@ -651,7 +651,7 @@ function registerHandlers() {
         else if (action === 'maximize') mainWindow[mainWindow.isMaximized() ? 'unmaximize' : 'maximize']();
         else if (action === 'close') mainWindow.close();
     });
-    ipcMain.on('stock:log', (event, payload) => {
+    ipcMain.on('stock:log', (event, payload, message) => {
         if (!mainWindow || event.sender !== mainWindow.webContents || !event.senderFrame || event.senderFrame !== mainWindow.webContents.mainFrame) return;
         if (payload && typeof payload === 'object' && payload.kind === 'startup') {
             const r = {};
@@ -665,6 +665,10 @@ function registerHandlers() {
         } else if (payload && typeof payload === 'object' && ['error', 'rejection', 'console'].includes(payload.kind)) {
             devlog.renderer({ kind: payload.kind, message: typeof payload.message === 'string' ? payload.message.slice(0, 800) : '',
                 stack: typeof payload.stack === 'string' ? payload.stack.slice(0, 24000) : '' });
+        } else if (payload === 'info' && typeof message === 'string' && message.startsWith('ready ')) {
+            // Only the fixed words of a kept-page lookup: hit or miss, the Scope, the argument that differed.
+            const found = /^ready (hit|miss): (online|library|folders)(?: \(\w+: ([\w-]+)[\w ]*\))?$/.exec(message);
+            if (found) devlog.info('ui', 'scope.ready', { event: 'scope.ready', outcome: found[1], name: found[2], ...(found[3] && { why: found[3] }) });
         } else if (typeof payload === 'string' && ['info', 'warn', 'error'].includes(payload)) {
             devlog.write(payload, 'ui', 'renderer notice', { event: 'renderer.notice' });
         }

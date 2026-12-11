@@ -123,5 +123,13 @@
         return [...franchises, ...dividers, ...groups, ...items.slice(0, 40)];
     }
 
-    return { treeMatches, effective, insertMembers, insertMembersMany, removeMembers, isFranchise, bandLayout, bandTail, libraryOrder, trackName, coverTint, pickRandom };
+    // What the footer and the crumb name: the items in the top-level groups plus the loose ones.
+    function countsOf(items) {
+        const top = items.filter(i => !i.inlineOf && !i.group?.hidden);
+        const groups = top.filter(i => i.playlist && !isFranchise(i));
+        const ungrouped = top.filter(i => !i.playlist).length;
+        return { n: groups.reduce((s, i) => s + (i.playlist.count || 0), 0) + ungrouped, groups: groups.length, ungrouped };
+    }
+
+    return { countsOf, treeMatches, effective, insertMembers, insertMembersMany, removeMembers, isFranchise, bandLayout, bandTail, libraryOrder, trackName, coverTint, pickRandom };
 });

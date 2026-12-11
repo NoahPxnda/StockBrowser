@@ -835,3 +835,27 @@ test('copies the app made (normalized, Resolve-ready, converted) are not listed 
     const names = (await folders.libraryFiles(f.settings)).map(x => path.basename(x.path)).sort();
     assert.deepEqual(names, ['my_resolve_notes.mp3', 'track.mp3']);
 });
+
+test('Library counts on page 1 are the totals of every page', async () => {
+    const f = fixture();
+    f.refresh();
+    folders.setOrganization(f.org);
+    try {
+        const LV = require('../plugin/core/libraryview');
+        const ask = (page, extra = {}) => folders.search({ query: '', kind: 'audio', division: 'music', page, perPage: 1, groups: true, ...extra }, { settings: f.settings });
+        const all = [];
+        let first;
+        for (let page = 1; ; page++) {
+            const r = await ask(page);
+            first ||= r;
+            all.push(...r.items);
+            if (!r.hasMore) break;
+        }
+        assert.ok(all.length > 1);
+        assert.deepEqual(first.counts, LV.countsOf(all));
+        assert.equal((await ask(2)).counts, undefined);
+        assert.deepEqual((await ask(1, { keep: a => !a.playlist })).counts, LV.countsOf(all.filter(a => !a.playlist)));
+    } finally {
+        folders.setOrganization(null);
+    }
+});

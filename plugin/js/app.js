@@ -435,9 +435,21 @@
     function goScope(scope) {
         return goSite(scope === 'online' ? (siteUsable(lastOnline) || lastOnline === 'all' ? lastOnline : 'all') : scope);
     }
+    // ---------- page motion (js/pagemotion.js; core/motionplan.js decides what moves) ----------
+    const pageMotion = window.StockPageMotion({ $, readyFill: () => readyFill,
+        holdTopBar: hold => { fitTopBar.hold = false; fitTopBar(); fitTopBar.hold = hold; } });
+    pageMotion.watchNumbers();
+    pageMotion.watchVolume();
+    // Runs a switch of Scope, Site tab or Media type, with its motion when it has one.
+    function turnPage(row, from, to, change) {
+        const ids = { scope: '#scopeTabs button', site: '#siteTabs button', kind: '#kindChips button' };
+        const order = [...document.querySelectorAll(ids[row])].filter(b => !b.hidden).map(b => b.dataset[row]);
+        const move = StockMotionPlan.pageMove({ on: !!window.StockMotion?.on(), row, from, to, order, scope: scopeButton(state.site), editMode, playerOpen: !$('#player').hidden });
+        return move ? pageMotion.run(move, change) : change();
+    }
     $('#scopeTabs').addEventListener('click', e => {
         const b = e.target.closest('button[data-scope]');
-        if (b) goScope(b.dataset.scope);
+        if (b) turnPage('scope', scopeButton(state.site), b.dataset.scope, () => goScope(b.dataset.scope));
     });
 
     const SORT_LABEL = { popular: 'Most popular', latest: 'Newest' };
@@ -527,6 +539,7 @@
     // Media types get their own row when the bar cannot hold everything in one. Measures only widths the wrap does not change
     // (the wrapped type row stretches to full width, so its buttons' span is used, not its own width), so it cannot flip back and forth.
     function fitTopBar() {
+        if (fitTopBar.hold) return; // the volume slider is closing or opening
         const top = $('header.top'), cs = getComputedStyle(top);
         const items = [...top.children].filter(c => { const s = getComputedStyle(c); return s.display !== 'none' && s.position !== 'absolute'; });
         const types = [...$('#kindChips').children].filter(c => c.getClientRects().length);
@@ -546,24 +559,29 @@
         const b = e.target.closest('button[data-site]');
         if (!b) return;
         if (b.classList.contains('off')) return openSettings('sites');
-        goSite(b.dataset.site);
+        turnPage('site', state.site, b.dataset.site, () => goSite(b.dataset.site));
     });
 
     $('#kindChips').addEventListener('click', e => {
         const b = e.target.closest('button[data-kind]');
         if (b && (state.site === 'collections' || state.site === 'disk')) {
-            state.collKind = b.dataset.kind === 'all' || state.collKind === b.dataset.kind ? '' : b.dataset.kind;
-            syncControls();
-            runSearch(true);
+            const next = b.dataset.kind === 'all' || state.collKind === b.dataset.kind ? '' : b.dataset.kind;
+            turnPage('kind', state.collKind || 'all', next || 'all', () => {
+                state.collKind = next;
+                syncControls();
+                return runSearch(true);
+            });
             return;
         }
         b?.classList.remove('has-new');
         if (!b || b.dataset.kind === state.kind) return;
-        state.kind = b.dataset.kind;
-        if (!siteKinds(state.site).includes(state.kind)) state.site = 'all';
-        beginSearchSession(true);
-        syncControls();
-        runSearch(true);
+        turnPage('kind', state.kind, b.dataset.kind, () => {
+            state.kind = b.dataset.kind;
+            if (!siteKinds(state.site).includes(state.kind)) state.site = 'all';
+            beginSearchSession(true);
+            syncControls();
+            return runSearch(true);
+        });
     });
 
     // An emptied search bar (typed away or its ✕) brings back what the tab shows when it opens.
@@ -1137,6 +1155,8 @@
         }, { timeout: 3000 }), 1500);
     }
 
+    const libViewKey = () => JSON.stringify([state.site, state.kind, state.query, state.filters]);
+
     // "All" asks every site separately and shows each site's results as soon as they arrive,
     // so one slow site (Openverse can take 15 s) doesn't hold up the rest.
     async function runSearch(reset, soft = false) {
@@ -1160,7 +1180,7 @@
             state.filteredPages = 0;
             state.page = 1; state.pageFailed = false; state.items = []; state.keys = new Set(); state.exhausted = []; state.mixCarry = new Map(); state.hasMore = false;
             state.dupeCount = 0; state.hiddenCount = 0;
-            const view = JSON.stringify([state.site, state.kind, state.query, state.filters]);
+            const view = libViewKey();
             if (view !== state.libView) { state.libView = view; state.libCounts = null; }
             stopHover();
             fetchAllAhead([], true);
@@ -1411,7 +1431,7 @@
         const bits = [];
         // One count; hovering it names how many each site found. Settings → Appearance can switch it off.
         if (txt && state.site !== 'folders' && state.settings.showResultCount !== false) { // the Library has its own footer line (paintCrumb)
-            const count = h('span', { text: txt });
+            const count = h('span', { class: 'count', text: txt });
             const by = result.totals && state.site === 'all' ? Object.entries(result.totals).filter(([, t]) => t) : [];
             const row = (a, b, cls) => h('div', { class: cls || '' }, h('span', { text: a }), h('span', { text: b.toLocaleString() }));
             if (by.length) {
@@ -6202,12 +6222,15 @@
         const groups = exact ? exact.groups : albums.length, ungrouped = exact ? exact.ungrouped : loose;
         const open = galleriesOn() ? galOpen.size : 0;
         foot.hidden ||= !n && state.loading;
+        // What these numbers were counted for: they roll only when they change within it (js/pagemotion.js).
+        const view = exact && state.libView === libViewKey() ? state.libView : '';
+        foot.dataset.view = view;
         foot.replaceChildren(footerCounts(state.kind, n, groups, ungrouped, more), ...(open ? [' · ', h('span', { class: 'open-n', text: `${open} open` })] : []));
         // An open group names itself instead: its own bar carries the counts (state.items holds its parts, not the Library).
         const counts = listView ? '' : crumbCounts(state.kind, n, groups, more);
         $('#libraryCrumb').replaceChildren(h('span', { text: 'Library' }), h('span', { text: '/' }), h('b', { text: cap(KIND_LABEL[state.kind] || state.kind) }),
             ...(listView ? [h('span', { text: '/' }), h('b', { text: listView.title })] : []),
-            ...(counts ? [h('span', { class: 'mono', style: 'font-size: 11px; margin-left: 4px', text: counts })] : []));
+            ...(counts ? [h('span', { class: 'mono', style: 'font-size: 11px; margin-left: 4px', 'data-view': view, text: counts })] : []));
         const o = libraryOverview;
         $('#librarySize').textContent = o ? `Library · ${o.bytes ? `${(o.bytes / 2 ** 30).toFixed(1)} GB` : plural((o.organized || 0) + (o.ungrouped || 0), 'file')}` : '';
     }

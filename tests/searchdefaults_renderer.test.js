@@ -18,7 +18,7 @@ function fixture(defaults = null) {
     const calls = [];
     const context = { window: { StockSearchDefaults: D }, editMode: false, StockSlashFilters: SF, document: { activeElement: null }, state, $, paintFilters() {},
         api: { saveSettings: async patch => { calls.push(['save', patch]); } },
-        runSearch: reset => { calls.push(['search', reset]); }, savePrefs() {}, syncControls() {},
+        runSearch: reset => { calls.push(['search', reset]); }, savePrefs() {}, syncControls() {}, turnPage: (row, from, to, change) => change(),
         siteKinds: () => ['video', 'gif', 'audio', 'image'], isSound: k => k === 'audio' || k === 'music',
         taggable: () => ['library', 'folders'].includes(state.site), isLink: () => false };
     vm.createContext(context);

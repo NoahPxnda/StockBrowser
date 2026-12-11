@@ -377,6 +377,11 @@ main { flex: 1; overflow-y: auto; padding: var(--s4); }
 .m-box { position: fixed !important; inset: 0 !important; height: auto !important; display: block !important; pointer-events: none; z-index: 5; }
 .card.m-ghost { position: absolute !important; margin: 0; content-visibility: visible; }
 .toast.m-ghost { position: fixed; margin: 0; z-index: 30; pointer-events: none; }
+/* Page motion (js/pagemotion.js): the old page leaves in a clipped copy, under notices, toasts and dialogs. */
+.page-ghost { position: fixed; overflow: hidden; pointer-events: none; z-index: 8; }
+.page-ghost > * { position: absolute !important; inset: 0 !important; margin: 0 !important; width: 100% !important; height: 100% !important; }
+.page-ghost-num { position: fixed !important; margin: 0 !important; overflow: hidden; white-space: nowrap; display: block; pointer-events: none; z-index: 8; }
+html.page-sliding body { overflow: clip; }
 .card.m-done .progress { display: block; }
 .card.m-done .progress span { width: 100% !important; animation: none !important; }
 .m-ring { position: absolute; inset: 0; z-index: 4; border: 2px solid var(--ok); border-radius: inherit; pointer-events: none; opacity: 0; }

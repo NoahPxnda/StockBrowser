@@ -32,7 +32,7 @@ test('header markup: order, volume menu, dot, types', () => {
     const bar = html.slice(html.indexOf('id="resultsBar"'), html.indexOf('<main'));
     for (const id of ['siteTabs', 'filtersBtn', 'sortBtn', 'sizeBtn']) assert.ok(bar.includes('id="' + id + '"'), id);
     const scopes = [...header.matchAll(/data-scope="(\w+)"/g)].map(m => m[1]);
-    assert.deepStrictEqual(scopes, ['online', 'disk', 'folders', 'collections']);
+    assert.deepStrictEqual(scopes, ['online', 'folders', 'disk', 'collections']);
     for (const k of ['all', 'video', 'image', 'texture', 'gif', 'audio', 'music']) assert.ok(header.includes(`data-kind="${k}"`), k);
     for (const b of header.match(/<button\b[^>]*>/g)) assert.match(b, /\btype=/, b);
 });

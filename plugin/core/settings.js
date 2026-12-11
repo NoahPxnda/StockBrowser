@@ -49,6 +49,7 @@ const DEFAULTS = {
     groupAppearance: GROUP_DEFAULTS, // independent artwork, density and secondary details for local groups
     uiScale: 'auto',           // auto | smaller | larger | fixed: Settings → General → Interface size
     theme: 'dark',             // dark | light: Settings → General → Interface colours
+    animations: true,          // Settings → General → Animations: every animation on or off
     musicLayout: 'list',       // list | grid: Music albums and tracks as compact rows or as cards
     albumTracks: 'list',       // list | grid: the tracks inside an opened album as rows or as cards
     editContents: {},          // media kind -> names | thumbs: how an open group shows its members in edit mode

@@ -78,8 +78,8 @@
         <h1 class="visually-hidden">Stock Browser</h1>
         <div class="seg" id="scopeTabs" role="group" aria-label="Where to look">
             <button type="button" data-scope="online" title="Search the sites"><svg width="14" height="14" aria-hidden="true"><use href="#g-globe"/></svg>Online</button>
-            <button type="button" data-scope="disk" title="Your own folders, as they are on your disk"><svg width="14" height="14" aria-hidden="true"><use href="#g-folder"/></svg>Folders</button>
             <button type="button" data-scope="folders" title="Your organised library of downloaded and own files. The Project filter shows what you used in a Resolve project."><svg width="14" height="14" aria-hidden="true"><use href="#g-library"/></svg>Library</button>
+            <button type="button" data-scope="disk" title="Your own folders, as they are on your disk"><svg width="14" height="14" aria-hidden="true"><use href="#g-folder"/></svg>Folders</button>
             <button type="button" data-scope="collections" title="View your saved collections" aria-label="Collections"><svg width="14" height="14" aria-hidden="true"><use href="#i-star"/></svg></button>
         </div>
         <nav class="kinds" id="kindChips" role="radiogroup" aria-label="Media type">
@@ -326,6 +326,7 @@
                                 <div class="row" data-setting="Interface size"><div class="label lbl">Interface size<small class="default-hint"><span id="uiScaleHint">Auto matches your screen.</span> <span id="uiScaleNow"></span></small></div><span class="seg" data-seg="uiScale" role="group" aria-label="Interface size"><input type="hidden" name="uiScale"><button type="button" data-value="auto">Auto</button><button type="button" data-value="smaller">Smaller</button><button type="button" data-value="larger">Larger</button><button type="button" data-value="fixed">100%</button></span></div>
                                 <div class="row" data-setting="Interface colours Dark mode Light mode Theme"><div class="label lbl">Interface colours<small class="default-hint">Dark suits a dim edit suite; light suits a bright room.</small></div><span class="seg" data-seg="theme" role="group" aria-label="Interface colours"><input type="hidden" name="theme"><button type="button" data-value="dark">Dark</button><button type="button" data-value="light">Light</button></span></div>
                                 <div class="row" data-setting="Show help buttons"><label class="lbl" for="setting-hideHelp">Show help buttons<small class="default-hint">The small ? next to settings.</small></label><input id="setting-hideHelp" type="checkbox" class="switch" name="hideHelp"></div>
+                                <div class="row" data-setting="Animations motion"><label class="lbl" for="setting-animations">Animations<small class="default-hint">Cards, messages and notices move. Off when Windows asks for less motion.</small></label><input id="setting-animations" type="checkbox" class="switch" name="animations"></div>
                             </div>
                         </section>
                         <section class="set-card">
@@ -956,6 +957,7 @@
     <script src="core/editdrop.js"></script>
     <script src="core/edgescroll.js"></script>
     <script src="js/app.js"></script>
+    <script src="js/motion.js"></script>
     <script src="js/winctl.js"></script>
 </body>
 </html>

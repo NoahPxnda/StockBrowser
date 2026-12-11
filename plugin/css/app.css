@@ -255,19 +255,24 @@ html.focus-glow .search:focus-within { border-color: var(--accent); }
 .tip div.total { margin-top: var(--s1); padding-top: var(--s2); border-top: 1px solid var(--line); }
 /* Small corner mark: right-click for more options. */
 #pinBtn[aria-pressed="true"] { color: var(--accent); background: var(--accent-tint); }
-.notices { flex: none; }
+/* Notices: cards in the bottom left above the footer, closed by hand; toasts stack above them. */
+.notices { position: fixed; left: var(--s3); bottom: 40px; z-index: 12; width: min(340px, calc(100vw - 24px)); }
 .notice {
-    display: flex; gap: var(--s3); align-items: center; padding: var(--s2) var(--s4); font-size: 12px;
-    background: rgba(232,184,74,.1); border-bottom: 1px solid rgba(232,184,74,.25); color: #f0d79c;
+    display: flex; gap: var(--s2); align-items: center; padding: var(--s3) var(--s4); font-size: 12.5px;
 }
+.notices .notice {
+    --tone: var(--warn); position: relative; overflow: hidden; padding-right: 38px; background: var(--raised); color: var(--text);
+    border: 1px solid var(--line-2); border-radius: var(--r-lg); box-shadow: 0 14px 36px rgba(0,0,0,.55);
+}
+.notices .notice.soft { --tone: var(--accent); }
+.notices .notice::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--tone); } /* r-ok */
 .notice[hidden] { display: none; }
 .notice { flex-wrap: wrap; }
-.notice > span { flex: 1 1 200px; min-width: 0; }
+.notice > span, .notice > .grow { flex: 1 1 100%; min-width: 0; }
+.notices .notice > .btn.icon:last-child { position: absolute; top: var(--s2); right: var(--s2); width: 24px; }
 .notice .btn { white-space: nowrap; }
 .notice .btn { height: 24px; font-size: 12px; }
-.notice .btn.icon.notice-x { width: 24px; flex: none; }
 .checklist .ok { color: var(--ok); }
-.notice.soft { background: rgba(91,155,255,.08); border-bottom-color: rgba(91,155,255,.2); color: #b9cdf2; }
 
 /* ---------- grid ---------- */
 main { flex: 1; overflow-y: auto; padding: var(--s4); }
@@ -362,11 +367,23 @@ main { flex: 1; overflow-y: auto; padding: var(--s4); }
 .toast {
     pointer-events: auto; max-width: 420px; padding: 10px 12px 10px 14px; border-radius: var(--r-lg); font-size: 13px;
     background: var(--raised); border: 1px solid var(--line-2); box-shadow: 0 10px 30px rgba(0,0,0,.45);
-    animation: pop .15s ease-out;
 }
 .toast.ok::before, .toast.err::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 8px; vertical-align: 1px; background: var(--ok); }
 .toast.err::before { background: var(--danger); }
-@keyframes pop { from { transform: translateY(6px); opacity: 0; } }
+
+/* ---------- motion (js/motion.js) ---------- */
+.card .media img.thumb:not([src]) { visibility: hidden; } /* a lazy thumbnail has no broken-picture outline */
+#scopeTabs button[data-scope="collections"].on { color: #f2c94c; background: rgba(242,201,76,.14); box-shadow: inset 0 0 0 1px rgba(242,201,76,.35); }
+.m-box { position: fixed !important; inset: 0 !important; height: auto !important; display: block !important; pointer-events: none; z-index: 5; }
+.card.m-ghost { position: absolute !important; margin: 0; content-visibility: visible; }
+.toast.m-ghost { position: fixed; margin: 0; z-index: 30; pointer-events: none; }
+.card.m-done .progress { display: block; }
+.card.m-done .progress span { width: 100% !important; animation: none !important; }
+.m-ring { position: absolute; inset: 0; z-index: 4; border: 2px solid var(--ok); border-radius: inherit; pointer-events: none; opacity: 0; }
+.m-shimmer { position: absolute; inset: 0; z-index: 1; pointer-events: none; background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,.07) 50%, transparent 70%) 0 0 / 220% 100%; animation: m-shimmer 1.1s linear infinite; }
+@keyframes m-shimmer { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+@media (prefers-reduced-motion: no-preference) { html:not(.no-motion) #grid .card.m-hide { opacity: 0 !important; } }
+html.no-motion .m-shimmer { animation: none; }
 
 .level-note { text-align: center; min-height: 16px; }
 .card .media video.still { pointer-events: none; }
@@ -632,6 +649,7 @@ button.link:hover { text-decoration: underline; }
 .basket-list .b-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; text-transform: capitalize; }
 .basket-list .b-sub { font-size: 12px; color: var(--muted); }
 body.has-basket .toasts { bottom: 66px; }
+body.has-basket .notices { bottom: 92px; }
 body.has-basket main { padding-bottom: 70px; }
 
 /* ---------- AI and own tags ---------- */
@@ -1390,6 +1408,7 @@ body.editing .fr-chev { flex: none; }
 body.editing .sec-label[data-count]::before { content: attr(data-count); order: 1; font: 500 10.5px var(--mono); letter-spacing: 0; opacity: .8; }
 body.editing .sec-label[data-count]::after { order: 2; }
 body.editing .toasts { bottom: 42px; }
+body.editing .notices { bottom: 42px; }
 @media (max-width: 860px) { body.editing main#scroller { padding-left: 12px; padding-right: 10px; } }
 @media (max-width: 600px) {
     body.editing #grid.bands .fr.band { padding: 0 12px 14px; }
@@ -1500,9 +1519,6 @@ dialog.dlg > form { display: flex; flex-direction: column; min-height: 0; flex: 
 .credit-s { font-size: 11.5px; }
 .credit-free { font-size: 12px; padding: 0 8px; }
 .credits-pad { padding: 8px; margin: 0; }
-/* One notice under the top bar */
-#notices .notice.card-p { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; margin: 8px 12px 0; border-bottom-color: var(--line); background: var(--surface); color: var(--text); font-size: 12.5px; flex-wrap: nowrap; }
-.notice > .notice-dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 5px; flex: none; }
 .notice-t { font-weight: 600; font-size: 13px; }
 .notice-d { margin-top: 2px; }
 
@@ -1807,7 +1823,7 @@ body.editing #grid .fr.band:has(> .fr-head .hidden-badge) { opacity: .55; }
 .card.alb .hid-badge { position: absolute; right: 11px; top: 11px; width: 22px; height: 22px; border-radius: 5px; display: grid; place-items: center; background: rgba(0,0,0,.72); color: var(--text-2); z-index: 2; }
 .card.alb .hid-badge .ico { width: 13px; height: 13px; }
 body.editing #grid.bands .card.alb.picked::before { content: "✓"; display: grid; place-items: center; position: absolute; inset: 11px auto auto 11px; width: 20px; height: 20px; margin: 0; border: 0; border-radius: var(--r-sm); background: var(--accent); color: var(--accent-text); font-size: 12px; font-weight: 700; opacity: 1; transform: none; z-index: 2; }
-body.editing .toasts { left: calc(var(--tree-shown, 0px) + 14px); }
+body.editing .toasts, body.editing .notices { left: calc(var(--tree-shown, 0px) + 14px); }
 body.editing .toast.ok::before, body.editing .toast.err::before { margin-right: -4px; }
 
 /* Edit library drag and drop (chunk 265): the target glows or shows where things land, other places go dim. */

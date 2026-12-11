@@ -1267,15 +1267,14 @@
         el.hidden = false;
     }
 
-    // One notice at a time under the top bar (core/noticequeue.js decides which). A notice is
+    // One notice at a time, bottom left (core/noticequeue.js decides which). A notice is
     // { title, text, tone: danger | warn | info | muted, action: { label, run }, closable }.
     const notices = window.StockNoticeQueue.createNoticeQueue(paintNotice);
     const TONES = { danger: 'var(--danger)', warn: 'var(--warn)', info: 'var(--info)', muted: 'var(--text-3)' };
     function paintNotice() {
         const n = notices.current(), box = $('#notices');
         if (!n) { box.replaceChildren(); return; }
-        box.replaceChildren(h('div', { class: 'notice card-p', 'data-notice': n.id },
-            h('span', { class: 'notice-dot', style: `background:${TONES[n.tone] || TONES.muted}` }),
+        box.replaceChildren(h('div', { class: 'notice card-p', 'data-notice': n.id, style: `--tone:${TONES[n.tone] || TONES.muted}` },
             h('div', { class: 'grow' }, h('div', { class: 'notice-t', text: n.title }), n.text ? h('div', { class: 'notice-d t2', text: n.text }) : null),
             n.action ? h('button', { class: 'btn sm', type: 'button', text: n.action.label, onclick: () => { n.action.run?.(); if (n.action.dismiss !== false) notices.dismiss(n.id); } }) : null,
             n.closable ? h('button', { class: 'btn icon ghost sm', type: 'button', 'aria-label': 'Hide this notice', onclick: () => notices.dismiss(n.id) }, icon('close')) : null));

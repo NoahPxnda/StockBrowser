@@ -45,7 +45,7 @@
     ];
     const settings = {
         devMode: mockParams.has('organizer'),
-        uiScale: 'auto', hoverPreviews: true, hoverKey: 'p', hideHelp: false, updateChecks: true, copySiteTags: false, shutterstockSubscription: '', shutterstockSandbox: false,
+        uiScale: 'auto', hoverPreviews: true, hoverKey: 'p', hideHelp: false, animations: true, updateChecks: true, copySiteTags: false, shutterstockSubscription: '', shutterstockSandbox: false,
         accent: '', playheadColor: '', playheadStyle: 'line', playheadWidth: 2, panelTone: 'charcoal', cardRound: 10,  showResultCount: true,
         pexelsKey: '', pixabayKey: 'x', braveKey: '', freesoundKey: 'x', freesoundClientId: '', freesoundToken: null,
         libraryDir: 'C:\\Users\\you\\Videos\\Stock Library', saveDirs: { video: '', sfx: 'D:\\SFX', music: '', image: '', texture: '', gif: '' },

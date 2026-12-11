@@ -91,7 +91,7 @@
     }
 
     // Keep "Show collections" in the palette in every scope. Project is reached from Library with the Project filter.
-    const SCOPES = [['online', 'Online'], ['disk', 'Folders'], ['folders', 'Library'], ['library', 'Project']];
+    const SCOPES = [['online', 'Online'], ['folders', 'Library'], ['disk', 'Folders'], ['library', 'Project']];
     function addScopeActions(registry, goScope) {
         for (const [scope, label] of SCOPES) {
             registry.add({ id: `go-${scope}`, title: `Go to ${label}`, keywords: 'open tab section', hint: 'go', when: ctx => ctx.scope !== scope, run: () => goScope(scope) });

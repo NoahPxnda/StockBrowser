@@ -148,6 +148,7 @@ window.StockSettings = function createSettings(ctx) {
         for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v);
         paintedVars = Object.keys(vars);
         root.classList.toggle('focus-glow', !!state.settings.focusGlow);
+        root.classList.toggle('no-motion', state.settings.animations === false);
         const light = state.settings.theme === 'light';
         if (light) root.dataset.theme = 'light'; else delete root.dataset.theme;
         if (playhead === 'line') delete root.dataset.ph; else root.dataset.ph = playhead;

@@ -1223,7 +1223,10 @@
         agg.pending = new Set(state.site === 'all' ? calls.map(c => c.name) : []);
         agg.started = performance.now();
         let cleared = !reset || keep;
-        const clearSkeletons = () => { if (!cleared) { $('#grid').replaceChildren(); cleared = true; } };
+        // Emptying the grid, and the first masonry layout, drop the scroll position: put it back after both.
+        let heldTop = null;
+        const clearSkeletons = () => { if (!cleared) { heldTop = $('#scroller').scrollTop; $('#grid').replaceChildren(); cleared = true; } };
+        const holdScroll = () => { if (heldTop !== null) { layoutMasonry(); $('#scroller').scrollTop = heldTop; heldTop = null; } };
 
         // After the soft budget the result line names the sites still working (nothing is dropped).
         // Sites' pages wait here until every site has answered (or the soft budget passes), then are shown
@@ -1252,6 +1255,7 @@
             updateResultInfo(agg);
             if (fresh.length) $('#empty').hidden = true;
             paintLibView({ more: !reset });
+            holdScroll();
         };
         const budget = setTimeout(() => { if (req === state.reqId) { flush(); updateResultInfo(agg); } }, StockSearchWait.SOFT_BUDGET_MS);
         const was = hits && pageSig(hits);
@@ -1286,6 +1290,7 @@
         state.loading = false;
         if (['folders', 'library'].includes(state.site)) refreshEditActions();
         clearSkeletons();
+        holdScroll();
         state.exhausted = agg.exhausted;
         state.hasMore = agg.hasMore || state.mixCarry.size > 0;
         // A failed next page stays on offer through the button (scrolling would only repeat the error).

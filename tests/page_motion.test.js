@@ -30,7 +30,7 @@ test('numbers roll only when a shown number changes in the same view', () => {
 });
 
 test('a download that ends in the open Library reads its counts again', async () => {
-    const app = require('node:fs').readFileSync(require('node:path').join(__dirname, '../plugin/js/app.js'), 'utf8');
+    const app = require('node:fs').readFileSync(require('node:path').join(__dirname, '../plugin/js/app.js'), 'utf8').replace(/\r\n/g, '\n');
     const start = app.indexOf('    async function recountLibrary()');
     assert.ok(start > 0, 'recountLibrary exists');
     const src = app.slice(start, app.indexOf('\n    }\n', start) + 7);

@@ -241,6 +241,8 @@
         const left = new Set(pickedInTray.filter(k => !ungroupedByKey.has(k)));
         if (left.size) { const keep = basket.sel.keys.filter(k => !left.has(k)); setBasket({ keys: keep, anchor: keep[0] || null }); }
         paintBands(); paintUngrouped(); paintEditBar();
+        if (state.items.length) $('#empty').hidden = true;
+        else paintEditEmpty();
     }
     // The footer's change count moves with the page; the draft's own number replaces it when its check ends.
     const countLocal = by => { draftInfo = { ...draftInfo, changes: Math.max(0, draftInfo.changes + by) }; };
@@ -317,6 +319,7 @@
         paintEditBar();
         // The groups list behind the menus catches up in the background.
         api.groupEditChoices().then(c => { if (editMode && !(editRevision > c.revision)) { editRevision = c.revision; manualChoices = c; paintEditBar(); } }).catch(() => {});
+        loadEditTree(); // the checked draft includes local edits and Undo/Redo, without reloading the grid
     }
 
     // While an Explorer drop is adding files the draft is closed, so edits would hit the saved library.
@@ -3535,6 +3538,7 @@
                 await (back ? api.undoOrganization(revision) : api.redoOrganization(revision));
                 const [choices] = await Promise.all([api.groupEditChoices(), readDraft()]);
                 editRevision = choices.revision; manualChoices = choices; paintEditBar();
+                loadEditTree();
             } catch (err) { editRevision = null; clearHistory(); toast(err.message, 'err'); await refreshManualView().catch(() => {}); }
         }, { quick: true });
         return true;

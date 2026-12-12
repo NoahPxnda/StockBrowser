@@ -551,7 +551,11 @@
             + (items.length - 1) * parseFloat(cs.columnGap);
         top.classList.toggle('kinds-wrap', need > top.clientWidth);
     }
-    new ResizeObserver(() => fitTopBar()).observe($('header.top'));
+    // Wrapping changes the observed header's height. Apply it in the next frame, outside observer delivery.
+    let topBarRaf = 0;
+    new ResizeObserver(() => {
+        if (!topBarRaf) topBarRaf = requestAnimationFrame(() => { topBarRaf = 0; fitTopBar(); });
+    }).observe($('header.top'));
 
     // Settings → Music layout: "grid" shows albums as covers-on-top cards and an opened album's tracks as cards; "list" as rows.
     const trackRows = () => state.settings.musicLayout !== 'grid';

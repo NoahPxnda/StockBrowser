@@ -70,12 +70,12 @@ window.StockPageMotion = ({ $, plan = window.StockMotionPlan, readyFill, holdTop
                 D.body.append(shot.box);
                 r.boxes.push(shot.box);
                 for (const [node, top, left] of shot.scrolls) if (node) { node.scrollTop = top; node.scrollLeft = left; }
-                r.anims.push(push ? anim(shot.clone, [{ transform: 'none' }, { transform: to }], 260, { fill: 'forwards' })
+                r.anims.push(push ? anim(shot.clone, [{ transform: 'none' }, { transform: to }], 160, { fill: 'forwards' })
                     : anim(shot.clone, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: to }], 120, { fill: 'forwards' }));
             }
             // A push stays inside the part's own place (the Media type row sits next to the search box): the clip counters the move.
             const x = move.dir * dist;
-            r.anims.push(push ? anim(el, [{ transform: from, clipPath: `inset(0 ${x}px 0 ${-x}px)` }, { transform: 'translateX(0px)', clipPath: 'inset(0 0px 0 0px)' }], 260)
+            r.anims.push(push ? anim(el, [{ transform: from, clipPath: `inset(0 ${x}px 0 ${-x}px)` }, { transform: 'translateX(0px)', clipPath: 'inset(0 0px 0 0px)' }], 160)
                 : anim(el, [{ opacity: 0, transform: from }, { opacity: 1, transform: 'none' }], 200, { delay: 60 }));
         }
         Promise.allSettled(r.anims.map(a => a.finished)).then(() => { if (running === r) finish(); });

@@ -7399,7 +7399,7 @@
     actions.add({ id: 'filters', title: 'Open filters', keywords: 'sort orientation quality', hint: 'filters', run: () => setFiltersOpen(true) });
     actions.add({ id: 'credits', title: 'Credits for this timeline', keywords: 'attribution copy license timeline end card', hint: 'credits', run: () => openCredits() });
     actions.add({ id: 'searchSites', title: 'Not in your library? Search stock sites', keywords: 'search sites stock online more find', when: ctx => ctx.site === 'folders', run: () => goScope('online') });
-    actions.add({ id: 'help-sites', title: 'Useful sites', keywords: 'help links free music sound images', hint: 'help', run: () => $('#helpDlg').showModal() });
+    actions.add({ id: 'help-sites', title: 'Websites list', keywords: 'Useful sites help links free music sound images', hint: 'help', run: () => window.openWebsitesList(api) });
     actions.add({ id: 'welcome', title: 'Show the welcome page', keywords: 'setup first run folder tools keys onboarding', hint: 'help', run: () => welcomePage.open() });
     actions.add({ id: 'hover', title: () => (state.settings.hoverPreviews === false ? 'Turn hover previews on' : 'Turn hover previews off'), keywords: 'hover preview', hint: 'previews', run: () => setHoverPreviews(state.settings.hoverPreviews === false) });
     actions.add({ id: 'mute', title: () => (muted ? 'Unmute previews' : 'Mute previews'), keywords: 'sound volume audio', hint: 'previews', run: () => $('#muteBtn').click() });

@@ -887,6 +887,83 @@
         </footer>
     </dialog>
 
+    <dialog class="websites" id="web-sites" aria-labelledby="web-heading">
+        <header>
+            <h2 id="web-heading">Websites list</h2>
+            <small id="web-count">
+            </small>
+            <button class="end close" aria-label="Close" data-close>×</button>
+        </header>
+        <section>
+            <input type=search autofocus id="web-search" placeholder="Search sites or uses…" aria-label="Search sites">
+            <button class=primary id="web-add">＋ Add site</button>
+        </section>
+        <div id="web-media">
+            <span class=edge>
+                <button id="web-prevTabs" aria-label="Previous categories">
+                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="10 3 5 8 10 13"/>
+                    </svg>
+                </button>
+            </span>
+            <nav id="web-filters" aria-label="Website categories">
+            </nav>
+            <span class=edge>
+                <button id="web-nextTabs" aria-label="Next categories">
+                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="6 3 11 8 6 13"/>
+                    </svg>
+                </button>
+            </span>
+        </div>
+        <div popover id="web-tabMenu">
+            <button id="web-addHere">Add website</button>
+            <button id="web-addCategory">Add category</button>
+            <button id="web-renameTab">Rename category</button>
+            <button id="web-deleteTab">Delete category</button>
+        </div>
+        <div id="web-rows">
+        </div>
+        <footer>
+            <span id="web-note">Free collections · Check each asset’s license and credit terms.</span>
+            <button hidden id="web-undo">Undo</button>
+            <button class=end data-close>Done</button>
+        </footer>
+        <div popover id="web-menu">
+            <button id="web-openSite">Open website ↗</button>
+            <button id="web-editSite">Edit website</button>
+            <button id="web-copyLink">Copy URL</button>
+            <button id="web-copyName">Copy name</button>
+            <select id="web-moveSite" aria-label="Move to category">
+            </select>
+            <button id="web-removeSite">Delete website</button>
+        </div>
+    </dialog>
+    <dialog class="websites" id="web-newCategory" aria-label="Add category">
+        <form id="web-categoryForm">
+            <h2>Add category</h2>
+            <input id="web-categoryName" required maxlength=32 placeholder="Category name" aria-label="Category name">
+            <section>
+                <button class=end type=button data-close>Cancel</button>
+                <button class=primary>Add category</button>
+            </section>
+        </form>
+    </dialog>
+    <dialog class="websites" id="web-editor" aria-label="Add site">
+        <form id="web-entry">
+            <h2>Add site</h2>
+            <input required id="web-address" placeholder="Website URL" aria-label="Website URL">
+            <input id="web-labelText" placeholder="Website name" aria-label="Website name" maxlength=60>
+            <select id="web-category" aria-label="Category">
+            </select>
+            <input aria-label="Note" id="web-desc" placeholder="Useful for… (optional)" maxlength=90>
+            <section>
+                <button class=end type=button data-close>Cancel</button>
+                <button class=primary>Add site</button>
+            </section>
+        </form>
+    </dialog>
+
     <dialog id="helpDlg" class="settings help-dlg">
         <form method="dialog">
             <header role="none"><h2>Useful sites</h2><button class="btn icon" value="done" aria-label="Close"><svg class="ico"><use href="#i-close"/></svg></button></header>
@@ -959,6 +1036,7 @@
     <script src="core/edgescroll.js"></script>
     <script src="core/motionplan.js"></script>
     <script src="js/pagemotion.js"></script>
+    <script src="js/websites-list.js"></script>
     <script src="js/app.js"></script>
     <script src="js/motion.js"></script>
     <script src="js/winctl.js"></script>
